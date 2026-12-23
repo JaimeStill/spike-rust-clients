@@ -5,71 +5,33 @@
 
 use std::convert::Infallible;
 use std::error::Error as StdError;
-use std::fmt;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use http_body_util::BodyExt;
+use hyper::Method;
 use hyper::body::{Body, Bytes, Frame, Incoming, SizeHint};
-use hyper::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue};
-use hyper::{Method, Request};
+use hyper::header::{CONTENT_TYPE, HeaderMap, HeaderValue};
 use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
 use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::{TokioExecutor, TokioTimer};
 
 use native_core::error::Error;
-use native_core::request::Verb;
+use native_core::request::{Request, Verb};
 
 /// How much of a body is handed over at once, and so how finely its progress is told.
 const FRAME: usize = 64 << 10;
 
-/// One request, with everything it carries already encoded.
-#[derive(Debug)]
-pub(crate) struct Outgoing<'a> {
-    pub(crate) verb: Verb,
-    pub(crate) target: String,
-    pub(crate) accept: &'static str,
-    pub(crate) headers: Vec<(&'static str, &'a str)>,
-    pub(crate) body: Content,
-}
-
 /// What a request carries, handed to the connection a frame at a time.
-#[derive(Default)]
-pub(crate) struct Content {
+struct Content {
     rest: Bytes,
     taken: Option<Taken>,
 }
 
 /// Told how many more bytes the connection took. They are on their way then, and not yet with the service.
 pub(crate) type Taken = Box<dyn Fn(usize) + Send + Sync>;
-
-impl Content {
-    pub(crate) fn new(bytes: Vec<u8>) -> Self {
-        Self {
-            rest: bytes.into(),
-            taken: None,
-        }
-    }
-
-    pub(crate) fn is_empty(&self) -> bool {
-        self.rest.is_empty()
-    }
-
-    pub(crate) fn told(bytes: Vec<u8>, taken: Taken) -> Self {
-        Self {
-            rest: bytes.into(),
-            taken: Some(taken),
-        }
-    }
-}
-
-impl fmt::Debug for Content {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Content({} bytes)", self.rest.len())
-    }
-}
 
 impl Body for Content {
     type Data = Bytes;
@@ -121,9 +83,13 @@ impl Transport {
         Ok(Self { client })
     }
 
-    /// Sends `outgoing` and resolves once the answer's headers are here.
-    pub(crate) async fn send(&self, outgoing: Outgoing<'_>) -> Result<Answer, Error> {
-        let method = match outgoing.verb {
+    /// Sends `request` and resolves once the answer's headers are here. `taken` is told as its body goes.
+    pub(crate) async fn send(
+        &self,
+        request: Request,
+        taken: Option<Taken>,
+    ) -> Result<Answer, Error> {
+        let method = match request.verb() {
             Verb::Get => Method::GET,
             Verb::Head => Method::HEAD,
             Verb::Post => Method::POST,
@@ -131,17 +97,20 @@ impl Transport {
             Verb::Patch => Method::PATCH,
             Verb::Delete => Method::DELETE,
         };
-        let mut request = Request::builder()
+        let mut outgoing = hyper::Request::builder()
             .method(method)
-            .uri(outgoing.target)
-            .header(ACCEPT, outgoing.accept);
-        for (name, value) in outgoing.headers {
-            request = request.header(name, value.as_bytes());
+            .uri(request.target());
+        for (name, value) in request.headers() {
+            outgoing = outgoing.header(name, value.as_bytes());
         }
-        let request = request
-            .body(outgoing.body)
+        let body = Content {
+            rest: request.into_body().into(),
+            taken,
+        };
+        let outgoing = outgoing
+            .body(body)
             .map_err(|error| Error::Request(error.to_string()))?;
-        let response = self.client.request(request).await.map_err(unanswered)?;
+        let response = self.client.request(outgoing).await.map_err(unanswered)?;
         Ok(Answer {
             status: response.status().as_u16(),
             reason: response

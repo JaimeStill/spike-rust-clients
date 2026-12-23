@@ -429,8 +429,8 @@ mod tests {
     use super::{Text, read};
     use crate::screen::Id;
     use mikoshi_domain::content::Part;
+    use mikoshi_domain::content::kind::Kind;
     use native_components::{Names, Transcript};
-    use native_core::content::Kind;
 
     fn text(letters: &str) -> Text {
         Text::read(Kind::Text, letters.to_owned(), Part::Whole, None, || true).unwrap()
