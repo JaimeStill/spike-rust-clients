@@ -813,6 +813,7 @@ mod stress {
     const FRAME: Duration = Duration::from_millis(4);
 
     fn a_word_costs_the_same<D: Driver<Window>>() {
+        let mut short = None;
         for turns in [2, 200] {
             let mut transcript = crate::reading::transcript();
             let none = Citations::default();
@@ -854,6 +855,9 @@ mod stress {
                 at(100)
             );
             assert!(at(95) <= time_limit(FRAME), "{turns} turns: {:?}", at(95));
+            // What is left that grows with a session is a walk over its rows, of a few instructions each.
+            let short = *short.get_or_insert(at(50));
+            assert!(at(50) <= 4 * short, "{:?} from {short:?}", at(50));
         }
     }
 }

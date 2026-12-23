@@ -65,10 +65,11 @@ pub(crate) struct Teller {
     groups: Vec<Parts>,
     runs: HashMap<usize, Parts>,
     content: Option<(f32, f64, usize, usize)>,
-    /// The rows that this pass over all of them has looked at, while one goes on.
-    pass: Option<Range<usize>>,
-    /// Whether a row may have changed since it was looked at, so that another pass has to come.
-    pub is_due: bool,
+    /// The rows that this pass has looked at, while one goes on, and the first that it has to.
+    pass: Option<(Range<usize>, usize)>,
+    /// The first row that may stand elsewhere than it did when it was looked at, so that another pass has to come over it
+    /// and those after it. No row before it can: an answer that streams at the end of a long list costs no walk over it.
+    due: Option<usize>,
     /// Whether this frame leaves new places for the next, since laying out took its time. Only a change of
     /// look does so twice in a row, which ends by itself.
     is_waiting: bool,
@@ -90,6 +91,13 @@ struct Span {
     is_partial: bool,
     top: f64,
     bottom: f64,
+}
+
+impl Teller {
+    /// Has the rows from this one on looked at again.
+    pub fn look_again(&mut self, from: usize) {
+        self.due = Some(self.due.map_or(from, |due| due.min(from)));
+    }
 }
 
 impl Span {
@@ -259,7 +267,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         }
         self.describe_groups(groups, &id, &mut nodes, dirty.groups);
         self.describe_content(left, groups.part, &mut nodes);
-        if self.teller.pass.is_some() || self.teller.is_due {
+        if self.teller.pass.is_some() || self.teller.due.is_some() {
             ui.backend.wake();
         }
         ui.add_nodes(self.name, nodes);
@@ -272,7 +280,10 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         let Some(changed) = self.teller.changed.take() else {
             return dirty;
         };
-        (self.teller.pass, self.teller.is_due) = (None, true);
+        // What a pass hadn't come to is still to come to.
+        let from = self.teller.pass.take().map_or(changed, |(_, first)| first);
+        let row = changed.min(self.rows.len().saturating_sub(1));
+        self.teller.look_again(from.min(self.head_of(row)));
         let all = &mut self.teller.groups;
         all.resize_with(groups.starts.len(), Parts::default);
         for (group, parts) in all.iter_mut().enumerate() {
@@ -332,16 +343,18 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
             self.look_at(row, &mut others, id, describe, nodes, dirty);
         }
         let is_near = |pass: &Range<usize>| pass.start <= shown.start && shown.end <= pass.end;
-        let mut pass = match self.teller.pass.take() {
-            Some(pass) if is_near(&pass) => pass,
-            Some(_) => shown,
-            None if std::mem::take(&mut self.teller.is_due) => shown,
-            None => return,
+        let (mut pass, first) = match self.teller.pass.take() {
+            Some((pass, first)) if is_near(&pass) => (pass, first),
+            Some((_, first)) => (shown, first),
+            None => match self.teller.due.take() {
+                Some(first) => (shown, first),
+                None => return,
+            },
         };
         let most = nodes.len() + NODES;
         let mut is_below = false;
         for _ in 0..LOOKS {
-            is_below = pass.start == 0 || pass.end < self.rows.len() && !is_below;
+            is_below = pass.start <= first || pass.end < self.rows.len() && !is_below;
             if is_below && pass.end == self.rows.len() || nodes.len() >= most {
                 break;
             }
@@ -355,7 +368,8 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
             dirty.groups.insert(part_of(groups, row));
             self.look_at(row, &mut others, id, describe, nodes, dirty);
         }
-        self.teller.pass = Some(pass).filter(|pass| *pass != (0..self.rows.len()));
+        let is_over = pass.start <= first && pass.end == self.rows.len();
+        self.teller.pass = (!is_over).then_some((pass, first));
     }
 
     /// Where a row is, from the one whose node it is in or from the top of everything, how far from its own top the last that
@@ -402,8 +416,11 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
             let is_seen = self.shown.contains(&index);
             if is_same && !is_seen && self.unmeasured && placed.run.0 == more {
                 // It moves again as the heights before it are measured, and is told once they are.
-                self.teller.is_due |= placed.top.to_bits() != top.to_bits()
-                    || placed.run.1.to_bits() != run_end.to_bits();
+                if placed.top.to_bits() != top.to_bits()
+                    || placed.run.1.to_bits() != run_end.to_bits()
+                {
+                    self.teller.look_again(index);
+                }
                 return;
             }
             if is_same && placed.top.to_bits() == top.to_bits() && placed.run.0 == more {
@@ -412,14 +429,14 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
                 }
                 // While heights are still measured, the end of a long run moves each frame: it is told once that is done.
                 if self.unmeasured {
-                    self.teller.is_due = true;
+                    self.teller.look_again(index);
                     return;
                 }
             }
             // What it says can't wait while it's in view, and what came to its run is told with it.
             let can_wait = !is_seen || self.teller.is_waiting && !placed.is_stale;
             if *others == 0 && can_wait && placed.run.0 == more {
-                self.teller.is_due = true;
+                self.teller.look_again(index);
                 return;
             }
             *others = others.saturating_sub(1);
@@ -530,7 +547,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
                 .zip(now)
                 .is_some_and(|(before, now)| before != now && before.holds_as(&now));
             if is_moved && others == 0 {
-                self.teller.is_due = true;
+                self.teller.look_again(first);
                 continue;
             }
             others -= usize::from(is_moved);
@@ -603,7 +620,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
             }
             if known.is_some_and(|known| known.holds_as(&now)) {
                 if others == 0 {
-                    self.teller.is_due = true;
+                    self.teller.look_again(first);
                     continue;
                 }
                 others -= 1;

@@ -276,7 +276,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
                 placed.is_stale = true;
             }
         }
-        self.teller.is_due = true;
+        self.teller.look_again(0);
         self.unmeasured = true;
     }
 
@@ -338,7 +338,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         }
         self.look = Some(now);
         self.draw += 1;
-        self.teller.is_due = true;
+        self.teller.look_again(0);
         if !is_measured {
             self.measure += 1;
             self.unmeasured = true;
@@ -352,15 +352,27 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         if !std::mem::take(&mut self.moved) {
             return;
         }
-        self.teller.is_due = true;
+        let mut changed = None;
         let scale = self.look.map_or(1.0, |(look, _)| look.scale);
         let mut y = f64::from(self.lead.0);
-        for row in &mut self.rows {
+        for (index, row) in self.rows.iter_mut().enumerate() {
             y += f64::from((row.around.0 * scale).round());
+            if changed.is_none() && row.top.to_bits() != y.to_bits() {
+                changed = Some(index);
+            }
             row.top = y;
             y += f64::from(row.height + (row.around.1 * scale).round());
         }
         self.height = y + f64::from(self.lead.1);
+        if let Some(changed) = changed {
+            self.teller.look_again(self.head_of(changed));
+        }
+    }
+
+    /// The first of the rows that this one is joined to, whose node goes on to the end of the last of them.
+    pub(crate) fn head_of(&self, row: usize) -> usize {
+        let back = self.rows.get(row).map_or(0, |row| row.back as usize);
+        row.saturating_sub(back)
     }
 
     /// How far there is to scroll. What fits but for how a place is rounded has nowhere to go.
@@ -422,6 +434,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
             *shift *= height / old;
         }
         self.moved = true;
+        self.teller.look_again(self.head_of(row));
     }
 
     /// Spends a little time on measuring what is out of view. Returns whether some is left to measure, or
