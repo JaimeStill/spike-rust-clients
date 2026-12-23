@@ -397,7 +397,7 @@ fn an_item_cut_off_by_the_list_s_edge_opens_at_the_first_click() {
 
 #[test]
 fn what_there_is_to_say_of_the_list_is_said_over_it() {
-    let cases: [(Service, Option<&str>, Option<&str>); 5] = [
+    let cases: [(Service, Option<&str>, Option<&str>); 6] = [
         (|_| None, Some("Loading documents\u{2026}"), None),
         (
             |request| matches!(request, Request::Covered(..)).then(|| covered(Vec::new(), 1, 0)),
@@ -418,6 +418,22 @@ fn what_there_is_to_say_of_the_list_is_said_over_it() {
         ),
         (many, Some("Showing 1\u{2013}20 of 45"), None),
         (
+            // Not one of them can be read.
+            |request| {
+                let Answer::Covered(Ok(mut list)) = covered(Vec::new(), 1, 1) else {
+                    return None;
+                };
+                list.page.items.push(Err(Unreadable {
+                    id: None,
+                    reason: "no size".to_owned(),
+                }));
+                list.below.push(None);
+                matches!(request, Request::Covered(..)).then(|| Answer::Covered(Ok(list)))
+            },
+            Some("Showing 1\u{2013}1 of 1"),
+            None,
+        ),
+        (
             |request| Some(request.failed(Error::Service(ServiceError::Timeout))),
             None,
             Some("Couldn't load the documents. "),
@@ -437,6 +453,28 @@ fn what_there_is_to_say_of_the_list_is_said_over_it() {
         }
         if let Some(words) = standing {
             assert!(painted(&window, words).is_some(), "{words}");
+            // A tool reads it before what turns the pages, as it stands.
+            let order = window.told(|heard| {
+                let view = heard
+                    .nodes
+                    .get(&native_toolkit::node_id(&Id::Region(Region::View)))
+                    .unwrap();
+                let at = |id: Id| {
+                    view.children
+                        .iter()
+                        .position(|it| *it == native_toolkit::node_id(&id))
+                };
+                (
+                    at(Id::Region(Region::Standing)),
+                    at(Id::View(InView::PageSize)),
+                )
+            });
+            let (said, paging) = order;
+            assert!(
+                said.is_some() && (paging.is_none() || said < paging),
+                "{words}: {order:?}"
+            );
+            assert_eq!(paging.is_some(), !words.starts_with("Loading"), "{words}");
         }
     }
 }

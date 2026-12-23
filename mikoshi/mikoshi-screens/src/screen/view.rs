@@ -64,19 +64,16 @@ impl<F: Feed> Screen<F> {
             self.before(controls, |id| is_again(id) || is_entry(id) || is_paging(id));
         let (again, rest) = self.before(rest, |id| !is_again(id));
         // The rows declare the entries themselves, those too that can't be read, which are no controls of the state's.
-        let (entries, paging) = self.before(rest, |id| !is_entry(id));
+        let (_, paging) = self.before(rest, |id| !is_entry(id));
         let said = [
             (Region::Summary, self.filters_applied() > 0),
             (Region::Lexical, self.lexical_only().is_some()),
             (Region::Standing, !self.standing().is_empty()),
             (Region::Unlisted, self.unlisted().is_some()),
         ];
-        // A page with nothing on it that can be opened says so last, under what turns the pages: issue 152.
-        let is_said_last = again.is_empty() && entries.is_empty() && !paging.is_empty();
         self.declare_controls(page, tools);
-        if !is_said_last {
-            self.declare_said(page, said);
-        }
+        // Before what turns the pages too, where there is nothing that can be opened, as it is drawn.
+        self.declare_said(page, said);
         self.declare_controls(page, again);
         if self.has_search() {
             self.declare_matches(page);
@@ -84,9 +81,6 @@ impl<F: Feed> Screen<F> {
             self.declare_items(page);
         }
         self.declare_controls(page, paging);
-        if is_said_last {
-            self.declare_said(page, said);
-        }
     }
 
     pub(super) fn view(&mut self, ui: &mut Ui<'_, Id>, view: Rect) {
