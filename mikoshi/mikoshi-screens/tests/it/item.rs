@@ -279,7 +279,7 @@ fn what_shows_of_a_text_that_isn_t_whole_says_so_over_it() {
     assert!(over.bottom <= painted(&window, "the start").unwrap().top);
 
     let it = text(
-        Kind::Json,
+        Kind::Text,
         "{oops",
         Part::Whole,
         Some(Unlaid::Invalid("line 1".to_owned())),
@@ -410,6 +410,9 @@ fn a_text_too_long_or_too_heavy_says_why_and_offers_the_download() {
     let grown = text(Kind::Text, "[1]", Part::Whole, Some(Unlaid::TooLong));
     let window = holding(answer::<4>, SIZES[0], grown);
     assert!(standing(&window).starts_with("JSON, shown as it was sent. "));
+    let grown = text(Kind::Json, "[1]", Part::Whole, Some(Unlaid::TooLong));
+    let window = holding(answer::<4>, SIZES[0], grown);
+    assert!(standing(&window).starts_with("JSON, laid out only where it begins. "));
 }
 
 #[test]

@@ -84,7 +84,7 @@ impl Held {
         Some(match self {
             Self::Markdown => text(Kind::Markdown, MARKDOWN.to_owned()).ok()?,
             Self::Long(_) => text(Kind::Markdown, MARKDOWN.repeat(40)).ok()?,
-            Self::Json => text(Kind::Json, format_json(JSON).ok()?).ok()?,
+            Self::Json => text(Kind::Json, format_json(JSON, usize::MAX).ok()?).ok()?,
             Self::Picture => Preview::Picture(native_picture::read(DOT).ok()?),
             Self::Unshown => Preview::Unshown(None),
             Self::Unread => return None,
@@ -119,7 +119,7 @@ mod stress {
     fn shapes(long: usize) -> Vec<(&'static str, Kind, String)> {
         let filled = |with: &str| with.repeat(long / with.len());
         let deep = format!("{}1{}", "{\"a\":[".repeat(50), "]}".repeat(50));
-        let one = format_json(&deep).unwrap_or_default();
+        let one = format_json(&deep, usize::MAX).unwrap_or_default();
         let head = "| a | b | c | d |\n|---|---|---|---|\n";
         let table = |row: &str| head.to_owned() + &filled(row);
         vec![

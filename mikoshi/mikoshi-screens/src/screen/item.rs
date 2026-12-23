@@ -173,9 +173,13 @@ impl<F: Feed> Screen<F> {
             Some(Preview::Picture(_)) => return None,
             Some(Preview::Text(text)) => {
                 let note = text.note.as_ref().map(|why| {
-                    let strong = match why {
-                        Unlaid::Invalid(_) => "Invalid JSON, shown as text.",
-                        Unlaid::TooLong | Unlaid::TooDeep => "JSON, shown as it was sent.",
+                    let strong = match (text.kind, why) {
+                        (Kind::Json, Unlaid::Invalid(_)) => {
+                            "Invalid JSON, laid out only where it begins."
+                        }
+                        (Kind::Json, _) => "JSON, laid out only where it begins.",
+                        (_, Unlaid::Invalid(_)) => "Invalid JSON, shown as text.",
+                        (_, Unlaid::TooLong | Unlaid::TooDeep) => "JSON, shown as it was sent.",
                     };
                     (strong, why.to_string())
                 });

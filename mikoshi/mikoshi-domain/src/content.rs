@@ -8,7 +8,7 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use native_core::content::{Kind, Unlaid, decode, format_json, sniff};
+use native_core::content::{Kind, Unlaid, decode, format_json, format_json_start, sniff};
 use native_core::error::Error as ServiceError;
 use native_http::cache::Cache;
 use native_http::digest::Digest;
@@ -19,13 +19,15 @@ use native_markdown::{Document, Form, Unread};
 use native_picture::Picture;
 
 use crate::error::Error;
-use crate::items::{Item, Items};
+use crate::items::{Item, Items, size_in_words};
 
 /// The longest text that is shown whole by itself, by the size of its file: what opens in every shape before a person
 /// notices (`docs/foundation-proof.md`).
 pub const WHOLE_BY_ITSELF: u64 = 1 << 20;
 /// The longest text that is shown whole when a person asks for it.
 pub const WHOLE_AT_MOST: u64 = 32 << 20;
+/// The longest that JSON is laid out to, which makes it longer than its file: as long as a file that shows.
+pub const LAID_OUT_AT_MOST: usize = WHOLE_AT_MOST as usize;
 /// How much of a longer one shows, its beginning.
 pub const BEGINNING: usize = 128 << 10;
 /// The most memory that a text takes as it shows, by [`Document::weight`], since how much one takes follows from its shape:
@@ -69,7 +71,8 @@ pub struct Text {
     pub weight: usize,
     /// How much of the file it is.
     pub part: Part,
-    /// Why JSON shows as it was sent.
+    /// Why JSON shows as it was sent: all of it where the kind is text, or else what follows its beginning, which showed
+    /// laid out before the rest was read, so that a reader's place holds.
     pub note: Option<Unlaid>,
 }
 
@@ -82,7 +85,7 @@ pub enum Part {
     Beginning,
     /// Its beginning, since it is longer than [`WHOLE_AT_MOST`].
     TooLong,
-    /// Its beginning, since all of it would take more than [`MEMORY_LIMIT`].
+    /// Its beginning, since all of it would take more than [`MEMORY_LIMIT`], or clearly would, by its beginning.
     TooHeavy,
 }
 
@@ -161,8 +164,8 @@ impl Items {
             return Err(ServiceError::File(detail).into());
         };
         if kind == Kind::Image && item.size > PICTURE_LIMIT {
-            let most = PICTURE_LIMIT >> 20;
-            let why = format!("it is larger than the {most} MiB that are decoded");
+            let most = size_in_words(PICTURE_LIMIT);
+            let why = format!("it is larger than the {most} that are decoded");
             return Ok(Preview::Unshown(Some(why)));
         }
         let promise = item.promise();
@@ -232,8 +235,9 @@ impl Items {
             (_, Kind::Unknown) => content.start(SNIFF_LIMIT).await?.0,
             _ => content.start(BEGINNING).await?.0,
         };
+        let size = item.size;
         let read = move |wanted: &Wanted| {
-            show(bytes, kind, part, &|| wanted.is_so()).ok_or_else(|| {
+            show(bytes, (kind, size), part, &|| wanted.is_so()).ok_or_else(|| {
                 let detail = "nobody waits for it any more".to_owned();
                 ServiceError::File(detail)
             })
@@ -242,9 +246,20 @@ impl Items {
     }
 }
 
-/// What bytes show as that are a text, or may be: all of a file, or its beginning. Nothing, once nobody wants it any more.
-fn show(bytes: Vec<u8>, kind: Kind, part: Part, is_wanted: &dyn Fn() -> bool) -> Option<Preview> {
+/// What bytes show as that are a text, or may be: all of a file of this size, or its beginning. Nothing, once nobody wants
+/// it any more.
+fn show(
+    bytes: Vec<u8>,
+    (kind, size): (Kind, u64),
+    part: Part,
+    is_wanted: &dyn Fn() -> bool,
+) -> Option<Preview> {
     let is_whole = part == Part::Whole;
+    // What showed before of a text that a person asked for all of, which has to stay as it was.
+    let first = &bytes[..bytes.len().min(BEGINNING)];
+    let had_start = !is_whole || bytes.len() as u64 > WHOLE_BY_ITSELF;
+    let laid_out = (kind == Kind::Json && had_start)
+        .then(|| format_json_start(&decode(first, false), BEGINNING));
     let text = match kind {
         Kind::Unknown => match sniff(&bytes, is_whole) {
             Some(text) => text,
@@ -256,25 +271,53 @@ fn show(bytes: Vec<u8>, kind: Kind, part: Part, is_wanted: &dyn Fn() -> bool) ->
     if !is_wanted() {
         return None;
     }
-    let (kind, text, note) = match kind {
-        Kind::Json if is_whole => match format_json(&text) {
-            Ok(laid_out) => (Kind::Json, laid_out, None),
-            Err(why) => (Kind::Text, text, Some(why)),
-        },
-        Kind::Markdown => (Kind::Markdown, text, None),
+    let as_sent = start_of(&text, is_whole);
+    let start = match &laid_out {
+        Some(Ok(start)) => start.text.as_str(),
+        _ => as_sent,
+    }
+    .to_owned();
+    let read = match &laid_out {
+        Some(Ok(start)) => start.read,
+        _ => start.len(),
+    };
+    let (kind, text, note) = match (kind, laid_out) {
+        (Kind::Json, Some(Err(why))) => (Kind::Text, text, Some(why)),
+        (Kind::Json, laid_out) if is_whole => {
+            match (format_json(&text, LAID_OUT_AT_MOST), laid_out) {
+                (Ok(all), _) => (Kind::Json, all, None),
+                (Err(why), Some(Ok(start))) => (Kind::Json, start.with_rest(&text), Some(why)),
+                (Err(why), _) => (Kind::Text, text, Some(why)),
+            }
+        }
+        (Kind::Json | Kind::Markdown, _) => (kind, text, None),
         _ => (Kind::Text, text, None),
     };
-    let beginning = start_of(&text, is_whole).to_owned();
-    let text = if is_whole { text } else { beginning.clone() };
+    let text = if is_whole { text } else { start.clone() };
     let mut shown = Text::read(kind, text, part, note.clone(), is_wanted);
     if shown == Err(Unread::TooMuch) {
-        shown = Text::read(kind, beginning, Part::TooHeavy, note, is_wanted);
+        let note = note.filter(|_| kind == Kind::Text);
+        shown = Text::read(kind, start, Part::TooHeavy, note, is_wanted);
     }
     match shown {
-        Ok(text) => Some(Preview::Text(text)),
+        Ok(mut text) => {
+            if part == Part::Beginning && is_surely_heavy(text.weight, read, size) {
+                text.part = Part::TooHeavy;
+            }
+            Some(Preview::Text(text))
+        }
         Err(Unread::Stopped) => None,
         Err(why @ Unread::TooMuch) => Some(Preview::Unshown(Some(why.to_string()))),
     }
+}
+
+/// Whether all of a file would take too much memory whose first bytes, this many, take this much. In a file that is alike
+/// all through, they tell what all of it takes to 4 in 100 (`docs/foundation-proof.md`). It has to be a quarter over the limit,
+/// for a file may begin with what weighs most, as a table before words: who is told no by mistake can't show it at all,
+/// and who is told late has waited some seconds.
+fn is_surely_heavy(weight: usize, read: usize, size: u64) -> bool {
+    let all = weight as u128 * u128::from(size) / read.max(1) as u128;
+    all > MEMORY_LIMIT as u128 * 5 / 4
 }
 
 /// As much of a text as is its beginning, up to the end of a line where one ends in the second half of that. All of it, where

@@ -158,7 +158,7 @@ fn a_file_too_long_to_decode_is_not_even_fetched() {
     item.size = PICTURE_LIMIT + 1;
     let shown = shelf.show(&item);
     assert!(
-        matches!(&shown, Ok(Preview::Unshown(Some(why))) if why.contains("64 MiB")),
+        matches!(&shown, Ok(Preview::Unshown(Some(why))) if why.contains("67.1 MB")),
         "{shown:?}"
     );
     assert!(shelf.service.arrived().is_empty());
@@ -189,17 +189,58 @@ fn a_text_shows_whole_by_itself_to_a_size_and_beyond_it_once_a_person_asks() {
     assert_eq!(shown.letters().len(), BEGINNING, "no character is cut");
 }
 
+/// The beginning is laid out as all of it is, or as much as it can be, so that a reader stays at the same letters.
 #[test]
-fn long_json_shows_as_it_was_sent_until_all_of_it_is_asked_for() {
+fn the_beginning_of_long_json_stays_as_it_is_when_the_rest_comes() {
     let shelf = shelf("content-long-json");
-    let row = r#"{"a":1},"#.repeat(WHOLE_BY_ITSELF as usize / 8);
-    let long = format!("[{row}0]");
-    let shown = shelf.text("application/json", long.as_bytes(), Asked::ByNobody);
-    assert_eq!((shown.kind, shown.part), (Kind::Text, Part::Beginning));
-    assert!(long.starts_with(shown.letters()));
-    let shown = shelf.text("application/json", long.as_bytes(), Asked::ByPerson);
-    assert_eq!((shown.kind, shown.part), (Kind::Json, Part::Whole));
-    assert!(shown.letters().starts_with("[\n  {\n    \"a\": 1\n  },"));
+    let rows = |row: &str| row.repeat(WHOLE_BY_ITSELF as usize / row.len() + 1);
+    let deep = "[".repeat(200) + &"]".repeat(200);
+    let nested = "[".repeat(100) + &"1,".repeat(100) + "1" + &"]".repeat(100) + ",";
+    let invalid = |note: &Option<Unlaid>| matches!(note, Some(Unlaid::Invalid(_)));
+    let too_deep = |note: &Option<Unlaid>| *note == Some(Unlaid::TooDeep);
+    let too_long = |note: &Option<Unlaid>| *note == Some(Unlaid::TooLong);
+    let one = r#"{"a":1,"b":["é",{}]},"#;
+    // What it is, its kind as it begins and whole, and what is said of it whole.
+    type Case<'a> = (String, Kind, Kind, &'a dyn Fn(&Option<Unlaid>) -> bool);
+    let cases: [Case<'_>; 6] = [
+        (
+            format!("[{}1]", rows(one)),
+            Kind::Json,
+            Kind::Json,
+            &Option::is_none,
+        ),
+        (format!("[{}", rows(one)), Kind::Json, Kind::Json, &invalid),
+        (
+            format!("[{}{deep}]", rows(one)),
+            Kind::Json,
+            Kind::Json,
+            &too_deep,
+        ),
+        (
+            format!("[{}1]", rows(&nested)),
+            Kind::Json,
+            Kind::Json,
+            &too_long,
+        ),
+        (rows("{\"a\": 1}\n"), Kind::Text, Kind::Text, &invalid),
+        (
+            format!("\"{}\"", rows("word ")),
+            Kind::Json,
+            Kind::Json,
+            &Option::is_none,
+        ),
+    ];
+    for (json, first, then, is_told) in cases {
+        let at = &json[..20];
+        let start = shelf.text("application/json", json.as_bytes(), Asked::ByNobody);
+        assert_eq!((start.kind, start.part), (first, Part::Beginning), "{at}");
+        assert!(start.letters().len() > BEGINNING / 3, "{at}");
+        let whole = shelf.text("application/json", json.as_bytes(), Asked::ByPerson);
+        assert_eq!((whole.kind, whole.part), (then, Part::Whole), "{at}");
+        assert!(whole.letters().starts_with(start.letters()), "{at}");
+        assert!(is_told(&whole.note), "{at} {:?}", whole.note);
+        assert_eq!(start.note.is_some(), first == Kind::Text, "{at}");
+    }
 }
 
 /// Its nesting makes each byte many when it is laid out: it says so, and shows as it was sent.
@@ -247,6 +288,40 @@ fn a_text_that_would_take_too_much_memory_shows_its_beginning() {
     assert_eq!((shown.kind, shown.part), (Kind::Markdown, Part::TooHeavy));
     assert!(shown.weight < MEMORY_LIMIT / 10);
     assert!(table.starts_with(shown.letters()));
+}
+
+/// What can't show whole isn't offered, where its beginning says so clearly. Near the limit, or where the beginning has
+/// something else in it too, it is.
+#[test]
+fn what_would_clearly_take_too_much_memory_is_not_offered_whole() {
+    let shelf = shelf("content-surely-heavy");
+    let head = "|No|Name|Place|Count|Note|\n|-|-|-|-:|-|\n";
+    let row = "| 1017 | copper lantern | harbour | 48211 | the winter signal record |\n";
+    let table = head.to_owned() + &row.repeat(WHOLE_BY_ITSELF as usize / row.len() + 1);
+    let words = "The harbour kept a record of each signal, by the winter it was sent in.\n\n";
+    let mixed = words.repeat(BEGINNING / 2 / words.len()) + &table;
+    let first = |bytes: &str, size: u64| {
+        let mut item = shelf.item("text/markdown", bytes.as_bytes());
+        item.size = size;
+        match shelf.show(&item) {
+            Ok(Preview::Text(text)) => text,
+            other => panic!("{other:?}"),
+        }
+    };
+    let start = first(&table, WHOLE_BY_ITSELF + 1);
+    let own = start.weight as f64 / start.letters().len() as f64;
+    let size = |share: f64| (MEMORY_LIMIT as f64 * share / own) as u64;
+    assert!(size(1.3) < WHOLE_AT_MOST, "{own} for each byte");
+    for (bytes, share, part) in [
+        (&table, 0.9, Part::Beginning),
+        (&table, 1.2, Part::Beginning),
+        (&table, 1.3, Part::TooHeavy),
+        (&mixed, 1.3, Part::Beginning),
+    ] {
+        let shown = first(bytes, size(share));
+        assert_eq!(shown.part, part, "{share} of the limit");
+        assert!(bytes.starts_with(shown.letters()));
+    }
 }
 
 #[test]
