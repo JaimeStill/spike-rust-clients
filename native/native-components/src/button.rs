@@ -90,10 +90,25 @@ pub fn button_within<I: Clone + PartialEq + Hash>(
     most: f32,
     place: impl FnOnce(f32, f32) -> Point,
 ) -> Rect {
-    // One that isn't on the page has no name and can't be used.
+    // One that isn't on the page has no name.
+    let name = ui.control(id).map_or(String::new(), |control| control.name);
+    button_saying(ui, theme, kind, (id, &name), most, place)
+}
+
+/// Shows a control of the page as a button that says less than its name does, where what stands beside it says the rest:
+/// `Pause` on the row of the file that it pauses. A tool is told the name, which has to hold these words as they are, so
+/// that who speaks to the machine can say what they see (WCAG 2.5.3).
+pub fn button_saying<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    kind: Kind,
+    (id, said): (&I, &str),
+    most: f32,
+    place: impl FnOnce(f32, f32) -> Point,
+) -> Rect {
+    // One that isn't on the page can't be used.
     let control = ui.control(id);
-    let name = control.as_ref().map_or("", |control| &control.name);
-    let words = label(ui, theme, name, most);
+    let words = label(ui, theme, said, most);
     let (width, height) = size(theme, &words);
     let rect = Rect::sized(place(width, height), width, height);
     ui.place(id, rect);

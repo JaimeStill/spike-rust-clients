@@ -3,7 +3,7 @@
 
 use super::{Driver, Heard, LINES, Open, Seen, controls, focus, settle, start};
 use crate::toolkit::Part;
-use crate::{App, Point, ROOT, Stop, Wheel, node_id};
+use crate::{App, List, Point, ROOT, Stop, Wheel, node_id};
 use native_controls::aria::{Action, Node, NodeId, Role};
 use native_controls::{Key, Kind, Modifiers};
 use std::collections::HashSet;
@@ -212,6 +212,13 @@ where
         None => (true, false),
         Some(hit) => {
             let page = window.app().page();
+            if !page.covers(&hit.id)
+                && page.is_scroller(&hit.id)
+                && List::<u8, ()>::divide(hit.shown).1.contains(at)
+            {
+                // Its scroll bar is there, which a person drags, and which says so under the pointer.
+                return;
+            }
             let control = page.find(&hit.id);
             let is_ground =
                 control.is_some_and(|it| it.stop != Stop::Tab && matches!(it.kind, Kind::Inert));

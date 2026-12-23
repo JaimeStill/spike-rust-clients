@@ -267,6 +267,14 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
         around.iter().rev().find_map(|(_, list)| *list)
     }
 
+    /// Whether a list shows this region itself, or its rows are in it, and so has its scroll bar at the region's right.
+    #[cfg(any(test, feature = "contract"))]
+    pub(crate) fn is_scroller(&self, id: &I) -> bool {
+        let (around, lists) = self.shown_around(id);
+        let own = around.last();
+        own.is_some_and(|(own, list)| *own == id && (list.is_some() || !lists.is_empty()))
+    }
+
     /// Adds a control.
     pub fn add(&mut self, id: I, control: Control<C>) {
         self.push(Item::One(id, control));
