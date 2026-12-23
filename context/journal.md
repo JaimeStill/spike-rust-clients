@@ -35,6 +35,8 @@ a merge keeps both sides' lines (`.gitattributes`).
   - The service takes any text where the client expects one of a list, or a number, so no refusal of a condition could be
     brought about on it: the client doesn't offer Create until each condition is one it can send. The mark on a refused one is
     held by a test and the preview's `refused` alone.
+  - The stress run, all 56 green, needed its client half built with one job (`CARGO_BUILD_JOBS=1`): three linkers at once went
+    over 4 GB and were stopped.
   - A dialog says that a message written in the context's chat and not sent goes with it. Where such a message is kept
     when the service deletes the session is still issue 111.
 
