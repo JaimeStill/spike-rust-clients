@@ -1084,6 +1084,71 @@ fn a_dialog_tells_what_another_client_did_and_can_only_be_closed_once_that_is_go
     }
 }
 
+/// Another client deletes the context that a person is writing for: a new one's place, or the one to rename, before they
+/// send it or as they do. The reason stands beside what they wrote, which stays to be copied, and goes nowhere.
+#[test]
+fn what_was_written_for_a_context_that_is_gone_stays_in_its_dialog_to_copy() {
+    let value = dialog(InDialog::Filter(InFilter::Value(0)));
+    let conditions = "record, and a long one";
+    for (task, is_filtered) in [
+        (Task::CreateContext, false),
+        (Task::CreateContext, true),
+        (Task::RenameContext, false),
+    ] {
+        for is_sent in [false, true] {
+            let case = format!("{task:?}, filtered: {is_filtered}, sent: {is_sent}");
+            let mut window = at(TAPES);
+            begin(&mut window, task);
+            window.select_all();
+            window.text("harbor");
+            rest(&mut window);
+            let mut kept = vec![(NAME, "harbor")];
+            if is_filtered {
+                let feed = window.app_mut().app.feed_mut();
+                for command in [
+                    Command::ChooseKind(Kind::Query),
+                    Command::Write(Field::Condition(0), conditions.to_owned()),
+                ] {
+                    assert_eq!(feed.run(command.clone()), Ok(()), "{command:?}");
+                }
+                rest(&mut window);
+                kept.push((value.clone(), conditions));
+            }
+            let delete = |held: &mut Contexts| held.delete(&numbered(TAPES), 0).unwrap();
+            if is_sent {
+                delete(&mut window.app_mut().app.feed_mut().held);
+                press(&mut window, Key::Enter);
+            } else {
+                another(&mut window, delete);
+            }
+            assert!(state(&window).dialog_is_over(), "{case}");
+            let gone = "share/psyops/tapes is gone: someone else has deleted it.";
+            let said = format!("{gone} What you wrote stays, to copy.");
+            assert_eq!(words(&window, Region::Trouble), said, "{case}");
+            assert!(says(&window, &said), "{case}: it is drawn");
+            assert_eq!(window.app().focus(), Some(&NAME), "{case}");
+            for (field, text) in &kept {
+                go(&mut window, field);
+                window.text("more");
+                rest(&mut window);
+                assert_eq!(told(&window, field).value.as_deref(), Some(*text), "{case}");
+                assert!(place(&window, field).height() > 8.0, "{case}: it is drawn");
+                window.select_all();
+                assert_eq!(window.copy().as_deref(), Some(*text), "{case}");
+            }
+            press(&mut window, Key::Enter);
+            let waits = state(&window).waits_for().into_iter();
+            let mut waits = waits.filter(|it| matches!(it.request, Request::Change(..)));
+            assert!(waits.next().is_none(), "{case}: nothing is sent");
+            let is_there = |id: &Id| window.told(|heard| heard.nodes.contains_key(&node_id(id)));
+            assert!(!is_there(&CONFIRM), "{case}");
+            go(&mut window, &dialog(InDialog::Close));
+            press(&mut window, Key::Enter);
+            assert!(state(&window).dialog().is_none(), "{case}");
+        }
+    }
+}
+
 /// Another client deletes the context that one is being moved into. A person is told so once, by its name, and chooses
 /// another.
 #[test]

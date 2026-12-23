@@ -244,6 +244,12 @@ impl State {
         matches!(self.overlay, Some(Overlay::Dialog(_, Some(Trouble::Gone))))
     }
 
+    /// Whether the open dialog is over and stays as it was filled in, since it holds what a person wrote there: it can go
+    /// nowhere from here, and they can copy it.
+    pub fn dialog_is_kept(&self) -> bool {
+        self.dialog_is_over() && self.dialog().is_some_and(Dialog::holds_words)
+    }
+
     /// Whether the list of notices is open.
     pub fn shows_notices(&self) -> bool {
         matches!(self.overlay, Some(Overlay::Notices))
@@ -297,6 +303,9 @@ impl State {
 
     /// An edit of the open dialog, which holds still while it sends what is in it.
     pub(super) fn check_edit(&self, command: &Command) -> Result<(), Refusal> {
+        if self.dialog_is_kept() {
+            return Err(Refusal::CutOff);
+        }
         let dialog = self.dialog().filter(|_| !self.dialog_is_over());
         let dialog = dialog.ok_or(Refusal::NotThere)?;
         let has = match command {

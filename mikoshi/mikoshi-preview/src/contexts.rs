@@ -168,6 +168,9 @@ impl Service {
             Request::Item(_) => Some(Answer::Item(Box::new(Ok(self.held?.detail()?)))),
             Request::Search(search) => self.went?.answer(search),
             Request::Session(..) => Some(Answer::Session(Box::new(session::read(self.talk)?))),
+            Request::Change(Change::CreateContext(_), _) if self.is_gone.get() => {
+                Some(Answer::Change(Err(Trouble::Failed(gone()))))
+            }
             Request::Change(Change::CreateContext(new), _) => {
                 Some(Answer::Change(self.make(new)?.map_err(Trouble::Failed)))
             }

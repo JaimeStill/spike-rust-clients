@@ -610,7 +610,12 @@ impl<F: Feed> Screen<F> {
                 (format!("{PARENT}: {chosen}"), Role::Text)
             }
             Region::Subject => (self.subject().unwrap_or_default(), Role::Text),
-            Region::Trouble => (self.feed.state().trouble().unwrap_or_default(), Role::Alert),
+            Region::Trouble => {
+                let state = self.feed.state();
+                let kept = state.dialog_is_kept().then(|| KEPT.to_owned());
+                let said: Vec<String> = state.trouble().into_iter().chain(kept).collect();
+                (said.join(" "), Role::Alert)
+            }
             Region::Unreachable => {
                 let why = self.feed.state().unreachable().map(ToString::to_string);
                 return Control {

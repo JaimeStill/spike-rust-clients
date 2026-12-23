@@ -102,6 +102,10 @@ fn alter_became(
         {
             Err(Trouble::Gone)
         }
+        // Deleted after it was read.
+        (Change::RenameContext(..), Err(Trouble::Failed(error))) if error.is_gone() => {
+            Err(Trouble::Gone)
+        }
         (Change::CreateContext(new), Err(Trouble::Failed(error)))
             if follows_doubt && error.is_conflict() =>
         {
