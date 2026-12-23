@@ -63,6 +63,8 @@ pub(crate) enum Open {
     Search(Went),
     /// The filters of that search.
     Filters(Went),
+    /// A first message that is being written in a context, which another client has deleted since.
+    CutOff,
 }
 
 impl Default for Options {
@@ -146,6 +148,11 @@ impl Client {
             location: held
                 .and_then(|_| Held::location())
                 .or_else(|| went?.location())
+                .or_else(|| {
+                    let context = options.location.context()?;
+                    let is_it = options.open == Open::CutOff;
+                    is_it.then_some(Location::Sessions(context))
+                })
                 .unwrap_or(options.location),
             is_wide: options.is_wide,
             ..Start::default()
@@ -161,7 +168,7 @@ impl Client {
             answer: Vec::new().into_iter(),
         };
         let opening: &[Asked] = match options.open {
-            Open::Nothing | Open::Item(_) | Open::Search(_) => &[],
+            Open::Nothing | Open::Item(_) | Open::Search(_) | Open::CutOff => &[],
             Open::Filters(_) => &[Asked::Begin(Task::FilterSearch)],
             Open::Drawer => &[Asked::ToggleContexts],
             Open::Dialog => &[Asked::Begin(Task::CreateContext)],
@@ -203,6 +210,13 @@ impl Client {
                 }
             }
             Open::Delete => client.confirm(),
+            Open::CutOff => {
+                let words = "What did the harbor master sign, and when?".to_owned();
+                client.ask(Asked::Write(Field::Message, words));
+                client.screen.feed_mut().settle();
+                client.screen.feed_mut().service.lose();
+                client.ask(Asked::Reload);
+            }
             _ => {}
         }
         if let Some(content) = held.and_then(Held::preview) {

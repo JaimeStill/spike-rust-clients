@@ -10,17 +10,20 @@ use std::path::{Path, PathBuf};
 use mikoshi_domain::events::Happening;
 use mikoshi_fixture::server::{SOON, Service, runtime};
 use mikoshi_fixture::store::Store;
-use mikoshi_state::command::{Change, Command, Field};
+use mikoshi_state::command::{Address, Change, Command, Field, FilterEdit, Refusal, Task};
 use mikoshi_state::disk::{Disk, Left};
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::kit::controls::Kind;
+use mikoshi_state::kit::list::Rest;
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Answer, Request, Wait};
+use mikoshi_state::request::{Answer, Heard, Request, Trouble, Wait};
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::view::View;
 use native_core::page::At;
 
-use crate::support::chat::{chat_path, happened, hear, plain, quiet, said, the_events, waiting};
+use crate::support::chat::{
+    chat_path, happened, hear, plain, posts, quiet, said, say, the_events, waiting,
+};
 use crate::support::files::{Place, share};
 use crate::support::finished;
 use crate::support::states::{at, of_item};
@@ -196,6 +199,79 @@ fn a_context_that_another_client_deletes_while_it_shows_is_nowhere() {
         assert_eq!((state.selected(), state.query()), (ROOT, "typed"), "{path}");
         assert!(state.path().shown().is_some(), "{path}");
     }
+}
+
+/// Another client deletes the context, or one above it, while a person writes their first message there, or after they
+/// sent it and before its answer. The words stay on view, and sending them is refused with why. With none, nothing is there.
+#[test]
+fn a_first_message_stays_with_its_view_when_another_client_deletes_the_context() {
+    let path = format!("{}/chat", at(PSYOPS));
+    let address = Address::New(context(PSYOPS));
+    let write = |text: &str| Command::Write(Field::Message, text.to_owned());
+    for deleted in [PSYOPS, SHARE] {
+        for is_sent in [false, true] {
+            let world = World::new();
+            let mut state = world.open(&path);
+            let events = the_events(&state);
+            world.run(&mut state, Command::Write(Field::Search, "typed".into()));
+            world.run(&mut state, write("my first words"));
+            if is_sent {
+                state.run(say(address, "my first words")).unwrap();
+            }
+            let below = if deleted == SHARE { 2 } else { 1 };
+            let id = context(deleted);
+            world.store.contexts.delete(&id.to_string(), below).unwrap();
+            let gone_now = [happened(Happening::ContextDeleted(id))];
+            hear(&mut state, &events, gone_now);
+            world.settle(&mut state);
+            if is_sent {
+                let post = posts(&state).remove(0);
+                let refused = Heard::Refused(Trouble::Failed(gone()));
+                hear(&mut state, &post, [refused]);
+            }
+            let is_there = |state: &State| matches!(state.view(), View::Sessions(_));
+            assert!(is_there(&state), "{deleted} {is_sent}");
+            assert_eq!((state.draft(), state.query()), ("my first words", "typed"));
+            assert!(state.is_cut_off());
+            let View::Sessions(view) = state.view() else {
+                return;
+            };
+            // The list is no more told as if it were there.
+            assert!(matches!(view.sessions().rest(), Rest::Failed(_, error) if error.is_gone()));
+            let send = state.control(&Focus::View(InView::Send)).unwrap();
+            assert_eq!(send.kind, Kind::Button(Err(Refusal::CutOff)));
+            assert_eq!(state.run(say(address, "again")), Err(Refusal::CutOff));
+            // Away and back, they are there still; once they are cleared, nothing is.
+            world.run(&mut state, Command::Open(Location::HOME));
+            assert!(!state.is_cut_off());
+            world.run(&mut state, Command::Back);
+            assert!(is_there(&state));
+            assert_eq!(state.draft(), "my first words");
+            world.run(&mut state, write(""));
+            world.run(&mut state, Command::Reload);
+            assert!(matches!(state.view(), View::Unknown(_)));
+        }
+    }
+}
+
+/// The dialog of a search's filters is about the search and not the view: what is written in it stays too.
+#[test]
+fn a_filter_being_written_stays_when_another_client_deletes_the_context() {
+    let world = World::new();
+    let mut state = world.open(&format!("{}/search?q=ghost", at(PSYOPS)));
+    let events = the_events(&state);
+    let value = Field::Condition(0);
+    world.run(&mut state, Command::Begin(Task::FilterSearch));
+    world.run(&mut state, Command::EditFilter(FilterEdit::Add));
+    world.run(&mut state, Command::Write(value, "2026".into()));
+    let id = context(PSYOPS);
+    world.store.contexts.delete(&id.to_string(), 1).unwrap();
+    let gone_now = [happened(Happening::ContextDeleted(id))];
+    hear(&mut state, &events, gone_now);
+    world.settle(&mut state);
+    assert!(matches!(state.view(), View::Unknown(_)));
+    let written = state.dialog().and_then(|dialog| dialog.text(value));
+    assert_eq!(written, Some("2026"));
 }
 
 #[test]

@@ -452,6 +452,8 @@ pub enum Refusal {
     JustChanged,
     /// The sub-agent has ended, and takes no more messages.
     Ended,
+    /// The context is gone, and with it whatever took messages there.
+    CutOff,
     /// No file can be uploaded into a query context.
     HoldsNoFiles,
     /// No file can be uploaded into a context that couldn't be read.
@@ -484,6 +486,7 @@ impl fmt::Display for Refusal {
             Self::Unreadable => "The context couldn't be read, so no file is uploaded into it.",
             Self::Saving => "It is being saved already.",
             Self::ReadOnly => "This client only reads at this service, and changes nothing there.",
+            Self::CutOff => "This context is gone, so nothing can be sent here.",
             Self::Ended => "The sub-agent has ended. Write to the main agent.",
         })
     }

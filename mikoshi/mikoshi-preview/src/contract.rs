@@ -156,6 +156,7 @@ each_state! {
     a_search_that_was_refused: screen(PHONE, Open::Search(Went::Refused)), |it| it.alike > 5, |it| it.controls > 5;
     the_filters: screen(WIDE, Open::Filters(Went::Found(Texts::Dozen))), |it| it.alike > 2, |it| it.controls > 2;
     filters_that_were_refused: screen(PHONE, Open::Filters(Went::Refused)), |it| it.alike > 2, |it| it.controls > 2;
+    a_message_whose_context_is_gone: screen(PHONE, Open::CutOff), |it| it.alike > 5, |it| it.controls > 5;
     a_phone: screen(PHONE, Open::Nothing), |it| it.alike > 5, |it| it.controls > 5;
     the_drawer: screen(PHONE, Open::Drawer), |it| it.alike > 10, |it| it.controls > 10;
     a_dialog_on_a_phone: screen(PHONE, Open::Dialog), |it| it.sent > 0, |it| it.controls > 0;

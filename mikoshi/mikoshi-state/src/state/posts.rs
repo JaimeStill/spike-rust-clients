@@ -6,7 +6,7 @@
 use mikoshi_domain::chat::answer::{Ending, Update};
 use mikoshi_domain::chat::thread::Thread;
 use mikoshi_domain::chat::{Decided, NewMessage, Queued, Session};
-use mikoshi_domain::id::{InteractionId, SessionId};
+use mikoshi_domain::id::{ContextId, InteractionId, SessionId};
 
 use super::State;
 use super::drafts::Returned;
@@ -61,8 +61,14 @@ impl State {
         } else if message.agent().is_some() {
             return Err(Refusal::NotThere);
         }
+        self.check_there(address.context())?;
         self.check_lane(address)?;
         self.check_seen((address, message.agent()), message)
+    }
+
+    fn check_there(&self, context: ContextId) -> Result<(), Refusal> {
+        let is_gone = self.is_cut_off() && context == self.selected;
+        (!is_gone).then_some(()).ok_or(Refusal::CutOff)
     }
 
     fn check_lane(&self, address: Address) -> Result<(), Refusal> {
@@ -166,6 +172,7 @@ impl State {
         decisions: &[Decided],
     ) -> Result<(), Refusal> {
         let chat = self.chat(session).ok_or(Refusal::NotThere)?;
+        self.check_there(chat.context)?;
         if self.is_busy_in(session) {
             return Err(Refusal::Sending);
         }

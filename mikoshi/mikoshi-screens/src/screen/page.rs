@@ -41,6 +41,8 @@ const NO_SESSIONS: &str = "No sessions yet: send a message to start one.";
 const READING_SESSIONS: &str = "Reading the sessions\u{2026}";
 /// What is said where nothing lives at the address, as the web client says it.
 const NOWHERE: &str = "Nothing in the app lives at this address.";
+/// What is said of a message that can't be sent any more, since its context is gone, after why.
+const KEPT: &str = "What you wrote stays, to copy.";
 /// What a tool is told the items are called, as the web client has it, and what is said while they are read, where there
 /// are none, and where they can't be read.
 const ITEMS: &str = "Documents";
@@ -738,6 +740,11 @@ impl<F: Feed> Screen<F> {
         }
         if let Some(trouble) = self.feed.state().returned() {
             return Some(trouble.of_message().to_string());
+        }
+        if self.feed.state().is_cut_off() {
+            let has_words = !self.feed.state().draft().is_empty();
+            let kept = has_words.then(|| format!(" {KEPT}")).unwrap_or_default();
+            return Some(format!("{}{kept}", Refusal::CutOff));
         }
         let chat = self.feed.state().shown_chat()?;
         if let Some(trouble) = chat.trouble() {

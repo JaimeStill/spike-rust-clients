@@ -263,8 +263,8 @@ impl State {
 
     /// Shows that nothing lives where the client is, once the service says that what the place names is gone: as
     /// when it opens where it was left, or a person goes back, and somebody has deleted that since, or deletes it while it
-    /// shows. It closes nothing that is open over it, and what is typed in the search stays there. A session that is gone isn't one: words that a person wrote there, or that may not have arrived,
-    /// stay with it, and it says why it can't be read, under the way to its context.
+    /// shows. It closes nothing that is open over it, and what is typed in the search stays there. A view that
+    /// [holds a person's words](Self::holds_words) stays with them instead, and says that they can't be sent from there.
     pub(super) fn find_nowhere(&mut self, is_context: bool) {
         if self.unasked().is_none() {
             self.query.clear();
@@ -378,8 +378,13 @@ impl State {
             .location()
             .context()
             .is_some_and(|it| it != ContextId::ROOT);
-        if is_gone && is_in_one && !matches!(self.view, View::Session(_)) {
-            self.find_nowhere(true);
+        if is_gone && is_in_one {
+            if self.holds_words() {
+                // What else it shows was read while the context was there.
+                self.view.read_again();
+            } else {
+                self.find_nowhere(true);
+            }
             return;
         }
         if let Load::Ready(path) = &self.path {

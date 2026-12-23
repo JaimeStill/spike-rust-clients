@@ -114,6 +114,8 @@ pub struct Service {
     /// How a search of it goes.
     went: Option<Went>,
     has_failed: Cell<bool>,
+    /// Whether the context that shows was deleted since.
+    is_gone: Cell<bool>,
     /// The contexts that were made since.
     made: RefCell<Vec<Context>>,
 }
@@ -128,13 +130,22 @@ impl Service {
             stock,
             talk,
             has_failed: Cell::new(false),
+            is_gone: Cell::new(false),
             made: RefCell::default(),
         }
     }
 
+    /// Deletes the context that shows, as another client would.
+    pub fn lose(&self) {
+        self.is_gone.set(true);
+    }
+
     /// What it answers, or `None` while it doesn't.
     pub fn answer(&self, request: &Request) -> Option<Answer> {
+        let gone = || session::refused(404, "there is no such context");
         match request {
+            Request::Path(_) if self.is_gone.get() => Some(Answer::Path(Err(gone()))),
+            Request::Sessions(..) if self.is_gone.get() => Some(Answer::Sessions(Err(gone()))),
             Request::Children(_, parent, page) => {
                 let after = match &page.at {
                     At::After(cursor) => cursor.parse().unwrap_or(0),

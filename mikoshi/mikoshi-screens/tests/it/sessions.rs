@@ -4,7 +4,7 @@
 
 use crate::support::{Bare, open};
 use mikoshi_domain::error::Error;
-use mikoshi_fixture::answers::{PDF, SHARE, occurrence};
+use mikoshi_fixture::answers::{PDF, SHARE, occurrence, problem};
 use mikoshi_fixture::chat::{Held, answered, asked, numbered, session, transcript, turn};
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
@@ -201,6 +201,47 @@ fn a_first_message_that_is_refused_comes_back_with_the_reason() {
     let heading = painted(&window, "Sessions").unwrap();
     assert!(title.bottom <= place.top && place.bottom <= heading.top);
     assert_eq!(window.app().focus(), Some(&message));
+}
+
+fn gone(request: &Request) -> Option<Answer> {
+    let (_, body) = problem(404, "gone", "");
+    let error = Error::Service(ServiceError::Refused(serde_json::from_str(&body).unwrap()));
+    match request {
+        Request::Path(_) => Some(Answer::Path(Err(error))),
+        Request::Sessions(..) => Some(Answer::Sessions(Err(error))),
+        _ => None,
+    }
+}
+
+/// Another client deletes the context while a person writes there. Their words stay, with why they can't be sent, and the
+/// focus is where it was.
+#[test]
+fn a_message_whose_context_is_gone_stays_and_says_why_it_cannot_be_sent() {
+    let mut window = list(two);
+    let message = Id::View(InView::Message);
+    go_to(&mut window, &message);
+    window.text("Who was there?");
+    window.frame();
+    let feed = window.app_mut().app.feed_mut();
+    feed.answer = gone;
+    feed.state.run(Command::Reload).unwrap();
+    feed.state.settle_with(gone);
+    window.frame();
+    window.rest();
+    assert_eq!(window.app().app.state().draft(), "Who was there?");
+    let why = told(&window, Region::Failure).unwrap();
+    let said = "This context is gone, so nothing can be sent here. What you wrote stays, to copy.";
+    assert_eq!(why, said);
+    assert!(painted(&window, said).is_some());
+    assert_eq!(window.app().focus(), Some(&message));
+    let send = window.app().page().find(&Id::View(InView::Send)).unwrap();
+    assert!(send.refused.unwrap().contains("is gone"));
+    window.press(Key::Enter, Modifiers::NONE);
+    window.frame();
+    let listens = window.app().app.state().listens().into_iter();
+    let mut posts = listens.filter(|it| matches!(it.source, Source::Message(..)));
+    assert!(posts.next().is_none());
+    assert_eq!(window.app().app.state().draft(), "Who was there?");
 }
 
 const LONG: &str =
