@@ -461,11 +461,17 @@ impl Service {
                     let is_the_same = is_in_the_same(&now, places);
                     let now = now.placements;
                     let read = if is_the_same {
-                        self.named_paths(names).await.map_err(Trouble::NotSent)?
+                        match self.named_paths(names).await {
+                            // The item was there just now, so a context that holds it is what is gone.
+                            Err(error) if error.is_gone() => None,
+                            read => Some(read.map_err(Trouble::NotSent)?),
+                        }
                     } else {
-                        Names::default()
+                        None
                     };
-                    if !is_the_same || !are_named_the_same(names, &read) {
+                    let is_as_shown = read.as_ref().is_some_and(|it| are_named_the_same(names, it));
+                    let read = read.unwrap_or_default();
+                    if !is_as_shown {
                         return Err(Trouble::PlacedAnew { now, names: read });
                     }
                 }

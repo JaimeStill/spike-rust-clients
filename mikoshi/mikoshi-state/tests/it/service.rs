@@ -170,3 +170,29 @@ fn a_delete_of_what_is_not_as_it_was_shown_is_not_sent() {
     let gone = runtime.block_on(service.change(&delete, Some(&shown(SHARE, "tour"))));
     assert_eq!(gone, Ok(Outcome::Deleted));
 }
+
+/// A context that holds the item can go between the read of the item and that of the context's name. The item is there.
+#[test]
+fn an_item_whose_context_goes_as_it_is_deleted_is_not_called_gone() {
+    let store = Store::usual();
+    let server = store.serve(|request, stream| {
+        let is_path = request.line.starts_with("GET /api/contexts/");
+        if is_path {
+            let (_, body) = problem(404, "context not found", "");
+            answer(stream, "404 Not Found", "application/problem+json", &body);
+        }
+        is_path
+    });
+    let (service, runtime) = (service(&server), runtime());
+    let places = match runtime.block_on(service.answer(Request::Item(pdf()))) {
+        Answer::Item(detail) => detail.unwrap().item.placements,
+        other => panic!("{other:?}"),
+    };
+    let expected = Expected::Placed {
+        names: vec![(places[0], vec!["share".to_owned()])],
+        places,
+    };
+    let left = runtime.block_on(service.change(&Change::DeleteItem(pdf()), Some(&expected)));
+    assert!(matches!(left, Err(Trouble::PlacedAnew { .. })), "{left:?}");
+    assert_eq!(lines(&server), [""; 0], "nothing was sent");
+}
