@@ -34,3 +34,8 @@ done | LC_ALL=C sort -z >"$files"
   find . -mindepth 1 -type d -empty -delete
 )
 rsync -rlpD --checksum --from0 --files-from="$files" ./ "$dest/"
+# The copy's settings for mise are the work's own, byte for byte, and trusted as they are. Untrusted, every tool that mise
+# stands before, python3 among them, refuses to run in the copy: a planted fault, and the code of a capture, never went in.
+if command -v mise >/dev/null; then
+  mise trust --quiet --all --cd "$dest"
+fi
