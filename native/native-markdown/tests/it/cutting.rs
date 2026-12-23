@@ -2,8 +2,8 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use native_markdown::{
-    At, Block, Citations, Content, Conversation, Form, Grain, Joint, Kind, Selection, Speaker,
-    Title, Tone,
+    At, Block, Citations, Content, Conversation, Form, Grain, Joint, Kind, Longest, Selection,
+    Speaker, Title, Tone,
 };
 use unicode_segmentation::UnicodeSegmentation as _;
 
@@ -386,6 +386,33 @@ fn ranges(conversation: &Conversation) {
     assert_eq!(conversation.pieces(at(blocks.len(), 0)), None);
 }
 
+/// Checks that each piece of a table says how many rows are above it, and has the same cells to be measured by, among
+/// which are all of the head's.
+fn tables(conversation: &Conversation) {
+    let mut before: Option<(usize, Option<Longest>)> = None;
+    for block in blocks(conversation) {
+        let Kind::Table {
+            rows,
+            above,
+            longest,
+            ..
+        } = &block.kind
+        else {
+            continue;
+        };
+        if block.piece.starts() {
+            assert_eq!(*above, 0);
+            if let Some(longest) = longest {
+                let head: Vec<_> = longest.iter().map(|cells| &cells[0]).collect();
+                assert_eq!(head, rows[0].iter().collect::<Vec<_>>());
+            }
+        } else {
+            assert_eq!(before, Some((*above, longest.clone())));
+        }
+        before = Some((above + rows.len(), longest.clone()));
+    }
+}
+
 #[test]
 fn a_block_s_pieces_are_known_as_the_title_above_them_comes_and_goes() {
     let text = format!("first\n\n{}\n\nlast\n\n{}", words(9000), words(9000));
@@ -494,6 +521,7 @@ fn holds(random: &mut Random) {
             check(&whole);
         }
         ranges(&whole);
+        tables(&whole);
         // Each cut within a line is between two letters.
         for pair in blocks(&whole).windows(2) {
             if pair[0].piece.after == Joint::Within {

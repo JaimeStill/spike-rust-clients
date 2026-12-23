@@ -56,14 +56,18 @@ fn is_the_same(form: Form, text: &str) {
 /// A text of several steps: most blocks are short, and some are longer than a step.
 fn long_text(random: &mut Random) -> String {
     let mut text = String::new();
+    let mut last = String::new();
     for part in 0..120 {
         text += &random_text(random);
         text += ["\n\n", "\n", "\n```\n\n", "\n\n# A heading\n\n"][random.below(4)];
         if random.below(4) == 0 {
-            text += &format!("[a link][label {part}] and\n\n[Label  {part}]: /to/{part}\n\n");
+            text += &format!("[a link][label {part}] and\n\n");
+            // Defined right there, or only at the end.
+            let to = [&mut text, &mut last].into_iter().nth(random.below(2));
+            *to.unwrap() += &format!("[Label  {part}]: /to/{part}\n\n");
         }
     }
-    text
+    text + "\n\n" + &last
 }
 
 #[test]
@@ -90,6 +94,11 @@ fn a_step_that_settles_nothing_is_taken_again_longer() {
         "x".repeat(600_000),
         format!("| a | b |\n|---|---|\n{rows}\nAfter.\n"),
         "- an item\n".repeat(60_000),
+        // A label that is defined steps after the link that uses it.
+        format!(
+            "[a link][label]\n\n{}[Label]: /to\n",
+            "Some words.\n\n".repeat(60_000)
+        ),
         format!("{}\n", "y".repeat(step - 1)),
         format!("{}\n\nnext\n", "y".repeat(step - 1)),
         format!("{}\n    code\n", "y".repeat(step - 1)),
