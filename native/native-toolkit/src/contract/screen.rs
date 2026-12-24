@@ -238,14 +238,15 @@ fn path_from(
     let shown = clip.cut(window);
     let mut next = next;
     for part in parts {
+        // As good as nothing of it shows, so it may be left out, and any other that shows as little would pass for it.
+        if part.shows(path, &shown) <= STRAY {
+            continue;
+        }
         let found = screen[next..].iter().position(|out| {
             matches!(&out.what, Ink::Path(area)
                 if is_same(&out.clip, clip) && part.is_painted(area, path, &shown))
         });
         let Some(found) = found else {
-            if part.shows(path, &shown) <= STRAY {
-                continue;
-            }
             let (color, place) = (part.color, path.bounds());
             return Err(format!("{color:?} of a path in {place:?} didn't come out"));
         };
@@ -496,4 +497,44 @@ pub(super) fn crossed(marks: &[Mark]) -> Option<(String, String)> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Area, Ink, Out, placed};
+    use crate::contract::Mark;
+    use crate::{Color, FillRule, Paint, Path, Point, Rect};
+
+    /// Two shapes scrolled away but for a sliver, and one of them left out, which a backend may do. What is drawn between
+    /// them is found still.
+    #[test]
+    fn a_sliver_that_is_left_out_is_not_taken_for_the_next_one() {
+        let ink = Color::new(0, 0, 0);
+        let clip = Rect::new(0.0, 0.0, 100.0, 100.0);
+        // A box that shows an eighth of a pixel high.
+        let corners = |left: f32| {
+            let (right, top, bottom) = (left + 6.0, -9.85, 0.15);
+            [(left, top), (right, top), (right, bottom), (left, bottom)]
+                .map(|(x, y)| Point::new(x, y))
+        };
+        let sliver = |left: f32| {
+            let [a, b, c, d] = corners(left);
+            let path = Path::new()
+                .move_to(a)
+                .line_to(b)
+                .line_to(c)
+                .line_to(d)
+                .close();
+            Mark::Path(path, Paint::fill(ink, FillRule::NonZero), clip)
+        };
+        let ground = Rect::new(20.0, 0.0, 40.0, 8.0);
+        let marks = [sliver(0.0), Mark::Fill(ground, ink), sliver(20.0)];
+        let [a, b, c, d] = corners(20.0);
+        let second = Area {
+            triangles: vec![([a, b, c], ink), ([a, c, d], ink)],
+        };
+        let out = |what| Out { clip, what };
+        let screen = [out(Ink::Fill(ground, ink)), out(Ink::Path(second))];
+        assert_eq!(placed(&marks, &screen, &clip).map(|it| it.len()), Ok(3));
+    }
 }
