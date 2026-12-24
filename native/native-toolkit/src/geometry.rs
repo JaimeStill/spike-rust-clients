@@ -1,6 +1,6 @@
 //! Places and colors, in logical units from the window's top left corner.
 
-use native_controls::aria::Bounds;
+use native_interface::aria::Bounds;
 
 /// A place.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

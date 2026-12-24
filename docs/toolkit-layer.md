@@ -42,12 +42,12 @@ hear (3, 4, 5, 6, and 8). They have one cause: egui knows a control only while i
 | Components | Button, transcript, tree, dialog, with our opinions | No |
 | **Toolkit** | Registry, focus, Tab order, accessibility tree, virtual list, frame budget, contract tests | No |
 | Backend | A small interface: measure and lay out text, paint, clip, edit text, deliver input, wake | Only inside one of two crates |
-| Controls (`native-controls`) | Keys, what a key means, a control as plain data, and what a tool reads in WAI-ARIA's names | No |
+| Controls (`native-interface`) | Keys, what a key means, a control as plain data, and what a tool reads in WAI-ARIA's names | No |
 | Core SDK and domain | Network, operations, commands, state | No |
 
 What an accessibility tool reads is said once, in WAI-ARIA's names: roles such as `button`, `checkbox`, `textbox`,
 `tree`, and `treeitem`, and states and properties such as `aria-level`, `aria-expanded`, and `aria-selected`, counted
-from 1 ([0008](decisions/0008-foundation-corrections.md), decision 5). `native-controls` holds them as plain data, so
+from 1 ([0008](decisions/0008-foundation-corrections.md), decision 5). `native-interface` holds them as plain data, so
 that the state could declare a page without the toolkit. In the toolkit the `adapter` module alone names AccessKit: it
 turns the toolkit's nodes into the accessibility tree update every backend hands to the system, and its contract reads
 one back as AccessKit's own adapters do. A backend hands that update on in AccessKit's names. It also

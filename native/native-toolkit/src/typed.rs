@@ -1,7 +1,7 @@
 //! What a person types, and which of it is for the field that has the focus.
 
 use crate::Event;
-use native_controls::{Key, Modifiers, Press};
+use native_interface::{Key, Modifiers, Press};
 
 /// How long a pause may be, in seconds, in the letters of one run of typing: longer than between the letters of a slow
 /// typist. A person who waits for longer has a shortcut's key back.
@@ -154,7 +154,7 @@ impl Typed {
     }
 }
 
-/// Whether an event is the Enter that begins a line where [nothing is sent](native_controls::Kind::Lines): alone, and not the one that an
+/// Whether an event is the Enter that begins a line where [nothing is sent](native_interface::Kind::Lines): alone, and not the one that an
 /// input method used.
 pub(crate) fn begins_line(event: &Event) -> bool {
     let is_it =

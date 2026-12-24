@@ -8,8 +8,8 @@ use crate::focus::Focus;
 use crate::places::{Part, Places};
 use crate::select::Select;
 use crate::{Backend, Control, Page, ROOT, Stop, node_id};
-use native_controls::Kind;
-use native_controls::aria::{Action, Bounds, Node, NodeId, Role};
+use native_interface::Kind;
+use native_interface::aria::{Action, Bounds, Node, NodeId, Role};
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 

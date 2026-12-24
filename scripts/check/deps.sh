@@ -3,7 +3,7 @@
 # crossing between layers, in each workspace's deny.toml. Then the refusals cargo-deny can't make alone:
 # - a normal dependency that crosses where only a test edge may: the app's bans again, without dev-dependencies and
 #   without the wrappers marked `# test edge:`;
-# - the toolkit depending on anything but accesskit, its consumer for the contract's reader, native-controls, and
+# - the toolkit depending on anything but accesskit, its consumer for the contract's reader, native-interface, and
 #   url with Unicode's letter kinds, by which it reads a web address;
 # - a crate depending on an app, which cargo-deny can't ban, since it refuses a banned crate with no parent;
 # - a platform crate reaching a crate of this repository outside native/, by a path a manifest writes;
@@ -37,7 +37,7 @@ for package in graph["packages"]:
                 print("deps:", package["name"], "depends on", path, "outside native/", file=sys.stderr)
                 failed = True
     if package["name"] == "native-toolkit":
-        allowed = {"accesskit", "accesskit_consumer", "icu_properties", "native-controls", "url"}
+        allowed = {"accesskit", "accesskit_consumer", "icu_properties", "native-interface", "url"}
         extra = sorted({d["name"] for d in package["dependencies"]} - allowed)
         if extra:
             print(f"deps: native-toolkit may depend on {sorted(allowed)} alone, not {extra}", file=sys.stderr)

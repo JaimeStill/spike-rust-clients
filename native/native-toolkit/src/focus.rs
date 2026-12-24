@@ -1,7 +1,7 @@
 //! The focus, as the DOM's is on the web: where it is, and where it goes as controls and layers come and go.
 
 use crate::{Event, Page, control};
-use native_controls::{Key, Press};
+use native_interface::{Key, Press};
 use std::hash::Hash;
 
 /// What a program asks of the toolkit.

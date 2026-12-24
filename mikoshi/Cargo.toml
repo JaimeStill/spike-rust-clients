@@ -21,7 +21,7 @@ native-egui = { path = "../native/native-egui" }
 native-fixture = { path = "../native/native-fixture" }
 native-markdown = { path = "../native/native-markdown" }
 native-own = { path = "../native/native-own" }
-native-controls = { path = "../native/native-controls" }
+native-interface = { path = "../native/native-interface" }
 native-core = { path = "../native/native-core" }
 native-http = { path = "../native/native-http" }
 native-lifecycle = { path = "../native/native-lifecycle" }

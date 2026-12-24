@@ -35,8 +35,8 @@ use crate::{
     Job, Laid, Line, Many, NoFiles, Page, Paint, Path, Picture, Point, Rect, Shape, Stop, Style,
     Ui, WebAddress, Wheel, focus_node, node_id,
 };
-use native_controls::aria::{Action, NodeId};
-use native_controls::{Key, Kind, Modifiers, Place, Press, route};
+use native_interface::aria::{Action, NodeId};
+use native_interface::{Key, Kind, Modifiers, Place, Press, route};
 use std::collections::HashSet;
 use std::fmt::Debug;
 use std::hash::Hash;

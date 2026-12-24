@@ -4,8 +4,8 @@
 use super::{Driver, Heard, LINES, Open, Seen, controls, focus, is_shown_by, settle, start};
 use crate::places::Part;
 use crate::{App, List, Point, ROOT, Stop, Wheel, node_id};
-use native_controls::aria::{Action, Node, NodeId, Role};
-use native_controls::{Key, Kind, Modifiers};
+use native_interface::aria::{Action, Node, NodeId, Role};
+use native_interface::{Key, Kind, Modifiers};
 use std::collections::HashSet;
 use std::fmt::Debug;
 

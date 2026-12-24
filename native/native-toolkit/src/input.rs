@@ -1,8 +1,8 @@
 //! What a person did, as the toolkit is told it: one frame's input, and the events in it.
 
 use crate::{Files, Point};
-use native_controls::Press;
-use native_controls::aria::{Action, NodeId};
+use native_interface::Press;
+use native_interface::aria::{Action, NodeId};
 use std::any::Any;
 use std::fmt;
 use std::sync::Arc;

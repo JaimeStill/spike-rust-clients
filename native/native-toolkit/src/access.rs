@@ -7,7 +7,7 @@
 
 use crate::list::Row;
 use crate::{Lines, List, Many, Ui, node_id};
-use native_controls::aria::{Bounds, Node, NodeId, Role};
+use native_interface::aria::{Bounds, Node, NodeId, Role};
 use std::collections::{BTreeSet, HashMap};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;

@@ -3,7 +3,7 @@
 use crate::control::{Entry, is_own};
 use crate::rooms::Rooms;
 use crate::{Page, Point};
-use native_controls::{Key, Kind, Modifiers, Press};
+use native_interface::{Key, Kind, Modifiers, Press};
 use std::hash::Hash;
 
 /// What a window's lists are to each other as they scroll, each by its name.

@@ -1,8 +1,8 @@
 //! The controls there are, declared once: the order of Tab, what a key or a click sends, and what an
 //! accessibility tool reads all come from here, and none of it from what is drawn.
 
-use native_controls::aria::NodeId;
-use native_controls::{Control, Key, Kind, Place, Press, Shortcut, Stop, route};
+use native_interface::aria::NodeId;
+use native_interface::{Control, Key, Kind, Place, Press, Shortcut, Stop, route};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 

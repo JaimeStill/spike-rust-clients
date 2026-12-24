@@ -14,4 +14,4 @@ pub mod resend;
 pub mod streams;
 pub mod turns;
 
-pub use native_controls as controls;
+pub use native_interface as controls;

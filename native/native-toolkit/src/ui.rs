@@ -14,8 +14,8 @@ use crate::{
     Backend, Budget, Control, Doing, Drag, Event, Field, Input, Job, Laid, Point, Rect, Style,
     Wheel, node_id,
 };
-use native_controls::aria::{Node, NodeId, Role};
-use native_controls::{Key, Kind};
+use native_interface::aria::{Node, NodeId, Role};
+use native_interface::{Key, Kind};
 use std::hash::Hash;
 use std::rc::Rc;
 

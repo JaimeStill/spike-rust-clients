@@ -9,8 +9,8 @@ use crate::scroll::turn_of;
 use crate::select;
 use crate::typed::{At, begins_line};
 use crate::{Control, Event, Page, Point};
-use native_controls::aria::{Action, NodeId};
-use native_controls::{Key, Kind, Modifiers, Press, opens};
+use native_interface::aria::{Action, NodeId};
+use native_interface::{Key, Kind, Modifiers, Press, opens};
 use std::hash::Hash;
 
 /// What came of the events so far.

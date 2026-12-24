@@ -2,7 +2,7 @@
 
 use crate::adapter::Update;
 use crate::{Color, Drag, Event, Job, Laid, Paint, Path, Picture, Point, Rect, Style, WebAddress};
-use native_controls::aria::{Node, NodeId};
+use native_interface::aria::{Node, NodeId};
 use std::rc::Rc;
 use std::time::Duration;
 

@@ -7,7 +7,7 @@
 use super::{Driver, Look, Mark, Open, PATIENCE, Seen, Watched, focus, is_shown_by};
 use crate::places::Part;
 use crate::{App, Page, Rect};
-use native_controls::Kind;
+use native_interface::Kind;
 use std::collections::BTreeMap;
 use std::fmt::Debug;
 

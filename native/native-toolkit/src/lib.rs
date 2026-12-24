@@ -61,7 +61,7 @@ mod typed;
 mod typing;
 mod ui;
 
-pub use native_controls as controls;
+pub use native_interface as controls;
 
 pub use access::Groups;
 pub use adapter::ROOT;
@@ -75,7 +75,7 @@ pub use geometry::{Color, Point, Rect};
 pub use hint::Hint;
 pub use input::{Drag, Event, Input, Own, Wheel};
 pub use list::{Lines, List, Look, Painter, Row, Spot};
-pub use native_controls::{Branch, Control, Stop};
+pub use native_interface::{Branch, Control, Stop};
 pub use path::{FillRule, Outline, Paint, Path, Segment, Stroke};
 pub use picking::{Ask, AskId, Picking};
 pub use picture::{Level, Picture};

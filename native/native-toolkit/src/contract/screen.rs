@@ -4,7 +4,7 @@ use super::cover::{self, STRAY};
 use super::{Mark, Painted, Seen, Watched, behind, contrast, over};
 use crate::places::Part;
 use crate::{App, Color, Family, Generic, Path, Point, Rect, Style};
-use native_controls::Kind;
+use native_interface::Kind;
 use std::collections::HashMap;
 use std::fmt::Debug;
 
