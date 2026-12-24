@@ -144,12 +144,10 @@ impl State {
         let Some(chat) = self.shown_chat() else {
             return controls;
         };
-        if let Some((_, lane)) = shown(chat, view) {
+        if shown(chat, view).is_some() {
             controls.extend([InView::Citations, InView::Answers, InView::Keep]);
-            // Each answer is saved from the dialog of answers, and each citation is a link in the text and in the
-            // dialog of citations.
-            let turns = lane.turns().iter().flatten();
-            controls.extend(turns.map(|turn| InView::Saved(turn.seq)));
+            // Each answer is saved from the dialog of answers, which leads to what it was saved as, and each citation is a
+            // link in the text and in the dialog of citations.
             controls.push(InView::Analysis);
             for ask in chat.asks(view.agent) {
                 controls.extend([
@@ -202,12 +200,6 @@ impl State {
             }
             InView::Citations if lane.is_some_and(|it| !it.citations().is_empty()) => {
                 self.button("Citations", Command::Begin(Task::Citations))
-            }
-            InView::Saved(seq) if view.agent.is_none() => {
-                let item = self.saved_answer(*seq)?.item;
-                let context = chat.context();
-                let to = Location::Item { context, item };
-                self.link(format!("The analysis of answer {seq}"), to)
             }
             InView::Analysis => {
                 let worker = thread.worker(view.agent?)?.subagent();

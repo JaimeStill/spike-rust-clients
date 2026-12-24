@@ -237,8 +237,6 @@ pub enum InView {
     Agent,
     /// The link to the analysis that the sub-agent which shows saved last.
     Analysis,
-    /// The link to the item that a turn was saved as here.
-    Saved(u32),
     /// Whether the session is kept.
     Keep,
     /// Whether a call that waits may run.
