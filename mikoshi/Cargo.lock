@@ -2115,6 +2115,7 @@ dependencies = [
  "native-core",
  "native-egui",
  "native-http",
+ "native-lifecycle",
  "native-toolkit",
  "signal-hook",
 ]
@@ -2360,6 +2361,10 @@ dependencies = [
  "serde_json",
  "tokio",
 ]
+
+[[package]]
+name = "native-lifecycle"
+version = "0.1.0"
 
 [[package]]
 name = "native-markdown"

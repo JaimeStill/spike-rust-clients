@@ -192,6 +192,18 @@ deny = [
     "mikoshi-app",
     "mikoshi-preview",
   ] },
+  # native-lifecycle: layer 2.
+  { crate = "native-lifecycle", wrappers = [
+    "native-egui",
+    "native-own",
+    "native-components",
+    "mikoshi-domain",
+    "mikoshi-fixture",
+    "mikoshi-state",
+    "mikoshi-screens",
+    "mikoshi-app",
+    "mikoshi-preview",
+  ] },
   # native-catalog: layer 2.
   { crate = "native-catalog", wrappers = [
     "native-egui",
