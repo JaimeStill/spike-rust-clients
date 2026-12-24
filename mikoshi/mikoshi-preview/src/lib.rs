@@ -8,8 +8,8 @@
 //! `reading`, `unread-rest` and `too-long`) and a search's (`results`, `most`, `prompt`, `none`, `searching`,
 //! `refused-search`, `filters` and `refused-filters`), or `cut-off`, a message whose context is gone, or `kept`, a
 //! new context whose place is, or calls that wait for a decision (`asking`, `chosen`, `doubted`, `asking-side`,
-//! `strange` and `huge`), or the answers to save (`answers`, `saving-answer`, `saved-answers`, `refused-answer` and
-//! `lost-answer`), or an analysis by where it came from (`analysis`, `extraction`, `bound`, `gone-origin` and
+//! `strange` and `huge`), or the answers to save (`answers`, `saving-answer`, `saved-answers`, `six-saved`,
+//! `refused-answer` and `lost-answer`), or an analysis by where it came from (`analysis`, `extraction`, `bound`, `gone-origin` and
 //! `unread-origin`), or the upload dialog (`upload`, `dropped`, `uploads`, `stuck-files`
 //! and `most-files`), `LOOK_THEME` the scheme, `PREVIEW_PALETTE` the palette set, `PREVIEW_TEXT` the text
 //! size, `PREVIEW_THEMES` the folder of a person's sets, `PREVIEW_ROWS` how many contexts there are, and
@@ -180,6 +180,7 @@ fn options() -> Result<Options, String> {
         "saved-answers" => {
             (options.open, options.talk) = (Open::Answers(Keeping::Saved), Talk::Long)
         }
+        "six-saved" => (options.open, options.talk) = (Open::Answers(Keeping::Six), Talk::Many(6)),
         "refused-answer" => {
             (options.open, options.talk) = (Open::Answers(Keeping::Refused), Talk::Long)
         }

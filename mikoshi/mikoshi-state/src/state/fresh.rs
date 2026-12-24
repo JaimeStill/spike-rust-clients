@@ -279,7 +279,9 @@ impl State {
                 let branches: BTreeSet<_> = parent.iter().copied().chain(was_in).collect();
                 let mut topics = self.branches(branches);
                 topics.extend(self.is_on_path(*context).then_some(Topic::Path));
-                topics.extend(view(is_list && *how != Put::Made || self.origin_names(*context)));
+                topics.extend(view(
+                    is_list && *how != Put::Made || self.origin_names(*context),
+                ));
                 let loses = self.removal().is_some_and(|it| it.names(*context));
                 topics.extend(loses.then_some(Topic::Losers));
                 let shows = self.rules_show(*context, *how);
@@ -304,8 +306,7 @@ impl State {
                 topics
             }
             Happening::Placed { item, .. } | Happening::ItemDeleted(item) => {
-                let shows =
-                    matches!(&self.view, View::Item(view) if view.id == *item || view.names_item(*item));
+                let shows = matches!(&self.view, View::Item(view) if view.id == *item || view.names_item(*item));
                 view(is_list || shows).into_iter().collect()
             }
             Happening::Ingest(sha256) => view(self.shows_content(*sha256)).into_iter().collect(),

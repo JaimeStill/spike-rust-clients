@@ -173,7 +173,11 @@ fn a_saved_answer_adds_nothing_to_the_session_and_is_told_once() {
     world.settle(&mut state);
     assert_eq!(state.controls(), before);
     assert_eq!(notices(&state), [told_as(2, "answer-2.md")]);
-    let all: Vec<_> = state.notices().iter().map(|(_, it)| it.to.clone()).collect();
+    let all: Vec<_> = state
+        .notices()
+        .iter()
+        .map(|(_, it)| it.to.clone())
+        .collect();
     let [Location::Item { item, .. }] = all[..] else {
         panic!("{all:?}");
     };

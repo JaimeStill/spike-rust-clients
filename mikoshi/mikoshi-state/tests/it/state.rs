@@ -296,7 +296,11 @@ fn an_open_origin_follows_what_becomes_of_what_it_names() {
     assert_eq!(labels(&state), ["tour", &own]);
     let events = the_events(&state);
 
-    world.store.contexts.rename(&target.to_string(), "voyage").unwrap();
+    world
+        .store
+        .contexts
+        .rename(&target.to_string(), "voyage")
+        .unwrap();
     let put = Happening::ContextPut {
         context: target,
         parent: Some(ContextId::ROOT),
@@ -311,7 +315,10 @@ fn an_open_origin_follows_what_becomes_of_what_it_names() {
     state.hear(&events, happened(Happening::ContextDeleted(target)));
     world.settle(&mut state);
     let deleted = |id: &str| format!("{id} (deleted)");
-    assert_eq!(labels(&state), [deleted(&target.to_string()), deleted(&own)]);
+    assert_eq!(
+        labels(&state),
+        [deleted(&target.to_string()), deleted(&own)]
+    );
 
     // Nothing is read for what it doesn't name.
     state.hear(&events, happened(Happening::ContextDeleted(context(TAPES))));

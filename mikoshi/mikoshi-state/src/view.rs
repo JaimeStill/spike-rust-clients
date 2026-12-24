@@ -618,7 +618,8 @@ impl View {
                         _ => {}
                     }
                 }
-                let is_named = !view.names.is_reading() || (contexts.is_empty() && items.is_empty());
+                let is_named =
+                    !view.names.is_reading() || (contexts.is_empty() && items.is_empty());
                 (!is_named).then_some(Request::Names(view.id, contexts, items))
             }
             Self::Search(view) => {

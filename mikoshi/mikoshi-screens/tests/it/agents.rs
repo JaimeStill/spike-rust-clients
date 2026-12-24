@@ -552,8 +552,10 @@ fn no_part_of_a_session_is_drawn_over_another() {
     let analysis = Id::View(InView::Analysis);
     for text in [TextSize::default(), TextSize::Largest] {
         for agent in [None, Some(numbered(5))] {
-            for (width, heights) in [(1280.0, [720.0, 500.0, 320.0]), (390.0, [720.0, 500.0, 420.0])]
-            {
+            for (width, heights) in [
+                (1280.0, [720.0, 500.0, 320.0]),
+                (390.0, [720.0, 500.0, 420.0]),
+            ] {
                 let mut window = sized(side(agent.as_deref()), width, text);
                 for height in heights {
                     window.resize((width, height));
