@@ -196,6 +196,7 @@ pub fn run(entry: Entry) -> Outcome {
         });
     };
     let launch = Launch {
+        program: mikoshi_screens::screen::TITLE.to_owned(),
         folder: entry.folders.state.clone(),
         token: entry.token.clone(),
     };

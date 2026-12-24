@@ -50,6 +50,7 @@ const AGAIN: Duration = Duration::from_millis(25);
 
 /// The claim on being the one copy, and what it does when another launch hands over.
 pub struct Instance {
+    program: String,
     folder: PathBuf,
     token: Option<String>,
     raise: Arc<dyn Fn(Option<String>) -> bool + Send + Sync>,
@@ -61,6 +62,8 @@ pub struct Instance {
 /// A launch, as its entrypoint has it.
 #[derive(Clone, Debug, Default)]
 pub struct Launch {
+    /// What a person knows the program by, such as `Mikoshi`, for what they are told.
+    pub program: String,
     /// The folder the claim is kept in: the person's state folder.
     pub folder: PathBuf,
     /// The token the launcher gave this launch to take the focus with, if any (`XDG_ACTIVATION_TOKEN`).
@@ -86,6 +89,7 @@ impl Instance {
         told: Late<Vec<String>>,
     ) -> Self {
         Self {
+            program: launch.program,
             folder: launch.folder,
             token: launch.token,
             raise: Arc::new(raise),
@@ -111,7 +115,8 @@ impl Instance {
 
     fn unclaimed(&self, error: &dyn std::fmt::Display) -> Result<(), Failure> {
         self.told.put(vec![format!(
-            "Mikoshi couldn't make sure it runs only once ({error}), so another copy opened now could overwrite your settings."
+            "{} couldn't make sure it runs only once ({error}), so another copy opened now could overwrite your settings.",
+            self.program
         )]);
         Ok(())
     }
@@ -136,7 +141,8 @@ impl Start for Instance {
                     }
                     if Instant::now() >= deadline {
                         return Err(Failure::Failed(format!(
-                            "Mikoshi is already running, and didn't come to the front within {} s; close it, or end it if it no longer answers",
+                            "{} is already running, and didn't come to the front within {} s; close it, or end it if it no longer answers",
+                            self.program,
                             self.patience.as_secs()
                         )));
                     }
@@ -150,7 +156,8 @@ impl Start for Instance {
             Ok(listening) => listening,
             Err(error) => {
                 told.push(format!(
-                    "Opening Mikoshi again won't bring this window to the front ({error})."
+                    "Opening {} again won't bring this window to the front ({error}).",
+                    self.program
                 ));
                 None
             }
@@ -237,7 +244,7 @@ mod local {
         let is_over = Arc::new(AtomicBool::new(false));
         let over = Arc::clone(&is_over);
         let thread = std::thread::Builder::new()
-            .name("mikoshi-instance".to_owned())
+            .name("native-instance".to_owned())
             .spawn(move || serve(&listener, &over, raise.as_ref()))?;
         Ok(Some((is_over, thread)))
     }

@@ -45,6 +45,7 @@ fn launch(
 ) -> (Instance, Late<Vec<String>>) {
     let told = told();
     let launch = Launch {
+        program: "Ledger".to_owned(),
         folder: folder.to_path_buf(),
         token: token.map(str::to_owned),
     };
@@ -142,7 +143,7 @@ fn a_copy_that_never_answers_is_told_of_and_is_not_a_handover() {
         panic!("a silent copy took the launch");
     };
     assert!(
-        said.contains("already running, and didn't come to the front"),
+        said.contains("Ledger is already running, and didn't come to the front"),
         "{said}"
     );
     // Once its window is open, it answers.
@@ -180,7 +181,7 @@ fn a_claim_that_cannot_be_made_runs_without_it_and_tells_the_person() {
     assert_eq!(copy.start(), Ok(()));
     let told = told.take_if_there().unwrap();
     assert!(
-        told[0].contains("couldn't make sure it runs only once"),
+        told[0].contains("Ledger couldn't make sure it runs only once"),
         "{told:?}"
     );
     assert_eq!(copy.shutdown(), Ok(()));
