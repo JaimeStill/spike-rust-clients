@@ -514,6 +514,13 @@ fn each_control_comes_into_view_by_tab_on_the_smallest_window() {
                 is_whole,
                 "{width} by {height}: {id:?} {seen:?} of {whole:?}"
             );
+            if id == Id::View(InView::Always(ask(31))) && (width, height) == (390.0, 720.0) {
+                let (_, adds) = painted(&window, "Adds the rule").unwrap();
+                assert!(
+                    adds.bottom <= view(&window).bottom,
+                    "what it adds: {adds:?}"
+                );
+            }
         }
     }
 }

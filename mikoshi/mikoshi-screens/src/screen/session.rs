@@ -581,7 +581,17 @@ impl<F: Feed> Screen<F> {
         let (top, bottom) = self.here.transcript.span();
         let over = bottom - top;
         let reach = theme.focus_reach;
-        let focus = ui.focus().and_then(|id| decisions.place(id));
+        let focus = ui.focus().and_then(|id| {
+            let mut place = decisions.place(id)?;
+            // What an approval for always adds is said beneath its box, and is read before that is pressed.
+            if let Id::View(InView::Always(ask)) = id {
+                let card = Id::Region(Region::Ask(*ask));
+                let mut regions = decisions.regions.iter();
+                let card = regions.find(|(id, _)| *id == card)?;
+                place.bottom = card.1.bottom;
+            }
+            Some(place)
+        });
         let focus = focus.map(|it| (over + it.top - reach, over + it.bottom + reach));
         let came = is_due.then_some((over, over + under.min(view.height() / 2.0)));
         let transcript = &mut self.here.transcript;
