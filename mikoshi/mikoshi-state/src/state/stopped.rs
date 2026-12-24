@@ -30,7 +30,7 @@ impl Stopped {
             [(id, notice)] => (NoticeKey::Upload(*id), notice.clone()),
             [(_, first), ..] => {
                 let text = format!(
-                    "{} uploads stopped before they were done. Upload says why, and tries again.",
+                    "{} uploads stopped before they were done. Upload says why.",
                     self.held.len()
                 );
                 let to = first.to.clone();

@@ -1619,7 +1619,7 @@ fn an_upload_that_failed_stands_first_and_a_notice_says_it_of_all_in_the_end() {
     // back to them.
     run(&mut state, [Command::Close]);
     let stopped = |count: usize| {
-        let text = "uploads stopped before they were done. Upload says why, and tries again.";
+        let text = "uploads stopped before they were done. Upload says why.";
         vec![(NoticeKey::Uploads, format!("{count} {text}"))]
     };
     assert_eq!(said(&state), stopped(101));

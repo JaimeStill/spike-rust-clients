@@ -571,6 +571,20 @@ fn why_no_files_came_is_said_unless_the_person_wanted_none() {
     assert!(window.app().marks().len() < marks);
 }
 
+/// In a small window too, where the button is and what is under it isn't.
+#[test]
+fn why_no_files_came_is_brought_into_view() {
+    let largest = *TextSize::ALL.last().unwrap();
+    let mut window = opened(PSYOPS, (390.0, 500.0), largest, false);
+    press(&mut window, Key::Char('u'));
+    enter(&mut window, InDialog::Choose);
+    let why = "Install one".to_owned();
+    window.answer(0, Err(NoFiles::NoPicker(why)));
+    rest(&mut window);
+    let own = place(&window, &Id::Region(Region::NoFiles));
+    assert!(own.is_some_and(|it| it.height() > 60.0), "{own:?}");
+}
+
 /// Files that aren't taken say why where a person looks: what is open over the page, or that the client only reads.
 #[test]
 fn a_drop_that_nothing_takes_says_why() {

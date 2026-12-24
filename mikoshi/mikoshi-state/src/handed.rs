@@ -228,6 +228,7 @@ impl Listed {
         let count = self.add(files);
         let first = self.files.len() - count;
         let came = Came {
+            is_nothing: false,
             is_refused,
             first: self.files.get(first).map(ListedFile::id),
         };
@@ -270,8 +271,10 @@ impl Listed {
 }
 
 /// What has just come to a list, for the UI to bring into view.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Came {
+    /// Whether nothing came, and the dialog says why.
+    pub is_nothing: bool,
     /// Whether something of it isn't taken.
     pub is_refused: bool,
     /// The first file that is new to the list, if one is.

@@ -14,7 +14,7 @@ use crate::adding::{Adding, FileRows};
 use crate::command::{NoticeKey, Pick, Refusal};
 use crate::dialog::{Dialog, Subject};
 use crate::focus::{Focus, InDialog, path_label};
-use crate::handed::{Handed, Listed, ListedId};
+use crate::handed::{Came, Handed, Listed, ListedId};
 use crate::kit::notices::Notice;
 use crate::location::Location;
 use crate::picker::Picker;
@@ -250,7 +250,14 @@ impl State {
         // A dialog that opens for them asked for none.
         let into = was_picked.then(|| self.end_ask()).flatten();
         if let Some(adding) = self.adding_mut() {
+            let is_nothing = no_files.is_some();
             adding.came(no_files);
+            if is_nothing {
+                self.outbox.push(super::Event::FilesCame(Came {
+                    is_nothing,
+                    ..Came::default()
+                }));
+            }
         }
         if files.is_empty() && refused.is_empty() {
             return;
