@@ -30,6 +30,8 @@ const ROWS: f32 = 0.382;
 const RING: f32 = 0.35;
 /// How much room what is chosen needs beside the button that goes ahead, in em. Where there is less it stands over it.
 const CHOSEN: f32 = 16.0;
+/// How much of the body shows at least, in em, before what is said by the button goes to the body's end.
+const ROOM: f32 = 6.0;
 /// What Escape is called on a keyboard, beside Close.
 const ESCAPE: &str = "Esc";
 
@@ -75,6 +77,17 @@ pub(super) struct Beside {
 }
 
 impl Beside {
+    /// Keeps the lines from its top that `fits` says there is room for, and hands back the rest.
+    fn keep(&mut self, fits: impl Fn(&Self) -> bool) -> Vec<(Option<Region>, Rc<Laid>)> {
+        let mut over = Vec::new();
+        while !fits(self)
+            && let Some(last) = self.lines.pop()
+        {
+            over.insert(0, last);
+        }
+        over
+    }
+
     fn height(&self) -> f32 {
         let high: f32 = self.lines.iter().map(|(_, it)| it.height).sum();
         high + self.gap * self.lines.len().saturating_sub(1) as f32
@@ -106,10 +119,18 @@ impl Inside {
 
     /// Adds words under what is there, this far below it.
     pub(super) fn say(&mut self, region: Region, words: Rc<Laid>, gap: f32) {
+        self.end_with(Some(region), words, gap);
+    }
+
+    /// The same, of words that a control may say already.
+    fn end_with(&mut self, region: Option<Region>, words: Rc<Laid>, gap: f32) {
         let top = self.next(gap);
         let place = Rect::sized(Point::new(0.0, top), words.width.ceil(), words.height);
-        self.height = place.bottom;
-        self.parts.push((place, Part::Words(region, words)));
+        let part = match region {
+            Some(region) => Part::Words(region, words),
+            None => Part::Said(words),
+        };
+        self.add(place, part);
     }
 }
 
@@ -172,7 +193,7 @@ impl<F: Feed> Screen<F> {
         let has_beside = beside >= theme.em(CHOSEN);
         let across = if has_beside { beside } else { inner };
         let is_steady = self.has_rules();
-        let said = if is_steady {
+        let mut said = if is_steady {
             self.foot_drawn(ui, across)
         } else {
             let chosen = self.chosen_beside(ui, across).into_iter();
@@ -181,15 +202,23 @@ impl<F: Feed> Screen<F> {
                 ..Beside::default()
             }
         };
-        let words = said.height().max(said.least);
-        let foot = match (has_confirm, has_beside || words == 0.0) {
-            (false, _) => 0.0,
-            (true, true) => button.1.max(words) + theme.space.m,
-            (true, false) => button.1 + theme.space.xs2 + words + theme.space.m,
+        let foot_of = |said: &Beside| {
+            let words = said.height().max(said.least);
+            match (has_confirm, has_beside || words == 0.0) {
+                (false, _) => 0.0,
+                (true, true) => button.1.max(words) + theme.space.m,
+                (true, false) => button.1 + theme.space.xs2 + words + theme.space.m,
+            }
         };
-        let around = 2.0 * (edge - reach) + head + theme.space.m + foot;
+        let around_with = |foot: f32| 2.0 * (edge - reach) + head + theme.space.m + foot;
+        // Where the window is small and there is much to say, the button stays in it, and the body keeps some room.
+        let whole = window.height() - theme.em(2.0) - 6.0 - 2.0 * reach;
+        let has_room = |said: &Beside| whole - around_with(foot_of(said)) >= theme.em(ROOM);
+        let rest = said.keep(|said| !is_steady || has_room(said));
+        let foot = foot_of(&said);
+        let around = around_with(foot);
         // As a browser caps a modal dialog: by the window less 2em and 6 pixels.
-        let room = (window.height() - theme.em(2.0) - 6.0 - around - 2.0 * reach).max(40.0);
+        let room = (whole - around).max(40.0);
         // Once files were listed for upload the sheet ends where it did, whatever it holds since: a second press on the
         // button that sent them comes late, and lands on what stands in its place by then.
         let state = self.feed.state();
@@ -205,7 +234,10 @@ impl<F: Feed> Screen<F> {
         } else {
             room
         };
-        let inside = self.inside(ui, (inner, room - 2.0 * reach));
+        let mut inside = self.inside(ui, (inner, room - 2.0 * reach));
+        for (region, words) in rest {
+            inside.end_with(region, words, theme.space.xs);
+        }
         let height = inside.height + 2.0 * reach;
         let shown = if is_steady { room } else { height.min(room) };
         let high = 2.0 * edge + head + theme.space.m + foot + shown - 2.0 * reach;

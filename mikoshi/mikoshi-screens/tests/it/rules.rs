@@ -19,6 +19,7 @@ use mikoshi_state::request::{Answer, Covered, Outcome, Request, Trouble};
 use mikoshi_state::rules::Ruled;
 use mikoshi_state::settings::{Setting, Settings, TextSize};
 use mikoshi_state::state::{Event, Start, State};
+use mikoshi_state::tree::TreeId;
 use native_components::tokens::Scheme;
 use native_own::Window;
 use native_toolkit::contract::{Driver, Mark, Watched};
@@ -738,5 +739,59 @@ fn the_button_pressed_too_early_goes_to_the_first_choice_that_is_missing() {
             assert!(matches!(row, Id::Dialog(InDialog::Row(_))), "{row:?}");
             assert_eq!(kept(&mut window).len(), 3, "nothing is added");
         }
+    }
+}
+
+/// However much there is to say of a rule with a long name that was refused, the button stays in the window and the form can
+/// be reached: what has no room by the button ends the body.
+#[test]
+fn the_button_stays_in_the_window_however_much_is_said_by_it() {
+    let largest = *TextSize::ALL.last().unwrap();
+    for (size, text) in [
+        ((390.0, 720.0), largest),
+        ((390.0, 500.0), TextSize::default()),
+        ((1280.0, 400.0), largest),
+    ] {
+        let mut window = opened(some(), size, text, false);
+        window.app_mut().app.ask(Command::Begin(Task::EditRules));
+        let on = id(LONG);
+        for command in [
+            Command::EditRule(RuleEdit::Tool("start_subagent".to_owned())),
+            Command::EditRule(RuleEdit::Effect(Effect::Allow)),
+            Command::Expand(TreeId::Target, id(SHARE)),
+            Command::Expand(TreeId::Target, id(PSYOPS)),
+            Command::EditRule(RuleEdit::Target(on)),
+        ] {
+            window.app_mut().app.ask(command);
+            rest(&mut window);
+        }
+        let why = "invalid chat request: rule (tool \"start_subagent\"): unknown tool";
+        service(&mut window).refuses = Some((400, why.to_owned()));
+        let button = place(&window, &CONFIRM).unwrap();
+        window.click(button.center());
+        rest(&mut window);
+        assert!(
+            words(&window, Region::Trouble)
+                .unwrap()
+                .contains("unknown tool")
+        );
+        assert!(words(&window, Region::Chosen).unwrap().contains(LONG_NAME));
+        assert_eq!(place(&window, &CONFIRM), Some(button), "{size:?}: it stays");
+        assert!(
+            button.bottom <= size.1 && button.top >= 0.0,
+            "{size:?}: {button:?}"
+        );
+        let body = place(&window, &Id::Region(Region::Body)).unwrap();
+        assert!(body.height() > 60.0, "{size:?}: {body:?}");
+        assert!(body.bottom <= button.top, "{size:?}: {body:?}");
+        // All of it can be read, by the button or at the body's end.
+        window.point(body.center());
+        window.wheel(Wheel {
+            points: -9000.0,
+            ..Wheel::default()
+        });
+        rest(&mut window);
+        let said = place(&window, &Id::Region(Region::Chosen)).unwrap();
+        assert!(said.bottom <= button.bottom, "{size:?}: {said:?}");
     }
 }
