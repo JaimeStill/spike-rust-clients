@@ -207,7 +207,7 @@ pub struct Toolkit<I> {
     pub(crate) drags: Vec<(I, Drag)>,
     /// When and where the pointer last went down, and how often in a row.
     last: Option<(f64, Point, u32)>,
-    /// What the first of those was on, by its name then.
+    /// What that was on, by its name then.
     named: Option<(I, String)>,
     /// The letter of the key that is down, where that was a command.
     spent: Option<char>,
@@ -909,10 +909,11 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         let control = page.find(&id);
         let was = self.named.take().filter(|(it, _)| count > 1 && *it == id);
         if let (Some((_, was)), Some(control)) = (&was, &control) {
-            // It started that a moment ago. Every other click is for what is under it then.
+            // The press before this one started that. Every other click is for what is under it then, the next one too: who
+            // presses on has seen it.
             is_click &= !control.is_stop || *was == control.name;
         }
-        self.named = was.or(control.map(|control| (id.clone(), control.name)));
+        self.named = control.map(|control| (id.clone(), control.name));
         self.held = drags.map(|it| Held {
             id: it.id.clone(),
             from: at,

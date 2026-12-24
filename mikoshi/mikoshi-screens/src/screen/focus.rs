@@ -10,7 +10,8 @@ use native_toolkit::Page;
 
 /// Where the focus goes from a control once it is gone or covered, in order. A row goes to its tree's current
 /// one, and from the pane that is closed to the button that closed it; what acts on a call or an answer to the message
-/// being written, which comes next; what reads all of a text to the text; a notice to the list, else to the bell; and everything else to the heading of the
+/// being written, which comes next; what reads all of a text to the text; what is
+/// done with a message that wasn't sent to that message, else to all of them; a notice to the list, else to the bell; and everything else to the heading of the
 /// dialog or the view it was in.
 fn fallbacks(id: &Id) -> Vec<Id> {
     let mut hints = match id {
@@ -27,6 +28,11 @@ fn fallbacks(id: &Id) -> Vec<Id> {
             | InView::Note(_)
             | InView::Decide,
         ) => vec![Id::View(InView::Message)],
+        // A second press on the same key is to do nothing: not on what is done with the message beside this one, nor on
+        // the one that is being written.
+        Id::View(InView::Unsent(id, _)) => {
+            vec![Id::Region(Region::Unsent(*id)), Id::Region(Region::Beside)]
+        }
         // What was done with a file's row leaves the rest of the list to go on with.
         Id::Dialog(InDialog::Pause(id)) => vec![
             Id::Dialog(InDialog::Cancel(*id)),

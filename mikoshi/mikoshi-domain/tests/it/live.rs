@@ -16,6 +16,7 @@ use std::time::Duration;
 use crate::support::live::{Cleanup, RECORD, client, create_record};
 use crate::support::tree::{keeps_its_rules, lists_keep_their_rules};
 use crate::support::{condition, name, runtime, search};
+use mikoshi_domain::chat::Sessions;
 use mikoshi_domain::contexts::{Contents, Contexts, FILTER_FIELDS, Move, NewContext};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::filter::{FieldKind, Filter};
@@ -299,5 +300,40 @@ fn the_service_keeps_the_rules_of_its_lists() {
         let item = create_record(&own);
         cleanup.item(item);
         lists_keep_their_rules(&client, top, ContextId::ROOT, item).await;
+    });
+}
+
+/// The service has no command that deletes a session: one goes with its context, or by age. Either way what is read of it
+/// then is gone, and not merely refused.
+#[test]
+#[ignore = "it needs this experiment's own Mikoshi running"]
+fn a_session_that_went_with_its_context_is_gone() {
+    let client = client(Access::ReadWrite);
+    let mut cleanup = Cleanup::new(client.clone());
+    let contexts = Contexts::new(client.clone());
+    let sessions = Sessions::new(client);
+    runtime().block_on(async {
+        let new = |called: &str| NewContext {
+            parent: ContextId::ROOT,
+            name: name(&format!("mikoshi-domain {called} {}", std::process::id())),
+            filter: None,
+        };
+        let first = contexts.create(&new("a session goes"), &once()).await;
+        let first = first.unwrap().id();
+        cleanup.context(first);
+        let other = contexts
+            .create(&new("a session is not here"), &once())
+            .await;
+        let other = other.unwrap().id();
+        cleanup.context(other);
+        let session = sessions.create(first, &once()).await.unwrap().id;
+        assert!(sessions.find(first, session).await.is_ok());
+        // To a context that is there, it is the session that doesn't exist, as one that went by age.
+        let error = sessions.find(other, session).await.unwrap_err();
+        assert!(error.is_gone(), "{error:?}");
+        assert_eq!(error.to_string(), "the session does not exist");
+        contexts.delete(first, 0, &once()).await.unwrap();
+        let error = sessions.find(first, session).await.unwrap_err();
+        assert!(error.is_gone(), "{error:?}");
     });
 }

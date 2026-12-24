@@ -47,6 +47,8 @@ const READING_SESSIONS: &str = "Reading the sessions\u{2026}";
 const NOWHERE: &str = "Nothing in the app lives at this address.";
 /// What is said of a message that can't be sent any more, since its context is gone, after why.
 const KEPT: &str = "What you wrote stays, to copy.";
+/// What a tool is told the messages over the one to send are.
+const UNSENT: &str = "Not sent";
 /// What a tool is told the items are called, as the web client has it, and what is said while they are read, where there
 /// are none, and where they can't be read.
 const ITEMS: &str = "Documents";
@@ -304,6 +306,8 @@ impl<F: Feed> Screen<F> {
                 .notices()
                 .get(key)
                 .map(|it| it.text.clone()),
+            // Each says which message it is about.
+            Focus::View(InView::Unsent(id, _)) => Some(self.unsent_text(*id)?),
             // Its key isn't drawn beside it: the hint has it.
             Focus::Header(way @ (InHeader::Back | InHeader::Forward)) => {
                 let binding = BINDINGS.iter().find(|it| it.control == *way);
@@ -429,6 +433,9 @@ impl<F: Feed> Screen<F> {
             Region::Picture => (self.item_name(), Role::Image),
             // It says what is told over the text already, so this is no status.
             Region::Below => (self.below_told().unwrap_or_default(), Role::Text),
+            Region::Beside => (UNSENT.to_owned(), Role::Group),
+            // What takes the focus has a name, which a plain text has not.
+            Region::Unsent(id) => (self.unsent_said(id), Role::Group),
             Region::Failure => (self.failure().unwrap_or_default(), Role::Alert),
             Region::Standing => {
                 // It is told when it changes, as the web client's status line is.
@@ -507,7 +514,17 @@ impl<F: Feed> Screen<F> {
             // The help and the items declare their own, with what is in them.
             Region::Keys | Region::Note | Region::Damaged(_) => (String::new(), Role::Text),
         };
-        Control::inert(label, access)
+        // The focus goes there from a button that took a message away, or changed its own row.
+        let takes_focus = matches!(region, Region::Beside | Region::Unsent(_));
+        let stop = if takes_focus {
+            Stop::Program
+        } else {
+            Stop::Never
+        };
+        Control {
+            stop,
+            ..Control::inert(label, access)
+        }
     }
 
     /// What is said where the conversation or the sessions would be, or beside them.
@@ -585,7 +602,7 @@ impl<F: Feed> Screen<F> {
             return self.content_told(true);
         }
         if let Some(trouble) = self.feed.state().returned() {
-            return Some(trouble.of_message().to_string());
+            return Some(trouble.of_message());
         }
         if self.feed.state().is_cut_off() {
             let gone = Refusal::CutOff.to_string();

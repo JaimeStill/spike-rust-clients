@@ -371,7 +371,12 @@ where
             window.frame();
             window.point(at.moved(40.0, 30.0));
             window.frame();
-            window.rest();
+            if is_drag {
+                window.rest();
+            } else {
+                // It was a click, which may have started what goes on, such as a message on its way.
+                settle(&mut window);
+            }
             window
         });
         // What is no drag is a click where the button went up.

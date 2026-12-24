@@ -74,9 +74,14 @@ fn is_tree_row(id: &Id) -> bool {
     matches!(id, Id::Pane(InPane::Row(_)) | Id::Dialog(InDialog::Row(_)))
 }
 
-/// Whether a control of the view stands below the conversation.
+/// Whether a control of the view is of the message to send, or of what stands over that.
 pub(super) fn is_below(id: &Id) -> bool {
-    matches!(id, Id::View(InView::Message | InView::Send | InView::Stop))
+    is_beside(id) || matches!(id, Id::View(InView::Message | InView::Send | InView::Stop))
+}
+
+/// Whether a control is of a message that stands over the one to send.
+pub(super) fn is_beside(id: &Id) -> bool {
+    matches!(id, Id::View(InView::Unsent(..)))
 }
 
 pub(super) fn offered(offer: Offer) -> Command {

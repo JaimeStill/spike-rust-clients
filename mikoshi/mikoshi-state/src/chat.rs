@@ -3,7 +3,7 @@
 use std::fmt;
 
 use mikoshi_domain::chat::answer::Ending;
-use mikoshi_domain::chat::thread::Thread;
+use mikoshi_domain::chat::thread::{Thread, Worker};
 use mikoshi_domain::chat::turn::CallId;
 use mikoshi_domain::chat::{Decided, Decision, Pending};
 use mikoshi_domain::error::Error;
@@ -298,6 +298,14 @@ impl Chat {
             }
         };
         Some((format!("{said}{}", self.place()), first.flatten()))
+    }
+
+    /// What its sub-agents are called, of those that were read and have a name.
+    pub(crate) fn names(&self) -> Vec<(SubagentId, String)> {
+        let thread = self.thread.shown().into_iter();
+        let workers = thread.flat_map(Thread::workers).map(Worker::subagent);
+        let names = workers.filter_map(|it| it.name.clone().map(|name| (it.id, name)));
+        names.collect()
     }
 
     /// How a sentence about it ends, such as `, in “Who was there?”`.

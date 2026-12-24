@@ -11,6 +11,7 @@ use mikoshi_domain::id::{ContextId, InteractionId, ItemId, RuleId, SessionId, Su
 use mikoshi_domain::items::Item;
 use mikoshi_domain::rules::{Effect, NewRule};
 
+use crate::drafts::UnsentId;
 use crate::focus::InDialog;
 use crate::handed::{Handed, ListedId};
 use crate::location::Location;
@@ -89,6 +90,18 @@ pub enum Command {
     /// Send a message, and listen to its answer. It isn't a [`Change`], since an answer can take minutes, and
     /// changes wait for each other.
     Say(Address, NewMessage),
+    /// Send a message that [wasn't sent](crate::state::State::unsent) once more, alone and as it is.
+    SendAgain(UnsentId),
+    /// Put it into the draft, before what is written there.
+    EditUnsent(UnsentId),
+    /// Send one whose session is gone as a new session in the same context.
+    SendAnew(UnsentId),
+    /// Put its text on the clipboard.
+    CopyUnsent(UnsentId),
+    /// Give it up, until it is put back or the person goes on.
+    Discard(UnsentId),
+    /// Take a [`Discard`](Self::Discard) back.
+    PutBack(UnsentId),
     /// Stop the answer that streams into a session. What the service has kept of it stays.
     Stop(SessionId),
     /// Choose on a call that waits for a decision. Nothing is sent before [`Decide`](Self::Decide).
@@ -149,6 +162,9 @@ impl Command {
             Self::Change(_)
             | Self::Undo
             | Self::Say(..)
+            | Self::SendAgain(_)
+            | Self::EditUnsent(_)
+            | Self::SendAnew(_)
             | Self::Stop(_)
             | Self::Choose(..)
             | Self::Decide(..)
@@ -196,6 +212,9 @@ impl Command {
             | Self::ShowPageSize(_)
             | Self::Begin(Task::FilterSearch | Task::EditRules | Task::Upload | Task::Citations)
             | Self::Close
+            | Self::Discard(_)
+            | Self::PutBack(_)
+            | Self::CopyUnsent(_)
             | Self::Leave(_)
             | Self::Write(Field::Search | Field::Page | Field::Condition(_), _)
             | Self::EditFilter(_)
@@ -226,6 +245,12 @@ impl Command {
             Self::Change(_)
             | Self::Undo
             | Self::Say(..)
+            | Self::SendAgain(_)
+            | Self::EditUnsent(_)
+            | Self::Discard(_)
+            | Self::PutBack(_)
+            | Self::SendAnew(_)
+            | Self::CopyUnsent(_)
             | Self::Choose(..)
             | Self::Decide(..)
             | Self::Pick(_)
@@ -492,6 +517,9 @@ pub enum Refusal {
     Sending,
     /// The message has only just come back, so whoever sends it again can't have seen that yet.
     CameBack,
+    /// What stood where the person presses has just moved, or gone into the draft, so a second press isn't for what is there
+    /// now.
+    JustMoved,
     /// What a delete is of has only just shown or changed, so whoever goes ahead with it can't have seen that yet.
     JustChanged,
     /// The sub-agent has ended, and takes no more messages.
@@ -527,6 +555,7 @@ impl fmt::Display for Refusal {
             Self::NothingToUndo => "There is nothing to undo.",
             Self::Sending => "The message before is still being sent.",
             Self::CameBack => "The message has just come back. Why is told beside it.",
+            Self::JustMoved => "What stands here has just changed.",
             Self::JustChanged => "What this deletes has only just shown. Read it first.",
             Self::HoldsNoFiles => {
                 "A query context's items are what its filter selects, so no file is uploaded into it."

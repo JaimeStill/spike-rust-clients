@@ -5,7 +5,7 @@
 //! all of it scrolls as one, as the web client's page does.
 
 use super::controls::count;
-use super::names::is_below;
+use super::names::{is_below, is_beside};
 use super::page::Leave;
 use super::page::is_row;
 use super::view::Banner;
@@ -93,10 +93,14 @@ pub(super) struct Placed {
     pub picture: Option<(Rect, Picture)>,
     /// The edges of boxes around what is said.
     pub boxes: Vec<Rect>,
+    /// The regions whose words are among what is said.
+    pub regions: Vec<(Id, Rect)>,
     /// That a message is on its way, where no conversation shows it.
     pub sending: Option<Rect>,
     /// What scrolls by itself, and the place of it: the sessions.
     pub listed: Option<(Rect, Rc<Placed>)>,
+    /// The messages over the one to send, which scroll by themselves too, and the place of them.
+    pub beside: Option<(Rect, Rc<Placed>)>,
     /// The place of a context's items or a search's matches, which scroll by themselves too.
     pub items: Option<Rect>,
     pub bottom: f32,
@@ -104,7 +108,7 @@ pub(super) struct Placed {
 
 impl Placed {
     /// Where a control goes that the focus can be on.
-    fn place(&self, id: &Id) -> Option<Rect> {
+    pub(super) fn place(&self, id: &Id) -> Option<Rect> {
         let all = self.controls.iter().chain(&self.tabs);
         let all = all.chain(&self.glyphs).chain(&self.links);
         let mut all = all.map(|(id, place)| (id, place));
@@ -142,6 +146,13 @@ impl Placed {
         self.place(id)
             .or_else(|| self.listed.as_ref().and_then(within))
             .or_else(|| {
+                let (place, beside) = self.beside.as_ref()?;
+                let own = beside.place(id)?.moved(place.left, place.top);
+                // Where they all have their room they may be higher than the view, and nothing but that scrolls.
+                let is_whole = beside.bottom <= place.height();
+                Some(if is_whole { own } else { *place })
+            })
+            .or_else(|| {
                 let (place, parts) = self.around.as_ref()?;
                 let is_in = *id == TALK || parts.iter().any(|it| it.place(id).is_some());
                 is_in.then_some(*place)
@@ -176,9 +187,11 @@ impl<F: Feed> Screen<F> {
             [
                 (Region::Empty, is_empty),
                 (self.standing_region(), !self.standing().is_empty()),
-                (Region::Failure, self.failure().is_some()),
             ],
         );
+        let (beside, composer) = self.before(composer, |id| !is_beside(id));
+        self.declare_beside(page, beside, leave);
+        self.declare_said(page, [(Region::Failure, self.failure().is_some())]);
         self.declare_controls(page, composer, leave);
     }
 
@@ -231,6 +244,7 @@ impl<F: Feed> Screen<F> {
             let top = top + over;
             self.show_session(ui, &theme, &placed, (inside, top));
             self.show_listed(ui, &theme, &placed, (inside.left, top));
+            self.show_beside(ui, &theme, &placed, (inside.left, top));
             if let Some((place, parts)) = &placed.around {
                 self.show_text(ui, &theme, place.moved(inside.left, top), parts);
             }
@@ -335,6 +349,7 @@ impl<F: Feed> Screen<F> {
         placed.controls.extend(plain.into_iter().zip(places));
         top = end.max(top + if wide > 0.0 { glyph.1 } else { 0.0 }) + gap;
         // What stands beneath the conversation, by how high it is.
+        let beside = self.arrange_beside(ui, theme, width);
         let failure = failed(ui, theme, Region::Failure, width);
         let (composer, composer_height) = self.composer(ui, theme, (width, inside.height()));
         let status = theme.small(theme.muted).line;
@@ -343,6 +358,18 @@ impl<F: Feed> Screen<F> {
         if let Some(words) = &failure {
             below += words.height + gap;
         }
+        let beside = beside.map(|beside| {
+            let free = inside.height() - top - below - gap;
+            // Without a message to write there is nothing that it could take out of view.
+            let most = if composer.is_empty() {
+                f32::INFINITY
+            } else {
+                free / 2.0
+            };
+            let high = self.beside_height(theme, &beside, most);
+            below += high + gap;
+            (beside, high)
+        });
         let least = theme.reading(theme.ink).line * LEAST + 2.0 * theme.space.xs;
         let room = inside.height() - top - below;
         let talk = Rect::new(
@@ -354,6 +381,11 @@ impl<F: Feed> Screen<F> {
         top = talk.bottom + close;
         placed.talk = Some((talk, Rect::new(0.0, top, width, top + status)));
         top += status + close;
+        if let Some((beside, high)) = beside {
+            let place = Rect::new(0.0, top, width, top + high);
+            placed.beside = Some((place, Rc::new(beside)));
+            top = place.bottom + gap;
+        }
         if let Some(words) = failure {
             let height = words.height;
             placed.said.push((Point::new(0.0, top), words));
@@ -377,7 +409,7 @@ impl<F: Feed> Screen<F> {
     ) -> (Vec<(Id, Rect)>, f32) {
         let message = Id::View(InView::Message);
         let (fields, buttons): (Vec<Id>, Vec<Id>) = self
-            .ids(is_below)
+            .ids(|id| is_below(id) && !is_beside(id))
             .into_iter()
             .partition(|id| *id == message);
         // Room for the ring around what has the keyboard, as the web's has.
@@ -417,7 +449,7 @@ impl<F: Feed> Screen<F> {
     }
 
     /// Shows everything where it was placed, moved to where the view has scrolled.
-    fn show_session(
+    pub(super) fn show_session(
         &mut self,
         ui: &mut Ui<'_, Id>,
         theme: &Theme,
@@ -439,6 +471,9 @@ impl<F: Feed> Screen<F> {
             let place = at(place);
             ui.place(&Id::Region(Region::Picture), place);
             ui.backend.picture(place, picture);
+        }
+        for (id, place) in &placed.regions {
+            ui.place(id, at(place));
         }
         for place in &placed.boxes {
             let (round, thin) = (theme.radius.s, theme.width.thin);

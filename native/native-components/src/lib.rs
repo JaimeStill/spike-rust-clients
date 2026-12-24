@@ -27,7 +27,7 @@ mod tree;
 pub use busy::busy;
 pub use button::{
     Kind, button, button_saying, button_size, button_size_within, button_within, glyph_button,
-    glyph_button_size, label_size, mark_button, mark_button_size, ring,
+    glyph_button_size, label_size, label_size_within, mark_button, mark_button_size, ring,
 };
 pub use choice::{check, check_size, choice, choice_height, chosen_place};
 pub use danger::{danger_button, danger_button_size};

@@ -5,7 +5,7 @@ use std::num::{NonZeroU16, NonZeroU64};
 use std::path::PathBuf;
 
 use crate::support::Frame;
-use crate::support::chat::{calls, here, parse, quiet, say, the_events};
+use crate::support::chat::{an_unsent, calls, here, parse, quiet, say, the_events};
 use crate::support::{FAILED, TOUR, VIEWS, World, context, detail, item, name, refusal, silence};
 use mikoshi_domain::chat::{Decided, Decision};
 use mikoshi_domain::events::Heard as Told;
@@ -66,6 +66,7 @@ fn listed() -> ListedId {
 fn every_command(state: &State) -> Vec<(Command, bool)> {
     let upload = state.uploads()[0].id();
     let share = context(1);
+    let unsent = an_unsent(&World::new());
     let held = Box::new(detail(item(FAILED)).item);
     let decided = Decided {
         call: parse("\"call-9\""),
@@ -138,6 +139,12 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (Command::EditRule(RuleEdit::Tool("relay".to_owned())), true),
         (Command::ReadOlder, false),
         (say(here(quiet()), "hello"), true),
+        (Command::SendAgain(unsent), true),
+        (Command::EditUnsent(unsent), true),
+        (Command::SendAnew(unsent), true),
+        (Command::CopyUnsent(unsent), false),
+        (Command::Discard(unsent), false),
+        (Command::PutBack(unsent), false),
         (Command::Stop(quiet()), true),
         (Command::Choose(quiet(), calls()[0], Choice::Approve), true),
         (Command::Decide(quiet(), vec![decided]), true),
@@ -206,6 +213,12 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             | Command::EditRule(_)
             | Command::ReadOlder
             | Command::Say(..)
+            | Command::SendAgain(_)
+            | Command::EditUnsent(_)
+            | Command::Discard(_)
+            | Command::PutBack(_)
+            | Command::SendAnew(_)
+            | Command::CopyUnsent(_)
             | Command::Stop(_)
             | Command::Choose(..)
             | Command::Decide(..)

@@ -14,7 +14,8 @@ use mikoshi_fixture::chat::{numbered, session as listed};
 use mikoshi_screens::screen::InNotice;
 use mikoshi_state::command::{Command as Asked, Task};
 use mikoshi_state::dialog::Dialog;
-use mikoshi_state::focus::{Focus, InDialog, InNotices, InPane, InView, Part};
+use mikoshi_state::drafts::UnsentId;
+use mikoshi_state::focus::{Act, Focus, InDialog, InNotices, InPane, InView, Part};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Covered, Request};
 use mikoshi_state::state::State;
@@ -232,6 +233,8 @@ fn whatever_is_open_the_page_has_each_part_and_each_control_once_in_the_states_o
         Open::Move,
         Open::Delete,
         Open::CutOff,
+        Open::Unsent,
+        Open::Gone,
         Open::Kept,
         Open::Upload(Adding::Listed),
         Open::Upload(Adding::Going),
@@ -411,6 +414,17 @@ fn cases() -> Vec<Case> {
         let mut ids = within(rest);
         ids.insert(1, said(Said::Unreachable));
         ids
+    };
+    let unsent = open(Open::Unsent);
+    let unsent_ids: Vec<_> = unsent.state().unsent().map(|it| it.id()).collect();
+    assert_eq!(unsent_ids.len(), 2);
+    let lying = |ids: &[UnsentId], acts: &[Act]| -> Vec<Id> {
+        let of = |id: &UnsentId| {
+            let id = *id;
+            let acts = acts.iter().map(move |act| view(InView::Unsent(id, *act)));
+            [said(Said::Unsent(id))].into_iter().chain(acts)
+        };
+        ids.iter().flat_map(of).collect()
     };
     let facts = || (0..5).map(|at| said(Said::Fact(at)));
     let context = session::location().and_then(|it| it.context());
@@ -706,6 +720,22 @@ fn cases() -> Vec<Case> {
                 said(Said::Unlisted),
                 view(Reload),
             ]),
+        ),
+        (
+            "messages that weren't sent",
+            unsent,
+            Part::View,
+            within(
+                [
+                    view(InView::Answers),
+                    said(Said::Conversation),
+                    said(Said::Beside),
+                ]
+                .into_iter()
+                .chain(lying(&unsent_ids, &[Act::Again, Act::Edit, Act::Discard]))
+                .chain([view(Message), view(Send)])
+                .collect(),
+            ),
         ),
         (
             "a message whose context is gone",

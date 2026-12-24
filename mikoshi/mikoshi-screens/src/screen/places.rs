@@ -3,7 +3,7 @@
 //! places those are ([`State::steps`](mikoshi_state::state::State::steps)), as a browser's says which pages it keeps
 //! whole for Back; this follows it, and never goes anywhere itself.
 
-use super::body::{Body, ITEMS, LISTED, TEXT, VIEW};
+use super::body::{BESIDE, Body, ITEMS, LISTED, TEXT, VIEW};
 use super::{Id, Region, Screen};
 use crate::Feed;
 use crate::follow::Shown;
@@ -40,6 +40,10 @@ pub(super) struct Place {
     pub(super) scrolled: Body,
     /// The sessions of a context, or an item, which scroll by themselves.
     pub(super) listed: Body,
+    /// The messages over the one to send.
+    pub(super) beside: Body,
+    /// The last of those as the frame before showed it: another one after it has just come.
+    pub(super) last_beside: Option<Id>,
     /// The items of a context, or the matches of a search.
     pub(super) items: EntryList<Id>,
     /// What the items are: others start at their top.
@@ -74,6 +78,8 @@ impl Place {
             read: None,
             scrolled: Body::new(VIEW),
             listed: Body::new(LISTED),
+            beside: Body::new(BESIDE),
+            last_beside: None,
             items: EntryList::new(ITEMS),
             shows: None,
             focus: None,
@@ -101,7 +107,10 @@ fn is_in_view(id: &Id) -> bool {
     match id {
         Id::View(_) | Id::Link(_) | Id::Fold(_) => true,
         Id::Region(region) => {
-            matches!(region, Region::View | Region::Conversation | Region::Listed)
+            matches!(
+                region,
+                Region::View | Region::Conversation | Region::Listed | Region::Beside
+            )
         }
         _ => false,
     }
