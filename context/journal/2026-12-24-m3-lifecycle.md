@@ -38,3 +38,17 @@ What a person could notice:
   uploads would have to be stopped first.
 - Waking the listener connects to its socket, which could block if a listener that hangs had a full queue of launches
   waiting; the standard library has no limit for that.
+
+**Evidence.** `mise run check` passed whole: 648 tests in `native/`, 1,054 in `mikoshi/`. Fourteen planted faults were each
+seen by the test meant for them, in the end: two of the worker's passed at first, since a stop that wakes nobody went
+unseen where the thread hadn't begun to wait. Their tests wait for that now. An edge from `native-markdown` up to this
+crate, and one from this crate to the toolkit, are each refused by `mikoshi/deny.toml`. Tested on Linux alone. That the
+claim stays is tested with the app's real state, disk and instance, composed in a test, and not through `root::run`,
+which would need a window.
+
+- `instance::the_claim_is_let_go_only_once_what_writes_has_ended` and
+  `instance::a_listener_that_hangs_is_late_and_the_next_launch_runs_all_the_same`
+- `lifecycle::a_late_one_is_named_and_only_what_it_needs_stays` and `lifecycle::each_has_the_common_time_or_the_one_it_states`
+- `worker::*` and `orders::*`
+- in the app, `shutdown::no_other_copy_may_start_while_the_state_may_still_write` and
+  `shutdown::what_is_still_being_written_when_the_time_is_over_is_late_and_not_cancelled`
