@@ -84,16 +84,22 @@ fn names<C>(control: &Control<C>) -> Option<Vec<&str>> {
     }
 }
 
+/// The same where the select can have a list: it can be used, and has options.
+fn openable<C>(control: &Control<C>) -> Option<Vec<&str>> {
+    let names = names(control)?;
+    (control.refused.is_none() && !names.is_empty()).then_some(names)
+}
+
 impl<I: Clone + PartialEq + Hash> Toolkit<I> {
-    /// Opens the list of a select that has the focus or is about to, by a press where one did. One that can't be used, or has no options, stays closed.
+    /// Opens the list of a select that has the focus or is about to, by a press where one did, if it
+    /// is [openable].
     fn open_select<C>(&mut self, id: &I, control: &Control<C>, by: Option<(&Press, f64)>) {
         let Kind::Select { chosen, .. } = control.kind else {
             return;
         };
-        let names = names(control).unwrap_or_default();
-        if control.refused.is_some() || names.is_empty() {
+        let Some(names) = openable(control) else {
             return;
-        }
+        };
         let (press, now) = by.unzip();
         self.select = Some(Open {
             id: id.clone(),
@@ -141,10 +147,10 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         let Some(open) = &mut self.select else {
             return;
         };
-        let control = page.find(&open.id).filter(|it| it.refused.is_none());
-        let names = control.as_ref().and_then(names);
+        let control = page.find(&open.id);
+        let names = control.as_ref().and_then(openable);
         let has_focus = self.focus.as_ref() == Some(&open.id);
-        match names.filter(|it| has_focus && !it.is_empty()) {
+        match names.filter(|_| has_focus) {
             Some(names) => {
                 let before = open.selecting.active();
                 open.selecting.follow(&names);

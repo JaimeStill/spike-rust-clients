@@ -64,6 +64,8 @@ struct Shelf {
     refused: Option<String>,
     /// Whether the select is there at all.
     has_select: bool,
+    /// Whether there is no place for it where it is.
+    is_hidden: bool,
     is_open: bool,
     /// How far down its part, or the dialog, the select stands.
     down: f32,
@@ -91,6 +93,7 @@ impl Shelf {
             chosen: Some("Banana".to_owned()),
             refused: None,
             has_select: true,
+            is_hidden: false,
             is_open: false,
             down: 60.0,
             part,
@@ -184,7 +187,9 @@ impl App for Shelf {
                     Point::new(24.0, below)
                 });
             }
-            select(ui, &theme, &Id::Kind, (own, Label::Above, "Nothing"));
+            if !self.is_hidden {
+                select(ui, &theme, &Id::Kind, (own, Label::Above, "Nothing"));
+            }
         });
         if self.is_open {
             ui.place(&Id::Ground, window);
@@ -600,7 +605,8 @@ fn options_that_change_leave_the_active_one_and_choose_no_other<D: Driver<Shelf>
 
 fn it_closes_where_its_select_goes_or_the_window_does<D: Driver<Shelf>>() {
     type Change = fn(&mut Shelf);
-    let changes: [(&str, Change); 3] = [
+    let changes: [(&str, Change); 4] = [
+        ("not shown", |shelf| shelf.is_hidden = true),
         ("gone", |shelf| shelf.has_select = false),
         ("off", |shelf| shelf.refused = Some("Not now".to_owned())),
         ("covered", |shelf| shelf.is_open = true),
@@ -613,7 +619,8 @@ fn it_closes_where_its_select_goes_or_the_window_does<D: Driver<Shelf>>() {
         window.rest();
         assert!(!is_open(&window, Id::Kind), "{what}");
         let shelf = &mut window.app_mut().app;
-        (shelf.has_select, shelf.refused, shelf.is_open) = (true, None, false);
+        (shelf.has_select, shelf.is_hidden) = (true, false);
+        (shelf.refused, shelf.is_open) = (None, false);
         window.frame();
         window.rest();
         assert!(
