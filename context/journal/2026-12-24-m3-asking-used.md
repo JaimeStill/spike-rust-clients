@@ -49,3 +49,27 @@ conversation had room for one, so the button was painted over the conversation (
 
 What differs from the web, for issue 110: a sub-agent's status stands before its context; the
 session's own "Try again" says what it reads.
+
+## What using the mends found
+
+`m3-choosing`: five more, of H10 to H12 and N2.
+
+| Fault | Cause | What holds it now |
+|---|---|---|
+| Space does nothing on a choice in which nothing is chosen | It had no meaning there. The table of keys in `kit` had it as arrows alone, the contract asks a control's own keys what is due, and the component's test pressed only an arrow, so all three agreed with the fault. Space chooses the option that has the keyboard | components `choice::each_key_of_a_choice_does_what_it_does_in_a_group_of_radio_buttons`, state `kit::every_key_in_every_place_means_one_thing_or_nothing` |
+| "Always allow" comes into view without the name of its rule | The rule was named in the words over the box alone. The box has it in its own name now, and the words say only where it goes. Where the box is higher than the view, its start shows | screen `decisions::the_box_that_allows_always_names_its_rule_from_the_start_however_long_that_is`, state `decisions::an_approval_for_always_says_which_rule_it_adds_and_where_before_it_can_be_pressed` |
+| A key changes a decision that was scrolled out of view | Browsers do so too. Here the focus comes to the control again instead, as by Tab, and the next press acts | components `away::a_press_on_what_was_scrolled_away_brings_it_into_view_and_the_next_one_presses_it`, screen `decisions::a_key_changes_no_decision_that_was_scrolled_out_of_view` |
+| "The calls wait no more…" reads as if it were of the call over it | It named none. It names the earlier calls by their tools | state `decisions::the_next_call_that_waits_is_told_of_where_it_is_called_as_the_one_before` |
+| A dismissed notice comes back where a read gives the calls in another order | What was told was compared as a list, and by its words, which have the same order. It is compared by call | state `decisions::a_session_that_waits_for_decisions_is_told_of_once` |
+
+**Enter on a choice** chooses nothing, as in HTML, where it sends the form. Here it would send the decisions, from a control
+that is about one call, so it does nothing.
+
+**The rule for a key out of view** is the toolkit's, `is_unseen`, for every control but a field, which comes into view by
+what is typed. It is about keys alone: a click, and a press that an accessibility tool asks for, act at once. It holds where
+nothing of the control shows; one of which a part shows is pressed. A press in the same frame as the Tab before it acts.
+What it adds to the idiom is one press more, where a browser acts unseen. Someone who can't see the window, and whose
+screen reader sends the key itself, has that press more as well, and nothing tells them why.
+
+**Not solved:** on the smallest window with the largest text the box alone fills the view, so where the rule goes is only
+seen on the way to it.
