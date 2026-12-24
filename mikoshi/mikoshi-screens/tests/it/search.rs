@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::support::{Bare, open};
+use crate::support::{self, Bare, in_view, open};
 use mikoshi_domain::contexts::{Context, Path};
 use mikoshi_domain::entry::Unreadable;
 use mikoshi_domain::error::Error;
@@ -152,16 +152,6 @@ fn marked(window: &Shown) -> Vec<Rect> {
     boxes.collect()
 }
 
-fn told(window: &Shown, region: Region) -> Option<String> {
-    let page = window.app().page();
-    page.find(&Id::Region(region)).map(|it| it.name)
-}
-
-fn place(window: &Shown, id: &Id) -> Rect {
-    let mut places = window.app().places();
-    places.find(|(own, _, _)| *own == id).unwrap().1
-}
-
 fn shows(window: &Shown, id: &Id) -> bool {
     let mut places = window.app().places();
     places.any(|(own, rect, _)| own == id && rect.height() > 1.0)
@@ -198,7 +188,7 @@ fn each_match_says_its_name_and_where_with_the_words_marked() {
         let id = one(2, None, "").item.to_string();
         assert_eq!(page.find(&row(2)).unwrap().name, id);
         assert!(painted(&window, &id).is_some());
-        let unread = told(&window, Region::Damaged(2)).unwrap();
+        let unread = support::declared(&window, Region::Damaged(2)).unwrap();
         assert!(unread.contains("no text"), "{unread}");
         assert!(painted(&window, &unread).is_some());
 
@@ -249,12 +239,15 @@ fn what_there_is_to_say_of_a_search_is_said_and_told() {
     ];
     for (path, service, said) in cases {
         let window = at(path, service, WIDE);
-        assert_eq!(told(&window, Region::Standing).as_deref(), Some(said));
+        assert_eq!(
+            support::declared(&window, Region::Standing).as_deref(),
+            Some(said)
+        );
         assert!(painted(&window, said).is_some(), "{said}");
         let page = window.app().page();
         let standing = page.find(&Id::Region(Region::Standing)).unwrap();
         assert_eq!(standing.role, Some(Role::Status), "it is told as it comes");
-        assert_eq!(told(&window, Region::Unlisted), None);
+        assert_eq!(support::declared(&window, Region::Unlisted), None);
     }
 }
 
@@ -262,18 +255,18 @@ fn what_there_is_to_say_of_a_search_is_said_and_told() {
 fn a_search_that_failed_says_why_and_can_be_asked_again() {
     let fails: Service = |request| Some(request.failed(Error::Service(ServiceError::Timeout)));
     let mut window = at("?q=ghost", fails, WIDE);
-    let why = told(&window, Region::Unlisted).unwrap();
+    let why = support::declared(&window, Region::Unlisted).unwrap();
     assert!(
         why.starts_with("Couldn't search. ") && why.len() > 20,
         "{why}"
     );
     assert!(painted(&window, &why).is_some());
-    assert_eq!(told(&window, Region::Standing), None);
+    assert_eq!(support::declared(&window, Region::Standing), None);
     window.app_mut().app.feed_mut().answer = many;
-    let again = place(&window, &Id::View(InView::Reload));
+    let again = support::whole(&window, &Id::View(InView::Reload));
     window.click(again.center());
     rest(&mut window);
-    assert_eq!(told(&window, Region::Unlisted), None);
+    assert_eq!(support::declared(&window, Region::Unlisted), None);
     assert!(shows(&window, &row(1)));
 }
 
@@ -286,26 +279,38 @@ fn the_filters_are_counted_and_summed_up_on_a_line_that_moves_nothing() {
     for size in [WIDE, PHONE] {
         let plain = at("?q=ghost", many, size);
         let window = at(&format!("?q=ghost{filters}"), varied, size);
-        assert_eq!(told(&plain, Region::Summary), None);
-        assert_eq!(told(&window, Region::Summary).as_deref(), Some(summary));
+        assert_eq!(support::declared(&plain, Region::Summary), None);
+        assert_eq!(
+            support::declared(&window, Region::Summary).as_deref(),
+            Some(summary)
+        );
         let lexical = "Lexical only: no embedding endpoint";
-        assert_eq!(told(&window, Region::Lexical).as_deref(), Some(lexical));
+        assert_eq!(
+            support::declared(&window, Region::Lexical).as_deref(),
+            Some(lexical)
+        );
         assert!(painted(&window, lexical).is_some());
         // Neither line moves what is under it.
         let list = Id::Region(Region::Listed);
-        assert_eq!(place(&plain, &list).top, place(&window, &list).top);
+        assert_eq!(
+            support::whole(&plain, &list).top,
+            support::whole(&window, &list).top
+        );
         // It ends early on a phone, and a tool is told all of it.
         let drawn = starting(&window, "route in").unwrap();
         assert_eq!(drawn == summary, size == WIDE, "{drawn}");
         assert_eq!(drawn.ends_with('\u{2026}'), size == PHONE);
-        let standing = told(&window, Region::Standing).unwrap();
+        let standing = support::declared(&window, Region::Standing).unwrap();
         assert!(standing.ends_with(&format!(", filtered by {summary}")));
 
         let filters = Id::View(InView::Filters);
         let about = |window: &Shown| window.app().page().find(&filters).unwrap().about;
         assert_eq!(about(&window).as_deref(), Some("4 applied"));
         assert_eq!(about(&plain), None);
-        let (count, button) = (painted(&window, "4").unwrap(), place(&window, &filters));
+        let (count, button) = (
+            painted(&window, "4").unwrap(),
+            support::whole(&window, &filters),
+        );
         assert!(count.right > button.right - 20.0 && count.top < button.center().y);
         assert_eq!(painted(&plain, "0"), None);
     }
@@ -326,7 +331,10 @@ fn a_time_in_a_filter_says_utc_where_the_zone_cannot_be_read() {
         rest(&mut window);
         let after = if lacks_zone { " UTC" } else { "" };
         let summary = format!("created_at ge 2026-01-01 05:00{after} \u{b7} duration gt 1000");
-        assert_eq!(told(&window, Region::Summary), Some(summary.clone()));
+        assert_eq!(
+            support::declared(&window, Region::Summary),
+            Some(summary.clone())
+        );
         assert!(painted(&window, &summary).is_some(), "{summary}");
         window.app_mut().app.ask(Command::Begin(Task::FilterSearch));
         rest(&mut window);
@@ -350,9 +358,9 @@ fn all_of_a_summary_that_is_cut_is_its_hint() {
     let filters =
         "?q=a&route%5Bin%5D=document,audio,vision,text&kind%5Bnotnull%5D=&type%5Beq%5D=file";
     let mut window = at(filters, many, PHONE);
-    let whole = told(&window, Region::Summary).unwrap();
+    let whole = support::declared(&window, Region::Summary).unwrap();
     assert_eq!(painted(&window, &whole), None);
-    let line = place(&window, &Id::Region(Region::Summary));
+    let line = support::whole(&window, &Id::Region(Region::Summary));
     window.point(line.center());
     for _ in 0..200 {
         window.frame();
@@ -369,11 +377,12 @@ fn how_many_matches_a_long_query_has_is_one_line_with_all_of_it_as_its_hint() {
     let long = format!("?q={}", ["ghost"; 60].join("+"));
     let mut short = at("?q=ghost", many, PHONE);
     let mut window = at(&long, many, PHONE);
-    let [line, usual] = [&window, &short].map(|it| place(it, &Id::Region(Region::Standing)));
+    let [line, usual] =
+        [&window, &short].map(|it| support::whole(it, &Id::Region(Region::Standing)));
     assert_eq!(line, usual);
-    let listed = [&window, &short].map(|it| place(it, &Id::Region(Region::Listed)));
+    let listed = [&window, &short].map(|it| support::whole(it, &Id::Region(Region::Listed)));
     assert_eq!(listed[0].top, listed[1].top);
-    let whole = told(&window, Region::Standing).unwrap();
+    let whole = support::declared(&window, Region::Standing).unwrap();
     assert!(whole.starts_with("40 matches for"));
     assert_eq!(painted(&window, &whole), None);
     for window in [&mut window, &mut short] {
@@ -430,14 +439,14 @@ fn the_head_stays_while_the_matches_scroll() {
     for size in [WIDE, PHONE] {
         let mut window = at("?q=ghost", many, size);
         let fixed = [InView::Context, InView::Filters].map(Id::View);
-        let before: Vec<Rect> = fixed.iter().map(|id| place(&window, id)).collect();
-        let list = place(&window, &Id::Region(Region::Listed));
+        let before: Vec<Rect> = fixed.iter().map(|id| support::whole(&window, id)).collect();
+        let list = support::whole(&window, &Id::Region(Region::Listed));
         assert_eq!(window.app().whole(&Id::Region(Region::Listed)), Some(list));
         window.point(list.center());
         window.frame();
         scroll(&mut window, -600.0);
         assert!(!shows(&window, &row(1)));
-        let after: Vec<Rect> = fixed.iter().map(|id| place(&window, id)).collect();
+        let after: Vec<Rect> = fixed.iter().map(|id| support::whole(&window, id)).collect();
         assert_eq!(before, after, "{size:?}");
     }
 }
@@ -453,8 +462,9 @@ fn in_a_low_window_at_the_largest_text_each_match_comes_into_view() {
     for number in [1, 2, 3, 20] {
         go_to(&mut window, &row(number));
         rest(&mut window);
-        let own = place(&window, &row(number));
-        let view = place(&window, &Id::Region(Region::Listed));
+        in_view(&window, &row(number));
+        let own = support::shows(&window, &row(number));
+        let view = support::whole(&window, &Id::Region(Region::Listed));
         // What is placed is the part that shows, which is all there is room for.
         assert!(own.height() > view.height() - 1.0, "{own:?} in {view:?}");
         let name = painted(&window, &format!("ghost-{number}.pdf")).unwrap();
@@ -486,7 +496,7 @@ fn back_from_a_match_it_stands_as_it_was_left_and_nothing_is_asked() {
         go_to(&mut window, &row(12));
         rest(&mut window);
         let opened = window.app().app.state().location();
-        let before = place(&window, &row(12));
+        let before = support::whole(&window, &row(12));
         assert!(!shows(&window, &row(1)), "it has scrolled");
         let typed = Command::Write(Field::Search, "half a".to_owned());
         window.app_mut().app.ask(typed);
@@ -510,7 +520,7 @@ fn back_from_a_match_it_stands_as_it_was_left_and_nothing_is_asked() {
         let waits = state.waits_for();
         let is_search = |it: &Request| matches!(it, Request::Search(_));
         assert!(!waits.iter().any(|it| is_search(&it.request)), "{waits:?}");
-        assert_eq!(place(&window, &row(12)), before);
+        assert_eq!(support::whole(&window, &row(12)), before);
         assert_eq!(window.app().focus(), Some(&row(12)));
     }
 }
@@ -525,12 +535,15 @@ fn another_search_shows_the_matches_before_it_until_its_own_come_and_starts_at_t
     window.app_mut().app.ask(Command::Open(next));
     rest(&mut window);
     let searching = "Searching for \u{201c}fleet\u{201d}\u{2026}";
-    assert_eq!(told(&window, Region::Standing).as_deref(), Some(searching));
+    assert_eq!(
+        support::declared(&window, Region::Standing).as_deref(),
+        Some(searching)
+    );
     // What shows still is marked for what it was found by.
     let first = window.app().page().find(&row(1)).unwrap();
     assert_eq!(first.name, "ghost-1.pdf");
     assert!(marked(&window).len() > 6);
-    let list = place(&window, &Id::Region(Region::Listed));
+    let list = support::whole(&window, &Id::Region(Region::Listed));
     window.point(Point::new(list.center().x, list.center().y));
     window.frame();
     scroll(&mut window, -900.0);
@@ -555,7 +568,7 @@ fn the_filters_of_a_search_open_under_the_name_the_web_gives_them() {
         is_search.then_some(Answer::Search(Err(Error::Conditions { refused, detail })))
     };
     let mut window = at("?q=ghost&route%5Bin%5D=audio", refuses, WIDE);
-    let filters = place(&window, &Id::View(InView::Filters));
+    let filters = support::whole(&window, &Id::View(InView::Filters));
     window.click(filters.center());
     rest(&mut window);
     assert!(painted(&window, "Conditions").is_some());
@@ -571,7 +584,7 @@ fn the_filters_of_a_search_open_under_the_name_the_web_gives_them() {
 #[test]
 fn a_word_to_check_is_that_word_alone_to_the_eye_and_has_its_condition_for_a_tool() {
     let mut window = at("?q=ghost&type%5Bin%5D=file", many, PHONE);
-    window.click(place(&window, &Id::View(InView::Filters)).center());
+    window.click(support::whole(&window, &Id::View(InView::Filters)).center());
     rest(&mut window);
     let file = Id::Dialog(InDialog::Filter(InFilter::Word(0, "file")));
     let heard = window.told(|heard| {
@@ -613,7 +626,7 @@ mod stress {
             window.frame();
             let first = began.elapsed();
             window.rest();
-            window.point(place(&window, &row(1)).center());
+            window.point(support::whole(&window, &row(1)).center());
             window.frame();
             let mut frames: Vec<Duration> = Vec::new();
             for _ in 0..60 {

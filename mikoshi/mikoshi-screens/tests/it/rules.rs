@@ -4,7 +4,7 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::organize::{PSYOPS, SHARE, TOUR, context, failed, id, numbered, page};
-use crate::support::{in_view, themes};
+use crate::support::{self, in_view, themes};
 use mikoshi_domain::contexts::Path;
 use mikoshi_domain::id::{ContextId, RuleId};
 use mikoshi_domain::rules::{Effect, Rule, RuleSet};
@@ -26,7 +26,7 @@ use native_toolkit::contract::{Driver, Mark, Watched};
 use native_toolkit::controls::aria::Action;
 use native_toolkit::controls::{Key, Modifiers};
 use native_toolkit::node_id;
-use native_toolkit::{Point, Rect, Wheel};
+use native_toolkit::{Point, Wheel};
 
 type Shown = Window<Screen<Service>>;
 
@@ -255,24 +255,9 @@ fn go(window: &mut Shown, to: &Id) {
     panic!("Tab doesn't come to {to:?}");
 }
 
-fn told(window: &Shown, id: &Id) -> Option<(String, Option<String>)> {
-    let node = window.told(|heard| heard.nodes.get(&node_id(id)).cloned())?;
-    let words = node.value.as_ref().or(node.label.as_ref()).cloned();
-    Some((words.unwrap_or_default(), node.description.clone()))
-}
-
-fn words(window: &Shown, region: Region) -> Option<String> {
-    told(window, &Id::Region(region)).map(|it| it.0)
-}
-
 fn says(window: &Shown, words: &str) -> bool {
     let mut marks = window.app().marks().iter();
     marks.any(|mark| matches!(mark, Mark::Text(text) if text.text.contains(words)))
-}
-
-fn place(window: &Shown, id: &Id) -> Option<Rect> {
-    let mut places = window.app().places();
-    places.find(|(own, ..)| *own == id).map(|(_, it, _)| it)
 }
 
 fn service(window: &mut Shown) -> &mut Service {
@@ -300,12 +285,13 @@ fn the_rules_are_read_by_the_context_they_are_on_the_nearest_first() {
     let mut window = opened(some(), (1280.0, 720.0), TextSize::default(), false);
     go(&mut window, &Id::Pane(InPane::Begin(Task::EditRules)));
     press(&mut window, Key::Enter);
-    let subject = words(&window, Region::Subject).unwrap();
+    let subject = support::words(&window, Region::Subject).unwrap();
     assert_eq!(
         subject,
         "Rules on share/psyops, which hold in the contexts below it too."
     );
-    let rules = [1, 2, 3, 4, 5].map(|it| words(&window, Region::Rule(rule_id(it))).unwrap());
+    let rules =
+        [1, 2, 3, 4, 5].map(|it| support::words(&window, Region::Rule(rule_id(it))).unwrap());
     let about = format!("deny start_subagent when target is share/psyops/{LONG_NAME}");
     let expected = [
         "allow search",
@@ -315,9 +301,15 @@ fn the_rules_are_read_by_the_context_they_are_on_the_nearest_first() {
         "ask search",
     ];
     assert_eq!(rules, expected);
-    assert_eq!(told(&window, &remove(1)).unwrap().0, "Remove allow search");
-    assert_eq!(told(&window, &remove(4)), None, "it is share's to remove");
-    let from = |it| words(&window, Region::RulesFrom(it)).unwrap();
+    assert_eq!(
+        support::heard(&window, &remove(1)).unwrap().label.unwrap(),
+        "Remove allow search"
+    );
+    assert!(
+        support::heard(&window, &remove(4)).is_none(),
+        "it is share's to remove"
+    );
+    let from = |it| support::words(&window, Region::RulesFrom(it)).unwrap();
     assert_eq!(from(id(SHARE)), "From share");
     assert_eq!(from(ContextId::ROOT), "From root");
     let order = [
@@ -329,8 +321,7 @@ fn the_rules_are_read_by_the_context_they_are_on_the_nearest_first() {
     ];
     let tops: Vec<f32> = order
         .iter()
-        .filter_map(|it| place(&window, &Id::Region(*it)))
-        .map(|it| it.top)
+        .map(|it| support::whole(&window, &Id::Region(*it)).top)
         .collect();
     assert_eq!(tops.len(), 5);
     assert!(tops.is_sorted(), "{tops:?}");
@@ -343,8 +334,8 @@ fn a_rule_is_added_by_the_keyboard_and_said_whole_before_it_is() {
     let mut window = ruling(Vec::new());
     assert!(says(&window, "No rules on this context."));
     assert!(says(&window, "Choose a tool."));
-    assert_eq!(words(&window, Region::Chosen), None);
-    let why = told(&window, &CONFIRM).unwrap().1;
+    assert_eq!(support::words(&window, Region::Chosen), None);
+    let why = support::heard(&window, &CONFIRM).unwrap().description;
     assert!(why.unwrap().contains("Choose a tool."));
     let mut marks = window.app().marks().iter();
     let is_empty = |mark: &Mark| matches!(mark, Mark::Text(it) if it.text == "Choose a tool");
@@ -357,7 +348,9 @@ fn a_rule_is_added_by_the_keyboard_and_said_whole_before_it_is() {
     press(&mut window, Key::Enter);
     press(&mut window, Key::End);
     press(&mut window, Key::Enter);
-    let about = told(&window, &Id::Dialog(InDialog::Tool)).unwrap().1;
+    let about = support::heard(&window, &Id::Dialog(InDialog::Tool))
+        .unwrap()
+        .description;
     assert!(about.unwrap().contains("Asks when no rule decides."));
     assert!(says(&window, "Choose what becomes of its calls."));
     go(&mut window, &Id::Dialog(InDialog::Effect));
@@ -379,7 +372,7 @@ fn a_rule_is_added_by_the_keyboard_and_said_whole_before_it_is() {
     );
     press(&mut window, Key::End);
     press(&mut window, Key::Enter);
-    let said = words(&window, Region::Chosen).unwrap();
+    let said = support::words(&window, Region::Chosen).unwrap();
     assert_eq!(
         said,
         "Adds allow start_subagent when target is tour on share/psyops"
@@ -389,7 +382,7 @@ fn a_rule_is_added_by_the_keyboard_and_said_whole_before_it_is() {
     // The second press comes late: the form is empty by then, and says what was done.
     let focus = window.app().focus().cloned();
     assert_eq!(focus, Some(Id::Dialog(InDialog::Tool)));
-    let tool = place(&window, &Id::Dialog(InDialog::Tool)).unwrap();
+    let tool = support::whole(&window, &Id::Dialog(InDialog::Tool));
     let is_ring = |mark: &Mark| match mark {
         Mark::Edge(at, wide, ..) => *wide > 1.5 && tool.contains(at.center()),
         _ => false,
@@ -397,18 +390,18 @@ fn a_rule_is_added_by_the_keyboard_and_said_whole_before_it_is() {
     let has_ring = window.app().marks().iter().any(is_ring);
     assert!(has_ring, "the focus shows, though no tool is chosen");
     assert_eq!(kept(&mut window), ["allow start_subagent"]);
-    let said = words(&window, Region::LastRule).unwrap();
+    let said = support::words(&window, Region::LastRule).unwrap();
     assert_eq!(
         said,
         "Added the rule allow start_subagent when target is tour."
     );
-    let at = place(&window, &CONFIRM).unwrap().center();
+    let at = support::whole(&window, &CONFIRM).center();
     window.click(at);
     rest(&mut window);
     assert_eq!(kept(&mut window).len(), 1);
     let added = service(&mut window).rules[0].id;
     assert_eq!(
-        words(&window, Region::Rule(added)).as_deref(),
+        support::words(&window, Region::Rule(added)).as_deref(),
         Some("allow start_subagent when target is tour")
     );
 }
@@ -425,8 +418,8 @@ fn a_doubled_press_removes_one_rule_and_not_the_next() {
             window.app_mut().app.ask(Command::Begin(Task::EditRules));
             rest(&mut window);
             go(&mut window, &remove(1));
-            let at = place(&window, &remove(1)).unwrap();
-            let next = place(&window, &Id::Region(Region::Rule(rule_id(2)))).unwrap();
+            let at = support::whole(&window, &remove(1));
+            let next = support::whole(&window, &Id::Region(Region::Rule(rule_id(2))));
             for _ in 0..3 {
                 if is_by_key {
                     press(&mut window, Key::Enter);
@@ -441,12 +434,13 @@ fn a_doubled_press_removes_one_rule_and_not_the_next() {
                 "{size:?}"
             );
             assert_eq!(window.app().focus(), Some(&remove(1)));
-            assert_eq!(place(&window, &remove(1)), Some(at), "{size:?}");
-            let now = place(&window, &Id::Region(Region::Rule(rule_id(2))));
-            assert_eq!(now, Some(next), "{size:?}: the rows stay");
-            let said = words(&window, Region::Rule(rule_id(1))).unwrap();
+            assert_eq!(support::whole(&window, &remove(1)), at, "{size:?}");
+            let now = support::whole(&window, &Id::Region(Region::Rule(rule_id(2))));
+            assert_eq!(now, next, "{size:?}: the rows stay");
+            let said = support::words(&window, Region::Rule(rule_id(1))).unwrap();
             assert_eq!(said, "allow search, removed");
-            let (name, why) = told(&window, &remove(1)).unwrap();
+            let node = support::heard(&window, &remove(1)).unwrap();
+            let (name, why) = (node.label.unwrap(), node.description);
             assert_eq!(name, "Remove allow search");
             assert!(why.unwrap().contains("removed already"));
         }
@@ -476,10 +470,10 @@ fn a_refusal_shows_beside_the_button_and_the_form_keeps_what_was_written() {
         }
         rest(&mut window);
         service(&mut window).refuses = Some((400, WHY.to_owned()));
-        let before = place(&window, &CONFIRM).unwrap();
+        let before = support::whole(&window, &CONFIRM);
         window.click(before.center());
         rest(&mut window);
-        let body = place(&window, &Id::Region(Region::Body)).unwrap();
+        let body = support::whole(&window, &Id::Region(Region::Body));
         window.point(body.center());
         window.wheel(Wheel {
             points: 9000.0,
@@ -492,17 +486,25 @@ fn a_refusal_shows_beside_the_button_and_the_form_keeps_what_was_written() {
             "{size:?}: {trouble:?}"
         );
         assert!(
-            words(&window, Region::Trouble)
+            support::words(&window, Region::Trouble)
                 .unwrap()
                 .contains("unknown tool")
         );
-        assert_eq!(place(&window, &CONFIRM), Some(before), "{size:?}: it stays");
+        assert_eq!(
+            support::whole(&window, &CONFIRM),
+            before,
+            "{size:?}: it stays"
+        );
         // The same again goes, once the service takes it.
         window.click(before.center());
         rest(&mut window);
-        assert_eq!(words(&window, Region::Trouble), None);
+        assert_eq!(support::words(&window, Region::Trouble), None);
         assert_eq!(kept(&mut window).last().unwrap(), "deny search");
-        assert_eq!(place(&window, &CONFIRM), Some(before), "{size:?}: it stays");
+        assert_eq!(
+            support::whole(&window, &CONFIRM),
+            before,
+            "{size:?}: it stays"
+        );
     }
 }
 
@@ -528,13 +530,21 @@ fn the_sheet_stays_and_every_control_comes_into_view() {
         let none = open(Vec::new());
         let mut window = open(some());
         for id in [&sheet, &CONFIRM] {
-            assert_eq!(place(&none, id), place(&window, id), "{size:?}: {id:?}");
+            assert_eq!(
+                support::whole(&none, id),
+                support::whole(&window, id),
+                "{size:?}: {id:?}"
+            );
         }
         let edit = RuleEdit::Tool("start_subagent".to_owned());
         window.app_mut().app.ask(Command::EditRule(edit));
         rest(&mut window);
-        assert_eq!(place(&none, &sheet), place(&window, &sheet), "{size:?}");
-        let body = place(&window, &Id::Region(Region::Body)).unwrap();
+        assert_eq!(
+            support::whole(&none, &sheet),
+            support::whole(&window, &sheet),
+            "{size:?}"
+        );
+        let body = support::whole(&window, &Id::Region(Region::Body));
         let mut seen = 0;
         for _ in 0..12 {
             window.tab(false);
@@ -542,7 +552,7 @@ fn the_sheet_stays_and_every_control_comes_into_view() {
             let Some(ref id @ Id::Dialog(ref control)) = window.app().focus().cloned() else {
                 continue;
             };
-            let own = place(&window, id).unwrap();
+            let own = support::shows(&window, id);
             let is_in_body =
                 !matches!(control, InDialog::Close | InDialog::Confirm | InDialog::Top);
             if is_in_body {
@@ -551,16 +561,11 @@ fn the_sheet_stays_and_every_control_comes_into_view() {
                     own.top < body.bottom && own.bottom > body.top,
                     "{size:?}: {id:?}"
                 );
-                // Of a choice higher than the body the chosen option comes into view, wherever it is.
-                let extent = window.app().extent(id).unwrap();
-                if extent.height() < body.height() {
-                    let seen = in_view(&window, id, &Id::Region(Region::Body));
-                    assert_eq!(seen, Ok(()), "{size:?}");
-                } else {
-                    let is_choice = matches!(control, InDialog::Effect);
-                    assert!(is_choice, "{size:?}: {id:?}");
-                    assert!(own.height() > 8.0, "{size:?}: {id:?} is cut away");
-                }
+                // Of a choice higher than the body the chosen option comes into view, wherever it is. Nothing else is.
+                let is_high = support::extent(&window, id).height() >= body.height();
+                let is_choice = matches!(control, InDialog::Effect);
+                assert!(is_choice || !is_high, "{size:?}: {id:?}");
+                in_view(&window, id);
             }
         }
         assert!(seen >= 6, "{seen}");
@@ -573,7 +578,7 @@ fn a_client_that_only_reads_shows_the_rules_and_changes_none() {
     let mut window = opened(some(), (1280.0, 720.0), TextSize::default(), true);
     window.app_mut().app.ask(Command::Begin(Task::EditRules));
     rest(&mut window);
-    assert!(words(&window, Region::Rule(rule_id(1))).is_some());
+    assert!(support::words(&window, Region::Rule(rule_id(1))).is_some());
     let at = node_id(&remove(1));
     window.ask(Action::Click, at);
     rest(&mut window);
@@ -618,11 +623,11 @@ fn a_rule_for_a_context_that_is_gone_says_so_and_offers_nothing_more() {
     service(&mut window).refuses = Some((404, "there is no such context".to_owned()));
     go(&mut window, &CONFIRM);
     press(&mut window, Key::Enter);
-    let said = words(&window, Region::Trouble).unwrap();
+    let said = support::words(&window, Region::Trouble).unwrap();
     assert!(said.starts_with("share/psyops is gone"), "{said}");
-    assert!(place(&window, &Id::Region(Region::Trouble)).is_some());
+    support::whole(&window, &Id::Region(Region::Trouble));
     for id in [&CONFIRM, &remove(1), &Id::Region(Region::OwnRules)] {
-        assert_eq!(place(&window, id), None, "{id:?}");
+        assert!(support::is_gone(&window, id), "{id:?}");
     }
 }
 
@@ -645,14 +650,14 @@ fn what_the_button_adds_is_said_beside_what_became_of_the_last_change() {
         }
         rest(&mut window);
         let adds = Some("Adds deny search on share/psyops");
-        let chosen = |window: &Shown| words(window, Region::Chosen);
+        let chosen = |window: &Shown| support::words(window, Region::Chosen);
         assert_eq!(chosen(&window).as_deref(), adds);
-        let button = place(&window, &CONFIRM);
+        let button = support::whole(&window, &CONFIRM);
 
         go(&mut window, &remove(1));
         press(&mut window, Key::Enter);
         assert_eq!(chosen(&window).as_deref(), adds, "after another is removed");
-        let news = words(&window, Region::LastRule);
+        let news = support::words(&window, Region::LastRule);
         assert_eq!(news.as_deref(), Some("Removed the rule allow search."));
 
         // Another client was first.
@@ -660,14 +665,17 @@ fn what_the_button_adds_is_said_beside_what_became_of_the_last_change() {
         go(&mut window, &remove(2));
         press(&mut window, Key::Enter);
         assert_eq!(chosen(&window).as_deref(), adds, "after one was gone");
-        let trouble = words(&window, Region::Trouble);
+        let trouble = support::words(&window, Region::Trouble);
         assert_eq!(trouble.as_deref(), Some("That rule was gone already."));
-        let places = [Region::Trouble, Region::Chosen].map(|it| place(&window, &Id::Region(it)));
-        let [Some(trouble), Some(chosen)] = places else {
-            panic!("{places:?}");
-        };
+        let places =
+            [Region::Trouble, Region::Chosen].map(|it| support::whole(&window, &Id::Region(it)));
+        let [trouble, chosen] = places;
         assert!(trouble.bottom <= chosen.top, "each on its own line");
-        assert_eq!(place(&window, &CONFIRM), button, "{size:?}: it stays");
+        assert_eq!(
+            support::whole(&window, &CONFIRM),
+            button,
+            "{size:?}: it stays"
+        );
     }
 }
 
@@ -675,7 +683,7 @@ fn what_the_button_adds_is_said_beside_what_became_of_the_last_change() {
 #[test]
 fn a_rule_that_changes_nothing_is_said_to_beside_the_button() {
     let mut window = ruling(some());
-    let decides = words(&window, Region::Decides).unwrap();
+    let decides = support::words(&window, Region::Decides).unwrap();
     let order = "a rule on a target comes before one on the whole tool, and then ask before allow";
     assert!(decides.contains(order), "{decides}");
     // The context asks before it searches, and the one above extracts nothing.
@@ -694,7 +702,7 @@ fn a_rule_that_changes_nothing_is_said_to_beside_the_button() {
             window.app_mut().app.ask(Command::EditRule(edit));
         }
         rest(&mut window);
-        let said = words(&window, Region::Chosen).unwrap();
+        let said = support::words(&window, Region::Chosen).unwrap();
         let expected =
             format!("Adds allow {tool} on share/psyops. It changes nothing while {why}.");
         assert_eq!(said, expected);
@@ -704,7 +712,7 @@ fn a_rule_that_changes_nothing_is_said_to_beside_the_button() {
         "start_subagent".to_owned(),
     )));
     rest(&mut window);
-    assert_eq!(words(&window, Region::Chosen), None);
+    assert_eq!(support::words(&window, Region::Chosen), None);
 }
 
 /// Pressed too early, the button goes to what is still to be chosen, as a browser does with a form: with many rules and a
@@ -725,13 +733,13 @@ fn the_button_pressed_too_early_goes_to_the_first_choice_that_is_missing() {
                     go(window, &CONFIRM);
                     press(window, Key::Enter);
                 } else {
-                    let at = place(window, &CONFIRM).unwrap().center();
+                    let at = support::whole(window, &CONFIRM).center();
                     window.click(at);
                     rest(window);
                 }
                 let focus = window.app().focus().cloned().unwrap();
-                let body = place(window, &Id::Region(Region::Body)).unwrap();
-                let own = place(window, &focus).unwrap();
+                let body = support::whole(window, &Id::Region(Region::Body));
+                let own = support::whole(window, &focus);
                 assert!(
                     window.app().whole(&focus).is_some(),
                     "{size:?}: {focus:?} at {own:?} in {body:?}"
@@ -778,28 +786,37 @@ fn the_button_stays_in_the_window_however_much_is_said_by_it() {
         }
         let why = "invalid chat request: rule (tool \"start_subagent\"): unknown tool";
         service(&mut window).refuses = Some((400, why.to_owned()));
-        let button = place(&window, &CONFIRM).unwrap();
+        let button = support::whole(&window, &CONFIRM);
         window.click(button.center());
         rest(&mut window);
         assert!(
-            words(&window, Region::Trouble)
+            support::words(&window, Region::Trouble)
                 .unwrap()
                 .contains("unknown tool")
         );
-        assert!(words(&window, Region::Chosen).unwrap().contains(LONG_NAME));
-        assert_eq!(place(&window, &CONFIRM), Some(button), "{size:?}: it stays");
-        assert_eq!(window.app().whole(&CONFIRM), Some(button), "{size:?}");
-        let body = place(&window, &Id::Region(Region::Body)).unwrap();
+        assert!(
+            support::words(&window, Region::Chosen)
+                .unwrap()
+                .contains(LONG_NAME)
+        );
+        assert_eq!(
+            support::whole(&window, &CONFIRM),
+            button,
+            "{size:?}: it stays"
+        );
+        let body = support::whole(&window, &Id::Region(Region::Body));
         assert!(body.height() > 60.0, "{size:?}: {body:?}");
         assert!(body.bottom <= button.top, "{size:?}: {body:?}");
         // All of it can be read, by the button or at the body's end.
-        window.point(body.center());
+        // The wheel is over the body's bare edge: over the tree it would move that alone.
+        window.point(Point::new(body.left + 2.0, body.center().y));
         window.wheel(Wheel {
             points: -9000.0,
             ..Wheel::default()
         });
         rest(&mut window);
-        let said = place(&window, &Id::Region(Region::Chosen)).unwrap();
-        assert!(said.bottom <= button.bottom, "{size:?}: {said:?}");
+        let said = support::extent(&window, &Id::Region(Region::Chosen));
+        let lowest = if said.top < body.bottom { body } else { button };
+        assert!(said.bottom <= lowest.bottom, "{size:?}: {said:?}");
     }
 }

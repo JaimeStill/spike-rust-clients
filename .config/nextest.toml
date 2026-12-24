@@ -1,7 +1,8 @@
-# A test that hangs fails by its name, and not when CI gives the whole job up after hours. The slowest sound one takes
-# 192 seconds on CI's slowest machine, and this is twelve times that.
+# A test that hangs fails by its name, and not when CI gives the whole job up after hours. The slowest sound one took
+# 227 seconds on CI's slowest machine before the tests were built at opt-level 1, which makes it 4.6 times as fast here: 50
+# seconds, by that. This is twelve times as much. CI's first run at that level says whether the 50 holds.
 [profile.default]
-slow-timeout = { period = "60s", terminate-after = 40 }
+slow-timeout = { period = "60s", terminate-after = 10 }
 
 # Stress tests, those of load, scale and endurance, live in a module named stress (STANDARDS C10). The suite, which
 # proves behaviour once at the smallest size that shows it, leaves them out; `mise run stress` runs them alone, in

@@ -14,7 +14,7 @@ use native_toolkit::controls::aria::Role;
 use native_toolkit::controls::{Key, Modifiers};
 use native_toolkit::{ROOT, node_id};
 
-fn heard(window: &Window<Screen<Bare>>, id: &Id) -> Reading {
+fn reading(window: &Window<Screen<Bare>>, id: &Id) -> Reading {
     let reading = window.told(|heard| read(heard, node_id(id)));
     reading.unwrap_or_else(|| panic!("{id:?} isn't in the tree a tool reads"))
 }
@@ -31,7 +31,7 @@ fn the_window_is_named_and_the_main_region_by_the_view_it_shows() {
     let frame = window.told(|heard| read(heard, ROOT));
     let frame = frame.unwrap_or_else(|| panic!("no window"));
     assert_eq!((frame.role, frame.name.as_str()), (Role::Window, "Mikoshi"));
-    let main = heard(&window, &Id::Region(Region::View));
+    let main = reading(&window, &Id::Region(Region::View));
     assert_eq!((main.role, main.name.as_str()), (Role::Main, "Context"));
 }
 
@@ -39,15 +39,18 @@ fn the_window_is_named_and_the_main_region_by_the_view_it_shows() {
 fn an_open_dialog_is_all_a_tool_reads_until_it_closes() {
     let mut window = open(Start::in_zone(Zone::UTC), silent, 1280.0);
     press(&mut window, Key::Char('s'));
-    let dialog = heard(&window, &Id::Region(Region::Dialog));
+    let dialog = reading(&window, &Id::Region(Region::Dialog));
     assert!(dialog.is_shown && dialog.is_modal, "{dialog:?}");
     for beneath in [Region::Header, Region::Pane, Region::View] {
-        let read = heard(&window, &Id::Region(beneath));
+        let read = reading(&window, &Id::Region(beneath));
         assert!(!read.is_shown, "{beneath:?} is read beside the dialog");
     }
     press(&mut window, Key::Escape);
     for beneath in [Region::Header, Region::Pane, Region::View] {
-        assert!(heard(&window, &Id::Region(beneath)).is_shown, "{beneath:?}");
+        assert!(
+            reading(&window, &Id::Region(beneath)).is_shown,
+            "{beneath:?}"
+        );
     }
 }
 
@@ -72,7 +75,7 @@ fn a_narrow_window_draws_an_open_dialog_over_the_page_which_nothing_reaches() {
         "the page isn't drawn under the dialog: {drawn:?}"
     );
     for beneath in [Region::Header, Region::View] {
-        let read = heard(&window, &Id::Region(beneath));
+        let read = reading(&window, &Id::Region(beneath));
         assert!(!read.is_shown, "{beneath:?} is read beside the dialog");
     }
     for _ in 0..30 {

@@ -1,7 +1,7 @@
 //! What the screen tells a person, and where an accessibility tool hears it: what happened, as a polite status
 //! that each Event makes anew; the notices, followed and dismissed in the window; and what holds, as a banner.
 
-use crate::support::{Bare, open, silent};
+use crate::support::{self, Bare, open, silent};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::time::Zone;
@@ -133,11 +133,6 @@ fn notices_heard(window: &Window<Screen<Bare>>) -> Option<(String, Vec<(Role, St
     })
 }
 
-fn place_of(window: &Window<Screen<Bare>>, id: &Id) -> Option<native_toolkit::Rect> {
-    let mut places = window.app().places();
-    places.find(|(it, _, _)| *it == id).map(|(_, rect, _)| rect)
-}
-
 const SAID: &str = "a.toml: not TOML; the default set stands in";
 
 #[test]
@@ -219,8 +214,7 @@ fn a_notice_is_dismissed_by_keyboard_and_stays_dismissed() {
 #[test]
 fn a_notice_is_dismissed_by_pointer() {
     let mut window = with_a_notice(390.0);
-    let place = place_of(&window, &Id::Notice(0, InNotice::Dismiss));
-    let place = place.unwrap_or_else(|| panic!("Dismiss isn't drawn"));
+    let place = support::whole(&window, &Id::Notice(0, InNotice::Dismiss));
     window.click(place.center());
     window.rest();
     assert!(window.app().app.state().notices().is_empty());
@@ -229,8 +223,7 @@ fn a_notice_is_dismissed_by_pointer() {
 #[test]
 fn what_is_wrong_with_the_look_leads_to_the_settings() {
     let mut window = with_a_notice(1280.0);
-    let place = place_of(&window, &Id::Notice(0, InNotice::Follow));
-    let place = place.unwrap_or_else(|| panic!("the link isn't drawn"));
+    let place = support::whole(&window, &Id::Notice(0, InNotice::Follow));
     window.click(place.center());
     window.rest();
     let dialog = window

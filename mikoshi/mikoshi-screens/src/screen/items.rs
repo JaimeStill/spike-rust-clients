@@ -250,7 +250,7 @@ impl<F: Feed> Screen<F> {
         let has = |id: InView| tools.contains(&Id::View(id));
         if has(InView::Reload) {
             let reload = Id::View(InView::Reload);
-            let (wide, high) = self.size(ui, &reload, 0.0);
+            let (wide, high) = self.size(ui, &reload, width - 2.0 * reach);
             let place = Rect::sized(Point::new(reach, top), wide, high);
             placed.controls.push((reload, place));
             top = place.bottom + space.xs2;

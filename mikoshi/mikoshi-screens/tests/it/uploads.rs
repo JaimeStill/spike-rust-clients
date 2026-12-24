@@ -4,7 +4,7 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::organize::{PSYOPS, RECORDS, SHARE, TOUR, context, failed, id, numbered, page};
-use crate::support::{Bare, in_view, themes};
+use crate::support::{self, Bare, in_view, themes};
 use mikoshi_domain::contexts::Path;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
@@ -28,7 +28,7 @@ use native_toolkit::contract::{Driver, Mark, Watched};
 use native_toolkit::controls::aria::Action;
 use native_toolkit::controls::{Key, Modifiers};
 use native_toolkit::node_id;
-use native_toolkit::{FileList, Files, NoFiles, Point, Rect, Refused, Unfit, Wheel};
+use native_toolkit::{FileList, Files, NoFiles, Point, Refused, Unfit, Wheel};
 use std::path::PathBuf;
 
 type Shown = Window<Screen<Bare>>;
@@ -122,25 +122,9 @@ fn state(window: &Shown) -> &State {
     window.app().app.state()
 }
 
-/// What a tool reads of a control or a region: its name or its words, and what is said about it.
-fn told(window: &Shown, id: &Id) -> Option<(String, Option<String>)> {
-    let node = window.told(|heard| heard.nodes.get(&node_id(id)).cloned())?;
-    let words = node.value.as_ref().or(node.label.as_ref()).cloned();
-    Some((words.unwrap_or_default(), node.description.clone()))
-}
-
-fn words(window: &Shown, region: Region) -> Option<String> {
-    told(window, &Id::Region(region)).map(|it| it.0)
-}
-
 fn says(window: &Shown, words: &str) -> bool {
     let mut marks = window.app().marks().iter();
     marks.any(|mark| matches!(mark, Mark::Text(text) if text.text.contains(words)))
-}
-
-fn place(window: &Shown, id: &Id) -> Option<Rect> {
-    let mut places = window.app().places();
-    places.find(|(own, ..)| *own == id).map(|(_, it, _)| it)
 }
 
 /// A path that is whole on every system.
@@ -169,9 +153,9 @@ fn names(window: &Shown) -> Vec<(String, ContextId)> {
 fn picked_files_go_at_once_where_the_dialog_says() {
     let mut window = at(PSYOPS);
     press(&mut window, Key::Char('u'));
-    let subject = words(&window, Region::Subject);
+    let subject = support::words(&window, Region::Subject);
     assert_eq!(subject.as_deref(), Some("Into share/psyops"));
-    assert_eq!(words(&window, Region::Tally), None);
+    assert_eq!(support::words(&window, Region::Tally), None);
     enter(&mut window, InDialog::Choose);
     assert_eq!(window.picks(), [Some("Choose files to upload".to_owned())]);
     assert_eq!(names(&window), []);
@@ -186,10 +170,10 @@ fn picked_files_go_at_once_where_the_dialog_says() {
     let expected = [("one.pdf".to_owned(), into), ("two.pdf".to_owned(), into)];
     assert_eq!(names(&window), expected);
     let one = Region::Upload(state(&window).uploads()[0].id());
-    let said = words(&window, one);
+    let said = support::words(&window, one);
     assert_eq!(said.as_deref(), Some("one.pdf: Starting\u{2026}"));
     assert_eq!(
-        words(&window, Region::Tally).as_deref(),
+        support::words(&window, Region::Tally).as_deref(),
         Some("2 under way")
     );
 }
@@ -273,7 +257,7 @@ fn a_drop_brings_what_came_into_view_and_leaves_the_focus() {
         assert_eq!(window.app().focus().cloned(), focus, "{size:?}");
         let waiting = Region::Waiting(listed(&window, 0));
         assert!(shows(&window, waiting), "{size:?}: the first name");
-        let said = words(&window, Region::Listing);
+        let said = support::words(&window, Region::Listing);
         let expected = "6 files listed for share/psyops, and not uploaded yet.";
         assert_eq!(said.as_deref(), Some(expected));
         for _ in 0..4 {
@@ -297,7 +281,7 @@ fn a_drop_brings_what_came_into_view_and_leaves_the_focus() {
         assert!(shows(&window, eight), "{size:?}: the new one, far down");
 
         // It is brought once: a person who scrolls away stays there.
-        let body = place(&window, &Id::Region(Region::Body)).unwrap();
+        let body = support::whole(&window, &Id::Region(Region::Body));
         window.point(body.center());
         window.wheel(Wheel {
             points: 4000.0,
@@ -322,7 +306,7 @@ fn files_over_the_window_are_told_what_a_drop_does() {
     assert!(!says(&window, HERE));
     over(&mut window);
     assert!(says(&window, HERE));
-    let told = words(&window, Region::Over).unwrap();
+    let told = support::words(&window, Region::Over).unwrap();
     assert!(told.starts_with(HERE), "{told}");
     assert!(state(&window).dialog().is_none(), "nothing is taken yet");
     window.files(Files::Left);
@@ -355,7 +339,7 @@ fn files_over_the_window_are_told_what_a_drop_does() {
     window.app_mut().app.ask(Command::ShowHelp);
     over(&mut window);
     assert!(!says(&window, HERE) && says(&window, NOT));
-    let told = words(&window, Region::Over).unwrap();
+    let told = support::words(&window, Region::Over).unwrap();
     assert!(told.ends_with(&Refusal::Covered.to_string()), "{told}");
     let mut window = opened(PSYOPS, (1280.0, 720.0), TextSize::default(), true);
     over(&mut window);
@@ -368,7 +352,7 @@ fn uploads_go_on_when_the_dialog_closes_and_the_header_counts_them() {
     let mut window = at(PSYOPS);
     let button = Id::Header(InHeader::Upload);
     let counted = |window: &Shown| {
-        let own = place(window, &button).unwrap();
+        let own = support::whole(window, &button);
         let mut marks = window.app().marks().iter();
         marks.find_map(|mark| match mark {
             Mark::Text(it) if own.inset(-8.0, -8.0).contains(it.rect.center()) => {
@@ -382,7 +366,10 @@ fn uploads_go_on_when_the_dialog_closes_and_the_header_counts_them() {
     press(&mut window, Key::Escape);
     assert!(state(&window).dialog().is_none());
     assert_eq!(counted(&window), Some(1), "one failed and one is there");
-    assert_eq!(told(&window, &button).unwrap().0, "Upload, 1 under way");
+    assert_eq!(
+        support::heard(&window, &button).unwrap().label.unwrap(),
+        "Upload, 1 under way"
+    );
     let now = Now {
         length: 4_000_000,
         reached: Reached::Nothing,
@@ -392,7 +379,7 @@ fn uploads_go_on_when_the_dialog_closes_and_the_header_counts_them() {
     hear(&mut window, 0, Heard::Upload(now));
     rest(&mut window);
     press(&mut window, Key::Char('u'));
-    let said = words(&window, Region::Upload(half)).unwrap();
+    let said = support::words(&window, Region::Upload(half)).unwrap();
     assert!(said.starts_with("half.pdf: Sending, 50%"), "{said}");
 }
 
@@ -405,15 +392,15 @@ fn a_long_list_says_how_many_names_do_not_show_and_shows_the_last() {
         &mut window,
         Ok(list(&names.iter().map(String::as_str).collect::<Vec<_>>())),
     );
-    let into = words(&window, Region::Chosen).unwrap();
+    let into = support::words(&window, Region::Chosen).unwrap();
     assert_eq!(into, "Into share/psyops. 149 names don't show.");
     assert!(says(&window, "149 names don't show"));
     let last = state(&window).files_listed().unwrap().files()[249].id();
     enter(&mut window, InDialog::MoreFiles);
-    let into = words(&window, Region::Chosen).unwrap();
+    let into = support::words(&window, Region::Chosen).unwrap();
     assert_eq!(into, "Into share/psyops. 49 names don't show.");
     enter(&mut window, InDialog::LeaveOut(last));
-    let into = words(&window, Region::Chosen).unwrap();
+    let into = support::words(&window, Region::Chosen).unwrap();
     assert_eq!(into, "Into share/psyops. 48 names don't show.");
 }
 
@@ -433,18 +420,21 @@ fn dropped_files_are_looked_at_and_sent_by_the_keyboard() {
     for name in ["one.pdf", "two.pdf", "three.pdf"] {
         assert!(says(&window, name), "{name} is drawn");
     }
-    let refused = words(&window, Region::NotTaken);
+    let refused = support::words(&window, Region::NotTaken);
     let expected = "Not taken:\na folder: It is a folder.";
     assert_eq!(refused.as_deref(), Some(expected));
     let confirm = Id::Dialog(InDialog::Confirm);
-    let label = |window: &Shown| told(window, &confirm).map(|it| it.0);
+    let label = |window: &Shown| support::heard(window, &confirm).and_then(|it| it.label);
     assert_eq!(label(&window).as_deref(), Some("Upload 3 files"));
-    let into = words(&window, Region::Chosen);
+    let into = support::words(&window, Region::Chosen);
     assert_eq!(into.as_deref(), Some("Into share/psyops"));
 
     let two = state(&window).files_listed().unwrap().files()[1].id();
     let leave_out = InDialog::LeaveOut(two);
-    let named = told(&window, &Id::Dialog(leave_out.clone())).unwrap().0;
+    let named = support::heard(&window, &Id::Dialog(leave_out.clone()))
+        .unwrap()
+        .label
+        .unwrap();
     assert_eq!(named, "Leave out two.pdf");
     enter(&mut window, leave_out);
     assert!(!says(&window, "two.pdf"));
@@ -478,11 +468,11 @@ fn a_second_press_on_upload_lands_on_the_same_button() {
                 let names: Vec<&str> = names.iter().map(String::as_str).collect();
                 drop_on(&mut window, Ok(list(&names)));
                 let confirm = Id::Dialog(InDialog::Confirm);
-                let own = place(&window, &confirm).unwrap();
+                let own = support::whole(&window, &confirm);
                 for _ in 0..2 {
                     window.click(own.center());
                     rest(&mut window);
-                    let now = place(&window, &confirm).unwrap();
+                    let now = support::whole(&window, &confirm);
                     let told = format!("{size:?}, {text:?}, {count}: {own:?}, {now:?}");
                     assert!(now.contains(own.center()), "{told}");
                     assert_eq!(state(&window).uploads().len(), count, "{told}");
@@ -507,7 +497,7 @@ fn more_names_are_gone_on_with_from_the_first() {
     let first = state(&window).files_listed().unwrap().files()[100].id();
     let own = Id::Dialog(InDialog::LeaveOut(first));
     assert_eq!(window.app().focus(), Some(&own));
-    assert!(place(&window, &Id::Region(Region::Waiting(first))).is_some());
+    support::whole(&window, &Id::Region(Region::Waiting(first)));
     assert!(says(&window, "tape 100.wav"));
 }
 
@@ -517,12 +507,15 @@ fn the_whole_list_can_be_left_out_and_nothing_is_said_of_it_then() {
     let mut window = at(PSYOPS);
     drop_on(&mut window, Ok(list(&["one.pdf", "two.pdf"])));
     let said = "2 files listed for share/psyops, and not uploaded yet.";
-    assert_eq!(words(&window, Region::Listing).as_deref(), Some(said));
+    assert_eq!(
+        support::words(&window, Region::Listing).as_deref(),
+        Some(said)
+    );
     assert!(says(&window, said));
     let announced = window.told(|heard| heard.announced().to_vec());
     assert!(announced.iter().any(|it| it == said), "{announced:?}");
     enter(&mut window, InDialog::LeaveAllOut);
-    assert_eq!(words(&window, Region::Listing), None);
+    assert_eq!(support::words(&window, Region::Listing), None);
     window.told(|heard| {
         let mut names = heard.nodes.values().filter_map(|it| it.label.as_deref());
         assert!(!names.any(|it| it.contains("listed for")));
@@ -558,9 +551,12 @@ fn why_no_files_came_is_said_unless_the_person_wanted_none() {
     assert!(!waits(&window));
     // It stands where files are asked for and covers nothing, until the person asks again.
     let said = "This system has no dialog for files. Install one. Files can still be dropped here.";
-    assert_eq!(words(&window, Region::NoFiles).as_deref(), Some(said));
-    let own = place(&window, &Id::Region(Region::NoFiles)).unwrap();
-    let choose = place(&window, &Id::Dialog(InDialog::Choose)).unwrap();
+    assert_eq!(
+        support::words(&window, Region::NoFiles).as_deref(),
+        Some(said)
+    );
+    let own = support::whole(&window, &Id::Region(Region::NoFiles));
+    let choose = support::whole(&window, &Id::Dialog(InDialog::Choose));
     assert!(own.top >= choose.bottom, "{own:?}, {choose:?}");
     let times = window.told(|heard| {
         let names = heard.nodes.values().filter_map(|it| it.label.as_deref());
@@ -609,11 +605,13 @@ fn a_target_that_takes_no_files_says_why() {
     press(&mut window, Key::Char('u'));
     window.app_mut().app.ask(Command::ChooseTarget(id(RECORDS)));
     rest(&mut window);
-    let subject = words(&window, Region::Subject);
+    let subject = support::words(&window, Region::Subject);
     assert_eq!(subject.as_deref(), Some("Into share/records"));
     let why = Refusal::HoldsNoFiles.to_string();
     assert!(says(&window, &why));
-    let (_, about) = told(&window, &Id::Dialog(InDialog::Choose)).unwrap();
+    let about = support::heard(&window, &Id::Dialog(InDialog::Choose))
+        .unwrap()
+        .description;
     assert!(about.is_some_and(|it| it.contains(&why)));
     enter(&mut window, InDialog::Choose);
     assert_eq!(window.picks(), []);
@@ -664,7 +662,7 @@ fn sending(window: &mut Shown, names: &[&str; 3]) -> [UploadId; 3] {
 fn each_upload_says_how_it_stands_and_what_can_be_done_with_it() {
     let mut window = opened(PSYOPS, (1280.0, 1200.0), TextSize::default(), false);
     let [half, failed, there] = sending(&mut window, &["half.pdf", "failed.pdf", "there.pdf"]);
-    let said = |id| words(&window, Region::Upload(id)).unwrap();
+    let said = |id| support::words(&window, Region::Upload(id)).unwrap();
     assert_eq!(
         said(half),
         "half.pdf: Sending, 25% \u{b7} 1\u{a0}MB of 4\u{a0}MB"
@@ -672,7 +670,7 @@ fn each_upload_says_how_it_stands_and_what_can_be_done_with_it() {
     let why = gone().to_string();
     assert_eq!(said(failed), format!("failed.pdf: Not uploaded: {why}"));
     assert_eq!(said(there), "there.pdf: Already in this context");
-    let tally = words(&window, Region::Tally);
+    let tally = support::words(&window, Region::Tally);
     assert_eq!(tally.as_deref(), Some("1 under way, 1 failed, 1 done"));
     for words in ["1\u{a0}MB of 4\u{a0}MB", &why, "Already in this context"] {
         assert!(says(&window, words), "{words} is drawn");
@@ -688,7 +686,10 @@ fn each_upload_says_how_it_stands_and_what_can_be_done_with_it() {
         (InDialog::Cancel(there), "Clear there.pdf", "Clear"),
     ] {
         let control = Id::Dialog(control);
-        assert_eq!(told(&window, &control).unwrap().0, name);
+        assert_eq!(
+            support::heard(&window, &control).unwrap().label.unwrap(),
+            name
+        );
         let mut marks = window.app().marks().iter();
         let is_in = |mark: &Mark| matches!(mark, Mark::Text(it) if it.text == short);
         assert!(marks.any(is_in), "{short} is drawn");
@@ -697,7 +698,7 @@ fn each_upload_says_how_it_stands_and_what_can_be_done_with_it() {
     // What is chosen now is said of what goes elsewhere.
     window.app_mut().app.ask(Command::ChooseTarget(id(TOUR)));
     rest(&mut window);
-    let said = words(&window, Region::Upload(half)).unwrap();
+    let said = support::words(&window, Region::Upload(half)).unwrap();
     assert!(said.ends_with("into share/psyops"), "{said}");
 }
 
@@ -714,19 +715,22 @@ fn a_file_whose_context_is_gone_is_in_none_and_can_only_be_cleared() {
     hear(&mut window, 0, Heard::Sent(Sent::Homeless(item)));
     rest(&mut window);
     let own = state(&window).uploads()[0].id();
-    let said = words(&window, Region::Upload(own)).unwrap();
+    let said = support::words(&window, Region::Upload(own)).unwrap();
     assert!(
         said.starts_with("lost.pdf: It arrived, but its context is gone"),
         "{said}"
     );
     assert!(!said.contains("into "), "{said}");
-    let tally = words(&window, Region::Tally);
+    let tally = support::words(&window, Region::Tally);
     assert_eq!(tally.as_deref(), Some("1 under way, 1 failed"));
-    let has = |control| place(&window, &Id::Dialog(control)).is_some();
-    assert!(!has(InDialog::Uploaded(own)), "no link");
-    assert!(!has(InDialog::Pause(own)), "no way to try again");
+    let is_gone = |control| support::is_gone(&window, &Id::Dialog(control));
+    assert!(is_gone(InDialog::Uploaded(own)), "no link");
+    assert!(is_gone(InDialog::Pause(own)), "no way to try again");
     let clear = Id::Dialog(InDialog::Cancel(own));
-    assert_eq!(told(&window, &clear).unwrap().0, "Clear lost.pdf");
+    assert_eq!(
+        support::heard(&window, &clear).unwrap().label.unwrap(),
+        "Clear lost.pdf"
+    );
     enter(&mut window, InDialog::Cancel(own));
     assert_eq!(state(&window).upload(own), None);
 }
@@ -742,9 +746,12 @@ fn sent_files_of_one_name_say_their_folders_and_a_finished_one_its_size() {
         let folder = path(folder).to_string_lossy().into_owned();
         assert!(says(&window, &format!("in {folder}")), "{folder} is drawn");
         let named = format!("a.pdf in {folder}");
-        let said = words(&window, Region::Upload(own)).unwrap();
+        let said = support::words(&window, Region::Upload(own)).unwrap();
         assert!(said.starts_with(&named), "{said}");
-        let cancel = told(&window, &Id::Dialog(InDialog::Cancel(own))).unwrap().0;
+        let cancel = support::heard(&window, &Id::Dialog(InDialog::Cancel(own)))
+            .unwrap()
+            .label
+            .unwrap();
         assert!(cancel.ends_with(&named), "{cancel}");
     }
     let mut window = at(PSYOPS);
@@ -756,7 +763,7 @@ fn sent_files_of_one_name_say_their_folders_and_a_finished_one_its_size() {
     };
     hear(&mut window, 0, Heard::Sent(Sent::Placed(placed)));
     rest(&mut window);
-    let said = words(&window, Region::Upload(half)).unwrap();
+    let said = support::words(&window, Region::Upload(half)).unwrap();
     assert!(said.ends_with("Uploaded \u{b7} 4\u{a0}MB"), "{said}");
 }
 
@@ -785,10 +792,13 @@ fn an_upload_is_paused_gone_on_with_cancelled_and_cleared_by_the_keyboard() {
     let mut window = at(PSYOPS);
     let [half, failed, there] = sending(&mut window, &["half.pdf", "failed.pdf", "there.pdf"]);
     enter(&mut window, InDialog::Pause(half));
-    let said = words(&window, Region::Upload(half)).unwrap();
+    let said = support::words(&window, Region::Upload(half)).unwrap();
     assert!(said.starts_with("half.pdf: Paused"), "{said}");
     let own = Id::Dialog(InDialog::Pause(half));
-    assert_eq!(told(&window, &own).unwrap().0, "Go on with half.pdf");
+    assert_eq!(
+        support::heard(&window, &own).unwrap().label.unwrap(),
+        "Go on with half.pdf"
+    );
     assert!(says(&window, "Go on"));
     press(&mut window, Key::Enter);
     assert!(
@@ -807,7 +817,7 @@ fn an_upload_is_paused_gone_on_with_cancelled_and_cleared_by_the_keyboard() {
     let choose = Id::Dialog(InDialog::Choose);
     assert_eq!(window.app().focus(), Some(&choose));
     enter(&mut window, InDialog::Cancel(half));
-    let said = words(&window, Region::Upload(half)).unwrap();
+    let said = support::words(&window, Region::Upload(half)).unwrap();
     assert!(said.starts_with("half.pdf: Cancelling"), "{said}");
 }
 
@@ -825,7 +835,7 @@ fn long_names_fit_a_small_window_with_the_largest_text() {
         drop_on(&mut window, Ok(list(&names)));
         let sheet = window.app().whole(&Id::Region(Region::Dialog));
         let sheet = sheet.unwrap_or_else(|| panic!("{size:?}: it is cut"));
-        let named = place(&window, &Id::Region(Region::Upload(half))).unwrap();
+        let named = support::extent(&window, &Id::Region(Region::Upload(half)));
         let told = format!("{size:?}: {named:?} in {sheet:?}");
         assert!(named.width() * 2.0 > sheet.width(), "{told}");
         let mut seen = 0;
@@ -833,14 +843,10 @@ fn long_names_fit_a_small_window_with_the_largest_text() {
             window.tab(false);
             rest(&mut window);
             let focus = window.app().focus().cloned().unwrap();
-            let own = place(&window, &focus).unwrap();
+            let own = support::extent(&window, &focus);
             let told = format!("{size:?}, {focus:?}: {own:?} in {sheet:?}");
             assert!(own.left >= sheet.left && own.right <= sheet.right, "{told}");
-            assert_eq!(
-                in_view(&window, &focus, &Id::Region(Region::Body)),
-                Ok(()),
-                "{told}"
-            );
+            in_view(&window, &focus);
             seen += usize::from(matches!(focus, Id::Dialog(InDialog::LeaveOut(_))));
         }
         assert!(seen >= 3, "{size:?}: every row is come to");
@@ -851,7 +857,7 @@ fn long_names_fit_a_small_window_with_the_largest_text() {
 #[test]
 fn the_header_has_a_way_to_upload() {
     let mut window = at(PSYOPS);
-    let own = place(&window, &Id::Header(InHeader::Upload)).unwrap();
+    let own = support::whole(&window, &Id::Header(InHeader::Upload));
     window.click(own.center());
     rest(&mut window);
     assert!(state(&window).files_listed().is_some());

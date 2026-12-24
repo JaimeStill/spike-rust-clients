@@ -1,6 +1,6 @@
 //! The header, its keys, and the help that lists them.
 
-use crate::support::{Bare, open, silent};
+use crate::support::{self, Bare, open, silent};
 use mikoshi_domain::time::Zone;
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
@@ -10,20 +10,15 @@ use mikoshi_state::location::Location;
 use mikoshi_state::settings::{Command as Settle, Setting};
 use mikoshi_state::state::Start;
 use native_own::Window;
+use native_toolkit::Wheel;
 use native_toolkit::contract::{Driver, Mark};
 use native_toolkit::controls::aria::Role;
 use native_toolkit::controls::{Key, Modifiers};
-use native_toolkit::{Rect, Wheel};
 
 fn press(window: &mut Window<Screen<Bare>>, key: Key) {
     window.press(key, Modifiers::NONE);
     window.frame();
     window.rest();
-}
-
-fn place(window: &Window<Screen<Bare>>, id: &Id) -> Option<Rect> {
-    let mut places = window.app().places();
-    places.find(|(it, ..)| *it == id).map(|(_, rect, _)| rect)
 }
 
 /// What a person finds after using a control: where they are, what is open, and what has the keyboard.
@@ -77,7 +72,7 @@ fn each_key_does_what_its_control_in_the_header_does_from_anywhere_but_a_field_o
             let key = Key::Char(character);
             let id = Id::Header(binding.control);
             let mut clicked = start();
-            let at = place(&clicked, &id).unwrap_or_else(|| panic!("{id:?} isn't drawn"));
+            let at = support::whole(&clicked, &id);
             clicked.click(at.center());
             clicked.rest();
             let expected = found(&clicked);
@@ -169,7 +164,7 @@ fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off()
         ]
     );
     assert_eq!(drawn(&window, "off"), 7);
-    assert!(place(&window, &Id::Region(Region::Note)).is_some());
+    support::whole(&window, &Id::Region(Region::Note));
 }
 
 /// What the system's own keys for back and forward are called here.
@@ -190,9 +185,7 @@ fn back_and_forward_are_seen_and_used() {
         let mut window = open(Start::in_zone(Zone::UTC), silent, width);
         let [contexts, back, forward] =
             [InHeader::Contexts, InHeader::Back, InHeader::Forward].map(Id::Header);
-        let at = |window: &Window<Screen<Bare>>, id: &Id| {
-            place(window, id).unwrap_or_else(|| panic!("{id:?} isn't drawn at {width}"))
-        };
+        let at = |window: &Window<Screen<Bare>>, id: &Id| support::whole(window, id);
         let refused = |window: &Window<Screen<Bare>>, id: &Id| {
             window.told(|heard| heard.nodes[&native_toolkit::node_id(id)].disabled)
         };
@@ -235,7 +228,7 @@ fn a_glyph_s_name_shows_after_half_a_second_of_the_pointer_or_the_keyboard_and_g
     for width in [1280.0, 390.0] {
         let mut window = open(Start::in_zone(Zone::UTC), silent, width);
         let settings = Id::Header(InHeader::Settings);
-        let at = place(&window, &settings).unwrap_or_else(|| panic!("no Settings"));
+        let at = support::whole(&window, &settings);
         window.point(at.center());
         wait(&mut window, 0.3);
         assert_eq!(drawn(&window, "Settings"), 0, "at once, at {width}");
@@ -307,7 +300,7 @@ fn the_keyboard_reaches_the_end_of_the_help_where_it_doesn_t_fit_its_window() {
         });
         notes.next().unwrap_or_else(|| panic!("no note"))
     };
-    let view = place(&window, &body).unwrap_or_else(|| panic!("no body"));
+    let view = support::whole(&window, &body);
     assert!(note(&window) > view.bottom, "the end shows already");
     press(&mut window, Key::End);
     assert!(note(&window) <= view.bottom, "{} {view:?}", note(&window));
@@ -332,10 +325,8 @@ fn a_dialog_s_body_scrolls_by_the_wheel_over_it_and_by_nothing_over_or_on_its_ti
     press(&mut window, Key::End);
     window.rest();
     assert!((first(&window) - before).abs() < 0.5, "a key scrolled it");
-    let title = place(&window, &Id::Dialog(InDialog::Top));
-    let title = title.unwrap_or_else(|| panic!("no title"));
-    let body = place(&window, &Id::Region(Region::Body));
-    let body = body.unwrap_or_else(|| panic!("no body"));
+    let title = support::whole(&window, &Id::Dialog(InDialog::Top));
+    let body = support::whole(&window, &Id::Region(Region::Body));
     // As on the web, where the title stands outside of what overflows.
     for (over, expected) in [(title, 0.0), (body, -60.0)] {
         window.point(over.center());
@@ -354,8 +345,7 @@ fn a_dialog_s_body_scrolls_by_the_wheel_over_it_and_by_nothing_over_or_on_its_ti
 fn each_dialog_opens_at_its_top_wherever_it_or_another_was_left() {
     // How far the first of the open dialog's parts is above the top of what shows them.
     let above = |window: &Window<Screen<Bare>>, first: &str| {
-        let body = place(window, &Id::Region(Region::Body));
-        let body = body.unwrap_or_else(|| panic!("no body"));
+        let body = support::whole(window, &Id::Region(Region::Body));
         let mut marks = window.app().marks().iter();
         let top = marks.find_map(|mark| match mark {
             Mark::Text(it) if it.text == first => Some(it.rect.top),

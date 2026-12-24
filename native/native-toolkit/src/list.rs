@@ -5,7 +5,8 @@
 //! replaces. The view holds on to a row, so it doesn't move meanwhile.
 
 use crate::access::{Placed, Teller};
-use crate::toolkit::Turn;
+use crate::rooms::Room;
+use crate::scroll::Turn;
 use crate::{Backend, Budget, Color, Event, Many, Point, Rect, Ui, node_id};
 use std::hash::Hash;
 use std::ops::Range;
@@ -50,22 +51,6 @@ pub trait Lines: Default {
     /// Where the line starts that has this letter.
     fn top_of(&self, _: Spot) -> Option<f32> {
         None
-    }
-}
-
-/// Where a list was, and how much there is above and below what it showed.
-#[derive(Debug)]
-pub(crate) struct Room {
-    pub(crate) list: &'static str,
-    pub(crate) rect: Rect,
-    above: f64,
-    below: f64,
-}
-
-impl Room {
-    pub(crate) fn has(&self, is_down: bool) -> bool {
-        let left = if is_down { self.below } else { self.above };
-        left >= 1.0
     }
 }
 
@@ -720,7 +705,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     pub fn scroll<I: Clone + PartialEq + Hash>(&mut self, ui: &mut Ui<'_, I>, rect: Rect) {
         let (view, track) = Self::divide(rect);
         if view.height() < 1.0 || view.width() < 1.0 {
-            ui.toolkit.cramped.push(self.name);
+            ui.cramp(self.name);
         }
         if ui.is_covered(self.name) {
             (self.held, self.finger, self.glide) = (None, None, 0.0);
@@ -728,16 +713,16 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         }
         self.turn(ui, rect);
         let name = self.name;
-        for (_, turn) in ui.toolkit.turns.iter().filter(|(own, _)| *own == name) {
+        for turn in ui.turns(name) {
             self.glide = 0.0;
             match turn {
-                Turn::Lines(count) => self.scroll_lines(*count),
-                Turn::Pages(count) => self.scroll_pages(*count),
+                Turn::Lines(count) => self.scroll_lines(count),
+                Turn::Pages(count) => self.scroll_pages(count),
                 Turn::Start => self.scroll_to(0.0),
                 Turn::End => self.scroll_to(f64::MAX),
             }
         }
-        for event in &ui.input.events {
+        for event in ui.events() {
             match *event {
                 Event::Down { at, touch, .. } if rect.contains(at) && ui.reaches(self.name) => {
                     if track.contains(at) && self.length() > 0.0 {
@@ -747,7 +732,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
                         let is_on = (0.0..=handle.height()).contains(&into);
                         self.held = Some(if is_on { into } else { handle.height() / 2.0 });
                         self.drag_bar(track, at);
-                    } else if touch && view.contains(at) && !ui.toolkit.is_dragged() {
+                    } else if touch && view.contains(at) && !ui.is_dragged() {
                         self.finger = Some(at);
                     }
                 }
@@ -764,11 +749,11 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
                 _ => {}
             }
         }
-        if !ui.input.held {
+        if !ui.is_held() {
             (self.held, self.finger) = (None, None);
         }
         let offset = self.anchored();
-        ui.toolkit.room.1.push(Room {
+        ui.show_room(Room {
             list: self.name,
             rect,
             above: offset,
@@ -780,7 +765,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     fn turn<I: Clone + PartialEq + Hash>(&mut self, ui: &mut Ui<'_, I>, rect: Rect) {
         let mut by = 0.0;
         if ui.pointer_in(rect).is_some() && ui.reaches(self.name) {
-            let wheel = ui.input.wheel;
+            let wheel = ui.wheel();
             if ui.moves(self.name, wheel.points < 0.0) {
                 by = -f64::from(wheel.points);
             }
@@ -788,7 +773,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
                 self.glide -= f64::from(wheel.lines) * LINE;
             }
         }
-        let left = GLIDE.0.powf(f64::from(ui.input.step) / GLIDE.1);
+        let left = GLIDE.0.powf(f64::from(ui.step()) / GLIDE.1);
         let part = if self.glide.abs() < 1.0 {
             self.glide
         } else {
@@ -833,7 +818,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         };
         // A stop is revealed with some space around it, which may show the end as well.
         let least = self.on_screen(self.height) - self.space() - 1.0;
-        ui.toolkit.ends.push((self.name, least));
+        ui.show_end(self.name, least);
         let is_hot =
             self.held.is_some() || ui.pointer_in(track).is_some() && ui.points_at(self.name);
         let color = if is_hot { look.bar.1 } else { look.bar.0 };

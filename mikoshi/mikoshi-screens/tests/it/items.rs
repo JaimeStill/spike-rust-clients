@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::support::{Bare, open};
+use crate::support::{self, Bare, open};
 use mikoshi_domain::contexts::Name;
 use mikoshi_domain::entry::Unreadable;
 use mikoshi_domain::error::Error;
@@ -124,16 +124,6 @@ fn painted(window: &Shown, words: &str) -> Option<Rect> {
     })
 }
 
-fn told(window: &Shown, region: Region) -> Option<String> {
-    let page = window.app().page();
-    page.find(&Id::Region(region)).map(|it| it.name)
-}
-
-fn place(window: &Shown, id: &Id) -> Rect {
-    let mut places = window.app().places();
-    places.find(|(own, _, _)| *own == id).unwrap().1
-}
-
 fn number(window: &Shown) -> u64 {
     let View::Context(view) = window.app().app.state().view() else {
         panic!("no context shows");
@@ -200,7 +190,10 @@ fn each_item_says_how_it_stands_its_size_its_type_with_where_it_is_and_its_date(
         assert_eq!(color(stands), Some(tone), "{stands}");
     }
     let unread = "can't read an entry: no size";
-    assert_eq!(told(&window, Region::Damaged(6)).as_deref(), Some(unread));
+    assert_eq!(
+        support::declared(&window, Region::Damaged(6)).as_deref(),
+        Some(unread)
+    );
 }
 
 #[test]
@@ -214,8 +207,8 @@ fn the_head_and_the_foot_stay_while_the_items_scroll() {
             InView::NextPage,
         ];
         let fixed = fixed.map(Id::View);
-        let before: Vec<Rect> = fixed.iter().map(|id| place(&window, id)).collect();
-        let first = place(&window, &row(1));
+        let before: Vec<Rect> = fixed.iter().map(|id| support::whole(&window, id)).collect();
+        let first = support::whole(&window, &row(1));
         assert!(before[0].bottom < first.top, "{size:?}");
         assert!(before[3].bottom <= size.1, "{size:?}: {:?}", before[3]);
         window.point(first.center());
@@ -225,7 +218,7 @@ fn the_head_and_the_foot_stay_while_the_items_scroll() {
             ..Wheel::default()
         });
         rest(&mut window);
-        let after: Vec<Rect> = fixed.iter().map(|id| place(&window, id)).collect();
+        let after: Vec<Rect> = fixed.iter().map(|id| support::whole(&window, id)).collect();
         assert_eq!(before, after, "{size:?}");
         let gone = painted(&window, "file-1.pdf").is_none_or(|it| it.top < first.top - 200.0);
         assert!(gone, "{size:?}");
@@ -244,8 +237,8 @@ fn a_low_window_scrolls_as_one_and_each_control_comes_into_view() {
     ] {
         go_to(&mut window, &id);
         rest(&mut window);
-        let shown = place(&window, &id);
-        let high = place(&whole, &id).height();
+        let shown = support::whole(&window, &id);
+        let high = support::whole(&whole, &id).height();
         assert!(
             shown.top > 100.0 && shown.bottom <= 400.0,
             "{id:?}: {shown:?}"
@@ -269,21 +262,21 @@ fn a_page_that_cant_be_read_keeps_the_foot_and_the_way_back() {
         };
         let (next, back) = (Id::View(InView::NextPage), Id::View(InView::PreviousPage));
         for _ in 0..2 {
-            window.click(place(&window, &next).center());
+            window.click(support::whole(&window, &next).center());
             rest(&mut window);
         }
-        assert!(told(&window, Region::Unlisted).is_some());
+        assert!(support::declared(&window, Region::Unlisted).is_some());
         assert_eq!(number(&window), 3);
         assert!(painted(&window, "/ 3").is_some(), "of how many");
         let refused =
             |window: &Shown, id: &Id| window.app().page().find(id).unwrap().refused.is_some();
         assert!(refused(&window, &next) && !refused(&window, &back));
         assert_eq!(window.app().focus(), Some(&next), "it stays there");
-        window.click(place(&window, &back).center());
+        window.click(support::whole(&window, &back).center());
         rest(&mut window);
         assert_eq!(number(&window), 2);
         assert!(painted(&window, "file-21.pdf").is_some());
-        assert!(told(&window, Region::Unlisted).is_none());
+        assert!(support::declared(&window, Region::Unlisted).is_none());
     }
 }
 
@@ -295,8 +288,8 @@ fn the_foot_follows_a_short_list() {
     };
     for size in [(1280.0, 720.0), (390.0, 844.0)] {
         let window = list(three, size);
-        let last = place(&window, &row(3));
-        let foot = place(&window, &Id::View(InView::PageSize));
+        let last = support::whole(&window, &row(3));
+        let foot = support::whole(&window, &Id::View(InView::PageSize));
         assert!(foot.top >= last.bottom, "{size:?}: {last:?} {foot:?}");
         assert!(foot.top < last.bottom + 60.0, "{size:?}: {last:?} {foot:?}");
     }
@@ -332,16 +325,16 @@ fn each_item_of_uneven_ones_comes_whole_into_view_and_tab_passes_what_cant_be_re
         let all = list(uneven, (size.0, 8000.0));
         let mut window = list(uneven, size);
         go_to(&mut window, &row(1));
-        let foot = place(&window, &Id::View(InView::PageSize)).top;
+        let foot = support::whole(&window, &Id::View(InView::PageSize)).top;
         let readable = (1..40).filter(|it| (it - 1) % 7 != 4);
         let is_whole = |at: Rect, number| {
-            let own = place(&all, &row(number)).height();
+            let own = support::whole(&all, &row(number)).height();
             own > 40.0 && (at.height() - own).abs() < 1.0
         };
         for number in readable.clone() {
             rest(&mut window);
             assert_eq!(window.app().focus(), Some(&row(number)), "{size:?}");
-            let at = place(&window, &row(number));
+            let at = support::whole(&window, &row(number));
             assert!(is_whole(at, number) && at.bottom < foot, "{number}: {at:?}");
             window.tab(false);
         }
@@ -349,7 +342,7 @@ fn each_item_of_uneven_ones_comes_whole_into_view_and_tab_passes_what_cant_be_re
             window.tab(true);
             rest(&mut window);
             assert_eq!(window.app().focus(), Some(&row(number)), "back, {size:?}");
-            let at = place(&window, &row(number));
+            let at = support::whole(&window, &row(number));
             assert!(is_whole(at, number), "back, {number}: {at:?}");
         }
     }
@@ -365,7 +358,7 @@ fn a_line_of_text_at_the_end_of_the_items_is_reached_by_the_keyboard() {
     window.press(Key::End, Modifiers::NONE);
     rest(&mut window);
     let at = painted(&window, last).unwrap();
-    assert!(at.bottom < place(&window, &Id::View(InView::PageSize)).top);
+    assert!(at.bottom < support::whole(&window, &Id::View(InView::PageSize)).top);
     window.press(Key::Home, Modifiers::NONE);
     rest(&mut window);
     assert!(painted(&window, "file-1.pdf").is_some());
@@ -383,7 +376,7 @@ fn an_item_cut_off_by_the_list_s_edge_opens_at_the_first_click() {
             .last()
             .unwrap();
         assert!(
-            at.height() < place(&window, &row(1)).height(),
+            at.height() < support::whole(&window, &row(1)).height(),
             "none is cut off"
         );
         window.click(at.center());
@@ -441,8 +434,11 @@ fn what_there_is_to_say_of_the_list_is_said_over_it() {
     ];
     for (service, standing, trouble) in cases {
         let window = list(service, (1280.0, 720.0));
-        assert_eq!(told(&window, Region::Standing).as_deref(), standing);
-        let why = told(&window, Region::Unlisted);
+        assert_eq!(
+            support::declared(&window, Region::Standing).as_deref(),
+            standing
+        );
+        let why = support::declared(&window, Region::Unlisted);
         assert_eq!(why.is_some(), trouble.is_some());
         if let Some((why, start)) = why.zip(trouble) {
             // What failed, and then the reason.
@@ -488,14 +484,17 @@ fn the_page_on_view_stays_while_the_next_is_read() {
         },
         (1280.0, 720.0),
     );
-    let next = place(&window, &Id::View(InView::NextPage)).center();
+    let next = support::whole(&window, &Id::View(InView::NextPage)).center();
     // A quick second press asks for the same page again, and not for the one after it.
     for _ in 0..2 {
         window.click(next);
     }
     rest(&mut window);
     let said = "Showing 1\u{2013}20 of 45 \u{b7} Loading documents\u{2026}";
-    assert_eq!(told(&window, Region::Standing).as_deref(), Some(said));
+    assert_eq!(
+        support::declared(&window, Region::Standing).as_deref(),
+        Some(said)
+    );
     assert!(painted(&window, "file-1.pdf").is_some());
 }
 
@@ -503,7 +502,7 @@ fn the_page_on_view_stays_while_the_next_is_read() {
 #[test]
 fn the_same_page_read_again_behind_what_shows_says_nothing() {
     let mut window = list(many, (1280.0, 720.0));
-    let before = told(&window, Region::Standing);
+    let before = support::declared(&window, Region::Standing);
     window.app_mut().app.feed_mut().answer = |_| None;
     window.app_mut().app.ask(Command::Reload);
     rest(&mut window);
@@ -511,7 +510,7 @@ fn the_same_page_read_again_behind_what_shows_says_nothing() {
         panic!("no list");
     };
     assert!(view.covered().is_reading());
-    assert_eq!(told(&window, Region::Standing), before);
+    assert_eq!(support::declared(&window, Region::Standing), before);
     assert!(before.is_some_and(|it| it.ends_with("of 45")));
 }
 
@@ -528,7 +527,7 @@ fn a_number_typed_and_left_for_an_item_comes_back_to_the_page_that_showed() {
     );
     go_to(&mut window, &Id::View(InView::PageNumber));
     window.text("3");
-    window.click(place(&window, &row(19)).center());
+    window.click(support::whole(&window, &row(19)).center());
     rest(&mut window);
     assert!(matches!(window.app().app.state().view(), View::Item(_)));
     window.app_mut().app.feed_mut().answer = many;
@@ -564,14 +563,14 @@ fn a_page_is_stepped_to_typed_or_sized() {
     assert!(refused(InView::PreviousPage) && !refused(InView::NextPage));
     drop(page);
     let top = painted(&window, "file-1.pdf").unwrap().top;
-    window.point(place(&window, &row(1)).center());
+    window.point(support::whole(&window, &row(1)).center());
     window.frame();
     window.wheel(Wheel {
         points: -300.0,
         ..Wheel::default()
     });
     rest(&mut window);
-    window.click(place(&window, &Id::View(InView::NextPage)).center());
+    window.click(support::whole(&window, &Id::View(InView::NextPage)).center());
     rest(&mut window);
     assert_eq!(number(&window), 2);
     let first = painted(&window, "file-21.pdf").map(|it| it.top);
@@ -593,7 +592,7 @@ fn a_page_is_stepped_to_typed_or_sized() {
     rest(&mut window);
     assert_eq!(number(&window), 3, "the last is the nearest to 9");
     assert_eq!(
-        told(&window, Region::Standing).unwrap(),
+        support::declared(&window, Region::Standing).unwrap(),
         "Showing 41\u{2013}45 of 45"
     );
 
@@ -680,7 +679,7 @@ fn a_list_comes_back_where_it_was_scrolled_with_the_focus_on_what_was_opened() {
     let there = |window: &Shown| painted(window, "file-15.pdf");
     // Further than the focus alone would bring it into view.
     let revealed = there(&window).unwrap();
-    window.point(place(&window, &row(15)).center());
+    window.point(support::whole(&window, &row(15)).center());
     window.frame();
     window.wheel(Wheel {
         points: -120.0,
@@ -710,7 +709,10 @@ fn a_list_comes_back_where_it_was_scrolled_with_the_focus_on_what_was_opened() {
 fn an_address_where_nothing_lives_says_so_and_has_a_way_out() {
     let mut window = at("/nowhere/at/all", many, (390.0, 720.0));
     let why = "Nothing in the app lives at this address.";
-    assert_eq!(told(&window, Region::Empty).as_deref(), Some(why));
+    assert_eq!(
+        support::declared(&window, Region::Empty).as_deref(),
+        Some(why)
+    );
     let [title, said, link] =
         ["Not found", why, "Go to the root context"].map(|words| painted(&window, words).unwrap());
     assert!(title.bottom <= said.top && said.bottom <= link.top);
@@ -727,7 +729,10 @@ fn a_context_that_cant_be_read_is_named_by_its_id() {
         |request| Some(request.failed(Error::Service(ServiceError::Timeout))),
         (1280.0, 720.0),
     );
-    assert_eq!(told(&window, Region::Path).as_deref(), Some(SHARE));
+    assert_eq!(
+        support::declared(&window, Region::Path).as_deref(),
+        Some(SHARE)
+    );
     assert!(painted(&window, SHARE).is_some());
 }
 
@@ -764,7 +769,7 @@ mod stress {
             window.frame();
             let first = began.elapsed();
             window.rest();
-            window.point(place(&window, &row(1)).center());
+            window.point(support::whole(&window, &row(1)).center());
             window.frame();
             let mut frames: Vec<Duration> = Vec::new();
             for _ in 0..60 {

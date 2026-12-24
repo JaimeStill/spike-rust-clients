@@ -3,7 +3,7 @@
 
 use crate::Files;
 use native_controls::aria::NodeId;
-use native_controls::{Control, Kind, Press, Shortcut, Stop};
+use native_controls::{Control, Key, Kind, Place, Press, Shortcut, Stop, route};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
@@ -78,7 +78,8 @@ pub struct Page<'a, I, C> {
     /// What the window is called, which a tool reads as the name of its frame.
     pub title: String,
     /// The command a control sends as the focus lands on it, however it got there, such as a tree's row that
-    /// becomes the current one (selection follows focus).
+    /// becomes the current one (selection follows focus): once for each landing, a layer's re-opening included, though
+    /// that lands on the same name.
     pub on_focus: Option<fn(&I) -> Option<C>>,
     /// Where the focus goes from a control once it is gone or covered, in order: the first of them that can have it,
     /// or the first control in it where one is a region. It is asked of the control that has the focus, in each
@@ -668,8 +669,45 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
         (around, lists)
     }
 
+    /// What a press means where this control has the focus: to the control, then to the regions around it, then to the page,
+    /// and last to what [`Self::hear_last`] said.
+    pub(crate) fn pressed(&self, id: &I, press: &Press) -> Option<C> {
+        let control = self.find(id)?;
+        let is_text = control.kind.takes_text();
+        if is_own(&control.kind, press) {
+            // A key that is the control's own means nothing else, also while it's held or can't be used.
+            return own(control.kind, press).filter(|_| control.refused.is_none());
+        }
+        // A field uses all but Escape itself.
+        if !press.composed
+            && (!is_text || press.key == Key::Escape)
+            && let Some(command) = self.heard(id, press)
+        {
+            return Some(command);
+        }
+        let place = Place {
+            kind: control.kind,
+            leave: self.leave.clone(),
+            hears_shortcuts: true,
+        };
+        let last = || self.heard_last(id, press).filter(|_| !press.composed);
+        route(press, &place, &self.shortcuts).or_else(last)
+    }
+
+    /// What the text means that a person has left in a field.
+    pub(crate) fn written(&self, id: &I, text: String) -> Option<C> {
+        self.write.and_then(|write| write(id, text))
+    }
+
+    /// What a click on a control means, where it can be used.
+    pub(crate) fn clicked(&self, id: &I) -> Option<C> {
+        let control = self.find(id)?;
+        let is_usable = control.refused.is_none();
+        control.kind.click().filter(|_| is_usable).cloned()
+    }
+
     /// What a press that nothing else hears means to a region that a control is, or is in.
-    pub(crate) fn heard_last(&self, id: &I, press: &Press) -> Option<C> {
+    fn heard_last(&self, id: &I, press: &Press) -> Option<C> {
         let is_it = |known: &Press| {
             (known.key, known.modifiers) == (press.key, press.modifiers) && !press.repeated
         };
@@ -680,7 +718,7 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
     }
 
     /// What a press means to the regions around a control, from the innermost out.
-    pub(crate) fn heard(&self, id: &I, press: &Press) -> Option<C> {
+    fn heard(&self, id: &I, press: &Press) -> Option<C> {
         let mut around: Vec<&[(Press, C)]> = vec![&self.keys];
         for (_, item) in &self.items {
             let is_here = match item {
@@ -709,6 +747,26 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
         let found = around.find_map(|keys| keys.iter().find(is_it));
         found.map(|(_, command)| command.clone())
     }
+}
+
+/// Whether a key is one that a control of this kind acts on, which then means nothing else: also while it is held down, or
+/// the control can't be used.
+pub(crate) fn is_own<C: Clone>(kind: &Kind<C>, press: &Press) -> bool {
+    let first = Press {
+        repeated: false,
+        ..*press
+    };
+    own(kind.clone(), &first).is_some()
+}
+
+/// What a press means to a control of this kind alone.
+fn own<C: Clone>(kind: Kind<C>, press: &Press) -> Option<C> {
+    let place = Place {
+        kind,
+        leave: None,
+        hears_shortcuts: false,
+    };
+    route(press, &place, &[])
 }
 
 /// The accessibility node a tool is told has the focus when the control of this name has it: a choice's

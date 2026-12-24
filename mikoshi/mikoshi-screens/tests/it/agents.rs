@@ -3,7 +3,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::support::{Bare, open, overlaps};
+use crate::support::{self, Bare, apart, open};
 use mikoshi_domain::chat::answer::{Ending, Update};
 use mikoshi_domain::contexts::Path;
 use mikoshi_domain::id::{ContextId, SubagentId};
@@ -129,11 +129,6 @@ fn rest(window: &mut Shown) {
     if chat != Some(Standing::Answering) && chat != Some(Standing::Sending) {
         window.rest();
     }
-}
-
-fn told(window: &Shown, region: Region) -> Option<String> {
-    let page = window.app().page();
-    page.find(&Id::Region(region)).map(|it| it.name)
 }
 
 /// What is painted in the conversation, each with its place.
@@ -710,7 +705,7 @@ fn no_part_of_a_session_is_drawn_over_another() {
                     window.resize((width, height));
                     rest(&mut window);
                     let of = format!("{text:?}, {agent:?}, {width} by {height}");
-                    assert_eq!(overlaps(&window), [""; 0], "{of}");
+                    apart(&window, &of);
                     let there = window.app().extent(&analysis).is_some();
                     assert_eq!(there, agent.is_some(), "{of}");
                 }
@@ -791,7 +786,7 @@ fn a_sub_agent_that_has_ended_says_so_over_words_that_stay() {
             None
         );
         let why = "This sub-agent has ended, so it takes no more messages";
-        let ended = told(&window, Region::EndedSide).unwrap();
+        let ended = support::declared(&window, Region::EndedSide).unwrap();
         assert!(ended.contains(why), "{ended}");
         // It is told once: what else is said beside it changes as the answer goes on, and as that ends.
         let lives = |window: &Shown| {
@@ -805,13 +800,13 @@ fn a_sub_agent_that_has_ended_says_so_over_words_that_stay() {
         let first = lives(&window);
         let own = node_id(&Id::Region(Region::EndedSide));
         assert!(first.iter().any(|(id, _)| *id == own), "{first:?}");
-        let before = told(&window, Region::Standing);
+        let before = support::declared(&window, Region::Standing);
         keeps(&Held {
             children: vec![child(AGENT, "call-1", SHARE, "finished")],
             ..Held::default()
         });
         hear(&mut window, &post, [Update::Ended(Ending::Done)]);
-        assert_ne!(told(&window, Region::Standing), before);
+        assert_ne!(support::declared(&window, Region::Standing), before);
         let now = lives(&window);
         assert!(now.iter().any(|(id, _)| *id == own), "{now:?}");
         assert!(
@@ -838,7 +833,10 @@ fn a_side_that_is_not_there_or_not_read_yet_does_not_pass_for_an_empty_one() {
     for width in [1280.0, 390.0] {
         let mut window = at(side(Some(&numbered(99))), width);
         let why = "This session has no such sub-agent. Choose the main agent to go on.";
-        assert_eq!(told(&window, Region::Empty).as_deref(), Some(why));
+        assert_eq!(
+            support::declared(&window, Region::Empty).as_deref(),
+            Some(why)
+        );
         assert!(is_painted(&window, "has no such sub-agent"), "{width}");
         let inside = picture(&window);
         assert_eq!(inside.len(), 1, "all of it is in the conversation's place");
@@ -849,12 +847,16 @@ fn a_side_that_is_not_there_or_not_read_yet_does_not_pass_for_an_empty_one() {
         window.press(Key::Enter, Modifiers::NONE);
         rest(&mut window);
         assert_eq!(window.app().app.state().location(), side(None));
-        assert_eq!(told(&window, Region::Empty), None);
+        assert_eq!(support::declared(&window, Region::Empty), None);
 
         TURNS.set(None);
         let window = at(side(Some(AGENT)), width);
-        assert_eq!(told(&window, Region::Empty), None, "nobody knows yet");
-        let standing = told(&window, Region::ReadingSide);
+        assert_eq!(
+            support::declared(&window, Region::Empty),
+            None,
+            "nobody knows yet"
+        );
+        let standing = support::declared(&window, Region::ReadingSide);
         assert_eq!(standing.as_deref(), Some("Reading the sub-agent\u{2026}"));
         TURNS.set(Some(1));
     }

@@ -333,7 +333,7 @@ impl<F: Feed> Screen<F> {
         let name = ui.control(&head).map(|it| it.name).unwrap_or_default();
         let words = ui.words(&name, theme.title(theme.size.xl2));
         let filters = Id::View(InView::Filters);
-        let (wide, high) = self.size(ui, &filters, 0.0);
+        let (wide, high) = self.size(ui, &filters, width);
         let row = words.height.max(high);
         let middle = |high: f32| top + ((row - high) / 2.0).round();
         let place = Point::new(0.0, middle(words.height));
@@ -356,7 +356,7 @@ impl<F: Feed> Screen<F> {
 
         let reload = Id::View(InView::Reload);
         if tools.contains(&reload) {
-            let (wide, high) = self.size(ui, &reload, 0.0);
+            let (wide, high) = self.size(ui, &reload, width - 2.0 * reach);
             let place = Rect::sized(Point::new(reach, top), wide, high);
             placed.controls.push((reload, place));
             top = place.bottom + space.xs2;

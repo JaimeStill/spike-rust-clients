@@ -136,6 +136,15 @@ impl Placed {
                 return self.place(id).map(|it| it.join(talk));
             }
         }
+        // What scrolls by itself is a stop where no control in it reaches its end.
+        if *id == Id::Region(Region::Beside) {
+            return self.beside.as_ref().map(|it| it.0);
+        }
+        if *id == Id::Region(Region::Listed) {
+            let listed = self.listed.as_ref().map(|it| it.0);
+            let around = self.around.as_ref().map(|it| it.0);
+            return listed.or(around).or(self.items);
+        }
         let within = |(place, listed): &(Rect, Rc<Self>)| listed.place(id).map(|_| *place);
         self.place(id)
             .or_else(|| self.listed.as_ref().and_then(within))
@@ -426,7 +435,7 @@ impl<F: Feed> Screen<F> {
         // Room for the ring around what has the keyboard, as the web's has.
         let around = theme.focus_reach;
         let width = width - 2.0 * around;
-        let sizes: Vec<_> = buttons.iter().map(|id| self.size(ui, id, 0.0)).collect();
+        let sizes: Vec<_> = buttons.iter().map(|id| self.size(ui, id, width)).collect();
         // Room for either name, so that the field stays as wide when Stop takes Send's place.
         let either = ["Send", "Stop"].map(|name| native_components::label_size(ui, theme, name).0);
         let wide = sizes
