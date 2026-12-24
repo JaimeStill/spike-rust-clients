@@ -609,18 +609,9 @@ fn in_hand(state: &State) -> (Option<Dialog>, Written, bool, bool, String, Strin
             context,
             to: Picker::new(),
         },
-        Dialog::Upload {
-            is_asking,
-            listed,
-            files_shown,
-            uploads_shown,
-            ..
-        } => Dialog::Upload {
+        Dialog::Upload { adding, .. } => Dialog::Upload {
             to: Picker::new(),
-            is_asking,
-            listed,
-            files_shown,
-            uploads_shown,
+            adding,
         },
         other => other,
     });

@@ -1111,6 +1111,11 @@ fn picked_files_go_at_once_only_into_the_context_they_were_picked_for() {
 
     run(&mut state, [picked(&["/b"])]);
     assert_eq!(stand(&state), (vec!["b".to_owned()], 1), "asked for once");
+    // A person who picks nothing has answered too.
+    state.take();
+    run(&mut state, [ask(PSYOPS), picked(&[])]);
+    assert_eq!((stand(&state).1, state.take().told), (1, Vec::new()));
+    assert_eq!(state.check(&picked(&[])), Err(Refusal::NotThere));
     let away = Command::ChooseTarget(context(TOUR));
     let back = Command::ChooseTarget(context(PSYOPS));
     run(&mut state, [ask(PSYOPS), away, back, picked(&["/c"])]);

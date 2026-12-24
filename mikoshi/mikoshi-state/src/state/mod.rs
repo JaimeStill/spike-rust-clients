@@ -42,6 +42,7 @@ use crate::dialog::Dialog;
 use crate::disk::Left;
 use crate::doubt::Doubts;
 use crate::focus::{Focus, InHeader, InView};
+use crate::handed::Came;
 use crate::kit::history::History;
 use crate::kit::load::Load;
 use crate::kit::notices::{Notice, Notices};
@@ -120,6 +121,8 @@ pub enum Event {
     /// The dialog that wanted [files](Pick::Files) has gone, so the shell closes the system's, if one is open still: what is
     /// picked there would come where nobody waits for it.
     PickOver,
+    /// This has come to the open upload dialog, and the UI is to bring it into view, once. The focus stays where it is.
+    FilesCame(Came),
     /// The UI is to move the focus here, at once where the control is there and can have it, and otherwise not at
     /// all, as the DOM's `focus()` does. The UI owns the focus; the state keeps none.
     FocusRequested(Focus),
@@ -141,6 +144,7 @@ impl std::fmt::Display for Event {
             Self::Told(text) => f.write_str(text),
             Self::PickWanted(_)
             | Self::PickOver
+            | Self::FilesCame(_)
             | Self::FocusRequested(_)
             | Self::FocusReturned { .. } => Ok(()),
         }
@@ -154,6 +158,7 @@ impl Event {
             Self::Reported(_) | Self::Told(_) => Some(self.to_string()),
             Self::PickWanted(_)
             | Self::PickOver
+            | Self::FilesCame(_)
             | Self::FocusRequested(_)
             | Self::FocusReturned { .. } => None,
         }

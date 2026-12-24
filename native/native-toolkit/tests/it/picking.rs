@@ -19,7 +19,7 @@ fn an_answer_is_for_its_own_ask_alone() {
     assert_eq!((title.as_str(), picking.due()), ("one", None), "told once");
     picking.ask(None);
     assert_eq!(picking.due(), Some(Ask::Close));
-    assert_eq!(picking.answers().count(), 1, "it is cancelled");
+    assert_eq!(picking.answers().count(), 1, "it is taken back");
     picking.ask(Some("two"));
     let (_, second) = opened(&mut picking);
     picking.answer(first, Err(NoFiles::Empty));
@@ -73,9 +73,9 @@ fn an_answer_that_nobody_has_heard_goes_with_its_ask() {
     picking.ask(None);
     picking.ask(Some("two"));
     let heard: Vec<Event> = picking.answers().collect();
-    let is_cancelled =
-        |it: &Event| matches!(it, Event::Files(Files::Picked(Err(NoFiles::Cancelled))));
-    assert!(heard.len() == 1 && is_cancelled(&heard[0]), "{heard:?}");
+    let is_taken_back =
+        |it: &Event| matches!(it, Event::Files(Files::Picked(Err(NoFiles::TakenBack))));
+    assert!(heard.len() == 1 && is_taken_back(&heard[0]), "{heard:?}");
     let (title, _) = opened(&mut picking);
     assert_eq!((title.as_str(), picking.is_open()), ("two", true));
 }

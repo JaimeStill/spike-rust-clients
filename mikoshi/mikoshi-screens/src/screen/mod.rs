@@ -55,7 +55,7 @@ use mikoshi_domain::id::ContextId;
 use mikoshi_state::command::{Command as Asked, Refusal};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{InDialog, InHeader, InPane, InView, Offer};
-use mikoshi_state::handed::ListedId;
+use mikoshi_state::handed::{Came, ListedId};
 use mikoshi_state::location::Location;
 use mikoshi_state::state::State;
 use mikoshi_state::uploads::UploadId;
@@ -250,8 +250,8 @@ pub struct Screen<F> {
     asks: Vec<Ask>,
     /// Whether files are over the window, which a drop may bring.
     is_over: bool,
-    /// Which files came last to which dialog, of those that were brought into view.
-    came: Option<(u64, u64)>,
+    /// What has come to the open upload dialog and is still to be brought into view.
+    came: Option<Came>,
     /// The field of the open dialog that the person is at.
     filling: Filling,
     /// Why the last thing that was asked for couldn't be done, until something else is asked for, a person types on, or
@@ -405,7 +405,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             let _ = self.feed.run(Asked::SetWide(is_wide));
         }
         self.filling.press(input.held);
-        self.end_over(&input.events);
+        self.end_over(input);
         self.say_of_left();
         self.settle();
     }

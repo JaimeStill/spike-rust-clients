@@ -13,7 +13,9 @@ use mikoshi_state::focus::{Focus, InDialog};
 use mikoshi_state::handed::{Handed, Listed, ListedFile, ListedId, NotTaken};
 use mikoshi_state::uploads::{Stage, Upload, UploadId};
 use native_components::{flow, glyph_button_size, label_size, link_size, progress_height};
-use native_toolkit::{Backend, Event, FileList, Files, NoFiles, Page, Point, Rect, Style, Ui};
+use native_toolkit::{
+    Backend, Event, FileList, Files, Input, NoFiles, Page, Point, Rect, Style, Ui, Wheel,
+};
 
 /// What the place to drop files says, before the button that asks for some.
 pub(super) const DROP: &str = "Drop files here, or";
@@ -54,12 +56,9 @@ fn handed(files: &FileList, was_picked: bool) -> Handed {
     }
 }
 
-/// The command that takes files from outside. A person who closed the system's dialog wants nothing.
+/// The command that takes files from outside.
 pub(super) fn take(files: &Files, _on: Option<&[Id]>) -> Option<Command> {
-    match files {
-        Files::Picked(Err(NoFiles::Cancelled)) => None,
-        _ => Some(Command::Files(files.clone())),
-    }
+    Some(Command::Files(files.clone()))
 }
 
 impl<F: Feed> Screen<F> {
@@ -77,16 +76,21 @@ impl<F: Feed> Screen<F> {
         }
     }
 
-    /// Ends saying what a drop does once the person does something with the pointer or a key, which no drag lets them: a
-    /// system may end one without a word.
-    pub(super) fn end_over(&mut self, events: &[Event]) {
+    /// Ends saying what a drop does once the person does something with the pointer, its wheel, a key or a tool, which no drag
+    /// lets them: a system may end one without a word.
+    pub(super) fn end_over(&mut self, input: &Input) {
         let is_theirs = |it: &Event| {
             matches!(
                 it,
-                Event::Key(_) | Event::Tab { .. } | Event::Moved(_) | Event::Down { .. }
+                Event::Key(_)
+                    | Event::Tab { .. }
+                    | Event::Moved(_)
+                    | Event::Down { .. }
+                    | Event::Asked(..)
             )
         };
-        self.is_over &= !events.iter().any(is_theirs);
+        let has_turned = input.wheel != Wheel::default();
+        self.is_over &= !has_turned && !input.events.iter().any(is_theirs);
     }
 
     /// What a drop does with the files that are over the window: where they'd be listed, or why nothing takes them.
@@ -103,6 +107,10 @@ impl<F: Feed> Screen<F> {
 
     /// Takes files from outside, or tells why none came.
     pub(super) fn take_files(&mut self, files: Files) {
+        if files == Files::Picked(Err(NoFiles::TakenBack)) {
+            // Its dialog has gone, and one that has opened since may have asked anew.
+            return;
+        }
         self.is_over = matches!(files, Files::Over(_));
         let (files, was_picked) = match files {
             Files::Over(_) | Files::Left => return,
@@ -111,20 +119,25 @@ impl<F: Feed> Screen<F> {
         };
         match files {
             Ok(files) => self.ask(Asked::Take(handed(&files, was_picked))),
-            Err(why) => self.tell_once(&format!("{why}.")),
+            Err(why) => {
+                if was_picked {
+                    // The ask has its answer. Refused, it was ended by another context's being chosen.
+                    let _ = self
+                        .feed
+                        .run(Asked::Take(Handed::picked(Vec::new(), Vec::new())));
+                }
+                // A person who closed the system's dialog wants nothing.
+                if why != NoFiles::Cancelled {
+                    self.tell_once(&format!("{why}."));
+                }
+            }
         }
     }
 
     /// Where what has just come to the dialog stands in its body, once: from what isn't taken of it to the first file. The
     /// focus stays where it is, and a tool is told in words.
     pub(super) fn just_came(&mut self, inside: &Inside) -> Option<(f32, f32)> {
-        let state = self.feed.state();
-        let came = state.files_listed()?.came()?;
-        let which = Some((state.dialogs(), came.number));
-        if self.came == which {
-            return None;
-        }
-        self.came = which;
+        let came = self.came.take()?;
         let place = |wanted: Region| {
             let mut parts = inside.parts.iter();
             let found = parts.find(|(_, it)| matches!(it, Part::Words(own, _) if *own == wanted));

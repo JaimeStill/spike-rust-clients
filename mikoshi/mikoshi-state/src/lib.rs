@@ -86,6 +86,7 @@
 //! - Going on with uploads when the listening is back is skipped in a client that only reads; no test reaches it,
 //!   since such a client never starts one to fail.
 
+pub mod adding;
 pub mod app;
 pub mod chat;
 pub mod command;

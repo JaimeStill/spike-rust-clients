@@ -40,8 +40,10 @@ impl Files {
 /// Why no files came. It says so in plain words, for a person.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NoFiles {
-    /// The person closed the dialog, or the program took its ask back.
+    /// The person closed the dialog.
     Cancelled,
+    /// The program took its ask back, so this is no answer to an ask it has made since.
+    TakenBack,
     /// There is no dialog to pick in, with the system's own words. Asking again helps only once one is installed, and
     /// files can still be dropped.
     NoPicker(String),
@@ -61,6 +63,7 @@ impl fmt::Display for NoFiles {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Cancelled => f.write_str("Nothing was picked"),
+            Self::TakenBack => f.write_str("They are asked for no more"),
             Self::NoPicker(why) => write!(f, "This system has no file dialog: {why}"),
             Self::Failed(why) => write!(f, "The files didn't come: {why}"),
             Self::TooMany => write!(f, "More than {} files at once", FileList::MOST_FILES),

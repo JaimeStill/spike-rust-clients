@@ -25,6 +25,7 @@ use native_components::tokens::Scheme;
 use native_core::error::Error as ServiceError;
 use native_own::Window;
 use native_toolkit::contract::{Driver, Mark, Watched};
+use native_toolkit::controls::aria::Action;
 use native_toolkit::controls::{Key, Modifiers};
 use native_toolkit::node_id;
 use native_toolkit::{FileList, Files, NoFiles, Point, Rect, Refused, Unfit, Wheel};
@@ -338,6 +339,18 @@ fn files_over_the_window_are_told_what_a_drop_does() {
     rest(&mut window);
     assert!(!says(&window, HERE), "the pointer");
     over(&mut window);
+    window.wheel(Wheel {
+        lines: -1.0,
+        ..Wheel::default()
+    });
+    rest(&mut window);
+    assert!(!says(&window, HERE), "its wheel");
+    over(&mut window);
+    let button = Id::Header(InHeader::Upload);
+    window.ask(Action::Focus, node_id(&button));
+    rest(&mut window);
+    assert!(!says(&window, HERE), "a tool");
+    over(&mut window);
     drop_on(&mut window, Ok(list(&["one.pdf"])));
     assert!(!says(&window, HERE) && says(&window, "one.pdf"));
 
@@ -467,9 +480,17 @@ fn why_no_files_came_is_said_unless_the_person_wanted_none() {
     window.answer(0, Err(NoFiles::Cancelled));
     rest(&mut window);
     assert_eq!(window.app().marks().len(), quiet, "nothing more is drawn");
+    // Whatever the answer, the ask has had it.
+    let waits = |window: &Shown| {
+        let nothing = Handed::picked(Vec::new(), Vec::new());
+        state(window).check(&Command::Take(nothing)).is_ok()
+    };
+    assert!(!waits(&window));
     enter(&mut window, InDialog::Choose);
+    assert!(waits(&window));
     window.answer(1, Err(NoFiles::NoPicker("no portal".to_owned())));
     rest(&mut window);
+    assert!(!waits(&window));
     assert!(says(&window, "This system has no file dialog"));
 }
 

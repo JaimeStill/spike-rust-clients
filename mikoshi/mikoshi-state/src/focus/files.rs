@@ -285,9 +285,10 @@ impl State {
     }
 
     pub(super) fn hand_control(&self, dialog: &Dialog, control: InDialog) -> Option<Control> {
-        let Dialog::Upload { listed, .. } = dialog else {
+        let Dialog::Upload { adding, .. } = dialog else {
             return None;
         };
+        let listed = adding.listed();
         Some(match control {
             InDialog::Choose => Control {
                 label: "Choose files".to_owned(),

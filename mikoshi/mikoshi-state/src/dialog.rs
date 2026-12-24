@@ -10,9 +10,9 @@ use mikoshi_domain::rules::Tool;
 use mikoshi_domain::search::{Conditions, Query};
 use mikoshi_domain::time::Zone;
 
+use crate::adding::Adding;
 use crate::command::{Change, Command, Field, Kind, Pick, Refusal};
 use crate::filter::{FilterDraft, Purpose};
-use crate::handed::Listed;
 use crate::kit::load::Load;
 use crate::location::{Location, Terms};
 use crate::picker::Picker;
@@ -31,15 +31,8 @@ pub enum Dialog {
     Upload {
         /// The context to upload into, as it is chosen. One is from the start, until it is gone.
         to: Picker,
-        /// The files that were handed over and wait for the person's word.
-        listed: Listed,
-        /// Whether the person was asked for files for that context, and hasn't answered yet: what they pick goes there at
-        /// once. It ends with the dialog, and where another context is chosen.
-        is_asking: bool,
-        /// How many of those files show at the most.
-        files_shown: usize,
-        /// How many of the uploads do.
-        uploads_shown: usize,
+        /// The files that wait for the person's word, and what else it holds beside its tree.
+        adding: Adding,
     },
     /// Every place that one side of the session that shows cites.
     Citations {
@@ -159,7 +152,7 @@ impl Dialog {
     pub fn action(&self) -> Option<String> {
         Some(match self {
             Self::Help | Self::Settings | Self::Citations { .. } | Self::Answers => return None,
-            Self::Upload { listed, .. } => match listed.files().len() {
+            Self::Upload { adding, .. } => match adding.listed().files().len() {
                 0 => return None,
                 1 => "Upload 1 file".to_owned(),
                 count => format!("Upload {count} files"),
@@ -181,10 +174,10 @@ impl Dialog {
             Self::Help | Self::Settings | Self::Citations { .. } | Self::Answers => {
                 return Err(Refusal::NotThere);
             }
-            Self::Upload { listed, .. } if listed.files().is_empty() => {
+            Self::Upload { adding, .. } if adding.listed().files().is_empty() => {
                 return Err(Refusal::NotThere);
             }
-            Self::Upload { listed, .. } => Command::Upload(self.target()?, listed.paths()),
+            Self::Upload { adding, .. } => Command::Upload(self.target()?, adding.listed().paths()),
             Self::CreateContext {
                 parent,
                 name,

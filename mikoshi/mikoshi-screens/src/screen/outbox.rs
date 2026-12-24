@@ -134,7 +134,12 @@ impl<F: Feed> Screen<F> {
                     told.extend(event.told().filter(|_| event.told() != in_dialog));
                 }
                 Happened::PickWanted(Pick::Files(_)) => self.asks.push(Ask::Open),
-                Happened::PickOver => self.asks.push(Ask::Close),
+                Happened::PickOver => {
+                    self.asks.push(Ask::Close);
+                    // It came to the dialog that has gone.
+                    self.came = None;
+                }
+                Happened::FilesCame(came) => self.came = Some(came),
                 // Not yet wired: a place to save to.
                 Happened::PickWanted(Pick::Place(_)) => {}
             }

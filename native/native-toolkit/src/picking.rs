@@ -43,10 +43,10 @@ impl Picking {
             (None, Some(id)) => {
                 // A dialog that hasn't been opened yet isn't.
                 self.due = self.is_shown.then_some(Ask::Close);
-                self.answer(id, Err(NoFiles::Cancelled));
+                self.answer(id, Err(NoFiles::TakenBack));
             }
             // It was answered, and nobody has heard that yet: files that came so are nobody's now.
-            (None, None) => self.answers.fill(Err(NoFiles::Cancelled)),
+            (None, None) => self.answers.fill(Err(NoFiles::TakenBack)),
             (Some(_), Some(_)) => {}
         }
     }

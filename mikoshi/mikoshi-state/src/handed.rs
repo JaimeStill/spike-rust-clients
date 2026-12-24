@@ -39,7 +39,8 @@ impl Handed {
         }
     }
 
-    /// Files that the person picked where the upload dialog asked for some, as [`dropped`](Self::dropped) has them.
+    /// Files that the person picked where the upload dialog asked for some, as [`dropped`](Self::dropped) has them. With
+    /// none of either it says that they picked nothing, which ends that ask.
     pub fn picked(files: Vec<PathBuf>, refused: Vec<NotTaken>) -> Self {
         Self {
             was_picked: true,
@@ -50,6 +51,11 @@ impl Handed {
     /// Whether nothing came.
     pub(crate) fn is_empty(&self) -> bool {
         self.files.is_empty() && self.refused.is_empty()
+    }
+
+    /// Whether the person picked them where the upload dialog asked for some, or picked none.
+    pub(crate) fn was_picked(&self) -> bool {
+        self.was_picked
     }
 
     /// The files, what isn't taken, and whether they were picked.
@@ -139,7 +145,6 @@ pub struct Listed {
     refused: Vec<NotTaken>,
     /// How many more there were than are kept.
     refused_more: usize,
-    came: Option<Came>,
     /// The number of the next one.
     next: u64,
 }
@@ -153,11 +158,6 @@ impl Listed {
     /// What wasn't taken, what came last first, and how many more there were, until the person has cleared it.
     pub fn refused(&self) -> (&[NotTaken], usize) {
         (&self.refused, self.refused_more)
-    }
-
-    /// What came last.
-    pub fn came(&self) -> Option<Came> {
-        self.came
     }
 
     /// Where each file is.
@@ -187,9 +187,13 @@ impl Listed {
         self.files.len() - before
     }
 
-    /// Lists what has come, and returns how many files are new to the list. What wasn't taken stands with what wasn't
+    /// Lists what has come, and returns how many files are new to the list, and what a person is to be shown of it. What wasn't taken stands with what wasn't
     /// before, since a person may not have seen that yet.
-    pub(crate) fn take(&mut self, files: Vec<PathBuf>, mut refused: Vec<NotTaken>) -> usize {
+    pub(crate) fn take(
+        &mut self,
+        files: Vec<PathBuf>,
+        mut refused: Vec<NotTaken>,
+    ) -> (usize, Came) {
         let is_refused = !refused.is_empty();
         self.refused.retain(|it| !refused.contains(it));
         refused.append(&mut self.refused);
@@ -198,12 +202,11 @@ impl Listed {
         self.refused = refused;
         let count = self.add(files);
         let first = self.files.len() - count;
-        self.came = Some(Came {
-            number: self.came.map_or(0, |it| it.number + 1),
+        let came = Came {
             is_refused,
             first: self.files.get(first).map(ListedFile::id),
-        });
-        count
+        };
+        (count, came)
     }
 
     /// Puts what wasn't taken away, which the person has seen.
@@ -245,11 +248,9 @@ impl Listed {
     }
 }
 
-/// What came last to a list, for the UI to bring into view once.
+/// What has just come to a list, for the UI to bring into view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Came {
-    /// Tells it from what came before.
-    pub number: u64,
     /// Whether something of it isn't taken.
     pub is_refused: bool,
     /// The first file that is new to the list, if one is.
