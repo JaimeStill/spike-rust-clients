@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use mikoshi_app::lifecycle::{
+use native_lifecycle::lifecycle::{
     Ended, Failure, Late, Lifecycle, Need, Part, Shutdown, Start, Subsystem,
 };
 

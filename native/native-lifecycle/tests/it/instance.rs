@@ -11,8 +11,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 use std::time::Duration;
 
-use mikoshi_app::instance::{Instance, Launch};
-use mikoshi_app::lifecycle::{Failure, Late, Lifecycle, Shutdown, Start};
+use native_lifecycle::instance::{Instance, Launch};
+use native_lifecycle::lifecycle::{Failure, Late, Lifecycle, Shutdown, Start};
 
 /// Far longer than a handover takes.
 const PATIENT: Duration = Duration::from_secs(10);

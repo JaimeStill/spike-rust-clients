@@ -15,7 +15,7 @@ use std::time::{Duration, SystemTime};
 use native_catalog::{Following, follow_scheme};
 use native_components::tokens::Scheme;
 
-use crate::lifecycle::{Failure, Shutdown, Start};
+use native_lifecycle::lifecycle::{Failure, Shutdown, Start};
 
 /// What a Reactor asks the window to do: a Command of the shell's.
 #[derive(Debug, Clone, PartialEq, Eq)]

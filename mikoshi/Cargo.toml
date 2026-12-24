@@ -24,6 +24,7 @@ native-own = { path = "../native/native-own" }
 native-controls = { path = "../native/native-controls" }
 native-core = { path = "../native/native-core" }
 native-http = { path = "../native/native-http" }
+native-lifecycle = { path = "../native/native-lifecycle" }
 native-picture = { path = "../native/native-picture" }
 native-toolkit = { path = "../native/native-toolkit" }
 # Which characters Unicode counts as those that show nothing, with its tables built in. In the tree through url.

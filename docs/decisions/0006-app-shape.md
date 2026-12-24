@@ -29,7 +29,7 @@ so that settings are written, streams cancelled, and uploads' notes kept when th
 - There is no Reactor for writing settings: State writes behind each choice, one write at a time, and the `state`
   subsystem's shutdown waits for the last (the builder's proposal, accepted). The single instance is claimed by a lock held
   for the process's life, on every platform; the socket only carries the activation.
-- The coordinator incubates in `mikoshi-app` and graduates to layer 2 ([layers](../layers.md)).
+- The coordinator was born in `mikoshi-app` and is `native-lifecycle` in layer 2 since 2026-12-24 ([layers](../layers.md)).
 
 ## Each module speaks in Queries, Commands, Events, and Reactors
 

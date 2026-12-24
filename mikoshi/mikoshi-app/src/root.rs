@@ -1,5 +1,5 @@
 //! The composition root: it declares every piece of the app and what each needs, and hands the declaration to the
-//! [lifecycle](crate::lifecycle) coordinator, which runs it. Nothing beneath it constructs a dependency.
+//! [lifecycle](native_lifecycle::lifecycle) coordinator, which runs it. Nothing beneath it constructs a dependency.
 //!
 //! **Owns** the composition. **Derives** each piece from the [`Entry`] the entrypoint hands it, and keeps none of
 //! them after [`run`] returns.
@@ -48,9 +48,11 @@ use native_http::folders::Folders;
 use native_http::runtime::Runtime;
 use native_toolkit::{Backend, Effect, Input, Page, Ui};
 
-use crate::instance::{Instance, Launch};
-use crate::lifecycle::{Ended, Failure, Late, Lifecycle, Need, Part, Shutdown, Start, Subsystem};
 use crate::reactors::{CatalogWatcher, Inbox, Order, SchemeWatcher, orders};
+use native_lifecycle::instance::{Instance, Launch};
+use native_lifecycle::lifecycle::{
+    Ended, Failure, Late, Lifecycle, Need, Part, Shutdown, Start, Subsystem,
+};
 
 /// This experiment's own Mikoshi: the one service the app may write to, until a person's keys and consent exist.
 /// A development address, which a shipped program must not fall back on.

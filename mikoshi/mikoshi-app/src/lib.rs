@@ -2,7 +2,7 @@
 //!
 //! The entrypoint, `main`, owns the process: it reads where the person's folders are and which service to reach,
 //! hands them to the [composition root](root), and exits with the code its run returns. The root declares every
-//! piece and what it needs, and the [lifecycle] coordinator starts them in layers and shuts them down in reverse.
+//! piece and what it needs, and the [lifecycle](native_lifecycle::lifecycle) coordinator starts them in layers and shuts them down in reverse.
 //!
 //! # What it owns, derives, and keeps (C14)
 //!
@@ -12,13 +12,13 @@
 //!
 //! # Its interface (C15)
 //!
-//! - **Queries:** [`Lifecycle::layers`](lifecycle::Lifecycle::layers), the order the subsystems start in.
+//! - **Queries:** [`Lifecycle::layers`](native_lifecycle::lifecycle::Lifecycle::layers), the order the subsystems start in.
 //! - **Commands:** [`root::run`], which runs the app once; [`root::keep_last`], which waits for the last
 //!   choices to be written; and the [`Order`](reactors::Order)s the Reactors send the window.
 //! - **Events:** none of its own; the run's [`Outcome`](root::Outcome) says how it ended. The window passes the
 //!   themes' `Look` Events on to the state.
 //! - **Reactors:** the [`CatalogWatcher`](reactors::CatalogWatcher), woken by a change in the sets' folders, and
-//!   the [`Instance`](instance::Instance), woken by a second launch, which brings the window to the front.
+//!   the [`Instance`](native_lifecycle::instance::Instance), woken by a second launch, which brings the window to the front.
 //!
 //! The settings have no Reactor of their own. The state writes behind each choice, one write at a time, and folds
 //! the choices made meanwhile into the next, which is the debounce a Reactor would add; the `state` subsystem's
@@ -42,7 +42,5 @@
 //! - **Layers start one subsystem at a time,** in the order the needs give; starting a layer's subsystems at once,
 //!   as the Go coordinator does, waits for a start that is slow enough to matter.
 
-pub mod instance;
-pub mod lifecycle;
 pub mod reactors;
 pub mod root;
