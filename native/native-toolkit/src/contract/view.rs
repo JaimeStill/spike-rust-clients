@@ -23,7 +23,7 @@ pub(super) struct View<'a, I> {
 impl<'a, I: Clone + PartialEq + Hash> View<'a, I> {
     pub(super) fn of(toolkit: &'a Toolkit<I>) -> Self {
         Self {
-            edits: toolkit.edits.len(),
+            edits: toolkit.fields.count_edits(),
             focus: toolkit.focus.id(),
             is_marked: toolkit.focus.is_marked(),
             active: toolkit.active_option(),

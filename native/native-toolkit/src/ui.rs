@@ -212,8 +212,7 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         self.place_drag(id, field.rect);
         let drags = self.drags(id);
         let node = node_id(id);
-        self.toolkit.fields.insert(node);
-        let is_new = !self.toolkit.known.contains(&node);
+        let is_new = self.toolkit.fields.show(node);
         let typed = self.toolkit.typed.of_focus(&self.input.events);
         let typed = typed.filter(|_| self.focus() == Some(id));
         let at = self.pointer_in(field.rect);
@@ -249,10 +248,7 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
             ..field
         };
         let edited = self.backend.edit(node, field, doing);
-        self.toolkit.has_caret_moved |= edited.has_caret_moved;
-        if edited.is_changed {
-            self.toolkit.edits.push((id.clone(), text.clone()));
-        }
+        self.toolkit.fields.write(id, edited, text);
     }
 
     /// The nearest place at or above a box where it covers no field that was shown so far, with this much space between
@@ -260,7 +256,7 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
     /// field that it would cover, and where there is none either, it stays.
     pub fn clear_of_fields(&self, rect: Rect, gap: f32) -> Rect {
         let drawn = self.toolkit.places.all();
-        let fields = drawn.filter(|it| self.toolkit.fields.contains(&node_id(&it.id)));
+        let fields = drawn.filter(|it| self.toolkit.fields.is_showing(node_id(&it.id)));
         let fields: Vec<Rect> = fields.map(|it| it.shown).collect();
         let covers = |own: &Rect| {
             let mut fields = fields.iter();

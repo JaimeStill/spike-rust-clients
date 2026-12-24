@@ -3,6 +3,7 @@
 use crate::access::content_id;
 use crate::adapter::Update;
 use crate::control::{Entry, focus_node, option_id};
+use crate::fields::{Fields, Written};
 use crate::focus::Focus;
 use crate::hint::{Hushed, Rested};
 use crate::list::Room;
@@ -108,13 +109,7 @@ pub struct Toolkit<I> {
     /// What the frame's components told of themselves.
     pub(crate) nodes: Vec<(NodeId, Node)>,
     pub(crate) lists: HashSet<&'static str>,
-    pub(crate) fields: HashSet<NodeId>,
-    /// The fields of the last frame.
-    pub(crate) known: HashSet<NodeId>,
-    /// What the frame's fields say now, where a person has changed it.
-    pub(crate) edits: Vec<(I, String)>,
-    /// Whether what was typed moved the caret of the frame's field.
-    pub(crate) has_caret_moved: bool,
+    pub(crate) fields: Fields<I>,
     /// What an accessibility tool asked of nodes that aren't controls.
     pub(crate) asked: Vec<(Action, NodeId)>,
     /// The hints of the frame's controls, each with where its control stands, and the control that a person rests on.
@@ -152,10 +147,7 @@ impl<I> Default for Toolkit<I> {
             sent: HashMap::new(),
             nodes: Vec::new(),
             lists: HashSet::new(),
-            fields: HashSet::new(),
-            known: HashSet::new(),
-            edits: Vec::new(),
-            has_caret_moved: false,
+            fields: Fields::default(),
             asked: Vec::new(),
             hints: Vec::new(),
             rested: None,
@@ -327,6 +319,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             backend.wake();
         }
         self.focus.shown();
+        self.fields.end_showing();
         self.find_unreached(app, backend);
         // A tool is told of the page that was drawn, before what was typed is run, which may bring another: a dialog that an
         // answer closes there has its field drawn already, and nothing that the field would be in. What comes of it is
@@ -334,7 +327,10 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         let page = self.page(app);
         self.update(&page, &input, backend);
         drop(page);
-        let edits = std::mem::take(&mut self.edits);
+        let Written {
+            edits,
+            has_caret_moved,
+        } = self.fields.take();
         let is_edited = !edits.is_empty();
         for (id, text) in edits {
             let write = app.page().write;
@@ -348,7 +344,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             // What was written may ask for the focus; it moves in the next frame, which the wake above brings.
             self.keep_focus(app, backend);
         }
-        if std::mem::take(&mut self.has_caret_moved) || is_edited {
+        if has_caret_moved || is_edited {
             // The field that is written in, or whose caret a key moves, comes into view in the next frame, as in a
             // browser, wherever it was scrolled to.
             self.focus.bring();
@@ -665,8 +661,6 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         self.listener = input.listener;
         let mut nodes = std::mem::take(&mut self.nodes);
         let lists = std::mem::take(&mut self.lists);
-        let fields = std::mem::take(&mut self.fields);
-        self.known.clone_from(&fields);
         let Some(is_new) = is_new else {
             return;
         };
@@ -702,7 +696,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 return;
             };
             // The backend tells of a field itself, with the text in it, even where the field is a region.
-            if is_first && !fields.contains(&id) {
+            if is_first && !self.fields.has(id) {
                 node.children = children;
                 add(id, node);
             } else if let Some((_, _, around, _)) = open.last_mut() {

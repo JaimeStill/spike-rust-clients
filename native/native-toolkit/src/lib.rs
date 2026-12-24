@@ -30,6 +30,7 @@ mod budget;
 #[cfg(feature = "contract")]
 pub mod contract;
 mod control;
+mod fields;
 mod files;
 mod focus;
 mod geometry;
