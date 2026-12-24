@@ -9,7 +9,6 @@ use mikoshi_domain::chat::{Decided, NewMessage, Queued, Session};
 use mikoshi_domain::id::{ContextId, InteractionId, SessionId};
 
 use super::State;
-use super::drafts::Returned;
 use super::fresh::Topic;
 use crate::chat::{Chat, LOOKS, Standing};
 use crate::command::{Address, Choice, NoticeKey, Refusal};
@@ -63,7 +62,7 @@ impl State {
         }
         self.check_there(address.context())?;
         self.check_lane(address)?;
-        self.check_seen((address, message.agent()), message)
+        self.drafts.check_seen((address, message.agent()), message)
     }
 
     fn check_there(&self, context: ContextId) -> Result<(), Refusal> {
@@ -79,8 +78,8 @@ impl State {
 
     pub(super) fn say(&mut self, address: Address, message: NewMessage) {
         let from = (address, message.agent());
-        self.take_away(from, message.text());
-        self.forget_returned(from);
+        let event = self.drafts.take(from, &message);
+        self.take_draft_events([event]);
         if let Address::Session(_, session) = address
             && let Some(chat) = self.chat_mut(session)
         {
@@ -89,9 +88,16 @@ impl State {
         // What starts a session is noted once that is made.
         let known = match address {
             Address::New(_) => None,
-            Address::Session(..) => self.note_said(from, &message),
+            Address::Session(_, session) => self.note_sent(session, &message),
         };
         self.post(address, Source::Message(address, message), known);
+    }
+
+    /// Notes a message that goes to a session, and says how often its agent can have been told its words before.
+    fn note_sent(&mut self, session: SessionId, message: &NewMessage) -> Option<usize> {
+        let chat = self.chats.iter().find(|chat| chat.id == session)?;
+        let from = (Address::Session(chat.context, session), message.agent());
+        self.drafts.note_sent(from, message, chat.thread.shown())
     }
 
     fn post(&mut self, address: Address, source: Source, known: Option<usize>) {
@@ -256,21 +262,19 @@ impl State {
         chat.origin = self.next_turn();
         self.chats.push(chat);
         if let Some(message) = self.posts[index].message().cloned() {
-            let from = (Address::Session(context, id), message.agent());
-            self.posts[index].known = self.note_said(from, &message);
+            self.posts[index].known = self.note_sent(id, &message);
         }
         let is_there = matches!(self.view, View::Sessions(_)) && self.selected == context;
         if !is_there || self.has_modal() || self.shows_notices() {
             return self.touch(&[Topic::View]);
         }
-        let since = self.draft().to_owned();
-        self.set_draft((Address::New(context), None), String::new());
+        let (from, to) = (Address::New(context), Address::Session(context, id));
+        self.drafts.go_along((from, None), (to, None));
         self.lead(Location::Session {
             context,
             session: id,
             agent: None,
         });
-        self.set_draft((Address::Session(context, id), None), since);
     }
 
     fn queued(&mut self, post: &Post, message: Queued) {
@@ -350,25 +354,8 @@ impl State {
         let agent = post.message().and_then(NewMessage::agent);
         if let Some(message) = post.message().cloned() {
             let to = (post.address, agent);
-            self.give_back(to, message.text());
-            let known = post.known;
-            let unseen = (
-                self.draft_for(to).unwrap_or_default().to_owned(),
-                self.next_turn(),
-            );
-            if matches!(to.0, Address::Session(..)) && !trouble.may_be_done() {
-                self.note_unsaid(to, &message, known);
-            }
-            self.note_returned(
-                to,
-                Returned {
-                    message,
-                    trouble,
-                    known,
-                    cleared: None,
-                    unseen: Some(unseen),
-                },
-            );
+            let why = (trouble, post.known);
+            self.drafts.come_back(to, message, why, &mut self.turns);
         } else if let Address::Session(_, session) = post.address
             && let Some(chat) = self.chat_mut(session)
         {

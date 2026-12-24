@@ -1,7 +1,7 @@
 //! Chat: the sessions a person has open, and reading them.
 //!
 //! What a session holds outlives the view that shows it, for as long as something is under way in it or it waits
-//! for the person. `posts` sends to it, and `drafts` keeps what is written.
+//! for the person. `posts` sends to it, and [`crate::drafts`] keeps what is written.
 
 use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::chat::thread::Thread;
@@ -129,7 +129,7 @@ impl State {
             || self.is_busy_in(chat.id)
             || thread.is_some_and(|thread| thread.asks().next().is_some())
             || chat.trouble.is_some()
-            || self.has_returned(chat.id)
+            || self.drafts.has_returned(chat.id)
     }
 
     /// What the held sessions wait for. A session isn't read while something is under way in it, since what
@@ -212,7 +212,7 @@ impl State {
         }
         chat.keep_choices();
         self.settle_doubts(session);
-        let is_in_doubt = self.is_in_doubt(session);
+        let is_in_doubt = self.drafts.is_in_doubt(session);
         let looks_again = self.chat_mut(session).is_some_and(|chat| {
             let is_unsettled = chat.thread.shown().is_some_and(Thread::is_unsettled);
             let looks_again = (is_unsettled || is_in_doubt) && chat.looks > 0;

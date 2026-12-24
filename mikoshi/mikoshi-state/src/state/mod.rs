@@ -1,11 +1,11 @@
 //! Everything the client shows, and what each command does to it.
 //!
 //! This module is the shell of one store (the Elm Architecture): it holds the state and says which part each
-//! command, change, and answer belongs to. Two are closed modules, whose data only their own commands and answers
-//! change: [`crate::settings`] and [`crate::uploads`]. `settings_held` and `uploads_held` turn their events into notices
-//! and the outbox. Each other feature is still a file of `State`, sharing its privacy, with whether its commands can be run,
+//! command, change, and answer belongs to. Three are closed modules, whose data only their own commands and answers
+//! change: [`crate::settings`], [`crate::uploads`] and `crate::drafts`. `settings_held`, `uploads_held` and `drafts_held`
+//! turn their events into notices and the outbox. Each other feature is still a file of `State`, sharing its privacy, with whether its commands can be run,
 //! what they do, and what its answers change: `places`, `contexts`, `items`, `content`, `search`, `rules`,
-//! and for chat `chat`, `posts`, `drafts`, and `answers`. The rest is what they share: `overlay` is
+//! and for chat `chat`, `posts`, and `answers`. The rest is what they share: `overlay` is
 //! what is open on top and what that covers, `changes` sends a change and takes it back, `fresh` reads again
 //! what an event made old, and `focus` keeps the focus on something a person can use.
 
@@ -15,7 +15,7 @@ mod chat;
 mod content;
 mod contexts;
 mod doubts;
-mod drafts;
+mod drafts_held;
 mod ended;
 mod focus;
 mod fresh;
@@ -41,6 +41,7 @@ use crate::command::{Command, Field, NoticeKey, Pick, Refusal, Task};
 use crate::dialog::Dialog;
 use crate::disk::Left;
 use crate::doubt::Doubts;
+use crate::drafts;
 use crate::focus::{Focus, InHeader, InView};
 use crate::handed::Came;
 use crate::kit::history::History;
@@ -55,7 +56,6 @@ use crate::tree::{Tree, TreeId};
 use crate::uploads;
 use crate::view::View;
 use changes::{Sending, Undo};
-use drafts::{Draft, Returned, Said};
 use fresh::Pin;
 use overlay::{Overlay, Pane};
 use places::{Called, Kept, Step};
@@ -207,9 +207,7 @@ pub struct State {
     name_was_left: bool,
     chats: Vec<Chat>,
     posts: Vec<Post>,
-    drafts: Vec<(Draft, String)>,
-    returned: Vec<(Draft, Returned)>,
-    said: Vec<Said>,
+    drafts: drafts::Model,
     /// What happened since the frame loop last asked, for [`State::events`].
     outbox: Vec<Event>,
     is_live: bool,
@@ -264,9 +262,7 @@ impl State {
             name_was_left: false,
             chats: Vec::new(),
             posts: Vec::new(),
-            drafts: Vec::new(),
-            returned: Vec::new(),
-            said: Vec::new(),
+            drafts: drafts::Model::default(),
             outbox: news.into_iter().map(Event::Told).collect(),
             is_live: start.is_live,
             is_read_only: start.is_read_only,
@@ -374,7 +370,7 @@ impl State {
         let writes = settings.into_iter().chain(self.place_write());
         let writes = writes.chain(self.uploads.writes());
         let sends = self.sends().into_iter().chain(writes);
-        let unseen = self.unseen().chain(self.unseen_removal());
+        let unseen = self.drafts.waits().chain(self.unseen_removal());
         sends.chain(reads).chain(unseen).collect()
     }
 
@@ -720,7 +716,7 @@ impl State {
                 self.take_settings_events();
             }
             (Request::Pause(_), Answer::Paused) => {
-                self.end_unseen(wait.turn);
+                self.drafts.seen(wait.turn);
                 self.end_unseen_removal(wait.turn);
             }
             (Request::Rules(_), Answer::Rules(ruled)) => self.take_rules(*ruled),
