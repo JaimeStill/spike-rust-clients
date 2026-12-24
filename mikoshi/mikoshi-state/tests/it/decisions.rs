@@ -1,5 +1,7 @@
 //! The calls that wait for a person: what they choose, what is sent of it, and what becomes of that.
 
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
 use crate::support::Frame;
 use crate::support::chat::{
     calls, chat_path, committed, ended, happened, hear, parse, paused, plain, posts, text,
