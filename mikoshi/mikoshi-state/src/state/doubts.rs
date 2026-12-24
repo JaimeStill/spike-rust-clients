@@ -85,6 +85,9 @@ impl State {
     /// earlier delete of it is in doubt, that is known now. Where neither is so, a dialog about it says that it is gone, and
     /// what shows stays.
     pub(super) fn is_gone_now(&mut self, target: Target) -> bool {
+        if let Target::Item(item) = target {
+            self.forget_saved(item);
+        }
         if self.is_deleting(target) {
             if let Some(was_in) = self.sent_is_gone() {
                 self.show_deleted(target, was_in);

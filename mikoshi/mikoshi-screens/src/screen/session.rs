@@ -11,6 +11,7 @@ use super::page::is_row;
 use super::view::Banner;
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
+use mikoshi_domain::chat::Session;
 use mikoshi_state::chat::Standing;
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::view::View;
@@ -43,6 +44,19 @@ fn icon(id: &Id, is_on: bool) -> Option<&'static [Segment]> {
         Id::View(InView::Keep) => octicons::BOOKMARK,
         _ => return None,
     })
+}
+
+/// What becomes of a session that isn't saved, and of one that is. The service keeps to its days, whatever a client says: this
+/// is how many it has unless someone set it otherwise, which it tells no client.
+fn becomes_of(is_saved: bool) -> String {
+    let days = Session::IDLE_DAYS;
+    if is_saved {
+        format!(
+            "the server keeps it; unsaved, it is deleted once nobody has used it for {days} days"
+        )
+    } else {
+        format!("until it is saved, the server deletes it once nobody has used it for {days} days")
+    }
 }
 
 /// Whether a control is one of the tabs between a context's items and its sessions.
@@ -137,6 +151,13 @@ impl Placed {
 }
 
 impl<F: Feed> Screen<F> {
+    /// What becomes of the session that shows, which the control that saves it says of itself.
+    pub(super) fn kept_said(&self) -> String {
+        let chat = self.feed.state().shown_chat();
+        let thread = chat.and_then(|chat| chat.thread().shown());
+        becomes_of(thread.is_some_and(|it| it.session().is_saved))
+    }
+
     /// Declares a session: its controls, the conversation with how it stands under it, and the message to send.
     pub(super) fn declare_session<'a>(
         &'a self,

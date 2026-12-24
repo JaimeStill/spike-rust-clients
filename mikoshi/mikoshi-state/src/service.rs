@@ -8,8 +8,8 @@ use mikoshi_domain::chat::{Reply, Sessions};
 use mikoshi_domain::contexts::{Context, Contexts, Name, Path};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::events::Events;
-use mikoshi_domain::id::ContextId;
-use mikoshi_domain::items::Items;
+use mikoshi_domain::id::{ContextId, ItemId};
+use mikoshi_domain::items::{Item, Items};
 use mikoshi_domain::rules::Rules;
 use mikoshi_domain::search::Searches;
 use mikoshi_domain::uploads::{Reached, Uploads};
@@ -147,23 +147,8 @@ impl Service {
                 let detail = self.read(|| self.items.find(item)).await;
                 Answer::Item(Box::new(detail))
             }
-            Request::Names(_, contexts, items) => {
-                let items = self.items.names(&items, NAMES_LIMIT).await.into_iter();
-                let named = items.filter_map(|(id, name)| Some((id, name.ok()?)));
-                let names = Names {
-                    items: named.collect(),
-                    contexts: self.paths(contexts).await,
-                };
-                Answer::Names(names)
-            }
-            Request::Cited(items) => {
-                let items = self.items.names(&items, NAMES_LIMIT).await.into_iter();
-                let named = items.filter_map(|(id, name)| Some((id, name.ok()?)));
-                Answer::Names(Names {
-                    items: named.collect(),
-                    contexts: Vec::new(),
-                })
-            }
+            Request::Names(_, contexts, items) => Answer::Names(self.names(contexts, items).await),
+            Request::Cited(items) => Answer::Names(self.names(Vec::new(), items).await),
             Request::Note(id, noted) => {
                 let Some(records) = &self.disk.records else {
                     return Answer::Note(Ok(()));
@@ -212,6 +197,11 @@ impl Service {
             Request::Subagent(context, session, agent) => {
                 let read = || self.sessions.subagent(context, session, agent);
                 Answer::Subagent(Box::new(self.read(read).await))
+            }
+            Request::SavedAs(context, session, seq) => {
+                let saved = self.read(|| self.sessions.saved_as(context, session, seq));
+                let named = |it: Vec<Item>| it.into_iter().map(|it| (it.id, it.name)).collect();
+                Answer::SavedAs(saved.await.map(named))
             }
             Request::Pause(time) => {
                 native_http::runtime::pause(time).await;
@@ -356,13 +346,31 @@ impl Service {
         }))
     }
 
+    /// The way down to each of these that can be read.
     async fn paths(&self, contexts: Vec<ContextId>) -> Vec<(ContextId, Path)> {
+        self.names(contexts, Vec::new()).await.contexts
+    }
+
+    /// What each of these is called that can be read, and which of them are gone.
+    async fn names(&self, contexts: Vec<ContextId>, items: Vec<ItemId>) -> Names {
+        let mut names = Names::default();
+        for (id, name) in self.items.names(&items, NAMES_LIMIT).await {
+            match name {
+                Ok(name) => names.items.push((id, name)),
+                Err(error) if error.is_gone() => names.gone.items.push(id),
+                Err(_) => {}
+            }
+        }
         let read = |id| async move { (id, self.path(id).await) };
         let paths = gather(READS_AT_ONCE, contexts.into_iter().map(read).collect()).await;
-        let paths = paths.into_iter();
-        paths
-            .filter_map(|(id, path)| Some((id, path.ok()?)))
-            .collect()
+        for (id, path) in paths {
+            match path {
+                Ok(path) => names.contexts.push((id, path)),
+                Err(error) if error.is_gone() => names.gone.contexts.push(id),
+                Err(_) => {}
+            }
+        }
+        names
     }
 
     /// The way down to each context that was shown by its names, or why one can't be read.
@@ -372,7 +380,7 @@ impl Service {
         let paths = gather(READS_AT_ONCE, reads).await.into_iter();
         Ok(Names {
             contexts: paths.collect::<Result<_, _>>()?,
-            items: Vec::new(),
+            ..Names::default()
         })
     }
 

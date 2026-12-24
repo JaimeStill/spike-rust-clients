@@ -204,8 +204,12 @@ fn a_change_that_got_no_answer_is_not_sent_again_and_is_not_known_to_be_done() {
             "{}",
             reports[0]
         );
-        // The rules are read then, which the stand-in has for no context: it says as much, so that nothing is in doubt.
-        let is_known = matches!(change, Change::AddRule(..) | Change::RemoveRule(..));
+        // The rules and the session are read then, which the stand-in doesn't have: it says as much, so that nothing is in
+        // doubt.
+        let is_known = matches!(
+            change,
+            Change::AddRule(..) | Change::RemoveRule(..) | Change::SaveSession(..)
+        );
         let notice = app.state().notices().get(&NoticeKey::Failed(change));
         assert_eq!(notice.is_none(), is_known, "{reports:?}: {notice:?}");
     }

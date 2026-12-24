@@ -44,6 +44,13 @@ pub struct Session {
     pub active: Timestamp,
 }
 
+impl Session {
+    /// How many days the service keeps a session that isn't [saved](Self::is_saved) after its last use: a message, an
+    /// answer, or that it was saved until then. It is what the service comes with. Whoever runs one can set another time, and
+    /// it says nowhere which.
+    pub const IDLE_DAYS: u32 = 30;
+}
+
 impl Listed for Session {
     type Id = SessionId;
 }

@@ -43,6 +43,7 @@ impl App for Draft {
         self.place = Rect::new(10.0, 10.0, 210.0, 10.0 + high);
         let prompt = Prompt {
             words: "Ask",
+            name: None,
             key: None,
             is_centered: false,
         };

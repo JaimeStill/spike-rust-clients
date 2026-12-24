@@ -115,7 +115,10 @@ impl State {
             InDialog::Pause(id) | InDialog::Cancel(id) | InDialog::Uploaded(id) => {
                 self.upload_control(dialog, control, id)?
             }
-            InDialog::Occurrence(_) | InDialog::Answer(_) => self.session_row(dialog, control)?,
+            InDialog::Occurrence(_)
+            | InDialog::AnswerName(_)
+            | InDialog::SavedAs(_)
+            | InDialog::Answer(_) => self.session_row(dialog, control)?,
             InDialog::Filter(control) => self.filter_control(dialog, control)?,
             InDialog::Confirm => Control {
                 label: dialog.action()?,

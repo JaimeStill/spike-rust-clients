@@ -424,7 +424,7 @@ impl Removal {
         contexts.extend(old.into_iter().filter(is_missing));
         *paths = Some(Names {
             contexts,
-            items: Vec::new(),
+            ..Names::default()
         });
         let is_news = was.is_some_and(|was| Some(was) != self.losers());
         if is_news {

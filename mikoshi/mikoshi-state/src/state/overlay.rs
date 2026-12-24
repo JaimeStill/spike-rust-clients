@@ -120,7 +120,7 @@ impl State {
             ),
             Layer::Dialog => match command {
                 Command::Close
-                | Command::Write(Field::Name | Field::Condition(_), _)
+                | Command::Write(Field::Name | Field::AnswerName(_) | Field::Condition(_), _)
                 | Command::Leave(_)
                 | Command::ChooseKind(_)
                 | Command::ChooseParent(_)
@@ -149,9 +149,6 @@ impl State {
                 | Command::ShowMoreUploads => {
                     matches!(self.dialog(), Some(Dialog::Upload { .. }))
                 }
-                Command::Begin(Task::SaveAnswer(_)) => {
-                    matches!(self.dialog(), Some(Dialog::Answers))
-                }
                 Command::Open(_)
                 | Command::Change(_)
                 | Command::Pick(Pick::Files(_))
@@ -167,7 +164,7 @@ impl State {
             return false;
         }
         if let (Some(dialog), Command::Change(change)) = (self.dialog(), command)
-            && dialog.lists(change)
+            && (dialog.lists(change) || self.is_of_answers(change))
         {
             return true;
         }
@@ -222,7 +219,11 @@ impl State {
         }
         let news = self.removal().and_then(Removal::news).map(str::to_owned);
         let said: Vec<String> = trouble.iter().map(told_in_dialog).chain(news).collect();
-        (!said.is_empty()).then(|| said.join(" "))
+        let said = (!said.is_empty()).then(|| said.join(" "))?;
+        Some(match &**dialog {
+            Dialog::Answers { tried: Some(seq) } => format!("Saving answer {seq}: {said}"),
+            _ => said,
+        })
     }
 
     /// What is wrong with a field of the open dialog, once the person has been at it. Before that they are still to fill it
@@ -230,8 +231,7 @@ impl State {
     pub fn problem(&self, field: Field) -> Option<String> {
         let dialog = self.dialog().filter(|_| !self.dialog_is_over())?;
         match field {
-            // An answer is saved without one.
-            Field::Name if self.name_was_left && !matches!(dialog, Dialog::SaveAnswer { .. }) => {
+            Field::Name if self.name_was_left => {
                 let error = Name::new(dialog.text(field)?).err()?;
                 Some(error.to_string())
             }
@@ -323,6 +323,9 @@ impl State {
         let dialog = self.dialog().filter(|_| !self.dialog_is_over());
         let dialog = dialog.ok_or(Refusal::NotThere)?;
         let has = match command {
+            Command::Write(Field::AnswerName(seq), _) | Command::Leave(Field::AnswerName(seq)) => {
+                self.names_answer(*seq)
+            }
             Command::Write(field, _) | Command::Leave(field) => dialog.text(*field).is_some(),
             Command::ChooseKind(_) => matches!(dialog, Dialog::CreateContext { .. }),
             Command::ChooseParent(parent) => match dialog {
@@ -392,9 +395,10 @@ impl State {
             None => return None,
         };
         Some(Focus::Dialog(match &**dialog {
-            Dialog::CreateContext { .. }
-            | Dialog::RenameContext { .. }
-            | Dialog::SaveAnswer { .. } => InDialog::Name,
+            Dialog::CreateContext { .. } | Dialog::RenameContext { .. } => InDialog::Name,
+            Dialog::Answers { .. } => self
+                .first_unsaved()
+                .map_or(InDialog::Top, InDialog::AnswerName),
             Dialog::MoveContext { to, .. } | Dialog::Upload { to, .. } => {
                 InDialog::Row(to.tree().current())
             }
@@ -404,11 +408,9 @@ impl State {
             }
             Dialog::FilterSearch { .. } => InDialog::Filter(InFilter::Field(0)),
             // The tools aren't read yet, so there is nothing to choose.
-            Dialog::Help
-            | Dialog::Delete(_)
-            | Dialog::Citations { .. }
-            | Dialog::Answers
-            | Dialog::Rules { .. } => InDialog::Top,
+            Dialog::Help | Dialog::Delete(_) | Dialog::Citations { .. } | Dialog::Rules { .. } => {
+                InDialog::Top
+            }
         }))
     }
 

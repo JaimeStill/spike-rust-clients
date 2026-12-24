@@ -1,29 +1,19 @@
-//! Every place a session cites, and the answers to save.
+//! Every place a session cites.
 
-use crate::support;
-
-use crate::support::Frame;
-use crate::support::chat::{
-    chat_path, committed, ended, hear, here, plain, posts, quiet, say, text, took,
-};
+use crate::support::chat::{chat_path, ended, hear, here, plain, posts, say};
 use crate::support::states::{at, run};
 use crate::support::{ANALYSIS, PLAIN, PSYOPS, World, item};
 use mikoshi_domain::chat::answer::Ending;
 use mikoshi_fixture::answers::PDF;
 use mikoshi_fixture::chat::{answered, asked, turn};
-use mikoshi_state::command::{Command, Refusal, Task};
+use mikoshi_state::command::{Command, Task};
 use mikoshi_state::focus::{Focus, InDialog};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Names, Request};
 use mikoshi_state::state::State;
 
 fn rows(state: &State) -> Vec<Focus> {
-    let is_row = |it: &Focus| {
-        matches!(
-            it,
-            Focus::Dialog(InDialog::Occurrence(_) | InDialog::Answer(_))
-        )
-    };
+    let is_row = |it: &Focus| matches!(it, Focus::Dialog(InDialog::Occurrence(_)));
     state.controls().into_iter().filter(is_row).collect()
 }
 
@@ -73,6 +63,7 @@ fn every_place_that_is_cited_is_listed_by_its_handle() {
     let names = Names {
         contexts: Vec::new(),
         items: vec![(item(PLAIN), "notes".to_owned())],
+        ..Names::default()
     };
     state.answer(&waits[0], Answer::Names(names));
     assert_eq!(
@@ -119,49 +110,4 @@ fn a_cited_place_keeps_its_name_when_more_is_cited_before_it() {
     let now = rows(&state);
     assert_eq!(now.len(), 2);
     assert_eq!((&now[1], state.control(&now[1])), (&place[0], row));
-}
-
-#[test]
-fn the_answers_are_listed_and_one_is_saved_from_there() {
-    let world = World::new();
-    let mut state = world.open(&chat_path(quiet()));
-    run(&mut state, [Command::Begin(Task::Answers)]);
-    assert_eq!(labels(&state), ["Save answer 2: A ghost."]);
-    run(&mut state, [Command::Begin(Task::SaveAnswer(2))]);
-    let save = state.dialog().unwrap().command(state.zone()).unwrap();
-    world.run(&mut state, save);
-    let told = state.told();
-    let name = support::detail(item(ANALYSIS)).item.name;
-    assert_eq!(told, [format!("Saved {name}.")]);
-}
-
-/// The number of an answer that has just streamed was counted here. The service may have kept others since.
-#[test]
-fn an_answer_is_saved_by_the_number_the_service_gave_it() {
-    let world = World::new();
-    let mut state = world.open(&chat_path(plain()));
-    run(&mut state, [say(here(plain()), "next")]);
-    let post = posts(&state).remove(0);
-    let stream = [
-        Heard::Started,
-        took(61, "next"),
-        text(None, "well"),
-        committed(),
-    ];
-    hear(&mut state, &post, stream);
-    let save = |seq| Command::Begin(Task::SaveAnswer(seq));
-    assert_eq!(state.check(&save(2)), Err(Refusal::NotThere));
-    run(&mut state, [Command::Begin(Task::Answers)]);
-    assert_eq!(labels(&state).len(), 1);
-    hear(&mut state, &post, [ended(Ending::Done)]);
-    // Someone else's turn came between.
-    world.keeps(plain(), |held| {
-        held.turns.push(turn(2, &[asked("theirs"), answered("no")]));
-        held.turns.push(turn(3, &[asked("next"), answered("well")]));
-    });
-    world.settle(&mut state);
-    assert_eq!(
-        labels(&state)[1..],
-        ["Save answer 2: no", "Save answer 3: well"]
-    );
 }

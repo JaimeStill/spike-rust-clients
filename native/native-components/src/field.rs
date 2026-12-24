@@ -61,11 +61,13 @@ pub(crate) fn cut<I: Clone + PartialEq + Hash>(
     ui.words(&format!("{}\u{2026}", text[..end].trim_end()), style)
 }
 
-/// What a field says of itself while there is no text in it, in place of a name above it.
+/// What a field says of itself while there is no text in it, in place of a name above it or with it.
 #[derive(Clone, Copy, Debug)]
 pub struct Prompt<'a> {
     /// What it is for. Where it has no room, it ends in an ellipsis.
     pub words: &'a str,
+    /// The name that shows above the field too.
+    pub name: Option<&'a str>,
     /// The key that goes to the field, which stands at its end while the keyboard is elsewhere.
     pub key: Option<&'a str>,
     /// Whether what is typed stands in the middle, as a short number's does.
@@ -73,7 +75,8 @@ pub struct Prompt<'a> {
 }
 
 /// Shows a control of the page as a field with this text in it. What a person makes of that is the page's command.
-/// Its name shows above it, or with a `prompt` only to accessibility tools.
+/// Its name shows above it. With a `prompt` only accessibility tools have that, and what shows is the prompt's own name, if
+/// it has one.
 pub fn field<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
@@ -85,8 +88,12 @@ pub fn field<I: Clone + PartialEq + Hash>(
         return;
     };
     let mut place = rect;
-    if prompt.is_none() {
-        let name = ui.words(&control.name, theme.notes());
+    let name = match &prompt {
+        Some(prompt) => prompt.name,
+        None => Some(control.name.as_str()),
+    };
+    if let Some(name) = name {
+        let name = ui.words(name, theme.notes());
         ui.backend.text(rect.corner(), &name, Some(theme.ink));
         place.top += theme.notes().line + theme.space.xs3;
     }

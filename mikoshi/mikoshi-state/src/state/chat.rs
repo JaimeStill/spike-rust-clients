@@ -5,18 +5,16 @@
 
 use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::chat::thread::Thread;
-use mikoshi_domain::chat::turn::Turn;
 use mikoshi_domain::chat::{NewMessage, Session, SubagentTranscript, Transcript};
 use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
-use mikoshi_domain::id::{ItemId, SessionId, SubagentId};
+use mikoshi_domain::id::{SessionId, SubagentId};
 use native_core::page::{Page, PageRequest};
 
 use super::State;
 use super::fresh::Topic;
 use crate::chat::{Chat, Standing};
 use crate::command::{Address, NoticeKey, Refusal};
-use crate::dialog::Dialog;
 use crate::kit::load::Load;
 use crate::kit::notices::Notice;
 use crate::location::Location;
@@ -342,50 +340,7 @@ impl State {
     }
 }
 
-/// Saving a session, and an answer.
-impl State {
-    pub(super) fn check_begin_save(&self, seq: u32) -> Result<(), Refusal> {
-        let chat = self.shown_chat().ok_or(Refusal::NotThere)?;
-        let lane = chat.thread.shown().and_then(|thread| thread.lane(None));
-        let mut turns = lane.into_iter().flat_map(|lane| lane.turns()).flatten();
-        let has_answer = turns.any(|turn| turn.seq == seq && is_savable(turn));
-        has_answer.then_some(()).ok_or(Refusal::NotThere)
-    }
-
-    pub(super) fn begin_save(&mut self, seq: u32) {
-        if let View::Session(SessionView { session, .. }) = self.view {
-            self.ask(Dialog::SaveAnswer {
-                context: self.selected,
-                session,
-                seq,
-                name: String::new(),
-            });
-        }
-    }
-
-    pub(super) fn answer_saved(&mut self, session: SessionId, seq: u32, item: ItemId) {
-        if let Some(chat) = self.chat_mut(session) {
-            chat.saved.push((seq, item));
-        }
-    }
-
-    pub(super) fn session_saved(&mut self, session: SessionId, is_saved: bool) {
-        if let Some(chat) = self.chat_mut(session)
-            && let Some(thread) = chat.thread.shown_mut()
-        {
-            thread.set_saved(is_saved);
-        }
-        self.view.read_again();
-    }
-}
-
 /// What happened, with the session it was in.
 fn placed(chat: &Chat, what: &str) -> String {
     format!("{}{}.", what.trim_end_matches('.'), chat.place())
-}
-
-/// Whether what the agent said in `turn` can be saved now. The service is told which by the turn's number, and the
-/// number of one that has just streamed here was counted here, so it waits until the session is read again.
-pub(crate) fn is_savable(turn: &Turn) -> bool {
-    turn.created.is_some() && turn.has_answer()
 }

@@ -6,8 +6,9 @@ use super::{Control, InView, path_label};
 use crate::command::{Change, Command, Refusal, Task};
 use crate::kit::controls::{Key, Kind, OwnKey};
 use crate::location::Location;
+use crate::request::Names;
 use crate::state::State;
-use crate::view::{ItemView, SearchView, View};
+use crate::view::{ItemView, Lead, SearchView, View};
 
 impl State {
     pub(super) fn view_controls(&self) -> Vec<InView> {
@@ -27,7 +28,12 @@ impl State {
                 controls.extend([InView::Delete, InView::Retry, InView::Stages]);
                 controls.extend([InView::Save, InView::Reload]);
                 controls.extend([InView::Fetch, InView::FetchBelow, InView::SaveBelow]);
-                controls.extend((0..view.links().len()).map(InView::Origin));
+                let leads = view.leads().into_iter().map(|(lead, _)| lead);
+                let (about, from): (Vec<_>, Vec<_>) =
+                    leads.partition(|it| !matches!(it, Lead::Continues | Lead::Cited(..)));
+                controls.extend(about.into_iter().map(InView::Origin));
+                controls.push(InView::Prompt);
+                controls.extend(from.into_iter().map(InView::Origin));
             }
             View::Search(view) => {
                 controls.extend([InView::Filters, InView::Reload]);
@@ -162,8 +168,17 @@ impl State {
                 self.button("Retry", Command::Change(Change::RetryIngest(view.id())))
             }
             InView::Delete => self.button("Delete", Command::Begin(Task::DeleteItem)),
-            InView::Origin(index) => {
-                let link = view.links().into_iter().nth(*index)?;
+            InView::Prompt => {
+                view.origin()?.making.system_prompt()?;
+                let label = if view.shows_prompt() {
+                    "Hide the system prompt"
+                } else {
+                    "Show the system prompt"
+                };
+                self.button(label, Command::TogglePrompt)
+            }
+            InView::Origin(lead) => {
+                let (_, link) = view.leads().into_iter().find(|(it, _)| it == lead)?;
                 self.link(origin_label(view, &link), link)
             }
             _ => return None,
@@ -192,9 +207,17 @@ impl State {
     }
 }
 
+/// What a link of an analysis's origin is called: the name of what it leads to, or its id where that isn't known, and that it
+/// was deleted where that is. Whether a session is there is known once it is opened, which says so: reading it is reading
+/// all of it.
 fn origin_label(view: &ItemView, link: &Location) -> String {
     let names = view.names();
-    match link {
+    let is_gone = |it: &Names| match link {
+        Location::Context(id) => it.gone.contexts.contains(id),
+        Location::Item { item, .. } => it.gone.items.contains(item),
+        _ => false,
+    };
+    let label = match link {
         Location::Context(id) => {
             let path = names.and_then(|names| {
                 let found = names.contexts.iter().find(|(context, _)| context == id);
@@ -206,6 +229,14 @@ fn origin_label(view: &ItemView, link: &Location) -> String {
             let name = names.and_then(|names| names.items.iter().find(|(id, _)| id == item));
             name.map_or(item.to_string(), |(_, name)| name.clone())
         }
+        Location::Session {
+            agent: Some(agent), ..
+        } => agent.to_string(),
+        Location::Session { session, .. } => session.to_string(),
         other => other.to_string(),
+    };
+    if names.is_some_and(is_gone) {
+        return format!("{label} (deleted)");
     }
+    label
 }

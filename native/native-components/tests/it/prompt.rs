@@ -48,6 +48,7 @@ impl App for Search {
         let bottom = PLACE.top + high;
         let prompt = Prompt {
             words: self.prompt,
+            name: None,
             key: Some("/"),
             is_centered: self.is_centered,
         };

@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use native_markdown::{Conversation, Speaker};
 use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
 
@@ -45,6 +46,38 @@ impl Turn {
             _ => None,
         });
         said.any(|text| !text.trim().is_empty())
+    }
+
+    /// How the answer begins, on one line and without its Markdown's marks: no more than this many letters.
+    pub fn beginning(&self, most: usize) -> String {
+        // What marks take, as the address of a link does, leaves less to read of what is looked at.
+        const LOOKED_AT: usize = 4;
+        let said = self.parts.iter().flatten().filter_map(|part| match part {
+            Part::Said {
+                by: Author::Agent,
+                text,
+                ..
+            } => Some(text.as_str()),
+            _ => None,
+        });
+        let looked_at = LOOKED_AT * most;
+        let mut text: String = said
+            .flat_map(|it| it.chars().chain(['\n', '\n']))
+            .take(looked_at + 1)
+            .collect();
+        let is_longer = text.chars().count() > looked_at;
+        text.truncate(text.trim_end().len());
+        let mut read = Conversation::default();
+        let answer = read.add(Speaker::Answer);
+        read.push(answer, &text);
+        let plain = read.ends().map(|ends| read.copy(ends)).unwrap_or_default();
+        let words: Vec<&str> = plain.split_whitespace().collect();
+        let line = words.join(" ");
+        let mut shown: String = line.chars().take(most).collect();
+        if shown.len() < line.len() || is_longer {
+            shown.push('\u{2026}');
+        }
+        shown
     }
 }
 

@@ -163,6 +163,8 @@ pub enum Request {
     Session(ContextId, SessionId),
     /// What a sub-agent of a session did.
     Subagent(ContextId, SessionId, SubagentId),
+    /// The analyses that the answer of one turn of a session was saved as.
+    SavedAs(ContextId, SessionId, u32),
     /// The tool rules that hold in a context.
     Rules(ContextId),
     /// Note on this machine how far an upload is, or, with nothing to note, drop what is noted.
@@ -210,7 +212,8 @@ pub enum Answer {
     Covered(Result<Covered, Error>),
     /// For [`Request::Item`].
     Item(Box<Result<ItemDetail, Error>>),
-    /// For [`Request::Names`] and [`Request::Cited`]. A name that can't be read is left out.
+    /// For [`Request::Names`] and [`Request::Cited`]. A name that can't be read is left out, and what is
+    /// [gone](Names::gone) is said to be.
     Names(Names),
     /// For [`Request::Search`].
     Search(Result<Found, Error>),
@@ -220,6 +223,8 @@ pub enum Answer {
     Session(Box<Result<Transcript, Error>>),
     /// For [`Request::Subagent`].
     Subagent(Box<Result<SubagentTranscript, Error>>),
+    /// For [`Request::SavedAs`], each with its name, the newest first.
+    SavedAs(Result<Vec<(ItemId, String)>, Error>),
     /// For [`Request::Rules`].
     Rules(Box<Result<Ruled, Error>>),
     /// For [`Request::Note`].
@@ -247,6 +252,7 @@ impl Request {
             Self::Sessions(..) => Answer::Sessions(Err(error)),
             Self::Session(..) => Answer::Session(Box::new(Err(error))),
             Self::Subagent(..) => Answer::Subagent(Box::new(Err(error))),
+            Self::SavedAs(..) => Answer::SavedAs(Err(error)),
             Self::Rules(_) => Answer::Rules(Box::new(Err(error))),
             Self::Note(..) => Answer::Note(Err(error)),
             Self::Place(_) => Answer::Place(Err(error)),
@@ -360,6 +366,17 @@ pub struct Names {
     pub contexts: Vec<(ContextId, Path)>,
     /// Each item's name.
     pub items: Vec<(ItemId, String)>,
+    /// What the service doesn't have any more.
+    pub gone: Gone,
+}
+
+/// What was asked for by its id and is gone, which is known of it, unlike of what couldn't be read.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Gone {
+    /// The contexts.
+    pub contexts: Vec<ContextId>,
+    /// The items.
+    pub items: Vec<ItemId>,
 }
 
 /// What a change did.
@@ -426,8 +443,7 @@ impl fmt::Display for Report {
                 f.write_str(&told.unwrap_or_default())
             }
             Ok(Outcome::Retried(state)) => write!(f, "The ingest is {}.", state.as_str()),
-            Ok(Outcome::SessionSaved(true)) => f.write_str("Saved the session."),
-            Ok(Outcome::SessionSaved(false)) => f.write_str("The session is no longer saved."),
+            Ok(Outcome::SessionSaved(is_saved)) => f.write_str(&session_saved(*is_saved)),
             Ok(Outcome::AnswerSaved(item)) => write!(f, "Saved {}.", item.name),
             Ok(Outcome::RuleAdded(rule)) => match &self.name {
                 Some(name) => write!(f, "Added the rule {name}."),
@@ -508,6 +524,13 @@ pub enum Trouble {
         /// The same.
         rule: String,
     },
+    /// No answer came as a session was saved or unsaved, and it is as it was.
+    NotKept {
+        /// Whether it was to be saved.
+        is_saved: bool,
+    },
+    /// No answer came as what the agent said was saved, and there is no analysis of it.
+    NotSaved,
     /// The work ended before its answer, so it may have been done.
     Died,
     /// A message that nobody knew of did arrive. What came back to its draft was changed since, so that is still there.
@@ -561,6 +584,8 @@ impl Trouble {
             | Self::RuleGone
             | Self::NotAdded { .. }
             | Self::NotRemoved { .. }
+            | Self::NotKept { .. }
+            | Self::NotSaved
             | Self::Arrived => false,
         }
     }
@@ -650,6 +675,15 @@ impl Trouble {
                 f,
                 "No answer came, but {rule} is still on the context, so it wasn't removed. You can try again."
             ),
+            Self::NotKept { is_saved: true } => {
+                f.write_str("No answer came, but it isn't saved. You can try again.")
+            }
+            Self::NotKept { is_saved: false } => {
+                f.write_str("No answer came, but it is still saved. You can try again.")
+            }
+            Self::NotSaved => f.write_str(
+                "No answer came, but there is no analysis of it, so it wasn't saved. You can try again.",
+            ),
             Self::MaybeMade { name } => write!(
                 f,
                 "No answer came, but there is a context called {name} there now. It may be the one just made."
@@ -660,6 +694,18 @@ impl Trouble {
             Self::Died => write!(f, "The work for it ended early, so it may have {happened}."),
         }
     }
+}
+
+/// What a person is told of a session that was saved, or is no longer. What the service does then, they are told as they do
+/// it: that is no loss yet, and doing it again takes it back.
+pub(crate) fn session_saved(is_saved: bool) -> String {
+    if is_saved {
+        return "Saved the session.".to_owned();
+    }
+    format!(
+        "The session is no longer saved. The server deletes it once nobody has used it for {} days.",
+        Session::IDLE_DAYS
+    )
 }
 
 /// What a rule is called in a sentence, by what it says where that is known.

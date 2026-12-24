@@ -108,13 +108,12 @@ fn kind(state: &State, part: Part) -> Kind {
             Some(Dialog::Settings) => "the settings",
             Some(Dialog::Upload { .. }) => "adding files",
             Some(Dialog::Citations { .. }) => "what is cited",
-            Some(Dialog::Answers) => "the answers",
+            Some(Dialog::Answers { .. }) => "the answers",
             Some(Dialog::CreateContext { .. }) => "a new context",
             Some(Dialog::RenameContext { .. }) => "renaming",
             Some(Dialog::MoveContext { .. }) => "moving",
             Some(Dialog::Delete(_)) => "deleting",
             Some(Dialog::Rules { .. }) => "tool rules",
-            Some(Dialog::SaveAnswer { .. }) => "saving an answer",
             Some(Dialog::FilterSearch { .. }) => "a search's filters",
         },
     };
@@ -122,15 +121,13 @@ fn kind(state: &State, part: Part) -> Kind {
 }
 
 /// The kinds that no case of the table of what is heard has, each with why.
-const UNHEARD: [(Kind, &str); 8] = [
+const UNHEARD: [(Kind, &str); 6] = [
     ((Part::Header, ""), "carried: issue 155"),
     ((Part::Notices, ""), "carried: issue 155"),
     ((Part::View, "the signals"), "nothing is in it yet"),
     ((Part::Dialog, "renaming"), "carried: issue 155"),
     ((Part::Dialog, "a search's filters"), "carried: issue 155"),
     ((Part::Dialog, "what is cited"), "carried: issue 155"),
-    ((Part::Dialog, "the answers"), "carried: issue 155"),
-    ((Part::Dialog, "saving an answer"), "carried: issue 155"),
 ];
 
 /// What opens over a state.
@@ -146,7 +143,6 @@ fn overlays() -> Vec<Asked> {
         Task::EditRules,
         Task::Citations,
         Task::Answers,
-        Task::SaveAnswer(1),
     ];
     let mut overlays = vec![
         Asked::ToggleNotices,

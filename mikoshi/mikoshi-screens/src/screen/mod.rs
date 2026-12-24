@@ -12,6 +12,7 @@
 //! (`places`). This module holds the screen's ids and commands,
 //! and its frame: what the toolkit calls, in order.
 
+mod answers;
 mod body;
 mod controls;
 mod dialog;
@@ -23,6 +24,7 @@ mod item;
 mod items;
 mod look;
 mod names;
+mod origin;
 mod outbox;
 mod over;
 mod page;
@@ -157,6 +159,10 @@ pub enum Region {
     Selected,
     /// What there is to say of the item that shows, by its place among that: its type, how its ingest stands.
     Fact(usize),
+    /// The heading over where the analysis that shows came from.
+    Origin,
+    /// What is said of that, by its row there and its place in the row. The first of a row names it.
+    OriginRow(usize, usize),
     /// The picture in the item that shows.
     Picture,
     /// How the download of the item that shows stands, beneath what asks for it.
@@ -199,6 +205,10 @@ pub enum Region {
     Upload(UploadId),
     /// Why the open dialog's last attempt failed.
     Trouble,
+    /// How the answer of a turn begins.
+    Answer(u32),
+    /// That it is saved, before the link to what it was saved as.
+    SavedAs(u32),
     /// The heading over a context's own tool rules.
     OwnRules,
     /// That it has none.

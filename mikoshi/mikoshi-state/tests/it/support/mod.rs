@@ -294,6 +294,9 @@ impl World {
             Request::Subagent(_, session, agent) => {
                 Answer::Subagent(Box::new(self.chats.borrow().subagent(session, agent)))
             }
+            Request::SavedAs(_, session, seq) => {
+                Answer::SavedAs(Ok(self.chats.borrow().saved_as(session, seq)))
+            }
             Request::Rules(context) => {
                 let (rules, tools, mut named) = self.chats.borrow().ruled(context);
                 named.retain(|id| self.store.contexts.find(&id.to_string()).is_ok());
@@ -332,8 +335,12 @@ impl World {
                 self.chats.borrow_mut().save(*session, *is_saved);
                 Outcome::SessionSaved(*is_saved)
             }
-            Change::SaveAnswer { .. } => {
-                Outcome::AnswerSaved(Box::new(detail(item(ANALYSIS)).item))
+            Change::SaveAnswer {
+                session, seq, name, ..
+            } => {
+                let mut chats = self.chats.borrow_mut();
+                let saved = chats.save_answer(*session, *seq, name.as_deref());
+                Outcome::AnswerSaved(Box::new(saved))
             }
             Change::AddRule(context, rule) => {
                 let added = self.chats.borrow_mut().add_rule(*context, rule);

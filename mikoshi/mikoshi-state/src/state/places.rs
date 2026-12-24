@@ -12,6 +12,7 @@ use native_core::page::{At, PageRequest};
 use super::{Live, State};
 use crate::command::Refusal;
 use crate::dialog::Dialog;
+use crate::doubt::Look;
 use crate::focus::{Focus, InView};
 use crate::kit::load::Load;
 use crate::location::Location;
@@ -315,6 +316,10 @@ impl State {
         }
         if let Some(Dialog::Rules { read, .. }) = self.dialog_mut() {
             read.again();
+        }
+        let kept: Vec<Look> = self.doubts.kept().collect();
+        for look in kept {
+            self.doubts.look_at_kept(look);
         }
         if self.live == Live::Ended {
             self.live = Live::Waiting;

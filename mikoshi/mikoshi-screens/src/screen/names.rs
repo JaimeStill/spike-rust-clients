@@ -35,6 +35,7 @@ pub(super) fn field_of(id: &Id) -> Option<Field> {
         Id::View(InView::Message) => Field::Message,
         Id::View(InView::Note(call)) => Field::Note(*call),
         Id::Dialog(InDialog::Name) => Field::Name,
+        Id::Dialog(InDialog::AnswerName(seq)) => Field::AnswerName(*seq),
         Id::Dialog(InDialog::Filter(InFilter::Value(index))) => Field::Condition(*index),
         _ => return None,
     })

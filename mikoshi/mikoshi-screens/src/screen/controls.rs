@@ -1,5 +1,6 @@
 //! Each control as a person sees it, by its role, and how much room it takes.
 
+use super::answers::ANALYSIS_NAME;
 use super::dialog::is_row;
 use super::filter::{is_in_filter, label_of, removes};
 use super::names::field_of;
@@ -7,6 +8,7 @@ use super::{Id, Screen};
 use crate::Feed;
 use mikoshi_state::command::Field;
 use mikoshi_state::focus::{BINDINGS, Focus, InDialog, InHeader, InView};
+use mikoshi_state::state::usual_name;
 use native_components::glyph::octicons;
 use native_components::{
     Kind, Prompt, Theme, button_saying, button_size, button_size_within, button_within, check,
@@ -179,6 +181,7 @@ impl<F: Feed> Screen<F> {
         match field {
             Field::Search if state.query().is_empty() => Some(state.search_prompt()),
             Field::Message if state.draft().is_empty() => Some(state.message_prompt().to_owned()),
+            Field::AnswerName(seq) if self.answer_name(seq).is_empty() => Some(usual_name(seq)),
             _ => None,
         }
     }
@@ -191,13 +194,19 @@ impl<F: Feed> Screen<F> {
         // The name of these stands nowhere: what is in them says what they are, or the arrows and the row beside them.
         let is_named = !matches!(
             which,
-            Field::Search | Field::Message | Field::Page | Field::Condition(_)
+            Field::Search
+                | Field::Message
+                | Field::Page
+                | Field::Condition(_)
+                | Field::AnswerName(_)
         );
         let words = (!is_named).then(|| self.prompt(which).unwrap_or_default());
         let key = BINDINGS.iter().find(|it| it.control == InHeader::Search);
         let key = key.filter(|_| which == Field::Search).map(|it| it.key());
         let prompt = words.as_deref().map(|words| Prompt {
             words,
+            // A tool is told of which answer.
+            name: matches!(which, Field::AnswerName(_)).then_some(ANALYSIS_NAME),
             key: key.as_deref(),
             is_centered: which == Field::Page,
         });
@@ -206,6 +215,7 @@ impl<F: Feed> Screen<F> {
             Field::Page => &number,
             Field::Search => self.feed.state().query(),
             Field::Message => self.feed.state().draft(),
+            Field::AnswerName(seq) => self.answer_name(seq),
             _ => self
                 .feed
                 .state()

@@ -250,7 +250,7 @@ impl<F: Feed> Screen<F> {
         Some(lines.join("\n"))
     }
 
-    /// What a button says whose name has the file's in it, which stands beside it.
+    /// What a button says whose name has that of a file or an answer in it, which stands beside it.
     pub(super) fn short(&self, id: &Id) -> Option<&'static str> {
         let state = self.feed.state();
         let Id::Dialog(control) = id else {
@@ -265,6 +265,7 @@ impl<F: Feed> Screen<F> {
             InDialog::Cancel(id) if state.upload(*id)?.is_over() => "Clear",
             InDialog::Cancel(_) => "Cancel",
             InDialog::ClearRefused => "Clear",
+            InDialog::Answer(seq) => self.saves_answer(*seq),
             _ => return None,
         })
     }

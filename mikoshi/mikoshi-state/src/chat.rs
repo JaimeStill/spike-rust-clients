@@ -34,9 +34,22 @@ pub struct Chat {
     pub(crate) trouble: Option<Trouble>,
     pub(crate) ending: Option<Ending>,
     pub(crate) looks: u8,
-    pub(crate) saved: Vec<(u32, ItemId)>,
+    pub(crate) saved: Vec<SavedAnswer>,
+    /// What the answers of its turns are to be saved under, as far as that is written.
+    pub(crate) names: Vec<(u32, String)>,
     /// What its notice last said.
     pub(crate) told: Option<String>,
+}
+
+/// What the answer of a turn was saved as.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedAnswer {
+    /// The turn.
+    pub seq: u32,
+    /// The analysis.
+    pub item: ItemId,
+    /// Its name.
+    pub name: String,
 }
 
 /// What a person chose on a call so far.
@@ -104,6 +117,7 @@ impl Chat {
             ending: None,
             looks: 0,
             saved: Vec::new(),
+            names: Vec::new(),
             told: None,
         }
     }
@@ -151,10 +165,15 @@ impl Chat {
         self.ending.as_ref()
     }
 
-    /// The item that the answer of a turn was saved as, when that was done here.
-    pub fn saved_as(&self, seq: u32) -> Option<ItemId> {
-        let mut saved = self.saved.iter().rev();
-        saved.find(|(of, _)| *of == seq).map(|(_, item)| *item)
+    /// What the answer of a turn was saved as, when that was done here and that is still there.
+    pub fn saved_as(&self, seq: u32) -> Option<&SavedAnswer> {
+        self.saved.iter().find(|it| it.seq == seq)
+    }
+
+    /// What the answer of a turn is to be saved under, as it is written so far.
+    pub fn answer_name(&self, seq: u32) -> &str {
+        let name = self.names.iter().find(|(of, _)| *of == seq);
+        name.map_or("", |(_, name)| name)
     }
 
     /// The calls of one agent that wait for a decision.

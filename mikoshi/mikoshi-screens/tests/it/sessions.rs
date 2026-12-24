@@ -322,6 +322,7 @@ fn cites(request: &Request) -> Option<Answer> {
         Request::Cited(_) => Answer::Names(Names {
             contexts: Vec::new(),
             items: vec![(PDF.parse().unwrap(), LONG.to_owned())],
+            ..Names::default()
         }),
         _ => return None,
     })

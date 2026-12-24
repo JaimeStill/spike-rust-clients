@@ -1,6 +1,7 @@
 //! The made-up service's contexts, and its answers to what the state asks of them.
 
 use crate::item::Held;
+use crate::keeping::Keeping;
 use crate::rules::{Kept, Ruling};
 use crate::search::Went;
 use crate::session::{self, Talk};
@@ -116,6 +117,8 @@ pub struct Service {
     went: Option<Went>,
     /// Its tool rules.
     rules: Kept,
+    /// How its answers are saved.
+    keeping: Option<Keeping>,
     has_failed: Cell<bool>,
     /// Whether the context that shows was deleted since.
     is_gone: Cell<bool>,
@@ -125,13 +128,15 @@ pub struct Service {
 
 impl Service {
     /// One with this stock of contexts, this conversation in its session, this in its item, a search that goes like this,
-    /// and tool rules that stand like this.
+    /// tool rules that stand like this, and answers that are saved like this.
     pub(crate) fn talking(
         stock: Stock,
         talk: Talk,
-        (held, went, ruling): (Option<Held>, Option<Went>, Option<Ruling>),
+        (held, went): (Option<Held>, Option<Went>),
+        (ruling, keeping): (Option<Ruling>, Option<Keeping>),
     ) -> Self {
         Self {
+            keeping,
             held,
             went,
             rules: Kept::new(ruling),
@@ -167,6 +172,11 @@ impl Service {
             Request::Change(change @ (Change::AddRule(..) | Change::RemoveRule(..)), _) => {
                 self.rules.change(change)
             }
+            Request::Change(change @ Change::SaveAnswer { .. }, _) => self.keeping?.change(change),
+            Request::Names(..) => match self.held? {
+                Held::Analysis(made) => made.names(request, |id| self.path(number(id))),
+                _ => None,
+            },
             Request::Pause(_) => Some(Answer::Paused),
             Request::Note(..) => Some(Answer::Note(Ok(()))),
             Request::Covered(..) => Some(Answer::Covered(Ok(items(self.talk)?))),

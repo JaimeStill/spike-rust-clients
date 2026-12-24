@@ -377,7 +377,9 @@ impl<F: Feed> Screen<F> {
                 let place = place.moved(left, top);
                 if matches!(
                     id,
-                    Id::Dialog(InDialog::Occurrence(_) | InDialog::Uploaded(_))
+                    Id::Dialog(
+                        InDialog::Occurrence(_) | InDialog::Uploaded(_) | InDialog::SavedAs(_)
+                    )
                 ) {
                     link(ui, theme, id, place);
                 } else if is_warnings(id) {
@@ -404,6 +406,7 @@ impl<F: Feed> Screen<F> {
             Some(Dialog::Settings) => self.settings(ui, width),
             Some(Dialog::Help) => self.help(ui, width),
             Some(Dialog::Citations { .. }) => self.citations(ui, width),
+            Some(Dialog::Answers { .. }) if self.has_answers() => self.answers(ui, width),
             Some(Dialog::Upload { .. }) => self.upload(ui, (width, room)),
             Some(Dialog::Rules { .. }) if self.has_rules() => self.rules(ui, (width, room)),
             _ => self.form(ui, (width, room)),
@@ -623,6 +626,11 @@ impl<F: Feed> Screen<F> {
             let said = self.foot_of_rules();
             self.declare_said(page, said.regions().map(|it| (it, true)));
             self.declare_controls(page, foot, leave);
+            return;
+        }
+        if self.has_answers() {
+            self.declare_answers(page, leave);
+            page.close();
             return;
         }
         if state.dialog() == Some(&Dialog::Help) {
