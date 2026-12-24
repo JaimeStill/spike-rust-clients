@@ -3,13 +3,13 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::support::{Bare, open};
+use crate::support::{Bare, in_view, in_view_of, open};
 use mikoshi_domain::chat::answer::{Ending, Update};
 use mikoshi_domain::chat::{Decided, Decision, SubagentTranscript};
 use mikoshi_domain::contexts::Path;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, InteractionId};
-use mikoshi_domain::rules::RuleSet;
+use mikoshi_domain::rules::{Rule, RuleSet};
 use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::{self, ROOT, SHARE, context};
 use mikoshi_fixture::chat::{
@@ -26,6 +26,7 @@ use mikoshi_state::settings::{Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
 use native_own::Window;
 use native_toolkit::contract::{Driver, Mark};
+use native_toolkit::controls::aria::NodeId;
 use native_toolkit::controls::{Key, Modifiers};
 use native_toolkit::{App, Point, Rect};
 use std::cell::{Cell, RefCell};
@@ -41,6 +42,21 @@ thread_local! {
     static KEPT: RefCell<String> = const { RefCell::new(String::new()) };
     /// Whether the rules are answered yet.
     static HAS_RULES: Cell<bool> = const { Cell::new(true) };
+    /// What a rule of the context's own does with each call of `extract`, where there is one.
+    static OWN_RULE: Cell<Option<&'static str>> = const { Cell::new(None) };
+}
+
+fn own_rule(effect: &str) -> Rule {
+    let rule = serde_json::json!({
+        "id": numbered(501),
+        "context_id": SHARE,
+        "tool": "extract",
+        "argument": null,
+        "values": [],
+        "effect": effect,
+        "created_at": "2026-12-20T09:00:00Z",
+    });
+    serde_json::from_value(rule).unwrap()
 }
 
 /// The main agent's calls that wait stand in its last turn, as they do in the service's.
@@ -87,7 +103,7 @@ fn service(request: &Request) -> Option<Answer> {
             let mut tools: HashMap<String, Vec<_>> = serde_json::from_str(TOOLS).unwrap();
             Answer::Rules(Box::new(Ok(Ruled {
                 rules: RuleSet {
-                    own: Vec::new(),
+                    own: OWN_RULE.get().map(own_rule).map(Ok).into_iter().collect(),
                     inherited: Vec::new(),
                 },
                 tools: tools.remove("tools").unwrap().into_iter().map(Ok).collect(),
@@ -528,9 +544,12 @@ fn enter_in_a_note_begins_a_line_and_sends_nothing() {
     go_to(&mut window, &note);
     window.text("not");
     window.press(Key::Enter, Modifiers::NONE);
+    window.text("now");
     frame(&mut window);
     assert_eq!(posts(&window), []);
     assert_eq!(window.app().focus(), Some(&note));
+    let chat = window.app().app.state().shown_chat().unwrap();
+    assert_eq!(&*chat.chosen(ask(31)).note, "not\nnow");
     // The call goes while a person writes: what they type then sends nothing and chooses nothing.
     keeps(&Held {
         pending: two().pending[1..].to_vec(),
@@ -586,8 +605,11 @@ fn each_control_comes_into_view_by_tab_on_the_smallest_window() {
     for (width, height, size) in [
         (390.0, 500.0, TextSize::Largest),
         (390.0, 720.0, TextSize::default()),
+        (390.0, 720.0, TextSize::Largest),
         (1280.0, 720.0, TextSize::Largest),
     ] {
+        // What an approval for always adds is at its longest where another rule decides all the same.
+        OWN_RULE.set(Some("ask"));
         keeps(&Held {
             queued: vec![fixture::queued(&numbered(61), "And then?")],
             ..two()
@@ -607,15 +629,23 @@ fn each_control_comes_into_view_by_tab_on_the_smallest_window() {
         for id in ids {
             go_to(&mut window, &id);
             window.rest();
-            let (whole, seen) = (place(&window, &id), shown(&window, &id));
-            let is_whole = seen.height() >= whole.height().min(60.0) - 1.0;
-            assert!(
-                is_whole,
-                "{width} by {height}: {id:?} {seen:?} of {whole:?}"
-            );
-            if id == Id::View(InView::Always(ask(31))) && (width, height) == (390.0, 720.0) {
+            let seen = match id {
+                Id::View(InView::Message) => in_view(&window, &id, &Id::Region(Region::View)),
+                _ => in_view_of(&window, &id, view(&window)),
+            };
+            if let Err(why) = seen {
+                panic!("{width} by {height}: {why}");
+            }
+            if id == Id::View(InView::Always(ask(31))) {
+                // All of it where there is room for it over the box, and as much of its end as there is otherwise.
                 let (_, adds) = painted(&window, "Adds the rule").unwrap();
-                assert!(adds.top >= view(&window).top, "what it adds: {adds:?}");
+                let (view, own) = (view(&window), place(&window, &id));
+                let is_whole = adds.top >= view.top;
+                assert!(
+                    is_whole || size == TextSize::Largest,
+                    "{adds:?} in {view:?}"
+                );
+                assert!(view.top + 24.0 < adds.bottom && adds.bottom <= own.top);
             }
         }
     }
@@ -837,4 +867,126 @@ fn a_call_that_changed_shows_what_it_is_given_now_in_the_width_there_is_now() {
         narrow.width() < 390.0 && narrow.height() > wide.height(),
         "{narrow:?} after {wide:?}"
     );
+}
+
+/// A person who follows the notice of a call comes to the call from its top, wherever they had left the session, in a window
+/// that shows only a strip of the conversation.
+#[test]
+fn a_notice_leads_to_the_call_from_its_top_where_the_session_was_left_elsewhere() {
+    keeps(&two());
+    for id in [SEND, Id::Region(Region::Conversation)] {
+        for height in [500.0, 3000.0] {
+            let mut window = open(start(390.0, TextSize::Largest), service, 390.0);
+            window.resize((390.0, height));
+            frame(&mut window);
+            go_to(&mut window, &id);
+            window.rest();
+            let elsewhere = Location::Context(SHARE.parse().unwrap());
+            window.app_mut().app.ask(Command::Open(elsewhere));
+            window.resize((390.0, 500.0));
+            frame(&mut window);
+            window.rest();
+            window.press(Key::Char('n'), Modifiers::NONE);
+            window.rest();
+            let link = Id::Notice(0, InNotice::Follow);
+            assert_eq!(window.app().focus(), Some(&link));
+            window.press(Key::Enter, Modifiers::NONE);
+            frame(&mut window);
+            window.rest();
+            let card = place(&window, &Id::Region(Region::Ask(ask(31))));
+            let view = view(&window);
+            assert!(view.contains(card.corner()), "{id:?}: {card:?} in {view:?}");
+        }
+    }
+}
+
+/// The live nodes with words that hold `part`, by what an accessibility tool knows them by. A new one is told.
+fn live(window: &Shown, part: &str) -> Vec<(NodeId, String)> {
+    window.told(|heard| {
+        let nodes = heard.nodes.iter().filter(|(_, it)| it.live.is_some());
+        let words = nodes.filter_map(|(id, it)| Some((*id, it.label.as_deref()?.to_owned())));
+        words.filter(|(_, it)| it.contains(part)).collect()
+    })
+}
+
+/// Trouble with decisions is told by the place that shows it and by nothing else, and under a dialog all the same.
+#[test]
+fn trouble_with_decisions_is_told_once() {
+    for has_dialog in [false, true] {
+        keeps(&two());
+        let mut window = at(1280.0);
+        choose(&mut window, 31, true);
+        choose(&mut window, 32, false);
+        go_to(&mut window, &SEND);
+        window.press(Key::Enter, Modifiers::NONE);
+        frame(&mut window);
+        if has_dialog {
+            window.app_mut().app.ask(Command::ShowHelp);
+            frame(&mut window);
+        }
+        let post = posts(&window).remove(0).0;
+        let said = "No answer came to your decisions";
+        assert_eq!(live(&window, said), []);
+        KEPT.with_borrow_mut(String::clear);
+        let lost = Trouble::Failed(Error::Service(native_core::error::Error::Timeout));
+        let feed = window.app_mut().app.feed_mut();
+        feed.state.hear(&post, Heard::Refused(lost));
+        frame(&mut window);
+        let is_said = window.app().app.said().is_some_and(|it| it.contains(said));
+        assert_eq!(is_said, has_dialog);
+        if !has_dialog {
+            let told = live(&window, said);
+            assert_eq!(told.len(), 1, "{told:?}");
+        }
+        assert!(self::told(&window, Region::Failure).starts_with(said));
+    }
+}
+
+/// The names on a card lie within it at the largest text too: that of the choice and that of the note break where they have no
+/// room on one line, and push what is under them down by what they take.
+#[test]
+fn the_names_on_a_card_show_whole_above_what_they_name_at_the_largest_text() {
+    keeps(&Held {
+        pending: vec![
+            pending(&numbered(31), "c1", "start_subagent", "{}"),
+            pending(&numbered(32), "c2", "search", "{}"),
+        ],
+        ..two()
+    });
+    let mut window = open(start(390.0, TextSize::Largest), service, 390.0);
+    choose(&mut window, 31, false);
+    choose(&mut window, 32, false);
+    let note = Id::View(InView::Note(ask(32)));
+    go_to(&mut window, &note);
+    window.rest();
+    let (own, card) = (
+        place(&window, &note),
+        place(&window, &Id::Region(Region::Ask(ask(32)))),
+    );
+    assert_eq!(in_view_of(&window, &note, view(&window)), Ok(()));
+    let marks = window.app().marks().iter();
+    let mut names = marks.filter_map(|mark| match mark {
+        Mark::Text(text) if text.text == mikoshi_state::focus::NOTE => Some(text),
+        _ => None,
+    });
+    let name = names.next_back().unwrap();
+    assert!(name.rect.right <= own.right && own.right <= card.right);
+    assert!(name.lines.len() > 1, "it has no room on one line here");
+    let is_over = name.rect.bottom <= own.top && own.top - name.rect.bottom < 24.0;
+    assert!(is_over, "{:?} over {own:?}", name.rect);
+    // Both lines of the field have their room.
+    let line = name.rect.height() / name.lines.len() as f32;
+    assert!(own.height() > 2.0 * line, "{own:?}");
+    // The choice above it, whose options are under its own name.
+    go_to(&mut window, &verdict(31));
+    window.rest();
+    let (_, name) = painted(&window, "Decision on start_subagent").unwrap();
+    assert!(
+        name.height() > 1.5 * line,
+        "it has no room on one line here"
+    );
+    let (_, option) = painted(&window, "Approve").unwrap();
+    let own = place(&window, &verdict(31));
+    assert!(name.right <= own.right, "{name:?} in {own:?}");
+    assert!(name.bottom <= option.top, "{name:?} over {option:?}");
 }

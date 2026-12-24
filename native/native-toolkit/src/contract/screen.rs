@@ -392,7 +392,7 @@ pub(super) fn apart<A: App<Id: Debug>>(app: &Watched<A>) -> Option<String> {
             return false;
         };
         let name = match (&it.part, &control.kind) {
-            (Part::Whole, Kind::Field { .. } | Kind::Area { .. }) => return !is_framed(it),
+            (Part::Whole, kind) if kind.takes_text() => return !is_framed(it),
             // As a field does, a choice may show its frame alone, with its value in it.
             (Part::Whole, Kind::Choice { .. }) if is_framed(it) => return false,
             (Part::Whole, Kind::Inert) | (Part::Key(_), _) => return false,

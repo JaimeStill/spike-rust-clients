@@ -300,19 +300,19 @@ impl State {
         let Some(chat) = self.chat(session) else {
             return;
         };
-        let text = chat.said_of(&trouble.of_decisions());
+        let what = trouble.of_decisions();
+        let text = chat.said_of(&what);
         let to = Location::Session {
             context: chat.context,
             session,
             agent: None,
         };
-        let told = text.clone();
         self.doubts
             .put(Doubt::of_decisions(session, trouble, Notice { text, to }));
         if let Some(chat) = self.chat_mut(session) {
             chat.choices.may_have_arrived();
         }
-        self.tell(told);
+        self.tell_of(session, &what);
     }
 
     /// Takes in the calls that wait as they were just read. Where decisions were sent and not heard of, that says what
@@ -359,15 +359,7 @@ impl State {
         let asks: Vec<Pending> = chat.waiting_calls().into_iter().cloned().collect();
         let went = chat.choices.keep(&asks.iter().collect::<Vec<_>>());
         match went {
-            Some(Went::Unclear) => {
-                if chat.trouble == Some(Trouble::NotDecided) {
-                    chat.trouble = None;
-                }
-                self.tell_of(
-                    session,
-                    "The calls wait no more. Whether your choices decided them isn't known",
-                );
-            }
+            Some(Went::Unclear) => self.say_of_decisions(session, Trouble::DecidedUnclear),
             Some(Went::Gone) => self.say_of_decisions(session, Trouble::WaitNoMore),
             Some(Went::Changed) => self.say_of_decisions(session, Trouble::AskChanged),
             None => {}

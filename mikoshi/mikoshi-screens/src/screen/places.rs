@@ -169,6 +169,9 @@ impl<F: Feed> Screen<F> {
             .zip(self.here.side)
             .is_some_and(|(to, from)| to.0 == from.0);
         let is_choosing = kept.is_none() && is_beside && self.here.focus.as_ref() == Some(&agent);
+        if kept.is_none() && !is_choosing {
+            next.cards.arrive();
+        }
         // One left while the focus was elsewhere, as a click in the tree does, kept none. Where the focus is in the view
         // that goes, it can't stay where it is either: it goes to the heading, and leaves the place where it was scrolled.
         let is_leaving = kept.is_some() && self.here.focus.is_some();

@@ -1556,7 +1556,9 @@ fn a_session_that_cannot_be_read_again_still_shows() {
     state.settle_with(|request| Some(request.failed(silence())));
     let chat = state.shown_chat().unwrap();
     assert!(chat.stale().is_some() && chat.thread().shown().is_some());
-    assert!(state.control(&Focus::View(InView::Reload)).is_some());
+    let again = state.control(&Focus::View(InView::Reload));
+    // It says what it tries, as it stands alone.
+    assert_eq!(again.unwrap().label, "Read the session again");
     world.run(&mut state, Command::Reload);
     assert!(state.shown_chat().unwrap().stale().is_none());
     let other: SessionId = mikoshi_fixture::chat::numbered(999).parse().unwrap();

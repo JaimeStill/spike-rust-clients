@@ -102,7 +102,7 @@ impl<C> Control<C> {
             Kind::Button(_) => Role::Button,
             Kind::Link(_) => Role::Link,
             Kind::Check { .. } => Role::Checkbox,
-            Kind::Field { .. } | Kind::Area { .. } => Role::Textbox,
+            Kind::Field { .. } | Kind::Area { .. } | Kind::Lines => Role::Textbox,
             Kind::Choice { .. } => Role::RadioGroup,
             Kind::Row { .. } => Role::TreeItem,
         })
@@ -117,7 +117,7 @@ impl<C> Control<C> {
         } else if !self.name.is_empty() {
             node.label = Some(self.name.clone());
         }
-        node.multiline = matches!(self.kind, Kind::Area { .. });
+        node.multiline = self.kind.has_lines();
         if let Kind::Check { checked, .. } = self.kind {
             node.checked = Some(checked);
         }

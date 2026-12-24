@@ -198,10 +198,7 @@ fn every_key_on_every_control_in_every_state_does_at_most_what_the_control_is_fo
                 }
                 if let Key::Char(_) = pressed.key {
                     assert!(state.settings().has_shortcuts, "{}", told());
-                    let takes = matches!(
-                        role,
-                        Does::Field { .. } | Does::Area { .. } | Does::Choice { .. }
-                    );
+                    let takes = role.takes_text() || matches!(role, Does::Choice { .. });
                     assert!(!takes, "{}", told());
                     let Modifiers {
                         control, alt, meta, ..

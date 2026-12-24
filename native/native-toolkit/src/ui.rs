@@ -1,11 +1,11 @@
 //! What a component is shown with.
 
-use crate::toolkit::{Drag, Drawn, Part, Toolkit};
+use crate::toolkit::{Drag, Drawn, Part, Toolkit, begins_line};
 use crate::{
-    Backend, Budget, Control, Doing, Field, Input, Job, Laid, Point, Rect, Style, node_id,
+    Backend, Budget, Control, Doing, Event, Field, Input, Job, Laid, Point, Rect, Style, node_id,
 };
-use native_controls::Key;
 use native_controls::aria::{Action, Node, NodeId, Role};
+use native_controls::{Key, Kind};
 use std::hash::Hash;
 use std::rc::Rc;
 
@@ -214,6 +214,18 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         let is_covered = controls.any(|(own, _, is_covered)| own == id && *is_covered);
         let control = self.control(id);
         let is_held = control.as_ref().is_some_and(|it| it.refused.is_some());
+        let sends_nothing = control
+            .as_ref()
+            .is_some_and(|it| matches!(it.kind, Kind::Lines));
+        // A backend's field leaves Enter alone to the program, which here has the line that it begins as text.
+        let begun = typed.filter(|_| sends_nothing).map(|typed| {
+            let own = typed.iter().map(|event| match begins_line(event) {
+                true => Event::Text("\n".to_owned()),
+                false => event.clone(),
+            });
+            own.collect::<Vec<_>>()
+        });
+        let typed = begun.as_deref().or(typed);
         let own = control.map_or_else(|| Node::new(Role::Textbox), |it| it.node());
         let doing = Doing {
             node: &own,

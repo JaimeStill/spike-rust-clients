@@ -187,6 +187,8 @@ impl<F: Feed> Screen<F> {
             [
                 (Region::Empty, is_empty),
                 (self.standing_region(), !self.standing().is_empty()),
+                (Region::ReadingSide, !self.reading_side().is_empty()),
+                (Region::EndedSide, !self.ended_side().is_empty()),
             ],
         );
         let (beside, composer) = self.before(composer, |id| !is_beside(id));
@@ -353,7 +355,7 @@ impl<F: Feed> Screen<F> {
                 let high = Self::agents_height(theme, whole, inside.height());
                 (row.width(), high)
             } else {
-                self.size(ui, id, 0.0)
+                self.size(ui, id, row.width())
             });
         }
         let agents = plain.iter().position(|id| *id == AGENT);
@@ -375,8 +377,7 @@ impl<F: Feed> Screen<F> {
         let failure = failed(ui, theme, Region::Failure, width);
         let (composer, composer_height) = self.composer(ui, theme, (width, inside.height()));
         // How it stands breaks where the words are wider than the window, at the largest text.
-        let standing = ui.control(&Id::Region(self.standing_region()));
-        let standing = standing.map(|it| it.name).unwrap_or_default();
+        let standing = self.stands_on_its_line(ui);
         let one = theme.small(theme.muted).line;
         let status = stands(ui, theme, &standing, width).height.ceil().max(one);
         let close = theme.space.xs3;
@@ -587,7 +588,9 @@ impl<F: Feed> Screen<F> {
             }
         }
         if let Some(line) = &placed.sending {
-            say(ui, theme, at(line), (Region::Sending, true));
+            let said = ui.control(&Id::Region(Region::Sending));
+            let said = said.map(|it| it.name).unwrap_or_default();
+            say(ui, theme, at(line), (&said, true));
         }
         let Some((talk, status)) = &placed.talk else {
             return;
@@ -617,9 +620,14 @@ impl<F: Feed> Screen<F> {
     ) {
         let first = self.first_card();
         let under = decisions.map_or(0.0, |it| it.bottom);
-        let (_, bottom) = self.here.transcript.span();
-        let is_in_view = |under: f32| bottom + under <= view.bottom + 1.0;
-        let (is_due, goes_on) = self.here.cards.turn_to((first, under), is_in_view);
+        let was_at_end = self.here.transcript.is_at_end();
+        // Until the session is read nobody knows which calls wait.
+        let chat = self.feed.state().shown_chat();
+        let is_read = chat.is_some_and(|chat| chat.thread().shown().is_some());
+        let (due, goes_on) = match is_read {
+            true => self.here.cards.turn_to(first, was_at_end),
+            false => (None, false),
+        };
         if goes_on {
             self.here.transcript.follow();
         }
@@ -635,14 +643,17 @@ impl<F: Feed> Screen<F> {
         let reach = theme.focus_reach;
         let focus = ui.focus().and_then(|id| {
             let mut place = decisions.place(id)?;
-            // What an approval for always adds is said between the choice and its box, and is read before that is pressed.
+            // What an approval for always adds is said between the choice and its box, and is read before that is pressed. The
+            // box itself comes first, and of those words as much as there is room for over it.
             if let Id::View(InView::Always(ask)) = id {
-                place.top = decisions.place(&Id::View(InView::Verdict(*ask)))?.bottom;
+                let words = decisions.place(&Id::View(InView::Verdict(*ask)))?.bottom;
+                let highest = place.bottom + 2.0 * reach - view.height();
+                place.top = words.max(highest).min(place.top);
             }
             Some(place)
         });
         let focus = focus.map(|it| (over + it.top - reach, over + it.bottom + reach));
-        let came = is_due.then_some((over, over + under.min(view.height() / 2.0)));
+        let came = due.map(|share| (over, over + under.min(view.height() * share)));
         let transcript = &mut self.here.transcript;
         self.here
             .held
@@ -671,7 +682,20 @@ impl<F: Feed> Screen<F> {
             ),
             _ => false,
         };
-        say(ui, theme, line, (self.standing_region(), is_busy));
+        let said = self.stands_on_its_line(ui);
+        say(ui, theme, line, (&said, is_busy));
+    }
+
+    /// How the session stands, and what is said of the sub-agent whose side shows, one after the other.
+    fn stands_on_its_line(&self, ui: &Ui<'_, Id>) -> String {
+        let regions = [
+            self.standing_region(),
+            Region::ReadingSide,
+            Region::EndedSide,
+        ];
+        let said = regions.map(|it| ui.control(&Id::Region(it)).map(|it| it.name));
+        let said = said.into_iter().flatten().filter(|it| !it.is_empty());
+        said.collect::<Vec<_>>().join(" ")
     }
 
     /// Shows the text of an item in its box, with the rest of the item over it and under it.
@@ -765,19 +789,18 @@ fn stands(ui: &mut Ui<'_, Id>, theme: &Theme, said: &str, width: f32) -> Rc<Laid
     ui.backend.lay(job)
 }
 
-/// Says what one of the regions says, with the mark of what is under way.
-fn say(ui: &mut Ui<'_, Id>, theme: &Theme, line: Rect, (region, is_busy): (Region, bool)) {
-    let said = ui.control(&Id::Region(region)).map(|it| it.name);
-    let Some(said) = said.filter(|it| !it.is_empty()) else {
+/// Says how something stands, with the mark of what is under way.
+fn say(ui: &mut Ui<'_, Id>, theme: &Theme, line: Rect, (said, is_busy): (&str, bool)) {
+    if said.is_empty() {
         return;
-    };
+    }
     let time = ui.time();
     let mut left = line.left;
     if is_busy {
         let middle = Point::new(left, line.center().y);
         left += busy(ui.backend, theme, middle, time) + theme.space.xs3;
     }
-    let words = stands(ui, theme, &said, line.width());
+    let words = stands(ui, theme, said, line.width());
     ui.within(line, |ui| {
         ui.backend.text(Point::new(left, line.top), &words, None);
     });

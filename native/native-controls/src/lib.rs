@@ -148,6 +148,9 @@ pub enum Kind<C> {
         /// What Control or Command with Enter does.
         urgent: C,
     },
+    /// Several lines of text that are one part of a form, as a `textarea` in HTML. Every key is text, Enter a new line
+    /// among them, and nothing is sent from there.
+    Lines,
     /// One of a few options, such as a group of radio buttons or a list that opens. The arrows choose the
     /// one before or after, the first after the last and the last before the first. It has one place in the Tab
     /// order, and the focus is on the option chosen.
@@ -179,8 +182,22 @@ impl<C> Kind<C> {
             Self::Button(command) | Self::Link(command) => Some(command),
             Self::Check { toggle, .. } => Some(toggle),
             Self::Row { activate, .. } => activate.as_ref(),
-            Self::Inert | Self::Field { .. } | Self::Area { .. } | Self::Choice { .. } => None,
+            Self::Inert
+            | Self::Field { .. }
+            | Self::Area { .. }
+            | Self::Lines
+            | Self::Choice { .. } => None,
         }
+    }
+
+    /// Whether a person writes text in it.
+    pub fn takes_text(&self) -> bool {
+        matches!(self, Self::Field { .. }) || self.has_lines()
+    }
+
+    /// Whether that text has several lines.
+    pub fn has_lines(&self) -> bool {
+        matches!(self, Self::Area { .. } | Self::Lines)
     }
 
     /// The command a click on one of a choice's options sends, by the option's place.
@@ -199,6 +216,7 @@ impl<C> Kind<C> {
         };
         match self {
             Self::Inert => Kind::Inert,
+            Self::Lines => Kind::Lines,
             Self::Button(command) => Kind::Button(change(command)),
             Self::Link(command) => Kind::Link(change(command)),
             Self::Check { checked, toggle } => Kind::Check {
@@ -306,10 +324,7 @@ impl<C> Kind<C> {
     }
 
     fn takes_letters(&self) -> bool {
-        matches!(
-            self,
-            Self::Field { .. } | Self::Area { .. } | Self::Choice { .. }
-        )
+        self.takes_text() || matches!(self, Self::Choice { .. })
     }
 }
 

@@ -50,7 +50,7 @@ use self::focus::Filling;
 use self::decisions::Given;
 use self::items::Listing;
 use self::look::{ROLES, offer, offered_sets, tell_of_look, wanted};
-use self::outbox::{Ask, Refused, Told};
+use self::outbox::{Ask, InPlace, Refused, Told};
 use self::picker::Choosing;
 use self::places::Place;
 use self::search::Results;
@@ -140,6 +140,10 @@ pub enum Region {
     Empty,
     /// How the session stands, or why there is nothing to see.
     Standing,
+    /// How the sub-agent's side that shows is read, beside how the session stands.
+    ReadingSide,
+    /// That the sub-agent whose side shows has ended. Each of these three is told by itself, as it comes to be so.
+    EndedSide,
     /// What is said of a text of which only the beginning shows, at its end.
     Below,
     /// By which filters a search was asked.
@@ -301,9 +305,10 @@ pub struct Screen<F> {
     /// The place that shows, and those a person may come back to.
     here: Place,
     places: Vec<Place>,
-    /// The choice of agent, which stays where it is as another is chosen, and the side that it was last shown with.
+    /// The choice of agent, which stays where it is as another is chosen, and the side and the height that it was last
+    /// shown with.
     agents: Body,
-    chosen_side: Option<(SessionId, Option<SubagentId>)>,
+    chosen_side: (Option<(SessionId, Option<SubagentId>)>, f32),
     /// What had the focus in a place that has just come back, until the toolkit is asked to give it back.
     returned: Option<Id>,
     /// What scrolls of the open dialog, or of the last one, by [which](State::dialogs) that is.
@@ -318,6 +323,8 @@ pub struct Screen<F> {
     came: Option<Came>,
     /// Whether why something failed has just come to the open dialog, which brings that into view.
     has_trouble_come: bool,
+    /// What the view said of itself in the last frame.
+    was_in_place: InPlace,
     /// The field of the open dialog that the person is at.
     filling: Filling,
     /// Why the last thing that was asked for couldn't be done, until something else is asked for, a person types on, or
@@ -363,13 +370,14 @@ impl<F: Feed> Screen<F> {
             here,
             places: Vec::new(),
             agents: Body::new(body::AGENTS),
-            chosen_side: None,
+            chosen_side: (None, 0.0),
             returned: None,
             body: None,
             asks: Vec::new(),
             is_over: false,
             came: None,
             has_trouble_come: false,
+            was_in_place: InPlace::default(),
             foot: None,
             filling: Filling::default(),
             refusal: Told::default(),
@@ -559,5 +567,6 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
         self.over(ui, window);
         // The tree is told of what was drawn; what comes from here on, as of a letter that was typed, is the next frame's.
         self.said.was_told();
+        self.was_in_place = self.in_place();
     }
 }

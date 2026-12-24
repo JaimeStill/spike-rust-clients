@@ -32,7 +32,7 @@ pub use button::{
 pub use choice::{check, check_size, choice, choice_height, chosen_place};
 pub use danger::{danger_button, danger_button_size};
 pub use entry::{Entries, Entry, EntryList};
-pub use field::{Prompt, area_height, field, field_height};
+pub use field::{Prompt, area_height, field, field_height, named_height};
 pub use flow::flow;
 pub use glyph::glyph;
 pub use grips::{Grip, declare_grips, show_grips};

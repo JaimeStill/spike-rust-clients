@@ -86,7 +86,8 @@ pub struct Field<'a> {
     pub style: Style,
     /// Behind selected letters, and the caret.
     pub marks: (Color, Color),
-    /// Whether it takes several lines, and Shift with Enter starts one. Enter alone is the program's.
+    /// Whether it takes several lines, and Shift with Enter starts one. Enter alone is the program's; where that sends
+    /// nothing by it, the toolkit hands the field a line break as text.
     pub lines: bool,
     /// Whether its text stands in the middle, as a short number's does, where it takes one line that has room.
     pub is_centered: bool,

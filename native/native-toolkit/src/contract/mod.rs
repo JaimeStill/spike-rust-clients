@@ -23,7 +23,7 @@ pub use screen::{Area, Ink, Letters, Out};
 
 use crate::adapter::{HeardNode, Listener, Update};
 use crate::control::Entry;
-use crate::toolkit::{Drawn, Part, is_text};
+use crate::toolkit::{Drawn, Part};
 use crate::{
     App, Backend, Budget, Color, Control, Doing, Edited, Effect, Field, FileList, Files, Input,
     Job, Laid, Line, Many, NoFiles, Page, Paint, Path, Picture, Point, ROOT, Rect, Shape, Stop,
@@ -795,7 +795,7 @@ fn letters_that_are_commands_type_nothing<D: Driver<A>, A: App<Id: Debug>>(open:
         for _ in 0..stops {
             let app = window.app();
             let control = app.focus.as_ref().and_then(|id| app.page().find(id));
-            let is_in_field = control.is_some_and(|control| is_text(&control.kind));
+            let is_in_field = control.is_some_and(|control| control.kind.takes_text());
             if !is_in_field {
                 break;
             }
@@ -852,13 +852,14 @@ fn held_with_another_key_a_letter_is_no_command<D: Driver<A>, A: App<Id: Debug>>
 }
 
 /// A field says what is typed into it by a command, sends nothing else for the Enter that accepts composed
-/// text, and sends once for an Enter that comes with letters before it. One that is refused keeps what it said. See [`keep_backend`] for what it sends.
+/// text, and sends once for an Enter that comes with letters before it, or not at all where it only has lines. One that is
+/// refused keeps what it said. See [`keep_backend`] for what it sends.
 fn fields_take_text<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
     let first = start::<D, A>(open);
     let mut fields = stops(&first);
     fields.retain(|id| {
         let control = first.app().page().find(id);
-        control.is_some_and(|control| is_text(&control.kind))
+        control.is_some_and(|control| control.kind.takes_text())
     });
     for id in &fields {
         let mut window = start_at::<D, A>(open, id);
@@ -903,9 +904,10 @@ fn fields_take_text<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
                 );
             });
         }
-        // What is empty may refuse to be sent, and isn't now.
+        // What is empty may refuse to be sent, and isn't now. An Enter in lines begins one, and sends nothing.
         let control = window.app().page().find(id);
-        let due = usize::from(control.is_some_and(|control| control.refused.is_none()));
+        let sends = |it: &Control<_>| it.refused.is_none() && !matches!(it.kind, Kind::Lines);
+        let due = usize::from(control.is_some_and(|control| sends(&control)));
         window.text("more");
         window.key(Key::Enter, Modifiers::NONE, true);
         settle(&mut window);
@@ -1142,7 +1144,7 @@ fn everything_fits<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>, worn: Lo
         let refused = app.drawn.iter().filter(|it| {
             let control = page.find(&it.id);
             // What a person wrote in a field is theirs to read, whether or not they can change it now.
-            control.is_some_and(|it| it.refused.is_some() && !is_text(&it.kind))
+            control.is_some_and(|it| it.refused.is_some() && !it.kind.takes_text())
         });
         let refused: Vec<Rect> = refused.map(|it| it.rect).collect();
         drop(page);
@@ -1284,7 +1286,7 @@ fn a_key_marks_the_focus<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
         window.press(Key::Left, Modifiers::NONE);
         let now = focus(&window, "a click and a key");
         let control = window.app().page().find(&now);
-        let is_text = control.is_some_and(|control| is_text(&control.kind));
+        let is_text = control.is_some_and(|control| control.kind.takes_text());
         assert!(
             is_text || window.app().is_marked,
             "focus: a click on {id:?} and a key left it on {now:?}, which isn't marked"

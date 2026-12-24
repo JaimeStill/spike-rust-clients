@@ -21,8 +21,8 @@ use native_core::page::At;
 /// What reads the next page of sessions, and what is said while it is read.
 const MORE: &str = "More sessions";
 const READING: &str = "More sessions are being read.";
-/// Why Enter does nothing in a note.
-const NOTE: &str = "Send decisions sends the note.";
+/// What the note on a call that is denied is called.
+pub const NOTE: &str = "Note to the model (optional)";
 
 impl Unsent {
     /// What can be done with it, and by which words, but for [putting it back](Act::PutBack). A discarded one has them still,
@@ -168,7 +168,8 @@ impl State {
         if *control == InView::Reload {
             let side = chat.side().and_then(|side| side.error());
             let has_failed = chat.thread().error().or(chat.stale()).or(side).is_some();
-            return has_failed.then(|| self.button("Try again", Command::Reload));
+            // It stands over the conversation, far from what says why, so it says itself what it tries.
+            return has_failed.then(|| self.button("Read the session again", Command::Reload));
         }
         if let InView::Unsent(id, act) = control {
             return self.unsent_control(*id, *act);
@@ -249,7 +250,10 @@ impl State {
         let agents: Vec<_> = [main].into_iter().chain(others).collect();
         let option = |(agent, said): &(Option<SubagentId>, [Option<String>; 2])| {
             let stands = Some(agents::stands(chat, *agent)).filter(|it| !it.is_empty());
-            let label: Vec<String> = said.iter().cloned().chain([stands]).flatten().collect();
+            // How it stands comes before the context, which can be long: where the choice shows no more than two lines of
+            // it, those say that.
+            let [name, on] = said.clone();
+            let label: Vec<String> = [name, stands, on].into_iter().flatten().collect();
             let to = Command::Open(self.side(view.session, *agent));
             (label.join(" \u{b7} "), self.offer(to))
         };
@@ -305,17 +309,11 @@ impl State {
                     toggle: choose(Choice::Always(!chosen.always)),
                 },
             },
-            InView::Note(_) if chosen.approves == Some(false) => {
-                // Enter sends nothing: what is written here is one part of what goes out together.
-                let nothing = || Err(Refusal::Unfinished(NOTE.to_owned()));
-                Control {
-                    label: "Note to the model (optional)".to_owned(),
-                    kind: Kind::Area {
-                        submit: nothing(),
-                        urgent: nothing(),
-                    },
-                }
-            }
+            // Nothing is sent from it: what is written here is one part of what goes out together.
+            InView::Note(_) if chosen.approves == Some(false) => Control {
+                label: NOTE.to_owned(),
+                kind: Kind::Lines,
+            },
             _ => return None,
         })
     }

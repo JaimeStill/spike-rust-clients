@@ -1,7 +1,6 @@
 //! A field of text with its name above it.
 
 use crate::{Theme, kbd, kbd_size};
-use native_toolkit::controls::Kind;
 use native_toolkit::{Field, Job, Laid, Point, Rect, Style, Ui, text_place};
 use std::hash::Hash;
 use std::rc::Rc;
@@ -16,6 +15,30 @@ pub fn field_height(theme: &Theme, lines: u16, is_named: bool) -> f32 {
     // Each line after the first is a line of text.
     let more = theme.words(theme.ink).line * f32::from(lines.max(1) - 1);
     name.ceil() + one_line(theme) + more
+}
+
+/// The name of a field or a choice as it stands above one this wide, broken where it has no room on one line.
+pub(crate) fn name_above<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    name: &str,
+    width: f32,
+) -> Rc<Laid> {
+    let mut job = Job::new(name, theme.notes());
+    job.width = width.max(1.0);
+    ui.backend.lay(job)
+}
+
+/// How high a field of this many lines is with this name above it, in a place as wide as this. [`field_height`] is the same
+/// where the name has room on one line.
+pub fn named_height<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    (name, width): (&str, f32),
+    lines: u16,
+) -> f32 {
+    let name = name_above(ui, theme, name, width).height + theme.space.xs3;
+    name.ceil() + field_height(theme, lines, false)
 }
 
 /// How high a field of one line is: as a button, which often stands beside it.
@@ -93,9 +116,9 @@ pub fn field<I: Clone + PartialEq + Hash>(
         None => Some(control.name.as_str()),
     };
     if let Some(name) = name {
-        let name = ui.words(name, theme.notes());
+        let name = name_above(ui, theme, name, rect.width());
         ui.backend.text(rect.corner(), &name, Some(theme.ink));
-        place.top += theme.notes().line + theme.space.xs3;
+        place.top += name.height + theme.space.xs3;
     }
     let (width, edge) = if ui.focus() == Some(id) {
         (theme.width.thick, theme.primary.ink)
@@ -104,7 +127,7 @@ pub fn field<I: Clone + PartialEq + Hash>(
     };
     ui.backend.fill(place, theme.radius.s, theme.bg.base);
     ui.backend.edge(place, theme.radius.s, width, edge);
-    let lines = matches!(control.kind, Kind::Area { .. });
+    let lines = control.kind.has_lines();
     let style = if lines {
         theme.words(theme.ink)
     } else {

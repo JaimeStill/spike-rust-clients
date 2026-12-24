@@ -26,7 +26,7 @@ use native_own::Window;
 use native_toolkit::contract::{Driver, Mark};
 use native_toolkit::controls::aria::Action;
 use native_toolkit::controls::{Key, Modifiers};
-use native_toolkit::{App, Rect, Wheel};
+use native_toolkit::{App, Rect, Wheel, node_id};
 use std::cell::{Cell, RefCell};
 
 type Shown = Window<Screen<Bare>>;
@@ -503,7 +503,7 @@ fn the_choice_of_many_agents_leaves_the_conversation_most_of_the_view() {
 }
 
 /// In a window as low as a phone's with its keyboard up, the message to send is in view as the session opens, whichever side
-/// shows, and so is the agent whose side it is.
+/// shows, and so is the agent whose side it is, with how that stands, also at the largest text.
 #[test]
 fn the_choice_of_agent_leaves_the_message_to_send_in_view_in_a_low_window() {
     let children = (1..=8).map(|it| {
@@ -515,11 +515,17 @@ fn the_choice_of_agent_leaves_the_message_to_send_in_view_in_a_low_window() {
         children: children.collect(),
         ..Held::default()
     });
-    for agent in [None, Some(numbered(5))] {
-        let mut window = at(side(agent.as_deref()), 390.0);
+    for (agent, size) in [
+        (None, TextSize::default()),
+        (Some(numbered(5)), TextSize::default()),
+        (Some(numbered(5)), TextSize::Largest),
+    ] {
+        let mut window = sized(side(agent.as_deref()), 390.0, size);
         window.resize((390.0, 500.0));
         rest(&mut window);
-        assert!(window.app().whole(&MESSAGE).is_some(), "{agent:?}");
+        // At the largest text the window has no room for all of it, and scrolls.
+        let is_seen = window.app().whole(&MESSAGE).is_some();
+        assert!(is_seen || size == TextSize::Largest, "{agent:?}");
         let mut places = window.app().places();
         let group = Id::Region(Region::Agents);
         let (_, group, _) = places.find(|(id, ..)| **id == group).unwrap();
@@ -527,11 +533,24 @@ fn the_choice_of_agent_leaves_the_message_to_send_in_view_in_a_low_window() {
             .as_ref()
             .map_or("Main agent", |_| "Sub-agent \u{201c}Survey\u{201d} (5)");
         let mut marks = window.app().marks().iter();
-        let is_seen = marks.any(|mark| {
-            matches!(mark, Mark::Text(text) if text.text.starts_with(name)
-                && text.rect.top >= group.top && text.rect.top < group.bottom)
+        let own = marks.find_map(|mark| match mark {
+            Mark::Text(text) if text.text.starts_with(name) => Some(text),
+            _ => None,
         });
-        assert!(is_seen, "{agent:?}");
+        // Each word of it that says who it is and how it stands lies on a line that shows whole.
+        let own = own.unwrap();
+        let stands = agent.as_ref().map(|_| "running");
+        for word in [Some("gent"), stands].into_iter().flatten() {
+            let at = own.text.find(word).unwrap();
+            let mut lines = own.lines.iter();
+            let line = lines.find(|line| line.stops.iter().any(|(stop, _)| *stop == at));
+            let line = line.unwrap();
+            let (top, bottom) = (own.rect.top + line.top, own.rect.top + line.bottom);
+            assert!(
+                top >= group.top && bottom <= group.bottom,
+                "{agent:?}, {size:?}: {word} at {top} to {bottom}, in {group:?}"
+            );
+        }
     }
 }
 
@@ -614,11 +633,11 @@ fn option_places(window: &Shown) -> Vec<Rect> {
 /// The words stay in the field, to be copied, and the reason stands in view over it.
 #[test]
 fn a_sub_agent_that_has_ended_says_so_over_words_that_stay() {
-    keeps(&Held {
-        children: vec![child(AGENT, "call-1", SHARE, "running")],
-        ..Held::default()
-    });
     for width in [1280.0, 390.0] {
+        keeps(&Held {
+            children: vec![child(AGENT, "call-1", SHARE, "running")],
+            ..Held::default()
+        });
         let mut window = at(side(None), width);
         let post = send(&mut window, "Go on.");
         window.app_mut().app.ask(Command::Open(side(Some(AGENT))));
@@ -633,7 +652,6 @@ fn a_sub_agent_that_has_ended_says_so_over_words_that_stay() {
         };
         STANDS.set("finished");
         hear(&mut window, &post, [ended]);
-        STANDS.set("running");
         window.text("!");
         rest(&mut window);
         assert_eq!(window.app().focus(), Some(&MESSAGE));
@@ -649,13 +667,39 @@ fn a_sub_agent_that_has_ended_says_so_over_words_that_stay() {
             None
         );
         let why = "This sub-agent has ended, so it takes no more messages";
-        let standing = told(&window, Region::Standing).unwrap();
-        assert!(standing.contains(why), "{standing}");
+        let ended = told(&window, Region::EndedSide).unwrap();
+        assert!(ended.contains(why), "{ended}");
+        // It is told once: what else is said beside it changes as the answer goes on, and as that ends.
+        let lives = |window: &Shown| {
+            window.told(|heard| {
+                let nodes = heard.nodes.iter().filter(|(_, it)| it.live.is_some());
+                let words = nodes.filter_map(|(id, it)| Some((*id, it.label.clone()?)));
+                let own = words.filter(|(_, it)| it.contains(why));
+                own.collect::<Vec<_>>()
+            })
+        };
+        let first = lives(&window);
+        let own = node_id(&Id::Region(Region::EndedSide));
+        assert!(first.iter().any(|(id, _)| *id == own), "{first:?}");
+        let before = told(&window, Region::Standing);
+        keeps(&Held {
+            children: vec![child(AGENT, "call-1", SHARE, "finished")],
+            ..Held::default()
+        });
+        hear(&mut window, &post, [Update::Ended(Ending::Done)]);
+        assert_ne!(told(&window, Region::Standing), before);
+        let now = lives(&window);
+        assert!(now.iter().any(|(id, _)| *id == own), "{now:?}");
+        assert!(
+            now.iter().all(|it| first.contains(it)),
+            "{now:?}, {first:?}"
+        );
         assert!(is_painted(&window, "it takes no more messages"), "{width}");
         assert!(window.app().whole(&MESSAGE).is_some());
         window.select_all();
         window.frame();
         assert_eq!(window.copy().as_deref(), Some("One more thing"));
+        STANDS.set("running");
     }
 }
 
@@ -683,7 +727,7 @@ fn a_side_that_is_not_there_or_not_read_yet_does_not_pass_for_an_empty_one() {
         TURNS.set(None);
         let window = at(side(Some(AGENT)), width);
         assert_eq!(told(&window, Region::Empty), None, "nobody knows yet");
-        let standing = told(&window, Region::Standing);
+        let standing = told(&window, Region::ReadingSide);
         assert_eq!(standing.as_deref(), Some("Reading the sub-agent\u{2026}"));
         TURNS.set(Some(1));
     }

@@ -11,8 +11,8 @@ use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{SessionId, SubagentId};
 use native_core::page::{Page, PageRequest};
 
-use super::State;
 use super::fresh::Topic;
+use super::{Event, State};
 use crate::agents;
 use crate::chat::{Chat, Standing};
 use crate::command::{Address, NoticeKey, Refusal};
@@ -343,7 +343,8 @@ impl State {
     }
 
     /// Sets the notice of a session that waits for decisions, or takes it away once it doesn't. One that a
-    /// person took away stays away until the session waits for something else.
+    /// person took away stays away until the session waits for something else. A call that wasn't told of yet is told, also
+    /// where it took the place of others and is called as they were.
     pub(super) fn note_waiting(&mut self, session: SessionId) {
         let key = NoticeKey::Waits(session);
         let Some(chat) = self.chat_mut(session) else {
@@ -358,17 +359,20 @@ impl State {
             self.notices.clear(&key);
             return;
         };
-        if chat.told.as_ref() == Some(&text) {
+        let asks: Vec<_> = chat.waiting_calls().iter().map(|it| it.id).collect();
+        let now = (text.clone(), asks);
+        if chat.told.as_ref() == Some(&now) {
             return;
         }
-        chat.told = Some(text.clone());
+        let before = chat.told.replace(now.clone()).unwrap_or_default().1;
+        let has_new = now.1.iter().any(|it| !before.contains(it));
         let to = Location::Session {
             context: chat.context,
             session,
             agent,
         };
         let told = text.clone();
-        if self.notices.set(key, Notice { text, to }) {
+        if self.notices.set(key, Notice { text, to }) || has_new {
             self.tell(told);
         }
     }
@@ -416,7 +420,13 @@ impl State {
     pub(super) fn tell_of(&mut self, session: SessionId, what: &str) {
         if let Some(chat) = self.chat(session) {
             let text = chat.said_of(what);
-            self.tell(text);
+            let what = what.to_owned();
+            let told = Event::ToldOf {
+                session,
+                what,
+                text,
+            };
+            self.outbox.push(told);
         }
     }
 

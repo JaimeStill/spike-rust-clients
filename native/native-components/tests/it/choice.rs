@@ -2,12 +2,15 @@
 
 use crate::reading::usual;
 use native_components::Kind::Plain;
-use native_components::{button, choice};
+use native_components::{button, check, choice};
 use native_toolkit::contract::{Driver, Mark, Watched};
 use native_toolkit::controls::{Key, Kind, Modifiers};
 use native_toolkit::{App, Backend, Control, Page, Point, Rect, Ui};
 
-on_each_backend!(a_choice_with_nothing_chosen_shows_the_keyboard_at_its_first_option);
+on_each_backend!(
+    a_choice_with_nothing_chosen_shows_the_keyboard_at_its_first_option,
+    a_choice_and_a_check_that_are_off_look_off
+);
 
 /// Three options, and which is chosen.
 #[derive(Default)]
@@ -80,4 +83,76 @@ fn a_choice_with_nothing_chosen_shows_the_keyboard_at_its_first_option<D: Driver
     assert_eq!(window.app().app.chosen, Some(1));
     assert_eq!(rings(&window).len(), 1);
     assert!(rings(&window)[0].left > first[0].left);
+}
+
+/// A choice and a check, each with something chosen, which are off where it `is_off`.
+struct Off {
+    is_off: bool,
+}
+
+impl App for Off {
+    type Id = u8;
+    type Command = ();
+
+    fn page(&self) -> Page<'_, u8, ()> {
+        let options = ["one", "two"].map(|name| (name.to_owned(), ()));
+        let choice = Kind::Choice {
+            keys: Vec::new(),
+            chosen: Some(0),
+            options: options.into(),
+        };
+        let check = Kind::Check {
+            checked: true,
+            toggle: (),
+        };
+        let mut page = Page::default();
+        for (id, name, kind) in [(0, "Which", choice), (1, "Always", check)] {
+            let mut control = Control::new(name, kind);
+            control.refused = self.is_off.then(|| "It is being sent".to_owned());
+            page.add(id, control);
+        }
+        page
+    }
+
+    fn run(&mut self, (): (), _backend: &mut dyn Backend) {}
+
+    fn show(&mut self, ui: &mut Ui<'_, u8>) {
+        let theme = usual(false);
+        choice(ui, &theme, &0, Rect::new(20.0, 20.0, 380.0, 100.0));
+        let place = Rect::new(20.0, 120.0, 380.0, 150.0);
+        check(ui, &theme, &1, (place, "Always"));
+    }
+}
+
+/// What can't be changed has nothing of the look of what can: no accent, no ground under the pointer, and faint words.
+fn a_choice_and_a_check_that_are_off_look_off<D: Driver<Off>>() {
+    let theme = usual(false);
+    let accents = [theme.primary.solid, theme.bg.hover];
+    for is_off in [false, true] {
+        let mut window = D::open((400.0, 200.0), Watched::new(Off { is_off }));
+        for place in [Point::new(30.0, 52.0), Point::new(30.0, 134.0)] {
+            window.point(place);
+            window.frame();
+            let marks = window.app().marks().iter();
+            let mut accented = Vec::new();
+            let mut inks = Vec::new();
+            for mark in marks {
+                let color = match mark {
+                    Mark::Fill(_, color) | Mark::Edge(_, _, color, _) => Some(*color),
+                    Mark::Text(text) => {
+                        inks.push((text.text.clone(), text.color));
+                        text.color
+                    }
+                    _ => continue,
+                };
+                accented.extend(color.filter(|it| accents.contains(it)));
+            }
+            assert_eq!(accented.is_empty(), is_off, "{accented:?}");
+            for name in ["one", "two", "Always"] {
+                let ink = inks.iter().find(|(text, _)| text == name);
+                let ink = ink.unwrap_or_else(|| panic!("{name} isn't painted"));
+                assert_eq!(ink.1 == Some(theme.faint), is_off, "{name}");
+            }
+        }
+    }
 }

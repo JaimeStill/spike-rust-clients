@@ -12,6 +12,7 @@ on_each_backend!(
     letters_typed_on_as_another_field_takes_its_place_are_typed_there,
     a_shortcut_is_one_again_once_the_run_has_ended,
     a_pause_of_three_quarters_of_a_second_ends_the_run_and_a_shorter_one_does_not,
+    a_line_that_was_begun_is_no_end_of_the_run,
     a_shortcut_that_is_tried_again_and_again_is_one_after_three_seconds,
 );
 
@@ -46,6 +47,8 @@ enum At {
 
 struct Room {
     at: At,
+    /// Whether nothing is sent from the field, so that Enter begins a line there.
+    sends_nothing: bool,
     written: String,
     other: String,
     done: Vec<Act>,
@@ -57,7 +60,11 @@ impl App for Room {
 
     fn page(&self) -> Page<'_, Id, Act> {
         let mut page = Page::default();
-        let field = |label: &str| Control::new(label, controls::Kind::Field { submit: Act::Send });
+        let kind = match self.sends_nothing {
+            true => controls::Kind::Lines,
+            false => controls::Kind::Field { submit: Act::Send },
+        };
+        let field = |label: &str| Control::new(label, kind.clone());
         if self.at == At::Dialog {
             page.cover(Some("A dialog is open".to_owned()));
         }
@@ -112,6 +119,7 @@ impl App for Room {
 fn typed<D: Driver<Room>>(from: At, to: At) -> D {
     let room = Room {
         at: from,
+        sends_nothing: false,
         written: String::new(),
         other: String::new(),
         done: Vec::new(),
@@ -211,6 +219,20 @@ fn a_shortcut_is_one_again_once_the_run_has_ended<D: Driver<Room>>() {
     strike(&mut window, 's');
     window.frame();
     assert_eq!(window.app().app.done, [Act::Send, Act::Settings]);
+}
+
+/// Where nothing is sent by Enter it is as any letter.
+fn a_line_that_was_begun_is_no_end_of_the_run<D: Driver<Room>>() {
+    let mut window: D = typed(At::View, At::View);
+    window.app_mut().app.sends_nothing = true;
+    window.frame();
+    window.press(Key::Enter, Modifiers::NONE);
+    window.frame();
+    assert_eq!(window.app().app.written, "na\n");
+    window.app_mut().app.at = At::Nowhere;
+    strike(&mut window, 's');
+    window.frame();
+    assert_eq!(window.app().app.done, []);
 }
 
 /// Presses `s` this many frames after it was last pressed, the two that the driver gives a key among them.
