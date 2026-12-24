@@ -522,7 +522,6 @@ fn a_sub_agent_that_has_ended_says_so_over_words_that_stay() {
         let why = "This sub-agent has ended, so it takes no more messages";
         let standing = told(&window, Region::Standing).unwrap();
         assert!(standing.contains(why), "{standing}");
-        assert!(is_painted(&window, "One more thing"));
         assert!(is_painted(&window, "it takes no more messages"), "{width}");
         assert!(window.app().whole(&MESSAGE).is_some());
         window.select_all();

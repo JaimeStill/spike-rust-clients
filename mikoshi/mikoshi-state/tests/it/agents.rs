@@ -183,6 +183,10 @@ fn what_was_read_of_a_sub_agent_before_an_answer_started_says_nothing_of_it_afte
     world.chats.borrow_mut().stands(agent(), "running");
     world.run(&mut state, Command::Reload);
     run(&mut state, [Command::Open(side(quiet(), agent()))]);
+    state.settle_with(|it| match it {
+        Request::Subagent(..) => None,
+        _ => world.answer(it),
+    });
     let is_side = |it: &Wait| matches!(it.request, Request::Subagent(..));
     let wait = state.waits_for().into_iter().find(is_side).unwrap();
     let late = world.answer(&wait.request).unwrap();

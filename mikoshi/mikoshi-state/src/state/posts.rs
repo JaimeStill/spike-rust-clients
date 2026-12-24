@@ -262,6 +262,8 @@ impl State {
         }
         self.notices.clear(&NoticeKey::Broke(session));
         self.note_waiting(session);
+        // What was asked of the session before tells of how it was then, also where it comes after the end.
+        self.touch(&[]);
     }
 
     fn take_update(&mut self, index: usize, update: Update) {

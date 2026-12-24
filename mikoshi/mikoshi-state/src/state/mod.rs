@@ -756,10 +756,7 @@ impl State {
                 self.see_saved((*context, *session, *seq), saved);
             }
             (Request::Subagent(_, session, agent), Answer::Subagent(read)) => {
-                // One that an answer has started after tells of how things were before that.
-                if self.awaited_chat(*session).as_ref() == Some(&wait.request) {
-                    self.take_subagent(*session, *agent, *read);
-                }
+                self.take_subagent(*session, *agent, *read);
             }
             (Request::Cited(items), Answer::Names(names)) => self.take_cited(items, names),
             (Request::Note(id, _), Answer::Note(written)) => {

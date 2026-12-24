@@ -378,7 +378,9 @@ impl Client {
             for update in [ended, Update::Ended(Ending::Done)] {
                 self.hear(&post, Heard::Update(update));
             }
+            // The screen takes in what is read as it is asked for something.
             self.screen.feed_mut().settle();
+            self.ask(Asked::Reload);
         }
     }
 

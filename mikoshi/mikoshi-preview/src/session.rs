@@ -140,7 +140,7 @@ fn told_of(talk: Talk) -> Option<Held> {
         r#""role":"user""#,
         &format!(r#""role":"user","to":"{SURVEY}""#),
     );
-    let turns = [
+    let mut turns = vec![
         turn(
             1,
             &[asked(QUESTION), answered("I have four sub-agents look.")],
@@ -161,8 +161,12 @@ fn told_of(talk: Talk) -> Option<Held> {
             ],
         ),
     ];
+    if talk == Talk::AgentsEnded {
+        let last = "Two of them have no end, as the last sub-agent found too.";
+        turns.push(turn(4, &[asked(QUESTION), answered(last)]));
+    }
     Some(Held {
-        turns: turns.into(),
+        turns,
         children: agents(talk)?.into(),
         ..Held::default()
     })
