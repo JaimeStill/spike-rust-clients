@@ -719,7 +719,8 @@ fn a_side_that_is_not_there_or_not_read_yet_does_not_pass_for_an_empty_one() {
         let inside = picture(&window);
         assert_eq!(inside.len(), 1, "all of it is in the conversation's place");
         go_to(&mut window, &AGENTS);
-        window.press(Key::Down, Modifiers::NONE);
+        // None is chosen, so the keyboard is at the first, which is the main agent, and Space chooses that.
+        window.press(Key::Space, Modifiers::NONE);
         rest(&mut window);
         assert_eq!(window.app().app.state().location(), side(None));
         assert_eq!(told(&window, Region::Empty), None);

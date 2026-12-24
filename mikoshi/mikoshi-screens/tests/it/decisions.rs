@@ -114,6 +114,18 @@ fn service(request: &Request) -> Option<Answer> {
             Answer::Path(Err(Error::Service(native_core::error::Error::Timeout)))
         }
         Request::Path(id) if *id == context_of(SLOW) => return None,
+        Request::Path(id) if *id == context_of(DEEP.0) => {
+            let ids = (0..DEEP.1).map(|at| numbered(700 + at));
+            let ids: Vec<String> = ids.chain([numbered(DEEP.0)]).collect();
+            let below = ids.windows(2).map(|it| {
+                let name = "a-context-with-a-rather-long-name-in-the-midst-of-others";
+                context(&it[1], &it[0], name)
+            });
+            let way = [answers::root(), context(&ids[0], ROOT, "deep")];
+            let way = way.into_iter().chain(below);
+            let way: Vec<_> = way.map(|it| serde_json::from_str(&it).unwrap()).collect();
+            Answer::Path(Ok(Path::try_from(way).unwrap()))
+        }
         Request::Path(_) => {
             let way = [answers::root(), context(SHARE, ROOT, "share")];
             let way = way.map(|it| serde_json::from_str(&it).unwrap());
@@ -126,6 +138,8 @@ fn service(request: &Request) -> Option<Answer> {
 /// A context whose name can't be read, and one whose name isn't answered.
 const GONE: u32 = 8;
 const SLOW: u32 = 7;
+/// One whose path is longer than a window, and how many are over it.
+const DEEP: (u32, u32) = (6, 60);
 
 fn context_of(number: u32) -> ContextId {
     numbered(number).parse().unwrap()
@@ -517,7 +531,7 @@ fn a_choice_moves_nothing_that_can_be_pressed() {
         reload(&mut window);
         window.app_mut().app.feed_mut().state.settle_with(service);
         window.rest();
-        let adds = "Adds the rule \u{201c}allow extract\u{201d} to share and everything below it.";
+        let adds = "Adds a rule to share and everything below it.";
         let always = Id::View(InView::Always(ask(31)));
         let about = window.app().page().find(&always).unwrap().about;
         assert_eq!(about.as_deref(), Some(adds));
@@ -526,7 +540,7 @@ fn a_choice_moves_nothing_that_can_be_pressed() {
         // Each ends before the next begins.
         let always = place(&window, &always);
         assert!(before[0].bottom <= always.top && always.bottom <= before[1].top);
-        let (_, said) = painted(&window, "Adds the rule").unwrap();
+        let (_, said) = painted(&window, "Adds a rule").unwrap();
         assert!(
             before[0].bottom <= said.top && said.bottom <= always.top,
             "it is read on the way to the box: {said:?}, {always:?}"
@@ -638,7 +652,7 @@ fn each_control_comes_into_view_by_tab_on_the_smallest_window() {
             }
             if id == Id::View(InView::Always(ask(31))) {
                 // All of it where there is room for it over the box, and as much of its end as there is otherwise.
-                let (_, adds) = painted(&window, "Adds the rule").unwrap();
+                let (_, adds) = painted(&window, "Adds a rule").unwrap();
                 let (view, own) = (view(&window), place(&window, &id));
                 let is_whole = adds.top >= view.top;
                 assert!(
@@ -648,6 +662,79 @@ fn each_control_comes_into_view_by_tab_on_the_smallest_window() {
                 assert!(view.top + 24.0 < adds.bottom && adds.bottom <= own.top);
             }
         }
+    }
+}
+
+/// The box names the rule that it adds, and that shows from its start as Tab comes to it, however long the argument is that
+/// the rule goes by.
+#[test]
+fn the_box_that_allows_always_names_its_rule_from_the_start_however_long_that_is() {
+    for (width, height, size) in [
+        (1280.0, 720.0, TextSize::default()),
+        (390.0, 720.0, TextSize::default()),
+        (390.0, 500.0, TextSize::Largest),
+    ] {
+        for number in [SHARE.to_owned(), numbered(DEEP.0)] {
+            let target = format!(r#"{{"target":"{number}"}}"#);
+            keeps(&Held {
+                pending: vec![pending(&numbered(31), "c1", "start_subagent", &target)],
+                ..two()
+            });
+            let mut window = open(start(width, size), service, width);
+            window.resize((width, height));
+            frame(&mut window);
+            choose(&mut window, 31, true);
+            let always = Id::View(InView::Always(ask(31)));
+            go_to(&mut window, &always);
+            window.rest();
+            let view = view(&window);
+            let (name, at) = painted(&window, "Always allow").unwrap();
+            assert!(name.starts_with("Always allow \u{201c}start_subagent when target is "));
+            let line = 20.0;
+            let is_seen = at.top >= view.top && at.top + line <= view.bottom;
+            assert!(is_seen, "{width} by {height}: {at:?} in {view:?}");
+            assert_eq!(at.height() > view.height(), number != SHARE);
+            if let Err(why) = in_view_of(&window, &always, view) {
+                panic!("{width} by {height}: {why}");
+            }
+        }
+    }
+}
+
+/// What decides for the person isn't pressed unseen: Space and the arrows first bring back what was scrolled away.
+#[test]
+fn a_key_changes_no_decision_that_was_scrolled_out_of_view() {
+    let always = Id::View(InView::Always(ask(31)));
+    let on_it = |window: &Shown| {
+        let state = window.app().app.state();
+        state.shown_chat().unwrap().chosen(ask(31))
+    };
+    for (id, key) in [(always, Key::Space), (verdict(31), Key::Down)] {
+        keeps(&two());
+        let mut window = at(1280.0);
+        choose(&mut window, 31, true);
+        go_to(&mut window, &id);
+        window.rest();
+        let before = on_it(&window);
+        let middle = view(&window).center();
+        window.point(middle);
+        window.frame();
+        window.wheel(native_toolkit::Wheel {
+            points: 3000.0,
+            lines: 0.0,
+        });
+        window.frame();
+        window.rest();
+        assert!(shown(&window, &id).height() < 1.0, "{id:?} is out of view");
+        window.press(key, Modifiers::NONE);
+        window.rest();
+        assert_eq!(on_it(&window), before, "{key:?} on {id:?}");
+        if let Err(why) = in_view_of(&window, &id, view(&window)) {
+            panic!("{why}");
+        }
+        window.press(key, Modifiers::NONE);
+        window.rest();
+        assert_ne!(on_it(&window), before, "{key:?} on {id:?}");
     }
 }
 

@@ -65,11 +65,9 @@ impl fmt::Display for Allows {
             Self::NoPlace => f.write_str(
                 "It can't be told which agent asks, so where a rule would go isn't known.",
             ),
+            // The box to tick says which rule, in its name.
             Self::Rule { rule, on, outdone } => {
-                write!(
-                    f,
-                    "Adds the rule \u{201c}{rule}\u{201d} to {on} and everything below it."
-                )?;
+                write!(f, "Adds a rule to {on} and everything below it.")?;
                 match outdone {
                     Some(Outdone { rule: other, .. }) if other == rule => {
                         f.write_str(" The same rule is there already.")

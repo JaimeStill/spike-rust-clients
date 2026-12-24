@@ -23,15 +23,19 @@ pub struct RuleWords {
 
 impl fmt::Display for RuleWords {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} {}", self.effect, self.tool)?;
-        match &self.only {
-            Some((argument, values)) => write!(f, " when {argument} is {values}"),
-            None => Ok(()),
-        }
+        write!(f, "{} {}", self.effect, self.calls())
     }
 }
 
 impl RuleWords {
+    /// Which calls it is about, such as `start_subagent when target is share/psyops`.
+    pub fn calls(&self) -> String {
+        match &self.only {
+            Some((argument, values)) => format!("{} when {argument} is {values}", self.tool),
+            None => self.tool.clone(),
+        }
+    }
+
     /// Those of a rule, each context it is about by what `name` says of it. One that has no name has its id, and is said to
     /// be so, since nobody can tell from that what the rule lets happen where.
     pub(crate) fn of(rule: RuleBody<'_>, name: impl Fn(ContextId) -> Option<String>) -> Self {
