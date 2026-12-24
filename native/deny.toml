@@ -107,6 +107,8 @@ deny = [
   { crate = "egui-wgpu", wrappers = ["eframe"] },
   { crate = "kittest", wrappers = ["egui_kittest"] },
   { crate = "egui_kittest", wrappers = ["native-egui"] },
+  # What works out a layout is the components' own, which name it in one folder.
+  { crate = "taffy", wrappers = ["native-components"] },
   # Our own crates, by layer: each beneath the ones above it that may use it. A crate nothing here depends on
   # can't be listed, since cargo-deny bans a crate with no parent: native-components.
   # native-tokens: layer 1.

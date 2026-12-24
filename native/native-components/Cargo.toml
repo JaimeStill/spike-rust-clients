@@ -12,6 +12,7 @@ publish.workspace = true
 native-markdown.workspace = true
 native-toolkit.workspace = true
 native-tokens.workspace = true
+taffy.workspace = true
 unicode-segmentation.workspace = true
 
 [dev-dependencies]

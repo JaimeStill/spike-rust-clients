@@ -13,6 +13,7 @@ mod flow;
 pub mod glyph;
 mod grips;
 mod kbd;
+pub mod layout;
 mod line;
 mod link;
 mod marked;

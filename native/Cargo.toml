@@ -61,6 +61,9 @@ raw-window-handle = "0.6.2"
 skrifa = { version = "0.44.0", default-features = false, features = ["std"] }
 # Only its parser, which keeps each value's place in the file, for notices that name a line.
 toml = { version = "1.2.3", default-features = false, features = ["std", "parse"] }
+# CSS's flexbox and grid, for the components' layout alone, which names it in one folder. Without its own tree of nodes.
+# See docs/decisions/0014-layout.md
+taffy = { version = "0.17.0", default-features = false, features = ["taffy_tree", "std", "flexbox", "grid"] }
 unicode-segmentation = "1.14.0"
 zune-jpeg = { version = "0.5.17", default-features = false, features = ["std"] }
 # The WHATWG's URL standard, by which the toolkit reads a web address as a browser does. In the tree through webbrowser.
