@@ -126,6 +126,10 @@ fn a_double_click_that_starts_something_does_not_stop_it<D: Driver<Starts>>() {
         // One that doesn't say what it is has each click, as every button has.
         assert_eq!(clicks(false), is_stop);
         if is_stop {
+            assert!(!clicks(false), "whoever presses on means it");
+            // Started again, its second press is guarded anew.
+            assert!(clicks(true));
+            assert!(clicks(false));
             assert!(!clicks(true), "a click after that stops it");
         }
     }

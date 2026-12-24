@@ -34,8 +34,7 @@ pub fn button_size_within<I: Clone + PartialEq + Hash>(
 ) -> (f32, f32) {
     let control = ui.control(id);
     let name = control.as_ref().map_or("", |control| &control.name);
-    let words = label(ui, theme, name, most);
-    size(theme, &words)
+    label_size_within(ui, theme, name, most)
 }
 
 /// A button's name, broken onto lines to keep the button at most `most` wide.
@@ -58,6 +57,17 @@ pub fn label_size<I: Clone + PartialEq + Hash>(
     name: &str,
 ) -> (f32, f32) {
     let words = ui.words(name, theme.words(theme.ink));
+    size(theme, &words)
+}
+
+/// The same of one that is at most `most` wide, its name broken onto lines for that.
+pub fn label_size_within<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    name: &str,
+    most: f32,
+) -> (f32, f32) {
+    let words = label(ui, theme, name, most);
     size(theme, &words)
 }
 

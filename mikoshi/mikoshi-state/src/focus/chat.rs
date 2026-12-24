@@ -4,9 +4,10 @@ use mikoshi_domain::chat::thread::{Lane, Thread};
 use mikoshi_domain::chat::{Allowance, NewMessage, Pending, Session};
 use mikoshi_domain::id::{ItemId, SessionId, SubagentId};
 
-use super::{Control, InView, Offer};
+use super::{Act, Control, InView, Offer};
 use crate::chat::{Chat, Standing};
 use crate::command::{Change, Choice, Command, Refusal, Task};
+use crate::drafts::{Unsent, UnsentId};
 use crate::kit::controls::Kind;
 use crate::kit::list::Rest;
 use crate::location::Location;
@@ -17,6 +18,32 @@ use native_core::page::At;
 /// What reads the next page of sessions, and what is said while it is read.
 const MORE: &str = "More sessions";
 const READING: &str = "More sessions are being read.";
+
+impl Unsent {
+    /// What can be done with it, and by which words, but for [putting it back](Act::PutBack). A discarded one has them still,
+    /// for whoever keeps their room.
+    pub fn acts(&self) -> Vec<(Act, String)> {
+        // Whoever presses it is to know what it risks, whatever they read of the rest.
+        let risk = if self.trouble().may_be_done() {
+            ", though it may have arrived"
+        } else {
+            ""
+        };
+        let discard = (Act::Discard, "Discard".to_owned());
+        let copy = (Act::Copy, "Copy".to_owned());
+        if self.is_homeless() {
+            // Only the main agent takes what starts a session.
+            let to = match self.agent() {
+                Some(_) => "Send to the main agent in a new session",
+                None => "Send in a new session",
+            };
+            vec![copy, (Act::Anew, format!("{to}{risk}")), discard]
+        } else {
+            let again = (Act::Again, format!("Send again{risk}"));
+            vec![again, (Act::Edit, "Edit".to_owned()), copy, discard]
+        }
+    }
+}
 
 impl State {
     /// A session that the list shows, and when it was last used, in words.
@@ -33,7 +60,7 @@ impl State {
         let entries = view.sessions().entries().iter().flatten();
         let sessions = entries.map(|session| InView::Session(session.id));
         let composer = [InView::Message, InView::Send, InView::Reload];
-        let controls = composer.into_iter().chain(sessions);
+        let controls = self.unsent_controls().chain(composer).chain(sessions);
         controls.chain([InView::Older]).collect()
     }
 
@@ -66,8 +93,40 @@ impl State {
                 },
                 Rest::Reading(_) | Rest::End => return None,
             },
+            InView::Unsent(id, act) => self.unsent_control(*id, *act)?,
             _ => self.composer_control(control)?,
         })
+    }
+
+    fn unsent_controls(&self) -> impl Iterator<Item = InView> {
+        self.unsent().flat_map(|unsent| {
+            let acts = if unsent.is_discarded() {
+                vec![Act::PutBack]
+            } else {
+                unsent.acts().into_iter().map(|(act, _)| act).collect()
+            };
+            let of = |act| InView::Unsent(unsent.id(), act);
+            acts.into_iter().map(of).collect::<Vec<_>>()
+        })
+    }
+
+    fn unsent_control(&self, id: UnsentId, act: Act) -> Option<Control> {
+        let unsent = self.unsent().find(|it| it.id() == id)?;
+        if act == Act::PutBack {
+            let is_there = unsent.is_discarded();
+            return is_there.then(|| self.button("Put back", Command::PutBack(id)));
+        }
+        let mut acts = unsent.acts().into_iter();
+        let (_, label) = acts.find(|(own, _)| *own == act && !unsent.is_discarded())?;
+        let command = match act {
+            Act::Again => Command::SendAgain(id),
+            Act::Anew => Command::SendAnew(id),
+            Act::Copy => Command::CopyUnsent(id),
+            Act::Edit => Command::EditUnsent(id),
+            Act::Discard => Command::Discard(id),
+            Act::PutBack => Command::PutBack(id),
+        };
+        Some(self.button(label, command))
     }
 
     pub(super) fn session_controls(&self, view: &SessionView) -> Vec<InView> {
@@ -92,13 +151,9 @@ impl State {
                 ]);
             }
         }
-        controls.extend([
-            InView::Undecided,
-            InView::Decide,
-            InView::Message,
-            InView::Send,
-            InView::Stop,
-        ]);
+        controls.extend([InView::Undecided, InView::Decide]);
+        controls.extend(self.unsent_controls());
+        controls.extend([InView::Message, InView::Send, InView::Stop]);
         controls
     }
 
@@ -108,6 +163,9 @@ impl State {
             let side = chat.side().and_then(|side| side.error());
             let has_failed = chat.thread().error().or(chat.stale()).or(side).is_some();
             return has_failed.then(|| self.button("Try again", Command::Reload));
+        }
+        if let InView::Unsent(id, act) = control {
+            return self.unsent_control(*id, *act);
         }
         let (thread, lane) = shown(chat, view)?;
         Some(match control {

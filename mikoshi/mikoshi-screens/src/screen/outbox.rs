@@ -1,14 +1,30 @@
-//! What the state hands on each frame, its outbox: what a person is told, and where it asks the focus to go.
+//! What the state hands on each frame, its outbox: what a person is told, where it asks the focus to go, and what it asks
+//! of the system: its clipboard, and its dialog for files.
 
 use super::names::name;
-use super::uploads::Ask;
 use super::{Id, Screen};
 use crate::Feed;
 use mikoshi_state::command::{Command as Asked, Pick, Refusal};
 use mikoshi_state::focus::Focus;
 use mikoshi_state::state::{Event as Happened, State};
-use native_toolkit::Effect;
+use native_toolkit::{Backend, Effect};
 use std::cell::Cell;
+
+/// What the system's dialog for files is titled.
+const PICK: &str = "Choose files to upload";
+/// What is said where that dialog is open already.
+const IS_OPEN: &str = "The system's dialog for files is open already.";
+
+/// What the system is asked: its dialog for files, and its clipboard.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) enum Ask {
+    /// To open, where none is open.
+    Open,
+    /// To close, where one is open.
+    Close,
+    /// To take this text.
+    Copy(String),
+}
 
 /// The last of something told, and how many were told before it: each is another node, since a tool tells a
 /// live node when it comes or its name changes, and the same told again would change nothing.
@@ -113,6 +129,21 @@ impl<F: Feed> Screen<F> {
         }
     }
 
+    /// Passes on, in order, what the state asked of the clipboard and of the system's dialog for files. The backend alone
+    /// knows whether that is open, which the person may have closed, and answers each ask once.
+    pub(super) fn ask_system(&mut self, backend: &mut dyn Backend) {
+        let asks = std::mem::take(&mut self.asks);
+        for (at, ask) in asks.iter().enumerate() {
+            let was_closed = asks[..at].contains(&Ask::Close);
+            match ask {
+                Ask::Copy(text) => backend.copy(text.clone()),
+                Ask::Close => backend.pick(None),
+                Ask::Open if backend.is_picking() && !was_closed => self.tell_once(IS_OPEN),
+                Ask::Open => backend.pick(Some(PICK)),
+            }
+        }
+    }
+
     /// Takes the state's outbox: what a person is told is told, and where the state asks the focus to go is the
     /// toolkit's, which owns it, as is giving a place that has come back its focus.
     pub(super) fn take_events(&mut self) -> Vec<Effect<Id>> {
@@ -139,6 +170,7 @@ impl<F: Feed> Screen<F> {
                     // It came to the dialog that has gone.
                     self.came = None;
                 }
+                Happened::CopyWanted(text) => self.asks.push(Ask::Copy(text)),
                 Happened::FilesCame(came) => self.came = Some(came),
                 // Not yet wired: a place to save to.
                 Happened::PickWanted(Pick::Place(_)) => {}

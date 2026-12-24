@@ -141,6 +141,9 @@ impl State {
     /// Takes a notice away; the list stays open.
     pub(super) fn dismiss(&mut self, key: &NoticeKey) {
         self.notices.clear(key);
+        if let NoticeKey::Unsent(session, agent) = key {
+            self.drafts.dismiss(*session, *agent);
+        }
         self.dismiss_stopped(key);
         self.doubts.dismiss(key);
         self.saved.see(key);

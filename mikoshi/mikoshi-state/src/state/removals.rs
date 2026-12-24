@@ -6,11 +6,11 @@ use mikoshi_domain::id::{ContextId, ItemId};
 
 use super::State;
 use super::changes::Origin;
-use super::drafts::SEEN;
 use super::overlay::Overlay;
 use crate::command::{Change, Refusal};
 use crate::dialog::{Dialog, Subject};
 use crate::doubt::Aim;
+use crate::drafts::SEEN;
 use crate::focus::{Focus, InDialog};
 use crate::kit::load::Load;
 use crate::removal::{Removal, Target};

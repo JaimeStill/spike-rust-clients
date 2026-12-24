@@ -169,6 +169,8 @@ fn options() -> Result<Options, String> {
         "outdone-rule" => options.open = Open::Rules(Ruling::Outdone),
         "refused-rule" => options.open = Open::Rules(Ruling::Refused),
         "cut-off" => options.open = Open::CutOff,
+        "unsent" => options.open = Open::Unsent,
+        "gone" => options.open = Open::Gone,
         "kept" => options.open = Open::Kept,
         "long" => options.talk = Talk::Long,
         "working" => options.talk = Talk::Working,

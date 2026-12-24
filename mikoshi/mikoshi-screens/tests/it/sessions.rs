@@ -551,13 +551,14 @@ fn what_fails_of_the_list_is_an_alert_and_what_is_on_its_way_a_status() {
     assert_eq!(painted(&window, "Sessions"), heading, "nothing moves");
 }
 
-/// What comes back and what is typed then meet in one field, on each backend's own.
+/// What comes back is in the field where that is empty, and the caret after it. Where anything is typed by then it stands
+/// over the field, and the caret in what is typed stays where it was.
 #[test]
 fn a_person_types_on_after_what_came_back_and_where_they_were_in_what_they_had_typed_since() {
     for (since, left, due) in [
         ("", 0, "hello more"),
-        ("ab", 0, "hello\n\nab more"),
-        ("ab", 1, "hello\n\na moreb"),
+        ("ab", 0, "ab more"),
+        ("ab", 1, "a moreb"),
     ] {
         let mut window = list(two);
         go_to(&mut window, &Id::View(InView::Message));
@@ -580,7 +581,12 @@ fn a_person_types_on_after_what_came_back_and_where_they_were_in_what_they_had_t
         window.text(" more");
         window.frame();
         window.frame();
-        assert_eq!(window.app().app.state().draft(), due);
+        let state = window.app().app.state();
+        assert_eq!(state.draft(), due);
+        let apart: Vec<_> = state.unsent().map(|it| it.text()).collect();
+        let is_apart = !since.is_empty();
+        assert_eq!(apart, ["hello"][..usize::from(is_apart)]);
+        assert_eq!(painted(&window, "hello").is_some(), is_apart);
     }
 }
 

@@ -244,6 +244,7 @@ impl State {
     /// have its own.
     fn go(&mut self, context: Option<ContextId>, view: View) {
         self.leave_doubt();
+        let left = self.here().map(|(address, _)| address);
         if let Some(context) = context
             && context != self.selected
         {
@@ -252,6 +253,9 @@ impl State {
             self.tree.go_to(RowKey::Context(context));
         }
         self.view = view;
+        if self.here().map(|(address, _)| address) != left {
+            self.drafts.forget_discarded();
+        }
         self.open_chat();
         self.note_listed();
         let was_covered = self.close_drawer() || self.overlay.is_some();

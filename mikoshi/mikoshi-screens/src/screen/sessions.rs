@@ -2,6 +2,7 @@
 //! client's order.
 
 use super::body::LISTED;
+use super::names::{is_below, is_beside};
 use super::page::Leave;
 use super::page::is_row;
 use super::session::{Placed, failed, fit};
@@ -31,6 +32,10 @@ impl<F: Feed> Screen<F> {
         let state = self.feed.state();
         let is_again = |id: &Id| *id == Id::View(InView::Reload);
         let (tools, rest) = self.before(controls, |id| is_again(id) || is_row(id));
+        let (heading, tools) = self.before(tools, is_below);
+        let (beside, tools) = self.before(tools, |id| !is_beside(id));
+        self.declare_controls(page, heading, leave);
+        self.declare_beside(page, beside, leave);
         let (again, rows) = self.before(rest, is_row);
         self.declare_controls(page, tools, leave);
         let address = Address::New(state.selected());
@@ -81,6 +86,13 @@ impl<F: Feed> Screen<F> {
         top = place.bottom + space.xs;
 
         let (composer, height) = self.composer(ui, theme, (width, inside.height()));
+        if let Some(beside) = self.arrange_beside(ui, theme, width) {
+            let free = inside.height() - top - height - space.xs2;
+            let high = self.beside_height(theme, &beside, free / 2.0);
+            let place = Rect::new(0.0, top, width, top + high);
+            placed.beside = Some((place, Rc::new(beside)));
+            top = place.bottom + space.xs2;
+        }
         let composer = composer.into_iter();
         placed
             .controls

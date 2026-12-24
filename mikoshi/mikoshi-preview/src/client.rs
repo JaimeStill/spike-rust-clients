@@ -20,7 +20,7 @@ use mikoshi_state::command::{Command as Asked, Field, FilterEdit, Refusal, Task}
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog, InView};
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Heard, Listen, Source};
+use mikoshi_state::request::{Heard, Listen, Source, Trouble};
 use mikoshi_state::settings::{self, Scheme, Setting, Settings, TextSize};
 use mikoshi_state::state::{Event as Happened, Start, State};
 use mikoshi_state::tree::RowKey;
@@ -72,6 +72,10 @@ pub(crate) enum Open {
     Rules(Ruling),
     /// A first message that is being written in a context, which another client has deleted since.
     CutOff,
+    /// Two messages that weren't sent, over a third that is being written.
+    Unsent,
+    /// A session that was deleted while a message was written in it, and another one had come back.
+    Gone,
     /// The dialog that makes a context a filter fills, whose place another client has deleted as it was sent.
     Kept,
 }
@@ -181,7 +185,8 @@ impl Client {
             answer: Vec::new().into_iter(),
         };
         let opening: &[Asked] = match options.open {
-            Open::Nothing | Open::Item(_) | Open::Search(_) | Open::CutOff => &[],
+            Open::Nothing | Open::Item(_) | Open::Search(_) => &[],
+            Open::CutOff | Open::Unsent | Open::Gone => &[],
             Open::Filters(_) => &[Asked::Begin(Task::FilterSearch)],
             Open::Drawer => &[Asked::ToggleContexts],
             Open::Dialog => &[Asked::Begin(Task::CreateContext)],
@@ -242,6 +247,7 @@ impl Client {
                 client.screen.feed_mut().service.lose();
                 client.ask(Asked::Reload);
             }
+            Open::Unsent | Open::Gone => client.leave_unsent(options.open == Open::Gone),
             _ => {}
         }
         if let Some(content) = held.and_then(Held::preview) {
@@ -261,6 +267,40 @@ impl Client {
             client.work(options.talk == Talk::Failing);
         }
         client
+    }
+
+    /// Has one message refused and one with no answer while the next was written, and then, maybe, no session.
+    fn leave_unsent(&mut self, is_gone: bool) {
+        self.screen.feed_mut().settle();
+        let lost = ServiceError::Network("the connection was lost".to_owned());
+        let went = [
+            (
+                "Which crates came by sea?\n\nI mean those that the harbor master signed for, in the week before the \
+              storm, and not what the wagons brought.",
+                session::refused(422, "the message is too long"),
+            ),
+            ("And who paid?", lost.into()),
+        ];
+        for (text, why) in went {
+            self.ask(Asked::Write(Field::Message, text.to_owned()));
+            let send = self.state().control(&Focus::View(InView::Send));
+            if let Some(Ok(send)) = send.and_then(|it| it.kind.click().cloned()) {
+                self.ask(send);
+            }
+            self.ask(Asked::Write(Field::Message, "Was it".to_owned()));
+            let is_post = |it: &Listen| matches!(it.source, Source::Message(..));
+            if let Some(post) = self.state().listens().into_iter().find(is_post) {
+                self.hear(&post, Heard::Refused(Trouble::Failed(why)));
+            }
+            self.screen.feed_mut().settle();
+        }
+        if is_gone {
+            // The conversation shows what was read last from here on, so it is to have seen the last message come back.
+            self.ask(Asked::Write(Field::Message, "Was it".to_owned()));
+            self.screen.feed_mut().service.lose_session();
+            self.ask(Asked::Reload);
+            self.screen.feed_mut().settle();
+        }
     }
 
     /// Goes ahead with the open dialog, as its button does.

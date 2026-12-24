@@ -32,3 +32,20 @@ Wall time is from commit timestamps. Tokens are recorded only when the session r
 | M0 | 2026-12-19 | 2026-12-19 | 1, the handoff test | None reviewed; the handoff test's gaps were fixed |
 | M1 | 2026-12-19 | 2026-12-19 | 20: 5 scouts, 6 builders, 4 verifiers, 4 reviewers, 1 for the progress report. About 4.4 million tokens, adding each agent's largest report; every report added together, resumed agents included, gives 7.3 million. The lead session isn't counted | Every sample that claimed to work had faults, found by use. Harness: ten faults, two of them escapes. 0002: sent back twice |
 | M2 | 2026-12-19 | 2026-12-20 | About 20: builders, reviewers, and verifiers for each slice, two for the phones, and one for the progress report. About 4.7 million tokens, adding each agent's largest report; approximate. The lead session isn't counted. About 22 hours from pull request 10 to 19 | Every slice was sent back once by its review. 0002 was reopened by its own check and settled again. One round held 13 items and ran four hours, which led to the rules in CLAUDE.md. The phone checks lost six CI rounds of 10 to 18 minutes to their test scripts |
+
+## Two checkpoints of M3 compared
+
+Measured on 2026-12-23 from the agents' own logs: the tokens that the builder, the reviewer and the tester wrote. The
+lead isn't counted, nor what each had to read.
+
+| | Search (Q1 to Q8) | Add files (U1 to U6) |
+|---|---|---|
+| Begun, and done | 05:09, merged 11:38 | 16:33, accepted 20:55; merged by 21:25 |
+| Hours a row | 0.81 | 0.73 to its acceptance, 0.81 to its merge |
+| Tokens written: builder, reviewer, tester | 433k, 103k, 141k | 436k, 58k, 106k |
+| Tokens a row | 85k | 100k |
+| Verdicts of the review | 8 | 5 |
+| Rounds of use | 4 | 2 |
+
+Fewer rounds is the gain that shows. Hours a row didn't fall and tokens a row rose. It is one sample of each, of rows that
+aren't alike, and the ground laid for Add files (0013's files, and four moves of structure) isn't in it.

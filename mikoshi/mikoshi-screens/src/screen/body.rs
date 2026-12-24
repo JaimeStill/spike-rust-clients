@@ -33,6 +33,8 @@ pub(super) const TEXT: &str = "content";
 pub(super) const ITEMS: &str = "items";
 /// The sessions of a context, beneath the message that starts one.
 pub(super) const LISTED: &str = "sessions";
+/// The messages that stand over the one to send.
+pub(super) const BESIDE: &str = "unsent";
 
 impl Body {
     /// A body with nothing in it yet, scrolling under `name`.
