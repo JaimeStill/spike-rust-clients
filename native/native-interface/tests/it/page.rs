@@ -183,6 +183,8 @@ fn a_control_that_is_refused_sends_nothing_and_its_key_means_nothing_else() {
     page.close();
     assert_eq!(page.pressed(&"save", &Key::Enter.into()), None);
     assert_eq!(page.clicked(&"save"), None);
+    // Nor does the key mean anything else while it is held down.
+    assert_eq!(page.pressed(&"save", &held(Key::Enter)), None);
 }
 
 #[test]
@@ -202,6 +204,18 @@ fn a_region_gives_the_focus_to_the_first_in_it_that_can_have_it() {
     assert_eq!(page.resolve(&"empty"), None);
     assert_eq!(page.resolve(&"gone"), None);
     assert_eq!(page.ids()[1..4], [(0, "outer"), (1, "text"), (1, "empty")]);
+
+    // What follows a region is none of what is in it, however deep that goes.
+    let mut page = Page::default();
+    page.open("outer", region("Outer"), vec![]);
+    page.open("empty", region("Empty"), vec![]);
+    page.close();
+    page.add("text", Control::inert("Text", Role::Text));
+    page.close();
+    page.add("after", Control::button("After", "after"));
+    assert_eq!(page.resolve(&"outer"), None);
+    let depths = page.ids().into_iter().map(|(deep, _)| deep);
+    assert_eq!(depths.collect::<Vec<_>>(), [0, 1, 1, 0]);
 }
 
 #[test]
@@ -251,6 +265,54 @@ fn a_page_says_which_lists_scroll_a_control_and_whose_end_no_stop_reaches() {
     assert_eq!(page.place(&"outer"), Some(0));
     // It is a stop for the list's sake, so what is asked of the list stays as it was.
     assert!(page.is_end_unreached("body", ["bottom"].iter()));
+}
+
+#[test]
+fn a_list_of_controls_is_reached_by_its_last_and_others_by_what_is_in_their_region() {
+    let rows = |passed| {
+        let mut page = Page::default();
+        page.open("list", region("List"), vec![]);
+        page.open("head", region("Head"), vec![]);
+        page.close();
+        page.scrolls("body");
+        let (ids, stop) = (vec!["one", "two"], None);
+        page.add_many("rows", Rows { ids, passed, stop });
+        page.scrolls("rows");
+        page.close();
+        page.add("after", Control::button("After", "after"));
+        page
+    };
+    // Whether or not the last is drawn, Tab comes to it, unless it is one that Tab passes by.
+    assert!(!rows(vec![0]).is_end_unreached("rows", [].iter()));
+    assert!(rows(vec![1]).is_end_unreached("rows", ["one"].iter()));
+    // Of another list's region its rows are stops as any, and what stands after the region is none.
+    let page = rows(vec![]);
+    assert!(!page.is_end_unreached("body", ["two"].iter()));
+    assert!(page.is_end_unreached("body", ["after"].iter()));
+    assert_eq!(page.reach(&"list").0, ["list"]);
+    let mut own = Page::default();
+    let mut list = region("List");
+    list.stop = Stop::Tab;
+    own.open("list", list, vec![]);
+    own.scrolls("body");
+    own.close();
+    // One that is a stop by itself has its own keys.
+    assert!(!own.is_end_unreached("body", [].iter()));
+}
+
+#[test]
+fn a_page_says_which_layers_lie_over_it_and_what_is_written_in_its_fields() {
+    let mut page = Page::default();
+    page.layer("drawer", 1, None);
+    page.layer("dialog", 7, Some("cancel"));
+    let layers = page.layers().iter().map(|it| (it.id, it.key, it.first));
+    let due = [("drawer", 1, None), ("dialog", 7, Some("cancel"))];
+    assert_eq!(layers.collect::<Vec<_>>(), due);
+    assert_eq!(page.written(&"name", String::new()), None);
+    page.write = Some(|id, text| (*id == "name" && text == "Ada").then_some("write"));
+    assert_eq!(page.written(&"name", "Ada".to_owned()), Some("write"));
+    page.add("save", Control::button("Save", "save"));
+    assert_eq!(page.clicked(&"save"), Some("save"));
 }
 
 #[test]

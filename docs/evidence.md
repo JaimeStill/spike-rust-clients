@@ -7,7 +7,7 @@ quotes from here. A finding is added when it is made; the rule's present wording
 
 **First worded:** Each layer is a crate, so the check refuses an upward dependency, test edges included. The platform and each app are separate workspaces, so no platform crate can name an app crate from its workspace's table; the check refuses one named by a path. Versions and lints are declared once, in each workspace.
 
-Each workspace's `deny.toml` names, for each of our crates, which crates may depend on it ([layers](layers.md)), and which may depend on egui, eframe, hyper, tokio and AccessKit; `scripts/check/deps.sh` runs them, again without dev-dependencies, and holds the toolkit to accesskit, its consumer, and `native-controls`. Six upward edges planted in step 2's review each failed it ([0008](decisions/0008-foundation-corrections.md), decision 1)
+Each workspace's `deny.toml` names, for each of our crates, which crates may depend on it ([layers](layers.md)), and which may depend on egui, eframe, hyper, tokio and AccessKit; `scripts/check/deps.sh` runs them, again without dev-dependencies, and holds `native-interface` to nothing, `native-surface` to it, accesskit with its consumer and what reads a web address, and the toolkit to the two. Six upward edges planted in step 2's review each failed it ([0008](decisions/0008-foundation-corrections.md), decision 1)
 
 ## C2
 

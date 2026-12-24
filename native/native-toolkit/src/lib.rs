@@ -23,9 +23,10 @@
 //!   [`Path`]s, and reaches the system. It is the only thing beneath, and no type
 //!   of a backend comes through.
 //!
-//! One crate is let through: [`controls`], beneath the toolkit, which says what a control is, what keys mean, and what
-//! an accessibility tool reads, in WAI-ARIA's names. [`adapter`] alone turns that into AccessKit's tree update, which
-//! every backend hands the same to the system.
+//! Two crates stand beneath it. [`native_interface`] is the document: what a page and a control are, what keys mean, and what
+//! an accessibility tool reads, in WAI-ARIA's names. [`native_surface`] is what a backend provides, with the [`adapter`] that
+//! turns what a tool reads into AccessKit's tree update, which every backend hands the same to the system. The names of both
+//! are let through here, until this crate has emptied into others (decision 0015).
 
 mod access;
 mod budget;

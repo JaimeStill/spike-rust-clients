@@ -74,7 +74,7 @@ deny = [
     "wasm-bindgen-futures",
     "native-http",
   ] },
-  # The accessibility tree's library is beneath the toolkit and the backends alone.
+  # The accessibility tree's library is beneath the surface, which makes its update, and the backends alone.
   { crate = "accesskit", wrappers = [
     "accesskit_atspi_common",
     "accesskit_consumer",
@@ -95,7 +95,7 @@ deny = [
     "accesskit_macos",
     "accesskit_windows",
     "kittest",
-    "native-surface",  # its contract's reader, which reads the tree as AccessKit's adapters do
+    "native-surface",  # what a test hears, by which it reads the tree as AccessKit's adapters do
   ] },
   { crate = "accesskit_winit", wrappers = [
     "egui-winit",
