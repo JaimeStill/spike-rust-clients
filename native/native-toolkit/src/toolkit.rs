@@ -35,7 +35,7 @@ pub trait App {
 /// What outlives the frames of a window: where a person is in it, and the time that a frame has. Between them it knows the
 /// order of a frame, and nothing of what anything in it means.
 ///
-/// The [`Interaction`] is the one owner of the focus, as the DOM is on the web. A program asks for it by [`Effect::Focus`],
+/// The interaction is the one owner of the focus, as the DOM is on the web. A program asks for it by [`Effect::Focus`],
 /// and hears of it only by the command its page declares for a control as the focus lands there ([`Page::on_focus`]); a press
 /// is routed from where it is. Nothing else keeps where it is.
 pub struct Toolkit<I> {
