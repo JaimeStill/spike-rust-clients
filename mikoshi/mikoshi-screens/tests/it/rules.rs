@@ -4,7 +4,7 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::organize::{PSYOPS, SHARE, TOUR, context, failed, id, numbered, page};
-use crate::support::themes;
+use crate::support::{in_view, themes};
 use mikoshi_domain::contexts::Path;
 use mikoshi_domain::id::{ContextId, RuleId};
 use mikoshi_domain::rules::{Effect, Rule, RuleSet};
@@ -483,10 +483,9 @@ fn a_refusal_shows_beside_the_button_and_the_form_keeps_what_was_written() {
             ..Wheel::default()
         });
         rest(&mut window);
-        let trouble = place(&window, &Id::Region(Region::Trouble)).unwrap();
-        let (_, high) = size;
+        let trouble = window.app().whole(&Id::Region(Region::Trouble));
         assert!(
-            trouble.top >= body.top && trouble.bottom <= high,
+            trouble.is_some_and(|it| it.top >= body.top),
             "{size:?}: {trouble:?}"
         );
         assert!(
@@ -549,7 +548,16 @@ fn the_sheet_stays_and_every_control_comes_into_view() {
                     own.top < body.bottom && own.bottom > body.top,
                     "{size:?}: {id:?}"
                 );
-                assert!(own.height() > 8.0, "{size:?}: {id:?} is cut away");
+                // Of a choice higher than the body the chosen option comes into view, wherever it is.
+                let extent = window.app().extent(id).unwrap();
+                if extent.height() < body.height() {
+                    let seen = in_view(&window, id, &Id::Region(Region::Body));
+                    assert_eq!(seen, Ok(()), "{size:?}");
+                } else {
+                    let is_choice = matches!(control, InDialog::Tool | InDialog::Effect);
+                    assert!(is_choice, "{size:?}: {id:?}");
+                    assert!(own.height() > 8.0, "{size:?}: {id:?} is cut away");
+                }
             }
         }
         assert!(seen >= 6, "{seen}");
@@ -722,7 +730,7 @@ fn the_button_pressed_too_early_goes_to_the_first_choice_that_is_missing() {
                 let body = place(window, &Id::Region(Region::Body)).unwrap();
                 let own = place(window, &focus).unwrap();
                 assert!(
-                    own.top >= body.top && own.top + 8.0 < body.bottom,
+                    window.app().whole(&focus).is_some(),
                     "{size:?}: {focus:?} at {own:?} in {body:?}"
                 );
                 focus
@@ -777,10 +785,7 @@ fn the_button_stays_in_the_window_however_much_is_said_by_it() {
         );
         assert!(words(&window, Region::Chosen).unwrap().contains(LONG_NAME));
         assert_eq!(place(&window, &CONFIRM), Some(button), "{size:?}: it stays");
-        assert!(
-            button.bottom <= size.1 && button.top >= 0.0,
-            "{size:?}: {button:?}"
-        );
+        assert_eq!(window.app().whole(&CONFIRM), Some(button), "{size:?}");
         let body = place(&window, &Id::Region(Region::Body)).unwrap();
         assert!(body.height() > 60.0, "{size:?}: {body:?}");
         assert!(body.bottom <= button.top, "{size:?}: {body:?}");

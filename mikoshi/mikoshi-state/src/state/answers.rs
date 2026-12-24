@@ -1,14 +1,16 @@
 //! What a session that shows can be looked through for: the places it cites, and the answers to save.
 
 use mikoshi_domain::chat::thread::Lane;
-use mikoshi_domain::chat::turn::{Author, Part, Turn};
+use mikoshi_domain::chat::turn::Turn;
 use mikoshi_domain::id::{ItemId, SubagentId};
 use mikoshi_domain::occurrence::Occurrence;
 
-use super::{State, is_savable};
+use super::State;
+use crate::chat::Chat;
 use crate::command::Refusal;
 use crate::dialog::Dialog;
 use crate::focus::cited;
+use crate::kept_answers::SavedAnswer;
 use crate::location::Location;
 use crate::request::{Names, Request};
 use crate::view::View;
@@ -41,10 +43,13 @@ impl State {
 
     /// The turns of the main agent in the session that shows whose answer can be saved, in order.
     pub fn answers(&self) -> Vec<&Turn> {
-        let lane = self.shown_chat().and_then(|chat| {
-            let thread = chat.thread.shown()?;
-            thread.lane(None)
-        });
+        let chat = self.shown_chat();
+        chat.map(|chat| self.answers_of(chat)).unwrap_or_default()
+    }
+
+    /// The same of any session that is held.
+    pub(super) fn answers_of<'a>(&self, chat: &'a Chat) -> Vec<&'a Turn> {
+        let lane = chat.thread.shown().and_then(|thread| thread.lane(None));
         let turns = lane.into_iter().flat_map(Lane::turns).flatten();
         turns.filter(|turn| is_savable(turn)).collect()
     }
@@ -64,6 +69,15 @@ impl State {
                     item: at.item,
                 };
                 cited.map(link).collect()
+            }
+            Some(Dialog::Answers { .. }) => {
+                let shown = self.shown_chat().into_iter();
+                let saved = shown.flat_map(|chat| self.kept_answers.saved_of(chat.id));
+                let place = |it: &SavedAnswer| Location::Item {
+                    context: self.selected,
+                    item: it.item,
+                };
+                saved.map(place).collect()
             }
             _ => Vec::new(),
         }
@@ -109,25 +123,8 @@ impl State {
     }
 }
 
-/// How an answer begins, to tell it from the others.
-pub(crate) fn beginning(turn: &Turn) -> String {
-    const SHOWN: usize = 60;
-    let said = turn.parts.iter().flatten().find_map(|part| match part {
-        Part::Said {
-            by: Author::Agent,
-            text,
-            ..
-        } if !text.trim().is_empty() => Some(text),
-        _ => None,
-    });
-    let words: Vec<&str> = said
-        .into_iter()
-        .flat_map(|it| it.split_whitespace())
-        .collect();
-    let line = words.join(" ");
-    let mut shown: String = line.chars().take(SHOWN).collect();
-    if shown.len() < line.len() {
-        shown.push('\u{2026}');
-    }
-    shown
+/// Whether what the agent said in `turn` can be saved now. The service is told which by the turn's number, and the
+/// number of one that has just streamed here was counted here, so it waits until the session is read again.
+fn is_savable(turn: &Turn) -> bool {
+    turn.created.is_some() && turn.has_answer()
 }

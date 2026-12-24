@@ -123,7 +123,8 @@ impl<F: Feed> Screen<F> {
                 | InView::Fetch
                 | InView::FetchBelow
                 | InView::SaveBelow
-                | InView::Origin(_),
+                | InView::Origin(_)
+                | InView::Prompt,
             ) => true,
             Id::View(InView::Save) => self.says_all(),
             _ => false,
@@ -132,7 +133,10 @@ impl<F: Feed> Screen<F> {
         let (delete, rest) = self.before(own, |id| *id != Id::View(InView::Delete));
         let (tools, rest) = self.before(rest, is_after);
         // The button for the rest of a text stands over it.
-        let (fetch, after) = self.before(rest, |id| *id != Id::View(InView::Fetch));
+        let (fetch, rest) = self.before(rest, |id| *id != Id::View(InView::Fetch));
+        let (after, _) = self.before(rest, |id| {
+            matches!(id, Id::View(InView::Origin(_) | InView::Prompt))
+        });
         self.declare_controls(page, tabs, leave);
         if !own.is_empty() {
             let listed = Region::Listed;
@@ -146,6 +150,7 @@ impl<F: Feed> Screen<F> {
         self.declare_controls(page, fetch, leave);
         self.text_said(page);
         self.declare_controls(page, after, leave);
+        self.declare_origin(page, leave);
         if !own.is_empty() {
             page.close();
         }
@@ -520,15 +525,11 @@ impl<F: Feed> Screen<F> {
             }
         }
         let last = if has_text { &mut under } else { &mut own };
-        for id in tools {
-            if matches!(id, Id::View(InView::Origin(_))) {
-                let (wide, high) = link_size(ui, theme, id, across);
-                let place = Rect::sized(Point::new(left, top), wide, high);
-                last.links.push((id.clone(), place));
-                top = place.bottom + space.xs3;
-            }
+        let has_origin = self.has_origin();
+        if has_origin {
+            top = self.arrange_origin(ui, theme, (top, left, right), last);
         }
-        last.bottom = if last.links.is_empty() && has_text && !self.is_cut() {
+        last.bottom = if !has_origin && has_text && !self.is_cut() {
             reach
         } else {
             top + reach

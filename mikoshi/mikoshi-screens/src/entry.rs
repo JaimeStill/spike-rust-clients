@@ -40,7 +40,9 @@ impl<'a> Entry<'a> {
         name_of: impl FnOnce(&CallId) -> Option<&'a str>,
     ) -> Self {
         match part {
-            Part::Said { by, text, .. } => {
+            Part::Said {
+                by, text, refusal, ..
+            } => {
                 let name = match by {
                     Author::Person => return Self::person(text, stands),
                     Author::Agent => "Assistant",
@@ -51,7 +53,12 @@ impl<'a> Entry<'a> {
                     speaker: Speaker::Answer,
                     title: title(&[(Tone::Name, name)], stands, false),
                     form: Form::Markdown,
-                    text: text.into(),
+                    text: match refusal {
+                        Some(refusal) if text.is_empty() => refusal.into(),
+                        // Under what it said before, as a paragraph of its own.
+                        Some(refusal) => format!("{text}\n\n{refusal}").into(),
+                        None => text.into(),
+                    },
                 }
             }
             Part::Called(Call {

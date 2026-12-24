@@ -8,6 +8,7 @@ use mikoshi_domain::filter::Op;
 use mikoshi_domain::rules::Effect;
 use mikoshi_domain::time::Zone;
 use mikoshi_state::command::{Change, Choice, Command, Field, FilterEdit, Kind, RuleEdit, Task};
+use mikoshi_state::focus::{Focus, InDialog};
 use mikoshi_state::handed::{Handed, NotTaken};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard, Trouble};
@@ -106,10 +107,13 @@ fn chats(world: &World) -> Vec<(&'static str, State)> {
         ("session, waiting", world.open(&chat_path(waiting()))),
         ("session, half decided", half),
         ("session, decided", decided),
-        (
-            "save answer",
-            begin(&chat_path(quiet()), Task::SaveAnswer(2)),
-        ),
+        ("answers, one saved", {
+            let mut state = begin(&chat_path(quiet()), Task::Answers);
+            let save = InDialog::Answer(2);
+            let save = state.place(&Focus::Dialog(save)).kind.click().cloned();
+            world.run(&mut state, save.unwrap().unwrap());
+            state
+        }),
         ("rules", rules),
         ("rules, filled in", ruled),
     ]

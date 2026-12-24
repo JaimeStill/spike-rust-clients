@@ -318,9 +318,8 @@ impl<F: Feed> Screen<F> {
             let part = (!is_row).then(|| chosen_place(ui, theme, id, place.width()));
             let part = part.flatten();
             let part = part.map_or(*place, |it| it.moved(place.left, place.top));
-            // A part taller than the view, as a long list of warnings, shows from its top, with the margin a reveal
-            // keeps.
-            let bottom = (part.bottom + 2.0 * reach).min(part.top + view.height() / 2.0);
+            // As much of it as there is room for, as of a long list of warnings: from its top, with room for its ring.
+            let bottom = (part.bottom + 2.0 * reach).min(part.top + view.height() - 2.0 * reach);
             (part.top, bottom)
         });
         // A row of the tree has the tree's whole frame in view, in which the tree brings it itself.
@@ -377,7 +376,9 @@ impl<F: Feed> Screen<F> {
                 let place = place.moved(left, top);
                 if matches!(
                     id,
-                    Id::Dialog(InDialog::Occurrence(_) | InDialog::Uploaded(_))
+                    Id::Dialog(
+                        InDialog::Occurrence(_) | InDialog::Uploaded(_) | InDialog::SavedAs(_)
+                    )
                 ) {
                     link(ui, theme, id, place);
                 } else if is_warnings(id) {
@@ -404,6 +405,7 @@ impl<F: Feed> Screen<F> {
             Some(Dialog::Settings) => self.settings(ui, width),
             Some(Dialog::Help) => self.help(ui, width),
             Some(Dialog::Citations { .. }) => self.citations(ui, width),
+            Some(Dialog::Answers { .. }) if self.has_answers() => self.answers(ui, width),
             Some(Dialog::Upload { .. }) => self.upload(ui, (width, room)),
             Some(Dialog::Rules { .. }) if self.has_rules() => self.rules(ui, (width, room)),
             _ => self.form(ui, (width, room)),
@@ -623,6 +625,11 @@ impl<F: Feed> Screen<F> {
             let said = self.foot_of_rules();
             self.declare_said(page, said.regions().map(|it| (it, true)));
             self.declare_controls(page, foot, leave);
+            return;
+        }
+        if self.has_answers() {
+            self.declare_answers(page, leave);
+            page.close();
             return;
         }
         if state.dialog() == Some(&Dialog::Help) {

@@ -1541,40 +1541,6 @@ fn a_sub_agent_that_has_ended_takes_no_message() {
 }
 
 #[test]
-fn an_answer_is_saved_once_the_service_says_so() {
-    let world = World::new();
-    let mut state = world.open(&chat_path(quiet()));
-    let begin = Command::Begin(Task::SaveAnswer(2));
-    assert_eq!(
-        state.check(&Command::Begin(Task::SaveAnswer(9))),
-        Err(Refusal::NotThere)
-    );
-    run(
-        &mut state,
-        [begin, Command::Write(Field::Name, " ghosts.md ".into())],
-    );
-    let save = state.dialog().unwrap().command(state.zone()).unwrap();
-    let Command::Change(Change::SaveAnswer { name, seq, .. }) = &save else {
-        panic!("{save:?}");
-    };
-    assert_eq!((name.as_deref(), *seq), (Some("ghosts.md"), 2));
-    world.run(&mut state, save);
-    let taken = state.take();
-    assert_eq!(taken.told, ["Saved item 2."]);
-    // The UI gives the focus back to the opener as the dialog closes; the state asks for none.
-    assert_eq!(taken.focus, None);
-    assert!(state.dialog().is_none());
-    assert!(state.shown_chat().unwrap().saved_as(2).is_some());
-
-    let keep = Focus::View(InView::Keep);
-    let toggle = state.place(&keep).kind.click().cloned().unwrap().unwrap();
-    world.run(&mut state, toggle);
-    assert_eq!(state.told(), ["Saved the session."]);
-    let thread = state.shown_chat().unwrap().thread().shown().unwrap();
-    assert!(thread.session().is_saved);
-}
-
-#[test]
 fn a_session_that_cannot_be_read_again_still_shows() {
     let world = World::new();
     let mut state = world.open(&chat_path(quiet()));

@@ -417,12 +417,10 @@ fn the_views_controls_scroll_into_view_at_390_at_the_largest_text() {
             continue;
         };
         if matches!(focus, Id::View(_)) {
-            let at = placed(&window, &focus);
-            let at = at.unwrap_or_else(|| panic!("{focus:?} has the focus and isn't placed"));
-            // A place is clipped to what shows, so one out of view is a line or less.
             assert!(
-                at.top >= 0.0 && at.bottom <= height && at.bottom - at.top >= 24.0,
-                "{focus:?} has the focus out of view, at {at:?}"
+                window.app().whole(&focus).is_some(),
+                "{focus:?} has the focus out of view, at {:?}",
+                placed(&window, &focus)
             );
             seen.push(focus);
         }

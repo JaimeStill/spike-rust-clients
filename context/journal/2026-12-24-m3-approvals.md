@@ -40,7 +40,7 @@ added to it, since an approval acts for a person:
 | "Always" says its rule and context first | state `an_approval_for_always_*`, `nothing_is_allowed_for_always_where_nobody_can_say_what_that_adds`, `the_rules_are_read_again_as_an_approval_for_always_adds_one`; the words come into view with the box as Tab goes to it, screen `each_control_comes_into_view_by_tab_on_the_smallest_window` |
 | A sub-agent's call names it and is led to | screen `a_sub_agent_s_calls_are_led_to_and_name_it`, `the_notice_of_a_sub_agent_s_call_leads_to_its_side_by_keyboard` |
 
-A decision names its call only by the id that the model chose (S10 in [mikoshi](../mikoshi.md)). So a call that is replaced
+A decision names its call only by the id that the model chose (S12 in [mikoshi](../mikoshi.md)). So a call that is replaced
 by another of the same name between the client's last read and the decision's arrival is one this client can't tell apart.
 
 **Older faults mended on the way.** The id of a call was drawn in the ink of what is disabled, which the contract found at

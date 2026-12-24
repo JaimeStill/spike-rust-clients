@@ -8,7 +8,9 @@
 //! `reading`, `unread-rest` and `too-long`) and a search's (`results`, `most`, `prompt`, `none`, `searching`,
 //! `refused-search`, `filters` and `refused-filters`), or `cut-off`, a message whose context is gone, or `kept`, a
 //! new context whose place is, or calls that wait for a decision (`asking`, `chosen`, `doubted`, `asking-side` and
-//! `strange`), or the upload dialog (`upload`, `dropped`, `uploads`, `stuck-files`
+//! `strange`), or the answers to save (`answers`, `saving-answer`, `saved-answers`, `refused-answer` and
+//! `lost-answer`), or an analysis by where it came from (`analysis`, `extraction`, `bound`, `gone-origin` and
+//! `unread-origin`), or the upload dialog (`upload`, `dropped`, `uploads`, `stuck-files`
 //! and `most-files`), `LOOK_THEME` the scheme, `PREVIEW_PALETTE` the palette set, `PREVIEW_TEXT` the text
 //! size, `PREVIEW_THEMES` the folder of a person's sets, `PREVIEW_ROWS` how many contexts there are, and
 //! `PREVIEW_AT` where it opens: `talk`, the conversation, by default; `home`; or `deep`, a context three pages
@@ -46,6 +48,7 @@ mod contexts;
 #[cfg(test)]
 mod contract;
 mod item;
+mod keeping;
 #[cfg(test)]
 mod looks;
 #[cfg(test)]
@@ -63,6 +66,7 @@ use bench::Measure;
 use client::{Open, Options};
 use contexts::{DEEP, Stock, name_of};
 use item::{Held, Shows};
+use keeping::{Keeping, Made};
 use mikoshi_screens::scheme_named;
 use mikoshi_state::location::Location;
 use mikoshi_state::settings::{SetName, Setting, TextSize};
@@ -169,6 +173,22 @@ fn options() -> Result<Options, String> {
         "new-rule" => options.open = Open::Rules(Ruling::Written),
         "outdone-rule" => options.open = Open::Rules(Ruling::Outdone),
         "refused-rule" => options.open = Open::Rules(Ruling::Refused),
+        "answers" => (options.open, options.talk) = (Open::Answers(Keeping::Nothing), Talk::Long),
+        "saving-answer" => {
+            (options.open, options.talk) = (Open::Answers(Keeping::Saving), Talk::Long)
+        }
+        "saved-answers" => {
+            (options.open, options.talk) = (Open::Answers(Keeping::Saved), Talk::Long)
+        }
+        "refused-answer" => {
+            (options.open, options.talk) = (Open::Answers(Keeping::Refused), Talk::Long)
+        }
+        "lost-answer" => (options.open, options.talk) = (Open::Answers(Keeping::Doubt), Talk::Long),
+        "analysis" => options.open = Open::Item(Held::Analysis(Made::Answer)),
+        "extraction" => options.open = Open::Item(Held::Analysis(Made::Extraction)),
+        "bound" => options.open = Open::Item(Held::Analysis(Made::Bound)),
+        "gone-origin" => options.open = Open::Item(Held::Analysis(Made::Gone)),
+        "unread-origin" => options.open = Open::Item(Held::Analysis(Made::Unreadable)),
         "cut-off" => options.open = Open::CutOff,
         "unsent" => options.open = Open::Unsent,
         "gone" => options.open = Open::Gone,

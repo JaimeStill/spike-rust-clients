@@ -432,7 +432,7 @@ fn the_head_stays_while_the_matches_scroll() {
         let fixed = [InView::Context, InView::Filters].map(Id::View);
         let before: Vec<Rect> = fixed.iter().map(|id| place(&window, id)).collect();
         let list = place(&window, &Id::Region(Region::Listed));
-        assert!(list.bottom <= size.1);
+        assert_eq!(window.app().whole(&Id::Region(Region::Listed)), Some(list));
         window.point(list.center());
         window.frame();
         scroll(&mut window, -600.0);
@@ -463,8 +463,8 @@ fn in_a_low_window_at_the_largest_text_each_match_comes_into_view() {
     }
     go_to_back(&mut window, &Id::View(InView::Filters));
     rest(&mut window);
-    let own = place(&window, &Id::View(InView::Filters));
-    assert!(own.height() > 30.0, "{own:?}");
+    let own = window.app().whole(&Id::View(InView::Filters));
+    assert!(own.is_some());
 }
 
 fn go_to_back(window: &mut Shown, id: &Id) {
@@ -541,7 +541,8 @@ fn another_search_shows_the_matches_before_it_until_its_own_come_and_starts_at_t
         window.app().page().find(&row(1)).unwrap().name,
         "fleet-1.pdf"
     );
-    assert!(shows(&window, &row(1)), "it starts at the top");
+    let first = window.app().whole(&row(1));
+    assert!(first.is_some(), "it starts at the top");
     assert!(marked(&window).len() > 6, "for its own words");
 }
 

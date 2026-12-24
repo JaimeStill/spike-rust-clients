@@ -84,6 +84,29 @@ impl Bare {
 }
 
 /// Nothing is answered: every read waits.
+/// Whether all of a control shows, or of one that is higher than the part named `within`, its start, on most of that part.
+/// Else this says where it is.
+pub fn in_view<F: mikoshi_screens::Feed>(
+    window: &Window<Screen<F>>,
+    id: &Id,
+    within: &Id,
+) -> Result<(), String> {
+    /// What a tree in that part leaves beside itself, and the space around what is brought into view, take less than this.
+    const REST: f32 = 0.25;
+    let app = window.app();
+    let place = |id: &Id| app.places().find(|it| it.0 == id).map(|it| it.1);
+    let (Some(own), Some(shows), Some(view)) = (app.extent(id), place(id), place(within)) else {
+        return Err(format!("{id:?} isn't drawn"));
+    };
+    let is_filling = own.height() > view.height()
+        && (shows.top - own.top).abs() < 0.5
+        && shows.height() > view.height() * (1.0 - REST);
+    let is_seen = app.whole(id).is_some() || is_filling;
+    is_seen
+        .then_some(())
+        .ok_or_else(|| format!("{id:?} is cut: {shows:?} of {own:?} in {view:?}"))
+}
+
 pub fn silent(_: &Request) -> Option<Answer> {
     None
 }

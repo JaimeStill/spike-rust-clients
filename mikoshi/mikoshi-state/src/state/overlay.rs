@@ -10,7 +10,7 @@ use crate::dialog::Dialog;
 use crate::focus::{Focus, InDialog, InFilter, InNotices};
 use crate::location::Location;
 use crate::removal::Removal;
-use crate::request::{Trouble, is_gone};
+use crate::request::{Trouble, is_gone, saving_answer};
 use crate::settings::{self, Setting};
 use crate::tree::TreeId;
 
@@ -45,7 +45,21 @@ pub(super) enum Pane {
 pub(super) enum Overlay {
     /// The list of notices.
     Notices,
-    Dialog(Box<Dialog>, Option<Trouble>),
+    Dialog(Box<Open>),
+}
+
+/// The open dialog. What it says went wrong is set and ended here alone, by [`State::set_trouble`] and
+/// [`State::end_trouble_if`].
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Open {
+    dialog: Dialog,
+    trouble: Option<Trouble>,
+}
+
+impl Open {
+    pub(super) fn dialog_mut(&mut self) -> &mut Dialog {
+        &mut self.dialog
+    }
 }
 
 /// The layers of the page, from the lowest.
@@ -120,7 +134,7 @@ impl State {
             ),
             Layer::Dialog => match command {
                 Command::Close
-                | Command::Write(Field::Name | Field::Condition(_), _)
+                | Command::Write(Field::Name | Field::AnswerName(_) | Field::Condition(_), _)
                 | Command::Leave(_)
                 | Command::ChooseKind(_)
                 | Command::ChooseParent(_)
@@ -149,9 +163,6 @@ impl State {
                 | Command::ShowMoreUploads => {
                     matches!(self.dialog(), Some(Dialog::Upload { .. }))
                 }
-                Command::Begin(Task::SaveAnswer(_)) => {
-                    matches!(self.dialog(), Some(Dialog::Answers))
-                }
                 Command::Open(_)
                 | Command::Change(_)
                 | Command::Pick(Pick::Files(_))
@@ -167,7 +178,7 @@ impl State {
             return false;
         }
         if let (Some(dialog), Command::Change(change)) = (self.dialog(), command)
-            && dialog.lists(change)
+            && (dialog.lists(change) || self.is_of_answers(change))
         {
             return true;
         }
@@ -202,18 +213,19 @@ impl State {
     /// The open dialog.
     pub fn dialog(&self) -> Option<&Dialog> {
         match &self.overlay {
-            Some(Overlay::Dialog(dialog, _)) => Some(dialog),
+            Some(Overlay::Dialog(open)) => Some(&open.dialog),
             _ => None,
         }
     }
 
     /// Why what the open dialog last sent wasn't done, and what has changed since of what it asks, to show in it.
     pub fn trouble(&self) -> Option<String> {
-        let Some(Overlay::Dialog(dialog, trouble)) = &self.overlay else {
+        let Some(Overlay::Dialog(open)) = &self.overlay else {
             return None;
         };
+        let Open { dialog, trouble } = &**open;
         if *trouble == Some(Trouble::Gone) {
-            let name = match &**dialog {
+            let name = match dialog {
                 Dialog::Delete(removal) => Some(removal.name()),
                 dialog => dialog.subject().map(ToString::to_string),
             };
@@ -222,7 +234,11 @@ impl State {
         }
         let news = self.removal().and_then(Removal::news).map(str::to_owned);
         let said: Vec<String> = trouble.iter().map(told_in_dialog).chain(news).collect();
-        (!said.is_empty()).then(|| said.join(" "))
+        let said = (!said.is_empty()).then(|| said.join(" "))?;
+        Some(match dialog {
+            Dialog::Answers { tried: Some(seq) } => saving_answer(*seq, said),
+            _ => said,
+        })
     }
 
     /// What is wrong with a field of the open dialog, once the person has been at it. Before that they are still to fill it
@@ -230,8 +246,7 @@ impl State {
     pub fn problem(&self, field: Field) -> Option<String> {
         let dialog = self.dialog().filter(|_| !self.dialog_is_over())?;
         match field {
-            // An answer is saved without one.
-            Field::Name if self.name_was_left && !matches!(dialog, Dialog::SaveAnswer { .. }) => {
+            Field::Name if self.name_was_left => {
                 let error = Name::new(dialog.text(field)?).err()?;
                 Some(error.to_string())
             }
@@ -253,9 +268,28 @@ impl State {
         }
     }
 
+    /// Whether what the open dialog says went wrong is like this.
+    pub(super) fn has_trouble(&self, is_it: impl FnOnce(&Trouble) -> bool) -> bool {
+        matches!(&self.overlay, Some(Overlay::Dialog(open)) if open.trouble.as_ref().is_some_and(is_it))
+    }
+
+    /// Has the open dialog say that this went wrong, or that nothing did.
+    pub(super) fn set_trouble(&mut self, trouble: Option<Trouble>) {
+        if let Some(Overlay::Dialog(open)) = &mut self.overlay {
+            open.trouble = trouble;
+        }
+    }
+
+    /// Has the open dialog say no more what went wrong, where that is like this.
+    pub(super) fn end_trouble_if(&mut self, is_it: impl FnOnce(&Trouble) -> bool) {
+        if self.has_trouble(is_it) {
+            self.set_trouble(None);
+        }
+    }
+
     /// Whether what the open dialog is about is gone, so that all there is to do is to close it.
     pub fn dialog_is_over(&self) -> bool {
-        matches!(self.overlay, Some(Overlay::Dialog(_, Some(Trouble::Gone))))
+        self.has_trouble(|it| *it == Trouble::Gone)
     }
 
     /// Whether the open dialog is over and stays as it was filled in, since it holds what a person wrote there: it can go
@@ -323,6 +357,9 @@ impl State {
         let dialog = self.dialog().filter(|_| !self.dialog_is_over());
         let dialog = dialog.ok_or(Refusal::NotThere)?;
         let has = match command {
+            Command::Write(Field::AnswerName(seq), _) | Command::Leave(Field::AnswerName(seq)) => {
+                self.names_answer(*seq)
+            }
             Command::Write(field, _) | Command::Leave(field) => dialog.text(*field).is_some(),
             Command::ChooseKind(_) => matches!(dialog, Dialog::CreateContext { .. }),
             Command::ChooseParent(parent) => match dialog {
@@ -363,7 +400,10 @@ impl State {
     pub(super) fn ask(&mut self, dialog: Dialog) {
         self.dialogs += 1;
         self.name_was_left = false;
-        self.put_over(Some(Overlay::Dialog(Box::new(dialog), None)));
+        self.put_over(Some(Overlay::Dialog(Box::new(Open {
+            dialog,
+            trouble: None,
+        }))));
     }
 
     /// Puts this on top, or nothing, in place of what is there. With the upload dialog goes its ask for files, and what it said of
@@ -381,7 +421,7 @@ impl State {
     /// current row; the notices' first.
     pub fn first_control(&self) -> Option<Focus> {
         let dialog = match &self.overlay {
-            Some(Overlay::Dialog(dialog, _)) => dialog,
+            Some(Overlay::Dialog(open)) => &open.dialog,
             Some(Overlay::Notices) => {
                 let first = self.notices().iter().next().map(|(key, _)| key.clone());
                 return first.map(|key| Focus::Notices(InNotices::Follow(key)));
@@ -391,10 +431,11 @@ impl State {
             }
             None => return None,
         };
-        Some(Focus::Dialog(match &**dialog {
-            Dialog::CreateContext { .. }
-            | Dialog::RenameContext { .. }
-            | Dialog::SaveAnswer { .. } => InDialog::Name,
+        Some(Focus::Dialog(match dialog {
+            Dialog::CreateContext { .. } | Dialog::RenameContext { .. } => InDialog::Name,
+            Dialog::Answers { .. } => self
+                .first_unsaved()
+                .map_or(InDialog::Top, InDialog::AnswerName),
             Dialog::MoveContext { to, .. } | Dialog::Upload { to, .. } => {
                 InDialog::Row(to.tree().current())
             }
@@ -404,11 +445,9 @@ impl State {
             }
             Dialog::FilterSearch { .. } => InDialog::Filter(InFilter::Field(0)),
             // The tools aren't read yet, so there is nothing to choose.
-            Dialog::Help
-            | Dialog::Delete(_)
-            | Dialog::Citations { .. }
-            | Dialog::Answers
-            | Dialog::Rules { .. } => InDialog::Top,
+            Dialog::Help | Dialog::Delete(_) | Dialog::Citations { .. } | Dialog::Rules { .. } => {
+                InDialog::Top
+            }
         }))
     }
 
@@ -436,7 +475,7 @@ impl State {
 
     pub(super) fn dialog_mut(&mut self) -> Option<&mut Dialog> {
         match &mut self.overlay {
-            Some(Overlay::Dialog(dialog, _)) => Some(dialog),
+            Some(Overlay::Dialog(open)) => Some(&mut open.dialog),
             _ => None,
         }
     }

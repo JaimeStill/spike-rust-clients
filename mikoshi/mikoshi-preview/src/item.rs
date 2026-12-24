@@ -1,9 +1,10 @@
 //! An item of the made-up service's, by what is in it.
 
+use crate::keeping::Made;
 use mikoshi_domain::content::json::format_json;
 use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::{Part, Preview, Text};
-use mikoshi_domain::items::ItemDetail;
+use mikoshi_domain::items::{ItemDetail, ItemType};
 use mikoshi_fixture::answers::item;
 use mikoshi_state::location::Location;
 
@@ -11,6 +12,7 @@ const ID: &str = "00000000-0000-0000-0001-000000000001";
 const MARKDOWN: &str = "# What the warehouse keeps\n\nA **contract** and its [terms](https://example.com/terms), \
      as of 1900:\n\n1. Grain\n2. Timber\n\n| Year | Goods | Weight |\n| --- | --- | ---: |\n| 1900 | Grain | 12 t |\n\
      | 1901 | Timber | 140 t |\n\n```\nkeep(grain)\n```\n";
+const KEPT: &str = "Seven years for the **carrier**, from the end of the contract [h1].\n\nThe warehouse says ten [h2].\n";
 const JSON: &str = r#"{"title":"Waybill","terms":{"until":1901,"goods":["grain","timber"],"signed":true},"purpose":"What the warehouse keeps for each of its owners, for as long as one pays for it, and no longer."}"#;
 /// 2 by 1 pixels.
 const DOT: &[u8] = &[
@@ -30,6 +32,8 @@ pub(crate) enum Held {
     Unshown,
     /// The service hasn't said yet.
     Unread,
+    /// A short text that the agent made, which says where it came from.
+    Analysis(Made),
 }
 
 /// How much of a long text shows.
@@ -60,12 +64,18 @@ impl Held {
             Self::Json => ("waybill-of-the-harbor-warehouse.json", "application/json"),
             Self::Picture => ("harbor.gif", "image/gif"),
             Self::Unshown => ("goods.xlsx", "application/vnd.ms-excel"),
+            Self::Analysis(_) => ("Retention.md", "text/markdown"),
         };
         let own = item(ID, name).replace("application/pdf", media);
         let mut detail: ItemDetail = serde_json::from_str(&own).ok()?;
         match self {
             Self::Long(Shows::TooLong) => detail.item.size = 48_200_000,
             Self::Long(_) => detail.item.size = 7_400_000,
+            Self::Analysis(made) => {
+                detail.item.item_type = ItemType::Analysis;
+                detail.item.size = 104;
+                return made.origin(detail);
+            }
             _ => {}
         }
         Some(detail)
@@ -89,6 +99,7 @@ impl Held {
             Self::Picture => Preview::Picture(native_picture::read(DOT).ok()?),
             Self::Unshown => Preview::Unshown(None),
             Self::Unread => return None,
+            Self::Analysis(_) => text(Kind::Markdown, KEPT.to_owned()).ok()?,
         })
     }
 }

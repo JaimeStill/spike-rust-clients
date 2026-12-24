@@ -322,6 +322,7 @@ fn cites(request: &Request) -> Option<Answer> {
         Request::Cited(_) => Answer::Names(Names {
             contexts: Vec::new(),
             items: vec![(PDF.parse().unwrap(), LONG.to_owned())],
+            ..Names::default()
         }),
         _ => return None,
     })
@@ -481,15 +482,7 @@ fn the_sessions_scroll_beneath_a_head_that_stays() {
             (place(window, &message).unwrap(), heading)
         };
         let before = head(&window);
-        let shown = |window: &Shown, id: &Id| {
-            place(window, id).is_some_and(|it| {
-                let list = place(window, &Id::Region(Region::Listed)).unwrap();
-                it.height() > 9.0
-                    && it.top >= list.top
-                    && it.bottom <= list.bottom
-                    && list.bottom <= 720.0
-            })
-        };
+        let shown = |window: &Shown, id: &Id| window.app().whole(id).is_some();
         assert!(shown(&window, &first) && !shown(&window, &last));
         if width > 700.0 {
             // As far apart as a browser sets them.

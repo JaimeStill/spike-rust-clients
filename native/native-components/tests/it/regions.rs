@@ -7,9 +7,12 @@ use crate::reading::usual;
 use native_components::{Kind, button};
 use native_toolkit::contract::{Driver, Watched};
 use native_toolkit::controls::aria::Role;
-use native_toolkit::{App, Backend, Control, Page, Point, ROOT, Ui, node_id};
+use native_toolkit::{App, Backend, Control, Page, Point, ROOT, Rect, Ui, node_id};
 
-on_each_backend!(regions_told_one_after_another_are_beside_each_other);
+on_each_backend!(
+    regions_told_one_after_another_are_beside_each_other,
+    what_an_edge_cuts_is_not_told_as_whole,
+);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Id {
@@ -59,4 +62,54 @@ fn regions_told_one_after_another_are_beside_each_other<D: Driver<Two>>() {
     assert_eq!(children(ROOT), [header, main]);
     assert_eq!(children(header), [node_id(&Id::Menu)]);
     assert_eq!(children(main), [node_id(&Id::Send)]);
+}
+
+/// Buttons placed over a part that shows less than the window.
+struct Cut;
+
+const PART: Rect = Rect::new(0.0, 0.0, 200.0, 100.0);
+/// Each button's place, and whether all of it shows.
+const PLACES: [(Rect, bool); 6] = [
+    (Rect::new(10.0, 10.0, 60.0, 30.0), true),
+    (Rect::new(150.0, 70.0, 200.3, 100.3), true),
+    (Rect::new(150.0, 10.0, 260.0, 30.0), false),
+    (Rect::new(-8.0, 40.0, 60.0, 60.0), false),
+    (Rect::new(80.0, 98.0, 140.0, 118.0), false),
+    (Rect::new(80.0, 120.0, 140.0, 140.0), false),
+];
+
+impl App for Cut {
+    type Id = usize;
+    type Command = ();
+
+    fn page(&self) -> Page<'_, usize, ()> {
+        let mut page = Page::default();
+        for id in 0..=PLACES.len() {
+            page.add(id, Control::button(format!("{id}"), ()));
+        }
+        page
+    }
+
+    fn run(&mut self, (): (), _backend: &mut dyn Backend) {}
+
+    fn show(&mut self, ui: &mut Ui<'_, usize>) {
+        ui.within(PART, |ui| {
+            for (id, (place, _)) in PLACES.iter().enumerate() {
+                ui.place(&id, *place);
+            }
+        });
+    }
+}
+
+/// A sliver at an edge has a place to click, and isn't in view. What isn't drawn is in none either.
+fn what_an_edge_cuts_is_not_told_as_whole<D: Driver<Cut>>() {
+    let mut window = D::open((300.0, 200.0), Watched::new(Cut));
+    window.frame();
+    for (id, (place, is_whole)) in PLACES.iter().enumerate() {
+        let whole = window.app().whole(&id);
+        assert_eq!(whole, is_whole.then_some(*place), "{place:?}");
+    }
+    let mut places = window.app().places();
+    assert!(places.any(|(id, at, _)| *id == 4 && at.height() == 2.0));
+    assert_eq!(window.app().whole(&PLACES.len()), None);
 }

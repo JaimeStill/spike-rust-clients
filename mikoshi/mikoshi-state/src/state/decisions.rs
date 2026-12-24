@@ -13,6 +13,7 @@ use crate::always::{Allows, Called};
 use crate::chat::Chat;
 use crate::command::{Address, Choice, NoticeKey, Refusal};
 use crate::decisions::Went;
+use crate::doubt::{Aim, Doubt};
 use crate::kit::notices::Notice;
 use crate::location::Location;
 use crate::request::{Source, Trouble};
@@ -128,7 +129,7 @@ impl State {
 
     /// Why the last decisions of a session weren't taken, or that nobody knows.
     pub fn trouble_of_decisions(&self, session: SessionId) -> Option<&Trouble> {
-        let doubt = self.doubts.of_decisions(session);
+        let doubt = self.doubts.of(&Aim::Decide(session)).map(Doubt::trouble);
         doubt.or_else(|| self.chat(session)?.trouble())
     }
 
@@ -209,7 +210,7 @@ impl State {
         };
         let told = text.clone();
         self.doubts
-            .put_decisions(session, trouble, Notice { text, to });
+            .put(Doubt::of_decisions(session, trouble, Notice { text, to }));
         self.tell(told);
     }
 
@@ -223,7 +224,7 @@ impl State {
             // The session is gone, or can't be read at all; that is said in its place.
             let is_gone = chat.thread.error().is_some_and(|it| it.is_gone());
             if is_gone
-                && self.doubts.end_decisions(session)
+                && self.doubts.end(&Aim::Decide(session)).is_some()
                 && let Some(chat) = self.chat_mut(session)
             {
                 chat.choices.taken();
@@ -241,7 +242,7 @@ impl State {
         if waits && chat.looks > 0 {
             return true;
         }
-        self.doubts.end_decisions(session);
+        self.doubts.end(&Aim::Decide(session));
         let Some(chat) = self.chat_mut(session) else {
             return false;
         };

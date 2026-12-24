@@ -24,7 +24,7 @@ use crate::location::{Location, Terms};
 use crate::state::State;
 use crate::tree::{RowKey, Tree, TreeId};
 use crate::uploads::UploadId;
-use crate::view::View;
+use crate::view::{Lead, View};
 
 pub use chat::always_label;
 pub(crate) use chat::cited;
@@ -217,8 +217,10 @@ pub enum InView {
     Retry,
     /// The button that starts deleting the item.
     Delete,
-    /// A link of the item's origin, by its place in [`ItemView::links`](crate::view::ItemView::links).
-    Origin(usize),
+    /// A link of an analysis's origin.
+    Origin(Lead),
+    /// The button that shows the system prompt an analysis was made with, or hides it.
+    Prompt,
     /// The button that opens the search's filters.
     Filters,
     /// A match, by its text and item.
@@ -371,7 +373,11 @@ pub enum InDialog {
     Uploaded(UploadId),
     /// A place that is cited.
     Occurrence(Box<CitedPlace>),
-    /// The button that starts saving the answer of a turn.
+    /// The name to save the answer of a turn under.
+    AnswerName(u32),
+    /// The link to what the answer of a turn was saved as.
+    SavedAs(u32),
+    /// The button that saves the answer of a turn.
     Answer(u32),
 }
 
@@ -686,11 +692,8 @@ fn pane_label(task: Task) -> Option<&'static str> {
         Task::RenameContext => "Rename",
         Task::MoveContext => "Move",
         Task::DeleteContext => "Delete",
-        Task::DeleteItem
-        | Task::FilterSearch
-        | Task::SaveAnswer(_)
-        | Task::Upload
-        | Task::Citations
-        | Task::Answers => return None,
+        Task::DeleteItem | Task::FilterSearch | Task::Upload | Task::Citations | Task::Answers => {
+            return None;
+        }
     })
 }

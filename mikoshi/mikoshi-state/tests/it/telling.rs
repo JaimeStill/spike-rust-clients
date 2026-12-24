@@ -119,7 +119,6 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (Command::Begin(Task::DeleteItem), true),
         (Command::Begin(Task::FilterSearch), false),
         (Command::Begin(Task::EditRules), false),
-        (Command::Begin(Task::SaveAnswer(1)), true),
         (Command::Begin(Task::Upload), false),
         (Command::Begin(Task::Citations), false),
         (Command::Begin(Task::Answers), true),
@@ -133,6 +132,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             true,
         ),
         (Command::Write(Field::Name, "x".to_owned()), true),
+        (Command::Write(Field::AnswerName(1), "x".to_owned()), true),
         (Command::ChooseKind(Kind::Query), true),
         (Command::ChooseParent(share), true),
         (Command::ChooseTarget(share), true),
@@ -168,6 +168,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (Command::Fetch, false),
         (Command::StopFetching, false),
         (Command::ToggleStages, false),
+        (Command::TogglePrompt, false),
         (Command::Save(held, PathBuf::from("/x/c.pdf")), false),
         (Command::StopSaving(item(FAILED)), false),
         (
@@ -237,6 +238,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             | Command::Fetch
             | Command::StopFetching
             | Command::ToggleStages
+            | Command::TogglePrompt
             | Command::Save(..)
             | Command::StopSaving(_)
             | Command::Change(_)

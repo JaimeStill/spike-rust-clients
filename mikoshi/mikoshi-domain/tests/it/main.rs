@@ -7,6 +7,7 @@ mod events;
 mod filter;
 mod items;
 mod json;
+mod kept;
 mod kind;
 mod legible;
 mod live;

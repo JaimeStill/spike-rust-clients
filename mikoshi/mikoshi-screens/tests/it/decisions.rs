@@ -137,7 +137,7 @@ fn frame(window: &mut Shown) {
 
 /// Where a control or a region was placed, whether or not it was in view.
 fn place(window: &Shown, id: &Id) -> Rect {
-    window.app().whole(id).unwrap()
+    window.app().extent(id).unwrap()
 }
 
 /// Where of it is in view.

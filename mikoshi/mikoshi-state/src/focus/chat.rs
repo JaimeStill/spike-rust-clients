@@ -196,7 +196,7 @@ impl State {
                 self.button("Citations", Command::Begin(Task::Citations))
             }
             InView::Saved(seq) if view.agent.is_none() => {
-                let item = chat.saved_as(*seq)?;
+                let item = self.saved_answer(*seq)?.item;
                 self.item_link(format!("The analysis of answer {seq}"), item)
             }
             InView::Worker(agent) if view.agent.is_none() => {

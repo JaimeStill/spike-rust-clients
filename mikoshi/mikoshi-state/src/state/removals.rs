@@ -6,7 +6,6 @@ use mikoshi_domain::id::{ContextId, ItemId};
 
 use super::State;
 use super::changes::Origin;
-use super::overlay::Overlay;
 use crate::command::{Change, Refusal};
 use crate::dialog::{Dialog, Subject};
 use crate::doubt::Aim;
@@ -56,9 +55,7 @@ impl State {
         let doubt = self.doubts.of(&Aim::Delete(removal.target()));
         let doubt = doubt.map(|it| it.trouble().clone());
         self.ask(Dialog::Delete(removal));
-        if let Some(Overlay::Dialog(_, shown)) = &mut self.overlay {
-            *shown = doubt;
-        }
+        self.set_trouble(doubt);
     }
 
     /// The delete of a context that can be shown by name.
@@ -223,8 +220,8 @@ impl State {
         }
         if let Some(count) = count {
             removal.see_count(count);
-        } else if let Some(Overlay::Dialog(_, shown)) = &mut self.overlay {
-            *shown = Some(trouble.clone());
+        } else {
+            self.set_trouble(Some(trouble.clone()));
         }
         if let Some(removal) = self.removal_mut().filter(|_| count.is_none()) {
             // Why it wasn't done says what changed.

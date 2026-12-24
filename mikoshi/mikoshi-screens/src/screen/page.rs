@@ -1,8 +1,10 @@
 //! The page the toolkit asks for before each frame and key: each part of it a region, in the state's order, with what
 //! covers it. What is in a part is declared by the module that draws it: `pane`, `view` and what that shows, `dialog`.
 
+use super::answers::SAVED_AS;
 use super::dialog::{KEYBOARD, THEME};
 use super::names::{asked, field_of, name, offered};
+use super::origin::ORIGIN;
 use super::search::MATCHES;
 use super::uploads::{DROP, take};
 use super::{Command, Id, Region, Screen, TITLE};
@@ -331,6 +333,7 @@ impl<F: Feed> Screen<F> {
                 let said: Vec<_> = [Some(used), kept].into_iter().flatten().collect();
                 Some(said.join(", "))
             }
+            Focus::View(InView::Keep) => Some(self.feed.state().becomes_of_session()),
             // The heading has the focus as a delete asks again, and what it asks is told with it.
             Focus::Dialog(InDialog::Top) => self.feed.state().removal().map(ToString::to_string),
             Focus::Dialog(InDialog::Filter(_) | InDialog::Name) => problem,
@@ -424,6 +427,10 @@ impl<F: Feed> Screen<F> {
             Region::Sending => (Standing::Sending.to_string(), Role::Status),
             Region::Unlisted => (self.unlisted().unwrap_or_default(), Role::Alert),
             Region::Fact(at) => self.fact(at),
+            Region::Origin => (ORIGIN.to_owned(), Role::Heading),
+            Region::OriginRow(row, at) => (self.origin_told(row, at), Role::Text),
+            Region::Answer(seq) => (self.answer_told(seq), Role::Text),
+            Region::SavedAs(_) => (SAVED_AS.to_owned(), Role::Text),
             // It is told as it ends, wherever the person is then, so this is no status.
             Region::Saved => {
                 let saved = self.saving_said().map(|(said, _)| said);

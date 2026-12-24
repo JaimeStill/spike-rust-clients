@@ -157,16 +157,14 @@ impl State {
     }
 
     pub(super) fn choose_target(&mut self, chosen: ContextId) {
-        if let Some(Overlay::Dialog(dialog, trouble)) = &mut self.overlay
-            && let Dialog::Upload { to, adding } = &mut **dialog
-        {
+        if let Some(Dialog::Upload { to, adding }) = self.dialog_mut() {
             to.choose(chosen);
             // What was asked for was asked for the context before.
             adding.end_ask();
             // It may be there to be read by now.
             adding.forget_way(chosen);
             // It said that what was chosen before is gone.
-            *trouble = None;
+            self.set_trouble(None);
             if chosen == self.selected && self.path.error().is_some() {
                 self.path.again();
             }
@@ -379,8 +377,9 @@ impl State {
 
     pub(super) fn show_more_uploads(&mut self) {
         let uploads = self.uploads.all();
+        // The uploads are lent beside it, which `dialog_mut` can't tell.
         let first = match &mut self.overlay {
-            Some(Overlay::Dialog(dialog, _)) => match &mut **dialog {
+            Some(Overlay::Dialog(open)) => match open.dialog_mut() {
                 Dialog::Upload { adding, .. } => adding.show_more_uploads(uploads),
                 _ => None,
             },

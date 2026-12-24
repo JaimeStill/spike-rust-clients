@@ -144,7 +144,10 @@ fn a_dialog_higher_than_the_window_scrolls_and_keeps_the_focus_in_view<D: Driver
             panic!("the focus is nowhere");
         };
         assert!(matches!(focus, Id::Dialog(_)), "{focus:?}");
-        assert!(place(&window, &focus).is_some(), "{focus:?} is out of view");
+        assert!(
+            window.app().whole(&focus).is_some(),
+            "{focus:?} is out of view"
+        );
     }
 }
 
@@ -343,7 +346,10 @@ fn tab_passes_by_headings_and_what_has_no_room<D: Driver<Client>>() {
         let Some(focus) = window.app().focus().cloned() else {
             panic!("the focus is nowhere");
         };
-        assert!(place(&window, &focus).is_some(), "{focus:?} isn't in view");
+        assert!(
+            window.app().whole(&focus).is_some(),
+            "{focus:?} isn't in view"
+        );
         assert_ne!(focus, Id::View(InView::Top), "it's a heading");
         if seen.first() == Some(&focus) {
             break;
