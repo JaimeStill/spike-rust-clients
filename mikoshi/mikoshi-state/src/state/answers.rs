@@ -6,10 +6,11 @@ use mikoshi_domain::id::{ItemId, SubagentId};
 use mikoshi_domain::occurrence::Occurrence;
 
 use super::State;
-use crate::chat::{Chat, SavedAnswer};
+use crate::chat::Chat;
 use crate::command::Refusal;
 use crate::dialog::Dialog;
 use crate::focus::cited;
+use crate::kept_answers::SavedAnswer;
 use crate::location::Location;
 use crate::request::{Names, Request};
 use crate::view::View;
@@ -70,7 +71,8 @@ impl State {
                 cited.map(link).collect()
             }
             Some(Dialog::Answers { .. }) => {
-                let saved = self.shown_chat().into_iter().flat_map(|chat| &chat.saved);
+                let shown = self.shown_chat().into_iter();
+                let saved = shown.flat_map(|chat| self.kept_answers.saved_of(chat.id));
                 let place = |it: &SavedAnswer| Location::Item {
                     context: self.selected,
                     item: it.item,

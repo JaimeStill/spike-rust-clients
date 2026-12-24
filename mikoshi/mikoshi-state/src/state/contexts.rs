@@ -8,7 +8,6 @@ use native_core::page::{Page, PageRequest};
 
 use super::State;
 use super::changes::Origin;
-use super::overlay::Overlay;
 use crate::command::{Kind, Refusal};
 use crate::dialog::{Dialog, Subject};
 use crate::filter::{FilterDraft, Purpose};
@@ -170,9 +169,7 @@ impl State {
 
     /// Says no more that what was chosen before isn't there.
     pub(super) fn end_lost_choice(&mut self) {
-        if let Some(Overlay::Dialog(_, trouble)) = &mut self.overlay {
-            _ = trouble.take_if(|it| matches!(it, Trouble::ChoiceLost { .. }));
-        }
+        self.end_trouble_if(|it| matches!(it, Trouble::ChoiceLost { .. }));
     }
 }
 

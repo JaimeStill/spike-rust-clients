@@ -6,11 +6,10 @@ use mikoshi_domain::id::ContextId;
 
 use super::State;
 use super::fresh::Topic;
-use super::overlay::Overlay;
-use crate::chat::SavedAnswer;
 use crate::command::{Change, Command, NoticeKey, Refusal};
 use crate::dialog::{Dialog, Subject};
 use crate::doubt::{Aim, noticed};
+use crate::kept_answers::SavedAnswer;
 use crate::kit::notices::Notice;
 use crate::removal::{Removal, Target, became_of, leaves_open};
 use crate::request::{Expected, Outcome, Pace, Report, Request, Trouble, Wait};
@@ -228,10 +227,8 @@ impl State {
     }
 
     fn send(&mut self, change: Change, expected: Option<Expected>, from: Origin) {
-        if let Some(Overlay::Dialog(_, trouble)) = &mut self.overlay
-            && from == Origin::Dialog
-        {
-            *trouble = None;
+        if self.dialog().is_some() && from == Origin::Dialog {
+            self.set_trouble(None);
             self.note_tried(&change);
         }
         let turn = self.next_turn();
@@ -327,7 +324,8 @@ impl State {
             }
             (Change::SaveAnswer { session, seq, .. }, Outcome::AnswerSaved(item)) => {
                 let (seq, item, name) = (*seq, item.id, item.name.clone());
-                self.answer_saved(*session, SavedAnswer { seq, item, name });
+                self.kept_answers
+                    .save(*session, SavedAnswer { seq, item, name });
             }
             (Change::AddRule(context, _), _) => self.rule_added(*context, sending.from),
             (Change::RemoveRule(context, rule), _) => self.rule_removed(*context, *rule),
@@ -381,11 +379,9 @@ impl State {
             let around = self.trees().find_map(|tree| tree.parent(place));
             let topics = self.branches(around);
             self.touch(&topics);
-            if let (Origin::Dialog, Some(Overlay::Dialog(dialog, shown))) =
-                (from, &mut self.overlay)
-                && dialog.is_about(Target::Context(place))
-            {
-                *shown = Some(Trouble::Gone);
+            let is_of = |it: &Dialog| it.is_about(Target::Context(place));
+            if *from == Origin::Dialog && self.dialog().is_some_and(is_of) {
+                self.set_trouble(Some(Trouble::Gone));
                 return;
             }
         }
@@ -398,13 +394,13 @@ impl State {
             }
             return;
         }
-        if let (Origin::Dialog, Some(Overlay::Dialog(dialog, shown))) = (from, &mut self.overlay) {
+        if let (Origin::Dialog, Some(dialog)) = (from, self.dialog_mut()) {
             if let Trouble::Failed(Error::Conditions { refused, .. }) = trouble
                 && let Some(filter) = dialog.filter_mut()
             {
                 filter.refuse(refused);
             }
-            *shown = Some(trouble.clone());
+            self.set_trouble(Some(trouble.clone()));
             if trouble.may_be_done() {
                 self.ask_again(false);
             }

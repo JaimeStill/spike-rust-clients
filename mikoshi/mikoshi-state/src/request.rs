@@ -459,7 +459,7 @@ impl fmt::Display for Report {
             }
             // Which one, since a dialog has them all.
             Err(trouble) => match &self.change {
-                Change::SaveAnswer { seq, .. } => write!(f, "Saving answer {seq}: {trouble}"),
+                Change::SaveAnswer { seq, .. } => f.write_str(&saving_answer(*seq, trouble)),
                 _ => trouble.fmt(f),
             },
         }
@@ -535,6 +535,10 @@ pub enum Trouble {
     },
     /// No answer came as what the agent said was saved, and there is no analysis of it.
     NotSaved,
+    /// No answer came as something was to be kept of a chat, and the look for it failed for now.
+    NotLooked(Error),
+    /// The same, and no other look can say more. So nothing holds back another try.
+    CannotTell(Error),
     /// The work ended before its answer, so it may have been done.
     Died,
     /// The session that it was written in is gone, before it was sent.
@@ -555,7 +559,7 @@ impl Trouble {
         }
     }
 
-    /// Whether nobody knows if the change was done. It is known of one that [arrived](Self::Arrived).
+    /// Whether nobody knows if the change was done, and it may still be found out. It is known of one that [arrived](Self::Arrived).
     ///
     /// Only a refusal shows that a change wasn't done: a status of 400 to 499, which says so whoever sends it, and the
     /// service's own 503 that says why, since it does so before it begins. Any other failure may come after the change.
@@ -577,7 +581,7 @@ impl Trouble {
                     if problem.status >= 500 && !says_why(problem));
                 is_unread || has_failed || is_unanswered(error)
             }
-            Self::Unsure(_) | Self::Died | Self::MaybeMade { .. } => true,
+            Self::Unsure(_) | Self::Died | Self::MaybeMade { .. } | Self::NotLooked(_) => true,
             Self::NotSent(_)
             | Self::NotMade(_)
             | Self::Changed { .. }
@@ -593,6 +597,7 @@ impl Trouble {
             | Self::NotRemoved { .. }
             | Self::NotKept { .. }
             | Self::NotSaved
+            | Self::CannotTell(_)
             | Self::Arrived => false,
         }
     }
@@ -693,7 +698,18 @@ impl Trouble {
                 f.write_str("No answer came, but it is still saved. You can try again.")
             }
             Self::NotSaved => f.write_str(
-                "No answer came, but there is no analysis of it, so it wasn't saved. You can try again.",
+                "No answer came, but there is no analysis of it, so it wasn't saved yet. You can try again.",
+            ),
+            Self::NotLooked(error) => write!(
+                f,
+                "No answer came, so it may have {happened}. Finding out failed: {error}. That is tried again once the connection comes back, or when you reload."
+            ),
+            Self::CannotTell(error) if error.is_gone() => f.write_str(
+                "No answer came, and what became of it can't be found out: the session is gone.",
+            ),
+            Self::CannotTell(error) => write!(
+                f,
+                "No answer came, and what became of it can't be found out: {error}. Trying again may do it twice."
             ),
             Self::MaybeMade { name } => write!(
                 f,
@@ -715,9 +731,34 @@ pub(crate) fn session_saved(is_saved: bool) -> String {
         return "Saved the session.".to_owned();
     }
     format!(
-        "The session is no longer saved. The server deletes it once nobody has used it for {} days.",
+        "The session is no longer saved. The server deletes it {}.",
+        when_deleted()
+    )
+}
+
+/// What becomes of a session that isn't saved, and of one that is, which the control that saves it says of itself.
+pub(crate) fn becomes_of(is_saved: bool) -> String {
+    let when = when_deleted();
+    if is_saved {
+        format!("the server keeps it; once unsaved, it is deleted {when}")
+    } else {
+        format!("until it is saved, the server deletes it {when}")
+    }
+}
+
+/// When the service deletes a session that isn't saved. What it counts from is what the service moves its `active_at` for:
+/// a message, a turn of the answer, and an unsave. To read it counts for nothing, nor does saving an answer. It says nowhere
+/// how many days it was set to.
+fn when_deleted() -> String {
+    format!(
+        "{} days after its last message or its unsaving, unless the server is set otherwise",
         Session::IDLE_DAYS
     )
+}
+
+/// What went wrong as the answer of a turn was saved, with which one: a dialog has them all.
+pub(crate) fn saving_answer(seq: u32, trouble: impl fmt::Display) -> String {
+    format!("Saving answer {seq}: {trouble}")
 }
 
 /// What a rule is called in a sentence, by what it says where that is known.

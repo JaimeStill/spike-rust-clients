@@ -41,10 +41,11 @@ use crate::chat::Chat;
 use crate::command::{Command, Field, NoticeKey, Pick, Refusal, Task};
 use crate::dialog::Dialog;
 use crate::disk::Left;
-use crate::doubt::{Doubts, Look};
+use crate::doubt::{Doubts, Keep};
 use crate::drafts;
 use crate::focus::{Focus, InHeader, InView};
 use crate::handed::Came;
+use crate::kept_answers::KeptAnswers;
 use crate::kit::history::History;
 use crate::kit::load::Load;
 use crate::kit::notices::{Notice, Notices};
@@ -67,7 +68,6 @@ pub use content::{Save, Saving};
 pub use ended::AllNotices;
 use ended::Ended;
 pub use fresh::Live;
-pub use keep::usual_name;
 
 /// What a person is told where the machine's time zone can't be read.
 const NO_ZONE: &str =
@@ -210,6 +210,7 @@ pub struct State {
     /// Whether the person has been at the name in the open dialog, and gone on.
     name_was_left: bool,
     chats: Vec<Chat>,
+    kept_answers: KeptAnswers,
     posts: Vec<Post>,
     drafts: drafts::Model,
     /// What happened since the frame loop last asked, for [`State::events`].
@@ -265,6 +266,7 @@ impl State {
             dialogs: 0,
             name_was_left: false,
             chats: Vec::new(),
+            kept_answers: KeptAnswers::default(),
             posts: Vec::new(),
             drafts: drafts::Model::default(),
             outbox: news.into_iter().map(Event::Told).collect(),
@@ -400,7 +402,7 @@ impl State {
         let reads = path.iter().cloned().chain(looks).chain(ways).chain(view);
         let reads = reads.chain(pages).chain(dialog);
         let chats: Vec<Request> = self.chat_reads();
-        let kept = self.doubts.looks_at_kept().map(Look::request);
+        let kept = self.doubts.looks_at_kept().map(Keep::request);
         let kept: Vec<Request> = kept.filter(|it| !chats.contains(it)).collect();
         let chats = chats.into_iter().chain(kept).chain(self.cited_read());
         reads.chain(chats).collect()

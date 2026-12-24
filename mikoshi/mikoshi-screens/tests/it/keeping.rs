@@ -4,7 +4,7 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::organize::failed;
-use crate::support::themes;
+use crate::support::{in_view, themes};
 use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::{Part, Preview, Text};
 use mikoshi_domain::error::Error;
@@ -344,12 +344,10 @@ fn every_row_fits_its_place() {
             let body = place(&window, &Id::Region(Region::Body));
             let button = place(&window, &SAVE(1));
             let link = place(&window, &SAVED(1));
-            for own in [button, link] {
-                assert!(
-                    own.left >= body.left && own.right <= body.right,
-                    "{}",
-                    told("across")
-                );
+            for id in [SAVE(1), SAVED(1)] {
+                let own = window.app().extent(&id).unwrap();
+                let is_in = own.left >= body.left && own.right <= body.right;
+                assert!(is_in, "{}", told("across"));
             }
             let is_apart = link.right <= button.left || link.bottom <= button.top;
             assert!(is_apart, "{}", told("apart"));
@@ -378,16 +376,10 @@ fn what_went_wrong_stands_under_its_answer() {
         let said = words(&window, Region::Trouble).unwrap();
         assert_eq!(said, "Saving answer 2: the turn has no answer text");
         assert_eq!(window.app().app.said(), None, "the alert tells it alone");
-        let body = place(&window, &Id::Region(Region::Body));
-        // As the words are drawn: the place of what is out of view is cut off.
-        let why = painted(&window, "Saving answer 2").unwrap();
+        let why = window.app().whole(&Id::Region(Region::Trouble));
+        let why = why.unwrap_or_else(|| panic!("{size:?} {text:?}: it is out of view"));
         assert!(why.top >= place(&window, &SAVE(2)).bottom, "{size:?}");
-        assert!(
-            why.height() > 0.0 && why.top >= body.top && why.bottom <= body.bottom,
-            "{size:?} {text:?}: {why:?} in {body:?}"
-        );
-        let chat = window.app().app.state().shown_chat().unwrap();
-        assert_eq!(chat.answer_name(2), "no.md");
+        assert_eq!(window.app().app.state().answer_name(2), "no.md");
 
         service(&mut window).loses = true;
         press(&mut window, Key::Enter);
@@ -430,12 +422,12 @@ fn a_session_says_what_becomes_of_it_saved_or_not() {
     let keep = Id::View(InView::Keep);
     let mut window = chatting(SIZES[0], TextSize::default());
     let about = |window: &Shown| told(window, &keep).unwrap().1.unwrap();
-    let before = "until it is saved, the server deletes it once nobody has used it for 30 days";
+    let before = "until it is saved, the server deletes it 30 days after its last message or its unsaving, unless the server is set otherwise";
     assert_eq!(about(&window), before);
     go(&mut window, &keep);
     press(&mut window, Key::Space);
     assert!(service(&mut window).is_saved);
-    let after = "the server keeps it; unsaved, it is deleted once nobody has used it for 30 days";
+    let after = "the server keeps it; once unsaved, it is deleted 30 days after its last message or its unsaving, unless the server is set otherwise";
     assert_eq!(about(&window), after);
     press(&mut window, Key::Space);
     assert!(!service(&mut window).is_saved);
@@ -446,7 +438,7 @@ fn a_session_says_what_becomes_of_it_saved_or_not() {
             .filter_map(|it| it.label.clone().or(it.value.clone()));
         said.collect::<Vec<_>>()
     });
-    let said = "The session is no longer saved. The server deletes it once nobody has used it for 30 days.";
+    let said = "The session is no longer saved. The server deletes it 30 days after its last message or its unsaving, unless the server is set otherwise.";
     assert!(told.iter().any(|it| it == said), "{told:?}");
 }
 
@@ -616,36 +608,14 @@ fn every_link_of_an_origin_is_reached_and_in_view() {
             });
             let links: Vec<Id> = links.collect();
             assert_eq!(links.len(), 7);
+            // The state has their order for the keyboard, and the page has it for the eye and a tool.
+            let page = window.app().app.page().ids().into_iter().map(|(_, id)| id);
+            let page = page.filter(|id| links.contains(id));
+            assert_eq!(page.collect::<Vec<_>>(), links);
             for id in links {
                 go(&mut window, &id);
-                let list = place(&window, &Id::Region(Region::Listed));
-                // As its words are drawn: the place of what is out of view is cut off.
-                let label = told(&window, &id).unwrap().0;
-                let middle = place(&window, &id).center().y;
-                let mut marks = window.app().marks().iter();
-                let drawn = marks.find_map(|mark| match mark {
-                    Mark::Text(text)
-                        if text.text == label
-                            && text.rect.top <= middle
-                            && middle <= text.rect.bottom =>
-                    {
-                        Some(text.rect)
-                    }
-                    _ => None,
-                });
-                let at = drawn.unwrap_or_else(|| panic!("{label} isn't drawn"));
-                assert!(
-                    at.left >= list.left && at.right <= list.right,
-                    "{size:?} {text:?} {id:?}"
-                );
-                assert!(
-                    at.top >= list.top - 0.5,
-                    "{size:?} {text:?} {id:?}: {at:?} in {list:?}"
-                );
-                // One as high as the view shows from its top, with the margin that a reveal keeps.
-                let is_tall = at.height() + 8.0 > list.height();
-                let shown = at.bottom <= list.bottom + 0.5 || is_tall;
-                assert!(shown, "{size:?} {text:?} {id:?}: {at:?} in {list:?}");
+                let seen = in_view(&window, &id, &Id::Region(Region::Listed));
+                assert_eq!(seen, Ok(()), "{size:?} {text:?}");
             }
         }
     }
@@ -653,14 +623,26 @@ fn every_link_of_an_origin_is_reached_and_in_view() {
 
 /// A text that nobody bounds shows so much, and says what is left out.
 #[test]
-fn a_long_message_shows_its_beginning_and_says_how_much_is_left_out() {
+fn a_long_text_shows_its_beginning_and_says_what_is_left_out_and_where_it_is() {
     let long = "\u{e9}".repeat(20_005);
-    let own = json!({"turn_seq": 1, "messages": [long], "system_prompt": "p"});
-    let window = analysis(origin(own), false, SIZES[0], TextSize::default());
+    let own = json!({"turn_seq": 1, "messages": [long], "system_prompt": long});
+    let mut window = analysis(origin(own), false, SIZES[0], TextSize::default());
     let said = rows(&window)
         .into_iter()
         .find(|it| it.starts_with("Messages: 1. "));
     let said = said.unwrap();
-    assert!(said.ends_with("\u{2026}\n(5 more letters don't show.)"));
+    assert!(said.ends_with("\u{2026}\n(5 more letters don't show. The session has all of it, for as long as it is kept.)"));
     assert_eq!(said.matches('\u{e9}').count(), 20_000);
+    go(&mut window, &Id::View(InView::Prompt));
+    press(&mut window, Key::Enter);
+    let mut cut = rows(&window).into_iter();
+    let nowhere = "(5 more letters don't show. This client shows the rest nowhere.)";
+    assert!(cut.any(|it| it.ends_with(nowhere)));
+    // Laid out it has letters of its own, which count too.
+    let own = json!({"instruction": "i", "schema": {"title": long}});
+    let window = analysis(origin(own), false, SIZES[0], TextSize::default());
+    let mut cut = rows(&window).into_iter();
+    let schema = cut.find(|it| it.starts_with("Schema: ")).unwrap();
+    let end = "(22 more letters don't show. The session has all of it, for as long as it is kept.)";
+    assert!(schema.ends_with(end));
 }

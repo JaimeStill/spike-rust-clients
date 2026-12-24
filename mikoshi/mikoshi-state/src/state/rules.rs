@@ -7,7 +7,6 @@ use mikoshi_domain::rules::Rule;
 
 use super::State;
 use super::changes::Origin;
-use super::overlay::Overlay;
 use crate::command::{Change, Refusal, RuleEdit};
 use crate::dialog::Dialog;
 use crate::doubt::{Doubt, Seen};
@@ -62,12 +61,9 @@ impl State {
             };
             return;
         }
-        if is_read
-            && self.rules_dialog(context).is_some()
-            && let Some(Overlay::Dialog(_, trouble)) = &mut self.overlay
-        {
+        if is_read && self.rules_dialog(context).is_some() {
             // Nothing is in doubt here any more.
-            _ = trouble.take_if(|it| it.may_be_done());
+            self.end_trouble_if(Trouble::may_be_done);
         }
         for seen in seen {
             match seen {
@@ -115,11 +111,8 @@ impl State {
     fn rule_was_not_done(&mut self, context: ContextId, trouble: Trouble) {
         self.tell(trouble.to_string());
         let is_sending = self.sends_for() == Some(Origin::Dialog);
-        if self.rules_dialog(context).is_some()
-            && !is_sending
-            && let Some(Overlay::Dialog(_, shown)) = &mut self.overlay
-        {
-            *shown = Some(trouble);
+        if self.rules_dialog(context).is_some() && !is_sending {
+            self.set_trouble(Some(trouble));
         }
     }
 
@@ -132,12 +125,10 @@ impl State {
 
     /// Edits the rule being written. Why the last one wasn't added is said no more then: it was of what stood there before.
     pub(super) fn edit_rule(&mut self, edit: RuleEdit) {
-        if let Some(Overlay::Dialog(dialog, trouble)) = &mut self.overlay
-            && let Dialog::Rules { news, draft, .. } = &mut **dialog
-        {
+        if let Some(Dialog::Rules { news, draft, .. }) = self.dialog_mut() {
             draft.edit(edit);
             news.note(None);
-            _ = trouble.take_if(|it| !it.may_be_done());
+            self.end_trouble_if(|it| !it.may_be_done());
         }
     }
 

@@ -25,6 +25,10 @@ const NO_APPROVAL: &str = "None: a stored rule allowed the call.";
 const NO_CITATIONS: &str = "None.";
 /// How wide the place is at least, in em, for the names to stand beside what is said, as the web client has it.
 const BESIDE: f32 = 32.0;
+/// Where a text that is cut can be read whole: what was said and called is in the session, and a system prompt is nowhere
+/// else.
+const IN_SESSION: &str = "The session has all of it, for as long as it is kept.";
+const NOWHERE: &str = "This client shows the rest nowhere.";
 /// How many letters of a text show at most. The service keeps what a person wrote and a system prompt whole, however long
 /// they are, and all of it is laid out at once here.
 const MOST: usize = 20_000;
@@ -53,20 +57,21 @@ fn row(what: &'static str, said: Said) -> Row {
     Row { what, parts }
 }
 
-/// A text, and what is left out of it, where it is longer than shows.
-fn text(text: &str) -> String {
+/// A text, and where it is longer than shows, what is left out of it and where that is.
+fn text(text: &str, whole: &str) -> String {
     let Some((end, _)) = text.char_indices().nth(MOST) else {
         return text.to_owned();
     };
     let left = text[end..].chars().count();
     format!(
-        "{}\u{2026}\n({left} more letters don't show.)",
+        "{}\u{2026}\n({left} more letters don't show. {whole})",
         &text[..end]
     )
 }
 
 fn schema(json: &str) -> String {
-    text(&format_json(json, usize::MAX).unwrap_or_else(|_| json.to_owned()))
+    let laid_out = format_json(json, usize::MAX).unwrap_or_else(|_| json.to_owned());
+    text(&laid_out, IN_SESSION)
 }
 
 /// Where in an item a cited text is, as the web client's origin says it.
@@ -143,11 +148,11 @@ impl<F: Feed> Screen<F> {
 
     /// What it was made from: what a person asked, what the model was told, and who let it run.
     fn rows_of_making(&self, origin: &Origin) -> Vec<Row> {
-        let instruction = |it: &str| row("Instruction", Said::Text(text(it)));
+        let instruction = |it: &str| row("Instruction", Said::Text(text(it, IN_SESSION)));
         let prompt = |it: &str| {
             let mut parts = vec![Said::Prompt];
             if self.item().is_some_and(|it| it.shows_prompt()) {
-                parts.push(Said::Text(text(it)));
+                parts.push(Said::Text(text(it, NOWHERE)));
             }
             let what = "System prompt";
             Row { what, parts }
@@ -159,8 +164,9 @@ impl<F: Feed> Screen<F> {
                 ..
             } => {
                 let messages = (1..).zip(messages);
-                let messages =
-                    messages.map(|(at, it)| Said::Text(format!("{at}. {}", text(it.trim_end()))));
+                let messages = messages.map(|(at, it)| {
+                    Said::Text(format!("{at}. {}", text(it.trim_end(), IN_SESSION)))
+                });
                 let messages = Row {
                     what: "Messages",
                     parts: messages.collect(),

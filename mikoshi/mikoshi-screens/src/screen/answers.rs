@@ -48,15 +48,8 @@ impl<F: Feed> Screen<F> {
         matches!(self.feed.state().dialog(), Some(Dialog::Answers { .. }))
     }
 
-    /// The name that is written for the answer of a turn.
-    pub(super) fn answer_name(&self, seq: u32) -> &str {
-        let chat = self.feed.state().shown_chat();
-        chat.map_or("", |chat| chat.answer_name(seq))
-    }
-
     fn is_saved(&self, seq: u32) -> bool {
-        let chat = self.feed.state().shown_chat();
-        chat.is_some_and(|chat| chat.saved_as(seq).is_some())
+        self.feed.state().saved_answer(seq).is_some()
     }
 
     /// What the button of an answer says.

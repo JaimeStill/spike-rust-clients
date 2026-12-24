@@ -6,9 +6,9 @@ use super::filter::{is_in_filter, label_of, removes};
 use super::names::field_of;
 use super::{Id, Screen};
 use crate::Feed;
+use mikoshi_domain::chat::Session;
 use mikoshi_state::command::Field;
 use mikoshi_state::focus::{BINDINGS, Focus, InDialog, InHeader, InView};
-use mikoshi_state::state::usual_name;
 use native_components::glyph::octicons;
 use native_components::{
     Kind, Prompt, Theme, button_saying, button_size, button_size_within, button_within, check,
@@ -181,7 +181,9 @@ impl<F: Feed> Screen<F> {
         match field {
             Field::Search if state.query().is_empty() => Some(state.search_prompt()),
             Field::Message if state.draft().is_empty() => Some(state.message_prompt().to_owned()),
-            Field::AnswerName(seq) if self.answer_name(seq).is_empty() => Some(usual_name(seq)),
+            Field::AnswerName(seq) if self.feed.state().answer_name(seq).is_empty() => {
+                Some(Session::usual_name(seq))
+            }
             _ => None,
         }
     }
@@ -215,7 +217,7 @@ impl<F: Feed> Screen<F> {
             Field::Page => &number,
             Field::Search => self.feed.state().query(),
             Field::Message => self.feed.state().draft(),
-            Field::AnswerName(seq) => self.answer_name(seq),
+            Field::AnswerName(seq) => self.feed.state().answer_name(seq),
             _ => self
                 .feed
                 .state()

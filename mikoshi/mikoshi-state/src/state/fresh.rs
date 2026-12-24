@@ -16,7 +16,7 @@ use mikoshi_domain::id::{ContextId, SessionId};
 
 use super::State;
 use crate::dialog::Dialog;
-use crate::doubt::Look;
+use crate::doubt::Keep;
 use crate::removal::Target;
 use crate::request::{Pace, Request, Wait};
 use crate::tree::TreeId;
@@ -36,7 +36,7 @@ pub(super) enum Topic {
     /// The rules of a context: the open dialog's, or those a change in doubt is of.
     Rules(ContextId),
     /// What became of something that was to be kept of a chat.
-    Kept(Look),
+    Kept(Keep),
     /// The names of the contexts that lose the item the open dialog deletes.
     Losers,
 }
@@ -126,7 +126,7 @@ impl State {
                 self.read_rules_of(context);
                 self.doubts.look_at_rules(context);
             }
-            Topic::Kept(look) => self.doubts.look_at_kept(look),
+            Topic::Kept(keep) => self.doubts.look_at_kept(keep),
             Topic::Losers => {
                 if let Some(removal) = self.removal_mut() {
                     removal.read_names_again();
@@ -163,9 +163,9 @@ impl State {
                     || self.doubts.rule_looks().any(|it| it == context);
                 is_awaited.then_some(rules)
             }
-            Topic::Kept(look) => {
-                let is_awaited = self.doubts.looks_at_kept().any(|it| it == look);
-                is_awaited.then(|| look.request())
+            Topic::Kept(keep) => {
+                let is_awaited = self.doubts.looks_at_kept().any(|it| it == keep);
+                is_awaited.then(|| keep.request())
             }
             Topic::Losers => self.removal()?.waits_for(),
         }
@@ -313,7 +313,7 @@ impl State {
             // It may be what an answer in doubt was saved as.
             Happening::ItemMade(_) => {
                 let kept = self.doubts.kept();
-                let answers = kept.filter(|it| matches!(it, Look::Answer(..)));
+                let answers = kept.filter(|it| matches!(it, Keep::Answer(..)));
                 answers.map(Topic::Kept).collect()
             }
             Happening::Unknown(_) => Vec::new(),

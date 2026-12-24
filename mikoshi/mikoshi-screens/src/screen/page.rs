@@ -327,7 +327,7 @@ impl<F: Feed> Screen<F> {
                 let said: Vec<_> = [Some(used), kept].into_iter().flatten().collect();
                 Some(said.join(", "))
             }
-            Focus::View(InView::Keep) => Some(self.kept_said()),
+            Focus::View(InView::Keep) => Some(self.feed.state().becomes_of_session()),
             // The heading has the focus as a delete asks again, and what it asks is told with it.
             Focus::Dialog(InDialog::Top) => self.feed.state().removal().map(ToString::to_string),
             Focus::Dialog(InDialog::Filter(_) | InDialog::Name) => problem,

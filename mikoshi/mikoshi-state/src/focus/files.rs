@@ -392,7 +392,7 @@ impl State {
             return None;
         };
         let turn = self.answers().into_iter().find(|turn| turn.seq == seq)?;
-        let saved = self.shown_chat()?.saved_as(seq);
+        let saved = self.saved_answer(seq);
         let save = self.save_answer(seq)?;
         Some(match (control, saved) {
             (InDialog::AnswerName(_), None) => Control {

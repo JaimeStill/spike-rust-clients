@@ -8,22 +8,48 @@ use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, ItemId, SessionId};
 
 use super::State;
-use super::overlay::Overlay;
-use crate::chat::SavedAnswer;
 use crate::command::{Change, Command, Refusal};
 use crate::dialog::Dialog;
-use crate::doubt::{Doubt, Look, Seen, noticed};
-use crate::request::Trouble;
+use crate::doubt::{Aim, Doubt, Keep, Seen, noticed};
+use crate::kept_answers::SavedAnswer;
+use crate::request::{Trouble, becomes_of};
 
 /// Why an answer isn't saved while it may have been.
 const IN_DOUBT: &str =
     "Nobody knows yet whether this answer was saved. The items have to be looked through first.";
 
+/// Why a look for what became of a change says nothing. The session or its context is gone, or what is there can't be told
+/// apart, and another look would find no more; or it may go better the next time.
+fn unseen(error: &Error) -> Trouble {
+    if error.is_gone() || matches!(error, Error::Invalid(_)) {
+        Trouble::CannotTell(error.clone())
+    } else {
+        Trouble::NotLooked(error.clone())
+    }
+}
+
 impl State {
+    /// What becomes of the session that shows: whether the service keeps it, and else until when.
+    pub fn becomes_of_session(&self) -> String {
+        let thread = self.shown_chat().and_then(|chat| chat.thread.shown());
+        becomes_of(thread.is_some_and(|it| it.session().is_saved))
+    }
+
+    /// What the answer of a turn of the session that shows was saved as, when that was done here and that is still there.
+    pub fn saved_answer(&self, seq: u32) -> Option<&SavedAnswer> {
+        self.kept_answers.saved_as(self.shown_chat()?.id, seq)
+    }
+
+    /// What the answer of a turn of the session that shows is to be saved under, as it is written so far.
+    pub fn answer_name(&self, seq: u32) -> &str {
+        let chat = self.shown_chat();
+        chat.map_or("", |chat| self.kept_answers.name(chat.id, seq))
+    }
+
     /// What saves the answer of a turn of the session that shows, under the name that is written for it.
     pub(crate) fn save_answer(&self, seq: u32) -> Option<Command> {
         let chat = self.shown_chat()?;
-        let name = chat.answer_name(seq).trim();
+        let name = self.kept_answers.name(chat.id, seq).trim();
         Some(Command::Change(Change::SaveAnswer {
             context: chat.context,
             session: chat.id,
@@ -33,14 +59,14 @@ impl State {
     }
 
     pub(super) fn check_save_answer(&self, session: SessionId, seq: u32) -> Result<(), Refusal> {
+        if self.kept_answers.saved_as(session, seq).is_some() {
+            return Err(Refusal::IsSaved);
+        }
         if let Some(chat) = self.chat(session)
             && chat.thread.shown().is_some()
         {
             let is_there = self.answers_of(chat).iter().any(|it| it.seq == seq);
             is_there.then_some(()).ok_or(Refusal::NotThere)?;
-            if chat.saved_as(seq).is_some() {
-                return Err(Refusal::IsSaved);
-            }
         }
         if self.doubts.may_have_saved(session, seq) {
             return Err(Refusal::Unfinished(IN_DOUBT.to_owned()));
@@ -58,18 +84,13 @@ impl State {
     /// Whether the open dialog has a field for the name of this answer, which it has until the answer is saved.
     pub(super) fn names_answer(&self, seq: u32) -> bool {
         let is_open = matches!(self.dialog(), Some(Dialog::Answers { .. }));
-        let is_saved = |seq| {
-            self.shown_chat()
-                .is_some_and(|it| it.saved_as(seq).is_some())
-        };
-        is_open && self.answers().iter().any(|it| it.seq == seq) && !is_saved(seq)
+        let is_listed = self.answers().iter().any(|it| it.seq == seq);
+        is_open && is_listed && self.saved_answer(seq).is_none()
     }
 
     pub(super) fn write_answer_name(&mut self, seq: u32, text: String) {
-        let shown = self.shown_chat().map(|chat| chat.id);
-        if let Some(chat) = shown.and_then(|id| self.chat_mut(id)) {
-            chat.names.retain(|(of, _)| *of != seq);
-            chat.names.push((seq, text));
+        if let Some(session) = self.shown_chat().map(|chat| chat.id) {
+            self.kept_answers.write(session, seq, text);
         }
     }
 
@@ -88,22 +109,6 @@ impl State {
         }
     }
 
-    pub(super) fn answer_saved(&mut self, session: SessionId, saved: SavedAnswer) {
-        let seq = saved.seq;
-        if let Some(chat) = self.chat_mut(session) {
-            chat.names.retain(|(of, _)| *of != seq);
-            chat.saved.retain(|it| it.seq != seq);
-            chat.saved.push(saved);
-        }
-    }
-
-    /// Forgets that an answer was saved as an item that is gone, so that it can be saved again.
-    pub(super) fn forget_saved(&mut self, item: ItemId) {
-        for chat in &mut self.chats {
-            chat.saved.retain(|it| it.item != item);
-        }
-    }
-
     pub(super) fn session_saved(&mut self, session: SessionId, is_saved: bool) {
         if let Some(chat) = self.chat_mut(session)
             && let Some(thread) = chat.thread.shown_mut()
@@ -119,23 +124,23 @@ impl State {
         (context, session): (ContextId, SessionId),
         read: Result<&Session, &Error>,
     ) {
-        let look = Look::Session(context, session);
+        let keep = Keep::Session(context, session);
         if read.is_err_and(Error::is_gone) {
-            if self.doubts.end_kept(look).is_some() {
+            if self.doubts.end(&Aim::Keep(keep)).is_some() {
                 self.tell("The session is gone.".to_owned());
             }
             return;
         }
-        let now = read.ok().map(|it| it.is_saved);
-        let is_done = now.map(|now| {
-            move |change: &Change| matches!(change, Change::SaveSession(_, _, to) if *to == now)
-        });
-        match self.doubts.see_kept(look, is_done) {
+        let now = read.map(|it| it.is_saved);
+        let own = self.doubts.of(&Aim::Keep(keep)).map(Doubt::change);
+        let is_done = |now| matches!(own, Some(Change::SaveSession(_, _, to)) if *to == now);
+        let seen = now.map(is_done).map_err(unseen);
+        match self.doubts.see_kept(keep, seen) {
             Some(Seen::Done(doubt)) => {
                 self.session_saved(session, now.unwrap_or_default());
                 self.tell(told_of_session(&doubt));
             }
-            Some(Seen::NotYet(Some(trouble))) => self.say_not_kept(look, trouble),
+            Some(Seen::NotYet(Some(trouble))) => self.say_not_kept(keep, trouble),
             Some(Seen::NotYet(None)) | None => {}
         }
     }
@@ -146,22 +151,20 @@ impl State {
         (context, session, seq): (ContextId, SessionId, u32),
         read: Result<Vec<(ItemId, String)>, Error>,
     ) {
-        let look = Look::Answer(context, session, seq);
-        let is_done = read.as_ref().ok().map(|saved| {
-            let is_any = !saved.is_empty();
-            move |_: &Change| is_any
-        });
-        match self.doubts.see_kept(look, is_done) {
+        let keep = Keep::Answer(context, session, seq);
+        let is_done = read.as_ref().map(|saved| !saved.is_empty());
+        match self.doubts.see_kept(keep, is_done.map_err(unseen)) {
             Some(Seen::Done(doubt)) => {
                 let saved = read.unwrap_or_default();
                 let Some((item, name)) = named_as_asked(&doubt, seq, saved) else {
                     return;
                 };
                 self.tell(format!("Answer {seq} is saved as {name}."));
-                self.answer_saved(session, SavedAnswer { seq, item, name });
+                self.kept_answers
+                    .save(session, SavedAnswer { seq, item, name });
                 self.end_trouble_of(session, seq);
             }
-            Some(Seen::NotYet(Some(trouble))) => self.say_not_kept(look, trouble),
+            Some(Seen::NotYet(Some(trouble))) => self.say_not_kept(keep, trouble),
             Some(Seen::NotYet(None)) | None => {}
         }
     }
@@ -174,24 +177,22 @@ impl State {
     }
 
     fn end_trouble_of(&mut self, session: SessionId, seq: u32) {
-        if self.tried(session, seq)
-            && let Some(Overlay::Dialog(_, shown)) = &mut self.overlay
-        {
-            *shown = None;
+        if self.tried(session, seq) {
+            self.set_trouble(None);
         }
     }
 
-    /// Tells that a change in doubt wasn't done, which its notice says by now, and its dialog where that is open.
-    fn say_not_kept(&mut self, look: Look, trouble: Trouble) {
-        let told = match self.doubts.change_of(look) {
-            Some(change) => noticed(change, None, &trouble),
+    /// Tells that a change in doubt wasn't done, or that this can't be found out. Its notice says so by now, and its dialog
+    /// where that is open.
+    fn say_not_kept(&mut self, keep: Keep, trouble: Trouble) {
+        let told = match self.doubts.of(&Aim::Keep(keep)) {
+            Some(doubt) => noticed(doubt.change(), None, &trouble),
             None => trouble.to_string(),
         };
-        if let Look::Answer(_, session, seq) = look
+        if let Keep::Answer(_, session, seq) = keep
             && self.tried(session, seq)
-            && let Some(Overlay::Dialog(_, shown)) = &mut self.overlay
         {
-            *shown = Some(trouble);
+            self.set_trouble(Some(trouble));
         }
         self.tell(told);
     }
@@ -207,14 +208,9 @@ fn named_as_asked(
         Change::SaveAnswer { name, .. } => name.clone(),
         _ => None,
     };
-    let asked = asked.unwrap_or_else(|| usual_name(seq));
+    let asked = asked.unwrap_or_else(|| Session::usual_name(seq));
     let own = saved.iter().position(|(_, name)| *name == asked);
     (!saved.is_empty()).then(|| saved.swap_remove(own.unwrap_or(0)))
-}
-
-/// What the service calls the analysis of an answer that is saved under no name.
-pub fn usual_name(seq: u32) -> String {
-    format!("answer-{seq}.md")
 }
 
 /// What is told of a session that a change in doubt has saved or unsaved, as its answer would have.

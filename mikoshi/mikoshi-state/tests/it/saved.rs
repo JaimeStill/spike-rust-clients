@@ -7,8 +7,12 @@ use crate::support::chat::{
     took,
 };
 use crate::support::states::run;
-use crate::support::{ANALYSIS, Frame, PSYOPS, World, context, gone, item, refusal, silence};
+use crate::support::{
+    ANALYSIS, Frame, PSYOPS, SHARE, TAPES, TOUR, VIEWS, World, ZULU, context, gone, item, refusal,
+    silence,
+};
 use mikoshi_domain::chat::answer::Ending;
+use mikoshi_domain::error::Error;
 use mikoshi_domain::events::{self, Happening};
 use mikoshi_domain::id::SessionId;
 use mikoshi_fixture::chat::{answered, asked, turn};
@@ -121,7 +125,7 @@ fn answers_are_saved_one_after_another_in_one_dialog_each_under_its_name() {
         "the UI goes on from the field that is gone"
     );
     assert_eq!(label(&state, &SAVED(1)).unwrap(), "ghosts.md");
-    assert_eq!(state.shown_chat().unwrap().answer_name(2), "other");
+    assert_eq!(state.answer_name(2), "other");
 
     run(&mut state, [write(2, "  ")]);
     let save = press(&state, &SAVE(2)).unwrap();
@@ -189,6 +193,82 @@ fn an_answer_whose_analysis_was_deleted_can_be_saved_again() {
     assert_eq!(state.control(&SAVED(1)), None);
 }
 
+/// The way of a person who saves an answer, reads on elsewhere, and comes back once the chat itself is let go of.
+#[test]
+fn what_was_saved_and_what_was_written_outlast_the_chat() {
+    let world = World::new();
+    let mut state = listing(&world, &["Yes.", "No."]);
+    let save = press(&state, &SAVE(1)).unwrap();
+    world.run(&mut state, save.clone());
+    run(&mut state, [write(2, "ghosts.md"), Command::Close]);
+    let places = [SHARE, PSYOPS, TAPES, TOUR, VIEWS, ZULU].map(|it| Location::Context(context(it)));
+    for place in places {
+        world.run(&mut state, Command::Open(place));
+    }
+    assert!(state.chat(plain()).is_none(), "the chat is let go of");
+    assert_eq!(state.check(&save), Err(Refusal::IsSaved));
+    let there = |session| Location::Session {
+        context: context(PSYOPS),
+        session,
+        agent: None,
+    };
+    world.run(&mut state, Command::Open(there(quiet())));
+    world.run(&mut state, Command::Open(there(plain())));
+    run(&mut state, [Command::Begin(Task::Answers)]);
+    assert_eq!(press(&state, &SAVE(1)), Err(Refusal::IsSaved));
+    assert_eq!(label(&state, &SAVED(1)).unwrap(), "answer-1.md");
+    let save = press(&state, &SAVE(2)).unwrap();
+    world.run(&mut state, save);
+    assert_eq!(analyses(&world), ["answer-1.md", "ghosts.md"]);
+}
+
+/// The service saves no refusal, and says so of a turn that holds nothing else.
+#[test]
+fn a_turn_that_only_refuses_is_not_offered() {
+    let world = World::new();
+    let refused = r#"{"type":"message","role":"assistant","content":[{"type":"refusal","refusal":"I can't."}]}"#;
+    world.keeps(plain(), |held| {
+        held.turns = vec![
+            turn(1, &[asked("a"), answered("Yes.")]),
+            turn(2, &[asked("b"), refused.to_owned()]),
+        ];
+    });
+    let mut state = world.open(&chat_path(plain()));
+    run(&mut state, [Command::Begin(Task::Answers)]);
+    assert!(press(&state, &SAVE(1)).is_ok());
+    assert_eq!(state.control(&SAVE(2)), None);
+}
+
+/// Another look would say the same, so the person decides.
+#[test]
+fn an_answer_that_cannot_be_looked_for_is_in_doubt_no_more() {
+    let too_many = "too many items hold the same text to look through";
+    let sure = "Saving answer 1: No answer came, and what became of it can't be found out: ";
+    for (error, why) in [
+        (gone(), "the session is gone."),
+        (
+            Error::Invalid(too_many.to_owned()),
+            "too many items hold the same text to look through. Trying again may do it twice.",
+        ),
+    ] {
+        let told = format!("{sure}{why}");
+        let world = World::new();
+        let mut state = listing(&world, &["Yes."]);
+        let save = press(&state, &SAVE(1)).unwrap();
+        run(&mut state, [save.clone()]);
+        lose_answer(&world, &mut state, false);
+        state.take();
+        state.settle_with(|request| Some(request.failed(error.clone())));
+        assert_eq!(state.told(), std::slice::from_ref(&told));
+        assert_eq!(state.trouble().as_ref(), Some(&told));
+        assert_eq!(notices(&state), [told]);
+        assert_eq!(press(&state, &SAVE(1)), Ok(save));
+        let events = the_events(&state);
+        state.hear(&events, happened(Happening::ItemMade(item(ANALYSIS))));
+        assert_eq!(state.waits_for(), [], "it isn't looked for again");
+    }
+}
+
 /// Until somebody looked, nobody knows whether it was saved, and the service would save it twice.
 #[test]
 fn an_answer_whose_save_got_no_answer_is_looked_for_before_it_is_saved_again() {
@@ -210,6 +290,10 @@ fn an_answer_whose_save_got_no_answer_is_looked_for_before_it_is_saved_again() {
         assert!(press(&state, &SAVE(1)).is_ok(), "the others can be saved");
         state.settle_with(|request| Some(request.failed(silence())));
         held_back(&state);
+        let said = state.trouble().unwrap();
+        assert!(said.contains("Finding out failed: "), "{said}");
+        assert!(said.ends_with("once the connection comes back, or when you reload."));
+        assert_eq!(notices(&state), [said]);
         assert_eq!(state.waits_for(), [], "it is asked once");
         state.take();
         // The service is back.
@@ -224,7 +308,7 @@ fn an_answer_whose_save_got_no_answer_is_looked_for_before_it_is_saved_again() {
             assert_eq!(press(&state, &SAVE(2)), Err(Refusal::IsSaved));
         } else {
             let said = state.trouble().unwrap();
-            assert!(said.contains("so it wasn't saved"), "{said}");
+            assert!(said.contains("so it wasn't saved yet"), "{said}");
             assert_eq!(state.told(), std::slice::from_ref(&said));
             assert_eq!(notices(&state), [said]);
             assert_eq!(press(&state, &SAVE(2)), Ok(save.clone()), "the name stays");
@@ -245,7 +329,7 @@ fn a_save_that_comes_in_late_is_learnt_when_the_service_tells_of_an_item() {
     let late = sent(&state);
     lose_answer(&world, &mut state, false);
     world.settle(&mut state);
-    assert!(notices(&state)[0].contains("so it wasn't saved"));
+    assert!(notices(&state)[0].contains("so it wasn't saved yet"));
     state.take();
     assert!(world.answer(&late.request).is_some());
     let events = the_events(&state);
@@ -302,7 +386,7 @@ fn a_refused_save_says_which_answer_and_keeps_its_name() {
     assert_eq!(press(&state, &SAVE(2)), Ok(save));
     // Closed and opened, it is as the person left it.
     run(&mut state, [Command::Close, Command::Begin(Task::Answers)]);
-    assert_eq!(state.shown_chat().unwrap().answer_name(2), "ghosts.md");
+    assert_eq!(state.answer_name(2), "ghosts.md");
     assert_eq!(state.trouble(), None);
 }
 
@@ -371,7 +455,7 @@ fn a_session_is_saved_and_unsaved_and_a_person_is_told_what_becomes_of_it() {
     assert_eq!(toggle(&mut state), ["Saved the session."]);
     let keep = state.control(&KEEP).unwrap();
     assert!(matches!(keep.kind, Kind::Check { checked: true, .. }));
-    let told = "The session is no longer saved. The server deletes it once nobody has used it for 30 days.";
+    let told = "The session is no longer saved. The server deletes it 30 days after its last message or its unsaving, unless the server is set otherwise.";
     assert_eq!(toggle(&mut state), [told]);
     assert!(!is_saved(&state, quiet()));
 }
@@ -398,6 +482,13 @@ fn a_session_whose_save_got_no_answer_shows_as_the_service_has_it() {
             "{said}"
         );
         state.take();
+        state.settle_with(|request| Some(request.failed(silence())));
+        let said = notices(&state).remove(0);
+        assert!(said.contains("Finding out failed: "), "{said}");
+        state.take();
+        let events = the_events(&state);
+        let back = events::Heard::Connected { missed: true };
+        state.hear(&events, Heard::Events(back));
         world.settle(&mut state);
         assert_eq!(is_saved(&state, plain()), arrives);
         if arrives {

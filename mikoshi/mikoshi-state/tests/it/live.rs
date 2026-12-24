@@ -338,10 +338,7 @@ fn an_answer_whose_save_is_not_heard_of_is_found_and_saved_once() {
     run(&mut app, named);
     let save = Focus::Dialog(InDialog::Answer(1));
     assert_eq!(app.click(&save), Some(Ok(())));
-    let is_found = |state: &State| {
-        let chat = state.shown_chat();
-        chat.is_some_and(|chat| chat.saved_as(1).is_some())
-    };
+    let is_found = |state: &State| state.saved_answer(1).is_some();
     // The event that tells of the new item has it looked for.
     app.wait_until(SOON, is_found);
     finish(&mut app);
