@@ -37,10 +37,12 @@ closed types, and may graduate later. Files, picking, addresses and the budget h
 - The document holds no pixels, no closures and no window widths, so that a tool, a test or another host can read it.
 - An exception to one order for eye and ear has a name: a group that is one node, a detour.
 - Interaction never calls the app, and uses the surface only when it is handed it to show.
-- `native-frame` imports no key, kind, role or rectangle, and never asks what an event means. Components and state may
+- `native-frame` drives and `native-interaction` decides (C21). So the frame imports no key, kind, role or rectangle, and
+  never asks what an event means. Components and state may
   not depend on it, which `deny.toml` holds.
 - A thread is a property that a subsystem states. Windows take turns on the main thread, since winit wants its loop there
   on every system. A window's values aren't `Send`, on purpose.
+- What must be done in an order is in the types, or is one operation (C22): a crate's public steps can't be taken wrongly.
 - Starting and stopping is one contract, and commands and events another. No trait holds both.
 - A second window, a surface that a program draws itself, a browser and a device are doors kept open, and no work (C12).
 
@@ -77,9 +79,10 @@ The decision card, written so, must pass each of these:
 
 - **[0002](0002-foundation.md)** puts focus, the order of Tab, scrolling and the tree in `native-toolkit`; they go to
   the crates above. Its contract names keys, roles and rectangles, and the components' tests run it, so by the rules
-  above it can't live in `native-frame`. It moves with `native-interaction`, behind its `contract` feature, as a test's
-  dependency; the second probe says whether it needs a crate of its own. `native-own` stays frozen until M3's end, as
-  0002 has it: a move changes what it imports, and nothing more.
+  above it can't live in `native-frame`. Nor can it go with `native-interaction`, since it drives whole frames (the
+  second probe, 2026-12-24). It becomes a crate of its own above `native-frame`, for tests alone, and reads the
+  interaction by one read-only view behind a feature. `native-own` stays frozen until M3's end, as 0002 has it: a move
+  changes what it imports, and nothing more.
 - **0002** also refuses a measuring protocol and a styling system. Layout by `taffy` revises that in a decision of its own,
   0014, a draft on the branch `m3-layout-rules`, which also has the licence. `taffy` enters `deny.toml` with step 4.
 - **[Layers](../layers.md)** is written anew as each crate moves. It keeps the tree's updates in layer 5 until a second

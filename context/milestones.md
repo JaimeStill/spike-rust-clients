@@ -461,7 +461,8 @@ Both draw on what M5 proved in the code, and the standard recommends nothing tha
 
 The draft in `standard/`, in the form of `architecture/standards/go-elemental/`: general Rust
 principles, with native clients as a group inside, and beside it the revised guidelines for interfaces, with the changes
-proposed to the web standard and the capstone. Then the report, for a general reader. It has three parts: the client,
+proposed to the web standard and the capstone. Two principles go up to the architecture itself, once the code has proven them
+([proposal](../docs/proposals/two-principles.md), C21 and C22). Then the report, for a general reader. It has three parts: the client,
 the standard, and the factory that built them ([factory](factory.md)), with what another effort would need to work this
 way.
 Adopting either is Jaime's decision.

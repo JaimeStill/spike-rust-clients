@@ -180,3 +180,25 @@ Proposed by Jaime, 2026-12-19. The web client does part of it: its buttons name 
 **First worded:** A program behaves as its host expects, by default, from the platform's lower layers: open standards first (POSIX signals, XDG and freedesktop, HTTP), and the host's published contract where none exists, for each concern [hosts](hosts.md) lists.
 
 Jaime, 2026-12-20, after the Go services' open web protocols. First held: SIGTERM, SIGINT, and SIGHUP shut `mikoshi-app` down through its coordinator, with the settings written (look target `app-signal`). First missed: on Wayland a second launch can't raise the window without an xdg-activation token. Then held: the launch passes on its `XDG_ACTIVATION_TOKEN` and the running instance activates its surface with it (`native-egui`'s `activation.rs`, since winit 0.30 can't); from the event loop, not a frame, which a window on another workspace never gets. On sway set to focus on activation the window takes the focus, in view and from another workspace, and without a token it is only marked urgent: look target `app-raise` ([`.agent/scripts/look-raise.sh`](../.agent/scripts/look-raise.sh)) fails on the first miss, and failed on the frame-bound raise; test `a_launch_that_hands_over_passes_its_activation_token_to_the_running_copy`
+
+## C21
+
+**First worded:** The core decides, and its driver does the work. What holds a domain's rules is given facts, and gives back what is to be done.
+
+Jaime, 2026-12-24, on the frame's first drawing at checkpoint A, which named no key, no kind of control and no place: "This is the
+heart of the reason we layer our architecture the way we do and should be a central principle for our architecture." The
+established form is [sans-I/O](https://sans-io.readthedocs.io/how-to-sans-io.html), as in
+[quinn-proto](https://docs.rs/quinn-proto), which holds QUIC's rules, with no networking code and no reading of the
+system's time. What is added to it here: it goes for any domain, not a network protocol alone, and it binds both sides, so
+that the driver doesn't name the inside of what it drives. The first test is `native-interaction` and `native-frame`.
+
+## C22
+
+**First worded:** Steps that must come in an order are in the types, so that the wrong order can't be written.
+
+Jaime, 2026-12-24: "This should also be standardized for elements that rely on a specific construction sequence." The
+established form is [typestate](https://docs.rust-embedded.org/book/static-guarantees/typestate-programming.html). Found
+first by the review of the toolkit's closed types the same day: their fields were private, and about half still gave a wrong
+answer, with nothing said, when their methods were called in another order. "Safety that rests on the order of calls" had
+been on CLAUDE.md's list of faults that reviews keep finding, so it is a second of a kind. Its limits: where the state is
+known only as the program runs, it is an enum (C3a); steps that may come in any order get no types for it.

@@ -104,6 +104,8 @@ A rule keeps its number. A letter marks one of several that shared a number unti
 | C18d | An operation against the network, the disk, the system or a UI framework lives in that technology's layer, in a file named for the type it serves | Reviewer | Testing |
 | C19 | A message from another program is believed only from the sender that was asked, and for the request that was made | Tests | Testing: the portal's answers |
 | C20 | What reads another program's format has a test on what each program it is meant to take from writes, named by that program, and not on its specification alone | Tests | Testing: a dropped list, with Chromium's two forms |
+| C21 | What holds a domain's rules is given facts and gives back what is to be done: it does no I/O, reads no clock, starts no loop, and names nothing of what drives it. What drives it does the work, and names nothing of the domain's inside | Reviewer; `deny.toml` between crates | Testing: drawn for a window's frame, which isn't built yet |
+| C22 | Steps that must come in an order are in the types: each takes the one before by value and gives the next. Where that doesn't fit, one operation owns the whole order and its steps are private. No caller is trusted to know it | The compiler, reviewer | Partly: several of the toolkit's types still rest on their caller's order (0015, checkpoint A) |
 
 ## Native clients
 
