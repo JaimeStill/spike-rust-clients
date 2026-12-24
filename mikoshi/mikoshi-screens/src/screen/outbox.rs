@@ -4,8 +4,9 @@
 use super::names::name;
 use super::{Id, Screen};
 use crate::Feed;
+use mikoshi_domain::id::SessionId;
 use mikoshi_state::command::{Command as Asked, Pick, Refusal};
-use mikoshi_state::focus::Focus;
+use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::state::{Event as Happened, State};
 use native_toolkit::{Backend, Effect};
 use std::cell::Cell;
@@ -25,6 +26,9 @@ pub(super) enum Ask {
     /// To take this text.
     Copy(String),
 }
+
+/// What a view says of what failed, and of how it stands.
+pub(super) type InPlace = (Option<String>, String);
 
 /// The last of something told, and how many were told before it: each is another node, since a tool tells a
 /// live node when it comes or its name changes, and the same told again would change nothing.
@@ -169,6 +173,15 @@ impl<F: Feed> Screen<F> {
                         told.extend(said);
                     }
                 }
+                Happened::ToldOf {
+                    session,
+                    what,
+                    text,
+                } => {
+                    if !self.says_in_place(session, &what) {
+                        told.push(text);
+                    }
+                }
                 Happened::PickWanted(Pick::Files(_)) => self.asks.push(Ask::Open),
                 Happened::PickOver => {
                     self.asks.push(Ask::Close);
@@ -186,6 +199,23 @@ impl<F: Feed> Screen<F> {
         }
         asked.extend(self.returned.take().map(Effect::Restore));
         asked
+    }
+
+    /// Whether the session shows and comes to say this where it says how it stands or what failed. Those are live, so they tell
+    /// of it themselves; under a dialog or the drawer they don't, nor where they said the same before.
+    fn says_in_place(&self, session: SessionId, what: &str) -> bool {
+        let state = self.feed.state();
+        let shows = state.shown_chat().is_some_and(|it| it.id() == session);
+        let says = |(failed, stands): &InPlace| failed.as_deref() == Some(what) || stands == what;
+        shows
+            && !state.covers(&Focus::View(InView::Top))
+            && says(&self.in_place())
+            && !says(&self.was_in_place)
+    }
+
+    /// What the view says now of what failed, and of how it stands.
+    pub(super) fn in_place(&self) -> InPlace {
+        (self.failure(), self.standing())
     }
 
     /// What happened last that a person is to hear of, for tests.

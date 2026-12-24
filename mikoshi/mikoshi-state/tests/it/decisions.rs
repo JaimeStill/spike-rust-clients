@@ -428,6 +428,53 @@ fn a_session_that_waits_for_decisions_is_told_of_once() {
     assert!(state.notices().is_empty());
 }
 
+/// The next call is told of as the first was, also where the same agent asks for the same tool, whether the choice on the
+/// one before arrived or nobody knows, and where the notice of that is there still or was taken away.
+#[test]
+fn the_next_call_that_waits_is_told_of_where_it_is_called_as_the_one_before() {
+    for (is_known, is_dismissed) in [(true, false), (true, true), (false, false), (false, true)] {
+        let world = World::new();
+        let call = |number| pending(&numbered(number), &format!("c{number}"), "extract", "{}");
+        world.keeps(waiting(), |held| {
+            let own = [41, 42].map(|it| called(&format!("c{it}"), "extract", "{}"));
+            held.turns.push(turn(9, &own));
+            held.pending = vec![call(41)];
+        });
+        let mut state = world.open(&chat_path(waiting()));
+        let first = numbered(41).parse().unwrap();
+        let approves = Command::Choose(waiting(), now(&state, first), Choice::Approve);
+        run(&mut state, [approves]);
+        let decided = state.shown_chat().unwrap().decisions().unwrap();
+        run(&mut state, [Command::Decide(waiting(), decided)]);
+        if is_dismissed {
+            let key = NoticeKey::Waits(waiting());
+            run(&mut state, [Command::Dismiss(key)]);
+        }
+        state.told();
+        world.keeps(waiting(), |held| held.pending = vec![call(42)]);
+        let post = posts(&state).remove(0);
+        if is_known {
+            let answer = [
+                Heard::Started,
+                committed(),
+                ended(Ending::Asks(vec![Ok(parse(&call(42)))])),
+            ];
+            hear(&mut state, &post, answer);
+        } else {
+            hear(&mut state, &post, [Heard::Refused(Trouble::Died)]);
+        }
+        world.settle(&mut state);
+        let told = state.told();
+        let waits = "extract (main agent) waits for a decision, in \u{201c}Hello?\u{201d}";
+        let count = told.iter().filter(|it| *it == waits).count();
+        assert_eq!(count, 1, "{is_known}, {is_dismissed}: {told:?}");
+        let key = NoticeKey::Waits(waiting());
+        assert_eq!(state.notices().get(&key).unwrap().text, waits);
+        world.run(&mut state, Command::Reload);
+        assert_eq!(state.told(), [""; 0], "a read says the same");
+    }
+}
+
 #[test]
 fn what_is_sent_is_what_was_shown_as_it_was_chosen() {
     let world = World::new();
@@ -528,7 +575,9 @@ fn decisions_with_no_answer_are_in_doubt_until_the_session_says_and_are_not_sent
         if is_taken {
             let gone = format!("{UNCLEAR}, in \u{201c}Hello?\u{201d}.");
             assert_eq!(said, [gone]);
-            assert_eq!(state.trouble_of_decisions(waiting()), None);
+            // It is there to be read too.
+            let shown = state.trouble_of_decisions(waiting()).unwrap();
+            assert_eq!(shown.of_decisions(), format!("{UNCLEAR}."));
         } else {
             assert_eq!(
                 state.trouble_of_decisions(waiting()),
@@ -804,7 +853,8 @@ fn another_answer_says_nothing_of_the_decisions_and_the_doubt_ends_as_the_sessio
         [told.as_str(), "Sub-agent \u{201c}Survey\u{201d}: paused."]
     );
     assert_eq!(state.notices().get(&key), None);
-    assert_eq!(state.trouble_of_decisions(waiting()), None);
+    let shown = state.trouble_of_decisions(waiting());
+    assert_eq!(shown, Some(&Trouble::DecidedUnclear));
 }
 
 /// Decisions that may have arrived, and that the person was handed back, can still be what decided the calls.

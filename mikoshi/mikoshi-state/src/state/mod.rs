@@ -34,7 +34,7 @@ mod uploads_held;
 
 use mikoshi_domain::contexts::Path;
 use mikoshi_domain::error::Error;
-use mikoshi_domain::id::ContextId;
+use mikoshi_domain::id::{ContextId, SessionId};
 use mikoshi_domain::time::Zone;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -118,6 +118,15 @@ pub enum Event {
     Reported(Box<Report>),
     /// What a person is to be told, such as that a session waits for a decision, or an upload ended.
     Told(String),
+    /// The same of a session. Where that shows, the UI may say these words in their place already.
+    ToldOf {
+        /// The session.
+        session: SessionId,
+        /// What there is to tell, as the session says it where it shows.
+        what: String,
+        /// The same with which session it is.
+        text: String,
+    },
     /// The shell is to ask the person for this with the system's own dialog. Its answer comes back as a command
     /// that carries all of it.
     PickWanted(Pick),
@@ -146,7 +155,7 @@ impl std::fmt::Display for Event {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Reported(report) => report.fmt(f),
-            Self::Told(text) => f.write_str(text),
+            Self::Told(text) | Self::ToldOf { text, .. } => f.write_str(text),
             Self::PickWanted(_)
             | Self::PickOver
             | Self::CopyWanted(_)
@@ -161,7 +170,7 @@ impl Event {
     /// What a person is to hear of it, if anything.
     pub fn told(&self) -> Option<String> {
         match self {
-            Self::Reported(_) | Self::Told(_) => Some(self.to_string()),
+            Self::Reported(_) | Self::Told(_) | Self::ToldOf { .. } => Some(self.to_string()),
             Self::PickWanted(_)
             | Self::PickOver
             | Self::CopyWanted(_)

@@ -43,8 +43,8 @@ pub struct Chat {
     pub(crate) trouble: Option<Trouble>,
     pub(crate) ending: Option<Ending>,
     pub(crate) looks: u8,
-    /// What its notice last said.
-    pub(crate) told: Option<String>,
+    /// What its notice last said of the calls that wait, and which those were.
+    pub(crate) told: Option<(String, Vec<InteractionId>)>,
     /// The status of each sub-agent as that was last looked at.
     pub(crate) stood: Option<Vec<(SubagentId, String)>>,
 }

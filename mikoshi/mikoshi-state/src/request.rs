@@ -554,6 +554,8 @@ pub enum Trouble {
     /// The calls that a person had chosen on don't wait any more, and what they chose wasn't sent. Who decided them can't be
     /// known: another client, or a message of the person's own, which has the service deny them.
     WaitNoMore,
+    /// The calls don't wait any more, and what the person chose may have arrived. Whether that decided them can't be known.
+    DecidedUnclear,
     /// What an approval for always would add is no longer what the person was told as they ticked it, so it is one for once
     /// again.
     AlwaysOtherwise {
@@ -622,6 +624,7 @@ impl Trouble {
             | Self::CannotTell(_)
             | Self::NotDecided
             | Self::WaitNoMore
+            | Self::DecidedUnclear
             | Self::AlwaysOtherwise { .. }
             | Self::AskChanged
             | Self::Arrived => false,
@@ -770,6 +773,9 @@ impl Trouble {
             ),
             Self::WaitNoMore => f.write_str(
                 "The calls you had chosen on wait no more. What you chose wasn't sent.",
+            ),
+            Self::DecidedUnclear => f.write_str(
+                "The calls wait no more. Whether your choices decided them isn't known.",
             ),
             Self::AlwaysOtherwise { tools } => write!(
                 f,

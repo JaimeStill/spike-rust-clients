@@ -50,7 +50,7 @@ use self::focus::Filling;
 use self::decisions::Given;
 use self::items::Listing;
 use self::look::{ROLES, offer, offered_sets, tell_of_look, wanted};
-use self::outbox::{Ask, Refused, Told};
+use self::outbox::{Ask, InPlace, Refused, Told};
 use self::picker::Choosing;
 use self::places::Place;
 use self::search::Results;
@@ -327,6 +327,8 @@ pub struct Screen<F> {
     filling: Filling,
     /// Why the last thing that was asked for couldn't be done, until something else is asked for, a person types on, or
     /// what is told holds no more.
+    /// What the view said of itself in the last frame.
+    was_in_place: InPlace,
     refusal: Told,
     /// What that is told of, where it can come to hold no more.
     refused: Option<Refused>,
@@ -379,6 +381,7 @@ impl<F: Feed> Screen<F> {
             filling: Filling::default(),
             refusal: Told::default(),
             refused: None,
+            was_in_place: InPlace::default(),
             said: Told::default(),
             warnings: None,
             listing: RefCell::new(None),
@@ -566,3 +569,4 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
         self.said.was_told();
     }
 }
+        self.was_in_place = self.in_place();
