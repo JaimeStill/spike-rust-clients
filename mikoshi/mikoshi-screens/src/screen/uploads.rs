@@ -1,5 +1,5 @@
 //! The upload dialog: what goes where, the place to drop files, those that wait for the person's word, and how each
-//! upload stands. And the asks for files, from the state's wish to the system's dialog and back.
+//! upload stands. And what comes from the system's dialog for files, on its way back to the state.
 
 use super::dialog::{Inside, Part};
 use super::page::Leave;
@@ -12,18 +12,12 @@ use mikoshi_state::focus::{Focus, InDialog};
 use mikoshi_state::handed::{Handed, Listed, ListedFile, ListedId, NotTaken};
 use mikoshi_state::uploads::{Stage, Upload, UploadId};
 use native_components::{flow, glyph_button_size, label_size, link_size, progress_height};
-use native_toolkit::{
-    Backend, Event, FileList, Files, Input, NoFiles, Page, Point, Rect, Style, Ui, Wheel,
-};
+use native_toolkit::{Event, FileList, Files, Input, NoFiles, Page, Point, Rect, Style, Ui, Wheel};
 
 /// What the place to drop files says, before the button that asks for some.
 pub(super) const DROP: &str = "Drop files here, or";
 /// What is said over everything while files are over the window.
 const HERE: &str = "Drop here. The files are listed first, and nothing is uploaded yet.";
-/// What the system's dialog for them is titled.
-const PICK: &str = "Choose files to upload";
-/// What is said where that dialog is open already.
-const IS_OPEN: &str = "The system's dialog for files is open already.";
 /// What stands over what isn't taken.
 const NOT_TAKEN: &str = "Not taken:";
 /// How many of those are named.
@@ -33,17 +27,6 @@ const NAME: f32 = 14.0;
 
 /// Whether an upload is of a kind.
 type Is = fn(&Upload) -> bool;
-
-/// What the system is asked: its dialog for files, and its clipboard.
-#[derive(Clone, PartialEq, Eq)]
-pub(super) enum Ask {
-    /// To open, where none is open.
-    Open,
-    /// To close, where one is open.
-    Close,
-    /// To take this text.
-    Copy(String),
-}
 
 /// What came from outside as the state takes it.
 fn handed(files: &FileList, was_picked: bool) -> Handed {
@@ -67,21 +50,6 @@ pub(super) fn take(files: &Files, _on: Option<&[Id]>) -> Option<Command> {
 }
 
 impl<F: Feed> Screen<F> {
-    /// Passes on, in order, what the state asked of the clipboard and of the system's dialog for files. The backend alone
-    /// knows whether that is open, which the person may have closed, and answers each ask once.
-    pub(super) fn ask_system(&mut self, backend: &mut dyn Backend) {
-        let asks = std::mem::take(&mut self.asks);
-        for (at, ask) in asks.iter().enumerate() {
-            let was_closed = asks[..at].contains(&Ask::Close);
-            match ask {
-                Ask::Copy(text) => backend.copy(text.clone()),
-                Ask::Close => backend.pick(None),
-                Ask::Open if backend.is_picking() && !was_closed => self.tell_once(IS_OPEN),
-                Ask::Open => backend.pick(Some(PICK)),
-            }
-        }
-    }
-
     /// Ends saying what a drop does once the person does something with the pointer, its wheel, a key or a tool, which no drag
     /// lets them: a system may end one without a word.
     pub(super) fn end_over(&mut self, input: &Input) {
@@ -173,7 +141,7 @@ impl<F: Feed> Screen<F> {
     }
 
     /// Tells why something came to nothing, which only this attempt can show.
-    fn tell_once(&mut self, why: &str) {
+    pub(super) fn tell_once(&mut self, why: &str) {
         self.refused = None;
         self.refusal.tell(why.to_owned());
     }

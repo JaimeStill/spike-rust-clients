@@ -44,11 +44,10 @@ use self::focus::Filling;
 
 use self::items::Listing;
 use self::look::{ROLES, offer, offered_sets, tell_of_look, wanted};
-use self::outbox::{Refused, Told};
+use self::outbox::{Ask, Refused, Told};
 use self::picker::Choosing;
 use self::places::{Place, content_name};
 use self::search::Results;
-use self::uploads::Ask;
 use crate::Feed;
 use crate::follow;
 use mikoshi_domain::content::Preview;
