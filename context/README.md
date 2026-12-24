@@ -6,12 +6,13 @@ What is in flight. Settled design is in [`docs/`](../docs/), and what happened, 
 **Milestone:** M3, the parity client ([milestones](milestones.md)). M2 closed on 2026-12-20 ([report](reports.md)).
 
 **Next action:** checkpoints 1 to 6 of M3's nine ([milestones](milestones.md)) are done: 60 of 94 rows pass
-([parity](parity.md)). Next is checkpoint 7, work with the agent (H6, H9 to H14, I11, R1 to R4, N1 to N3). Before it comes item 5 of issue 128. Issues 115 and 111 and item 1 of issue 128
-are built (`m3-drafts`): what wasn't sent stands over the composer, where H6's strip goes. The review of the code's structure (C18, issue 123) goes on beside it, one move a pull
-request; a move changes no behavior, and a commit that does says so. The media probe is done
-([0012](../docs/decisions/0012-media.md)); its open questions are A16 to A19, and playing is built in checkpoint 9, after
-Jaime has worked through how a file that can only be saved looks. One heavy job at a time, by `.agent/scripts/bounded.sh`.
-Carried items are [issues](https://github.com/JaimeStill/spike-rust-clients/issues).
+([parity](parity.md)). Next is checkpoint 7, work with the agent (H6, H9 to H14, I11, R1 to R4, N1 to N3). Before it
+comes item 5 of issue 128. Issues 115 and 111 and item 1 of issue 128 are built (`m3-drafts`): what wasn't sent stands
+over the composer, where H6's strip goes. The review of the code's structure (C18, issue 123) goes on beside it, one
+move a pull request; a move changes no behavior, and a commit that does says so. The media probe is done
+([0012](../docs/decisions/0012-media.md)); its open questions are A16 to A19, and playing is built in checkpoint 9,
+after Jaime has worked through how a file that can only be saved looks. One heavy job at a time, by
+`.agent/scripts/bounded.sh`. Carried items are [issues](https://github.com/JaimeStill/spike-rust-clients/issues).
 
 **Blockers:** none.
 
