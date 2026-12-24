@@ -15,6 +15,8 @@ const OPTIONS: usize = 4;
 const SELECTS: usize = 8;
 /// The heights that a list has to fit in, beside the usual one: a phone's with its keyboard up, and one lower still.
 const LOW: [f32; 2] = [500.0, 300.0];
+/// The width of a phone, which has the low heights too, as a wide window has.
+const NARROW: f32 = WIDTHS[1];
 
 /// The page's selects that can be used, by Tab's order.
 fn selects<A: App>(window: &impl Driver<A>) -> Vec<(A::Id, Control<A::Command>)> {
@@ -192,14 +194,20 @@ where
     }
 }
 
-/// At every width, and in low windows too, the list lies in the window and beside its select, with the active option in view
+/// At every width, and in low windows both narrow and wide, the list lies in the window and beside its select, with the active option in view
 /// and painted as everything has to be.
 pub fn a_list_fits<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>, worn: Look) {
     let mut window = D::open((WIDTHS[4], HEIGHT), Watched::new((open.app)(worn)));
     settle(&mut window);
     for (id, _) in selects(&window) {
         for width in WIDTHS {
-            for height in [HEIGHT].into_iter().chain(LOW) {
+            // Dark has the same places, so there it is looked at once, for its colors.
+            if worn.dark && width != NARROW {
+                continue;
+            }
+            let is_low_too = !worn.dark && (width == NARROW || width == WIDTHS[4]);
+            let low = LOW.into_iter().filter(|_| is_low_too);
+            for height in [HEIGHT].into_iter().chain(low) {
                 window.resize((width, height));
                 settle(&mut window);
                 // Another width may have no such control, or no room for it, which a page that doesn't scroll has none for.

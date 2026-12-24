@@ -54,12 +54,15 @@ fn unchosen(id: &Id) -> &'static str {
 /// How wide the choice of agent is, in em, where there is room: a name of some words with how it stands, and the same
 /// whatever its options say, so that nothing moves as they change.
 const AGENT: f32 = 30.0;
+/// From what width, in em, it has its name beside it.
+const NAMED: f32 = 16.0;
 
 /// Where the name of a select stands. A condition's row has its number, and the selects say what they are by what they hold,
-/// as in the web client.
-fn label_at(id: &Id) -> Label {
+/// as in the web client. In a narrow place the choice of agent does so too, and has the room.
+fn label_at(theme: &Theme, id: &Id, width: f32) -> Label {
     match id {
         _ if is_in_filter(id) => Label::Hidden,
+        Id::View(InView::Agent) if width < theme.em(NAMED) => Label::Hidden,
         _ => Label::Beside,
     }
 }
@@ -85,7 +88,7 @@ impl<F: Feed> Screen<F> {
             Does::Choice { .. } if is_row(id) => (width, stepper_height(ui, theme, id, width)),
             Does::Choice { .. } => (width, choice_height(ui, theme, id, width)),
             Does::Select { .. } => {
-                let label = label_at(id);
+                let label = label_at(theme, id, width);
                 let wide = if *id == Id::View(InView::Agent) {
                     width.min(theme.em(AGENT))
                 } else {
@@ -173,7 +176,12 @@ impl<F: Feed> Screen<F> {
                 self.only_page(ui, id, rect);
             }
             Does::Choice { .. } => choice(ui, &theme, id, rect),
-            Does::Select { .. } => select(ui, &theme, id, (rect, label_at(id), unchosen(id))),
+            Does::Select { .. } => select(
+                ui,
+                &theme,
+                id,
+                (rect, label_at(&theme, id, rect.width()), unchosen(id)),
+            ),
             Does::Field { .. } | Does::Area { .. } | Does::Lines => self.edit(ui, id, rect),
             Does::Inert | Does::Row { .. } => {
                 let is_said = *id == Id::Dialog(InDialog::Warnings);

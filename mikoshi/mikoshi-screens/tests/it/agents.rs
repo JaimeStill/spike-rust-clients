@@ -499,7 +499,8 @@ fn the_choice_of_agent_is_one_line_with_who_it_is_and_how_it_stands() {
                     "Main agent"
                 };
                 assert!(shown.ends_with(ends), "{of}: {shown}");
-                let starts = if agent.is_some() { "Sub-agent" } else { "Main" };
+                // The name ends early there, and its beginning stays.
+                let starts = if agent.is_some() { "Sub" } else { "Main" };
                 assert!(shown.starts_with(starts), "{of}: {shown}");
                 // One line of it.
                 assert!(

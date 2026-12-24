@@ -28,6 +28,8 @@ use std::rc::Rc;
 const LINES: u16 = 8;
 /// How many lines the conversation shows at the least.
 const LEAST: f32 = 4.0;
+/// From what height of the view, in em, the choice of agent may have a row of its own.
+const HIGH: f32 = 24.0;
 
 /// What a conversation, or the text in an item, is called.
 const TALK: Id = Id::Region(Region::Conversation);
@@ -329,11 +331,12 @@ impl<F: Feed> Screen<F> {
         }
         let glyph = glyph_button_size(ui, theme, None);
         let wide = (glyph.0 + gap) * glyphs.len() as f32;
-        // Beside the glyphs, or over them where the choice of agent has less room there than it takes.
+        // Beside the glyphs, or over them where the choice of agent has less room there than it takes. In a low window that
+        // row is the conversation's, and the name of an agent ends the earlier.
         let agent = plain.iter().position(|id| *id == Id::View(InView::Agent));
         if let Some(at) = agent.filter(|_| wide > 0.0) {
             let (needs, high) = self.size(ui, &plain[at], width);
-            if width - wide < needs {
+            if width - wide < needs && inside.height() >= theme.em(HIGH) {
                 let place = Rect::sized(Point::new(0.0, top), needs, high);
                 placed.controls.push((plain.remove(at), place));
                 top = place.bottom + gap;
