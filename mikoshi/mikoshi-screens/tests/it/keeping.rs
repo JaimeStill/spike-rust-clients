@@ -4,7 +4,7 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::organize::failed;
-use crate::support::{in_view, themes};
+use crate::support::{self, in_view, themes};
 use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::{Part, Preview, Text};
 use mikoshi_domain::error::Error;
@@ -27,7 +27,7 @@ use native_core::error::Error as ServiceError;
 use native_own::Window;
 use native_toolkit::contract::{Driver, Mark, Watched};
 use native_toolkit::controls::{Key, Modifiers};
-use native_toolkit::{App, Rect, node_id};
+use native_toolkit::{App, Rect};
 use serde_json::{Value, json};
 
 type Shown = Window<Screen<Service>>;
@@ -228,29 +228,12 @@ fn go(window: &mut Shown, to: &Id) {
     panic!("Tab doesn't come to {to:?}");
 }
 
-/// What a tool is told of something: its words, and what is said about it.
-fn told(window: &Shown, id: &Id) -> Option<(String, Option<String>)> {
-    let node = window.told(|heard| heard.nodes.get(&node_id(id)).cloned())?;
-    let words = node.label.as_ref().or(node.value.as_ref()).cloned();
-    Some((words.unwrap_or_default(), node.description.clone()))
-}
-
-fn words(window: &Shown, region: Region) -> Option<String> {
-    told(window, &Id::Region(region)).map(|it| it.0)
-}
-
 fn painted(window: &Shown, words: &str) -> Option<Rect> {
     let mut marks = window.app().marks().iter();
     marks.find_map(|mark| match mark {
         Mark::Text(text) if text.text.contains(words) => Some(text.rect),
         _ => None,
     })
-}
-
-fn place(window: &Shown, id: &Id) -> Rect {
-    let mut places = window.app().places();
-    let found = places.find(|(own, ..)| *own == id).map(|(_, it, _)| it);
-    found.unwrap_or_else(|| panic!("{id:?} has no place"))
 }
 
 fn service(window: &mut Shown) -> &mut Service {
@@ -271,10 +254,14 @@ const SAVED: fn(u32) -> Id = |seq| Id::Dialog(InDialog::SavedAs(seq));
 fn an_answer_is_saved_by_the_keyboard_under_the_name_that_is_typed_or_the_one_that_shows() {
     let mut window = listing(SIZES[0], TextSize::default());
     assert_eq!(window.app().focus(), Some(&NAME(1)));
-    let (name, about) = told(&window, &NAME(1)).unwrap();
+    let node = support::heard(&window, &NAME(1)).unwrap();
+    let (name, about) = (node.label.unwrap(), node.description);
     assert_eq!(name, "Analysis name for answer 1");
     assert_eq!(about.as_deref(), Some("answer-1.md"));
-    assert_eq!(words(&window, Region::Answer(2)).unwrap(), "Turn 2: No.");
+    assert_eq!(
+        support::words(&window, Region::Answer(2)).unwrap(),
+        "Turn 2: No."
+    );
     window.text("years.md");
     rest(&mut window);
     press(&mut window, Key::Enter);
@@ -284,8 +271,14 @@ fn an_answer_is_saved_by_the_keyboard_under_the_name_that_is_typed_or_the_one_th
     assert_eq!(window.app().focus(), Some(&SAVE(1)));
     press(&mut window, Key::Enter);
     assert_eq!(kept(&mut window).len(), 1);
-    assert_eq!(words(&window, Region::SavedAs(1)).unwrap(), "Saved as");
-    assert_eq!(told(&window, &SAVED(1)).unwrap().0, "years.md");
+    assert_eq!(
+        support::words(&window, Region::SavedAs(1)).unwrap(),
+        "Saved as"
+    );
+    assert_eq!(
+        support::heard(&window, &SAVED(1)).unwrap().label.unwrap(),
+        "years.md"
+    );
     go(&mut window, &SAVE(2));
     press(&mut window, Key::Enter);
     assert_eq!(kept(&mut window)[1..], [(2, "answer-2.md".to_owned())]);
@@ -306,17 +299,20 @@ fn a_doubled_press_saves_an_answer_once() {
     for size in SIZES {
         for text in [TextSize::default(), largest()] {
             let mut window = listing(size, text);
-            let at = place(&window, &SAVE(1));
-            let next = place(&window, &Id::Region(Region::Answer(2)));
+            let at = support::whole(&window, &SAVE(1));
+            let next = support::whole(&window, &Id::Region(Region::Answer(2)));
             for _ in 0..3 {
                 window.click(at.corner().moved(12.0, at.height() / 2.0));
                 rest(&mut window);
             }
             assert_eq!(service(&mut window).analyses.len(), 1, "{size:?} {text:?}");
-            let now = place(&window, &SAVE(1));
+            let now = support::whole(&window, &SAVE(1));
             assert_eq!(now.corner(), at.corner(), "{size:?} {text:?}");
-            assert_eq!(place(&window, &Id::Region(Region::Answer(2))), next);
-            let (_, why) = told(&window, &SAVE(1)).unwrap();
+            assert_eq!(
+                support::whole(&window, &Id::Region(Region::Answer(2))),
+                next
+            );
+            let why = support::heard(&window, &SAVE(1)).unwrap().description;
             assert!(why.unwrap().contains("saved already"));
         }
     }
@@ -341,17 +337,16 @@ fn every_row_fits_its_place() {
             window.app_mut().app.ask(write);
             rest(&mut window);
             press(&mut window, Key::Enter);
-            let body = place(&window, &Id::Region(Region::Body));
-            let button = place(&window, &SAVE(1));
-            let link = place(&window, &SAVED(1));
-            for id in [SAVE(1), SAVED(1)] {
-                let own = window.app().extent(&id).unwrap();
+            let body = support::whole(&window, &Id::Region(Region::Body));
+            let button = support::extent(&window, &SAVE(1));
+            let link = support::extent(&window, &SAVED(1));
+            for own in [button, link] {
                 let is_in = own.left >= body.left && own.right <= body.right;
                 assert!(is_in, "{}", told("across"));
             }
             let is_apart = link.right <= button.left || link.bottom <= button.top;
             assert!(is_apart, "{}", told("apart"));
-            let next = place(&window, &Id::Region(Region::Answer(2)));
+            let next = support::extent(&window, &Id::Region(Region::Answer(2)));
             assert!(
                 next.top >= link.bottom.max(button.bottom),
                 "{}",
@@ -373,24 +368,27 @@ fn what_went_wrong_stands_under_its_answer() {
         rest(&mut window);
         service(&mut window).refuses = Some("the turn has no answer text");
         press(&mut window, Key::Enter);
-        let said = words(&window, Region::Trouble).unwrap();
+        let said = support::words(&window, Region::Trouble).unwrap();
         assert_eq!(said, "Saving answer 2: the turn has no answer text");
         assert_eq!(window.app().app.said(), None, "the alert tells it alone");
         let why = window.app().whole(&Id::Region(Region::Trouble));
         let why = why.unwrap_or_else(|| panic!("{size:?} {text:?}: it is out of view"));
-        assert!(why.top >= place(&window, &SAVE(2)).bottom, "{size:?}");
+        assert!(
+            why.top >= support::whole(&window, &SAVE(2)).bottom,
+            "{size:?}"
+        );
         assert_eq!(window.app().app.state().answer_name(2), "no.md");
 
         service(&mut window).loses = true;
         press(&mut window, Key::Enter);
-        let said = words(&window, Region::Trouble).unwrap();
+        let said = support::words(&window, Region::Trouble).unwrap();
         assert!(said.contains("may have been done"), "{said}");
         // Closed and opened again there is no trouble, and the button still says why it waits.
         window.app_mut().app.ask(Command::Close);
         window.app_mut().app.ask(Command::Begin(Task::Answers));
         rest(&mut window);
-        assert_eq!(words(&window, Region::Trouble), None);
-        let (_, why) = told(&window, &SAVE(2)).unwrap();
+        assert_eq!(support::words(&window, Region::Trouble), None);
+        let why = support::heard(&window, &SAVE(2)).unwrap().description;
         assert!(why.unwrap().contains("Nobody knows yet"));
         assert!(painted(&window, "Nobody knows yet").is_some());
         service(&mut window).loses = false;
@@ -398,7 +396,11 @@ fn what_went_wrong_stands_under_its_answer() {
         window.app_mut().app.ask(Command::Reload);
         window.app_mut().app.ask(Command::Begin(Task::Answers));
         rest(&mut window);
-        assert_eq!(told(&window, &SAVED(2)).unwrap().0, "no.md", "{size:?}");
+        assert_eq!(
+            support::heard(&window, &SAVED(2)).unwrap().label.unwrap(),
+            "no.md",
+            "{size:?}"
+        );
         assert_eq!(service(&mut window).analyses.len(), 1);
     }
 }
@@ -410,7 +412,7 @@ fn an_answer_on_its_way_holds_the_others() {
     service(&mut window).is_silent = true;
     press(&mut window, Key::Enter);
     for id in [NAME(1), SAVE(1), NAME(2), SAVE(2)] {
-        let (_, about) = told(&window, &id).unwrap();
+        let about = support::heard(&window, &id).unwrap().description;
         let busy = Refusal::Busy.to_string();
         assert!(about.unwrap().contains(&busy), "{id:?}");
     }
@@ -421,7 +423,7 @@ fn an_answer_on_its_way_holds_the_others() {
 fn a_session_says_what_becomes_of_it_saved_or_not() {
     let keep = Id::View(InView::Keep);
     let mut window = chatting(SIZES[0], TextSize::default());
-    let about = |window: &Shown| told(window, &keep).unwrap().1.unwrap();
+    let about = |window: &Shown| support::heard(window, &keep).unwrap().description.unwrap();
     let before = "until it is saved, the server deletes it 30 days after its last message or its unsaving, unless the server is set otherwise";
     assert_eq!(about(&window), before);
     go(&mut window, &keep);
@@ -484,7 +486,9 @@ fn rows(window: &Shown) -> Vec<String> {
             Id::Region(Region::OriginRow(..)) | Id::View(InView::Origin(_) | InView::Prompt)
         )
     });
-    own.map(|id| told(window, &id).unwrap().0).collect()
+    let heard = own.map(|id| support::heard(window, &id).unwrap());
+    // A row of words has them as its value.
+    heard.map(|it| it.label.or(it.value).unwrap()).collect()
 }
 
 const PLACE: &str = "extraction, sha256:";
@@ -520,7 +524,7 @@ fn each_kind_of_analysis_says_where_it_came_from() {
         LONG_NAME,
     ];
     assert_eq!(rows(&window), [&expected[..], &[&place(&window)]].concat());
-    assert_eq!(words(&window, Region::Origin).unwrap(), "Origin");
+    assert_eq!(support::words(&window, Region::Origin).unwrap(), "Origin");
     go(&mut window, &Id::View(InView::Prompt));
     press(&mut window, Key::Enter);
     let shown = rows(&window);
@@ -582,7 +586,12 @@ fn each_kind_of_analysis_says_where_it_came_from() {
 fn an_origin_says_what_is_gone_and_one_that_cannot_be_read_says_that() {
     let own = json!({"instruction": "Find it.", "schema": {}});
     let window = analysis(origin(own), true, SIZES[1], TextSize::default());
-    let link = |lead| told(&window, &Id::View(InView::Origin(lead))).unwrap().0;
+    let link = |lead| {
+        support::heard(&window, &Id::View(InView::Origin(lead)))
+            .unwrap()
+            .label
+            .unwrap()
+    };
     assert_eq!(link(Lead::Context), format!("{SHARE} (deleted)"));
     assert_eq!(link(Lead::Cited(0, 0)), format!("{PDF} (deleted)"));
     let window = analysis(json!({"model": 3}), false, SIZES[1], TextSize::default());
@@ -614,8 +623,7 @@ fn every_link_of_an_origin_is_reached_and_in_view() {
             assert_eq!(page.collect::<Vec<_>>(), links);
             for id in links {
                 go(&mut window, &id);
-                let seen = in_view(&window, &id, &Id::Region(Region::Listed));
-                assert_eq!(seen, Ok(()), "{size:?} {text:?}");
+                in_view(&window, &id);
             }
         }
     }

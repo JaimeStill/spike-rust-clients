@@ -10,6 +10,7 @@ use native_toolkit::{App, Backend, Control, Effect, Page, Point, Ui};
 on_each_backend!(
     a_request_is_done_at_once_or_not_at_all,
     a_layer_opens_on_its_first_control_and_gives_the_focus_back_as_it_closes,
+    a_layer_in_the_place_of_another_is_told_of_though_its_first_control_has_the_same_name,
     a_control_that_is_gone_gives_the_focus_to_its_first_fallback_that_is_there,
     a_region_of_a_new_generation_has_new_controls,
     the_focus_lands_anew_on_the_same_name_in_a_new_generation,
@@ -108,8 +109,9 @@ impl App for Focusing {
             page.close();
             page.layer(Id::Layer, self.layer, Some(Id::First));
         }
-        page.on_focus =
-            Some(|id| matches!(id, Id::Row(_) | Id::In(_)).then_some(Command::Landed(*id)));
+        page.on_focus = Some(|id| {
+            matches!(id, Id::Row(_) | Id::In(_) | Id::First).then_some(Command::Landed(*id))
+        });
         page.fallback = Some(|id| match id {
             Id::In(_) => vec![Id::Missing, Id::Other],
             _ => Vec::new(),
@@ -218,6 +220,23 @@ fn a_layer_opens_on_its_first_control_and_gives_the_focus_back_as_it_closes<D: D
         Some(&Id::Other),
         "back to what had it before the first"
     );
+}
+
+/// It is another control, of another layer, and what a program keeps of the first doesn't know of the focus otherwise.
+fn a_layer_in_the_place_of_another_is_told_of_though_its_first_control_has_the_same_name<
+    D: Driver<Focusing>,
+>() {
+    let mut window: D = open();
+    window.app_mut().app.is_open = true;
+    window.frame();
+    for times in 1..4 {
+        assert_eq!(window.app().focus(), Some(&Id::First));
+        assert_eq!(window.app().app.landed, vec![Id::First; times]);
+        window.frame();
+        assert_eq!(window.app().app.landed.len(), times, "once for each");
+        window.app_mut().app.layer += 1;
+        window.frame();
+    }
 }
 
 fn a_control_that_is_gone_gives_the_focus_to_its_first_fallback_that_is_there<

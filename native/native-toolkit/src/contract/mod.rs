@@ -1,12 +1,14 @@
 //! What every component promises, whatever the backend: the rules, written once, for tests to run.
 //!
 //! Each opens a program again and again, uses it as a person would, and panics at the first rule that is broken. A
-//! backend takes part by being a [`Driver`]. The rules are of three kinds, by what can break them:
+//! backend takes part by being a [`Driver`]. The rules are of four kinds, by what can break them:
 //!
 //! - [`keep_page`]: what the page and the toolkit decide, whatever draws it: Tab's order, what a key or a click sends,
 //!   what is covered. A screen keeps these once for each state of it, on one backend.
 //! - [`keep_drawn`]: what comes of it on a backend: what fits, contrast, what shows the focus, what a tool is told, and
 //!   rest. A screen keeps these on each backend.
+//! - [`keep_low`]: what a person finds in a low window with the largest text. A screen keeps it on each backend, and names
+//!   the faults it is known to have.
 //! - [`keep_pace`]: how long its frames take. That measures the machine, so it's a stress test, in release.
 //!
 //! A backend may also break the first kind, by how it hands on a key, a click, or a lost window. That shows on any
@@ -16,15 +18,17 @@
 mod cover;
 mod covered;
 mod form;
+mod low;
 mod screen;
 mod select;
+mod view;
 
 pub use form::{Act, Form, keep_backend};
 pub use screen::{Area, Ink, Letters, Out};
 
 use crate::adapter::{HeardNode, Listener, Update};
 use crate::control::{Entry, option_id};
-use crate::toolkit::{Drawn, Part};
+use crate::places::{Drawn, Part};
 use crate::{
     App, Backend, Budget, Color, Control, Doing, Edited, Effect, Field, FileList, Files, Input,
     Job, Laid, Line, Many, NoFiles, Page, Paint, Path, Picture, Point, ROOT, Rect, Shape, Stop,
@@ -38,6 +42,7 @@ use std::hash::Hash;
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+use view::View;
 
 /// A window of a backend's, which shows a program and takes what a person does on the path the real one does.
 ///
@@ -498,6 +503,43 @@ where
     rest_is_rest::<D, A>(&open);
     a_key_marks_the_focus::<D, A>(&open);
     told
+}
+
+pub use low::{overlaps, shows_whole};
+
+/// Keeps the rules of a window of 390 by 500 with the largest text, or panics: whatever Tab comes to shows whole, but for
+/// what is higher than its view ([`shows_whole`]), and nothing lies over what can be pressed or stands beside it
+/// ([`overlaps`], which says what it can't see). Returns how many stops it looked at.
+///
+/// `known` names the faults that the page is known to have, each as the panic names it, so that a new one fails, and one
+/// that is mended has to be struck from the list.
+///
+/// # Panics
+///
+/// If there is a fault that isn't known, or a known one is gone.
+pub fn keep_low<D, A>(open: impl Fn(Look) -> A, known: &[&str]) -> usize
+where
+    D: Driver<A>,
+    A: App<Id: Debug>,
+{
+    let (looked, faults) = low::faults::<D, A>(&Open {
+        app: &open,
+        width: WIDTHS[1],
+    });
+    let new = faults.iter().filter(|it| !known.contains(&it.0.as_str()));
+    let new: Vec<String> = new
+        .map(|(fault, how)| format!("{fault}\n    {how}"))
+        .collect();
+    let gone: Vec<_> = known
+        .iter()
+        .filter(|it| !faults.contains_key(**it))
+        .collect();
+    assert!(
+        new.is_empty() && gone.is_empty(),
+        "low: in a window of 390 by 500 with the largest text\n  {}\n  known, and mended: {gone:?}",
+        new.join("\n  ")
+    );
+    looked
 }
 
 /// Keeps the pace of the frames in a window this wide, or panics. It measures time, so it's for stress tests, in
@@ -1555,31 +1597,31 @@ impl<A: App> App for Watched<A> {
 
     fn show(&mut self, ui: &mut Ui<'_, A::Id>) {
         let window = ui.window();
-        let mut eyes = Eyes::new(&mut *ui.backend, window);
-        let mut own = Ui::new(&mut *ui.toolkit, ui.input, &mut eyes);
+        let (backend, mut given) = ui.split();
+        let mut eyes = Eyes::new(backend, window);
+        let mut own = Ui::new(given.again(), &mut eyes);
         self.app.show(&mut own);
         // Over all of it, as the toolkit does for a program with no eyes on it.
         own.show_over();
         self.marks = eyes.marks;
         self.window = window;
         self.shape = eyes.shape;
-        let toolkit = &mut *ui.toolkit;
-        self.due = toolkit.edits.len();
         self.took = self.started.elapsed();
-        self.focus = toolkit.focus.id().cloned();
-        self.is_marked = toolkit.is_marked;
-        let active = toolkit.active_option();
-        self.active = active.map(|(id, active)| (id.clone(), active));
-        self.unreached.clone_from(&toolkit.unreached);
-        self.scrolled = toolkit.ends.iter().map(|(list, _)| *list).collect();
-        let place = |it: &Drawn<A::Id>| Seen {
+        let view = View::of(&given);
+        self.due = view.edits;
+        self.focus = view.focus.cloned();
+        self.is_marked = view.is_marked;
+        self.active = view.active.map(|(id, active)| (id.clone(), active));
+        self.unreached = view.unreached.to_vec();
+        self.scrolled = view.scrolled;
+        let place = |it: &&Drawn<A::Id>| Seen {
             id: it.id.clone(),
             rect: it.rect,
             shown: it.shown,
             part: it.part,
             drags: it.drags,
         };
-        self.drawn = toolkit.drawn.iter().map(place).collect();
+        self.drawn = view.drawn.iter().map(place).collect();
     }
 
     fn landed(&mut self, command: A::Command, backend: &mut dyn Backend) {

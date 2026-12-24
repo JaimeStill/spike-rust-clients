@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::support::{Bare, open, overlaps};
+use crate::support::{self, Bare, apart, open};
 use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::items::ItemDetail;
 use mikoshi_domain::time::Zone;
@@ -18,9 +18,9 @@ use mikoshi_state::settings::{Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
 use native_core::page::Page;
 use native_own::Window;
+use native_toolkit::Wheel;
 use native_toolkit::contract::{Driver, Ink};
 use native_toolkit::controls::{Key, Modifiers};
-use native_toolkit::{Rect, Wheel};
 
 type Shown = Window<Screen<Bare>>;
 
@@ -100,12 +100,6 @@ fn opened(path: &str, height: f32, is_read_only: bool) -> Shown {
     window
 }
 
-fn place(window: &Shown, id: &Id) -> Rect {
-    let mut places = window.app().places();
-    let place = places.find(|(own, ..)| *own == id);
-    place.map_or(Rect::default(), |(_, it, _)| it)
-}
-
 /// Each control of the main view has the focus in turn, and each is as high then as it is in a window with room for all:
 /// a control is told of only as much as shows.
 #[test]
@@ -129,7 +123,7 @@ fn each_control_that_the_focus_comes_to_shows_whole() {
                 let Id::View(control) = id.clone() else {
                     continue;
                 };
-                let (shown, all) = (place(&window, &id), place(&whole, &id));
+                let (shown, all) = (support::whole(&window, &id), support::whole(&whole, &id));
                 let is_whole = (shown.height() - all.height()).abs() < 1.0;
                 assert!(
                     is_whole && shown.bottom <= height,
@@ -159,7 +153,7 @@ fn no_part_of_a_view_is_drawn_over_another() {
         for is_read_only in [false, true] {
             for height in [844.0, 620.0, 500.0, 440.0, 320.0] {
                 let window = opened(&path, height, is_read_only);
-                assert_eq!(overlaps(&window), [""; 0], "{path} at {height}");
+                apart(&window, &format!("{path} at {height}"));
             }
         }
     }
@@ -170,7 +164,7 @@ fn a_banner_stays_unless_it_would_take_more_than_half_of_the_room() {
     let banner = Id::Region(Region::ReadOnly);
     for (height, stays) in [(844.0, true), (500.0, false)] {
         let mut window = at(&format!("/contexts/{SHARE}"), height);
-        let before = place(&window, &banner);
+        let before = support::whole(&window, &banner);
         assert!(before.height() > 100.0, "{height}: it says so at first");
         for _ in 0..60 {
             window.tab(false);
@@ -180,8 +174,12 @@ fn a_banner_stays_unless_it_would_take_more_than_half_of_the_room() {
             }
         }
         window.rest();
-        let after = place(&window, &banner);
-        assert_eq!(before == after, stays, "{height}: {before:?} {after:?}");
+        let after = window.app().whole(&banner);
+        assert_eq!(
+            after == Some(before),
+            stays,
+            "{height}: {before:?} {after:?}"
+        );
     }
 }
 
@@ -192,7 +190,7 @@ fn what_is_typed_brings_the_field_into_view_and_the_wheel_alone_does_not() {
     let message = Id::View(InView::Message);
     let path = format!("/contexts/{SHARE}/chat");
     let whole = opened(&path, 3000.0, false);
-    let line = place(&whole, &message).height();
+    let line = support::whole(&whole, &message).height();
     for typed in ["", "x", &format!("{}x", "words\n".repeat(12))] {
         for height in [500.0, 440.0] {
             let mut window = opened(&path, height, false);
@@ -208,7 +206,7 @@ fn what_is_typed_brings_the_field_into_view_and_the_wheel_alone_does_not() {
             window.text("one ");
             window.frame();
             window.rest();
-            let view = place(&window, &Id::Region(Region::View));
+            let view = support::whole(&window, &Id::Region(Region::View));
             window.point(view.center());
             window.frame();
             for points in [2000.0, -2000.0] {
@@ -218,12 +216,12 @@ fn what_is_typed_brings_the_field_into_view_and_the_wheel_alone_does_not() {
                 });
                 window.frame();
                 window.rest();
-                if place(&window, &message).height() < line - 1.0 {
+                if window.app().whole(&message).is_none() {
                     break;
                 }
             }
-            let away = place(&window, &message);
-            assert!(away.height() < line - 1.0, "at {height} it shows: {away:?}");
+            let away = window.app().whole(&message);
+            assert_eq!(away, None, "at {height} it shows");
             if typed.is_empty() {
                 window.press(Key::Left, Modifiers::NONE);
             } else {
@@ -231,7 +229,7 @@ fn what_is_typed_brings_the_field_into_view_and_the_wheel_alone_does_not() {
             }
             window.frame();
             window.rest();
-            let field = place(&window, &message);
+            let field = support::whole(&window, &message);
             assert!(field.height() > line - 1.0, "at {height}: {field:?}");
             assert!(field.bottom <= height, "at {height}: {field:?}");
             // The caret shows in it, whole.
@@ -268,7 +266,7 @@ fn a_citation_that_the_focus_comes_to_shows_with_all_of_its_ring() {
                     continue;
                 }
                 seen += 1;
-                let link = place(&window, window.app().focus().unwrap());
+                let link = support::whole(&window, window.app().focus().unwrap());
                 let screen = window.screen();
                 // The one edge that is around it, and near.
                 let mut rings = screen.iter().filter_map(|out| match out.what {
@@ -307,7 +305,7 @@ fn a_session_opened_from_the_list_arrives_with_its_conversation() {
         window.frame();
         window.rest();
         assert_eq!(window.app().focus(), Some(&Id::View(InView::Top)));
-        let shown = place(&window, &talk);
+        let shown = support::shows(&window, &talk);
         // Of the lowest, the path, the tabs and the tools take all but two lines.
         assert!(shown.height() > 50.0, "at {height}: {shown:?}");
     }
@@ -319,7 +317,7 @@ fn a_session_opened_from_the_list_arrives_with_its_conversation() {
 #[test]
 fn the_focus_shows_after_a_delete_that_the_keyboard_confirms() {
     let top = Id::View(InView::Top);
-    let whole = place(&opened(&format!("/contexts/{SHARE}"), 3000.0, false), &top);
+    let whole = support::whole(&opened(&format!("/contexts/{SHARE}"), 3000.0, false), &top);
     let go = |window: &mut Shown, to: &Id| {
         for _ in 0..80 {
             if window.app().focus() == Some(to) {
@@ -344,7 +342,7 @@ fn the_focus_shows_after_a_delete_that_the_keyboard_confirms() {
             &Id::View(InView::Item(numbered(12).parse().unwrap())),
         );
         assert!(
-            place(&window, &top).height() < 1.0,
+            support::is_away(&window, &top),
             "{height}: the path is away"
         );
         enter(&mut window);
@@ -359,7 +357,7 @@ fn the_focus_shows_after_a_delete_that_the_keyboard_confirms() {
             Location::read(&format!("/contexts/{SHARE}"))
         );
         assert_eq!(window.app().focus(), Some(&top), "{height}");
-        let shown = place(&window, &top);
+        let shown = support::whole(&window, &top);
         assert!(shown.height() > whole.height() - 1.0, "{height}: {shown:?}");
         assert!(shown.bottom <= height, "{height}: {shown:?}");
     }
@@ -383,7 +381,7 @@ fn the_focus_shows_after_a_dialog_whose_opener_is_gone_is_closed_by_a_key() {
     let path = format!("/contexts/{SHARE}");
     let top = Id::View(InView::Top);
     let last = Id::View(InView::Item(numbered(12).parse().unwrap()));
-    let whole = place(&opened(&path, 3000.0, false), &top);
+    let whole = support::whole(&opened(&path, 3000.0, false), &top);
     for height in [500.0, 440.0] {
         for is_deleted in [false, true] {
             let mut window = opened(&path, height, false);
@@ -397,8 +395,8 @@ fn the_focus_shows_after_a_dialog_whose_opener_is_gone_is_closed_by_a_key() {
                 window.rest();
             }
             assert_eq!(window.app().focus(), Some(&last));
-            assert!(place(&window, &top).height() < 1.0, "{height}: it is away");
-            let before = place(&window, &last);
+            assert!(support::is_away(&window, &top), "{height}: it is away");
+            let before = support::whole(&window, &last);
             window.press(Key::Char('s'), Modifiers::NONE);
             window.frame();
             window.rest();
@@ -418,11 +416,11 @@ fn the_focus_shows_after_a_dialog_whose_opener_is_gone_is_closed_by_a_key() {
             assert!(window.app().app.state().dialog().is_none());
             if is_deleted {
                 assert_eq!(window.app().focus(), Some(&top), "{height}");
-                let shown = place(&window, &top);
+                let shown = support::whole(&window, &top);
                 assert!(shown.height() > whole.height() - 1.0, "{height}: {shown:?}");
             } else {
                 assert_eq!(window.app().focus(), Some(&last), "{height}");
-                assert_eq!(place(&window, &last), before, "{height}");
+                assert_eq!(support::whole(&window, &last), before, "{height}");
             }
         }
     }

@@ -1,70 +1,366 @@
-//! The focus, and the list that is open on the select that has it.
-//!
-//! They are one state, as in a browser, where a select's list is open only while the select has the focus. So a list has no
-//! select of its own to name: whatever moves the focus closes it, and none can be opened anywhere else, in whatever order a
-//! frame's events come.
+//! The focus, as the DOM's is on the web: where it is, and where it goes as controls and layers come and go.
 
-use crate::select::Open;
+use crate::{Event, Page};
+use native_controls::{Key, Press};
+use std::hash::Hash;
 
-/// Which control has the focus, and the open list of that where it is a select and one is open.
+/// What a program asks of the toolkit.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Effect<I> {
+    /// Moves the focus to a control, as the DOM's `focus()` does: at once where it can have it, and otherwise
+    /// not at all. Nothing waits.
+    Focus(I),
+    /// Moves the focus back to what had it when a person left a view that now comes back, which stands as they left it:
+    /// as [`Focus`](Self::Focus), but the view doesn't scroll to it, as the DOM's `focus({ preventScroll: true })`.
+    Restore(I),
+    /// Gives the focus back to what had it before it came to a control, by a person or by [`Focus`](Self::Focus), and the
+    /// view doesn't scroll to it either. Where the focus is on another control by now, nothing is to be given back.
+    Return {
+        /// The control that is left.
+        from: I,
+        /// Where it goes if what had it is gone, as from any that is gone. Where this isn't there either, it stays.
+        to: I,
+    },
+}
+
+/// The focus of a window.
+///
+/// It owns which control has the focus, how it came there, and the layers that are open, each with what had the focus as it
+/// opened. It derives from the [`Page`], each time that is [followed](Self::follow), whether the control is there still,
+/// where the focus goes from one that isn't, and which generation of a region the control is of. It keeps what the page
+/// said last of the control that has it, for when that is gone.
+///
+/// Each time it goes to another control is a [`Landing`], and that alone says so: to the program, which hears of each, to
+/// what is typed, which is for the control of one, and to what lasts as long as the focus stays. A control by the same name in
+/// a region of a new generation is another. What lasts as long as the focus stays, as the
+/// [list of a select](crate::select) does, notes the landing that it began in, and is over by itself with that: the focus
+/// tells nobody.
 pub(crate) struct Focus<I> {
     on: Option<I>,
-    list: Option<Open>,
+    landing: Landing,
+    /// The keyed regions around it, as the page said when it was last followed.
+    keys: Vec<(I, u64)>,
+    /// Where it goes from the control that has it, should that go: as the page said in the last frame that had it.
+    fallbacks: Vec<I>,
+    /// Where it stood among the stops, for when it's gone.
+    place: usize,
+    /// The landing that the program last heard of.
+    heard: Landing,
+    /// What it last went to, by a person or the program, and from what.
+    came: Option<(I, Left<I>)>,
+    /// The layers that are open, each with what had the focus as it opened, and where that falls back to.
+    layers: Vec<Layer<I>>,
+    /// Whether the keyboard took it there, so that it's marked.
+    is_marked: bool,
+    /// Whether the last thing a person did was on the keyboard.
+    is_by_keyboard: bool,
+    /// Whether it is to come into view: it has just gone somewhere that may be out of it, or was typed in there.
+    is_due: bool,
+    /// Whether it came to its control in this frame, by something a person did, and whether that was Tab.
+    has_come: bool,
+    is_tabbed: bool,
+}
+
+/// One stay of the focus on a control, from its coming to its going.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Landing(u64);
+
+/// How the focus was as an event came, for telling whether it landed elsewhere by that. Whoever goes through a frame's
+/// events holds it, and no longer than they do.
+pub(crate) struct Before {
+    landing: Landing,
+    is_tab: bool,
+}
+
+/// What had the focus as it went elsewhere, for giving it back.
+struct Left<I> {
+    id: Option<I>,
+    /// The keyed regions around it.
+    keys: Vec<(I, u64)>,
+    /// Where the focus goes from it, should it be gone, and where it stood among the stops.
+    fallbacks: Vec<I>,
+    place: usize,
+}
+
+/// A layer that is open, and what to give the focus back to as it closes.
+struct Layer<I> {
+    id: I,
+    key: u64,
+    opener: Left<I>,
 }
 
 impl<I> Default for Focus<I> {
     fn default() -> Self {
         Self {
             on: None,
-            list: None,
+            landing: Landing::default(),
+            keys: Vec::new(),
+            fallbacks: Vec::new(),
+            place: 0,
+            heard: Landing::default(),
+            came: None,
+            layers: Vec::new(),
+            is_marked: false,
+            is_by_keyboard: false,
+            is_due: false,
+            has_come: false,
+            is_tabbed: false,
         }
     }
 }
 
-impl<I: Clone + PartialEq> Focus<I> {
+impl<I> Focus<I> {
     /// The control that has it.
     pub fn id(&self) -> Option<&I> {
         self.on.as_ref()
     }
 
-    /// The open list, with its select.
-    pub fn list(&self) -> Option<(&I, &Open)> {
-        self.on.as_ref().zip(self.list.as_ref())
+    /// The landing that goes on.
+    pub fn landing(&self) -> Landing {
+        self.landing
     }
 
-    /// The open list of this select.
-    pub fn list_of(&self, id: &I) -> Option<&Open> {
-        self.list().filter(|(own, _)| *own == id).map(|(_, it)| it)
+    /// Whether its control is to be marked as the one with the keyboard.
+    pub fn is_marked(&self) -> bool {
+        self.is_marked
     }
 
-    /// The open list, to change.
-    pub fn list_mut(&mut self) -> Option<&mut Open> {
-        self.list.as_mut()
+    /// Whether its control is to come into view.
+    pub fn is_due(&self) -> bool {
+        self.is_due
     }
 
-    /// Moves it. Returns the select whose list that closed.
-    #[must_use = "what is drawn of the list has to go"]
-    pub fn go(&mut self, to: Option<I>) -> Option<I> {
-        let closed = if self.on == to { None } else { self.close() };
-        self.on = to;
-        closed
+    /// Whether it came in this frame to where it is, and nobody can have seen it there yet.
+    pub fn has_just_come(&self) -> bool {
+        self.is_due && self.has_come
     }
 
-    /// Opens a list on this select. Where that hasn't the focus, nothing opens.
-    pub fn open(&mut self, id: &I, list: Open) {
-        if self.on.as_ref() == Some(id) {
-            self.list = Some(list);
+    /// Whether Tab brought it in this frame.
+    pub fn is_tabbed(&self) -> bool {
+        self.is_tabbed
+    }
+
+    /// Takes in that a frame's events begin.
+    pub fn start_frame(&mut self) {
+        (self.has_come, self.is_tabbed) = (false, false);
+    }
+
+    /// Takes in what a person does, whatever comes of it: whether they are on the keyboard, and get about by it. Gives how it
+    /// was before, for when all that came of it is [over](Self::end_event).
+    pub fn hear(&mut self, event: &Event) -> Before {
+        let before = Before {
+            landing: self.landing,
+            is_tab: matches!(event, Event::Tab { .. }),
+        };
+        self.is_by_keyboard = match event {
+            Event::Key(_) | Event::Tab { .. } | Event::Asked(..) => true,
+            Event::Travel { by_key, .. } => *by_key,
+            Event::Down { .. } => false,
+            _ => self.is_by_keyboard,
+        };
+        if let Event::Key(press) = event {
+            self.is_marked |= shows_focus(press);
+        }
+        before
+    }
+
+    /// Has its control come into view in the next frame that is shown, wherever that was scrolled to.
+    pub fn bring(&mut self) {
+        self.is_due = true;
+    }
+
+    /// Takes in that a frame has shown it.
+    pub fn shown(&mut self) {
+        self.is_due = false;
+    }
+}
+
+impl<I: Clone + PartialEq + Hash> Focus<I> {
+    /// Goes where a person takes it, by the keyboard or not.
+    pub fn go(&mut self, id: I, by_keyboard: bool) {
+        self.leave_for(&id);
+        self.set(Some(id));
+        self.is_marked = by_keyboard;
+        self.is_due = by_keyboard;
+        self.keys.clear();
+    }
+
+    /// Notes that all that came of an event is over, by how it was before that. Says whether it landed elsewhere since.
+    pub fn end_event(&mut self, before: &Before) -> bool {
+        let has_landed = before.landing != self.landing;
+        if has_landed {
+            (self.has_come, self.is_tabbed) = (true, before.is_tab);
+        }
+        has_landed
+    }
+
+    /// Keeps the focus on what can have it, as the page is now: goes where a layer that opens or closes, or the program,
+    /// sends it, and from a control that is gone or covered to its fallback. Says where it is if it has landed there since
+    /// this was last asked, which the program is to hear of.
+    pub fn follow<C: Clone>(&mut self, page: &Page<'_, I, C>, asked: Vec<Effect<I>>) -> Option<&I> {
+        self.follow_layers(page);
+        for effect in asked {
+            self.follow_effect(page, effect);
+        }
+        self.fall_back(page);
+        let has_landed = std::mem::replace(&mut self.heard, self.landing) != self.landing;
+        self.on.as_ref().filter(|_| has_landed)
+    }
+
+    fn follow_effect<C: Clone>(&mut self, page: &Page<'_, I, C>, effect: Effect<I>) {
+        let (id, is_back) = match effect {
+            Effect::Focus(id) => (id, false),
+            Effect::Restore(id) => (id, true),
+            Effect::Return { from, to } => {
+                if self.id() == Some(&from) {
+                    self.go_back(page, &from, to);
+                }
+                return;
+            }
+        };
+        // As the DOM's `focus()`, it does nothing on what has the focus already, nor brings it into view. One
+        // in a region of a new generation is another control by the same name.
+        let has_it = self.id() == Some(&id) && page.has_keys(&self.keys);
+        if !has_it && page.place(&id).is_some() {
+            self.leave_for(&id);
+            // So this is another landing, though the name be the same.
+            self.set(None);
+            self.send(id, is_back);
         }
     }
 
-    /// Closes the list. Returns the select that had it.
-    #[must_use = "what is drawn of the list has to go"]
-    pub fn close(&mut self) -> Option<I> {
-        self.list.take().and_then(|_| self.on.clone())
+    /// Every change of the focus goes this way. Where it is already is no landing.
+    fn set(&mut self, id: Option<I>) {
+        if self.on != id {
+            self.landing.0 += 1;
+        }
+        self.on = id;
     }
 
-    /// Hands the list out to be shown, for [`Self::open`] to take back.
-    pub fn lend(&mut self) -> Option<(I, Open)> {
-        self.on.clone().zip(self.list.take())
+    /// What has the focus now, as it is left.
+    fn left(&self) -> Left<I> {
+        Left {
+            id: self.on.clone(),
+            keys: self.keys.clone(),
+            fallbacks: self.fallbacks.clone(),
+            place: self.place,
+        }
     }
+
+    /// Notes what has the focus as it goes to another control.
+    fn leave_for(&mut self, id: &I) {
+        if self.id() != Some(id) {
+            self.came = Some((id.clone(), self.left()));
+        }
+    }
+
+    /// Gives the focus back to the very control that had it, and leaves everything where it is scrolled: nobody moved it.
+    /// Where that control is gone, [`fall_back`](Self::fall_back) finds where it goes, as from any that is gone.
+    fn give_back<C: Clone>(&mut self, page: &Page<'_, I, C>, left: Left<I>) {
+        let is_there = |id: &I| page.place(id).is_some() && page.has_keys(&left.keys);
+        if let Some(id) = left.id.filter(is_there) {
+            self.send(id, true);
+        } else {
+            self.set(None);
+            self.fallbacks = left.fallbacks;
+            self.place = left.place;
+        }
+    }
+
+    /// Gives the focus back from the control that has it to what had it before, or else has it go `to` another.
+    fn go_back<C: Clone>(&mut self, page: &Page<'_, I, C>, from: &I, to: I) {
+        let came = self.came.take().filter(|(own, _)| own == from);
+        let mut left = came.map_or_else(|| self.left(), |(_, left)| left);
+        // Not to where it is, which it was asked to leave.
+        left.id = left.id.filter(|own| own != from);
+        let has_former = left.id.as_ref().is_some_and(|id| page.place(id).is_some());
+        if has_former || page.place(&to).is_some() {
+            left.fallbacks = vec![to];
+            self.give_back(page, left);
+        }
+    }
+
+    /// Moves the focus where the program or a layer sends it, which may be out of view. One that `is_back` is given back,
+    /// and nobody moved it: it leaves everything where it was scrolled, as a browser does when it closes a dialog.
+    fn send(&mut self, id: I, is_back: bool) {
+        self.set(Some(id));
+        self.is_marked = self.is_by_keyboard;
+        self.is_due = !is_back;
+        self.keys.clear();
+    }
+
+    /// Takes the focus into each layer that has opened, and back out of each that has closed.
+    fn follow_layers<C: Clone>(&mut self, page: &Page<'_, I, C>) {
+        let kept = self.layers.iter().zip(&page.layers);
+        let kept = kept
+            .take_while(|(layer, (id, key, _))| layer.id == *id && layer.key == *key)
+            .count();
+        let mut closed = self.layers.split_off(kept).into_iter();
+        let outermost = closed.next();
+        let mut gives_back = outermost.map(|it| it.opener);
+        for (id, key, first) in &page.layers[kept..] {
+            // A layer that takes another's place gives the focus back where that one would have.
+            let opener = gives_back.take().unwrap_or_else(|| self.left());
+            self.layers.push(Layer {
+                id: id.clone(),
+                key: *key,
+                opener,
+            });
+            if let Some(first) = first.as_ref().and_then(|first| page.resolve(first)) {
+                // What had the focus is another control, even of the same id: it is under the layer, or gone with another.
+                self.set(None);
+                self.send(first, false);
+            }
+        }
+        let is_lost = self.id().is_none_or(|id| page.place(id).is_none());
+        if let Some(left) = gives_back.filter(|_| is_lost) {
+            self.give_back(page, left);
+        }
+    }
+
+    /// Moves the focus from a control that is gone or covered to its fallback, else to the first control of the
+    /// top layer, else to the one that now stands where it did; and notes where it would fall back to from here.
+    fn fall_back<C: Clone>(&mut self, page: &Page<'_, I, C>) {
+        let is_kept = |id: &I| page.place(id).is_some() && page.has_keys(&self.keys);
+        if !self.id().is_some_and(is_kept) {
+            let fallbacks = self.fallbacks.iter().find_map(|id| page.resolve(id));
+            let first = || {
+                let top = self.layers.last()?;
+                let (.., first) = page
+                    .layers
+                    .iter()
+                    .find(|(id, key, _)| *id == top.id && *key == top.key)?;
+                page.resolve(first.as_ref()?)
+            };
+            let nearest = || page.stop(self.place.min(page.stops().saturating_sub(1)));
+            let found = fallbacks.or_else(first).or_else(nearest);
+            if found.is_some() {
+                // Only a key goes looking for where the focus went: a tap that took its control away leaves the view.
+                self.is_due = self.is_by_keyboard;
+                self.is_marked = self.is_by_keyboard;
+            }
+            // Another control, even of the same id: its region is of a new generation then.
+            self.set(None);
+            self.set(found);
+        }
+        let Some(focus) = &self.on else {
+            return;
+        };
+        if let Some(place) = page.place(focus) {
+            self.place = place;
+        }
+        self.fallbacks = page
+            .fallback
+            .map(|fallback| fallback(focus))
+            .unwrap_or_default();
+        self.keys = page.keys_of(focus);
+    }
+}
+
+/// Whether a person who presses this uses the keyboard to get about, and has to see where the focus is. Escape and
+/// what types a letter or is held with another key are for wherever it is.
+fn shows_focus(press: &Press) -> bool {
+    let modifiers = press.modifiers;
+    let is_held = modifiers.control || modifiers.alt || modifiers.meta;
+    !is_held && !matches!(press.key, Key::Char(_) | Key::Escape)
 }

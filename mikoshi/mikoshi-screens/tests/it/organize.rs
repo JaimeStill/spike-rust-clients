@@ -3,7 +3,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::support::{Announced, in_view, themes};
+use crate::support::{self, Announced, in_view, themes};
 use mikoshi_domain::contexts::{Context, Path};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::events;
@@ -26,12 +26,11 @@ use native_components::tokens::Scheme;
 use native_core::error::Error as ServiceError;
 use native_core::page::Page;
 use native_own::Window;
-use native_toolkit::adapter::HeardNode;
 use native_toolkit::contract::{Driver, Mark, Watched};
 use native_toolkit::controls::aria::{Action, Role};
 use native_toolkit::controls::{Key, Modifiers};
 use native_toolkit::node_id;
-use native_toolkit::{Point, Rect, Wheel};
+use native_toolkit::{Point, Wheel};
 use serde::de::DeserializeOwned;
 
 pub fn numbered(number: usize) -> String {
@@ -300,27 +299,9 @@ fn state(window: &Shown) -> &State {
     window.app().app.state()
 }
 
-fn told(window: &Shown, id: &Id) -> HeardNode {
-    let node = window.told(|heard| heard.nodes.get(&node_id(id)).cloned());
-    node.unwrap_or_else(|| panic!("{id:?} isn't told"))
-}
-
-/// What a tool reads of a region's words.
-fn words(window: &Shown, region: Region) -> String {
-    let node = told(window, &Id::Region(region));
-    let words = node.value.as_ref().or(node.label.as_ref());
-    words.cloned().unwrap_or_default()
-}
-
 fn says(window: &Shown, words: &str) -> bool {
     let mut marks = window.app().marks().iter();
     marks.any(|mark| matches!(mark, Mark::Text(text) if text.text.contains(words)))
-}
-
-fn place(window: &Shown, id: &Id) -> Rect {
-    let mut places = window.app().places();
-    let place = places.find(|(own, ..)| *own == id);
-    place.map_or(Rect::default(), |(_, it, _)| it)
 }
 
 fn dialog(at: InDialog) -> Id {
@@ -355,21 +336,24 @@ fn parent(window: &mut Shown, number: usize) -> Option<String> {
 fn a_context_is_deleted_after_it_is_named_with_what_goes_with_it() {
     let mut window = at(PSYOPS);
     begin(&mut window, Task::DeleteContext);
-    assert_eq!(words(&window, Region::Subject), "Delete share/psyops?");
+    assert_eq!(
+        support::words(&window, Region::Subject).unwrap(),
+        "Delete share/psyops?"
+    );
     go(&mut window, &CONFIRM);
     press(&mut window, Key::Enter);
     assert!(parent(&mut window, PSYOPS).is_some(), "it asks once more");
     // A key that is on its way confirms nothing, and a tool hears what is asked now.
     let top = dialog(InDialog::Top);
     assert_eq!(window.app().focus(), Some(&top));
-    let about = told(&window, &top).description.clone();
+    let about = support::heard(&window, &top).unwrap().description.clone();
     assert!(about.is_some_and(|it| it.contains("1 descendant")));
     assert_eq!(
-        words(&window, Region::Costs),
+        support::words(&window, Region::Costs).unwrap(),
         "It has 1 descendant, which the delete removes too."
     );
     assert_eq!(
-        told(&window, &CONFIRM).label.as_deref(),
+        support::heard(&window, &CONFIRM).unwrap().label.as_deref(),
         Some("Delete it and its 1 descendant")
     );
     assert!(has_glyph(&window, &CONFIRM), "a mark, not its colour alone");
@@ -383,13 +367,13 @@ fn a_context_is_deleted_after_it_is_named_with_what_goes_with_it() {
         focus.is_some_and(|it| window.app().whole(&it).is_some()),
         "the focus is in view"
     );
-    assert!(place(&window, &pane_row(PSYOPS)).height() < 1.0);
+    assert!(support::is_gone(&window, &pane_row(PSYOPS)));
     assert!(window.app().whole(&pane_row(SHARE)).is_some());
 }
 
 /// Whether something is drawn in a control beside words: a glyph is an outline, and a plain button has none.
 fn has_glyph(window: &Shown, id: &Id) -> bool {
-    let own = place(window, id);
+    let own = support::whole(window, id);
     let mut marks = window.app().marks().iter();
     marks.any(|mark| match mark {
         Mark::Path(path, ..) => path.bounds().is_some_and(|it| own.contains(it.center())),
@@ -404,8 +388,11 @@ fn an_item_is_deleted_after_each_context_that_loses_it_is_named() {
     let mut window = opened(&path, (390.0, 720.0), TextSize::default());
     go(&mut window, &Id::View(InView::Delete));
     press(&mut window, Key::Enter);
-    assert_eq!(words(&window, Region::Subject), "Delete tape.pdf?");
-    let costs = words(&window, Region::Costs);
+    assert_eq!(
+        support::words(&window, Region::Subject).unwrap(),
+        "Delete tape.pdf?"
+    );
+    let costs = support::words(&window, Region::Costs).unwrap();
     let lines: Vec<&str> = costs.lines().collect();
     assert_eq!(
         lines,
@@ -431,7 +418,7 @@ fn a_delete_that_the_service_counts_otherwise_asks_again() {
     begin(&mut window, Task::DeleteContext);
     go(&mut window, &CONFIRM);
     press(&mut window, Key::Enter);
-    let costs = words(&window, Region::Costs);
+    let costs = support::words(&window, Region::Costs).unwrap();
     assert!(costs.contains("3 descendants"), "{costs}");
     let made = window
         .app_mut()
@@ -443,7 +430,7 @@ fn a_delete_that_the_service_counts_otherwise_asks_again() {
     go(&mut window, &CONFIRM);
     press(&mut window, Key::Enter);
     assert!(parent(&mut window, SHARE).is_some(), "nothing is deleted");
-    let costs = words(&window, Region::Costs);
+    let costs = support::words(&window, Region::Costs).unwrap();
     assert!(costs.contains("4 descendants"), "{costs}");
     go(&mut window, &CONFIRM);
     press(&mut window, Key::Enter);
@@ -466,12 +453,20 @@ fn a_context_is_moved_to_one_chosen_by_keys_in_a_tree_of_the_dialog() {
         }
         begin(&mut window, Task::MoveContext);
         assert_eq!(
-            words(&window, Region::Subject),
+            support::words(&window, Region::Subject).unwrap(),
             "Move share/psyops/tapes under the context chosen below."
         );
-        assert_eq!(words(&window, Region::Chosen), "New parent: none chosen");
-        assert_eq!(told(&window, &Id::Region(Region::Targets)).role, Role::Tree);
-        assert!(told(&window, &CONFIRM).disabled);
+        assert_eq!(
+            support::words(&window, Region::Chosen).unwrap(),
+            "New parent: none chosen"
+        );
+        assert_eq!(
+            support::heard(&window, &Id::Region(Region::Targets))
+                .unwrap()
+                .role,
+            Role::Tree
+        );
+        assert!(support::heard(&window, &CONFIRM).unwrap().disabled);
         let root = dialog(InDialog::Row(RowKey::Context(ContextId::ROOT)));
         assert_eq!(window.app().focus(), Some(&root), "it opens on the tree");
         press(&mut window, Key::Down);
@@ -480,8 +475,14 @@ fn a_context_is_moved_to_one_chosen_by_keys_in_a_tree_of_the_dialog() {
         assert_eq!(window.app().focus(), Some(&row(TOUR)));
         assert!(window.app().whole(&row(TOUR)).is_some(), "it is in view");
         press(&mut window, Key::Enter);
-        assert_eq!(words(&window, Region::Chosen), "New parent: tour");
-        assert_eq!(told(&window, &row(TOUR)).selected, Some(true));
+        assert_eq!(
+            support::words(&window, Region::Chosen).unwrap(),
+            "New parent: tour"
+        );
+        assert_eq!(
+            support::heard(&window, &row(TOUR)).unwrap().selected,
+            Some(true)
+        );
         go(&mut window, &CONFIRM);
         press(&mut window, Key::Enter);
         assert!(state(&window).dialog().is_none());
@@ -501,21 +502,30 @@ fn a_context_is_chosen_by_a_click_and_another_after_a_refusal() {
     begin(&mut window, Task::MoveContext);
     window.ask(Action::Expand, node_id(&row(SHARE)));
     rest(&mut window);
-    window.click(place(&window, &row(RECORDS)).center());
+    window.click(support::whole(&window, &row(RECORDS)).center());
     rest(&mut window);
-    assert_eq!(words(&window, Region::Chosen), "New parent: share/records");
+    assert_eq!(
+        support::words(&window, Region::Chosen).unwrap(),
+        "New parent: share/records"
+    );
     // The service refuses it, and the dialog says why and stays, for another to be chosen.
     go(&mut window, &CONFIRM);
     press(&mut window, Key::Enter);
-    let why = words(&window, Region::Trouble);
+    let why = support::words(&window, Region::Trouble).unwrap();
     assert!(why.contains("a query context is a leaf"), "{why}");
-    window.click(place(&window, &row(PSYOPS)).center());
+    window.click(support::whole(&window, &row(PSYOPS)).center());
     rest(&mut window);
-    assert_eq!(words(&window, Region::Chosen), "New parent: share/psyops");
+    assert_eq!(
+        support::words(&window, Region::Chosen).unwrap(),
+        "New parent: share/psyops"
+    );
     // Another dialog starts afresh.
     press(&mut window, Key::Escape);
     begin(&mut window, Task::MoveContext);
-    assert_eq!(words(&window, Region::Chosen), "New parent: none chosen");
+    assert_eq!(
+        support::words(&window, Region::Chosen).unwrap(),
+        "New parent: none chosen"
+    );
 }
 
 /// In a low window with large text, the row that has the focus shows, both as the dialog opens and as the arrows move it;
@@ -531,15 +541,15 @@ fn a_low_dialog_shows_the_row_with_the_focus_and_its_tree_scrolls_alone() {
         assert_eq!(window.app_mut().app.feed_mut().run(begin), Ok(()));
         rest(window);
         assert_eq!(window.app().focus(), Some(&root));
-        assert!(shows(window, &root), "{:?}", place(window, &root));
+        assert!(shows(window, &root), "{:?}", support::whole(window, &root));
         window.ask(Action::Expand, node_id(&row(SHARE)));
         rest(window);
-        place(window, &root)
+        support::whole(window, &root)
     };
     let top = open(&mut window);
     // Over the tree, which moves alone, and over the dialog's bare edge beside it, which moves the dialog. That
     // opens as far down as it goes, to show the tree, so it moves up.
-    let body = place(&window, &Id::Region(Region::Body));
+    let body = support::whole(&window, &Id::Region(Region::Body));
     let edge = Point::new(body.left + 2.0, body.center().y);
     let mut before = top;
     for (at, points) in [(top.center(), -10.0), (edge, 10.0)] {
@@ -547,7 +557,7 @@ fn a_low_dialog_shows_the_row_with_the_focus_and_its_tree_scrolls_alone() {
         window.frame();
         window.wheel(Wheel { lines: 0.0, points });
         rest(&mut window);
-        let now = place(&window, &root);
+        let now = support::extent(&window, &root);
         let by = now.bottom - before.bottom;
         assert!((by - points).abs() < 1.0, "{at:?}: it moved by {by}");
         before = now;
@@ -555,7 +565,11 @@ fn a_low_dialog_shows_the_row_with_the_focus_and_its_tree_scrolls_alone() {
     for to in [SHARE, PSYOPS, RECORDS] {
         press(&mut window, Key::Down);
         assert_eq!(window.app().focus(), Some(&row(to)));
-        assert!(shows(&window, &row(to)), "{:?}", place(&window, &row(to)));
+        assert!(
+            shows(&window, &row(to)),
+            "{:?}",
+            support::whole(&window, &row(to))
+        );
     }
     // Closed and opened between two frames, it isn't the same dialog either.
     let close = Command::Close;
@@ -571,7 +585,7 @@ fn a_field_that_can_be_typed_in_is_told_as_enabled_whatever_else_is_wrong() {
     let begin = Command::Begin(Task::CreateContext);
     assert_eq!(window.app_mut().app.feed_mut().run(begin), Ok(()));
     rest(&mut window);
-    let name = told(&window, &NAME);
+    let name = support::heard(&window, &NAME).unwrap();
     assert_eq!((name.disabled, name.description.clone()), (false, None));
     go(&mut window, &dialog(InDialog::Kind));
     press(&mut window, Key::Right);
@@ -582,7 +596,8 @@ fn a_field_that_can_be_typed_in_is_told_as_enabled_whatever_else_is_wrong() {
     go(&mut window, &of(InFilter::Value(1)));
     window.text("record");
     rest(&mut window);
-    let [first, second] = [0, 1].map(|it| told(&window, &of(InFilter::Value(it))));
+    let [first, second] =
+        [0, 1].map(|it| support::heard(&window, &of(InFilter::Value(it))).unwrap());
     let faults = [&first, &second].map(|it| (it.disabled, it.invalid));
     assert_eq!(faults, [(false, true), (false, false)]);
     assert!(
@@ -593,7 +608,7 @@ fn a_field_that_can_be_typed_in_is_told_as_enabled_whatever_else_is_wrong() {
     );
     let of_the_first = second.description.as_deref().map(|it| it.contains("needs"));
     assert_ne!(of_the_first, Some(true), "{:?}", second.description);
-    let confirm = told(&window, &CONFIRM);
+    let confirm = support::heard(&window, &CONFIRM).unwrap();
     assert!(confirm.disabled && confirm.description.is_some());
 }
 
@@ -612,7 +627,10 @@ fn a_refused_condition_is_marked_until_it_is_changed() {
         assert_eq!(window.app_mut().app.feed_mut().run(begin), Ok(()));
         rest(&mut window);
         assert_eq!(window.app().focus(), Some(&NAME));
-        assert_eq!(words(&window, Region::Subject), "Under share");
+        assert_eq!(
+            support::words(&window, Region::Subject).unwrap(),
+            "Under share"
+        );
         window.text("receipts");
         rest(&mut window);
         go(&mut window, &dialog(InDialog::Kind));
@@ -631,7 +649,7 @@ fn a_refused_condition_is_marked_until_it_is_changed() {
         go(&mut window, &CONFIRM);
         press(&mut window, Key::Enter);
         let marked = |window: &Shown, index: usize| {
-            let value = told(window, &of(InFilter::Value(index)));
+            let value = support::heard(window, &of(InFilter::Value(index))).unwrap();
             let is_told = value
                 .description
                 .as_deref()
@@ -643,7 +661,7 @@ fn a_refused_condition_is_marked_until_it_is_changed() {
         let mut marks = window.app().marks().iter();
         let is_drawn = |mark: &Mark| matches!(mark, Mark::Text(text) if text.text == "Refused");
         assert!(marks.any(is_drawn), "it is said on its row");
-        let why = words(&window, Region::Trouble);
+        let why = support::words(&window, Region::Trouble).unwrap();
         assert!(why.contains("condition 2"), "{why}");
         assert_eq!(
             state(&window).dialog().and_then(|it| it.text(Field::Name)),
@@ -673,7 +691,10 @@ fn kind(window: &Shown) -> Option<Kind> {
 fn a_name_that_is_taken_keeps_the_dialog_and_a_free_one_is_taken_at_once() {
     let mut window = at(SHARE);
     begin(&mut window, Task::RenameContext);
-    assert_eq!(words(&window, Region::Subject), "Rename share");
+    assert_eq!(
+        support::words(&window, Region::Subject).unwrap(),
+        "Rename share"
+    );
     let write = |window: &mut Shown, name: &str| {
         window.select_all();
         rest(window);
@@ -683,7 +704,7 @@ fn a_name_that_is_taken_keeps_the_dialog_and_a_free_one_is_taken_at_once() {
     };
     write(&mut window, "tour");
     assert!(state(&window).dialog().is_some(), "it stays");
-    let trouble = told(&window, &Id::Region(Region::Trouble));
+    let trouble = support::heard(&window, &Id::Region(Region::Trouble)).unwrap();
     assert_eq!(trouble.role, Role::Alert);
     assert_eq!(window.app().focus(), Some(&NAME));
     assert_eq!(
@@ -693,7 +714,10 @@ fn a_name_that_is_taken_keeps_the_dialog_and_a_free_one_is_taken_at_once() {
     write(&mut window, "shared");
     assert!(state(&window).dialog().is_none());
     assert_eq!(
-        told(&window, &pane_row(SHARE)).label.as_deref(),
+        support::heard(&window, &pane_row(SHARE))
+            .unwrap()
+            .label
+            .as_deref(),
         Some("shared, explicit")
     );
     let opener = Id::Pane(InPane::Begin(Task::RenameContext));
@@ -794,7 +818,7 @@ fn what_is_typed_while_a_change_is_sent_is_refused_once_and_never_shows() {
             window.text(&letter.to_string());
             for _ in 0..3 {
                 window.frame();
-                let value = told(&window, &NAME).value.clone();
+                let value = support::heard(&window, &NAME).unwrap().value.clone();
                 assert_eq!(value.as_deref(), Some(name), "{begun:?}: {letter:?}");
                 heard.hear(&window);
             }
@@ -822,7 +846,7 @@ fn a_delete_that_waits_for_its_answer_is_not_pressed_again() {
         .iter()
         .filter(|it| matches!(it.request, Request::Change(..)));
     assert_eq!(sent.count(), 1);
-    assert!(told(&window, &CONFIRM).disabled);
+    assert!(support::heard(&window, &CONFIRM).unwrap().disabled);
     assert!(parent(&mut window, TOUR).is_some());
 }
 
@@ -867,7 +891,7 @@ fn a_field_says_what_is_wrong_with_it_once_a_person_has_been_there() {
         let value = dialog(InDialog::Filter(InFilter::Value(0)));
         // A tool is told from the start why it can't be sent yet, but not that the field is wrong.
         let about = |window: &Shown, id: &Id| {
-            let node = told(window, id);
+            let node = support::heard(window, id).unwrap();
             let why = node.description.clone().filter(|_| node.invalid);
             assert_eq!(node.invalid, why.is_some(), "why is told with it");
             why
@@ -878,7 +902,7 @@ fn a_field_says_what_is_wrong_with_it_once_a_person_has_been_there() {
         go(&mut window, &dialog(InDialog::Kind));
         let missing = "a context needs a name";
         assert_eq!(about(&window, &NAME).as_deref(), Some(missing));
-        assert!(told(&window, &CONFIRM).disabled);
+        assert!(support::heard(&window, &CONFIRM).unwrap().disabled);
         press(&mut window, Key::Right);
         assert_eq!(kind(&window), Some(Kind::Query));
         assert_eq!(about(&window, &value), None, "nobody was there");
@@ -906,7 +930,7 @@ fn a_field_says_what_is_wrong_with_it_once_a_person_has_been_there() {
         window.text("receipts");
         rest(&mut window);
         assert_eq!(about(&window, &NAME), None);
-        assert!(!told(&window, &CONFIRM).disabled);
+        assert!(!support::heard(&window, &CONFIRM).unwrap().disabled);
         // Where it alone is wrong, it is told once.
         go(&mut window, &dialog(InDialog::Filter(InFilter::Add)));
         press(&mut window, Key::Enter);
@@ -931,10 +955,10 @@ fn what_a_field_says_as_it_is_left_moves_nothing_that_is_pressed() {
         let filter = state(window).dialog().and_then(|it| it.filter());
         filter.map_or(0, |it| it.drafts().len())
     };
-    window.click(place(&window, &of(InFilter::Value(0))).center());
+    window.click(support::whole(&window, &of(InFilter::Value(0))).center());
     rest(&mut window);
     let why = "route needs a value";
-    let add = place(&window, &of(InFilter::Add));
+    let add = support::whole(&window, &of(InFilter::Add));
     let on = Point::new(add.center().x, add.top + 2.0);
     window.point(on);
     window.button(on, false, true);
@@ -986,15 +1010,15 @@ fn what_is_chosen_stays_beside_the_button_that_moves_there() {
             window.app_mut().app.ask(Command::ChooseParent(id(TOUR)));
             rest(&mut window);
             assert_eq!(
-                words(&window, Region::Chosen),
+                support::words(&window, Region::Chosen).unwrap(),
                 format!("New parent: {name}")
             );
             for _ in 0..3 {
                 let (view, button) = (
-                    place(&window, &Id::Region(Region::Body)),
-                    place(&window, &CONFIRM),
+                    support::whole(&window, &Id::Region(Region::Body)),
+                    support::whole(&window, &CONFIRM),
                 );
-                let chosen = place(&window, &Id::Region(Region::Chosen));
+                let chosen = support::whole(&window, &Id::Region(Region::Chosen));
                 let line = button.height();
                 assert!(
                     window.app().whole(&Id::Region(Region::Chosen)).is_some()
@@ -1019,11 +1043,7 @@ fn what_is_chosen_stays_beside_the_button_that_moves_there() {
                     is_row && it.cut(&view).height() > 8.0
                 });
                 assert!(shown.count() >= 2, "{case}: the tree has room");
-                assert_eq!(
-                    in_view(&window, &row, &Id::Region(Region::Body)),
-                    Ok(()),
-                    "{case}"
-                );
+                in_view(&window, &row);
                 press(&mut window, Key::Down);
             }
         }
@@ -1047,8 +1067,13 @@ fn another(window: &mut Shown, what: impl FnOnce(&mut Contexts)) {
 #[test]
 fn a_dialog_tells_what_another_client_did_and_can_only_be_closed_once_that_is_gone() {
     let alert = |window: &Shown| {
-        let said = words(window, Region::Trouble);
-        assert_eq!(told(window, &Id::Region(Region::Trouble)).role, Role::Alert);
+        let said = support::words(window, Region::Trouble).unwrap();
+        assert_eq!(
+            support::heard(window, &Id::Region(Region::Trouble))
+                .unwrap()
+                .role,
+            Role::Alert
+        );
         assert!(says(window, &said), "it is drawn: {said}");
         said
     };
@@ -1063,7 +1088,11 @@ fn a_dialog_tells_what_another_client_did_and_can_only_be_closed_once_that_is_go
             });
             let said = alert(&window);
             assert!(said.contains("tapes until just now"), "{said}");
-            assert!(words(&window, Region::Subject).contains("reels"));
+            assert!(
+                support::words(&window, Region::Subject)
+                    .unwrap()
+                    .contains("reels")
+            );
         }
         another(&mut window, |held| {
             held.delete(&numbered(TAPES), 0).unwrap();
@@ -1125,14 +1154,22 @@ fn what_was_written_for_a_context_that_is_gone_stays_in_its_dialog_to_copy() {
             assert!(state(&window).dialog_is_over(), "{case}");
             let gone = "share/psyops/tapes is gone: it was deleted.";
             let said = format!("{gone} What you wrote stays, to copy.");
-            assert_eq!(words(&window, Region::Trouble), said, "{case}");
+            assert_eq!(
+                support::words(&window, Region::Trouble).unwrap(),
+                said,
+                "{case}"
+            );
             assert!(says(&window, &said), "{case}: it is drawn");
             assert_eq!(window.app().focus(), Some(&NAME), "{case}");
             for (field, text) in &kept {
                 go(&mut window, field);
                 window.text("more");
                 rest(&mut window);
-                assert_eq!(told(&window, field).value.as_deref(), Some(*text), "{case}");
+                assert_eq!(
+                    support::heard(&window, field).unwrap().value.as_deref(),
+                    Some(*text),
+                    "{case}"
+                );
                 assert!(window.app().whole(field).is_some(), "{case}: it is in view");
                 window.select_all();
                 assert_eq!(window.copy().as_deref(), Some(*text), "{case}");
@@ -1159,7 +1196,10 @@ fn a_move_into_a_context_that_is_gone_says_which_one_once_and_chooses_it_no_more
     let choose = Command::ChooseParent(id(TOUR));
     assert_eq!(window.app_mut().app.feed_mut().run(choose), Ok(()));
     rest(&mut window);
-    assert_eq!(words(&window, Region::Chosen), "New parent: tour");
+    assert_eq!(
+        support::words(&window, Region::Chosen).unwrap(),
+        "New parent: tour"
+    );
     let held = &window.app_mut().app.feed_mut().held;
     held.delete(&numbered(TOUR), 0).unwrap();
     go(&mut window, &CONFIRM);
@@ -1173,9 +1213,12 @@ fn a_move_into_a_context_that_is_gone_says_which_one_once_and_chooses_it_no_more
     }
     let gone = "tour is gone: it was deleted.";
     assert_eq!(heard.said, [gone]);
-    assert_eq!(words(&window, Region::Trouble), gone);
-    assert_eq!(words(&window, Region::Chosen), "New parent: none chosen");
-    assert!(told(&window, &CONFIRM).disabled);
+    assert_eq!(support::words(&window, Region::Trouble).unwrap(), gone);
+    assert_eq!(
+        support::words(&window, Region::Chosen).unwrap(),
+        "New parent: none chosen"
+    );
+    assert!(support::heard(&window, &CONFIRM).unwrap().disabled);
     let choose = Command::ChooseParent(id(SHARE));
     assert_eq!(window.app_mut().app.feed_mut().run(choose), Ok(()));
     rest(&mut window);

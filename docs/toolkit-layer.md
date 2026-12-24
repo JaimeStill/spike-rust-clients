@@ -161,9 +161,10 @@ of 5,000 rows down. That is a wider interface for about 150 lines moved, and tho
 A program declares a `Kind::Select` with its options, and hears only the command of the one that a person chose. The
 toolkit has the rest, by ARIA's select-only combobox:
 
-- **The open list is a part of the focus** (`focus.rs`). It names no select: it is that of the control with the focus. So
-  whatever moves the focus closes it, to a control of the same name in a new generation too, and none opens on a control
-  without the focus, however the events of a frame are ordered.
+- **The open list is open for one landing of the focus** (`select.rs`). It names no select: it is that of the control with
+  the focus, and it notes the landing that it began in. So whatever moves the focus closes it, to a control of the same
+  name in a new generation too, and none opens on a control without the focus, however the events of a frame are ordered.
+  The focus knows nothing of selects.
 - **An option is known by its name.** A press, the pointer and a tool mean the option that was shown to them; where it has
   moved it is found, and where it has gone nothing is chosen. Where the active one goes, none is active until the next
   frame shows which is.
