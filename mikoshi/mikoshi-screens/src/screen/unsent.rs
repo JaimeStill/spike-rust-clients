@@ -28,7 +28,10 @@ const BEGINS: (usize, usize) = (4, 300);
 /// How many lines of them show at the least.
 const LEAST: f32 = 4.0;
 /// What is said of one that was discarded, in place of why it wasn't sent.
-const DISCARDED: &str = "Discarded";
+const DISCARDED: &str = "Discarded. It goes for good once you send a message or leave the session.";
+/// The same in the list of sessions.
+const DISCARDED_IN_LIST: &str =
+    "Discarded. It goes for good once you send a message or leave this list.";
 
 /// What a tool is told they are, by which there are.
 const UNSENT: &str = "Not sent";
@@ -97,6 +100,14 @@ impl<F: Feed> Screen<F> {
         })
     }
 
+    fn discarded(&self) -> &'static str {
+        if self.has_conversation() {
+            DISCARDED
+        } else {
+            DISCARDED_IN_LIST
+        }
+    }
+
     /// Why one wasn't sent.
     fn unsent_why(&self, id: UnsentId) -> String {
         let Some(unsent) = self.unsent(id) else {
@@ -114,7 +125,7 @@ impl<F: Feed> Screen<F> {
         let text = self.unsent_text(id).unwrap_or_default();
         let is_discarded = self.unsent(id).is_some_and(Unsent::is_discarded);
         let why = if is_discarded {
-            DISCARDED.to_owned()
+            self.discarded().to_owned()
         } else {
             self.unsent_why(id)
         };
@@ -126,7 +137,7 @@ impl<F: Feed> Screen<F> {
         let state = self.feed.state();
         let to = |agent: Option<SubagentId>| {
             let name = agent.and_then(|agent| state.agent_named(agent));
-            name.map_or(String::new(), |name| format!(" \u{b7} To {name}"))
+            name.map_or(String::new(), |name| format!(" \u{b7} To sub-agent {name}"))
         };
         let how = |interrupts| {
             if interrupts {
@@ -272,7 +283,7 @@ impl<F: Feed> Screen<F> {
                     ui.backend.lay(job)
                 };
                 let words = lay(said, style);
-                let height = words.height.ceil();
+                let mut height = words.height.ceil();
                 // How one waits stands beside its words, where these are one line that leaves the room.
                 let last = placed.said.last().map(|(at, last)| (*at, last.clone()));
                 if let (true, Some((at, last))) = (is_why && beside.how != How::Trouble, last)
@@ -285,7 +296,9 @@ impl<F: Feed> Screen<F> {
                     continue;
                 }
                 let words = if is_why && is_discarded {
-                    lay(DISCARDED, theme.small(theme.muted))
+                    let words = lay(self.discarded(), theme.small(theme.muted));
+                    height = height.max(words.height.ceil());
+                    words
                 } else {
                     words
                 };
