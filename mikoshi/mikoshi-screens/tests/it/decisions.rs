@@ -401,10 +401,13 @@ fn a_press_on_a_choice_chooses_on_no_call_that_took_the_place_of_its_own() {
     keeps(&other);
     let feed = window.app_mut().app.feed_mut();
     feed.state.run(Command::Reload).unwrap();
-    window.button(approve, false, false);
     window.frame();
+    window.frame();
+    // The other shows under the button that is still down.
     let own = shown(&window, &verdict(33));
     assert!(own.contains(approve), "{own:?} is where the press began");
+    window.button(approve, false, false);
+    window.frame();
     let now = |window: &Shown| [31, 32, 33].map(|it| chosen(window, it));
     assert_eq!(now(&window), [None; 3]);
     // One that begins on it does.
