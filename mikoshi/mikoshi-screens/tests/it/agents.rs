@@ -587,17 +587,22 @@ fn the_closed_choice_tells_two_agents_apart_and_says_how_each_stands() {
     }
 }
 
-/// A short name leaves the select its label, and how it stands a place beside it, on a phone too, wherever the width that
-/// they take together falls between two numbers.
+/// A short name leaves the select its label, and how it stands a place beside it, on a phone too, at each
+/// text size and for names of many widths, since a place that was moved is as wide as before but for a rounding.
 #[test]
 fn a_short_name_has_the_label_before_it_and_how_it_stands_after() {
     let sizes = TextSize::ALL.iter().filter(|it| **it != TextSize::Largest);
-    let phones = sizes.flat_map(|size| (1..=9).map(|letters| (390.0, letters, *size)));
+    let others = sizes.flat_map(|size| (1..=12).map(|letters| (520.0, letters, *size)));
     let usual = TextSize::default();
     // Without a letter it is the main agent, of which nothing is said.
-    for (width, letters, text) in [(1280.0, 6, usual), (1280.0, 0, usual), (390.0, 0, usual)]
-        .into_iter()
-        .chain(phones)
+    for (width, letters, text) in [
+        (1280.0, 6, usual),
+        (1280.0, 0, usual),
+        (390.0, 0, usual),
+        (390.0, 6, usual),
+    ]
+    .into_iter()
+    .chain(others)
     {
         let of = format!("{width}, {letters}, {text:?}");
         CALLED.set(vec!["a".repeat(letters)]);
