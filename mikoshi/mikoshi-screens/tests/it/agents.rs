@@ -587,19 +587,27 @@ fn the_closed_choice_tells_two_agents_apart_and_says_how_each_stands() {
     }
 }
 
-/// A short name leaves the select its label, and how it stands a place beside it, on a phone too.
+/// A short name leaves the select its label, and how it stands a place beside it, on a phone too, wherever the width that
+/// they take together falls between two numbers.
 #[test]
 fn a_short_name_has_the_label_before_it_and_how_it_stands_after() {
-    keeps(&Held {
-        children: vec![child(&numbered(1), "call-1", SHARE, "running")],
-        ..Held::default()
-    });
-    // Widths at which places round one way and the other.
-    let phones = (0..12).map(|it| (380.0 + it as f32 * 1.3, it % 2));
-    for (width, agent) in [(1280.0, 1), (1280.0, 0)].into_iter().chain(phones) {
-        let of = format!("{width}, {agent}");
-        let agent = (agent > 0).then(|| numbered(agent));
-        let window = at(side(agent.as_deref()), width);
+    let sizes = TextSize::ALL.iter().filter(|it| **it != TextSize::Largest);
+    let phones = sizes.flat_map(|size| (1..=9).map(|letters| (390.0, letters, *size)));
+    let usual = TextSize::default();
+    // Without a letter it is the main agent, of which nothing is said.
+    for (width, letters, text) in [(1280.0, 6, usual), (1280.0, 0, usual), (390.0, 0, usual)]
+        .into_iter()
+        .chain(phones)
+    {
+        let of = format!("{width}, {letters}, {text:?}");
+        CALLED.set(vec!["a".repeat(letters)]);
+        let own = child(&numbered(1), "call-1", SHARE, "running");
+        keeps(&Held {
+            children: vec![own.replace("Survey", &"a".repeat(letters.max(1)))],
+            ..Held::default()
+        });
+        let agent = (letters > 0).then(|| numbered(1));
+        let window = sized(side(agent.as_deref()), width, text);
         let field = window.app().whole(&AGENTS).unwrap();
         let place = |words: &str| {
             let mut marks = window.app().marks().iter();
@@ -613,7 +621,7 @@ fn a_short_name_has_the_label_before_it_and_how_it_stands_after() {
             label.right < field.left && label.center().y < field.bottom,
             "{of}"
         );
-        let stands = place("running").filter(|it| it.left > field.right && it.top > field.top);
+        let stands = place("running").filter(|it| it.left > field.right && it.top < field.bottom);
         assert_eq!(stands.is_some(), agent.is_some(), "{of}");
     }
 }
