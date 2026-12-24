@@ -58,3 +58,14 @@ From Search to Add files, fewer rounds was the gain that showed. The third is th
 It is one sample of each, of rows that aren't alike. The ground laid for Add files (0013's files, and four moves of
 structure) isn't in it, nor the drafts' own type, 259k, before the third. What the foundation's checkpoints change is to
 be read against this table.
+
+## The foundation's checkpoints
+
+| | A, the toolkit's memory is closed |
+|---|---|
+| From the first brief to the last acceptance | 12:24 to 17:20, about 5 hours |
+| Tokens written: builders, reviewers | 427k, 121k |
+| Builders at once | 1, then 2 |
+| Rounds of review, for each of its two branches | 3 and 4 |
+| Faults that a review found and no test did | 2: a regression by which Enter could press what nobody had seen, and a key that reached a field that came after it |
+| What a person would notice | Lists and a panel that Tab came to out of view, a name that lay over text; a key that reached a field that came after it |
