@@ -705,7 +705,7 @@ fn each_upload_says_how_it_stands_and_what_can_be_done_with_it() {
 fn a_file_whose_context_is_gone_is_in_none_and_can_only_be_cleared() {
     let mut window = at(PSYOPS);
     press(&mut window, Key::Char('u'));
-    let files = vec![path("lost.pdf")];
+    let files = vec![path("lost.pdf"), path("other.pdf")];
     let listed = Handed::dropped(files.clone(), Vec::new());
     window.app_mut().app.ask(Command::Take(listed));
     window.app_mut().app.ask(Command::Upload(id(PSYOPS), files));
@@ -714,17 +714,20 @@ fn a_file_whose_context_is_gone_is_in_none_and_can_only_be_cleared() {
     rest(&mut window);
     let own = state(&window).uploads()[0].id();
     let said = words(&window, Region::Upload(own)).unwrap();
-    assert!(said.starts_with("lost.pdf: It arrived, but its context is gone"), "{said}");
+    assert!(
+        said.starts_with("lost.pdf: It arrived, but its context is gone"),
+        "{said}"
+    );
     assert!(!said.contains("into "), "{said}");
     let tally = words(&window, Region::Tally);
-    assert_eq!(tally.as_deref(), Some("1 failed"));
+    assert_eq!(tally.as_deref(), Some("1 under way, 1 failed"));
     let has = |control| place(&window, &Id::Dialog(control)).is_some();
     assert!(!has(InDialog::Uploaded(own)), "no link");
     assert!(!has(InDialog::Pause(own)), "no way to try again");
     let clear = Id::Dialog(InDialog::Cancel(own));
     assert_eq!(told(&window, &clear).unwrap().0, "Clear lost.pdf");
     enter(&mut window, InDialog::Cancel(own));
-    assert_eq!(state(&window).uploads(), []);
+    assert_eq!(state(&window).upload(own), None);
 }
 
 /// Two of one name keep their folder once they were sent, a finished one says how large it is, and the first is told from the

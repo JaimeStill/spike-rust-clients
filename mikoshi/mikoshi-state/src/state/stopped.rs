@@ -58,8 +58,8 @@ impl State {
         self.show_stopped();
     }
 
-    /// Has a notice say it of every upload that failed and that no notice was put away of, as the dialog goes in which each had a row: nobody knows whether
-    /// the person has looked that far down.
+    /// Has a notice say it of every upload that failed, but of those whose notice was put away, as the dialog goes in which
+    /// each had a row: nobody knows whether the person has looked that far down.
     pub(super) fn note_all_stopped(&mut self) {
         let failed = self.uploads().iter();
         let failed = failed.filter(|it| !self.stopped.seen.contains(&it.id()));
