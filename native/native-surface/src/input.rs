@@ -1,4 +1,4 @@
-//! What a person did, as the toolkit is told it: one frame's input, and the events in it.
+//! What a person did, as a backend tells it: one frame's input, and the events in it.
 
 use crate::{Files, Point};
 use native_interface::Press;

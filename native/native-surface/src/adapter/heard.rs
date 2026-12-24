@@ -64,7 +64,7 @@ impl Heard {
     fn take_over(&mut self, update: &Update) {
         self.focus = Some(update.focus());
         if !self.nodes.contains_key(&ROOT) {
-            // What was there before the toolkit had said anything is the backend's own.
+            // What was there before anything of ours was told is the backend's own.
             self.nodes.clear();
         }
         let mut told = Vec::new();

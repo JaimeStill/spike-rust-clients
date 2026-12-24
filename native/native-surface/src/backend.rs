@@ -1,4 +1,4 @@
-//! What lies beneath the toolkit: the one interface that a backend has to fill.
+//! The one interface that a backend has to fill, and the field that it lets a person edit.
 
 use crate::adapter::Update;
 use crate::{Color, Drag, Event, Job, Laid, Paint, Path, Picture, Point, Rect, Style, WebAddress};
@@ -83,7 +83,7 @@ pub struct Field<'a> {
     /// Behind selected letters, and the caret.
     pub marks: (Color, Color),
     /// Whether it takes several lines, and Shift with Enter starts one. Enter alone is the program's; where that sends
-    /// nothing by it, the toolkit hands the field a line break as text.
+    /// nothing by it, the field is handed a line break as text.
     pub lines: bool,
     /// Whether its text stands in the middle, as a short number's does, where it takes one line that has room.
     pub is_centered: bool,

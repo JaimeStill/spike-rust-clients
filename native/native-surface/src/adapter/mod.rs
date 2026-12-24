@@ -1,6 +1,5 @@
-//! The toolkit's one module that names AccessKit: it turns the toolkit's WAI-ARIA vocabulary
-//! ([`aria`](native_interface::aria)) into the accessibility tree update that every backend hands to the system, and
-//! reads one back.
+//! The one module that names AccessKit: it turns nodes in WAI-ARIA's words ([`aria`](native_interface::aria)) into the
+//! accessibility tree update that every backend hands to the system, and reads one back.
 //!
 //! AccessKit counts places in a set, rows, and columns from 0, where ARIA counts them from 1; its adapters add the
 //! 1 again. This module alone knows that.
@@ -46,9 +45,9 @@ impl Update {
         (self.nodes, self.focus)
     }
 
-    /// What a backend's framework hands to the system, which may hold its own nodes beside the toolkit's, for a test
-    /// to read. The `root` is the node that all others are in, which is the framework's own until the toolkit has said
-    /// anything.
+    /// What a backend's framework hands to the system, which may hold its own nodes beside ours, for a test
+    /// to read. The `root` is the node that all others are in, which is the framework's own until anything of ours was
+    /// told.
     #[must_use]
     pub fn from_accesskit(
         nodes: Vec<(ak::NodeId, ak::Node)>,
@@ -114,7 +113,7 @@ pub fn aria_id(id: ak::NodeId) -> NodeId {
     NodeId(id.0)
 }
 
-/// What a tool asks, from AccessKit's action, where the toolkit answers it.
+/// What a tool asks, from AccessKit's action, where it is one that we answer.
 #[must_use]
 pub fn aria_action(action: ak::Action) -> Option<Action> {
     Some(match action {
@@ -574,7 +573,7 @@ mod tests {
         }
     }
 
-    /// Each action a tool may ask goes to AccessKit's and comes back the same; one the toolkit doesn't answer is none.
+    /// Each action a tool may ask goes to AccessKit's and comes back the same; one that we don't answer is none.
     #[test]
     fn each_action_is_told_and_read_back_as_itself() {
         let all = [
