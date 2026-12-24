@@ -1,0 +1,42 @@
+# 2026-12-24: what using the approvals and the sub-agents found
+
+`m3-asking-used`: twelve faults that a tester found by using what `m3-approvals` and `m3-agents` built, of rows H9 to H12,
+N2 and N3 of [parity](../parity.md). `state` is `mikoshi-state`, `screen` is `mikoshi-screens`, `components` is
+`native-components`, `contract` is `native-toolkit`'s, kept on both backends.
+
+| Fault | Cause | What holds it now |
+|---|---|---|
+| "Always allow" has the focus out of view | The box is brought into view as one part with the words over it, and of a part with no room for all of it the start shows. The box comes whole now, and of the words as much as there is room for | screen `decisions::each_control_comes_into_view_by_tab_on_the_smallest_window` |
+| A notice led to an empty part of a card | A session that was left at its end comes back at its end, which is the end of the last call. Whoever comes by a link has the first call from its top; whoever goes Back or Forward has their place | screen `decisions::a_notice_leads_to_the_call_from_its_top_where_the_session_was_left_elsewhere` |
+| The chosen sub-agent's status is out of view | The third line of a box of two and a half: the name, the context, then the status. The status comes before the context. The box was also not looked at again as it got lower | screen `agents::the_choice_of_agent_leaves_the_message_to_send_in_view_in_a_low_window`, state `agents::how_a_sub_agent_stands_shows_as_it_changes_and_is_told_once` |
+| The next call that waits isn't told | A wait was known by its words, and told where its notice was new. The next call of the same tool has the same words and the same notice. It is known by its calls now | state `decisions::the_next_call_that_waits_is_told_of_where_it_is_called_as_the_one_before` |
+| "The calls wait no more…" shows nowhere | It was only told. It is trouble with the decisions as the others are, and stands where they do | state `decisions::decisions_with_no_answer_are_in_doubt_until_the_session_says_and_are_not_sent_again` |
+| Trouble with decisions is told twice | The alert that shows it, and the status that tells what happened. The place that shows it tells it; the outbox, which left out what an open dialog says, leaves out this too | screen `decisions::trouble_with_decisions_is_told_once` |
+| "This sub-agent has ended…" is told again and again | One live node joined it with how the session stands, so each change of that told all of it. They are three nodes now, and one line to the eye | screen `agents::a_sub_agent_that_has_ended_says_so_over_words_that_stay` |
+| Enter in the note does nothing | The note was a field that sends by Enter, with nothing to send | contract `enter_begins_a_line_where_nothing_is_sent`, components `adrift::a_line_that_was_begun_is_no_end_of_the_run`, screen `decisions::enter_in_a_note_begins_a_line_and_sends_nothing` |
+| What is off doesn't look off | True of every radio button and check box: only the name changed, by a shade. Mended in the component | components `choice::a_choice_and_a_check_that_are_off_look_off` |
+| The note's name is cut at the largest text | A field's name was laid on one line. It breaks, and the card has the room | screen `decisions::the_name_of_a_note_shows_whole_above_its_field_at_the_largest_text` |
+| "Try again" says not what | It stands over the conversation, and why is said under it. It is "Read the session again" there | state `chat::a_session_that_cannot_be_read_again_still_shows` |
+
+**Why the test of Tab passed.** It took 60 points of a control as all of it, by the part of it that shows, and its rule had
+short words. The largest text gives the rule's words more lines than the window has. It asks by `support::in_view_of` now, with
+the longer words of a rule that another one outdoes. The other tests that ask whether a control is in view were read. `items`, `tree`,
+`settings`, `rules` and the origin's links ask for all of it. The one on the choice of agent asked where the top of the name
+was, and asks for the lines of the words now.
+
+**The idioms.** A note is a `textarea` of a form: `Kind::Lines` is that, beside the field that sends (`Kind::Area`). What it
+adds is nothing to HTML's; to our backends, whose fields leave Enter to the program, the toolkit hands an Enter there
+as the text of a line break, in the one place that hands a field its events. An Enter that an input method used stays that method's.
+An alert is ARIA's `role=alert`: what shows and is live tells itself, so nothing else tells it.
+
+**Left as it is:** the last thing told stays in the accessibility tree, at its end, until the next. On Linux and macOS
+AccessKit sends the words with the announcement, but on Windows it raises an event on the node, and the screen reader asks
+that for its words afterwards (`accesskit_windows` 0.35.3, `adapter.rs`; read, not tried with a reader). A node that goes at
+once could be told as nothing, and for how long it must stay nobody states. A status region on the web keeps its words as
+well.
+
+**Not to be known:** that a message to a sub-agent waits with nothing running. The read of a session doesn't say whether an
+answer runs. What the tester saw is added to S16 of [improvements](../mikoshi.md).
+
+What differs from the web, for issue 110: a sub-agent's status stands before its context; the note's name breaks; the
+session's own "Try again" says what it reads.
