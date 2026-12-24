@@ -205,6 +205,17 @@ fn a_region_gives_the_focus_to_the_first_in_it_that_can_have_it() {
     assert_eq!(page.resolve(&"gone"), None);
     assert_eq!(page.ids()[1..4], [(0, "outer"), (1, "text"), (1, "empty")]);
 
+    // A region that is a stop itself has it before what is in it.
+    let mut page = Page::default();
+    page.open("outer", region("Outer"), vec![]);
+    let mut list = region("List");
+    list.stop = Stop::Tab;
+    page.open("list", list, vec![]);
+    page.add("in it", Control::button("In it", "in it"));
+    page.close();
+    page.close();
+    assert_eq!(page.resolve(&"outer"), Some("list"));
+
     // What follows a region is none of what is in it, however deep that goes.
     let mut page = Page::default();
     page.open("outer", region("Outer"), vec![]);
@@ -356,6 +367,12 @@ fn a_node_names_its_control_and_an_option_the_choice_it_is_of() {
     assert_eq!(page.picked(two), Some("two"));
     assert_eq!(page.picked(node_id("choice")), None);
     assert_eq!(page.named(node_id("gone")), None);
+    let options = vec![native_interface::SelectOption::new("One", "one")];
+    let chosen = None;
+    let select = Kind::Select { chosen, options };
+    page.add("select", Control::new("Which", select));
+    let one = native_interface::option_id(&"select", 0);
+    assert_eq!(page.named(one), Some("select"));
     let control = page.find(&"choice");
     let focus = native_interface::focus_node(&"choice", control.as_ref());
     assert_eq!(focus, native_interface::option_id(&"choice", 0));

@@ -1,7 +1,7 @@
 //! A select's list while it is open: what each key does to it, how letters find an option, and what becomes of the active one
 //! as the options change.
 
-use native_interface::{Key, Modifiers, Press, Selected, Selecting, opens};
+use native_interface::{Key, Modifiers, Press, SelectOption, Selected, Selecting, Short, opens};
 
 const NAMES: [&str; 5] = ["Apple", "Apricot", "Banana", "Blue berry", "Black"];
 const ALT: Modifiers = Modifiers {
@@ -51,7 +51,29 @@ fn a_closed_select_opens_by_what_a_browser_s_does() {
         assert!(!opens(&held(key)) && !opens(&with(key, CONTROL)), "{key:?}");
     }
     assert!(opens(&with(Key::Down, ALT)) && !opens(&with(Key::Enter, ALT)));
+    let shift = Modifiers {
+        shift: true,
+        ..Modifiers::NONE
+    };
+    assert!(opens(&with(Key::Char('B'), shift)) && !opens(&with(Key::Down, shift)));
+    assert!(!opens(&with(Key::Enter, shift)) && !opens(&with(Key::Char('b'), ALT)));
     assert!(!opens(&Key::Home.into()) && !opens(&Key::Escape.into()));
+}
+
+#[test]
+fn an_option_says_more_the_more_room_there_is() {
+    let mut option = SelectOption::new("Session 4", ());
+    assert_eq!(option.shown().to_string(), "Session 4");
+    option.state = Some("Running".to_owned());
+    option.about = Some("Since noon".to_owned());
+    option.short = Some(Short {
+        before: "\u{201c}".to_owned(),
+        name: "4".to_owned(),
+        after: "\u{201d}".to_owned(),
+    });
+    assert_eq!(option.shown().to_string(), "\u{201c}4\u{201d}");
+    assert_eq!(option.value(), "Session 4 \u{b7} Running");
+    assert_eq!(option.said(), "Session 4 \u{b7} Running \u{b7} Since noon");
 }
 
 #[test]
@@ -96,6 +118,11 @@ fn enter_space_and_alt_with_up_choose_and_escape_only_closes() {
     };
     assert_eq!(press(composed), Selected::Stays);
     assert_eq!(press(with(Key::Char('c'), CONTROL)), Selected::Passes);
+    let meta = Modifiers {
+        meta: true,
+        ..Modifiers::NONE
+    };
+    assert_eq!(press(with(Key::Char('c'), meta)), Selected::Passes);
     let mut open = at(1);
     assert_eq!(
         open.press(&with(Key::Down, ALT), 0.0, &NAMES),
