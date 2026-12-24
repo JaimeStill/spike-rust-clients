@@ -981,7 +981,10 @@ fn the_names_on_a_card_show_whole_above_what_they_name_at_the_largest_text() {
     go_to(&mut window, &verdict(31));
     window.rest();
     let (_, name) = painted(&window, "Decision on start_subagent").unwrap();
-    assert!(name.height() > 1.5 * line, "it has no room on one line here");
+    assert!(
+        name.height() > 1.5 * line,
+        "it has no room on one line here"
+    );
     let (_, option) = painted(&window, "Approve").unwrap();
     let own = place(&window, &verdict(31));
     assert!(name.right <= own.right, "{name:?} in {own:?}");
