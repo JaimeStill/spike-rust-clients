@@ -255,14 +255,6 @@ fn go(window: &mut Shown, to: &Id) {
     panic!("Tab doesn't come to {to:?}");
 }
 
-/// Goes to a choice by Tab, and to one of its options by the arrows.
-fn choose(window: &mut Shown, choice: InDialog, downs: usize) {
-    go(window, &Id::Dialog(choice));
-    for _ in 0..downs {
-        press(window, Key::Down);
-    }
-}
-
 fn told(window: &Shown, id: &Id) -> Option<(String, Option<String>)> {
     let node = window.told(|heard| heard.nodes.get(&node_id(id)).cloned())?;
     let words = node.value.as_ref().or(node.label.as_ref()).cloned();
@@ -354,13 +346,22 @@ fn a_rule_is_added_by_the_keyboard_and_said_whole_before_it_is() {
     assert_eq!(words(&window, Region::Chosen), None);
     let why = told(&window, &CONFIRM).unwrap().1;
     assert!(why.unwrap().contains("Choose a tool."));
-    // The last of the three tools is the one with a target. The arrows go from the first, though none is chosen.
-    choose(&mut window, InDialog::Tool, 2);
+    let mut marks = window.app().marks().iter();
+    let is_empty = |mark: &Mark| matches!(mark, Mark::Text(it) if it.text == "Choose a tool");
+    assert!(
+        marks.any(is_empty),
+        "the select says that nothing is chosen"
+    );
+    // The last of the three tools is the one with a target.
+    go(&mut window, &Id::Dialog(InDialog::Tool));
+    press(&mut window, Key::Enter);
+    press(&mut window, Key::End);
+    press(&mut window, Key::Enter);
     let about = told(&window, &Id::Dialog(InDialog::Tool)).unwrap().1;
     assert!(about.unwrap().contains("Asks when no rule decides."));
     assert!(says(&window, "Choose what becomes of its calls."));
-    // Space chooses the first.
-    choose(&mut window, InDialog::Effect, 0);
+    go(&mut window, &Id::Dialog(InDialog::Effect));
+    // The first, which the focus is at though none is chosen.
     press(&mut window, Key::Space);
     assert!(says(&window, "Allow without asking"));
     assert!(says(&window, "Choose a context."));
@@ -556,7 +557,7 @@ fn the_sheet_stays_and_every_control_comes_into_view() {
                     let seen = in_view(&window, id, &Id::Region(Region::Body));
                     assert_eq!(seen, Ok(()), "{size:?}");
                 } else {
-                    let is_choice = matches!(control, InDialog::Tool | InDialog::Effect);
+                    let is_choice = matches!(control, InDialog::Effect);
                     assert!(is_choice, "{size:?}: {id:?}");
                     assert!(own.height() > 8.0, "{size:?}: {id:?} is cut away");
                 }

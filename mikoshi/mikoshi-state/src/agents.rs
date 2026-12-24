@@ -4,12 +4,16 @@
 use std::fmt;
 
 use mikoshi_domain::chat::thread::Thread;
+use mikoshi_domain::chat::turn::SubagentStatus;
 use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::id::SubagentId;
 
 use crate::chat::Chat;
 use crate::handed::shown;
+use crate::kit::controls::Short;
 
+/// What the main agent is called.
+pub(crate) const MAIN: &str = "Main agent";
 /// How much of a name shows, in characters.
 const LONGEST: usize = 60;
 
@@ -41,6 +45,22 @@ impl AgentName {
         Self { is_of, number: 1 }
     }
 
+    /// It without our word, where the control that shows it says that it is an agent's. A name that a model gave keeps its
+    /// quotation marks there too, whatever it says: what stands outside them is ours, as the main agent's name is and the
+    /// number that tells one from another, and none of that is ever cut.
+    pub fn alone(&self) -> Short {
+        let (before, name, after) = match &self.is_of {
+            Of::Named(name) => ("\u{201c}", name.as_str(), "\u{201d}"),
+            Of::Nameless => ("", "Without a name", ""),
+            Of::Unreadable => ("", "Can't be read", ""),
+        };
+        Short {
+            before: before.to_owned(),
+            name: name.to_owned(),
+            after: numbered(after.to_owned(), self.number),
+        }
+    }
+
     /// The part after "sub-agent".
     pub fn own(&self) -> String {
         let own = match &self.is_of {
@@ -48,10 +68,7 @@ impl AgentName {
             Of::Nameless => "without a name".to_owned(),
             Of::Unreadable => "that can't be read".to_owned(),
         };
-        match self.number {
-            1 => own,
-            number => format!("{own} ({number})"),
-        }
+        numbered(own, self.number)
     }
 
     /// The same in the middle of a sentence.
@@ -63,6 +80,14 @@ impl AgentName {
 impl fmt::Display for AgentName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Sub-agent {}", self.own())
+    }
+}
+
+/// With which of those that are called the same it is, but for the first.
+fn numbered(name: String, number: usize) -> String {
+    match number {
+        1 => name,
+        number => format!("{name} ({number})"),
     }
 }
 
@@ -122,10 +147,11 @@ pub(crate) fn status(thread: &Thread, agent: SubagentId) -> Option<String> {
 }
 
 /// How an agent stands, in words: a sub-agent by its [`status`], and either that a call of it waits for
-/// a decision. Of the main one nothing else is said here.
+/// a decision, which is why one is paused, so that is all that is said then. Of the main one nothing else is said here.
 pub(crate) fn stands(chat: &Chat, agent: Option<SubagentId>) -> String {
     let status = agent.and_then(|agent| status(chat.thread().shown()?, agent));
     let waits = !chat.asks(agent).is_empty() || !chat.asks_later(agent).is_empty();
+    let status = status.filter(|it| !waits || *it != SubagentStatus::Paused.as_str());
     let waits = waits.then(|| "decision waiting".to_owned());
     let said: Vec<String> = status.into_iter().chain(waits).collect();
     said.join(" \u{b7} ")

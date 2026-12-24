@@ -11,7 +11,7 @@ use mikoshi_domain::id::SubagentId;
 use mikoshi_fixture::chat::{child, numbered, pending};
 use mikoshi_state::command::{Command, Field, NoticeKey, Refusal};
 use mikoshi_state::focus::{Act, Focus, InView};
-use mikoshi_state::kit::controls::Kind;
+use mikoshi_state::kit::controls::{Kind, SelectOption};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard, Listen, Request, Wait};
 use mikoshi_state::state::State;
@@ -35,9 +35,9 @@ fn send(state: &State) -> Result<Command, Refusal> {
 /// The agents there are to choose from, and which is.
 fn agents(state: &State) -> (Vec<String>, Option<usize>) {
     match state.control(&Focus::View(InView::Agent)).map(|it| it.kind) {
-        Some(Kind::Choice {
-            chosen, options, ..
-        }) => (options.into_iter().map(|(name, _)| name).collect(), chosen),
+        Some(Kind::Select { chosen, options }) => {
+            (options.iter().map(SelectOption::said).collect(), chosen)
+        }
         other => panic!("{other:?}"),
     }
 }
@@ -194,7 +194,7 @@ fn how_a_sub_agent_stands_shows_as_it_changes_and_is_told_once() {
     };
     for (heard, now) in [
         (text(Some(agent()), "so"), "running"),
-        (paused, "paused \u{b7} decision waiting"),
+        (paused, "decision waiting"),
         (started(), "running"),
         (finished(), "finished"),
         (started(), "running"),
@@ -302,6 +302,9 @@ fn each_agent_is_told_from_the_others_whatever_a_model_calls_it() {
         held.children.extend([
             named(78, r#""Survey""#),
             named(79, r#""that can't be read""#),
+            named(81, r#""The main agent""#),
+            named(82, r#""Main agent.""#),
+            named(83, r#""M\u0430in agent""#),
             format!(r#"{{"id":"{cant}","name":7}}"#),
         ]);
     });
@@ -311,9 +314,39 @@ fn each_agent_is_told_from_the_others_whatever_a_model_calls_it() {
     let rest = [
         "Sub-agent \u{201c}Survey\u{201d} (3) \u{b7} running \u{b7} share",
         "Sub-agent \u{201c}that can't be read\u{201d} \u{b7} running \u{b7} share",
+        "Sub-agent \u{201c}The main agent\u{201d} \u{b7} running \u{b7} share",
+        "Sub-agent \u{201c}Main agent.\u{201d} \u{b7} running \u{b7} share",
+        "Sub-agent \u{201c}M\u{430}in agent\u{201d} \u{b7} running \u{b7} share",
         "Sub-agent that can't be read",
     ];
     assert_eq!(later[names.len()..], rest);
+    // The closed choice leaves out our word, and keeps the marks around whatever a model said. What is ours has none.
+    let Some(Kind::Select { options, .. }) =
+        state.control(&Focus::View(InView::Agent)).map(|it| it.kind)
+    else {
+        panic!("a select")
+    };
+    let alone: Vec<String> = options.iter().map(|it| it.shown().to_string()).collect();
+    let long = format!("\u{201c}{begins}\u{2026}\u{201d}");
+    let expected = [
+        "Main agent",
+        "\u{201c}Main agent\u{201d}",
+        "\u{201c}Survey\u{201d}",
+        "\u{201c}Survey\u{201d} (2)",
+        "\u{201c}Survey (2)\u{201d}",
+        "\u{201c}Survey\u{2019} (2) \u{b7} share \u{b7} finished\u{201d}",
+        "\u{201c}a\u{FFFD}b\u{FFFD}c\u{201d}",
+        "Without a name",
+        "Without a name (2)",
+        &long,
+        "\u{201c}Survey\u{201d} (3)",
+        "\u{201c}that can't be read\u{201d}",
+        "\u{201c}The main agent\u{201d}",
+        "\u{201c}Main agent.\u{201d}",
+        "\u{201c}M\u{430}in agent\u{201d}",
+        "Can't be read",
+    ];
+    assert_eq!(alone, expected);
 }
 
 #[test]
@@ -325,11 +358,11 @@ fn a_place_that_names_a_sub_agent_which_is_not_there_says_so_and_leads_to_the_ma
     assert_eq!(state.check_typing(Field::Message), Err(Refusal::NoAgent));
     let (names, chosen) = agents(&state);
     assert_eq!((names.len(), chosen), (2, None));
-    let Kind::Choice { mut options, .. } = state.control(&Focus::View(InView::Agent)).unwrap().kind
+    let Kind::Select { mut options, .. } = state.control(&Focus::View(InView::Agent)).unwrap().kind
     else {
-        panic!("a choice")
+        panic!("a select")
     };
-    let to_main = options.remove(0).1.unwrap();
+    let to_main = options.remove(0).sends.unwrap();
     // One that can't be read is another matter, and shows among them.
     world.keeps(quiet(), |held| {
         let id = nobody.to_string();

@@ -182,6 +182,11 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         &self.rows
     }
 
+    /// How high all of it is, as far as that is known.
+    pub(crate) fn height(&self) -> f32 {
+        self.height as f32
+    }
+
     /// The rows in view.
     pub fn shown(&self) -> Range<usize> {
         self.shown.clone()
@@ -291,7 +296,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
 
     /// Takes over the rows there are now, and keeps what it knows of those that stay. Rows that come or go in
     /// several places at once cost those between them too.
-    fn sync(
+    pub(crate) fn sync(
         &mut self,
         count: usize,
         key: impl Fn(usize) -> K,
@@ -434,6 +439,11 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     fn length(&self) -> f64 {
         let over = self.height - f64::from(self.view.height());
         if over < ROUNDING { 0.0 } else { over }
+    }
+
+    /// Whether there is more than the view has room for, and so a scroll bar.
+    pub(crate) fn has_bar(&self) -> bool {
+        self.length() > 0.0
     }
 
     fn anchored(&self) -> f64 {
@@ -818,7 +828,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     /// Paints the scroll bar, where there is something to scroll, and says how far that goes, for the toolkit to know
     /// whether the focus can reach its end.
     pub fn paint_bar<I: Clone + PartialEq + Hash>(&self, ui: &mut Ui<'_, I>, track: Rect) {
-        let Some((look, _)) = self.look.filter(|_| self.length() > 0.0) else {
+        let Some((look, _)) = self.look.filter(|_| self.has_bar()) else {
             return;
         };
         // A stop is revealed with some space around it, which may show the end as well.

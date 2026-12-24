@@ -89,14 +89,15 @@ fn each_backend_keeps_the_contract_with_the_keys_of_each_system() {
 fn every_kind_of_control_keeps_the_contract<D: Driver<Desk>>() {
     let (used, told) = keep::<D, _>(|look| Desk::new(worn(look), false));
     println!("{used:?} {told:?}");
-    // The check, an option each side of the one chosen, the link, both buttons, and the rows in view.
-    assert!(used.alike > 6 && told.undrawn > 0, "{used:?} {told:?}");
+    // The check, an option each side of the one chosen, the link, both buttons, the rows in view, and four options of the
+    // select.
+    assert!(used.alike > 10 && told.undrawn > 0, "{used:?} {told:?}");
 }
 
 fn what_a_dialog_covers_keeps_the_contract<D: Driver<Desk>>() {
     let (used, _) = keep::<D, _>(|look| Desk::new(worn(look), true));
-    // Its one button is all that a click does something on.
-    assert_eq!(used.alike, 1);
+    // Its one button, and the four options that the contract chooses in its select.
+    assert_eq!(used.alike, 1 + 4);
 }
 
 fn a_table_and_a_theme_s_picture_keep_the_contract<D: Driver<Wall>>() {

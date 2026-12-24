@@ -8,7 +8,8 @@
 //! `reading`, `unread-rest` and `too-long`) and a search's (`results`, `most`, `prompt`, `none`, `searching`,
 //! `refused-search`, `filters` and `refused-filters`), or `cut-off`, a message whose context is gone, or `kept`, a
 //! new context whose place is, or calls that wait for a decision (`asking`, `chosen`, `doubted`, `asking-side`,
-//! `strange` and `huge`), or the answers to save (`answers`, `saving-answer`, `saved-answers`, `six-saved`,
+//! `strange` and `huge`), or sub-agents (`agents`, `eight-agents`, `eight-agents-long` with a long name's side,
+//! `eight-agents-summer` and `eight-agents-winter` with those of two called alike but for a word, `agent-ended`, `agent-unread` and `agent-nobody`), or the answers to save (`answers`, `saving-answer`, `saved-answers`, `six-saved`,
 //! `refused-answer` and `lost-answer`), or an analysis by where it came from (`analysis`, `extraction`, `bound`, `gone-origin` and
 //! `unread-origin`), or the upload dialog (`upload`, `dropped`, `uploads`, `stuck-files`
 //! and `most-files`), `LOOK_THEME` the scheme, `PREVIEW_PALETTE` the palette set, `PREVIEW_TEXT` the text
@@ -202,6 +203,16 @@ fn options() -> Result<Options, String> {
         "doubted" => (options.talk, options.open) = (Talk::Asking, Open::Doubted),
         "asking-side" => (options.talk, options.open) = (Talk::Asking, Open::Side),
         "agents" => options.talk = Talk::Agents,
+        "eight-agents" => options.talk = Talk::EightAgents,
+        "eight-agents-long" => {
+            (options.talk, options.open) = (Talk::EightAgents, Open::Agent(Shown::Failed));
+        }
+        "eight-agents-summer" => {
+            (options.talk, options.open) = (Talk::EightAgents, Open::Agent(Shown::Summer));
+        }
+        "eight-agents-winter" => {
+            (options.talk, options.open) = (Talk::EightAgents, Open::Agent(Shown::Winter));
+        }
         "agent-ended" => (options.talk, options.open) = (Talk::Agents, Open::Agent(Shown::Ended)),
         "agent-unread" => (options.talk, options.open) = (Talk::Agents, Open::Agent(Shown::Unread)),
         "agent-nobody" => (options.talk, options.open) = (Talk::Agents, Open::Agent(Shown::Nobody)),

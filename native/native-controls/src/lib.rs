@@ -5,14 +5,17 @@
 //! - [`route`] is the one place that decides what a key means. It sees a [`Press`], the [`Place`] the focus is in,
 //!   and the page's [`Shortcut`]s, and gives at most one command. A command is whatever type `C` the client
 //!   gives: this crate only hands one back.
+//! - [`Selecting`] is a select's list while it is open, and what the keys mean there.
 //!
-//! Two things stay with the toolkit: text typed into a field, and Tab, which moves the focus in the order the
-//! page declares.
+//! Three things stay with the toolkit: text typed into a field, Tab, which moves the focus in the order the
+//! page declares, and which select's list is open.
 
 pub mod aria;
 mod control;
+mod select;
 
 pub use control::{Branch, Control, Stop};
+pub use select::{SelectOption, Selected, Selecting, Short, opens, place_of};
 
 /// A key that can mean a command. A toolkit's other keys aren't reported.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -151,7 +154,7 @@ pub enum Kind<C> {
     /// Several lines of text that are one part of a form, as a `textarea` in HTML. Every key is text, Enter a new line
     /// among them, and nothing is sent from there.
     Lines,
-    /// One of a few options, such as a group of radio buttons or a list that opens. It has one place in the Tab order, and
+    /// One of a few options, such as a group of radio buttons. It has one place in the Tab order, and
     /// the focus is on the option chosen, or on the first while none is. The arrows choose the one before or after that,
     /// the first after the last and the last before the first. Space chooses the one that has the focus.
     Choice {
@@ -162,6 +165,15 @@ pub enum Kind<C> {
         /// Keys of this one's own, asked before the arrows, such as the Up and Down that go from one row of settings
         /// to the next. Held down, they go on. Most have none.
         keys: Vec<(Key, OwnKey<C>)>,
+    },
+    /// One of several options, of which only the chosen one shows until a list of them opens: HTML's `select`. The toolkit
+    /// opens and closes that list, so a program hears only the command of the option that was chosen, and nothing where
+    /// that was chosen already. [`opens`] and [`Selecting`] say what the keys mean.
+    Select {
+        /// Which option is chosen.
+        chosen: Option<usize>,
+        /// The options, in their order.
+        options: Vec<SelectOption<C>>,
     },
     /// One row of a tree or list that has one place in the Tab order.
     Row {
@@ -186,7 +198,8 @@ impl<C> Kind<C> {
             | Self::Field { .. }
             | Self::Area { .. }
             | Self::Lines
-            | Self::Choice { .. } => None,
+            | Self::Choice { .. }
+            | Self::Select { .. } => None,
         }
     }
 
@@ -200,9 +213,14 @@ impl<C> Kind<C> {
         matches!(self, Self::Area { .. } | Self::Lines)
     }
 
-    /// The command a click on one of a choice's options sends, by the option's place.
+    /// The command that choosing one of a choice's or a select's options sends, by the option's place. In a select the one
+    /// that is chosen sends nothing.
     pub fn pick(&self, option: usize) -> Option<&C> {
         match self {
+            Self::Select { chosen, options } => {
+                let option = options.get(option).filter(|_| *chosen != Some(option));
+                option.map(|it| &it.sends)
+            }
             Self::Choice { options, .. } => options.get(option).map(|(_, command)| command),
             _ => None,
         }
@@ -247,6 +265,10 @@ impl<C> Kind<C> {
                     .into_iter()
                     .map(|(name, command)| (name, change(command)))
                     .collect(),
+            },
+            Self::Select { chosen, options } => Kind::Select {
+                chosen,
+                options: options.into_iter().map(|it| it.map(&change)).collect(),
             },
             Self::Row {
                 activate,
@@ -338,7 +360,7 @@ impl<C> Kind<C> {
     }
 
     fn takes_letters(&self) -> bool {
-        self.takes_text() || matches!(self, Self::Choice { .. })
+        self.takes_text() || matches!(self, Self::Choice { .. } | Self::Select { .. })
     }
 }
 

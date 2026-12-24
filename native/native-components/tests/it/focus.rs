@@ -12,6 +12,7 @@ on_each_backend!(
     a_layer_opens_on_its_first_control_and_gives_the_focus_back_as_it_closes,
     a_control_that_is_gone_gives_the_focus_to_its_first_fallback_that_is_there,
     a_region_of_a_new_generation_has_new_controls,
+    the_focus_lands_anew_on_the_same_name_in_a_new_generation,
     a_view_that_comes_back_gives_the_focus_back_and_is_not_scrolled_to_it,
     a_focus_that_is_given_back_scrolls_nothing,
     a_focus_is_given_back_from_the_control_that_is_left_alone,
@@ -107,7 +108,8 @@ impl App for Focusing {
             page.close();
             page.layer(Id::Layer, self.layer, Some(Id::First));
         }
-        page.on_focus = Some(|id| matches!(id, Id::Row(_)).then_some(Command::Landed(*id)));
+        page.on_focus =
+            Some(|id| matches!(id, Id::Row(_) | Id::In(_)).then_some(Command::Landed(*id)));
         page.fallback = Some(|id| match id {
             Id::In(_) => vec![Id::Missing, Id::Other],
             _ => Vec::new(),
@@ -226,6 +228,21 @@ fn a_control_that_is_gone_gives_the_focus_to_its_first_fallback_that_is_there<
     window.app_mut().app.shown = vec!['a'];
     window.frame();
     assert_eq!(window.app().focus(), Some(&Id::Other));
+}
+
+/// A program that gives the focus back to the same name in what is new hears that it landed there, each time: what it keeps
+/// of the new one doesn't know of the focus otherwise.
+fn the_focus_lands_anew_on_the_same_name_in_a_new_generation<D: Driver<Focusing>>() {
+    let mut window: D = open();
+    ask(&mut window, Id::In('a'));
+    for times in 2..6 {
+        window.app_mut().app.generation += 1;
+        ask(&mut window, Id::In('a'));
+        assert_eq!(window.app().focus(), Some(&Id::In('a')));
+        assert_eq!(window.app().app.landed, vec![Id::In('a'); times]);
+        window.frame();
+        assert_eq!(window.app().app.landed.len(), times, "once for each");
+    }
 }
 
 fn a_region_of_a_new_generation_has_new_controls<D: Driver<Focusing>>() {
