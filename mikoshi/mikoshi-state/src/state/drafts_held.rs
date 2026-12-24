@@ -1,10 +1,9 @@
 //! The drafts as the state holds them: which one the view writes in, what the drafts' events mean for the shell, and what
 //! a delete does to them.
 
-use mikoshi_domain::chat::NewMessage;
 use mikoshi_domain::contexts::Path;
 use mikoshi_domain::error::Error;
-use mikoshi_domain::id::{ContextId, SessionId};
+use mikoshi_domain::id::{ContextId, SessionId, SubagentId};
 
 use super::State;
 use crate::command::{Address, NoticeKey, Refusal};
@@ -44,7 +43,7 @@ impl State {
         self.here().is_some_and(|(address, _)| match address {
             Address::Session(..) => true,
             Address::New(_) => {
-                let has_unsent = self.unsent().next().is_some();
+                let has_unsent = self.unsent().any(|it| !it.is_discarded());
                 !self.draft().is_empty() || has_unsent || self.sent_to(address).is_some()
             }
         })
@@ -101,36 +100,27 @@ impl State {
         }
     }
 
-    /// One of those that [show](Self::unsent), as it goes again.
-    fn again(&self, id: UnsentId) -> Result<(Address, NewMessage), Refusal> {
-        let unsent = self.unsent().find(|it| it.id() == id);
-        unsent.and_then(Unsent::again).ok_or(Refusal::NotThere)
-    }
-
     pub(super) fn check_send_again(&self, id: UnsentId) -> Result<(), Refusal> {
-        self.check_at_home(id)?;
-        let (address, message) = self.again(id)?;
+        let (address, message) = self.drafts.check_again(self.writes_here()?, id)?;
         self.check_say(address, &message)
-    }
-
-    /// Refuses one whose session is gone.
-    fn check_at_home(&self, id: UnsentId) -> Result<(), Refusal> {
-        let mut unsent = self.unsent().filter(|it| it.id() == id);
-        let is_at_home = unsent.any(|it| !it.is_homeless());
-        is_at_home.then_some(()).ok_or(Refusal::NotThere)
     }
 
     /// Sends a message that wasn't sent once more, alone. What is written beside it stays as it is.
     pub(super) fn send_again(&mut self, id: UnsentId) -> Result<(), Refusal> {
-        let (address, message) = self.again(id)?;
-        let event = self.drafts.take_apart(id);
-        self.take_draft_events(event);
+        let here = self.writes_here()?;
+        let (address, message) = self.drafts.check_again(here, id)?;
+        self.drafts.take_apart(id, here, &mut self.turns);
         self.send_message(address, message);
         Ok(())
     }
 
+    /// Whether one can be copied or discarded.
     pub(super) fn check_unsent(&self, id: UnsentId) -> Result<(), Refusal> {
-        self.again(id).map(|_| ())
+        self.drafts.check_act(self.writes_here()?, id).map(|_| ())
+    }
+
+    fn writes_here(&self) -> Result<Draft, Refusal> {
+        self.here().ok_or(Refusal::NotThere)
     }
 
     /// Hands the text of one to the shell, for the clipboard.
@@ -141,28 +131,16 @@ impl State {
         }
     }
 
-    /// One of a session that is gone, as it goes to the main agent of a new one in the same context.
-    fn anew(&self, id: UnsentId) -> Result<(Address, NewMessage), Refusal> {
-        let mut homeless = self.unsent().filter(|it| it.is_homeless());
-        let unsent = homeless.find(|it| it.id() == id);
-        let (address, message) = unsent.and_then(Unsent::again).ok_or(Refusal::NotThere)?;
-        if unsent.is_some_and(Unsent::is_unseen) {
-            return Err(Refusal::CameBack);
-        }
-        Ok((Address::New(address.context()), message.to(None)))
-    }
-
     pub(super) fn check_send_anew(&self, id: UnsentId) -> Result<(), Refusal> {
-        let (address, message) = self.anew(id)?;
+        let (address, message) = self.drafts.check_anew(self.writes_here()?, id)?;
         self.check_say(address, &message)
     }
 
     /// Starts a session with it from the list of them, as a first message does: that shows it on its way, goes on into
     /// the session, and has it back if none is made.
     pub(super) fn send_anew(&mut self, id: UnsentId) -> Result<(), Refusal> {
-        let (address, message) = self.anew(id)?;
-        let event = self.drafts.take_apart(id);
-        self.take_draft_events(event);
+        let (address, message) = self.drafts.check_anew(self.writes_here()?, id)?;
+        self.drafts.take_apart(id, (address, None), &mut self.turns);
         self.open(Location::Sessions(address.context()));
         self.send_message(address, message);
         Ok(())
@@ -170,26 +148,40 @@ impl State {
 
     /// Its text can go into the draft where that shows, which that of a session does once it is read.
     pub(super) fn check_edit_unsent(&self, id: UnsentId) -> Result<(), Refusal> {
-        self.check_at_home(id)?;
-        let is_read = match self.here() {
-            Some((Address::Session(_, session), _)) => {
+        let here = self.writes_here()?;
+        self.drafts.check_edit(here, id)?;
+        let is_read = match here.0 {
+            Address::Session(_, session) => {
                 let chat = self.chat(session);
                 chat.is_some_and(|chat| chat.thread.shown().is_some())
             }
-            _ => true,
+            Address::New(_) => true,
         };
         is_read.then_some(()).ok_or(Refusal::NotRead)
     }
 
     pub(super) fn edit_unsent(&mut self, id: UnsentId) {
-        let event = self.drafts.edit(id);
+        let event = self.drafts.edit(id, &mut self.turns);
         self.take_draft_events(event);
         self.request_focus(Focus::View(InView::Message));
     }
 
     pub(super) fn discard_unsent(&mut self, id: UnsentId) {
-        let event = self.drafts.take_apart(id);
-        self.take_draft_events(event);
+        self.drafts.discard(id);
+    }
+
+    pub(super) fn check_put_back(&self, id: UnsentId) -> Result<(), Refusal> {
+        self.drafts
+            .check_put_back(self.writes_here()?, id)
+            .map(|_| ())
+    }
+
+    /// Takes a discard back. The message may have been seen to arrive meanwhile, and goes then as it would have.
+    pub(super) fn put_back(&mut self, id: UnsentId) {
+        self.drafts.put_back(id, &mut self.turns);
+        if let Some((Address::Session(_, session), _)) = self.here() {
+            self.settle_doubts(session);
+        }
     }
 
     /// Leaves a notice of a message in doubt where the client is, or of what is kept there of a session that is gone, since
@@ -225,7 +217,7 @@ impl State {
         let (Address::Session(_, session), agent) = to else {
             return;
         };
-        if let Some(what) = self.drafts.doubt(to).map(|it| it.of_message().to_string()) {
+        if let Some(what) = self.drafts.doubt(to).map(|it| it.of_message()) {
             self.set_wrong((session, agent), NoticeKey::Unsent(session, agent), &what);
         }
     }
@@ -244,8 +236,8 @@ impl State {
     }
 
     /// Keeps what was written in a session that is gone, where it was.
-    pub(super) fn strand(&mut self, session: SessionId) {
-        let events = self.drafts.strand(session, &mut self.turns);
+    pub(super) fn strand(&mut self, session: SessionId, names: &[(SubagentId, String)]) {
+        let events = self.drafts.strand(session, names, &mut self.turns);
         self.take_draft_events(events);
     }
 

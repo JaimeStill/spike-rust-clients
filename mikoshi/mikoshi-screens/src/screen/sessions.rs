@@ -85,13 +85,14 @@ impl<F: Feed> Screen<F> {
         placed.said.push((place.corner(), words));
         top = place.bottom + space.xs;
 
-        let beside = self.arrange_beside(ui, theme, width);
-        if beside.bottom > 0.0 {
-            let height = beside.bottom;
-            placed.append(beside, top);
-            top += height + space.xs2;
-        }
         let (composer, height) = self.composer(ui, theme, (width, inside.height()));
+        if let Some(beside) = self.arrange_beside(ui, theme, width) {
+            let free = inside.height() - top - height - space.xs2;
+            let high = self.beside_height(theme, &beside, free / 2.0);
+            let place = Rect::new(0.0, top, width, top + high);
+            placed.beside = Some((place, Rc::new(beside)));
+            top = place.bottom + space.xs2;
+        }
         let composer = composer.into_iter();
         placed
             .controls

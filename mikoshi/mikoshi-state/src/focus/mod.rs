@@ -288,6 +288,8 @@ pub enum Act {
     Copy,
     /// Give it up.
     Discard,
+    /// Take that back.
+    PutBack,
 }
 
 /// A control of the list of notices.

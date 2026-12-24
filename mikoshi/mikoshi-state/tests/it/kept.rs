@@ -78,6 +78,8 @@ enum Step {
     Again(usize),
     TakeIn(usize),
     Discard(usize),
+    /// Takes that back.
+    PutBack(usize),
     /// They send one whose session is gone as a new session.
     Anew(usize),
     /// Time goes by, so that they can have seen what came back.
@@ -236,6 +238,11 @@ struct Life {
     has_come_back: Option<(Side, String)>,
     /// What lies apart that the walk knows of. Another is what was a draft in a session that is gone.
     known: Vec<UnsentId>,
+    /// Since a button took a message out of its place: what the draft held then.
+    held: Option<String>,
+    /// What was discarded and can be put back: its words, how many of its echoes had not arrived, and whether it was sent
+    /// again knowing of a doubt.
+    discarded: Vec<(UnsentId, Vec<String>, usize, bool)>,
     /// What each draft held when it was cleared, with how many of its echoes had not arrived, until it holds something.
     cleared: Vec<(Side, String, usize)>,
     next: u32,
@@ -260,7 +267,9 @@ impl Found {
             _ => None,
         };
         // Of a session that is gone those of every agent show at each of its sides.
-        let apart = state.unsent().filter(|it| it.agent() == agent);
+        let apart = state
+            .unsent()
+            .filter(|it| it.agent() == agent && !it.is_discarded());
         let is_homeless = apart.clone().any(Unsent::is_homeless);
         let apart = apart.map(|it| (it.id(), it.text().to_owned(), it.trouble().clone()));
         Self {
@@ -426,6 +435,8 @@ impl Life {
             unseen: Vec::new(),
             has_come_back: None,
             known: Vec::new(),
+            held: None,
+            discarded: Vec::new(),
             cleared: Vec::new(),
             next: 1,
             trail: Vec::new(),
@@ -660,14 +671,23 @@ impl Life {
             if !ends.contains(&place) || !is_open {
                 continue;
             }
-            steps.push(Discard(place));
             for (step, command) in [
+                (Discard(place), Command::Discard(*id)),
                 (Again(place), Command::SendAgain(*id)),
                 (TakeIn(place), Command::EditUnsent(*id)),
             ] {
                 steps.extend(self.state.check(&command).is_ok().then_some(step));
             }
         }
+        let discarded = self.discarded.iter().enumerate();
+        // Of a session that is gone those of every side show; each is walked from its own.
+        let is_mine = |id: UnsentId| {
+            let mut unsent = self.state.unsent().filter(|it| it.id() == id);
+            unsent.any(|it| it.agent() == self.side().1)
+                && self.state.check(&Command::PutBack(id)).is_ok()
+        };
+        let discarded = discarded.filter(|(_, (id, ..))| is_mine(*id));
+        steps.extend(discarded.map(|(place, _)| PutBack(place)));
         if let Some(of) = self.here()
             && self.state.check(&Command::Stop(self.homes[of].id)).is_ok()
         {
@@ -676,7 +696,7 @@ impl Life {
                 steps.push(Stop { arrived: true });
             }
         }
-        if !self.unseen.is_empty() {
+        if !self.unseen.is_empty() || self.held.is_some() {
             steps.push(Passes);
         }
         if self.starts().is_some() {
@@ -888,6 +908,7 @@ impl Life {
                 });
                 self.moves(side, Whereabouts::Apart(id), Whereabouts::Written);
                 self.is_filled();
+                self.held = Some(expected);
             }
             Step::Anew(place) => {
                 let side = self.side();
@@ -905,6 +926,7 @@ impl Life {
                 }
                 assert_eq!(self.state.run(Command::SendAnew(id)), Ok(()));
                 assert_eq!(self.side(), LIST, "it shows on its way");
+                self.held = Some(self.state.draft().to_owned());
                 let sent = message_of(&self.starts().unwrap());
                 assert_eq!((sent.text, sent.to), (text, None));
             }
@@ -915,8 +937,49 @@ impl Life {
                 if is_told(&trouble) {
                     self.unsure.push(side);
                 }
+                let echoes = self.echoes(side, Whereabouts::Apart(id));
                 self.echoes.retain(|it| it.is != Whereabouts::Apart(id));
-                self.written.retain(|word| !text.contains(word));
+                let (given_up, left) = std::mem::take(&mut self.written)
+                    .into_iter()
+                    .partition(|word| text.contains(word.as_str()));
+                self.written = left;
+                let is_dared = self.dared.contains(&side);
+                self.discarded.push((id, given_up, echoes, is_dared));
+            }
+            Step::PutBack(place) => {
+                let side = self.side();
+                let (id, words, echoes, is_dared) = self.discarded.remove(place);
+                if is_dared {
+                    self.dared.push(side);
+                }
+                assert_eq!(self.state.run(Command::PutBack(id)), Ok(()));
+                let found = Found::of(&self.state);
+                // It is there again, whole, or it had arrived and is with the service.
+                let text = found.apart.iter().find(|(own, ..)| *own == id);
+                if let Some((_, text, _)) = text {
+                    assert!(words.iter().all(|word| text.contains(word)));
+                    self.unseen.push((side, text.clone(), Some(id)));
+                    let echo = Echo {
+                        of: side,
+                        is: Whereabouts::Apart(id),
+                    };
+                    self.echoes.extend(vec![echo; echoes]);
+                } else if let Some((_, side)) = sides().into_iter().find(|(place, _)| {
+                    let drafts = self.drafts();
+                    let draft = drafts.get(*place).map_or("", |it| it.text.as_str());
+                    !words.is_empty() && words.iter().all(|word| draft.contains(word))
+                }) {
+                    // Its session is there after all, and it was only written there.
+                    let echo = Echo {
+                        of: side,
+                        is: Whereabouts::Written,
+                    };
+                    self.echoes.extend(vec![echo; echoes]);
+                } else {
+                    let is_kept = |word: &String| self.holds(word) > 0;
+                    assert!(words.iter().all(is_kept), "it is lost: {:?}", self.trail);
+                }
+                self.written.extend(words);
             }
             Step::Passes => {
                 let waits = self.state.waits_for().into_iter();
@@ -925,6 +988,7 @@ impl Life {
                 }
                 assert!(!self.state.waits_for().iter().any(is_pause));
                 self.unseen.clear();
+                self.held = None;
             }
             Step::Stop { arrived } => {
                 let of = self.here().unwrap();
@@ -1050,6 +1114,7 @@ impl Life {
     }
 
     /// A press at once doesn't send what has only just come back, by either key, and changes nothing. Any other words go.
+    /// Nor does a button of a message act, or either key send the draft as it was, right after another such button did.
     fn check_press(&self) {
         let draft = self.state.draft();
         let side = self.side();
@@ -1059,6 +1124,19 @@ impl Life {
         };
         for unsent in self.state.unsent() {
             let again = self.state.check(&Command::SendAgain(unsent.id()));
+            if self.held.is_some() {
+                for command in [
+                    Command::SendAgain(unsent.id()),
+                    Command::SendAnew(unsent.id()),
+                    Command::EditUnsent(unsent.id()),
+                    Command::CopyUnsent(unsent.id()),
+                    Command::Discard(unsent.id()),
+                    Command::PutBack(unsent.id()),
+                ] {
+                    assert!(self.state.check(&command).is_err(), "{:?}", self.trail);
+                }
+                continue;
+            }
             let is_early = is_unseen(unsent.text());
             assert!(
                 is_early || again != Err(Refusal::CameBack),
@@ -1068,6 +1146,7 @@ impl Life {
             assert!(!is_early || again.is_err(), "twice: {:?}", self.trail);
         }
         let is_unseen = is_unseen(draft);
+        let is_held = self.held.as_deref() == Some(draft);
         for interrupts in [false, true] {
             let Some(offer) = self.offer(interrupts) else {
                 continue;
@@ -1075,7 +1154,7 @@ impl Life {
             let came_back = Err(Refusal::CameBack);
             assert!(is_unseen || offer != came_back, "{:?}", self.trail);
             assert!(
-                !is_unseen || offer.is_err(),
+                !(is_unseen || is_held) || offer.is_err(),
                 "it goes twice: {:?}",
                 self.trail
             );
@@ -1152,6 +1231,9 @@ impl Life {
         let sent = posts(&self.state).pop().unwrap();
         assert_eq!(message_of(&sent).text, text, "it goes alone");
         assert_eq!(self.state.draft(), draft, "it isn't touched");
+        self.held = Some(draft);
+        let is_left = self.state.unsent().any(|it| it.is_discarded());
+        assert!(!is_left, "the person goes on");
         let twice = self.state.run(Command::SendAgain(id));
         assert_eq!(twice, Err(Refusal::NotThere), "pressed twice");
         assert_eq!(posts(&self.state).len(), count + 1);

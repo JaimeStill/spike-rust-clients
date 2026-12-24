@@ -13,9 +13,11 @@
 //!
 //! # What was written in a session that is gone
 //!
-//! The service deletes a session that nobody saved and that lies idle. Once that is known, what is written there is an
+//! The service has no command that deletes a session. One goes by age, where nobody saved it and it lies idle, or with its
+//! context. Once that is known, what is written there is an
 //! unsent message too, [for no session](Unsent::is_homeless): there is no agent left to write to, so none of it is a
-//! draft any more. It stays where the session was, until the person sends it as a new session or discards it.
+//! draft any more. It stays where the session was, until the person sends it as a new session or discards it. Should the
+//! session be there after all, what was only written is in its draft again.
 //!
 //! # A message that nobody knows of
 //!
@@ -26,7 +28,7 @@
 //! - The very agent that the message was for is seen to have been told its words more often than it can have been
 //!   without it. Where the person has changed its words since, theirs stay, and they are told.
 //! - The person sends the words, knowing of the doubt: from that draft, or again as they are.
-//! - The person clears the draft and writes something else, or discards the message.
+//! - The person clears the draft and writes something else, or discards the message and goes on.
 //!
 //! What is certain is what an agent's turns hold, and what waits for it: the service's queue doesn't say for whom a
 //! message is, so one there counts only where this client sent it and heard so, or where the session has no sub-agent.
@@ -50,6 +52,9 @@
 //! them again unread. So for [`SEEN`] after they came back the state refuses to send them, whoever asks. Words that the
 //! person has changed since are theirs, and go.
 //!
+//! The buttons of a message that lies apart are [held](Hold) as well: once one of them took it away, others stand in its
+//! place, and the focus is elsewhere. So for as long none of them acts, and what is in the draft isn't sent as it is.
+//!
 //! The same words sent from another window can't be told from one's own, and end the doubt.
 //!
 //! # What it owns, derives, and keeps (C14)
@@ -60,9 +65,10 @@
 //!
 //! # Its interface (C15)
 //!
-//! - **Queries:** [`Model::text`], [`Model::returned`], [`Model::apart`], and what a session has of them.
+//! - **Queries:** [`Model::text`], [`Model::returned`], [`Model::apart`], what a session has of them, and `check_seen`,
+//!   `check_act`, `check_again`, `check_anew`, `check_edit` and `check_put_back`, which alone say whether one can go now.
 //! - **Commands:** `write`; `take`, which a message goes with, and `note_sent`, which says how it can be recognised;
-//!   `come_back`, for one that didn't arrive; `take_apart` and `edit` for one that lies apart; `dismiss`, for
+//!   `come_back`, for one that didn't arrive; `take_apart`, `edit`, `discard` and `put_back` for one that lies apart; `dismiss`, for
 //!   what is told of a doubt elsewhere; `strand`, once a session is gone; and `go_along`, for what was written before a session was made.
 //! - **Requests:** the time in which a person can have seen what came back, by [`Model::waits`] and [`Model::seen`].
 //! - **Events:** each operation that ends a doubt returns what the state that holds it has to do.
@@ -101,6 +107,15 @@ pub(crate) enum Event {
     Stranded(SessionId),
 }
 
+/// The time after a button took a message out of its place, in which a second press can't be for what is there now.
+#[derive(Debug, Clone, PartialEq)]
+struct Hold {
+    /// The turn of the wait for its end.
+    turn: u64,
+    /// What the draft held then. Once the person has changed that they mean to send it.
+    draft: String,
+}
+
 /// Names a message that wasn't sent, for as long as the client runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct UnsentId(u64);
@@ -125,6 +140,10 @@ pub struct Unsent {
     is_dismissed: bool,
     /// Whether its session is gone.
     is_homeless: bool,
+    /// Whether the person has given it up, and can still put it back.
+    is_discarded: bool,
+    /// What the sub-agent that it was for is called, where the session is gone and that was known.
+    name: Option<String>,
 }
 
 impl Unsent {
@@ -148,19 +167,31 @@ impl Unsent {
         self.to.1
     }
 
+    /// Whom it was written to, where that can't be seen any more: a sub-agent, whose session is gone.
+    pub fn addressee(&self) -> Option<String> {
+        self.agent().filter(|_| self.is_homeless)?;
+        Some(match &self.name {
+            Some(name) => format!("the sub-agent {name}"),
+            None => "a sub-agent".to_owned(),
+        })
+    }
+
     /// Whether its session is gone, so that it can only be sent as a new one.
     pub fn is_homeless(&self) -> bool {
         self.is_homeless
     }
 
-    pub(crate) fn is_unseen(&self) -> bool {
-        self.unseen.is_some()
+    /// Whether the person has discarded it. It keeps its place, to be put back, until they send something or go elsewhere.
+    pub fn is_discarded(&self) -> bool {
+        self.is_discarded
     }
 
     /// The message as it goes again: it waits its turn, since what it was to interrupt is over.
-    pub(crate) fn again(&self) -> Option<(Address, NewMessage)> {
-        let message = NewMessage::new(self.text()).ok()?;
-        Some((self.to.0, message.to(self.to.1)))
+    fn again(&self) -> Result<NewMessage, Refusal> {
+        if self.unseen.is_some() {
+            return Err(Refusal::CameBack);
+        }
+        NewMessage::new(self.text()).map_err(|_| Refusal::NotThere)
     }
 
     fn is_in_doubt(&self) -> bool {
@@ -194,6 +225,7 @@ pub(crate) struct Model {
     /// In the order they came back.
     unsent: Vec<Unsent>,
     said: Vec<Said>,
+    hold: Option<Hold>,
 }
 
 /// What shows.
@@ -235,7 +267,8 @@ impl Model {
 
     /// See [`has_homeless`](Self::has_homeless).
     pub(crate) fn tells_of_homeless(&self, session: SessionId) -> bool {
-        self.homeless(session).any(|it| !it.is_dismissed)
+        self.homeless(session)
+            .any(|it| !it.is_dismissed && !it.is_discarded)
     }
 
     fn homeless(&self, session: SessionId) -> impl Iterator<Item = &Unsent> {
@@ -247,7 +280,7 @@ impl Model {
     pub(crate) fn doubt(&self, to: Draft) -> Option<&Trouble> {
         let is_written = !self.text(to).is_empty();
         let unsent = self.unsent.iter().filter(|it| it.to == to);
-        let unsent = unsent.filter(|it| !it.is_homeless);
+        let unsent = unsent.filter(|it| !it.is_homeless && !it.is_discarded);
         let mut doubts = unsent.filter(|it| it.is_in_doubt() && !it.is_dismissed);
         let last = doubts.rfind(|it| it.is_apart || is_written);
         last.map(|it| &it.trouble)
@@ -256,6 +289,7 @@ impl Model {
     /// The contexts that have something written which wasn't sent.
     pub(crate) fn contexts(&self) -> impl Iterator<Item = ContextId> {
         let apart = self.unsent.iter().filter(|it| it.is_apart);
+        let apart = apart.filter(|it| !it.is_discarded);
         let drafts = self.drafts.iter().map(|(to, _)| to);
         let all = drafts.chain(apart.map(|it| &it.to));
         all.map(|(to, _)| to.context())
@@ -269,7 +303,8 @@ impl Model {
 
     /// See [`has_returned`](Self::has_returned).
     pub(crate) fn is_in_doubt(&self, session: SessionId) -> bool {
-        self.doubts(session).any(|it| !it.is_homeless)
+        self.doubts(session)
+            .any(|it| !it.is_homeless && !it.is_discarded)
     }
 
     fn doubts(&self, session: SessionId) -> impl Iterator<Item = &Unsent> {
@@ -303,11 +338,65 @@ impl Model {
         event
     }
 
-    /// Refuses to send words that have only just come back there.
+    /// Refuses to send words that have only just come back there, or that a press for something else would send.
     pub(crate) fn check_seen(&self, from: Draft, message: &NewMessage) -> Result<(), Refusal> {
         let mut back = self.unsent.iter().filter(|it| it.to == from);
-        let is_unseen = back.any(|it| it.unseen.is_some() && it.text() == message.text());
-        (!is_unseen).then_some(()).ok_or(Refusal::CameBack)
+        if back.any(|it| it.unseen.is_some() && !it.is_discarded && it.text() == message.text()) {
+            return Err(Refusal::CameBack);
+        }
+        let is_held = |hold: &&Hold| hold.draft == message.text();
+        let held = self.hold.as_ref().filter(is_held);
+        held.map_or(Ok(()), |_| Err(Refusal::JustMoved))
+    }
+
+    /// The message that lies apart and shows `here`, where a button of it can act: for a copy, or to discard it.
+    pub(crate) fn check_act(&self, here: Draft, id: UnsentId) -> Result<&Unsent, Refusal> {
+        let mut there = self.apart(here).filter(|it| !it.is_discarded);
+        self.held(there.find(|it| it.id == id))
+    }
+
+    /// It, to go once more where it was to go.
+    pub(crate) fn check_again(
+        &self,
+        here: Draft,
+        id: UnsentId,
+    ) -> Result<(Address, NewMessage), Refusal> {
+        let unsent = self.check_edit(here, id)?;
+        Ok((unsent.to.0, unsent.again()?.to(unsent.to.1)))
+    }
+
+    /// It, to go to the main agent of a new session, where its own is gone.
+    pub(crate) fn check_anew(
+        &self,
+        here: Draft,
+        id: UnsentId,
+    ) -> Result<(Address, NewMessage), Refusal> {
+        let unsent = self.check_act(here, id)?;
+        if !unsent.is_homeless {
+            return Err(Refusal::NotThere);
+        }
+        Ok((Address::New(unsent.to.0.context()), unsent.again()?))
+    }
+
+    /// It, to go into the draft, which there is while its session is.
+    pub(crate) fn check_edit(&self, here: Draft, id: UnsentId) -> Result<&Unsent, Refusal> {
+        let unsent = self.check_act(here, id)?;
+        let is_at_home = !unsent.is_homeless;
+        is_at_home.then_some(unsent).ok_or(Refusal::NotThere)
+    }
+
+    /// One that was discarded, to be put back.
+    pub(crate) fn check_put_back(&self, here: Draft, id: UnsentId) -> Result<&Unsent, Refusal> {
+        let mut discarded = self.apart(here).filter(|it| it.is_discarded);
+        self.held(discarded.find(|it| it.id == id))
+    }
+
+    fn held<'a>(&self, unsent: Option<&'a Unsent>) -> Result<&'a Unsent, Refusal> {
+        let unsent = unsent.ok_or(Refusal::NotThere)?;
+        match self.hold {
+            Some(_) => Err(Refusal::JustMoved),
+            None => Ok(unsent),
+        }
     }
 
     /// Takes the words of a message that goes out of its draft, and ends what is told of that, since the person goes on
@@ -348,15 +437,46 @@ impl Model {
         }
     }
 
-    /// Takes away a message that lies apart, since the person sends it again or gives it up.
-    pub(crate) fn take_apart(&mut self, id: UnsentId) -> Option<Event> {
-        let unsent = self.unsent.extract_if(.., |it| it.id == id).next()?;
-        Some(Event::Forgotten(unsent.to))
+    /// Takes away a message that lies apart, since the person sends it. `beside` is the draft that shows from then on. No
+    /// notice has to go with it: one is left only where the person isn't.
+    pub(crate) fn take_apart(&mut self, id: UnsentId, beside: Draft, turns: &mut Turns) {
+        self.unsent.retain(|it| it.id != id);
+        self.hold(beside, turns);
+    }
+
+    fn hold(&mut self, beside: Draft, turns: &mut Turns) {
+        self.hold = Some(Hold {
+            turn: turns.take(),
+            draft: self.text(beside).to_owned(),
+        });
+    }
+
+    /// The person gives up a message that lies apart. It stays where it is, so that nothing else comes to stand there under a
+    /// second press, and so that they can [put it back](Self::put_back).
+    pub(crate) fn discard(&mut self, id: UnsentId) {
+        if let Some(unsent) = self.unsent.iter_mut().find(|it| it.id == id) {
+            unsent.is_discarded = true;
+        }
+    }
+
+    /// The person takes that back. The button that sends it comes back under the press that did, so for [`SEEN`] it isn't
+    /// sent.
+    pub(crate) fn put_back(&mut self, id: UnsentId, turns: &mut Turns) {
+        if let Some(unsent) = self.unsent.iter_mut().find(|it| it.id == id) {
+            unsent.is_discarded = false;
+            unsent.unseen = Some(turns.take());
+        }
+    }
+
+    /// Forgets what was discarded, since the person goes on.
+    pub(crate) fn forget_discarded(&mut self) {
+        self.unsent.retain(|it| !it.is_discarded);
     }
 
     /// Puts a message that lies apart into the draft, before what is written there. It stays known for what came back, so
     /// that its doubt is told and ends there as it would have.
-    pub(crate) fn edit(&mut self, id: UnsentId) -> Option<Event> {
+    #[must_use = "the state has to do what it says"]
+    pub(crate) fn edit(&mut self, id: UnsentId, turns: &mut Turns) -> Option<Event> {
         let unsent = self.unsent.iter().find(|it| it.id == id)?;
         let to = unsent.to;
         let text = match self.text(to) {
@@ -367,6 +487,7 @@ impl Model {
         if let Some(unsent) = self.unsent.iter_mut().find(|it| it.id == id) {
             (unsent.is_apart, unsent.unseen) = (false, None);
         }
+        self.hold(to, turns);
         event
     }
 
@@ -420,16 +541,19 @@ impl Model {
             unseen: Some(turn),
             is_dismissed: false,
             is_homeless: false,
+            is_discarded: false,
+            name: None,
         });
     }
 }
 
 /// What is heard, and time.
 impl Model {
-    /// The waits for the time in which a person can have seen what came back.
+    /// The waits for the time in which a person can have seen what came back, or what moved.
     pub(crate) fn waits(&self) -> impl Iterator<Item = Wait> {
         let unseen = self.unsent.iter().filter_map(|it| it.unseen);
-        unseen.map(|turn| Wait {
+        let held = self.hold.iter().map(|hold| hold.turn);
+        unseen.chain(held).map(|turn| Wait {
             turn,
             request: Request::Pause(SEEN),
             pace: Pace::Now,
@@ -441,12 +565,22 @@ impl Model {
         for unsent in &mut self.unsent {
             unsent.unseen.take_if(|own| *own == turn);
         }
+        self.hold.take_if(|hold| hold.turn == turn);
     }
 
     /// The session is gone. What was written there is kept as messages that weren't sent, each with why it came back or
-    /// may have arrived, where it did.
+    /// may have arrived, where it did. `names` are its sub-agents', where those are known.
     #[must_use = "the state has to do what it says"]
-    pub(crate) fn strand(&mut self, session: SessionId, turns: &mut Turns) -> Vec<Event> {
+    pub(crate) fn strand(
+        &mut self,
+        session: SessionId,
+        names: &[(SubagentId, String)],
+        turns: &mut Turns,
+    ) -> Vec<Event> {
+        let name = |agent: Option<SubagentId>| {
+            let mut names = names.iter().filter(|(known, _)| Some(*known) == agent);
+            names.next().map(|(_, name)| name.clone())
+        };
         let mut events = Vec::new();
         let written = self
             .drafts
@@ -455,10 +589,15 @@ impl Model {
         let apart = self.unsent.iter_mut().filter(|it| is_in(it.to, session));
         for unsent in apart.filter(|it| it.is_apart && !it.is_homeless) {
             unsent.is_homeless = true;
+            unsent.name = name(unsent.to.1);
             events.push(Event::Forgotten(unsent.to));
         }
         for (to, text) in written {
-            let came_back = self.last_returned(to).map(|it| it.trouble.clone());
+            let came_back = self.last_returned(to);
+            // As it came back and moved, so it is still to be seen.
+            let as_it_came = came_back.filter(|it| it.text() == text);
+            let unseen = as_it_came.and_then(|it| it.unseen);
+            let came_back = came_back.map(|it| it.trouble.clone());
             // Blanks alone are nothing to send.
             if let Ok(message) = NewMessage::new(text) {
                 self.unsent.push(Unsent {
@@ -469,9 +608,11 @@ impl Model {
                     known: None,
                     is_apart: true,
                     cleared: None,
-                    unseen: None,
+                    unseen,
                     is_dismissed: false,
                     is_homeless: true,
+                    is_discarded: false,
+                    name: name(to.1),
                 });
             }
             events.push(Event::Forgotten(to));
@@ -484,20 +625,39 @@ impl Model {
         events
     }
 
-    /// Takes the messages in doubt that a session's `thread` shows to have arrived away again.
+    /// Takes the messages in doubt that a session's `thread` shows to have arrived away again. One that was discarded is asked
+    /// about once it is put back.
     #[must_use = "the state has to do what it says"]
     pub(crate) fn settle(&mut self, session: SessionId, thread: &Thread) -> Vec<Event> {
         // It is there after all, as when what stood before the service had said that it wasn't.
         for unsent in self.unsent.iter_mut().filter(|it| is_in(it.to, session)) {
             unsent.is_homeless = false;
         }
+        let mut events = self.give_back(session);
         let has_arrived = |it: &&Unsent| {
             let now = thread.told(&it.message).sure;
-            it.known.is_some_and(|known| now > known)
+            !it.is_discarded && it.known.is_some_and(|known| now > known)
         };
         let arrived = self.doubts(session).filter(has_arrived);
         let arrived: Vec<UnsentId> = arrived.map(|it| it.id).collect();
-        let events = arrived.into_iter().filter_map(|id| self.arrived(id));
+        events.extend(arrived.into_iter().filter_map(|id| self.arrived(id)));
+        events
+    }
+
+    /// What was only written in a session that is there after all is what is being written there.
+    fn give_back(&mut self, session: SessionId) -> Vec<Event> {
+        let is_draft = |it: &mut Unsent| {
+            is_in(it.to, session) && it.trouble == Trouble::NoSession && !it.is_discarded
+        };
+        let drafts: Vec<_> = self.unsent.extract_if(.., is_draft).collect();
+        let events = drafts.into_iter().map(|unsent| {
+            let text = match self.text(unsent.to) {
+                "" => unsent.text().to_owned(),
+                since => joined(unsent.text(), since),
+            };
+            self.set(unsent.to, text);
+            Event::Forgotten(unsent.to)
+        });
         events.collect()
     }
 

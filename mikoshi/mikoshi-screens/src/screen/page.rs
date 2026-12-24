@@ -486,7 +486,17 @@ impl<F: Feed> Screen<F> {
             // The help and the items declare their own, with what is in them.
             Region::Keys | Region::Note | Region::Damaged(_) => (String::new(), Role::Text),
         };
-        Control::inert(label, access)
+        // The focus goes there from a button that took a message away, or changed its own row.
+        let takes_focus = matches!(region, Region::Beside | Region::Unsent(_));
+        let stop = if takes_focus {
+            Stop::Program
+        } else {
+            Stop::Never
+        };
+        Control {
+            stop,
+            ..Control::inert(label, access)
+        }
     }
 
     /// What is said where the conversation or the sessions would be, or beside them.
@@ -564,7 +574,7 @@ impl<F: Feed> Screen<F> {
             return self.content_told(true);
         }
         if let Some(trouble) = self.feed.state().returned() {
-            return Some(trouble.of_message().to_string());
+            return Some(trouble.of_message());
         }
         if self.feed.state().is_cut_off() {
             let gone = Refusal::CutOff.to_string();

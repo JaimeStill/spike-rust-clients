@@ -580,9 +580,13 @@ impl fmt::Display for OfMessage<'_> {
 }
 
 impl Trouble {
-    /// The same of a message, which may have arrived where a change may have been done.
-    pub fn of_message(&self) -> impl fmt::Display + '_ {
-        OfMessage(self)
+    /// The same of a message, which may have arrived where a change may have been done. It stands by itself, so it begins
+    /// with a capital, which the service's own words may not.
+    pub fn of_message(&self) -> String {
+        let said = OfMessage(self).to_string();
+        let mut letters = said.chars();
+        let first = letters.next().into_iter().flat_map(char::to_uppercase);
+        first.chain(letters).collect()
     }
 
     /// Says it, with what may have happened to it all the same.

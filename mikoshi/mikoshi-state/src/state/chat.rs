@@ -197,6 +197,8 @@ impl State {
         let Some(chat) = self.chat_mut(session) else {
             return;
         };
+        // What was written to a sub-agent is to say so once nothing else does.
+        let names = chat.names();
         match (read, &mut chat.thread) {
             (Ok(read), Load::Reading(Some(thread))) => {
                 thread.renew(read);
@@ -216,7 +218,7 @@ impl State {
         }
         chat.keep_choices();
         if chat.thread.error().is_some_and(Error::is_gone) {
-            self.strand(session);
+            self.strand(session, &names);
         }
         self.settle_doubts(session);
         let is_in_doubt = self.drafts.is_in_doubt(session);

@@ -95,8 +95,10 @@ pub enum Command {
     SendAnew(UnsentId),
     /// Put its text on the clipboard.
     CopyUnsent(UnsentId),
-    /// Give it up.
+    /// Give it up, until it is put back or the person goes on.
     Discard(UnsentId),
+    /// Take a [`Discard`](Self::Discard) back.
+    PutBack(UnsentId),
     /// Stop the answer that streams into a session. What the service has kept of it stays.
     Stop(SessionId),
     /// Choose on a call that waits for a decision. Nothing is sent before [`Decide`](Self::Decide).
@@ -203,6 +205,7 @@ impl Command {
             | Self::Begin(Task::FilterSearch | Task::EditRules | Task::Upload | Task::Citations)
             | Self::Close
             | Self::Discard(_)
+            | Self::PutBack(_)
             | Self::CopyUnsent(_)
             | Self::Leave(_)
             | Self::Write(Field::Search | Field::Page | Field::Condition(_), _)
@@ -236,6 +239,7 @@ impl Command {
             | Self::SendAgain(_)
             | Self::EditUnsent(_)
             | Self::Discard(_)
+            | Self::PutBack(_)
             | Self::SendAnew(_)
             | Self::CopyUnsent(_)
             | Self::Choose(..)
@@ -502,6 +506,9 @@ pub enum Refusal {
     Sending,
     /// The message has only just come back, so whoever sends it again can't have seen that yet.
     CameBack,
+    /// What stood where the person presses has just moved, or gone into the draft, so a second press isn't for what is there
+    /// now.
+    JustMoved,
     /// What a delete is of has only just shown or changed, so whoever goes ahead with it can't have seen that yet.
     JustChanged,
     /// The sub-agent has ended, and takes no more messages.
@@ -533,6 +540,7 @@ impl fmt::Display for Refusal {
             Self::NothingToUndo => "There is nothing to undo.",
             Self::Sending => "The message before is still being sent.",
             Self::CameBack => "The message has just come back. Why is told beside it.",
+            Self::JustMoved => "What stands here has just changed.",
             Self::JustChanged => "What this deletes has only just shown. Read it first.",
             Self::HoldsNoFiles => {
                 "A query context's items are what its filter selects, so no file is uploaded into it."

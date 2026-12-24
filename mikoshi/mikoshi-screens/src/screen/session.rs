@@ -85,6 +85,8 @@ pub(super) struct Placed {
     pub sending: Option<Rect>,
     /// What scrolls by itself, and the place of it: the sessions.
     pub listed: Option<(Rect, Rc<Placed>)>,
+    /// The messages over the one to send, which scroll by themselves too, and the place of them.
+    pub beside: Option<(Rect, Rc<Placed>)>,
     /// The place of a context's items or a search's matches, which scroll by themselves too.
     pub items: Option<Rect>,
     pub bottom: f32,
@@ -92,7 +94,7 @@ pub(super) struct Placed {
 
 impl Placed {
     /// Where a control goes that the focus can be on.
-    fn place(&self, id: &Id) -> Option<Rect> {
+    pub(super) fn place(&self, id: &Id) -> Option<Rect> {
         let all = self.controls.iter().chain(&self.tabs);
         let all = all.chain(&self.glyphs).chain(&self.links);
         let mut all = all.map(|(id, place)| (id, place));
@@ -102,7 +104,7 @@ impl Placed {
             .map(|(_, place)| *place)
     }
 
-    /// Takes in what `other` has of controls, words, their boxes and regions, and its line, moved down by `down`.
+    /// Takes in what `other` has of controls, words and its line, moved down by `down`.
     pub(super) fn append(&mut self, other: Self, down: f32) {
         let moved = |(id, place): (Id, Rect)| (id, place.moved(0.0, down));
         self.controls.extend(other.controls.into_iter().map(moved));
@@ -112,9 +114,6 @@ impl Placed {
         let said = other.said.into_iter();
         self.said
             .extend(said.map(|(at, words)| (at.moved(0.0, down), words)));
-        let boxes = other.boxes.into_iter();
-        self.boxes.extend(boxes.map(|place| place.moved(0.0, down)));
-        self.regions.extend(other.regions.into_iter().map(moved));
         self.line = other.line.map(|line| line + down).or(self.line);
     }
 
@@ -132,6 +131,7 @@ impl Placed {
         let within = |(place, listed): &(Rect, Rc<Self>)| listed.place(id).map(|_| *place);
         self.place(id)
             .or_else(|| self.listed.as_ref().and_then(within))
+            .or_else(|| self.beside.as_ref().and_then(within))
             .or_else(|| {
                 let (place, parts) = self.around.as_ref()?;
                 let is_in = *id == TALK || parts.iter().any(|it| it.place(id).is_some());
@@ -217,6 +217,7 @@ impl<F: Feed> Screen<F> {
             let top = top + over;
             self.show_session(ui, &theme, &placed, (inside, top));
             self.show_listed(ui, &theme, &placed, (inside.left, top));
+            self.show_beside(ui, &theme, &placed, (inside.left, top));
             if let Some((place, parts)) = &placed.around {
                 self.show_text(ui, &theme, place.moved(inside.left, top), parts);
             }
@@ -327,12 +328,21 @@ impl<F: Feed> Screen<F> {
         let status = theme.small(theme.muted).line;
         let close = theme.space.xs3;
         let mut below = close + status + close + composer_height;
-        if beside.bottom > 0.0 {
-            below += beside.bottom + gap;
-        }
         if let Some(words) = &failure {
             below += words.height + gap;
         }
+        let beside = beside.map(|beside| {
+            let free = inside.height() - top - below - gap;
+            // Without a message to write there is nothing that it could take out of view.
+            let most = if composer.is_empty() {
+                f32::INFINITY
+            } else {
+                free / 2.0
+            };
+            let high = self.beside_height(theme, &beside, most);
+            below += high + gap;
+            (beside, high)
+        });
         let least = theme.reading(theme.ink).line * LEAST + 2.0 * theme.space.xs;
         let room = inside.height() - top - below;
         let talk = Rect::new(
@@ -344,10 +354,10 @@ impl<F: Feed> Screen<F> {
         top = talk.bottom + close;
         placed.talk = Some((talk, Rect::new(0.0, top, width, top + status)));
         top += status + close;
-        if beside.bottom > 0.0 {
-            let height = beside.bottom;
-            placed.append(beside, top);
-            top += height + gap;
+        if let Some((beside, high)) = beside {
+            let place = Rect::new(0.0, top, width, top + high);
+            placed.beside = Some((place, Rc::new(beside)));
+            top = place.bottom + gap;
         }
         if let Some(words) = failure {
             let height = words.height;
@@ -412,7 +422,7 @@ impl<F: Feed> Screen<F> {
     }
 
     /// Shows everything where it was placed, moved to where the view has scrolled.
-    fn show_session(
+    pub(super) fn show_session(
         &mut self,
         ui: &mut Ui<'_, Id>,
         theme: &Theme,

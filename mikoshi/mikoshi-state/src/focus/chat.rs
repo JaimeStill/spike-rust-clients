@@ -7,7 +7,7 @@ use mikoshi_domain::id::{ItemId, SessionId, SubagentId};
 use super::{Act, Control, InView, Offer};
 use crate::chat::{Chat, Standing};
 use crate::command::{Change, Choice, Command, Refusal, Task};
-use crate::drafts::UnsentId;
+use crate::drafts::{Unsent, UnsentId};
 use crate::kit::controls::Kind;
 use crate::kit::list::Rest;
 use crate::location::Location;
@@ -18,6 +18,32 @@ use native_core::page::At;
 /// What reads the next page of sessions, and what is said while it is read.
 const MORE: &str = "More sessions";
 const READING: &str = "More sessions are being read.";
+
+impl Unsent {
+    /// What can be done with it, and by which words, but for [putting it back](Act::PutBack). A discarded one has them still,
+    /// for whoever keeps their room.
+    pub fn acts(&self) -> Vec<(Act, String)> {
+        // Whoever presses it is to know what it risks, whatever they read of the rest.
+        let risk = if self.trouble().may_be_done() {
+            ", though it may have arrived"
+        } else {
+            ""
+        };
+        let discard = (Act::Discard, "Discard".to_owned());
+        let copy = (Act::Copy, "Copy".to_owned());
+        if self.is_homeless() {
+            // Only the main agent takes what starts a session.
+            let to = match self.agent() {
+                Some(_) => "Send to the main agent in a new session",
+                None => "Send in a new session",
+            };
+            vec![copy, (Act::Anew, format!("{to}{risk}")), discard]
+        } else {
+            let again = (Act::Again, format!("Send again{risk}"));
+            vec![again, (Act::Edit, "Edit".to_owned()), copy, discard]
+        }
+    }
+}
 
 impl State {
     /// A session that the list shows, and when it was last used, in words.
@@ -74,33 +100,33 @@ impl State {
 
     fn unsent_controls(&self) -> impl Iterator<Item = InView> {
         self.unsent().flat_map(|unsent| {
-            let acts = if unsent.is_homeless() {
-                [Act::Copy, Act::Anew, Act::Discard]
+            let acts = if unsent.is_discarded() {
+                vec![Act::PutBack]
             } else {
-                [Act::Again, Act::Edit, Act::Discard]
+                unsent.acts().into_iter().map(|(act, _)| act).collect()
             };
-            acts.map(|act| InView::Unsent(unsent.id(), act))
+            let of = |act| InView::Unsent(unsent.id(), act);
+            acts.into_iter().map(of).collect::<Vec<_>>()
         })
     }
 
     fn unsent_control(&self, id: UnsentId, act: Act) -> Option<Control> {
         let unsent = self.unsent().find(|it| it.id() == id)?;
-        // Whoever presses it is to know what it risks, whatever they read of the rest.
-        let risk = if unsent.trouble().may_be_done() {
-            ", though it may have arrived"
-        } else {
-            ""
+        if act == Act::PutBack {
+            let is_there = unsent.is_discarded();
+            return is_there.then(|| self.button("Put back", Command::PutBack(id)));
+        }
+        let mut acts = unsent.acts().into_iter();
+        let (_, label) = acts.find(|(own, _)| *own == act && !unsent.is_discarded())?;
+        let command = match act {
+            Act::Again => Command::SendAgain(id),
+            Act::Anew => Command::SendAnew(id),
+            Act::Copy => Command::CopyUnsent(id),
+            Act::Edit => Command::EditUnsent(id),
+            Act::Discard => Command::Discard(id),
+            Act::PutBack => Command::PutBack(id),
         };
-        Some(match act {
-            Act::Again => self.button(format!("Send again{risk}"), Command::SendAgain(id)),
-            Act::Anew => {
-                let label = format!("Send in a new session{risk}");
-                self.button(label, Command::SendAnew(id))
-            }
-            Act::Copy => self.button("Copy", Command::CopyUnsent(id)),
-            Act::Edit => self.button("Edit", Command::EditUnsent(id)),
-            Act::Discard => self.button("Discard", Command::Discard(id)),
-        })
+        Some(self.button(label, command))
     }
 
     pub(super) fn session_controls(&self, view: &SessionView) -> Vec<InView> {

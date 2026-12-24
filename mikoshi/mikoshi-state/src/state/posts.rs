@@ -85,6 +85,7 @@ impl State {
 
     /// Sends a message whose words are taken from where they were.
     pub(super) fn send_message(&mut self, address: Address, message: NewMessage) {
+        self.drafts.forget_discarded();
         if let Address::Session(_, session) = address
             && let Some(chat) = self.chat_mut(session)
         {
@@ -352,7 +353,7 @@ impl State {
     /// arrived, and only reading the session tells.
     fn refuse(&mut self, post: &Post, trouble: Trouble) {
         let text = match post.message() {
-            Some(_) => trouble.of_message().to_string(),
+            Some(_) => trouble.of_message(),
             None => trouble.to_string(),
         };
         let was_not_made = matches!(trouble, Trouble::NotMade(_));

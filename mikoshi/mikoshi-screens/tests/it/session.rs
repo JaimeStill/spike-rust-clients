@@ -18,6 +18,7 @@ use mikoshi_state::command::{Address, Command, Field};
 use mikoshi_state::focus::{Act, Focus, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Listen, Request, Source, Trouble};
+use mikoshi_state::settings::{Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
 use native_core::error::Error as ServiceError;
 use native_core::problem::Problem;
@@ -1007,7 +1008,7 @@ fn what_was_not_sent_stands_over_the_message_that_is_being_written() {
         let first = told(&window, Region::Unsent(ids[0])).unwrap();
         assert_eq!(
             first,
-            format!("{begins}\ntoo long"),
+            format!("{begins}\nToo long"),
             "it is told as it shows"
         );
         window.rest();
@@ -1023,17 +1024,17 @@ fn what_was_not_sent_stands_over_the_message_that_is_being_written() {
         assert_eq!(edit.about.as_deref(), Some(begins), "it says of which");
 
         press(&mut window, 1, Act::Discard);
-        assert_eq!(window.app().focus(), Some(&Id::View(InView::Message)));
         press(&mut window, 0, Act::Edit);
         let state = window.app().app.state();
         assert_eq!(state.draft(), format!("{text}\n\nhalf a"));
         assert_eq!(window.app().focus(), Some(&Id::View(InView::Message)));
-        assert_eq!(told(&window, Region::Beside), None);
-        assert_eq!(told(&window, Region::Failure).as_deref(), Some("too long"));
+        let left = told(&window, Region::Unsent(ids[1])).unwrap();
+        assert_eq!(left, "Why?\nDiscarded");
+        assert_eq!(told(&window, Region::Failure).as_deref(), Some("Too long"));
     }
 }
 
-/// The service deleted the session that a person writes in. What they wrote shows there, whole, and starts a new one.
+/// The session that a person writes in is gone. What they wrote shows there, whole, and starts a new one.
 #[test]
 fn what_was_written_in_a_session_that_is_gone_shows_there_and_is_sent_as_a_new_one() {
     for width in [1280.0, 390.0] {
@@ -1062,5 +1063,173 @@ fn what_was_written_in_a_session_that_is_gone_shows_there_and_is_sent_as_a_new_o
         let to = Address::New(SHARE.parse().unwrap());
         assert_eq!(state.sent_to(to).map(NewMessage::text), Some(draft));
         assert!(matches!(state.location(), Location::Sessions(_)));
+    }
+}
+
+fn is_post(listen: &Listen) -> bool {
+    matches!(listen.source, Source::Message(..))
+}
+
+/// This many messages refused while the next was written.
+fn refuse(window: &mut Shown, count: usize) {
+    for _ in 0..count {
+        let number = window.app().app.state().unsent().count();
+        let post = send(window, &format!("Number {number}\nof several"));
+        let screen = &mut window.app_mut().app;
+        screen.ask(Command::Write(Field::Message, "half a".to_owned()));
+        let (_, body) = problem(422, "the message is too long", "");
+        let refused: Problem = serde_json::from_str(&body).unwrap();
+        let error = Error::Service(ServiceError::Refused(refused));
+        hear(window, &post, [Heard::Refused(Trouble::Failed(error))]);
+    }
+}
+
+fn place(window: &Shown, id: &Id) -> Option<native_toolkit::Rect> {
+    let mut places = window.app().places();
+    let found = places.find(|(own, ..)| *own == id);
+    found.map(|(_, it, _)| it)
+}
+
+/// The second Enter of a double press does nothing: the focus isn't on what else can be done, and after Edit, where it is
+/// in the draft, what is there isn't sent.
+#[test]
+fn a_second_enter_on_a_button_of_an_unsent_message_does_nothing() {
+    for (act, count) in [
+        (Act::Again, 1),
+        (Act::Again, 3),
+        (Act::Edit, 3),
+        (Act::Copy, 3),
+        (Act::Discard, 1),
+        (Act::Discard, 3),
+    ] {
+        keeps(&Held::default());
+        let mut window = at(1280.0);
+        refuse(&mut window, count);
+        let state = &mut window.app_mut().app.feed_mut().state;
+        for wait in state.waits_for() {
+            if matches!(wait.request, Request::Pause(_)) {
+                state.answer(&wait, Answer::Paused);
+            }
+        }
+        press(&mut window, 0, act);
+        let after = |window: &Shown| {
+            let state = window.app().app.state();
+            let unsent = state.unsent().map(|it| (it.id(), it.is_discarded()));
+            let unsent: Vec<_> = unsent.collect();
+            (unsent, state.draft().to_owned(), state.listens())
+        };
+        let once = after(&window);
+        window.press(Key::Enter, Modifiers::NONE);
+        frame(&mut window);
+        assert_eq!(after(&window), once, "{act:?}, {count}");
+        let is_there = window.app().focus() == Some(&Id::View(InView::Message));
+        assert_eq!(is_there, act == Act::Edit, "{act:?}, {count}");
+    }
+}
+
+/// Whichever of them it is, and wherever the session is: a double press on Discard takes the one it is on.
+#[test]
+fn a_double_press_on_discard_takes_one_message_which_can_be_put_back() {
+    for (width, is_gone) in [
+        (1280.0, false),
+        (390.0, false),
+        (1280.0, true),
+        (390.0, true),
+    ] {
+        for of in 0..3 + usize::from(is_gone) {
+            keeps(&Held::default());
+            let mut window = at(width);
+            window.resize((width, 2000.0));
+            refuse(&mut window, 3);
+            if is_gone {
+                let feed = window.app_mut().app.feed_mut();
+                feed.answer = gone;
+                feed.state.run(Command::Reload).unwrap();
+                frame(&mut window);
+            }
+            window.rest();
+            let ids: Vec<_> = window
+                .app()
+                .app
+                .state()
+                .unsent()
+                .map(|it| it.id())
+                .collect();
+            let discard = |of: usize| Id::View(InView::Unsent(ids[of], Act::Discard));
+            let at = place(&window, &discard(of)).unwrap().center();
+            window.click(at);
+            frame(&mut window);
+            window.click(at);
+            frame(&mut window);
+            let left = (0..ids.len()).filter(|it| place(&window, &discard(*it)).is_some());
+            assert_eq!(left.count(), ids.len() - 1, "{width}, {is_gone}, {of}");
+            let said = told(&window, Region::Unsent(ids[of])).unwrap();
+            assert!(said.ends_with("\nDiscarded"), "{said}");
+            assert!(is_painted(&window, "Discarded"));
+            let back = Id::View(InView::Unsent(ids[of], Act::PutBack));
+            let back = place(&window, &back).unwrap();
+            assert!(!back.contains(at), "{back:?} is under {at:?}");
+            // Pressed twice, that sends nothing either.
+            window.click(back.center());
+            frame(&mut window);
+            window.click(back.center());
+            frame(&mut window);
+            let state = window.app().app.state();
+            assert!(state.unsent().all(|it| !it.is_discarded()));
+            assert_eq!(state.unsent().count(), ids.len());
+            assert_eq!(state.listens().iter().filter(|it| is_post(it)).count(), 0);
+        }
+    }
+}
+
+/// However many weren't sent, the field shows whole as they come and as a person types in it, and wherever the focus is if
+/// it does without them. They scroll by themselves, and the last that came shows.
+#[test]
+fn the_message_being_written_stays_in_view_whatever_was_not_sent() {
+    let message = Id::View(InView::Message);
+    for (width, height, size) in [
+        (390.0, 500.0, TextSize::Largest),
+        (390.0, 720.0, TextSize::default()),
+        (1280.0, 720.0, TextSize::default()),
+    ] {
+        for is_typing in [true, false] {
+            keeps(&Held::default());
+            let mut from = start(width);
+            from.left.settings = Settings::default().with(Setting::TextSize(size));
+            let mut window = open(from, service, width);
+            window.resize((width, height));
+            frame(&mut window);
+            if is_typing {
+                go_to(&mut window, &message);
+                window.text("half a");
+                frame(&mut window);
+            }
+            let line = place(&window, &message).unwrap();
+            if line.top > height {
+                // So low and at that text it doesn't show with none of them either, until the focus goes to it.
+                assert_eq!((height, is_typing), (500.0, false));
+                continue;
+            }
+            for count in 1..=5 {
+                refuse(&mut window, 1);
+                window.rest();
+                let view = place(&window, &Id::Region(Region::View)).unwrap();
+                let field = place(&window, &message).unwrap_or_default();
+                let is_whole = field.height() > line.height() - 1.0 && field.bottom <= view.bottom;
+                assert!(
+                    is_whole,
+                    "{width} by {height}, {is_typing}, {count}: {field:?} in {view:?}"
+                );
+                let ids = window.app().app.state().unsent().map(|it| it.id());
+                let last = Id::View(InView::Unsent(ids.last().unwrap(), Act::Discard));
+                let shows = place(&window, &last).unwrap_or_default().height();
+                assert!(height < 600.0 || shows > 20.0, "{width}, {count}: {shows}");
+                if is_typing {
+                    window.text("x");
+                    frame(&mut window);
+                    assert_eq!(window.app().focus(), Some(&message));
+                }
+            }
+        }
     }
 }
