@@ -26,6 +26,8 @@ native-core = { path = "../native/native-core" }
 native-http = { path = "../native/native-http" }
 native-picture = { path = "../native/native-picture" }
 native-toolkit = { path = "../native/native-toolkit" }
+# Which characters Unicode counts as those that show nothing, with its tables built in. In the tree through url.
+icu_properties = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
 # Windows has no time zone database of its own, so jiff builds `jiff-tzdb` in and its rules are fixed
 # until the app is built again: `cargo update -p jiff-tzdb` takes new ones. The third-party notices
 # file that M4 generates lists it.

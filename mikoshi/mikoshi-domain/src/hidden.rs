@@ -1,13 +1,38 @@
 //! Characters that show nothing themselves and change how the rest shows, such as one that turns the direction of what
 //! follows, by which `cod.exe` can show as `exe.doc`. What comes from outside is shown with each of them marked.
+//!
+//! Which they are is Unicode's to say, by the tables of the ICU data that the build has: so they follow its version, and no
+//! list here has to.
 
-/// Whether a character is such a one, or a control character.
+use icu_properties::props::{DefaultIgnorableCodePoint, GeneralCategory};
+use icu_properties::{CodePointMapData, CodePointSetData};
+
+/// How many spaces in a row are more than a text needs. More can put what follows at the start of a line, as if it were a
+/// new one, and of the client's own words.
+const SPACES: usize = 16;
+
+/// Whether a character is such a one, a control character, or a space other than the common one, which looks the same or
+/// like nothing.
 pub fn is_hidden(it: char) -> bool {
-    it.is_control()
-        || matches!(it, '\u{AD}' | '\u{34F}' | '\u{61C}' | '\u{115F}' | '\u{1160}' | '\u{17B4}' | '\u{17B5}'
-            | '\u{180B}'..='\u{180F}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}'
-            | '\u{3164}' | '\u{FE00}'..='\u{FE0F}' | '\u{FEFF}' | '\u{FFA0}' | '\u{FFF0}'..='\u{FFFB}'
-            | '\u{E0000}'..='\u{E0FFF}')
+    use GeneralCategory as Is;
+    if it.is_ascii() {
+        return it.is_ascii_control();
+    }
+    let category = CodePointMapData::<GeneralCategory>::new().get(it);
+    let is_blank = matches!(
+        category,
+        Is::Control | Is::Format | Is::LineSeparator | Is::ParagraphSeparator | Is::SpaceSeparator
+    );
+    // The empty pattern of Braille is a symbol to Unicode, and shows nothing.
+    is_blank
+        || it == '\u{2800}'
+        || CodePointSetData::new::<DefaultIgnorableCodePoint>().contains(it)
+}
+
+/// How many spaces `text` begins with, where they are more than a text needs.
+pub(crate) fn long_space(text: &str) -> Option<usize> {
+    let count = text.bytes().take_while(|it| *it == b' ').count();
+    (count > SPACES).then_some(count)
 }
 
 /// Whether one is hidden and does nothing but join letters or pick their form, as names in several scripts and emoji need.
@@ -17,14 +42,23 @@ fn joins(it: char) -> bool {
 }
 
 /// A name as it can be shown: whole and on one line, with a mark in the place of each hidden character but those that
-/// join letters or pick their form.
+/// join letters or pick their form, and of each long run of spaces.
 pub fn marked(name: &str) -> String {
-    let mark = |it| {
-        if is_hidden(it) && !joins(it) {
+    let mut out = String::with_capacity(name.len());
+    let mut rest = name;
+    while let Some(letter) = rest.chars().next() {
+        if let Some(count) = long_space(rest) {
+            out.push(char::REPLACEMENT_CHARACTER);
+            rest = &rest[count..];
+            continue;
+        }
+        let is_marked = is_hidden(letter) && !joins(letter);
+        out.push(if is_marked {
             char::REPLACEMENT_CHARACTER
         } else {
-            it
-        }
-    };
-    name.chars().map(mark).collect()
+            letter
+        });
+        rest = &rest[letter.len_utf8()..];
+    }
+    out
 }

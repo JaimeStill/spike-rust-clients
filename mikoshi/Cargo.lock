@@ -2123,6 +2123,7 @@ dependencies = [
 name = "mikoshi-domain"
 version = "0.1.0"
 dependencies = [
+ "icu_properties",
  "jiff",
  "mikoshi-fixture",
  "native-core",
