@@ -5,7 +5,8 @@
 //!
 //! An approval acts for the person, so nothing here moves under a press. What a choice opens has its room before anything
 //! is chosen, and whatever a second press on the same spot finds, it isn't the button that sends. What a press on that
-//! button sends is what the state had chosen as the page was made, which it checks once more.
+//! button sends is what the state had chosen as the page was made that takes the press in, which it checks once more. Where a
+//! call went while the button was down, that is less than was drawn as the press began.
 
 use super::page::Leave;
 use super::session::Placed;
@@ -13,7 +14,7 @@ use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_domain::chat::{Decision, Pending};
 use mikoshi_domain::hidden::marked;
-use mikoshi_domain::id::{ContextId, InteractionId};
+use mikoshi_domain::id::InteractionId;
 use mikoshi_domain::legible;
 use mikoshi_state::focus::{Focus, InView, always_label};
 use mikoshi_state::view::View;
@@ -21,6 +22,7 @@ use native_components::{Theme, check_size, field_height};
 use native_toolkit::{Job, Laid, List, Page, Point, Rect, Style, Ui};
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// What is said of a call that can't be decided yet.
 const LATER: &str = "Decidable once the answer stops.";
@@ -87,12 +89,10 @@ fn is_of(id: &Id, ask: InteractionId) -> bool {
 pub(super) struct Given {
     id: InteractionId,
     /// As the model wrote it.
-    given: String,
+    given: Arc<str>,
     is_json: bool,
     /// All of it, set out.
     said: String,
-    /// The context it names as its target.
-    target: Option<ContextId>,
     laid: RefCell<Option<Pieces>>,
 }
 
@@ -103,12 +103,11 @@ type Pieces = (Look, Rc<[Rc<Laid>]>);
 
 impl Given {
     fn of(ask: &Pending) -> Self {
-        let given = ask.call.arguments.clone();
+        let given = Arc::clone(&ask.call.arguments);
         let json = legible::json(&given);
         let is_empty = given.trim().is_empty();
         Self {
             id: ask.id,
-            target: ask.target(),
             is_json: json.is_some() || is_empty,
             said: match json {
                 Some(json) => json,
@@ -224,8 +223,15 @@ impl<F: Feed> Screen<F> {
                 format!("The service lists no tool called {tool}: what it does isn't known.");
             notes.push((said, true));
         }
-        if let Some(target) = self.given(ask).target {
+        if let Some(target) = ask.target() {
             notes.push((format!("target: {}", state.called(target)), false));
+        }
+        if let Some(key) = ask.twice() {
+            let said = format!(
+                "\u{201c}{}\u{201d} stands twice in its arguments. Which of the two counts isn't known.",
+                marked(key)
+            );
+            notes.push((said, true));
         }
         if !self.given(ask).is_json {
             let said = "Its arguments can't be read as JSON. They show as they were written.";
@@ -387,7 +393,7 @@ impl<F: Feed> Screen<F> {
         for piece in given.lay(ui, &theme.code(theme.ink), width).iter() {
             let start = Point::new(within.left, at);
             at += piece.height.ceil();
-            placed.said.push((start, Rc::clone(piece)));
+            placed.pieces.push((start, Rc::clone(piece)));
         }
         at += space.xs3;
         let said = Rect::new(within.left, top + space.xs, within.right, at);

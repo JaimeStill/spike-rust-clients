@@ -12,10 +12,12 @@ context decides before it. It is kept as `live_ask::what_the_service_answers_to_
 added to it, since an approval acts for a person:
 
 - A choice is held with the call as it was shown, name and arguments included. One that changed or went loses its choice,
-  and the person is told.
+  and the person is told. A press on a choice carries the call it was declared for, whole, and the state refuses it on any
+  other. That is the page as the press is taken in: a frame may draw a changed call after it.
 - What a press sends is what the page had, and the state compares it once more with what is chosen now on the calls that
   wait now. This is what makes a late press harmless, and not a guard by the clock: Jaime's rule that each click acts on what
-  is under it stands (2026-12-20).
+  is under it stands (2026-12-20). So where calls went while the button was down, it sends what was chosen on those that wait
+  still, which can be fewer than were drawn as the press began: the first press does, and a second sends nothing more.
 - What a choice opens has its room before anything is chosen, so that nothing comes to lie under a second press. While
   nothing is chosen that room says "Nothing chosen yet."
 - As the calls go, the focus goes to the group of them or the conversation, where Enter does nothing; not to the message.
@@ -28,16 +30,39 @@ added to it, since an approval acts for a person:
   known. Items (`item_id`, `item_ids`) are not: the state knows no item's name by its id, so it would take a read for each
   and a list of which tool names its items by which key, and no tool that asks by default takes one.
 
+**Whose a call is** goes by the turns it stands in, and not by its name, which the model makes up: `Thread::asker`. The main
+agent's turns always come with the calls; a sub-agent's are read where a call that waits seems to be its own, for a session
+that doesn't show too, since its notice says who asks. Until that is known the card says "It can't be told which agent asks",
+and "Always allow" is refused with that reason. It asks the turns for the name alone: the service puts a target's id in
+the arguments of a call that waits, so these differ from what the turn has.
+
+**A lost answer** is held in one place, `Doubts`, and only the answer that the decisions started moves it on. What was once
+sent with no answer keeps a mark of that: if its calls are gone later, the client says "decided, by you or by someone
+else", and never that the person's own choice wasn't sent. A session that still shows the calls at every look says that
+the decisions "don't seem to have arrived", since the looks have no spacing in time.
+
+**What a call shows** for a person to decide on: a key that stands twice is said, and adds no rule, since the service reads
+none of such arguments; values that aren't words are compacted as it does. What shows nothing goes by Unicode's classes
+(`icu_properties`, in the tree already), so a name with another space than the common one, such as the narrow one that macOS
+puts in a screenshot's, has a mark there. More than 16 spaces within a line show by how many they are.
+
+**What a frame costs beside a call of 1 MiB** (26,000 members, the development laptop, in release, at 1280): 73 ms at the
+median as it was first built, against the 4 ms that [0002](../../docs/decisions/0002-foundation.md) allows. It is now set out
+and laid out once, in pieces of 8 KB of which only those in view are drawn: FRAMES. Its
+opening takes some 0.25 s on our own backend and 1.5 s on egui, once, and so does each new width while a window's edge is dragged.
+`contract::stress::*::a_frame_beside_a_huge_call_costs_by_what_shows` in `mikoshi-preview`.
+
 **What must hold, and by what.** Unless said otherwise the tests are `decisions::*` in `mikoshi-state` (state) and
 `mikoshi-screens` (screen).
 
 | What | Held by |
 |---|---|
 | A call shows whole before it can be approved | screen `a_call_shows_whole_and_can_be_read_to_its_end`, `what_a_call_hides_shows_and_what_nobody_knows_is_said`, `each_control_comes_into_view_by_tab_on_the_smallest_window`; `legible::*` in `mikoshi-domain` |
-| No press but one meant for it approves | screen `a_press_that_was_on_its_way_as_the_calls_changed_sends_no_choice_on_another`, `nothing_is_chosen_for_a_person_and_all_goes_out_together_once`, `a_choice_moves_nothing_that_can_be_pressed`, `enter_in_a_note_begins_a_line_and_sends_nothing` |
+| Whose it is, is what was read | `mikoshi-domain`'s `chat::a_call_that_waits_is_of_the_agent_whose_turns_hold_it`; state `a_call_is_of_the_agent_that_was_read_to_make_it_whatever_its_name_says`, `whose_a_call_is_is_said_once_the_turns_it_is_in_are_read` |
+| No press but one meant for it approves | screen `a_press_on_a_choice_chooses_on_no_call_that_took_the_place_of_its_own`, `a_press_that_was_on_its_way_as_the_calls_changed_sends_no_choice_on_another`, `nothing_is_chosen_for_a_person_and_all_goes_out_together_once`, `a_choice_moves_nothing_that_can_be_pressed`, `enter_in_a_note_begins_a_line_and_sends_nothing` |
 | What is sent is what was shown | state `what_is_sent_is_what_was_shown_as_it_was_chosen`, `calls_that_took_the_place_of_others_have_nothing_chosen_on_them`, `decisions_on_other_calls_than_those_that_wait_are_refused`, `calls_that_another_client_decided_stop_asking_and_take_their_choices_along` |
-| A refusal keeps the draft, a lost answer is a doubt | state `choices_are_kept_until_the_service_has_them`, `decisions_with_no_answer_are_in_doubt_until_the_session_says_and_are_not_sent_again`, `a_doubt_about_decisions_stays_while_the_session_cannot_be_read`; screen `a_lost_answer_is_said_beside_the_message_and_sends_nothing_again` |
-| "Always" says its rule and context first | state `an_approval_for_always_*`, `nothing_is_allowed_for_always_where_nobody_can_say_what_that_adds`, `the_rules_are_read_again_as_an_approval_for_always_adds_one`; the words come into view with the box as Tab goes to it, screen `each_control_comes_into_view_by_tab_on_the_smallest_window` |
+| A refusal keeps the draft, a lost answer is a doubt | state `choices_are_kept_until_the_service_has_them`, `decisions_with_no_answer_are_in_doubt_until_the_session_says_and_are_not_sent_again`, `another_answer_says_nothing_of_the_decisions_and_the_doubt_ends_as_the_session_is_read`, `nobody_is_told_that_someone_else_decided_where_their_own_decisions_may_have`, `a_doubt_about_decisions_stays_while_the_session_cannot_be_read`; screen `a_lost_answer_is_said_beside_the_message_and_sends_nothing_again` |
+| "Always" says its rule and context first | state `an_approval_for_always_*`, `an_approval_is_for_one_call_until_the_person_says_always` (a denial takes it back), `nothing_is_allowed_for_always_where_nobody_can_say_what_that_adds`, `the_rules_are_read_again_as_an_approval_for_always_adds_one`; the words come into view with the box as Tab goes to it, screen `each_control_comes_into_view_by_tab_on_the_smallest_window` |
 | A sub-agent's call names it and is led to | screen `a_sub_agent_s_calls_are_led_to_and_name_it`, `the_notice_of_a_sub_agent_s_call_leads_to_its_side_by_keyboard` |
 
 A decision names its call only by the id that the model chose (S12 in [mikoshi](../mikoshi.md)). So a call that is replaced
@@ -54,5 +79,5 @@ that aren't JSON are said to be so; the messages that wait stand in boxes; the w
 
 **What stays open.** Choosing an agent (H9 to H11): the choice there was only got its width. Marks for hidden characters in
 the list of items, in names of contexts and in matches (issue 159). No approval was pressed by a person or by keys on a real
-service: the real one went through the state. The arguments of a call are set out anew on each frame that shows it; the
-longest tried had some sixty members. A letter typed just as the note under it goes is taken as a key of the page.
+service: the real one went through the state. Letters that look alike are not told apart, and what "always" would add isn't
+checked once more as the decisions go out: an issue for both. A letter typed just as the note under it goes is taken as a key of the page.

@@ -55,19 +55,20 @@ fn one(given: &str) -> String {
     name
 }
 
-/// How an agent stands, in words: a sub-agent by the service's status, or as queued where its calls are decided and it
-/// waits for others to end; and either that a call of it waits for a decision. Of the main one nothing else is said here.
+/// The service's word for how a sub-agent stands, or that it is queued where its calls are decided and it waits for others
+/// to end.
+pub(crate) fn status(thread: &Thread, agent: SubagentId) -> Option<String> {
+    let own = thread.worker(agent)?.subagent();
+    Some(if thread.is_queued(agent) {
+        "queued".to_owned()
+    } else {
+        shown(own.status.as_str())
+    })
+}
+
+/// How an agent stands, in words: a sub-agent by its [`status`], and either that a call of it waits for a decision. Of the main one nothing else is said here.
 pub(crate) fn stands(chat: &Chat, agent: Option<SubagentId>) -> String {
-    let thread = chat.thread().shown();
-    let worker = agent.and_then(|agent| thread?.worker(agent));
-    let status = worker.map(|it| {
-        let it = it.subagent();
-        if thread.is_some_and(|thread| thread.is_queued(it.id)) {
-            "queued".to_owned()
-        } else {
-            shown(it.status.as_str())
-        }
-    });
+    let status = agent.and_then(|agent| status(chat.thread().shown()?, agent));
     let waits = !chat.asks(agent).is_empty() || !chat.asks_later(agent).is_empty();
     let waits = waits.then(|| "decision waiting".to_owned());
     let said: Vec<String> = status.into_iter().chain(waits).collect();

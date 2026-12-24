@@ -13,10 +13,10 @@
 use serde::Deserialize;
 
 use super::answer::{Ending, Update};
-use super::turn::{Author, CallId, Outcome, Part, SubagentStatus, Turn};
+use super::turn::{Author, Outcome, Part, SubagentStatus, Turn};
 use super::{NewMessage, Pending, Queued, Session, Subagent, SubagentTranscript, Transcript};
 use crate::entry::{Entry, Unreadable};
-use crate::id::{ItemId, MessageId, SubagentId};
+use crate::id::{ContextId, ItemId, MessageId, SubagentId};
 use crate::items::Citation;
 
 /// A session's turns, what arrives, and what waits.
@@ -88,6 +88,15 @@ struct Returned {
     after: u32,
 }
 
+/// The agent whose call one that waits is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Asker {
+    /// The sub-agent, or `None` for the main agent.
+    pub agent: Option<SubagentId>,
+    /// The context it works over.
+    pub context: ContextId,
+}
+
 /// How often one agent was told the same words, as far as a [`Thread`] has it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Told {
@@ -149,6 +158,26 @@ impl Lane {
     fn parts(&self) -> impl Iterator<Item = &Part> {
         let kept = self.turns.iter().flatten().flat_map(|turn| &turn.parts);
         kept.flatten().chain(&self.arriving)
+    }
+
+    /// Whether it made a call by this name that has no output yet.
+    fn waits_with(&self, call: &str) -> bool {
+        let of_it = self.parts().filter_map(|part| match part {
+            Part::Called(own) if own.id.as_str() == call => Some(true),
+            Part::Returned { call: own, .. } if own.as_str() == call => Some(false),
+            _ => None,
+        });
+        of_it.last() == Some(true)
+    }
+
+    /// Whether every part of it was read.
+    fn is_legible(&self) -> bool {
+        let mut turns = self.turns.iter();
+        let is_read = turns.all(|turn| {
+            let parts = turn.as_ref().map(|turn| turn.parts.iter());
+            parts.is_ok_and(|mut parts| parts.all(Result::is_ok))
+        });
+        self.is_whole && is_read
     }
 
     fn whole(turns: Vec<Entry<Turn, u32>>) -> Self {
@@ -349,11 +378,6 @@ impl Thread {
         self.workers.iter().find(|it| it.subagent.id == agent)
     }
 
-    /// The sub-agent a call of the main agent's started.
-    pub fn started_by(&self, call: &CallId) -> Option<&Worker> {
-        self.workers.iter().find(|it| it.subagent.call == *call)
-    }
-
     /// The sub-agents that couldn't be read.
     pub fn unreadable(&self) -> &[Unreadable<SubagentId>] {
         &self.unreadable
@@ -375,10 +399,81 @@ impl Thread {
         let Some(worker) = self.worker(agent) else {
             return false;
         };
-        let is_its = |it: &Pending| it.call.id.starter().as_ref() == Some(&worker.subagent.call);
+        let is_its = |ask: &Pending| match self.asker(ask) {
+            Some(asker) => asker.agent == Some(agent),
+            // Its turns aren't read yet, and the call's name can be of no other.
+            None => {
+                let mut named = self.named_by(ask).map(|(it, _)| it.subagent.id);
+                named.next() == Some(agent)
+                    && named.next().is_none()
+                    && !self.main.waits_with(ask.call.id.as_str())
+            }
+        };
         let mut decided = self.pending.iter().flatten();
         worker.subagent.status == SubagentStatus::Paused
             && (worker.is_decided || decided.any(|it| it.decided.is_some() && is_its(it)))
+    }
+
+    /// Whose a call is: of the agent in whose own turns it stands and waits. `None` where that isn't known.
+    ///
+    /// The service names a sub-agent's call by the call that started it, a `/`, and the sub-agent's own name for it. The
+    /// models make up the names of their calls, so the main agent's can look like that too, and its name alone tells nothing.
+    /// The main agent's turns are always read together with the calls that wait. So one that waits in them and shares its
+    /// name with no other is its own. Any other is a sub-agent's, once that one's turns were [read](Self::fill) and hold it.
+    pub fn asker(&self, ask: &Pending) -> Option<Asker> {
+        let name = ask.call.id.as_str();
+        let is_it = |it: &&Entry<Pending, String>| match it {
+            Ok(it) => it.call.id == ask.call.id,
+            Err(unreadable) => unreadable.id.as_deref().is_none_or(|id| id == name),
+        };
+        if self.pending.iter().filter(is_it).count() > 1 {
+            return None;
+        }
+        if self.main.waits_with(name) {
+            return Some(Asker {
+                agent: None,
+                context: self.session.context,
+            });
+        }
+        if !self.main.is_legible() || !self.unreadable.is_empty() {
+            return None;
+        }
+        let mut own = None;
+        for (worker, name) in self.named_by(ask) {
+            if worker.lane.waits_with(name) {
+                let asker = Asker {
+                    agent: Some(worker.subagent.id),
+                    context: worker.subagent.target,
+                };
+                if own.replace(asker).is_some() {
+                    return None;
+                }
+            } else if !worker.lane.is_legible() {
+                return None;
+            }
+        }
+        own
+    }
+
+    /// The sub-agents whose turns have to be read to know whose the calls are that wait, each once.
+    pub fn askers_to_read(&self) -> Vec<SubagentId> {
+        let unknown = self.asks().filter(|ask| self.asker(ask).is_none());
+        let mut agents: Vec<SubagentId> = unknown
+            .flat_map(|ask| self.named_by(ask))
+            .map(|(worker, _)| worker.subagent.id)
+            .collect();
+        agents.sort_unstable();
+        agents.dedup();
+        agents
+    }
+
+    /// The sub-agents that a call's name would be of, each with its own name for it.
+    fn named_by<'a>(&'a self, ask: &'a Pending) -> impl Iterator<Item = (&'a Worker, &'a str)> {
+        self.workers.iter().filter_map(|worker| {
+            let own = ask.call.id.as_str();
+            let own = own.strip_prefix(worker.subagent.call.as_str())?;
+            Some((worker, own.strip_prefix('/')?))
+        })
     }
 
     /// The calls that wait and can't be read. While there is one, the others can't be decided either.

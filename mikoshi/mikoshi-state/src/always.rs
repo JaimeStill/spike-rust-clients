@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use mikoshi_domain::chat::Pending;
+use mikoshi_domain::chat::{NoRule, Pending};
 use mikoshi_domain::contexts::{Context, Path};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
@@ -31,7 +31,9 @@ pub enum Allows {
     NoTool(String),
     /// The call lacks the argument that a rule on its tool goes by, so the service refuses it.
     NoValue(String),
-    /// It would go on the context that a sub-agent works over, and that one can't be read.
+    /// This key stands twice in the call, so the service reads no value of it and refuses it.
+    Twice(String),
+    /// It would go on the context that the agent works over whose call it is, and which one that is isn't known.
     NoPlace,
     /// It adds this.
     Rule {
@@ -54,9 +56,13 @@ impl fmt::Display for Allows {
                 "The service lists no tool called {tool}, so what a rule would allow isn't known."
             ),
             Self::NoValue(key) => write!(f, "The call has no {key}, which a rule on it goes by."),
-            Self::NoPlace => {
-                f.write_str("The sub-agent can't be read, so where a rule would go isn't known.")
-            }
+            Self::Twice(key) => write!(
+                f,
+                "\u{201c}{key}\u{201d} stands twice in the call, so the service adds no rule for it."
+            ),
+            Self::NoPlace => f.write_str(
+                "It can't be told which agent asks, so where a rule would go isn't known.",
+            ),
             Self::Rule { rule, on, outdone } => {
                 write!(
                     f,
@@ -228,8 +234,10 @@ impl Always {
         let Some(tool) = ruled.tool(&ask.call.name) else {
             return Allows::NoTool(shown(&ask.call.name));
         };
-        let Some(rule) = ask.always(tool) else {
-            return Allows::NoValue(shown(tool.key.as_deref().unwrap_or_default()));
+        let rule = match ask.always(tool) {
+            Ok(rule) => rule,
+            Err(NoRule::NoValue(key)) => return Allows::NoValue(shown(&key)),
+            Err(NoRule::Twice(key)) => return Allows::Twice(shown(&key)),
         };
         let targets = ask.target().filter(|_| rule.only.is_some());
         let is_named = targets.is_none_or(|it| self.called(it).is_some());

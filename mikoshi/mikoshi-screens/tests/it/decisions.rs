@@ -5,7 +5,7 @@
 
 use crate::support::{Bare, open};
 use mikoshi_domain::chat::answer::{Ending, Update};
-use mikoshi_domain::chat::{Decided, Decision};
+use mikoshi_domain::chat::{Decided, Decision, SubagentTranscript};
 use mikoshi_domain::contexts::Path;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, InteractionId};
@@ -13,7 +13,7 @@ use mikoshi_domain::rules::RuleSet;
 use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::{self, ROOT, SHARE, context};
 use mikoshi_fixture::chat::{
-    self as fixture, Held, SESSION, TOOLS, answered, asked, child, numbered, pending,
+    self as fixture, Held, SESSION, TOOLS, answered, asked, called, child, numbered, pending,
 };
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, InNotice, Region};
@@ -27,7 +27,7 @@ use mikoshi_state::state::Start;
 use native_own::Window;
 use native_toolkit::contract::{Driver, Mark};
 use native_toolkit::controls::{Key, Modifiers};
-use native_toolkit::{App, Rect};
+use native_toolkit::{App, Point, Rect};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
@@ -43,8 +43,37 @@ thread_local! {
     static HAS_RULES: Cell<bool> = const { Cell::new(true) };
 }
 
+/// The main agent's calls that wait stand in its last turn, as they do in the service's.
 fn keeps(held: &Held) {
-    KEPT.with_borrow_mut(|kept| *kept = fixture::transcript(SESSION, held));
+    #[derive(serde::Deserialize)]
+    struct Named {
+        call_id: String,
+        name: String,
+    }
+    let calls = held.pending.iter().map(|it| {
+        let own: Named = serde_json::from_str(it).unwrap();
+        (own.call_id, own.name)
+    });
+    let own = calls.filter(|(id, _)| !id.contains('/'));
+    let own: Vec<String> = own.map(|(id, name)| called(&id, &name, "{}")).collect();
+    let mut turns = held.turns.clone();
+    if !own.is_empty() {
+        turns.push(fixture::turn(u32::try_from(turns.len()).unwrap() + 1, &own));
+    }
+    let held = Held {
+        turns,
+        pending: held.pending.clone(),
+        children: held.children.clone(),
+        queued: held.queued.clone(),
+    };
+    KEPT.with_borrow_mut(|kept| *kept = fixture::transcript(SESSION, &held));
+}
+
+/// What the sub-agent of the session did until its call.
+fn survey() -> SubagentTranscript {
+    let agent = child(&numbered(20), "c0", SHARE, "paused");
+    let turn = fixture::turn(1, &[asked("Survey."), called("c1", "list", "{}")]);
+    serde_json::from_str(&fixture::child_transcript(&agent, &[turn])).unwrap()
 }
 
 fn service(request: &Request) -> Option<Answer> {
@@ -53,6 +82,7 @@ fn service(request: &Request) -> Option<Answer> {
         Request::Session(..) if KEPT.with_borrow(|it| !it.is_empty()) => {
             Answer::Session(Box::new(Ok(read())))
         }
+        Request::Subagent(..) => Answer::Subagent(Box::new(Ok(survey()))),
         Request::Rules(_) if HAS_RULES.get() => {
             let mut tools: HashMap<String, Vec<_>> = serde_json::from_str(TOOLS).unwrap();
             Answer::Rules(Box::new(Ok(Ruled {
@@ -199,7 +229,9 @@ fn choose(window: &mut Shown, number: u32, is_approved: bool) {
         false => mikoshi_state::command::Choice::Deny,
     };
     let screen = &mut window.app_mut().app;
-    screen.ask(Command::Choose(session, ask(number), choice));
+    let chat = screen.state().shown_chat().unwrap();
+    let call = chat.waits_with(ask(number)).unwrap().clone();
+    screen.ask(Command::Choose(session, call, choice));
     frame(window);
 }
 
@@ -256,6 +288,7 @@ fn what_a_call_hides_shows_and_what_nobody_knows_is_said() {
             pending(&numbered(32), "c2", "search", "{\"q\":\"a\u{202E}b\"}"),
             pending(&numbered(33), "c3", "search", " "),
             pending(&numbered(34), "gone/c1", "search", "{}"),
+            pending(&numbered(35), "c5", "search", r#"{"q":1,"q":2}"#),
         ],
         ..Held::default()
     });
@@ -272,9 +305,14 @@ fn what_a_call_hides_shows_and_what_nobody_knows_is_said() {
     for line in said[0].split_inclusive('\n').take(2).chain(["\\u202ella"]) {
         assert!(painted(&window, line.trim_end()).is_some(), "{line}");
     }
+    let twice =
+        "\u{201c}q\u{201d} stands twice in its arguments. Which of the two counts isn't known.";
+    let said = told(&window, Region::Asked(ask(35)));
+    assert_eq!(said, format!("{twice}\n{{\n  \"q\": 1,\n  \"q\": 2\n}}"));
+    assert!(painted(&window, twice).is_some());
     let named = |it| told(&window, Region::Ask(ask(it)));
     assert_eq!(named(31), "ti\u{FFFD}dy, The main agent");
-    assert_eq!(named(34), "search, A sub-agent that can't be read");
+    assert_eq!(named(34), "search, It can't be told which agent asks");
 }
 
 #[test]
@@ -345,7 +383,44 @@ fn nothing_is_chosen_for_a_person_and_all_goes_out_together_once() {
     assert_eq!(window.app().app.state().draft(), "half a");
 }
 
-/// A call comes, goes, or changes while the button is down on what sends, or on a choice.
+/// A choice is on the call it was pressed for, and on no other that came to its place, as the next
+/// answer's call of the same name does. An ask itself never changes in the service.
+#[test]
+fn a_press_on_a_choice_chooses_on_no_call_that_took_the_place_of_its_own() {
+    let mut other = two();
+    other.pending[0] = pending(&numbered(33), "c1", "extract", "{}");
+    let gone = Held {
+        pending: two().pending[1..].to_vec(),
+        ..two()
+    };
+    for changed in [other, gone] {
+        for is_begun in [false, true] {
+            keeps(&two());
+            let mut window = at(1280.0);
+            go_to(&mut window, &verdict(31));
+            window.rest();
+            let choice = shown(&window, &verdict(31));
+            let approve = Point::new(choice.left + 12.0, choice.center().y);
+            window.point(approve);
+            if is_begun {
+                window.button(approve, false, true);
+                window.frame();
+            }
+            keeps(&changed);
+            let feed = window.app_mut().app.feed_mut();
+            feed.state.run(Command::Reload).unwrap();
+            if !is_begun {
+                window.button(approve, false, true);
+            }
+            window.button(approve, false, false);
+            frame(&mut window);
+            let now = [31, 32, 33].map(|it| chosen(&window, it));
+            assert_eq!(now, [None; 3], "{is_begun}");
+        }
+    }
+}
+
+/// A call comes, goes, or changes while the button is down on what sends.
 #[test]
 fn a_press_that_was_on_its_way_as_the_calls_changed_sends_no_choice_on_another() {
     let gone = Held {
@@ -384,16 +459,23 @@ fn a_press_that_was_on_its_way_as_the_calls_changed_sends_no_choice_on_another()
                 window.button(at, false, false);
             }
             frame(&mut window);
+            let sent = |window: &Shown| -> Vec<Vec<InteractionId>> {
+                let posts = posts(window).into_iter();
+                posts
+                    .map(|it| it.1.iter().map(|it| it.ask).collect())
+                    .collect()
+            };
+            // What waits alone still was chosen on, so the press sends that, less than was drawn as it began. The press
+            // that follows sends nothing more.
+            let all = if changed.pending.len() == 1 {
+                vec![vec![ask(32)]]
+            } else {
+                Vec::new()
+            };
+            assert_eq!(sent(&window), all);
             window.click(at);
             frame(&mut window);
-            let sent: Vec<_> = posts(&window).into_iter().map(|it| it.1).collect();
-            // The one that waits alone still was chosen on, and is all that a press after that can send.
-            let alone = |it: &Vec<Decided>| it.len() == 1 && it[0].ask == ask(32);
-            let is_one = changed.pending.len() == 1;
-            assert!(
-                sent.iter().all(alone) && (is_one || sent.is_empty()),
-                "{sent:?}"
-            );
+            assert_eq!(sent(&window), all);
             let now = [31, 32, 33].map(|it| chosen(&window, it));
             assert_eq!(now[1], left[1]);
             assert!(now[0] == left[0] || changed.pending.len() == 2 && now[0] != Some(true));
@@ -603,7 +685,7 @@ fn a_lost_answer_is_said_beside_the_message_and_sends_nothing_again() {
         reload(&mut window);
     }
     let failure = told(&window, Region::Failure);
-    let said = "Your decisions weren't taken: the calls still wait.";
+    let said = "The calls still waited each time the session was read, so your decisions don't seem to have arrived.";
     assert!(failure.starts_with(said), "{failure}");
     assert_eq!(
         [31, 32].map(|it| chosen(&window, it)),
@@ -683,9 +765,10 @@ fn what_was_chosen_is_said_by_the_button_that_sends_it() {
     choose(&mut window, 32, true);
     assert_eq!(told(&window, Region::Count), "2 of 2 chosen: 2 approved");
     let session = SESSION.parse().unwrap();
+    let chat = window.app().app.state().shown_chat().unwrap();
     let always = Command::Choose(
         session,
-        ask(31),
+        chat.waits_with(ask(31)).unwrap().clone(),
         mikoshi_state::command::Choice::Always(true),
     );
     window.app_mut().app.ask(always);

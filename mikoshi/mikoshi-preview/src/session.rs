@@ -251,7 +251,13 @@ fn huge() -> Held {
     let id = "00000000-0000-0000-0000-000000000031";
     let call = pending(id, "call-3", "save_analysis", &format!("{{{given}}}"));
     Held {
-        turns: vec![turn(1, &[asked("Keep all of it.")])],
+        turns: vec![turn(
+            1,
+            &[
+                asked("Keep all of it."),
+                called("call-3", "save_analysis", "{}"),
+            ],
+        )],
         pending: vec![call],
         ..Held::default()
     }

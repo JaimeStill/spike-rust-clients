@@ -294,14 +294,12 @@ impl State {
 
     /// Whose a call of the session that shows is, in words.
     pub fn whose(&self, ask: &Pending) -> Option<String> {
-        let chat = self.shown_chat()?;
-        let thread = chat.thread().shown()?;
-        Some(chat.whose(ask, |agent| agents::name(thread, agent).unwrap_or_default()))
+        Some(self.shown_chat()?.whose(ask))
     }
 
     fn decision_control(&self, chat: &Chat, ask: &Pending, control: &InView) -> Option<Control> {
         let chosen = chat.chosen(ask.id);
-        let choose = |choice| self.offer(Command::Choose(chat.id(), ask.id, choice));
+        let choose = |choice| self.offer(Command::Choose(chat.id(), ask.clone(), choice));
         let name = shown_name(&ask.call.name);
         Some(match control {
             InView::Verdict(_) => Control {

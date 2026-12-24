@@ -153,8 +153,10 @@ impl State {
             .partition(|post| post.is_in(session));
         self.posts = others;
         let stopped: Vec<Post> = stopped;
-        if stopped.iter().any(|post| post.has_started) {
-            self.end_answer(session, Ending::Cut(None));
+        let mut started = stopped.iter().filter(|post| post.has_started).peekable();
+        if started.peek().is_some() {
+            let is_of_decisions = started.any(|post| post.message().is_none());
+            self.end_answer(session, Ending::Cut(None), is_of_decisions);
         }
         for post in stopped.iter().filter(|post| !post.has_started) {
             self.refuse(post, Trouble::Died);
@@ -267,12 +269,14 @@ impl State {
             return;
         };
         if let Update::Ended(ending) = update {
-            self.posts.remove(index);
-            self.end_answer(session, ending);
+            let post = self.posts.remove(index);
+            self.end_answer(session, ending, post.message().is_none());
             self.look_again(session);
             return;
         }
-        self.decisions_go_on(session, &update);
+        if self.posts[index].message().is_none() {
+            self.decisions_go_on(session, &update);
+        }
         let is_taken = matches!(update, Update::Took { .. });
         let is_of_agents = matches!(
             update,
@@ -298,7 +302,7 @@ impl State {
         }
     }
 
-    fn end_answer(&mut self, session: SessionId, ending: Ending) {
+    fn end_answer(&mut self, session: SessionId, ending: Ending, is_of_decisions: bool) {
         let Some(chat) = self.chat_mut(session) else {
             return;
         };
@@ -307,7 +311,7 @@ impl State {
         }
         chat.ending = Some(ending.clone());
         self.tell_agents(session);
-        let is_in_doubt = self.decisions_end(session, &ending);
+        let is_in_doubt = self.decisions_end(session, &ending, is_of_decisions);
         self.note_waiting(session);
         match ending {
             // What is told of the decisions says that it stopped.

@@ -1,10 +1,10 @@
 //! A chat session as a person has it open: what is in it, what they chose, and what went wrong.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use mikoshi_domain::chat::answer::Ending;
-use mikoshi_domain::chat::thread::{Thread, Worker};
-use mikoshi_domain::chat::turn::CallId;
+use mikoshi_domain::chat::thread::{Asker, Thread};
 use mikoshi_domain::chat::{Decided, Pending};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, InteractionId, SessionId, SubagentId};
@@ -22,6 +22,9 @@ pub(crate) const LOOKS: u8 = 3;
 /// How much of its first message a notice quotes, in characters.
 const QUOTED: usize = 60;
 
+/// What stands in place of whose a call is.
+const UNTOLD: &str = "It can't be told which agent asks";
+
 /// One session, held while it shows, while something is under way in it, while it waits for the person, and while a few
 /// steps back or forward show it.
 #[derive(Debug, Clone, PartialEq)]
@@ -33,14 +36,16 @@ pub struct Chat {
     pub(crate) origin: u64,
     pub(crate) stale: Option<Error>,
     pub(crate) side: Option<(SubagentId, Load<(), Error>)>,
+    /// The sub-agents whose turns are read to know whose the calls are that wait, or couldn't be.
+    pub(crate) askers: BTreeMap<SubagentId, Load<(), Error>>,
     pub(crate) choices: Choices,
     pub(crate) trouble: Option<Trouble>,
     pub(crate) ending: Option<Ending>,
     pub(crate) looks: u8,
     /// What its notice last said.
     pub(crate) told: Option<String>,
-    /// How each sub-agent stood as that was last looked at, by what it is called.
-    pub(crate) stood: Option<Vec<(String, String)>>,
+    /// The status of each sub-agent as that was last looked at.
+    pub(crate) stood: Option<Vec<(SubagentId, String)>>,
 }
 
 /// How a session stands, as its status line says.
@@ -79,6 +84,7 @@ impl Chat {
             origin: 0,
             stale: None,
             side: None,
+            askers: BTreeMap::new(),
             choices: Choices::default(),
             trouble: None,
             ending: None,
@@ -110,10 +116,11 @@ impl Chat {
         worker.map_or(self.context, |it| it.subagent().target)
     }
 
-    /// How each sub-agent stands, by what it is called.
-    pub(crate) fn stand(&self) -> Option<Vec<(String, String)>> {
-        let names = agents::names(self.thread.shown()?).into_iter();
-        let stand = names.map(|(id, name)| (name, agents::stands(self, Some(id))));
+    /// The status of each sub-agent.
+    pub(crate) fn stand(&self) -> Option<Vec<(SubagentId, String)>> {
+        let thread = self.thread.shown()?;
+        let ids = thread.workers().iter().map(|it| it.subagent().id);
+        let stand = ids.filter_map(|id| Some((id, agents::status(thread, id)?)));
         Some(stand.collect())
     }
 
@@ -144,14 +151,13 @@ impl Chat {
         self.ending.as_ref()
     }
 
-    /// The calls of one agent that wait for a decision.
+    /// The calls that wait for a decision and show on one agent's side.
     pub fn asks(&self, agent: Option<SubagentId>) -> Vec<&Pending> {
         let Some(thread) = self.thread.shown() else {
             return Vec::new();
         };
         let asks = thread.asks();
-        asks.filter(|it| asker(thread, &it.call.id) == agent)
-            .collect()
+        asks.filter(|it| side(thread, it) == agent).collect()
     }
 
     /// The calls that a sub-agent has paused with, while the answer goes on. They can be decided once that has ended.
@@ -166,25 +172,22 @@ impl Chat {
         thread.map_or(Vec::new(), |thread| thread.asks().collect())
     }
 
-    /// The sub-agent whose call this is, or `None` for the main agent, and the context it works over. That isn't known
-    /// where the sub-agent can't be read.
-    pub(crate) fn asker(&self, ask: &Pending) -> (Option<SubagentId>, Option<ContextId>) {
-        let Some(starter) = ask.call.id.starter() else {
-            return (None, Some(self.context));
-        };
-        let thread = self.thread.shown();
-        let worker = thread.and_then(|thread| thread.started_by(&starter));
-        let own = worker.map(Worker::subagent);
-        (own.map(|it| it.id), own.map(|it| it.target))
+    /// Whose a call is, in words.
+    pub(crate) fn whose(&self, ask: &Pending) -> String {
+        let name = |agent| agents::name(self.thread.shown()?, agent);
+        match self.asker(ask).map(|it| it.agent) {
+            Some(Some(agent)) => match name(agent) {
+                Some(name) => format!("Sub-agent {name}"),
+                None => "A sub-agent".to_owned(),
+            },
+            Some(None) => "The main agent".to_owned(),
+            None => UNTOLD.to_owned(),
+        }
     }
 
-    /// Whose a call is, in words, by what `name` calls a sub-agent.
-    pub(crate) fn whose(&self, ask: &Pending, name: impl Fn(SubagentId) -> String) -> String {
-        match self.asker(ask) {
-            (Some(agent), _) => format!("Sub-agent {}", shown(&name(agent))),
-            (None, Some(_)) => "The main agent".to_owned(),
-            (None, None) => "A sub-agent that can't be read".to_owned(),
-        }
+    /// [Whose](Thread::asker) a call is.
+    pub(crate) fn asker(&self, ask: &Pending) -> Option<Asker> {
+        self.thread.shown()?.asker(ask)
     }
 
     /// Something said of it, with which it is.
@@ -198,14 +201,15 @@ impl Chat {
         ask.map(|ask| self.choices.of(ask)).unwrap_or_default()
     }
 
-    pub(crate) fn waits_with(&self, call: InteractionId) -> Option<&Pending> {
+    /// The call with this id, where it waits for a decision.
+    pub fn waits_with(&self, call: InteractionId) -> Option<&Pending> {
         let mut asks = self.thread.shown()?.asks();
         asks.find(|it| it.id == call)
     }
 
-    pub(crate) fn choose(&mut self, call: InteractionId, choice: Choice) {
-        if let Some(ask) = self.waits_with(call).cloned() {
-            self.choices.choose(&ask, choice);
+    pub(crate) fn choose(&mut self, ask: &Pending, choice: Choice) {
+        if self.waits_with(ask.id) == Some(ask) {
+            self.choices.choose(ask, choice);
         }
     }
 
@@ -238,7 +242,7 @@ impl Chat {
         let open = thread
             .asks()
             .filter(|it| self.choices.of(it).approves.is_none());
-        let mut agents = open.map(|it| asker(thread, &it.call.id));
+        let mut agents = open.map(|it| side(thread, it));
         agents.find(|it| *it != agent)
     }
 
@@ -248,17 +252,19 @@ impl Chat {
         let mut calls: Vec<(String, usize)> = Vec::new();
         let (mut total, mut first) = (0, None);
         for ask in thread.asks() {
-            let agent = asker(thread, &ask.call.id);
+            let asker = thread.asker(ask);
+            let agent = asker.and_then(|it| it.agent);
             first = match first {
                 None => Some(agent),
                 Some(first) => Some(first.filter(|_| agent.is_some())),
             };
-            let who = match (agent, ask.call.id.starter()) {
-                (None, None) => "main agent".to_owned(),
-                (agent, _) => {
-                    let name = agent.and_then(|agent| agents::name(thread, agent));
+            let who = match asker.map(|it| it.agent) {
+                Some(None) => "main agent".to_owned(),
+                Some(Some(agent)) => {
+                    let name = agents::name(thread, agent);
                     name.map_or("a sub-agent".to_owned(), |it| format!("sub-agent {it}"))
                 }
+                None => "which agent isn't known".to_owned(),
             };
             let call = format!("{} ({who})", shown(&ask.call.name));
             match calls.iter_mut().find(|(known, _)| *known == call) {
@@ -302,9 +308,8 @@ impl Chat {
     }
 }
 
-/// The sub-agent whose call this is, or `None` for one of the main agent's, and for one whose sub-agent can't be
-/// read, which shows with the main agent's so that it can be decided at all.
-fn asker(thread: &Thread, call: &CallId) -> Option<SubagentId> {
-    let worker = thread.started_by(&call.starter()?)?;
-    Some(worker.subagent().id)
+/// The sub-agent on whose side a call shows, or `None` for the main agent's, where one shows too whose agent isn't known, so
+/// that it can be decided at all.
+fn side(thread: &Thread, ask: &Pending) -> Option<SubagentId> {
+    thread.asker(ask)?.agent
 }

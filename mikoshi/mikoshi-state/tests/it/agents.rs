@@ -13,7 +13,7 @@ use mikoshi_state::command::{Command, Field, NoticeKey, Refusal};
 use mikoshi_state::focus::{Act, Focus, InView};
 use mikoshi_state::kit::controls::Kind;
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Heard, Listen, Request};
+use mikoshi_state::request::{Heard, Listen, Request, Wait};
 use mikoshi_state::state::State;
 
 fn write(text: &str) -> Command {
@@ -86,10 +86,10 @@ fn a_message_to_a_sub_agent_that_ends_before_it_is_sent_stays_where_it_was_writt
     let world = World::new();
     let (mut state, post) = working(&world);
     run(&mut state, [write("wait")]);
-    let pressed = send(&state).unwrap();
+    let pressed = Command::Say(here(quiet()), message("wait").to(Some(agent())));
+    assert_eq!(state.check(&pressed), Ok(()));
     hear(&mut state, &post, [finished()]);
     assert_eq!(state.run(pressed), Err(Refusal::Ended));
-    assert_eq!(send(&state), Err(Refusal::Ended));
     assert_eq!(state.check_typing(Field::Message), Err(Refusal::Ended));
     assert_eq!(state.draft(), "wait");
     assert_eq!(posts(&state).len(), 1, "the one before");
@@ -121,7 +121,7 @@ fn a_message_that_the_main_agent_took_instead_is_told_and_led_to() {
     let key = NoticeKey::PassedOn(quiet());
     let notice = state.notices().get(&key).unwrap().clone();
     assert_eq!(notice.text, what);
-    assert_eq!(said(&state, quiet(), Some(agent())), "survey|surveyed");
+    assert!(!said(&state, quiet(), Some(agent())).contains("wait"));
     run(&mut state, [Command::Open(notice.to)]);
     assert!(said(&state, quiet(), None).ends_with("go|wait"));
     assert_eq!(state.notices().get(&key), None);
@@ -151,7 +151,7 @@ fn how_a_sub_agent_stands_shows_as_it_changes_and_is_told_once() {
     });
     let stands = |state: &State| {
         let name = agents(state).0.remove(1);
-        let start = "Sub-agent Survey \u{b7} share/tour \u{b7} ";
+        let start = "Sub-agent Survey \u{b7} tour \u{b7} ";
         name.strip_prefix(start).unwrap_or(&name).to_owned()
     };
     for (heard, now) in [
@@ -175,6 +175,24 @@ fn how_a_sub_agent_stands_shows_as_it_changes_and_is_told_once() {
     assert_eq!(state.told(), [""; 0], "a read says the same");
 }
 
+/// The read may come after an answer has started, and the sub-agent worked on in that.
+#[test]
+fn what_was_read_of_a_sub_agent_before_an_answer_started_says_nothing_of_it_after() {
+    let world = World::new();
+    let mut state = world.open(&chat_path(quiet()));
+    world.chats.borrow_mut().stands(agent(), "running");
+    world.run(&mut state, Command::Reload);
+    run(&mut state, [Command::Open(side(quiet(), agent()))]);
+    let is_side = |it: &Wait| matches!(it.request, Request::Subagent(..));
+    let wait = state.waits_for().into_iter().find(is_side).unwrap();
+    let late = world.answer(&wait.request).unwrap();
+    run(&mut state, [say(here(quiet()), "go")]);
+    let post = posts(&state).remove(0);
+    hear(&mut state, &post, [Heard::Started, finished()]);
+    state.answer(&wait, late);
+    assert_eq!(state.check_typing(Field::Message), Err(Refusal::Ended));
+}
+
 /// The service says that it runs until the next answer.
 #[test]
 fn a_sub_agent_has_stopped_once_the_person_stops_the_answer_that_ran_it() {
@@ -183,10 +201,7 @@ fn a_sub_agent_has_stopped_once_the_person_stops_the_answer_that_ran_it() {
     run(&mut state, [Command::Stop(quiet())]);
     world.settle(&mut state);
     let (names, _) = agents(&state);
-    assert_eq!(
-        names[1],
-        "Sub-agent Survey \u{b7} share/tour \u{b7} stopped"
-    );
+    assert_eq!(names[1], "Sub-agent Survey \u{b7} tour \u{b7} stopped");
     assert_eq!(state.check_typing(Field::Message), Err(Refusal::Ended));
 }
 

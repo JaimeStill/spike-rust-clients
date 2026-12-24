@@ -3,12 +3,14 @@
 //! It is JSON as a rule, and is set out with each member on a line of its own. Members, their order, those there twice, and
 //! numbers stay as they were written, which reading it into values wouldn't keep: a person decides on what the service was
 //! sent. A letter that was written by its number shows as the letter. A [character that hides or turns
-//! others](crate::hidden) shows by its number, wherever it is.
+//! others](crate::hidden) shows by its number, wherever it is, and a run of spaces long enough to put what follows at the start
+//! of a line by how many they are: `\u0020×40`.
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::fmt::Write as _;
 
-use crate::hidden::is_hidden;
+use crate::hidden::{is_hidden, long_space};
 use serde::de::IgnoredAny;
 
 /// How deep a level is set in at most: what a call gave is anyone's text, and thousands of brackets, each further in than
@@ -21,21 +23,89 @@ pub fn json(text: &str) -> Option<String> {
     is_json.then(|| set_out(text))
 }
 
-/// Any text as it is, with each character that hides or turns others by its number.
+/// A key that stands twice in one object of `json`, however deep that is. What reads such an object takes either value, or
+/// none.
+pub(crate) fn twice(json: &str) -> Option<String> {
+    let mut open: Vec<HashSet<String>> = Vec::new();
+    let mut rest = json;
+    while let Some(letter) = rest.chars().next() {
+        if letter == '"' {
+            let (own, after) = rest.split_at(end_of_word(rest));
+            rest = after;
+            if after.trim_ascii_start().starts_with(':')
+                && let Ok(key) = serde_json::from_str::<String>(own)
+                && let Some(known) = open.last_mut()
+                && let Some(key) = known.replace(key)
+            {
+                return Some(key);
+            }
+            continue;
+        }
+        match letter {
+            // What stands in a list is no key.
+            '{' | '[' => open.push(HashSet::new()),
+            '}' | ']' => drop(open.pop()),
+            _ => {}
+        }
+        rest = &rest[letter.len_utf8()..];
+    }
+    None
+}
+
+/// `json` without the space between its words, all else as it was written.
+pub(crate) fn compact(json: &str) -> String {
+    let mut out = String::with_capacity(json.len());
+    let mut rest = json;
+    while let Some(letter) = rest.chars().next() {
+        let end = if letter == '"' {
+            end_of_word(rest)
+        } else {
+            letter.len_utf8()
+        };
+        let (own, after) = rest.split_at(end);
+        if !letter.is_ascii_whitespace() {
+            out.push_str(own);
+        }
+        rest = after;
+    }
+    out
+}
+
+/// Any text as it is, with each character that hides or turns others by its number, and each long run of spaces within a
+/// line by how many they are.
 pub fn plain(text: &str) -> Cow<'_, str> {
-    let stays = |it: char| !is_hidden(it) || matches!(it, '\n' | '\t');
-    if text.chars().all(stays) {
+    let mut out = String::new();
+    // Up to where the text is in `out`, once that differs.
+    let mut done = 0;
+    let (mut at, mut is_start) = (0, true);
+    while let Some(letter) = text[at..].chars().next() {
+        let run = long_space(&text[at..]);
+        let size = run.unwrap_or(letter.len_utf8());
+        // What sets a line in is no line's end.
+        let is_long = run.is_some() && !is_start;
+        let is_marked = is_hidden(letter) && !matches!(letter, '\n' | '\t');
+        if is_long || is_marked {
+            out.push_str(&text[done..at]);
+            match run {
+                Some(count) => by_count(&mut out, count),
+                None => by_number(&mut out, letter),
+            }
+            done = at + size;
+        }
+        is_start = letter == '\n';
+        at += size;
+    }
+    if done == 0 {
         return text.into();
     }
-    let mut out = String::with_capacity(text.len());
-    for letter in text.chars() {
-        if stays(letter) {
-            out.push(letter);
-        } else {
-            by_number(&mut out, letter);
-        }
-    }
+    out.push_str(&text[done..]);
     out.into()
+}
+
+/// Writes a run of spaces by the number of the space and how many there are.
+fn by_count(out: &mut String, count: usize) {
+    // Writing to a text doesn't fail.
+    let _ = write!(out, "\\u0020\u{d7}{count}");
 }
 
 /// Writes a character as JSON does by its number.
@@ -54,7 +124,14 @@ fn word(out: &mut String, written: &str) {
         return;
     };
     out.push('"');
-    for letter in read.chars() {
+    let mut rest = read.as_str();
+    while let Some(letter) = rest.chars().next() {
+        if let Some(count) = long_space(rest) {
+            by_count(out, count);
+            rest = &rest[count..];
+            continue;
+        }
+        rest = &rest[letter.len_utf8()..];
         match letter {
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),

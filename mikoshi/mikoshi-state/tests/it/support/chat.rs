@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use mikoshi_domain::chat::answer::{Ending, Update};
 use mikoshi_domain::chat::turn::Part;
-use mikoshi_domain::chat::{NewMessage, Queued, Session, SubagentTranscript};
+use mikoshi_domain::chat::{NewMessage, Pending, Queued, Session, SubagentTranscript};
 use mikoshi_domain::entry::{Entry, Unreadable};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::events::{self, Event, Happening};
@@ -53,6 +53,22 @@ pub fn agent() -> SubagentId {
 
 pub fn paused() -> SubagentId {
     numbered(20).parse().unwrap()
+}
+
+/// One of [`calls`], as it waits from the first.
+pub fn ask_of(call: InteractionId) -> Pending {
+    let asks = asks().map(|it| parse::<Pending>(&it));
+    asks.into_iter().find(|it| it.id == call).unwrap()
+}
+
+/// The two of [`calls`]. One that waits names its target by its id, whatever the model wrote.
+fn asks() -> [String; 2] {
+    let target = context(SHARE).to_string();
+    let start = START.replace("share/tour", &target);
+    [
+        pending(&numbered(31), "call-6", "start_subagent", &start),
+        pending(&numbered(32), "call-5/c1", "list", "{}"),
+    ]
 }
 
 /// The main agent's call that waits, and the sub-agent's.
@@ -124,15 +140,9 @@ impl Chats {
             called("call-6", "start_subagent", &START.replace("/tour", "")),
             returned("call-5", &launched(&numbered(20), &tour)),
         ];
-        // A call that waits names its target by its id, whatever the model wrote.
-        let target = context(SHARE).to_string();
-        let second_start = START.replace("share/tour", &target);
         let waits = Held {
             turns: vec![turn(1, &asks)],
-            pending: vec![
-                pending(&numbered(31), "call-6", "start_subagent", &second_start),
-                pending(&numbered(32), "call-5/c1", "list", "{}"),
-            ],
+            pending: self::asks().to_vec(),
             children: vec![stopped.clone()],
             queued: vec![queued(&numbered(40), "And then?")],
         };

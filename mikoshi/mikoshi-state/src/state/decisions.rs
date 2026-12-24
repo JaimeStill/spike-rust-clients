@@ -12,7 +12,7 @@ use mikoshi_domain::id::{ContextId, InteractionId, SessionId};
 use super::State;
 use crate::always::{Allows, Called};
 use crate::chat::Chat;
-use crate::command::{Address, Choice, NoticeKey, Refusal};
+use crate::command::{Address, Choice, Refusal};
 use crate::decisions::Went;
 use crate::doubt::{Aim, Doubt};
 use crate::kit::notices::Notice;
@@ -25,14 +25,17 @@ impl State {
     pub(super) fn check_choose(
         &self,
         session: SessionId,
-        call: InteractionId,
-        choice: Option<Choice>,
+        shown: &Pending,
+        choice: Choice,
     ) -> Result<(), Refusal> {
         let chat = self.chat(session).ok_or(Refusal::NotThere)?;
-        let ask = chat.waits_with(call).ok_or(Refusal::NotThere)?;
+        let ask = chat.waits_with(shown.id).ok_or(Refusal::NotThere)?;
         self.check_free(chat)?;
+        if ask != shown {
+            return Err(Refusal::ChoicesChanged);
+        }
         // A rule is added by nobody who can't know which.
-        if choice == Some(Choice::Always(true)) {
+        if choice == Choice::Always(true) {
             return self.check_always(chat, ask);
         }
         Ok(())
@@ -42,7 +45,7 @@ impl State {
         if self.is_busy_in(chat.id) {
             return Err(Refusal::Sending);
         }
-        let is_known = !chat.choices.is_sent();
+        let is_known = self.doubts.of(&Aim::Decide(chat.id)).is_none();
         is_known.then_some(()).ok_or(Refusal::Undecided)
     }
 
@@ -53,7 +56,7 @@ impl State {
         }
     }
 
-    pub(super) fn choose(&mut self, session: SessionId, call: InteractionId, choice: Choice) {
+    pub(super) fn choose(&mut self, session: SessionId, call: &Pending, choice: Choice) {
         if let Some(chat) = self.chat_mut(session) {
             chat.choose(call, choice);
         }
@@ -61,7 +64,8 @@ impl State {
 
     pub(super) fn check_note(&self, call: InteractionId) -> Result<(), Refusal> {
         let chat = self.shown_chat().ok_or(Refusal::NotThere)?;
-        self.check_choose(chat.id, call, None)
+        chat.waits_with(call).ok_or(Refusal::NotThere)?;
+        self.check_free(chat)
     }
 
     pub(super) fn write_note(&mut self, call: InteractionId, note: String) {
@@ -94,7 +98,6 @@ impl State {
             return;
         };
         chat.trouble = None;
-        chat.choices.send();
         let context = chat.context;
         let source = Source::Decisions(context, session, decisions);
         self.post(Address::Session(context, session), source, None);
@@ -110,15 +113,15 @@ impl State {
     }
 
     fn allows_of(&self, chat: &Chat, ask: &Pending) -> Allows {
-        match chat.asker(ask).1 {
-            Some(on) => self.always.of(ask, on),
+        match chat.asker(ask) {
+            Some(asker) => self.always.of(ask, asker.context),
             None => Allows::NoPlace,
         }
     }
 
     /// Whether the service lists the tool that a call of the session that shows is of. `None` where that isn't known.
     pub fn lists_tool(&self, ask: &Pending) -> Option<bool> {
-        let on = self.shown_chat()?.asker(ask).1?;
+        let on = self.shown_chat()?.asker(ask)?.context;
         self.always.lists(ask, on)
     }
 
@@ -139,7 +142,7 @@ impl State {
         let (mut on, mut called) = (BTreeSet::new(), BTreeSet::new());
         if let Some(chat) = self.shown_chat().filter(|_| !self.is_read_only) {
             for ask in chat.waiting_calls() {
-                let own: Option<ContextId> = chat.asker(ask).1;
+                let own = chat.asker(ask).map(|it| it.context);
                 on.extend(own);
                 called.extend(own);
                 called.extend(ask.target());
@@ -154,39 +157,40 @@ impl State {
 
 /// What becomes of them.
 impl State {
-    /// Takes in what an answer that decisions started tells of whether the service has them: it keeps them with the turn
-    /// they start, and only what came of an approved call can come before that.
+    /// Takes in what the answer that the decisions started tells of whether the service has them: it keeps them with the turn
+    /// they start, and only what came of an approved call can come before that. No other answer tells anything of them.
     pub(super) fn decisions_go_on(&mut self, session: SessionId, update: &Update) {
         let may_come_before = matches!(
             update,
             Update::Returned { .. } | Update::Unreadable(_) | Update::Ended(_)
         );
-        if !may_come_before
-            && let Some(chat) = self.chat_mut(session)
-            && chat.choices.is_sent()
-        {
+        if !may_come_before && let Some(chat) = self.chat_mut(session) {
             chat.choices.taken();
         }
     }
 
-    /// Takes in how an answer ended. Says whether that leaves it unknown what became of the decisions.
-    pub(super) fn decisions_end(&mut self, session: SessionId, ending: &Ending) -> bool {
+    /// Takes in how an answer ended, which `is_theirs` says whether decisions started. Says whether that leaves it unknown
+    /// what became of them.
+    pub(super) fn decisions_end(
+        &mut self,
+        session: SessionId,
+        ending: &Ending,
+        is_theirs: bool,
+    ) -> bool {
         let is_whole = matches!(ending, Ending::Done | Ending::Asks(_));
-        let Some(chat) = self.chat_mut(session) else {
+        let Some(chat) = self.chat_mut(session).filter(|_| is_theirs) else {
             return false;
         };
-        let was_sent = chat.choices.is_sent();
         if is_whole {
-            if was_sent {
-                chat.choices.taken();
-            }
-            self.keep_choices(session);
+            chat.choices.taken();
             return false;
         }
-        if was_sent {
+        // The choices are held until the service has them.
+        let is_unknown = !chat.choices.is_empty();
+        if is_unknown {
             self.doubt_decisions(session, Trouble::NotSaid);
         }
-        was_sent
+        is_unknown
     }
 
     /// Takes in that the decisions of a session got no answer, or were refused.
@@ -196,7 +200,6 @@ impl State {
         }
         let text = trouble.of_decisions();
         if let Some(chat) = self.chat_mut(session) {
-            chat.choices.give_back();
             chat.trouble = Some(trouble);
         }
         self.note_broken(session, &text);
@@ -215,48 +218,45 @@ impl State {
         let told = text.clone();
         self.doubts
             .put(Doubt::of_decisions(session, trouble, Notice { text, to }));
+        if let Some(chat) = self.chat_mut(session) {
+            chat.choices.may_have_arrived();
+        }
         self.tell(told);
     }
 
     /// Takes in the calls that wait as they were just read. Where decisions were sent and not heard of, that says what
     /// became of them, once the service has had the time to notice that nobody listens. It says whether to look again.
     pub(super) fn settle_decisions(&mut self, session: SessionId) -> bool {
-        let Some(chat) = self.chats.iter().find(|chat| chat.id == session) else {
+        let aim = Aim::Decide(session);
+        let is_in_doubt = self.doubts.of(&aim).is_some();
+        let is_busy = self.is_busy_in(session);
+        let Some(chat) = self.chat_mut(session) else {
             return false;
         };
-        if chat.thread.error().is_some() {
+        if let Some(error) = chat.thread.error() {
             // The session is gone, or can't be read at all; that is said in its place.
-            let is_gone = chat.thread.error().is_some_and(|it| it.is_gone());
-            if is_gone
-                && self.doubts.end(&Aim::Decide(session)).is_some()
-                && let Some(chat) = self.chat_mut(session)
-            {
+            if is_in_doubt && error.is_gone() {
                 chat.choices.taken();
+                self.doubts.end(&aim);
             }
             return false;
         }
-        if !chat.choices.is_sent() {
-            self.keep_choices(session);
+        if is_busy || chat.stale.is_some() {
             return false;
         }
-        if self.is_busy_in(session) || chat.stale.is_some() {
+        if !is_in_doubt {
+            self.keep_choices(session);
             return false;
         }
         let waits = chat.choices.wait(&chat.waiting_calls());
         if waits && chat.looks > 0 {
             return true;
         }
-        self.doubts.end(&Aim::Decide(session));
-        let Some(chat) = self.chat_mut(session) else {
-            return false;
-        };
+        self.doubts.end(&aim);
         if waits {
-            chat.choices.give_back();
             self.say_of_decisions(session, Trouble::NotDecided);
-        } else {
-            chat.choices.taken();
-            self.tell_of(session, "The calls were decided, by you or by someone else");
         }
+        self.keep_choices(session);
         false
     }
 
@@ -268,6 +268,12 @@ impl State {
         let asks: Vec<Pending> = chat.waiting_calls().into_iter().cloned().collect();
         let went = chat.choices.keep(&asks.iter().collect::<Vec<_>>());
         match went {
+            Some(Went::Unclear) => {
+                if chat.trouble == Some(Trouble::NotDecided) {
+                    chat.trouble = None;
+                }
+                self.tell_of(session, "The calls were decided, by you or by someone else");
+            }
             Some(Went::Gone) => self.say_of_decisions(session, Trouble::DecidedElsewhere),
             Some(Went::Changed) => self.say_of_decisions(session, Trouble::AskChanged),
             None => {}
@@ -281,14 +287,5 @@ impl State {
             chat.trouble = Some(trouble);
         }
         self.note_broken(session, &text);
-    }
-
-    /// Lets the person decide anew where they want to know no more of what became of the last decisions.
-    pub(super) fn dismiss_decisions(&mut self, key: &NoticeKey) {
-        if let NoticeKey::Decided(session) = key
-            && let Some(chat) = self.chat_mut(*session)
-        {
-            chat.choices.give_back();
-        }
     }
 }

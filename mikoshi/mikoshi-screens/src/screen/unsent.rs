@@ -139,6 +139,10 @@ impl<F: Feed> Screen<F> {
             let name = agent.and_then(|agent| state.agent_named(agent));
             name.map_or(String::new(), |name| format!(" \u{b7} To sub-agent {name}"))
         };
+        let thread = state.shown_chat().and_then(|chat| chat.thread().shown());
+        // Without another agent there is only one that they can be for.
+        let has_others =
+            thread.is_some_and(|it| !it.workers().is_empty() || !it.unreadable().is_empty());
         let how = |interrupts| {
             if interrupts {
                 How::Interrupts
@@ -152,7 +156,13 @@ impl<F: Feed> Screen<F> {
             let (region, text, why, how) = match it {
                 Queued::Waits(it) => {
                     let message = &it.message;
-                    let why = format!("{}{}", said(message.interrupts), to(it.to.flatten()));
+                    let whom = match it.to {
+                        _ if !has_others => String::new(),
+                        Some(None) => " \u{b7} To the main agent".to_owned(),
+                        Some(agent) => to(agent),
+                        None => " \u{b7} To which agent isn't known".to_owned(),
+                    };
+                    let why = format!("{}{whom}", said(message.interrupts));
                     let region = Region::Queued(message.id);
                     (
                         region,
@@ -171,7 +181,11 @@ impl<F: Feed> Screen<F> {
                     )
                 }
                 Queued::Sent(message) => {
-                    let why = format!("Sending{}", to(message.agent()));
+                    let whom = match message.agent() {
+                        None if has_others => " \u{b7} To the main agent".to_owned(),
+                        agent => to(agent),
+                    };
+                    let why = format!("Sending{whom}");
                     (Region::Queueing, beginning(message.text()), why, How::Waits)
                 }
             };

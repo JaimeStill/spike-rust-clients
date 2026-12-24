@@ -62,3 +62,51 @@ fn a_name_keeps_what_joins_its_letters_and_marks_the_rest() {
     let turned = "cod\u{202E}exe\u{200B}\n\u{E0061}";
     assert_eq!(marked(turned), "cod\u{FFFD}exe\u{FFFD}\u{FFFD}\u{FFFD}");
 }
+
+/// Every class that Unicode has for what shows nothing, by one or two of each.
+#[test]
+fn what_shows_nothing_is_hidden_whatever_its_class() {
+    let classes = [
+        ("a control character", "\u{0}\n\u{7F}\u{85}"),
+        (
+            "a format character",
+            "\u{AD}\u{61C}\u{70F}\u{110BD}\u{13430}\u{1D173}",
+        ),
+        ("the end of a line or a paragraph", "\u{2028}\u{2029}"),
+        (
+            "a space that isn't the common one",
+            "\u{A0}\u{1680}\u{2003}\u{202F}\u{3000}",
+        ),
+        (
+            "one to be ignored where it can't be shown",
+            "\u{34F}\u{115F}\u{17B4}\u{180B}\u{2065}\u{3164}\u{FE0F}\u{FFA0}\u{FFF0}\u{E0FFF}",
+        ),
+        ("the empty pattern of Braille", "\u{2800}"),
+    ];
+    for (what, letters) in classes {
+        for letter in letters.chars() {
+            assert!(is_hidden(letter), "{what}: {letter:?}");
+        }
+    }
+    for letter in " a\u{e9}\u{5d0}\u{4e00}\u{1F47B}\u{2801}\u{301}\u{FFFD}".chars() {
+        assert!(!is_hidden(letter), "{letter:?}");
+    }
+}
+
+/// Spaces without end put what follows them at the start of a line, where it reads as the client's own words.
+#[test]
+fn a_long_run_of_spaces_shows_by_how_many_they_are() {
+    let few = " ".repeat(16);
+    let many = " ".repeat(17);
+    let counted = "\\u0020\u{d7}17";
+    let word = |space: &str| format!("\"on{space}The main agent\"");
+    assert_eq!(json(&word(&few)).unwrap(), word(&few));
+    assert_eq!(json(&word(&many)).unwrap(), word(counted));
+    let text = |space: &str| format!("on{space}The main agent{space}");
+    assert_eq!(plain(&text(&few)), text(&few));
+    assert_eq!(plain(&text(&many)), text(counted));
+    let code = format!("if so:\n{many}then\n{many}that");
+    assert_eq!(plain(&code), code, "it sets the line in");
+    assert_eq!(marked(&text(&few)), text(&few));
+    assert_eq!(marked(&text(&many)), text("\u{FFFD}"));
+}

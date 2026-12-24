@@ -1,6 +1,7 @@
 //! What one turn of a session holds: what was said, the calls the agent made, and what came of them.
 
 use std::fmt;
+use std::sync::Arc;
 
 use native_markdown::{Conversation, Speaker};
 use serde::{Deserialize, Deserializer};
@@ -129,29 +130,26 @@ pub struct Call {
     /// The tool's name.
     pub name: String,
     /// What it was called with, as the JSON text the model wrote, which may not be JSON.
-    pub arguments: String,
+    #[serde(deserialize_with = "shared")]
+    pub arguments: Arc<str>,
 }
 
-/// Names a call within its session. One a sub-agent made is named by the call that started the sub-agent, a
-/// `/`, and the sub-agent's own name for it.
+/// The arguments may be long, and a call is held and compared in several places.
+fn shared<'de, D: Deserializer<'de>>(read: D) -> Result<Arc<str>, D::Error> {
+    String::deserialize(read).map(Arc::from)
+}
+
+/// Names a call within its session. A model makes it up. Among the calls that wait, one that a sub-agent made is named by
+/// the call that started the sub-agent, a `/`, and the sub-agent's own name for it, and the main agent's can look the same:
+/// [`Thread::asker`](super::thread::Thread::asker) says whose one is.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, serde::Serialize)]
 #[serde(transparent)]
 pub struct CallId(String);
 
 impl CallId {
-    pub(crate) fn new(id: impl Into<String>) -> Self {
-        Self(id.into())
-    }
-
     /// The id as the service writes it.
     pub fn as_str(&self) -> &str {
         &self.0
-    }
-
-    /// The main agent's call that started the sub-agent whose call this is, or `None` for a call of the main
-    /// agent's own.
-    pub fn starter(&self) -> Option<Self> {
-        self.0.split_once('/').map(|(start, _)| Self::new(start))
     }
 }
 

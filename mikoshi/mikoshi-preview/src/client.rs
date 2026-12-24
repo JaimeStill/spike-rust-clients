@@ -324,7 +324,7 @@ impl Client {
         let asks = self.state().shown_chat().map(|chat| {
             let sides = [None, session::SURVEY.parse().ok()];
             let asks = sides.into_iter().flat_map(|side| chat.asks(side));
-            (chat.id(), asks.map(|it| it.id).collect::<Vec<_>>())
+            (chat.id(), asks.cloned().collect::<Vec<_>>())
         });
         let Some((session, asks)) = asks else {
             return;
@@ -335,11 +335,11 @@ impl Client {
                 _ => &[Choice::Deny],
             };
             for choice in choices {
-                self.ask(Asked::Choose(session, ask, *choice));
+                self.ask(Asked::Choose(session, ask.clone(), *choice));
             }
             if at == 1 {
                 let note = "Only the first seven clauses.".to_owned();
-                self.ask(Asked::Write(Field::Note(ask), note));
+                self.ask(Asked::Write(Field::Note(ask.id), note));
             }
         }
         if !is_sent {
