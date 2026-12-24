@@ -68,7 +68,7 @@ pub use adapter::ROOT;
 pub use address::WebAddress;
 pub use backend::{Backend, Doing, Edited, Field, Shape};
 pub use budget::Budget;
-pub use control::{Fallback, Many, Page, Take, Write, focus_node, node_id};
+pub use control::{Fallback, Many, Write, focus_node, node_id};
 pub use files::{FileList, Files, NoFiles, Refused, Unfit};
 pub use focus::Effect;
 pub use geometry::{Color, Point, Rect};
@@ -84,3 +84,8 @@ pub use text::{Family, Generic, Job, Laid, Line, Shaped, Style, Weight};
 pub use toolkit::{App, Toolkit};
 pub use typing::{caret_after, taken_back, text_place};
 pub use ui::Ui;
+
+/// The controls of a window: a [page](control::Page) that takes [`Files`] from outside.
+pub type Page<'a, I, C> = control::Page<'a, I, C, Files>;
+/// Makes the command for [`Files`] from outside, or none where they mean nothing now: see [`control::Take`].
+pub type Take<I, C> = control::Take<I, C, Files>;

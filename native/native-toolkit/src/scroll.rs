@@ -1,6 +1,6 @@
 //! Which of the lists a turn of the wheel, a press, or a key is for.
 
-use crate::control::is_own;
+use crate::control::{Entry, is_own};
 use crate::rooms::Rooms;
 use crate::{Page, Point};
 use native_controls::{Key, Kind, Modifiers, Press};
@@ -69,7 +69,12 @@ impl Scroll {
 
     /// Takes in which lists are covered on this page.
     pub fn follow<I: Clone + PartialEq + Hash, C: Clone>(&mut self, page: &Page<'_, I, C>) {
-        self.covered = page.covered_lists();
+        let covered = page.entries().filter(|(_, cover)| cover.is_some());
+        let lists = covered.filter_map(|(entry, _)| match entry {
+            Entry::List(list, _) | Entry::Scrolls(list) => Some(list),
+            _ => None,
+        });
+        self.covered = lists.collect();
     }
 
     /// Whether a list is covered, and doesn't scroll.

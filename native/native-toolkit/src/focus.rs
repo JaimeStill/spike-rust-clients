@@ -1,6 +1,6 @@
 //! The focus, as the DOM's is on the web: where it is, and where it goes as controls and layers come and go.
 
-use crate::{Event, Page};
+use crate::{Event, Page, control};
 use native_controls::{Key, Press};
 use std::hash::Hash;
 
@@ -220,7 +220,7 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
         };
         // As the DOM's `focus()`, it does nothing on what has the focus already, nor brings it into view. One
         // in a region of a new generation is another control by the same name.
-        let has_it = self.id() == Some(&id) && page.has_keys(&self.keys);
+        let has_it = self.id() == Some(&id) && page.has_generations(&self.keys);
         if !has_it && page.place(&id).is_some() {
             self.leave_for(&id);
             // So this is another landing, though the name be the same.
@@ -257,7 +257,7 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
     /// Gives the focus back to the very control that had it, and leaves everything where it is scrolled: nobody moved it.
     /// Where that control is gone, [`fall_back`](Self::fall_back) finds where it goes, as from any that is gone.
     fn give_back<C: Clone>(&mut self, page: &Page<'_, I, C>, left: Left<I>) {
-        let is_there = |id: &I| page.place(id).is_some() && page.has_keys(&left.keys);
+        let is_there = |id: &I| page.place(id).is_some() && page.has_generations(&left.keys);
         if let Some(id) = left.id.filter(is_there) {
             self.send(id, true);
         } else {
@@ -291,14 +291,14 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
 
     /// Takes the focus into each layer that has opened, and back out of each that has closed.
     fn follow_layers<C: Clone>(&mut self, page: &Page<'_, I, C>) {
-        let kept = self.layers.iter().zip(&page.layers);
+        let kept = self.layers.iter().zip(page.layers());
         let kept = kept
-            .take_while(|(layer, (id, key, _))| layer.id == *id && layer.key == *key)
+            .take_while(|(layer, now)| layer.id == now.id && layer.key == now.key)
             .count();
         let mut closed = self.layers.split_off(kept).into_iter();
         let outermost = closed.next();
         let mut gives_back = outermost.map(|it| it.opener);
-        for (id, key, first) in &page.layers[kept..] {
+        for control::Layer { id, key, first } in &page.layers()[kept..] {
             // A layer that takes another's place gives the focus back where that one would have.
             let opener = gives_back.take().unwrap_or_else(|| self.left());
             self.layers.push(Layer {
@@ -321,16 +321,14 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
     /// Moves the focus from a control that is gone or covered to its fallback, else to the first control of the
     /// top layer, else to the one that now stands where it did; and notes where it would fall back to from here.
     fn fall_back<C: Clone>(&mut self, page: &Page<'_, I, C>) {
-        let is_kept = |id: &I| page.place(id).is_some() && page.has_keys(&self.keys);
+        let is_kept = |id: &I| page.place(id).is_some() && page.has_generations(&self.keys);
         if !self.id().is_some_and(is_kept) {
             let fallbacks = self.fallbacks.iter().find_map(|id| page.resolve(id));
             let first = || {
                 let top = self.layers.last()?;
-                let (.., first) = page
-                    .layers
-                    .iter()
-                    .find(|(id, key, _)| *id == top.id && *key == top.key)?;
-                page.resolve(first.as_ref()?)
+                let mut layers = page.layers().iter();
+                let top = layers.find(|it| it.id == top.id && it.key == top.key)?;
+                page.resolve(top.first.as_ref()?)
             };
             let nearest = || page.stop(self.place.min(page.stops().saturating_sub(1)));
             let found = fallbacks.or_else(first).or_else(nearest);
@@ -353,7 +351,7 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
             .fallback
             .map(|fallback| fallback(focus))
             .unwrap_or_default();
-        self.keys = page.keys_of(focus);
+        self.keys = page.generations_of(focus);
     }
 }
 

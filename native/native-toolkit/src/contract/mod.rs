@@ -488,7 +488,7 @@ fn focus<A: App<Id: Debug>>(window: &impl Driver<A>, after: &str) -> A::Id {
 /// Every stop, in the order they are declared in.
 fn declared<I: Clone + PartialEq + Hash, C: Clone>(page: &Page<'_, I, C>) -> Vec<I> {
     let mut stops = Vec::new();
-    for entry in page.entries() {
+    for (entry, _) in page.entries() {
         match entry {
             Entry::Open(id, control) | Entry::One(id, control)
                 if control.stop == Stop::Tab && !page.covers(id) =>
@@ -527,9 +527,8 @@ fn tab_goes_round<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
                 let place = stops.iter().position(|id| *id == from);
                 let step = if back { stops.len() - 1 } else { 1 };
                 let next = place.map(|place| stops[(place + step) % stops.len()].clone());
-                let mut detours = page.detours.iter().filter(|_| !back);
-                let detour = detours.find(|(own, _)| *own == from);
-                detour.map(|(_, to)| to.clone()).or(next)
+                let detour = page.detour_from(&from).filter(|_| !back);
+                detour.cloned().or(next)
             };
             window.tab(back);
             settle(&mut window);
@@ -634,6 +633,30 @@ fn own<A: App>(page: &Page<'_, A::Id, A::Command>, focus: &A::Id, press: &Press)
     Some(usize::from(is_sent))
 }
 
+/// Whether one of these lists shows this region itself, or its rows as the region's own, and so has its scroll bar at
+/// the region's right. A region around that one has none.
+fn is_shown_by<I: Clone + PartialEq + Hash, C: Clone>(
+    page: &Page<'_, I, C>,
+    id: &I,
+    lists: &[&'static str],
+) -> bool {
+    let mut open = Vec::new();
+    page.entries().any(|(entry, _)| match entry {
+        Entry::Open(region, _) => {
+            open.push(region);
+            false
+        }
+        Entry::Close => {
+            open.pop();
+            false
+        }
+        Entry::Scrolls(list) | Entry::List(list, _) => {
+            lists.contains(&list) && open.last() == Some(&id)
+        }
+        Entry::One(..) => false,
+    })
+}
+
 /// Whether Tab stops at a control.
 fn has_stop<A: App>(window: &impl Driver<A>, id: &A::Id) -> bool {
     let control = window.app().page().find(id);
@@ -691,7 +714,7 @@ fn key_sends_once<A: App<Id: Debug>>(window: &mut impl Driver<A>, key: Key) -> u
         // A key that isn't the control's own may be heard around it. Held, it goes on only where that is declared.
         let most = {
             let page = window.app().page();
-            let mut around = page.around().filter(|known| known.repeated);
+            let mut around = page.keys().filter(|known| known.repeated);
             usize::from(!repeated || around.any(|known| known.key == key))
         };
         window.key(key, Modifiers::NONE, true);
@@ -764,7 +787,7 @@ fn held_with_another_key_a_letter_is_no_command<D: Driver<A>, A: App<Id: Debug>>
             modifiers,
             ..key.into()
         };
-        if window.app().page().around().any(|known| *known == press) {
+        if window.app().page().keys().any(|known| *known == press) {
             continue;
         }
         let app = window.app();
@@ -896,7 +919,7 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
             Part::List => Some(0),
         };
         // What the click made anew, as a view that opens, has the focus no more.
-        let generations = page.keys_of(&hit.id);
+        let generations = page.generations_of(&hit.id);
         drop(page);
         let takes_focus = control.takes_focus();
         if control.is_stop {
@@ -927,8 +950,9 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
         let now = focus(&window, &format!("a click on {:?}", hit.id));
         let app = window.app();
         let page = app.page();
-        let is_moved =
-            app.wants != before.1 || page.place(&hit.id).is_none() || !page.has_keys(&generations);
+        let is_moved = app.wants != before.1
+            || page.place(&hit.id).is_none()
+            || !page.has_generations(&generations);
         drop(page);
         let due = if takes_focus { &hit.id } else { &before.2 };
         assert!(
@@ -1003,13 +1027,13 @@ fn everything_is_told<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> To
 /// Every control that does something.
 fn controls<I: Clone + PartialEq + Hash, C: Clone>(page: &Page<'_, I, C>) -> Vec<(I, Control<C>)> {
     let mut all = Vec::new();
-    for entry in page.entries() {
+    for (entry, _) in page.entries() {
         match entry {
             Entry::Open(id, control) | Entry::One(id, control) => {
                 all.push((id.clone(), control.clone()))
             }
             Entry::List(_, many) => all.extend(each(many)),
-            Entry::Close => {}
+            Entry::Close | Entry::Scrolls(_) => {}
         }
     }
     all.retain(|(_, control)| control.stop != Stop::Never || !matches!(control.kind, Kind::Inert));

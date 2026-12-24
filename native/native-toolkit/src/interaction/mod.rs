@@ -23,6 +23,7 @@
 
 mod event;
 
+use crate::control::Entry;
 use crate::ends::Ends;
 use crate::focus::{Before, Effect, Focus};
 use crate::hint::Hints;
@@ -195,7 +196,13 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         self.aim_wheel();
         self.scroll.follow(page);
         self.select.settle(&self.focus, page);
-        self.controls = page.plain();
+        let singles = page.entries().filter_map(|(entry, cover)| match entry {
+            Entry::Open(id, control) | Entry::One(id, control) => {
+                Some((id.clone(), control.plain(), cover.is_some()))
+            }
+            _ => None,
+        });
+        self.controls = singles.collect();
     }
 
     /// Has the wheel turn what the pointer rests on.

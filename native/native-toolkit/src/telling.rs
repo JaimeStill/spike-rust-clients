@@ -140,7 +140,7 @@ impl Telling {
             }
         };
         let mut root = None;
-        for entry in page.entries() {
+        for (entry, _) in page.entries() {
             let Some((_, _, around, _)) = open.last_mut() else {
                 break;
             };
@@ -198,6 +198,7 @@ impl Telling {
                         root = Some(ROOT);
                     }
                 }
+                Entry::Scrolls(_) => {}
                 Entry::Close => {
                     if open.len() > 1 {
                         hiding.pop();
