@@ -441,6 +441,56 @@ fn each_agent_s_side_is_found_as_it_was_left() {
     }
 }
 
+/// The one whose side shows is in view all the same, by the arrows and where a link led there.
+#[test]
+fn the_choice_of_many_agents_leaves_the_conversation_most_of_the_view() {
+    let children = (1..=30).map(|it| {
+        let id = numbered(it);
+        child(&id, &format!("call-{id}"), SHARE, "running")
+    });
+    keeps(&Held {
+        turns: turns("main", 40),
+        children: children.collect(),
+        ..Held::default()
+    });
+    let check = |window: &Shown, of: u32| {
+        let region = |region| {
+            let mut places = window.app().places();
+            places
+                .find(|(id, ..)| **id == Id::Region(region))
+                .unwrap()
+                .1
+        };
+        let (agents, talk) = (region(Region::Agents), region(Region::Conversation));
+        assert!(agents.height() <= talk.height(), "{agents:?}, {talk:?}");
+        assert!(window.app().whole(&MESSAGE).is_some(), "{of}");
+        let name = match of {
+            1 => "Sub-agent Survey \u{b7}".to_owned(),
+            of => format!("Sub-agent Survey ({of}) \u{b7}"),
+        };
+        let marks = window.app().marks().iter();
+        let own = marks.filter_map(|mark| match mark {
+            Mark::Text(text) if text.text.starts_with(&name) => Some(text.rect),
+            _ => None,
+        });
+        let own: Vec<Rect> = own.collect();
+        let is_in = |it: &Rect| it.top >= agents.top && it.bottom <= agents.bottom;
+        assert!(
+            own.len() == 1 && own.iter().all(is_in),
+            "{of}: {own:?}, {agents:?}"
+        );
+    };
+    for width in [1280.0, 390.0] {
+        let mut window = at(side(None), width);
+        for of in 1..=9 {
+            choose(&mut window, 1);
+            check(&window, of);
+        }
+        let window = at(side(Some(&numbered(25))), width);
+        check(&window, 25);
+    }
+}
+
 /// Keys that a person has pressed at one agent's message aren't the next agent's, though both come in one frame.
 #[test]
 fn what_is_typed_as_another_agent_is_chosen_stays_with_the_one_it_was_typed_to() {

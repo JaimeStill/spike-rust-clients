@@ -8,7 +8,7 @@ use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::focus::{Focus, InView};
 use native_components::{Theme, chosen_place};
-use native_toolkit::{Page, Rect, Ui};
+use native_toolkit::{List, Page, Rect, Ui};
 
 /// The most of the view's height that the choice takes.
 const SHARE: f32 = 0.25;
@@ -30,6 +30,11 @@ impl<F: Feed> Screen<F> {
         page.scrolls(AGENTS);
         self.declare_control(page, at, leave);
         page.close();
+    }
+
+    /// The place of the options, beside the scroll bar.
+    pub(super) fn agents_within(view: Rect) -> Rect {
+        List::<u8, ()>::divide(view).0
     }
 
     /// How high the choice shows, of the `whole` that it needs, in a view this high.
@@ -54,7 +59,8 @@ impl<F: Feed> Screen<F> {
         let region = Id::Region(Region::Agents);
         ui.place(&region, view);
         let reach = theme.focus_reach;
-        let chosen = chosen_place(ui, theme, &AGENT, view.width());
+        let within = Self::agents_within(view);
+        let chosen = chosen_place(ui, theme, &AGENT, within.width());
         let chosen = chosen.map(|it| (it.top - reach, it.bottom + reach));
         let focus = chosen.filter(|_| ui.focus() == Some(&AGENT));
         let has_turned = self.chosen_side != self.here.side;
@@ -67,7 +73,7 @@ impl<F: Feed> Screen<F> {
             let all = Rect {
                 top,
                 bottom: top + whole,
-                ..view
+                ..within
             };
             self.put(ui, &AGENT, all);
         });

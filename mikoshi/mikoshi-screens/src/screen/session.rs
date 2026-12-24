@@ -344,22 +344,17 @@ impl<F: Feed> Screen<F> {
             placed.glyphs.push((id, place));
         }
         let row = Rect::new(0.0, top, (width - wide).max(1.0), top);
-        // A choice breaks its options to the row that it has.
-        let across = |ui: &Ui<'_, Id>, id| match ui.control(id).map(|it| it.kind) {
-            Some(Does::Choice { .. }) => row.width(),
-            _ => 0.0,
-        };
         let mut sizes = Vec::new();
         // How high the choice of agent would be with all its room.
         let mut whole = 0.0;
         for id in &plain {
-            let across = across(ui, id);
-            let mut size = self.size(ui, id, across);
-            if *id == AGENT {
-                whole = size.1;
-                size.1 = Self::agents_height(theme, whole, inside.height());
-            }
-            sizes.push(size);
+            sizes.push(if *id == AGENT {
+                whole = self.size(ui, id, Self::agents_within(row).width()).1;
+                let high = Self::agents_height(theme, whole, inside.height());
+                (row.width(), high)
+            } else {
+                self.size(ui, id, 0.0)
+            });
         }
         let (places, end) = flow(row, (gap, gap), sizes);
         let end = if plain.is_empty() { top } else { end };
