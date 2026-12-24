@@ -1,6 +1,7 @@
 //! What a component is shown with.
 
-use crate::toolkit::{Drag, Drawn, Part, Toolkit, begins_line};
+use crate::places::{Drawn, Part};
+use crate::toolkit::{Drag, Toolkit, begins_line};
 use crate::{
     Backend, Budget, Control, Doing, Event, Field, Input, Job, Laid, Point, Rect, Style, node_id,
 };
@@ -64,10 +65,12 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
 
     /// Says where a handle is drawn, which a finger drags as well as the pointer, such as an end of a selection.
     pub fn place_handle(&mut self, id: &I, rect: Rect) {
-        self.draw(id, rect, Part::Whole, true);
-        if let Some(drawn) = self.toolkit.drawn.last_mut() {
-            drawn.handle = true;
-        }
+        let drawn = self.drawn_at(id, rect, Part::Whole);
+        self.toolkit.places.add(Drawn {
+            drags: true,
+            handle: true,
+            ..drawn
+        });
     }
 
     /// What was dragged on a control since the last frame, in order. A finger scrolls instead, but for a
@@ -118,7 +121,7 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
 
     fn draw(&mut self, id: &I, rect: Rect, part: Part, drags: bool) {
         let drawn = self.drawn_at(id, rect, part);
-        self.toolkit.drawn.push(Drawn { drags, ..drawn });
+        self.toolkit.places.add(Drawn { drags, ..drawn });
     }
 
     /// What is drawn here, with as much of it as shows.
@@ -258,7 +261,7 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
     /// them: what is told a person must not hide what they type. Where the window has no room above, it is under the lowest
     /// field that it would cover, and where there is none either, it stays.
     pub fn clear_of_fields(&self, rect: Rect, gap: f32) -> Rect {
-        let drawn = self.toolkit.drawn.iter();
+        let drawn = self.toolkit.places.all();
         let fields = drawn.filter(|it| self.toolkit.fields.contains(&node_id(&it.id)));
         let fields: Vec<Rect> = fields.map(|it| it.shown).collect();
         let covers = |own: &Rect| {

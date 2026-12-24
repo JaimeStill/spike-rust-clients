@@ -16,7 +16,8 @@
 use crate::control::option_id;
 use crate::focus::{Focus, Landing};
 use crate::list::Look;
-use crate::toolkit::{Drawn, Outcome, Part};
+use crate::places::{Part, Places};
+use crate::toolkit::Outcome;
 use crate::{Backend, Color, Control, Laid, List, Page, Painter, Point, Rect, Ui, node_id};
 use native_controls::aria::{Action, Bounds, Node, NodeId, Role};
 use native_controls::{Kind, Press, SelectOption, Selected, Selecting, opens, place_of};
@@ -73,7 +74,7 @@ struct Open<I> {
     laid: Vec<SelectOption<()>>,
     list: List<usize, Option<Rc<Laid>>>,
     /// Where the frame has shown it, and its options, if it has.
-    drawn: Vec<Drawn<I>>,
+    places: Places<I>,
     /// The name of the option that the pointer went down on. Where another stands there as it goes up, none is chosen.
     pressed: Option<String>,
     /// Whether the list lies over its select, which holds while that and the window stay as they are.
@@ -145,8 +146,8 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
     }
 
     /// Where the open list and its options were shown last, the topmost last. They lie over all else that was.
-    pub fn drawn<'a>(&'a self, focus: &'a Focus<I>) -> &'a [Drawn<I>] {
-        self.open(focus).map_or(&[], |(_, open)| &open.drawn)
+    pub fn places<'a>(&'a self, focus: &'a Focus<I>) -> Option<&'a Places<I>> {
+        self.open(focus).map(|(_, open)| &open.places)
     }
 
     /// Says how the list of a select looks in this frame, where it is open.
@@ -159,7 +160,7 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
     /// Forgets where the list was shown, as another frame shows it.
     pub fn start_showing(&mut self) {
         if let Some(open) = &mut self.list {
-            open.drawn.clear();
+            open.places.clear();
         }
     }
 
@@ -167,7 +168,7 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
     pub fn close_unseen(&mut self, focus: &Focus<I>) -> bool {
         let is_unseen = self
             .open(focus)
-            .is_some_and(|(_, open)| open.drawn.is_empty());
+            .is_some_and(|(_, open)| open.places.is_empty());
         if is_unseen {
             self.close();
         }
@@ -193,7 +194,7 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
             selecting: Selecting::open(press, now.unwrap_or_default(), &names, chosen),
             laid: Vec::new(),
             list: List::new(LIST, false),
-            drawn: Vec::new(),
+            places: Places::default(),
             pressed: None,
             side: None,
             is_due: true,
@@ -331,7 +332,8 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
 
     /// Makes the option at a place active, as the pointer passes over it.
     pub fn point_at<C: Clone>(&mut self, focus: &Focus<I>, at: Point, page: &Page<'_, I, C>) {
-        let Some(Part::Option(index)) = hit(self.drawn(focus), at).map(|it| it.part) else {
+        let Some(Part::Option(index)) = self.places(focus).and_then(|it| Some(it.hit(at)?.part))
+        else {
             return;
         };
         let control = focus.id().and_then(|id| page.find(id));
@@ -386,54 +388,41 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
         }
         Some(Outcome::Focus(id, true))
     }
-}
-
-/// What of these is drawn at a place, on top.
-pub(crate) fn hit<I>(drawn: &[Drawn<I>], at: Point) -> Option<&Drawn<I>> {
-    drawn.iter().rev().find(|it| it.shown.contains(at))
-}
-
-/// What an accessibility tool reads in a select: the list, first, and its options. While that is closed it holds the chosen
-/// one alone, for the tools that learn from there what is chosen (AT-SPI has no other place for that).
-pub(crate) fn told<I: PartialEq + Hash, C>(
-    drawn: &[Drawn<I>],
-    id: &I,
-    control: &Control<C>,
-    is_open: bool,
-) -> Vec<(NodeId, Node)> {
-    let Kind::Select { chosen, options } = &control.kind else {
-        return Vec::new();
-    };
-    let bounds = |part: Part| {
-        let own = drawn.iter().find(|it| it.id == *id && it.part == part);
-        own.map(|it| Bounds::from(it.rect))
-    };
-    let mut list = Node::new(Role::Listbox);
-    list.label = Some(control.name.clone());
-    list.size = Some(options.len());
-    list.bounds = bounds(Part::List);
-    let mut told = Vec::new();
-    for (index, option) in options.iter().enumerate() {
-        let is_chosen = *chosen == Some(index);
-        if !is_open && !is_chosen {
-            continue;
+    /// What an accessibility tool reads in a select: the list, first, and its options. While that is closed it holds the chosen
+    /// one alone, for the tools that learn from there what is chosen (AT-SPI has no other place for that).
+    pub fn told<C>(&self, focus: &Focus<I>, id: &I, control: &Control<C>) -> Vec<(NodeId, Node)> {
+        let Kind::Select { chosen, options } = &control.kind else {
+            return Vec::new();
+        };
+        let open = self.places(focus).filter(|_| self.is_open_on(focus, id));
+        let bounds = |part: Part| open.and_then(|it| it.of(id, part)).map(Bounds::from);
+        let mut list = Node::new(Role::Listbox);
+        list.label = Some(control.name.clone());
+        list.size = Some(options.len());
+        list.bounds = bounds(Part::List);
+        let mut told = Vec::new();
+        for (index, option) in options.iter().enumerate() {
+            let is_chosen = *chosen == Some(index);
+            if open.is_none() && !is_chosen {
+                continue;
+            }
+            let mut node = Node::new(Role::Option);
+            node.label = Some(option.said());
+            node.selected = Some(is_chosen);
+            // Counted from 1, as ARIA counts. The size is the list's.
+            node.position = Some(index + 1);
+            node.disabled = control.refused.is_some();
+            if !node.disabled {
+                node.actions = vec![Action::Click, Action::Focus];
+            }
+            node.bounds = bounds(Part::Option(index));
+            let own = option_id(id, index);
+            list.children.push(own);
+            told.push((own, node));
         }
-        let mut node = Node::new(Role::Option);
-        node.label = Some(option.said());
-        node.selected = Some(is_chosen);
-        // Counted from 1, as ARIA counts. The size is the list's.
-        node.position = Some(index + 1);
-        node.disabled = control.refused.is_some();
-        if !node.disabled {
-            node.actions = vec![Action::Click, Action::Focus];
-        }
-        node.bounds = bounds(Part::Option(index));
-        let own = option_id(id, index);
-        list.children.push(own);
-        told.push((own, node));
+        told.insert(0, (list_id(id), list));
+        told
     }
-    told.insert(0, (list_id(id), list));
-    told
 }
 
 /// The accessibility node of a select's list.
@@ -524,7 +513,7 @@ impl<I: Clone + PartialEq + Hash> Ui<'_, I> {
         let rect = Rect::sized(place, popup.width, high.ceil());
         self.backend.fill(rect, 0.0, popup.ground);
         self.backend.edge(rect, 0.0, thin, edge);
-        open.drawn.push(self.drawn_at(id, rect, Part::List));
+        open.places.add(self.drawn_at(id, rect, Part::List));
         let inside = rect.inset(thin, thin);
         let (view, track) = List::<usize, ()>::divide(inside);
         list.settle(self.budget(), view, &popup.look, &mut lay);
@@ -547,7 +536,7 @@ impl<I: Clone + PartialEq + Hash> Ui<'_, I> {
                 let row = &list.rows()[index];
                 let at = Point::new(view.left, list.top(index));
                 let rect = Rect::sized(at, right - view.left, row.height);
-                open.drawn.push(ui.drawn_at(id, rect, Part::Option(index)));
+                open.places.add(ui.drawn_at(id, rect, Part::Option(index)));
                 if let Some(laid) = &row.laid {
                     painter.paint(ui, index, rect, laid);
                 }

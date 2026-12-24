@@ -6,7 +6,9 @@ use crate::control::{Entry, focus_node, option_id};
 use crate::focus::Focus;
 use crate::hint::{Hushed, Rested};
 use crate::list::Room;
-use crate::select::{self, Select, hit};
+use crate::places::Places;
+pub(crate) use crate::places::{Drawn, Part};
+use crate::select::{self, Select};
 use crate::{
     Backend, Budget, Control, Event, Hint, Input, Page, Point, Rect, Stop, Ui, Wheel, node_id,
 };
@@ -61,33 +63,6 @@ pub enum Effect<I> {
         /// Where it goes if what had it is gone, as from any that is gone. Where this isn't there either, it stays.
         to: I,
     },
-}
-
-/// Where a control was drawn, and what a click there does.
-pub(crate) struct Drawn<I> {
-    pub id: I,
-    /// Where it is, and how much of that shows.
-    pub rect: Rect,
-    pub shown: Rect,
-    /// What of it this is.
-    pub part: Part,
-    /// Whether it follows a drag that begins there, or on something in it.
-    pub drags: bool,
-    /// Whether a finger drags it too, from the moment it touches, as the handles of a selection.
-    pub handle: bool,
-}
-
-/// What of a control is drawn somewhere.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Part {
-    /// All of it.
-    Whole,
-    /// What does as one of its keys.
-    Key(Key),
-    /// One of a choice's options, or of a select's in its open list.
-    Option(usize),
-    /// The open list of a select, around its options.
-    List,
 }
 
 /// How a key moves what scrolls, as a browser's does.
@@ -174,8 +149,7 @@ type Reach<I> = (Vec<I>, Vec<&'static str>);
 pub struct Toolkit<I> {
     pub(crate) focus: Focus<I>,
     pub(crate) select: Select<I>,
-    /// What was drawn last, the topmost last.
-    pub(crate) drawn: Vec<Drawn<I>>,
+    pub(crate) places: Places<I>,
     pressed: Option<Pressed<I>>,
     held: Option<Held<I>>,
     /// What a finger that stays still will select, where it went down, and when.
@@ -247,7 +221,7 @@ impl<I> Default for Toolkit<I> {
         Self {
             focus: Focus::default(),
             select: Select::default(),
-            drawn: Vec::new(),
+            places: Places::default(),
             pressed: None,
             held: None,
             long: None,
@@ -444,7 +418,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         }
         self.select.settle(&self.focus, &page);
         drop(page);
-        self.drawn.clear();
+        self.places.clear();
         self.select.start_showing();
         self.cramped.clear();
         self.room.0 = std::mem::take(&mut self.room.1);
@@ -556,8 +530,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         let (_, lists) = page.reach(id);
         if lists.is_empty() {
             let mut own = self.drawn().filter(|it| it.id == *id).peekable();
-            let shows = |it: &Drawn<I>| it.shown.width() >= 1.0 && it.shown.height() >= 1.0;
-            own.peek().is_none() || own.any(shows)
+            own.peek().is_none() || own.any(Drawn::is_seen)
         } else {
             !lists.iter().any(|list| self.cramped.contains(list))
         }
@@ -584,15 +557,13 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             leave: None,
             hears_shortcuts: false,
         };
-        let shows =
-            |it: &Drawn<I>| it.id == *id && it.shown.width() >= 1.0 && it.shown.height() >= 1.0;
         !self.focus.has_just_come()
             && !is_moving
             && control.refused.is_none()
             && ((is_select && opens(&first)) || route(&first, &place, &[]).is_some())
             && !page.reach(id).1.is_empty()
             && self.has_room(page, id)
-            && !self.drawn().any(shows)
+            && !self.drawn().any(|it| it.id == *id && it.is_seen())
     }
 
     /// Where Tab goes from a control: to the next for which there is room.
@@ -613,10 +584,11 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
     }
 
     fn reach_at<C: Clone>(&self, at: Point, page: &Page<'_, I, C>) -> Option<Reach<I>> {
-        if hit(self.select.drawn(&self.focus), at).is_some() {
+        let list = self.select.places(&self.focus);
+        if list.is_some_and(|it| it.hit(at).is_some()) {
             return Some((Vec::new(), vec![select::LIST]));
         }
-        let hit = hit(&self.drawn, at)?;
+        let hit = self.places.hit(at)?;
         if page.covers(&hit.id) {
             return Some(Reach::default());
         }
@@ -801,7 +773,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         self.hush_at(id.clone());
         let around = around.unwrap_or_default();
         let under = |it: &&Drawn<I>| it.drags && it.shown.contains(at) && around.contains(&it.id);
-        let mut drawn = self.drawn.iter().rev().filter(under);
+        let mut drawn = self.places.all().rev().filter(under);
         let drags = drawn.clone().find(|it| !is_finger || it.handle);
         // A finger that stays still on what isn't a handle selects there.
         let long = drawn.find(|_| is_finger && drags.is_none());
@@ -917,12 +889,17 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
 
     /// All that was drawn last, the topmost last.
     pub(crate) fn drawn(&self) -> impl Iterator<Item = &Drawn<I>> + Clone {
-        self.drawn.iter().chain(self.select.drawn(&self.focus))
+        let list = self.select.places(&self.focus);
+        self.places
+            .all()
+            .chain(list.into_iter().flat_map(Places::all))
     }
 
     /// What is drawn at a place, on top.
     fn hit(&self, at: Point) -> Option<&Drawn<I>> {
-        hit(self.select.drawn(&self.focus), at).or_else(|| hit(&self.drawn, at))
+        let list = self.select.places(&self.focus);
+        list.and_then(|it| it.hit(at))
+            .or_else(|| self.places.hit(at))
     }
 
     /// The option that a tool is told has the focus.
@@ -1006,7 +983,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                     if is_first {
                         around.push(node_id(id));
                     }
-                    let mut node = node_of(&self.drawn, id, control);
+                    let mut node = node_of(&self.places, id, control);
                     beneath(page, id, &mut node, is_hidden);
                     hiding.push(is_hidden || node.hidden);
                     open.push((node_id(id), node, Vec::new(), is_first));
@@ -1014,10 +991,10 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 Entry::One(id, _) if !seen.insert(node_id(id)) => {}
                 Entry::One(id, control) => {
                     around.push(node_id(id));
-                    let mut node = node_of(&self.drawn, id, control);
+                    let mut node = node_of(&self.places, id, control);
                     beneath(page, id, &mut node, is_hidden);
                     let mut inside = Vec::new();
-                    for (option, node) in options(&self.drawn, id, control) {
+                    for (option, node) in options(&self.places, id, control) {
                         inside.push(option);
                         add(option, node);
                     }
@@ -1027,7 +1004,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                         node.actions.retain(|it| *it != Action::Expand);
                         node.actions.push(Action::Collapse);
                     }
-                    let list = select::told(self.select.drawn(&self.focus), id, control, is_open);
+                    let list = self.select.told(&self.focus, id, control);
                     inside.extend(list.first().map(|(list, _)| *list));
                     for (part, node) in list {
                         add(part, node);
@@ -1236,7 +1213,7 @@ fn click<C: Clone>(control: Control<C>) -> Option<C> {
 
 /// The options of a choice, as an accessibility tool reads them.
 fn options<I: PartialEq + Hash, C>(
-    drawn: &[Drawn<I>],
+    places: &Places<I>,
     id: &I,
     control: &Control<C>,
 ) -> Vec<(NodeId, Node)> {
@@ -1260,20 +1237,16 @@ fn options<I: PartialEq + Hash, C>(
                 node.actions.push(Action::Focus);
             }
         }
-        let mut drawn = drawn.iter();
-        if let Some(own) = drawn.find(|it| it.id == *id && it.part == Part::Option(index)) {
-            node.bounds = Some(Bounds::from(own.rect));
-        }
+        node.bounds = places.of(id, Part::Option(index)).map(Bounds::from);
         (option_id(id, index), node)
     });
     options.collect()
 }
 
-fn node_of<I: PartialEq, C>(drawn: &[Drawn<I>], id: &I, control: &Control<C>) -> Node {
+fn node_of<I: PartialEq, C>(places: &Places<I>, id: &I, control: &Control<C>) -> Node {
     let mut node = control.node();
-    let mut own = drawn.iter().filter(|it| it.part == Part::Whole);
-    if let Some(own) = own.find(|it| it.id == *id) {
-        node.bounds = Some(Bounds::from(own.rect));
+    if let Some(own) = places.of(id, Part::Whole) {
+        node.bounds = Some(Bounds::from(own));
     }
     node
 }

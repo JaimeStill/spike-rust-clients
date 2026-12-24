@@ -38,6 +38,7 @@ mod list;
 mod path;
 mod picking;
 mod picture;
+mod places;
 mod select;
 mod text;
 mod toolkit;

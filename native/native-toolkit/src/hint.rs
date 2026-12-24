@@ -9,7 +9,8 @@
 //! the focus have left the control, wherever the press led meanwhile, and one of them has come back. The focus counts where
 //! it is marked, as it does for showing a hint: a page opens with it on its first control, where nobody sees it.
 
-use crate::toolkit::{Part, Toolkit};
+use crate::places::Part;
+use crate::toolkit::Toolkit;
 use crate::{Color, Laid, Point, Rect, Ui};
 use std::hash::Hash;
 use std::rc::Rc;
@@ -163,7 +164,7 @@ impl<I: Clone + PartialEq + Hash> Ui<'_, I> {
     fn covers(&self, id: &I, place: Rect) -> f32 {
         let others = self.toolkit.controls.iter();
         let others = others.filter(|(own, control, _)| own != id && control.takes_focus());
-        let drawn = self.toolkit.drawn.iter();
+        let drawn = self.toolkit.places.all();
         let drawn = drawn.filter(|it| it.part == Part::Whole);
         drawn
             .filter(|it| others.clone().any(|(own, ..)| *own == it.id))
