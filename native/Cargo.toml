@@ -104,6 +104,11 @@ undocumented_unsafe_blocks = "deny"
 unwrap_used = "deny"
 expect_used = "deny"
 
+# What is built for a test is optimized a little: the whole run takes a sixth of the time, and an edit with its crate's
+# tests a third (journal, 2026-12-24-m3-low). Debug assertions and overflow checks stay as a debug build has them.
+[profile.dev]
+opt-level = 1
+
 [profile.release]
 codegen-units = 1
 lto = "thin"

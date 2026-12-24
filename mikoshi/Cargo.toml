@@ -55,6 +55,10 @@ undocumented_unsafe_blocks = "deny"
 unwrap_used = "deny"
 expect_used = "deny"
 
+# As in ../native/Cargo.toml, which says why.
+[profile.dev]
+opt-level = 1
+
 [profile.release]
 codegen-units = 1
 lto = "thin"
