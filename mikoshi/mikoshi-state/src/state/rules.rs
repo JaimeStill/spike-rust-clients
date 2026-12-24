@@ -14,7 +14,6 @@ use crate::focus::{Focus, InDialog};
 use crate::kit::load::Load;
 use crate::request::Trouble;
 use crate::rule::RuleDraft;
-use crate::rule_news::RuleNews;
 use crate::ruled::Ruled;
 
 impl State {
@@ -28,7 +27,7 @@ impl State {
         self.ask(Dialog::Rules {
             context: self.subject(self.selected),
             read: Load::Reading(None),
-            news: RuleNews::default(),
+            news: Box::default(),
             draft: RuleDraft::new(),
         });
     }

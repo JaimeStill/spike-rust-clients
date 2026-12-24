@@ -81,7 +81,7 @@ pub enum Dialog {
         /// Its rules and the tools.
         read: Load<Ruled, Error>,
         /// What became of its rules since it opened.
-        news: RuleNews,
+        news: Box<RuleNews>,
         /// The rule being written.
         draft: RuleDraft,
     },
