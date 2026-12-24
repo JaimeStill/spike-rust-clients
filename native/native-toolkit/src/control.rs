@@ -224,7 +224,7 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
         let Item::Open(_, control, _) = &self.items[region].1 else {
             return false;
         };
-        if control.stop == Stop::Tab && !self.stopped_at.iter().any(|own| *own == list) {
+        if control.stop == Stop::Tab && !self.stopped_at.contains(&list) {
             // It is a stop of its own, and has its own keys.
             return false;
         }
