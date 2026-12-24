@@ -9,7 +9,7 @@ use mikoshi_domain::chat::{Decided, Pending};
 use mikoshi_domain::id::{ContextId, InteractionId, SessionId};
 
 use super::State;
-use crate::always::Allows;
+use crate::always::{Allows, Called};
 use crate::chat::Chat;
 use crate::command::{Address, Choice, NoticeKey, Refusal};
 use crate::decisions::Went;
@@ -120,10 +120,10 @@ impl State {
         self.always.lists(ask, on)
     }
 
-    /// What the context is called that a call names as its target, by its id alone. `None` where it names none.
-    pub fn target_named(&self, ask: &Pending) -> Option<String> {
-        let id = ask.target()?;
-        Some(self.always.called(id).unwrap_or_else(|| id.to_string()))
+    /// The context that a call names by its id as its target: what it is called, or that this isn't known. `None` where the
+    /// call names none so.
+    pub fn target_of(&self, ask: &Pending) -> Option<Called> {
+        Some(self.always.named(ask.target()?))
     }
 
     /// Why the last decisions of a session weren't taken, or that nobody knows.

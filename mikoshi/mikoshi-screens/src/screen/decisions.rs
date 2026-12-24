@@ -11,7 +11,7 @@ use super::page::Leave;
 use super::session::Placed;
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
-use mikoshi_domain::chat::Pending;
+use mikoshi_domain::chat::{Decision, Pending};
 use mikoshi_domain::hidden::marked;
 use mikoshi_domain::id::InteractionId;
 use mikoshi_domain::legible;
@@ -130,8 +130,8 @@ impl<F: Feed> Screen<F> {
                 format!("The service lists no tool called {tool}: what it does isn't known.");
             notes.push((said, true));
         }
-        if let Some(name) = state.target_named(ask) {
-            notes.push((format!("Target: {}", marked(&name)), false));
+        if let Some(target) = state.target_of(ask) {
+            notes.push((format!("target: {target}"), false));
         }
         let arguments = &ask.call.arguments;
         if !arguments.trim().is_empty() && legible::json(arguments).is_none() {
@@ -163,7 +163,7 @@ impl<F: Feed> Screen<F> {
         said.join("\n")
     }
 
-    /// How many of the calls are chosen on, or why that can't be said.
+    /// How many of the calls are chosen on, and once all are what was chosen, each call counted once; or why that can't be said.
     pub(super) fn chosen_count(&self) -> Option<String> {
         let chat = self.feed.state().shown_chat()?;
         let thread = chat.thread().shown()?;
@@ -171,7 +171,26 @@ impl<F: Feed> Screen<F> {
             return None;
         }
         Some(match chat.decisions() {
-            Ok(all) => format!("{0} of {0} chosen", all.len()),
+            Ok(all) => {
+                let count =
+                    |is: fn(&Decision) -> bool| all.iter().filter(|it| is(&it.decision)).count();
+                let each = [
+                    (
+                        count(|it| matches!(it, Decision::Approve { always: false })),
+                        "approved",
+                    ),
+                    (
+                        count(|it| matches!(it, Decision::Approve { always: true })),
+                        "allowed always",
+                    ),
+                    (count(|it| matches!(it, Decision::Deny { .. })), "denied"),
+                ];
+                let each = each.iter().filter(|(count, _)| *count > 0);
+                let each: Vec<_> = each
+                    .map(|(count, what)| format!("{count} {what}"))
+                    .collect();
+                format!("{0} of {0} chosen: {1}", all.len(), each.join(", "))
+            }
             Err(why) => why.to_string(),
         })
     }
@@ -335,10 +354,12 @@ impl<F: Feed> Screen<F> {
         let place = |high: f32| Rect::new(within.left, top, within.right, top + high);
         let (always, noted) = (InView::Always(ask.id), InView::Note(ask.id));
         if ui.control(&Id::View(always.clone())).is_some() {
-            placed.controls.push((Id::View(always), place(check)));
+            // What it adds stands before the box, so that whoever comes down to the box has passed it.
+            let down = adds.height.ceil();
+            placed.said.push((Point::new(within.left, top), adds));
             placed
-                .said
-                .push((Point::new(within.left, top + check), adds));
+                .controls
+                .push((Id::View(always), place(check).moved(0.0, down)));
         } else if ui.control(&Id::View(noted.clone())).is_some() {
             placed.controls.push((Id::View(noted), place(note)));
         } else {

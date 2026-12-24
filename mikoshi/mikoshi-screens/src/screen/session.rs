@@ -583,12 +583,9 @@ impl<F: Feed> Screen<F> {
         let reach = theme.focus_reach;
         let focus = ui.focus().and_then(|id| {
             let mut place = decisions.place(id)?;
-            // What an approval for always adds is said beneath its box, and is read before that is pressed.
+            // What an approval for always adds is said between the choice and its box, and is read before that is pressed.
             if let Id::View(InView::Always(ask)) = id {
-                let card = Id::Region(Region::Ask(*ask));
-                let mut regions = decisions.regions.iter();
-                let card = regions.find(|(id, _)| *id == card)?;
-                place.bottom = card.1.bottom;
+                place.top = decisions.place(&Id::View(InView::Verdict(*ask)))?.bottom;
             }
             Some(place)
         });

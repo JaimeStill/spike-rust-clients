@@ -81,6 +81,27 @@ impl fmt::Display for Allows {
     }
 }
 
+/// What a context is called, that a call names by its id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Called {
+    /// Its path, with a mark for each character that hides or turns others.
+    Path(String),
+    /// It is still being read.
+    Reading,
+    /// It is gone, or its path can't be read.
+    Unread,
+}
+
+impl fmt::Display for Called {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Path(path) => path,
+            Self::Reading => "a context whose name is being read",
+            Self::Unread => "a context that is gone, or whose name can't be read",
+        })
+    }
+}
+
 /// What was read to say it, for as long as a call shows that it is said of.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Always {
@@ -168,13 +189,22 @@ impl Always {
         }
     }
 
-    /// What a context is called: by its path, or by its id where that can't be read. `None` while it is read.
-    pub(crate) fn called(&self, context: ContextId) -> Option<String> {
-        let way = self.ways.get(&context)?;
-        match (way.shown(), way.error()) {
-            (Some(way), _) => Some(shown(&path_label(way))),
-            (None, Some(_)) => Some(format!("{context} (gone, or can't be read)")),
-            (None, None) => None,
+    /// What a context is called, as far as that is known.
+    pub(crate) fn named(&self, context: ContextId) -> Called {
+        let way = self.ways.get(&context);
+        match way.map(|way| (way.shown(), way.error())) {
+            Some((Some(way), _)) => Called::Path(shown(&path_label(way))),
+            Some((None, Some(_))) => Called::Unread,
+            _ => Called::Reading,
+        }
+    }
+
+    /// The same in the middle of a sentence, by its id where its path can't be read. `None` while it is read.
+    fn called(&self, context: ContextId) -> Option<String> {
+        match self.named(context) {
+            Called::Path(path) => Some(path),
+            Called::Unread => Some(format!("{context} (gone, or can't be read)")),
+            Called::Reading => None,
         }
     }
 

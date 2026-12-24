@@ -20,6 +20,14 @@ added to it, since an approval acts for a person:
   nothing is chosen that room says "Nothing chosen yet."
 - As the calls go, the focus goes to the group of them or the conversation, where Enter does nothing; not to the message.
 
+- What "always" adds stands between the choice and its box, so that whoever comes down to the box has passed it. The first
+  form had it beneath, where a small window hid it.
+- The line by "Send decisions" says what goes out, since the choices themselves can be out of view then: "3 of 3 chosen: 1
+  approved, 1 allowed always, 1 denied". Each call is counted once, so that the numbers add up.
+- A `target` that is given by its id is said by its path too, over the arguments and never in them, or that this isn't
+  known. Items (`item_id`, `item_ids`) are not: the state knows no item's name by its id, so it would take a read for each
+  and a list of which tool names its items by which key, and no tool that asks by default takes one.
+
 **What must hold, and by what.** Unless said otherwise the tests are `decisions::*` in `mikoshi-state` (state) and
 `mikoshi-screens` (screen).
 
@@ -44,8 +52,7 @@ chosen where that isn't known, where the web client names a value alone; the fir
 comes; choices stay through a lost answer; characters that hide or turn others are marked; an unknown tool and arguments
 that aren't JSON are said to be so; the messages that wait stand in boxes; the web's "started by" and a call's id is left out.
 
-**What stays open.** On a small window the words of what "always" adds can lie under the edge while its box shows, where a
-person scrolled to it by the pointer. Choosing an agent (H9 to H11): the choice there was only got its width. Marks for hidden characters in
+**What stays open.** Choosing an agent (H9 to H11): the choice there was only got its width. Marks for hidden characters in
 the list of items, in names of contexts and in matches (issue 159). No approval was pressed by a person or by keys on a real
 service: the real one went through the state. The arguments of a call are set out anew on each frame that shows it; the
 longest tried had some sixty members. A letter typed just as the note under it goes is taken as a key of the page.

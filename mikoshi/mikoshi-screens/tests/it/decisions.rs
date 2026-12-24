@@ -8,7 +8,7 @@ use mikoshi_domain::chat::answer::{Ending, Update};
 use mikoshi_domain::chat::{Decided, Decision};
 use mikoshi_domain::contexts::Path;
 use mikoshi_domain::error::Error;
-use mikoshi_domain::id::InteractionId;
+use mikoshi_domain::id::{ContextId, InteractionId};
 use mikoshi_domain::rules::RuleSet;
 use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::{self, ROOT, SHARE, context};
@@ -64,6 +64,10 @@ fn service(request: &Request) -> Option<Answer> {
                 paths: Vec::new(),
             })))
         }
+        Request::Path(id) if *id == context_of(GONE) => {
+            Answer::Path(Err(Error::Service(native_core::error::Error::Timeout)))
+        }
+        Request::Path(id) if *id == context_of(SLOW) => return None,
         Request::Path(_) => {
             let way = [answers::root(), context(SHARE, ROOT, "share")];
             let way = way.map(|it| serde_json::from_str(&it).unwrap());
@@ -71,6 +75,14 @@ fn service(request: &Request) -> Option<Answer> {
         }
         _ => return None,
     })
+}
+
+/// A context whose name can't be read, and one whose name isn't answered.
+const GONE: u32 = 8;
+const SLOW: u32 = 7;
+
+fn context_of(number: u32) -> ContextId {
+    numbered(number).parse().unwrap()
 }
 
 fn ask(number: u32) -> InteractionId {
@@ -308,6 +320,10 @@ fn nothing_is_chosen_for_a_person_and_all_goes_out_together_once() {
             }
         ]
     );
+    assert_eq!(
+        told(&window, Region::Count),
+        "2 of 2 chosen: 1 approved, 1 denied"
+    );
     // They are taken, and the calls go from under the focus: that lands where Enter does nothing.
     keeps(&Held {
         pending: Vec::new(),
@@ -416,6 +432,11 @@ fn a_choice_moves_nothing_that_can_be_pressed() {
         // Each ends before the next begins.
         let always = place(&window, &always);
         assert!(before[0].bottom <= always.top && always.bottom <= before[1].top);
+        let (_, said) = painted(&window, "Adds the rule").unwrap();
+        assert!(
+            before[0].bottom <= said.top && said.bottom <= always.top,
+            "it is read on the way to the box: {said:?}, {always:?}"
+        );
     }
 }
 
@@ -516,10 +537,7 @@ fn each_control_comes_into_view_by_tab_on_the_smallest_window() {
             );
             if id == Id::View(InView::Always(ask(31))) && (width, height) == (390.0, 720.0) {
                 let (_, adds) = painted(&window, "Adds the rule").unwrap();
-                assert!(
-                    adds.bottom <= view(&window).bottom,
-                    "what it adds: {adds:?}"
-                );
+                assert!(adds.top >= view(&window).top, "what it adds: {adds:?}");
             }
         }
     }
@@ -654,4 +672,62 @@ fn the_notice_of_a_sub_agent_s_call_leads_to_its_side_by_keyboard() {
     frame(&mut window);
     assert!(is_there(&window, &verdict(32)));
     assert_eq!(chosen(&window, 32), None);
+}
+
+#[test]
+fn what_was_chosen_is_said_by_the_button_that_sends_it() {
+    keeps(&two());
+    let mut window = at(390.0);
+    choose(&mut window, 31, true);
+    assert_eq!(told(&window, Region::Count), "1 of 2 chosen");
+    choose(&mut window, 32, true);
+    assert_eq!(told(&window, Region::Count), "2 of 2 chosen: 2 approved");
+    let session = SESSION.parse().unwrap();
+    let always = Command::Choose(
+        session,
+        ask(31),
+        mikoshi_state::command::Choice::Always(true),
+    );
+    window.app_mut().app.ask(always);
+    frame(&mut window);
+    let said = "2 of 2 chosen: 1 approved, 1 allowed always";
+    assert_eq!(told(&window, Region::Count), said);
+    window.rest();
+    go_to(&mut window, &SEND);
+    window.rest();
+    let (_, line) = painted(&window, said).unwrap();
+    let shows = view(&window);
+    assert!(
+        line.top >= shows.top && line.bottom <= shows.bottom,
+        "{line:?} in {shows:?}"
+    );
+    choose(&mut window, 31, false);
+    choose(&mut window, 32, false);
+    assert_eq!(told(&window, Region::Count), "2 of 2 chosen: 2 denied");
+}
+
+/// The arguments stay as the model wrote them, and what the client knows of an id stands apart.
+#[test]
+fn a_target_is_said_by_its_name_beside_the_id_that_the_model_wrote() {
+    let other = [GONE, SLOW].map(numbered);
+    for (id, said) in [
+        (SHARE, "target: share"),
+        (
+            &*other[0],
+            "target: a context that is gone, or whose name can't be read",
+        ),
+        (&*other[1], "target: a context whose name is being read"),
+    ] {
+        let given = format!(r#"{{"target":"{id}"}}"#);
+        keeps(&Held {
+            pending: vec![pending(&numbered(31), "c1", "start_subagent", &given)],
+            ..Held::default()
+        });
+        let window = at(1280.0);
+        let all = told(&window, Region::Asked(ask(31)));
+        let whole = mikoshi_domain::legible::json(&given).unwrap();
+        assert_eq!(all, format!("{said}\n{whole}"));
+        assert!(painted(&window, said).is_some());
+        assert_eq!(painted(&window, id).unwrap().0, whole);
+    }
 }
