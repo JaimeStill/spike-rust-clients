@@ -9,6 +9,7 @@ use mikoshi_domain::chat::answer::Update;
 use mikoshi_domain::chat::{Decided, NewMessage, Queued, Session, SubagentTranscript, Transcript};
 use mikoshi_domain::content::{Asked, Preview};
 use mikoshi_domain::contexts::{Context, Name, Path};
+use mikoshi_domain::digest::Sha256;
 use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::events;
@@ -16,7 +17,9 @@ use mikoshi_domain::id::{ContextId, ItemId, SessionId, SubagentId};
 use mikoshi_domain::items::{IngestState, Item, ItemDetail};
 use mikoshi_domain::rules::Rule;
 use mikoshi_domain::search::{Matches, Query, Search, Semantic};
+use mikoshi_domain::signals::Signal;
 use mikoshi_domain::stages::Progress;
+use mikoshi_domain::time::Timestamp;
 use mikoshi_domain::uploads::{Cancelled, Now, Order, Sent};
 use native_core::error::Error as ServiceError;
 use native_core::page::{Page, PageRequest};
@@ -96,12 +99,14 @@ pub enum Source {
     Save(Box<Item>, PathBuf),
     /// How an item's ingest goes.
     Stages(ItemId),
+    /// Every event of the relay's from now on.
+    Signals,
 }
 
 impl Source {
     /// Whether it goes on for as long as someone listens, so that its end is nothing to wait for.
     pub fn is_endless(&self) -> bool {
-        matches!(self, Self::Events | Self::Stages(_))
+        matches!(self, Self::Events | Self::Stages(_) | Self::Signals)
     }
 }
 
@@ -120,6 +125,8 @@ pub enum Heard {
     Update(Update),
     /// The message or the decisions weren't sent, or may not have been.
     Refused(Trouble),
+    /// The work on an upload began, at this moment. How it stands follows.
+    Began(Timestamp),
     /// How an upload stands. The next takes the place of one that wasn't heard yet.
     Upload(Now),
     /// All of the upload is with the service, and in its context where that is there still, and that is all.
@@ -134,6 +141,8 @@ pub enum Heard {
     Saved(PathBuf),
     /// From [`Source::Stages`].
     Stage(events::Heard<Progress>),
+    /// From [`Source::Signals`], and when it arrived.
+    Signal(events::Heard<Signal>, Timestamp),
     /// An upload, the content, or a save went wrong, and that is all.
     Failed(Error),
     /// The work for it ended early, so anything may have followed.
@@ -155,6 +164,8 @@ pub enum Request {
     Names(ItemId, Vec<ContextId>, Vec<ItemId>),
     /// The names of the items that a session cites.
     Cited(Vec<ItemId>),
+    /// What the first item over a content is called.
+    ContentName(Sha256),
     /// A search.
     Search(Search),
     /// A page of a context's chat sessions.
@@ -215,6 +226,8 @@ pub enum Answer {
     /// For [`Request::Names`] and [`Request::Cited`]. A name that can't be read is left out, and what is
     /// [gone](Names::gone) is said to be.
     Names(Names),
+    /// For [`Request::ContentName`]: `None` where no item is over it.
+    ContentName(Result<Option<String>, Error>),
     /// For [`Request::Search`].
     Search(Result<Found, Error>),
     /// For [`Request::Sessions`].
@@ -248,6 +261,7 @@ impl Request {
             Self::Covered(..) => Answer::Covered(Err(error)),
             Self::Item(_) => Answer::Item(Box::new(Err(error))),
             Self::Names(..) | Self::Cited(_) => Answer::Names(Names::default()),
+            Self::ContentName(_) => Answer::ContentName(Err(error)),
             Self::Search(_) => Answer::Search(Err(error)),
             Self::Sessions(..) => Answer::Sessions(Err(error)),
             Self::Session(..) => Answer::Session(Box::new(Err(error))),

@@ -1,21 +1,23 @@
 //! What a client asks Mikoshi for, and how often.
 
-use std::num::NonZeroUsize;
+use std::num::{NonZeroU16, NonZeroUsize};
 use std::sync::Arc;
 use std::time::Duration;
 
 use mikoshi_domain::chat::{Reply, Sessions};
 use mikoshi_domain::contexts::{Context, Contexts, Name, Path};
+use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::events::Events;
 use mikoshi_domain::id::{ContextId, ItemId};
 use mikoshi_domain::items::{Item, Items};
 use mikoshi_domain::rules::Rules;
 use mikoshi_domain::search::Searches;
+use mikoshi_domain::time::Timestamp;
 use mikoshi_domain::uploads::{Reached, Uploads};
 use native_core::error::Error as ServiceError;
 use native_core::events::Reconnect;
-use native_core::page::PageRequest;
+use native_core::page::{Page, PageRequest};
 use native_http::client::Client;
 use native_http::file::Claim;
 use native_http::gather::gather;
@@ -149,6 +151,16 @@ impl Service {
             }
             Request::Names(_, contexts, items) => Answer::Names(self.names(contexts, items).await),
             Request::Cited(items) => Answer::Names(self.names(Vec::new(), items).await),
+            Request::ContentName(content) => {
+                let first = PageRequest {
+                    size: Some(NonZeroU16::MIN),
+                    ..PageRequest::default()
+                };
+                let found = self.read(|| self.items.of_content(content, &first)).await;
+                let name =
+                    |it: Page<Entry<Item, ItemId>>| Some(it.items.into_iter().next()?.ok()?.name);
+                Answer::ContentName(found.map(name))
+            }
             Request::Note(id, noted) => {
                 let Some(records) = &self.disk.records else {
                     return Answer::Note(Ok(()));
@@ -261,6 +273,7 @@ impl Service {
                 sent.map(Reply::Answer)
             }
             Source::Upload(id, order) => {
+                sink.send(Heard::Began(Timestamp::now())).await;
                 let slot = sink.slot();
                 let sent = self.uploads.send(
                     &order,
@@ -299,6 +312,16 @@ impl Service {
                 };
                 let saved = saved.map_or_else(Heard::Failed, Heard::Saved);
                 sink.send(saved).await;
+                return sink;
+            }
+            Source::Signals => {
+                if let Ok(mut feed) = self.events.signals(self.reconnect) {
+                    loop {
+                        let heard = feed.next().await;
+                        sink.send(Heard::Signal(heard, Timestamp::now())).await;
+                    }
+                }
+                sink.send(Heard::Lost).await;
                 return sink;
             }
             Source::Stages(item) => {

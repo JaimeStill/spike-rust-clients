@@ -6,7 +6,9 @@ use std::path::PathBuf;
 
 use crate::support::Frame;
 use crate::support::chat::{an_unsent, ask_of, calls, here, parse, quiet, say, the_events};
-use crate::support::{FAILED, TOUR, VIEWS, World, context, detail, item, name, refusal, silence};
+use crate::support::{
+    FAILED, TOUR, VIEWS, World, a_job, context, detail, item, name, refusal, silence,
+};
 use mikoshi_domain::chat::{Decided, Decision};
 use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::id::ContextId;
@@ -171,6 +173,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (Command::Fetch, false),
         (Command::StopFetching, false),
         (Command::ToggleStages, false),
+        (Command::ShowJob(a_job()), false),
         (Command::TogglePrompt, false),
         (Command::Save(held, PathBuf::from("/x/c.pdf")), false),
         (Command::StopSaving(item(FAILED)), false),
@@ -241,6 +244,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             | Command::Fetch
             | Command::StopFetching
             | Command::ToggleStages
+            | Command::ShowJob(_)
             | Command::TogglePrompt
             | Command::Save(..)
             | Command::StopSaving(_)

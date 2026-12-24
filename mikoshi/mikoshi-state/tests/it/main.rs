@@ -25,6 +25,7 @@ mod saved;
 mod searching;
 mod service;
 mod settings;
+mod signals;
 mod state;
 #[cfg(test)]
 mod support;

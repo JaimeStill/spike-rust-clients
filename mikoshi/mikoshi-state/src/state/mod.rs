@@ -4,7 +4,7 @@
 //! command, change, and answer belongs to. Three are closed modules, whose data only their own commands and answers
 //! change: [`crate::settings`], [`crate::uploads`] and `crate::drafts`. `settings_held`, `uploads_held` and `drafts_held`
 //! turn their events into notices and the outbox. Each other feature is still a file of `State`, sharing its privacy, with whether its commands can be run,
-//! what they do, and what its answers change: `places`, `contexts`, `items`, `content`, `search`, `rules`,
+//! what they do, and what its answers change: `places`, `contexts`, `items`, `content`, `search`, `rules`, `signals`,
 //! and for chat `chat`, `posts`, `decisions`, `answers`, and `keep`. The rest is what they share: `overlay` is
 //! what is open on top and what that covers, `changes` sends a change and takes it back, `fresh` reads again
 //! what an event made old, and `focus` keeps the focus on something a person can use.
@@ -29,6 +29,7 @@ mod removals;
 mod rules;
 mod search;
 mod settings_held;
+mod signals;
 mod stopped;
 mod uploads_held;
 
@@ -255,7 +256,7 @@ impl State {
             selected: ContextId::ROOT,
             path: Load::Reading(None),
             was_called: None,
-            view: View::Signals,
+            view: View::Signals(Box::default()),
             tree: Tree::new(),
             pane: if start.is_wide {
                 Pane::Docked
@@ -429,7 +430,8 @@ impl State {
         let kept = self.doubts.looks_at_kept().map(Keep::request);
         let kept: Vec<Request> = kept.filter(|it| !chats.contains(it)).collect();
         let chats = chats.into_iter().chain(kept).chain(self.cited_read());
-        reads.chain(chats).collect()
+        let names = self.names_of_contents();
+        reads.chain(chats).chain(names).collect()
     }
 
     /// Everything the state listens to. Whoever runs it starts these, and cancels what isn't among them any
@@ -442,7 +444,7 @@ impl State {
         });
         let posts = events.into_iter().chain(self.post_listens());
         let files = self.uploads.listens().chain(self.content_listens());
-        posts.chain(files).collect()
+        posts.chain(files).chain(self.signals_listen()).collect()
     }
 
     /// What happened since this was last asked, oldest first, each once: the frame loop's outbox.
@@ -555,6 +557,7 @@ impl State {
             Command::Fetch => self.check_fetch(),
             Command::StopFetching => self.check_stop_fetching(),
             Command::ToggleStages => self.check_stages(),
+            Command::ShowJob(job) => self.check_show_job(job),
             Command::TogglePrompt => self.check_prompt(),
             Command::Save(item, _) => self.check_save(item),
             Command::StopSaving(item) => self.check_stop_save(*item),
@@ -663,6 +666,7 @@ impl State {
             Command::Fetch => self.fetch(),
             Command::StopFetching => self.stop_fetching(),
             Command::ToggleStages => self.toggle_stages(),
+            Command::ShowJob(job) => self.show_job(&job),
             Command::TogglePrompt => self.toggle_prompt(),
             Command::Save(item, to) => self.save(item, to),
             Command::StopSaving(item) => self.stop_save(item),
@@ -713,6 +717,7 @@ impl State {
             (Source::Content(..), heard) => self.hear_content(heard),
             (Source::Save(..), heard) => self.hear_save(listen, heard),
             (Source::Stages(_), heard) => self.hear_stage(heard),
+            (Source::Signals, heard) => self.hear_signal(heard),
         }
         self.settled();
     }
@@ -766,6 +771,9 @@ impl State {
             }
             (Request::Subagent(_, session, agent), Answer::Subagent(read)) => {
                 self.take_subagent(*session, *agent, *read);
+            }
+            (Request::ContentName(content), Answer::ContentName(found)) => {
+                self.take_content_name(*content, found);
             }
             (Request::Cited(items), Answer::Names(names)) => self.take_cited(items, names),
             (Request::Note(id, _), Answer::Note(written)) => {

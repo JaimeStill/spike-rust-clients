@@ -102,7 +102,7 @@ fn kind(state: &State, part: Part) -> Kind {
             View::Search(_) => "a search",
             View::Sessions(_) => "the sessions",
             View::Session(_) => "a session",
-            View::Signals => "the signals",
+            View::Signals(_) => "the signals",
             View::Unknown(_) => "where nothing lives",
         },
         Part::Dialog => match state.dialog() {

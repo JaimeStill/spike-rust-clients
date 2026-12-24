@@ -15,9 +15,11 @@ use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::events::{Happening, Heard as Told, Put};
 use mikoshi_domain::id::SessionId;
+use mikoshi_domain::signals::Signal;
 use mikoshi_domain::stages::Step;
 use mikoshi_domain::time::Zone;
 use mikoshi_domain::uploads::{Cancelled, Reached};
+use mikoshi_fixture::relay::{Passed, Run};
 use mikoshi_state::adding::Adding;
 use mikoshi_state::command::{
     Address, Change, Command, Field, FilterEdit, Kind, Pick, Refusal, Task,
@@ -488,6 +490,10 @@ fn offers(state: &State) -> Vec<Command> {
         )),
         Command::Open(Location::read(&support::states::of_item(PLAIN))),
     ];
+    if let Some(view) = state.signals() {
+        let jobs = view.flow().jobs();
+        offers.extend(jobs.map(|job| Command::ShowJob(job.id.clone())));
+    }
     for focus in state.controls() {
         offers.extend(offered(state.place(&focus).kind).into_iter().flatten());
     }
@@ -531,6 +537,20 @@ fn next_heard(dice: &mut Dice, world: &World, state: &State, listen: &Listen) ->
                 3 => stage(Step::Ingested),
                 _ => stage(Step::Queued),
             };
+        }
+        Source::Signals => {
+            let moment = "2026-12-19T16:03:00Z".parse().unwrap();
+            let run = Run::new(u32::try_from(dice.roll(3)).unwrap(), "a", 0);
+            let event = |passed: Passed| Told::Event(Signal::read(&passed.json));
+            let heard = match dice.roll(6) {
+                0 => return Heard::Lost,
+                1 => Told::Lost(silence()),
+                2 => Told::Connected { missed: true },
+                3 => event(run.queued(0)),
+                4 => event(run.started(5, 2)),
+                _ => event(run.committed(9, 1)),
+            };
+            return Heard::Signal(heard, moment);
         }
         Source::Events | Source::Message(..) | Source::Decisions(..) => {}
     }
