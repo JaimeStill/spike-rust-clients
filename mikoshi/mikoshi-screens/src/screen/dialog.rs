@@ -19,7 +19,6 @@ use native_components::{
     link_size, preview, preview_height, progress, ring,
 };
 use native_toolkit::{Job, Laid, Page, Point, Rect, Style, Ui};
-use std::mem::discriminant;
 use std::rc::Rc;
 
 /// How wide the body is at least, in em, for the settings' preview to stand beside their rows.
@@ -294,11 +293,15 @@ impl<F: Feed> Screen<F> {
         }
     }
 
-    /// What scrolls of the open dialog, which starts at its top the first time that dialog opens.
+    /// What scrolls of the open dialog. Each time one opens it is another, which starts at its top: the same dialog may be of
+    /// another context, and what says so stands there.
     fn body(&mut self) -> Option<&mut Body> {
-        let which = discriminant(self.feed.state().dialog()?);
-        let own = self.bodies.entry(which);
-        Some(own.or_insert_with(|| Body::new(BODY)))
+        let state = self.feed.state();
+        state.dialog()?;
+        let which = state.dialogs();
+        self.body.take_if(|(own, _)| *own != which);
+        let (_, body) = self.body.get_or_insert_with(|| (which, Body::new(BODY)));
+        Some(body)
     }
 
     /// Shows a dialog's body in its view, scrolled to what has the focus.

@@ -351,9 +351,7 @@ fn a_dialog_s_body_scrolls_by_the_wheel_over_it_and_by_nothing_over_or_on_its_ti
 }
 
 #[test]
-fn each_dialog_opens_at_its_top_or_where_it_was_left_whatever_another_was_scrolled_to() {
-    let mut window = open(Start::in_zone(Zone::UTC), silent, 390.0);
-    window.resize((390.0, 420.0));
+fn each_dialog_opens_at_its_top_wherever_it_or_another_was_left() {
     // How far the first of the open dialog's parts is above the top of what shows them.
     let above = |window: &Window<Screen<Bare>>, first: &str| {
         let body = place(window, &Id::Region(Region::Body));
@@ -366,30 +364,31 @@ fn each_dialog_opens_at_its_top_or_where_it_was_left_whatever_another_was_scroll
         body.top - top.unwrap_or_else(|| panic!("no {first}"))
     };
     // Each dialog, by its key and its first words, opened as the other was left at its end.
-    for ((one, _), (other, words)) in [
+    for ((one, first), (other, words)) in [
         (('s', "Theme"), ('?', "Keys")),
         (('?', "Keys"), ('s', "Theme")),
+        (('?', "Keys"), ('?', "Keys")),
+        (('s', "Theme"), ('s', "Theme")),
     ] {
         let mut window = open(Start::in_zone(Zone::UTC), silent, 390.0);
         window.resize((390.0, 420.0));
         press(&mut window, Key::Char(one));
-        // The last stop, which the body scrolls to, or End, where that is the body itself.
-        window.tab(true);
-        press(&mut window, Key::End);
+        // Back past what is over the body to the last stop, which it scrolls to, or by End, where that is the body itself.
+        let mut left = 0.0;
+        for _ in 0..4 {
+            window.tab(true);
+            press(&mut window, Key::End);
+            left = above(&window, first);
+            if left > 20.0 {
+                break;
+            }
+        }
+        assert!(left > 20.0, "{one} scrolls by {left}");
         press(&mut window, Key::Escape);
         press(&mut window, Key::Char(other));
         let above = above(&window, words);
         assert!(above < 0.0, "{other} opens {above} down after {one}");
     }
-    // The same one opens where it was left.
-    press(&mut window, Key::Char('?'));
-    window.tab(true);
-    press(&mut window, Key::End);
-    let left = above(&window, "Keys");
-    assert!(left > 20.0, "{left}");
-    press(&mut window, Key::Escape);
-    press(&mut window, Key::Char('?'));
-    assert!((above(&window, "Keys") - left).abs() < 0.5);
 }
 
 #[test]
