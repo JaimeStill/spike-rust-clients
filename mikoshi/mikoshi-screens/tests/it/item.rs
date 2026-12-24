@@ -212,7 +212,7 @@ fn an_ingest_that_failed_offers_to_run_again_beside_what_it_says() {
         let said = said.unwrap();
         let retry = place(&window, &Id::View(InView::Retry));
         assert!(retry.left > said.right - 1.0 || size.0 < 700.0, "{size:?}");
-        assert!(retry.right <= size.0);
+        assert_eq!(window.app().whole(&Id::View(InView::Retry)), Some(retry));
         let beside = retry.top < said.bottom && said.top < retry.bottom;
         let under = retry.top >= said.bottom - 1.0 && retry.top < said.bottom + 40.0;
         assert!(
@@ -305,7 +305,8 @@ fn a_text_stands_in_one_box_and_scrolls_with_what_is_over_it_and_under_it() {
         rest(&mut window);
         let last = painted(&window, "\"299\": 1").unwrap();
         let link = place(&window, &Id::View(InView::Origin(Lead::Context)));
-        assert!(link.top > last.bottom && link.bottom <= size.1, "{link:?}");
+        let whole = window.app().whole(&Id::View(InView::Origin(Lead::Context)));
+        assert!(link.top > last.bottom && whole.is_some(), "{link:?}");
         let shows = |window: &Shown, words| {
             painted(window, words).is_some_and(|it| it.top > 60.0 && it.bottom <= size.1)
         };
@@ -541,7 +542,7 @@ fn all_of_a_text_is_asked_for_stopped_and_asked_for_again_over_its_beginning() {
             let name = window.app().page().find(&fetch).map(|it| it.name);
             if let Some(name) = &name {
                 assert!(painted(window, name).is_some(), "{name} at {size:?}");
-                assert!(place(window, &fetch).right <= size.0);
+                assert!(window.app().whole(&fetch).is_some(), "{size:?}: it is cut");
             }
             name
         };
@@ -932,12 +933,8 @@ fn a_link_that_shows_stays_in_view_as_what_is_over_it_grows_and_one_scrolled_awa
         let link = Id::View(InView::Origin(Lead::Context));
         go_to(&mut window, &link);
         let list = place(&window, &Id::Region(Region::Listed));
-        let high = place(&window, &link).height();
-        let is_shown = |window: &Shown| {
-            let at = place(window, &link);
-            (at.height() - high).abs() < 1.0 && at.top >= list.top && at.bottom <= list.bottom
-        };
-        assert!(high > 10.0 && is_shown(&window));
+        let is_shown = |window: &Shown| window.app().whole(&link).is_some();
+        assert!(is_shown(&window));
         if goes_away {
             window.point(list.center());
             window.frame();

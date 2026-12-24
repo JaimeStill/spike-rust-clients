@@ -3,7 +3,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::support::{Announced, themes};
+use crate::support::{Announced, in_view, themes};
 use mikoshi_domain::contexts::{Context, Path};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::events;
@@ -380,11 +380,11 @@ fn a_context_is_deleted_after_it_is_named_with_what_goes_with_it() {
     assert_eq!(state(&window).selected(), id(SHARE));
     let focus = window.app().focus().cloned();
     assert!(
-        focus.is_some_and(|it| place(&window, &it).height() > 1.0),
+        focus.is_some_and(|it| window.app().whole(&it).is_some()),
         "the focus is in view"
     );
     assert!(place(&window, &pane_row(PSYOPS)).height() < 1.0);
-    assert!(place(&window, &pane_row(SHARE)).height() > 1.0);
+    assert!(window.app().whole(&pane_row(SHARE)).is_some());
 }
 
 /// Whether something is drawn in a control beside words: a glyph is an outline, and a plain button has none.
@@ -478,7 +478,7 @@ fn a_context_is_moved_to_one_chosen_by_keys_in_a_tree_of_the_dialog() {
         assert_eq!(window.app().focus(), Some(&row(SHARE)));
         press(&mut window, Key::Down);
         assert_eq!(window.app().focus(), Some(&row(TOUR)));
-        assert!(place(&window, &row(TOUR)).height() > 8.0, "it is in view");
+        assert!(window.app().whole(&row(TOUR)).is_some(), "it is in view");
         press(&mut window, Key::Enter);
         assert_eq!(words(&window, Region::Chosen), "New parent: tour");
         assert_eq!(told(&window, &row(TOUR)).selected, Some(true));
@@ -488,8 +488,8 @@ fn a_context_is_moved_to_one_chosen_by_keys_in_a_tree_of_the_dialog() {
         assert_eq!(parent(&mut window, TAPES), Some(numbered(TOUR)));
         assert_eq!(state(&window).selected(), id(TAPES), "it is where it was");
         if size.0 > 768.0 {
-            let shown = place(&window, &pane_row(TAPES)).height();
-            assert!(shown > 1.0, "the pane's tree shows where it went");
+            let shown = window.app().whole(&pane_row(TAPES));
+            assert!(shown.is_some(), "the pane's tree shows where it went");
         }
     }
 }
@@ -525,11 +525,7 @@ fn a_low_dialog_shows_the_row_with_the_focus_and_its_tree_scrolls_alone() {
     let path = format!("/contexts/{}", numbered(TAPES));
     let mut window = opened(&path, (1280.0, 400.0), TextSize::Largest);
     let root = Id::Dialog(InDialog::Row(RowKey::Context(ContextId::ROOT)));
-    let shows = |window: &Shown, id: &Id| {
-        let (view, row) = (place(window, &Id::Region(Region::Body)), place(window, id));
-        // Cut by an edge it would be less high than a row is.
-        row.height() > 48.0 && row.top >= view.top && row.bottom <= view.bottom
-    };
+    let shows = |window: &Shown, id: &Id| window.app().whole(id).is_some();
     let open = |window: &mut Shown| {
         let begin = Command::Begin(Task::MoveContext);
         assert_eq!(window.app_mut().app.feed_mut().run(begin), Ok(()));
@@ -1001,7 +997,8 @@ fn what_is_chosen_stays_beside_the_button_that_moves_there() {
                 let chosen = place(&window, &Id::Region(Region::Chosen));
                 let line = button.height();
                 assert!(
-                    chosen.height() > 8.0 && chosen.height() < 2.0 * line,
+                    window.app().whole(&Id::Region(Region::Chosen)).is_some()
+                        && chosen.height() < 2.0 * line,
                     "{case}: {chosen:?}"
                 );
                 assert!(
@@ -1022,7 +1019,11 @@ fn what_is_chosen_stays_beside_the_button_that_moves_there() {
                     is_row && it.cut(&view).height() > 8.0
                 });
                 assert!(shown.count() >= 2, "{case}: the tree has room");
-                assert!(place(&window, &row).cut(&view).height() > 8.0, "{case}");
+                assert_eq!(
+                    in_view(&window, &row, &Id::Region(Region::Body)),
+                    Ok(()),
+                    "{case}"
+                );
                 press(&mut window, Key::Down);
             }
         }
@@ -1132,7 +1133,7 @@ fn what_was_written_for_a_context_that_is_gone_stays_in_its_dialog_to_copy() {
                 window.text("more");
                 rest(&mut window);
                 assert_eq!(told(&window, field).value.as_deref(), Some(*text), "{case}");
-                assert!(place(&window, field).height() > 8.0, "{case}: it is drawn");
+                assert!(window.app().whole(field).is_some(), "{case}: it is in view");
                 window.select_all();
                 assert_eq!(window.copy().as_deref(), Some(*text), "{case}");
             }

@@ -318,9 +318,8 @@ impl<F: Feed> Screen<F> {
             let part = (!is_row).then(|| chosen_place(ui, theme, id, place.width()));
             let part = part.flatten();
             let part = part.map_or(*place, |it| it.moved(place.left, place.top));
-            // A part taller than the view, as a long list of warnings, shows from its top, with the margin a reveal
-            // keeps.
-            let bottom = (part.bottom + 2.0 * reach).min(part.top + view.height() / 2.0);
+            // As much of it as there is room for, as of a long list of warnings: from its top, with room for its ring.
+            let bottom = (part.bottom + 2.0 * reach).min(part.top + view.height() - 2.0 * reach);
             (part.top, bottom)
         });
         // A row of the tree has the tree's whole frame in view, in which the tree brings it itself.
