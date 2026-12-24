@@ -1,7 +1,7 @@
 //! The page the screen declares, over every state the made-up service has: each part of it once, in the state's order,
 //! and nothing twice or left out. And in a few states what a person hears in a part, in order, what is only said with it.
 
-use crate::client::{Client, Id, Open, Options, Region, shipped};
+use crate::client::{Client, Id, Open, Options, Region, Shown, shipped};
 use crate::contexts::{DEEP, Stock, name_of};
 use crate::item::{Held, Shows};
 use crate::keeping::{Keeping, Made};
@@ -283,6 +283,7 @@ fn wherever_it_is_and_however_the_service_answers_so_it_has() {
         (Stock::Deep, Talk::Working),
         (Stock::Some, Talk::Failing),
         (Stock::Some, Talk::Asking),
+        (Stock::Some, Talk::Agents),
         (Stock::Some, Talk::Strange),
         (Stock::Empty, Talk::Empty),
         (Stock::Silent, Talk::Silent),
@@ -787,6 +788,49 @@ fn cases() -> Vec<Case> {
                     ])
                     .collect(),
             ),
+        ),
+        (
+            "a session with sub-agents to choose from",
+            talking(Talk::Agents),
+            Part::View,
+            within(vec![
+                view(InView::Agent),
+                said(Said::Conversation),
+                view(Message),
+            ]),
+        ),
+        (
+            "a sub-agent that ended as it was written to",
+            open_talking(Open::Agent(Shown::Ended), Talk::Agents),
+            Part::View,
+            within(vec![
+                view(InView::Agent),
+                said(Said::Conversation),
+                said(Said::Standing),
+                view(Message),
+            ]),
+        ),
+        (
+            "a sub-agent whose side isn't read",
+            open_talking(Open::Agent(Shown::Unread), Talk::Agents),
+            Part::View,
+            within(vec![
+                view(InView::Agent),
+                said(Said::Conversation),
+                said(Said::Standing),
+                view(Message),
+            ]),
+        ),
+        (
+            "a sub-agent that there is not",
+            open_talking(Open::Agent(Shown::Nobody), Talk::Agents),
+            Part::View,
+            within(vec![
+                view(InView::Agent),
+                said(Said::Conversation),
+                said(Said::Empty),
+                view(Message),
+            ]),
         ),
         (
             "messages that weren't sent",

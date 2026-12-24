@@ -62,7 +62,9 @@ impl State {
                 there.map(|it| it.place()).collect()
             }
             Some(Dialog::Citations { .. }) => {
-                let context = self.selected;
+                let shown = self.shown_chat().zip(self.shown_side());
+                let context =
+                    shown.map_or(self.selected, |(chat, (agent, _))| chat.works_over(agent));
                 let cited = self.occurrences().into_iter();
                 let link = |(_, at): (_, &Occurrence)| Location::Item {
                     context,

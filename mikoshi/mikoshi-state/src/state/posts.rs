@@ -7,7 +7,7 @@
 use mikoshi_domain::chat::answer::{Ending, Update};
 use mikoshi_domain::chat::thread::Thread;
 use mikoshi_domain::chat::{NewMessage, Queued, Session};
-use mikoshi_domain::id::{ContextId, SessionId};
+use mikoshi_domain::id::{ContextId, SessionId, SubagentId};
 
 use super::State;
 use super::fresh::Topic;
@@ -51,19 +51,34 @@ impl State {
         if let Address::Session(context, session) = address {
             let chat = self.chat(session).filter(|chat| chat.context == context);
             let thread = chat.ok_or(Refusal::NotThere)?.thread.shown();
-            let thread = thread.ok_or(Refusal::NotRead)?;
-            if let Some(agent) = message.agent() {
-                let worker = thread.worker(agent).ok_or(Refusal::NotThere)?;
-                if worker.subagent().status.is_ended() {
-                    return Err(Refusal::Ended);
-                }
-            }
+            thread.ok_or(Refusal::NotRead)?;
+            self.check_agent(session, message.agent())?;
         } else if message.agent().is_some() {
             return Err(Refusal::NotThere);
         }
         self.check_there(address.context())?;
         self.check_lane(address)?;
         self.drafts.check_seen((address, message.agent()), message)
+    }
+
+    /// Whether an agent of a session takes messages, as far as the session is read.
+    pub(crate) fn check_agent(
+        &self,
+        session: SessionId,
+        agent: Option<SubagentId>,
+    ) -> Result<(), Refusal> {
+        let thread = self.chat(session).and_then(|chat| chat.thread.shown());
+        let Some((agent, thread)) = agent.zip(thread) else {
+            return Ok(());
+        };
+        match thread.worker(agent) {
+            Some(worker) if worker.subagent().status.is_ended() => Err(Refusal::Ended),
+            Some(_) => Ok(()),
+            None if thread.unreadable().iter().any(|it| it.id == Some(agent)) => {
+                Err(Refusal::UnreadAgent)
+            }
+            None => Err(Refusal::NoAgent),
+        }
     }
 
     pub(super) fn check_there(&self, context: ContextId) -> Result<(), Refusal> {
@@ -259,6 +274,14 @@ impl State {
         }
         self.decisions_go_on(session, &update);
         let is_taken = matches!(update, Update::Took { .. });
+        let is_of_agents = matches!(
+            update,
+            Update::Started { .. } | Update::Paused { .. } | Update::Finished { .. }
+        );
+        let redirected = match &update {
+            Update::Redirected { agent, .. } => Some(*agent),
+            _ => None,
+        };
         if let Some(chat) = self.chat_mut(session)
             && let Some(thread) = chat.thread.shown_mut()
         {
@@ -266,6 +289,12 @@ impl State {
         }
         if is_taken {
             self.settle_doubts(session);
+        }
+        if is_of_agents {
+            self.tell_agents(session);
+        }
+        if let Some(agent) = redirected {
+            self.note_passed_on(session, agent);
         }
     }
 
@@ -277,6 +306,7 @@ impl State {
             thread.take(Update::Ended(ending.clone()));
         }
         chat.ending = Some(ending.clone());
+        self.tell_agents(session);
         let is_in_doubt = self.decisions_end(session, &ending);
         self.note_waiting(session);
         match ending {

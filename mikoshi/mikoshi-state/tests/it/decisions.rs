@@ -62,7 +62,10 @@ fn decisions_go_out_together_once_every_call_is_chosen() {
     );
     assert_eq!(offer(&state), some("1 of 2 chosen"));
     let undecided = state.control(&Focus::View(InView::Undecided)).unwrap();
-    assert_eq!(undecided.label, "Survey still waits for your choices");
+    assert_eq!(
+        undecided.label,
+        "Sub-agent Survey still waits for your choices"
+    );
     let Some(Ok(to)) = undecided.kind.click().cloned() else {
         panic!("{undecided:?}");
     };
@@ -385,7 +388,7 @@ fn a_session_that_waits_for_decisions_is_told_of_once() {
         ..Start::in_zone(Zone::UTC)
     };
     let (mut state, told) = world.open_telling(start);
-    let said = "2 calls wait for decisions: start_subagent (main agent), list (Survey), in \
+    let said = "2 calls wait for decisions: start_subagent (main agent), list (sub-agent Survey), in \
                 \u{201c}Hello?\u{201d}";
     assert_eq!(told, [said]);
     let key = NoticeKey::Waits(waiting());
@@ -402,7 +405,7 @@ fn a_session_that_waits_for_decisions_is_told_of_once() {
     let notice = state.notices().get(&key).unwrap();
     assert_eq!(
         notice.text,
-        "list (Survey) waits for a decision, in \u{201c}Hello?\u{201d}"
+        "list (sub-agent Survey) waits for a decision, in \u{201c}Hello?\u{201d}"
     );
     let side = format!("{}?agent={}", chat_path(waiting()), paused());
     assert_eq!(notice.to.to_string(), side);
@@ -503,7 +506,8 @@ fn decisions_with_no_answer_are_in_doubt_until_the_session_says_and_are_not_sent
         if is_taken {
             let gone =
                 "The calls were decided, by you or by someone else, in \u{201c}Hello?\u{201d}.";
-            assert_eq!(said, [gone]);
+            // Nothing takes its calls any more, and nothing goes on with it here.
+            assert_eq!(said, [gone, "Sub-agent Survey: paused."]);
             assert_eq!(state.trouble_of_decisions(waiting()), None);
         } else {
             assert_eq!(
@@ -559,7 +563,7 @@ fn choices_are_kept_until_the_service_has_them() {
         let told = state.told();
         let said = "The answer stopped before it said whether your decisions were taken, in \
                     \u{201c}Hello?\u{201d}.";
-        assert_eq!(told[0] == said, !is_taken, "{told:?}");
+        assert_eq!(told.iter().any(|it| it == said), !is_taken, "{told:?}");
         // The service keeps the calls waiting until it has them.
         world.settle(&mut state);
         let kept = if is_taken { None } else { Some(true) };

@@ -63,6 +63,8 @@ pub struct Worker {
     /// Whether the answer that ran it was cut off here while it worked. The service goes on saying that it runs until the
     /// next answer, and it never goes on.
     is_cut: bool,
+    /// Whether the calls that it paused with were decided as the answer under way started, and it hasn't gone on yet.
+    is_decided: bool,
 }
 
 /// A message in the queue.
@@ -376,7 +378,7 @@ impl Thread {
         let is_its = |it: &Pending| it.call.id.starter().as_ref() == Some(&worker.subagent.call);
         let mut decided = self.pending.iter().flatten();
         worker.subagent.status == SubagentStatus::Paused
-            && decided.any(|it| it.decided.is_some() && is_its(it))
+            && (worker.is_decided || decided.any(|it| it.decided.is_some() && is_its(it)))
     }
 
     /// The calls that wait and can't be read. While there is one, the others can't be decided either.
@@ -461,11 +463,13 @@ impl Thread {
 
 /// What happens to it.
 impl Thread {
-    /// Notes that an answer has started, by a message or by decisions. No call waits for a decision then.
+    /// Notes that an answer has started, by a message or by decisions. No call waits for a decision then: a message that
+    /// starts one denies those that did.
     pub fn goes_on(&mut self) {
         self.pending.clear();
         for worker in &mut self.workers {
             worker.asks.clear();
+            worker.is_decided = worker.subagent.status == SubagentStatus::Paused;
         }
     }
 
@@ -531,6 +535,7 @@ impl Thread {
                 if let Some(worker) = self.worker_mut(agent) {
                     worker.subagent.status = SubagentStatus::Paused;
                     worker.asks = calls;
+                    worker.is_decided = false;
                 }
             }
             Update::Finished {
@@ -619,7 +624,7 @@ impl Thread {
         if let Some(worker) = self.worker_mut(subagent.id) {
             worker.subagent.status = SubagentStatus::Running;
             worker.asks.clear();
-            worker.is_cut = false;
+            (worker.is_cut, worker.is_decided) = (false, false);
             return;
         }
         #[derive(Deserialize)]
@@ -653,6 +658,7 @@ impl Thread {
             lane,
             asks: Vec::new(),
             is_cut: false,
+            is_decided: false,
         });
     }
 
@@ -746,6 +752,7 @@ impl Thread {
                         lane,
                         asks: Vec::new(),
                         is_cut,
+                        is_decided: false,
                     };
                     worker.mend();
                     workers.push(worker);

@@ -122,6 +122,7 @@ fn text_that_streams_grows_by_what_arrived() {
 #[test]
 fn a_draft_is_kept_for_each_place_and_goes_with_its_message() {
     let world = World::new();
+    world.chats.borrow_mut().stands(agent(), "running");
     let mut state = world.open(&format!("{}/chat", at(PSYOPS)));
     run(&mut state, [write("new")]);
     let side = format!("{}?agent={}", chat_path(quiet()), agent());
@@ -453,6 +454,7 @@ fn deleted(world: &World, state: &mut State) {
 /// Quiet's main side and its sub-agent's, both written in, and gone when the person comes back.
 fn written_in_and_deleted(world: &World) -> State {
     let side = format!("{}?agent={}", chat_path(quiet()), agent());
+    world.chats.borrow_mut().stands(agent(), "running");
     let mut state = world.open(&side);
     run(&mut state, [write("to the side")]);
     let main = Command::Open(Location::read(&chat_path(quiet())));
@@ -1536,7 +1538,7 @@ fn a_sub_agent_that_has_ended_takes_no_message() {
     let mut state = world.open(&chat_path(waiting()));
     assert_eq!(state.check(&open), Ok(()));
     let unknown = Command::Say(here(waiting()), message("more").to(Some(agent())));
-    assert_eq!(state.check(&unknown), Err(Refusal::NotThere));
+    assert_eq!(state.check(&unknown), Err(Refusal::NoAgent));
     run(&mut state, [open]);
 }
 

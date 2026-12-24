@@ -666,7 +666,7 @@ fn the_notice_of_a_sub_agent_s_call_leads_to_its_side_by_keyboard() {
     let notice = window.app().page().find(&link).unwrap().name;
     assert_eq!(
         notice,
-        "list (Survey) waits for a decision, in a chat session"
+        "list (sub-agent Survey) waits for a decision, in a chat session"
     );
     window.press(Key::Enter, Modifiers::NONE);
     frame(&mut window);

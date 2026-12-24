@@ -83,10 +83,23 @@ pub(crate) enum Open {
     Doubted,
     /// The sub-agent's side of the session, whose call waits.
     Side,
+    /// This one of the sub-agents.
+    Agent(Shown),
     /// A session that was deleted while a message was written in it, and another one had come back.
     Gone,
     /// The dialog that makes a context a filter fills, whose place another client has deleted as it was sent.
     Kept,
+}
+
+/// How the sub-agent stands whose side shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Shown {
+    /// It ended while a message was being written to it.
+    Ended,
+    /// It works, and its side isn't read yet.
+    Unread,
+    /// The session has none like it.
+    Nobody,
 }
 
 impl Default for Options {
@@ -181,6 +194,11 @@ impl Client {
             location: held
                 .and_then(|_| Held::location())
                 .or_else(|| went?.location())
+                .or_else(|| match options.open {
+                    Open::Agent(Shown::Unread) => session::side(Some(session::UNREAD)),
+                    Open::Agent(Shown::Nobody) => session::side(Some(session::NOBODY)),
+                    _ => None,
+                })
                 .or_else(|| {
                     let context = options.location.context()?;
                     let is_it = options.open == Open::CutOff;
@@ -203,7 +221,7 @@ impl Client {
         let opening: &[Asked] = match options.open {
             Open::Nothing | Open::Item(_) | Open::Search(_) => &[],
             Open::CutOff | Open::Unsent | Open::Gone => &[],
-            Open::Chosen | Open::Doubted | Open::Side => &[],
+            Open::Chosen | Open::Doubted | Open::Side | Open::Agent(_) => &[],
             Open::Filters(_) => &[Asked::Begin(Task::FilterSearch)],
             Open::Drawer => &[Asked::ToggleContexts],
             Open::Dialog => &[Asked::Begin(Task::CreateContext)],
@@ -276,6 +294,7 @@ impl Client {
                 client.click(&Focus::View(InView::Undecided));
                 client.screen.feed_mut().settle();
             }
+            Open::Agent(Shown::Ended) => client.write_to_the_end(),
             Open::Unsent | Open::Gone => client.leave_unsent(options.open == Open::Gone),
             _ => {}
         }
@@ -331,6 +350,31 @@ impl Client {
         if let Some(post) = self.state().listens().into_iter().find(is_post) {
             let lost = ServiceError::Network("the connection was lost".to_owned());
             self.hear(&post, Heard::Refused(Trouble::Failed(lost.into())));
+        }
+    }
+
+    /// Has a sub-agent end while a message is written to it.
+    fn write_to_the_end(&mut self) {
+        self.answer_on();
+        let (Some(side), Ok(agent)) = (
+            session::side(Some(session::WORKING)),
+            session::WORKING.parse(),
+        ) else {
+            return;
+        };
+        self.ask(Asked::Open(side));
+        self.screen.feed_mut().settle();
+        let words = "Look at the cold store too, please.".to_owned();
+        self.ask(Asked::Write(Field::Message, words));
+        let is_post = |it: &Listen| matches!(it.source, Source::Message(..));
+        let post = self.state().listens().into_iter().find(is_post);
+        if let (Some(post), Ok(status)) = (post, serde_json::from_str("\"finished\"")) {
+            let ended = Update::Finished {
+                agent,
+                status,
+                item: None,
+            };
+            self.hear(&post, Heard::Update(ended));
         }
     }
 

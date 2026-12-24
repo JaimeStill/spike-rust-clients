@@ -41,6 +41,9 @@ const TRY_AGAIN: &str = "Try again";
 const EMPTY: &str = "No messages yet.";
 /// What it says while it is read.
 const READING: &str = "Reading the session\u{2026}";
+/// What a sub-agent's side says while it is read, and while an answer goes on that keeps it from being read.
+const READING_SIDE: &str = "Reading the sub-agent\u{2026}";
+const LATER: &str = "What this sub-agent did before is read once the answer has ended.";
 /// What the list of sessions says in which there is none, as the web client has it, and what while it is read.
 const NO_SESSIONS: &str = "No sessions yet: send a message to start one.";
 const READING_SESSIONS: &str = "Reading the sessions\u{2026}";
@@ -411,7 +414,12 @@ impl<F: Feed> Screen<F> {
                 Role::Text,
             ),
             Region::Empty if self.is_nowhere() => (NOWHERE.to_owned(), Role::Text),
-            Region::Empty => (EMPTY.to_owned(), Role::Text),
+            Region::Empty => {
+                let none = self.feed.state().takes_none();
+                let none = none.filter(|it| !matches!(it, Refusal::Ended));
+                let said = none.map_or(EMPTY.to_owned(), |it| it.to_string());
+                (said, Role::Text)
+            }
             Region::Sessions => (SESSIONS.to_owned(), Role::Heading),
             Region::Summary => (self.filters_said(), Role::Text),
             Region::Lexical => (self.lexical_only().unwrap_or_default(), Role::Status),
@@ -548,7 +556,10 @@ impl<F: Feed> Screen<F> {
         match self.feed.state().view() {
             View::Session(view) => match self.feed.state().shown_chat().map(|chat| chat.thread()) {
                 Some(thread) if thread.shown().is_some() => {
-                    self.feed.state().standing(view.session).to_string()
+                    let standing = self.feed.state().standing(view.session).to_string();
+                    let said = [standing, self.standing_of_side()].into_iter();
+                    let said: Vec<String> = said.filter(|it| !it.is_empty()).collect();
+                    said.join(" ")
                 }
                 // Why it can't be read is told as what failed.
                 Some(thread) if thread.error().is_some() => String::new(),
@@ -569,6 +580,43 @@ impl<F: Feed> Screen<F> {
             // Each other view says what it is by what it shows.
             _ => String::new(),
         }
+    }
+
+    /// Whether the side of a sub-agent shows of which not everything was read.
+    pub(super) fn has_unread_side(&self) -> bool {
+        let (View::Session(view), Some(chat)) =
+            (self.feed.state().view(), self.feed.state().shown_chat())
+        else {
+            return false;
+        };
+        let thread = chat.thread().shown();
+        let lane = thread.and_then(|it| it.lane(view.agent));
+        lane.is_some_and(|it| !it.is_whole())
+    }
+
+    /// What is said of the sub-agent whose side shows, beside how the session stands: that it is read, that some of it comes
+    /// later, or that it has ended and takes no message.
+    fn standing_of_side(&self) -> String {
+        let state = self.feed.state();
+        let (View::Session(view), Some(chat)) = (state.view(), state.shown_chat()) else {
+            return String::new();
+        };
+        let ended = state.takes_none().filter(|it| *it == Refusal::Ended);
+        let is_reading = chat.side().is_some_and(|it| it.error().is_none());
+        let is_busy = state.standing(view.session) == Standing::Answering;
+        let read = match (
+            self.has_unread_side() && is_reading,
+            is_busy && ended.is_none(),
+        ) {
+            (true, true) => LATER,
+            (true, false) => READING_SIDE,
+            (false, _) => "",
+        };
+        let ended = ended.map(|it| it.to_string()).unwrap_or_default();
+        let said = [read.to_owned(), ended].into_iter();
+        said.filter(|it| !it.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 
     /// Why the items, or the sessions, or more of these, can't be read.

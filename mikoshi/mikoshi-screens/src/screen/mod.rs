@@ -51,7 +51,7 @@ use self::items::Listing;
 use self::look::{ROLES, offer, offered_sets, tell_of_look, wanted};
 use self::outbox::{Ask, Refused, Told};
 use self::picker::Choosing;
-use self::places::{Place, content_name};
+use self::places::Place;
 use self::search::Results;
 use crate::Feed;
 use crate::follow;
@@ -349,7 +349,7 @@ impl<F: Feed> Screen<F> {
         for Event::Told(told) in themes.events() {
             let _ = feed.run(tell_of_look(told));
         }
-        let here = Place::new(feed.state().step(), content_name(feed.state()));
+        let here = Place::new(feed.state());
         let mut client = Self {
             feed,
             theme,

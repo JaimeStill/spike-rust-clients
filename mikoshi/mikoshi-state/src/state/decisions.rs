@@ -5,6 +5,7 @@
 use std::collections::BTreeSet;
 
 use mikoshi_domain::chat::answer::{Ending, Update};
+use mikoshi_domain::chat::thread::Thread;
 use mikoshi_domain::chat::{Decided, Pending};
 use mikoshi_domain::id::{ContextId, InteractionId, SessionId};
 
@@ -132,7 +133,8 @@ impl State {
         doubt.or_else(|| self.chat(session)?.trouble())
     }
 
-    /// Reads what approving the calls that show for always would add.
+    /// Reads what approving the calls that show for always would add, and what the contexts are called that sub-agents work
+    /// over.
     pub(super) fn follow_always(&mut self) {
         let (mut on, mut called) = (BTreeSet::new(), BTreeSet::new());
         if let Some(chat) = self.shown_chat().filter(|_| !self.is_read_only) {
@@ -143,6 +145,9 @@ impl State {
                 called.extend(ask.target());
             }
         }
+        let thread = self.shown_chat().and_then(|chat| chat.thread.shown());
+        let workers = thread.into_iter().flat_map(Thread::workers);
+        called.extend(workers.map(|it| it.subagent().target));
         self.always.follow(&on, &called);
     }
 }

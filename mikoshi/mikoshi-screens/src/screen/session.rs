@@ -166,7 +166,10 @@ impl<F: Feed> Screen<F> {
         self.declare_decisions(page, decisions, leave);
         let chat = self.feed.state().shown_chat();
         let is_read = chat.is_some_and(|chat| chat.thread().shown().is_some());
-        let is_empty = is_read && self.here.transcript.conversation().messages().is_empty();
+        // Of a side that isn't read yet nobody knows whether it is empty.
+        let is_empty = is_read
+            && self.here.transcript.conversation().messages().is_empty()
+            && !self.has_unread_side();
         self.declare_said(
             page,
             [
@@ -551,7 +554,9 @@ impl<F: Feed> Screen<F> {
         ui.backend
             .edge(talk, theme.radius.s, theme.width.thin, theme.rule);
         if let Some(empty) = ui.control(&Id::Region(Region::Empty)) {
-            let words = ui.words(&empty.name, theme.reading(theme.muted));
+            let mut job = Job::new(&empty.name, theme.reading(theme.muted));
+            job.width = (talk.width() - 2.0 * theme.space.s).max(1.0);
+            let words = ui.backend.lay(job);
             let corner = talk.corner().moved(theme.space.s, theme.space.xs);
             ui.within(talk, |ui| ui.backend.text(corner, &words, None));
         }

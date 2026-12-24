@@ -1,5 +1,6 @@
 //! The tests of mikoshi-state's public behavior, in one binary: each module is one concern.
 
+mod agents;
 mod answers;
 mod app;
 mod chat;
@@ -12,6 +13,7 @@ mod fresh;
 mod kept;
 mod kit;
 mod live;
+mod live_agents;
 mod live_ask;
 mod live_chat;
 mod location;

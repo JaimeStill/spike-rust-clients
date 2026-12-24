@@ -90,7 +90,11 @@ impl State {
 /// What a person does.
 impl State {
     pub(super) fn check_message(&self) -> Result<(), Refusal> {
-        self.here().map(|_| ()).ok_or(Refusal::NotThere)
+        let (address, agent) = self.here().ok_or(Refusal::NotThere)?;
+        match address {
+            Address::Session(_, session) => self.check_agent(session, agent),
+            Address::New(_) => Ok(()),
+        }
     }
 
     pub(super) fn write_message(&mut self, text: String) {

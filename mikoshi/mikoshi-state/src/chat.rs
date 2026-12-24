@@ -9,6 +9,7 @@ use mikoshi_domain::chat::{Decided, Pending};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, InteractionId, SessionId, SubagentId};
 
+use crate::agents;
 use crate::command::{Choice, Refusal};
 use crate::decisions::{Choices, Chosen};
 use crate::handed::shown;
@@ -38,6 +39,8 @@ pub struct Chat {
     pub(crate) looks: u8,
     /// What its notice last said.
     pub(crate) told: Option<String>,
+    /// How each sub-agent stood as that was last looked at, by what it is called.
+    pub(crate) stood: Option<Vec<(String, String)>>,
 }
 
 /// How a session stands, as its status line says.
@@ -81,6 +84,7 @@ impl Chat {
             ending: None,
             looks: 0,
             told: None,
+            stood: None,
         }
     }
 
@@ -98,6 +102,19 @@ impl Chat {
     /// Its id.
     pub fn id(&self) -> SessionId {
         self.id
+    }
+
+    /// The context that an agent of it works over, from where what it cites and saved is found.
+    pub fn works_over(&self, agent: Option<SubagentId>) -> ContextId {
+        let worker = agent.and_then(|agent| self.thread.shown()?.worker(agent));
+        worker.map_or(self.context, |it| it.subagent().target)
+    }
+
+    /// How each sub-agent stands, by what it is called.
+    pub(crate) fn stand(&self) -> Option<Vec<(String, String)>> {
+        let names = agents::names(self.thread.shown()?).into_iter();
+        let stand = names.map(|(id, name)| (name, agents::stands(self, Some(id))));
+        Some(stand.collect())
     }
 
     /// What is in it, as far as it has come.
@@ -239,12 +256,11 @@ impl Chat {
             let who = match (agent, ask.call.id.starter()) {
                 (None, None) => "main agent".to_owned(),
                 (agent, _) => {
-                    let worker = agent.and_then(|agent| thread.worker(agent));
-                    let name = worker.and_then(|it| it.subagent().name.clone());
-                    name.unwrap_or_else(|| "a sub-agent".to_owned())
+                    let name = agent.and_then(|agent| agents::name(thread, agent));
+                    name.map_or("a sub-agent".to_owned(), |it| format!("sub-agent {it}"))
                 }
             };
-            let call = format!("{} ({})", shown(&ask.call.name), shown(&who));
+            let call = format!("{} ({who})", shown(&ask.call.name));
             match calls.iter_mut().find(|(known, _)| *known == call) {
                 Some((_, count)) => *count += 1,
                 None => calls.push((call, 1)),
@@ -266,12 +282,9 @@ impl Chat {
         Some((format!("{said}{}", self.place()), first.flatten()))
     }
 
-    /// What its sub-agents are called, of those that were read and have a name.
+    /// What its sub-agents are called, of those that were read.
     pub(crate) fn names(&self) -> Vec<(SubagentId, String)> {
-        let thread = self.thread.shown().into_iter();
-        let workers = thread.flat_map(Thread::workers).map(Worker::subagent);
-        let names = workers.filter_map(|it| it.name.clone().map(|name| (it.id, name)));
-        names.collect()
+        self.thread.shown().map(agents::names).unwrap_or_default()
     }
 
     /// How a sentence about it ends, such as `, in “Who was there?”`.

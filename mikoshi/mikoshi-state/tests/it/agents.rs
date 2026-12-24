@@ -1,0 +1,371 @@
+//! The sub-agents of a session: who shows, how each stands, what it is called, and whom a message goes to.
+
+use crate::support::chat::{
+    agent, chat_path, ended, hear, here, message, parse, paused, posts, quiet, said, say, text,
+    took, waiting,
+};
+use crate::support::states::run;
+use crate::support::{Frame, SHARE, TOUR, World, context, item};
+use mikoshi_domain::chat::answer::{Ending, Update};
+use mikoshi_domain::id::SubagentId;
+use mikoshi_fixture::chat::{child, numbered, pending};
+use mikoshi_state::command::{Command, Field, NoticeKey, Refusal};
+use mikoshi_state::focus::{Act, Focus, InView};
+use mikoshi_state::kit::controls::Kind;
+use mikoshi_state::location::Location;
+use mikoshi_state::request::{Heard, Listen, Request};
+use mikoshi_state::state::State;
+
+fn write(text: &str) -> Command {
+    Command::Write(Field::Message, text.to_owned())
+}
+
+fn side(session: mikoshi_domain::id::SessionId, agent: SubagentId) -> Location {
+    Location::read(&format!("{}?agent={agent}", chat_path(session)))
+}
+
+/// What the Send button does.
+fn send(state: &State) -> Result<Command, Refusal> {
+    match state.control(&Focus::View(InView::Send)).map(|it| it.kind) {
+        Some(Kind::Button(offer)) => offer,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The agents there are to choose from, and which is.
+fn agents(state: &State) -> (Vec<String>, Option<usize>) {
+    match state.control(&Focus::View(InView::Agent)).map(|it| it.kind) {
+        Some(Kind::Choice {
+            chosen, options, ..
+        }) => (options.into_iter().map(|(name, _)| name).collect(), chosen),
+        other => panic!("{other:?}"),
+    }
+}
+
+fn finished() -> Heard {
+    Heard::Update(Update::Finished {
+        agent: agent(),
+        status: parse("\"finished\""),
+        item: Some(item(2)),
+    })
+}
+
+/// Quiet's sub-agent works still, its side shows, and an answer is under way.
+fn working(world: &World) -> (State, Listen) {
+    world.chats.borrow_mut().stands(agent(), "running");
+    let mut state = world.open(&chat_path(quiet()));
+    run(&mut state, [say(here(quiet()), "go")]);
+    let post = posts(&state).remove(0);
+    hear(&mut state, &post, [Heard::Started, took(61, "go")]);
+    run(&mut state, [Command::Open(side(quiet(), agent()))]);
+    let _ = state.told();
+    (state, post)
+}
+
+#[test]
+fn a_message_goes_to_the_agent_whose_side_shows_whichever_comes_to_show_before_it_is_sent() {
+    let world = World::new();
+    let mut state = world.open(&side(waiting(), paused()).to_string());
+    run(&mut state, [write("to the side")]);
+    let to_side = Command::Say(here(waiting()), message("to the side").to(Some(paused())));
+    assert_eq!(send(&state), Ok(to_side.clone()));
+    let main = Location::read(&chat_path(waiting()));
+    run(&mut state, [Command::Open(main), write("to all")]);
+    assert_eq!(send(&state), Ok(say(here(waiting()), "to all")));
+    // A press that was made of the side before.
+    run(&mut state, [to_side]);
+    assert_eq!(state.draft(), "to all");
+    let on_its_way = state.sent_to(here(waiting())).unwrap();
+    assert_eq!(on_its_way.agent(), Some(paused()));
+    run(&mut state, [Command::Open(side(waiting(), paused()))]);
+    assert_eq!(state.draft(), "", "its words went along");
+}
+
+#[test]
+fn a_message_to_a_sub_agent_that_ends_before_it_is_sent_stays_where_it_was_written() {
+    let world = World::new();
+    let (mut state, post) = working(&world);
+    run(&mut state, [write("wait")]);
+    let pressed = send(&state).unwrap();
+    hear(&mut state, &post, [finished()]);
+    assert_eq!(state.run(pressed), Err(Refusal::Ended));
+    assert_eq!(send(&state), Err(Refusal::Ended));
+    assert_eq!(state.check_typing(Field::Message), Err(Refusal::Ended));
+    assert_eq!(state.draft(), "wait");
+    assert_eq!(posts(&state).len(), 1, "the one before");
+    assert_eq!(state.sent_to(here(quiet())), None);
+    let why = "This sub-agent has ended, so it takes no more messages: switch to the main agent to \
+               send one.";
+    assert_eq!(state.takes_none().unwrap().to_string(), why);
+    run(
+        &mut state,
+        [Command::Open(Location::read(&chat_path(quiet())))],
+    );
+    assert_eq!((state.draft(), state.takes_none()), ("", None));
+    assert_eq!(state.check_typing(Field::Message), Ok(()));
+}
+
+/// The service looks at whether it has ended as the message is taken, and gives it to the main agent then.
+#[test]
+fn a_message_that_the_main_agent_took_instead_is_told_and_led_to() {
+    let world = World::new();
+    let (mut state, post) = working(&world);
+    let passed_on = Heard::Update(Update::Redirected {
+        agent: agent(),
+        status: parse("\"finished\""),
+    });
+    hear(&mut state, &post, [passed_on, took(62, "wait")]);
+    let what = "Sub-agent Survey had ended, so the main agent took the message to it, in \
+                \u{201c}Who was there?\u{201d}.";
+    assert_eq!(state.told(), [what]);
+    let key = NoticeKey::PassedOn(quiet());
+    let notice = state.notices().get(&key).unwrap().clone();
+    assert_eq!(notice.text, what);
+    assert_eq!(said(&state, quiet(), Some(agent())), "survey|surveyed");
+    run(&mut state, [Command::Open(notice.to)]);
+    assert!(said(&state, quiet(), None).ends_with("go|wait"));
+    assert_eq!(state.notices().get(&key), None);
+}
+
+#[test]
+fn how_a_sub_agent_stands_shows_as_it_changes_and_is_told_once() {
+    let world = World::new();
+    let (mut state, post) = working(&world);
+    let call = parse(&pending(&numbered(33), "call-1/c1", "list", "{}"));
+    let paused = Heard::Update(Update::Paused {
+        agent: agent(),
+        calls: vec![Ok(call)],
+    });
+    let started = || {
+        Heard::Update(Update::Started {
+            agent: agent(),
+            call: parse("\"call-1\""),
+            target: context(TOUR),
+            name: Some("Survey".to_owned()),
+        })
+    };
+    let failed = Heard::Update(Update::Finished {
+        agent: agent(),
+        status: parse("\"failed\""),
+        item: None,
+    });
+    let stands = |state: &State| {
+        let name = agents(state).0.remove(1);
+        let start = "Sub-agent Survey \u{b7} share/tour \u{b7} ";
+        name.strip_prefix(start).unwrap_or(&name).to_owned()
+    };
+    for (heard, now) in [
+        (text(Some(agent()), "so"), "running"),
+        (paused, "paused \u{b7} decision waiting"),
+        (started(), "running"),
+        (finished(), "finished"),
+        (started(), "running"),
+        (failed, "failed"),
+    ] {
+        let before = stands(&state);
+        hear(&mut state, &post, [heard]);
+        assert_eq!(stands(&state), now);
+        let told = (before != now).then(|| format!("Sub-agent Survey: {now}."));
+        assert_eq!(state.told(), Vec::from_iter(told));
+    }
+    world.chats.borrow_mut().stands(agent(), "failed");
+    hear(&mut state, &post, [ended(Ending::Done)]);
+    world.settle(&mut state);
+    world.run(&mut state, Command::Reload);
+    assert_eq!(state.told(), [""; 0], "a read says the same");
+}
+
+/// The service says that it runs until the next answer.
+#[test]
+fn a_sub_agent_has_stopped_once_the_person_stops_the_answer_that_ran_it() {
+    let world = World::new();
+    let (mut state, _) = working(&world);
+    run(&mut state, [Command::Stop(quiet())]);
+    world.settle(&mut state);
+    let (names, _) = agents(&state);
+    assert_eq!(
+        names[1],
+        "Sub-agent Survey \u{b7} share/tour \u{b7} stopped"
+    );
+    assert_eq!(state.check_typing(Field::Message), Err(Refusal::Ended));
+}
+
+/// A model gives the names.
+#[test]
+fn each_agent_is_told_from_the_others_whatever_a_model_calls_it() {
+    let world = World::new();
+    let named = |number: u32, name: &str| {
+        let own = child(
+            &numbered(number),
+            &format!("call-{number}"),
+            &context(SHARE).to_string(),
+            "running",
+        );
+        own.replace(r#""name":"Survey""#, &format!(r#""name":{name}"#))
+    };
+    let long = format!("\"{}\"", "a very long name ".repeat(20));
+    world.keeps(quiet(), |held| {
+        held.children = vec![
+            named(70, r#""Main agent""#),
+            named(71, r#""Survey""#),
+            named(72, r#""Survey""#),
+            named(73, r#""Survey (2)""#),
+            named(74, r#""a\u202eb\nc""#),
+            named(75, r#"" ""#),
+            named(76, "null"),
+            named(77, &long),
+        ];
+    });
+    let state = world.open(&chat_path(quiet()));
+    let (names, chosen) = agents(&state);
+    let begins: String = "a very long name ".repeat(20).chars().take(60).collect();
+    let expected = [
+        "Main agent",
+        "Survey",
+        "Survey (3)",
+        "Survey (2)",
+        "a\u{FFFD}b\u{FFFD}c",
+        "without a name",
+        "without a name (2)",
+        &format!("{begins}\u{2026}"),
+    ];
+    let expected = expected.map(|it| format!("Sub-agent {it} \u{b7} share \u{b7} running"));
+    assert_eq!(names[0], "Main agent");
+    assert_eq!(names[1..], expected);
+    assert_eq!(chosen, Some(0));
+}
+
+#[test]
+fn a_place_that_names_a_sub_agent_which_is_not_there_says_so_and_leads_to_the_main_one() {
+    let world = World::new();
+    let nobody: SubagentId = numbered(999).parse().unwrap();
+    let mut state = world.open(&side(quiet(), nobody).to_string());
+    assert_eq!(state.takes_none(), Some(Refusal::NoAgent));
+    assert_eq!(state.check_typing(Field::Message), Err(Refusal::NoAgent));
+    let (names, chosen) = agents(&state);
+    assert_eq!((names.len(), chosen), (2, None));
+    let Kind::Choice { mut options, .. } = state.control(&Focus::View(InView::Agent)).unwrap().kind
+    else {
+        panic!("a choice")
+    };
+    let to_main = options.remove(0).1.unwrap();
+    // One that can't be read is another matter, and shows among them.
+    world.keeps(quiet(), |held| {
+        let id = nobody.to_string();
+        held.children.push(format!(r#"{{"id":"{id}","name":7}}"#));
+    });
+    world.run(&mut state, Command::Reload);
+    assert_eq!(state.takes_none(), Some(Refusal::UnreadAgent));
+    let (names, chosen) = agents(&state);
+    assert_eq!(names[2], "Sub-agent that can't be read");
+    assert_eq!(chosen, Some(2));
+    world.run(&mut state, to_main);
+    assert_eq!(state.location().to_string(), chat_path(quiet()));
+    assert_eq!(agents(&state).1, Some(0));
+    assert_eq!(state.takes_none(), None);
+}
+
+/// A sub-agent that was there as the person wrote to it, and isn't any more.
+#[test]
+fn what_was_written_to_a_sub_agent_that_is_gone_stays() {
+    let world = World::new();
+    let mut state = world.open(&side(waiting(), paused()).to_string());
+    run(&mut state, [write("to the side")]);
+    world.keeps(waiting(), |held| held.children.clear());
+    world.run(&mut state, Command::Reload);
+    assert_eq!(state.takes_none(), Some(Refusal::NoAgent));
+    assert_eq!(state.draft(), "to the side");
+    assert_eq!(send(&state), Err(Refusal::NoAgent));
+}
+
+#[test]
+fn the_agent_that_shows_is_kept_in_the_place_for_back_and_for_the_next_run() {
+    let world = World::new();
+    let mut state = world.open(&chat_path(quiet()));
+    run(&mut state, [Command::Open(side(quiet(), agent()))]);
+    let kept = state
+        .waits_for()
+        .into_iter()
+        .find_map(|it| match it.request {
+            Request::Place(at) => Some(at),
+            _ => None,
+        });
+    assert_eq!(kept, Some(side(quiet(), agent())));
+    run(&mut state, [Command::Back]);
+    assert_eq!(state.location().to_string(), chat_path(quiet()));
+    run(&mut state, [Command::Forward]);
+    assert_eq!(state.location(), side(quiet(), agent()));
+    assert_eq!(agents(&state).1, Some(1));
+}
+
+/// What it saved lies where it worked.
+#[test]
+fn the_analysis_that_a_sub_agent_saved_is_led_to_from_its_side_alone() {
+    let world = World::new();
+    let mut state = world.open(&chat_path(quiet()));
+    let analysis = Focus::View(InView::Analysis);
+    assert_eq!(state.control(&analysis), None);
+    world.run(&mut state, Command::Open(side(quiet(), agent())));
+    let link = state.control(&analysis).unwrap();
+    let to = Location::Item {
+        context: context(TOUR),
+        item: item(2),
+    };
+    assert_eq!(link.kind, Kind::Link(Ok(Command::Open(to))));
+}
+
+/// Discarded, they are given up, whatever becomes of their session. Put back while the person writes something else, they
+/// lie beside that.
+#[test]
+fn words_only_written_in_a_session_that_is_back_return_as_the_person_says() {
+    let world = World::new();
+    let gone = |state: &mut State| {
+        state.settle_with(|request| {
+            let is_session = matches!(request, Request::Session(..));
+            is_session.then(|| request.failed(crate::support::gone()))
+        });
+    };
+    let act = |state: &State, act| {
+        let id = state.unsent().next().unwrap().id();
+        let control = state.control(&Focus::View(InView::Unsent(id, act)));
+        match control.unwrap().kind {
+            Kind::Button(offer) => offer,
+            other => panic!("{other:?}"),
+        }
+    };
+    let passes = |state: &mut State| {
+        state.settle_with(|it| match it {
+            Request::Pause(_) => world.answer(it),
+            _ => None,
+        });
+    };
+    let mut state = world.open(&chat_path(quiet()));
+    run(&mut state, [write("only written"), Command::Reload]);
+    gone(&mut state);
+    let discard = act(&state, Act::Discard).unwrap();
+    run(&mut state, [discard, Command::Reload]);
+    world.settle(&mut state);
+    assert_eq!(state.draft(), "", "it was given up");
+    let back = act(&state, Act::PutBack).unwrap();
+
+    let mut empty = state.clone();
+    run(&mut empty, [back.clone()]);
+    assert_eq!((empty.draft(), empty.unsent().count()), ("only written", 0));
+    assert_eq!(send(&empty), Err(Refusal::JustMoved), "a second press");
+    passes(&mut empty);
+    assert!(send(&empty).is_ok());
+
+    run(&mut state, [write("something else"), back]);
+    assert_eq!(state.draft(), "something else");
+    let beside = state.unsent().next().unwrap();
+    assert_eq!(beside.text(), "only written");
+    let why = beside.trouble().of_message();
+    assert_eq!(why, "You wrote this before, and didn't send it.");
+    assert_eq!(act(&state, Act::Again), Err(Refusal::CameBack));
+    passes(&mut state);
+    assert!(act(&state, Act::Again).is_ok());
+    // It doesn't go into the draft by itself once that is empty.
+    run(&mut state, [write("")]);
+    world.run(&mut state, Command::Reload);
+    assert_eq!((state.draft(), state.unsent().count()), ("", 1));
+}

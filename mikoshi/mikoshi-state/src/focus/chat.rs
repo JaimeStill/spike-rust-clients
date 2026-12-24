@@ -5,6 +5,8 @@ use mikoshi_domain::chat::{NewMessage, Pending, Session};
 use mikoshi_domain::id::{ItemId, SessionId, SubagentId};
 
 use super::{Act, Control, InView, Offer};
+use crate::agents;
+use crate::always::Called;
 use crate::chat::{Chat, Standing};
 use crate::command::{Change, Choice, Command, Refusal, Task};
 use crate::drafts::{Unsent, UnsentId};
@@ -142,15 +144,13 @@ impl State {
         let Some(chat) = self.shown_chat() else {
             return controls;
         };
-        if let Some((thread, lane)) = shown(chat, view) {
+        if let Some((_, lane)) = shown(chat, view) {
             controls.extend([InView::Citations, InView::Answers, InView::Keep]);
             // Each answer is saved from the dialog of answers, and each citation is a link in the text and in the
             // dialog of citations.
             let turns = lane.turns().iter().flatten();
             controls.extend(turns.map(|turn| InView::Saved(turn.seq)));
-            let workers = thread.workers().iter().map(|worker| worker.subagent().id);
-            controls
-                .extend(workers.flat_map(|agent| [InView::Worker(agent), InView::Analysis(agent)]));
+            controls.push(InView::Analysis);
             for ask in chat.asks(view.agent) {
                 controls.extend([
                     InView::Verdict(ask.id),
@@ -175,9 +175,17 @@ impl State {
         if let InView::Unsent(id, act) = control {
             return self.unsent_control(*id, *act);
         }
-        let (thread, lane) = shown(chat, view)?;
+        let thread = chat.thread().shown()?;
+        let lane = thread.lane(view.agent);
         Some(match control {
-            InView::Agent if !thread.workers().is_empty() => self.agents(chat, thread, view),
+            // Where the place names a sub-agent that isn't there, this is the way to the main one.
+            InView::Agent
+                if !thread.workers().is_empty()
+                    || !thread.unreadable().is_empty()
+                    || view.agent.is_some() =>
+            {
+                self.agents(chat, thread, view)
+            }
             InView::Keep => {
                 let is_saved = thread.session().is_saved;
                 let change = Change::SaveSession(chat.context(), chat.id(), !is_saved);
@@ -192,28 +200,19 @@ impl State {
             InView::Answers if view.agent.is_none() && !self.answers().is_empty() => {
                 self.button("Answers", Command::Begin(Task::Answers))
             }
-            InView::Citations if !lane.citations().is_empty() => {
+            InView::Citations if lane.is_some_and(|it| !it.citations().is_empty()) => {
                 self.button("Citations", Command::Begin(Task::Citations))
             }
             InView::Saved(seq) if view.agent.is_none() => {
                 let item = self.saved_answer(*seq)?.item;
-                self.item_link(format!("The analysis of answer {seq}"), item)
+                let context = chat.context();
+                let to = Location::Item { context, item };
+                self.link(format!("The analysis of answer {seq}"), to)
             }
-            InView::Worker(agent) if view.agent.is_none() => {
-                let worker = thread.worker(*agent)?.subagent();
-                self.link(
-                    format!(
-                        "{}, {}",
-                        self.agent_name(thread, *agent),
-                        worker.status.as_str()
-                    ),
-                    self.side(view.session, Some(*agent)),
-                )
-            }
-            InView::Analysis(agent) => {
-                let item = thread.worker(*agent)?.subagent().item?;
-                let name = self.agent_name(thread, *agent);
-                self.item_link(format!("The analysis of {name}"), item)
+            InView::Analysis => {
+                let worker = thread.worker(view.agent?)?.subagent();
+                let (context, item) = (worker.target, worker.item?);
+                self.link("Saved analysis", Location::Item { context, item })
             }
             InView::Verdict(id) | InView::Always(id) | InView::Note(id) => {
                 let asks = chat.asks(view.agent);
@@ -222,8 +221,9 @@ impl State {
             }
             InView::Undecided => {
                 let agent = chat.undecided_beside(view.agent)?;
-                let name = agent.map_or("The main agent".to_owned(), |agent| {
-                    self.agent_name(thread, agent)
+                let name = agent.and_then(|agent| agents::name(thread, agent));
+                let name = name.map_or("The main agent".to_owned(), |name| {
+                    format!("Sub-agent {name}")
                 });
                 self.link(
                     format!("{name} still waits for your choices"),
@@ -246,55 +246,57 @@ impl State {
     }
 
     fn agents(&self, chat: &Chat, thread: &Thread, view: &SessionView) -> Control {
-        let workers = thread
-            .workers()
-            .iter()
-            .map(|worker| Some(worker.subagent().id));
-        let agents: Vec<Option<SubagentId>> = [None].into_iter().chain(workers).collect();
-        let option = |agent: &Option<SubagentId>| {
-            let mut label = match agent.and_then(|agent| thread.worker(agent)) {
-                None => "Main agent".to_owned(),
-                Some(worker) => {
-                    let worker = worker.subagent();
-                    let name = self.agent_name(thread, worker.id);
-                    format!("{name} \u{b7} {}", worker.status.as_str())
-                }
+        let workers = agents::names(thread).into_iter().map(|(id, name)| {
+            let on = match self.called(chat.works_over(Some(id))) {
+                Called::Path(path) => Some(path),
+                // It joins once it is read, and says nothing where it can't be.
+                Called::Reading | Called::Unread => None,
             };
-            if !chat.asks(*agent).is_empty() {
-                label.push_str(" \u{b7} decision waiting");
-            }
+            (Some(id), [Some(format!("Sub-agent {name}")), on])
+        });
+        let unread = thread.unreadable().iter().filter_map(|it| it.id);
+        let unread = unread.map(|id| {
+            (
+                Some(id),
+                [Some("Sub-agent that can't be read".to_owned()), None],
+            )
+        });
+        let main = (None, [Some("Main agent".to_owned()), None]);
+        let agents: Vec<_> = [main].into_iter().chain(workers).chain(unread).collect();
+        let option = |(agent, said): &(Option<SubagentId>, [Option<String>; 2])| {
+            let stands = Some(agents::stands(chat, *agent)).filter(|it| !it.is_empty());
+            let label: Vec<String> = said.iter().cloned().chain([stands]).flatten().collect();
             let to = Command::Open(self.side(view.session, *agent));
-            (label, self.offer(to))
+            (label.join(" \u{b7} "), self.offer(to))
         };
         Control {
             label: "Agent".to_owned(),
             kind: Kind::Choice {
                 keys: Vec::new(),
-                chosen: agents.iter().position(|agent| *agent == view.agent),
+                chosen: agents.iter().position(|(agent, _)| *agent == view.agent),
                 options: agents.iter().map(option).collect(),
             },
         }
     }
 
-    /// A sub-agent by its name, and by the context it works over when it has none.
-    fn agent_name(&self, thread: &Thread, agent: SubagentId) -> String {
-        let worker = thread.worker(agent).map(|worker| worker.subagent());
-        let name = worker.and_then(|worker| worker.name.clone());
-        let target = || worker.map(|worker| self.subject(worker.target).to_string());
-        name.or_else(target).unwrap_or_else(|| agent.to_string())
+    /// What a sub-agent of the session that shows is called, to stand after "sub-agent".
+    pub fn agent_named(&self, agent: SubagentId) -> Option<String> {
+        agents::name(self.shown_chat()?.thread().shown()?, agent)
     }
 
-    /// What a sub-agent of the session that shows is called.
-    pub fn agent_named(&self, agent: SubagentId) -> Option<String> {
-        let thread = self.shown_chat()?.thread().shown()?;
-        Some(shown_name(&self.agent_name(thread, agent)))
+    /// Why the agent whose side of a session shows takes no message, where that is so.
+    pub fn takes_none(&self) -> Option<Refusal> {
+        let View::Session(view) = self.view() else {
+            return None;
+        };
+        self.check_agent(view.session, view.agent).err()
     }
 
     /// Whose a call of the session that shows is, in words.
     pub fn whose(&self, ask: &Pending) -> Option<String> {
         let chat = self.shown_chat()?;
         let thread = chat.thread().shown()?;
-        Some(chat.whose(ask, |agent| self.agent_name(thread, agent)))
+        Some(chat.whose(ask, |agent| agents::name(thread, agent).unwrap_or_default()))
     }
 
     fn decision_control(&self, chat: &Chat, ask: &Pending, control: &InView) -> Option<Control> {
@@ -398,11 +400,6 @@ impl State {
             View::Session(view) => Some(self.offer(Command::Stop(view.session))),
             _ => None,
         }
-    }
-
-    fn item_link(&self, label: String, item: ItemId) -> Control {
-        let context = self.selected();
-        self.link(label, Location::Item { context, item })
     }
 
     fn side(&self, session: SessionId, agent: Option<SubagentId>) -> Location {

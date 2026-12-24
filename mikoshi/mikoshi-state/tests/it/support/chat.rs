@@ -197,6 +197,19 @@ impl Chats {
             .collect()
     }
 
+    /// Has a sub-agent stand like this from now on, as the service tells it of a session and of the sub-agent alike.
+    pub fn stands(&mut self, agent: SubagentId, status: &str) {
+        let id = agent.to_string();
+        let mut sessions = self.sessions.lock().unwrap();
+        let children = sessions.all.iter_mut().flat_map(|it| &mut it.held.children);
+        let own = self.workers.iter_mut().map(|(_, child, _)| child);
+        for child in children.chain(own).filter(|it| it.contains(&id)) {
+            let (before, rest) = child.split_once(r#""status":""#).unwrap();
+            let (_, after) = rest.split_once('"').unwrap();
+            *child = format!(r#"{before}"status":"{status}"{after}"#);
+        }
+    }
+
     pub fn subagent(&self, _: SessionId, id: SubagentId) -> Result<SubagentTranscript, Error> {
         let found = self.workers.iter().find(|(known, ..)| *known == id);
         let (_, child, turns) = found.ok_or_else(gone)?;

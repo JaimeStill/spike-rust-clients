@@ -13,6 +13,7 @@ use native_core::page::{Page, PageRequest};
 
 use super::State;
 use super::fresh::Topic;
+use crate::agents;
 use crate::chat::{Chat, Standing};
 use crate::command::{Address, NoticeKey, Refusal};
 use crate::kit::load::Load;
@@ -107,6 +108,9 @@ impl State {
             }
             self.notices.clear(&NoticeKey::Broke(session));
             self.notices.clear(&NoticeKey::Unsent(session, agent));
+            if agent.is_none() {
+                self.notices.clear(&NoticeKey::PassedOn(session));
+            }
             if self.drafts.has_homeless(session) {
                 // It shows whichever side the place names.
                 self.notices.clear(&NoticeKey::Unsent(session, None));
@@ -228,6 +232,7 @@ impl State {
             looks_again
         });
         self.note_waiting(session);
+        self.tell_agents(session);
         self.drop_chats();
         if looks_again {
             self.touch(&[Topic::Chat(session)]);
@@ -254,6 +259,40 @@ impl State {
             side.settle(read);
         }
         self.settle_doubts(session);
+        self.tell_agents(session);
+    }
+
+    /// Tells how the sub-agents of the session that shows stand, each once as that changes. How they stood as it was first
+    /// read is no news, and of a session that doesn't show only what waits for the person is told.
+    pub(super) fn tell_agents(&mut self, session: SessionId) {
+        let is_shown = self.shows(session);
+        let Some(chat) = self.chat_mut(session) else {
+            return;
+        };
+        let Some(stand) = chat.stand() else {
+            return;
+        };
+        let Some(stood) = chat.stood.replace(stand.clone()) else {
+            return;
+        };
+        for (name, stands) in stand.iter().filter(|it| is_shown && !stood.contains(it)) {
+            self.tell(format!("Sub-agent {name}: {stands}."));
+        }
+    }
+
+    /// Says that a message to a sub-agent went to the main agent, since the sub-agent had ended before it was taken, and
+    /// leads there.
+    pub(super) fn note_passed_on(&mut self, session: SessionId, agent: SubagentId) {
+        let thread = self.chat(session).and_then(|chat| chat.thread.shown());
+        let name = thread.and_then(|thread| agents::name(thread, agent));
+        let who = name.map_or("A sub-agent".to_owned(), |it| format!("Sub-agent {it}"));
+        let what = format!("{who} had ended, so the main agent took the message to it");
+        let is_there = matches!(
+            &self.view,
+            View::Session(view) if (view.session, view.agent) == (session, None)
+        );
+        let key = NoticeKey::PassedOn(session);
+        self.note_wrong((session, None), key, &what, !is_there);
     }
 
     /// Sets the notice of a session that waits for decisions, or takes it away once it doesn't. One that a

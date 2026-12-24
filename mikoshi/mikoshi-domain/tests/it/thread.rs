@@ -234,7 +234,7 @@ fn surveyed(status: &str) -> (Thread, Transcript) {
         Update::Started {
             agent: agent(),
             call: parse("\"call-1\""),
-            target: TOUR.parse().unwrap(),
+            target: parse(&format!("\"{TOUR}\"")),
             name: Some("Survey".to_owned()),
         },
         Update::Returned {
@@ -251,7 +251,7 @@ fn surveyed(status: &str) -> (Thread, Transcript) {
         Update::Finished {
             agent: agent(),
             status: parse(&format!("\"{status}\"")),
-            item: Some(PDF.parse().unwrap()),
+            item: Some(parse(&format!("\"{PDF}\""))),
         },
         text(None, "Done."),
         committed(None),
@@ -356,6 +356,38 @@ fn a_paused_sub_agent_whose_calls_are_decided_is_queued() {
     assert!(read("paused", decided).is_queued(agent()));
     assert!(!read("paused", "").is_queued(agent()));
     assert!(!read("running", decided).is_queued(agent()));
+}
+
+/// The answer that goes on from the decisions starts without a word of the sub-agent, which gets a slot when there is one.
+#[test]
+fn a_sub_agent_is_queued_from_when_its_calls_are_decided_until_it_goes_on() {
+    let held = Held {
+        pending: vec![pending(&numbered(31), "call-1/c1", "list", "{}")],
+        children: vec![child(AGENT, "call-1", TOUR, "paused")],
+        ..Held::default()
+    };
+    let read = || Thread::new(parse(&transcript(SESSION, &held)));
+    let mut thread = read();
+    thread.goes_on();
+    assert!(thread.is_queued(agent()));
+    let started = Update::Started {
+        agent: agent(),
+        call: parse("\"call-1\""),
+        target: parse(&format!("\"{TOUR}\"")),
+        name: Some("Survey".to_owned()),
+    };
+    let paused = Update::Paused {
+        agent: agent(),
+        calls: Vec::new(),
+    };
+    thread.take(started);
+    assert!(!thread.is_queued(agent()), "it runs");
+    thread.take(paused.clone());
+    assert!(!thread.is_queued(agent()), "it asks again");
+    let mut thread = read();
+    thread.goes_on();
+    thread.take(paused);
+    assert!(!thread.is_queued(agent()), "it asks at once");
 }
 
 #[test]

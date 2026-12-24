@@ -9,7 +9,7 @@ use mikoshi_domain::chat::thread::{Lane, Thread, Waiting};
 use mikoshi_domain::chat::turn::{Author, Call, Part};
 use mikoshi_domain::content::Text;
 use mikoshi_domain::entry::Unreadable;
-use mikoshi_domain::id::{ItemId, MessageId, SubagentId};
+use mikoshi_domain::id::{ContextId, ItemId, MessageId, SubagentId};
 use mikoshi_state::chat::{Chat, Standing};
 use mikoshi_state::command::Address;
 use mikoshi_state::location::Location;
@@ -38,6 +38,8 @@ pub(crate) struct Shown {
     tail: Vec<(u64, Stands, usize)>,
     /// Whether a person's message was on its way.
     is_sending: bool,
+    /// What nothing is cited by.
+    none: Citations,
 }
 
 /// What names a message, wherever it comes to stand: its turn, what it is there, and which of those alike it is.
@@ -125,6 +127,7 @@ pub(crate) fn follow<I: Clone + PartialEq + Hash>(
         names: HashMap::new(),
         tail: Vec::new(),
         is_sending: false,
+        none: Citations::default(),
     });
     let turns = lane.map_or(&[][..], Lane::turns);
     // The turns that were there before, where nothing but growth happened.
@@ -158,14 +161,14 @@ pub(crate) fn follow<I: Clone + PartialEq + Hash>(
     if let Some(lane) = lane
         && (shown.edition, shown.turns) != (edition, turns.len())
     {
-        shown.keep(chat, lane, known, transcript);
+        shown.keep(state, (chat, view.agent), (lane, known), transcript);
         (shown.edition, shown.turns, shown.kept) = (edition, turns.len(), kept);
     }
     let is_answering = state.standing(view.session) == Standing::Answering;
     shown.end(
+        state,
         (&later, &names[kept - start..]),
-        lane,
-        is_answering,
+        (lane, is_answering),
         transcript,
     );
     let is_sending = matches!(later.last(), Some(Later::Sent(_)));
@@ -291,15 +294,13 @@ fn named(output: &str) -> Vec<(ItemId, String)> {
     all.map(|it| (it.id, it.name)).collect()
 }
 
-/// Where each handle leads that the turns cite: to the first item it stands for, by its name where the turns gave it.
-fn cited(chat: &Chat, lane: &Lane, names: &HashMap<ItemId, String>) -> Citations {
+/// Where each handle leads that the turns cite: to the first item it stands for, by its name where the turns gave it, under
+/// the context that the agent works over.
+fn cited(context: ContextId, lane: &Lane, names: &HashMap<ItemId, String>) -> Citations {
     let all = lane.citations().into_iter();
     let known = all.filter_map(|it| {
         let item = it.occurrences.first()?.item;
-        let place = Location::Item {
-            context: chat.context(),
-            item,
-        };
+        let place = Location::Item { context, item };
         let cited = Cited {
             target: place.to_string().into(),
             about: Some(names.get(&item).map_or(CITED, String::as_str).into()),
@@ -336,12 +337,20 @@ fn is_its_own(part: &Part) -> bool {
 }
 
 impl Shown {
+    /// Where the handles lead in a part. Those of a sub-agent's answer are of its own side, and would lead astray by these.
+    fn cited_by(&self, part: Option<&Part>) -> &Citations {
+        match part {
+            Some(Part::Reported(_)) => &self.none,
+            _ => &self.citations,
+        }
+    }
+
     /// Takes in the turns the service keeps, those `known` before for what they cite alone.
     fn keep<I: Clone + PartialEq + Hash>(
         &mut self,
-        chat: &Chat,
-        lane: &Lane,
-        known: usize,
+        state: &State,
+        (chat, agent): (&Chat, Option<SubagentId>),
+        (lane, known): (&Lane, usize),
         transcript: &mut Transcript<I>,
     ) {
         if known == 0 {
@@ -354,7 +363,7 @@ impl Shown {
                 }
             }
         }
-        let citations = cited(chat, lane, &self.names);
+        let citations = cited(chat.works_over(agent), lane, &self.names);
         let is_cited_anew = std::mem::replace(&mut self.citations, citations) != self.citations;
         let mut calls: Vec<&Call> = Vec::new();
         let mut at = 0;
@@ -378,13 +387,16 @@ impl Shown {
                 let is_said = matches!(part, Ok(Part::Said { .. }));
                 if index >= known || is_cited_anew && is_said {
                     let entry = match part {
-                        Ok(part) => Entry::of(part, Stands::Whole, |id| {
-                            let own = calls.iter().rev().find(|call| call.id == *id);
-                            own.map(|call| call.name.as_str())
-                        }),
+                        Ok(part) => {
+                            let name_of = |id: &_| {
+                                let own = calls.iter().rev().find(|call| call.id == *id);
+                                own.map(|call| call.name.as_str())
+                            };
+                            Entry::of(part, Stands::Whole, name_of, |it| state.agent_named(it))
+                        }
                         Err(unreadable) => Entry::unreadable(unreadable.to_string()),
                     };
-                    put(transcript, at, &entry, &self.citations);
+                    put(transcript, at, &entry, self.cited_by(part.as_ref().ok()));
                 }
                 at += 1;
             }
@@ -396,9 +408,9 @@ impl Shown {
     /// Takes in what comes after the turns, by its keys.
     fn end<I: Clone + PartialEq + Hash>(
         &mut self,
+        state: &State,
         (later, keys): (&[Later<'_>], &[u64]),
-        lane: Option<&Lane>,
-        is_answering: bool,
+        (lane, is_answering): (Option<&Lane>, bool),
         transcript: &mut Transcript<I>,
     ) {
         let arriving = lane.map_or(&[][..], Lane::arriving);
@@ -430,11 +442,16 @@ impl Shown {
                 continue;
             }
             let entry = match it {
-                Later::Part(_, part) => Entry::of(part, how, name_of),
+                Later::Part(_, part) => Entry::of(part, how, name_of, |it| state.agent_named(it)),
                 Later::Waits(it) => Entry::person(&it.message.text, how),
                 Later::Sent(message) => Entry::person(message.text(), how),
             };
-            put(transcript, self.kept + index, &entry, &self.citations);
+            let part = match it {
+                Later::Part(_, part) => Some(*part),
+                Later::Waits(_) | Later::Sent(_) => None,
+            };
+            let citations = self.cited_by(part);
+            put(transcript, self.kept + index, &entry, citations);
             match self.tail.get_mut(index) {
                 Some(was) => *was = now,
                 None => self.tail.push(now),
