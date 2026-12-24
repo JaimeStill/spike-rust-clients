@@ -39,7 +39,8 @@ screens.
   for every button about double clicks, which Jaime had refused on 2026-12-20; a reviewer had proposed it, and the
   builder stopped it.
 - **A brief for a screen names what its builder tries by use** before handing back: the largest text at 390, a 390 by 500
-  window, long names, many of whatever can grow, and the keyboard alone. Checkpoint 1's faults were found there, by someone else and later.
+  window, long names, many of whatever can grow, and the keyboard alone. Checkpoint 1's faults were found there, by
+  someone else and later.
 - **A control that the web client has and we lack is a question for the lead,** not a reason for another control. Radio
   buttons stood for a select in three places, and cost faults in low windows until Jaime asked why (2026-12-24).
 - **A tester uses each part as soon as it runs on the service,** not all parts at a checkpoint's end. Three rows of
@@ -80,6 +81,11 @@ screens.
   Answered in [questions](questions.md), not only for the open question.
 - **After each slice, look back** in the journal: rows passed, time, tokens, rework, and the one change worth making. A
   rule that didn't help is taken out.
+- **Agents follow the pillars** (Jaime, 2026-12-24): a profile is a domain of expertise, such as interaction, design, the
+  client's screens, the state and network, or use of the app. It is not one crate, nor a single narrow domain. What a
+  domain knows is written in its crates' documents, and a profile is short and points there, since agents start fresh.
+  The lead weighs the profiles again when a crate graduates and at each checkpoint's end, by the faults that came back
+  and the rounds they cost, and changes them as the pillars shift.
 
 ## A new machine
 
