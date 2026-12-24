@@ -22,6 +22,7 @@ fn fallbacks(id: &Id) -> Vec<Id> {
         Id::View(
             InView::Send
             | InView::Stop
+            | InView::Unsent(..)
             | InView::Verdict(_)
             | InView::Always(_)
             | InView::Note(_)

@@ -8,8 +8,8 @@
 //! asks for (`page`) and what it needs to keep the focus (`focus`), the state's outbox (`outbox`), the look
 //! (`look`), and the drawing of each part: the header, the side pane, the main view, the open
 //! dialog, and the help in it, what else lies over them (`over`),
-//! each control (`controls`), what scrolls as one (`body`), and what is kept of each place a person has been at
-//! (`places`). This module holds the screen's ids and commands,
+//! each control (`controls`), the messages over the one to send (`unsent`), what scrolls as one (`body`), and what is
+//! kept of each place a person has been at (`places`). This module holds the screen's ids and commands,
 //! and its frame: what the toolkit calls, in order.
 
 mod body;
@@ -33,6 +33,7 @@ mod removal;
 mod search;
 mod session;
 mod sessions;
+mod unsent;
 mod uploads;
 mod view;
 
@@ -54,6 +55,7 @@ use mikoshi_domain::content::Preview;
 use mikoshi_domain::id::ContextId;
 use mikoshi_state::command::{Command as Asked, Refusal};
 use mikoshi_state::dialog::Dialog;
+use mikoshi_state::drafts::UnsentId;
 use mikoshi_state::focus::{InDialog, InHeader, InPane, InView, Offer};
 use mikoshi_state::handed::{Came, ListedId};
 use mikoshi_state::location::Location;
@@ -162,6 +164,10 @@ pub enum Region {
     Saved,
     /// Why the last message wasn't sent, or the last answer ended before its time.
     Failure,
+    /// The messages that stand over the one to send.
+    Beside,
+    /// One of those that weren't sent: its text, and why.
+    Unsent(UnsentId),
     /// The list of notices, when it is open.
     Notices,
     /// That the service can't be reached now, atop the main view.
@@ -250,7 +256,7 @@ pub struct Screen<F> {
     /// What scrolls of each dialog that was open, by which dialog it is: one stays where it was left, and none has
     /// another's place.
     bodies: HashMap<Discriminant<Dialog>, Body>,
-    /// What the system's dialog for files is to be asked, in order: to open, or to close.
+    /// What the system is to be asked, in order: of its dialog for files, and of the clipboard.
     asks: Vec<Ask>,
     /// Whether files are over the window, which a drop may bring.
     is_over: bool,

@@ -159,6 +159,8 @@ fn options() -> Result<Options, String> {
         "stuck-files" => options.open = Open::Upload(Adding::Stuck),
         "most-files" => options.open = Open::Upload(Adding::Most),
         "cut-off" => options.open = Open::CutOff,
+        "unsent" => options.open = Open::Unsent,
+        "gone" => options.open = Open::Gone,
         "kept" => options.open = Open::Kept,
         "long" => options.talk = Talk::Long,
         "working" => options.talk = Talk::Working,

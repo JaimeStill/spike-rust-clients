@@ -116,6 +116,8 @@ pub struct Service {
     has_failed: Cell<bool>,
     /// Whether the context that shows was deleted since.
     is_gone: Cell<bool>,
+    /// Whether the session has been deleted.
+    is_session_gone: Cell<bool>,
     /// The contexts that were made since.
     made: RefCell<Vec<Context>>,
 }
@@ -131,8 +133,14 @@ impl Service {
             talk,
             has_failed: Cell::new(false),
             is_gone: Cell::new(false),
+            is_session_gone: Cell::new(false),
             made: RefCell::default(),
         }
+    }
+
+    /// Deletes the session that shows, as the service does with one that lies idle.
+    pub fn lose_session(&self) {
+        self.is_session_gone.set(true);
     }
 
     /// Deletes the context that shows, as another client would.
@@ -168,6 +176,10 @@ impl Service {
             Request::Covered(..) => Some(Answer::Covered(Ok(items(self.talk)?))),
             Request::Item(_) => Some(Answer::Item(Box::new(Ok(self.held?.detail()?)))),
             Request::Search(search) => self.went?.answer(search),
+            Request::Session(..) if self.is_session_gone.get() => {
+                let gone = session::refused(404, "there is no such session");
+                Some(Answer::Session(Box::new(Err(gone))))
+            }
             Request::Session(..) => Some(Answer::Session(Box::new(session::read(self.talk)?))),
             Request::Change(Change::CreateContext(_), _) if self.is_gone.get() => {
                 Some(Answer::Change(Err(Trouble::Failed(gone()))))

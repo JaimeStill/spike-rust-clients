@@ -45,6 +45,8 @@ const READING_SESSIONS: &str = "Reading the sessions\u{2026}";
 const NOWHERE: &str = "Nothing in the app lives at this address.";
 /// What is said of a message that can't be sent any more, since its context is gone, after why.
 const KEPT: &str = "What you wrote stays, to copy.";
+/// What a tool is told the messages over the one to send are.
+const UNSENT: &str = "Not sent";
 /// What a tool is told the items are called, as the web client has it, and what is said while they are read, where there
 /// are none, and where they can't be read.
 const ITEMS: &str = "Documents";
@@ -299,6 +301,8 @@ impl<F: Feed> Screen<F> {
                 .notices()
                 .get(key)
                 .map(|it| it.text.clone()),
+            // Each says which message it is about.
+            Focus::View(InView::Unsent(id, _)) => Some(self.unsent_text(*id)?),
             // Its key isn't drawn beside it: the hint has it.
             Focus::Header(way @ (InHeader::Back | InHeader::Forward)) => {
                 let binding = BINDINGS.iter().find(|it| it.control == *way);
@@ -417,6 +421,8 @@ impl<F: Feed> Screen<F> {
             Region::Picture => (self.item_name(), Role::Image),
             // It says what is told over the text already, so this is no status.
             Region::Below => (self.below_told().unwrap_or_default(), Role::Text),
+            Region::Beside => (UNSENT.to_owned(), Role::Group),
+            Region::Unsent(id) => (self.unsent_said(id), Role::Text),
             Region::Failure => (self.failure().unwrap_or_default(), Role::Alert),
             Region::Standing => {
                 // It is told when it changes, as the web client's status line is.

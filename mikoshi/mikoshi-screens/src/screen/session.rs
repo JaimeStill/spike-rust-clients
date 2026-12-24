@@ -5,7 +5,7 @@
 //! all of it scrolls as one, as the web client's page does.
 
 use super::controls::count;
-use super::names::is_below;
+use super::names::{is_below, is_beside};
 use super::page::Leave;
 use super::page::is_row;
 use super::view::Banner;
@@ -79,6 +79,8 @@ pub(super) struct Placed {
     pub picture: Option<(Rect, Picture)>,
     /// The edges of boxes around what is said.
     pub boxes: Vec<Rect>,
+    /// The regions whose words are among what is said.
+    pub regions: Vec<(Id, Rect)>,
     /// That a message is on its way, where no conversation shows it.
     pub sending: Option<Rect>,
     /// What scrolls by itself, and the place of it: the sessions.
@@ -100,7 +102,7 @@ impl Placed {
             .map(|(_, place)| *place)
     }
 
-    /// Takes in what `other` has of controls, words and its line, moved down by `down`.
+    /// Takes in what `other` has of controls, words, their boxes and regions, and its line, moved down by `down`.
     pub(super) fn append(&mut self, other: Self, down: f32) {
         let moved = |(id, place): (Id, Rect)| (id, place.moved(0.0, down));
         self.controls.extend(other.controls.into_iter().map(moved));
@@ -110,6 +112,9 @@ impl Placed {
         let said = other.said.into_iter();
         self.said
             .extend(said.map(|(at, words)| (at.moved(0.0, down), words)));
+        let boxes = other.boxes.into_iter();
+        self.boxes.extend(boxes.map(|place| place.moved(0.0, down)));
+        self.regions.extend(other.regions.into_iter().map(moved));
         self.line = other.line.map(|line| line + down).or(self.line);
     }
 
@@ -155,9 +160,11 @@ impl<F: Feed> Screen<F> {
             [
                 (Region::Empty, is_empty),
                 (self.standing_region(), !self.standing().is_empty()),
-                (Region::Failure, self.failure().is_some()),
             ],
         );
+        let (beside, composer) = self.before(composer, |id| !is_beside(id));
+        self.declare_beside(page, beside, leave);
+        self.declare_said(page, [(Region::Failure, self.failure().is_some())]);
         self.declare_controls(page, composer, leave);
     }
 
@@ -314,11 +321,15 @@ impl<F: Feed> Screen<F> {
         placed.controls.extend(plain.into_iter().zip(places));
         top = end.max(top + if wide > 0.0 { glyph.1 } else { 0.0 }) + gap;
         // What stands beneath the conversation, by how high it is.
+        let beside = self.arrange_beside(ui, theme, width);
         let failure = failed(ui, theme, Region::Failure, width);
         let (composer, composer_height) = self.composer(ui, theme, (width, inside.height()));
         let status = theme.small(theme.muted).line;
         let close = theme.space.xs3;
         let mut below = close + status + close + composer_height;
+        if beside.bottom > 0.0 {
+            below += beside.bottom + gap;
+        }
         if let Some(words) = &failure {
             below += words.height + gap;
         }
@@ -333,6 +344,11 @@ impl<F: Feed> Screen<F> {
         top = talk.bottom + close;
         placed.talk = Some((talk, Rect::new(0.0, top, width, top + status)));
         top += status + close;
+        if beside.bottom > 0.0 {
+            let height = beside.bottom;
+            placed.append(beside, top);
+            top += height + gap;
+        }
         if let Some(words) = failure {
             let height = words.height;
             placed.said.push((Point::new(0.0, top), words));
@@ -356,7 +372,7 @@ impl<F: Feed> Screen<F> {
     ) -> (Vec<(Id, Rect)>, f32) {
         let message = Id::View(InView::Message);
         let (fields, buttons): (Vec<Id>, Vec<Id>) = self
-            .ids(is_below)
+            .ids(|id| is_below(id) && !is_beside(id))
             .into_iter()
             .partition(|id| *id == message);
         // Room for the ring around what has the keyboard, as the web's has.
@@ -418,6 +434,9 @@ impl<F: Feed> Screen<F> {
             let place = at(place);
             ui.place(&Id::Region(Region::Picture), place);
             ui.backend.picture(place, picture);
+        }
+        for (id, place) in &placed.regions {
+            ui.place(id, at(place));
         }
         for place in &placed.boxes {
             let (round, thin) = (theme.radius.s, theme.width.thin);

@@ -163,6 +163,8 @@ each_state! {
     files_that_came_to_nothing: screen(PHONE, Open::Upload(Adding::Stuck)), |it| it.alike > 2, |it| it.controls > 8;
     files_on_their_way_on_a_phone: screen(PHONE, Open::Upload(Adding::Going)), |it| it.alike > 2, |it| it.controls > 8;
     a_message_whose_context_is_gone: screen(PHONE, Open::CutOff), |it| it.alike > 5, |it| it.controls > 5;
+    messages_that_were_not_sent: screen(PHONE, Open::Unsent), |it| it.alike > 5, |it| it.controls > 8;
+    what_was_written_in_a_session_that_is_gone: screen(PHONE, Open::Gone), |it| it.alike > 5, |it| it.controls > 8;
     a_new_context_whose_place_is_gone: screen(PHONE, Open::Kept), |it| it.alike > 2, |it| it.controls > 5;
     a_phone: screen(PHONE, Open::Nothing), |it| it.alike > 5, |it| it.controls > 5;
     the_drawer: screen(PHONE, Open::Drawer), |it| it.alike > 10, |it| it.controls > 10;

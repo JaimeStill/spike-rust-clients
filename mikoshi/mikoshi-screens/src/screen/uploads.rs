@@ -34,13 +34,15 @@ const NAME: f32 = 14.0;
 /// Whether an upload is of a kind.
 type Is = fn(&Upload) -> bool;
 
-/// What the system's dialog for files is asked.
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// What the system is asked: its dialog for files, and its clipboard.
+#[derive(Clone, PartialEq, Eq)]
 pub(super) enum Ask {
     /// To open, where none is open.
     Open,
     /// To close, where one is open.
     Close,
+    /// To take this text.
+    Copy(String),
 }
 
 /// What came from outside as the state takes it.
@@ -65,13 +67,14 @@ pub(super) fn take(files: &Files, _on: Option<&[Id]>) -> Option<Command> {
 }
 
 impl<F: Feed> Screen<F> {
-    /// Passes on, in order, what the state asked of the system's dialog for files. The backend alone knows whether one is
-    /// open, which the person may have closed, and answers each ask once.
+    /// Passes on, in order, what the state asked of the clipboard and of the system's dialog for files. The backend alone
+    /// knows whether that is open, which the person may have closed, and answers each ask once.
     pub(super) fn ask_system(&mut self, backend: &mut dyn Backend) {
         let asks = std::mem::take(&mut self.asks);
         for (at, ask) in asks.iter().enumerate() {
             let was_closed = asks[..at].contains(&Ask::Close);
             match ask {
+                Ask::Copy(text) => backend.copy(text.clone()),
                 Ask::Close => backend.pick(None),
                 Ask::Open if backend.is_picking() && !was_closed => self.tell_once(IS_OPEN),
                 Ask::Open => backend.pick(Some(PICK)),

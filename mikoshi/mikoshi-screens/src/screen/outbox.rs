@@ -139,6 +139,7 @@ impl<F: Feed> Screen<F> {
                     // It came to the dialog that has gone.
                     self.came = None;
                 }
+                Happened::CopyWanted(text) => self.asks.push(Ask::Copy(text)),
                 Happened::FilesCame(came) => self.came = Some(came),
                 // Not yet wired: a place to save to.
                 Happened::PickWanted(Pick::Place(_)) => {}

@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::support::{Bare, open, opening, silent, themes};
+use mikoshi_domain::chat::NewMessage;
 use mikoshi_domain::chat::answer::{Ending, Reason, Update};
 use mikoshi_domain::chat::turn::Turn;
 use mikoshi_domain::error::Error;
@@ -13,12 +14,13 @@ use mikoshi_fixture::answers::{SHARE, occurrence, problem};
 use mikoshi_fixture::chat::{self as fixture, Held, SESSION, answered, asked, called, returned};
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
-use mikoshi_state::command::{Command, Field};
-use mikoshi_state::focus::{Focus, InView};
+use mikoshi_state::command::{Address, Command, Field};
+use mikoshi_state::focus::{Act, Focus, InView};
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Answer, Heard, Listen, Request, Source};
+use mikoshi_state::request::{Answer, Heard, Listen, Request, Source, Trouble};
 use mikoshi_state::state::Start;
 use native_core::error::Error as ServiceError;
+use native_core::problem::Problem;
 use native_own::Window;
 use native_toolkit::App;
 use native_toolkit::contract::Driver;
@@ -959,4 +961,106 @@ fn an_answer_goes_on_while_another_view_shows() {
     hear(&mut window, &post, [says(" so.")]);
     assert_eq!(titles(&window), ["User", "Assistant Streaming"]);
     assert_eq!(said(&window)[1].2, "Because it is so.");
+}
+
+/// The place of each of these words, where they are painted.
+fn painted_at(window: &Shown, words: &str) -> Option<native_toolkit::Rect> {
+    use native_toolkit::contract::Mark;
+    let mut marks = window.app().marks().iter();
+    marks.find_map(|mark| match mark {
+        Mark::Text(text) if text.text == words => Some(text.rect),
+        _ => None,
+    })
+}
+
+fn press(window: &mut Shown, of: usize, act: Act) {
+    let id = window.app().app.state().unsent().nth(of).unwrap().id();
+    go_to(window, &Id::View(InView::Unsent(id, act)));
+    window.press(Key::Enter, Modifiers::NONE);
+    frame(window);
+}
+
+/// What was refused while a person writes on stands over the field with why, and what they are typing isn't touched. By
+/// its buttons it goes into the field, or away, and the focus stays where they can go on.
+#[test]
+fn what_was_not_sent_stands_over_the_message_that_is_being_written() {
+    for width in [1280.0, 390.0] {
+        keeps(&Held::default());
+        let mut window = at(width);
+        let text = "Who signed?\nAnd\nwho\npaid?\nAnd when?";
+        for words in [text, "Why?"] {
+            let post = send(&mut window, words);
+            let screen = &mut window.app_mut().app;
+            screen.ask(Command::Write(Field::Message, "half a".to_owned()));
+            let refused: Problem = serde_json::from_str(&problem(422, "too long", "").1).unwrap();
+            let error = Error::Service(ServiceError::Refused(refused));
+            hear(&mut window, &post, [Heard::Refused(Trouble::Failed(error))]);
+        }
+        let ids: Vec<_> = window
+            .app()
+            .app
+            .state()
+            .unsent()
+            .map(|it| it.id())
+            .collect();
+        let begins = "Who signed?\nAnd\nwho\npaid?\u{2026}";
+        let first = told(&window, Region::Unsent(ids[0])).unwrap();
+        assert_eq!(
+            first,
+            format!("{begins}\ntoo long"),
+            "it is told as it shows"
+        );
+        window.rest();
+        let [first, second] = [begins, "Why?"].map(|it| painted_at(&window, it).unwrap());
+        assert!(first.bottom < second.top, "in the order they were sent");
+        assert_eq!(
+            told(&window, Region::Failure),
+            None,
+            "the draft is none of them"
+        );
+        let edit = Id::View(InView::Unsent(ids[0], Act::Edit));
+        let edit = window.app().page().find(&edit).unwrap();
+        assert_eq!(edit.about.as_deref(), Some(begins), "it says of which");
+
+        press(&mut window, 1, Act::Discard);
+        assert_eq!(window.app().focus(), Some(&Id::View(InView::Message)));
+        press(&mut window, 0, Act::Edit);
+        let state = window.app().app.state();
+        assert_eq!(state.draft(), format!("{text}\n\nhalf a"));
+        assert_eq!(window.app().focus(), Some(&Id::View(InView::Message)));
+        assert_eq!(told(&window, Region::Beside), None);
+        assert_eq!(told(&window, Region::Failure).as_deref(), Some("too long"));
+    }
+}
+
+/// The service deleted the session that a person writes in. What they wrote shows there, whole, and starts a new one.
+#[test]
+fn what_was_written_in_a_session_that_is_gone_shows_there_and_is_sent_as_a_new_one() {
+    for width in [1280.0, 390.0] {
+        keeps(&Held::default());
+        let mut window = at(width);
+        let message = Id::View(InView::Message);
+        go_to(&mut window, &message);
+        window.text("One\nTwo\nThree\nFour\nFive");
+        frame(&mut window);
+        let feed = window.app_mut().app.feed_mut();
+        feed.answer = gone;
+        feed.state.run(Command::Reload).unwrap();
+        frame(&mut window);
+        window.rest();
+        let draft = "One\nTwo\nThree\nFour\nFive";
+        assert!(painted_at(&window, draft).is_some());
+        let why = "The session is gone, so this wasn't sent.";
+        assert!(painted_at(&window, why).is_some());
+        let field = window.app().page().find(&message);
+        assert_eq!(field, None, "there is nobody to write to");
+        assert_eq!(window.app().focus(), Some(&Id::View(InView::Top)));
+        press(&mut window, 0, Act::Copy);
+        assert_eq!(window.copied().as_deref(), Some(draft));
+        press(&mut window, 0, Act::Anew);
+        let state = window.app().app.state();
+        let to = Address::New(SHARE.parse().unwrap());
+        assert_eq!(state.sent_to(to).map(NewMessage::text), Some(draft));
+        assert!(matches!(state.location(), Location::Sessions(_)));
+    }
 }
