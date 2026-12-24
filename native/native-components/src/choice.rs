@@ -90,6 +90,7 @@ pub fn choice<I: Clone + PartialEq + Hash>(ui: &mut Ui<'_, I>, theme: &Theme, id
         return;
     };
     ui.place(id, rect);
+    let is_off = control.refused.is_some();
     let name = ui.words(&control.name, theme.notes());
     ui.backend.text(rect.corner(), &name, Some(theme.ink));
     let places = options(ui, theme, &names, rect).0;
@@ -97,25 +98,26 @@ pub fn choice<I: Clone + PartialEq + Hash>(ui: &mut Ui<'_, I>, theme: &Theme, id
         let size = mark(theme);
         let is_chosen = chosen == Some(index);
         let circle = Rect::sized(first_line(theme, place, size), size, size);
-        let is_under = ui.pointer_on(id).is_some_and(|at| place.contains(at));
+        let is_under = !is_off && ui.pointer_on(id).is_some_and(|at| place.contains(at));
         let fill = if is_under {
             theme.bg.hover
         } else {
             theme.bg.base
         };
         ui.backend.fill(circle, size / 2.0, fill);
-        let edge = if is_chosen {
-            theme.primary.solid
+        let of_chosen = if is_off {
+            theme.faint
         } else {
-            theme.outline
+            theme.primary.solid
         };
+        let edge = if is_chosen { of_chosen } else { theme.outline };
         ui.backend
             .edge(circle, size / 2.0, theme.width.thin * 1.5, edge);
         if is_chosen {
             let inside = circle.inset(size / 4.0, size / 4.0);
-            ui.backend.fill(inside, size / 4.0, theme.primary.solid);
+            ui.backend.fill(inside, size / 4.0, of_chosen);
         }
-        name_beside(ui, theme, name, (circle, place), control.refused.is_some());
+        name_beside(ui, theme, name, (circle, place), is_off);
         ui.place_option(id, index, place);
         // While none is chosen the first is the one that has the keyboard, as in a browser's group of radios.
         if (is_chosen || (chosen.is_none() && index == 0)) && ui.is_marked(id) {
@@ -146,10 +148,12 @@ pub fn check<I: Clone + PartialEq + Hash>(
         return;
     };
     let is_checked = matches!(control.kind, Kind::Check { checked: true, .. });
+    let is_off = control.refused.is_some();
     let size = mark(theme);
     let square = Rect::sized(first_line(theme, rect, size), size, size);
     ui.place(id, rect);
     let fill = match ui.pointer_on(id) {
+        _ if is_off => theme.bg.base,
         _ if is_checked => theme.primary.solid,
         Some(_) => theme.bg.hover,
         None => theme.bg.base,
@@ -161,21 +165,27 @@ pub fn check<I: Clone + PartialEq + Hash>(
     if is_checked {
         let tick = ui.words("\u{2713}", theme.notes());
         let at = square.center().moved(-tick.width / 2.0, -tick.height / 2.0);
-        ui.backend.text(at, &tick, Some(theme.primary.on));
+        let ink = if is_off {
+            theme.faint
+        } else {
+            theme.primary.on
+        };
+        ui.backend.text(at, &tick, Some(ink));
     }
-    name_beside(ui, theme, label, (square, rect), control.refused.is_some());
+    name_beside(ui, theme, label, (square, rect), is_off);
     if ui.is_marked(id) {
         ring(ui, theme, rect);
     }
 }
 
-/// Writes a name beside its mark, in what is left of `place`, as many lines as it takes.
+/// Writes a name beside its mark, in what is left of `place`, as many lines as it takes: faint where it `is_off`, as a
+/// button's.
 fn name_beside<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
     name: &str,
     (mark, place): (Rect, Rect),
-    is_refused: bool,
+    is_off: bool,
 ) {
     // The place is as wide as the words were, rounded up, so they break there as they did.
     let (words, _) = words(ui, theme, name, place.width() + 0.5);
@@ -183,7 +193,7 @@ fn name_beside<I: Clone + PartialEq + Hash>(
         mark.right + theme.space.xs2,
         place.top + theme.space.xs2 / 2.0,
     );
-    let ink = if is_refused { theme.muted } else { theme.ink };
+    let ink = if is_off { theme.faint } else { theme.ink };
     ui.backend
         .text(Point::new(at.x, at.y.round()), &words, Some(ink));
 }
