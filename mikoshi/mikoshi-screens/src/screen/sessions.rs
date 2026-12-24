@@ -165,8 +165,7 @@ impl<F: Feed> Screen<F> {
     ) -> f32 {
         let around = theme.focus_reach;
         let top = top + theme.space.xs2;
-        let (wide, high) = self.size(ui, &id, 0.0);
-        let wide = wide.min(width - 2.0 * around);
+        let (wide, high) = self.size(ui, &id, width - 2.0 * around);
         let place = Rect::sized(Point::new(around, top), wide, high);
         placed.controls.push((id, place));
         place.bottom

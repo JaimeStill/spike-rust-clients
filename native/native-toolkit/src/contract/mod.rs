@@ -1,12 +1,14 @@
 //! What every component promises, whatever the backend: the rules, written once, for tests to run.
 //!
 //! Each opens a program again and again, uses it as a person would, and panics at the first rule that is broken. A
-//! backend takes part by being a [`Driver`]. The rules are of three kinds, by what can break them:
+//! backend takes part by being a [`Driver`]. The rules are of four kinds, by what can break them:
 //!
 //! - [`keep_page`]: what the page and the toolkit decide, whatever draws it: Tab's order, what a key or a click sends,
 //!   what is covered. A screen keeps these once for each state of it, on one backend.
 //! - [`keep_drawn`]: what comes of it on a backend: what fits, contrast, what shows the focus, what a tool is told, and
 //!   rest. A screen keeps these on each backend.
+//! - [`keep_low`]: what a person finds in a low window with the largest text. A screen keeps it on each backend, and names
+//!   the faults it is known to have.
 //! - [`keep_pace`]: how long its frames take. That measures the machine, so it's a stress test, in release.
 //!
 //! A backend may also break the first kind, by how it hands on a key, a click, or a lost window. That shows on any
@@ -16,6 +18,7 @@
 mod cover;
 mod covered;
 mod form;
+mod low;
 mod screen;
 mod select;
 mod view;
@@ -500,6 +503,42 @@ where
     rest_is_rest::<D, A>(&open);
     a_key_marks_the_focus::<D, A>(&open);
     told
+}
+
+pub use low::{overlaps, shows_whole};
+
+/// Keeps the rules of a window of 390 by 500 with the largest text, or panics: whatever Tab comes to shows whole, but for
+/// what is higher than its view, and nothing lies over anything else. Returns how many stops it looked at.
+///
+/// `known` names the faults that the page is known to have, each as the panic names it, so that a new one fails, and one
+/// that is mended has to be struck from the list.
+///
+/// # Panics
+///
+/// If there is a fault that isn't known, or a known one is gone.
+pub fn keep_low<D, A>(open: impl Fn(Look) -> A, known: &[&str]) -> usize
+where
+    D: Driver<A>,
+    A: App<Id: Debug>,
+{
+    let (looked, faults) = low::faults::<D, A>(&Open {
+        app: &open,
+        width: WIDTHS[1],
+    });
+    let new = faults.iter().filter(|it| !known.contains(&it.0.as_str()));
+    let new: Vec<String> = new
+        .map(|(fault, how)| format!("{fault}\n    {how}"))
+        .collect();
+    let gone: Vec<_> = known
+        .iter()
+        .filter(|it| !faults.contains_key(**it))
+        .collect();
+    assert!(
+        new.is_empty() && gone.is_empty(),
+        "low: in a window of 390 by 500 with the largest text\n  {}\n  known, and mended: {gone:?}",
+        new.join("\n  ")
+    );
+    looked
 }
 
 /// Keeps the pace of the frames in a window this wide, or panics. It measures time, so it's for stress tests, in

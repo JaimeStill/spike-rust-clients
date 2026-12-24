@@ -136,6 +136,15 @@ impl Placed {
                 return self.place(id).map(|it| it.join(talk));
             }
         }
+        // What scrolls by itself is a stop where no control in it reaches its end.
+        if *id == Id::Region(Region::Beside) {
+            return self.beside.as_ref().map(|it| it.0);
+        }
+        if *id == Id::Region(Region::Listed) {
+            let listed = self.listed.as_ref().map(|it| it.0);
+            let around = self.around.as_ref().map(|it| it.0);
+            return listed.or(around).or(self.items);
+        }
         let within = |(place, listed): &(Rect, Rc<Self>)| listed.place(id).map(|_| *place);
         self.place(id)
             .or_else(|| self.listed.as_ref().and_then(within))

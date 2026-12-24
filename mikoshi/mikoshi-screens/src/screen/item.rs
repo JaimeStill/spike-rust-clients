@@ -452,8 +452,8 @@ impl<F: Feed> Screen<F> {
         own.said.push((place.corner(), words));
         let mut top = reach + high.max(place.height()) + space.xs2;
         let put = |own: &mut Placed, ui: &mut Ui<'_, Id>, id: Id, top: f32| {
-            let (wide, high) = self.size(ui, &id, 0.0);
-            let place = Rect::sized(Point::new(left, top), wide.min(across), high);
+            let (wide, high) = self.size(ui, &id, across);
+            let place = Rect::sized(Point::new(left, top), wide, high);
             own.controls.push((id, place));
             place.bottom + space.s
         };

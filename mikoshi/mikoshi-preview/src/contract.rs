@@ -9,6 +9,7 @@
 use crate::client::{self, Client, Open, Shown};
 use crate::contexts::Stock;
 use crate::item::{Held, Shows};
+use crate::keeping::{Keeping, Made};
 use crate::rules::Ruling;
 use crate::search::{Texts, Went};
 use crate::session::Talk;
@@ -16,7 +17,7 @@ use crate::upload::Adding;
 use mikoshi_state::location::Location;
 use mikoshi_state::settings::{Setting, Settings, TextSize};
 use native_components::tokens::Scheme;
-use native_toolkit::contract::{Driver, Look, Told, Used, WIDTH, keep_drawn, keep_page};
+use native_toolkit::contract::{Driver, Look, Told, Used, WIDTH, keep_drawn, keep_low, keep_page};
 
 /// The backend that the page's rules are kept on.
 type Own = native_own::Window<Client>;
@@ -96,6 +97,12 @@ impl State {
         used
     }
 
+    fn low<D: Driver<Client>>(self, known: &[&str]) {
+        let looked = keep_low::<D, _>(|look| self.client(look), known);
+        println!("{self:?} {looked}");
+        assert!(looked > 0);
+    }
+
     fn drawn<D: Driver<Client>>(self) -> Told {
         let told = keep_drawn::<D, _>(self.width, |look| self.client(look));
         println!("{self:?} {told:?}");
@@ -125,6 +132,13 @@ macro_rules! each_state {
                     assert!(is_enough(used), "{used:?}");
                 })*
             }
+        }
+        mod low {
+            use super::*;
+            on_each_backend!($($name),*);
+            $(fn $name<D: Driver<Client>>() {
+                $state.low::<D>(known(stringify!($name)));
+            })*
         }
         mod drawn {
             use super::*;
@@ -197,6 +211,60 @@ each_state! {
     a_phone: screen(PHONE, Open::Nothing), |it| it.alike > 5, |it| it.controls > 5;
     the_drawer: screen(PHONE, Open::Drawer), |it| it.alike > 10, |it| it.controls > 10;
     a_dialog_on_a_phone: screen(PHONE, Open::Dialog), |it| it.sent > 0, |it| it.controls > 0;
+}
+
+/// Makes a test on each backend of what a low window shows of each state.
+macro_rules! each_low_state {
+    ($($name:ident: $state:expr;)*) => {
+        mod low_alone {
+            use super::*;
+            on_each_backend!($($name),*);
+            $(fn $name<D: Driver<Client>>() {
+                $state.low::<D>(known(stringify!($name)));
+            })*
+        }
+    };
+}
+
+// The other states that the preview opens. Their controls are of the kinds that are used in the states above, and what
+// differs is how much there is of them.
+each_low_state! {
+    a_text_whose_rest_failed: screen(PHONE, Open::Item(Held::Long(Shows::Failed)));
+    a_text_that_is_too_long: screen(PHONE, Open::Item(Held::Long(Shows::TooLong)));
+    the_most_that_a_search_finds: screen(PHONE, Open::Search(Went::Found(Texts::Most)));
+    the_most_files: screen(PHONE, Open::Upload(Adding::Most));
+    the_tool_rules: screen(PHONE, Open::Rules(Ruling::Some));
+    no_tool_rules: screen(PHONE, Open::Rules(Ruling::Nothing));
+    tool_rules_that_are_loading: screen(PHONE, Open::Rules(Ruling::Reading));
+    tool_rules_that_failed: screen(PHONE, Open::Rules(Ruling::Failed));
+    a_tool_rule_that_was_removed: screen(PHONE, Open::Rules(Ruling::Removed));
+    a_tool_rule_that_does_nothing: screen(PHONE, Open::Rules(Ruling::Outdone));
+    a_tool_rule_that_was_refused: screen(PHONE, Open::Rules(Ruling::Refused));
+    answers_to_save: talking(PHONE, Open::Answers(Keeping::Nothing), Talk::Long);
+    an_answer_that_is_being_saved: talking(PHONE, Open::Answers(Keeping::Saving), Talk::Long);
+    an_answer_that_was_saved: talking(PHONE, Open::Answers(Keeping::Saved), Talk::Long);
+    six_answers_that_were_saved: talking(PHONE, Open::Answers(Keeping::Six), Talk::Many(6));
+    an_answer_that_was_refused: talking(PHONE, Open::Answers(Keeping::Refused), Talk::Long);
+    an_answer_that_may_be_saved: talking(PHONE, Open::Answers(Keeping::Doubt), Talk::Long);
+    an_analysis_of_an_answer: screen(PHONE, Open::Item(Held::Analysis(Made::Answer)));
+    an_extraction: screen(PHONE, Open::Item(Held::Analysis(Made::Extraction)));
+    an_analysis_of_a_bound_message: screen(PHONE, Open::Item(Held::Analysis(Made::Bound)));
+    an_analysis_whose_origin_is_gone: screen(PHONE, Open::Item(Held::Analysis(Made::Gone)));
+    an_analysis_whose_origin_isnt_read: screen(PHONE, Open::Item(Held::Analysis(Made::Unreadable)));
+    a_long_conversation: talking(PHONE, Open::Nothing, Talk::Long);
+    an_answer_that_is_written: talking(PHONE, Open::Nothing, Talk::Working);
+    an_answer_that_failed: talking(PHONE, Open::Nothing, Talk::Failing);
+    a_huge_call: talking(PHONE, Open::Nothing, Talk::Huge);
+    decisions_that_may_have_arrived: talking(PHONE, Open::Doubted, Talk::Asking);
+    a_sub_agent_among_eight: talking(PHONE, Open::Agent(Shown::Summer), Talk::EightAgents);
+    a_conversation_that_is_empty: talking(PHONE, Open::Nothing, Talk::Empty);
+    a_conversation_that_is_loading: talking(PHONE, Open::Nothing, Talk::Silent);
+    a_conversation_that_isnt_read: talking(PHONE, Open::Nothing, Talk::Broken);
+}
+
+/// The faults of each state that are known in a low window with the largest text, for issue 185.
+fn known(_state: &str) -> &'static [&'static str] {
+    &[]
 }
 
 on_each_backend!(a_long_tree_is_drawn_and_told);
