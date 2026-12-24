@@ -412,8 +412,20 @@ fn an_answer_shows_as_it_comes_and_each_thing_once() {
     assert_eq!(told(&window, Region::Standing), None);
 }
 
+/// What stands over the message to send of those that wait, as it is told.
+fn waits(window: &Shown) -> Vec<String> {
+    let page = window.app().page();
+    let ids = page.ids().into_iter().filter(|(_, id)| {
+        matches!(
+            id,
+            Id::Region(Region::Queued(_) | Region::UnreadQueued(_) | Region::Queueing)
+        )
+    });
+    ids.map(|(_, id)| page.find(&id).unwrap().name).collect()
+}
+
 #[test]
-fn a_message_that_waits_stands_at_the_end_until_it_is_taken() {
+fn a_message_that_waits_stands_over_the_one_to_send_until_it_is_taken() {
     let held = Held {
         turns: vec![fixture::turn(1, &[asked("One?"), answered("One.")])],
         queued: vec![fixture::queued(&fixture::numbered(61), "Two?")],
@@ -421,10 +433,10 @@ fn a_message_that_waits_stands_at_the_end_until_it_is_taken() {
     };
     keeps(&held);
     let mut window = at(1280.0);
-    assert_eq!(titles(&window), ["User", "Assistant", "User Queued"]);
+    assert_eq!(titles(&window), ["User", "Assistant"]);
+    assert_eq!(waits(&window), ["Two?\nQueued"]);
     let post = send(&mut window, "Three?");
-    let sent = ["User", "Assistant", "User Queued", "User Sending"];
-    assert_eq!(titles(&window), sent);
+    assert_eq!(titles(&window), ["User", "Assistant", "User Sending"]);
     // The next answer takes the one that waited, and the other goes on waiting.
     hear(&mut window, &post, [Heard::Started, takes("Two?")]);
     let said = said(&window);
@@ -437,6 +449,15 @@ fn a_message_that_waits_stands_at_the_end_until_it_is_taken() {
         [("User", "Two?")],
         "it stands once, and waits no more"
     );
+    assert_eq!(waits(&window), [""; 0]);
+    // One that is written meanwhile will wait, so it stands there from the start.
+    go_to(&mut window, &Id::View(InView::Message));
+    window.text("Four?");
+    window.press(Key::Enter, Modifiers::NONE);
+    frame(&mut window);
+    assert_eq!(waits(&window), ["Four?\nSending"]);
+    assert!(is_painted(&window, "Four?") && is_painted(&window, "Sending"));
+    assert_eq!(titles(&window).len(), 3);
 }
 
 /// An answer that is cut before its turn is kept gives its question back to the queue, and its words show on. A person
@@ -477,7 +498,6 @@ fn a_question_stands_over_the_words_that_answered_it_after_a_cut() {
             ("Assistant".to_owned(), "One.".to_owned()),
             ("User Queued".to_owned(), "Two?".to_owned()),
             ("Assistant Incomplete".to_owned(), "It is".to_owned()),
-            ("User Queued".to_owned(), "And later?".to_owned()),
         ];
         let shown = |window: &Shown| {
             let all = said(window).into_iter();
@@ -490,6 +510,7 @@ fn a_question_stands_over_the_words_that_answered_it_after_a_cut() {
             frame(&mut window);
         }
         assert_eq!(shown(&window), due, "read again, stopped: {is_stopped}");
+        assert_eq!(self::waits(&window), ["And later?\nQueued"]);
     }
 }
 
@@ -502,7 +523,12 @@ fn a_message_that_interrupts_is_marked_so_while_it_waits() {
         ..Held::default()
     });
     let window = at(1280.0);
-    assert_eq!(titles(&window), ["User Queued", "User Interrupt"]);
+    assert_eq!(waits(&window), ["Two?\nQueued", "Now!\nInterrupt"]);
+    assert_eq!(
+        told(&window, Region::Beside).as_deref(),
+        Some("Queued messages")
+    );
+    assert!(is_painted(&window, "Interrupt"));
 }
 
 #[test]
@@ -515,9 +541,10 @@ fn a_message_that_waits_and_can_t_be_read_says_so() {
         ..Held::default()
     });
     let window = at(1280.0);
-    assert_eq!(titles(&window), ["Unreadable", "User Queued"]);
-    assert!(!said(&window)[0].2.is_empty(), "and why");
-    assert_eq!(told(&window, Region::Empty), None);
+    let waits = waits(&window);
+    let why = waits[0].strip_prefix("Unreadable\n").unwrap();
+    assert!(is_painted(&window, why), "{why}");
+    assert_eq!(waits[1..], ["Two?\nQueued"]);
 }
 
 /// What the control with the focus is called.

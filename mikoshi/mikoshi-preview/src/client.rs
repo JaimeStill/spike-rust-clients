@@ -16,7 +16,7 @@ use mikoshi_fixture::chat::called;
 use mikoshi_screens::Feed;
 use mikoshi_screens::screen::rows;
 pub use mikoshi_screens::screen::{Command, Id, Region};
-use mikoshi_state::command::{Command as Asked, Field, FilterEdit, Refusal, Task};
+use mikoshi_state::command::{Choice, Command as Asked, Field, FilterEdit, Refusal, Task};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog, InView};
 use mikoshi_state::location::Location;
@@ -74,6 +74,12 @@ pub(crate) enum Open {
     CutOff,
     /// Two messages that weren't sent, over a third that is being written.
     Unsent,
+    /// Something chosen on each call that waits: approved for always, and denied with a note.
+    Chosen,
+    /// Those choices were sent, and no answer came.
+    Doubted,
+    /// The sub-agent's side of the session, whose call waits.
+    Side,
     /// A session that was deleted while a message was written in it, and another one had come back.
     Gone,
     /// The dialog that makes a context a filter fills, whose place another client has deleted as it was sent.
@@ -159,6 +165,7 @@ impl Client {
         };
         let ruling = match options.open {
             Open::Rules(ruling) => Some(ruling),
+            _ if matches!(options.talk, Talk::Asking | Talk::Strange) => Some(Ruling::Nothing),
             _ => None,
         };
         let mut start = Start {
@@ -187,6 +194,7 @@ impl Client {
         let opening: &[Asked] = match options.open {
             Open::Nothing | Open::Item(_) | Open::Search(_) => &[],
             Open::CutOff | Open::Unsent | Open::Gone => &[],
+            Open::Chosen | Open::Doubted | Open::Side => &[],
             Open::Filters(_) => &[Asked::Begin(Task::FilterSearch)],
             Open::Drawer => &[Asked::ToggleContexts],
             Open::Dialog => &[Asked::Begin(Task::CreateContext)],
@@ -247,6 +255,12 @@ impl Client {
                 client.screen.feed_mut().service.lose();
                 client.ask(Asked::Reload);
             }
+            Open::Chosen | Open::Doubted => client.decide(options.open == Open::Doubted),
+            Open::Side => {
+                client.screen.feed_mut().settle();
+                client.click(&Focus::View(InView::Undecided));
+                client.screen.feed_mut().settle();
+            }
             Open::Unsent | Open::Gone => client.leave_unsent(options.open == Open::Gone),
             _ => {}
         }
@@ -267,6 +281,42 @@ impl Client {
             client.work(options.talk == Talk::Failing);
         }
         client
+    }
+
+    /// Chooses on each call that waits: the first is approved for always, the others are denied, the second with a note. Then
+    /// that may be sent, and the connection lost.
+    fn decide(&mut self, is_sent: bool) {
+        self.screen.feed_mut().settle();
+        let asks = self.state().shown_chat().map(|chat| {
+            let sides = [None, session::SURVEY.parse().ok()];
+            let asks = sides.into_iter().flat_map(|side| chat.asks(side));
+            (chat.id(), asks.map(|it| it.id).collect::<Vec<_>>())
+        });
+        let Some((session, asks)) = asks else {
+            return;
+        };
+        for (at, ask) in asks.into_iter().enumerate() {
+            let choices: &[Choice] = match at {
+                0 => &[Choice::Approve, Choice::Always(true)],
+                _ => &[Choice::Deny],
+            };
+            for choice in choices {
+                self.ask(Asked::Choose(session, ask, *choice));
+            }
+            if at == 1 {
+                let note = "Only the first seven clauses.".to_owned();
+                self.ask(Asked::Write(Field::Note(ask), note));
+            }
+        }
+        if !is_sent {
+            return;
+        }
+        self.click(&Focus::View(InView::Decide));
+        let is_post = |it: &Listen| matches!(it.source, Source::Decisions(..));
+        if let Some(post) = self.state().listens().into_iter().find(is_post) {
+            let lost = ServiceError::Network("the connection was lost".to_owned());
+            self.hear(&post, Heard::Refused(Trouble::Failed(lost.into())));
+        }
     }
 
     /// Has one message refused and one with no answer while the next was written, and then, maybe, no session.

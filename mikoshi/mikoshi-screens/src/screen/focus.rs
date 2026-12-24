@@ -9,8 +9,8 @@ use mikoshi_state::tree::TreeId;
 use native_toolkit::Page;
 
 /// Where the focus goes from a control once it is gone or covered, in order. A row goes to its tree's current
-/// one, and from the pane that is closed to the button that closed it; what acts on a call or an answer to the message
-/// being written, which comes next; what reads all of a text to the text; what is
+/// one, and from the pane that is closed to the button that closed it; what acts on an answer to the message
+/// being written, which comes next; what decides on a call to the calls, else to the conversation they were in; what reads all of a text to the text; what is
 /// done with a message that wasn't sent to that message, else to all of them; a notice to the list, else to the bell; and everything else to the heading of the
 /// dialog or the view it was in.
 fn fallbacks(id: &Id) -> Vec<Id> {
@@ -20,14 +20,19 @@ fn fallbacks(id: &Id) -> Vec<Id> {
         }
         Id::Pane(_) => vec![Id::Header(InHeader::Contexts)],
         Id::Dialog(InDialog::Row(_)) => vec![Id::Region(Region::Targets)],
+        Id::View(InView::Send | InView::Stop) => vec![Id::View(InView::Message)],
+        // A second Enter is to do nothing: not to choose on another call, nor to send what is written in the message.
         Id::View(
-            InView::Send
-            | InView::Stop
-            | InView::Verdict(_)
+            InView::Verdict(_)
             | InView::Always(_)
             | InView::Note(_)
+            | InView::Undecided
             | InView::Decide,
-        ) => vec![Id::View(InView::Message)],
+        )
+        | Id::Region(Region::Decisions) => vec![
+            Id::Region(Region::Decisions),
+            Id::Region(Region::Conversation),
+        ],
         // A second press on the same key is to do nothing: not on what is done with the message beside this one, nor on
         // the one that is being written.
         Id::View(InView::Unsent(id, _)) => {

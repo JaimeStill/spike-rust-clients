@@ -7,7 +7,8 @@
 //! `LOOK_SCREEN` names what is open or how the service is, a long text's states among them (`beginning`,
 //! `reading`, `unread-rest` and `too-long`) and a search's (`results`, `most`, `prompt`, `none`, `searching`,
 //! `refused-search`, `filters` and `refused-filters`), or `cut-off`, a message whose context is gone, or `kept`, a
-//! new context whose place is, or the upload dialog (`upload`, `dropped`, `uploads`, `stuck-files`
+//! new context whose place is, or calls that wait for a decision (`asking`, `chosen`, `doubted`, `asking-side` and
+//! `strange`), or the upload dialog (`upload`, `dropped`, `uploads`, `stuck-files`
 //! and `most-files`), `LOOK_THEME` the scheme, `PREVIEW_PALETTE` the palette set, `PREVIEW_TEXT` the text
 //! size, `PREVIEW_THEMES` the folder of a person's sets, `PREVIEW_ROWS` how many contexts there are, and
 //! `PREVIEW_AT` where it opens: `talk`, the conversation, by default; `home`; or `deep`, a context three pages
@@ -175,6 +176,11 @@ fn options() -> Result<Options, String> {
         "long" => options.talk = Talk::Long,
         "working" => options.talk = Talk::Working,
         "failing" => options.talk = Talk::Failing,
+        "asking" => options.talk = Talk::Asking,
+        "chosen" => (options.talk, options.open) = (Talk::Asking, Open::Chosen),
+        "doubted" => (options.talk, options.open) = (Talk::Asking, Open::Doubted),
+        "asking-side" => (options.talk, options.open) = (Talk::Asking, Open::Side),
+        "strange" => options.talk = Talk::Strange,
         "empty" => (options.stock, options.talk) = (Stock::Empty, Talk::Empty),
         "loading" => (options.stock, options.talk) = (Stock::Silent, Talk::Silent),
         "failed" => (options.stock, options.talk) = (Stock::Broken, Talk::Broken),

@@ -1,7 +1,8 @@
-//! The messages that stand over the one to send, each with what can be done about it: those that weren't sent.
+//! The messages that stand over the one to send: those that wait for the answer under way, then those that weren't sent,
+//! each with what can be done about it.
 //!
 //! It is a list of its own over the composer, wherever that stands: in a session, over the list of them, and where a
-//! session is gone and there is no composer. What else waits there joins it as [`Beside`]s. However many there are, the
+//! session is gone and there is no composer. However many there are, the
 //! message to send stays in view: they take half of the room there is at the most, and scroll within it.
 //!
 //! One that was discarded keeps its place and its height until the person goes on, so that a second press on the same spot
@@ -13,10 +14,12 @@ use super::page::Leave;
 use super::session::Placed;
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
+use crate::follow::{self, Queued};
+use mikoshi_domain::id::SubagentId;
 use mikoshi_state::drafts::{Unsent, UnsentId};
 use mikoshi_state::focus::{Focus, InView};
 use native_components::{Theme, flow, label_size_within};
-use native_toolkit::{Job, List, Page, Point, Rect, Ui};
+use native_toolkit::{Color, Job, List, Page, Point, Rect, Ui};
 
 /// How many lines of a message show, and how many letters: enough to know it by. All of it is on the clipboard once the
 /// person copies it, and in the draft once they take it there.
@@ -27,12 +30,40 @@ const LEAST: f32 = 4.0;
 /// What is said of one that was discarded, in place of why it wasn't sent.
 const DISCARDED: &str = "Discarded";
 
+/// What a tool is told they are, by which there are.
+const UNSENT: &str = "Not sent";
+const QUEUED: &str = "Queued messages";
+const BOTH: &str = "Queued messages, and those not sent";
+
+/// Why a message stands there.
+#[derive(Clone, Copy, PartialEq)]
+enum How {
+    /// It went wrong.
+    Trouble,
+    /// It waits for the answer under way.
+    Waits,
+    /// It waits, and stops that answer at the next step.
+    Interrupts,
+}
+
+impl How {
+    fn ink(self, theme: &Theme) -> Color {
+        match self {
+            Self::Trouble => theme.danger.ink,
+            Self::Waits => theme.muted,
+            Self::Interrupts => theme.accent.ink,
+        }
+    }
+}
+
 /// One message as it stands there.
 struct Beside {
     region: Region,
     text: String,
     /// Why it stands there.
     why: String,
+    /// What that is, by which it shows.
+    how: How,
     acts: Vec<Id>,
     /// Where the person has discarded it, the names of the buttons it had. It keeps their room, so that nothing moves under
     /// the press that did it.
@@ -90,6 +121,77 @@ impl<F: Feed> Screen<F> {
         format!("{text}\n{why}")
     }
 
+    /// The messages that wait for the answer under way, each with how it waits and whom it was written to, where that is known.
+    fn queued(&self) -> Vec<Beside> {
+        let state = self.feed.state();
+        let to = |agent: Option<SubagentId>| {
+            let name = agent.and_then(|agent| state.agent_named(agent));
+            name.map_or(String::new(), |name| format!(" \u{b7} To {name}"))
+        };
+        let how = |interrupts| {
+            if interrupts {
+                How::Interrupts
+            } else {
+                How::Waits
+            }
+        };
+        let said = |interrupts| if interrupts { "Interrupt" } else { "Queued" };
+        let queued = follow::queued(state).into_iter().enumerate();
+        let queued = queued.map(|(at, it)| {
+            let (region, text, why, how) = match it {
+                Queued::Waits(it) => {
+                    let message = &it.message;
+                    let why = format!("{}{}", said(message.interrupts), to(it.to.flatten()));
+                    let region = Region::Queued(message.id);
+                    (
+                        region,
+                        beginning(&message.text),
+                        why,
+                        how(message.interrupts),
+                    )
+                }
+                Queued::Unreadable(it) => {
+                    let region = Region::UnreadQueued(at);
+                    (
+                        region,
+                        "Unreadable".to_owned(),
+                        it.to_string(),
+                        How::Trouble,
+                    )
+                }
+                Queued::Sent(message) => {
+                    let why = format!("Sending{}", to(message.agent()));
+                    (Region::Queueing, beginning(message.text()), why, How::Waits)
+                }
+            };
+            Beside {
+                region,
+                text,
+                why,
+                how,
+                acts: Vec::new(),
+                had: Vec::new(),
+            }
+        });
+        queued.collect()
+    }
+
+    /// What is told of one that waits: its text and how it waits, as they show.
+    pub(super) fn queued_said(&self, region: Region) -> String {
+        let own = self.queued().into_iter().find(|it| it.region == region);
+        own.map_or(String::new(), |it| format!("{}\n{}", it.text, it.why))
+    }
+
+    /// What they are, by which there are.
+    pub(super) fn beside_name(&self) -> &'static str {
+        let has_unsent = self.feed.state().unsent().next().is_some();
+        match (self.queued().is_empty(), has_unsent) {
+            (true, _) => UNSENT,
+            (false, false) => QUEUED,
+            (false, true) => BOTH,
+        }
+    }
+
     /// Declares them, each before what can be done about it.
     pub(super) fn declare_beside(
         &self,
@@ -97,12 +199,14 @@ impl<F: Feed> Screen<F> {
         controls: &[Focus],
         leave: Leave<'_>,
     ) {
-        if controls.is_empty() {
+        let queued = self.queued();
+        if controls.is_empty() && queued.is_empty() {
             return;
         }
         let all = Region::Beside;
         page.open(Id::Region(all), self.region(all), Vec::new());
         page.scrolls(BESIDE);
+        self.declare_said(page, queued.iter().map(|it| (it.region, true)));
         let mut last = None;
         for at in controls {
             if let Focus::View(InView::Unsent(id, _)) = at {
@@ -123,6 +227,7 @@ impl<F: Feed> Screen<F> {
         };
         let unsent = self.feed.state().unsent();
         let unsent = unsent.map(|it| Beside {
+            how: How::Trouble,
             region: Region::Unsent(it.id()),
             text: self.unsent_text(it.id()).unwrap_or_default(),
             why: self.unsent_why(it.id()),
@@ -133,7 +238,7 @@ impl<F: Feed> Screen<F> {
                 Vec::new()
             },
         });
-        unsent.collect()
+        self.queued().into_iter().chain(unsent).collect()
     }
 
     /// Finds the place of them, this wide, from the top down, where there are any.
@@ -159,7 +264,7 @@ impl<F: Feed> Screen<F> {
             let mut end = top + space.xs2;
             for (said, style, is_why) in [
                 (&beside.text, theme.reading(ink), false),
-                (&beside.why, theme.small(theme.danger.ink), true),
+                (&beside.why, theme.small(beside.how.ink(theme)), true),
             ] {
                 let mut lay = |said: &str, style| {
                     let mut job = Job::new(said, style);
@@ -168,6 +273,17 @@ impl<F: Feed> Screen<F> {
                 };
                 let words = lay(said, style);
                 let height = words.height.ceil();
+                // How one waits stands beside its words, where these are one line that leaves the room.
+                let last = placed.said.last().map(|(at, last)| (*at, last.clone()));
+                if let (true, Some((at, last))) = (is_why && beside.how != How::Trouble, last)
+                    && last.lines().len() == 1
+                    && last.width + space.xs + words.width <= within
+                {
+                    let left = at.x + last.width.ceil() + space.xs;
+                    let down = ((last.height - words.height) / 2.0).round();
+                    placed.said.push((Point::new(left, at.y + down), words));
+                    continue;
+                }
                 let words = if is_why && is_discarded {
                     lay(DISCARDED, theme.small(theme.muted))
                 } else {

@@ -1458,6 +1458,12 @@ impl<A: App> Watched<A> {
         self.focus.as_ref()
     }
 
+    /// The whole place of a control or a region in the last frame, in view or not.
+    pub fn whole(&self, id: &A::Id) -> Option<Rect> {
+        let seen = self.drawn.iter().rfind(|it| it.id == *id);
+        seen.map(|it| it.rect)
+    }
+
     /// Where each control was drawn, as much as shows of it, with the key a click there stands for.
     pub fn places(&self) -> impl Iterator<Item = (&A::Id, Rect, Option<Key>)> {
         self.drawn.iter().map(|it| {

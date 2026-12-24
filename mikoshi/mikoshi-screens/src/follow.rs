@@ -1,8 +1,7 @@
 //! Brings a transcript to the conversation the state shows, changing only what has changed.
 //!
 //! The state owns what is said, and the transcript how a message changes ([`Transcript::set`]). This says which message
-//! each part of the session is: the turns the service keeps, then what arrives, a message on its way, and those that
-//! wait.
+//! each part of the session is: the turns the service keeps, then what arrives, and a message on its way.
 
 use crate::entry::{Entry, Stands};
 use mikoshi_domain::chat::NewMessage;
@@ -84,7 +83,6 @@ enum Later<'a> {
     /// A part that arrives, and which of them it is.
     Part(usize, &'a Part),
     Waits(&'a Waiting),
-    Unreadable(&'a Unreadable<MessageId>),
     Sent(&'a NewMessage),
 }
 
@@ -96,7 +94,7 @@ impl Later<'_> {
             Self::Waits(it) => it.message.text.len(),
             Self::Sent(message) => message.text().len(),
             // The rest comes whole.
-            Self::Part(..) | Self::Unreadable(_) => 0,
+            Self::Part(..) => 0,
         }
     }
 }
@@ -153,7 +151,6 @@ pub(crate) fn follow<I: Clone + PartialEq + Hash>(
     names.extend(later.iter().map(|it| match it {
         Later::Part(_, part) => keys.part(turn, part),
         Later::Waits(it) => keys.next(("waits", it.message.id)),
-        Later::Unreadable(it) => keys.next(("waits unreadable", it.id)),
         // It stays the same once the answer has taken it.
         Later::Sent(_) => keys.person(turn),
     }));
@@ -197,8 +194,9 @@ pub(crate) fn read<I: Clone + PartialEq + Hash>(
     *read = Some(document.clone());
 }
 
-/// What comes after the turns: what arrives, then what waits, then what is on its way. A message that waits again, since the
-/// answer that took it was cut off, stands over the words that answered it for as long as they show.
+/// What comes after the turns: what arrives, then what is on its way. A message that waits again, since the answer that took
+/// it was cut off, stands over the words that answered it for as long as they show; the others that wait are
+/// [`queued`]'s.
 fn later<'a>(
     state: &'a State,
     chat: &Chat,
@@ -207,10 +205,6 @@ fn later<'a>(
     agent: Option<SubagentId>,
 ) -> Vec<Later<'a>> {
     let mut asked = lane.map_or(&[][..], Lane::asked).iter().peekable();
-    let is_asked = |id| {
-        let mut asked = lane.into_iter().flat_map(Lane::asked);
-        asked.any(|(_, own)| *own == id)
-    };
     let waits = |id| {
         let mut waiting = thread.queued().iter().flatten();
         waiting.find(|it| it.message.id == id).map(Later::Waits)
@@ -223,17 +217,45 @@ fn later<'a>(
         later.push(Later::Part(index, part));
     }
     later.extend(asked.filter_map(|(_, id)| waits(*id)));
-    later.extend(thread.queued().iter().filter_map(|it| match it {
-        Ok(it) => {
-            (it.to.flatten() == agent && !is_asked(it.message.id)).then_some(Later::Waits(it))
-        }
-        // Nobody knows whom it is for, so it shows on the main agent's side.
-        Err(unreadable) => agent.is_none().then_some(Later::Unreadable(unreadable)),
-    }));
-    let sent = state.sent_to(Address::Session(chat.context(), chat.id()));
-    let sent = sent.filter(|message| message.agent() == agent);
+    let sent = sent(state, chat).filter(|message| message.agent() == agent);
+    // One that will wait is shown where it does.
+    let sent = sent.filter(|_| state.standing(chat.id()) != Standing::Answering);
     later.extend(sent.map(Later::Sent));
     later
+}
+
+fn sent<'a>(state: &'a State, chat: &Chat) -> Option<&'a NewMessage> {
+    state.sent_to(Address::Session(chat.context(), chat.id()))
+}
+
+/// A message that waits for the answer under way, of those that stand over the one to send.
+pub(crate) enum Queued<'a> {
+    /// One that the service has.
+    Waits(&'a Waiting),
+    /// One of those that can't be read.
+    Unreadable(&'a Unreadable<MessageId>),
+    /// The one on its way there.
+    Sent(&'a NewMessage),
+}
+
+/// The messages in the queue of the session that shows, whichever agent they are for, but for those that a cut-off answer
+/// gave back: these stand in the conversation, over what there is of their answer.
+pub(crate) fn queued(state: &State) -> Vec<Queued<'_>> {
+    let (View::Session(view), Some(chat)) = (state.view(), state.shown_chat()) else {
+        return Vec::new();
+    };
+    let Some(thread) = chat.thread().shown() else {
+        return Vec::new();
+    };
+    let asked = thread.lane(view.agent).map_or(&[][..], Lane::asked);
+    let is_asked = |id| asked.iter().any(|(_, own)| *own == id);
+    let waits = thread.queued().iter().filter_map(|it| match it {
+        Ok(it) => (!is_asked(it.message.id)).then_some(Queued::Waits(it)),
+        Err(unreadable) => Some(Queued::Unreadable(unreadable)),
+    });
+    let is_answering = state.standing(chat.id()) == Standing::Answering;
+    let sent = sent(state, chat).filter(|_| is_answering);
+    waits.chain(sent.map(Queued::Sent)).collect()
 }
 
 /// Makes the message of this number say this.
@@ -400,7 +422,6 @@ impl Shown {
                 }
                 Later::Waits(it) if it.message.interrupts => Stands::Interrupts,
                 Later::Waits(_) => Stands::Queued,
-                Later::Unreadable(_) => Stands::Whole,
                 Later::Sent(_) => Stands::Sending,
             };
             let now = (*key, how, it.length());
@@ -411,7 +432,6 @@ impl Shown {
             let entry = match it {
                 Later::Part(_, part) => Entry::of(part, how, name_of),
                 Later::Waits(it) => Entry::person(&it.message.text, how),
-                Later::Unreadable(it) => Entry::unreadable(it.to_string()),
                 Later::Sent(message) => Entry::person(message.text(), how),
             };
             put(transcript, self.kept + index, &entry, &self.citations);

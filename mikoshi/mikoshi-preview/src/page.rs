@@ -9,6 +9,7 @@ use crate::search::{Texts, Went};
 use crate::session::{self, Talk};
 use crate::upload::Adding;
 use mikoshi_domain::error::Error;
+use mikoshi_domain::id::{InteractionId, MessageId};
 use mikoshi_fixture::chat::{numbered, session as listed};
 use mikoshi_screens::screen::InNotice;
 use mikoshi_state::command::{Command as Asked, Task};
@@ -274,6 +275,8 @@ fn wherever_it_is_and_however_the_service_answers_so_it_has() {
         (Stock::Some, Talk::Some),
         (Stock::Deep, Talk::Working),
         (Stock::Some, Talk::Failing),
+        (Stock::Some, Talk::Asking),
+        (Stock::Some, Talk::Strange),
         (Stock::Empty, Talk::Empty),
         (Stock::Silent, Talk::Silent),
         (Stock::Broken, Talk::Broken),
@@ -315,6 +318,14 @@ fn open(open: Open) -> Client {
 
 fn talking(talk: Talk) -> Client {
     opened(Options {
+        talk,
+        ..Options::default()
+    })
+}
+
+fn open_talking(open: Open, talk: Talk) -> Client {
+    opened(Options {
+        open,
         talk,
         ..Options::default()
     })
@@ -419,6 +430,20 @@ fn cases() -> Vec<Case> {
         };
         ids.iter().flat_map(of).collect()
     };
+    let call = |at: usize, then: fn(InteractionId) -> InView| {
+        let ask: InteractionId = session::ASKS[at]
+            .parse()
+            .unwrap_or_else(|_| panic!("an id"));
+        let begins = [Said::Ask(ask), Said::Asked(ask)].map(said);
+        let mut ids: Vec<Id> = begins.into_iter().collect();
+        ids.push(view(InView::Verdict(ask)));
+        ids.extend(Some(view(then(ask))).filter(|it| !ids.contains(it)));
+        ids
+    };
+    let queued = [41, 42].map(|number| {
+        let id = format!("00000000-0000-0000-0000-{number:012}").parse::<MessageId>();
+        id.unwrap_or_else(|_| panic!("an id"))
+    });
     let facts = || (0..5).map(|at| said(Said::Fact(at)));
     let context = session::location().and_then(|it| it.context());
     let sessions = context.map(Location::Sessions);
@@ -624,6 +649,48 @@ fn cases() -> Vec<Case> {
                 said(Said::Unlisted),
                 view(Reload),
             ]),
+        ),
+        (
+            "calls that wait for a person, and messages that wait for those",
+            open_talking(Open::Chosen, Talk::Asking),
+            Part::View,
+            within(
+                [said(Said::Conversation), said(Said::Decisions)]
+                    .into_iter()
+                    .chain(call(0, InView::Always))
+                    .chain(call(1, InView::Note))
+                    .chain([
+                        said(Said::Count),
+                        view(InView::Decide),
+                        said(Said::Standing),
+                        said(Said::Beside),
+                        said(Said::Queued(queued[0])),
+                        said(Said::Queued(queued[1])),
+                        view(Message),
+                    ])
+                    .collect(),
+            ),
+        ),
+        (
+            "a sub-agent's call that waits",
+            open_talking(Open::Side, Talk::Asking),
+            Part::View,
+            within(
+                [said(Said::Conversation), said(Said::Decisions)]
+                    .into_iter()
+                    .chain(call(2, InView::Verdict))
+                    .chain([
+                        said(Said::Count),
+                        view(InView::Undecided),
+                        view(InView::Decide),
+                        said(Said::Standing),
+                        said(Said::Beside),
+                        said(Said::Queued(queued[0])),
+                        said(Said::Queued(queued[1])),
+                        view(Message),
+                    ])
+                    .collect(),
+            ),
         ),
         (
             "messages that weren't sent",
