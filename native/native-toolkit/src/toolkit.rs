@@ -1022,6 +1022,9 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
 
     /// Sends an accessibility tool the tree update: every control, drawn or not, and the nodes the components
     /// described, where they have changed since it was last sent them.
+    ///
+    /// A tool tells of a live region as that comes or changes, and of nothing that is in the first tree it is given. So, as
+    /// ARIA has a page do it, the first tree has each live region empty, and the frame after it what is said there.
     fn update<C: Clone>(
         &mut self,
         page: &Page<'_, I, C>,
@@ -1050,8 +1053,12 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         // Whether each open node, or one around it, is hidden: only the outermost is marked.
         let mut hiding = vec![false];
         let mut there = HashSet::new();
-        let mut add = |id, node| {
+        let mut has_more = false;
+        let mut add = |id, mut node: Node| {
             there.insert(id);
+            if is_new && node.role.live().is_some() && node.label.take().is_some() {
+                has_more = true;
+            }
             if self.sent.get(&id) != Some(&node) {
                 self.sent.insert(id, node.clone());
                 nodes.push((id, node));
@@ -1134,6 +1141,9 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         }
         while !open.is_empty() {
             shut(&mut open, &mut add);
+        }
+        if has_more {
+            backend.wake();
         }
         // What is gone is told anew if it comes back, since a tool has forgotten it.
         self.sent.retain(|id, _| there.contains(id));

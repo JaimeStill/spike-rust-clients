@@ -15,7 +15,9 @@ impl Picker {
         _handles: Option<Handles>,
         tell: impl FnOnce(Result<FileList, NoFiles>),
     ) {
-        tell(Err(NoFiles::NoPicker("none is built in here".to_owned())));
+        tell(Err(NoFiles::NoPicker(
+            "This program has none of its own yet".to_owned(),
+        )));
     }
 
     #[expect(clippy::unused_self, reason = "other systems' have a dialog to close")]

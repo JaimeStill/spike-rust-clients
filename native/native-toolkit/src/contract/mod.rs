@@ -243,6 +243,12 @@ impl Heard {
         self.listener = None;
     }
 
+    /// What the system's adapter has announced, in order: each live node's name as it came or changed, and nothing of the
+    /// first tree it was given.
+    pub fn announced(&self) -> &[String] {
+        self.listener.as_ref().map_or(&[], Listener::announced)
+    }
+
     /// Takes over what it's told, and forgets what is in the tree no more, as the system does.
     ///
     /// # Panics
@@ -1041,6 +1047,17 @@ fn everything_is_told<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> To
     }
     let app = window.app();
     let page = app.page();
+    // Also what was there as the window opened.
+    let live = controls(&page).into_iter().filter(|(id, control)| {
+        control.node().role.live().is_some() && !control.name.is_empty() && !page.covers(id)
+    });
+    for (id, Control { name, .. }) in live {
+        let is_announced = window.told(|heard| heard.announced().contains(&name));
+        assert!(
+            is_announced,
+            "accessibility: {id:?} is live, and {name:?} wasn't announced"
+        );
+    }
     let ids = controls(&page).into_iter().map(|(id, _)| id);
     let drawn: HashSet<NodeId> = app.drawn.iter().map(|it| node_id(&it.id)).collect();
     let stops: Vec<NodeId> = ids.map(|id| node_id(&id)).collect();
