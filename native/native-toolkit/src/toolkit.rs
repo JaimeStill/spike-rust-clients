@@ -410,7 +410,8 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             }
             let page = self.page(app);
             let is_in_field = self.is_in_field(&page);
-            if self.is_spent(event) || self.is_adrift(event, input.time, is_in_field) {
+            let is_text = is_in_field && self.is_line_begun(event, &page);
+            if self.is_spent(event) || self.is_adrift(event, input.time, (is_in_field, is_text)) {
                 dropped.push(index);
                 continue;
             }
@@ -542,10 +543,15 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
     ///
     /// The Enter that sends what was written is its last, as it says that a person is done: where the field goes before
     /// they type anything more, the next key is what it is anywhere, a shortcut or a press, as in a browser. Only a letter
-    /// that the field still took after that Enter begins another run.
-    fn is_adrift(&mut self, event: &Event, time: f64, is_in_field: bool) -> bool {
+    /// that the field still took after that Enter begins another run. One that `is_text` there is as any letter.
+    fn is_adrift(
+        &mut self,
+        event: &Event,
+        time: f64,
+        (is_in_field, is_text): (bool, bool),
+    ) -> bool {
         let is_enter = matches!(event, Event::Key(press) if *press == Press::from(Key::Enter));
-        let is_letter = matches!(event, Event::Text(_)) || letter(event).is_some();
+        let is_letter = is_text || matches!(event, Event::Text(_)) || letter(event).is_some();
         match event {
             Event::Text(_) | Event::Key(_) if is_letter || is_enter => {
                 let run = self.run.take();
@@ -624,7 +630,13 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
 
     fn is_in_field<C: Clone>(&self, page: &Page<'_, I, C>) -> bool {
         let control = self.focus.as_ref().and_then(|id| page.find(id));
-        control.is_some_and(|control| is_text(&control.kind))
+        control.is_some_and(|control| control.kind.takes_text())
+    }
+
+    /// Whether an event is an Enter that is text to the field with the focus: it [begins a line](begins_line) there.
+    fn is_line_begun<C: Clone>(&self, event: &Event, page: &Page<'_, I, C>) -> bool {
+        let control = self.focus.as_ref().and_then(|id| page.find(id));
+        begins_line(event) && control.is_some_and(|it| matches!(it.kind, Kind::Lines))
     }
 
     pub(crate) fn go(&mut self, id: I, by_keyboard: bool) {
@@ -1197,7 +1209,7 @@ where
     C: Clone,
 {
     let control = page.find(id)?;
-    let is_text = is_text(&control.kind);
+    let is_text = control.kind.takes_text();
     let mut place = Place {
         kind: control.kind,
         leave: None,
@@ -1252,7 +1264,7 @@ where
     let control = page.find(id)?;
     // A field's keys are its own, and Space is a choice's, which it leaves as it is.
     let is_choice = matches!(control.kind, Kind::Choice { .. });
-    if is_text(&control.kind) || is_choice && press.key == Key::Space {
+    if control.kind.takes_text() || is_choice && press.key == Key::Space {
         return None;
     }
     let place = Place {
@@ -1271,8 +1283,12 @@ where
     Some((page.scroller_of(id)?, turn))
 }
 
-pub(crate) fn is_text<C>(kind: &Kind<C>) -> bool {
-    matches!(kind, Kind::Field { .. } | Kind::Area { .. })
+/// Whether an event is the Enter that begins a line where [nothing is sent](Kind::Lines): alone, and not the one that an
+/// input method used.
+pub(crate) fn begins_line(event: &Event) -> bool {
+    let is_it =
+        |it: &Press| it.key == Key::Enter && it.modifiers == Modifiers::NONE && !it.composed;
+    matches!(event, Event::Key(press) if is_it(press))
 }
 
 /// Whether a person who presses this uses the keyboard to get about, and has to see where the focus is. Escape and

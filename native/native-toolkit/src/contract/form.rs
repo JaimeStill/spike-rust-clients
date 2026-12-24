@@ -20,6 +20,8 @@ pub struct Form {
     pub sent: Vec<String>,
     /// Whether the field isn't there now.
     hides: bool,
+    /// Whether nothing is sent from the field, so that Enter begins a line there.
+    sends_nothing: bool,
     /// Why what is in the field was refused.
     fault: Option<&'static str>,
     /// Why the field can't be used.
@@ -74,6 +76,10 @@ impl App for Form {
     fn page(&self) -> Page<'_, u8, Act> {
         let mut page = Page::default();
         let (submit, urgent) = (Act::Send, Act::Send);
+        let kind = match self.sends_nothing {
+            true => Kind::Lines,
+            false => Kind::Area { submit, urgent },
+        };
         if !self.hides {
             page.add(
                 DRAFT,
@@ -81,7 +87,7 @@ impl App for Form {
                     about: self.fault.map(str::to_owned),
                     is_invalid: self.fault.is_some(),
                     refused: self.refused.map(str::to_owned),
-                    ..Control::new("Draft", Kind::Area { submit, urgent })
+                    ..Control::new("Draft", kind)
                 },
             );
         }
@@ -154,6 +160,7 @@ pub fn keep_backend<D: Driver<Form>>() {
     text_comes_in_order::<D>();
     the_same_text_is_laid_out_once::<D>();
     keys_work_in_a_field::<D>();
+    enter_begins_a_line_where_nothing_is_sent::<D>();
     a_field_that_opens_anew_starts_at_its_end::<D>();
     a_text_the_program_changes_leaves_a_person_where_they_type::<D>();
     a_field_shows_its_text::<D>();
@@ -281,6 +288,42 @@ const SHIFT: Modifiers = Modifiers {
 };
 
 /// Each key that moves the caret or selects does what it says.
+/// Enter is text in a field of several lines from which nothing is sent, also held down, and what was selected goes. The one
+/// that an input method used is that method's.
+fn enter_begins_a_line_where_nothing_is_sent<D: Driver<Form>>() {
+    let due = "one\ntwo\n\nthree";
+    for sends_nothing in [true, false] {
+        let mut window = form::<D>(None);
+        window.app_mut().app.sends_nothing = sends_nothing;
+        window.frame();
+        window.text("one");
+        window.press(Key::Enter, Modifiers::NONE);
+        window.text("two");
+        for _ in 0..2 {
+            window.key(Key::Enter, Modifiers::NONE, true);
+        }
+        window.key(Key::Enter, Modifiers::NONE, false);
+        window.text("three");
+        settle(&mut window);
+        let app = &window.app().app;
+        if sends_nothing {
+            assert!(app.draft == due, "lines: Enter left {:?}", app.draft);
+            assert!(app.sent.is_empty(), "lines: Enter sent {:?}", app.sent);
+            window.select_all();
+            window.press(Key::Enter, Modifiers::NONE);
+            settle(&mut window);
+            let draft = &window.app().app.draft;
+            assert!(draft == "\n", "lines: over all of it, {draft:?}");
+        } else {
+            assert!(
+                app.sent.first().is_some_and(|it| it == "one"),
+                "{:?}",
+                app.sent
+            );
+        }
+    }
+}
+
 fn keys_work_in_a_field<D: Driver<Form>>() {
     use Key::{Char, Down, End, Home, Left, Right, Up};
     const NONE: Modifiers = Modifiers::NONE;

@@ -133,6 +133,7 @@ fn roles() -> Vec<(Kind<Word>, Means)> {
             },
             vec![(Key::Enter, "submit")],
         ),
+        (Kind::Lines, vec![]),
         (
             choice(None),
             vec![
@@ -238,7 +239,7 @@ fn every_key_in_every_place_means_one_thing_or_nothing() {
                             ..modifiers
                         } == Modifiers::NONE;
                         let takes_letters =
-                            is_area || matches!(role, Kind::Field { .. } | Kind::Choice { .. });
+                            role.takes_text() || matches!(role, Kind::Choice { .. });
                         let anywhere = match key {
                             Key::Escape if is_plain => leave,
                             Key::Char('t' | 'T') if is_plain => Some("tree"),
@@ -264,7 +265,7 @@ fn every_key_in_every_place_means_one_thing_or_nothing() {
             }
         }
     }
-    assert_eq!(tried, 14 * 4 * 17 * 16 * 4);
+    assert_eq!(tried, 15 * 4 * 17 * 16 * 4);
 }
 
 #[test]

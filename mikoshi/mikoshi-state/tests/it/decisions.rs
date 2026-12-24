@@ -643,7 +643,7 @@ fn choices_are_kept_until_the_service_has_them() {
 }
 
 #[test]
-fn a_note_is_kept_as_it_was_written_and_enter_in_it_sends_nothing() {
+fn a_note_is_kept_as_it_was_written_and_nothing_is_sent_from_it() {
     let world = World::new();
     let mut state = world.open(&chat_path(waiting()));
     let [main, side] = calls();
@@ -651,10 +651,7 @@ fn a_note_is_kept_as_it_was_written_and_enter_in_it_sends_nothing() {
     let write = Command::Write(Field::Note(main), "not\nnow".to_owned());
     run(&mut state, [approve(side), deny, write]);
     let note = state.control(&Focus::View(InView::Note(main))).unwrap();
-    let Kind::Area { submit, urgent } = note.kind else {
-        panic!("{note:?}");
-    };
-    assert!(submit.is_err() && urgent.is_err());
+    assert_eq!(note.kind, Kind::Lines);
     let elsewhere = Command::Open(Location::read(&chat_path(plain())));
     world.run(&mut state, elsewhere);
     let side = format!("{}?agent={}", chat_path(waiting()), paused());

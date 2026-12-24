@@ -16,9 +16,9 @@ use mikoshi_domain::chat::{Decision, Pending};
 use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::id::InteractionId;
 use mikoshi_domain::legible;
-use mikoshi_state::focus::{Focus, InView, always_label};
+use mikoshi_state::focus::{Focus, InView, NOTE, always_label};
 use mikoshi_state::view::View;
-use native_components::{Theme, check_size, field_height};
+use native_components::{Theme, check_size, named_height};
 use native_toolkit::{Job, Laid, List, Page, Point, Rect, Style, Ui};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -31,7 +31,7 @@ const UNCHOSEN: &str = "Nothing chosen yet.";
 /// How much of what a call was given is laid out in one piece, in bytes.
 const PIECE: usize = 8 * 1024;
 /// How many lines of a note show. The rest scrolls.
-const NOTE: u16 = 2;
+const LINES: u16 = 2;
 /// How much of the view the first call takes at least as it comes: the words before it stay beside it.
 const COMES: f32 = 0.5;
 
@@ -451,7 +451,8 @@ impl<F: Feed> Screen<F> {
         job.width = width;
         let adds = ui.backend.lay(job);
         let (_, check) = check_size(ui, theme, &always_label(ask), width);
-        let note = field_height(theme, NOTE, true);
+        // Its room is there before a choice is made, so that nothing below moves as one is.
+        let note = named_height(ui, theme, (NOTE, width), LINES);
         let bottom = top + note.max(check + adds.height.ceil());
         let place = |high: f32| Rect::new(within.left, top, within.right, top + high);
         let (always, noted) = (InView::Always(ask.id), InView::Note(ask.id));

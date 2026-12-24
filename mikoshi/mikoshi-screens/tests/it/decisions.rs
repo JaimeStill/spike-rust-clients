@@ -544,9 +544,12 @@ fn enter_in_a_note_begins_a_line_and_sends_nothing() {
     go_to(&mut window, &note);
     window.text("not");
     window.press(Key::Enter, Modifiers::NONE);
+    window.text("now");
     frame(&mut window);
     assert_eq!(posts(&window), []);
     assert_eq!(window.app().focus(), Some(&note));
+    let chat = window.app().app.state().shown_chat().unwrap();
+    assert_eq!(&*chat.chosen(ask(31)).note, "not\nnow");
     // The call goes while a person writes: what they type then sends nothing and chooses nothing.
     keeps(&Held {
         pending: two().pending[1..].to_vec(),
@@ -895,4 +898,77 @@ fn a_notice_leads_to_the_call_from_its_top_where_the_session_was_left_elsewhere(
             assert!(view.contains(card.corner()), "{id:?}: {card:?} in {view:?}");
         }
     }
+}
+
+/// The live nodes with words that hold `part`, by what an accessibility tool knows them by. A new one is told.
+fn live(window: &Shown, part: &str) -> Vec<(NodeId, String)> {
+    window.told(|heard| {
+        let nodes = heard.nodes.iter().filter(|(_, it)| it.live.is_some());
+        let words = nodes.filter_map(|(id, it)| Some((*id, it.label.as_deref()?.to_owned())));
+        words.filter(|(_, it)| it.contains(part)).collect()
+    })
+}
+
+/// Trouble with decisions is told by the place that shows it and by nothing else, and under a dialog all the same.
+#[test]
+fn trouble_with_decisions_is_told_once() {
+    for has_dialog in [false, true] {
+        keeps(&two());
+        let mut window = at(1280.0);
+        choose(&mut window, 31, true);
+        choose(&mut window, 32, false);
+        go_to(&mut window, &SEND);
+        window.press(Key::Enter, Modifiers::NONE);
+        frame(&mut window);
+        if has_dialog {
+            window.app_mut().app.ask(Command::ShowHelp);
+            frame(&mut window);
+        }
+        let post = posts(&window).remove(0).0;
+        let said = "No answer came to your decisions";
+        assert_eq!(live(&window, said), []);
+        KEPT.with_borrow_mut(String::clear);
+        let lost = Trouble::Failed(Error::Service(native_core::error::Error::Timeout));
+        let feed = window.app_mut().app.feed_mut();
+        feed.state.hear(&post, Heard::Refused(lost));
+        frame(&mut window);
+        let is_said = window.app().app.said().is_some_and(|it| it.contains(said));
+        assert_eq!(is_said, has_dialog);
+        if !has_dialog {
+            let told = live(&window, said);
+            assert_eq!(told.len(), 1, "{told:?}");
+        }
+        assert!(self::told(&window, Region::Failure).starts_with(said));
+    }
+}
+
+/// All that is written of a card lies within it, at the largest text too: the name of the note breaks where it has no room
+/// on one line, and pushes the field down by what it takes.
+#[test]
+fn the_name_of_a_note_shows_whole_above_its_field_at_the_largest_text() {
+    keeps(&two());
+    let mut window = open(start(390.0, TextSize::Largest), service, 390.0);
+    choose(&mut window, 31, false);
+    choose(&mut window, 32, false);
+    let note = Id::View(InView::Note(ask(32)));
+    go_to(&mut window, &note);
+    window.rest();
+    let (own, card) = (
+        place(&window, &note),
+        place(&window, &Id::Region(Region::Ask(ask(32)))),
+    );
+    assert_eq!(in_view_of(&window, &note, view(&window)), Ok(()));
+    let marks = window.app().marks().iter();
+    let names = marks.filter_map(|mark| match mark {
+        Mark::Text(text) if text.text == mikoshi_state::focus::NOTE => Some(text),
+        _ => None,
+    });
+    let name = names.last().unwrap();
+    assert!(name.rect.right <= own.right && own.right <= card.right);
+    assert!(name.lines.len() > 1, "it has no room on one line here");
+    let is_over = name.rect.bottom <= own.top && own.top - name.rect.bottom < 24.0;
+    assert!(is_over, "{:?} over {own:?}", name.rect);
+    // Both lines of the field have their room.
+    let line = name.rect.height() / name.lines.len() as f32;
+    assert!(own.height() > 2.0 * line, "{own:?}");
 }

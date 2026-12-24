@@ -76,7 +76,7 @@ const MISSING: &str = "This screen doesn't have that yet.";
 /// [`State::check_typing`](mikoshi_state::state::State::check_typing) says it.
 pub(super) fn refusal(kind: &Kind<Offer>) -> Option<&Refusal> {
     let offer = match kind {
-        Kind::Inert | Kind::Field { .. } | Kind::Area { .. } => return None,
+        Kind::Inert | Kind::Field { .. } | Kind::Area { .. } | Kind::Lines => return None,
         Kind::Button(offer) | Kind::Link(offer) => offer,
         Kind::Check { toggle, .. } => toggle,
         Kind::Choice { options, .. } => options

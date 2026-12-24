@@ -14,8 +14,8 @@ use mikoshi_state::state::State;
 use native_components::glyph::octicons;
 use native_components::{
     Kind, Prompt, Theme, button_saying, button_size, button_size_within, button_within, check,
-    check_size, choice, choice_height, danger_button, danger_button_size, field, field_height,
-    glyph_button, stepper, stepper_height, stepper_inline,
+    check_size, choice, choice_height, danger_button, danger_button_size, field, glyph_button,
+    named_height, stepper, stepper_height, stepper_inline,
 };
 use native_toolkit::controls::Kind as Does;
 use native_toolkit::{Job, Point, Rect, Style, Ui};
@@ -62,7 +62,10 @@ impl<F: Feed> Screen<F> {
             }
             Does::Choice { .. } if is_row(id) => (width, stepper_height(ui, theme, id, width)),
             Does::Choice { .. } => (width, choice_height(ui, theme, id, width)),
-            Does::Field { .. } | Does::Area { .. } => (width, field_height(theme, 1, true)),
+            Does::Field { .. } | Does::Area { .. } | Does::Lines => {
+                let name = (control.name.as_str(), width);
+                (width, named_height(ui, theme, name, 1))
+            }
             Does::Inert if *id == Id::Dialog(InDialog::Warnings) => {
                 // Set in from its ring, which goes round it.
                 let pad = theme.space.xs;
@@ -142,7 +145,7 @@ impl<F: Feed> Screen<F> {
                 self.only_page(ui, id, rect);
             }
             Does::Choice { .. } => choice(ui, &theme, id, rect),
-            Does::Field { .. } | Does::Area { .. } => self.edit(ui, id, rect),
+            Does::Field { .. } | Does::Area { .. } | Does::Lines => self.edit(ui, id, rect),
             Does::Inert | Does::Row { .. } => {
                 let is_said = *id == Id::Dialog(InDialog::Warnings);
                 let style = if is_said {
