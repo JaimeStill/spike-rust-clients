@@ -1,6 +1,7 @@
 //! The made-up service's contexts, and its answers to what the state asks of them.
 
 use crate::item::Held;
+use crate::rules::{Kept, Ruling};
 use crate::search::Went;
 use crate::session::{self, Talk};
 use mikoshi_domain::contexts::{Contents, Context, ContextParts, Name, NewContext, Path};
@@ -113,6 +114,8 @@ pub struct Service {
     held: Option<Held>,
     /// How a search of it goes.
     went: Option<Went>,
+    /// Its tool rules.
+    rules: Kept,
     has_failed: Cell<bool>,
     /// Whether the context that shows was deleted since.
     is_gone: Cell<bool>,
@@ -121,12 +124,17 @@ pub struct Service {
 }
 
 impl Service {
-    /// One with this stock of contexts, this conversation in its session, this in its item, and a search that goes like
-    /// this.
-    pub fn talking(stock: Stock, talk: Talk, (held, went): (Option<Held>, Option<Went>)) -> Self {
+    /// One with this stock of contexts, this conversation in its session, this in its item, a search that goes like this,
+    /// and tool rules that stand like this.
+    pub(crate) fn talking(
+        stock: Stock,
+        talk: Talk,
+        (held, went, ruling): (Option<Held>, Option<Went>, Option<Ruling>),
+    ) -> Self {
         Self {
             held,
             went,
+            rules: Kept::new(ruling),
             stock,
             talk,
             has_failed: Cell::new(false),
@@ -154,14 +162,10 @@ impl Service {
                 let children = self.children(number(*parent), after)?;
                 Some(Answer::Children(children))
             }
-            Request::Path(id) => {
-                let mut way = vec![number(*id)];
-                while let Some(above) = way.last().and_then(|id| self.above(*id)) {
-                    way.push(above);
-                }
-                let contexts = way.iter().rev().filter_map(|id| self.context(*id));
-                let path = Path::try_from(contexts.collect::<Vec<_>>());
-                Some(Answer::Path(Ok(path.ok()?)))
+            Request::Path(id) => Some(Answer::Path(Ok(self.path(number(*id))?))),
+            Request::Rules(id) => self.rules.read(&self.way(number(*id)), |id| self.path(id)),
+            Request::Change(change @ (Change::AddRule(..) | Change::RemoveRule(..)), _) => {
+                self.rules.change(change)
             }
             Request::Pause(_) => Some(Answer::Paused),
             Request::Note(..) => Some(Answer::Note(Ok(()))),
@@ -182,6 +186,21 @@ impl Service {
             }
             _ => None,
         }
+    }
+
+    /// The way up from a context to the root, itself first.
+    fn way(&self, id: u64) -> Vec<u64> {
+        let mut way = vec![id];
+        while let Some(above) = way.last().and_then(|id| self.above(*id)) {
+            way.push(above);
+        }
+        way
+    }
+
+    fn path(&self, id: u64) -> Option<Path> {
+        let way = self.way(id);
+        let contexts = way.iter().rev().filter_map(|id| self.context(*id));
+        Path::try_from(contexts.collect::<Vec<_>>()).ok()
     }
 
     /// Makes a context, where there is none with its name yet.

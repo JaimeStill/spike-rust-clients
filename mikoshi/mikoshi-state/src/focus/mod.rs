@@ -26,7 +26,6 @@ use crate::uploads::UploadId;
 use crate::view::View;
 
 pub(crate) use chat::cited;
-pub use dialog::rule_label;
 
 /// A command that can be run now, or why there is none.
 pub type Offer = Result<Command, Refusal>;

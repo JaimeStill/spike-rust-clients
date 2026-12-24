@@ -27,7 +27,8 @@ use mikoshi_state::command::{Change, Command, Pick, Refusal};
 use mikoshi_state::disk::Disk;
 use mikoshi_state::focus::Focus;
 use mikoshi_state::location::{Location, Terms};
-use mikoshi_state::request::{Answer, Outcome, Request, Ruled, Wait};
+use mikoshi_state::request::{Answer, Outcome, Request, Wait};
+use mikoshi_state::rules::Ruled;
 use mikoshi_state::service::{Options, Service};
 use mikoshi_state::settings::{self, Offered};
 use mikoshi_state::state::{Event, Start, State};
@@ -301,6 +302,12 @@ impl World {
                     tools,
                     paths: named.into_iter().map(|id| (id, self.path(id))).collect(),
                 })))
+            }
+            // As the service refuses it.
+            Request::Change(Change::RemoveRule(_, rule), _)
+                if !self.chats.borrow().has_rule(rule) =>
+            {
+                request.failed(gone())
             }
             Request::Change(change, expected) => match self.changed_chat(&change) {
                 Some(outcome) => Answer::Change(Ok(outcome)),

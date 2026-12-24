@@ -11,9 +11,9 @@ use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::id::SessionId;
 use mikoshi_domain::occurrence::Occurrence;
 use mikoshi_state::chat::Standing;
-use mikoshi_state::command::{Command as Asked, Field, Refusal, Task};
+use mikoshi_state::command::{Command as Asked, Field, Refusal};
 use mikoshi_state::focus::{
-    BINDINGS, Focus, InDialog, InFilter, InHeader, InNotices, InPane, InView, Offer, Part,
+    BINDINGS, Focus, InDialog, InFilter, InHeader, InNotices, InView, Offer, Part,
 };
 use mikoshi_state::kit::list::Rest;
 use mikoshi_state::request::Covered;
@@ -80,10 +80,7 @@ pub(super) fn refusal(kind: &Kind<Offer>) -> Option<&Refusal> {
 
 /// Whether a control opens something that isn't drawn here yet.
 fn is_missing(at: &Focus) -> bool {
-    matches!(
-        at,
-        Focus::View(InView::Stages) | Focus::Pane(InPane::Begin(Task::EditRules))
-    )
+    matches!(at, Focus::View(InView::Stages))
 }
 
 /// Whether a control is one of the items, the sessions or the matches, or reads more of those.
@@ -279,7 +276,13 @@ impl<F: Feed> Screen<F> {
 
     /// One of the state's controls as the toolkit has it.
     fn control(&self, at: &Focus) -> Option<Control<Command>> {
-        let own = self.feed.state().control(at)?;
+        let mut own = self.feed.state().control(at)?;
+        // It can be pressed all the same, and says why it doesn't go ahead yet.
+        let goes = self.goes_to_missing(at);
+        let lacks = refusal(&own.kind).filter(|_| goes).map(ToString::to_string);
+        if goes {
+            own.kind = Kind::Button(Ok(Asked::GoToMissing));
+        }
         let problem = match at {
             Focus::Dialog(InDialog::Filter(
                 InFilter::Field(index)
@@ -321,6 +324,8 @@ impl<F: Feed> Screen<F> {
             // The heading has the focus as a delete asks again, and what it asks is told with it.
             Focus::Dialog(InDialog::Top) => self.feed.state().removal().map(ToString::to_string),
             Focus::Dialog(InDialog::Filter(_) | InDialog::Name) => problem,
+            Focus::Dialog(InDialog::Tool) => self.tool_default(),
+            Focus::Dialog(InDialog::Confirm) => lacks,
             _ => None,
         };
         // A button's label is one line: a reason given with Try again is said beside it, and is its description.
@@ -442,6 +447,9 @@ impl<F: Feed> Screen<F> {
             Region::Body => (CONTENT.to_owned(), Role::Group),
             Region::Costs => (self.costs().unwrap_or_default(), Role::Text),
             Region::Targets => (self.tree_said().0.to_owned(), Role::Tree),
+            Region::Chosen if self.has_rules() => {
+                (self.foot_of_rules().adds().unwrap_or_default(), Role::Text)
+            }
             Region::Chosen => {
                 let chosen = self.chosen_in_tree().unwrap_or_default();
                 let left = self
@@ -467,6 +475,18 @@ impl<F: Feed> Screen<F> {
                 let said: Vec<String> = state.trouble().into_iter().chain(kept).collect();
                 (said.join(" "), Role::Alert)
             }
+            Region::OwnRules
+            | Region::NoOwnRules
+            | Region::InheritedRules
+            | Region::NoInheritedRules
+            | Region::RulesFrom(_)
+            | Region::Rule(_)
+            | Region::UnreadRule(_)
+            | Region::Decides
+            | Region::LastRule
+            | Region::NewRule
+            | Region::ReadingRules
+            | Region::Unruled => return self.region_of_rules(region),
             Region::Unreachable => {
                 let why = self.feed.state().unreachable().map(ToString::to_string);
                 return Control {

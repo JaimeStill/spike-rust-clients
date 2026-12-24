@@ -479,7 +479,7 @@ pub(crate) fn became_of(
 
 /// Whether a refusal of a delete sent again leaves open whether the first was done. One that says how things are now
 /// doesn't.
-fn leaves_open(error: &Error) -> bool {
+pub(crate) fn leaves_open(error: &Error) -> bool {
     !is_unanswered(error) && !matches!(error, Error::Unconfirmed { .. })
 }
 

@@ -12,6 +12,8 @@ use std::rc::Rc;
 /// What the tree is called, and what is said under it of what is chosen in it, as the web client has both.
 const PARENT: (&str, &str) = ("New parent", "New parent: ");
 const TARGET: (&str, &str) = ("Target context", INTO);
+/// Which context the rule is about, that a sub-agent works over. The rule itself says it by the button.
+const ABOUT: (&str, &str) = ("Target context", "");
 /// What stands before the context that files go into, over the tree and beside the button.
 pub(super) const INTO: &str = "Into ";
 /// How high its frame is, in em: at most, and of the window's height.
@@ -33,17 +35,19 @@ impl<F: Feed> Screen<F> {
     /// Has a tree of its own for each dialog that chooses in one.
     pub(super) fn follow_picker(&mut self) {
         let state = self.feed.state();
-        let has_tree = matches!(
-            state.dialog(),
-            Some(Dialog::MoveContext { .. } | Dialog::Upload { .. })
-        );
         let dialog = state.dialogs();
-        if !has_tree {
+        if !self.has_tree() {
             self.choosing = None;
         } else if self.choosing.as_ref().is_none_or(|it| it.dialog != dialog) {
             let tree = Tree::new("targets");
             self.choosing = Some(Choosing { dialog, tree });
         }
+    }
+
+    /// Whether the open dialog has a tree to choose in now.
+    pub(super) fn has_tree(&self) -> bool {
+        let state = self.feed.state();
+        state.dialog().is_some() && state.tree(TreeId::Target).is_some()
     }
 
     /// Declares the tree.
@@ -59,6 +63,7 @@ impl<F: Feed> Screen<F> {
     pub(super) fn tree_said(&self) -> (&'static str, &'static str) {
         match self.feed.state().dialog() {
             Some(Dialog::Upload { .. }) => TARGET,
+            Some(Dialog::Rules { .. }) => ABOUT,
             _ => PARENT,
         }
     }

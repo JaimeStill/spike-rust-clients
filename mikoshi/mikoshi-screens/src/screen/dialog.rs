@@ -8,6 +8,7 @@ use super::filter::is_in_filter;
 use super::help::{NOTE, table};
 use super::page::Leave;
 use super::page::place_of;
+use super::rules;
 use super::{Command, DIALOG, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::command::Field;
@@ -29,6 +30,8 @@ const ROWS: f32 = 0.382;
 const RING: f32 = 0.35;
 /// How much room what is chosen needs beside the button that goes ahead, in em. Where there is less it stands over it.
 const CHOSEN: f32 = 16.0;
+/// How much of the body shows at least, in em, before what is said by the button goes to the body's end.
+const ROOM: f32 = 6.0;
 /// What Escape is called on a keyboard, beside Close.
 const ESCAPE: &str = "Esc";
 
@@ -62,6 +65,35 @@ pub(super) struct Inside {
     height: f32,
 }
 
+/// What stands by the button that goes ahead, or over it, line under line.
+#[derive(Default)]
+pub(super) struct Beside {
+    /// Each with the region that a tool is told it as, if it is.
+    pub(super) lines: Vec<(Option<Region>, Rc<Laid>)>,
+    /// How far they are apart.
+    pub(super) gap: f32,
+    /// How much height is kept for them at least.
+    pub(super) least: f32,
+}
+
+impl Beside {
+    /// Keeps the lines from its top that `fits` says there is room for, and hands back the rest.
+    fn keep(&mut self, fits: impl Fn(&Self) -> bool) -> Vec<(Option<Region>, Rc<Laid>)> {
+        let mut over = Vec::new();
+        while !fits(self)
+            && let Some(last) = self.lines.pop()
+        {
+            over.insert(0, last);
+        }
+        over
+    }
+
+    fn height(&self) -> f32 {
+        let high: f32 = self.lines.iter().map(|(_, it)| it.height).sum();
+        high + self.gap * self.lines.len().saturating_sub(1) as f32
+    }
+}
+
 impl Inside {
     /// Where what comes under what is there begins, this far below it.
     pub(super) fn next(&self, gap: f32) -> f32 {
@@ -87,10 +119,18 @@ impl Inside {
 
     /// Adds words under what is there, this far below it.
     pub(super) fn say(&mut self, region: Region, words: Rc<Laid>, gap: f32) {
+        self.end_with(Some(region), words, gap);
+    }
+
+    /// The same, of words that a control may say already.
+    fn end_with(&mut self, region: Option<Region>, words: Rc<Laid>, gap: f32) {
         let top = self.next(gap);
         let place = Rect::sized(Point::new(0.0, top), words.width.ceil(), words.height);
-        self.height = place.bottom;
-        self.parts.push((place, Part::Words(region, words)));
+        let part = match region {
+            Some(region) => Part::Words(region, words),
+            None => Part::Said(words),
+        };
+        self.add(place, part);
     }
 }
 
@@ -151,16 +191,34 @@ impl<F: Feed> Screen<F> {
         // What is chosen stands by the button that goes ahead with it, where it can't scroll away: beside it, or over it.
         let beside = inner - button.0 - theme.space.s;
         let has_beside = beside >= theme.em(CHOSEN);
-        let chosen = self.chosen_beside(ui, if has_beside { beside } else { inner });
-        let words = chosen.as_ref().map_or(0.0, |it| it.height);
-        let foot = match (has_confirm, has_beside || words == 0.0) {
-            (false, _) => 0.0,
-            (true, true) => button.1.max(words) + theme.space.m,
-            (true, false) => button.1 + theme.space.xs2 + words + theme.space.m,
+        let across = if has_beside { beside } else { inner };
+        let is_steady = self.has_rules();
+        let mut said = if is_steady {
+            self.foot_drawn(ui, across)
+        } else {
+            let chosen = self.chosen_beside(ui, across).into_iter();
+            Beside {
+                lines: chosen.map(|it| (Some(Region::Chosen), it)).collect(),
+                ..Beside::default()
+            }
         };
-        let around = 2.0 * (edge - reach) + head + theme.space.m + foot;
+        let foot_of = |said: &Beside| {
+            let words = said.height().max(said.least);
+            match (has_confirm, has_beside || words == 0.0) {
+                (false, _) => 0.0,
+                (true, true) => button.1.max(words) + theme.space.m,
+                (true, false) => button.1 + theme.space.xs2 + words + theme.space.m,
+            }
+        };
+        let around_with = |foot: f32| 2.0 * (edge - reach) + head + theme.space.m + foot;
+        // Where the window is small and there is much to say, the button stays in it, and the body keeps some room.
+        let whole = window.height() - theme.em(2.0) - 6.0 - 2.0 * reach;
+        let has_room = |said: &Beside| whole - around_with(foot_of(said)) >= theme.em(ROOM);
+        let rest = said.keep(|said| !is_steady || has_room(said));
+        let foot = foot_of(&said);
+        let around = around_with(foot);
         // As a browser caps a modal dialog: by the window less 2em and 6 pixels.
-        let room = (window.height() - theme.em(2.0) - 6.0 - around - 2.0 * reach).max(40.0);
+        let room = (whole - around).max(40.0);
         // Once files were listed for upload the sheet ends where it did, whatever it holds since: a second press on the
         // button that sent them comes late, and lands on what stands in its place by then.
         let state = self.feed.state();
@@ -171,9 +229,17 @@ impl<F: Feed> Screen<F> {
         let kept = kept.map(|(.., bottom)| bottom);
         let least = theme.em(1.0) + 3.0 + reach;
         let room = kept.map_or(room, |bottom| room.min(bottom - least - around).max(40.0));
-        let inside = self.inside(ui, (inner, room - 2.0 * reach));
+        let room = if is_steady {
+            room.min(theme.em(rules::HIGH) - around).max(40.0)
+        } else {
+            room
+        };
+        let mut inside = self.inside(ui, (inner, room - 2.0 * reach));
+        for (region, words) in rest {
+            inside.end_with(region, words, theme.space.xs);
+        }
         let height = inside.height + 2.0 * reach;
-        let shown = height.min(room);
+        let shown = if is_steady { room } else { height.min(room) };
         let high = 2.0 * edge + head + theme.space.m + foot + shown - 2.0 * reach;
         let corner = window.center().moved(-width / 2.0, -high / 2.0);
         let top = kept
@@ -202,19 +268,18 @@ impl<F: Feed> Screen<F> {
             let (wide, high) = button;
             let corner = Point::new(within.right - wide, within.bottom - high);
             self.put(ui, &confirm, Rect::sized(corner, wide, high));
-            if let Some(words) = chosen {
-                let top = within.bottom - foot + theme.space.m;
-                let down = if has_beside {
-                    ((foot - theme.space.m - words.height) / 2.0).round()
-                } else {
-                    0.0
-                };
-                let at = Point::new(within.left, top + down);
-                ui.place(
-                    &Id::Region(Region::Chosen),
-                    Rect::sized(at, words.width.ceil(), words.height),
-                );
-                ui.backend.text(at, &words, None);
+            let mut top = within.bottom - foot + theme.space.m;
+            if has_beside {
+                top += ((foot - theme.space.m - said.height()) / 2.0).round();
+            }
+            for (region, words) in &said.lines {
+                let at = Point::new(within.left, top);
+                if let Some(region) = region {
+                    let place = Rect::sized(at, words.width.ceil(), words.height);
+                    ui.place(&Id::Region(*region), place);
+                }
+                ui.backend.text(at, words, None);
+                top += words.height + said.gap;
             }
         }
 
@@ -340,6 +405,7 @@ impl<F: Feed> Screen<F> {
             Some(Dialog::Help) => self.help(ui, width),
             Some(Dialog::Citations { .. }) => self.citations(ui, width),
             Some(Dialog::Upload { .. }) => self.upload(ui, (width, room)),
+            Some(Dialog::Rules { .. }) if self.has_rules() => self.rules(ui, (width, room)),
             _ => self.form(ui, (width, room)),
         }
     }
@@ -551,6 +617,14 @@ impl<F: Feed> Screen<F> {
         let around = Region::Body;
         page.open(Id::Region(around), self.region(around), Vec::new());
         page.scrolls(BODY);
+        if self.has_rules() {
+            self.declare_rules(page, body, leave);
+            page.close();
+            let said = self.foot_of_rules();
+            self.declare_said(page, said.regions().map(|it| (it, true)));
+            self.declare_controls(page, foot, leave);
+            return;
+        }
         if state.dialog() == Some(&Dialog::Help) {
             self.declare_help(page);
         }

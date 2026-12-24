@@ -6,7 +6,7 @@ use super::names::field_of;
 use super::{Id, Screen};
 use crate::Feed;
 use mikoshi_state::command::Field;
-use mikoshi_state::focus::{BINDINGS, InDialog, InHeader, InView};
+use mikoshi_state::focus::{BINDINGS, Focus, InDialog, InHeader, InView};
 use native_components::glyph::octicons;
 use native_components::{
     Kind, Prompt, Theme, button_saying, button_size, button_size_within, button_within, check,
@@ -98,12 +98,16 @@ impl<F: Feed> Screen<F> {
             Does::Button(()) if self.destroys(id) => {
                 danger_button(ui, &theme, octicons::TRASH, id, rect);
             }
+            Does::Button(()) if matches!(id, Id::Dialog(InDialog::RemoveRule(_))) => {
+                glyph_button(ui, &theme, id, (octicons::TRASH, None), rect);
+            }
             Does::Button(()) if removes(id) => {
                 glyph_button(ui, &theme, id, (octicons::X, None), rect);
             }
             Does::Button(()) => {
                 // Send looks as any other button, as the web's does.
-                let goes_on = *id == Id::Dialog(InDialog::Confirm);
+                let goes_on = *id == Id::Dialog(InDialog::Confirm)
+                    && !self.goes_to_missing(&Focus::Dialog(InDialog::Confirm));
                 let kind = if goes_on { Kind::Primary } else { Kind::Plain };
                 if let Some(said) = self.short(id) {
                     button_saying(ui, &theme, kind, (id, said), rect.width(), at);

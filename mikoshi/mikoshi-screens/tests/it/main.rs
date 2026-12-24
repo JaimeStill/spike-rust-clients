@@ -10,6 +10,7 @@ mod low;
 mod organize;
 mod page;
 mod places;
+mod rules;
 mod search;
 mod session;
 mod sessions;
