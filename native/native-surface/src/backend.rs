@@ -120,7 +120,7 @@ pub struct Doing<'a> {
     /// and a cut copies. What would change it leaves the text, the caret and the selection as they are, and is told as
     /// [a change](Edited::is_changed) all the same.
     pub is_held: bool,
-    /// What a tool is told of the field, as [its control](crate::Control::node) says it. The backend adds the text in it
+    /// What a tool is told of the field, as [its control](native_interface::Control::node) says it. The backend adds the text in it
     /// alone, over a node that [`adapter::describe`](crate::adapter::describe) began.
     pub node: &'a Node,
 }

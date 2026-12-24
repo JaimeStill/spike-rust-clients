@@ -59,7 +59,7 @@ pub enum Kind<C> {
     },
     /// One of several options, of which only the chosen one shows until a list of them opens: HTML's `select`. What drives the window
     /// opens and closes that list, so a program hears only the command of the option that was chosen, and nothing where
-    /// that was chosen already. [`opens`] and [`Selecting`] say what the keys mean.
+    /// that was chosen already. [`opens`](crate::opens) and [`Selecting`](crate::Selecting) say what the keys mean.
     Select {
         /// Which option is chosen.
         chosen: Option<usize>,

@@ -76,14 +76,14 @@ pub enum Event {
     /// Whether the button is still down can't be known any more, such as since another window is in front. What
     /// it did ends without a click.
     Lost,
-    /// Files come from outside, by a drop or as the answer to [`Backend::pick`].
+    /// Files come from outside, by a drop or as the answer to [`Backend::pick`](crate::Backend::pick).
     Files(Files),
     /// An accessibility tool acts on a node.
     Asked(Action, NodeId),
 }
 
 /// Something that a backend keeps for its own field, such as Backspace, or text that is being composed. It comes
-/// back to it in [`Backend::edit`], in its place among what was typed.
+/// back to it in [`Backend::edit`](crate::Backend::edit), in its place among what was typed.
 #[derive(Clone)]
 pub struct Own(Arc<dyn Any + Send + Sync>);
 
@@ -105,8 +105,7 @@ impl fmt::Debug for Own {
     }
 }
 
-/// What the pointer does to a control that is shown with [`Ui::place_drag`](crate::Ui::place_drag), while its button is
-/// down.
+/// What the pointer does to a control that is shown as one that is dragged, while its button is down.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Drag {
     /// The button went down.

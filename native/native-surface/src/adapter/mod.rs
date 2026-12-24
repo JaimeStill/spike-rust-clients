@@ -76,7 +76,7 @@ impl Update {
     }
 }
 
-/// A node as a backend handed it over. It is AccessKit's own, untranslated, for [`read`] to give to AccessKit's
+/// A node as a backend handed it over. It is AccessKit's own, untranslated, for `read` to give to AccessKit's
 /// consumer, and derefs to what ARIA's terms say of it, which is derived from it once and can't be changed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HeardNode {

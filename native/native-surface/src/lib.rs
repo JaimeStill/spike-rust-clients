@@ -46,7 +46,7 @@
 //! - A [`WebAddress`] is by `http` or `https`, and 8,000 bytes long at the most.
 //! - Files, their asks and addresses are no part of drawing. They are here since a backend provides them, until they have a
 //!   domain of their own.
-//! - The feature `heard` adds what a tool hears of a window, [`adapter::Heard`], for tests alone.
+//! - The feature `heard` adds what a tool hears of a window, `adapter::Heard`, for tests alone.
 
 pub mod adapter;
 mod address;
