@@ -1,5 +1,7 @@
 //! What an answer was saved as, found by its text and its turn.
 
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
 use crate::support::chat::{id, share};
 use crate::support::{DIGEST, SHARE, Service, page, problem};
 use mikoshi_domain::chat::Sessions;

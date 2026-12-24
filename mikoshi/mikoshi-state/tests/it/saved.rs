@@ -1,5 +1,7 @@
 //! What is kept of a chat: a session that is saved, and its answers saved as analyses.
 
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
 use crate::support::chat::{
     chat_path, committed, ended, happened, hear, here, plain, posts, quiet, say, text, the_events,
     took,
@@ -223,7 +225,7 @@ fn an_answer_whose_save_got_no_answer_is_looked_for_before_it_is_saved_again() {
         } else {
             let said = state.trouble().unwrap();
             assert!(said.contains("so it wasn't saved"), "{said}");
-            assert_eq!(state.told(), [said.clone()]);
+            assert_eq!(state.told(), std::slice::from_ref(&said));
             assert_eq!(notices(&state), [said]);
             assert_eq!(press(&state, &SAVE(2)), Ok(save.clone()), "the name stays");
             world.run(&mut state, save);
