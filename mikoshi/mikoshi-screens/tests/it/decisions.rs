@@ -965,11 +965,11 @@ fn the_names_on_a_card_show_whole_above_what_they_name_at_the_largest_text() {
     );
     assert_eq!(in_view_of(&window, &note, view(&window)), Ok(()));
     let marks = window.app().marks().iter();
-    let names = marks.filter_map(|mark| match mark {
+    let mut names = marks.filter_map(|mark| match mark {
         Mark::Text(text) if text.text == mikoshi_state::focus::NOTE => Some(text),
         _ => None,
     });
-    let name = names.last().unwrap();
+    let name = names.next_back().unwrap();
     assert!(name.rect.right <= own.right && own.right <= card.right);
     assert!(name.lines.len() > 1, "it has no room on one line here");
     let is_over = name.rect.bottom <= own.top && own.top - name.rect.bottom < 24.0;

@@ -149,8 +149,9 @@ fn a_choice_and_a_check_that_are_off_look_off<D: Driver<Off>>() {
             }
             assert_eq!(accented.is_empty(), is_off, "{accented:?}");
             for name in ["one", "two", "Always"] {
-                let ink = inks.iter().find(|(text, _)| text == name).unwrap().1;
-                assert_eq!(ink == Some(theme.faint), is_off, "{name}");
+                let ink = inks.iter().find(|(text, _)| text == name);
+                let ink = ink.unwrap_or_else(|| panic!("{name} isn't painted"));
+                assert_eq!(ink.1 == Some(theme.faint), is_off, "{name}");
             }
         }
     }
