@@ -27,8 +27,8 @@ impl<'a, I: Clone + PartialEq + Hash> View<'a, I> {
             focus: toolkit.focus.id(),
             is_marked: toolkit.focus.is_marked(),
             active: toolkit.active_option(),
-            unreached: &toolkit.unreached,
-            scrolled: toolkit.ends.iter().map(|(list, _)| *list).collect(),
+            unreached: toolkit.scroll.unreached(),
+            scrolled: toolkit.scroll.scrolled().collect(),
             drawn: toolkit.drawn().collect(),
         }
     }

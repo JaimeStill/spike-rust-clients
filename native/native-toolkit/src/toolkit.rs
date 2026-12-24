@@ -6,10 +6,10 @@ use crate::control::{Entry, focus_node, option_id};
 use crate::fields::{Fields, Written};
 use crate::focus::Focus;
 use crate::hint::{Hushed, Rested};
-use crate::list::Room;
 use crate::places::Places;
 pub(crate) use crate::places::{Drawn, Part};
 use crate::pointer::{Pointer, Reach};
+use crate::scroll::{Scroll, turn_of};
 use crate::select::{self, Select};
 use crate::typed::{At, Typed, begins_line};
 use crate::{
@@ -67,19 +67,6 @@ pub enum Effect<I> {
     },
 }
 
-/// How a key moves what scrolls, as a browser's does.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Turn {
-    /// By lines, up where it is less than 0.
-    Lines(f64),
-    /// By nearly a view.
-    Pages(f64),
-    /// To the start.
-    Start,
-    /// To the end.
-    End,
-}
-
 /// What outlives the frames: the focus, and what has been drawn and told.
 ///
 /// The toolkit is the one owner of the focus, as the DOM is on the web. A program asks for it by
@@ -91,15 +78,7 @@ pub struct Toolkit<I> {
     pub(crate) places: Places<I>,
     pub(crate) pointer: Pointer<I>,
     pub(crate) typed: Typed,
-    /// The lists that a press or a turn of the wheel at the pointer is for, from the innermost out, or `None` where
-    /// nothing is drawn.
-    pub(crate) reached: Option<Vec<&'static str>>,
-    /// How far each list could still be scrolled in the last frame, and in this one.
-    pub(crate) room: (Vec<Room>, Vec<Room>),
-    /// The lists that are covered.
-    pub(crate) covered: Vec<&'static str>,
-    /// The lists that the last frame had no room for.
-    pub(crate) cramped: Vec<&'static str>,
+    pub(crate) scroll: Scroll,
     pub(crate) budget: Budget,
     /// The frame's number, and how often a tool had asked for everything by the last.
     pub(crate) frame: u64,
@@ -117,13 +96,6 @@ pub struct Toolkit<I> {
     pub(crate) rested: Option<Rested<I>>,
     /// The controls whose hints Escape or a press has hidden, until the person leaves them.
     pub(crate) hushed: Vec<Hushed<I>>,
-    /// How far the keys turn lists in this frame, in order.
-    pub(crate) turns: Vec<(&'static str, Turn)>,
-    /// The frame's lists that have more than they show, each with how low a stop has to end for its reveal to show the
-    /// list's end.
-    pub(crate) ends: Vec<(&'static str, f32)>,
-    /// The lists that show a region whose end Tab couldn't reach in the last frame, and which is a stop for that.
-    pub(crate) unreached: Vec<&'static str>,
     /// The page's controls in this frame, but for those in lists, without their commands, and whether something
     /// covers them.
     pub(crate) controls: Vec<(I, Control<()>, bool)>,
@@ -137,10 +109,7 @@ impl<I> Default for Toolkit<I> {
             places: Places::default(),
             pointer: Pointer::default(),
             typed: Typed::default(),
-            reached: None,
-            room: (Vec::new(), Vec::new()),
-            covered: Vec::new(),
-            cramped: Vec::new(),
+            scroll: Scroll::default(),
             budget: Budget::default(),
             frame: 0,
             listener: None,
@@ -152,9 +121,6 @@ impl<I> Default for Toolkit<I> {
             hints: Vec::new(),
             rested: None,
             hushed: Vec::new(),
-            turns: Vec::new(),
-            ends: Vec::new(),
-            unreached: Vec::new(),
             controls: Vec::new(),
         }
     }
@@ -194,23 +160,8 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
     /// stop reaches.
     fn page<'a, A: App<Id = I>>(&self, app: &'a A) -> Page<'a, I, A::Command> {
         let mut page = app.page();
-        page.stop_at(&self.unreached);
+        page.stop_at(self.scroll.unreached());
         page
-    }
-
-    /// Finds the regions whose end no stop reaches, as the frame was drawn.
-    fn find_unreached<A: App<Id = I>>(&mut self, app: &A, backend: &mut dyn Backend) {
-        let ends = std::mem::take(&mut self.ends);
-        let unreached = if ends.is_empty() {
-            Vec::new()
-        } else {
-            let drawn = self.drawn().map(|it| (&it.id, it.rect.bottom));
-            app.page().unreached(&ends, drawn)
-        };
-        if unreached != self.unreached {
-            self.unreached = unreached;
-            backend.wake();
-        }
     }
 
     /// Shows a frame of `app`: does what a person asked for, in order, and draws what came of it.
@@ -228,7 +179,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         self.frame += 1;
         self.asked.clear();
         self.pointer.start_frame();
-        self.turns.clear();
+        self.scroll.start_frame();
         app.begin(&input, backend);
         self.keep_focus(app, backend);
         self.focus.start_frame();
@@ -293,25 +244,21 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         }
         let page = self.page(app);
         self.pointer.follow(&page);
-        self.covered = page.covered_lists();
         self.controls = page.plain();
         self.pointer.rest_on(self.reach(&page));
         if input.wheel != Wheel::default() {
             let lists = self.pointer.lists().map(<[_]>::to_vec);
-            self.reached = lists.map(|lists| self.at_pointer(lists));
+            self.scroll.aim(lists, self.pointer.at());
             if self.select.is_open(&self.focus) {
                 // As in a browser, the page keeps still beneath an open list, wherever the pointer is.
-                self.reached
-                    .get_or_insert_default()
-                    .retain(|it| *it == select::LIST);
+                self.scroll.keep_to(select::LIST);
             }
         }
         self.select.settle(&self.focus, &page);
+        self.scroll.start_showing(&page);
         drop(page);
         self.places.clear();
         self.select.start_showing();
-        self.cramped.clear();
-        self.room.0 = std::mem::take(&mut self.room.1);
         let mut ui = Ui::new(self, &input, backend);
         app.show(&mut ui);
         ui.show_over();
@@ -320,7 +267,10 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         }
         self.focus.shown();
         self.fields.end_showing();
-        self.find_unreached(app, backend);
+        let drawn = drawn(&self.places, &self.select, &self.focus);
+        if self.scroll.end_showing(|| app.page(), drawn) {
+            backend.wake();
+        }
         // A tool is told of the page that was drawn, before what was typed is run, which may bring another: a dialog that an
         // answer closes there has its field drawn already, and nothing that the field would be in. What comes of it is
         // drawn and told in the next frame.
@@ -364,7 +314,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             let mut own = self.drawn().filter(|it| it.id == *id).peekable();
             own.peek().is_none() || own.any(Drawn::is_seen)
         } else {
-            !lists.iter().any(|list| self.cramped.contains(list))
+            !self.scroll.is_cramped(&lists)
         }
     }
 
@@ -434,15 +384,6 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         Some(Reach { around, lists })
     }
 
-    /// Those of `lists` that the pointer is over, as each was drawn last. One that wasn't yet is kept.
-    fn at_pointer(&self, mut lists: Vec<&'static str>) -> Vec<&'static str> {
-        lists.retain(|list| {
-            let room = self.room.1.iter().find(|it| it.list == *list);
-            room.is_none_or(|it| self.pointer.at().is_some_and(|at| it.rect.contains(at)))
-        });
-        lists
-    }
-
     /// What an event finds that has the focus.
     fn at<C: Clone>(&self, event: &Event, page: &Page<'_, I, C>) -> At {
         let control = self.focus.id().and_then(|id| page.find(id));
@@ -486,7 +427,9 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 let command = id.as_ref().and_then(|id| press_at(page, id, &press));
                 if command.is_none() {
                     let turn = id.and_then(|id| turn_of(page, &id, &press));
-                    self.turns.extend(turn);
+                    if let Some((list, turn)) = turn {
+                        self.scroll.turn(list, turn);
+                    }
                 }
                 command.map(Outcome::Command)
             }
@@ -565,7 +508,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
     ) -> Option<Outcome<I, C>> {
         let down = self.pointer.down(at, (is_finger, shift), now);
         let (around, lists) = self.reach(page).map(|it| (it.around, it.lists)).unzip();
-        self.reached = lists.map(|lists| self.at_pointer(lists));
+        self.scroll.aim(lists, Some(at));
         let hit = self.hit(at).filter(|hit| !page.covers(&hit.id));
         let hit = hit.map(|hit| (hit.id.clone(), hit.part));
         let own = hit.as_ref().map(|(id, part)| (id, *part));
@@ -625,10 +568,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
 
     /// All that was drawn last, the topmost last.
     pub(crate) fn drawn(&self) -> impl Iterator<Item = &Drawn<I>> + Clone {
-        let list = self.select.places(&self.focus);
-        self.places
-            .all()
-            .chain(list.into_iter().flat_map(Places::all))
+        drawn(&self.places, &self.select, &self.focus)
     }
 
     /// What is drawn at a place, on top.
@@ -802,6 +742,16 @@ fn beneath<I: Clone + PartialEq + Hash, C: Clone>(
     }
 }
 
+/// All that was drawn last, the topmost last.
+fn drawn<'a, I: Clone + PartialEq + Hash>(
+    places: &'a Places<I>,
+    select: &'a Select<I>,
+    focus: &'a Focus<I>,
+) -> impl Iterator<Item = &'a Drawn<I>> + Clone {
+    let list = select.places(focus);
+    places.all().chain(list.into_iter().flat_map(Places::all))
+}
+
 /// What is drawn at a place, on top: the list that is open lies over all else.
 fn hit<'a, I: Clone + PartialEq + Hash>(
     places: &'a Places<I>,
@@ -845,54 +795,6 @@ where
     place.hears_shortcuts = true;
     let last = || page.heard_last(id, press).filter(|_| !press.composed);
     route(press, &place, &page.shortcuts).or_else(last)
-}
-
-/// How a press that nothing hears turns the innermost scrolling region around the control with the focus, as in a
-/// browser: the arrows by lines, the page keys and Space by pages, Home and End all the way.
-fn turn_of<I, C>(page: &Page<'_, I, C>, id: &I, press: &Press) -> Option<(&'static str, Turn)>
-where
-    I: Clone + PartialEq + Hash,
-    C: Clone,
-{
-    let plain = Modifiers {
-        shift: false,
-        ..press.modifiers
-    };
-    let has_shift = press.modifiers.shift;
-    if press.composed || plain != Modifiers::NONE || has_shift && press.key != Key::Space {
-        return None;
-    }
-    let turn = match press.key {
-        Key::Up => Turn::Lines(-1.0),
-        Key::Down => Turn::Lines(1.0),
-        Key::PageUp => Turn::Pages(-1.0),
-        Key::PageDown => Turn::Pages(1.0),
-        Key::Space if has_shift => Turn::Pages(-1.0),
-        Key::Space => Turn::Pages(1.0),
-        Key::Home => Turn::Start,
-        Key::End => Turn::End,
-        _ => return None,
-    };
-    let control = page.find(id)?;
-    // A field's keys are its own, and Space is a choice's, which it leaves as it is.
-    let is_choice = matches!(control.kind, Kind::Choice { .. });
-    if control.kind.takes_text() || is_choice && press.key == Key::Space {
-        return None;
-    }
-    let place = Place {
-        kind: control.kind,
-        leave: None,
-        hears_shortcuts: false,
-    };
-    let first = Press {
-        repeated: false,
-        ..*press
-    };
-    if route(&first, &place, &[]).is_some() {
-        // Its own, which a control that can't be used, or a key held down, doesn't send.
-        return None;
-    }
-    Some((page.scroller_of(id)?, turn))
 }
 
 /// Whether a key presses the control that has the focus.

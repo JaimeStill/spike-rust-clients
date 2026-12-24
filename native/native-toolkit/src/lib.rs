@@ -41,6 +41,7 @@ mod picking;
 mod picture;
 mod places;
 mod pointer;
+mod scroll;
 mod select;
 mod text;
 mod toolkit;

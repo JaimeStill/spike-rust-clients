@@ -5,7 +5,7 @@
 //! replaces. The view holds on to a row, so it doesn't move meanwhile.
 
 use crate::access::{Placed, Teller};
-use crate::toolkit::Turn;
+use crate::scroll::{Room, Turn};
 use crate::{Backend, Budget, Color, Event, Many, Point, Rect, Ui, node_id};
 use std::hash::Hash;
 use std::ops::Range;
@@ -50,22 +50,6 @@ pub trait Lines: Default {
     /// Where the line starts that has this letter.
     fn top_of(&self, _: Spot) -> Option<f32> {
         None
-    }
-}
-
-/// Where a list was, and how much there is above and below what it showed.
-#[derive(Debug)]
-pub(crate) struct Room {
-    pub(crate) list: &'static str,
-    pub(crate) rect: Rect,
-    above: f64,
-    below: f64,
-}
-
-impl Room {
-    pub(crate) fn has(&self, is_down: bool) -> bool {
-        let left = if is_down { self.below } else { self.above };
-        left >= 1.0
     }
 }
 
@@ -720,7 +704,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     pub fn scroll<I: Clone + PartialEq + Hash>(&mut self, ui: &mut Ui<'_, I>, rect: Rect) {
         let (view, track) = Self::divide(rect);
         if view.height() < 1.0 || view.width() < 1.0 {
-            ui.toolkit.cramped.push(self.name);
+            ui.toolkit.scroll.cramp(self.name);
         }
         if ui.is_covered(self.name) {
             (self.held, self.finger, self.glide) = (None, None, 0.0);
@@ -728,11 +712,11 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         }
         self.turn(ui, rect);
         let name = self.name;
-        for (_, turn) in ui.toolkit.turns.iter().filter(|(own, _)| *own == name) {
+        for turn in ui.toolkit.scroll.turns(name) {
             self.glide = 0.0;
             match turn {
-                Turn::Lines(count) => self.scroll_lines(*count),
-                Turn::Pages(count) => self.scroll_pages(*count),
+                Turn::Lines(count) => self.scroll_lines(count),
+                Turn::Pages(count) => self.scroll_pages(count),
                 Turn::Start => self.scroll_to(0.0),
                 Turn::End => self.scroll_to(f64::MAX),
             }
@@ -768,7 +752,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
             (self.held, self.finger) = (None, None);
         }
         let offset = self.anchored();
-        ui.toolkit.room.1.push(Room {
+        ui.toolkit.scroll.show(Room {
             list: self.name,
             rect,
             above: offset,
@@ -833,7 +817,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         };
         // A stop is revealed with some space around it, which may show the end as well.
         let least = self.on_screen(self.height) - self.space() - 1.0;
-        ui.toolkit.ends.push((self.name, least));
+        ui.toolkit.scroll.show_end(self.name, least);
         let is_hot =
             self.held.is_some() || ui.pointer_in(track).is_some() && ui.points_at(self.name);
         let color = if is_hot { look.bar.1 } else { look.bar.0 };
