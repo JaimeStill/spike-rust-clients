@@ -213,16 +213,19 @@ impl State {
             return;
         }
         let session = chat.id;
-        let tools: BTreeSet<String> = lost
-            .iter()
-            .map(|it| marked_strictly(&it.call.name))
-            .collect();
-        let tools = tools.into_iter().collect::<Vec<_>>().join(" and ");
+        let tools = tools_of(&lost);
         for ask in &lost {
             self.choose(session, ask, Choice::Always(false));
         }
         self.say_of_decisions(session, Trouble::AlwaysOtherwise { tools });
     }
+}
+
+/// The tools that these calls are of, each once.
+fn tools_of(calls: &[Pending]) -> String {
+    let names = calls.iter().map(|it| marked_strictly(&it.call.name));
+    let names: BTreeSet<String> = names.collect();
+    names.into_iter().collect::<Vec<_>>().join(" and ")
 }
 
 /// What becomes of them.
@@ -359,7 +362,11 @@ impl State {
         let asks: Vec<Pending> = chat.waiting_calls().into_iter().cloned().collect();
         let went = chat.choices.keep(&asks.iter().collect::<Vec<_>>());
         match went {
-            Some(Went::Unclear) => self.say_of_decisions(session, Trouble::DecidedUnclear),
+            Some(Went::Unclear(calls)) => {
+                let tools = tools_of(&calls);
+                let is_one = calls.len() == 1;
+                self.say_of_decisions(session, Trouble::DecidedUnclear { tools, is_one });
+            }
             Some(Went::Gone) => self.say_of_decisions(session, Trouble::WaitNoMore),
             Some(Went::Changed) => self.say_of_decisions(session, Trouble::AskChanged),
             None => {}

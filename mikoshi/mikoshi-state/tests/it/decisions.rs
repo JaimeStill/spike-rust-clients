@@ -471,6 +471,14 @@ fn the_next_call_that_waits_is_told_of_where_it_is_called_as_the_one_before() {
         }
         world.settle(&mut state);
         let told = state.told();
+        if !is_known {
+            // It stands right under the call that waits now, which is one of the same tool.
+            let trouble = state.trouble_of_decisions(waiting()).unwrap();
+            assert_eq!(
+                trouble.of_decisions(),
+                "The earlier call of extract waits no more. Whether your choice decided it isn't known."
+            );
+        }
         let waits = "extract (main agent) waits for a decision, in \u{201c}Hello?\u{201d}";
         let count = told.iter().filter(|it| *it == waits).count();
         assert_eq!(count, 1, "{is_known}, {is_dismissed}: {told:?}");
@@ -701,7 +709,7 @@ fn asks(state: &State, call: InteractionId) -> (String, String) {
 
 const WENT: &str = "The calls you had chosen on wait no more. What you chose wasn't sent";
 /// The same where the choices had been sent, and may have arrived.
-const UNCLEAR: &str = "The calls wait no more. Whether your choices decided them isn't known";
+const UNCLEAR: &str = "The earlier calls of list and start_subagent wait no more. Whether your choices decided them isn't known";
 const UNTOLD: &str = "It can't be told which agent asks";
 
 /// The main agent's model names its own calls, and can name one as the service names a sub-agent's.
@@ -857,7 +865,7 @@ fn another_answer_says_nothing_of_the_decisions_and_the_doubt_ends_as_the_sessio
     );
     assert_eq!(state.notices().get(&key), None);
     let shown = state.trouble_of_decisions(waiting());
-    assert_eq!(shown, Some(&Trouble::DecidedUnclear));
+    assert_eq!(shown.unwrap().of_decisions(), format!("{UNCLEAR}."));
 }
 
 /// Decisions that may have arrived, and that the person was handed back, can still be what decided the calls.

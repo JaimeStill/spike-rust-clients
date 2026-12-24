@@ -52,14 +52,14 @@ pub(crate) struct Adds {
 }
 
 /// What became of calls that a person had chosen on, and that don't wait any more as they were.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Went {
     /// They don't wait at all.
     Gone,
     /// One waits by the same id and is another call.
     Changed,
-    /// They don't wait as they were, and what decided them may be what the person had sent.
-    Unclear,
+    /// These don't wait as they were, and what decided them may be what the person had sent.
+    Unclear(Vec<Pending>),
 }
 
 /// The choices on the calls of one session.
@@ -176,7 +176,7 @@ impl Choices {
         if lost.is_empty() {
             None
         } else if lost.iter().any(|own| own.may_have_arrived) {
-            Some(Went::Unclear)
+            Some(Went::Unclear(lost.into_iter().map(|own| own.ask).collect()))
         } else if lost.iter().any(has_changed) {
             Some(Went::Changed)
         } else {
