@@ -235,9 +235,11 @@ mod stress {
     fn a_frame_beside_a_huge_call_costs_by_what_shows<D: Driver<Client>>() {
         for talk in [Talk::Asking, Talk::Huge] {
             let client = talking(WIDE, Open::Nothing, talk).client(Look::default());
+            // Opening shows the frame that lays it out.
+            let opens = std::time::Instant::now();
             let mut window = D::open((WIDE, 720.0), Watched::new(client));
             window.frame();
-            let opens = window.app().took();
+            let opens = opens.elapsed();
             window.rest();
             window.point(Point::new(800.0, 400.0));
             let down = Wheel {

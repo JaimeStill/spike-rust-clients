@@ -4,7 +4,7 @@
 //! numbers stay as they were written, which reading it into values wouldn't keep: a person decides on what the service was
 //! sent. A letter that was written by its number shows as the letter. A [character that hides or turns
 //! others](crate::hidden) shows by its number, wherever it is, and a run of spaces long enough to put what follows at the start
-//! of a line by how many they are: `\u0020×40`.
+//! of a line by how many they are: `\u0020{40}`.
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -105,7 +105,7 @@ pub fn plain(text: &str) -> Cow<'_, str> {
 /// Writes a run of spaces by the number of the space and how many there are.
 fn by_count(out: &mut String, count: usize) {
     // Writing to a text doesn't fail.
-    let _ = write!(out, "\\u0020\u{d7}{count}");
+    let _ = write!(out, "\\u0020{{{count}}}");
 }
 
 /// Writes a character as JSON does by its number.

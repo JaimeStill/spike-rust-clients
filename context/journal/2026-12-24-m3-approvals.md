@@ -48,8 +48,10 @@ puts in a screenshot's, has a mark there. More than 16 spaces within a line show
 
 **What a frame costs beside a call of 1 MiB** (26,000 members, the development laptop, in release, at 1280): 73 ms at the
 median as it was first built, against the 4 ms that [0002](../../docs/decisions/0002-foundation.md) allows. It is now set out
-and laid out once, in pieces of 8 KB of which only those in view are drawn: FRAMES. Its
-opening takes some 0.25 s on our own backend and 1.5 s on egui, once, and so does each new width while a window's edge is dragged.
+and laid out once, in pieces of 8 KB of which only those in view are drawn: 0.57 ms at the median and 0.61 ms at most in 95 of 100 frames as
+it scrolls on our own backend, 0.73 and 0.80 ms on egui, beside 0.36 and 0.46 ms at the median for short calls. The frame that
+lays it out takes 0.16 s and 1.4 s, once, and again at each new width: dragging a window's edge beside such a call stutters,
+which nothing here mends.
 `contract::stress::*::a_frame_beside_a_huge_call_costs_by_what_shows` in `mikoshi-preview`.
 
 **What must hold, and by what.** Unless said otherwise the tests are `decisions::*` in `mikoshi-state` (state) and
@@ -80,4 +82,4 @@ that aren't JSON are said to be so; the messages that wait stand in boxes; the w
 **What stays open.** Choosing an agent (H9 to H11): the choice there was only got its width. Marks for hidden characters in
 the list of items, in names of contexts and in matches (issue 159). No approval was pressed by a person or by keys on a real
 service: the real one went through the state. Letters that look alike are not told apart, and what "always" would add isn't
-checked once more as the decisions go out: an issue for both. A letter typed just as the note under it goes is taken as a key of the page.
+checked once more as the decisions go out (issue 170). A letter typed just as the note under it goes is taken as a key of the page.
