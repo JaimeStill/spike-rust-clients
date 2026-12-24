@@ -519,7 +519,19 @@ fn what_a_rule_is_on_and_about_is_called_as_it_is_now() {
     world.settle(&mut state);
     assert_eq!(own(&state)[1], about("toured"));
 
-    // Moved, it has other rules above it, whether or not a rule names it.
+    store.delete(&context(TOUR).to_string(), 0).unwrap();
+    let deleted = Happening::ContextDeleted(context(TOUR));
+    state.hear(&events, happened(deleted));
+    world.settle(&mut state);
+    let lost = format!("{} (gone, or can't be read)", context(TOUR));
+    assert_eq!(own(&state)[1], about(&lost));
+
+    // Moved, it has other rules above it, though no rule is on it or names it.
+    let world = World::new();
+    world.chats.borrow_mut().rules.clear();
+    let mut state = world.open(&at(PSYOPS));
+    world.run(&mut state, Command::Begin(Task::EditRules));
+    let events = the_events(&state);
     for (moved, asks) in [(PSYOPS, true), (TAPES, false)] {
         let put = put(context(moved), ROOT, Put::Moved);
         state.hear(&events, happened(put));

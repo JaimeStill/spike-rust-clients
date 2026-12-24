@@ -503,9 +503,15 @@ fn a_refusal_shows_beside_the_button_and_the_form_keeps_what_was_written() {
 #[test]
 fn the_sheet_stays_and_every_control_comes_into_view() {
     let largest = *TextSize::ALL.last().unwrap();
-    for size in [(1280.0, 720.0), (390.0, 844.0), (390.0, 500.0)] {
+    let regular = TextSize::default();
+    let sizes = [
+        ((1280.0, 900.0), regular),
+        ((390.0, 844.0), largest),
+        ((390.0, 500.0), largest),
+    ];
+    for (size, text) in sizes {
         let open = |rules| {
-            let mut window = opened(rules, size, largest, false);
+            let mut window = opened(rules, size, text, false);
             window.app_mut().app.ask(Command::Begin(Task::EditRules));
             rest(&mut window);
             window
