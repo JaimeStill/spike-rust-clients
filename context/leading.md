@@ -16,9 +16,10 @@ How the lead session cuts the work, gives it to agents, and merges it. What ever
    Read each run's result when the next report comes: a failure on one system alone shows nowhere else.
    Close the last round by name; what comes after is an issue, unless it loses a person's work or place.
    **Push once the author has handed the commit over,** and not before.
-5. With every slice, update README, the parity matrix and the journal (a file of the slice's own in
-   [`journal/`](journal/)), and commit them. Work that isn't recorded there
-   is lost at the next compaction or handoff.
+5. A slice writes one record, its own file in [`journal/`](journal/), with its evidence and the rows it is for. The lead
+   alone sets README and the parity matrix, on the records' branch, after the tester's look; a row says how it stands and
+   links to the journal. Since 2026-12-22, 27 of 46 merges of main had files resolved by hand, the matrix in 8 of them.
+   Work that isn't recorded is lost at the next compaction or handoff.
 6. After a merge, see that `main`'s own run is green, the stress tests above all, which no pull request waits for: a
    red one is the next thing mended. Put the main folder at `origin/main`, and remove the branch's worktree or give it to
    the next slice; its build output goes with it.
@@ -82,6 +83,9 @@ screens.
   Answered in [questions](questions.md), not only for the open question.
 - **After each slice, look back** in the journal: rows passed, time, tokens, rework, and the one change worth making. A
   rule that didn't help is taken out.
+- **At each checkpoint's end a fresh agent is asked one thing:** what is done by hand here that shouldn't have to be? It
+  reads only, counts, and names at most five. The first time (2026-12-24) it found the corner where the checkpoint's
+  faults had been, which no shared test opened (issue 185).
 - **What tells a person whose words they read is never dropped to save room** (2026-12-24): a name that a model gave
   keeps its quotation marks wherever it stands. A screen is judged at its narrowest first, by the lead too.
 - **Agents follow the pillars** (Jaime, 2026-12-24): a profile is a domain of expertise, such as interaction, design, the
