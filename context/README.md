@@ -6,21 +6,24 @@ What is in flight. Settled design is in [`docs/`](../docs/), and what happened, 
 **Milestone:** M3, the parity client ([milestones](milestones.md)). M2 closed on 2026-12-20 ([report](reports.md)).
 
 **Next action:** the foundation, in three checkpoints of its own ([milestones](milestones.md), A to C), by the plan in
-[0015](../docs/decisions/0015-interface-crates.md) (Jaime, 2026-12-24). **A comes first: the toolkit's memory in closed
-types.** No feature is built while they run. Checkpoints 1 to 7 of M3's nine are done, the last with the select (pull
-request 180, merged before this page): 74 of 94 rows pass ([parity](parity.md)). Beneath checkpoint 8 the signal flow is
-built without a screen (`m3-signals`); two ways to say "complete" of the wrong run are mended before its screens (issue
-179). The media probe is done ([0012](../docs/decisions/0012-media.md)); its open questions are A16 to A19, and playing
-is built in checkpoint 9, after Jaime has worked through how a file that can only be saved looks. One heavy job at a
-time, by `.agent/scripts/bounded.sh`, and one or two builders at once. Carried items are
+[0015](../docs/decisions/0015-interface-crates.md) (Jaime, 2026-12-24). A is done: what the toolkit remembers is closed
+types, and a window's frame is written over one of them. **B has begun: the crates move out, `native-surface` and
+`native-interface` first (branch `m3-surface`), and beside them the layout is proven for `native-design` (branch
+`m3-design`)** (0015, step 4). Step 5 waits on a probe of the view's cut. No feature is built while they run.
+Checkpoints 1 to 7 of M3's nine are done, the last with the select (pull request 180, merged before this page): 74 of 94
+rows pass ([parity](parity.md)). Beneath checkpoint 8 the signal flow is built without a screen (`m3-signals`); two ways
+to say "complete" of the wrong run are mended before its screens (issue 179). The media probe is done
+([0012](../docs/decisions/0012-media.md)); its open questions are A16 to A19, and playing is built in checkpoint 9,
+after Jaime has worked through how a file that can only be saved looks. One heavy job at a time, by
+`.agent/scripts/bounded.sh`, and one or two builders at once. Carried items are
 [issues](https://github.com/JaimeStill/spike-rust-clients/issues). What follows this project is in
 [horizons](horizons.md) and [the drone's ground station](follow-on-drone.md).
 
 **Blockers:** none.
 
-**Carried:** once gateway keys are stored (A4 in [questions](questions.md)), the upload notes say whose key they
-belong to, by an id that isn't secret. A real model answer came through whole on 2026-12-22 (issue 84). A
-real upload's ingest ended with every stage complete, and its text was read back whole, on 2026-12-23: a text file of 5 KB
+**Carried:** once gateway keys are stored (A4 in [questions](questions.md)), the upload notes say whose key they belong
+to, by an id that isn't secret. A real model answer came through whole on 2026-12-22 (issue 84). A real upload's ingest
+ended with every stage complete, and its text was read back whole, on 2026-12-23: a text file of 5 KB
 (`live::a_file_that_was_half_sent_goes_on_after_a_restart_is_placed_and_is_read`). No other kind of file was tried so.
 
 ## State
@@ -30,8 +33,8 @@ real upload's ingest ended with every stage complete, and its text was read back
 - The experiment's own Mikoshi: `mise run stack:up`, `stack:status`. Its gateway keys come from the clone's own fnox
   setup; its `secrets.json` holds only the development stack's passwords.
 - Done in M3: settings drive the theme, the app shell, the client's own screens, what the client tells a person,
-  settings a person can use, and the page as a person meets it. The [journal](journal/) holds each, with its
-  evidence; [parity](parity.md) holds each feature's status.
+  settings a person can use, and the page as a person meets it. The [journal](journal/) holds each, with its evidence;
+  [parity](parity.md) holds each feature's status.
 - After each merge, put the main folder at the newest record (`git checkout --detach origin/main`): a new session is
   shown this file from there. What a new worktree needs is in [CLAUDE.md](../CLAUDE.md), a new machine in
   [leading](leading.md).
