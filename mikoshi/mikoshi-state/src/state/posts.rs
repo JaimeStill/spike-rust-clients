@@ -312,6 +312,7 @@ impl State {
             thread.take(Update::Ended(ending.clone()));
         }
         chat.ending = Some(ending.clone());
+        self.settle_passed_on(session);
         self.tell_agents(session);
         let is_in_doubt = self.decisions_end(session, &ending, is_of_decisions);
         self.note_waiting(session);

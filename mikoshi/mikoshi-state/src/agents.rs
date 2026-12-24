@@ -1,58 +1,113 @@
 //! What the sub-agents of a session are called and how each stands: the one place that says it, for the choice of agent,
 //! the lines of the conversation, the notices, and what is told.
-//!
-//! A model gives the names. So one is shown with a mark for each character that hides or turns others, always after the
-//! word "sub-agent", which the main agent never has, and no two of a session are alike.
+
+use std::fmt;
 
 use mikoshi_domain::chat::thread::Thread;
+use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::id::SubagentId;
 
 use crate::chat::Chat;
 use crate::handed::shown;
 
-/// What one is called that has no name.
-const NAMELESS: &str = "without a name";
 /// How much of a name shows, in characters.
 const LONGEST: usize = 60;
 
-/// Each sub-agent of a session with what it is called, in the order they were started, to stand after "sub-agent". One
-/// whose name another has too gets a number after it, so that a person can tell which of them they write to.
-pub(crate) fn names(thread: &Thread) -> Vec<(SubagentId, String)> {
-    let workers = thread.workers().iter().map(|it| it.subagent());
-    let given: Vec<_> = workers
-        .map(|it| (it.id, one(it.name.as_deref().unwrap_or_default())))
-        .collect();
-    let mut names: Vec<(SubagentId, String)> = Vec::with_capacity(given.len());
-    for (id, name) in &given {
-        let is_taken = |own: &String| names.iter().any(|(_, it)| it == own);
-        let mut own = name.clone();
-        let mut number = 1;
-        // One that is itself called so by the model keeps its name, whichever comes first.
-        while is_taken(&own) || number > 1 && given.iter().any(|(_, it)| *it == own) {
-            number += 1;
-            own = format!("{name} ({number})");
+/// What a sub-agent is called, as `Sub-agent “Survey”` in a line of its own.
+///
+/// A model gives the name, so it can say anything. It stands after our word "sub-agent", which the main agent never has,
+/// and in quotation marks that it can't close itself, with a mark for each character that hides or turns others. What is
+/// ours stands outside them: the number that tells one from another of the same name, and that one has no name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentName {
+    is_of: Of,
+    /// Which of those that are called the same, from 1.
+    number: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Of {
+    /// By this name, as it shows.
+    Named(String),
+    Nameless,
+    Unreadable,
+}
+
+impl AgentName {
+    /// By the name it was `given`, where nothing else is known of it.
+    pub fn given(given: Option<&str>) -> Self {
+        let given = given.map(str::trim).filter(|it| !it.is_empty());
+        let is_of = given.map_or(Of::Nameless, |given| Of::Named(one(given)));
+        Self { is_of, number: 1 }
+    }
+
+    /// The part after "sub-agent".
+    pub fn own(&self) -> String {
+        let own = match &self.is_of {
+            Of::Named(name) => format!("\u{201c}{name}\u{201d}"),
+            Of::Nameless => "without a name".to_owned(),
+            Of::Unreadable => "that can't be read".to_owned(),
+        };
+        match self.number {
+            1 => own,
+            number => format!("{own} ({number})"),
         }
-        names.push((*id, own));
+    }
+
+    /// The same in the middle of a sentence.
+    pub fn within(&self) -> String {
+        format!("sub-agent {}", self.own())
+    }
+}
+
+impl fmt::Display for AgentName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Sub-agent {}", self.own())
+    }
+}
+
+/// A name as it stands in quotation marks. Its own double ones become single, as in a quotation within another.
+fn one(given: &str) -> String {
+    let within = |it| match it {
+        '\u{201c}' | '\u{201f}' | '\u{301d}' => '\u{2018}',
+        '"' | '\u{201d}' | '\u{201e}' | '\u{301e}' | '\u{301f}' | '\u{ff02}' | '\u{2033}' => {
+            '\u{2019}'
+        }
+        it => it,
+    };
+    let whole: Vec<char> = marked_strictly(given).chars().map(within).collect();
+    let mut name: String = whole.iter().take(LONGEST).collect();
+    if whole.len() > LONGEST {
+        name.push('\u{2026}');
+    }
+    name
+}
+
+/// Each sub-agent of a session with what it is called, those that can't be read last. The others are in the order they were
+/// started, so a later one changes no name that was given before.
+pub(crate) fn names(thread: &Thread) -> Vec<(SubagentId, AgentName)> {
+    let workers = thread.workers().iter().map(|it| it.subagent());
+    let workers = workers.map(|it| (it.id, AgentName::given(it.name.as_deref())));
+    let unread = thread.unreadable().iter().filter_map(|it| it.id);
+    let unread = unread.map(|id| {
+        let is_of = Of::Unreadable;
+        (id, AgentName { is_of, number: 1 })
+    });
+    let mut names: Vec<(SubagentId, AgentName)> = Vec::new();
+    for (id, mut name) in workers.chain(unread) {
+        name.number += names
+            .iter()
+            .filter(|(_, it)| it.is_of == name.is_of)
+            .count();
+        names.push((id, name));
     }
     names
 }
 
-/// What one of them is called, to stand after "sub-agent". `None` where the session has no such one.
-pub(crate) fn name(thread: &Thread, agent: SubagentId) -> Option<String> {
+/// What one of them is called. `None` where the session has no such one.
+pub(crate) fn name(thread: &Thread, agent: SubagentId) -> Option<AgentName> {
     let mut names = names(thread).into_iter();
     names.find(|(id, _)| *id == agent).map(|(_, name)| name)
-}
-
-fn one(given: &str) -> String {
-    let given = given.trim();
-    if given.is_empty() {
-        return NAMELESS.to_owned();
-    }
-    let mut name: String = shown(given).chars().take(LONGEST).collect();
-    if given.chars().nth(LONGEST).is_some() {
-        name.push('\u{2026}');
-    }
-    name
 }
 
 /// The service's word for how a sub-agent stands, or that it is queued where its calls are decided and it waits for others
@@ -66,7 +121,8 @@ pub(crate) fn status(thread: &Thread, agent: SubagentId) -> Option<String> {
     })
 }
 
-/// How an agent stands, in words: a sub-agent by its [`status`], and either that a call of it waits for a decision. Of the main one nothing else is said here.
+/// How an agent stands, in words: a sub-agent by its [`status`], and either that a call of it waits for
+/// a decision. Of the main one nothing else is said here.
 pub(crate) fn stands(chat: &Chat, agent: Option<SubagentId>) -> String {
     let status = agent.and_then(|agent| status(chat.thread().shown()?, agent));
     let waits = !chat.asks(agent).is_empty() || !chat.asks_later(agent).is_empty();

@@ -7,18 +7,29 @@ use std::collections::BTreeSet;
 use mikoshi_domain::chat::answer::{Ending, Update};
 use mikoshi_domain::chat::thread::Thread;
 use mikoshi_domain::chat::{Decided, Pending};
+use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::id::{ContextId, InteractionId, SessionId};
 
 use super::State;
 use crate::always::{Allows, Called};
 use crate::chat::Chat;
 use crate::command::{Address, Choice, Refusal};
-use crate::decisions::Went;
+use crate::decisions::{Adds, Went};
 use crate::doubt::{Aim, Doubt};
 use crate::kit::notices::Notice;
 use crate::location::Location;
 use crate::request::{Source, Trouble};
 use crate::view::View;
+
+/// What became of what a person was told that an approval for always adds.
+enum Stands {
+    /// It is so still.
+    AsSaid,
+    /// Whether it is can't be told now, for this reason.
+    Unknown(String),
+    /// It would add something else, or nothing.
+    Otherwise,
+}
 
 /// Commands.
 impl State {
@@ -36,7 +47,8 @@ impl State {
         }
         // A rule is added by nobody who can't know which.
         if choice == Choice::Always(true) {
-            return self.check_always(chat, ask);
+            let unfinished = |why: Box<Allows>| Refusal::Unfinished(why.to_string());
+            return self.adds(chat, ask).map(drop).map_err(unfinished);
         }
         Ok(())
     }
@@ -49,16 +61,36 @@ impl State {
         is_known.then_some(()).ok_or(Refusal::Undecided)
     }
 
-    fn check_always(&self, chat: &Chat, ask: &Pending) -> Result<(), Refusal> {
-        match self.allows_of(chat, ask) {
-            Allows::Rule { .. } => Ok(()),
-            other => Err(Refusal::Unfinished(other.to_string())),
+    /// What approving a call for always adds, or why there is nothing to say of that.
+    fn adds(&self, chat: &Chat, ask: &Pending) -> Result<Adds, Box<Allows>> {
+        let by = chat.asker(ask).ok_or(Box::new(Allows::NoPlace))?;
+        match self.always.of(ask, by.context) {
+            Allows::Rule { rule, on, .. } => Ok(Adds { by, rule, on }),
+            other => Err(Box::new(other)),
         }
     }
 
+    /// Whether that is still what the person was told as they ticked it.
+    fn stands(&self, chat: &Chat, ask: &Pending, said: &Adds) -> Stands {
+        let why = match self.adds(chat, ask) {
+            Ok(now) if now == *said => return Stands::AsSaid,
+            Ok(now) => {
+                let mut named = ask.target().into_iter().chain([now.by.context]);
+                if named.all(|it| self.always.named(it) != Called::Unread) {
+                    return Stands::Otherwise;
+                }
+                "What a context is called that it is about can't be read now.".to_owned()
+            }
+            Err(why) if matches!(*why, Allows::Reading | Allows::Unread(_)) => why.to_string(),
+            Err(_) => return Stands::Otherwise,
+        };
+        Stands::Unknown(why)
+    }
+
     pub(super) fn choose(&mut self, session: SessionId, call: &Pending, choice: Choice) {
+        let adds = self.chat(session).and_then(|it| self.adds(it, call).ok());
         if let Some(chat) = self.chat_mut(session) {
-            chat.choose(call, choice);
+            chat.choose(call, choice, adds);
         }
     }
 
@@ -78,7 +110,8 @@ impl State {
     }
 
     /// The decisions have to be those that are chosen now, on exactly the calls that wait now. What was made of another
-    /// moment, such as a press that was on its way as a call came, went or changed, goes nowhere.
+    /// moment, such as a press that was on its way as a call came, went or changed, goes nowhere. So does an approval for
+    /// always, unless it adds what the person was told as they ticked it, since a rule stays.
     pub(super) fn check_decide(
         &self,
         session: SessionId,
@@ -90,7 +123,17 @@ impl State {
         let chosen = chat.decisions()?;
         let is_so =
             decisions.len() == chosen.len() && chosen.iter().all(|it| decisions.contains(it));
-        is_so.then_some(()).ok_or(Refusal::ChoicesChanged)
+        if !is_so {
+            return Err(Refusal::ChoicesChanged);
+        }
+        for (ask, said) in chat.choices.ticked() {
+            match self.stands(chat, ask, said) {
+                Stands::AsSaid => {}
+                Stands::Unknown(why) => return Err(Refusal::Unfinished(why)),
+                Stands::Otherwise => return Err(Refusal::ChoicesChanged),
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn decide(&mut self, session: SessionId, decisions: Vec<Decided>) {
@@ -125,7 +168,8 @@ impl State {
         self.always.lists(ask, on)
     }
 
-    /// What the context is called that a call which shows names [as its target](Pending::target), or that this isn't known.
+    /// What the context is called that a call which shows names [as its target](Pending::target), or that a sub-agent of the
+    /// session which shows works over, or that this isn't known.
     pub fn called(&self, target: ContextId) -> Called {
         self.always.named(target)
     }
@@ -152,19 +196,66 @@ impl State {
         let workers = thread.into_iter().flat_map(Thread::workers);
         called.extend(workers.map(|it| it.subagent().target));
         self.always.follow(&on, &called);
+        self.take_always_back();
+    }
+
+    /// Takes always back where it would add something else than the person was told as they ticked it, and tells them. What
+    /// is on its way, or may have arrived, is theirs no more to change.
+    fn take_always_back(&mut self) {
+        let Some(chat) = self.shown_chat().filter(|it| self.check_free(it).is_ok()) else {
+            return;
+        };
+        let ticked = chat.choices.ticked();
+        let lost =
+            ticked.filter(|(ask, said)| matches!(self.stands(chat, ask, said), Stands::Otherwise));
+        let lost: Vec<Pending> = lost.map(|(ask, _)| ask.clone()).collect();
+        if lost.is_empty() {
+            return;
+        }
+        let session = chat.id;
+        let tools: BTreeSet<String> = lost
+            .iter()
+            .map(|it| marked_strictly(&it.call.name))
+            .collect();
+        let tools = tools.into_iter().collect::<Vec<_>>().join(" and ");
+        for ask in &lost {
+            self.choose(session, ask, Choice::Always(false));
+        }
+        self.say_of_decisions(session, Trouble::AlwaysOtherwise { tools });
     }
 }
 
 /// What becomes of them.
 impl State {
-    /// Takes in what the answer that the decisions started tells of whether the service has them: it keeps them with the turn
-    /// they start, and only what came of an approved call can come before that. No other answer tells anything of them.
+    /// Takes in what the answer that the decisions started tells of whether the service has them. No other answer tells
+    /// anything of them.
+    ///
+    /// It keeps them all at once: with the turn that what came of the main agent's calls makes, or, where none of the calls is
+    /// that agent's, before anything else. An approved call runs before that turn is kept, and a sub-agent that it starts
+    /// works beside it. So what shows that they are kept is that the main agent goes on, or a sub-agent whose own calls were
+    /// decided.
     pub(super) fn decisions_go_on(&mut self, session: SessionId, update: &Update) {
-        let may_come_before = matches!(
-            update,
-            Update::Returned { .. } | Update::Unreadable(_) | Update::Ended(_)
-        );
-        if !may_come_before && let Some(chat) = self.chat_mut(session) {
+        let Some(chat) = self.chat_mut(session) else {
+            return;
+        };
+        let is_kept = match update {
+            Update::Took { agent, .. }
+            | Update::Text { agent, .. }
+            | Update::Called { agent, .. }
+            | Update::Committed { agent, .. } => agent.is_none(),
+            Update::Redirected { .. } => true,
+            Update::Started { agent, .. } => {
+                // The thread has forgotten what waited by now, as the answer began.
+                let mut asks = chat.choices.asks();
+                asks.any(|ask| chat.asker(ask).is_some_and(|it| it.agent == Some(*agent)))
+            }
+            Update::Returned { .. }
+            | Update::Paused { .. }
+            | Update::Finished { .. }
+            | Update::Ended(_)
+            | Update::Unreadable(_) => false,
+        };
+        if is_kept {
             chat.choices.taken();
         }
     }
@@ -272,9 +363,12 @@ impl State {
                 if chat.trouble == Some(Trouble::NotDecided) {
                     chat.trouble = None;
                 }
-                self.tell_of(session, "The calls were decided, by you or by someone else");
+                self.tell_of(
+                    session,
+                    "The calls wait no more. Whether your choices decided them isn't known",
+                );
             }
-            Some(Went::Gone) => self.say_of_decisions(session, Trouble::DecidedElsewhere),
+            Some(Went::Gone) => self.say_of_decisions(session, Trouble::WaitNoMore),
             Some(Went::Changed) => self.say_of_decisions(session, Trouble::AskChanged),
             None => {}
         }

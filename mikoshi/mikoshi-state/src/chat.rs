@@ -7,11 +7,12 @@ use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::chat::thread::{Asker, Thread};
 use mikoshi_domain::chat::{Decided, Pending};
 use mikoshi_domain::error::Error;
+use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::id::{ContextId, InteractionId, SessionId, SubagentId};
 
-use crate::agents;
+use crate::agents::{self, AgentName};
 use crate::command::{Choice, Refusal};
-use crate::decisions::{Choices, Chosen};
+use crate::decisions::{Adds, Choices, Chosen};
 use crate::handed::shown;
 use crate::kit::load::Load;
 use crate::request::Trouble;
@@ -176,10 +177,7 @@ impl Chat {
     pub(crate) fn whose(&self, ask: &Pending) -> String {
         let name = |agent| agents::name(self.thread.shown()?, agent);
         match self.asker(ask).map(|it| it.agent) {
-            Some(Some(agent)) => match name(agent) {
-                Some(name) => format!("Sub-agent {name}"),
-                None => "A sub-agent".to_owned(),
-            },
+            Some(Some(agent)) => name(agent).map_or("A sub-agent".to_owned(), |it| it.to_string()),
             Some(None) => "The main agent".to_owned(),
             None => UNTOLD.to_owned(),
         }
@@ -207,9 +205,9 @@ impl Chat {
         asks.find(|it| it.id == call)
     }
 
-    pub(crate) fn choose(&mut self, ask: &Pending, choice: Choice) {
+    pub(crate) fn choose(&mut self, ask: &Pending, choice: Choice, adds: Option<Adds>) {
         if self.waits_with(ask.id) == Some(ask) {
-            self.choices.choose(ask, choice);
+            self.choices.choose(ask, choice, adds);
         }
     }
 
@@ -262,11 +260,11 @@ impl Chat {
                 Some(None) => "main agent".to_owned(),
                 Some(Some(agent)) => {
                     let name = agents::name(thread, agent);
-                    name.map_or("a sub-agent".to_owned(), |it| format!("sub-agent {it}"))
+                    name.map_or("a sub-agent".to_owned(), |it| it.within())
                 }
                 None => "which agent isn't known".to_owned(),
             };
-            let call = format!("{} ({who})", shown(&ask.call.name));
+            let call = format!("{} ({who})", marked_strictly(&ask.call.name));
             match calls.iter_mut().find(|(known, _)| *known == call) {
                 Some((_, count)) => *count += 1,
                 None => calls.push((call, 1)),
@@ -289,7 +287,7 @@ impl Chat {
     }
 
     /// What its sub-agents are called, of those that were read.
-    pub(crate) fn names(&self) -> Vec<(SubagentId, String)> {
+    pub(crate) fn names(&self) -> Vec<(SubagentId, AgentName)> {
         self.thread.shown().map(agents::names).unwrap_or_default()
     }
 

@@ -2,15 +2,15 @@
 
 use mikoshi_domain::chat::thread::{Lane, Thread};
 use mikoshi_domain::chat::{NewMessage, Pending, Session};
+use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::id::{ItemId, SessionId, SubagentId};
 
 use super::{Act, Control, InView, Offer};
-use crate::agents;
+use crate::agents::{self, AgentName};
 use crate::always::Called;
 use crate::chat::{Chat, Standing};
 use crate::command::{Change, Choice, Command, Refusal, Task};
 use crate::drafts::{Unsent, UnsentId};
-use crate::handed::shown as shown_name;
 use crate::kit::controls::Kind;
 use crate::kit::list::Rest;
 use crate::location::Location;
@@ -52,7 +52,7 @@ impl Unsent {
 
 /// What an approval for always is called.
 pub fn always_label(ask: &Pending) -> String {
-    format!("Always allow {}", shown_name(&ask.call.name))
+    format!("Always allow {}", marked_strictly(&ask.call.name))
 }
 
 impl State {
@@ -222,9 +222,7 @@ impl State {
             InView::Undecided => {
                 let agent = chat.undecided_beside(view.agent)?;
                 let name = agent.and_then(|agent| agents::name(thread, agent));
-                let name = name.map_or("The main agent".to_owned(), |name| {
-                    format!("Sub-agent {name}")
-                });
+                let name = name.map_or("The main agent".to_owned(), |it| it.to_string());
                 self.link(
                     format!("{name} still waits for your choices"),
                     self.side(view.session, agent),
@@ -246,23 +244,17 @@ impl State {
     }
 
     fn agents(&self, chat: &Chat, thread: &Thread, view: &SessionView) -> Control {
-        let workers = agents::names(thread).into_iter().map(|(id, name)| {
-            let on = match self.called(chat.works_over(Some(id))) {
+        let others = agents::names(thread).into_iter().map(|(id, name)| {
+            let over = thread.worker(id).map(|it| it.subagent().target);
+            let on = match over.map_or(Called::Unread, |over| self.called(over)) {
                 Called::Path(path) => Some(path),
                 // It joins once it is read, and says nothing where it can't be.
                 Called::Reading | Called::Unread => None,
             };
-            (Some(id), [Some(format!("Sub-agent {name}")), on])
-        });
-        let unread = thread.unreadable().iter().filter_map(|it| it.id);
-        let unread = unread.map(|id| {
-            (
-                Some(id),
-                [Some("Sub-agent that can't be read".to_owned()), None],
-            )
+            (Some(id), [Some(name.to_string()), on])
         });
         let main = (None, [Some("Main agent".to_owned()), None]);
-        let agents: Vec<_> = [main].into_iter().chain(workers).chain(unread).collect();
+        let agents: Vec<_> = [main].into_iter().chain(others).collect();
         let option = |(agent, said): &(Option<SubagentId>, [Option<String>; 2])| {
             let stands = Some(agents::stands(chat, *agent)).filter(|it| !it.is_empty());
             let label: Vec<String> = said.iter().cloned().chain([stands]).flatten().collect();
@@ -279,8 +271,8 @@ impl State {
         }
     }
 
-    /// What a sub-agent of the session that shows is called, to stand after "sub-agent".
-    pub fn agent_named(&self, agent: SubagentId) -> Option<String> {
+    /// What a sub-agent of the session that shows is called.
+    pub fn agent_named(&self, agent: SubagentId) -> Option<AgentName> {
         agents::name(self.shown_chat()?.thread().shown()?, agent)
     }
 
@@ -300,7 +292,7 @@ impl State {
     fn decision_control(&self, chat: &Chat, ask: &Pending, control: &InView) -> Option<Control> {
         let chosen = chat.chosen(ask.id);
         let choose = |choice| self.offer(Command::Choose(chat.id(), ask.clone(), choice));
-        let name = shown_name(&ask.call.name);
+        let name = marked_strictly(&ask.call.name);
         Some(match control {
             InView::Verdict(_) => Control {
                 label: format!("Decision on {name}"),

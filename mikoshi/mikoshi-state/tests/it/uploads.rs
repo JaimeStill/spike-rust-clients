@@ -212,7 +212,7 @@ fn an_upload_into_a_context_that_is_gone_says_which_one_and_goes_nowhere_by_itse
         } else {
             "share/psyops"
         };
-        let said = &format!("{name} is gone: someone else has deleted it.")[..];
+        let said = &format!("{name} is gone: it was deleted.")[..];
         assert_eq!(state.trouble().as_deref(), Some(said), "{told}");
         assert_eq!(state.told(), [said]);
         assert_eq!(state.marked(TreeId::Target), None);
@@ -326,7 +326,7 @@ fn what_is_chosen_stays_so_where_the_branch_above_it_is_closed() {
 /// is gone is chosen no more, and a person is told why; what has another name is the same.
 #[test]
 fn what_was_chosen_and_is_not_there_any_more_is_said_to_be() {
-    let said = "share/psyops isn't there any more: someone else has moved, renamed or deleted it. Choose again.";
+    let said = "share/psyops isn't there any more: it was moved, renamed or deleted. Choose again.";
     for is_deleted in [true, false] {
         for task in [Task::Upload, Task::MoveContext] {
             let world = World::new();
@@ -1528,6 +1528,11 @@ fn a_name_that_is_not_taken_is_cut_to_what_a_file_can_be_called() {
 fn a_name_shows_no_character_that_changes_how_the_rest_of_it_shows() {
     let expected = [
         ("plain name.txt", "plain name.txt"),
+        // As macOS names it.
+        (
+            "Screenshot 2026-12-24 at 3.15.02\u{202F}PM.png",
+            "Screenshot 2026-12-24 at 3.15.02 PM.png",
+        ),
         ("invoice\u{202E}fdp.exe", "invoice\u{FFFD}fdp.exe"),
         ("a\u{2066}b\u{2069}c\u{200F}", "a\u{FFFD}b\u{FFFD}c\u{FFFD}"),
         (

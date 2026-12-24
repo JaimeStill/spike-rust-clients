@@ -4,8 +4,9 @@
 //! ([`Pending::always`]), and puts it on the context that the agent works over. A person is to know it before they press,
 //! so the rules and the tools of each such context are read while a call of it shows, and what the contexts are called.
 //!
-//! It owns what was read for that. Which contexts these are is the shown session's calls to say, by
-//! [`follow`](Always::follow).
+//! It holds what was read for that, and what each sub-agent's context is called, which the choice of agent says too, by
+//! `State::called`. Which contexts these are is `State::follow_always`' to say, by [`follow`](Always::follow). That names of
+//! contexts are held here for others is to end (issue 172).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -13,6 +14,7 @@ use std::fmt;
 use mikoshi_domain::chat::{NoRule, Pending};
 use mikoshi_domain::contexts::{Context, Path};
 use mikoshi_domain::error::Error;
+use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::id::ContextId;
 
 use crate::focus::path_label;
@@ -87,7 +89,7 @@ impl fmt::Display for Allows {
     }
 }
 
-/// What a context is called, that a call names by its id.
+/// What a context is called, that a call or a sub-agent names by its id.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Called {
     /// Its path, with a mark for each character that hides or turns others.
@@ -108,7 +110,8 @@ impl fmt::Display for Called {
     }
 }
 
-/// What was read to say it, for as long as a call shows that it is said of.
+/// The rules that were read to say it, for as long as a call shows that it is said of, and what the contexts are called that
+/// the session which shows names.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Always {
     rules: BTreeMap<ContextId, Load<Ruled, Error>>,
@@ -129,7 +132,7 @@ fn reads<T>(held: &BTreeMap<ContextId, Load<T, Error>>) -> impl Iterator<Item = 
 }
 
 impl Always {
-    /// Reads what it takes for the calls that show: the rules `on` these contexts, and what these are `called`.
+    /// Reads the rules `on` these contexts, and what these are `called`, and lets go of the rest.
     pub(crate) fn follow(&mut self, on: &BTreeSet<ContextId>, called: &BTreeSet<ContextId>) {
         keep(&mut self.rules, on);
         keep(&mut self.ways, called);
@@ -232,12 +235,12 @@ impl Always {
             return Allows::Reading;
         };
         let Some(tool) = ruled.tool(&ask.call.name) else {
-            return Allows::NoTool(shown(&ask.call.name));
+            return Allows::NoTool(marked_strictly(&ask.call.name));
         };
         let rule = match ask.always(tool) {
             Ok(rule) => rule,
-            Err(NoRule::NoValue(key)) => return Allows::NoValue(shown(&key)),
-            Err(NoRule::Twice(key)) => return Allows::Twice(shown(&key)),
+            Err(NoRule::NoValue(key)) => return Allows::NoValue(marked_strictly(&key)),
+            Err(NoRule::Twice(key)) => return Allows::Twice(marked_strictly(&key)),
         };
         let targets = ask.target().filter(|_| rule.only.is_some());
         let is_named = targets.is_none_or(|it| self.called(it).is_some());

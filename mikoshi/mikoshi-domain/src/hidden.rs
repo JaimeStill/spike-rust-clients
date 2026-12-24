@@ -41,9 +41,22 @@ fn joins(it: char) -> bool {
         | '\u{E0100}'..='\u{E01EF}')
 }
 
-/// A name as it can be shown: whole and on one line, with a mark in the place of each hidden character but those that
-/// join letters or pick their form, and of each long run of spaces.
+/// Whether it is a space, of whatever width.
+fn is_space(it: char) -> bool {
+    CodePointMapData::<GeneralCategory>::new().get(it) == GeneralCategory::SpaceSeparator
+}
+
+/// A name that a person or their computer gave, such as a file's, as it can be shown: whole and on one line. A space of any
+/// width shows as the common one, since macOS itself puts a narrow one in a screenshot's name. A mark stands in the place of
+/// each other hidden character but those that join letters or pick their form, and of each long run of spaces.
 pub fn marked(name: &str) -> String {
+    let as_common = |it| if is_space(it) { ' ' } else { it };
+    marked_strictly(&name.chars().map(as_common).collect::<String>())
+}
+
+/// The same for a name that is to be told from every other, such as a tool's or an agent's where a person decides on what it
+/// does: a space other than the common one has a mark too.
+pub fn marked_strictly(name: &str) -> String {
     let mut out = String::with_capacity(name.len());
     let mut rest = name;
     while let Some(letter) = rest.chars().next() {

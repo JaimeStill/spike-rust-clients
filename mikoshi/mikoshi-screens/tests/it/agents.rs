@@ -288,7 +288,7 @@ fn a_sub_agent_s_answer_is_the_same_line_live_and_after_a_read() {
         says(None, "Done."),
     ];
     hear(&mut window, &post, steps);
-    let title = "Sub-agent Survey finished";
+    let title = "Sub-agent \u{201c}Survey\u{201d} finished";
     let own = |window: &Shown| {
         let all = said(window).into_iter();
         let own = all.filter(|(it, _)| it.starts_with("Sub-agent"));
@@ -367,9 +367,9 @@ fn a_sub_agent_that_failed_says_why_once_that_is_known_and_never_that_it_had_no_
         item: None,
     };
     hear(&mut window, &post, [failed, commits(None)]);
-    turn_over(&mut window, "Sub-agent Survey failed");
+    turn_over(&mut window, "Sub-agent \u{201c}Survey\u{201d} failed");
     let last = |window: &Shown| said(window).pop().unwrap();
-    let title = "Sub-agent Survey failed".to_owned();
+    let title = "Sub-agent \u{201c}Survey\u{201d} failed".to_owned();
     let untold = "Why is told once the session is read again.".to_owned();
     assert_eq!(last(&window), (title.clone(), untold));
     let why = "the sub-agent failed: *no* room";
@@ -465,8 +465,8 @@ fn the_choice_of_many_agents_leaves_the_conversation_most_of_the_view() {
         assert!(agents.height() <= talk.height(), "{agents:?}, {talk:?}");
         assert!(window.app().whole(&MESSAGE).is_some(), "{of}");
         let name = match of {
-            1 => "Sub-agent Survey \u{b7}".to_owned(),
-            of => format!("Sub-agent Survey ({of}) \u{b7}"),
+            1 => "Sub-agent \u{201c}Survey\u{201d} \u{b7}".to_owned(),
+            of => format!("Sub-agent \u{201c}Survey\u{201d} ({of}) \u{b7}"),
         };
         let marks = window.app().marks().iter();
         let own = marks.filter_map(|mark| match mark {
@@ -514,7 +514,7 @@ fn the_choice_of_agent_leaves_the_message_to_send_in_view_in_a_low_window() {
         let (_, group, _) = places.find(|(id, ..)| **id == group).unwrap();
         let name = agent
             .as_ref()
-            .map_or("Main agent", |_| "Sub-agent Survey (5)");
+            .map_or("Main agent", |_| "Sub-agent \u{201c}Survey\u{201d} (5)");
         let mut marks = window.app().marks().iter();
         let is_seen = marks.any(|mark| {
             matches!(mark, Mark::Text(text) if text.text.starts_with(name)
@@ -658,7 +658,10 @@ fn a_message_that_the_main_agent_took_says_whom_it_was_for() {
     });
     let window = at(side(None), 390.0);
     let (title, words) = said(&window).remove(0);
-    assert_eq!(title, "User to sub-agent Survey, which had ended");
+    assert_eq!(
+        title,
+        "User to sub-agent \u{201c}Survey\u{201d}, which had ended"
+    );
     assert_eq!(words, "Look again.");
 }
 

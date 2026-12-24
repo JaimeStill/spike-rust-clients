@@ -480,7 +480,7 @@ pub enum NoticeKey {
     /// A message to an agent of a session that came back to its draft while something else showed.
     Unsent(SessionId, Option<SubagentId>),
     /// A message to a sub-agent of a session that the main agent took, since the sub-agent had ended.
-    PassedOn(SessionId),
+    PassedOn(SessionId, SubagentId),
     /// An upload that failed, while it is the only one there is to say that of.
     Upload(UploadId),
     /// Several uploads that failed.

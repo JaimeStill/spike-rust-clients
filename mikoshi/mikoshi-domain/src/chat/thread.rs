@@ -305,9 +305,11 @@ fn to_another(part: &Part) -> Option<SubagentId> {
 }
 
 impl Worker {
-    /// Mends what the service says of one that was cut off here.
+    /// Mends what a read says of one that was cut off here: that it runs, until the service has noticed. Once a read has said
+    /// anything else it has, and its word holds from then, since another client's answer may take the sub-agent on.
     fn mend(&mut self) {
-        if self.is_cut && self.subagent.status == SubagentStatus::Running {
+        self.is_cut &= self.subagent.status == SubagentStatus::Running;
+        if self.is_cut {
             self.subagent.status = SubagentStatus::Stopped;
         }
     }
@@ -534,6 +536,13 @@ impl Thread {
         }
     }
 
+    /// The sub-agents that a kept turn of the main agent has a message for, which it took since they had ended.
+    pub fn passed_on(&self) -> Vec<SubagentId> {
+        let turns = self.main.turns.iter().flatten();
+        let parts = turns.flat_map(|turn| &turn.parts).flatten();
+        parts.filter_map(to_another).collect()
+    }
+
     /// Whether a message waits that a cut-off answer had taken and the service hasn't shown since. It shows
     /// again in the queue, or in a turn, once the service has noticed.
     pub fn is_unsettled(&self) -> bool {
@@ -748,13 +757,18 @@ impl Thread {
                     to: None,
                 }),
         );
-        self.workers.push(Worker {
+        let worker = Worker {
             subagent,
             lane,
             asks: Vec::new(),
             is_cut: false,
             is_decided: false,
-        });
+        };
+        // In the order a read has them, by their ids, which the service makes in the order of time.
+        let place = self
+            .workers
+            .partition_point(|it| it.subagent.id < worker.subagent.id);
+        self.workers.insert(place, worker);
     }
 
     /// The main agent is told of it in the turn after the one under way, or in the next one when none is. What it answered

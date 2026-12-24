@@ -6,6 +6,7 @@ use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, SessionId, SubagentId};
 
 use super::State;
+use crate::agents::AgentName;
 use crate::command::{Address, NoticeKey, Refusal};
 use crate::drafts::{Draft, Event, Unsent, UnsentId};
 use crate::focus::{Focus, InView};
@@ -240,7 +241,7 @@ impl State {
     }
 
     /// Keeps what was written in a session that is gone, where it was.
-    pub(super) fn strand(&mut self, session: SessionId, names: &[(SubagentId, String)]) {
+    pub(super) fn strand(&mut self, session: SessionId, names: &[(SubagentId, AgentName)]) {
         let events = self.drafts.strand(session, names, &mut self.turns);
         self.take_draft_events(events);
     }

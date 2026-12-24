@@ -9,7 +9,7 @@ use crate::support::chat::{
 use mikoshi_domain::chat::Transcript;
 use mikoshi_domain::chat::answer::{Ending, Update};
 use mikoshi_domain::chat::thread::{Thread, Told};
-use mikoshi_domain::chat::turn::{Author, Part};
+use mikoshi_domain::chat::turn::{Author, Part, SubagentStatus};
 use mikoshi_domain::entry::Unreadable;
 use mikoshi_domain::id::SubagentId;
 use mikoshi_fixture::answers::PDF;
@@ -339,6 +339,107 @@ fn a_sub_agent_whose_answer_was_cut_off_has_stopped_whatever_a_read_says() {
     // One that is only read, another client's answer may be running.
     let (read, _) = steps[8].1.read(true);
     assert_eq!(status(&Thread::new(read)), "running");
+}
+
+/// The service has noticed the cut once a read says anything but that it runs. What runs then is another client's answer.
+#[test]
+fn a_sub_agent_that_another_client_takes_on_after_a_cut_was_noticed_runs() {
+    let status = |thread: &Thread| thread.workers()[0].subagent().status.clone();
+    let steps = answer();
+    let read = |status: &str| {
+        let held = Held {
+            children: vec![child(AGENT, "call-1", TOUR, status)],
+            ..Held::default()
+        };
+        parse::<Transcript>(&transcript(SESSION, &held))
+    };
+    let mut thread = opened(&before());
+    for (update, _) in &steps[..6] {
+        thread.take(update.clone());
+    }
+    thread.cut();
+    thread.renew(read("running"));
+    assert_eq!(status(&thread), SubagentStatus::Stopped, "not noticed yet");
+    thread.renew(read("stopped"));
+    thread.renew(read("running"));
+    assert_eq!(status(&thread), SubagentStatus::Running);
+}
+
+/// By which the main agent's side says whom it was for, as the answer comes and once it is read.
+#[test]
+fn a_message_that_the_main_agent_took_is_for_the_sub_agent_live_and_after_a_read() {
+    let to = |thread: &Thread| {
+        let lane = thread.lane(None).unwrap();
+        let kept = lane.turns().iter().flatten().flat_map(|turn| &turn.parts);
+        let parts = kept.flatten().chain(lane.arriving());
+        let to = parts.filter_map(|part| match part {
+            Part::Said {
+                by: Author::Person,
+                text,
+                to,
+                ..
+            } => Some((text.clone(), *to)),
+            _ => None,
+        });
+        to.collect::<Vec<_>>()
+    };
+    let child = child(AGENT, "call-1", TOUR, "finished");
+    let read = |turns: Vec<String>| {
+        let held = Held {
+            turns,
+            children: vec![child.clone()],
+            ..Held::default()
+        };
+        parse::<Transcript>(&transcript(SESSION, &held))
+    };
+    let mut thread = Thread::new(read(Vec::new()));
+    let late = asked("late").replace(
+        r#""role":"user""#,
+        &format!(r#""role":"user","to":"{AGENT}""#),
+    );
+    let expected = [
+        ("late".to_owned(), Some(agent())),
+        ("next".to_owned(), None),
+    ];
+    thread.goes_on();
+    for update in [
+        Update::Redirected {
+            agent: agent(),
+            status: SubagentStatus::Finished,
+        },
+        took(None, 1, "late"),
+        took(None, 2, "next"),
+    ] {
+        thread.take(update);
+    }
+    assert_eq!(to(&thread), expected, "as it streams");
+    assert_eq!(thread.passed_on(), [], "no turn has it yet");
+    thread.take(committed(None));
+    assert_eq!(to(&thread), expected, "as it is kept");
+    assert_eq!(thread.passed_on(), [agent()]);
+    thread.renew(read(vec![turn(1, &[late, asked("next")])]));
+    assert_eq!(to(&thread), expected, "as it is read");
+}
+
+/// A read has them by their ids. Two that start at once may be told of in another order.
+#[test]
+fn sub_agents_stand_in_the_order_that_a_read_has_them() {
+    let started = |number| Update::Started {
+        agent: parse(&format!("\"{}\"", numbered(number))),
+        call: parse("\"call-1\""),
+        target: parse(&format!("\"{TOUR}\"")),
+        name: Some("Survey".to_owned()),
+    };
+    let mut thread = opened(&before());
+    for number in [72, 71, 73] {
+        thread.take(started(number));
+    }
+    let ids = thread
+        .workers()
+        .iter()
+        .map(|it| it.subagent().id.to_string());
+    let ids: Vec<String> = ids.filter(|id| id != AGENT).collect();
+    assert_eq!(ids, [71, 72, 73].map(numbered));
 }
 
 #[test]

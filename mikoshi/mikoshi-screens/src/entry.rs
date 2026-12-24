@@ -1,9 +1,10 @@
 //! What each part of a session is in the conversation: who says it or which step it is, its title, and its text.
 
 use mikoshi_domain::chat::turn::{Author, Call, CallId, Outcome, Part, SubagentStatus};
-use mikoshi_domain::hidden::marked;
+use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::id::SubagentId;
 use mikoshi_domain::legible;
+use mikoshi_state::agents::AgentName;
 use mikoshi_state::location::Location;
 use native_markdown::{Citations, Content, Form, Speaker, Title, Tone};
 use std::borrow::Cow;
@@ -43,7 +44,7 @@ impl<'a> Entry<'a> {
         part: &'a Part,
         stands: Stands,
         name_of: impl FnOnce(&CallId) -> Option<&'a str>,
-        who: impl FnOnce(SubagentId) -> Option<String>,
+        who: impl FnOnce(SubagentId) -> Option<AgentName>,
     ) -> Self {
         match part {
             Part::Said {
@@ -55,7 +56,7 @@ impl<'a> Entry<'a> {
                 let name = match by {
                     Author::Person => {
                         let to = to.map(|agent| match who(agent) {
-                            Some(name) => format!("to sub-agent {name}, which had ended"),
+                            Some(name) => format!("to {}, which had ended", name.within()),
                             None => "to a sub-agent that had ended".to_owned(),
                         });
                         return Self::said(text, to.as_deref(), stands);
@@ -157,8 +158,9 @@ impl<'a> Entry<'a> {
 
     /// What a sub-agent came to, by what it is `called`: its answer, under the way to the analysis that it is saved as, or why
     /// it has none.
-    fn outcome(outcome: &'a Outcome, called: Option<String>, stands: Stands) -> Self {
-        let name = called.or_else(|| outcome.name.clone()).unwrap_or_default();
+    fn outcome(outcome: &'a Outcome, called: Option<AgentName>, stands: Stands) -> Self {
+        let name = called.unwrap_or_else(|| AgentName::given(outcome.name.as_deref()));
+        let name = name.own();
         let pieces = [
             (Tone::Name, "Sub-agent"),
             (Tone::Code, name.as_str()),
@@ -215,7 +217,9 @@ fn title(pieces: &[(Tone, &str)], stands: Stands, folds: bool) -> Title {
     };
     let pieces = pieces.iter().copied().chain(state);
     Title {
-        pieces: pieces.map(|(tone, words)| (tone, marked(words))).collect(),
+        pieces: pieces
+            .map(|(tone, words)| (tone, marked_strictly(words)))
+            .collect(),
         folds,
     }
 }

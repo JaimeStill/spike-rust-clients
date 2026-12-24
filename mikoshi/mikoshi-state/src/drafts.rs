@@ -79,6 +79,7 @@ use mikoshi_domain::chat::NewMessage;
 use mikoshi_domain::chat::thread::Thread;
 use mikoshi_domain::id::{ContextId, SessionId, SubagentId};
 
+use crate::agents::AgentName;
 use crate::command::{Address, Refusal};
 use crate::kit::turns::Turns;
 use crate::request::{Pace, Request, Trouble, Wait};
@@ -143,7 +144,7 @@ pub struct Unsent {
     /// Whether the person has given it up, and can still put it back.
     is_discarded: bool,
     /// What the sub-agent that it was for is called, where the session is gone and that was known.
-    name: Option<String>,
+    name: Option<AgentName>,
 }
 
 impl Unsent {
@@ -171,7 +172,7 @@ impl Unsent {
     pub fn addressee(&self) -> Option<String> {
         self.agent().filter(|_| self.is_homeless)?;
         Some(match &self.name {
-            Some(name) => format!("the sub-agent {name}"),
+            Some(name) => format!("the {}", name.within()),
             None => "a sub-agent".to_owned(),
         })
     }
@@ -574,7 +575,7 @@ impl Model {
     pub(crate) fn strand(
         &mut self,
         session: SessionId,
-        names: &[(SubagentId, String)],
+        names: &[(SubagentId, AgentName)],
         turns: &mut Turns,
     ) -> Vec<Event> {
         let name = |agent: Option<SubagentId>| {

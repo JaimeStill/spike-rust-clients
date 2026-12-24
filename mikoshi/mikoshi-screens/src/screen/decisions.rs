@@ -13,7 +13,7 @@ use super::session::Placed;
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_domain::chat::{Decision, Pending};
-use mikoshi_domain::hidden::marked;
+use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::id::InteractionId;
 use mikoshi_domain::legible;
 use mikoshi_state::focus::{Focus, InView, always_label};
@@ -203,7 +203,7 @@ impl<F: Feed> Screen<F> {
     /// What a call is of, and whose it is.
     fn card_title(&self, ask: &Pending) -> (String, String) {
         let whose = self.feed.state().whose(ask).unwrap_or_default();
-        (marked(&ask.call.name), whose)
+        (marked_strictly(&ask.call.name), whose)
     }
 
     pub(super) fn card_name(&self, id: InteractionId) -> String {
@@ -218,7 +218,7 @@ impl<F: Feed> Screen<F> {
         let state = self.feed.state();
         let mut notes = Vec::new();
         if state.lists_tool(ask) == Some(false) {
-            let tool = marked(&ask.call.name);
+            let tool = marked_strictly(&ask.call.name);
             let said =
                 format!("The service lists no tool called {tool}: what it does isn't known.");
             notes.push((said, true));
@@ -229,7 +229,7 @@ impl<F: Feed> Screen<F> {
         if let Some(key) = ask.twice() {
             let said = format!(
                 "\u{201c}{}\u{201d} stands twice in its arguments. Which of the two counts isn't known.",
-                marked(key)
+                marked_strictly(key)
             );
             notes.push((said, true));
         }

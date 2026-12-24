@@ -137,7 +137,9 @@ impl<F: Feed> Screen<F> {
         let state = self.feed.state();
         let to = |agent: Option<SubagentId>| {
             let name = agent.and_then(|agent| state.agent_named(agent));
-            name.map_or(String::new(), |name| format!(" \u{b7} To sub-agent {name}"))
+            name.map_or(String::new(), |name| {
+                format!(" \u{b7} To {}", name.within())
+            })
         };
         let thread = state.shown_chat().and_then(|chat| chat.thread().shown());
         // Without another agent there is only one that they can be for.

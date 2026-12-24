@@ -110,7 +110,7 @@ impl State {
             self.notices.clear(&NoticeKey::Broke(session));
             self.notices.clear(&NoticeKey::Unsent(session, agent));
             if agent.is_none() {
-                self.notices.clear(&NoticeKey::PassedOn(session));
+                self.clear_passed_on(session, |_| false);
             }
             if self.drafts.has_homeless(session) {
                 // It shows whichever side the place names.
@@ -297,7 +297,7 @@ impl State {
             .filter_map(|(agent, _)| {
                 let name = agents::name(chat.thread.shown()?, *agent)?;
                 let stands = agents::stands(chat, Some(*agent));
-                Some(format!("Sub-agent {name}: {stands}."))
+                Some(format!("{name}: {stands}."))
             });
         for told in changed.collect::<Vec<_>>() {
             self.tell(told);
@@ -309,14 +309,37 @@ impl State {
     pub(super) fn note_passed_on(&mut self, session: SessionId, agent: SubagentId) {
         let thread = self.chat(session).and_then(|chat| chat.thread.shown());
         let name = thread.and_then(|thread| agents::name(thread, agent));
-        let who = name.map_or("A sub-agent".to_owned(), |it| format!("Sub-agent {it}"));
+        let who = name.map_or("A sub-agent".to_owned(), |it| it.to_string());
         let what = format!("{who} had ended, so the main agent took the message to it");
         let is_there = matches!(
             &self.view,
             View::Session(view) if (view.session, view.agent) == (session, None)
         );
-        let key = NoticeKey::PassedOn(session);
+        let key = NoticeKey::PassedOn(session, agent);
         self.note_wrong((session, None), key, &what, !is_there);
+    }
+
+    /// Takes away the notices that the main agent took a message, but for the sub-agents whose `stays`.
+    fn clear_passed_on(&mut self, session: SessionId, stays: impl Fn(SubagentId) -> bool) {
+        let keys = self.notices.iter().map(|(key, _)| key);
+        let gone = keys.filter(|it| match it {
+            NoticeKey::PassedOn(of, agent) => *of == session && !stays(*agent),
+            _ => false,
+        });
+        for key in gone.cloned().collect::<Vec<_>>() {
+            self.notices.clear(&key);
+        }
+    }
+
+    /// Takes away those whose message the main agent has in no turn: the answer that took it was cut off before one was kept,
+    /// and it waits again.
+    pub(super) fn settle_passed_on(&mut self, session: SessionId) {
+        let thread = self.chat(session).and_then(|chat| chat.thread.shown());
+        let Some(thread) = thread else {
+            return;
+        };
+        let kept = thread.passed_on();
+        self.clear_passed_on(session, |agent| kept.contains(&agent));
     }
 
     /// Sets the notice of a session that waits for decisions, or takes it away once it doesn't. One that a

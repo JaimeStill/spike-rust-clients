@@ -1,8 +1,8 @@
 //! The sub-agents of a session: who shows, how each stands, what it is called, and whom a message goes to.
 
 use crate::support::chat::{
-    agent, chat_path, ended, hear, here, message, parse, paused, posts, quiet, said, say, text,
-    took, waiting,
+    agent, chat_path, committed, ended, hear, here, message, parse, paused, posts, quiet, said,
+    say, text, took, waiting,
 };
 use crate::support::states::run;
 use crate::support::{Frame, SHARE, TOUR, World, context, item};
@@ -115,16 +115,52 @@ fn a_message_that_the_main_agent_took_instead_is_told_and_led_to() {
         status: parse("\"finished\""),
     });
     hear(&mut state, &post, [passed_on, took(62, "wait")]);
-    let what = "Sub-agent Survey had ended, so the main agent took the message to it, in \
+    let what = "Sub-agent \u{201c}Survey\u{201d} had ended, so the main agent took the message to it, in \
                 \u{201c}Who was there?\u{201d}.";
     assert_eq!(state.told(), [what]);
-    let key = NoticeKey::PassedOn(quiet());
+    let key = NoticeKey::PassedOn(quiet(), agent());
     let notice = state.notices().get(&key).unwrap().clone();
     assert_eq!(notice.text, what);
     assert!(!said(&state, quiet(), Some(agent())).contains("wait"));
     run(&mut state, [Command::Open(notice.to)]);
     assert!(said(&state, quiet(), None).ends_with("go|wait"));
     assert_eq!(state.notices().get(&key), None);
+}
+
+/// Each says it of its own sub-agent, and stays only where a turn has the message: one that was cut off waits again.
+#[test]
+fn a_message_that_was_passed_on_and_is_back_in_the_queue_has_no_notice() {
+    let other: SubagentId = numbered(70).parse().unwrap();
+    let passed_on = |agent| {
+        Heard::Update(Update::Redirected {
+            agent,
+            status: parse("\"finished\""),
+        })
+    };
+    let world = World::new();
+    world.keeps(quiet(), |held| {
+        let target = context(SHARE).to_string();
+        let own = child(&other.to_string(), "call-70", &target, "finished");
+        held.children.push(own);
+    });
+    let (mut state, post) = working(&world);
+    let has = |state: &State, agent| {
+        let key = NoticeKey::PassedOn(quiet(), agent);
+        state.notices().get(&key).is_some()
+    };
+    let first = [passed_on(agent()), took(62, "one"), committed()];
+    hear(&mut state, &post, first);
+    hear(&mut state, &post, [passed_on(other), took(63, "two")]);
+    assert_eq!([agent(), other].map(|it| has(&state, it)), [true, true]);
+    let mut done = state.clone();
+    hear(&mut done, &post, [committed(), ended(Ending::Done)]);
+    assert_eq!([agent(), other].map(|it| has(&done, it)), [true, true]);
+    let main = Location::read(&chat_path(quiet()));
+    run(&mut done, [Command::Open(main)]);
+    assert_eq!([agent(), other].map(|it| has(&done, it)), [false, false]);
+
+    hear(&mut state, &post, [ended(Ending::Cut(None))]);
+    assert_eq!([agent(), other].map(|it| has(&state, it)), [true, false]);
 }
 
 #[test]
@@ -151,7 +187,7 @@ fn how_a_sub_agent_stands_shows_as_it_changes_and_is_told_once() {
     });
     let stands = |state: &State| {
         let name = agents(state).0.remove(1);
-        let start = "Sub-agent Survey \u{b7} tour \u{b7} ";
+        let start = "Sub-agent \u{201c}Survey\u{201d} \u{b7} tour \u{b7} ";
         name.strip_prefix(start).unwrap_or(&name).to_owned()
     };
     for (heard, now) in [
@@ -165,7 +201,7 @@ fn how_a_sub_agent_stands_shows_as_it_changes_and_is_told_once() {
         let before = stands(&state);
         hear(&mut state, &post, [heard]);
         assert_eq!(stands(&state), now);
-        let told = (before != now).then(|| format!("Sub-agent Survey: {now}."));
+        let told = (before != now).then(|| format!("Sub-agent \u{201c}Survey\u{201d}: {now}."));
         assert_eq!(state.told(), Vec::from_iter(told));
     }
     world.chats.borrow_mut().stands(agent(), "failed");
@@ -205,7 +241,10 @@ fn a_sub_agent_has_stopped_once_the_person_stops_the_answer_that_ran_it() {
     run(&mut state, [Command::Stop(quiet())]);
     world.settle(&mut state);
     let (names, _) = agents(&state);
-    assert_eq!(names[1], "Sub-agent Survey \u{b7} tour \u{b7} stopped");
+    assert_eq!(
+        names[1],
+        "Sub-agent \u{201c}Survey\u{201d} \u{b7} tour \u{b7} stopped"
+    );
     assert_eq!(state.check_typing(Field::Message), Err(Refusal::Ended));
 }
 
@@ -229,29 +268,50 @@ fn each_agent_is_told_from_the_others_whatever_a_model_calls_it() {
             named(71, r#""Survey""#),
             named(72, r#""Survey""#),
             named(73, r#""Survey (2)""#),
+            named(69, r#""Survey\u201d (2) \u00b7 share \u00b7 finished""#),
             named(74, r#""a\u202eb\nc""#),
             named(75, r#"" ""#),
             named(76, "null"),
             named(77, &long),
         ];
     });
-    let state = world.open(&chat_path(quiet()));
+    let mut state = world.open(&chat_path(quiet()));
     let (names, chosen) = agents(&state);
     let begins: String = "a very long name ".repeat(20).chars().take(60).collect();
     let expected = [
-        "Main agent",
-        "Survey",
-        "Survey (3)",
-        "Survey (2)",
-        "a\u{FFFD}b\u{FFFD}c",
+        "\u{201c}Main agent\u{201d}",
+        "\u{201c}Survey\u{201d}",
+        "\u{201c}Survey\u{201d} (2)",
+        "\u{201c}Survey (2)\u{201d}",
+        "\u{201c}Survey\u{2019} (2) \u{b7} share \u{b7} finished\u{201d}",
+        "\u{201c}a\u{FFFD}b\u{FFFD}c\u{201d}",
         "without a name",
         "without a name (2)",
-        &format!("{begins}\u{2026}"),
+        &format!("\u{201c}{begins}\u{2026}\u{201d}"),
     ];
     let expected = expected.map(|it| format!("Sub-agent {it} \u{b7} share \u{b7} running"));
     assert_eq!(names[0], "Main agent");
     assert_eq!(names[1..], expected);
     assert_eq!(chosen, Some(0));
+
+    // Later ones, and one that can't be read, change no name that was given, and can't take its place.
+    let cant = numbered(80);
+    world.keeps(quiet(), |held| {
+        held.children.extend([
+            named(78, r#""Survey""#),
+            named(79, r#""that can't be read""#),
+            format!(r#"{{"id":"{cant}","name":7}}"#),
+        ]);
+    });
+    world.run(&mut state, Command::Reload);
+    let (later, _) = agents(&state);
+    assert_eq!(later[..names.len()], names);
+    let rest = [
+        "Sub-agent \u{201c}Survey\u{201d} (3) \u{b7} share \u{b7} running",
+        "Sub-agent \u{201c}that can't be read\u{201d} \u{b7} share \u{b7} running",
+        "Sub-agent that can't be read",
+    ];
+    assert_eq!(later[names.len()..], rest);
 }
 
 #[test]
