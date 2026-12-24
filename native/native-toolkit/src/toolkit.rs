@@ -173,10 +173,9 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             }
             if matches!(event, Event::Tab { .. }) {
                 // It chooses what is active in an open list, and goes on from there.
-                let chosen = {
-                    let page = app.page();
-                    self.select.choose_active(&self.focus, &page)
-                };
+                let page = self.page(app);
+                let chosen = self.select.choose_active(&self.focus, &page);
+                drop(page);
                 if let Some(command) = chosen {
                     app.run(command, backend);
                     self.keep_focus(app, backend);
