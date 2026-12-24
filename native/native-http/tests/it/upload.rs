@@ -49,15 +49,15 @@ fn a_file_arrives_in_pieces_and_says_how_far_it_is() {
     assert!(sent.len() > 100, "it is told more often than once a piece");
     assert_eq!(sent.last(), Some(&(length as u64)));
     assert_eq!(told.last(), Some(&Progress::Finishing));
-    // What the service keeps is what it answered with, a piece at a time, whatever was on its way meanwhile.
+    // What the service keeps is what it answered with, a piece at a time, whatever was on its way meanwhile. Its answer to
+    // the last piece is the end.
     let kept = told.iter().filter_map(|it| match it {
         Progress::Sending { kept, .. } => Some(*kept),
         _ => None,
     });
     let mut kept: Vec<u64> = kept.collect();
     kept.dedup();
-    let whole = [0, 4 * MIB, 8 * MIB, length].map(|it| it as u64);
-    assert_eq!(kept, whole);
+    assert_eq!(kept, [0, 4 * MIB, 8 * MIB].map(|it| it as u64));
 }
 
 #[test]
