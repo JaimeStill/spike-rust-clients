@@ -1,7 +1,8 @@
 //! What a component is shown with.
 
 use crate::places::{Drawn, Part};
-use crate::toolkit::{Drag, Toolkit, begins_line};
+use crate::pointer::Drag;
+use crate::toolkit::{Toolkit, begins_line};
 use crate::{
     Backend, Budget, Control, Doing, Event, Field, Input, Job, Laid, Point, Rect, Style, node_id,
 };
@@ -76,10 +77,7 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
     /// What was dragged on a control since the last frame, in order. A finger scrolls instead, but for a
     /// handle, and selects a word where it stays still.
     pub fn drags(&self, id: &I) -> Vec<Drag> {
-        let all = self.toolkit.drags.iter();
-        all.filter(|(own, _)| own == id)
-            .map(|(_, drag)| *drag)
-            .collect()
+        self.toolkit.pointer.drags(id)
     }
 
     /// Whether a press or a turn of the wheel at the pointer is for a list, and not for what lies over it.
@@ -101,8 +99,8 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
 
     /// The same for the pointer that only hovers.
     pub(crate) fn points_at(&self, list: &str) -> bool {
-        let under = self.toolkit.under.as_ref();
-        !self.is_covered(list) && under.is_none_or(|(_, lists)| lists.contains(&list))
+        let under = self.toolkit.pointer.lists();
+        !self.is_covered(list) && under.is_none_or(|lists| lists.contains(&list))
     }
 
     pub(crate) fn is_covered(&self, list: &str) -> bool {
@@ -166,14 +164,13 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
     /// Where the pointer is, if a control is under it, or a region around that. What lies over it, or covers it,
     /// keeps the pointer from it.
     pub fn pointer_on(&self, id: &I) -> Option<Point> {
-        let (around, _) = self.toolkit.under.as_ref()?;
-        self.toolkit.pointer.filter(|_| around.contains(id))
+        self.toolkit.pointer.on(id)
     }
 
     /// Where the pointer is, if it's in a box, whatever lies over that.
     pub(crate) fn pointer_in(&self, rect: Rect) -> Option<Point> {
         let shown = rect.cut(&self.clip);
-        self.toolkit.pointer.filter(|at| shown.contains(*at))
+        self.toolkit.pointer.at().filter(|at| shown.contains(*at))
     }
 
     /// What is left of the frame's time.

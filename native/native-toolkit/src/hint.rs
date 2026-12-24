@@ -87,7 +87,7 @@ impl<I: Clone + PartialEq + Hash> Ui<'_, I> {
         let hints = std::mem::take(&mut self.toolkit.hints);
         let mut hushed = std::mem::take(&mut self.toolkit.hushed);
         hushed.retain(|it| {
-            let pointer = self.toolkit.pointer;
+            let pointer = self.toolkit.pointer.at();
             let is_there = pointer.is_some_and(|at| it.place.contains(at));
             is_there || self.pointer_on(&it.id).is_some() || self.is_marked(&it.id)
         });

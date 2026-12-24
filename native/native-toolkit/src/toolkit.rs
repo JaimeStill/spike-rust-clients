@@ -8,6 +8,7 @@ use crate::hint::{Hushed, Rested};
 use crate::list::Room;
 use crate::places::Places;
 pub(crate) use crate::places::{Drawn, Part};
+use crate::pointer::{Pointer, Reach};
 use crate::select::{self, Select};
 use crate::{
     Backend, Budget, Control, Event, Hint, Input, Page, Point, Rect, Stop, Ui, Wheel, node_id,
@@ -16,7 +17,6 @@ use native_controls::aria::{Action, Bounds, Node, NodeId, Role};
 use native_controls::{Key, Kind, Modifiers, Place, Press, opens, route};
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
-use std::time::Duration;
 
 /// A program in a window.
 pub trait App {
@@ -78,51 +78,6 @@ pub(crate) enum Turn {
     End,
 }
 
-/// What the pointer does to a control that is shown with [`Ui::place_drag`], while its button is down.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Drag {
-    /// The button went down.
-    Began {
-        /// Where.
-        at: Point,
-        /// Whether Shift is held.
-        shift: bool,
-        /// How many times it did in a row here, up to 3. A finger held still is a second time, which
-        /// selects a word.
-        count: u32,
-        /// Whether it's a finger's.
-        finger: bool,
-    },
-    /// The pointer moved.
-    Moved(Point),
-    /// The button went up.
-    Ended(Point),
-}
-
-/// What the pointer, or a finger, went down on.
-struct Pressed<I> {
-    id: I,
-    part: Part,
-    at: Point,
-    is_finger: bool,
-}
-
-/// A drag that goes on.
-struct Held<I> {
-    id: I,
-    from: Point,
-    /// Whether it's more than a click on something in the control.
-    has_strayed: bool,
-}
-
-/// How far a finger can stray in a tap, and the pointer in a click on what can be dragged. Beyond that a finger
-/// scrolls, and the pointer drags.
-const STRAY: (f32, f32) = (8.0, 4.0);
-/// How long after a press, and how near to it, another is one more of the same.
-const AGAIN: (f64, f32) = (0.3, 6.0);
-/// How long a finger stays still on what can be dragged for a long press, in seconds.
-const LONG: f64 = 0.5;
-
 /// How long a pause may be, in seconds, in the letters of one run of typing: longer than between the letters of a slow
 /// typist. A person who waits for longer has a shortcut's key back.
 const PAUSE: f64 = 0.75;
@@ -138,9 +93,6 @@ struct Run {
     last: f64,
 }
 
-/// Controls, and lists.
-type Reach<I> = (Vec<I>, Vec<&'static str>);
-
 /// What outlives the frames: the focus, and what has been drawn and told.
 ///
 /// The toolkit is the one owner of the focus, as the DOM is on the web. A program asks for it by
@@ -150,16 +102,7 @@ pub struct Toolkit<I> {
     pub(crate) focus: Focus<I>,
     pub(crate) select: Select<I>,
     pub(crate) places: Places<I>,
-    pressed: Option<Pressed<I>>,
-    held: Option<Held<I>>,
-    /// What a finger that stays still will select, where it went down, and when.
-    long: Option<(I, Point, f64)>,
-    /// What the frame's drags did, to which control.
-    pub(crate) drags: Vec<(I, Drag)>,
-    /// When and where the pointer last went down, and how often in a row.
-    last: Option<(f64, Point, u32)>,
-    /// What that was on, by its name then.
-    named: Option<(I, String)>,
+    pub(crate) pointer: Pointer<I>,
     /// The letter of the key that is down, where that was a command.
     spent: Option<char>,
     /// The run of typing that a person began in a field and hasn't ended.
@@ -169,10 +112,6 @@ pub struct Toolkit<I> {
     pub(crate) reached: Option<Vec<&'static str>>,
     /// How far each list could still be scrolled in the last frame, and in this one.
     pub(crate) room: (Vec<Room>, Vec<Room>),
-    pub(crate) pointer: Option<Point>,
-    /// What is under the pointer, with the regions around it, and the lists that it's in, or `None` where nothing
-    /// is drawn. Something that is covered is nothing that a person can reach, so then both are empty.
-    pub(crate) under: Option<Reach<I>>,
     /// The lists that are covered.
     pub(crate) covered: Vec<&'static str>,
     /// The lists that the last frame had no room for.
@@ -222,18 +161,11 @@ impl<I> Default for Toolkit<I> {
             focus: Focus::default(),
             select: Select::default(),
             places: Places::default(),
-            pressed: None,
-            held: None,
-            long: None,
-            drags: Vec::new(),
-            last: None,
-            named: None,
+            pointer: Pointer::default(),
             spent: None,
             run: None,
             reached: None,
             room: (Vec::new(), Vec::new()),
-            pointer: None,
-            under: None,
             covered: Vec::new(),
             cramped: Vec::new(),
             budget: Budget::default(),
@@ -327,7 +259,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         self.budget.start_frame();
         self.frame += 1;
         self.asked.clear();
-        self.drags.clear();
+        self.pointer.start_frame();
         self.turns.clear();
         app.begin(&input, backend);
         self.keep_focus(app, backend);
@@ -396,18 +328,18 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         }
         if !input.held && self.later.is_empty() {
             // It ended where we weren't told.
-            self.let_go(None);
+            self.pointer.let_go(None);
         }
-        self.hold_long(input.time, backend);
+        if let Some(left) = self.pointer.hold(input.time) {
+            backend.wake_after(left);
+        }
         let page = self.page(app);
-        if self.held.as_ref().is_some_and(|held| page.covers(&held.id)) {
-            self.let_go(None);
-        }
+        self.pointer.follow(&page);
         self.covered = page.covered_lists();
         self.controls = page.plain();
-        self.under = self.reach(&page);
+        self.pointer.rest_on(self.reach(&page));
         if input.wheel != Wheel::default() {
-            let lists = self.under.as_ref().map(|(_, lists)| lists.clone());
+            let lists = self.pointer.lists().map(<[_]>::to_vec);
             self.reached = lists.map(|lists| self.at_pointer(lists));
             if self.select.is_open(&self.focus) {
                 // As in a browser, the page keeps still beneath an open list, wherever the pointer is.
@@ -457,7 +389,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             backend.wake();
         }
         let page = self.page(app);
-        if self.reach(&page) != self.under {
+        if !self.pointer.rests_on(self.reach(&page).as_ref()) {
             // Something else has come under the pointer, and shows it in the next frame.
             backend.wake();
         }
@@ -580,13 +512,16 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
 
     /// What the pointer reaches of what was drawn last.
     fn reach<C: Clone>(&self, page: &Page<'_, I, C>) -> Option<Reach<I>> {
-        self.reach_at(self.pointer?, page)
+        self.reach_at(self.pointer.at()?, page)
     }
 
     fn reach_at<C: Clone>(&self, at: Point, page: &Page<'_, I, C>) -> Option<Reach<I>> {
         let list = self.select.places(&self.focus);
         if list.is_some_and(|it| it.hit(at).is_some()) {
-            return Some((Vec::new(), vec![select::LIST]));
+            return Some(Reach {
+                lists: vec![select::LIST],
+                ..Reach::default()
+            });
         }
         let hit = self.places.hit(at)?;
         if page.covers(&hit.id) {
@@ -596,14 +531,14 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         if !around.contains(&hit.id) {
             around.push(hit.id.clone());
         }
-        Some((around, lists))
+        Some(Reach { around, lists })
     }
 
     /// Those of `lists` that the pointer is over, as each was drawn last. One that wasn't yet is kept.
     fn at_pointer(&self, mut lists: Vec<&'static str>) -> Vec<&'static str> {
         lists.retain(|list| {
             let room = self.room.1.iter().find(|it| it.list == *list);
-            room.is_none_or(|it| self.pointer.is_some_and(|at| it.rect.contains(at)))
+            room.is_none_or(|it| self.pointer.at().is_some_and(|at| it.rect.contains(at)))
         });
         lists
     }
@@ -668,48 +603,34 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 command.clone().map(Outcome::Command)
             }
             Event::Moved(at) => {
-                if self.pointer != Some(at) {
+                if self.pointer.at() != Some(at) {
                     self.select.point_at(&self.focus, at, page);
                 }
-                self.pointer = Some(at);
-                if let Some(held) = &mut self.held {
-                    held.has_strayed |= away(at, held.from) > STRAY.1;
-                    if held.has_strayed {
-                        self.pressed = None;
-                        self.drags.push((held.id.clone(), Drag::Moved(at)));
-                    }
-                }
-                let strays = |it: &Pressed<I>| it.is_finger && away(at, it.at) > STRAY.0;
-                self.pressed = self.pressed.take().filter(|it| !strays(it));
+                self.pointer.go(at);
                 None
             }
             Event::Left => {
-                self.pointer = None;
+                self.pointer.leave();
                 None
             }
             Event::Lost => {
-                self.let_go(None);
-                self.pressed = None;
+                self.pointer.lose();
                 self.select.close();
                 None
             }
             Event::Down { at, touch, shift } => self.press(at, (touch, shift), now, page),
             Event::Up(at) => {
-                self.pointer = Some(at);
-                self.let_go(Some(at));
-                let pressed = self.pressed.take().filter(|pressed| {
-                    let hit = self.hit(at);
-                    hit.is_some_and(|hit| hit.id == pressed.id && hit.part == pressed.part)
-                });
-                let on = pressed.as_ref().and_then(|it| page.find(&it.id));
-                if let (Some(Pressed { id, part, .. }), Some(control)) = (&pressed, &on)
+                let hit = hit(&self.places, &self.select, &self.focus, at);
+                let pressed = self.pointer.up(at, hit.map(|it| (&it.id, it.part)));
+                let on = pressed.as_ref().and_then(|(id, _)| page.find(id));
+                if let (Some((id, part)), Some(control)) = (&pressed, &on)
                     && matches!(control.kind, Kind::Select { .. })
                 {
                     let command = self.select.release_on(&self.focus, (id, *part), control);
                     return command.map_or(Outcome::Nothing, Outcome::Command);
                 }
                 pressed
-                    .and_then(|Pressed { id, part, .. }| match part {
+                    .and_then(|(id, part)| match part {
                         Part::List => None,
                         Part::Whole => click(page.find(&id)?),
                         Part::Key(key) => press_at(page, &id, &Press::from(key)),
@@ -724,7 +645,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             Event::Asked(action, node) => self.ask(action, node, page),
             Event::Files(ref files) => {
                 let on = files.at().map(|at| self.reach_at(at, page));
-                let on = on.map(|on| on.unwrap_or_default().0);
+                let on = on.map(|on| on.unwrap_or_default().around);
                 let take = page.files;
                 take.and_then(|take| take(files, on.as_deref()))
                     .map(Outcome::Command)
@@ -744,16 +665,8 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         now: f64,
         page: &Page<'_, I, C>,
     ) -> Option<Outcome<I, C>> {
-        self.pointer = Some(at);
-        // The one before ended where we weren't told.
-        self.let_go(None);
-        self.pressed = None;
-        let last = self
-            .last
-            .filter(|(then, before, _)| now - then <= AGAIN.0 && away(at, *before) <= AGAIN.1);
-        let count = last.map_or(1, |(.., count)| count % 3 + 1);
-        self.last = Some((now, at, count));
-        let (around, lists) = self.reach(page).unzip();
+        let down = self.pointer.down(at, (is_finger, shift), now);
+        let (around, lists) = self.reach(page).map(|it| (it.around, it.lists)).unzip();
         self.reached = lists.map(|lists| self.at_pointer(lists));
         let hit = self.hit(at).filter(|hit| !page.covers(&hit.id));
         let hit = hit.map(|hit| (hit.id.clone(), hit.part));
@@ -761,94 +674,19 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         if self.select.press_on(&self.focus, own) {
             let (id, part) = hit?;
             // On the select itself, it has closed the list, and doesn't open it again.
-            self.pressed = matches!(part, Part::Option(_)).then(|| Pressed {
-                id: id.clone(),
-                part,
-                at,
-                is_finger,
-            });
+            if matches!(part, Part::Option(_)) {
+                self.pointer.press_part(&down, id.clone(), part);
+            }
             return Some(Outcome::Focus(id, false));
         }
         let (id, part) = hit?;
         self.hush_at(id.clone());
-        let around = around.unwrap_or_default();
-        let under = |it: &&Drawn<I>| it.drags && it.shown.contains(at) && around.contains(&it.id);
-        let mut drawn = self.places.all().rev().filter(under);
-        let drags = drawn.clone().find(|it| !is_finger || it.handle);
-        // A finger that stays still on what isn't a handle selects there.
-        let long = drawn.find(|_| is_finger && drags.is_none());
-        self.long = long.map(|it| (it.id.clone(), at, now));
-        // With Shift, and the second time in a row, it's a drag's alone.
-        let mut is_click = drags.is_none() || !shift && count == 1;
         let control = page.find(&id);
-        let was = self.named.take().filter(|(it, _)| count > 1 && *it == id);
-        if let (Some((_, was)), Some(control)) = (&was, &control) {
-            // The press before this one started that. Every other click is for what is under it then, the next one too: who
-            // presses on has seen it.
-            is_click &= !control.is_stop || *was == control.name;
-        }
-        self.named = control.map(|control| (id.clone(), control.name));
-        self.held = drags.map(|it| Held {
-            id: it.id.clone(),
-            from: at,
-            has_strayed: !is_click || it.id == id,
-        });
-        if let Some(held) = &self.held {
-            let began = Drag::Began {
-                at,
-                shift,
-                count,
-                finger: is_finger,
-            };
-            self.drags.push((held.id.clone(), began));
-        }
-        self.pressed = is_click.then(|| Pressed {
-            id: id.clone(),
-            part,
-            at,
-            is_finger,
-        });
-        let takes_focus = page.find(&id).is_some_and(|it| it.takes_focus());
+        let takes_focus = control.as_ref().is_some_and(Control::takes_focus);
+        let around = (&self.places, &*around.unwrap_or_default());
+        self.pointer
+            .press(&down, (id.clone(), part), control, around);
         takes_focus.then(|| Outcome::Focus(id, false))
-    }
-
-    /// Selects by a finger that has stayed still long enough where it went down, or wakes when it will have.
-    fn hold_long(&mut self, now: f64, backend: &mut dyn Backend) {
-        if self.pressed.as_ref().is_none_or(|it| !it.is_finger) {
-            self.long = None;
-        }
-        let Some((id, at, since)) = self.long.take() else {
-            return;
-        };
-        if now - since < LONG {
-            backend.wake_after(Duration::from_secs_f64(LONG - (now - since)));
-            self.long = Some((id, at, since));
-            return;
-        }
-        // It's no tap any more.
-        self.pressed = None;
-        let began = Drag::Began {
-            at,
-            shift: false,
-            count: 2,
-            finger: true,
-        };
-        self.drags.push((id.clone(), began));
-        self.drags.push((id, Drag::Ended(at)));
-    }
-
-    /// Whether a drag goes on, so that a finger doesn't scroll as well.
-    pub(crate) fn is_dragged(&self) -> bool {
-        self.held.is_some()
-    }
-
-    /// Ends a drag, at a place or where it was last.
-    fn let_go(&mut self, at: Option<Point>) {
-        if let Some(held) = self.held.take() {
-            let at = at.or(self.pointer).filter(|_| held.has_strayed);
-            let ended = Drag::Ended(at.unwrap_or(held.from));
-            self.drags.push((held.id, ended));
-        }
     }
 
     fn ask<C: Clone>(
@@ -897,9 +735,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
 
     /// What is drawn at a place, on top.
     fn hit(&self, at: Point) -> Option<&Drawn<I>> {
-        let list = self.select.places(&self.focus);
-        list.and_then(|it| it.hit(at))
-            .or_else(|| self.places.hit(at))
+        hit(&self.places, &self.select, &self.focus, at)
     }
 
     /// The option that a tool is told has the focus.
@@ -1070,6 +906,17 @@ fn beneath<I: Clone + PartialEq + Hash, C: Clone>(
     }
 }
 
+/// What is drawn at a place, on top: the list that is open lies over all else.
+fn hit<'a, I: Clone + PartialEq + Hash>(
+    places: &'a Places<I>,
+    select: &'a Select<I>,
+    focus: &'a Focus<I>,
+    at: Point,
+) -> Option<&'a Drawn<I>> {
+    let list = select.places(focus);
+    list.and_then(|it| it.hit(at)).or_else(|| places.hit(at))
+}
+
 /// The letter that a key types.
 fn letter(event: &Event) -> Option<char> {
     match event {
@@ -1083,10 +930,6 @@ fn letter(event: &Event) -> Option<char> {
         }) => Some(' '),
         _ => None,
     }
-}
-
-fn away(at: Point, from: Point) -> f32 {
-    (at.x - from.x).hypot(at.y - from.y)
 }
 
 /// What a press means to the control with the focus, then to the regions around it, then to the page, and last to what

@@ -1,0 +1,317 @@
+//! The pointer, or a finger: where it is, what it went down on, and what it drags.
+
+use crate::places::{Drawn, Part, Places};
+use crate::{Control, Page, Point};
+use std::hash::Hash;
+use std::time::Duration;
+
+/// How far a finger can stray in a tap, and the pointer in a click on what can be dragged. Beyond that a finger
+/// scrolls, and the pointer drags.
+const STRAY: (f32, f32) = (8.0, 4.0);
+/// How long after a press, and how near to it, another is one more of the same.
+const AGAIN: (f64, f32) = (0.3, 6.0);
+/// How long a finger stays still on what can be dragged for a long press, in seconds.
+const LONG: f64 = 0.5;
+
+/// What the pointer does to a control that is shown with [`Ui::place_drag`](crate::Ui::place_drag), while its button is
+/// down.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Drag {
+    /// The button went down.
+    Began {
+        /// Where.
+        at: Point,
+        /// Whether Shift is held.
+        shift: bool,
+        /// How many times it did in a row here, up to 3. A finger held still is a second time, which
+        /// selects a word.
+        count: u32,
+        /// Whether it's a finger's.
+        finger: bool,
+    },
+    /// The pointer moved.
+    Moved(Point),
+    /// The button went up.
+    Ended(Point),
+}
+
+/// The pointer of a window.
+///
+/// It owns where the pointer is, what its button is down on, the drag that goes on, and how often in a row it was pressed.
+/// It derives from the [`Places`] of the last frame what follows a drag, when a press asks for it. It keeps what it was last
+/// said to rest on, for the frame that is shown, and what the frame's drags did.
+///
+/// It doesn't know what a press means: it says what a button that goes up was a click on, and a program's page the rest.
+pub(crate) struct Pointer<I> {
+    at: Option<Point>,
+    under: Option<Reach<I>>,
+    pressed: Option<Pressed<I>>,
+    held: Option<Held<I>>,
+    /// What a finger that stays still will select, where it went down, and when.
+    long: Option<(I, Point, f64)>,
+    /// When and where it last went down, and how often in a row.
+    last: Option<(f64, Point, u32)>,
+    /// What that was on, by its name then.
+    named: Option<(I, String)>,
+    /// What the frame's drags did, to which control.
+    drags: Vec<(I, Drag)>,
+}
+
+/// What the pointer reaches at a place, where something is drawn. Something that is covered is nothing that a person can
+/// reach, so then there is neither.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Reach<I> {
+    /// The control there, and the regions around it.
+    pub around: Vec<I>,
+    /// The lists that it's in, from the innermost out.
+    pub lists: Vec<&'static str>,
+}
+
+/// A press that has begun, for what it is on to be [said](Pointer::press).
+pub(crate) struct Down {
+    at: Point,
+    now: f64,
+    is_finger: bool,
+    shift: bool,
+    count: u32,
+}
+
+/// What the pointer, or a finger, went down on.
+struct Pressed<I> {
+    id: I,
+    part: Part,
+    at: Point,
+    is_finger: bool,
+}
+
+/// A drag that goes on.
+struct Held<I> {
+    id: I,
+    from: Point,
+    /// Whether it's more than a click on something in the control.
+    has_strayed: bool,
+}
+
+impl<I> Default for Pointer<I> {
+    fn default() -> Self {
+        Self {
+            at: None,
+            under: None,
+            pressed: None,
+            held: None,
+            long: None,
+            last: None,
+            named: None,
+            drags: Vec::new(),
+        }
+    }
+}
+
+impl<I> Default for Reach<I> {
+    fn default() -> Self {
+        Self {
+            around: Vec::new(),
+            lists: Vec::new(),
+        }
+    }
+}
+
+impl<I: Clone + PartialEq + Hash> Pointer<I> {
+    /// Where it is, if it's in the window.
+    pub fn at(&self) -> Option<Point> {
+        self.at
+    }
+
+    /// Where it is, if it rests on a control, or on a region around that.
+    pub fn on(&self, id: &I) -> Option<Point> {
+        let under = self.under.as_ref()?;
+        self.at.filter(|_| under.around.contains(id))
+    }
+
+    /// The lists that it rests in, or `None` where nothing is drawn.
+    pub fn lists(&self) -> Option<&[&'static str]> {
+        self.under.as_ref().map(|it| it.lists.as_slice())
+    }
+
+    /// Whether this is what it rests on.
+    pub fn rests_on(&self, under: Option<&Reach<I>>) -> bool {
+        self.under.as_ref() == under
+    }
+
+    /// What the frame's drags did to a control, in order.
+    pub fn drags(&self, id: &I) -> Vec<Drag> {
+        let own = self.drags.iter().filter(|(own, _)| own == id);
+        own.map(|(_, drag)| *drag).collect()
+    }
+
+    /// Whether a drag goes on, so that a finger doesn't scroll as well.
+    pub fn is_dragged(&self) -> bool {
+        self.held.is_some()
+    }
+
+    /// Forgets what the last frame's drags did.
+    pub fn start_frame(&mut self) {
+        self.drags.clear();
+    }
+
+    /// Takes in what it rests on in the frame that is shown next.
+    pub fn rest_on(&mut self, under: Option<Reach<I>>) {
+        self.under = under;
+    }
+
+    /// Takes in that it moved.
+    pub fn go(&mut self, at: Point) {
+        self.at = Some(at);
+        if let Some(held) = &mut self.held {
+            held.has_strayed |= away(at, held.from) > STRAY.1;
+            if held.has_strayed {
+                self.pressed = None;
+                self.drags.push((held.id.clone(), Drag::Moved(at)));
+            }
+        }
+        let strays = |it: &Pressed<I>| it.is_finger && away(at, it.at) > STRAY.0;
+        self.pressed = self.pressed.take().filter(|it| !strays(it));
+    }
+
+    /// Takes in that it left the window.
+    pub fn leave(&mut self) {
+        self.at = None;
+    }
+
+    /// Takes in that whether its button is down can't be known any more: what that did ends without a click.
+    pub fn lose(&mut self) {
+        self.let_go(None);
+        self.pressed = None;
+    }
+
+    /// Takes in that its button went down, which ends what the press before did.
+    pub fn down(&mut self, at: Point, (is_finger, shift): (bool, bool), now: f64) -> Down {
+        self.at = Some(at);
+        // The one before ended where we weren't told.
+        self.lose();
+        let last = self
+            .last
+            .filter(|(then, before, _)| now - then <= AGAIN.0 && away(at, *before) <= AGAIN.1);
+        let count = last.map_or(1, |(.., count)| count % 3 + 1);
+        self.last = Some((now, at, count));
+        Down {
+            at,
+            now,
+            is_finger,
+            shift,
+            count,
+        }
+    }
+
+    /// Says that a press is on this part of a control, and is a click if the button goes up there, and nothing else.
+    pub fn press_part(&mut self, down: &Down, id: I, part: Part) {
+        self.pressed = Some(Pressed {
+            id,
+            part,
+            at: down.at,
+            is_finger: down.is_finger,
+        });
+    }
+
+    /// Says what a press is on: this part of a control, which is as it says, in these regions. The control among those
+    /// that follows a drag begins one.
+    pub fn press<C>(
+        &mut self,
+        down: &Down,
+        (id, part): (I, Part),
+        control: Option<Control<C>>,
+        (places, around): (&Places<I>, &[I]),
+    ) {
+        let &Down {
+            at,
+            now,
+            is_finger,
+            shift,
+            count,
+        } = down;
+        let under = |it: &&Drawn<I>| it.drags && it.shown.contains(at) && around.contains(&it.id);
+        let mut drawn = places.all().rev().filter(under);
+        let drags = drawn.clone().find(|it| !is_finger || it.handle);
+        // A finger that stays still on what isn't a handle selects there.
+        let long = drawn.find(|_| is_finger && drags.is_none());
+        self.long = long.map(|it| (it.id.clone(), at, now));
+        // With Shift, and the second time in a row, it's a drag's alone.
+        let mut is_click = drags.is_none() || !shift && count == 1;
+        let was = self.named.take().filter(|(it, _)| count > 1 && *it == id);
+        if let (Some((_, was)), Some(control)) = (&was, &control) {
+            // The press before this one started that. Every other click is for what is under it then, the next one too: who
+            // presses on has seen it.
+            is_click &= !control.is_stop || *was == control.name;
+        }
+        self.named = control.map(|control| (id.clone(), control.name));
+        self.held = drags.map(|it| Held {
+            id: it.id.clone(),
+            from: at,
+            has_strayed: !is_click || it.id == id,
+        });
+        if let Some(held) = &self.held {
+            let began = Drag::Began {
+                at,
+                shift,
+                count,
+                finger: is_finger,
+            };
+            self.drags.push((held.id.clone(), began));
+        }
+        if is_click {
+            self.press_part(down, id, part);
+        }
+    }
+
+    /// Takes in that its button went up, on this. Says the part of a control that this was a click on, where it went down
+    /// on the same.
+    pub fn up(&mut self, at: Point, hit: Option<(&I, Part)>) -> Option<(I, Part)> {
+        self.at = Some(at);
+        self.let_go(Some(at));
+        let pressed = self.pressed.take()?;
+        (hit == Some((&pressed.id, pressed.part))).then_some((pressed.id, pressed.part))
+    }
+
+    /// Ends the drag of a control that something covers on the page as it is now.
+    pub fn follow<C: Clone>(&mut self, page: &Page<'_, I, C>) {
+        if self.held.as_ref().is_some_and(|held| page.covers(&held.id)) {
+            self.let_go(None);
+        }
+    }
+
+    /// Selects by a finger that has stayed still long enough where it went down. Says how long it takes until one will have.
+    pub fn hold(&mut self, now: f64) -> Option<Duration> {
+        if self.pressed.as_ref().is_none_or(|it| !it.is_finger) {
+            self.long = None;
+        }
+        let (id, at, since) = self.long.take()?;
+        if now - since < LONG {
+            self.long = Some((id, at, since));
+            return Some(Duration::from_secs_f64(LONG - (now - since)));
+        }
+        // It's no tap any more.
+        self.pressed = None;
+        let began = Drag::Began {
+            at,
+            shift: false,
+            count: 2,
+            finger: true,
+        };
+        self.drags.push((id.clone(), began));
+        self.drags.push((id, Drag::Ended(at)));
+        None
+    }
+
+    /// Ends a drag, at a place or where it was last.
+    pub fn let_go(&mut self, at: Option<Point>) {
+        if let Some(held) = self.held.take() {
+            let at = at.or(self.at).filter(|_| held.has_strayed);
+            let ended = Drag::Ended(at.unwrap_or(held.from));
+            self.drags.push((held.id, ended));
+        }
+    }
+}
+
+fn away(at: Point, from: Point) -> f32 {
+    (at.x - from.x).hypot(at.y - from.y)
+}
