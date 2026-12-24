@@ -31,3 +31,16 @@ found one more: Space chose nothing in a group of radio buttons in which nothing
 
 **Not seen:** two calls of one agent in one turn, since the model makes one at a time; a sub-agent that failed; a real
 extraction's origin; a rule refused by the service itself; a screen reader, since only the accessibility tree was read.
+
+## The select, used twice more
+
+| Look | What failed | Then |
+|---|---|---|
+| Third, b9ca644 | The closed line said how the agent stands and not which one it is, at 390 with regular text. Every second choice by keyboard threw the focus to the page's heading | The name stands alone, cut in its middle, and how it stands is beside or beneath. A landing compares the control's generation, not its name alone |
+| Fourth, 35e27d2 | Nothing. The focus stayed through 24 choices by keyboard; an open list followed an agent that changed and one that came | Passes |
+
+**The lead's own mistakes here:** it judged the select by a picture at 1280 and called it right, though the builder had
+said that the name was lost at 390. And to save room it had the quotation marks taken from a sub-agent's name, which let
+a model name one "The main agent" and have it read as ours, where a person decides on its calls. The review found it by
+reading, and the tester by having a real model do it. **A rule, in leading:** what tells a person whose words they read is
+never dropped to save room.

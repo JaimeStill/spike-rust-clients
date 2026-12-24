@@ -81,6 +81,8 @@ screens.
   Answered in [questions](questions.md), not only for the open question.
 - **After each slice, look back** in the journal: rows passed, time, tokens, rework, and the one change worth making. A
   rule that didn't help is taken out.
+- **What tells a person whose words they read is never dropped to save room** (2026-12-24): a name that a model gave
+  keeps its quotation marks wherever it stands. A screen is judged at its narrowest first, by the lead too.
 - **Agents follow the pillars** (Jaime, 2026-12-24): a profile is a domain of expertise, such as interaction, design, the
   client's screens, the state and network, or use of the app. It is not one crate, nor a single narrow domain. What a
   domain knows is written in its crates' documents, and a profile is short and points there, since agents start fresh.
