@@ -1,0 +1,50 @@
+# 2026-12-24: the agent asks, and a person answers
+
+`m3-approvals`: rows H6, H12, N2 and N3 of [parity](../parity.md), the first of checkpoint 7.
+
+**The probe.** A real answer on the experiment's own stack was made to ask, and decided on in each wrong way. A decision
+that is partial, on a call that is gone, or given twice in one request is refused with 400; one sent again while the answer
+goes on, or after it, with 409. The calls wait until the turn that the decisions start is kept, so a lost answer can be
+settled by a read. "Always" wrote its rule, and the next call asked again, since `ask` for the whole tool on the same
+context decides before it. It is kept as `live_ask::what_the_service_answers_to_decisions`, which runs only when asked for.
+
+**The idiom** is a form: each call a group of radio buttons with nothing chosen, and one button that sends them all. What is
+added to it, since an approval acts for a person:
+
+- A choice is held with the call as it was shown, name and arguments included. One that changed or went loses its choice,
+  and the person is told.
+- What a press sends is what the page had, and the state compares it once more with what is chosen now on the calls that
+  wait now. This is what makes a late press harmless, and not a guard by the clock: Jaime's rule that each click acts on what
+  is under it stands (2026-12-20).
+- What a choice opens has its room before anything is chosen, so that nothing comes to lie under a second press. While
+  nothing is chosen that room says "Nothing chosen yet."
+- As the calls go, the focus goes to the group of them or the conversation, where Enter does nothing; not to the message.
+
+**What must hold, and by what.** Unless said otherwise the tests are `decisions::*` in `mikoshi-state` (state) and
+`mikoshi-screens` (screen).
+
+| What | Held by |
+|---|---|
+| A call shows whole before it can be approved | screen `a_call_shows_whole_and_can_be_read_to_its_end`, `what_a_call_hides_shows_and_what_nobody_knows_is_said`, `each_control_comes_into_view_by_tab_on_the_smallest_window`; `legible::*` in `mikoshi-domain` |
+| No press but one meant for it approves | screen `a_press_that_was_on_its_way_as_the_calls_changed_sends_no_choice_on_another`, `nothing_is_chosen_for_a_person_and_all_goes_out_together_once`, `a_choice_moves_nothing_that_can_be_pressed`, `enter_in_a_note_begins_a_line_and_sends_nothing` |
+| What is sent is what was shown | state `what_is_sent_is_what_was_shown_as_it_was_chosen`, `calls_that_took_the_place_of_others_have_nothing_chosen_on_them`, `decisions_on_other_calls_than_those_that_wait_are_refused`, `calls_that_another_client_decided_stop_asking_and_take_their_choices_along` |
+| A refusal keeps the draft, a lost answer is a doubt | state `choices_are_kept_until_the_service_has_them`, `decisions_with_no_answer_are_in_doubt_until_the_session_says_and_are_not_sent_again`, `a_doubt_about_decisions_stays_while_the_session_cannot_be_read`; screen `a_lost_answer_is_said_beside_the_message_and_sends_nothing_again` |
+| "Always" says its rule and context first | state `an_approval_for_always_*`, `nothing_is_allowed_for_always_where_nobody_can_say_what_that_adds`, `the_rules_are_read_again_as_an_approval_for_always_adds_one` |
+| A sub-agent's call names it and is led to | screen `a_sub_agent_s_calls_are_led_to_and_name_it`, `the_notice_of_a_sub_agent_s_call_leads_to_its_side_by_keyboard` |
+
+A decision names its call only by the id that the model chose (S10 in [mikoshi](../mikoshi.md)). So a call that is replaced
+by another of the same name between the client's last read and the decision's arrival is one this client can't tell apart.
+
+**Older faults mended on the way.** The id of a call was drawn in the ink of what is disabled, which the contract found at
+once on a page that shows one. How an answer stands was cut off at the largest text on the narrowest window; it breaks now.
+
+**Differs from the web client:** the calls' heading says "Decision on" its tool; the tool and whose it is stand in the card,
+not on its edge; which rule "always" adds, where, and what decides all the same is said before the press, and it can't be
+chosen where that isn't known, where the web client names a value alone; the first call comes into view from its top as it
+comes; choices stay through a lost answer; characters that hide or turn others are marked; an unknown tool and arguments
+that aren't JSON are said to be so; the messages that wait stand in boxes; the web's "started by" and a call's id is left out.
+
+**What stays open.** Choosing an agent (H9 to H11): the choice there was only got its width. Marks for hidden characters in
+the list of items, in names of contexts and in matches (issue 159). No approval was pressed by a person or by keys on a real
+service: the real one went through the state. The arguments of a call are set out anew on each frame that shows it; the
+longest tried had some sixty members. A letter typed just as the note under it goes is taken as a key of the page.
