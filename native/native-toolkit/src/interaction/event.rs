@@ -1,6 +1,6 @@
 //! What an event means: the part of [`Interaction`] that asks all of its others, on the page as it is as the event comes.
 
-use super::Interaction;
+use super::{Acting, Interaction};
 use crate::control::is_own;
 use crate::outcome::Outcome;
 use crate::places::{Layers, Part};
@@ -22,16 +22,16 @@ pub(super) enum Came<C> {
 }
 
 impl<I: Clone + PartialEq + Hash> Interaction<I> {
-    /// Goes through these events from the `next` one on, until the program is asked for something, the focus goes elsewhere,
+    /// Goes through these events from the next one on, until the program is asked for something, the focus goes elsewhere,
     /// or one has to wait for the next frame.
     pub(super) fn go_through<C: Clone>(
         &mut self,
         events: &[Event],
-        next: &mut usize,
+        acting: &mut Acting,
         page: &Page<'_, I, C>,
     ) -> Option<Came<C>> {
-        self.end_event();
-        while let Some(event) = events.get(*next) {
+        self.end_event(acting);
+        while let Some(event) = events.get(acting.next) {
             if self.typed.waits(event) {
                 break;
             }
@@ -41,13 +41,13 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
                 // It chooses what is active in an open list, and goes on from there on the page that comes of it.
                 return Some(Came::Command(command));
             }
-            *next += 1;
+            acting.next += 1;
             let at = self.at(event, page);
             if !self.typed.take(event, self.input.time, at) {
                 continue;
             }
             self.hush_by(event);
-            self.focus.hear(event);
+            acting.before = Some(self.focus.hear(event));
             match self.take(event, page) {
                 Outcome::Nothing => {}
                 Outcome::Reveal => self.focus.bring(),
@@ -71,8 +71,9 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
 
     /// Notes that all that came of the event before is over. What is typed after one that moved the focus is for the control
     /// that has it now.
-    fn end_event(&mut self) {
-        if self.focus.end_event() {
+    fn end_event(&mut self, acting: &mut Acting) {
+        let before = acting.before.take();
+        if before.is_some_and(|it| self.focus.end_event(&it)) {
             self.typed.turn();
         }
     }

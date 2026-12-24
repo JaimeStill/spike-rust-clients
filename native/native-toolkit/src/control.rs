@@ -78,7 +78,8 @@ pub struct Page<'a, I, C> {
     /// What the window is called, which a tool reads as the name of its frame.
     pub title: String,
     /// The command a control sends as the focus lands on it, however it got there, such as a tree's row that
-    /// becomes the current one (selection follows focus).
+    /// becomes the current one (selection follows focus): once for each landing, a layer's re-opening included, though
+    /// that lands on the same name.
     pub on_focus: Option<fn(&I) -> Option<C>>,
     /// Where the focus goes from a control once it is gone or covered, in order: the first of them that can have it,
     /// or the first control in it where one is a region. It is asked of the control that has the focus, in each

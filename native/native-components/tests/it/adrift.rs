@@ -14,6 +14,7 @@ on_each_backend!(
     a_pause_of_three_quarters_of_a_second_ends_the_run_and_a_shorter_one_does_not,
     a_line_that_was_begun_is_no_end_of_the_run,
     a_shortcut_that_is_tried_again_and_again_is_one_after_three_seconds,
+    a_tab_that_went_nowhere_selects_nothing_in_a_field_that_comes_later,
 );
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -44,6 +45,8 @@ enum At {
     Renewed,
     /// Gone.
     Nowhere,
+    /// Gone with all else that could have the focus.
+    Bare,
     /// Gone, with another in its place, which the focus falls back to.
     Replaced,
 }
@@ -71,7 +74,9 @@ impl App for Room {
         if self.at == At::Dialog {
             page.cover(Some("A dialog is open".to_owned()));
         }
-        page.add(Id::Open, Control::button("Open", Act::Open));
+        if self.at != At::Bare {
+            page.add(Id::Open, Control::button("Open", Act::Open));
+        }
         match self.at {
             At::Dialog => {
                 page.cover(None);
@@ -88,7 +93,7 @@ impl App for Room {
                 page.generation(Id::View, self.done.len() as u64);
                 page.back = Some(Act::Send);
             }
-            At::Nowhere => {}
+            At::Nowhere | At::Bare => {}
             At::Replaced => page.add(Id::Other, field("Other")),
         }
         page.fallback = Some(|id| match id {
@@ -113,14 +118,16 @@ impl App for Room {
         let theme = usual(false);
         ui.backend.fill(ui.window(), 0.0, theme.bg.base);
         let at = |_, _| Point::new(20.0, 20.0);
-        button(ui, &theme, Kind::Plain, &Id::Open, at);
+        if self.at != At::Bare {
+            button(ui, &theme, Kind::Plain, &Id::Open, at);
+        }
         let place = Rect::new(20.0, 100.0, 280.0, 150.0);
         match self.at {
             At::Dialog | At::View | At::Renewed => {
                 field(ui, &theme, &Id::Field, place, (&self.written, None));
             }
             At::Replaced => field(ui, &theme, &Id::Other, place, (&self.other, None)),
-            At::Nowhere => {}
+            At::Nowhere | At::Bare => {}
         }
     }
 }
@@ -274,6 +281,24 @@ fn a_shortcut_that_is_tried_again_and_again_is_one_after_three_seconds<D: Driver
     }
     strike_after(&mut window, 42);
     assert_eq!(window.app().app.done, [Act::Settings]);
+}
+
+/// A field that Tab comes to is selected whole, for the next letter to take the place of all of it. This one comes by
+/// itself, a frame after a Tab that found nothing to go to.
+fn a_tab_that_went_nowhere_selects_nothing_in_a_field_that_comes_later<D: Driver<Room>>() {
+    let mut window: D = typed(At::View, At::Bare);
+    window.frame();
+    assert_eq!(window.app().focus(), None);
+    window.tab(false);
+    window.frame();
+    window.app_mut().app.at = At::View;
+    window.frame();
+    assert_eq!(window.app().focus(), Some(&Id::Field));
+    window.text("x");
+    window.frame();
+    window.frame();
+    let written = &window.app().app.written;
+    assert!(["nax", "xna"].contains(&&**written), "{written}");
 }
 
 /// The key that goes to the line's start came before the person went back, which made the field another, all in one frame. So

@@ -18,12 +18,13 @@
 //! | [`Told`] | [`Round::end`], with the page | The frame is over |
 //!
 //! A round that is dropped halfway leaves everything as it was by then, and the next begins as any does. What a person did
-//! in it and wasn't gone through is lost.
+//! in it and wasn't gone through is lost, and where that is before [`Rested`], so is what had waited for it from the frame
+//! before.
 
 mod event;
 
 use crate::ends::Ends;
-use crate::focus::{Effect, Focus};
+use crate::focus::{Before, Effect, Focus};
 use crate::hint::Hints;
 use crate::places::Layers;
 use crate::pointer::Pointer;
@@ -98,6 +99,9 @@ pub(crate) struct Changed<Then> {
 pub(crate) struct Acting {
     /// Which of the events is next.
     next: usize,
+    /// How the focus was as the last of them came, until all that came of that is over. It goes with the step: once the
+    /// person is settled, and in the next frame, whatever moves the focus isn't by that event.
+    before: Option<Before>,
 }
 
 /// All of that is done, and where the person is by it is settled.
@@ -161,7 +165,10 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         self.scroll.start_frame();
         self.focus.start_frame();
         self.frame += 1;
-        let step = changed(Acting { next: 0 });
+        let step = changed(Acting {
+            next: 0,
+            before: None,
+        });
         Round { own: self, step }
     }
 
@@ -262,7 +269,7 @@ impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Acting> {
         let own = &mut *self.own;
         let page = own.used(page);
         let events = std::mem::take(&mut own.input.events);
-        let came = own.go_through(&events, &mut self.step.next, &page);
+        let came = own.go_through(&events, &mut self.step, &page);
         own.input.events = events;
         match came {
             Some(Came::Command(command)) => Next::Command(command, self.change()),

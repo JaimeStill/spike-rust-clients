@@ -56,8 +56,6 @@ pub(crate) struct Focus<I> {
     is_by_keyboard: bool,
     /// Whether it is to come into view: it has just gone somewhere that may be out of it, or was typed in there.
     is_due: bool,
-    /// The landing that went on as the event in hand came, and whether that is Tab.
-    event: Option<(Landing, bool)>,
     /// Whether it came to its control in this frame, by something a person did, and whether that was Tab.
     has_come: bool,
     is_tabbed: bool,
@@ -66,6 +64,13 @@ pub(crate) struct Focus<I> {
 /// One stay of the focus on a control, from its coming to its going.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Landing(u64);
+
+/// How the focus was as an event came, for telling whether it landed elsewhere by that. Whoever goes through a frame's
+/// events holds it, and no longer than they do.
+pub(crate) struct Before {
+    landing: Landing,
+    is_tab: bool,
+}
 
 /// What had the focus as it went elsewhere, for giving it back.
 struct Left<I> {
@@ -93,7 +98,6 @@ impl<I> Default for Focus<I> {
             fallbacks: Vec::new(),
             place: 0,
             heard: Landing::default(),
-            event: None,
             came: None,
             layers: Vec::new(),
             is_marked: false,
@@ -141,10 +145,13 @@ impl<I> Focus<I> {
         (self.has_come, self.is_tabbed) = (false, false);
     }
 
-    /// Takes in what a person does, whatever comes of it, until that is [over](Self::end_event): whether they are on the
-    /// keyboard, and get about by it.
-    pub fn hear(&mut self, event: &Event) {
-        self.event = Some((self.landing, matches!(event, Event::Tab { .. })));
+    /// Takes in what a person does, whatever comes of it: whether they are on the keyboard, and get about by it. Gives how it
+    /// was before, for when all that came of it is [over](Self::end_event).
+    pub fn hear(&mut self, event: &Event) -> Before {
+        let before = Before {
+            landing: self.landing,
+            is_tab: matches!(event, Event::Tab { .. }),
+        };
         self.is_by_keyboard = match event {
             Event::Key(_) | Event::Tab { .. } | Event::Asked(..) => true,
             Event::Travel { by_key, .. } => *by_key,
@@ -154,6 +161,7 @@ impl<I> Focus<I> {
         if let Event::Key(press) = event {
             self.is_marked |= shows_focus(press);
         }
+        before
     }
 
     /// Has its control come into view in the next frame that is shown, wherever that was scrolled to.
@@ -177,14 +185,13 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
         self.keys.clear();
     }
 
-    /// Notes that all that came of the event in hand is over, if one is. Says whether the focus landed elsewhere by it.
-    pub fn end_event(&mut self) -> bool {
-        let event = self.event.take();
-        let Some((_, is_tab)) = event.filter(|(before, _)| *before != self.landing) else {
-            return false;
-        };
-        (self.has_come, self.is_tabbed) = (true, is_tab);
-        true
+    /// Notes that all that came of an event is over, by how it was before that. Says whether it landed elsewhere since.
+    pub fn end_event(&mut self, before: &Before) -> bool {
+        let has_landed = before.landing != self.landing;
+        if has_landed {
+            (self.has_come, self.is_tabbed) = (true, before.is_tab);
+        }
+        has_landed
     }
 
     /// Keeps the focus on what can have it, as the page is now: goes where a layer that opens or closes, or the program,
