@@ -547,7 +547,7 @@ fn it_lies_in_the_window_over_or_under_its_select<D: Driver<Shelf>>() {
                     let node = heard.focus.and_then(|focus| heard.nodes.get(&focus));
                     node.and_then(|node| Some((node.position?, node.bounds?)))
                 });
-                let (position, place) = index.expect("the active option is told, and shows");
+                let (position, place) = index.unwrap_or_else(|| panic!("the active option isn't told: {what}"));
                 assert_eq!(position, chosen + 1, "{what}");
                 let (top, bottom) = (place.top as f32, place.bottom as f32);
                 assert!(top >= list.top && bottom <= list.bottom, "{what}");
@@ -682,7 +682,7 @@ fn a_tool_hears_the_select_its_value_and_the_active_option<D: Driver<Shelf>>() {
     assert_eq!(own.expanded, Some(false));
     assert_eq!(heard(&window), "Fruit", "the select has the focus");
     let banana = ("Banana".to_owned(), Some(3), Some(true));
-    assert_eq!(options(&window), [banana.clone()]);
+    assert_eq!(options(&window), std::slice::from_ref(&banana));
     press(&mut window, Key::Enter);
     assert_eq!(node(&window).expanded, Some(true));
     assert_eq!(heard(&window), "Banana");
@@ -762,7 +762,7 @@ fn a_long_name_ends_early_and_how_it_stands_shows_whole<D: Driver<Shelf>>() {
     });
     let shown = texts(&window);
     let closed = shown.iter().find(|it| it.starts_with("Bana"));
-    let closed = closed.expect("what is chosen shows");
+    let closed = closed.unwrap_or_else(|| panic!("what is chosen isn't in {shown:?}"));
     assert!(closed.ends_with("\u{2026} \u{b7} not ripe"), "{closed}");
     press(&mut window, Key::Enter);
     let all = format!("{long}\nnot ripe \u{b7} in the kitchen");
