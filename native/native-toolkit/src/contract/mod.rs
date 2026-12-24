@@ -424,6 +424,8 @@ pub struct Told {
     pub controls: usize,
     /// How many of them were not drawn, and were told of nonetheless.
     pub undrawn: usize,
+    /// How many lists of selects were opened and looked at, at one size or another.
+    pub lists: usize,
 }
 
 /// How long frames took.
@@ -488,10 +490,10 @@ where
 {
     let open = Open { app: &open, width };
     tab_shows_each_stop::<D, A>(&open);
-    let told = everything_is_told::<D, A>(&open);
+    let mut told = everything_is_told::<D, A>(&open);
     for (dark, large) in [(false, false), (true, false), (false, true)] {
         everything_fits::<D, A>(&open, Look { dark, large });
-        select::a_list_fits::<D, A>(&open, Look { dark, large });
+        told.lists += select::a_list_fits::<D, A>(&open, Look { dark, large });
     }
     rest_is_rest::<D, A>(&open);
     a_key_marks_the_focus::<D, A>(&open);
@@ -1076,6 +1078,7 @@ fn everything_is_told<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> To
     Told {
         controls: stops.len(),
         undrawn,
+        lists: 0,
     }
 }
 
@@ -1563,7 +1566,7 @@ impl<A: App> App for Watched<A> {
         let toolkit = &mut *ui.toolkit;
         self.due = toolkit.edits.len();
         self.took = self.started.elapsed();
-        self.focus.clone_from(&toolkit.focus);
+        self.focus = toolkit.focus.id().cloned();
         self.is_marked = toolkit.is_marked;
         let active = toolkit.active_option();
         self.active = active.map(|(id, active)| (id.clone(), active));

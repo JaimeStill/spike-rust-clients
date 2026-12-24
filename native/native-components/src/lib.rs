@@ -44,7 +44,7 @@ pub use marked::Marked;
 pub use native_tokens as tokens;
 pub use preview::{preview, preview_height};
 pub use progress::{progress, progress_height};
-pub use select::{Label, select, select_height, select_width};
+pub use select::{Label, select, select_height, select_size, select_width};
 pub use stepper::{stepper, stepper_height, stepper_inline, stepper_inline_size};
 pub use table::{Cell, Table, TableLaid};
 pub use theme::{

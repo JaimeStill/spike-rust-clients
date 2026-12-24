@@ -43,6 +43,8 @@ thread_local! {
     static TURNS: Cell<Option<u32>> = const { Cell::new(Some(1)) };
     /// How each stands, as its own side is read.
     static STANDS: Cell<&'static str> = const { Cell::new("running") };
+    /// What a model called them, by their numbers, where that isn't "Survey" for each.
+    static CALLED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     /// Whether each saved an analysis.
     static SAVES: Cell<bool> = const { Cell::new(false) };
 }
@@ -73,6 +75,12 @@ fn service(request: &Request) -> Option<Answer> {
             let id = agent.to_string();
             let turns = turns(&id, TURNS.get()?);
             let mut own = child(&id, &format!("call-{id}"), SHARE, STANDS.get());
+            CALLED.with_borrow(|called| {
+                let mut called = called.iter().zip(1..);
+                if let Some((name, _)) = called.find(|(_, it)| numbered(*it) == id) {
+                    own = own.replace("Survey", name);
+                }
+            });
             if SAVES.get() {
                 own = own.replace(r#""item_id":null"#, &format!(r#""item_id":"{ITEM}""#));
             }
@@ -468,57 +476,143 @@ fn each_agent_s_side_is_found_as_it_was_left() {
     }
 }
 
-/// However many agents there are, and whichever was chosen, the choice is one line that says who it is and how it stands,
-/// also in a window as low as a phone's with its keyboard up, at the largest text.
+/// Whoever chooses one agent after another by keyboard alone stays at the choice of them each time.
 #[test]
-fn the_choice_of_agent_is_one_line_with_who_it_is_and_how_it_stands() {
-    let children = (1..=12).map(|it| {
+fn one_agent_after_another_is_chosen_without_leaving_the_choice() {
+    let children = (1..=3).map(|it| {
         let id = numbered(it);
         child(&id, &format!("call-{id}"), SHARE, "running")
+    });
+    keeps(&Held {
+        children: children.collect(),
+        ..Held::default()
+    });
+    for width in [1280.0, 390.0] {
+        let mut window = at(side(None), width);
+        go_to(&mut window, &AGENTS);
+        for time in 0..5 {
+            // To the last, then back to the first, and so on.
+            let (key, agent) = if time % 2 == 0 {
+                (Key::End, Some(numbered(3)))
+            } else {
+                (Key::Home, None)
+            };
+            for key in [Key::Enter, key, Key::Enter] {
+                window.press(key, Modifiers::NONE);
+                rest(&mut window);
+            }
+            let shows = window.app().app.state().location();
+            assert_eq!(shows, side(agent.as_deref()), "{width}, {time}");
+            assert_eq!(window.app().focus(), Some(&AGENTS), "{width}, {time}");
+        }
+    }
+}
+
+/// Which agent shows can be read in the closed choice, and how it stands beside that or beneath it, whole: two that are called
+/// alike but for their last word differ there too, at every size, and the conversation keeps its room.
+#[test]
+fn the_closed_choice_tells_two_agents_apart_and_says_how_each_stands() {
+    let names = ["summer", "winter"]
+        .map(|it| format!("soundings-northern-approach-of-the-harbour-{it}.md"));
+    CALLED.set(names.to_vec());
+    let children = names.iter().zip(1..).map(|(name, it)| {
+        let id = numbered(it);
+        child(&id, &format!("call-{id}"), SHARE, "running").replace("Survey", name)
     });
     keeps(&Held {
         turns: turns("main", 40),
         children: children.collect(),
         ..Held::default()
     });
-    let mut heights = Vec::new();
     for text in [TextSize::default(), TextSize::Largest] {
         for size in [(1280.0, 720.0), (390.0, 720.0), (390.0, 500.0)] {
-            for agent in [None, Some(10)] {
-                let of = format!("{text:?}, {size:?}, {agent:?}");
-                let agent = agent.map(numbered);
-                let mut window = sized(side(agent.as_deref()), size.0, text);
+            let mut seen = Vec::new();
+            for (name, it) in names.iter().zip(1..) {
+                let of = format!("{text:?}, {size:?}, {name}");
+                let mut window = sized(side(Some(&numbered(it))), size.0, text);
                 window.resize(size);
                 rest(&mut window);
                 let [(shown, place)] = &chosen(&window)[..] else {
                     panic!("{of}: {:?}", chosen(&window));
                 };
-                let ends = if agent.is_some() {
-                    " \u{b7} running"
-                } else {
-                    "Main agent"
-                };
-                assert!(shown.ends_with(ends), "{of}: {shown}");
-                // The name ends early there, and its beginning stays.
-                let starts = if agent.is_some() { "Sub" } else { "Main" };
-                assert!(shown.starts_with(starts), "{of}: {shown}");
-                // One line of it.
+                let field = window.app().whole(&AGENTS).unwrap();
+                // There the name has room, and so has how it stands.
+                let is_roomy = size.0 > 1000.0 && text == TextSize::default();
+                if is_roomy {
+                    assert_eq!(shown, name, "{of}");
+                }
+                // One line, with both ends of the name.
+                assert!(!shown.contains('\n') && place.height() < 40.0, "{of}");
+                let (starts, ends) = shown.split_once('\u{2026}').unwrap_or((shown, shown));
                 assert!(
-                    !shown.contains('\n') && place.height() < 40.0,
-                    "{of}: {place:?}"
+                    name.starts_with(starts) && name.ends_with(ends),
+                    "{of}: {shown}"
                 );
-                let is_low = size.1 < 720.0 && text == TextSize::Largest;
-                // There the window has no room for all of it, and scrolls.
-                assert!(is_low || window.app().whole(&MESSAGE).is_some(), "{of}");
-                heights.push((text, window.app().whole(&AGENTS).unwrap().height()));
+                let letters = shown.chars().count();
+                assert!(
+                    letters >= 14 && starts.chars().count() >= 6,
+                    "{of}: {shown}"
+                );
+                let marks = window.app().marks().iter();
+                let mut stands = marks.filter_map(|mark| match mark {
+                    Mark::Text(it) if it.text == "running" => Some(it.rect),
+                    _ => None,
+                });
+                let stands = stands
+                    .next()
+                    .unwrap_or_else(|| panic!("{of}: how it stands"));
+                let is_beside = stands.left >= field.right && stands.center().y < field.bottom;
+                let is_beneath = stands.top >= field.bottom;
+                assert!(is_beside || is_beneath, "{of}: {stands:?}, {field:?}");
+                assert_eq!(is_beside, is_roomy, "{of}");
+                // Where the name is cut, no room is left that it could have had: the row is its own, or ends in a glyph.
+                assert!(
+                    shown == name || field.right > size.0 - 90.0,
+                    "{of}: {field:?}"
+                );
+                let talk = window
+                    .app()
+                    .extent(&Id::Region(Region::Conversation))
+                    .unwrap();
+                let theme = window.app().app.theme();
+                let line = theme.reading(theme.ink).line;
+                assert!(talk.height() >= 4.0 * line, "{of}: {talk:?}");
+                let value = window.told(|heard| heard.nodes[&node_id(&AGENTS)].value.clone());
+                let whole = format!("Sub-agent \u{201c}{name}\u{201d} \u{b7} running");
+                assert_eq!(value, Some(whole), "{of}");
+                seen.push(shown.clone());
             }
+            assert_ne!(seen[0], seen[1], "{text:?}, {size:?}");
         }
     }
-    for text in [TextSize::default(), TextSize::Largest] {
-        let mut own = heights.iter().filter(|it| it.0 == text).map(|it| it.1);
-        let first = own.next().unwrap();
-        // But for how its edges fall on pixels.
-        assert!(own.all(|it| (it - first).abs() < 1.5), "{heights:?}");
+}
+
+/// A short name leaves the select its label, and how it stands a place beside it, on a phone too.
+#[test]
+fn a_short_name_has_the_label_before_it_and_how_it_stands_after() {
+    keeps(&Held {
+        children: vec![child(&numbered(1), "call-1", SHARE, "running")],
+        ..Held::default()
+    });
+    for (width, agent) in [(1280.0, 1), (390.0, 1), (1280.0, 0), (390.0, 0)] {
+        let of = format!("{width}, {agent}");
+        let agent = (agent > 0).then(|| numbered(agent));
+        let window = at(side(agent.as_deref()), width);
+        let field = window.app().whole(&AGENTS).unwrap();
+        let place = |words: &str| {
+            let mut marks = window.app().marks().iter();
+            marks.find_map(|mark| match mark {
+                Mark::Text(it) if it.text == words => Some(it.rect),
+                _ => None,
+            })
+        };
+        let label = place("Agent").unwrap_or_else(|| panic!("{of}: no label"));
+        assert!(
+            label.right < field.left && label.center().y < field.bottom,
+            "{of}"
+        );
+        let stands = place("running").filter(|it| it.left > field.right && it.top > field.top);
+        assert_eq!(stands.is_some(), agent.is_some(), "{of}");
     }
 }
 

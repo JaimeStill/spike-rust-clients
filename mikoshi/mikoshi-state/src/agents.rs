@@ -11,6 +11,11 @@ use mikoshi_domain::id::SubagentId;
 use crate::chat::Chat;
 use crate::handed::shown;
 
+/// What the main agent is called.
+pub(crate) const MAIN: &str = "Main agent";
+/// What one is called alone that has no name, and one that can't be read.
+const NAMELESS: &str = "Without a name";
+const UNREADABLE: &str = "Can't be read";
 /// How much of a name shows, in characters.
 const LONGEST: usize = 60;
 
@@ -42,6 +47,18 @@ impl AgentName {
         Self { is_of, number: 1 }
     }
 
+    /// It alone, where the control that shows it says that it is an agent's: neither our word nor quotation marks. One that
+    /// reads as what we would say of another agent keeps both, so that nobody takes it for that.
+    pub fn alone(&self) -> String {
+        let name = match &self.is_of {
+            Of::Named(name) if reads_as_ours(name) => return self.to_string(),
+            Of::Named(name) => name.clone(),
+            Of::Nameless => NAMELESS.to_owned(),
+            Of::Unreadable => UNREADABLE.to_owned(),
+        };
+        numbered(name, self.number)
+    }
+
     /// The part after "sub-agent".
     pub fn own(&self) -> String {
         let own = match &self.is_of {
@@ -49,10 +66,7 @@ impl AgentName {
             Of::Nameless => "without a name".to_owned(),
             Of::Unreadable => "that can't be read".to_owned(),
         };
-        match self.number {
-            1 => own,
-            number => format!("{own} ({number})"),
-        }
+        numbered(own, self.number)
     }
 
     /// The same in the middle of a sentence.
@@ -64,6 +78,23 @@ impl AgentName {
 impl fmt::Display for AgentName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Sub-agent {}", self.own())
+    }
+}
+
+/// Whether a name that a model gave is what we call another agent, or ends as one that we have [`numbered`].
+fn reads_as_ours(name: &str) -> bool {
+    let ours = [MAIN, NAMELESS, UNREADABLE];
+    let own = name.to_lowercase();
+    let number = name.strip_suffix(')').and_then(|it| it.rsplit_once('('));
+    let is_number = |(_, it): (&str, &str)| !it.is_empty() && it.chars().all(char::is_numeric);
+    ours.iter().any(|it| it.to_lowercase() == own) || number.is_some_and(is_number)
+}
+
+/// With which of those that are called the same it is, but for the first.
+fn numbered(name: String, number: usize) -> String {
+    match number {
+        1 => name,
+        number => format!("{name} ({number})"),
     }
 }
 

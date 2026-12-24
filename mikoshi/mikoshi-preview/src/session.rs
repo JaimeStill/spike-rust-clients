@@ -87,6 +87,9 @@ pub const WORKING: &str = "00000000-0000-0000-0000-000000000021";
 pub const FAILED: &str = "00000000-0000-0000-0000-000000000022";
 pub const UNREAD: &str = "00000000-0000-0000-0000-000000000023";
 pub const NOBODY: &str = "00000000-0000-0000-0000-000000000099";
+/// Two of [`Talk::EightAgents`] that a model called alike, but for their last word.
+pub const SUMMER: &str = "00000000-0000-0000-0000-000000000025";
+pub const WINTER: &str = "00000000-0000-0000-0000-000000000027";
 /// What a model called the one that failed.
 const COAST: &str =
     "The carriers of the whole northern and eastern coast, and what each says of delays at sea";
@@ -132,10 +135,10 @@ fn agents(talk: Talk) -> Option<Vec<String>> {
                 "Cold store",
             )?,
             named(
-                "00000000-0000-0000-0000-000000000025",
+                SUMMER,
                 11,
                 "running",
-                "Ferries",
+                "soundings-northern-approach-of-the-harbour-summer.md",
             )?,
             named(
                 "00000000-0000-0000-0000-000000000026",
@@ -144,10 +147,10 @@ fn agents(talk: Talk) -> Option<Vec<String>> {
                 "East quay",
             )?,
             named(
-                "00000000-0000-0000-0000-000000000027",
+                WINTER,
                 11,
                 "cancelled",
-                "Customs",
+                "soundings-northern-approach-of-the-harbour-winter.md",
             )?,
         ]);
     }

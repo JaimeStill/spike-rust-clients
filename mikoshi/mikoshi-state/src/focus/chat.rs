@@ -252,12 +252,13 @@ impl State {
                 // It joins once it is read, and says nothing where it can't be.
                 Called::Reading | Called::Unread => None,
             };
-            (Some(id), name.to_string(), on)
+            (Some(id), name.to_string(), Some(name.alone()), on)
         });
-        let main = (None, "Main agent".to_owned(), None);
+        let main = (None, agents::MAIN.to_owned(), None, None);
         let agents: Vec<_> = [main].into_iter().chain(others).collect();
         let chosen = agents.iter().position(|(agent, ..)| *agent == view.agent);
-        let option = |(agent, name, about)| SelectOption {
+        let option = |(agent, name, short, about)| SelectOption {
+            short,
             state: Some(agents::stands(chat, agent)).filter(|it| !it.is_empty()),
             about,
             ..SelectOption::new(

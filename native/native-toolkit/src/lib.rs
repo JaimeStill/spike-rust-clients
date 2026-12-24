@@ -31,6 +31,7 @@ mod budget;
 pub mod contract;
 mod control;
 mod files;
+mod focus;
 mod geometry;
 mod hint;
 mod list;

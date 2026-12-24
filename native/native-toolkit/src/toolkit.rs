@@ -3,9 +3,10 @@
 use crate::access::content_id;
 use crate::adapter::Update;
 use crate::control::{Entry, focus_node, option_id};
+use crate::focus::Focus;
 use crate::hint::{Hushed, Rested};
 use crate::list::Room;
-use crate::select::{self, Open, Popup};
+use crate::select::{self, Popup};
 use crate::{
     Backend, Budget, Control, Event, Hint, Input, Page, Point, Rect, Stop, Ui, Wheel, node_id,
 };
@@ -181,9 +182,10 @@ type Reach<I> = (Vec<I>, Vec<&'static str>);
 /// [`Effect::Focus`], and hears of it only by the command its page declares for a control as the focus lands there
 /// ([`Page::on_focus`]); a press is routed from where it is. Nothing else keeps where it is.
 pub struct Toolkit<I> {
-    pub(crate) focus: Option<I>,
-    /// Where the program last heard the focus was, by its control's [`Page::on_focus`].
-    heard: Option<I>,
+    pub(crate) focus: Focus<I>,
+    /// Where the program last heard the focus was, by its control's [`Page::on_focus`], with the generations of the
+    /// regions around that.
+    heard: Option<(I, Vec<(I, u64)>)>,
     /// Where it goes from the control that has it, should that go: as the page said in the last frame that had it.
     fallbacks: Vec<I>,
     /// The keyed regions around it then.
@@ -254,8 +256,7 @@ pub struct Toolkit<I> {
     pub(crate) rested: Option<Rested<I>>,
     /// The controls whose hints Escape or a press has hidden, until the person leaves them.
     pub(crate) hushed: Vec<Hushed<I>>,
-    /// The select whose list is open, and how that looks, as the frame's component said.
-    pub(crate) select: Option<Open<I>>,
+    /// How the open list looks, as the frame's component said.
     pub(crate) popup: Option<Popup<I>>,
     /// How far the keys turn lists in this frame, in order.
     pub(crate) turns: Vec<(&'static str, Turn)>,
@@ -276,7 +277,7 @@ pub struct Toolkit<I> {
 impl<I> Default for Toolkit<I> {
     fn default() -> Self {
         Self {
-            focus: None,
+            focus: Focus::default(),
             heard: None,
             fallbacks: Vec::new(),
             keys: Vec::new(),
@@ -316,7 +317,6 @@ impl<I> Default for Toolkit<I> {
             hints: Vec::new(),
             rested: None,
             hushed: Vec::new(),
-            select: None,
             popup: None,
             turns: Vec::new(),
             ends: Vec::new(),
@@ -362,7 +362,7 @@ impl<I> Toolkit<I> {
 impl<I: Clone + PartialEq + Hash> Toolkit<I> {
     /// Where the focus is. It's nowhere only where there are no controls.
     pub fn focus(&self) -> Option<&I> {
-        self.focus.as_ref()
+        self.focus.id()
     }
 
     /// The page as it is used: as `app` declares it, and with a stop at each region that scrolls and whose end no other
@@ -438,11 +438,11 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             }
             if let Event::Key(press) = event
                 && is_press(press)
-                && let Some(id) = self.focus.clone()
+                && let Some(id) = self.focus.id().cloned()
             {
                 self.hush_at(id);
             }
-            let before = self.focus.clone();
+            let before = self.focus.id().cloned();
             self.is_by_keyboard = match event {
                 Event::Key(_) | Event::Tab { .. } | Event::Asked(..) => true,
                 Event::Travel { by_key, .. } => *by_key,
@@ -465,7 +465,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 Outcome::Focus(id, by_keyboard) => self.go(id, by_keyboard),
             }
             self.keep_focus(app, backend);
-            if self.focus != before {
+            if self.focus.id() != before.as_ref() {
                 self.own = index + 1;
                 self.is_tabbed = matches!(event, Event::Tab { .. });
             }
@@ -489,13 +489,14 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         if input.wheel != Wheel::default() {
             let lists = self.under.as_ref().map(|(_, lists)| lists.clone());
             self.reached = lists.map(|lists| self.at_pointer(lists));
-            if self.select.is_some() {
+            if self.focus.list().is_some() {
                 // As in a browser, the page keeps still beneath an open list, wherever the pointer is.
                 self.reached
                     .get_or_insert_default()
                     .retain(|it| *it == select::LIST);
             }
         }
+        self.settle_list(&page);
         drop(page);
         self.drawn.clear();
         self.cramped.clear();
@@ -629,7 +630,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         };
         let is_moving = control.kind.moves_on(press.key);
         // One whose list is open was shown as it opened, or the focus had just come to it.
-        let is_select = matches!(control.kind, Kind::Select { .. }) && self.select.is_none();
+        let is_select = matches!(control.kind, Kind::Select { .. }) && self.focus.list().is_none();
         let place = Place {
             kind: control.kind,
             leave: None,
@@ -689,28 +690,34 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
     }
 
     fn is_in_field<C: Clone>(&self, page: &Page<'_, I, C>) -> bool {
-        let control = self.focus.as_ref().and_then(|id| page.find(id));
+        let control = self.focus.id().and_then(|id| page.find(id));
         control.is_some_and(|control| control.kind.takes_text())
     }
 
     /// Whether an event is an Enter that is text to the field with the focus: it [begins a line](begins_line) there.
     fn is_line_begun<C: Clone>(&self, event: &Event, page: &Page<'_, I, C>) -> bool {
-        let control = self.focus.as_ref().and_then(|id| page.find(id));
+        let control = self.focus.id().and_then(|id| page.find(id));
         begins_line(event) && control.is_some_and(|it| matches!(it.kind, Kind::Lines))
     }
 
     pub(crate) fn go(&mut self, id: I, by_keyboard: bool) {
         self.leave_for(&id);
-        self.focus = Some(id);
+        self.set_focus(Some(id));
         self.is_marked = by_keyboard;
         self.has_gone = by_keyboard;
         self.keys.clear();
     }
 
+    /// Every change of the focus goes this way, and takes an open list with it.
+    fn set_focus(&mut self, id: Option<I>) {
+        let closed = self.focus.go(id);
+        self.undraw_list(closed);
+    }
+
     /// What has the focus now, as it is left.
     fn left(&self) -> Left<I> {
         Left {
-            id: self.focus.clone(),
+            id: self.focus.id().cloned(),
             keys: self.keys.clone(),
             fallbacks: self.fallbacks.clone(),
             place: self.place,
@@ -719,7 +726,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
 
     /// Notes what has the focus as it goes to another control.
     fn leave_for(&mut self, id: &I) {
-        if self.focus.as_ref() != Some(id) {
+        if self.focus.id() != Some(id) {
             self.came = Some((id.clone(), self.left()));
         }
     }
@@ -731,7 +738,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         if let Some(id) = left.id.filter(is_there) {
             self.send(id, true);
         } else {
-            self.focus = None;
+            self.set_focus(None);
             self.fallbacks = left.fallbacks;
             self.place = left.place;
         }
@@ -753,7 +760,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
     /// Moves the focus where the program or a layer sends it, which may be out of view. One that `is_back` is given back,
     /// and nobody moved it: it leaves everything where it was scrolled, as a browser does when it closes a dialog.
     fn send(&mut self, id: I, is_back: bool) {
-        self.focus = Some(id);
+        self.set_focus(Some(id));
         self.is_marked = self.is_by_keyboard;
         self.has_gone = !is_back;
         self.keys.clear();
@@ -772,7 +779,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                     Effect::Focus(id) => (id, false),
                     Effect::Restore(id) => (id, true),
                     Effect::Return { from, to } => {
-                        if self.focus.as_ref() == Some(&from) {
+                        if self.focus.id() == Some(&from) {
                             self.go_back(&page, &from, to);
                         }
                         continue;
@@ -780,19 +787,19 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 };
                 // As the DOM's `focus()`, it does nothing on what has the focus already, nor brings it into view. One
                 // in a region of a new generation is another control by the same name.
-                let has_it = self.focus.as_ref() == Some(&id) && page.has_keys(&self.keys);
+                let has_it = self.focus.id() == Some(&id) && page.has_keys(&self.keys);
                 if !has_it && page.place(&id).is_some() {
                     self.leave_for(&id);
                     self.send(id, is_back);
                 }
             }
             self.fall_back(&page);
-            let landed = self
-                .focus
-                .clone()
-                .filter(|focus| self.heard.as_ref() != Some(focus));
-            self.heard.clone_from(&self.focus);
-            let command = landed.and_then(|id| page.on_focus.and_then(|on| on(&id)));
+            // One by the same name in a region of a new generation is another control, so the focus lands there anew.
+            let at = self.focus.id().cloned().zip(Some(self.keys.clone()));
+            let has_landed = self.heard != at;
+            self.heard = at;
+            let landed = self.focus.id().filter(|_| has_landed);
+            let command = landed.and_then(|id| page.on_focus.and_then(|on| on(id)));
             drop(page);
             let Some(command) = command else {
                 return;
@@ -824,10 +831,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 self.send(first, false);
             }
         }
-        let is_lost = self
-            .focus
-            .as_ref()
-            .is_none_or(|id| page.place(id).is_none());
+        let is_lost = self.focus.id().is_none_or(|id| page.place(id).is_none());
         if let Some(left) = gives_back.filter(|_| is_lost) {
             self.give_back(page, left);
         }
@@ -837,7 +841,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
     /// top layer, else to the one that now stands where it did; and notes where it would fall back to from here.
     fn fall_back<C: Clone>(&mut self, page: &Page<'_, I, C>) {
         let is_kept = |id: &I| page.place(id).is_some() && page.has_keys(&self.keys);
-        if !self.focus.as_ref().is_some_and(is_kept) {
+        if !self.focus.id().is_some_and(is_kept) {
             let fallbacks = self.fallbacks.iter().find_map(|id| page.resolve(id));
             let first = || {
                 let top = self.layers.last()?;
@@ -854,10 +858,10 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 self.has_gone = self.is_by_keyboard;
                 self.is_marked = self.is_by_keyboard;
             }
-            self.focus = found;
+            self.set_focus(found);
         }
         self.keep_select(page);
-        let Some(focus) = &self.focus else {
+        let Some(focus) = self.focus.id() else {
             return;
         };
         if let Some(place) = page.place(focus) {
@@ -873,7 +877,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
     fn take<C: Clone>(&mut self, event: &Event, now: f64, page: &Page<'_, I, C>) -> Outcome<I, C> {
         let found = match *event {
             Event::Key(press) => {
-                let id = self.focus.clone();
+                let id = self.focus.id().cloned();
                 if let Some(id) = id.as_ref().filter(|id| self.is_unseen(page, id, &press)) {
                     // As if the focus came there now: it comes into view, and the next press is for what the person sees.
                     return Outcome::Focus(id.clone(), true);
@@ -889,7 +893,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 command.map(Outcome::Command)
             }
             Event::Tab { back } => {
-                let id = self.focus.as_ref();
+                let id = self.focus.id();
                 let next = id.and_then(|id| self.next(page, id, back));
                 next.map(|id| Outcome::Focus(id, true))
             }
@@ -900,7 +904,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             }
             Event::Moved(at) => {
                 if self.pointer != Some(at) {
-                    self.point_at_option(at);
+                    self.point_at_option(at, page);
                 }
                 self.pointer = Some(at);
                 if let Some(held) = &mut self.held {
@@ -1214,7 +1218,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                         inside.push(option);
                         add(option, node);
                     }
-                    let is_open = self.select.as_ref().is_some_and(|it| it.is_of(id));
+                    let is_open = self.focus.list_of(id).is_some();
                     if is_open {
                         node.expanded = Some(true);
                         node.actions.retain(|it| *it != Action::Expand);
@@ -1241,11 +1245,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                         {
                             node.size = Some(first.siblings);
                         }
-                    } else if self
-                        .focus
-                        .as_ref()
-                        .is_some_and(|id| many.index(id).is_some())
-                    {
+                    } else if self.focus.id().is_some_and(|id| many.index(id).is_some()) {
                         // It isn't there to be read.
                         focus = Some(ROOT);
                     }
@@ -1266,7 +1266,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         }
         // What is gone is told anew if it comes back, since a tool has forgotten it.
         self.sent.retain(|id, _| there.contains(id));
-        let focused = self.focus.as_ref();
+        let focused = self.focus.id();
         let focused = focused.map(|id| focus_node(id, page.find(id).as_ref()));
         let active = self.active_option();
         let focused = active.map_or(focused, |(id, active)| Some(option_id(id, active)));

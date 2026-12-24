@@ -146,7 +146,7 @@ is listed here with a date. What isn't listed has two or more.
 | `List::set_around` | Transcript, for the space between messages | None known |
 | `Backend::copy` and `Backend::point` | Transcript | A button that copies, and any link |
 | `Ui::place_key` | Tree, for the mark that opens a row | None known. A second tree would use it through the same component |
-| `Ui::place_option` | Choice | Tabs |
+| `Ui::place_option` | Choice, and the toolkit's own list of a select | Tabs |
 | `Page::cover` and `Page::scrolls` | The whole screen | Every screen that has a dialog |
 
 **Not moved: telling a list's rows to an accessibility tool** (`access.rs`). The review took the transcript for its
@@ -155,6 +155,21 @@ with parts of 32 rows. To move it, the transcript would need to see eight things
 told of each row, the rows in view, the list's width, its place on the screen, the number of the drawing, the first row
 that changed, whether a tool listens, and a way to hand over nodes. The tree would need its own copy of what keeps the cost
 of 5,000 rows down. That is a wider interface for about 150 lines moved, and those lines twice.
+
+## A select's open list
+
+A program declares a `Kind::Select` with its options, and hears only the command of the one that a person chose. The
+toolkit has the rest, by ARIA's select-only combobox:
+
+- **The open list is a part of the focus** (`focus.rs`). It names no select: it is that of the control with the focus. So
+  whatever moves the focus closes it, and none opens on a control without the focus, however the events of a frame are ordered.
+- **An option is known by its name.** A press, the pointer and a tool mean the option that was shown to them; where it has
+  moved it is found, and where it has gone nothing is chosen. Where the active one goes, none is active until the next
+  frame shows which is.
+- **It is painted last, over everything,** in the hint's place, since a list is no part of the page and nothing in it has the
+  focus. The component gives a `Popup` with how it looks, in each frame in which its select shows; a frame without one
+  closes the list.
+- **It is a `List`,** so the wheel and a finger scroll it as any other.
 
 ## What an accessibility tool is told of
 

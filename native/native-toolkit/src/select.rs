@@ -1,6 +1,6 @@
 //! The list of a select, open over everything.
 //!
-//! The toolkit owns which one is open, as a browser does and as it owns the focus: a program declares a
+//! The toolkit owns which one is open, as a browser does, and as a part of the [focus](crate::focus): a program declares a
 //! [`Select`](native_controls::Kind::Select) and hears only the command of the option that a person chose. The focus stays on
 //! the select, and an accessibility tool is told that the active option has it.
 //!
@@ -17,7 +17,7 @@ use crate::list::Look;
 use crate::toolkit::{Drawn, Outcome, Part, Toolkit};
 use crate::{Color, Control, Laid, List, Page, Painter, Point, Rect, Ui, node_id};
 use native_controls::aria::{Action, Bounds, Node, NodeId, Role};
-use native_controls::{Kind, Press, SelectOption, Selected, Selecting, opens};
+use native_controls::{Kind, Press, SelectOption, Selected, Selecting, opens, place_of};
 use std::hash::Hash;
 use std::rc::Rc;
 
@@ -45,16 +45,16 @@ pub struct Popup<I> {
 }
 
 impl<I> Popup<I> {
-    /// How wide an option is in a list as wide as this, with an edge like this: what its look has to say.
+    /// How wide an option's words may be in a list as wide as this, with an edge like this: what its look has to say. The
+    /// room of a scroll bar is kept free, so that no line breaks otherwise as one comes or goes.
     pub fn option_width(width: f32, edge: f32) -> f32 {
         let inside = Rect::new(0.0, 0.0, width, LEAST).inset(edge, edge);
         List::<usize, ()>::divide(inside).0.width()
     }
 }
 
-/// The select whose list is open.
-pub(crate) struct Open<I> {
-    id: I,
+/// The list that is open, on the select that has the [focus](crate::focus).
+pub(crate) struct Open {
     selecting: Selecting,
     /// The options as they were laid out last.
     laid: Vec<SelectOption<()>>,
@@ -69,10 +69,11 @@ pub(crate) struct Open<I> {
     frame: u64,
 }
 
-impl<I: PartialEq> Open<I> {
-    /// Whether it is this one's list.
-    pub(crate) fn is_of(&self, id: &I) -> bool {
-        self.id == *id
+impl Open {
+    /// Where the option is now that was at a place as the list was shown last, by its name: a person's press and a tool's
+    /// ask mean the one they were shown and told of, and none where that is gone.
+    fn now(&self, index: usize, names: &[&str]) -> Option<usize> {
+        place_of(&self.laid.get(index)?.name, index, names)
     }
 }
 
@@ -91,8 +92,7 @@ fn openable<C>(control: &Control<C>) -> Option<Vec<&str>> {
 }
 
 impl<I: Clone + PartialEq + Hash> Toolkit<I> {
-    /// Opens the list of a select that has the focus or is about to, by a press where one did, if it
-    /// is [openable].
+    /// Opens the list of a select, by a press where one did, if it has the focus and is [openable].
     fn open_select<C>(&mut self, id: &I, control: &Control<C>, by: Option<(&Press, f64)>) {
         let Kind::Select { chosen, .. } = control.kind else {
             return;
@@ -101,8 +101,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             return;
         };
         let (press, now) = by.unzip();
-        self.select = Some(Open {
-            id: id.clone(),
+        let open = Open {
             selecting: Selecting::open(press, now.unwrap_or_default(), &names, chosen),
             laid: Vec::new(),
             list: List::new(LIST, false),
@@ -110,20 +109,29 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             side: None,
             is_due: true,
             frame: 0,
-        });
+        };
+        self.focus.open(id, open);
     }
 
     /// Closes the list where the frame had no place for its select: nobody would see what the keys do. Says whether it did.
     pub(crate) fn close_unseen(&mut self) -> bool {
-        let is_unseen = |open: &mut Open<I>| open.frame != self.frame;
-        self.select.take_if(is_unseen).is_some()
+        let list = self.focus.list();
+        let is_unseen = list.is_some_and(|(_, open)| open.frame != self.frame);
+        if is_unseen {
+            self.close_select();
+        }
+        is_unseen
     }
 
     pub(crate) fn close_select(&mut self) {
-        if let Some(open) = self.select.take() {
-            // What is left of the frame's events finds what was under the list.
-            self.drawn
-                .retain(|it| it.id != open.id || !is_in_list(it.part));
+        let closed = self.focus.close();
+        self.undraw_list(closed);
+    }
+
+    /// Takes away what is drawn of a list that has closed: what is left of the frame's events finds what was under it.
+    pub(crate) fn undraw_list(&mut self, closed: Option<I>) {
+        if let Some(id) = closed {
+            self.drawn.retain(|it| it.id != id || !is_in_list(it.part));
         }
     }
 
@@ -135,28 +143,39 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
 
     /// Chooses the active option of the list that is open, as Tab does before it goes on.
     pub(crate) fn choose_active<C: Clone>(&mut self, page: &Page<'_, I, C>) -> Option<C> {
-        let open = self.select.as_ref()?;
+        let (id, open) = self.focus.list()?;
         let active = open.selecting.active();
-        let control = page.find(&open.id)?;
+        let control = page.find(id)?;
         self.choose(&control, active)
     }
 
     /// Keeps the list to its select as the page is now: closes it where that can't have one any more, and else follows the
     /// options.
     pub(crate) fn keep_select<C: Clone>(&mut self, page: &Page<'_, I, C>) {
-        let Some(open) = &mut self.select else {
+        self.follow_options(page, Selecting::follow);
+    }
+
+    /// Has one option active before the list is shown, where the active one has gone.
+    pub(crate) fn settle_list<C: Clone>(&mut self, page: &Page<'_, I, C>) {
+        self.follow_options(page, Selecting::settle);
+    }
+
+    fn follow_options<C: Clone>(
+        &mut self,
+        page: &Page<'_, I, C>,
+        follow: impl Fn(&mut Selecting, &[&str]),
+    ) {
+        let Some((id, _)) = self.focus.list() else {
             return;
         };
-        let control = page.find(&open.id);
+        let control = page.find(id);
         let names = control.as_ref().and_then(openable);
-        let has_focus = self.focus.as_ref() == Some(&open.id);
-        match names.filter(|_| has_focus) {
-            Some(names) => {
-                let before = open.selecting.active();
-                open.selecting.follow(&names);
-                open.is_due |= open.selecting.active() != before;
-            }
-            None => self.close_select(),
+        if let (Some(names), Some(open)) = (names, self.focus.list_mut()) {
+            let before = open.selecting.active();
+            follow(&mut open.selecting, &names);
+            open.is_due |= open.selecting.active() != before;
+        } else {
+            self.close_select();
         }
     }
 
@@ -167,10 +186,10 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         now: f64,
         page: &Page<'_, I, C>,
     ) -> Option<Outcome<I, C>> {
-        let id = self.focus.clone()?;
+        let id = self.focus.id().cloned()?;
         let control = page.find(&id)?;
         let names = names(&control)?;
-        let Some(open) = &mut self.select else {
+        let Some(open) = self.focus.list_mut() else {
             let first = Press {
                 repeated: false,
                 ..*press
@@ -200,15 +219,13 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
 
     /// Takes in that the button went down, on this or on nothing. Says whether that is the open list's own.
     pub(crate) fn press_on_list(&mut self, hit: Option<(&I, Part)>) -> bool {
-        let Some(open) = &mut self.select else {
-            return false;
-        };
-        let own = hit.filter(|(id, _)| **id == open.id).map(|(_, part)| part);
-        match own {
-            Some(Part::Option(index)) => {
+        let own = hit.filter(|(id, _)| self.focus.list_of(id).is_some());
+        let own = own.map(|(_, part)| part);
+        match (self.focus.list_mut(), own) {
+            (Some(open), Some(Part::Option(index))) => {
                 open.pressed = open.laid.get(index).map(|it| it.name.clone());
             }
-            Some(Part::List) => open.pressed = None,
+            (Some(open), Some(Part::List)) => open.pressed = None,
             _ => self.close_select(),
         }
         own.is_some()
@@ -221,33 +238,33 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         part: Part,
         control: &Control<C>,
     ) -> Option<C> {
-        match (&mut self.select, part) {
+        match (self.focus.list_mut(), part) {
             (None, Part::Whole) => {
                 self.open_select(id, control, None);
                 None
             }
             (Some(open), Part::Option(index)) => {
                 let pressed = open.pressed.take()?;
+                // Another may have come to stand there since.
                 let is_there = open.laid.get(index).is_some_and(|it| it.name == pressed);
-                let names = names(control)?;
-                let now = names.iter().position(|name| *name == pressed);
-                if !is_there {
-                    return None;
-                }
-                self.choose(control, now)
+                let now = open.now(index, &names(control)?).filter(|_| is_there)?;
+                self.choose(control, Some(now))
             }
             _ => None,
         }
     }
 
     /// Makes the option at a place active, as the pointer passes over it.
-    pub(crate) fn point_at_option(&mut self, at: Point) {
-        let on = self.hit(at).map(|hit| (hit.id.clone(), hit.part));
-        if let (Some(open), Some((id, Part::Option(index)))) = (&mut self.select, on)
-            && id == open.id
+    pub(crate) fn point_at_option<C: Clone>(&mut self, at: Point, page: &Page<'_, I, C>) {
+        let hit = self.hit(at).map(|hit| (hit.id.clone(), hit.part));
+        let Some((id, Part::Option(index))) = hit else {
+            return;
+        };
+        let control = page.find(&id).filter(|_| self.focus.list_of(&id).is_some());
+        if let (Some(names), Some(open)) = (control.as_ref().and_then(names), self.focus.list_mut())
+            && let Some(now) = open.now(index, &names)
         {
-            let names: Vec<&str> = open.laid.iter().map(|it| it.name.as_str()).collect();
-            open.selecting.go(index, &names);
+            open.selecting.go(now, &names);
         }
     }
 
@@ -265,21 +282,27 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             return (action != Action::Focus).then_some(Outcome::Nothing);
         }
         let index = (0..names.len()).find(|index| option_id(&id, *index) == node);
-        let is_open = self.select.as_ref().is_some_and(|open| open.id == id);
+        let open = self.focus.list_of(&id);
+        let is_open = open.is_some();
+        let now = open
+            .zip(index)
+            .and_then(|(it, index)| it.now(index, &names));
         match (action, index) {
             (Action::Click, Some(_)) if is_open => {
-                let command = self.choose(&control, index);
+                let command = now.and_then(|now| self.choose(&control, Some(now)));
                 return Some(command.map_or(Outcome::Nothing, Outcome::Command));
             }
-            (Action::Focus, Some(index)) if is_open => {
-                if let Some(open) = &mut self.select {
-                    open.selecting.go(index, &names);
+            (Action::Focus, Some(_)) if is_open => {
+                if let (Some(open), Some(now)) = (self.focus.list_mut(), now) {
+                    open.selecting.go(now, &names);
                     open.is_due = true;
                 }
             }
             (Action::Click, _) if is_open => self.close_select(),
             (Action::Collapse, _) => self.close_select(),
             (Action::Click | Action::Expand, _) if !is_open => {
+                // Only what has the focus has an open list.
+                self.go(id.clone(), true);
                 self.open_select(&id, &control, None);
             }
             (Action::ScrollIntoView, _) => return None,
@@ -290,14 +313,14 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
 
     /// Whether something is of the list that is open, and which list a press or the wheel there is for then.
     pub(crate) fn list_at(&self, hit: &Drawn<I>) -> Option<&'static str> {
-        let open = self.select.as_ref()?;
-        (hit.id == open.id && is_in_list(hit.part)).then_some(LIST)
+        self.focus.list_of(&hit.id)?;
+        is_in_list(hit.part).then_some(LIST)
     }
 
     /// The option that a tool is told has the focus.
     pub(crate) fn active_option(&self) -> Option<(&I, usize)> {
-        let open = self.select.as_ref()?;
-        Some((&open.id, open.selecting.active()?))
+        let (id, open) = self.focus.list()?;
+        Some((id, open.selecting.active()?))
     }
 }
 
@@ -356,8 +379,7 @@ fn list_id(id: &impl Hash) -> NodeId {
 impl<I: Clone + PartialEq + Hash> Ui<'_, I> {
     /// Whether a select's list is open.
     pub fn is_open(&self, id: &I) -> bool {
-        let open = self.toolkit.select.as_ref();
-        open.is_some_and(|open| open.id == *id)
+        self.toolkit.focus.list_of(id).is_some()
     }
 
     /// The place of the active option in a select's open list: what a person has come to, and hasn't chosen yet.
@@ -376,21 +398,21 @@ impl<I: Clone + PartialEq + Hash> Ui<'_, I> {
     /// Shows what lies over all that was shown: the open list of a select, or else the hint that is due.
     pub(crate) fn show_over(&mut self) {
         let popup = self.toolkit.popup.take();
-        let Some(mut open) = self.toolkit.select.take() else {
+        let Some((id, mut open)) = self.toolkit.focus.lend() else {
             return self.show_hint();
         };
         self.toolkit.hints.clear();
-        let options = self.control(&open.id).map(|it| it.kind);
+        let options = self.control(&id).map(|it| it.kind);
         if let (Some(popup), Some(Kind::Select { options, .. })) = (popup, options) {
-            self.show_options(&mut open, &popup, options);
+            self.show_options((&id, &mut open), &popup, options);
             open.frame = self.toolkit.frame;
         }
-        self.toolkit.select = Some(open);
+        self.toolkit.focus.open(&id, open);
     }
 
     fn show_options(
         &mut self,
-        open: &mut Open<I>,
+        (id, open): (&I, &mut Open),
         popup: &Popup<I>,
         options: Vec<SelectOption<()>>,
     ) {
@@ -437,7 +459,7 @@ impl<I: Clone + PartialEq + Hash> Ui<'_, I> {
         let rect = Rect::sized(place, popup.width, high.ceil());
         self.backend.fill(rect, 0.0, popup.ground);
         self.backend.edge(rect, 0.0, thin, edge);
-        self.draw(&open.id, rect, Part::List, false);
+        self.draw(id, rect, Part::List, false);
         let inside = rect.inset(thin, thin);
         let (view, track) = List::<usize, ()>::divide(inside);
         list.settle(self.budget(), view, &popup.look, &mut lay);
@@ -449,12 +471,18 @@ impl<I: Clone + PartialEq + Hash> Ui<'_, I> {
             list.reveal(self.budget(), active, &mut lay, |_| None);
         }
         list.settle(self.budget(), view, &popup.look, &mut lay);
-        self.within(view, |ui| {
+        // Where nothing scrolls, the options have the bar's room too.
+        let right = if list.has_bar() {
+            view.right
+        } else {
+            inside.right
+        };
+        self.within(Rect { right, ..view }, |ui| {
             for index in list.shown() {
                 let row = &list.rows()[index];
                 let at = Point::new(view.left, list.top(index));
-                let rect = Rect::sized(at, view.width(), row.height);
-                ui.place_option(&open.id, index, rect);
+                let rect = Rect::sized(at, right - view.left, row.height);
+                ui.place_option(id, index, rect);
                 if let Some(laid) = &row.laid {
                     painter.paint(ui, index, rect, laid);
                 }

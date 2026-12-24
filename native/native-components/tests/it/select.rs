@@ -6,13 +6,18 @@ use native_components::{
     Kind as Look, Label, Theme, button, field, field_height, select, select_height,
 };
 use native_toolkit::contract::{Driver, Mark, Watched};
-use native_toolkit::controls::aria::{Action, Role};
+use native_toolkit::controls::aria::{Action, NodeId, Role};
 use native_toolkit::controls::{Key, Kind, Modifiers, SelectOption, Shortcut};
-use native_toolkit::{App, Backend, Control, List, Page, Point, ROOT, Rect, Ui, Wheel, node_id};
+use native_toolkit::{
+    App, Backend, Control, Effect, List, Page, Point, ROOT, Rect, Ui, Wheel, node_id,
+};
 
 on_each_backend!(
     it_opens_whole_from_a_part_that_scrolls_and_keeps_that_still,
     keys_in_one_frame_choose_only_from_a_select_that_shows,
+    a_list_is_open_only_on_the_select_that_has_the_focus,
+    a_finger_scrolls_a_long_list_and_chooses_nothing,
+    the_active_option_fills_its_row_up_to_the_bar_where_there_is_one,
     a_click_on_an_option_chooses_it_and_nothing_under_it,
     a_press_elsewhere_closes_it_and_does_what_it_does,
     a_click_on_the_select_opens_it_and_another_closes_it,
@@ -23,11 +28,12 @@ on_each_backend!(
     escape_closes_it_and_not_the_dialog_around_it,
     it_lies_in_the_window_over_or_under_its_select,
     options_that_change_leave_the_active_one_and_choose_no_other,
+    a_press_means_the_option_that_was_shown,
     it_closes_where_its_select_goes_or_the_window_does,
     one_that_is_off_says_so_and_stays_closed,
     a_tool_hears_the_select_its_value_and_the_active_option,
     a_tool_opens_it_and_chooses,
-    a_long_name_ends_early_and_how_it_stands_shows_whole,
+    a_long_name_gives_up_its_middle_and_how_it_stands_none_of_it,
     the_pointer_makes_active_what_it_passes_and_the_wheel_nothing,
 );
 
@@ -35,6 +41,8 @@ on_each_backend!(
 enum Id {
     Part,
     Kind,
+    /// Another select beside it, after it by Tab, where there is one.
+    Next,
     /// Buttons under the select, one below the other.
     Under(usize),
     Ground,
@@ -55,6 +63,8 @@ enum Act {
 /// How high the part is that scrolls, and what is in it.
 const PART: f32 = 160.0;
 const WHOLE: f32 = 900.0;
+/// The options of the other select.
+const NEXT: [&str; 4] = ["Red", "Green", "Blue", "White"];
 /// How many buttons there are.
 const UNDER: usize = 12;
 
@@ -63,6 +73,8 @@ struct Shelf {
     options: Vec<SelectOption<()>>,
     chosen: Option<String>,
     refused: Option<String>,
+    /// Whether another select is there too.
+    has_next: bool,
     /// Whether the select is there at all.
     has_select: bool,
     /// Whether there is no place for it where it is.
@@ -72,6 +84,8 @@ struct Shelf {
     down: f32,
     part: List<u8, ()>,
     did: Vec<Act>,
+    /// What it asks for at the next chance.
+    asks: Vec<Effect<Id>>,
 }
 
 impl Shelf {
@@ -93,12 +107,14 @@ impl Shelf {
             options: names.map(|name| SelectOption::new(name, ())).to_vec(),
             chosen: Some("Banana".to_owned()),
             refused: None,
+            has_next: false,
             has_select: true,
             is_hidden: false,
             is_open: false,
             down: 60.0,
             part,
             did: Vec::new(),
+            asks: Vec::new(),
         }
     }
 
@@ -134,6 +150,14 @@ impl App for Shelf {
         if self.has_select {
             page.add(Id::Kind, self.select());
         }
+        if self.has_next {
+            let options = NEXT.map(|name| SelectOption::new(name, choose(name)));
+            let kind = Kind::Select {
+                chosen: Some(0),
+                options: options.to_vec(),
+            };
+            page.add(Id::Next, Control::new("Color", kind));
+        }
         for at in 0..UNDER {
             let name = format!("Button {at}");
             page.add(Id::Under(at), Control::button(name, Act::Under(at)));
@@ -156,6 +180,10 @@ impl App for Shelf {
         });
         page.write = Some(|_, text| Some(Act::Write(text)));
         page
+    }
+
+    fn events(&mut self) -> Vec<Effect<Id>> {
+        std::mem::take(&mut self.asks)
     }
 
     fn run(&mut self, act: Act, _backend: &mut dyn Backend) {
@@ -195,6 +223,8 @@ impl App for Shelf {
             if !self.is_hidden {
                 select(ui, &theme, &Id::Kind, (own, Label::Above, "Nothing"));
             }
+            let beside = Rect::sized(Point::new(240.0, own.top), 140.0, high);
+            select(ui, &theme, &Id::Next, (beside, Label::Above, "Nothing"));
         });
         if self.is_open {
             ui.place(&Id::Ground, window);
@@ -210,6 +240,11 @@ impl App for Shelf {
         }
     }
 }
+
+const ALT: Modifiers = Modifiers {
+    alt: true,
+    ..Modifiers::NONE
+};
 
 /// The window's size, and one that is as wide and low.
 const SIZE: (f32, f32) = (400.0, 480.0);
@@ -243,6 +278,12 @@ fn is_open<D: Driver<Shelf>>(window: &D, id: Id) -> bool {
 fn press<D: Driver<Shelf>>(window: &mut D, key: Key) {
     window.press(key, Modifiers::NONE);
     window.rest();
+}
+
+/// Presses a key and lets go of it, both in the frame that comes next, with what else happens before that.
+fn tap<D: Driver<Shelf>>(window: &mut D, key: Key) {
+    window.key(key, Modifiers::NONE, true);
+    window.key(key, Modifiers::NONE, false);
 }
 
 fn click<D: Driver<Shelf>>(window: &mut D, at: Point) {
@@ -322,15 +363,15 @@ fn keys_in_one_frame_choose_only_from_a_select_that_shows<D: Driver<Shelf>>() {
             let shown = window.app().extent(&Id::Kind);
             assert!(window.app().whole(&Id::Kind).is_none(), "{shown:?}");
         }
-        for key in [Key::Enter, Key::Down, Key::Enter] {
-            window.press(key, Modifiers::NONE);
+        for key in [Key::Enter, Key::Down, Key::Down, Key::Enter] {
+            tap(&mut window, key);
         }
         window.frame();
         window.rest();
         let due = if is_away {
             Vec::new()
         } else {
-            vec![choose("Cherry")]
+            vec![choose("Fig")]
         };
         assert_eq!(did(&mut window), due, "away: {is_away}");
         assert!(!is_open(&window, Id::Kind), "away: {is_away}");
@@ -340,6 +381,102 @@ fn keys_in_one_frame_choose_only_from_a_select_that_shows<D: Driver<Shelf>>() {
         );
         press(&mut window, Key::Enter);
         assert!(is_open(&window, Id::Kind), "the next press opens it");
+    }
+}
+
+/// Whatever moves the focus meanwhile, in whatever order that and a press come in a frame, no key chooses in one select by
+/// the active option of another.
+fn a_list_is_open_only_on_the_select_that_has_the_focus<D: Driver<Shelf>>() {
+    let two = || open_with::<D>(|shelf| shelf.has_next = true);
+    // The button goes down on the first, Tab goes on to the other, and the button goes up over the first.
+    let mut window = two();
+    let first = places(&window, Id::Kind)[0].center();
+    window.point(first);
+    window.button(first, false, true);
+    window.tab(false);
+    window.button(first, false, false);
+    window.frame();
+    window.rest();
+    assert_eq!(window.app().focus(), Some(&Id::Next));
+    assert!(!is_open(&window, Id::Kind), "it opened without the focus");
+    let mut window = two();
+    window.point(first);
+    window.button(first, false, true);
+    window.tab(false);
+    window.button(first, false, false);
+    tap(&mut window, Key::Enter);
+    window.frame();
+    window.rest();
+    assert_eq!(did(&mut window), [], "Banana's place chose in the other");
+    assert_eq!(window.app().focus(), Some(&Id::Next));
+    assert!(!is_open(&window, Id::Kind));
+    assert!(is_open(&window, Id::Next), "Enter opened its own");
+    // A tool opens one while the other's is open, and a key comes at once.
+    let mut window = two();
+    press(&mut window, Key::Enter);
+    window.ask(Action::Expand, node_id(&Id::Next));
+    tap(&mut window, Key::Down);
+    tap(&mut window, Key::Enter);
+    window.frame();
+    window.rest();
+    assert_eq!(did(&mut window), [choose("Green")]);
+    assert!(!is_open(&window, Id::Kind) && !is_open(&window, Id::Next));
+    // The program sends the focus on, and the list goes with it.
+    let mut window = two();
+    press(&mut window, Key::Enter);
+    window.app_mut().app.asks = vec![Effect::Focus(Id::Next)];
+    tap(&mut window, Key::Enter);
+    window.frame();
+    window.rest();
+    assert_eq!(did(&mut window), []);
+    assert!(!is_open(&window, Id::Kind) && is_open(&window, Id::Next));
+}
+
+/// Sixty options, of which the first is chosen.
+fn open_long<D: Driver<Shelf>>() -> D {
+    let mut window = open_with::<D>(|shelf| {
+        let names = (0..60).map(|at| format!("{at}"));
+        shelf.options = names.map(|name| SelectOption::new(name, ())).collect();
+        shelf.chosen = Some("0".to_owned());
+    });
+    press(&mut window, Key::Enter);
+    window
+}
+
+fn a_finger_scrolls_a_long_list_and_chooses_nothing<D: Driver<Shelf>>() {
+    let mut window = open_long::<D>();
+    let options = places(&window, Id::Kind);
+    let (from, list) = (options[2 + 5].center(), options[1]);
+    let before = place_of(&window, "10").top;
+    window.finger(from, true);
+    window.frame();
+    for step in 1..=10 {
+        window.point(Point::new(from.x, from.y - 10.0 * step as f32));
+        window.frame();
+    }
+    let to = Point::new(from.x, from.y - 100.0);
+    window.finger(to, false);
+    window.frame();
+    window.rest();
+    let after = places(&window, Id::Kind);
+    assert_eq!(after[1], list, "the list stays where it is");
+    assert!(is_open(&window, Id::Kind));
+    assert_eq!(did(&mut window), []);
+    assert_eq!(scrolled(&window), 0.0, "the part beneath stays");
+    let moved = place_of(&window, "10").top - before;
+    assert!((-100.0..=-80.0).contains(&moved), "it scrolled by {moved}");
+}
+
+fn the_active_option_fills_its_row_up_to_the_bar_where_there_is_one<D: Driver<Shelf>>() {
+    let mut window = open::<D>();
+    press(&mut window, Key::Enter);
+    let short = places(&window, Id::Kind);
+    let long = places(&open_long::<D>(), Id::Kind);
+    let thin = usual(false).width.thin;
+    for (options, bar) in [(short, 0.0), (long, 12.0)] {
+        let (list, option) = (options[1], options[2]);
+        assert_eq!(option.left, list.left + thin);
+        assert_eq!(option.right, list.right - thin - bar);
     }
 }
 
@@ -424,17 +561,13 @@ fn a_click_on_the_select_opens_it_and_another_closes_it<D: Driver<Shelf>>() {
 }
 
 fn each_key_does_there_what_it_does_in_a_browser<D: Driver<Shelf>>() {
-    let alt = Modifiers {
-        alt: true,
-        ..Modifiers::NONE
-    };
     for (key, modifiers) in [
         (Key::Enter, Modifiers::NONE),
         (Key::Space, Modifiers::NONE),
         (Key::Up, Modifiers::NONE),
         (Key::Down, Modifiers::NONE),
-        (Key::Up, alt),
-        (Key::Down, alt),
+        (Key::Up, ALT),
+        (Key::Down, ALT),
     ] {
         let mut window = open::<D>();
         window.press(key, modifiers);
@@ -470,7 +603,7 @@ fn each_key_does_there_what_it_does_in_a_browser<D: Driver<Shelf>>() {
     for (key, modifiers) in [
         (Key::Enter, Modifiers::NONE),
         (Key::Space, Modifiers::NONE),
-        (Key::Up, alt),
+        (Key::Up, ALT),
     ] {
         let mut window = open::<D>();
         press(&mut window, Key::Enter);
@@ -629,12 +762,41 @@ fn options_that_change_leave_the_active_one_and_choose_no_other<D: Driver<Shelf>
     window.button(at, false, false);
     window.frame();
     assert_eq!(did(&mut window), []);
-    // The active one goes, and then all of them.
-    press(&mut window, Key::End);
-    window.app_mut().app.options.pop();
-    window.frame();
-    window.rest();
-    assert_eq!(heard(&window), "Lemon", "the last that is there");
+    assert!(is_open(&window, Id::Kind));
+    // The active one goes, and nobody has seen yet which is active instead.
+    type Leave<D> = fn(&mut D);
+    let leave: [(&str, Leave<D>); 4] = [
+        ("Enter", |window| tap(window, Key::Enter)),
+        ("Space", |window| tap(window, Key::Space)),
+        ("Alt and Up", |window| {
+            for is_down in [true, false] {
+                window.key(Key::Up, ALT, is_down);
+            }
+        }),
+        ("Tab", |window| window.tab(false)),
+    ];
+    for (what, leave) in leave {
+        let mut window = open::<D>();
+        press(&mut window, Key::Enter);
+        press(&mut window, Key::End);
+        window.app_mut().app.options.pop();
+        leave(&mut window);
+        window.frame();
+        window.rest();
+        assert_eq!(did(&mut window), [], "{what}");
+        if what == "Tab" {
+            assert_eq!(window.app().focus(), Some(&Id::Under(0)));
+            continue;
+        }
+        assert_eq!(heard(&window), "Lemon", "{what}: the last that is there");
+        press(&mut window, Key::Enter);
+        assert_eq!(
+            did(&mut window),
+            [choose("Lemon")],
+            "{what}, and then Enter"
+        );
+    }
+    // Then all of them go.
     window.app_mut().app.options.clear();
     window.frame();
     window.rest();
@@ -644,6 +806,64 @@ fn options_that_change_leave_the_active_one_and_choose_no_other<D: Driver<Shelf>
         !is_open(&window, Id::Kind),
         "with no options there is no list"
     );
+}
+
+/// The options change after the last frame that a person saw, and a press comes in the next: it means the option that was
+/// shown there, by whatever way it comes, and nothing where that has gone.
+fn a_press_means_the_option_that_was_shown<D: Driver<Shelf>>() {
+    type Press<D> = fn(&mut D, Point, NodeId);
+    let presses: [(&str, Press<D>); 4] = [
+        ("the button that goes up", |window, at, _| {
+            window.button(at, false, false);
+        }),
+        ("the pointer, and Enter", |window, at, _| {
+            window.point(Point::new(at.x + 3.0, at.y));
+            tap(window, Key::Enter);
+        }),
+        ("a tool's click", |window, _, node| {
+            window.ask(Action::Click, node);
+        }),
+        ("a tool's focus, and Enter", |window, _, node| {
+            window.ask(Action::Focus, node);
+            tap(window, Key::Enter);
+        }),
+    ];
+    for (what, act) in presses {
+        for is_gone in [false, true] {
+            let mut window = open::<D>();
+            press(&mut window, Key::Enter);
+            let at = places(&window, Id::Kind)[2 + 4].center();
+            let node = window.told(|heard| {
+                let list = &heard.nodes[&heard.nodes[&node_id(&Id::Kind)].children[0]];
+                list.children[4]
+            });
+            assert_eq!(
+                window.told(|it| it.nodes[&node].label.clone()).as_deref(),
+                Some("Fig")
+            );
+            if what.starts_with("the button") {
+                window.point(at);
+                window.button(at, false, true);
+                window.frame();
+            }
+            let options = &mut window.app_mut().app.options;
+            if is_gone {
+                options.remove(4);
+            } else {
+                options.insert(0, SelectOption::new("Acorn", ()));
+            }
+            act(&mut window, at, node);
+            window.frame();
+            window.rest();
+            let did = did(&mut window);
+            if is_gone {
+                let others = did.iter().any(|it| *it != choose("Banana"));
+                assert!(!others, "{what}, where it is gone: {did:?}");
+            } else {
+                assert_eq!(did, [choose("Fig")], "{what}, where it has moved");
+            }
+        }
+    }
 }
 
 fn it_closes_where_its_select_goes_or_the_window_does<D: Driver<Shelf>>() {
@@ -801,7 +1021,7 @@ fn texts<D: Driver<Shelf>>(window: &D) -> Vec<String> {
     texts.collect()
 }
 
-fn a_long_name_ends_early_and_how_it_stands_shows_whole<D: Driver<Shelf>>() {
+fn a_long_name_gives_up_its_middle_and_how_it_stands_none_of_it<D: Driver<Shelf>>() {
     let long = "Banana, of the kind that is yellow and has a name with no end to it";
     let mut window = open_with::<D>(|shelf| {
         shelf.options[2] = SelectOption {
@@ -811,13 +1031,74 @@ fn a_long_name_ends_early_and_how_it_stands_shows_whole<D: Driver<Shelf>>() {
         };
         shelf.chosen = Some(long.to_owned());
     });
-    let shown = texts(&window);
-    let closed = shown.iter().find(|it| it.starts_with("Bana"));
-    let closed = closed.unwrap_or_else(|| panic!("what is chosen isn't in {shown:?}"));
-    assert!(closed.ends_with("\u{2026} \u{b7} not ripe"), "{closed}");
+    // Beneath it, since the name takes all the room there is.
+    let closed = painted(&window, Id::Kind);
+    assert!(
+        closed.starts_with("Banana") && closed.ends_with("to it"),
+        "{closed}"
+    );
+    assert!(closed.contains('\u{2026}'), "{closed}");
+    let field = places(&window, Id::Kind)[0];
+    assert!((field.width() - 200.0).abs() < 1.0, "{field:?}");
+    let under = place_of(&window, "not ripe");
+    assert!(
+        under.top >= field.bottom && under.left == field.left,
+        "{under:?}"
+    );
     press(&mut window, Key::Enter);
     let all = format!("{long}\nnot ripe \u{b7} in the kitchen");
     assert!(texts(&window).contains(&all), "{:?}", texts(&window));
+    // Another that differs at its end alone, and one with room beside it.
+    let other = long.replace("end to it", "end at all");
+    let shelf = &mut window.app_mut().app;
+    shelf.options[3].name.clone_from(&other);
+    shelf.options[4].state = Some("ripe".to_owned());
+    shelf.chosen = Some(other);
+    press(&mut window, Key::Escape);
+    assert!(painted(&window, Id::Kind).ends_with("at all"));
+    window.app_mut().app.chosen = Some("Fig".to_owned());
+    window.frame();
+    window.rest();
+    let field = places(&window, Id::Kind)[0];
+    let beside = place_of(&window, "ripe");
+    assert!(
+        beside.left >= field.right && beside.right <= 220.0,
+        "{beside:?}"
+    );
+    assert!(
+        field.top < beside.top && beside.bottom < field.bottom,
+        "{beside:?}"
+    );
+    // What it shows for its name is the name to a tool all the same.
+    window.app_mut().app.options[4].short = Some("F".to_owned());
+    window.frame();
+    window.rest();
+    assert_eq!(painted(&window, Id::Kind), "F");
+    let value = window.told(|heard| heard.nodes[&node_id(&Id::Kind)].value.clone());
+    assert_eq!(value.as_deref(), Some("Fig \u{b7} ripe"));
+}
+
+/// Where a text is painted.
+fn place_of<D: Driver<Shelf>>(window: &D, text: &str) -> Rect {
+    let mut marks = window.app().marks().iter();
+    let found = marks.find_map(|mark| match mark {
+        Mark::Text(own) if own.text == text => Some(own.rect),
+        _ => None,
+    });
+    found.unwrap_or_else(|| panic!("{text:?} isn't painted"))
+}
+
+/// The one text that is painted in a closed select.
+fn painted<D: Driver<Shelf>>(window: &D, id: Id) -> String {
+    let field = places(window, id)[0];
+    let marks = window.app().marks().iter();
+    let texts = marks.filter_map(|mark| match mark {
+        Mark::Text(own) if field.contains(own.rect.center()) => Some(own.text.clone()),
+        _ => None,
+    });
+    let texts: Vec<String> = texts.collect();
+    assert_eq!(texts.len(), 1, "{texts:?}");
+    texts.concat()
 }
 
 fn the_pointer_makes_active_what_it_passes_and_the_wheel_nothing<D: Driver<Shelf>>() {

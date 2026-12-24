@@ -314,6 +314,30 @@ fn each_agent_is_told_from_the_others_whatever_a_model_calls_it() {
         "Sub-agent that can't be read",
     ];
     assert_eq!(later[names.len()..], rest);
+    // The closed choice shows each name alone, and none that could be taken for another's.
+    let Some(Kind::Select { options, .. }) =
+        state.control(&Focus::View(InView::Agent)).map(|it| it.kind)
+    else {
+        panic!("a select")
+    };
+    let alone: Vec<&str> = options.iter().map(|it| it.shown()).collect();
+    let long = format!("{begins}\u{2026}");
+    let expected = [
+        "Main agent",
+        "Sub-agent \u{201c}Main agent\u{201d}",
+        "Survey",
+        "Survey (2)",
+        "Sub-agent \u{201c}Survey (2)\u{201d}",
+        "Survey\u{2019} (2) \u{b7} share \u{b7} finished",
+        "a\u{FFFD}b\u{FFFD}c",
+        "Without a name",
+        "Without a name (2)",
+        &long,
+        "Survey (3)",
+        "that can't be read",
+        "Can't be read",
+    ];
+    assert_eq!(alone, expected);
 }
 
 #[test]

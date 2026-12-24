@@ -18,8 +18,10 @@ use crate::{Key, Modifiers, Press};
 pub struct SelectOption<C> {
     /// Its name, which tells it from the others.
     pub name: String,
-    /// How it stands, such as that it is running. It shows whole beside the name in the closed select too, whatever the
-    /// name has to give up for it.
+    /// What the closed select shows for its name, where what stands around that says the rest. A tool is told the name.
+    pub short: Option<String>,
+    /// How it stands, such as that it is running. It shows beside the closed select too, or beneath it, and takes no
+    /// room from the name.
     pub state: Option<String>,
     /// What more there is to say of it, which only the open list has room for.
     pub about: Option<String>,
@@ -32,13 +34,19 @@ impl<C> SelectOption<C> {
     pub fn new(name: impl Into<String>, sends: C) -> Self {
         Self {
             name: name.into(),
+            short: None,
             state: None,
             about: None,
             sends,
         }
     }
 
-    /// What the closed select says while it is chosen: its name, and how it stands.
+    /// What the closed select shows of its name.
+    pub fn shown(&self) -> &str {
+        self.short.as_ref().unwrap_or(&self.name)
+    }
+
+    /// What a tool is told is chosen in the closed select: its name, and how it stands.
     pub fn value(&self) -> String {
         joined([Some(&self.name), self.state.as_ref(), None])
     }
@@ -52,6 +60,7 @@ impl<C> SelectOption<C> {
     pub fn map<D>(self, change: impl FnOnce(C) -> D) -> SelectOption<D> {
         SelectOption {
             name: self.name,
+            short: self.short,
             state: self.state,
             about: self.about,
             sends: change(self.sends),
@@ -85,11 +94,22 @@ pub enum Selected {
 /// A select's list while it is open: which option is active, and what was typed to find one.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Selecting {
-    /// The active option's place and its name, by which it is found again where the options change meanwhile.
-    active: Option<(usize, String)>,
+    /// The active option's place.
+    place: usize,
+    /// Its name, by which it is found again where the options change meanwhile. `None` where it went, until
+    /// [`Self::settle`], and in an empty list.
+    name: Option<String>,
     /// What was typed, and when the last of it was.
     typed: String,
     last: f64,
+}
+
+/// Where the option of this name is, which was at `place`, if it is still there.
+pub fn place_of(name: &str, place: usize, names: &[&str]) -> Option<usize> {
+    if names.get(place) == Some(&name) {
+        return Some(place);
+    }
+    names.iter().position(|it| *it == name)
 }
 
 /// Whether a press opens the list of a select that has the focus.
@@ -126,26 +146,33 @@ impl Selecting {
         open
     }
 
-    /// The place of the active option. An empty list has none.
+    /// The place of the active option. An empty list has none, and neither has one whose active option has just gone: a
+    /// person hasn't seen yet which is active instead, so nothing may choose it.
     pub fn active(&self) -> Option<usize> {
-        self.active.as_ref().map(|(index, _)| *index)
+        self.name.as_ref().map(|_| self.place)
     }
 
     /// Makes an option active, or the last where there is none so far down.
     pub fn go(&mut self, index: usize, names: &[&str]) {
-        let index = index.min(names.len().saturating_sub(1));
-        self.active = names.get(index).map(|name| (index, (*name).to_owned()));
+        self.place = index.min(names.len().saturating_sub(1));
+        self.name = names.get(self.place).map(|name| (*name).to_owned());
     }
 
-    /// Takes in the options as they are now. The active one stays so wherever it stands now; where it is gone, the one in
-    /// its place is.
+    /// Takes in the options as they are now. The active one stays so wherever it stands now; where it is gone, none is.
     pub fn follow(&mut self, names: &[&str]) {
-        let Some((index, name)) = &self.active else {
-            return self.go(0, names);
+        let Some(name) = &self.name else {
+            return;
         };
-        if names.get(*index) != Some(&name.as_str()) {
-            let index = names.iter().position(|it| it == name).unwrap_or(*index);
-            self.go(index, names);
+        match place_of(name, self.place, names) {
+            Some(place) => self.place = place,
+            None => self.name = None,
+        }
+    }
+
+    /// Makes one active before a person sees the list, where none is: the one in the place of the one that went.
+    pub fn settle(&mut self, names: &[&str]) {
+        if self.name.is_none() {
+            self.go(self.place, names);
         }
     }
 
@@ -161,13 +188,15 @@ impl Selecting {
             return Selected::Passes;
         }
         let is_typing = !self.typed.is_empty() && now - self.last <= PAUSE;
-        let active = self.active().unwrap_or_default();
+        let active = self.place;
         match press.key {
             Key::Char(letter) if !alt => self.find(letter, now, names),
             // It may be in a name.
             Key::Space if is_typing && !press.repeated => self.find(' ', now, names),
             // Held down since it opened the list, it isn't what chooses.
             Key::Enter | Key::Space if press.repeated => {}
+            Key::Enter | Key::Space if self.name.is_none() => {}
+            Key::Up if alt && self.name.is_none() => {}
             Key::Enter | Key::Space => return Selected::Chooses,
             Key::Escape => return Selected::Closes,
             Key::Up if alt => return Selected::Chooses,
@@ -197,7 +226,7 @@ impl Selecting {
         } else {
             self.typed.clone()
         };
-        let from = self.active().unwrap_or_default() + usize::from(is_same);
+        let from = self.place + usize::from(is_same);
         let count = names.len();
         let mut places = (0..count).map(|step| (from + step) % count);
         let found = places.find(|at| names[*at].to_lowercase().starts_with(&sought));

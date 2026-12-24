@@ -141,7 +141,7 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
 
     /// Where the focus is.
     pub fn focus(&self) -> Option<&I> {
-        self.toolkit.focus.as_ref()
+        self.toolkit.focus.id()
     }
 
     /// Whether a control is to be marked as the one with the keyboard.

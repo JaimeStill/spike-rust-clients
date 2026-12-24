@@ -100,6 +100,10 @@ pub(crate) enum Shown {
     Unread,
     /// It failed, and has a long name.
     Failed,
+    /// It has a name that only its last word tells from the next one's.
+    Summer,
+    /// The next one.
+    Winter,
     /// The session has none like it.
     Nobody,
 }
@@ -199,6 +203,8 @@ impl Client {
                 .or_else(|| match options.open {
                     Open::Agent(Shown::Unread) => session::side(Some(session::UNREAD)),
                     Open::Agent(Shown::Failed) => session::side(Some(session::FAILED)),
+                    Open::Agent(Shown::Summer) => session::side(Some(session::SUMMER)),
+                    Open::Agent(Shown::Winter) => session::side(Some(session::WINTER)),
                     Open::Agent(Shown::Nobody) => session::side(Some(session::NOBODY)),
                     _ => None,
                 })

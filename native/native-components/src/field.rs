@@ -84,6 +84,35 @@ pub(crate) fn cut<I: Clone + PartialEq + Hash>(
     ui.words(&format!("{}\u{2026}", text[..end].trim_end()), style)
 }
 
+/// Lays a text out on one line this wide. Where it has no room it gives up its middle, so that two texts which differ only
+/// at an end still differ.
+pub(crate) fn cut_within<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    text: &str,
+    style: Style,
+    width: f32,
+) -> Rc<Laid> {
+    let whole = ui.words(text, style.clone());
+    if whole.width <= width {
+        return whole;
+    }
+    let dots = ui.words("\u{2026}", style.clone()).width;
+    let room = width - dots - 1.0;
+    let stops = whole.lines().first().map_or(&[][..], |line| &line.stops);
+    let head = stops.iter().rfind(|(_, x)| *x <= room / 2.0);
+    let (head, wide) = head.copied().unwrap_or_default();
+    let tail = stops.iter().find(|(_, x)| whole.width - x <= room - wide);
+    let tail = tail.map_or(text.len(), |(offset, _)| *offset).max(head);
+    let (head, tail) = (text[..head].trim_end(), text[tail..].trim_start());
+    let own = ui.words(&format!("{head}\u{2026}{tail}"), style.clone());
+    // Where letters run from right to left, or join otherwise there, the places of the whole may not hold for its parts.
+    if own.width <= width {
+        own
+    } else {
+        cut(ui, text, style, width)
+    }
+}
+
 /// What a field says of itself while there is no text in it, in place of a name above it or with it.
 #[derive(Clone, Copy, Debug)]
 pub struct Prompt<'a> {

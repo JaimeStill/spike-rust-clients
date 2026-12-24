@@ -194,16 +194,20 @@ where
     }
 }
 
-/// At every width, and in low windows both narrow and wide, the list lies in the window and beside its select, with the active option in view
-/// and painted as everything has to be.
-pub fn a_list_fits<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>, worn: Look) {
+/// At every width, and in low windows both narrow and wide, the list lies in the window and beside its select, with the
+/// active option in view and painted as everything has to be. Fails where a select could be opened nowhere, since nothing
+/// was looked at then. Returns how many lists were opened.
+pub fn a_list_fits<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>, worn: Look) -> usize {
+    let mut all = 0;
     let mut window = D::open((WIDTHS[4], HEIGHT), Watched::new((open.app)(worn)));
     settle(&mut window);
     for (id, _) in selects(&window) {
-        for width in WIDTHS {
+        let mut opened = 0;
+        let wider = WIDTHS.into_iter().filter(|it| *it != NARROW);
+        for width in [NARROW].into_iter().chain(wider) {
             // Dark has the same places, so there it is looked at once, for its colors.
-            if worn.dark && width != NARROW {
-                continue;
+            if worn.dark && opened > 0 {
+                break;
             }
             let is_low_too = !worn.dark && (width == NARROW || width == WIDTHS[4]);
             let low = LOW.into_iter().filter(|_| is_low_too);
@@ -218,6 +222,7 @@ pub fn a_list_fits<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>, worn: Lo
                 if !super::go(&mut window, &id) || !shows(&window) {
                     continue;
                 }
+                opened += 1;
                 window.press(Key::Enter, Modifiers::NONE);
                 settle(&mut window);
                 let when = format!("{worn:?} at {width} by {height}, {id:?} open");
@@ -244,5 +249,8 @@ pub fn a_list_fits<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>, worn: Lo
                 settle(&mut window);
             }
         }
+        assert!(opened > 0, "select: {worn:?}: {id:?} opened at no size");
+        all += opened;
     }
+    all
 }
