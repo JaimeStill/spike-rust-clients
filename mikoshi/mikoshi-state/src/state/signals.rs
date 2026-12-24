@@ -2,12 +2,13 @@
 
 use mikoshi_domain::digest::Sha256;
 use mikoshi_domain::error::Error;
-use mikoshi_domain::signals::{JobId, Waterfall};
+use mikoshi_domain::signals::JobId;
+use mikoshi_domain::time::Timestamp;
 
 use super::State;
 use crate::command::Refusal;
 use crate::request::{Heard, Listen, Request, Source};
-use crate::signals::SignalsView;
+use crate::signals::{Shown, SignalsView};
 use crate::uploads::Upload;
 use crate::view::View;
 
@@ -20,11 +21,10 @@ impl State {
         }
     }
 
-    /// The lanes of the job that the signal-flow view shows, this client's own upload among them.
-    pub fn waterfall(&self) -> Option<Waterfall<'_>> {
-        let flow = self.signals()?.flow();
+    /// What the signal-flow view shows at `now`, while it shows, with this client's own uploads.
+    pub fn signals_at(&self, now: Timestamp) -> Option<Shown<'_>> {
         let own = self.uploads.all().iter().filter_map(Upload::became);
-        flow.waterfall(flow.shown()?.id, own)
+        Some(Shown::at(self.signals()?, now, &self.zone, own))
     }
 
     fn signals_mut(&mut self) -> Option<&mut SignalsView> {

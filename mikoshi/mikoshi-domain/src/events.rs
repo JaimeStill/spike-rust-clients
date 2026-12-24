@@ -169,20 +169,6 @@ pub(crate) fn read_event<T>(
     (id, read)
 }
 
-/// The job an event is of. Bunrei's name theirs on the envelope, as `correlation`. Mikoshi's events of a content name it in
-/// their data, as `named`: the envelope of a retry names the request that asked for it.
-pub(crate) fn job_of<'a>(
-    kind: &str,
-    correlation: Option<&'a str>,
-    named: Option<&'a str>,
-) -> Option<&'a str> {
-    if kind.starts_with("bunrei.job.") {
-        correlation
-    } else {
-        named.filter(|_| kind.starts_with("mikoshi.content."))
-    }
-}
-
 impl Event {
     /// Reads one as the service sends it.
     fn read(json: &str) -> (Option<String>, Entry<Self, String>) {

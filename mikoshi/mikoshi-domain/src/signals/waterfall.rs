@@ -163,6 +163,11 @@ impl<'a> Lane<'a> {
         }
     }
 
+    /// What is said of the bars and ticks that aren't here, where there are any.
+    pub fn let_go_text(&self) -> Option<String> {
+        (self.let_go > 0).then(|| format!("{} earlier not shown", self.let_go))
+    }
+
     /// Its bars.
     pub fn bars(&self) -> impl Iterator<Item = Bar> + 'a {
         let many = self.many.into_iter().flatten().copied();

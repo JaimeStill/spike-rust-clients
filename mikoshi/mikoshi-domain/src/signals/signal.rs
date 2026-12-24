@@ -1,17 +1,13 @@
 //! One event of the relay's, as the log shows it and as a job takes it.
 
-use std::collections::BTreeMap;
+use std::borrow::Cow;
 use std::fmt;
 use std::sync::Arc;
-use std::time::Duration;
-
-use serde::de::DeserializeOwned;
-use serde_json::value::RawValue;
 
 use crate::digest::Sha256;
 use crate::entry::{Entry, Unreadable};
-use crate::events::job_of;
 use crate::id::ItemId;
+use crate::ingest::{Members, Reading, Said, read, read_ingest, text};
 use crate::time::Timestamp;
 
 /// The longest data of one event that is kept, in bytes. The longest of a service of our own was 108 KB.
@@ -70,7 +66,9 @@ pub struct Signal {
     pub(super) job: Option<JobId>,
     pub(super) content: Option<Sha256>,
     pub(super) layer: Option<Layer>,
-    pub(super) about: About,
+    pub(super) said: Said,
+    /// The item it is about.
+    pub(super) item: Option<ItemId>,
     /// What the item is called that it made.
     pub(super) made_name: Option<String>,
 }
@@ -86,39 +84,25 @@ pub enum Data {
     TooLong(usize),
 }
 
+impl Data {
+    /// What the log shows of it.
+    pub fn text(&self) -> Cow<'_, str> {
+        match self {
+            Self::None => Cow::Borrowed(""),
+            Self::Json(json) => Cow::Borrowed(json),
+            Self::TooLong(bytes) => Cow::Owned(format!(
+                "The data is too long to be kept here: {bytes} bytes"
+            )),
+        }
+    }
+}
+
 /// The layers that have a lane of their own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Layer {
     Docproc,
     Docinfer,
 }
-
-/// What an event says that a job or a content takes.
-#[derive(Debug, Clone, PartialEq)]
-pub(super) enum About {
-    /// The job was put in the queue, under this file's name.
-    Queued(Option<String>),
-    /// An attempt began.
-    Started(Option<u32>, Option<String>),
-    /// An attempt failed.
-    AttemptFailed(Option<u32>),
-    /// The job is over.
-    Over,
-    /// A model answered, after this long.
-    Inferred(Option<Duration>),
-    /// A batch was made, by its number.
-    Batch(Option<u64>),
-    /// A batch was committed, by its number.
-    Committed(Option<u64>),
-    /// An item was made.
-    Made(ItemId),
-    /// Something else became of an item.
-    Item(ItemId),
-    /// Nothing that is added up.
-    Other,
-}
-
-type Members<'a> = BTreeMap<String, &'a RawValue>;
 
 impl Signal {
     /// Reads one as the service sends it. A member that is missing, or that can't be read, costs what it says and no more,
@@ -143,26 +127,25 @@ impl Signal {
         };
         let subject = member("subject");
         let raw = members.get("data").map_or("null", |data| data.get());
-        let given: Members<'_> = if is_added_up(&kind) {
-            serde_json::from_str(raw).unwrap_or_default()
-        } else {
-            Members::new()
-        };
-        let named = given.get("job").copied().and_then(text);
-        let correlation = member("correlationid");
-        let job = job_of(&kind, correlation.as_deref(), named.as_deref());
+        let sequence = members.get("jobsequence").copied();
+        let Reading {
+            job,
+            said,
+            data: given,
+        } = read_ingest(&kind, member("correlationid").as_deref(), sequence, raw);
         let made_name = given.get("name").copied().and_then(text);
-        let made_name = made_name.filter(|_| kind == "mikoshi.item.created");
+        let made_name = made_name.filter(|_| said == Said::Made);
         let signal = Self {
             made_name: made_name.map(|it| clipped(&it)),
-            job: job.and_then(JobId::new),
+            job: job.as_deref().and_then(JobId::new),
             content: content(&kind, &given, subject.as_deref()),
             layer: member("layer").and_then(|layer| match layer.as_str() {
                 "docproc" => Some(Layer::Docproc),
                 "docinfer" => Some(Layer::Docinfer),
                 _ => None,
             }),
-            about: about(&kind, &given, &members, subject.as_deref()),
+            item: item(&kind, &given, subject.as_deref()),
+            said: kept(said),
             id: clipped(&id),
             kind: clipped(&kind),
             source: member("source").map(|it| clipped(&it)).unwrap_or_default(),
@@ -194,49 +177,34 @@ impl Signal {
     }
 }
 
-/// Whether anything but the log takes what an event of this type carries. That of a batch is most of all that is sent, and
-/// nothing here asks for it.
-fn is_added_up(kind: &str) -> bool {
-    let is_content = kind.starts_with("mikoshi.content.") || kind.starts_with("mikoshi.item.");
-    is_content
-        || kind.starts_with("mikoshi.context.item.")
-        || matches!(
-            kind,
-            "bunrei.job.queued"
-                | "bunrei.job.started"
-                | "bunrei.job.attempt.failed"
-                | "bunrei.job.inference"
-        )
+/// What is kept of what an event says: a text that can be shown, and no reason, which its data has.
+fn kept(said: Said) -> Said {
+    let short = |text: Option<String>| text.map(|it| clipped(&it));
+    let reason = None;
+    match said {
+        Said::Queued(name) => Said::Queued(short(name)),
+        Said::Started { attempt, replica } => Said::Started {
+            attempt,
+            replica: short(replica),
+        },
+        Said::AttemptFailed { attempt, .. } => Said::AttemptFailed { attempt, reason },
+        Said::Failed(_) => Said::Failed(reason),
+        Said::Ended { outcome, .. } => Said::Ended { outcome, reason },
+        other => other,
+    }
 }
 
-fn about(kind: &str, given: &Members<'_>, members: &Members<'_>, subject: Option<&str>) -> About {
-    let text_in = |name: &str| given.get(name).copied().and_then(text);
-    let attempt = || given.get("attempt").copied().and_then(read);
-    let item = |id: Option<ItemId>, about: fn(ItemId) -> About| id.map_or(About::Other, about);
-    let subject = || subject.and_then(|it| it.parse().ok());
-    match kind {
-        "bunrei.job.queued" => About::Queued(text_in("name").map(|it| clipped(&it))),
-        "bunrei.job.started" => {
-            About::Started(attempt(), text_in("replica").map(|it| clipped(&it)))
-        }
-        "bunrei.job.attempt.failed" => About::AttemptFailed(attempt()),
-        "bunrei.job.completed" | "bunrei.job.failed" | "bunrei.job.cancelled" => About::Over,
-        "bunrei.job.inference" => {
-            let took = given.get("took_ms").copied().and_then(read::<f64>);
-            let took = took.and_then(|ms| Duration::try_from_secs_f64(ms / 1000.0).ok());
-            About::Inferred(took)
-        }
-        "bunrei.job.batch" => About::Batch(members.get("jobsequence").copied().and_then(number)),
-        "mikoshi.content.batch.committed" => {
-            About::Committed(given.get("sequence").copied().and_then(number))
-        }
-        "mikoshi.item.created" => item(subject(), About::Made),
-        kind if kind.starts_with("mikoshi.item.") => item(subject(), About::Item),
-        kind if kind.starts_with("mikoshi.context.item.") => {
-            item(given.get("item_id").copied().and_then(read), About::Item)
-        }
-        _ => About::Other,
+/// The item an event is about.
+fn item(kind: &str, given: &Members<'_>, subject: Option<&str>) -> Option<ItemId> {
+    if kind.starts_with("mikoshi.item.") {
+        return subject?.parse().ok();
     }
+    let is_placing = kind.starts_with("mikoshi.context.item.");
+    given
+        .get("item_id")
+        .copied()
+        .filter(|_| is_placing)
+        .and_then(read)
 }
 
 /// The content an event names. A content's own events have it as their subject too.
@@ -275,20 +243,6 @@ fn extensions(members: &Members<'_>) -> Vec<(String, String)> {
         Some((clipped(name), clipped(&value)))
     });
     shown.take(EXTENSIONS).collect()
-}
-
-fn read<T: DeserializeOwned>(raw: &RawValue) -> Option<T> {
-    serde_json::from_str(raw.get()).ok()
-}
-
-/// A text that says something.
-fn text(raw: &RawValue) -> Option<String> {
-    read(raw).filter(|text: &String| !text.trim().is_empty())
-}
-
-/// A number, or a text that is one, as an extension has it.
-fn number(raw: &RawValue) -> Option<u64> {
-    read(raw).or_else(|| text(raw)?.parse().ok())
 }
 
 /// `text`, or its beginning where it is longer than anything that is meant to be read.

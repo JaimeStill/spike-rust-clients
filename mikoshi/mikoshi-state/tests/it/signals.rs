@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use mikoshi_domain::events::Heard as Told;
-use mikoshi_domain::signals::{Bar, LaneKind, Signal};
+use mikoshi_domain::signals::{Bar, LaneKind, Signal, Waterfall};
 use mikoshi_domain::time::{Timestamp, Zone};
 use mikoshi_domain::uploads::Reached;
 use mikoshi_fixture::relay::{Passed, Run, at, busy, refuse, retried, send};
@@ -68,6 +68,11 @@ fn status(state: &State) -> String {
 fn shown(state: &State) -> String {
     let flow = state.signals().unwrap().flow();
     flow.shown().unwrap().name().into_owned()
+}
+
+fn lanes(state: &State) -> Waterfall<'_> {
+    let shown = state.signals_at(moment(0)).unwrap();
+    shown.chart.unwrap().waterfall
 }
 
 /// How many contents are asked for by name now.
@@ -233,7 +238,7 @@ fn a_job_a_person_chose_stays_and_else_the_latest_shows() {
     run(&mut state, [choose.clone()]);
     passes(&mut state, &[Run::new(3, "three", 20).queued(0)]);
     assert_eq!(shown(&state), "one");
-    let lanes = state.waterfall().unwrap();
+    let lanes = lanes(&state);
     assert_eq!(lanes.origin, moment(0), "its own");
 
     world.run(
@@ -241,7 +246,7 @@ fn a_job_a_person_chose_stays_and_else_the_latest_shows() {
         Command::Open(Location::read(&at_context(SHARE))),
     );
     assert_eq!(state.run(choose.clone()), Err(Refusal::NotThere));
-    assert_eq!(state.waterfall(), None);
+    assert_eq!(state.signals_at(moment(0)), None);
     run(&mut state, [Command::Back]);
     assert_eq!(
         state.run(choose),
@@ -277,7 +282,7 @@ fn a_job_shows_the_upload_that_this_client_made_of_its_file() {
 
     run(&mut state, [Command::Open(Location::Signals)]);
     passes(&mut state, &job.whole(1));
-    let shown = state.waterfall().unwrap();
+    let shown = lanes(&state);
     assert_eq!(shown.lanes[0].kind, LaneKind::Upload);
     let sent = Bar {
         from: moment(-900),
@@ -285,7 +290,7 @@ fn a_job_shows_the_upload_that_this_client_made_of_its_file() {
     };
     assert_eq!(shown.lanes[0].bars().collect::<Vec<_>>(), [sent]);
     passes(&mut state, &Run::new(2, "b", 10).whole(1));
-    let shown = state.waterfall().unwrap();
+    let shown = lanes(&state);
     assert_ne!(
         shown.lanes[0].kind,
         LaneKind::Upload,
@@ -407,8 +412,8 @@ fn a_service_that_refuses_the_read_is_asked_again_and_the_view_says_so() {
 }
 
 fn queue(state: &State, at: i64) -> String {
-    let flow = state.signals().unwrap().flow();
-    flow.pressure(moment(at)).queue_text()
+    let shown = state.signals_at(moment(at)).unwrap();
+    shown.pressure.queue_text()
 }
 
 #[test]
@@ -450,4 +455,54 @@ fn a_job_that_waited_before_a_gap_is_not_said_to_wait_after_it() {
 fn passes_again(world: &World, state: &mut State) {
     world.run(state, Command::Reload);
     hears(state, [connected(true)]);
+}
+
+#[test]
+fn what_shows_is_of_one_moment_and_says_how_long_it_stays() {
+    let world = World::new();
+    let mut state = world.open_as(Start {
+        location: Location::read(SIGNALS),
+        ..Start::in_zone(Zone::named("America/New_York").unwrap())
+    });
+    let shown = state.signals_at(moment(0)).unwrap();
+    assert_eq!((shown.stays, shown.options().count()), (None, 0));
+    assert_eq!((shown.job, shown.title().as_str()), (None, "Latency"));
+
+    let waits = Run::new(1, "one", 0);
+    hears(&mut state, [connected(true)]);
+    passes(&mut state, &[waits.queued(0)]);
+    let shown = state.signals_at(moment(20_300)).unwrap();
+    assert_eq!(shown.stays, Some(Duration::ZERO), "its bar grows");
+    assert_eq!(
+        shown.chart.as_ref().unwrap().axis.range(),
+        Duration::from_millis(20_300)
+    );
+    assert_eq!(shown.title(), "Latency of one");
+
+    passes(&mut state, &Run::new(2, "two", 1_000).whole(1));
+    let shown = state.signals_at(moment(20_300)).unwrap();
+    let texts: Vec<String> = shown.options().map(|it| it.text).collect();
+    let started =
+        |name: &str, second: &str| format!("{name} \u{b7} Dec 19, 2026, 11:03:{second} AM");
+    assert_eq!(texts, [started("two", "01"), started("one", "00")]);
+    assert_eq!(
+        shown.stays,
+        Some(Duration::from_millis(700)),
+        "the queue's line"
+    );
+    let ahead = state.signals_at(moment(-400)).unwrap();
+    assert_eq!(ahead.stays, Some(Duration::from_millis(1_400)));
+    let before = queue(&state, 21_000);
+    assert_ne!(queue(&state, 20_999), before);
+
+    let lost = Heard::Signal(Told::Lost(silence()), moment(21_000));
+    hears(&mut state, [lost]);
+    let again = Heard::Signal(Told::Lost(silence()), moment(50_000));
+    hears(&mut state, [again]);
+    assert_eq!(queue(&state, 90_000), before, "as it was when it was lost");
+    assert_eq!(state.signals_at(moment(90_000)).unwrap().stays, None);
+    hears(&mut state, [connected(false)]);
+    assert_ne!(queue(&state, 90_000), before);
+    passes(&mut state, &[waits.started(90_000, 1)]);
+    assert_eq!(state.signals_at(moment(91_000)).unwrap().stays, None);
 }

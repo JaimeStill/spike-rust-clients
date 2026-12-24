@@ -24,6 +24,7 @@
 //! | One event's data | [`DATA_BYTES`] | All of it, and its length is kept |
 //! | Jobs | [`KEPT_JOBS`], or [`KEPT_BARS`] in all | Those that are over, then those not heard of for longest, never the chosen one |
 //! | One job's bars in a lane | [`LANE_BARS`] | The oldest |
+//! | Attempts of one job | 64 | Those with the lowest numbers |
 //! | Items made | [`KEPT_ITEMS`] | The oldest |
 //!
 //! What is counted stays true through it: how many events were read, how many retries there were, and how many calls a job
@@ -36,7 +37,7 @@
 //! # What it is given
 //!
 //! Events come in any order, with any member missing. One counts for what it says: without a time it is in no lane, and
-//! without a job in no job. The [`Feed`](crate::events::Feed) leaves out one that comes again, and nothing here does.
+//! without a job in no job. What a job's event says is read by `ingest`, for the stages of an item too. The [`Feed`](crate::events::Feed) leaves out one that comes again, and nothing here does.
 
 mod contents;
 mod job;
@@ -52,17 +53,18 @@ pub use pressure::{Pressure, Retry, Waiting};
 pub use signal::{DATA_BYTES, Data, JobId, Signal};
 pub use waterfall::{Axis, Bar, LANE_BARS, Lane, LaneKind, Waterfall, duration_text};
 
+use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashMap};
 
 use crate::digest::Sha256;
 use crate::entry::Entry;
 use crate::id::ItemId;
+use crate::ingest::Said;
 use crate::time::Timestamp;
 use contents::Contents;
 use job::{Track, Tried};
 use pressure::LISTED;
-use signal::About;
 
 /// How many jobs are kept: over four times what a service of our own had in five days.
 pub const KEPT_JOBS: usize = 1_000;
@@ -92,6 +94,8 @@ struct Index {
     by_start: BTreeSet<(Reverse<Timestamp>, JobId)>,
     /// Those that wait, the one that waits longest first.
     waiting: BTreeSet<(Timestamp, JobId)>,
+    /// Those that waited as events were missed.
+    doubted: BTreeSet<JobId>,
     /// By what is let go of first: whether it is still going, and when it was heard of last.
     leaving: BTreeSet<(bool, u64, JobId)>,
     /// What was tried again, the latest first.
@@ -105,6 +109,9 @@ impl Index {
         }
         if let Some(since) = job.waits_since() {
             self.waiting.insert((since, id.clone()));
+        }
+        if job.may_wait() {
+            self.doubted.insert(id.clone());
         }
         self.leaving
             .insert((!job.is_over(), job.heard(), id.clone()));
@@ -120,6 +127,7 @@ impl Index {
         if let Some(since) = job.waits_since() {
             self.waiting.remove(&(since, id.clone()));
         }
+        self.doubted.remove(id);
         self.leaving
             .remove(&(!job.is_over(), job.heard(), id.clone()));
         for (at, tried) in job.tried() {
@@ -136,6 +144,14 @@ impl Flow {
             self.follow(signal, at);
         }
         self.log.put(event, at);
+    }
+
+    /// Takes that events may have been missed. Of a job that waited until now, nobody knows any more whether it does.
+    pub fn miss(&mut self) {
+        let waiting = self.index.waiting.iter().map(|(_, id)| id.clone());
+        for id in waiting.collect::<Vec<_>>() {
+            self.change(&id, Track::miss);
+        }
     }
 
     /// Says what the items call `content`, or that nothing is to be found, after which it is no more among the
@@ -159,8 +175,9 @@ impl Flow {
     }
 
     fn follow(&mut self, signal: &Signal, at: Timestamp) {
-        if let About::Made(item) = &signal.about
-            && let Some((content, made)) = self.contents.make(*item, signal, at)
+        if signal.said == Said::Made
+            && let Some(item) = signal.item
+            && let Some((content, made)) = self.contents.make(item, signal, at)
         {
             for id in self.contents.jobs_of(content) {
                 self.change(&id, |job| job.take_making(&made));
@@ -246,6 +263,7 @@ impl Flow {
             file: self.file_of_job(job),
             content: job.content(),
             start: job.start()?,
+            is_from_its_middle: !job.was_queued(),
         })
     }
 
@@ -296,6 +314,7 @@ impl Flow {
         });
         Pressure {
             waiting: self.index.waiting.len(),
+            doubted: self.index.doubted.len(),
             oldest,
             retries: self.retried,
             latest: latest.collect(),
@@ -305,13 +324,22 @@ impl Flow {
     /// The name of the file an event is about, where one is known: the item's it made or names, its job's, or its
     /// content's.
     pub fn file_of<'a>(&'a self, signal: &'a Signal) -> Option<&'a str> {
-        if let About::Made(item) | About::Item(item) = signal.about {
+        if let Some(item) = signal.item {
             let own = signal.made_name.as_deref();
             return own.or_else(|| self.contents.item_name(item));
         }
         let job = signal.job.as_ref().and_then(|id| self.jobs.get(id));
         let of_job = job.and_then(|job| self.file_of_job(job));
         of_job.or_else(|| self.contents.name(signal.content?))
+    }
+
+    /// What a row of the log says an event is about: its subject, after the name of the [file](Self::file_of) where one is
+    /// known.
+    pub fn subject_of<'a>(&'a self, signal: &'a Signal) -> Option<Cow<'a, str>> {
+        match (self.file_of(signal), signal.subject.as_deref()) {
+            (Some(file), Some(subject)) => Some(Cow::Owned(format!("{file} \u{b7} {subject}"))),
+            (one, other) => one.or(other).map(Cow::Borrowed),
+        }
     }
 
     /// The contents of jobs that no file's name is known for yet and that nobody has looked for, each once.
@@ -329,6 +357,15 @@ impl Flow {
             format!("{read} {events} read")
         } else {
             format!("{read} {events} read, the latest {kept} kept")
+        }
+    }
+
+    /// What is said of the jobs that were let go of, where there are any.
+    pub fn jobs_let_go_text(&self) -> Option<String> {
+        match self.let_go {
+            0 => None,
+            1 => Some("1 more job is no longer kept".to_owned()),
+            more => Some(format!("{more} more jobs are no longer kept")),
         }
     }
 

@@ -44,6 +44,7 @@ pub mod events;
 pub mod filter;
 pub mod hidden;
 pub mod id;
+mod ingest;
 pub mod items;
 pub mod legible;
 pub mod occurrence;

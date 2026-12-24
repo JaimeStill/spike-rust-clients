@@ -653,12 +653,13 @@ fn a_job_of_very_many_events_keeps_its_latest_bars_and_counts_all() {
         match lane.kind {
             LaneKind::ModelCalls | LaneKind::BatchCommit => {
                 assert_eq!((marks, lane.let_go), (LANE_BARS, 100), "{}", lane.kind);
+                assert_eq!(lane.let_go_text().unwrap(), "100 earlier not shown");
             }
             LaneKind::Relay => {
                 assert_eq!((marks, lane.let_go), (LANE_BARS, 200 + 4_096));
                 assert_eq!(lane.summary, "p50 2ms, p95 3ms of the latest 4096");
             }
-            _ => assert_eq!(lane.let_go, 0),
+            _ => assert_eq!((lane.let_go, lane.let_go_text()), (0, None)),
         }
     }
     assert_eq!(
@@ -836,9 +837,71 @@ fn too_many_bars_let_go_of_whole_jobs() {
         take(&mut flow, &calls);
     }
     assert_eq!(flow.jobs_let_go(), 1);
+    assert_eq!(
+        flow.jobs_let_go_text().unwrap(),
+        "1 more job is no longer kept"
+    );
     assert_eq!(flow.job_count(), usize::try_from(whole).unwrap());
     let oldest = flow.jobs().last().unwrap();
     assert_eq!(oldest.start, moment(1), "the one not heard of for longest");
+}
+
+#[test]
+fn what_is_missing_of_a_job_is_said() {
+    let run = tape();
+    let summary_of = |events: &[Passed]| summary(&after(events), LaneKind::Queue);
+    let unread = "its start wasn't read";
+    assert_eq!(summary_of(&[run.queued(0), run.part(5)]), unread);
+    assert_eq!(summary_of(&[run.queued(0)]), "");
+    assert_eq!(summary_of(&[run.queued(0), run.started(5, 1)]), "");
+    let cancelled = run.bunrei(5, "cancelled", "bunrei", 2, "{}");
+    assert_eq!(summary_of(&[run.queued(0), cancelled]), "", "it had none");
+    let mut flow = after(&[run.queued(0)]);
+    assert!(!flow.shown().unwrap().is_from_its_middle);
+    flow.miss();
+    assert_eq!(
+        summary(&flow, LaneKind::Queue),
+        "not known since a gap in the reading"
+    );
+    assert!(after(&[run.part(5)]).shown().unwrap().is_from_its_middle);
+}
+
+#[test]
+fn a_row_of_the_log_says_which_file_it_is_about_and_that_its_data_is_too_long() {
+    let run = tape();
+    let long = format!(r#"{{"a":"{}"}}"#, "a".repeat(DATA_BYTES));
+    let long = run.bunrei(1, "batch", "docinfer", 1, &long);
+    let events = [
+        run.part(0),
+        run.queued(0),
+        long,
+        without(&run.queued(2), "subject"),
+    ];
+    let told = |events: &[Passed]| -> Vec<(Option<String>, String)> {
+        let flow = after(events);
+        let each = flow.log().iter().map(|it| it.event.as_ref().unwrap());
+        let each = each.map(|it| {
+            (
+                flow.subject_of(it).map(Into::into),
+                it.data.text().into_owned(),
+            )
+        });
+        each.collect()
+    };
+    let job = run.job();
+    let rows = told(&events);
+    let both = Some(format!("ghost-tape-3.ogg \u{b7} {job}"));
+    assert_eq!(
+        rows[0],
+        (both.clone(), r#"{"outcome":"prepared"}"#.to_owned())
+    );
+    let bytes = DATA_BYTES + 8;
+    let said = format!("The data is too long to be kept here: {bytes} bytes");
+    assert_eq!(rows[2], (both, said));
+    assert_eq!(rows[3].0.as_deref(), Some(TAPE));
+    assert_eq!(told(&events[..1])[0].0, Some(job));
+    let none = after(&[]);
+    assert_eq!(none.jobs_let_go_text(), None);
 }
 
 mod stress {
@@ -846,10 +909,11 @@ mod stress {
 
     use super::*;
 
-    /// What a frame asks, at every limit at once: as many jobs as are kept, one of them with every lane full.
+    /// What a frame asks, of as many jobs as are kept, one of them with every lane full that has many bars. It has neither as
+    /// many bars in all nor as many items as are kept: nothing a frame asks walks those.
     #[test]
     #[ignore = "a measure, in release"]
-    fn a_frame_at_every_limit_asks_in_well_under_its_time() {
+    fn a_frame_with_full_lanes_and_as_many_jobs_as_are_kept_asks_in_well_under_its_time() {
         let mut flow = Flow::default();
         for number in 0..u32::try_from(KEPT_JOBS).unwrap() {
             let run = Run::new(number, &format!("{number}"), i64::from(number));

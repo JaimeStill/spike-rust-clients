@@ -15,7 +15,9 @@ pub(super) const LISTED: usize = 20;
 pub struct Pressure<'a> {
     /// How many jobs were queued and have neither started nor ended.
     pub waiting: usize,
-    /// The one of them that waits longest.
+    /// How many more waited as [events were missed](super::Flow::miss), so that it isn't known whether they do.
+    pub doubted: usize,
+    /// The one of the waiting that waits longest.
     pub oldest: Option<Waiting<'a>>,
     /// How many retries there were since the reading began, with those of jobs that were let go of.
     pub retries: u64,
@@ -62,14 +64,34 @@ impl fmt::Display for Retry<'_> {
 impl Pressure<'_> {
     /// What the queue's line says.
     pub fn queue_text(&self) -> String {
-        let Some(oldest) = &self.oldest else {
-            return "Queue: no job waiting".to_owned();
+        let jobs = |count| if count == 1 { "job" } else { "jobs" };
+        let doubted = match self.doubted {
+            0 => None,
+            count => Some(format!(
+                "{count} {} queued before a gap in the reading may wait still",
+                jobs(count)
+            )),
         };
-        let jobs = if self.waiting == 1 { "job" } else { "jobs" };
+        let Some(oldest) = &self.oldest else {
+            let none = || "no job waiting".to_owned();
+            return format!("Queue: {}", doubted.unwrap_or_else(none));
+        };
         // To the second, so that it changes once in one.
         let wait = duration_text(Duration::from_secs(oldest.wait.as_secs()));
         let (waiting, name) = (self.waiting, oldest.job.name());
-        format!("Queue: {waiting} {jobs} waiting, oldest {name} for {wait}")
+        let jobs = jobs(waiting);
+        let more = doubted.map(|it| format!("; {it}")).unwrap_or_default();
+        format!("Queue: {waiting} {jobs} waiting, oldest {name} for {wait}{more}")
+    }
+
+    /// How long the queue's line stays as it is while no event comes, which is for ever where no job waits.
+    pub fn stays(&self, now: Timestamp) -> Option<Duration> {
+        let oldest = self.oldest.as_ref()?;
+        let second = Duration::from_secs(1);
+        // Zero but where the queueing lies ahead, by another machine's clock.
+        let ahead = oldest.since.since(now);
+        let past = Duration::from_nanos(oldest.wait.subsec_nanos().into());
+        Some(ahead + second - past)
     }
 
     /// What the retries' line says.

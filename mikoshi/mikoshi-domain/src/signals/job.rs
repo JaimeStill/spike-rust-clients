@@ -5,9 +5,10 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use super::contents::Made;
-use super::signal::{About, JobId, Layer, Signal};
+use super::signal::{JobId, Layer, Signal};
 use super::waterfall::{Bar, Bars, LANE_BARS, Lane, LaneKind, Waterfall, duration_text};
 use crate::digest::Sha256;
+use crate::ingest::Said;
 use crate::time::{Timestamp, Zone};
 
 /// How many attempts of one job are kept, the latest of them. Bunrei makes a few.
@@ -24,6 +25,8 @@ pub struct Job<'a> {
     pub content: Option<Sha256>,
     /// When it started, as far as was read: the time of its earliest event.
     pub start: Timestamp,
+    /// Whether it was in the queue, or past it, before the first that was read of it, so that what it shows isn't all of it.
+    pub is_from_its_middle: bool,
 }
 
 impl Job<'_> {
@@ -57,8 +60,12 @@ pub(super) struct Track {
     start: Option<Timestamp>,
     queued: Option<Timestamp>,
     started: Option<Timestamp>,
-    /// Whether an attempt began, which can be known without when.
-    is_started: bool,
+    /// Whether its queueing was read, which can be without when.
+    was_queued: bool,
+    /// Whether it was worked on, which can be known without when that began.
+    has_begun: bool,
+    /// Whether it waited as events were missed, and nothing was heard of it since.
+    is_in_doubt: bool,
     is_over: bool,
     /// Its number among all the events of jobs, which says when it was heard of last.
     heard: u64,
@@ -69,6 +76,8 @@ pub(super) struct Track {
     relay: Relay,
     has_making: bool,
     attempts: BTreeMap<u32, Attempt>,
+    /// The highest number of an attempt that was let go of. Those up to it were counted.
+    attempts_gone: Option<u32>,
     tried: u64,
     /// The earliest and the latest time that a lane has.
     reach: Option<(Timestamp, Timestamp)>,
@@ -107,24 +116,44 @@ impl Track {
                 own.to = own.to.max(Some(time));
             }
         }
-        match &signal.about {
-            About::Queued(name) => {
+        self.has_begun |= signal.layer.is_some()
+            || matches!(
+                signal.said,
+                Said::Started { .. }
+                    | Said::AttemptFailed { .. }
+                    | Said::Worked
+                    | Said::Inferred(_)
+                    | Said::Batch(_)
+                    | Said::Committed(_)
+                    | Said::Completed
+                    | Said::Failed(_)
+                    | Said::Ingested
+            );
+        match &signal.said {
+            Said::Queued(name) => {
+                self.was_queued = true;
                 self.queued_name = self.queued_name.take().or_else(|| name.clone());
-                self.queued = earliest(self.queued, time);
+                // What was read before a gap says nothing of a wait that begins after it.
+                let before = self.queued.filter(|_| !self.is_in_doubt);
+                self.is_in_doubt = false;
+                self.queued = earliest(before, time);
             }
-            About::Started(attempt, replica) => {
-                self.is_started = true;
+            Said::Started { attempt, replica } => {
                 self.started = earliest(self.started, time);
                 self.attempt(*attempt, |attempt| {
                     attempt.started = attempt.started.or(time);
                     attempt.replica = attempt.replica.take().or_else(|| replica.clone());
                 });
             }
-            About::AttemptFailed(attempt) => {
+            Said::AttemptFailed { attempt, .. } => {
                 self.attempt(*attempt, |attempt| attempt.failed = attempt.failed.or(time));
             }
-            About::Over => self.is_over = true,
-            About::Inferred(Some(took)) => {
+            Said::Completed
+            | Said::Failed(_)
+            | Said::Cancelled
+            | Said::Ingested
+            | Said::Ended { .. } => self.is_over = true,
+            Said::Inferred(Some(took)) => {
                 if let Some(to) = time
                     && let Some(from) = to.before(*took)
                 {
@@ -133,10 +162,15 @@ impl Track {
                     self.calls.put(call, *took);
                 }
             }
-            About::Batch(number) => self.batches.make(*number, time),
-            About::Committed(number) => self.batches.commit(*number, time),
-            About::Inferred(None) | About::Made(_) | About::Item(_) | About::Other => {}
+            Said::Batch(number) => self.batches.make(*number, time),
+            Said::Committed(number) => self.batches.commit(*number, time),
+            Said::Inferred(None) | Said::Made | Said::Worked | Said::Retried | Said::Other => {}
         }
+    }
+
+    /// Takes that events were missed, one of which may have ended its wait.
+    pub(super) fn miss(&mut self) {
+        self.is_in_doubt |= self.waits_since().is_some();
     }
 
     /// Takes how long the news of its item took, which belongs to no job by itself.
@@ -165,13 +199,17 @@ impl Track {
         let Some(number) = number else {
             return;
         };
+        if Some(number) <= self.attempts_gone {
+            return;
+        }
         let attempt = self.attempts.entry(number).or_default();
         let count = |attempt: &Attempt| tried_by(number, attempt).count();
         let before = count(attempt);
         change(attempt);
         self.tried += u64::try_from(count(attempt) - before).unwrap_or_default();
         if self.attempts.len() > ATTEMPTS {
-            self.attempts.pop_first();
+            let gone = self.attempts.pop_first();
+            self.attempts_gone = gone.map(|(number, _)| number).max(self.attempts_gone);
         }
     }
 
@@ -195,9 +233,19 @@ impl Track {
         self.heard
     }
 
-    /// Since when it waits in the queue, while it does.
+    /// Since when it waits in the queue, while it is known to.
     pub(super) fn waits_since(&self) -> Option<Timestamp> {
-        self.queued.filter(|_| !self.is_started && !self.is_over)
+        self.queued
+            .filter(|_| !self.has_begun && !self.is_over && !self.is_in_doubt)
+    }
+
+    /// Whether it may wait still, or not: it did as events were missed.
+    pub(super) fn may_wait(&self) -> bool {
+        self.is_in_doubt && !self.has_begun && !self.is_over
+    }
+
+    pub(super) fn was_queued(&self) -> bool {
+        self.was_queued
     }
 
     /// The attempts after the first, and those that failed, each with when.
@@ -220,6 +268,17 @@ impl Track {
         self.calls.bars.kept.len() + self.batches.each.len() + self.relay.bars.kept.len()
     }
 
+    /// Why there is no bar of a wait that was heard of.
+    fn queue_summary(&self) -> &'static str {
+        if self.may_wait() {
+            "not known since a gap in the reading"
+        } else if self.queued.is_some() && self.started.is_none() && self.has_begun {
+            "its start wasn't read"
+        } else {
+            ""
+        }
+    }
+
     pub(super) fn waterfall(&self, upload: Option<Bar>) -> Option<Waterfall<'_>> {
         let (origin, latest) = self.reach?;
         let queue = match (self.queued, self.started) {
@@ -227,7 +286,10 @@ impl Track {
             _ => self.waits_since().map(|from| Bar { from, to: None }),
         };
         let own = [
-            Lane::of_one(LaneKind::Queue, queue),
+            Lane {
+                summary: self.queue_summary().to_owned(),
+                ..Lane::of_one(LaneKind::Queue, queue)
+            },
             Lane::of_one(LaneKind::Docproc, self.docproc),
             Lane::of_one(LaneKind::Docinfer, self.docinfer),
             Lane::of_many(
@@ -311,6 +373,8 @@ impl std::fmt::Display for Calls {
 pub(super) struct Batches {
     each: BTreeMap<Number, Batch>,
     let_go: u64,
+    /// The highest number of a batch that was let go of. What comes of those up to it comes too late.
+    gone: Option<u64>,
     committed: u64,
     total: Duration,
 }
@@ -353,6 +417,9 @@ impl Batches {
     }
 
     fn change(&mut self, number: Number, change: impl FnOnce(&mut Batch)) {
+        if matches!(number, Number::Given(number) if Some(number) <= self.gone) {
+            return;
+        }
         let batch = self.each.entry(number).or_default();
         let was_whole = batch.bar().is_some();
         change(batch);
@@ -361,7 +428,9 @@ impl Batches {
             self.total = self.total.saturating_add(to.since(from));
         }
         if self.each.len() > LANE_BARS {
-            self.each.pop_first();
+            if let Some((Number::Given(number), _)) = self.each.pop_first() {
+                self.gone = self.gone.max(Some(number));
+            }
             self.let_go += 1;
         }
     }
