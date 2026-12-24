@@ -40,8 +40,8 @@ screens.
   builder stopped it.
 - **A brief for a screen names what its builder tries by use** before handing back: long names, many of whatever can grow,
   and the keyboard alone. Checkpoint 1's faults were found there, by someone else and later. The contract holds a window
-  of 390 by 500 with the largest text (`keep_low`): in each state of the preview what Tab stops at shows whole, and
-  nothing lies over anything else. So a new state goes into the preview, and into that list.
+  of 390 by 500 with the largest text (`keep_low`): in the preview's states what Tab stops at shows whole, or as
+  much as there is room for, and nothing lies over what can be pressed. What it can't see is written in the rule. So a new state goes into the preview, and into that list.
 - **A control that the web client has and we lack is a question for the lead,** not a reason for another control. Radio
   buttons and steppers stood where the web has a select, in the choice of agent, the filters and the rules, until Jaime
   asked why (2026-12-24). The choice of agent cost faults in low windows.
