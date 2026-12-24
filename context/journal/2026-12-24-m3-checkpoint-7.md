@@ -1,10 +1,11 @@
 # 2026-12-24: checkpoint 7 by use
 
-**A tester who built none of it used it beside the web client,** with real answers of the workstation's own model, on this
-experiment's Mikoshi: 87a7365 from 04:32 to 05:07, and e692086, with the mends, from 07:04 to 07:20. No call was ever
-approved that they hadn't chosen, in any run: by keyboard and by pointer, with the connection cut before and after the
-decisions arrived, with the web client deciding while choices stood here. Three more looks, at the select, are [below](#the-select-used-three-times). The scripts and captures are in that worktree's
-`.state/verify/`; their contexts and items were deleted by their ids.
+**A tester who built none of it used it beside the web client,** with real answers of the workstation's own model, on
+this experiment's Mikoshi: 87a7365 from 04:32 to 05:07, and e692086, with the mends, from 07:04 to 07:20. No call was
+ever approved that they hadn't chosen, in any run: by keyboard and by pointer, with the connection cut before and after
+the decisions arrived, with the web client deciding while choices stood here. Three more looks, at the select, are
+[below](#the-select-used-three-times). The scripts and captures are in that worktree's `.state/verify/`; their contexts
+and items were deleted by their ids.
 
 | First look, 87a7365 | What failed, which every test and review had passed | Second look, e692086 |
 |---|---|---|
