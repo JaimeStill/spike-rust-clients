@@ -51,6 +51,7 @@ pub mod operation;
 pub mod phrase;
 pub mod rules;
 pub mod search;
+pub mod signals;
 pub mod stages;
 pub mod time;
 pub mod uploads;

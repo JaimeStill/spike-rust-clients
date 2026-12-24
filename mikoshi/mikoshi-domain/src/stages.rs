@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 use crate::entry::Entry;
-use crate::events::{Sent, read_event};
+use crate::events::{Sent, job_of, read_event};
 use crate::items::IngestState;
 use crate::time::Timestamp;
 
@@ -136,15 +136,13 @@ fn step(sent: &Sent<'_>) -> serde_json::Result<Progress> {
         "mikoshi.content.ingest.retried" => Step::Retried,
         _ => Step::Unknown,
     };
-    // Bunrei's events name their job on the envelope. Mikoshi's own name it in their data, and a retry's
-    // envelope names the request that asked for it instead.
-    let job = if sent.kind.starts_with("bunrei.") {
-        sent.correlation.map(str::to_owned)
-    } else if sent.kind.starts_with("mikoshi.content.") {
+    let named = if sent.kind.starts_with("mikoshi.content.") {
         of::<OfJob>(sent)?.job
     } else {
         None
     };
+    let job = job_of(sent.kind, sent.correlation, named.as_deref());
+    let job = job.map(str::to_owned);
     Ok(Progress {
         time: sent.time,
         job,

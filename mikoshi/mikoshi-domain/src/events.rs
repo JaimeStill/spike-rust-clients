@@ -19,6 +19,7 @@ use crate::digest::Sha256;
 use crate::entry::{Entry, Unreadable};
 use crate::error::Error;
 use crate::id::{ContextId, ItemId, RuleId, SessionId};
+use crate::signals::Signal;
 use crate::stages::{Progress, STAGE_TYPES};
 use crate::time::Timestamp;
 use crate::word::UnknownWord;
@@ -168,6 +169,20 @@ pub(crate) fn read_event<T>(
     (id, read)
 }
 
+/// The job an event is of. Bunrei's name theirs on the envelope, as `correlation`. Mikoshi's events of a content name it in
+/// their data, as `named`: the envelope of a retry names the request that asked for it.
+pub(crate) fn job_of<'a>(
+    kind: &str,
+    correlation: Option<&'a str>,
+    named: Option<&'a str>,
+) -> Option<&'a str> {
+    if kind.starts_with("bunrei.job.") {
+        correlation
+    } else {
+        named.filter(|_| kind.starts_with("mikoshi.content."))
+    }
+}
+
 impl Event {
     /// Reads one as the service sends it.
     fn read(json: &str) -> (Option<String>, Entry<Self, String>) {
@@ -298,6 +313,13 @@ impl Events {
         let mut query = types(&STAGE_TYPES);
         query.push(("item", item.to_string()));
         self.read(query, Progress::read, reconnect)
+    }
+
+    /// Reads every event from now on, for the signal-flow view. It is a read of its own beside the [feed](Self::feed):
+    /// that one lasts as long as the client and leaves the jobs' own events out, which are most of all there are.
+    pub fn signals(&self, reconnect: Reconnect) -> Result<Feed<Signal>, Error> {
+        let query = vec![("start", "end".to_owned())];
+        self.read(query, Signal::read_named, reconnect)
     }
 
     fn read<T>(

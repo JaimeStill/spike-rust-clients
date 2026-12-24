@@ -15,6 +15,7 @@ mod operation;
 mod phrase;
 mod rules;
 mod search;
+mod signals;
 mod stages;
 #[cfg(test)]
 mod support;
