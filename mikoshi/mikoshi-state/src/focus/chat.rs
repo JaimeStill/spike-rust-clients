@@ -7,7 +7,7 @@ use mikoshi_domain::id::{ItemId, SessionId, SubagentId};
 use super::{Act, Control, InView, Offer};
 use crate::chat::{Chat, Standing};
 use crate::command::{Change, Choice, Command, Refusal, Task};
-use crate::drafts::{Unsent, UnsentId};
+use crate::drafts::UnsentId;
 use crate::kit::controls::Kind;
 use crate::kit::list::Rest;
 use crate::location::Location;
@@ -73,20 +73,31 @@ impl State {
     }
 
     fn unsent_controls(&self) -> impl Iterator<Item = InView> {
-        let acts = [Act::Again, Act::Edit, Act::Discard];
-        let unsent = self.unsent().map(Unsent::id);
-        unsent.flat_map(move |id| acts.map(|act| InView::Unsent(id, act)))
+        self.unsent().flat_map(|unsent| {
+            let acts = if unsent.is_homeless() {
+                [Act::Copy, Act::Anew, Act::Discard]
+            } else {
+                [Act::Again, Act::Edit, Act::Discard]
+            };
+            acts.map(|act| InView::Unsent(unsent.id(), act))
+        })
     }
 
     fn unsent_control(&self, id: UnsentId, act: Act) -> Option<Control> {
         let unsent = self.unsent().find(|it| it.id() == id)?;
+        // Whoever presses it is to know what it risks, whatever they read of the rest.
+        let risk = if unsent.trouble().may_be_done() {
+            ", though it may have arrived"
+        } else {
+            ""
+        };
         Some(match act {
-            // Whoever presses it is to know what it risks, whatever they read of the rest.
-            Act::Again if unsent.trouble().may_be_done() => self.button(
-                "Send again, though it may have arrived",
-                Command::SendAgain(id),
-            ),
-            Act::Again => self.button("Send again", Command::SendAgain(id)),
+            Act::Again => self.button(format!("Send again{risk}"), Command::SendAgain(id)),
+            Act::Anew => {
+                let label = format!("Send in a new session{risk}");
+                self.button(label, Command::SendAnew(id))
+            }
+            Act::Copy => self.button("Copy", Command::CopyUnsent(id)),
             Act::Edit => self.button("Edit", Command::EditUnsent(id)),
             Act::Discard => self.button("Discard", Command::Discard(id)),
         })

@@ -502,6 +502,8 @@ pub enum Trouble {
     },
     /// The work ended before its answer, so it may have been done.
     Died,
+    /// The session that it was written in is gone, before it was sent.
+    NoSession,
     /// A message that nobody knew of did arrive. What came back to its draft was changed since, so that is still there.
     Arrived,
 }
@@ -550,6 +552,7 @@ impl Trouble {
             | Self::ChoiceLost { .. }
             | Self::NotRenamed { .. }
             | Self::NotMoved
+            | Self::NoSession
             | Self::Arrived => false,
         }
     }
@@ -634,6 +637,7 @@ impl Trouble {
                 f,
                 "No answer came, but there is a context called {name} there now. It may be the one just made."
             ),
+            Self::NoSession => f.write_str("The session is gone, so this wasn't sent."),
             Self::Arrived => {
                 f.write_str("Your message did arrive. What is written here now wasn't sent.")
             }

@@ -140,6 +140,8 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (say(here(quiet()), "hello"), true),
         (Command::SendAgain(unsent), true),
         (Command::EditUnsent(unsent), true),
+        (Command::SendAnew(unsent), true),
+        (Command::CopyUnsent(unsent), false),
         (Command::Discard(unsent), false),
         (Command::Stop(quiet()), true),
         (Command::Choose(quiet(), calls()[0], Choice::Approve), true),
@@ -210,6 +212,8 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             | Command::SendAgain(_)
             | Command::EditUnsent(_)
             | Command::Discard(_)
+            | Command::SendAnew(_)
+            | Command::CopyUnsent(_)
             | Command::Stop(_)
             | Command::Choose(..)
             | Command::Decide(..)

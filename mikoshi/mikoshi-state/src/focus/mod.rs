@@ -282,6 +282,10 @@ pub enum Act {
     Again,
     /// Put it into the draft.
     Edit,
+    /// Send it as a new session, where its own is gone.
+    Anew,
+    /// Put its text on the clipboard.
+    Copy,
     /// Give it up.
     Discard,
 }

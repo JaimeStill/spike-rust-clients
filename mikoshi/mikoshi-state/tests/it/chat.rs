@@ -8,21 +8,22 @@ use crate::support::chat::{
     plain, posts, quiet, refuse, said, say, text, the_events, took, waiting, waits,
 };
 use crate::support::states::{at, run};
-use crate::support::{PSYOPS, TOUR, World, context, gave_up, refusal, silence};
+use crate::support::{PSYOPS, TOUR, World, context, gave_up, gone, refusal, silence};
 use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::chat::{Decided, Decision};
 use mikoshi_domain::contexts::Name;
 use mikoshi_domain::events::Happening;
 use mikoshi_domain::id::SessionId;
 use mikoshi_domain::time::Zone;
-use mikoshi_fixture::chat::{answered, asked, numbered, queued, turn};
+use mikoshi_fixture::answers::SHARE as SHARE_ID;
+use mikoshi_fixture::chat::{self as fixture, answered, asked, numbered, queued, turn};
 use mikoshi_state::chat::Standing;
 use mikoshi_state::command::{Address, Change, Choice, Command, Field, NoticeKey, Refusal, Task};
 use mikoshi_state::focus::{Act, Focus, InView};
 use mikoshi_state::kit::controls::{Key, Modifiers, Press, route};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard, Request, Source, Trouble, Wait};
-use mikoshi_state::state::{Start, State};
+use mikoshi_state::state::{Event, Start, State};
 use mikoshi_state::view::View;
 
 fn write(text: &str) -> Command {
@@ -292,6 +293,142 @@ fn what_lies_apart_is_kept_as_a_draft_is() {
     assert!(matches!(state.view(), View::Sessions(_)));
     assert_eq!(unsent(&state).len(), 1);
     assert_eq!(act(&state, 0, Act::Again), Err(Refusal::CutOff));
+    assert!(act(&state, 0, Act::Edit).is_ok());
+}
+
+/// What the service answers once it has deleted its idle sessions.
+fn deleted(world: &World, state: &mut State) {
+    state.settle_with(|request| {
+        let is_session = matches!(request, Request::Session(..) | Request::Subagent(..));
+        is_session.then(|| request.failed(gone()))
+    });
+    world.settle(state);
+}
+
+/// Quiet's main side and its sub-agent's, both written in, and gone when the person comes back.
+fn written_in_and_deleted(world: &World) -> State {
+    let side = format!("{}?agent={}", chat_path(quiet()), agent());
+    let mut state = world.open(&side);
+    run(&mut state, [write("to the side")]);
+    let main = Command::Open(Location::read(&chat_path(quiet())));
+    world.run(&mut state, main.clone());
+    run(&mut state, [write("mine"), Command::Open(Location::HOME)]);
+    world.settle(&mut state);
+    let _ = state.told();
+    run(&mut state, [main]);
+    deleted(world, &mut state);
+    state
+}
+
+#[test]
+fn what_was_written_in_a_session_that_is_gone_shows_where_it_was_until_the_person_says() {
+    let world = World::new();
+    let mut state = written_in_and_deleted(&world);
+    let why = "The session is gone, so this wasn't sent.";
+    let both = [("to the side", why), ("mine", why)];
+    let both = both.map(|(text, why)| (text.to_owned(), why.to_owned()));
+    assert_eq!(unsent(&state), both);
+    let kept = "A chat session is gone. What you wrote there is kept where it was.";
+    assert_eq!(state.told(), [kept]);
+    assert_eq!(state.draft(), "");
+    assert_eq!(state.control(&Focus::View(InView::Message)), None);
+    // It can't go to who isn't there.
+    let id = state.unsent().next().unwrap().id();
+    for command in [Command::SendAgain(id), Command::EditUnsent(id)] {
+        assert_eq!(state.run(command), Err(Refusal::NotThere));
+    }
+    let copy = act(&state, 1, Act::Copy).unwrap();
+    run(&mut state, [copy]);
+    assert_eq!(state.events(), [Event::CopyWanted("mine".to_owned())]);
+    // Read again, it is told no more, and is there still.
+    run(&mut state, [Command::Reload]);
+    deleted(&world, &mut state);
+    assert_eq!((unsent(&state), state.told()), (both.to_vec(), vec![]));
+    let discard = act(&state, 1, Act::Discard).unwrap();
+    run(&mut state, [discard, Command::Open(Location::HOME)]);
+    let key = NoticeKey::Unsent(quiet(), None);
+    let notice = state.notices().get(&key).unwrap().clone();
+    assert_eq!(notice.text, kept);
+    run(&mut state, [Command::Open(notice.to)]);
+    assert_eq!(state.notices().get(&key), None);
+    assert_eq!(unsent(&state), both[..1]);
+    run(
+        &mut state,
+        [Command::Open(Location::HOME), Command::Dismiss(key.clone())],
+    );
+    run(&mut state, [Command::Back, Command::Forward]);
+    assert_eq!(state.notices().get(&key), None, "the person has seen it");
+}
+
+#[test]
+fn what_was_written_in_a_session_that_is_gone_is_sent_as_a_new_one() {
+    let world = World::new();
+    let mut state = written_in_and_deleted(&world);
+    let anew = act(&state, 0, Act::Anew).unwrap();
+    run(&mut state, [anew]);
+    // It goes as any first message does.
+    let address = Address::New(context(PSYOPS));
+    assert!(matches!(state.view(), View::Sessions(_)));
+    assert_eq!(state.sent_to(address), Some(&message("to the side")));
+    let key = NoticeKey::Unsent(quiet(), None);
+    assert!(state.notices().get(&key).is_some(), "the other one is left");
+    let post = posts(&state).remove(0);
+    let mut refused = state.clone();
+    let lost = Heard::Refused(Trouble::NotMade(silence()));
+    hear(&mut refused, &post, [lost]);
+    assert_eq!(refused.draft(), "to the side");
+    let made = fixture::session(&numbered(900)).replace(SHARE_ID, &context(PSYOPS).to_string());
+    hear(&mut state, &post, [Heard::Made(parse(&made))]);
+    let chat = state.shown_chat().unwrap();
+    assert_eq!(chat.id().to_string(), numbered(900));
+}
+
+/// Of two that the person took into one draft, one was refused and the other is seen to have arrived. That one is told of.
+#[test]
+fn a_draft_of_several_says_that_one_of_them_arrived_rather_than_that_another_was_refused() {
+    let world = World::new();
+    let mut state = world.open(&chat_path(quiet()));
+    run(
+        &mut state,
+        [write("m"), say(here(quiet()), "m"), write("x")],
+    );
+    let post = posts(&state).remove(0);
+    let turn = turn(3, &[asked("m")]);
+    world.keeps(quiet(), |held| held.turns.push(turn));
+    hear(&mut state, &post, [failed()]);
+    run(&mut state, [say(here(quiet()), "x")]);
+    refuse(&mut state, "no");
+    let edit = act(&state, 0, Act::Edit).unwrap();
+    run(&mut state, [edit, write("my m\n\nx")]);
+    assert!(state.returned().unwrap().may_be_done());
+    world.settle(&mut state);
+    assert_eq!(state.draft(), "my m\n\nx");
+    assert_eq!(state.returned(), Some(&Trouble::Arrived));
+}
+
+/// Its doubt is told with it, though no read can end it any more, and what comes while another view shows is told there.
+#[test]
+fn a_message_in_doubt_in_a_session_that_is_gone_says_so_wherever_the_person_is() {
+    let world = World::new();
+    let mut state = in_doubt(&world);
+    run(&mut state, [Command::Open(Location::HOME)]);
+    deleted(&world, &mut state);
+    let key = NoticeKey::Unsent(quiet(), None);
+    let notice = state.notices().get(&key).unwrap().clone();
+    assert!(notice.text.contains("is gone"), "{notice:?}");
+    run(&mut state, [Command::Open(notice.to)]);
+    let [(text, why)] = &unsent(&state)[..] else {
+        panic!("{:?}", unsent(&state));
+    };
+    assert_eq!(text, "m");
+    assert!(why.starts_with("No answer came"), "{why}");
+    let id = state.unsent().next().unwrap().id();
+    let button = state.control(&Focus::View(InView::Unsent(id, Act::Anew)));
+    let label = "Send in a new session, though it may have arrived";
+    assert_eq!(button.unwrap().label, label);
+    // It is there after all, and so is whom it was for.
+    world.settle(&mut state);
+    assert!(state.unsent().all(|it| !it.is_homeless()));
     assert!(act(&state, 0, Act::Edit).is_ok());
 }
 

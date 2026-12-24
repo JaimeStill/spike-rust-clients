@@ -109,6 +109,10 @@ impl State {
             }
             self.notices.clear(&NoticeKey::Broke(session));
             self.notices.clear(&NoticeKey::Unsent(session, agent));
+            if self.drafts.has_homeless(session) {
+                // It shows whichever side the place names.
+                self.notices.clear(&NoticeKey::Unsent(session, None));
+            }
         }
         self.drop_chats();
     }
@@ -211,6 +215,9 @@ impl State {
             (Err(error), thread) => *thread = Load::Failed(error),
         }
         chat.keep_choices();
+        if chat.thread.error().is_some_and(Error::is_gone) {
+            self.strand(session);
+        }
         self.settle_doubts(session);
         let is_in_doubt = self.drafts.is_in_doubt(session);
         let looks_again = self.chat_mut(session).is_some_and(|chat| {

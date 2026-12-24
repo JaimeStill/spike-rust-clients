@@ -10,9 +10,14 @@ use super::State;
 use crate::command::{Address, NoticeKey, Refusal};
 use crate::drafts::{Draft, Event, Unsent, UnsentId};
 use crate::focus::{Focus, InView};
+use crate::kit::notices::Notice;
+use crate::location::Location;
 use crate::removal::Unsent as Fate;
 use crate::request::Trouble;
 use crate::view::{SessionView, View};
+
+/// What a person is told of what they wrote in a session that is gone, wherever they are.
+const STRANDED: &str = "A chat session is gone. What you wrote there is kept where it was.";
 
 /// What shows.
 impl State {
@@ -28,7 +33,7 @@ impl State {
     }
 
     /// The messages from where the client is that weren't sent and lie beside the draft, in the order they were sent.
-    pub fn unsent(&self) -> impl Iterator<Item = &Unsent> {
+    pub fn unsent(&self) -> impl Iterator<Item = &Unsent> + Clone {
         let here = self.here().into_iter();
         here.flat_map(|here| self.drafts.apart(here))
     }
@@ -103,8 +108,16 @@ impl State {
     }
 
     pub(super) fn check_send_again(&self, id: UnsentId) -> Result<(), Refusal> {
+        self.check_at_home(id)?;
         let (address, message) = self.again(id)?;
         self.check_say(address, &message)
+    }
+
+    /// Refuses one whose session is gone.
+    fn check_at_home(&self, id: UnsentId) -> Result<(), Refusal> {
+        let mut unsent = self.unsent().filter(|it| it.id() == id);
+        let is_at_home = unsent.any(|it| !it.is_homeless());
+        is_at_home.then_some(()).ok_or(Refusal::NotThere)
     }
 
     /// Sends a message that wasn't sent once more, alone. What is written beside it stays as it is.
@@ -120,9 +133,44 @@ impl State {
         self.again(id).map(|_| ())
     }
 
+    /// Hands the text of one to the shell, for the clipboard.
+    pub(super) fn copy_unsent(&mut self, id: UnsentId) {
+        let text = self.unsent().find(|it| it.id() == id);
+        if let Some(text) = text.map(|it| it.text().to_owned()) {
+            self.outbox.push(super::Event::CopyWanted(text));
+        }
+    }
+
+    /// One of a session that is gone, as it goes to the main agent of a new one in the same context.
+    fn anew(&self, id: UnsentId) -> Result<(Address, NewMessage), Refusal> {
+        let mut homeless = self.unsent().filter(|it| it.is_homeless());
+        let unsent = homeless.find(|it| it.id() == id);
+        let (address, message) = unsent.and_then(Unsent::again).ok_or(Refusal::NotThere)?;
+        if unsent.is_some_and(Unsent::is_unseen) {
+            return Err(Refusal::CameBack);
+        }
+        Ok((Address::New(address.context()), message.to(None)))
+    }
+
+    pub(super) fn check_send_anew(&self, id: UnsentId) -> Result<(), Refusal> {
+        let (address, message) = self.anew(id)?;
+        self.check_say(address, &message)
+    }
+
+    /// Starts a session with it from the list of them, as a first message does: that shows it on its way, goes on into
+    /// the session, and has it back if none is made.
+    pub(super) fn send_anew(&mut self, id: UnsentId) -> Result<(), Refusal> {
+        let (address, message) = self.anew(id)?;
+        let event = self.drafts.take_apart(id);
+        self.take_draft_events(event);
+        self.open(Location::Sessions(address.context()));
+        self.send_message(address, message);
+        Ok(())
+    }
+
     /// Its text can go into the draft where that shows, which that of a session does once it is read.
     pub(super) fn check_edit_unsent(&self, id: UnsentId) -> Result<(), Refusal> {
-        self.check_unsent(id)?;
+        self.check_at_home(id)?;
         let is_read = match self.here() {
             Some((Address::Session(_, session), _)) => {
                 let chat = self.chat(session);
@@ -144,11 +192,33 @@ impl State {
         self.take_draft_events(event);
     }
 
-    /// Leaves a notice of a message in doubt where the client is, since the person goes elsewhere.
+    /// Leaves a notice of a message in doubt where the client is, or of what is kept there of a session that is gone, since
+    /// the person goes elsewhere.
     pub(super) fn leave_doubt(&mut self) {
-        if let Some(here) = self.here() {
-            self.note_doubt(here);
+        let Some(here) = self.here() else {
+            return;
+        };
+        self.note_doubt(here);
+        if let Address::Session(_, session) = here.0 {
+            self.note_homeless(session);
         }
+    }
+
+    fn note_homeless(&mut self, session: SessionId) {
+        if !self.drafts.tells_of_homeless(session) {
+            return;
+        }
+        let Some(context) = self.chat(session).map(|chat| chat.context) else {
+            return;
+        };
+        let to = Location::Session {
+            context,
+            session,
+            agent: None,
+        };
+        let text = STRANDED.to_owned();
+        self.notices
+            .set(NoticeKey::Unsent(session, None), Notice { text, to });
     }
 
     fn note_doubt(&mut self, to: Draft) {
@@ -173,29 +243,46 @@ impl State {
         }
     }
 
-    /// Does what the drafts' events say: the notice that a message came back goes, and one that arrived is told.
+    /// Keeps what was written in a session that is gone, where it was.
+    pub(super) fn strand(&mut self, session: SessionId) {
+        let events = self.drafts.strand(session, &mut self.turns);
+        self.take_draft_events(events);
+    }
+
+    /// Does what the drafts' events say: the notice that a message came back goes, and one that arrived is told, as is what
+    /// is kept of a session that is gone.
     pub(super) fn take_draft_events(&mut self, events: impl IntoIterator<Item = Event>) {
         for event in events {
-            let (Event::Forgotten((address, agent))
-            | Event::Arrived {
-                to: (address, agent),
-                ..
-            }) = event;
-            let Address::Session(_, session) = address else {
-                continue;
-            };
-            self.notices.clear(&NoticeKey::Unsent(session, agent));
-            if self.here() != Some((address, agent)) {
-                // Another there may be in doubt still.
-                self.note_doubt((address, agent));
-            }
-            // The last that was told is that no answer came, and that is over.
             match event {
-                Event::Forgotten(_) => {}
-                Event::Arrived { is_changed, .. } if is_changed => {
-                    self.tell_of(session, &Trouble::Arrived.to_string());
+                Event::Forgotten(to) => self.renew_notice(to),
+                Event::Arrived { to, is_changed } => {
+                    self.renew_notice(to);
+                    if let Address::Session(_, session) = to.0 {
+                        // The last that was told is that no answer came, and that is over.
+                        let told = if is_changed {
+                            Trouble::Arrived.to_string()
+                        } else {
+                            "Your message did arrive.".to_owned()
+                        };
+                        self.tell_of(session, &told);
+                    }
                 }
-                Event::Arrived { .. } => self.tell_of(session, "Your message did arrive."),
+                Event::Stranded(session) => {
+                    self.tell(STRANDED.to_owned());
+                    if !self.shows(session) {
+                        self.note_homeless(session);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Takes the notice of a doubt away, unless another message there is in doubt still and the person isn't there.
+    fn renew_notice(&mut self, to: Draft) {
+        if let (Address::Session(_, session), agent) = to {
+            self.notices.clear(&NoticeKey::Unsent(session, agent));
+            if self.here() != Some(to) {
+                self.note_doubt(to);
             }
         }
     }

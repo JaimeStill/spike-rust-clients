@@ -91,6 +91,10 @@ pub enum Command {
     SendAgain(UnsentId),
     /// Put it into the draft, before what is written there.
     EditUnsent(UnsentId),
+    /// Send one whose session is gone as a new session in the same context.
+    SendAnew(UnsentId),
+    /// Put its text on the clipboard.
+    CopyUnsent(UnsentId),
     /// Give it up.
     Discard(UnsentId),
     /// Stop the answer that streams into a session. What the service has kept of it stays.
@@ -153,6 +157,7 @@ impl Command {
             | Self::Say(..)
             | Self::SendAgain(_)
             | Self::EditUnsent(_)
+            | Self::SendAnew(_)
             | Self::Stop(_)
             | Self::Choose(..)
             | Self::Decide(..)
@@ -198,6 +203,7 @@ impl Command {
             | Self::Begin(Task::FilterSearch | Task::EditRules | Task::Upload | Task::Citations)
             | Self::Close
             | Self::Discard(_)
+            | Self::CopyUnsent(_)
             | Self::Leave(_)
             | Self::Write(Field::Search | Field::Page | Field::Condition(_), _)
             | Self::EditFilter(_)
@@ -230,6 +236,8 @@ impl Command {
             | Self::SendAgain(_)
             | Self::EditUnsent(_)
             | Self::Discard(_)
+            | Self::SendAnew(_)
+            | Self::CopyUnsent(_)
             | Self::Choose(..)
             | Self::Decide(..)
             | Self::Pick(_)

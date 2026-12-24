@@ -11,6 +11,12 @@
 //! mixed with it. The draft that takes it back while it is empty is what this client adds, since there it can be mended
 //! and sent as anything else is.
 //!
+//! # What was written in a session that is gone
+//!
+//! The service deletes a session that nobody saved and that lies idle. Once that is known, what is written there is an
+//! unsent message too, [for no session](Unsent::is_homeless): there is no agent left to write to, so none of it is a
+//! draft any more. It stays where the session was, until the person sends it as a new session or discards it.
+//!
 //! # A message that nobody knows of
 //!
 //! The service gives a message no id that this client could ask about, and takes the same words twice. So one whose
@@ -57,7 +63,7 @@
 //! - **Queries:** [`Model::text`], [`Model::returned`], [`Model::apart`], and what a session has of them.
 //! - **Commands:** `write`; `take`, which a message goes with, and `note_sent`, which says how it can be recognised;
 //!   `come_back`, for one that didn't arrive; `take_apart` and `edit` for one that lies apart; `dismiss`, for
-//!   what is told of a doubt elsewhere; and `go_along`, for what was written before a session was made.
+//!   what is told of a doubt elsewhere; `strand`, once a session is gone; and `go_along`, for what was written before a session was made.
 //! - **Requests:** the time in which a person can have seen what came back, by [`Model::waits`] and [`Model::seen`].
 //! - **Events:** each operation that ends a doubt returns what the state that holds it has to do.
 
@@ -91,13 +97,15 @@ pub(crate) enum Event {
         /// Whether what is written there now is the person's own, made of its words, which weren't sent.
         is_changed: bool,
     },
+    /// The session is gone, and what was written there is kept.
+    Stranded(SessionId),
 }
 
 /// Names a message that wasn't sent, for as long as the client runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct UnsentId(u64);
 
-/// A message that a person sent and that came back.
+/// A message that a person sent and that came back, or that they wrote in a session that is gone.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Unsent {
     id: UnsentId,
@@ -113,8 +121,10 @@ pub struct Unsent {
     cleared: Option<String>,
     /// While nobody can have seen it yet: the turn of the wait for [`SEEN`].
     unseen: Option<u64>,
-    /// Whether the person has dismissed the notice of its doubt.
+    /// Whether the person has dismissed the notice of it.
     is_dismissed: bool,
+    /// Whether its session is gone.
+    is_homeless: bool,
 }
 
 impl Unsent {
@@ -131,6 +141,20 @@ impl Unsent {
     /// Why it wasn't sent, or that it may have been.
     pub fn trouble(&self) -> &Trouble {
         &self.trouble
+    }
+
+    /// The sub-agent that it was for.
+    pub fn agent(&self) -> Option<SubagentId> {
+        self.to.1
+    }
+
+    /// Whether its session is gone, so that it can only be sent as a new one.
+    pub fn is_homeless(&self) -> bool {
+        self.is_homeless
+    }
+
+    pub(crate) fn is_unseen(&self) -> bool {
+        self.unseen.is_some()
     }
 
     /// The message as it goes again: it waits its turn, since what it was to interrupt is over.
@@ -180,26 +204,50 @@ impl Model {
         found.map_or("", |(_, text)| text.as_str())
     }
 
-    /// Why a message that is in the draft again came back: of several that the person took into it, the last in doubt, or
-    /// the last. It is told for as long as the draft holds something that could be sent again.
+    /// Why a message that is in the draft again came back: of several that the person took into it, the last that its agent
+    /// has or may have, so that nobody sends it twice unwarned, or the last. It is told for as long as the draft holds something that could be sent again.
     pub(crate) fn returned(&self, to: Draft) -> Option<&Trouble> {
-        let mut here = self.unsent.iter().filter(|it| it.is_in_draft(to));
-        let mut doubts = here.clone().filter(|it| it.is_in_doubt());
-        let found = doubts.next_back().or(here.next_back())?;
+        let found = self.last_returned(to)?;
         (!self.text(to).is_empty()).then_some(&found.trouble)
     }
 
+    fn last_returned(&self, to: Draft) -> Option<&Unsent> {
+        let mut here = self.unsent.iter().filter(|it| it.is_in_draft(to));
+        let is_risky = |it: &&Unsent| it.is_in_doubt() || it.trouble == Trouble::Arrived;
+        let mut risky = here.clone().filter(is_risky);
+        risky.next_back().or(here.next_back())
+    }
+
     /// The messages from there that weren't sent and lie apart, in the order they came back, which is that in which they
-    /// were sent.
-    pub(crate) fn apart(&self, to: Draft) -> impl Iterator<Item = &Unsent> {
+    /// were sent. Of a session that is gone those of every agent are there, since none of its sides shows any more.
+    pub(crate) fn apart(&self, to: Draft) -> impl Iterator<Item = &Unsent> + Clone {
+        let is_there = move |it: &&Unsent| match to.0 {
+            Address::Session(_, session) if it.is_homeless => is_in(it.to, session),
+            _ => it.to == to,
+        };
+        self.unsent.iter().filter(|it| it.is_apart).filter(is_there)
+    }
+
+    /// Whether anything is kept of a session that is gone, and whether a person is to be told of it who isn't there.
+    pub(crate) fn has_homeless(&self, session: SessionId) -> bool {
+        self.homeless(session).next().is_some()
+    }
+
+    /// See [`has_homeless`](Self::has_homeless).
+    pub(crate) fn tells_of_homeless(&self, session: SessionId) -> bool {
+        self.homeless(session).any(|it| !it.is_dismissed)
+    }
+
+    fn homeless(&self, session: SessionId) -> impl Iterator<Item = &Unsent> {
         let unsent = self.unsent.iter();
-        unsent.filter(move |it| it.is_apart && it.to == to)
+        unsent.filter(move |it| it.is_homeless && is_in(it.to, session))
     }
 
     /// The doubt that a person is to be told of who isn't there: the last whose notice they haven't dismissed.
     pub(crate) fn doubt(&self, to: Draft) -> Option<&Trouble> {
         let is_written = !self.text(to).is_empty();
         let unsent = self.unsent.iter().filter(|it| it.to == to);
+        let unsent = unsent.filter(|it| !it.is_homeless);
         let mut doubts = unsent.filter(|it| it.is_in_doubt() && !it.is_dismissed);
         let last = doubts.rfind(|it| it.is_apart || is_written);
         last.map(|it| &it.trouble)
@@ -213,14 +261,15 @@ impl Model {
         all.map(|(to, _)| to.context())
     }
 
-    /// Whether a message of this session came back and is there still, and whether one of those is in doubt.
+    /// Whether a message of this session came back and is there still, and whether one of those is in doubt that a look at
+    /// the session can end, which it can't once that is gone.
     pub(crate) fn has_returned(&self, session: SessionId) -> bool {
         self.unsent.iter().any(|it| is_in(it.to, session))
     }
 
     /// See [`has_returned`](Self::has_returned).
     pub(crate) fn is_in_doubt(&self, session: SessionId) -> bool {
-        self.doubts(session).next().is_some()
+        self.doubts(session).any(|it| !it.is_homeless)
     }
 
     fn doubts(&self, session: SessionId) -> impl Iterator<Item = &Unsent> {
@@ -321,10 +370,12 @@ impl Model {
         event
     }
 
-    /// The person has dismissed the notice of the doubts there, which isn't to come back for the same ones.
+    /// The person has dismissed the notice of the doubts there, or of what is kept of a session that is gone. It isn't to
+    /// come back for the same ones.
     pub(crate) fn dismiss(&mut self, session: SessionId, agent: Option<SubagentId>) {
         let there = self.unsent.iter_mut();
-        for unsent in there.filter(|it| is_in(it.to, session) && it.to.1 == agent) {
+        let mine = there.filter(|it| is_in(it.to, session));
+        for unsent in mine.filter(|it| it.is_homeless || it.to.1 == agent) {
             unsent.is_dismissed = true;
         }
     }
@@ -368,6 +419,7 @@ impl Model {
             cleared: None,
             unseen: Some(turn),
             is_dismissed: false,
+            is_homeless: false,
         });
     }
 }
@@ -391,9 +443,54 @@ impl Model {
         }
     }
 
+    /// The session is gone. What was written there is kept as messages that weren't sent, each with why it came back or
+    /// may have arrived, where it did.
+    #[must_use = "the state has to do what it says"]
+    pub(crate) fn strand(&mut self, session: SessionId, turns: &mut Turns) -> Vec<Event> {
+        let mut events = Vec::new();
+        let written = self
+            .drafts
+            .extract_if(.., |(to, _)| is_in(*to, session))
+            .collect::<Vec<_>>();
+        let apart = self.unsent.iter_mut().filter(|it| is_in(it.to, session));
+        for unsent in apart.filter(|it| it.is_apart && !it.is_homeless) {
+            unsent.is_homeless = true;
+            events.push(Event::Forgotten(unsent.to));
+        }
+        for (to, text) in written {
+            let came_back = self.last_returned(to).map(|it| it.trouble.clone());
+            // Blanks alone are nothing to send.
+            if let Ok(message) = NewMessage::new(text) {
+                self.unsent.push(Unsent {
+                    id: UnsentId(turns.take()),
+                    to,
+                    message: message.to(to.1),
+                    trouble: came_back.unwrap_or(Trouble::NoSession),
+                    known: None,
+                    is_apart: true,
+                    cleared: None,
+                    unseen: None,
+                    is_dismissed: false,
+                    is_homeless: true,
+                });
+            }
+            events.push(Event::Forgotten(to));
+        }
+        self.unsent
+            .retain(|it| it.is_apart || !is_in(it.to, session));
+        if !events.is_empty() && self.tells_of_homeless(session) {
+            events.push(Event::Stranded(session));
+        }
+        events
+    }
+
     /// Takes the messages in doubt that a session's `thread` shows to have arrived away again.
     #[must_use = "the state has to do what it says"]
     pub(crate) fn settle(&mut self, session: SessionId, thread: &Thread) -> Vec<Event> {
+        // It is there after all, as when what stood before the service had said that it wasn't.
+        for unsent in self.unsent.iter_mut().filter(|it| is_in(it.to, session)) {
+            unsent.is_homeless = false;
+        }
         let has_arrived = |it: &&Unsent| {
             let now = thread.told(&it.message).sure;
             it.known.is_some_and(|known| now > known)

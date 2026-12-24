@@ -2,7 +2,7 @@
 //! comes when.
 //!
 //! A made-up service holds two sessions, one with a sub-agent, and makes a third. Every order of what a person does and
-//! what the service answers is walked to a depth of two steps from each of fifteen beginnings, and 600 walks of 50
+//! what the service answers is walked to a depth of two steps from each of seventeen beginnings, and 600 walks of 50
 //! steps go on from those at random. After each step, what is written is looked for in every draft, on its way, and at the
 //! service, and a draft that holds what the service has says so. The same words are written to several agents, and each
 //! time they were counts apart: what never arrived is in the draft it was written in, whatever arrived beside it. The
@@ -12,7 +12,8 @@
 //! send it, unless the person has changed it.
 //!
 //! A message that comes back while something is written there lies beside it, and what is written stays as it is. What
-//! lies apart is sent again, taken into the draft and discarded in the same walks.
+//! lies apart is sent again, taken into the draft and discarded in the same walks. What was written in a session that went
+//! is there, and is sent as a new one.
 //!
 //! What it leaves out:
 //!
@@ -77,6 +78,8 @@ enum Step {
     Again(usize),
     TakeIn(usize),
     Discard(usize),
+    /// They send one whose session is gone as a new session.
+    Anew(usize),
     /// Time goes by, so that they can have seen what came back.
     Passes,
     /// They stop what is under way. What had no answer yet had arrived, or not.
@@ -231,6 +234,8 @@ struct Life {
     /// send that again.
     unseen: Vec<(Side, String, Option<UnsentId>)>,
     has_come_back: Option<(Side, String)>,
+    /// What lies apart that the walk knows of. Another is what was a draft in a session that is gone.
+    known: Vec<UnsentId>,
     /// What each draft held when it was cleared, with how many of its echoes had not arrived, until it holds something.
     cleared: Vec<(Side, String, usize)>,
     next: u32,
@@ -244,16 +249,25 @@ struct Found {
     told: Option<Trouble>,
     /// What lies beside that.
     apart: Vec<(UnsentId, String, Trouble)>,
+    /// Whether that is known to be of a session that is gone.
+    is_homeless: bool,
 }
 
 impl Found {
     fn of(state: &State) -> Self {
-        let apart = state.unsent();
+        let agent = match state.view() {
+            View::Session(view) => view.agent,
+            _ => None,
+        };
+        // Of a session that is gone those of every agent show at each of its sides.
+        let apart = state.unsent().filter(|it| it.agent() == agent);
+        let is_homeless = apart.clone().any(Unsent::is_homeless);
         let apart = apart.map(|it| (it.id(), it.text().to_owned(), it.trouble().clone()));
         Self {
             text: state.draft().to_owned(),
             told: state.returned().cloned(),
             apart: apart.collect(),
+            is_homeless,
         }
     }
 
@@ -411,6 +425,7 @@ impl Life {
             dared: Vec::new(),
             unseen: Vec::new(),
             has_come_back: None,
+            known: Vec::new(),
             cleared: Vec::new(),
             next: 1,
             trail: Vec::new(),
@@ -499,6 +514,26 @@ impl Life {
         let shown = if is_old { &then } else { &home.shown };
         let answer = shown.answer(&wait.request);
         self.state.answer(&wait, answer);
+        let agents = self.homes[of].agents();
+        for side in agents.into_iter().map(|agent| (of, agent)) {
+            let found = self.found(side);
+            let chat = self.state.chat(self.homes[of].id);
+            let is_gone = chat.is_some_and(|it| it.thread().error().is_some());
+            // It may be read once more already.
+            if !found.is_homeless && !is_gone {
+                continue;
+            }
+            assert_eq!(found.text, "", "nobody can see it: {:?}", self.trail);
+            for (id, ..) in found.apart {
+                if !self.known.contains(&id) {
+                    self.known.push(id);
+                    self.moves(side, Whereabouts::Written, Whereabouts::Apart(id));
+                }
+            }
+            self.unseen
+                .retain(|(own, _, id)| *own != side || id.is_some());
+            self.cleared.retain(|(own, ..)| *own != side);
+        }
     }
 
     fn settle(&mut self) {
@@ -615,9 +650,13 @@ impl Life {
                 steps.push(Send { interrupts: true });
             }
         }
-        let apart: Vec<_> = self.state.unsent().map(Unsent::id).collect();
+        let apart = Found::of(&self.state).apart.into_iter();
+        let apart: Vec<_> = apart.map(|(id, ..)| id).collect();
         let ends = [0, apart.len().wrapping_sub(1)];
         for (place, id) in apart.iter().enumerate() {
+            if self.homes.len() == 2 && self.state.check(&Command::SendAnew(*id)).is_ok() {
+                steps.push(Anew(place));
+            }
             if !ends.contains(&place) || !is_open {
                 continue;
             }
@@ -740,6 +779,7 @@ impl Life {
         let apart = now.apart.iter().find(|(id, ..)| !before.has(*id));
         let apart = apart.map(|(id, text, _)| (*id, text.clone()));
         if let Some((id, text)) = apart {
+            self.known.push(id);
             assert_eq!(text, sent, "it is whole: {:?}", self.trail);
             assert_eq!(now.text, before.text, "it isn't touched: {:?}", self.trail);
             self.moves(side, Whereabouts::Sent, Whereabouts::Apart(id));
@@ -849,6 +889,25 @@ impl Life {
                 self.moves(side, Whereabouts::Apart(id), Whereabouts::Written);
                 self.is_filled();
             }
+            Step::Anew(place) => {
+                let side = self.side();
+                let (id, text, trouble) = Found::of(&self.state).apart.swap_remove(place);
+                let words = self.written.iter().filter(|word| text.contains(*word));
+                // What was sent again knowing of a doubt, and refused then, is what it was.
+                if is_told(&trouble) || self.dared.contains(&side) {
+                    self.risked.extend(words.cloned());
+                    self.unsure.push(LIST);
+                    self.dared.push(LIST);
+                }
+                let mut echoes = self.echoes.iter_mut();
+                while let Some(echo) = echoes.find(|it| it.is == Whereabouts::Apart(id)) {
+                    (echo.of, echo.is) = (LIST, Whereabouts::Sent);
+                }
+                assert_eq!(self.state.run(Command::SendAnew(id)), Ok(()));
+                assert_eq!(self.side(), LIST, "it shows on its way");
+                let sent = message_of(&self.starts().unwrap());
+                assert_eq!((sent.text, sent.to), (text, None));
+            }
             Step::Discard(place) => {
                 let side = self.side();
                 let (id, text, trouble) = Found::of(&self.state).apart.swap_remove(place);
@@ -907,6 +966,11 @@ impl Life {
                     let is_written = echo.is == Whereabouts::Written;
                     if (goes_along && is_written) || echo.is == Whereabouts::Sent {
                         echo.of = (2, None);
+                    }
+                }
+                for sides in [&mut self.unsure, &mut self.dared] {
+                    if sides.contains(&LIST) {
+                        sides.push((2, None));
                     }
                 }
                 let unseen = self.unseen.iter_mut();
@@ -1031,7 +1095,9 @@ impl Life {
             let (_, message) = self.on_its_way(of)?;
             message.text.contains(ECHO).then_some((of, message.to))
         });
-        let on_its_way: Vec<Side> = on_its_way.collect();
+        let starts = self.starts().map(|post| message_of(&post));
+        let starts = starts.filter(|message| message.text.contains(ECHO));
+        let on_its_way: Vec<Side> = on_its_way.chain(starts.map(|_| LIST)).collect();
         let undone = |side| {
             let mut cleared = self.cleared.iter();
             cleared.any(|(of, text, _)| *of == side && text.contains(ECHO))
@@ -1263,8 +1329,13 @@ impl Life {
                 pieces
                     .any(|(text, told)| !text.is_empty() && told.is_some_and(Trouble::may_be_done))
             });
-            if let Some((home, _)) = home.zip(doubt) {
-                let key = NoticeKey::Unsent(home.id, side.1);
+            if let Some((home, found)) = home.zip(doubt) {
+                // Of a session that is gone all of it shows at each side, and one notice tells of it.
+                if found.is_homeless && self.here() == Some(side.0) {
+                    continue;
+                }
+                let agent = side.1.filter(|_| !found.is_homeless);
+                let key = NoticeKey::Unsent(home.id, agent);
                 let notice = self.state.notices().get(&key);
                 assert!(notice.is_some(), "{side:?} is in doubt: {:?}", self.trail);
             }
@@ -1482,7 +1553,7 @@ const LOST: Step = Step::Lose {
 };
 
 /// What the walks begin with.
-fn beginnings() -> [Life; 15] {
+fn beginnings() -> [Life; 17] {
     use Step::*;
     let sent = [Write, SEND];
     let lost = [Write, SEND, LOST];
@@ -1506,6 +1577,14 @@ fn beginnings() -> [Life; 15] {
         [
             &[Echo, SEND, Write, LOST, Passes][..],
             &[Clear, Echo, SEND, Write, LOST],
+        ]
+        .concat(),
+        // In a session that goes, where something is written, was refused, and may have arrived.
+        [&sent[..], &[Write, Vanish(0), Refuse(0), Read(0)]].concat(),
+        [
+            &read_side[..],
+            &lost[..],
+            &[Go(0), Echo, Vanish(0), Go(2), Go(0), Read(0)],
         ]
         .concat(),
         // Into a new session.
@@ -1596,7 +1675,7 @@ fn orders<'a>(ways: &[&'a [Step]], forgets: &[&'a [Step]]) -> Vec<Order<'a>> {
     orders
 }
 
-/// Longer ones than can all be walked. 20,000 of them passed on 2026-12-22, in four minutes.
+/// Longer ones than can all be walked. 6,000 of them passed on 2026-12-23, in two minutes.
 #[test]
 fn nothing_written_is_lost_or_sent_twice_in_a_long_walk() {
     let beginnings = beginnings();

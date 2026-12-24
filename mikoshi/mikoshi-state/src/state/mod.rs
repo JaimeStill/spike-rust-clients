@@ -121,6 +121,8 @@ pub enum Event {
     /// The dialog that wanted [files](Pick::Files) has gone, so the shell closes the system's, if one is open still: what is
     /// picked there would come where nobody waits for it.
     PickOver,
+    /// The shell is to put this on the clipboard.
+    CopyWanted(String),
     /// This has come to the open upload dialog, and the UI is to bring it into view, once. The focus stays where it is.
     FilesCame(Came),
     /// The UI is to move the focus here, at once where the control is there and can have it, and otherwise not at
@@ -144,6 +146,7 @@ impl std::fmt::Display for Event {
             Self::Told(text) => f.write_str(text),
             Self::PickWanted(_)
             | Self::PickOver
+            | Self::CopyWanted(_)
             | Self::FilesCame(_)
             | Self::FocusRequested(_)
             | Self::FocusReturned { .. } => Ok(()),
@@ -158,6 +161,7 @@ impl Event {
             Self::Reported(_) | Self::Told(_) => Some(self.to_string()),
             Self::PickWanted(_)
             | Self::PickOver
+            | Self::CopyWanted(_)
             | Self::FilesCame(_)
             | Self::FocusRequested(_)
             | Self::FocusReturned { .. } => None,
@@ -497,7 +501,8 @@ impl State {
             Command::Say(address, message) => self.check_say(*address, message),
             Command::SendAgain(id) => self.check_send_again(*id),
             Command::EditUnsent(id) => self.check_edit_unsent(*id),
-            Command::Discard(id) => self.check_unsent(*id),
+            Command::Discard(id) | Command::CopyUnsent(id) => self.check_unsent(*id),
+            Command::SendAnew(id) => self.check_send_anew(*id),
             Command::Stop(session) => self.check_stop(*session),
             Command::Choose(session, call, _) => self.check_choose(*session, *call),
             Command::Decide(session, decisions) => self.check_decide(*session, decisions),
@@ -593,6 +598,8 @@ impl State {
             Command::SendAgain(id) => self.send_again(id)?,
             Command::EditUnsent(id) => self.edit_unsent(id),
             Command::Discard(id) => self.discard_unsent(id),
+            Command::CopyUnsent(id) => self.copy_unsent(id),
+            Command::SendAnew(id) => self.send_anew(id)?,
             Command::Stop(session) => self.stop(session),
             Command::Choose(session, call, choice) => self.choose(session, call, choice),
             Command::Decide(session, decisions) => self.decide(session, decisions),
