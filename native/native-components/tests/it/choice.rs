@@ -61,6 +61,7 @@ fn a_choice_with_nothing_chosen_shows_the_keyboard_at_its_first_option<D: Driver
     // The keyboard comes by Tab, wherever it was at first, and shows from then on.
     for _ in 0..3 {
         window.tab(false);
+        window.frame();
         window.rest();
         if window.app().focus() == Some(&0) {
             break;
