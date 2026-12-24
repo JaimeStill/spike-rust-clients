@@ -13,10 +13,10 @@ use mikoshi_state::focus::{BINDINGS, Focus, InDialog, InHeader, InView};
 use mikoshi_state::state::State;
 use native_components::glyph::octicons;
 use native_components::{
-    Kind, Label, Prompt, Theme, button_saying, button_size, button_size_within, button_within,
-    check, check_size, choice, choice_height, danger_button, danger_button_size, field,
-    glyph_button, named_height, select, select_height, select_size, select_width, stepper,
-    stepper_height, stepper_inline,
+    Kind, Label, Prompt, Theme, button_saying, button_size_within, button_within, check,
+    check_size, choice, choice_height, danger_button, danger_button_size, field, glyph_button,
+    named_height, select, select_height, select_size, select_width, stepper, stepper_height,
+    stepper_inline,
 };
 use native_toolkit::controls::Kind as Does;
 use native_toolkit::{Job, Point, Rect, Style, Ui};
@@ -81,17 +81,15 @@ fn note(state: &State, call: InteractionId) -> String {
 }
 
 impl<F: Feed> Screen<F> {
-    /// How wide and high a control is, where there is room for one this wide.
+    /// How wide and high a control is, where there is room for one this wide: a name that has none on a line takes more of
+    /// them. Who asks says how much room there is, so that it is drawn as high as it was measured.
     pub(super) fn size(&self, ui: &mut Ui<'_, Id>, id: &Id, width: f32) -> (f32, f32) {
         let theme = &self.theme;
         let Some(control) = ui.control(id) else {
             return (0.0, 0.0);
         };
         match control.kind {
-            Does::Check { .. } => {
-                let width = if width > 0.0 { width } else { f32::INFINITY };
-                check_size(ui, theme, label_of(id, &control.name), width)
-            }
+            Does::Check { .. } => check_size(ui, theme, label_of(id, &control.name), width),
             Does::Choice { .. } if is_row(id) => (width, stepper_height(ui, theme, id, width)),
             Does::Choice { .. } => (width, choice_height(ui, theme, id, width)),
             Does::Select { .. } => {
@@ -121,8 +119,7 @@ impl<F: Feed> Screen<F> {
                 (words.width.ceil(), words.height)
             }
             _ if self.destroys(id) => danger_button_size(ui, theme, id, width),
-            _ if width > 0.0 => button_size_within(ui, theme, id, width),
-            _ => button_size(ui, theme, id),
+            _ => button_size_within(ui, theme, id, width),
         }
     }
 

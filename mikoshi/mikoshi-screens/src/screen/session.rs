@@ -435,7 +435,7 @@ impl<F: Feed> Screen<F> {
         // Room for the ring around what has the keyboard, as the web's has.
         let around = theme.focus_reach;
         let width = width - 2.0 * around;
-        let sizes: Vec<_> = buttons.iter().map(|id| self.size(ui, id, 0.0)).collect();
+        let sizes: Vec<_> = buttons.iter().map(|id| self.size(ui, id, width)).collect();
         // Room for either name, so that the field stays as wide when Stop takes Send's place.
         let either = ["Send", "Stop"].map(|name| native_components::label_size(ui, theme, name).0);
         let wide = sizes

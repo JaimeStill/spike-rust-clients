@@ -125,6 +125,11 @@ pub fn is_away<F: Feed>(window: &Window<Screen<F>>, id: &Id) -> bool {
     places.all(|(_, it, _)| it.width() < 1.0 || it.height() < 1.0)
 }
 
+/// Whether it isn't there at all: neither on the page nor drawn.
+pub fn is_gone<F: Feed>(window: &Window<Screen<F>>, id: &Id) -> bool {
+    window.app().page().find(id).is_none() && window.app().extent(id).is_none()
+}
+
 /// The name that the page declares for a region, or `None` where it declares none.
 pub fn declared<F: Feed>(window: &Window<Screen<F>>, region: Region) -> Option<String> {
     let found = window.app().page().find(&Id::Region(region));

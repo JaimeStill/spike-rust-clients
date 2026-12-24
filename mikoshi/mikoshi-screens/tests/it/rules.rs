@@ -26,7 +26,7 @@ use native_toolkit::contract::{Driver, Mark, Watched};
 use native_toolkit::controls::aria::Action;
 use native_toolkit::controls::{Key, Modifiers};
 use native_toolkit::node_id;
-use native_toolkit::{App as _, Point, Wheel};
+use native_toolkit::{Point, Wheel};
 
 type Shown = Window<Screen<Service>>;
 
@@ -561,7 +561,10 @@ fn the_sheet_stays_and_every_control_comes_into_view() {
                     own.top < body.bottom && own.bottom > body.top,
                     "{size:?}: {id:?}"
                 );
-                // Of a choice higher than the body the chosen option comes into view, wherever it is.
+                // Of a choice higher than the body the chosen option comes into view, wherever it is. Nothing else is.
+                let is_high = support::extent(&window, id).height() >= body.height();
+                let is_choice = matches!(control, InDialog::Effect);
+                assert!(is_choice || !is_high, "{size:?}: {id:?}");
                 in_view(&window, id);
             }
         }
@@ -624,7 +627,7 @@ fn a_rule_for_a_context_that_is_gone_says_so_and_offers_nothing_more() {
     assert!(said.starts_with("share/psyops is gone"), "{said}");
     support::whole(&window, &Id::Region(Region::Trouble));
     for id in [&CONFIRM, &remove(1), &Id::Region(Region::OwnRules)] {
-        assert!(window.app().page().find(id).is_none(), "{id:?}");
+        assert!(support::is_gone(&window, id), "{id:?}");
     }
 }
 

@@ -560,7 +560,7 @@ impl<F: Feed> Screen<F> {
             })
             .collect();
         let button = retry.map(|id| {
-            let size = self.size(ui, &id, 0.0);
+            let size = self.size(ui, &id, right - left);
             (id, size)
         });
         let sizes = laid.iter().enumerate().map(|(at, (name, said))| {

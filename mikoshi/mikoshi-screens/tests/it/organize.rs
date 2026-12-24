@@ -30,7 +30,7 @@ use native_toolkit::contract::{Driver, Mark, Watched};
 use native_toolkit::controls::aria::{Action, Role};
 use native_toolkit::controls::{Key, Modifiers};
 use native_toolkit::node_id;
-use native_toolkit::{App as _, Point, Wheel};
+use native_toolkit::{Point, Wheel};
 use serde::de::DeserializeOwned;
 
 pub fn numbered(number: usize) -> String {
@@ -367,7 +367,7 @@ fn a_context_is_deleted_after_it_is_named_with_what_goes_with_it() {
         focus.is_some_and(|it| window.app().whole(&it).is_some()),
         "the focus is in view"
     );
-    assert!(window.app().page().find(&pane_row(PSYOPS)).is_none());
+    assert!(support::is_gone(&window, &pane_row(PSYOPS)));
     assert!(window.app().whole(&pane_row(SHARE)).is_some());
 }
 

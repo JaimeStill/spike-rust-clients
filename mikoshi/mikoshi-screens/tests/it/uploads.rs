@@ -28,7 +28,7 @@ use native_toolkit::contract::{Driver, Mark, Watched};
 use native_toolkit::controls::aria::Action;
 use native_toolkit::controls::{Key, Modifiers};
 use native_toolkit::node_id;
-use native_toolkit::{App as _, FileList, Files, NoFiles, Point, Refused, Unfit, Wheel};
+use native_toolkit::{FileList, Files, NoFiles, Point, Refused, Unfit, Wheel};
 use std::path::PathBuf;
 
 type Shown = Window<Screen<Bare>>;
@@ -723,9 +723,9 @@ fn a_file_whose_context_is_gone_is_in_none_and_can_only_be_cleared() {
     assert!(!said.contains("into "), "{said}");
     let tally = support::words(&window, Region::Tally);
     assert_eq!(tally.as_deref(), Some("1 under way, 1 failed"));
-    let has = |control| window.app().page().find(&Id::Dialog(control)).is_some();
-    assert!(!has(InDialog::Uploaded(own)), "no link");
-    assert!(!has(InDialog::Pause(own)), "no way to try again");
+    let is_gone = |control| support::is_gone(&window, &Id::Dialog(control));
+    assert!(is_gone(InDialog::Uploaded(own)), "no link");
+    assert!(is_gone(InDialog::Pause(own)), "no way to try again");
     let clear = Id::Dialog(InDialog::Cancel(own));
     assert_eq!(
         support::heard(&window, &clear).unwrap().label.unwrap(),
