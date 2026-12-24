@@ -122,6 +122,7 @@ fn an_approval_is_for_one_call_until_the_person_says_always() {
         (Choice::Always(false), approve(false)),
         (Choice::Always(true), approve(true)),
         (Choice::Deny, deny()),
+        (Choice::Approve, approve(false)),
     ] {
         run(&mut state, [Command::Choose(waiting(), main, choice)]);
         let decided = state.shown_chat().unwrap().decisions().unwrap();
@@ -234,6 +235,11 @@ fn nothing_is_allowed_for_always_where_nobody_can_say_what_that_adds() {
     let state = refused(&world, said);
     let ask = state.shown_chat().unwrap().asks(None)[0].clone();
     assert_eq!(state.lists_tool(&ask), Some(true));
+    let twice = format!(r#"{{"target":"{0}","target":"{0}"}}"#, context(TOUR));
+    puts(pending(&id, "call-6", "start_subagent", &twice));
+    let said =
+        "\u{201c}target\u{201d} stands twice in the call, so the service adds no rule for it.";
+    refused(&world, said);
     // One whose sub-agent can't be read is decided beside the main agent's, and isn't called the main agent's.
     world.keeps(waiting(), |held| held.children.clear());
     let state = world.open(&chat_path(waiting()));

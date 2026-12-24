@@ -19,7 +19,7 @@ use crate::command::Choice;
 pub struct Chosen {
     /// Whether it may run, once that is chosen.
     pub approves: Option<bool>,
-    /// Whether an approval is for always. It is kept while a denial is chosen.
+    /// Whether an approval is for always. A denial takes that back.
     pub always: bool,
     /// What a denial tells the agent. It is kept while an approval is chosen.
     pub note: String,
@@ -80,7 +80,11 @@ impl Choices {
     pub(crate) fn choose(&mut self, ask: &Pending, choice: Choice) {
         self.change(ask, |chosen| match choice {
             Choice::Approve => chosen.approves = Some(true),
-            Choice::Deny => chosen.approves = Some(false),
+            // An approval that follows is for one call again.
+            Choice::Deny => {
+                chosen.approves = Some(false);
+                chosen.always = false;
+            }
             Choice::Always(always) => chosen.always = always,
         });
     }

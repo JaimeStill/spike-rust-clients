@@ -1,6 +1,7 @@
 //! What one turn of a session holds: what was said, the calls the agent made, and what came of them.
 
 use std::fmt;
+use std::sync::Arc;
 
 use native_markdown::{Conversation, Speaker};
 use serde::{Deserialize, Deserializer};
@@ -129,7 +130,13 @@ pub struct Call {
     /// The tool's name.
     pub name: String,
     /// What it was called with, as the JSON text the model wrote, which may not be JSON.
-    pub arguments: String,
+    #[serde(deserialize_with = "shared")]
+    pub arguments: Arc<str>,
+}
+
+/// The arguments may be long, and a call is held and compared in several places.
+fn shared<'de, D: Deserializer<'de>>(read: D) -> Result<Arc<str>, D::Error> {
+    String::deserialize(read).map(Arc::from)
 }
 
 /// Names a call within its session. A model makes it up. Among the calls that wait, one that a sub-agent made is named by

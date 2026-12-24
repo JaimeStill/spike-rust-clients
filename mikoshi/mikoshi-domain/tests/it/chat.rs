@@ -11,7 +11,7 @@ use crate::support::{PDF, SHARE, Service, TOUR, item, page, problem, wait_for_cl
 use mikoshi_domain::chat::answer::{AnswerStream, Ending, Reason, Update};
 use mikoshi_domain::chat::thread::{Thread, Told};
 use mikoshi_domain::chat::turn::{Author, Part};
-use mikoshi_domain::chat::{Decided, Decision, NewMessage, Reply, Sessions};
+use mikoshi_domain::chat::{Decided, Decision, NewMessage, NoRule, Pending, Reply, Sessions};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::SubagentId;
 use mikoshi_domain::rules::{Effect, NewRule, Tool};
@@ -125,16 +125,13 @@ fn a_session_is_read_with_everything_in_it() {
     };
     let start = tool("start_subagent", Some("target"));
     let on_target = rule("start_subagent", Some(("target", TOUR)));
-    assert_eq!(first.always(&start), Some(on_target));
+    assert_eq!(first.always(&start), Ok(on_target));
     let keyless = tool("start_subagent", None);
-    assert_eq!(first.always(&keyless), Some(rule("start_subagent", None)));
-    assert_eq!(second.always(&tool("list", None)), Some(rule("list", None)));
+    assert_eq!(first.always(&keyless), Ok(rule("start_subagent", None)));
+    assert_eq!(second.always(&tool("list", None)), Ok(rule("list", None)));
     let keyed = tool("list", Some("target"));
-    assert_eq!(second.always(&keyed), None, "it has no target");
-    let mut counted = second.clone();
-    counted.call.arguments = r#"{"page": 2.0}"#.to_owned();
-    let paged = Some(rule("list", Some(("page", "2.0"))));
-    assert_eq!(counted.always(&tool("list", Some("page"))), paged);
+    let none = NoRule::NoValue("target".to_owned());
+    assert_eq!(second.always(&keyed), Err(none));
     let thread = Thread::new(read);
     let asks: Vec<&str> = thread.asks().map(|it| it.call.id.as_str()).collect();
     assert_eq!(asks, ["call-2"], "one that was decided isn't asked again");
@@ -573,4 +570,61 @@ fn a_call_that_waits_is_of_the_agent_whose_turns_hold_it() {
     // A name that waits twice says nothing of either.
     let twice = thread(vec![main(&["call-6"])], &["call-6", "call-6"]);
     assert_eq!(whose(&twice), None);
+}
+
+/// The value of a tool's key is what the service would read, whose rule goes by it.
+#[test]
+fn a_call_s_values_are_read_as_the_service_reads_them() {
+    let tool = |key: Option<&str>| Tool {
+        name: "list".to_owned(),
+        default: Effect::Ask,
+        key: key.map(str::to_owned),
+    };
+    let ask = |given: &str| -> Pending {
+        serde_json::from_str(&pending(&numbered(2), "c", "list", given)).unwrap()
+    };
+    for (given, value) in [
+        (r#"{"page": "two  words"}"#, "two  words"),
+        (r#"{"page": "caf\u00e9"}"#, "caf\u{e9}"),
+        (r#"{"page": 2.0}"#, "2.0"),
+        (
+            "{\"page\": [ 1,\n {\"a b\" : \" \\u00e9 \\\" \"} ]}",
+            "[1,{\"a b\":\" \\u00e9 \\\" \"}]",
+        ),
+        (
+            r#"{"page": [{"a": 1}, {"a": 1}, ["a", "a"]]}"#,
+            r#"[{"a":1},{"a":1},["a","a"]]"#,
+        ),
+    ] {
+        let rule = ask(given).always(&tool(Some("page"))).unwrap();
+        let only = Some(("page".to_owned(), vec![value.to_owned()]));
+        assert_eq!(rule.only, only, "{given}");
+        assert_eq!(ask(given).twice(), None);
+    }
+    // The service reads no value of arguments in which a key stands twice, wherever that is and however it is written.
+    let other = numbered(9);
+    for (given, key) in [
+        (
+            format!(r#"{{"target":"{TOUR}","target":"{other}"}}"#),
+            "target",
+        ),
+        (
+            format!(r#"{{"target":"{TOUR}","t\u0061rget":1}}"#),
+            "target",
+        ),
+        (
+            format!(r#"{{"target":"{TOUR}","in":[{{"a":1,"b":{{}},"a":2}}]}}"#),
+            "a",
+        ),
+    ] {
+        let ask = ask(&given);
+        assert_eq!((ask.twice(), ask.target()), (Some(key), None), "{given}");
+        let twice = Err(NoRule::Twice(key.to_owned()));
+        assert_eq!(ask.always(&tool(Some("target"))), twice);
+        assert!(ask.always(&tool(None)).is_ok(), "it reads none for it");
+    }
+    assert_eq!(
+        ask("{} {}").always(&tool(Some("a"))),
+        Err(NoRule::NoValue("a".to_owned()))
+    );
 }

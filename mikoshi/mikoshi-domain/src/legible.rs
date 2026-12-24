@@ -6,6 +6,7 @@
 //! others](crate::hidden) shows by its number, wherever it is.
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::fmt::Write as _;
 
 use crate::hidden::is_hidden;
@@ -19,6 +20,54 @@ const DEEPEST: usize = 32;
 pub fn json(text: &str) -> Option<String> {
     let is_json = serde_json::from_str::<IgnoredAny>(text).is_ok();
     is_json.then(|| set_out(text))
+}
+
+/// A key that stands twice in one object of `json`, however deep that is. What reads such an object takes either value, or
+/// none.
+pub(crate) fn twice(json: &str) -> Option<String> {
+    let mut open: Vec<HashSet<String>> = Vec::new();
+    let mut rest = json;
+    while let Some(letter) = rest.chars().next() {
+        if letter == '"' {
+            let (own, after) = rest.split_at(end_of_word(rest));
+            rest = after;
+            if after.trim_ascii_start().starts_with(':')
+                && let Ok(key) = serde_json::from_str::<String>(own)
+                && let Some(known) = open.last_mut()
+                && let Some(key) = known.replace(key)
+            {
+                return Some(key);
+            }
+            continue;
+        }
+        match letter {
+            // What stands in a list is no key.
+            '{' | '[' => open.push(HashSet::new()),
+            '}' | ']' => drop(open.pop()),
+            _ => {}
+        }
+        rest = &rest[letter.len_utf8()..];
+    }
+    None
+}
+
+/// `json` without the space between its words, all else as it was written.
+pub(crate) fn compact(json: &str) -> String {
+    let mut out = String::with_capacity(json.len());
+    let mut rest = json;
+    while let Some(letter) = rest.chars().next() {
+        let end = if letter == '"' {
+            end_of_word(rest)
+        } else {
+            letter.len_utf8()
+        };
+        let (own, after) = rest.split_at(end);
+        if !letter.is_ascii_whitespace() {
+            out.push_str(own);
+        }
+        rest = after;
+    }
+    out
 }
 
 /// Any text as it is, with each character that hides or turns others by its number.

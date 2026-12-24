@@ -286,6 +286,7 @@ fn what_a_call_hides_shows_and_what_nobody_knows_is_said() {
             pending(&numbered(32), "c2", "search", "{\"q\":\"a\u{202E}b\"}"),
             pending(&numbered(33), "c3", "search", " "),
             pending(&numbered(34), "gone/c1", "search", "{}"),
+            pending(&numbered(35), "c5", "search", r#"{"q":1,"q":2}"#),
         ],
         ..Held::default()
     });
@@ -302,6 +303,11 @@ fn what_a_call_hides_shows_and_what_nobody_knows_is_said() {
     for line in said[0].split_inclusive('\n').take(2).chain(["\\u202ella"]) {
         assert!(painted(&window, line.trim_end()).is_some(), "{line}");
     }
+    let twice =
+        "\u{201c}q\u{201d} stands twice in its arguments. Which of the two counts isn't known.";
+    let said = told(&window, Region::Asked(ask(35)));
+    assert_eq!(said, format!("{twice}\n{{\n  \"q\": 1,\n  \"q\": 2\n}}"));
+    assert!(painted(&window, twice).is_some());
     let named = |it| told(&window, Region::Ask(ask(it)));
     assert_eq!(named(31), "ti\u{FFFD}dy, The main agent");
     assert_eq!(named(34), "search, It can't be told which agent asks");
