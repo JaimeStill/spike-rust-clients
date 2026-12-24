@@ -6,13 +6,16 @@ use crate::support::TOUR;
 use crate::support::chat::{
     Kept, agent, answer, before, committed, message, opened, parse, text, told, took, words,
 };
+use mikoshi_domain::chat::Transcript;
 use mikoshi_domain::chat::answer::{Ending, Update};
 use mikoshi_domain::chat::thread::{Thread, Told};
 use mikoshi_domain::chat::turn::{Author, Part};
 use mikoshi_domain::entry::Unreadable;
 use mikoshi_domain::id::SubagentId;
+use mikoshi_fixture::answers::PDF;
 use mikoshi_fixture::chat::{
-    AGENT, Held, SESSION, answered, asked, child, numbered, queued, transcript, turn,
+    AGENT, Held, SESSION, answered, asked, called, child, launched, numbered, pending, queued,
+    reported, returned, transcript, turn,
 };
 
 /// The rules: after a cut at any point, however much further the service came without telling, and whether or
@@ -215,6 +218,144 @@ fn a_sub_agent_that_ends_is_told_of_in_the_turn_after_the_one_under_way() {
         lane(&thread).turns().last(),
         Some(Ok(turn)) if matches!(turn.parts[..], [Ok(Part::Reported(_))])
     ));
+}
+
+/// The order is that of a real answer, as it was heard on 2026-12-24: the turn that starts the sub-agent, another of the main
+/// agent's, the sub-agent's own and its end, and the turn that has its result.
+fn surveyed(status: &str) -> (Thread, Transcript) {
+    const START: &str = r#"{"target":"share/tour","instruction":"survey","name":"Survey"}"#;
+    let mut thread = opened(&before());
+    let started = [
+        took(None, 1, "ask1"),
+        Update::Called {
+            agent: None,
+            call: parse(&called("call-1", "start_subagent", START)),
+        },
+        Update::Started {
+            agent: agent(),
+            call: parse("\"call-1\""),
+            target: TOUR.parse().unwrap(),
+            name: Some("Survey".to_owned()),
+        },
+        Update::Returned {
+            agent: None,
+            call: parse("\"call-1\""),
+            output: launched(AGENT, TOUR),
+        },
+        committed(None),
+        text(None, "Wait."),
+        committed(None),
+        text(Some(agent()), "All "),
+        text(Some(agent()), "quiet."),
+        committed(Some(agent())),
+        Update::Finished {
+            agent: agent(),
+            status: parse(&format!("\"{status}\"")),
+            item: Some(PDF.parse().unwrap()),
+        },
+        text(None, "Done."),
+        committed(None),
+        Update::Ended(Ending::Done),
+    ];
+    for update in started {
+        thread.take(update);
+    }
+    let held = Held {
+        turns: vec![
+            turn(1, &[asked("before"), answered("long ago")]),
+            turn(
+                2,
+                &[
+                    asked("ask1"),
+                    called("call-1", "start_subagent", START),
+                    returned("call-1", &launched(AGENT, TOUR)),
+                ],
+            ),
+            turn(3, &[answered("Wait.")]),
+            turn(
+                4,
+                &[reported(AGENT, TOUR, PDF, "All quiet."), answered("Done.")],
+            ),
+        ],
+        children: vec![child(AGENT, "call-1", TOUR, status)],
+        ..Held::default()
+    };
+    (thread, parse(&transcript(SESSION, &held)))
+}
+
+#[test]
+fn what_a_sub_agent_came_to_is_the_same_live_and_after_a_read() {
+    let (mut thread, read) = surveyed("finished");
+    let parts = |thread: &Thread| -> Vec<Part> {
+        let turns = thread.lane(None).unwrap().turns().iter().flatten();
+        turns
+            .flat_map(|turn| &turn.parts)
+            .flatten()
+            .cloned()
+            .collect()
+    };
+    let (live, edition) = (parts(&thread), thread.edition());
+    let reports = live.iter().filter_map(|part| match part {
+        Part::Reported(outcome) => outcome.content.as_deref(),
+        _ => None,
+    });
+    assert_eq!(reports.collect::<Vec<_>>(), ["All quiet."]);
+    thread.renew(read);
+    assert_eq!(parts(&thread), live);
+    assert_eq!(thread.edition(), edition, "a view reads nothing again");
+}
+
+/// What it said is no answer then, and why it ended comes with the read.
+#[test]
+fn a_sub_agent_that_failed_is_not_told_to_have_answered() {
+    let (thread, _) = surveyed("failed");
+    let turns = thread.lane(None).unwrap().turns();
+    let last = turns.last().unwrap().as_ref().unwrap();
+    assert!(matches!(
+        &last.parts[0],
+        Ok(Part::Reported(outcome)) if outcome.content.is_none() && outcome.error.is_none()
+    ));
+}
+
+/// The service says that it runs until the next answer, though nothing does its work (docs/chat.md, "a cut").
+#[test]
+fn a_sub_agent_whose_answer_was_cut_off_has_stopped_whatever_a_read_says() {
+    let status = |thread: &Thread| thread.workers()[0].subagent().status.as_str().to_owned();
+    let steps = answer();
+    let mut thread = opened(&before());
+    for (update, _) in &steps[..6] {
+        thread.take(update.clone());
+    }
+    assert_eq!(status(&thread), "running");
+    thread.cut();
+    assert_eq!(status(&thread), "stopped");
+    let (read, worker) = steps[8].1.read(true);
+    thread.renew(read);
+    assert_eq!(status(&thread), "stopped", "after a read");
+    thread.fill(worker.unwrap());
+    assert_eq!(status(&thread), "stopped", "after its own");
+    thread.take(steps[4].0.clone());
+    assert_eq!(status(&thread), "running", "it was taken on again");
+    // One that is only read, another client's answer may be running.
+    let (read, _) = steps[8].1.read(true);
+    assert_eq!(status(&Thread::new(read)), "running");
+}
+
+#[test]
+fn a_paused_sub_agent_whose_calls_are_decided_is_queued() {
+    let read = |status: &str, decision: &str| {
+        let call = pending(&numbered(31), "call-1/c1", "list", "{}");
+        let held = Held {
+            pending: vec![call.replace(r#""{}"}"#, &format!(r#""{{}}"{decision}}}"#))],
+            children: vec![child(AGENT, "call-1", TOUR, status)],
+            ..Held::default()
+        };
+        Thread::new(parse(&transcript(SESSION, &held)))
+    };
+    let decided = r#","decision":"approve""#;
+    assert!(read("paused", decided).is_queued(agent()));
+    assert!(!read("paused", "").is_queued(agent()));
+    assert!(!read("running", decided).is_queued(agent()));
 }
 
 #[test]
