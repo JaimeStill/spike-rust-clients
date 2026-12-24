@@ -141,14 +141,20 @@ impl<F: Feed> Screen<F> {
     }
 
     /// Where what has just come to the dialog stands in its body, once: from what isn't taken of it to the first file, or why
-    /// nothing came. The focus stays where it is, and a tool is told in words.
+    /// nothing came. Why something failed goes before all of it, in any dialog that has it in its body. The focus stays
+    /// where it is, and a tool is told in words.
     pub(super) fn just_came(&mut self, inside: &Inside) -> Option<(f32, f32)> {
-        let came = self.came.take()?;
         let place = |wanted: Region| {
             let mut parts = inside.parts.iter();
             let found = parts.find(|(_, it)| matches!(it, Part::Words(own, _) if *own == wanted));
             found.map(|(place, _)| (place.top, place.bottom))
         };
+        if std::mem::take(&mut self.has_trouble_come)
+            && let Some(trouble) = place(Region::Trouble)
+        {
+            return Some(trouble);
+        }
+        let came = self.came.take()?;
         if came.is_nothing {
             return place(Region::NoFiles);
         }

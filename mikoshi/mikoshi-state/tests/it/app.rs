@@ -199,10 +199,11 @@ fn a_change_that_got_no_answer_is_not_sent_again_and_is_not_known_to_be_done() {
         assert_eq!(app.run(Command::Change(change.clone())), Ok(()));
         let reports = finished(&mut app, SOON).told;
         assert_eq!(lines(&service).len(), 1, "{change:?}");
+        let which = matches!(change, Change::SaveAnswer { .. }).then_some("Saving answer 1: ");
+        let said = reports[0].strip_prefix(which.unwrap_or_default());
         assert!(
-            reports[0].to_string().starts_with("No answer came"),
-            "{}",
-            reports[0]
+            said.is_some_and(|it| it.starts_with("No answer came")),
+            "{reports:?}"
         );
         // The rules and the session are read then, which the stand-in doesn't have: it says as much, so that nothing is in
         // doubt.

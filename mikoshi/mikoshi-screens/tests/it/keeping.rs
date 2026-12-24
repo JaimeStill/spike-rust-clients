@@ -331,7 +331,7 @@ fn every_row_fits_its_place() {
             let mut window = listing(size, text);
             let told = |what: &str| format!("{size:?} {text:?}: {what}");
             let begins = window.app().marks().iter().find_map(|mark| match mark {
-                Mark::Text(text) if text.text.starts_with("Turn 1 ") => Some(text.clone()),
+                Mark::Text(text) if text.text.starts_with("Turn 1 ") => Some(text),
                 _ => None,
             });
             let begins = begins.unwrap();
@@ -367,8 +367,9 @@ fn every_row_fits_its_place() {
 /// done says so, and why it can't be saved again, until somebody knows.
 #[test]
 fn what_went_wrong_stands_under_its_answer() {
-    for size in SIZES {
-        let mut window = listing(size, TextSize::default());
+    let all = SIZES.map(|size| [(size, TextSize::default()), (size, largest())]);
+    for (size, text) in all.concat() {
+        let mut window = listing(size, text);
         go(&mut window, &NAME(2));
         window.text("no.md");
         rest(&mut window);
@@ -376,12 +377,14 @@ fn what_went_wrong_stands_under_its_answer() {
         press(&mut window, Key::Enter);
         let said = words(&window, Region::Trouble).unwrap();
         assert_eq!(said, "Saving answer 2: the turn has no answer text");
+        assert_eq!(window.app().app.said(), None, "the alert tells it alone");
         let body = place(&window, &Id::Region(Region::Body));
-        let why = place(&window, &Id::Region(Region::Trouble));
+        // As the words are drawn: the place of what is out of view is cut off.
+        let why = painted(&window, "Saving answer 2").unwrap();
         assert!(why.top >= place(&window, &SAVE(2)).bottom, "{size:?}");
         assert!(
-            why.top >= body.top && why.bottom <= body.bottom,
-            "{size:?}: {why:?}"
+            why.height() > 0.0 && why.top >= body.top && why.bottom <= body.bottom,
+            "{size:?} {text:?}: {why:?} in {body:?}"
         );
         let chat = window.app().app.state().shown_chat().unwrap();
         assert_eq!(chat.answer_name(2), "no.md");

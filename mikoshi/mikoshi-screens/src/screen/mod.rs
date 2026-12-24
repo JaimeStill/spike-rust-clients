@@ -293,6 +293,8 @@ pub struct Screen<F> {
     foot: Option<(u64, Point, f32)>,
     /// What has come to the open upload dialog and is still to be brought into view.
     came: Option<Came>,
+    /// Whether why something failed has just come to the open dialog, which brings that into view.
+    has_trouble_come: bool,
     /// The field of the open dialog that the person is at.
     filling: Filling,
     /// Why the last thing that was asked for couldn't be done, until something else is asked for, a person types on, or
@@ -340,6 +342,7 @@ impl<F: Feed> Screen<F> {
             asks: Vec::new(),
             is_over: false,
             came: None,
+            has_trouble_come: false,
             foot: None,
             filling: Filling::default(),
             refusal: Told::default(),

@@ -457,7 +457,11 @@ impl fmt::Display for Report {
                 let what = Target::of(&self.change);
                 f.write_str(&was_gone(what, self.name.as_deref()))
             }
-            Err(trouble) => trouble.fmt(f),
+            // Which one, since a dialog has them all.
+            Err(trouble) => match &self.change {
+                Change::SaveAnswer { seq, .. } => write!(f, "Saving answer {seq}: {trouble}"),
+                _ => trouble.fmt(f),
+            },
         }
     }
 }

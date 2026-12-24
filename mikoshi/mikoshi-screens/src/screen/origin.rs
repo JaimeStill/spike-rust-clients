@@ -258,21 +258,21 @@ impl<F: Feed> Screen<F> {
         own: &mut Placed,
     ) -> f32 {
         let space = theme.space;
-        let head = ui.words(ORIGIN, theme.title(theme.size.l));
+        let head = ui.words(ORIGIN, theme.title(theme.size.xl2));
         let mut top = top + space.xs;
         let next = top + head.height + space.xs2;
         own.said.push((Point::new(left, top), head));
         top = next;
         let rows = self.rows_of_origin();
-        let name = theme.reading(theme.muted);
         if rows.is_empty() {
-            let mut job = Job::new(UNREADABLE, name);
+            let mut job = Job::new(UNREADABLE, theme.reading(theme.muted));
             job.width = right - left;
             let words = ui.backend.lay(job);
             let bottom = top + words.height;
             own.said.push((Point::new(left, top), words));
             return bottom;
         }
+        let name = theme.reading(theme.muted).weighing(theme.strong);
         let names = rows.iter().map(|row| ui.words(row.what, name.clone()));
         let names: Vec<_> = names.collect();
         let widest = names.iter().map(|it| it.width).fold(0.0, f32::max).ceil();

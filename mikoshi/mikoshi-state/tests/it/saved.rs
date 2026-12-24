@@ -291,6 +291,11 @@ fn a_refused_save_says_which_answer_and_keeps_its_name() {
     );
     let said = state.trouble().unwrap();
     assert_eq!(said, "Saving answer 2: the turn has no answer text");
+    assert_eq!(
+        state.told(),
+        [said],
+        "in the same words, so that it is told once"
+    );
     assert_eq!(notices(&state), [""; 0], "the dialog says it");
     assert_eq!(press(&state, &SAVE(2)), Ok(save));
     // Closed and opened, it is as the person left it.

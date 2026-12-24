@@ -130,8 +130,13 @@ impl<F: Feed> Screen<F> {
                 }
                 Happened::Reported(_) | Happened::Told(_) => {
                     let in_dialog = self.feed.state().trouble();
-                    // The open dialog says it already, as an alert.
-                    told.extend(event.told().filter(|_| event.told() != in_dialog));
+                    let said = event.told();
+                    // The open dialog says it already, as an alert, and shows it.
+                    if said.is_some() && said == in_dialog {
+                        self.has_trouble_come = true;
+                    } else {
+                        told.extend(said);
+                    }
                 }
                 Happened::PickWanted(Pick::Files(_)) => self.asks.push(Ask::Open),
                 Happened::PickOver => {
