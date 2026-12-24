@@ -346,6 +346,14 @@ impl Dialog {
         Some(news.rows(&read.shown()?.rules.own))
     }
 
+    /// What was done last to the rules here, until the person writes on.
+    pub fn rule_done(&self) -> Option<&str> {
+        match self {
+            Self::Rules { news, .. } => news.done(),
+            _ => None,
+        }
+    }
+
     /// What the rule being written says, once nothing is missing in it.
     pub fn rule_written(&self) -> Option<RuleWords> {
         let Self::Rules { draft, .. } = self else {

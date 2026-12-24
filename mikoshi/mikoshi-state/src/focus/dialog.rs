@@ -161,7 +161,7 @@ impl State {
                 choice("Tool", options.collect(), chosen)
             }
             InDialog::Effect => {
-                let options = Effect::ALL.map(|it| (it.as_str().to_owned(), RuleEdit::Effect(it)));
+                let options = Effect::ALL.map(|it| (in_full(&it), RuleEdit::Effect(it)));
                 let chosen = Effect::ALL.iter().position(|it| Some(it) == draft.effect());
                 choice("Effect", options.into(), chosen)
             }
@@ -282,4 +282,14 @@ fn rule_controls(dialog: &Dialog) -> Vec<InDialog> {
     let rows = dialog.rule_rows().into_iter().flatten();
     let own = rows.filter_map(|row| Some(InDialog::RemoveRule(row.rule.ok()?.id)));
     own.chain([InDialog::Tool, InDialog::Effect]).collect()
+}
+
+/// What an effect is called where it is chosen, so that nobody has to know what the word does.
+fn in_full(effect: &Effect) -> String {
+    match effect {
+        Effect::Allow => "Allow without asking".to_owned(),
+        Effect::Ask => "Ask each time".to_owned(),
+        Effect::Deny => "Deny".to_owned(),
+        Effect::Unknown(_) => effect.as_str().to_owned(),
+    }
 }

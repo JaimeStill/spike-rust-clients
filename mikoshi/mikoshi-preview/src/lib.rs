@@ -53,6 +53,7 @@ mod overlay;
 mod page;
 #[cfg(test)]
 mod parity;
+mod rules;
 mod search;
 mod session;
 mod upload;
@@ -65,6 +66,7 @@ use mikoshi_screens::scheme_named;
 use mikoshi_state::location::Location;
 use mikoshi_state::settings::{SetName, Setting, TextSize};
 use native_catalog::Themes;
+use rules::Ruling;
 use search::{Texts, Went};
 use session::Talk;
 use std::env;
@@ -158,6 +160,13 @@ fn options() -> Result<Options, String> {
         "uploads" => options.open = Open::Upload(Adding::Going),
         "stuck-files" => options.open = Open::Upload(Adding::Stuck),
         "most-files" => options.open = Open::Upload(Adding::Most),
+        "rules" => options.open = Open::Rules(Ruling::Some),
+        "no-rules" => options.open = Open::Rules(Ruling::Nothing),
+        "reading-rules" => options.open = Open::Rules(Ruling::Reading),
+        "unread-rules" => options.open = Open::Rules(Ruling::Failed),
+        "removed-rule" => options.open = Open::Rules(Ruling::Removed),
+        "new-rule" => options.open = Open::Rules(Ruling::Written),
+        "refused-rule" => options.open = Open::Rules(Ruling::Refused),
         "cut-off" => options.open = Open::CutOff,
         "kept" => options.open = Open::Kept,
         "long" => options.talk = Talk::Long,

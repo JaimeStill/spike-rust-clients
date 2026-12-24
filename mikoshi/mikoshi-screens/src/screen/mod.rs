@@ -30,6 +30,7 @@ mod pane;
 mod picker;
 mod places;
 mod removal;
+mod rules;
 mod search;
 mod session;
 mod sessions;
@@ -51,7 +52,7 @@ use self::uploads::Ask;
 use crate::Feed;
 use crate::follow;
 use mikoshi_domain::content::Preview;
-use mikoshi_domain::id::ContextId;
+use mikoshi_domain::id::{ContextId, RuleId};
 use mikoshi_state::command::{Command as Asked, Refusal};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{InDialog, InHeader, InPane, InView, Offer};
@@ -198,6 +199,28 @@ pub enum Region {
     Upload(UploadId),
     /// Why the open dialog's last attempt failed.
     Trouble,
+    /// The heading over a context's own tool rules.
+    OwnRules,
+    /// That it has none.
+    NoOwnRules,
+    /// The heading over the rules of the contexts above it.
+    InheritedRules,
+    /// That there are none.
+    NoInheritedRules,
+    /// Which context above the rules that follow are on.
+    RulesFrom(ContextId),
+    /// A tool rule.
+    Rule(RuleId),
+    /// A tool rule that can't be read, by its place among those.
+    UnreadRule(usize),
+    /// Which of several rules decides.
+    Decides,
+    /// The heading over the rule being written.
+    NewRule,
+    /// That the rules are being read.
+    ReadingRules,
+    /// Why they can't be read.
+    Unruled,
     /// The heading over the settings of the look.
     Theme,
     /// The heading over the settings of the keyboard.

@@ -98,6 +98,9 @@ impl<F: Feed> Screen<F> {
             Does::Button(()) if self.destroys(id) => {
                 danger_button(ui, &theme, octicons::TRASH, id, rect);
             }
+            Does::Button(()) if matches!(id, Id::Dialog(InDialog::RemoveRule(_))) => {
+                glyph_button(ui, &theme, id, (octicons::TRASH, None), rect);
+            }
             Does::Button(()) if removes(id) => {
                 glyph_button(ui, &theme, id, (octicons::X, None), rect);
             }

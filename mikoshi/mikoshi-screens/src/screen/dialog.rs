@@ -8,6 +8,7 @@ use super::filter::is_in_filter;
 use super::help::{NOTE, table};
 use super::page::Leave;
 use super::page::place_of;
+use super::rules::{self, Foot};
 use super::{Command, DIALOG, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::command::Field;
@@ -151,8 +152,15 @@ impl<F: Feed> Screen<F> {
         // What is chosen stands by the button that goes ahead with it, where it can't scroll away: beside it, or over it.
         let beside = inner - button.0 - theme.space.s;
         let has_beside = beside >= theme.em(CHOSEN);
-        let chosen = self.chosen_beside(ui, if has_beside { beside } else { inner });
-        let words = chosen.as_ref().map_or(0.0, |it| it.height);
+        let across = if has_beside { beside } else { inner };
+        let is_steady = self.has_rules();
+        let chosen = if is_steady {
+            self.foot_drawn(ui, across)
+        } else {
+            let chosen = self.chosen_beside(ui, across);
+            chosen.map(|words| (Some(Region::Chosen), words, 0.0))
+        };
+        let words = chosen.as_ref().map_or(0.0, |it| it.1.height.max(it.2));
         let foot = match (has_confirm, has_beside || words == 0.0) {
             (false, _) => 0.0,
             (true, true) => button.1.max(words) + theme.space.m,
@@ -171,9 +179,14 @@ impl<F: Feed> Screen<F> {
         let kept = kept.map(|(.., bottom)| bottom);
         let least = theme.em(1.0) + 3.0 + reach;
         let room = kept.map_or(room, |bottom| room.min(bottom - least - around).max(40.0));
+        let room = if is_steady {
+            room.min(theme.em(rules::HIGH) - around).max(40.0)
+        } else {
+            room
+        };
         let inside = self.inside(ui, (inner, room - 2.0 * reach));
         let height = inside.height + 2.0 * reach;
-        let shown = height.min(room);
+        let shown = if is_steady { room } else { height.min(room) };
         let high = 2.0 * edge + head + theme.space.m + foot + shown - 2.0 * reach;
         let corner = window.center().moved(-width / 2.0, -high / 2.0);
         let top = kept
@@ -202,7 +215,7 @@ impl<F: Feed> Screen<F> {
             let (wide, high) = button;
             let corner = Point::new(within.right - wide, within.bottom - high);
             self.put(ui, &confirm, Rect::sized(corner, wide, high));
-            if let Some(words) = chosen {
+            if let Some((region, words, _)) = chosen {
                 let top = within.bottom - foot + theme.space.m;
                 let down = if has_beside {
                     ((foot - theme.space.m - words.height) / 2.0).round()
@@ -210,10 +223,10 @@ impl<F: Feed> Screen<F> {
                     0.0
                 };
                 let at = Point::new(within.left, top + down);
-                ui.place(
-                    &Id::Region(Region::Chosen),
-                    Rect::sized(at, words.width.ceil(), words.height),
-                );
+                if let Some(region) = region {
+                    let place = Rect::sized(at, words.width.ceil(), words.height);
+                    ui.place(&Id::Region(region), place);
+                }
                 ui.backend.text(at, &words, None);
             }
         }
@@ -340,6 +353,7 @@ impl<F: Feed> Screen<F> {
             Some(Dialog::Help) => self.help(ui, width),
             Some(Dialog::Citations { .. }) => self.citations(ui, width),
             Some(Dialog::Upload { .. }) => self.upload(ui, (width, room)),
+            Some(Dialog::Rules { .. }) if self.has_rules() => self.rules(ui, (width, room)),
             _ => self.form(ui, (width, room)),
         }
     }
@@ -551,6 +565,18 @@ impl<F: Feed> Screen<F> {
         let around = Region::Body;
         page.open(Id::Region(around), self.region(around), Vec::new());
         page.scrolls(BODY);
+        if self.has_rules() {
+            self.declare_rules(page, body, leave);
+            page.close();
+            let foot_said = self.foot_of_rules();
+            let said = [
+                (Region::Trouble, matches!(foot_said, Some(Foot::Trouble(_)))),
+                (Region::Chosen, matches!(foot_said, Some(Foot::Said(_)))),
+            ];
+            self.declare_said(page, said);
+            self.declare_controls(page, foot, leave);
+            return;
+        }
         if state.dialog() == Some(&Dialog::Help) {
             self.declare_help(page);
         }

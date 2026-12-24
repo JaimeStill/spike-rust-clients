@@ -1,7 +1,7 @@
 //! What became of a context's own rules while their dialog is open: which went since, and whether the last change of them
 //! was done, where no answer said so.
 //!
-//! It owns both facts. The rules there are now are [`Ruled`](crate::ruled::Ruled)'s, which it is handed and doesn't keep.
+//! It owns these facts, and what was done last here. The rules there are now are [`Ruled`](crate::ruled::Ruled)'s, which it is handed and doesn't keep.
 
 use std::collections::HashSet;
 
@@ -21,6 +21,8 @@ pub struct RuleNews {
     gone: Vec<(usize, Rule)>,
     /// The last change, while nobody knows whether it was done.
     doubt: Option<Change>,
+    /// What was done last here, until the person writes on.
+    done: Option<String>,
 }
 
 /// A rule in the dialog's list.
@@ -53,6 +55,16 @@ impl RuleNews {
         let rows = self.rows(before).into_iter().enumerate();
         let gone = rows.filter_map(|(at, row)| Some((at, row.rule.ok()?.clone())));
         self.gone = gone.filter(|(_, rule)| !there.contains(&rule.id)).collect();
+    }
+
+    /// Notes what was done last here, or that the person writes on.
+    pub(crate) fn note(&mut self, done: Option<String>) {
+        self.done = done;
+    }
+
+    /// What was done last here, while the person hasn't written on.
+    pub(crate) fn done(&self) -> Option<&str> {
+        self.done.as_deref()
     }
 
     /// Notes that nobody knows whether `change` was done.

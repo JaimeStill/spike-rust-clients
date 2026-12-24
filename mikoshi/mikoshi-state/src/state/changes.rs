@@ -259,11 +259,15 @@ impl State {
             Ok(outcome) => self.done(&sending, outcome),
             Err(trouble) => self.failed(&sending, trouble),
         }
-        Some(Report {
+        let report = Report {
             change: sending.change,
             result,
             name: sending.name,
-        })
+        };
+        if sending.from == Origin::Dialog && report.result.is_ok() {
+            self.note_of_rules(report.to_string());
+        }
+        Some(report)
     }
 
     fn done(&mut self, sending: &Sending, outcome: &Outcome) {

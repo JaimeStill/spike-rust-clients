@@ -92,19 +92,29 @@ impl State {
         if let Some(draft) = written {
             draft.clear();
         }
-        self.tell(if is_added {
-            "The rule was added.".to_owned()
+        let done = if is_added {
+            "The rule was added."
         } else {
-            "The rule was removed.".to_owned()
-        });
+            "The rule was removed."
+        };
+        self.note_of_rules(done.to_owned());
+        self.tell(done.to_owned());
+    }
+
+    /// Keeps what was done to the rules in their dialog, for the person to see where they did it.
+    pub(super) fn note_of_rules(&mut self, done: String) {
+        if let Some(Dialog::Rules { news, .. }) = self.dialog_mut() {
+            news.note(Some(done));
+        }
     }
 
     /// Edits the rule being written. Why the last one wasn't added is said no more then: it was of what stood there before.
     pub(super) fn edit_rule(&mut self, edit: RuleEdit) {
         if let Some(Overlay::Dialog(dialog, trouble)) = &mut self.overlay
-            && let Dialog::Rules { draft, .. } = &mut **dialog
+            && let Dialog::Rules { news, draft, .. } = &mut **dialog
         {
             draft.edit(edit);
+            news.note(None);
             _ = trouble.take_if(|it| !it.may_be_done());
         }
     }
