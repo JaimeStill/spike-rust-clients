@@ -409,6 +409,39 @@ fn calls_that_another_client_decided_stop_asking_and_take_their_choices_along() 
     assert_eq!(chat.decisions().unwrap().len(), 1);
 }
 
+/// Whose a call is may be read late. That changes what the notice says where it is there, and brings none back.
+#[test]
+fn a_notice_that_was_taken_away_stays_so_as_whose_the_call_is_becomes_known() {
+    for is_dismissed in [false, true] {
+        let world = World::new();
+        world.keeps(waiting(), |held| drop(held.pending.remove(0)));
+        let mut state = State::new(Start {
+            location: Location::read(&chat_path(waiting())),
+            ..Start::in_zone(Zone::UTC)
+        });
+        state.settle_with(|it| match it {
+            Request::Subagent(..) => Some(it.failed(silence())),
+            _ => world.answer(it),
+        });
+        let key = NoticeKey::Waits(waiting());
+        let said = |state: &State| state.notices().get(&key).map(|it| it.text.clone());
+        assert!(said(&state).unwrap().contains("which agent isn't known"));
+        if is_dismissed {
+            run(&mut state, [Command::Dismiss(key.clone())]);
+        }
+        state.told();
+        let side = format!("{}?agent={}", chat_path(waiting()), paused());
+        world.run(&mut state, Command::Open(Location::read(&side)));
+        world.run(&mut state, Command::Reload);
+        let whose = state.whose(&now(&state, calls()[1]));
+        assert_eq!(whose.unwrap(), "Sub-agent \u{201c}Survey\u{201d}");
+        let now = said(&state);
+        assert_eq!(now.is_none(), is_dismissed, "{now:?}");
+        assert!(now.is_none_or(|it| it.contains("Survey")));
+        assert_eq!(state.told(), [""; 0], "it is the same call");
+    }
+}
+
 #[test]
 fn a_session_that_waits_for_decisions_is_told_of_once() {
     let world = World::new();

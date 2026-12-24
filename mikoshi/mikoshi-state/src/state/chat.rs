@@ -3,6 +3,8 @@
 //! What a session holds outlives the view that shows it, for as long as something is under way in it or it waits
 //! for the person. `posts` sends to it, and [`crate::drafts`] keeps what is written.
 
+use std::collections::BTreeSet;
+
 use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::chat::thread::Thread;
 use mikoshi_domain::chat::{NewMessage, Session, SubagentTranscript, Transcript};
@@ -14,7 +16,7 @@ use native_core::page::{Page, PageRequest};
 use super::fresh::Topic;
 use super::{Event, State};
 use crate::agents;
-use crate::chat::{Chat, Standing, Told};
+use crate::chat::{Chat, Standing};
 use crate::command::{Address, NoticeKey, Refusal};
 use crate::doubt::Aim;
 use crate::kit::load::Load;
@@ -354,23 +356,25 @@ impl State {
             // It is told once, with whose they are.
             return;
         }
-        let Some((text, agent, now)) = chat.waiting() else {
-            chat.told = None;
+        let Some((text, agent)) = chat.waiting() else {
+            chat.told.clear();
             self.notices.clear(&key);
             return;
         };
-        if chat.told.as_ref() == Some(&now) {
-            return;
-        }
-        let has_new = now.has_new(chat.told.as_ref().unwrap_or(&Told::default()));
-        chat.told = Some(now);
+        let now: BTreeSet<_> = chat.waiting_calls().iter().map(|it| it.id).collect();
+        let before = std::mem::replace(&mut chat.told, now.clone());
         let to = Location::Session {
             context: chat.context,
             session,
             agent,
         };
+        // The same calls are no news, whatever is known of them since. A notice that was taken away stays so.
+        if now == before && self.notices.get(&key).is_none() {
+            return;
+        }
         let told = text.clone();
-        if self.notices.set(key, Notice { text, to }) || has_new {
+        let is_back = self.notices.set(key, Notice { text, to });
+        if is_back || !now.is_subset(&before) {
             self.tell(told);
         }
     }

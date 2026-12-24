@@ -1,6 +1,6 @@
 //! A chat session as a person has it open: what is in it, what they chose, and what went wrong.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use mikoshi_domain::chat::answer::Ending;
@@ -43,26 +43,10 @@ pub struct Chat {
     pub(crate) trouble: Option<Trouble>,
     pub(crate) ending: Option<Ending>,
     pub(crate) looks: u8,
-    /// What its notice last told of.
-    pub(crate) told: Option<Told>,
+    /// The calls that its notice last told of, which a read may give in another order.
+    pub(crate) told: BTreeSet<InteractionId>,
     /// The status of each sub-agent as that was last looked at.
     pub(crate) stood: Option<Vec<(SubagentId, String)>>,
-}
-
-/// What the notice of the calls that wait has told of. A read may give the same calls in another order, which is no news.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct Told {
-    /// Where they wait.
-    place: String,
-    /// Which wait, each with what is said of it.
-    calls: BTreeMap<InteractionId, String>,
-}
-
-impl Told {
-    /// Whether a call waits that didn't `before`.
-    pub(crate) fn has_new(&self, before: &Self) -> bool {
-        self.calls.keys().any(|it| !before.calls.contains_key(it))
-    }
 }
 
 /// How a session stands, as its status line says.
@@ -106,7 +90,7 @@ impl Chat {
             trouble: None,
             ending: None,
             looks: 0,
-            told: None,
+            told: BTreeSet::new(),
             stood: None,
         }
     }
@@ -260,16 +244,11 @@ impl Chat {
         agents.find(|it| *it != agent)
     }
 
-    /// What its notice says while it waits for decisions, whose side it leads to, and what that tells of.
-    pub(crate) fn waiting(&self) -> Option<(String, Option<SubagentId>, Told)> {
+    /// What its notice says while it waits for decisions, and whose side it leads to.
+    pub(crate) fn waiting(&self) -> Option<(String, Option<SubagentId>)> {
         let thread = self.thread.shown()?;
         let mut calls: Vec<(String, usize)> = Vec::new();
         let (mut total, mut first) = (0, None);
-        let place = self.place();
-        let mut told = Told {
-            place: place.clone(),
-            ..Told::default()
-        };
         for ask in thread.asks() {
             let asker = thread.asker(ask);
             let agent = asker.and_then(|it| it.agent);
@@ -286,7 +265,6 @@ impl Chat {
                 None => "which agent isn't known".to_owned(),
             };
             let call = format!("{} ({who})", marked_strictly(&ask.call.name));
-            told.calls.insert(ask.id, call.clone());
             match calls.iter_mut().find(|(known, _)| *known == call) {
                 Some((_, count)) => *count += 1,
                 None => calls.push((call, 1)),
@@ -305,7 +283,7 @@ impl Chat {
                 format!("{total} calls wait for decisions: {}", calls.join(", "))
             }
         };
-        Some((format!("{said}{place}"), first.flatten(), told))
+        Some((format!("{said}{}", self.place()), first.flatten()))
     }
 
     /// What its sub-agents are called, of those that were read.
