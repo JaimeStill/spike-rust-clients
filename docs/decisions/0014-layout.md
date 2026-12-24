@@ -1,7 +1,8 @@
 # 0014: How a screen is laid out
 
-State: a draft of 2026-12-24, from the trial on `m3-layout-rules`, for Jaime to decide. The trial's layer, a session and a
-decision's card are on that branch.
+State: a draft of 2026-12-24, from the trial on `m3-layout-rules`. Jaime has decided for `taffy`; the rest is for him to
+read. On that branch e51c7bf has a session and a decision's card on the layer with sizes in closures, built and tested.
+The commits after it make a declaration data, as this page describes it, and **haven't been compiled**.
 
 ## The choice
 
@@ -50,7 +51,7 @@ one has it.
 | Allocations of a frame, 200 answers at 1280 | 4,376 | 4,657 |
 
 Times are medians of 2,000 frames, the middle of three runs, on egui's backend without a window or a graphics card. They were
-taken with sizes in closures, before the declaration was data; TIMING_AS_DATA
+taken with sizes in closures, before the declaration was data, and weren't taken again. The lines, sums and limits are counted in the form as data.
 
 **Places:** of 320 screens (ten states, four widths, four heights, two text sizes) 74 are the same, 170 differ by a unit or
 two, since each edge is rounded, 51 by up to 8 and 25 by more. Each of the 25 was read, and has one of three causes: the
@@ -63,7 +64,7 @@ to send shows whole at 1280 by 720 at the largest text, where the window's end c
 | Fault | Can it still be written? | Its test |
 |---|---|---|
 | b7967fb: one part gave way and what stood under it stayed, over the conversation | Not in one declaration: no part has a place of its own to forget. Between two layouts that a screen puts together by hand, yes | Stays until every view is declared, then one for all of them is enough |
-| 1586d0d: at 320 a button was measured on one line, and lay over the conversation | FAULT_20 | Stays |
+| 1586d0d: at 320 a button was measured on one line, and lay over the conversation | Yes, but only where a size is told and not in a screen: a size that ignores the room it is asked for. Planted, it was seen by the preview's `what_was_written_in_a_session_that_is_gone` | Stays |
 | An answer's status cut off at the largest text | Not with `words`, which breaks by itself; in a component that measures one line, yes | Stays for the component |
 | f637aee: in a low window the message to send gave way before the choice of agent | Yes: what gives way is a choice, now one word (`shrink`, `min_height`) and no order of sums | Stays |
 | 331eee4, m3-keep: a status, or why a save failed, under the fold | Yes. It is about scrolling and the order of things | Stays |
@@ -98,6 +99,22 @@ kept, no protocol for measuring and arranging, and no styling system" becomes:
 The protocol for measuring that 0002 refused is there now, as one trait of two functions, `Sizes`. It belongs with the
 theme in `native-design`, where Jaime has decided that layout goes: `layout` names `native-toolkit` for `Job`, `Laid`, `Point`
 and `Rect` alone, and `outline` for the `Ui`, so `outline` stays in the components.
+
+## Before it becomes `native-design`
+
+- Compile the form as data, run the screens' and the preview's tests on it, compare its places, and time it again.
+- Merge it with the select for the choice of agent (`m3-select`). The stand-in here is one line high on a row of its own, and
+  two tests of the old choice fail on it: `agents::the_choice_of_agent_leaves_the_message_to_send_in_view_in_a_low_window` and
+  `agents::the_choice_of_many_agents_leaves_the_conversation_most_of_the_view`.
+- Decide where `outline` goes: it draws, so it needs the `Ui`. And whether `Job` and `Laid` come to `native-design`, or it names
+  the crate that has them.
+- `named` and `Sizes::size` have no answer for a key that nobody knows: a screen gives 0 by 0, and nothing says so.
+- Look at the boxes as `outline` draws them, which nobody has.
+- Not measured: the time to build, the size of the program with the layer, and the crate's rules on another system.
+- Faults not planted yet: a word that may break in a row (`longest_word` left out), which a first plant showed that the test
+  didn't see; `flex_share` over a part's own size, the same; and a place that goes wrong in `gather`, for
+  `whatever_gives_way_no_part_lies_over_another`, which none of twelve plants made fail. The first two have stronger tests
+  that never ran. `what_is_declared_is_a_value` never ran either.
 
 ## Moving the rest
 
