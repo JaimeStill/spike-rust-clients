@@ -591,7 +591,8 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
     }
 
     /// Whether a press would do something to a control of which nothing shows where it scrolls, so that nobody could see what.
-    /// A browser does it all the same. Not where the focus has only just come, which brings the control into view by itself;
+    /// A browser does it all the same. It holds until a frame has drawn the control, for a key held down as well. Not where
+    /// the focus came in this very frame, as by the Tab before the press, which the person meant to go together;
     /// not in a field, which what is typed brings; and not for a control that has no room to show at all.
     fn is_unseen<C: Clone>(&self, page: &Page<'_, I, C>, id: &I, press: &Press) -> bool {
         let Some(control) = page.find(id).filter(|it| !it.kind.takes_text()) else {
@@ -609,7 +610,8 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         };
         let shows =
             |it: &Drawn<I>| it.id == *id && it.shown.width() >= 1.0 && it.shown.height() >= 1.0;
-        !self.has_gone
+        let has_come = self.has_gone && self.own > 0;
+        !has_come
             && !is_moving
             && control.refused.is_none()
             && route(&first, &place, &[]).is_some()

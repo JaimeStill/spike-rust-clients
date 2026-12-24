@@ -10,6 +10,7 @@ use native_toolkit::{App, Backend, Control, List, Page, Point, Rect, Ui, Wheel};
 
 on_each_backend!(
     a_press_on_what_was_scrolled_away_brings_it_into_view_and_the_next_one_presses_it,
+    a_key_held_on_what_was_scrolled_away_does_nothing_until_that_is_drawn,
     a_press_that_comes_with_the_tab_before_it_acts,
     a_click_acts_on_what_is_under_it_wherever_the_keyboard_is,
 );
@@ -153,6 +154,24 @@ fn a_press_on_what_was_scrolled_away_brings_it_into_view_and_the_next_one_presse
         window.press(key, Modifiers::NONE);
         window.rest();
         assert_eq!(window.app().app.ran, [id], "{key:?} on {id}");
+    }
+}
+
+/// A slow frame may bring many presses, of which the first brings the control back and no other acts unseen.
+fn a_key_held_on_what_was_scrolled_away_does_nothing_until_that_is_drawn<D: Driver<Sheet>>() {
+    for (id, key) in [(CHOICE, Key::Down), (BOX, Key::Space), (BUTTON, Key::Enter)] {
+        let mut window = on::<D>(id);
+        scroll(&mut window, -900.0);
+        for is_down in [true, true, true, false, true] {
+            window.key(key, Modifiers::NONE, is_down);
+        }
+        window.frame();
+        assert_eq!(window.app().app.ran, [0; 0], "{key:?} on {id}, unseen");
+        window.rest();
+        window.key(key, Modifiers::NONE, false);
+        window.press(key, Modifiers::NONE);
+        window.rest();
+        assert_eq!(window.app().app.ran, [id], "{key:?} on {id}, seen");
     }
 }
 
