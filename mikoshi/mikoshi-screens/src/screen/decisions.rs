@@ -32,38 +32,49 @@ const UNCHOSEN: &str = "Nothing chosen yet.";
 const PIECE: usize = 8 * 1024;
 /// How many lines of a note show. The rest scrolls.
 const NOTE: u16 = 2;
+/// How much of the view the first call takes at least as it comes: the words before it stay beside it.
+const COMES: f32 = 0.5;
 
 /// What of the calls that wait showed in the last frame.
 #[derive(Default)]
 pub(super) struct Cards {
     first: Option<InteractionId>,
-    height: f32,
-    /// Whether the first has just come, to be brought into view.
-    is_due: bool,
+    /// How much of the view the first is to take, where it is to be brought into view.
+    due: Option<f32>,
+    /// Whether a person has just come here by a link, as a notice is.
+    has_arrived: bool,
 }
 
 impl Cards {
-    /// Takes in the first call that waits now, where the end of the conversation `is_in_view`. Says whether the first is to
-    /// come into view in this frame, and whether the conversation goes on without them, which is followed as before.
+    /// Notes that a person has come here by a link. That leads to the first call that waits, wherever they had left the
+    /// conversation: a place that is kept at its end would show the end of the last call.
+    pub(super) fn arrive(&mut self) {
+        self.has_arrived = true;
+    }
+
+    /// Takes in the first call that waits now, where the conversation `was_at_end`. Says how much of the view the first is
+    /// to take in this frame, where it is to come into view, and whether the conversation goes on without them, which is
+    /// followed as before.
     pub(super) fn turn_to(
         &mut self,
-        (first, height): (Option<InteractionId>, f32),
-        is_in_view: impl Fn(f32) -> bool,
-    ) -> (bool, bool) {
-        let was_in_view = is_in_view(self.height);
+        first: Option<InteractionId>,
+        was_at_end: bool,
+    ) -> (Option<f32>, bool) {
         let is_new = self.first != first;
-        self.height = height;
         self.first = first;
-        if is_new {
-            self.is_due = was_in_view && first.is_some();
-            return (false, was_in_view && first.is_none());
+        let has_arrived = std::mem::take(&mut self.has_arrived);
+        if is_new || has_arrived {
+            // Whoever is led to it has it from the top of the view, of which a low window may show no more than a strip.
+            let share = if has_arrived { 1.0 } else { COMES };
+            self.due = first.filter(|_| was_at_end || has_arrived).map(|_| share);
+            return (None, is_new && was_at_end && first.is_none());
         }
-        (std::mem::take(&mut self.is_due), false)
+        (self.due.take(), false)
     }
 
     /// Whether another frame has to come.
     pub(super) fn is_due(&self) -> bool {
-        self.is_due
+        self.due.is_some()
     }
 }
 

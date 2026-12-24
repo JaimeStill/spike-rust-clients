@@ -14,7 +14,7 @@ use native_components::tokens::Scheme;
 use native_own::Window;
 use native_toolkit::contract::{Driver, Watched};
 use native_toolkit::controls::aria::{Action, NodeId};
-use native_toolkit::node_id;
+use native_toolkit::{Rect, node_id};
 
 /// What an accessibility tool says by itself, heard after each frame: a live node's name, as that comes or changes.
 #[derive(Default)]
@@ -83,7 +83,6 @@ impl Bare {
     }
 }
 
-/// Nothing is answered: every read waits.
 /// Whether all of a control shows, or of one that is higher than the part named `within`, its start, on most of that part.
 /// Else this says where it is.
 pub fn in_view<F: mikoshi_screens::Feed>(
@@ -91,11 +90,23 @@ pub fn in_view<F: mikoshi_screens::Feed>(
     id: &Id,
     within: &Id,
 ) -> Result<(), String> {
+    let mut places = window.app().places();
+    let view = places.find(|it| it.0 == within).map(|it| it.1);
+    let view = view.ok_or_else(|| format!("{within:?} isn't drawn"))?;
+    in_view_of(window, id, view)
+}
+
+/// The same, where the part has this place: one that several regions share.
+pub fn in_view_of<F: mikoshi_screens::Feed>(
+    window: &Window<Screen<F>>,
+    id: &Id,
+    view: Rect,
+) -> Result<(), String> {
     /// What a tree in that part leaves beside itself, and the space around what is brought into view, take less than this.
     const REST: f32 = 0.25;
     let app = window.app();
     let place = |id: &Id| app.places().find(|it| it.0 == id).map(|it| it.1);
-    let (Some(own), Some(shows), Some(view)) = (app.extent(id), place(id), place(within)) else {
+    let (Some(own), Some(shows)) = (app.extent(id), place(id)) else {
         return Err(format!("{id:?} isn't drawn"));
     };
     let is_filling = own.height() > view.height()
@@ -107,6 +118,7 @@ pub fn in_view<F: mikoshi_screens::Feed>(
         .ok_or_else(|| format!("{id:?} is cut: {shows:?} of {own:?} in {view:?}"))
 }
 
+/// Nothing is answered: every read waits.
 pub fn silent(_: &Request) -> Option<Answer> {
     None
 }

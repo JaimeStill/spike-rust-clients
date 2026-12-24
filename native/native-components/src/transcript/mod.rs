@@ -518,6 +518,11 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         self.list.span()
     }
 
+    /// Whether its end, with what scrolls under it, was in view as it was last shown.
+    pub fn is_at_end(&self) -> bool {
+        self.list.is_at_end()
+    }
+
     /// Shows it. What the person asks for comes from its controls, and [`Self::run`] does it.
     pub fn show(&mut self, ui: &mut Ui<'_, I>, theme: &Theme, outer: Rect) {
         self.show_in(ui, theme, outer, Sheet::default());
