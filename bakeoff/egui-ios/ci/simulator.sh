@@ -47,12 +47,18 @@ sleep 10
 xcrun simctl install "$udid" "$app"
 export SIMCTL_CHILD_RUST_LOG=info SIMCTL_CHILD_RUST_BACKTRACE=1
 xcrun simctl launch --terminate-running-process --stdout="$log" --stderr="$log" "$udid" "$bundle"
-sleep 15
+# Keys typed before the app has drawn go nowhere: on 2026-12-23 its window was still black after 15 s.
+for _ in $(seq 120); do
+  grep -qxF ready "$log" && break
+  sleep 1
+done
 xcrun simctl io "$udid" screenshot "$out/1-opened.png"
+grep -qxF ready "$log" || { cat "$log" || true; echo "fail: the app hadn't drawn after two minutes"; exit 1; }
 
 osascript -e 'tell application "Simulator" to activate' -e 'delay 2' \
   -e "tell application \"System Events\" to keystroke \"$typed\""
-# A slow runner's keys arrive late: on 2026-12-23 the last word hadn't after 10 s. So it waits for them, a minute at most.
+# A slow runner's keys arrive late: on 2026-12-23 the last word hadn't after 10 s. So it waits for them, a minute at
+# most.
 want="field: \"$typed\""
 for _ in $(seq 60); do
   grep -qxF "$want" "$log" && break
