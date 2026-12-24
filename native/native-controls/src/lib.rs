@@ -317,6 +317,16 @@ impl<C> Kind<C> {
                 },
                 Key::Enter,
             ) => Some(command),
+            // The first has the keyboard while none is chosen, and Space chooses what has it. Enter chooses nothing, here as in
+            // HTML, where it sends the form.
+            (
+                Self::Choice {
+                    chosen: None,
+                    options,
+                    ..
+                },
+                Key::Space,
+            ) => options.first().map(|(_, command)| command),
             (Self::Row { activate, .. }, Key::Enter | Key::Space) => activate.as_ref(),
             (Self::Row { acts, .. }, key) => keyed(acts, key),
             _ => None,

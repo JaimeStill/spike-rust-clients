@@ -108,7 +108,11 @@ fn roles() -> Vec<(Kind<Word>, Means)> {
     vec![
         (Kind::Inert, vec![]),
         (alone, vec![]),
-        (steered(None), steers("one", "three")),
+        (steered(None), {
+            let mut keys = steers("one", "three");
+            keys.push((Key::Space, "one"));
+            keys
+        }),
         (steered(Some(1)), steers("three", "one")),
         (
             Kind::Button("press"),
@@ -137,6 +141,7 @@ fn roles() -> Vec<(Kind<Word>, Means)> {
         (
             choice(None),
             vec![
+                (Key::Space, "one"),
                 (Key::Down, "one"),
                 (Key::Right, "one"),
                 (Key::Up, "three"),
