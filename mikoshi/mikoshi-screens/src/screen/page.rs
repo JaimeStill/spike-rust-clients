@@ -427,7 +427,8 @@ impl<F: Feed> Screen<F> {
             // It says what is told over the text already, so this is no status.
             Region::Below => (self.below_told().unwrap_or_default(), Role::Text),
             Region::Beside => (UNSENT.to_owned(), Role::Group),
-            Region::Unsent(id) => (self.unsent_said(id), Role::Text),
+            // What takes the focus has a name, which a plain text has not.
+            Region::Unsent(id) => (self.unsent_said(id), Role::Group),
             Region::Failure => (self.failure().unwrap_or_default(), Role::Alert),
             Region::Standing => {
                 // It is told when it changes, as the web client's status line is.

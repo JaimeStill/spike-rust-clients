@@ -131,7 +131,13 @@ impl Placed {
         let within = |(place, listed): &(Rect, Rc<Self>)| listed.place(id).map(|_| *place);
         self.place(id)
             .or_else(|| self.listed.as_ref().and_then(within))
-            .or_else(|| self.beside.as_ref().and_then(within))
+            .or_else(|| {
+                let (place, beside) = self.beside.as_ref()?;
+                let own = beside.place(id)?.moved(place.left, place.top);
+                // Where they all have their room they may be higher than the view, and nothing but that scrolls.
+                let is_whole = beside.bottom <= place.height();
+                Some(if is_whole { own } else { *place })
+            })
             .or_else(|| {
                 let (place, parts) = self.around.as_ref()?;
                 let is_in = *id == TALK || parts.iter().any(|it| it.place(id).is_some());
