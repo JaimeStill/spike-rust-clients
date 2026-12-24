@@ -5,8 +5,7 @@ use std::num::{NonZeroU16, NonZeroU64};
 use std::path::PathBuf;
 
 use crate::support::Frame;
-use crate::support::chat::{calls, chat_path, hear, here, parse, posts, quiet, say, the_events};
-use crate::support::states::run;
+use crate::support::chat::{an_unsent, calls, here, parse, quiet, say, the_events};
 use crate::support::{FAILED, TOUR, VIEWS, World, context, detail, item, name, refusal, silence};
 use mikoshi_domain::chat::{Decided, Decision};
 use mikoshi_domain::events::Heard as Told;
@@ -20,7 +19,7 @@ use mikoshi_state::disk::{Left, Noted};
 use mikoshi_state::focus::{Focus, InDialog, InHeader, InView};
 use mikoshi_state::handed::{Handed, ListedId};
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Answer, Heard, Request, Trouble};
+use mikoshi_state::request::{Answer, Heard, Request};
 use mikoshi_state::settings::{self, Offered, SetName, Setting};
 use mikoshi_state::state::{Event, Start, State};
 use mikoshi_state::tree::{RowKey, TreeId};
@@ -63,22 +62,11 @@ fn listed() -> ListedId {
     first.map_or_else(|| panic!("nothing is listed"), |it| it.id())
 }
 
-/// A state with a message that was refused while another was written.
-fn refused_beside(world: &World) -> State {
-    let mut state = world.open(&chat_path(quiet()));
-    let write = Command::Write(Field::Message, "next".to_owned());
-    run(&mut state, [say(here(quiet()), "hello"), write]);
-    let post = posts(&state).remove(0);
-    let refused = Heard::Refused(Trouble::Failed(refusal(422, "no")));
-    hear(&mut state, &post, [refused]);
-    state
-}
-
 /// Every command, each with whether it writes: a new variant has to be added here to compile the match below.
 fn every_command(state: &State) -> Vec<(Command, bool)> {
     let upload = state.uploads()[0].id();
     let share = context(1);
-    let unsent = refused_beside(&World::new()).unsent().next().unwrap().id();
+    let unsent = an_unsent(&World::new());
     let held = Box::new(detail(item(FAILED)).item);
     let decided = Decided {
         call: parse("\"call-9\""),

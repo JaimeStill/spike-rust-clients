@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use crate::support::Frame;
 use crate::support::chat::{
-    agent, calls, chat_path, committed, ended, happened, hear, here, message, parse, paused, plain,
-    posts, quiet, said, say, text, the_events, took, waiting, waits,
+    act, agent, calls, chat_path, committed, ended, happened, hear, here, message, parse, paused,
+    plain, posts, quiet, refuse, said, say, text, the_events, took, waiting, waits,
 };
 use crate::support::states::{at, run};
 use crate::support::{PSYOPS, TOUR, World, context, gave_up, refusal, silence};
@@ -178,13 +178,6 @@ fn a_message_that_comes_back_while_another_is_typed_lies_beside_it_and_is_not_se
     assert_eq!(unsent(&state).len(), 1, "it stays until the person says");
 }
 
-/// The last message is refused, for this.
-fn refuse(state: &mut State, why: &str) {
-    let post = posts(state).pop().unwrap();
-    let refused = Heard::Refused(Trouble::Failed(refusal(422, why)));
-    hear(state, &post, [refused]);
-}
-
 /// What lies beside the draft that shows, with why.
 fn unsent(state: &State) -> Vec<(String, String)> {
     let unsent = state.unsent();
@@ -198,13 +191,6 @@ fn refused(state: &mut State, texts: &[&str], typed: &str) {
         run(state, [write(text), say(here(quiet()), text), write(typed)]);
         refuse(state, "no");
     }
-}
-
-/// The command of a button of the message that lies there at this place.
-fn act(state: &State, index: usize, act: Act) -> Result<Command, Refusal> {
-    let id = state.unsent().nth(index).unwrap().id();
-    let button = state.control(&Focus::View(InView::Unsent(id, act)));
-    button.unwrap().kind.click().unwrap().clone()
 }
 
 /// Lets a person see what came back.

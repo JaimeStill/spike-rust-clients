@@ -16,11 +16,13 @@ use mikoshi_fixture::chat::{
     child_transcript, launched, numbered, pending, queued, reported, returned, turn,
 };
 use mikoshi_fixture::sessions::{Kept, Sessions};
-use mikoshi_state::command::{Address, Command};
-use mikoshi_state::request::{Heard, Listen, Source};
+use mikoshi_state::command::{Address, Command, Field, Refusal};
+use mikoshi_state::drafts::UnsentId;
+use mikoshi_state::focus::{Act, Focus, InView};
+use mikoshi_state::request::{Heard, Listen, Source, Trouble};
 use mikoshi_state::state::State;
 
-use super::{PSYOPS, SHARE, TOUR, context, gone, item};
+use super::{PSYOPS, SHARE, TOUR, World, context, gone, item, refusal};
 
 /// What the model wrote to start a sub-agent.
 const START: &str = r#"{"target":"share/tour","instruction":"survey","name":"Survey"}"#;
@@ -308,4 +310,29 @@ pub fn said(state: &State, session: SessionId, agent: Option<SubagentId>) -> Str
         _ => None,
     });
     texts.collect::<Vec<_>>().join("|")
+}
+
+/// The last message is refused, for this.
+pub fn refuse(state: &mut State, why: &str) {
+    let post = posts(state).pop().unwrap();
+    let refused = Heard::Refused(Trouble::Failed(refusal(422, why)));
+    hear(state, &post, [refused]);
+}
+
+/// The command of a button of the message that lies beside the draft at this place.
+pub fn act(state: &State, index: usize, act: Act) -> Result<Command, Refusal> {
+    let id = state.unsent().nth(index).unwrap().id();
+    let button = state.control(&Focus::View(InView::Unsent(id, act)));
+    button.unwrap().kind.click().unwrap().clone()
+}
+
+/// A message that some client was refused while another was written.
+pub fn an_unsent(world: &World) -> UnsentId {
+    let mut state = world.open(&chat_path(quiet()));
+    let write = Command::Write(Field::Message, "next".to_owned());
+    for command in [say(here(quiet()), "hello"), write] {
+        state.run(command).unwrap();
+    }
+    refuse(&mut state, "no");
+    state.unsent().next().unwrap().id()
 }
