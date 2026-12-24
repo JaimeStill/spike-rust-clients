@@ -39,7 +39,11 @@ screens.
   for every button about double clicks, which Jaime had refused on 2026-12-20; a reviewer had proposed it, and the
   builder stopped it.
 - **A brief for a screen names what its builder tries by use** before handing back: the largest text at 390, a 390 by 500
-  window, long names, and the keyboard alone. Checkpoint 1's faults were found there, by someone else and later.
+  window, long names, many of whatever can grow, and the keyboard alone. Checkpoint 1's faults were found there, by someone else and later.
+- **A control that the web client has and we lack is a question for the lead,** not a reason for another control. Radio
+  buttons stood for a select in three places, and cost faults in low windows until Jaime asked why (2026-12-24).
+- **A tester uses each part as soon as it runs on the service,** not all parts at a checkpoint's end. Three rows of
+  checkpoint 7 had passed every test and review, and failed within the first hour of use.
 - **Mend now only** what blocks the milestone, loses or leaks a person's work, or would be copied into later code. The
   rest is an issue, one each, labelled with the slice that will mend it and closed by its pull request.
 - **Mend at the source** (Jaime, 2026-12-22): find the operation's owner, or the one it lacks, before changing a symptom.
