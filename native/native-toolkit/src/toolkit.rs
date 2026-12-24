@@ -1,8 +1,8 @@
-//! What outlives the frames: the focus, what was drawn where, and what an accessibility tool knows.
+//! A window's frame: what a person did, what the program makes of it, and what it shows.
 
 use crate::fields::{Fields, Written};
 use crate::focus::Focus;
-use crate::hint::{Hushed, Rested};
+use crate::hint::Hints;
 use crate::places::Places;
 pub(crate) use crate::places::{Drawn, Part};
 use crate::pointer::{Pointer, Reach};
@@ -10,7 +10,7 @@ use crate::scroll::{Scroll, turn_of};
 use crate::select::{self, Select};
 use crate::telling::{Shown, Telling};
 use crate::typed::{At, Typed, begins_line};
-use crate::{Backend, Budget, Control, Event, Hint, Input, Page, Point, Rect, Ui, Wheel};
+use crate::{Backend, Budget, Control, Event, Input, Page, Point, Ui, Wheel};
 use native_controls::aria::{Action, NodeId};
 use native_controls::{Key, Kind, Modifiers, Place, Press, opens, route};
 use std::hash::Hash;
@@ -62,28 +62,27 @@ pub enum Effect<I> {
     },
 }
 
-/// What outlives the frames: the focus, and what has been drawn and told.
+/// What outlives the frames of a window: its closed types, each the owner of one matter, and the order of a frame, in which
+/// they are told what happened and asked what holds.
 ///
-/// The toolkit is the one owner of the focus, as the DOM is on the web. A program asks for it by
-/// [`Effect::Focus`], and hears of it only by the command its page declares for a control as the focus lands there
-/// ([`Page::on_focus`]); a press is routed from where it is. Nothing else keeps where it is.
+/// It is the one owner of the focus, as the DOM is on the web. A program asks for it by [`Effect::Focus`], and hears of it
+/// only by the command its page declares for a control as the focus lands there ([`Page::on_focus`]); a press is routed
+/// from where it is. Nothing else keeps where it is.
+///
+/// Of its own it holds what is a frame's and no matter's: the number of the frame, its time, and the page's controls.
 pub struct Toolkit<I> {
     pub(crate) focus: Focus<I>,
     pub(crate) select: Select<I>,
     pub(crate) places: Places<I>,
     pub(crate) pointer: Pointer<I>,
     pub(crate) typed: Typed,
+    pub(crate) fields: Fields<I>,
     pub(crate) scroll: Scroll,
+    pub(crate) hints: Hints<I>,
+    pub(crate) telling: Telling,
     pub(crate) budget: Budget,
     /// The frame's number.
     pub(crate) frame: u64,
-    pub(crate) telling: Telling,
-    pub(crate) fields: Fields<I>,
-    /// The hints of the frame's controls, each with where its control stands, and the control that a person rests on.
-    pub(crate) hints: Vec<(I, Rect, Hint)>,
-    pub(crate) rested: Option<Rested<I>>,
-    /// The controls whose hints Escape or a press has hidden, until the person leaves them.
-    pub(crate) hushed: Vec<Hushed<I>>,
     /// The page's controls in this frame, but for those in lists, without their commands, and whether something
     /// covers them.
     pub(crate) controls: Vec<(I, Control<()>, bool)>,
@@ -102,9 +101,7 @@ impl<I> Default for Toolkit<I> {
             frame: 0,
             telling: Telling::default(),
             fields: Fields::default(),
-            hints: Vec::new(),
-            rested: None,
-            hushed: Vec::new(),
+            hints: Hints::default(),
             controls: Vec::new(),
         }
     }
@@ -192,8 +189,10 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             }
             // One press hides the hint and does what it does without one, as in a browser.
             let escape = Press::from(Key::Escape);
-            if matches!(event, Event::Key(press) if *press == escape) {
-                self.hush();
+            if matches!(event, Event::Key(press) if *press == escape)
+                && let Some(id) = self.hints.take_shown(self.frame)
+            {
+                self.hush_at(id);
             }
             if let Event::Key(press) = event
                 && is_press(press)
@@ -295,6 +294,13 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             // Something else has come under the pointer, and shows it in the next frame.
             backend.wake();
         }
+    }
+
+    /// Hides the hint of a control, as when it is pressed.
+    fn hush_at(&mut self, id: I) {
+        let own = self.drawn().find(|it| it.id == id);
+        let place = own.map(|it| it.shown).unwrap_or_default();
+        self.hints.hush(id, place);
     }
 
     /// Whether there is room on the screen for a control. What is only scrolled out of view has some.

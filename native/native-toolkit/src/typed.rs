@@ -165,7 +165,7 @@ impl Typed {
     }
 }
 
-/// Whether an event is the Enter that begins a line where [nothing is sent](Kind::Lines): alone, and not the one that an
+/// Whether an event is the Enter that begins a line where [nothing is sent](native_controls::Kind::Lines): alone, and not the one that an
 /// input method used.
 pub(crate) fn begins_line(event: &Event) -> bool {
     let is_it =

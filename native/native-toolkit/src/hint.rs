@@ -10,7 +10,6 @@
 //! it is marked, as it does for showing a hint: a page opens with it on its first control, where nobody sees it.
 
 use crate::places::Part;
-use crate::toolkit::Toolkit;
 use crate::{Color, Laid, Point, Rect, Ui};
 use std::hash::Hash;
 use std::rc::Rc;
@@ -36,9 +35,21 @@ pub struct Hint {
     pub waits: bool,
 }
 
+/// The hints of a window, of which one shows at most.
+///
+/// It owns which control a person rests on, since when, and whose hint they have hidden. It derives which hint is due from
+/// the pointer and the focus, as each frame ends. It keeps the hints that the frame's components gave until then.
+pub(crate) struct Hints<I> {
+    /// Each with its control, and where that stands.
+    given: Vec<(I, Rect, Hint)>,
+    rested: Option<Rested<I>>,
+    /// The controls whose hints Escape or a press has hidden, until the person leaves them.
+    hushed: Vec<Hushed<I>>,
+}
+
 /// The control that a person rests on.
 #[derive(Debug)]
-pub(crate) struct Rested<I> {
+struct Rested<I> {
     id: I,
     /// When they came to it.
     since: f64,
@@ -50,26 +61,43 @@ pub(crate) struct Rested<I> {
 
 /// A control whose hint is hidden, until the person has left it.
 #[derive(Debug)]
-pub(crate) struct Hushed<I> {
+struct Hushed<I> {
     id: I,
     /// Where it stood then, which the pointer has to leave: a dialog that opens over the control takes the pointer from it,
     /// and it hasn't gone anywhere.
     place: Rect,
 }
 
-impl<I: Clone + PartialEq + Hash> Toolkit<I> {
-    /// Hides the hint that shows, if one does, until the person has left its control.
-    pub(crate) fn hush(&mut self) {
-        let last = self.frame.saturating_sub(1);
-        if let Some(shown) = self.rested.take_if(|it| it.shows && it.frame >= last) {
-            self.hush_at(shown.id);
+impl<I> Default for Hints<I> {
+    fn default() -> Self {
+        Self {
+            given: Vec::new(),
+            rested: None,
+            hushed: Vec::new(),
         }
     }
+}
 
-    /// Hides the hint of a control, whether it shows yet or not, as when it is pressed.
-    pub(crate) fn hush_at(&mut self, id: I) {
-        let own = self.drawn().find(|it| it.id == id);
-        let place = own.map(|it| it.shown).unwrap_or_default();
+impl<I: PartialEq> Hints<I> {
+    /// Takes in the hint of a control that stands here.
+    pub fn give(&mut self, id: I, around: Rect, hint: Hint) {
+        self.given.push((id, around, hint));
+    }
+
+    /// Forgets those that the frame's components gave: something else shows over everything.
+    pub fn drop_given(&mut self) {
+        self.given.clear();
+    }
+
+    /// The control whose hint shows, or showed in the frame before this one, which is to be [hushed](Self::hush).
+    pub fn take_shown(&mut self, frame: u64) -> Option<I> {
+        let last = frame.saturating_sub(1);
+        let shown = self.rested.take_if(|it| it.shows && it.frame >= last);
+        shown.map(|it| it.id)
+    }
+
+    /// Hides the hint of a control that stands here, whether it shows yet or not, until the person has left that.
+    pub fn hush(&mut self, id: I, place: Rect) {
         self.hushed.retain(|it| it.id != id);
         self.hushed.push(Hushed { id, place });
     }
@@ -79,34 +107,34 @@ impl<I: Clone + PartialEq + Hash> Ui<'_, I> {
     /// Gives a control that stands here a hint. It shows over everything while the pointer, or else the keyboard, is on
     /// the control: at once, or after half a second where it [waits](Hint::waits). An accessibility tool isn't told: the control has its name.
     pub fn hint(&mut self, id: &I, around: Rect, hint: Hint) {
-        self.toolkit.hints.push((id.clone(), around, hint));
+        self.toolkit.hints.give(id.clone(), around, hint);
     }
 
     /// Shows the hint that is due of those that the frame's controls have, over all that was shown.
     pub(crate) fn show_hint(&mut self) {
-        let hints = std::mem::take(&mut self.toolkit.hints);
-        let mut hushed = std::mem::take(&mut self.toolkit.hushed);
+        let hints = std::mem::take(&mut self.toolkit.hints.given);
+        let mut hushed = std::mem::take(&mut self.toolkit.hints.hushed);
         hushed.retain(|it| {
             let pointer = self.toolkit.pointer.at();
             let is_there = pointer.is_some_and(|at| it.place.contains(at));
             is_there || self.pointer_on(&it.id).is_some() || self.is_marked(&it.id)
         });
-        self.toolkit.hushed = hushed;
+        self.toolkit.hints.hushed = hushed;
         let pointed = hints.iter().find(|(id, ..)| self.pointer_on(id).is_some());
         let found = pointed.or_else(|| hints.iter().find(|(id, ..)| self.is_marked(id)));
         let Some((id, around, hint)) = found else {
             return;
         };
         let (now, frame) = (self.time(), self.toolkit.frame);
-        if self.toolkit.hushed.iter().any(|it| it.id == *id) {
+        if self.toolkit.hints.hushed.iter().any(|it| it.id == *id) {
             return;
         }
-        let rested = self.toolkit.rested.take();
+        let rested = self.toolkit.hints.rested.take();
         let rested = rested.filter(|it| it.id == *id && it.frame + 1 >= frame);
         let since = rested.map_or(now, |it| it.since);
         let left = DELAY - (now - since);
         let is_early = hint.waits && left > 0.0;
-        self.toolkit.rested = Some(Rested {
+        self.toolkit.hints.rested = Some(Rested {
             id: id.clone(),
             since,
             frame,

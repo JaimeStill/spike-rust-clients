@@ -456,7 +456,7 @@ impl<I: Clone + PartialEq + Hash> Ui<'_, I> {
         let Some((id, mut open)) = id.zip(open) else {
             return self.show_hint();
         };
-        self.toolkit.hints.clear();
+        self.toolkit.hints.drop_given();
         let options = self.control(&id).map(|it| it.kind);
         if let (Some(popup), Some(Kind::Select { options, .. })) = (popup, options) {
             self.show_options((&id, &mut open), &popup, options);
