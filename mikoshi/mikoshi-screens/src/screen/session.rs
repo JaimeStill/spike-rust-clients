@@ -68,6 +68,8 @@ pub(super) type Piece = Part<Id>;
 pub(super) struct Measures<'a, 'u, F> {
     pub screen: &'a Screen<F>,
     pub ui: &'a mut Ui<'u, Id>,
+    /// How wide all of the layout is, which nothing in it would be wider than.
+    pub width: f32,
     /// How high the message to send may be, so that the field shows whole, and with it the caret, which the field itself
     /// keeps in view.
     pub most: f32,
@@ -80,7 +82,7 @@ impl<F: Feed> Sizes<Id> for Measures<'_, '_, F> {
 
     /// Of what is as wide as the room it gets, the width is nothing here, and the declaration has it.
     fn size(&mut self, id: &Id, room: Room) -> (f32, f32) {
-        let (screen, ui, width) = (self.screen, &mut *self.ui, room.width());
+        let (screen, ui, width) = (self.screen, &mut *self.ui, room.width().min(self.width));
         let theme = &screen.theme;
         match id {
             Id::Region(_) => {
@@ -104,16 +106,11 @@ impl<F: Feed> Sizes<Id> for Measures<'_, '_, F> {
             }
             _ if icon(id, false).is_some() => glyph_button_size(ui, theme, None),
             _ if is_below(id) => {
-                // As wide as the widest, and as either name, so that the field stays as wide when Stop takes Send's place.
-                let either =
-                    ["Send", "Stop"].map(|it| native_components::label_size(ui, theme, it));
-                let own = screen
-                    .composer_ids()
-                    .into_iter()
-                    .filter(|it| *it != MESSAGE);
-                let own: Vec<_> = own.map(|it| screen.size(ui, &it, width)).collect();
-                let wide = own.iter().chain(&either).map(|it| it.0).fold(0.0, f32::max);
-                (wide, screen.size(ui, id, width).1)
+                // As wide as either name, so that the field stays as wide when Stop takes Send's place.
+                let names = ["Send", "Stop"];
+                let either = names.map(|it| native_components::label_size(ui, theme, it).0);
+                let (wide, high) = screen.size(ui, id, width);
+                (either.into_iter().fold(wide, f32::max), high)
             }
             _ => screen.size(ui, id, width),
         }
@@ -387,7 +384,7 @@ impl<F: Feed> Screen<F> {
     ) -> (Placed, Vec<Id>) {
         let (tabs, rest) = tools.into_iter().partition(is_tab);
         let mast = self.mast(path_of(ui), tabs);
-        let places = mast.lay(&mut self.measures(ui, f32::INFINITY), width);
+        let places = mast.lay(&mut self.measures(ui, (width, f32::INFINITY)), width);
         let mut placed = Placed::of(&places);
         placed.rule = places.height();
         placed.bottom = placed.rule;
@@ -398,11 +395,12 @@ impl<F: Feed> Screen<F> {
     pub(super) fn measures<'a, 'u>(
         &'a self,
         ui: &'a mut Ui<'u, Id>,
-        most: f32,
+        (width, most): (f32, f32),
     ) -> Measures<'a, 'u, F> {
         Measures {
             screen: self,
             ui,
+            width,
             most,
         }
     }
@@ -423,10 +421,10 @@ impl<F: Feed> Screen<F> {
             start.flex_share(1.0).with(plain.into_iter().map(named))
         });
         let glyphs = glyphs.into_iter().map(|id| Part::named(id).shrink(0.0));
-        let end = Part::row().gap(gap).shrink(0.0).with(glyphs);
+        let end = (glyphs.len() > 0).then(|| Part::row().gap(gap).shrink(0.0).with(glyphs));
         // As wide as the glyphs at the least, so that this is what decides whether the choice is beside them.
         let rest = Part::row().gap(gap).justify_content(Justify::End);
-        let rest = rest.flex_share(1.0).with(start).with([end]);
+        let rest = rest.flex_share(1.0).with(start).with(end);
         let row = Part::row().gap(gap).align_items(Align::Start);
         let row = if is_low { row } else { row.wrap() };
         row.with(agent.into_iter().map(named)).with([rest])
@@ -480,7 +478,7 @@ impl<F: Feed> Screen<F> {
         let failure = ui.control(&Id::Region(Region::Failure)).map(|it| it.name);
         let page = self.declare_places((path_of(ui), tools), (whole, failure), high);
         let most = high - 2.0 * theme.focus_reach;
-        let places = page.lay(&mut self.measures(ui, most), width);
+        let places = page.lay(&mut self.measures(ui, (width, most)), width);
 
         let mut placed = Placed::of(&places);
         placed.outlines = self.outlines(&places).collect();
@@ -510,6 +508,7 @@ impl<F: Feed> Screen<F> {
         let parts = ids.into_iter().map(|id| match id {
             MESSAGE => Part::named(MESSAGE)
                 .flex_share(1.0)
+                .min_width(0.0)
                 .align_self(Align::Stretch),
             id => Part::named(id).shrink(0.0),
         });
@@ -528,7 +527,7 @@ impl<F: Feed> Screen<F> {
     ) -> (Vec<(Id, Rect)>, f32) {
         let most = most - 2.0 * self.theme.focus_reach;
         let composer = self.compose(self.composer_ids());
-        let places = composer.lay(&mut self.measures(ui, most), width);
+        let places = composer.lay(&mut self.measures(ui, (width, most)), width);
         let keyed = places.keyed().map(|(id, place)| (id.clone(), place));
         (keyed.collect(), places.height())
     }

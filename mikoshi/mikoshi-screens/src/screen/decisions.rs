@@ -412,7 +412,8 @@ impl<F: Feed> Screen<F> {
             let [always, note] = [InView::Always(ask.id), InView::Note(ask.id)].map(Id::View);
             let opens = [always, note].map(|id| ui.control(&id).is_some());
             let card = self.card(ask, is_open, opens);
-            let places = card.lay(&mut self.measures(ui, f32::INFINITY), row.width());
+            let measures = &mut self.measures(ui, (row.width(), f32::INFINITY));
+            let places = card.lay(measures, row.width());
             let moved = |place: Rect| place.moved(row.left, top);
             for (of, place) in places.keyed() {
                 let place = moved(place);
