@@ -108,6 +108,17 @@ that can't be shown yet moves to the checkpoint that can, and is said: S7, every
 dialog, and each checkpoint checks its own. So with X1 to X5, which every checkpoint holds for its screens, and 9 for the whole. The
 written report stays M3's, at its end.
 
+**Three checkpoints of the foundation come between 7 and 8** (Jaime, 2026-12-24: handled as checkpoints of their own, and
+not beside another's work). No feature is built while they run. Work already begun beneath a screen is brought to its
+merge first, so that nothing waits on a branch that the moves would break. They add no row, and every row that passes
+must still pass.
+
+| | Checkpoint | What is shown at its end |
+|---|---|---|
+| A | **The toolkit's memory is closed** | Focus, pointer, typing, scrolling, hints and telling are types with private fields, and a window's frame is written by their public methods alone. If they can't be closed so, the domains are redrawn before any crate moves |
+| B | **The crates, and who tends them** | `native-lifecycle`, `native-surface`, `native-interface`, `native-design`, `native-interaction` and `native-frame` stand alone, and the toolkit is gone. The agents' profiles follow the same pillars |
+| C | **A page said once** | The state declares the decision card, and design lays it out by name. Its lines and its faults are counted against the old. It opens 8 |
+
 **Two probes come before their checkpoint:** dropping and picking files (issue 82) opens 6, and playing media
 ([0010](../docs/decisions/0010-system-libraries.md)) comes before 4, since it decides the most of what is left.
 
