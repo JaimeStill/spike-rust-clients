@@ -45,7 +45,8 @@ impl<K> Sizes<K> for Letters {
             widest = widest.max(across);
         }
         let longest = job.text.split(' ').map(wide).fold(0.0, f32::max);
-        let size = (widest, count as f32 * LETTER.1);
+        // A word that is wider than its place breaks.
+        let size = (widest.min(job.width.max(LETTER.0)), count as f32 * LETTER.1);
         Rc::new(Laid::new(job, size, count, Box::new(Words(longest))))
     }
 
@@ -146,6 +147,16 @@ fn a_part_of_a_row_is_as_wide_as_its_longest_word_at_the_least() {
     };
     assert_eq!(row(Length::Auto), 120.0);
     assert_eq!(row(Length::Px(0.0)), 40.0);
+}
+
+#[test]
+fn parts_that_share_a_row_are_as_wide_whatever_is_in_them() {
+    let share = |key, text| words(text).key(key).flex_share(1.0);
+    let places = lay(
+        Part::row().with([share("a", "one"), share("b", "fourteen")]),
+        200.0,
+    );
+    assert_eq!(["a", "b"].map(|it| at(&places, &it).width()), [100.0; 2]);
 }
 
 #[test]
