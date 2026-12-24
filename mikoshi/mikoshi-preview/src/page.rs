@@ -4,6 +4,7 @@
 use crate::client::{Client, Id, Open, Options, Region, shipped};
 use crate::contexts::{DEEP, Stock, name_of};
 use crate::item::{Held, Shows};
+use crate::keeping::{Keeping, Made};
 use crate::rules::Ruling;
 use crate::search::{Texts, Went};
 use crate::session::{self, Talk};
@@ -17,7 +18,7 @@ use mikoshi_state::focus::{Focus, InDialog, InNotices, InPane, InView, Part};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Covered, Request};
 use mikoshi_state::state::State;
-use mikoshi_state::view::View;
+use mikoshi_state::view::{Lead, View};
 use native_core::error::Error as ServiceError;
 use native_core::page::Page;
 use native_toolkit::App as _;
@@ -210,6 +211,11 @@ fn whatever_is_open_the_page_has_each_part_and_each_control_once_in_the_states_o
         Held::Picture,
         Held::Unshown,
         Held::Unread,
+        Held::Analysis(Made::Answer),
+        Held::Analysis(Made::Extraction),
+        Held::Analysis(Made::Bound),
+        Held::Analysis(Made::Gone),
+        Held::Analysis(Made::Unreadable),
     ];
     let went = [
         Went::Unasked,
@@ -238,6 +244,11 @@ fn whatever_is_open_the_page_has_each_part_and_each_control_once_in_the_states_o
         Open::Rules(Ruling::Written),
         Open::Rules(Ruling::Outdone),
         Open::Rules(Ruling::Refused),
+        Open::Answers(Keeping::Nothing),
+        Open::Answers(Keeping::Saving),
+        Open::Answers(Keeping::Saved),
+        Open::Answers(Keeping::Refused),
+        Open::Answers(Keeping::Doubt),
     ];
     opens.extend(held.into_iter().chain(long.map(Held::Long)).map(Open::Item));
     opens.extend(went.map(Open::Search));
@@ -495,7 +506,96 @@ fn cases() -> Vec<Case> {
     ];
     let none = none.into_iter().chain(form()).chain([confirm()]).collect();
 
+    // The answers to save, each with its rows, of which some have more to say.
+    let answers = |keeping| {
+        opened(Options {
+            open: Open::Answers(keeping),
+            talk: Talk::Long,
+            ..Options::default()
+        })
+    };
+    let saving = |saved: &[u32], trouble: Option<u32>| -> Vec<Id> {
+        let begins = [
+            said(Said::Dialog),
+            dialog(InDialog::Close),
+            said(Said::Body),
+        ];
+        let rows = (1..=3).flat_map(|seq| {
+            let mut row = vec![said(Said::Answer(seq))];
+            row.extend(if saved.contains(&seq) {
+                [said(Said::SavedAs(seq)), dialog(InDialog::SavedAs(seq))].to_vec()
+            } else {
+                [dialog(InDialog::AnswerName(seq))].to_vec()
+            });
+            row.push(dialog(InDialog::Answer(seq)));
+            row.extend((trouble == Some(seq)).then(|| said(Said::Trouble)));
+            row
+        });
+        begins.into_iter().chain(rows).collect()
+    };
+    // Of where an analysis came from each row's name, and what of it is no more than said, in place.
+    let origin = |row, at| said(Said::OriginRow(row, at));
+    let lead = |it| view(InView::Origin(it));
+    let came_from = [
+        said(Said::Origin),
+        origin(0, 0),
+        origin(1, 0),
+        lead(Lead::Context),
+        origin(2, 0),
+        lead(Lead::Target),
+        origin(3, 0),
+        lead(Lead::Session),
+        origin(4, 0),
+        lead(Lead::Subagent),
+        origin(5, 0),
+        origin(6, 0),
+        origin(7, 0),
+        view(InView::Prompt),
+        origin(8, 0),
+        origin(9, 0),
+        lead(Lead::Continues),
+        origin(10, 0),
+        lead(Lead::Cited(0, 0)),
+        origin(10, 1),
+        lead(Lead::Cited(0, 1)),
+        origin(10, 2),
+        origin(10, 3),
+        lead(Lead::Cited(1, 0)),
+        origin(10, 4),
+    ];
+
     vec![
+        (
+            "answers to save",
+            answers(Keeping::Nothing),
+            Part::Dialog,
+            saving(&[], None),
+        ),
+        (
+            "answers of which two are saved",
+            answers(Keeping::Saved),
+            Part::Dialog,
+            saving(&[1, 2], None),
+        ),
+        (
+            "an answer that wasn't saved",
+            answers(Keeping::Refused),
+            Part::Dialog,
+            saving(&[], Some(2)),
+        ),
+        (
+            "an analysis, and where it came from",
+            open(Open::Item(Held::Analysis(Made::Bound))),
+            Part::View,
+            within(
+                [said(Said::Listed), view(InView::Delete)]
+                    .into_iter()
+                    .chain(facts())
+                    .chain([view(Save), said(Said::Conversation)])
+                    .chain(came_from)
+                    .collect(),
+            ),
+        ),
         (
             "tool rules, before one is written",
             open(Open::Rules(Ruling::Some)),

@@ -19,6 +19,7 @@ use mikoshi_state::request::{Answer, Heard, Request, Source};
 use mikoshi_state::settings::{Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
 use mikoshi_state::tree::RowKey;
+use mikoshi_state::view::Lead;
 use native_core::error::Error as ServiceError;
 use native_own::Window;
 use native_toolkit::contract::{Driver, Mark};
@@ -303,7 +304,7 @@ fn a_text_stands_in_one_box_and_scrolls_with_what_is_over_it_and_under_it() {
         window.press(Key::End, Modifiers::NONE);
         rest(&mut window);
         let last = painted(&window, "\"299\": 1").unwrap();
-        let link = place(&window, &Id::View(InView::Origin(0)));
+        let link = place(&window, &Id::View(InView::Origin(Lead::Context)));
         assert!(link.top > last.bottom && link.bottom <= size.1, "{link:?}");
         let shows = |window: &Shown, words| {
             painted(window, words).is_some_and(|it| it.top > 60.0 && it.bottom <= size.1)
@@ -311,7 +312,7 @@ fn a_text_stands_in_one_box_and_scrolls_with_what_is_over_it_and_under_it() {
         assert!(!shows(&window, "Media type"), "{size:?}");
         go_to(&mut window, &Id::View(InView::Save));
         assert!(shows(&window, "Media type"), "{size:?}");
-        go_to(&mut window, &Id::View(InView::Origin(0)));
+        go_to(&mut window, &Id::View(InView::Origin(Lead::Context)));
         assert!(shows(&window, "\"299\": 1"), "{size:?}");
     }
 }
@@ -928,7 +929,7 @@ fn a_link_that_shows_stays_in_view_as_what_is_over_it_grows_and_one_scrolled_awa
         let listens = window.app().app.state().listens().into_iter();
         let mut listens = listens.filter(|it| matches!(it.source, Source::Save(..)));
         let saving = listens.next().unwrap();
-        let link = Id::View(InView::Origin(0));
+        let link = Id::View(InView::Origin(Lead::Context));
         go_to(&mut window, &link);
         let list = place(&window, &Id::Region(Region::Listed));
         let high = place(&window, &link).height();
