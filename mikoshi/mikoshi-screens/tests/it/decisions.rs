@@ -942,11 +942,17 @@ fn trouble_with_decisions_is_told_once() {
     }
 }
 
-/// All that is written of a card lies within it, at the largest text too: the name of the note breaks where it has no room
-/// on one line, and pushes the field down by what it takes.
+/// The names on a card lie within it at the largest text too: that of the choice and that of the note break where they have no
+/// room on one line, and push what is under them down by what they take.
 #[test]
-fn the_name_of_a_note_shows_whole_above_its_field_at_the_largest_text() {
-    keeps(&two());
+fn the_names_on_a_card_show_whole_above_what_they_name_at_the_largest_text() {
+    keeps(&Held {
+        pending: vec![
+            pending(&numbered(31), "c1", "start_subagent", "{}"),
+            pending(&numbered(32), "c2", "search", "{}"),
+        ],
+        ..two()
+    });
     let mut window = open(start(390.0, TextSize::Largest), service, 390.0);
     choose(&mut window, 31, false);
     choose(&mut window, 32, false);
@@ -971,4 +977,13 @@ fn the_name_of_a_note_shows_whole_above_its_field_at_the_largest_text() {
     // Both lines of the field have their room.
     let line = name.rect.height() / name.lines.len() as f32;
     assert!(own.height() > 2.0 * line, "{own:?}");
+    // The choice above it, whose options are under its own name.
+    go_to(&mut window, &verdict(31));
+    window.rest();
+    let (_, name) = painted(&window, "Decision on start_subagent").unwrap();
+    assert!(name.height() > 1.5 * line, "it has no room on one line here");
+    let (_, option) = painted(&window, "Approve").unwrap();
+    let own = place(&window, &verdict(31));
+    assert!(name.right <= own.right, "{name:?} in {own:?}");
+    assert!(name.bottom <= option.top, "{name:?} over {option:?}");
 }

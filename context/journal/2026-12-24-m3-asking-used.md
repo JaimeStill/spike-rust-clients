@@ -15,7 +15,7 @@ N2 and N3 of [parity](../parity.md). `state` is `mikoshi-state`, `screen` is `mi
 | "This sub-agent has ended…" is told again and again | One live node joined it with how the session stands, so each change of that told all of it. They are three nodes now, and one line to the eye | screen `agents::a_sub_agent_that_has_ended_says_so_over_words_that_stay` |
 | Enter in the note does nothing | The note was a field that sends by Enter, with nothing to send | contract `enter_begins_a_line_where_nothing_is_sent`, components `adrift::a_line_that_was_begun_is_no_end_of_the_run`, screen `decisions::enter_in_a_note_begins_a_line_and_sends_nothing` |
 | What is off doesn't look off | True of every radio button and check box: only the name changed, by a shade. Mended in the component | components `choice::a_choice_and_a_check_that_are_off_look_off` |
-| The note's name is cut at the largest text | A field's name was laid on one line. It breaks, and the card has the room | screen `decisions::the_name_of_a_note_shows_whole_above_its_field_at_the_largest_text` |
+| The note's name is cut at the largest text | A field's name was laid on one line, and so was a choice's, as the captures showed. Both break, and the card has the room | screen `decisions::the_names_on_a_card_show_whole_above_what_they_name_at_the_largest_text` |
 | "Try again" says not what | It stands over the conversation, and why is said under it. It is "Read the session again" there | state `chat::a_session_that_cannot_be_read_again_still_shows` |
 
 **Why the test of Tab passed.** It took 60 points of a control as all of it, by the part of it that shows, and its rule had
@@ -38,5 +38,5 @@ well.
 **Not to be known:** that a message to a sub-agent waits with nothing running. The read of a session doesn't say whether an
 answer runs. What the tester saw is added to S16 of [improvements](../mikoshi.md).
 
-What differs from the web, for issue 110: a sub-agent's status stands before its context; the note's name breaks; the
+What differs from the web, for issue 110: a sub-agent's status stands before its context; the
 session's own "Try again" says what it reads.

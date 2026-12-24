@@ -17,8 +17,8 @@ pub fn field_height(theme: &Theme, lines: u16, is_named: bool) -> f32 {
     name.ceil() + one_line(theme) + more
 }
 
-/// A field's name as it stands above one this wide, broken where it has no room on one line.
-fn name_above<I: Clone + PartialEq + Hash>(
+/// The name of a field or a choice as it stands above one this wide, broken where it has no room on one line.
+pub(crate) fn name_above<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
     name: &str,

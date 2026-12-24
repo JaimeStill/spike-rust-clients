@@ -1,5 +1,6 @@
 //! What is chosen: one of a few options, or whether something is so.
 
+use crate::field::name_above;
 use crate::{Theme, flow, ring};
 use native_toolkit::controls::Kind;
 use native_toolkit::{Job, Laid, Point, Rect, Ui};
@@ -29,14 +30,14 @@ fn words<I: Clone + PartialEq + Hash>(
 fn options<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
-    names: &[(String, ())],
+    (name, names): (&str, &[(String, ())]),
     rect: Rect,
 ) -> (Vec<Rect>, f32) {
     let sizes: Vec<_> = names
         .iter()
         .map(|(name, ())| words(ui, theme, name, rect.width()).1)
         .collect();
-    let top = rect.top + theme.notes().line;
+    let top = rect.top + name_above(ui, theme, name, rect.width()).height;
     let gap = (theme.space.s, theme.space.xs3 / 2.0);
     flow(Rect { top, ..rect }, gap, sizes)
 }
@@ -48,16 +49,17 @@ pub fn chosen_place<I: Clone + PartialEq + Hash>(
     id: &I,
     width: f32,
 ) -> Option<Rect> {
-    let role = ui.control(id).map(|control| control.kind);
-    let Some(Kind::Choice {
+    let control = ui.control(id)?;
+    let Kind::Choice {
         chosen: Some(chosen),
         options: names,
         ..
-    }) = role
+    } = control.kind
     else {
         return None;
     };
-    let places = options(ui, theme, &names, Rect::sized(Point::ZERO, width, 0.0)).0;
+    let names = (control.name.as_str(), &names[..]);
+    let places = options(ui, theme, names, Rect::sized(Point::ZERO, width, 0.0)).0;
     places.get(chosen).copied()
 }
 
@@ -68,11 +70,14 @@ pub fn choice_height<I: Clone + PartialEq + Hash>(
     id: &I,
     width: f32,
 ) -> f32 {
-    let role = ui.control(id).map(|control| control.kind);
-    let Some(Kind::Choice { options: names, .. }) = role else {
+    let Some(control) = ui.control(id) else {
         return 0.0;
     };
-    options(ui, theme, &names, Rect::sized(Point::ZERO, width, 0.0)).1
+    let Kind::Choice { options: names, .. } = control.kind else {
+        return 0.0;
+    };
+    let names = (control.name.as_str(), &names[..]);
+    options(ui, theme, names, Rect::sized(Point::ZERO, width, 0.0)).1
 }
 
 /// Shows a control of the page as a group of options with a mark before each, of which one is chosen,
@@ -91,9 +96,9 @@ pub fn choice<I: Clone + PartialEq + Hash>(ui: &mut Ui<'_, I>, theme: &Theme, id
     };
     ui.place(id, rect);
     let is_off = control.refused.is_some();
-    let name = ui.words(&control.name, theme.notes());
+    let name = name_above(ui, theme, &control.name, rect.width());
     ui.backend.text(rect.corner(), &name, Some(theme.ink));
-    let places = options(ui, theme, &names, rect).0;
+    let places = options(ui, theme, (&control.name, &names), rect).0;
     for (index, ((name, ()), place)) in names.iter().zip(places).enumerate() {
         let size = mark(theme);
         let is_chosen = chosen == Some(index);
