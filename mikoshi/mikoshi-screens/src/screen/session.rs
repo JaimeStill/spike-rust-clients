@@ -355,7 +355,7 @@ impl<F: Feed> Screen<F> {
                 let high = Self::agents_height(theme, whole, inside.height());
                 (row.width(), high)
             } else {
-                self.size(ui, id, 0.0)
+                self.size(ui, id, row.width())
             });
         }
         let (places, end) = flow(row, (gap, gap), sizes);

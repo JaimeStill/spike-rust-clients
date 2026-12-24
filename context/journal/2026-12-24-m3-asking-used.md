@@ -20,8 +20,8 @@ N2 and N3 of [parity](../parity.md). `state` is `mikoshi-state`, `screen` is `mi
 
 **Why the test of Tab passed.** It took 60 points of a control as all of it, by the part of it that shows, and its rule had
 short words. The largest text gives the rule's words more lines than the window has. It asks by `support::in_view_of` now, with
-the longer words of a rule that another one outdoes. The other tests that ask whether a control is in view were read. `items`, `tree`,
-`settings`, `rules` and the origin's links ask for all of it. The one on the choice of agent asked where the top of the name
+the longer words of a rule that another one outdoes. Of the other tests that ask whether a control is in view, those of `items`, `tree`,
+`settings` and the origin's links were read, and ask for all of it; those of `rules` were left to who works on them. The one on the choice of agent asked where the top of the name
 was, and asks for the lines of the words now.
 
 **The idioms.** A note is a `textarea` of a form: `Kind::Lines` is that, beside the field that sends (`Kind::Area`). What it
@@ -37,6 +37,15 @@ well.
 
 **Not to be known:** that a message to a sub-agent waits with nothing running. The read of a session doesn't say whether an
 answer runs. What the tester saw is added to S16 of [improvements](../mikoshi.md).
+
+**Looked at,** in light and dark, by `mise run look -- preview SCREEN`: `chosen`, `doubted`, `asking`, `agents` and
+`agent-ended` at 1280, at 390, and at 390 by 500 with the largest text; at the last two sizes also the box and the note as
+Tab comes to them; at 390 a box that is off (`strange`);
+and `gone` at 1280, at 390, and at 320 with the largest text. No choice that is off as a whole was captured, only tested.
+
+The gate found one more: at 320 with large text the longer name of the button takes two lines, and the row over the
+conversation had room for one, so the button was painted over the conversation (preview
+`what_was_written_in_a_session_that_is_gone`). The row measures its buttons at its own width now.
 
 What differs from the web, for issue 110: a sub-agent's status stands before its context; the
 session's own "Try again" says what it reads.
