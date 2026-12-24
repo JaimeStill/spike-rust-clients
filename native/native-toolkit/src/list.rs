@@ -182,6 +182,11 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         &self.rows
     }
 
+    /// How high all of it is, as far as that is known.
+    pub(crate) fn height(&self) -> f32 {
+        self.height as f32
+    }
+
     /// The rows in view.
     pub fn shown(&self) -> Range<usize> {
         self.shown.clone()
@@ -291,7 +296,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
 
     /// Takes over the rows there are now, and keeps what it knows of those that stay. Rows that come or go in
     /// several places at once cost those between them too.
-    fn sync(
+    pub(crate) fn sync(
         &mut self,
         count: usize,
         key: impl Fn(usize) -> K,

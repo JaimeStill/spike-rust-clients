@@ -1,8 +1,8 @@
 //! A control declared as plain data: its name, its kind and the commands it sends, whether it can be used, and what
 //! an accessibility tool reads of it.
 
-use crate::Kind;
 use crate::aria::{Action, Node, Role};
+use crate::{Kind, SelectOption};
 
 /// A control as it is now.
 #[derive(Clone, Debug, PartialEq)]
@@ -104,6 +104,7 @@ impl<C> Control<C> {
             Kind::Check { .. } => Role::Checkbox,
             Kind::Field { .. } | Kind::Area { .. } | Kind::Lines => Role::Textbox,
             Kind::Choice { .. } => Role::RadioGroup,
+            Kind::Select { .. } => Role::Combobox,
             Kind::Row { .. } => Role::TreeItem,
         })
     }
@@ -123,6 +124,15 @@ impl<C> Control<C> {
         }
         if let Kind::Choice { options, .. } = &self.kind {
             node.size = Some(options.len());
+        }
+        if let Kind::Select { chosen, options } = &self.kind {
+            let chosen = chosen.and_then(|chosen| options.get(chosen));
+            node.value = chosen.map(SelectOption::value);
+            // Whether its list is open is the toolkit's to say.
+            node.expanded = Some(false);
+            if self.refused.is_none() {
+                node.actions.extend([Action::Click, Action::Expand]);
+            }
         }
         node.modal = role == Role::Dialog;
         node.current = self.is_current;

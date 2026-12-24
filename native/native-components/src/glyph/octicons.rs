@@ -1,5 +1,10 @@
 //! The web client's icons as paths in a 16-unit box: GitHub's Octicons, MIT. Written by `tools/glyphs.py`.
 
+#![allow(
+    clippy::approx_constant,
+    reason = "a coordinate that comes near a constant is not that"
+)]
+
 use native_toolkit::Point;
 use native_toolkit::Segment::{self, Close, Cubic, Line, Move};
 
@@ -515,6 +520,37 @@ pub const CHEVRON_RIGHT: &[Segment] = &[
     Line(p(9.9400, 8.0000)),
     Line(p(6.2200, 4.2800)),
     Cubic(p(5.9275, 3.9872), p(5.9275, 3.5128), p(6.2200, 3.2200)),
+];
+
+/// Opens a list.
+#[rustfmt::skip]
+pub const CHEVRON_DOWN: &[Segment] = &[
+    Move(p(12.7800, 5.2200)),
+    Cubic(p(13.0725, 5.5128), p(13.0725, 5.9872), p(12.7800, 6.2800)),
+    Line(p(8.5300, 10.5300)),
+    Cubic(p(8.2372, 10.8225), p(7.7628, 10.8225), p(7.4700, 10.5300)),
+    Line(p(3.2200, 6.2800)),
+    Cubic(p(3.0306, 6.0906), p(2.9567, 5.8147), p(3.0260, 5.5560)),
+    Cubic(p(3.0953, 5.2973), p(3.2973, 5.0953), p(3.5560, 5.0260)),
+    Cubic(p(3.8147, 4.9567), p(4.0906, 5.0306), p(4.2800, 5.2200)),
+    Line(p(8.0000, 8.9390)),
+    Line(p(11.7200, 5.2200)),
+    Cubic(p(12.0128, 4.9275), p(12.4872, 4.9275), p(12.7800, 5.2200)),
+];
+
+/// It is chosen.
+#[rustfmt::skip]
+pub const CHECK: &[Segment] = &[
+    Move(p(13.7800, 4.2200)),
+    Cubic(p(14.0725, 4.5128), p(14.0725, 4.9872), p(13.7800, 5.2800)),
+    Line(p(6.5300, 12.5300)),
+    Cubic(p(6.2372, 12.8225), p(5.7628, 12.8225), p(5.4700, 12.5300)),
+    Line(p(2.2200, 9.2800)),
+    Cubic(p(1.9443, 8.9845), p(1.9523, 8.5238), p(2.2380, 8.2380)),
+    Cubic(p(2.5238, 7.9523), p(2.9845, 7.9443), p(3.2800, 8.2200)),
+    Line(p(6.0000, 10.9400)),
+    Line(p(12.7200, 4.2200)),
+    Cubic(p(13.0128, 3.9275), p(13.4872, 3.9275), p(13.7800, 4.2200)),
 ];
 
 /// Makes a new one.

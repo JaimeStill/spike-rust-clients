@@ -3,12 +3,12 @@
 //! that a client's own screens needn't look for that again in each of their states.
 
 use native_components::{
-    Cell, Kind as Look, Rows, Table, Theme, Tone, Tree, Words, button, check, check_size, choice,
-    choice_height, field, field_height, glyph, glyph_button, glyph_button_size, preview,
-    preview_height, stepper, stepper_height,
+    Cell, Kind as Look, Label, Rows, Table, Theme, Tone, Tree, Words, button, check, check_size,
+    choice, choice_height, field, field_height, glyph, glyph_button, glyph_button_size, preview,
+    preview_height, select, select_height, select_width, stepper, stepper_height,
 };
 use native_toolkit::controls::aria::Role;
-use native_toolkit::controls::{Key, Kind, OwnKey, Shortcut};
+use native_toolkit::controls::{Key, Kind, OwnKey, SelectOption, Shortcut};
 use native_toolkit::{App, Backend, Branch, Control, Effect, Many, Page, Point, Rect, Ui};
 
 /// The name of its check.
@@ -29,6 +29,8 @@ pub enum Id {
     New,
     Gear,
     Pace,
+    Place,
+    Inside,
     Main,
     Tree,
     Row(usize),
@@ -45,6 +47,7 @@ pub enum Act {
     Loud,
     Size(usize),
     Pace(usize),
+    Place(usize),
     Follow,
     GoToDraft,
     Open,
@@ -60,6 +63,7 @@ pub struct Desk {
     is_loud: bool,
     size: usize,
     pace: usize,
+    place: Option<usize>,
     row: usize,
     is_open: bool,
     tree: Tree<Id>,
@@ -134,12 +138,31 @@ impl Desk {
             is_loud: false,
             size: 1,
             pace: 0,
+            place: Some(1),
             row: 1,
             is_open,
             tree: Tree::new("things"),
             asked: Vec::new(),
         }
     }
+}
+
+/// The places to choose from: more than show at once, one with a long name, and some that stand somehow.
+fn places(chosen: Option<usize>) -> Control<Act> {
+    let options = (0..12).map(|index| {
+        let name = match index {
+            1 => "The second of them, whose name is too long for one line of a phone".to_owned(),
+            _ => format!("Place {index}"),
+        };
+        SelectOption {
+            state: (index % 3 != 0).then(|| "being read".to_owned()),
+            about: (index % 3 == 1)
+                .then(|| "on the coast, by the harbor and the old lighthouse".to_owned()),
+            ..SelectOption::new(name, Act::Place(index))
+        }
+    });
+    let options = options.collect();
+    Control::new("Place", Kind::Select { chosen, options })
 }
 
 impl App for Desk {
@@ -191,6 +214,7 @@ impl App for Desk {
                 .collect(),
         };
         page.add(Id::Pace, Control::new("Pace", kind));
+        page.add(Id::Place, places(self.place));
         self.tree
             .declare(&mut page, (Id::Tree, "Things"), Things(self.row));
         page.close();
@@ -203,6 +227,7 @@ impl App for Desk {
             let submit = Act::Close;
             page.add(Id::Name, Control::new("Name", Kind::Field { submit }));
             page.add(Id::Close, Control::button("Close", Act::Close));
+            page.add(Id::Inside, places(None));
             page.close();
             page.layer(Id::Dialog, 0, Some(Id::Name));
         } else {
@@ -223,6 +248,7 @@ impl App for Desk {
             Act::Loud => self.is_loud = !self.is_loud,
             Act::Size(size) => self.size = size,
             Act::Pace(pace) => self.pace = pace,
+            Act::Place(place) => self.place = Some(place),
             Act::Follow => {}
             Act::GoToDraft => self.asked.push(Effect::Focus(Id::Draft)),
             Act::Open => self.is_open = true,
@@ -271,13 +297,18 @@ impl App for Desk {
         let pace = Rect::sized(Point::new(beside.x, gear.bottom + gap), wide, high);
         stepper(ui, &theme, &Id::Pace, pace);
         top = top.max(pace.bottom + gap);
+        let wide = select_width(ui, &theme, &Id::Place, (width, Label::Beside));
+        let high = select_height(ui, &theme, &Id::Place, (wide, Label::Beside));
+        let place = Rect::sized(Point::new(left, top), wide, high);
+        select(ui, &theme, &Id::Place, (place, Label::Beside, ""));
+        top = place.bottom + gap;
         let things = Things(self.row);
         self.tree.show(ui, &theme, row(top, 160.0), &things);
 
         if self.is_open {
             ui.place(&Id::Ground, window);
             ui.backend.fill(window, 0.0, theme.bg.scrim);
-            let panel = Rect::new(30.0, 60.0, window.right - 30.0, 260.0);
+            let panel = Rect::new(30.0, 60.0, window.right - 30.0, 440.0);
             ui.place(&Id::Dialog, panel);
             ui.backend.fill(panel, 0.0, theme.bg.base);
             let inside = panel.inset(gap, gap);
@@ -285,7 +316,19 @@ impl App for Desk {
             let name = Rect::new(inside.left, inside.top, inside.right, inside.top + height);
             field(ui, &theme, &Id::Name, name, (&self.name, None));
             let at = Point::new(inside.left, name.bottom + gap);
-            button(ui, &theme, Look::Plain, &Id::Close, |_, _| at);
+            let close = button(ui, &theme, Look::Plain, &Id::Close, |_, _| at);
+            let high = select_height(ui, &theme, &Id::Inside, (inside.width(), Label::Above));
+            let place = Rect::sized(
+                Point::new(inside.left, close.bottom + gap),
+                inside.width(),
+                high,
+            );
+            select(
+                ui,
+                &theme,
+                &Id::Inside,
+                (place, Label::Above, "Nowhere yet"),
+            );
         }
     }
 

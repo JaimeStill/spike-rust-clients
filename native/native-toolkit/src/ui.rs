@@ -116,7 +116,7 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         self.draw(id, rect, Part::Option(index), false);
     }
 
-    fn draw(&mut self, id: &I, rect: Rect, part: Part, drags: bool) {
+    pub(crate) fn draw(&mut self, id: &I, rect: Rect, part: Part, drags: bool) {
         self.toolkit.drawn.push(Drawn {
             id: id.clone(),
             rect,

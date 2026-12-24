@@ -5,6 +5,7 @@ use crate::adapter::Update;
 use crate::control::{Entry, focus_node, option_id};
 use crate::hint::{Hushed, Rested};
 use crate::list::Room;
+use crate::select::{self, Open, Popup};
 use crate::{
     Backend, Budget, Control, Event, Hint, Input, Page, Point, Rect, Stop, Ui, Wheel, node_id,
 };
@@ -92,8 +93,10 @@ pub(crate) enum Part {
     Whole,
     /// What does as one of its keys.
     Key(Key),
-    /// One of a choice's options.
+    /// One of a choice's options, or of a select's in its open list.
     Option(usize),
+    /// The open list of a select, around its options.
+    List,
 }
 
 /// How a key moves what scrolls, as a browser's does.
@@ -251,6 +254,9 @@ pub struct Toolkit<I> {
     pub(crate) rested: Option<Rested<I>>,
     /// The controls whose hints Escape or a press has hidden, until the person leaves them.
     pub(crate) hushed: Vec<Hushed<I>>,
+    /// The select whose list is open, and how that looks, as the frame's component said.
+    pub(crate) select: Option<Open<I>>,
+    pub(crate) popup: Option<Popup<I>>,
     /// How far the keys turn lists in this frame, in order.
     pub(crate) turns: Vec<(&'static str, Turn)>,
     /// The frame's lists that have more than they show, each with how low a stop has to end for its reveal to show the
@@ -310,6 +316,8 @@ impl<I> Default for Toolkit<I> {
             hints: Vec::new(),
             rested: None,
             hushed: Vec::new(),
+            select: None,
+            popup: None,
             turns: Vec::new(),
             ends: Vec::new(),
             unreached: Vec::new(),
@@ -334,7 +342,7 @@ struct Layer<I> {
 const HEARD: usize = 4;
 
 /// What came of an event.
-enum Outcome<I, C> {
+pub(crate) enum Outcome<I, C> {
     Nothing,
     Command(C),
     /// The focus goes somewhere, taken by the keyboard or not.
@@ -408,6 +416,14 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 backend.wake();
                 break;
             }
+            if matches!(event, Event::Tab { .. }) {
+                // It chooses what is active in an open list, and goes on from there.
+                let chosen = self.choose_active(&self.page(app));
+                if let Some(command) = chosen {
+                    app.run(command, backend);
+                    self.keep_focus(app, backend);
+                }
+            }
             let page = self.page(app);
             let is_in_field = self.is_in_field(&page);
             let is_text = is_in_field && self.is_line_begun(event, &page);
@@ -473,6 +489,12 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         if input.wheel != Wheel::default() {
             let lists = self.under.as_ref().map(|(_, lists)| lists.clone());
             self.reached = lists.map(|lists| self.at_pointer(lists));
+            if self.select.is_some() {
+                // As in a browser, the page keeps still beneath an open list, wherever the pointer is.
+                self.reached
+                    .get_or_insert_default()
+                    .retain(|it| *it == select::LIST);
+            }
         }
         drop(page);
         self.drawn.clear();
@@ -480,7 +502,10 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         self.room.0 = std::mem::take(&mut self.room.1);
         let mut ui = Ui::new(self, &input, backend);
         app.show(&mut ui);
-        ui.show_hint();
+        ui.show_over();
+        if self.close_unseen() {
+            backend.wake();
+        }
         self.has_gone = false;
         self.find_unreached(app, backend);
         // A tool is told of the page that was drawn, before what was typed is run, which may bring another: a dialog that an
@@ -609,6 +634,9 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
 
     fn reach_at<C: Clone>(&self, at: Point, page: &Page<'_, I, C>) -> Option<Reach<I>> {
         let hit = self.hit(at)?;
+        if let Some(list) = self.list_at(hit) {
+            return Some((Vec::new(), vec![list]));
+        }
         if page.covers(&hit.id) {
             return Some(Reach::default());
         }
@@ -796,6 +824,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             }
             self.focus = found;
         }
+        self.keep_select(page);
         let Some(focus) = &self.focus else {
             return;
         };
@@ -812,6 +841,9 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
     fn take<C: Clone>(&mut self, event: &Event, now: f64, page: &Page<'_, I, C>) -> Outcome<I, C> {
         let found = match *event {
             Event::Key(press) => {
+                if let Some(own) = self.press_select(&press, now, page) {
+                    return own;
+                }
                 let id = self.focus.clone();
                 let command = id.as_ref().and_then(|id| press_at(page, id, &press));
                 if command.is_none() {
@@ -826,10 +858,14 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 next.map(|id| Outcome::Focus(id, true))
             }
             Event::Travel { back, .. } => {
+                self.close_select();
                 let command = if back { &page.back } else { &page.forward };
                 command.clone().map(Outcome::Command)
             }
             Event::Moved(at) => {
+                if self.pointer != Some(at) {
+                    self.point_at_option(at);
+                }
                 self.pointer = Some(at);
                 if let Some(held) = &mut self.held {
                     held.has_strayed |= away(at, held.from) > STRAY.1;
@@ -849,6 +885,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             Event::Lost => {
                 self.let_go(None);
                 self.pressed = None;
+                self.close_select();
                 None
             }
             Event::Down { at, touch, shift } => self.press(at, (touch, shift), now, page),
@@ -859,8 +896,16 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                     let hit = self.hit(at);
                     hit.is_some_and(|hit| hit.id == pressed.id && hit.part == pressed.part)
                 });
+                let on = pressed.as_ref().and_then(|it| page.find(&it.id));
+                if let (Some(Pressed { id, part, .. }), Some(control)) = (&pressed, &on)
+                    && matches!(control.kind, Kind::Select { .. })
+                {
+                    let command = self.release_on_select(id, *part, control);
+                    return command.map_or(Outcome::Nothing, Outcome::Command);
+                }
                 pressed
                     .and_then(|Pressed { id, part, .. }| match part {
+                        Part::List => None,
                         Part::Whole => click(page.find(&id)?),
                         Part::Key(key) => press_at(page, &id, &Press::from(key)),
                         Part::Option(index) => {
@@ -907,6 +952,17 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         self.reached = lists.map(|lists| self.at_pointer(lists));
         let hit = self.hit(at).filter(|hit| !page.covers(&hit.id));
         let hit = hit.map(|hit| (hit.id.clone(), hit.part));
+        if self.press_on_list(hit.as_ref().map(|(id, part)| (id, *part))) {
+            let (id, part) = hit?;
+            // On the select itself, it has closed the list, and doesn't open it again.
+            self.pressed = matches!(part, Part::Option(_)).then(|| Pressed {
+                id: id.clone(),
+                part,
+                at,
+                is_finger,
+            });
+            return Some(Outcome::Focus(id, false));
+        }
         let (id, part) = hit?;
         self.hush_at(id.clone());
         let around = around.unwrap_or_default();
@@ -995,6 +1051,9 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         node: NodeId,
         page: &Page<'_, I, C>,
     ) -> Option<Outcome<I, C>> {
+        if let Some(own) = self.ask_select(action, node, page) {
+            return Some(own);
+        }
         let key = match action {
             Action::Expand => Some(Key::Right),
             Action::Collapse => Some(Key::Left),
@@ -1023,7 +1082,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
     }
 
     /// What is drawn at a place, on top.
-    fn hit(&self, at: Point) -> Option<&Drawn<I>> {
+    pub(crate) fn hit(&self, at: Point) -> Option<&Drawn<I>> {
         let mut drawn = self.drawn.iter().rev();
         drawn.find(|it| it.shown.contains(at))
     }
@@ -1119,6 +1178,17 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                         inside.push(option);
                         add(option, node);
                     }
+                    let is_open = self.select.as_ref().is_some_and(|it| it.is_of(id));
+                    if is_open {
+                        node.expanded = Some(true);
+                        node.actions.retain(|it| *it != Action::Expand);
+                        node.actions.push(Action::Collapse);
+                    }
+                    let list = select::told(&self.drawn, id, control, is_open);
+                    inside.extend(list.first().map(|(list, _)| *list));
+                    for (part, node) in list {
+                        add(part, node);
+                    }
                     // A control alone is a region with only its options in it, so that one place tells it.
                     open.push((node_id(id), node, inside, true));
                     shut(&mut open, &mut add);
@@ -1162,6 +1232,8 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         self.sent.retain(|id, _| there.contains(id));
         let focused = self.focus.as_ref();
         let focused = focused.map(|id| focus_node(id, page.find(id).as_ref()));
+        let active = self.active_option();
+        let focused = active.map_or(focused, |(id, active)| Some(option_id(id, active)));
         let focus = focus.or(focused).unwrap_or(ROOT);
         backend.update(Update::new(nodes, focus));
     }

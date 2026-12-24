@@ -493,10 +493,11 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
 
     /// The control an accessibility tool names.
     pub(crate) fn named(&self, node: NodeId) -> Option<I> {
-        // A choice's options name the choice, which has the focus for each of them.
+        // The options of a choice or a select name that, which has the focus for each of them.
         let single = self.singles().find(|(id, control, _)| {
             let options = match &control.kind {
                 Kind::Choice { options, .. } => options.len(),
+                Kind::Select { options, .. } => options.len(),
                 _ => 0,
             };
             node_id(*id) == node || (0..options).any(|index| option_id(id, index) == node)

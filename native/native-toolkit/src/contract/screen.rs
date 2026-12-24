@@ -394,9 +394,12 @@ pub(super) fn apart<A: App<Id: Debug>>(app: &Watched<A>) -> Option<String> {
         let name = match (&it.part, &control.kind) {
             (Part::Whole, kind) if kind.takes_text() => return !is_framed(it),
             // As a field does, a choice may show its frame alone, with its value in it.
-            (Part::Whole, Kind::Choice { .. }) if is_framed(it) => return false,
-            (Part::Whole, Kind::Inert) | (Part::Key(_), _) => return false,
+            (Part::Whole, Kind::Choice { .. } | Kind::Select { .. }) if is_framed(it) => {
+                return false;
+            }
+            (Part::Whole, Kind::Inert) | (Part::Key(_) | Part::List, _) => return false,
             (Part::Option(index), Kind::Choice { options, .. }) => &options[*index].0,
+            (Part::Option(index), Kind::Select { options, .. }) => &options[*index].name,
             _ => &control.name,
         };
         let mut texts = app.marks.iter().filter_map(|mark| match mark {

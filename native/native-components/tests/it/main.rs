@@ -23,6 +23,7 @@ mod regions;
 mod replacing;
 mod rows;
 mod scroller;
+mod select;
 mod stepper;
 mod table;
 mod telling;
