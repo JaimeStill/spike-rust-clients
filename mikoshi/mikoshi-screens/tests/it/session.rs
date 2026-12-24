@@ -3,7 +3,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::support::{Bare, open, opening, silent, themes};
+use crate::support::{self, Bare, open, opening, silent, themes};
 use mikoshi_domain::chat::NewMessage;
 use mikoshi_domain::chat::answer::{Ending, Reason, Update};
 use mikoshi_domain::chat::turn::Turn;
@@ -197,11 +197,6 @@ fn commits() -> Heard {
     })
 }
 
-fn told(window: &Shown, region: Region) -> Option<String> {
-    let page = window.app().page();
-    page.find(&Id::Region(region)).map(|it| it.name)
-}
-
 /// Goes by Tab to a control.
 fn go_to(window: &mut Shown, id: &Id) {
     for _ in 0..80 {
@@ -321,9 +316,13 @@ fn a_session_that_is_not_read_yet_shows_nothing_of_another() {
     screen.ask(Command::Open(other));
     frame(&mut window);
     assert_eq!(titles(&window), [""; 0]);
-    let standing = told(&window, Region::Standing);
+    let standing = support::declared(&window, Region::Standing);
     assert_eq!(standing.as_deref(), Some("Reading the session\u{2026}"));
-    assert_eq!(told(&window, Region::Empty), None, "nobody knows that yet");
+    assert_eq!(
+        support::declared(&window, Region::Empty),
+        None,
+        "nobody knows that yet"
+    );
 }
 
 /// What a call gave is anyone's text. Set out by its depth, this would be many gigabytes.
@@ -357,13 +356,13 @@ fn an_answer_shows_as_it_comes_and_each_thing_once() {
     assert_eq!(titles(&window), ["User", "Assistant", "User Sending"]);
     assert_eq!(said(&window)[2].2, "And now?");
     assert_eq!(
-        told(&window, Region::Sending).as_deref(),
+        support::declared(&window, Region::Sending).as_deref(),
         Some("Sending\u{2026}")
     );
     hear(&mut window, &post, [Heard::Started, takes("And now?")]);
     assert_eq!(titles(&window), ["User", "Assistant", "User"], "once");
     assert_eq!(
-        told(&window, Region::Standing).as_deref(),
+        support::declared(&window, Region::Standing).as_deref(),
         Some("Answering\u{2026}")
     );
     hear(&mut window, &post, [calls("c1", "search", "{\"q\":1}")]);
@@ -411,7 +410,7 @@ fn an_answer_shows_as_it_comes_and_each_thing_once() {
     hear(&mut window, &post, [ended]);
     window.rest();
     assert_eq!(said(&window), now, "and the call is still open");
-    assert_eq!(told(&window, Region::Standing), None);
+    assert_eq!(support::declared(&window, Region::Standing), None);
 }
 
 /// What stands over the message to send of those that wait, as it is told.
@@ -527,7 +526,7 @@ fn a_message_that_interrupts_is_marked_so_while_it_waits() {
     let window = at(1280.0);
     assert_eq!(waits(&window), ["Two?\nQueued", "Now!\nInterrupt"]);
     assert_eq!(
-        told(&window, Region::Beside).as_deref(),
+        support::declared(&window, Region::Beside).as_deref(),
         Some("Queued messages")
     );
     assert!(is_painted(&window, "Interrupt"));
@@ -671,11 +670,11 @@ fn why_something_failed_is_shown_in_the_service_s_words_and_what_was_said_stays(
     keeps(&Held::default());
     let mut window = at(390.0);
     assert_eq!(
-        told(&window, Region::Empty).as_deref(),
+        support::declared(&window, Region::Empty).as_deref(),
         Some("No messages yet.")
     );
     let post = send(&mut window, "Why?");
-    assert_eq!(told(&window, Region::Empty), None);
+    assert_eq!(support::declared(&window, Region::Empty), None);
     hear(
         &mut window,
         &post,
@@ -687,7 +686,7 @@ fn why_something_failed_is_shown_in_the_service_s_words_and_what_was_said_stays(
     };
     hear(&mut window, &post, [Heard::Update(Update::Ended(failed))]);
     assert_eq!(
-        told(&window, Region::Failure).as_deref(),
+        support::declared(&window, Region::Failure).as_deref(),
         Some("The model is away.")
     );
     window.rest();
@@ -1069,7 +1068,7 @@ fn what_was_not_sent_stands_over_the_message_that_is_being_written() {
             .map(|it| it.id())
             .collect();
         let begins = "Who signed?\nAnd\nwho\npaid?\u{2026}";
-        let first = told(&window, Region::Unsent(ids[0])).unwrap();
+        let first = support::declared(&window, Region::Unsent(ids[0])).unwrap();
         assert_eq!(
             first,
             format!("{begins}\nToo long"),
@@ -1079,7 +1078,7 @@ fn what_was_not_sent_stands_over_the_message_that_is_being_written() {
         let [first, second] = [begins, "Why?"].map(|it| painted_at(&window, it).unwrap());
         assert!(first.bottom < second.top, "in the order they were sent");
         assert_eq!(
-            told(&window, Region::Failure),
+            support::declared(&window, Region::Failure),
             None,
             "the draft is none of them"
         );
@@ -1092,9 +1091,12 @@ fn what_was_not_sent_stands_over_the_message_that_is_being_written() {
         let state = window.app().app.state();
         assert_eq!(state.draft(), format!("{text}\n\nhalf a"));
         assert_eq!(window.app().focus(), Some(&Id::View(InView::Message)));
-        let left = told(&window, Region::Unsent(ids[1])).unwrap();
+        let left = support::declared(&window, Region::Unsent(ids[1])).unwrap();
         assert_eq!(left, format!("Why?\n{DISCARDED}"));
-        assert_eq!(told(&window, Region::Failure).as_deref(), Some("Too long"));
+        assert_eq!(
+            support::declared(&window, Region::Failure).as_deref(),
+            Some("Too long")
+        );
     }
 }
 
@@ -1149,12 +1151,6 @@ fn refuse(window: &mut Shown, count: usize) {
         let error = Error::Service(ServiceError::Refused(refused));
         hear(window, &post, [Heard::Refused(Trouble::Failed(error))]);
     }
-}
-
-fn place(window: &Shown, id: &Id) -> Option<native_toolkit::Rect> {
-    let mut places = window.app().places();
-    let found = places.find(|(own, ..)| *own == id);
-    found.map(|(_, it, _)| it)
 }
 
 /// The second Enter of a double press does nothing: the focus isn't on what else can be done, and after Edit, where it is
@@ -1223,18 +1219,18 @@ fn a_double_press_on_discard_takes_one_message_which_can_be_put_back() {
                 .map(|it| it.id())
                 .collect();
             let discard = |of: usize| Id::View(InView::Unsent(ids[of], Act::Discard));
-            let at = place(&window, &discard(of)).unwrap().center();
+            let at = support::whole(&window, &discard(of)).center();
             window.click(at);
             frame(&mut window);
             window.click(at);
             frame(&mut window);
-            let left = (0..ids.len()).filter(|it| place(&window, &discard(*it)).is_some());
+            let left = (0..ids.len()).filter(|it| window.app().whole(&discard(*it)).is_some());
             assert_eq!(left.count(), ids.len() - 1, "{width}, {is_gone}, {of}");
-            let said = told(&window, Region::Unsent(ids[of])).unwrap();
+            let said = support::declared(&window, Region::Unsent(ids[of])).unwrap();
             assert!(said.ends_with(&format!("\n{DISCARDED}")), "{said}");
             assert!(is_painted(&window, DISCARDED));
             let back = Id::View(InView::Unsent(ids[of], Act::PutBack));
-            let back = place(&window, &back).unwrap();
+            let back = support::whole(&window, &back);
             assert!(!back.contains(at), "{back:?} is under {at:?}");
             // Pressed twice, that sends nothing either.
             window.click(back.center());
@@ -1271,7 +1267,7 @@ fn the_message_being_written_stays_in_view_whatever_was_not_sent() {
                 window.text("half a");
                 frame(&mut window);
             }
-            let line = place(&window, &message).unwrap();
+            let line = support::extent(&window, &message);
             if line.top > height {
                 // So low and at that text it doesn't show with none of them either, until the focus goes to it.
                 assert_eq!((height, is_typing), (500.0, false));
@@ -1280,11 +1276,10 @@ fn the_message_being_written_stays_in_view_whatever_was_not_sent() {
             for count in 1..=5 {
                 refuse(&mut window, 1);
                 window.rest();
-                let view = place(&window, &Id::Region(Region::View)).unwrap();
-                let field = place(&window, &message).unwrap_or_default();
-                let is_whole = window.app().whole(&message).is_some();
+                let view = support::whole(&window, &Id::Region(Region::View));
+                let field = window.app().extent(&message);
                 assert!(
-                    is_whole,
+                    window.app().whole(&message).is_some(),
                     "{width} by {height}, {is_typing}, {count}: {field:?} in {view:?}"
                 );
                 let ids = window.app().app.state().unsent().map(|it| it.id());

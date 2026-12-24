@@ -12,8 +12,8 @@ use mikoshi_state::state::{Event, Start, State};
 use native_catalog::Themes;
 use native_components::tokens::Scheme;
 use native_own::Window;
-use native_toolkit::contract::{Driver, Watched};
-use native_toolkit::controls::aria::{Action, NodeId};
+use native_toolkit::contract::{Driver, Watched, overlaps, shows_whole};
+use native_toolkit::controls::aria::{Action, Node, NodeId};
 use native_toolkit::{App as _, Rect, node_id};
 
 /// What an accessibility tool says by itself, heard after each frame: a live node's name, as that comes or changes.
@@ -83,70 +83,77 @@ impl Bare {
     }
 }
 
-/// Whether all of a control shows, or of one that is higher than the part named `within`, its start, on most of that part.
-/// Else this says where it is.
-pub fn in_view<F: mikoshi_screens::Feed>(
-    window: &Window<Screen<F>>,
-    id: &Id,
-    within: &Id,
-) -> Result<(), String> {
-    let mut places = window.app().places();
-    let view = places.find(|it| it.0 == within).map(|it| it.1);
-    let view = view.ok_or_else(|| format!("{within:?} isn't drawn"))?;
-    in_view_of(window, id, view)
+/// Where a control or a region is, of which all shows.
+///
+/// # Panics
+///
+/// If a part of it is out of view, or all of it, or it isn't drawn. So do [`shows`] and [`extent`], where there is nothing to
+/// say: a place made up for what isn't there would pass for one.
+#[track_caller]
+pub fn whole<F: Feed>(window: &Window<Screen<F>>, id: &Id) -> Rect {
+    let whole = window.app().whole(id);
+    whole.unwrap_or_else(|| panic!("{id:?} is cut: {:?}", window.app().extent(id)))
 }
 
-/// The same, where the part has this place: one that several regions share.
-pub fn in_view_of<F: mikoshi_screens::Feed>(
-    window: &Window<Screen<F>>,
-    id: &Id,
-    view: Rect,
-) -> Result<(), String> {
-    /// What a tree in that part leaves beside itself, and the space around what is brought into view, take less than this.
-    const REST: f32 = 0.25;
-    let app = window.app();
-    let place = |id: &Id| app.places().find(|it| it.0 == id).map(|it| it.1);
-    let (Some(own), Some(shows)) = (app.extent(id), place(id)) else {
-        return Err(format!("{id:?} isn't drawn"));
-    };
-    let is_filling = own.height() > view.height()
-        && (shows.top - own.top).abs() < 0.5
-        && shows.height() > view.height() * (1.0 - REST);
-    let is_seen = app.whole(id).is_some() || is_filling;
-    is_seen
-        .then_some(())
-        .ok_or_else(|| format!("{id:?} is cut: {shows:?} of {own:?} in {view:?}"))
+/// Where what shows of it is, of which there is something.
+#[track_caller]
+pub fn shows<F: Feed>(window: &Window<Screen<F>>, id: &Id) -> Rect {
+    let places = window.app().places().filter(|it| it.0 == id);
+    let shown = places.map(|it| it.1);
+    let shown = shown.filter(|it| it.width() >= 1.0 && it.height() >= 1.0);
+    let shown = shown.reduce(|all, it| all.join(it));
+    shown.unwrap_or_else(|| panic!("nothing of {id:?} shows"))
 }
 
-/// What is drawn over something else that stands beside it on the page, in the same region: each pair, with where they are.
-pub fn overlaps<F: mikoshi_screens::Feed>(window: &Window<Screen<F>>) -> Vec<String> {
-    /// How much two that touch may share, in points: what an edge between two pixels takes.
-    const LEAST: f32 = 1.0;
-    let app = window.app();
-    let mut around: Vec<Id> = Vec::new();
-    let mut beside: Vec<(Option<Id>, Id, Rect)> = Vec::new();
-    for (deep, id) in app.page().ids() {
-        around.truncate(deep);
-        let shows = app.places().find(|it| *it.0 == id && it.2.is_none());
-        beside.extend(shows.map(|it| (around.last().cloned(), id.clone(), it.1)));
-        around.push(id);
-    }
-    let mut found = Vec::new();
-    for (at, (of, one, place)) in beside.iter().enumerate() {
-        // What isn't in a region, such as a dialog, may lie over the page.
-        for (_, other, its) in beside[..at].iter().filter(|it| of.is_some() && it.0 == *of) {
-            // The heading of an item scrolls with its text, and is declared before that.
-            let (listed, top) = (Id::Region(Region::Listed), Id::View(InView::Top));
-            if (one, other) == (&listed, &top) && place.contains(its.center()) {
-                continue;
-            }
-            let both = place.cut(its);
-            if both.width() > LEAST && both.height() > LEAST {
-                found.push(format!("{one:?} at {place:?} over {other:?} at {its:?}"));
-            }
-        }
-    }
-    found
+/// Where it is, with what of it is out of view.
+#[track_caller]
+pub fn extent<F: Feed>(window: &Window<Screen<F>>, id: &Id) -> Rect {
+    let own = window.app().extent(id);
+    own.unwrap_or_else(|| panic!("{id:?} isn't drawn"))
+}
+
+/// Whether nothing shows of what the page declares, as of what was scrolled away.
+///
+/// # Panics
+///
+/// If the page doesn't declare it.
+#[track_caller]
+pub fn is_away<F: Feed>(window: &Window<Screen<F>>, id: &Id) -> bool {
+    let declared = window.app().page().find(id);
+    assert!(declared.is_some(), "{id:?} isn't on the page");
+    let mut places = window.app().places().filter(|it| it.0 == id);
+    places.all(|(_, it, _)| it.width() < 1.0 || it.height() < 1.0)
+}
+
+/// The name that the page declares for a region, or `None` where it declares none.
+pub fn declared<F: Feed>(window: &Window<Screen<F>>, region: Region) -> Option<String> {
+    let found = window.app().page().find(&Id::Region(region));
+    found.map(|it| it.name)
+}
+
+/// What an accessibility tool was told of a control or a region, or `None` where that isn't in its tree.
+pub fn heard<F: Feed>(window: &Window<Screen<F>>, id: &Id) -> Option<Node> {
+    window.told(|heard| heard.nodes.get(&node_id(id)).map(|it| Node::clone(it)))
+}
+
+/// What a tool reads of a region's words: its value, or its name where it has none.
+pub fn words<F: Feed>(window: &Window<Screen<F>>, region: Region) -> Option<String> {
+    let node = heard(window, &Id::Region(region))?;
+    node.value.or(node.label)
+}
+
+/// Panics unless a control is in view as the contract asks of what has the focus: whole, or its start where it is higher
+/// than its view.
+#[track_caller]
+pub fn in_view<F: Feed>(window: &Window<Screen<F>>, id: &Id) {
+    shows_whole(window.app(), id).unwrap_or_else(|why| panic!("{id:?}: {why}"));
+}
+
+/// Panics if anything lies over something else, by the contract's rule.
+#[track_caller]
+pub fn apart<F: Feed>(window: &Window<Screen<F>>, case: &str) {
+    let found = overlaps(window.app());
+    assert!(found.is_empty(), "{case}: {found:#?}");
 }
 
 /// Nothing is answered: every read waits.

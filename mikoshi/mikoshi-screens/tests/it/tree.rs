@@ -3,7 +3,7 @@
 //! close, go in, and go up, which a tool's Expand and Collapse and a click on a row's marker send as well.
 
 use crate::support::reader::{Reading, read};
-use crate::support::{Bare, open, opening, themes};
+use crate::support::{self, Bare, open, opening, themes};
 use mikoshi_domain::contexts::{Contents, Context, ContextParts, Name, Path};
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::time::Zone;
@@ -367,28 +367,15 @@ fn a_click_on_a_rows_marker_sends_what_its_arrow_does() {
     assert_eq!(place(&window, TAPES), (4, (1, 1), Some(false)));
 }
 
-/// Where each control is placed now.
-fn placed(window: &Window<Screen<Bare>>, id: &Id) -> Option<native_toolkit::Rect> {
-    let places = window.app().places();
-    places
-        .filter(|(own, ..)| *own == id)
-        .map(|(_, rect, _)| rect)
-        .next()
-}
-
 #[test]
 fn choosing_a_context_moves_no_row_of_the_tree() {
     let mut window = on_psyops();
-    let before: Vec<_> = [0, SHARE, PSYOPS, TOUR, VIEWS]
-        .map(|it| placed(&window, &row(it)))
-        .into();
-    assert!(before.iter().all(Option::is_some), "{before:?}");
+    let rows = [0, SHARE, PSYOPS, TOUR, VIEWS];
+    let before = rows.map(|it| support::whole(&window, &row(it)));
     // From psyops to the root, whose actions are fewer, and back.
     focus_on(&mut window, 0);
     press(&mut window, Key::Enter);
-    let after: Vec<_> = [0, SHARE, PSYOPS, TOUR, VIEWS]
-        .map(|it| placed(&window, &row(it)))
-        .into();
+    let after = rows.map(|it| support::whole(&window, &row(it)));
     assert_eq!(before, after);
 }
 
@@ -417,11 +404,7 @@ fn the_views_controls_scroll_into_view_at_390_at_the_largest_text() {
             continue;
         };
         if matches!(focus, Id::View(_)) {
-            assert!(
-                window.app().whole(&focus).is_some(),
-                "{focus:?} has the focus out of view, at {:?}",
-                placed(&window, &focus)
-            );
+            support::whole(&window, &focus);
             seen.push(focus);
         }
     }
@@ -599,7 +582,7 @@ fn the_chosen_row_is_on_the_palettes_cyan_from_its_groups_inset_to_the_panes_edg
         Color::new(r, g, b),
         "the accent isn't cyan"
     );
-    let at = placed(&window, &row(PSYOPS)).unwrap_or_else(|| panic!("psyops isn't drawn"));
+    let at = support::whole(&window, &row(PSYOPS));
     let tinted: Vec<_> = window
         .screen()
         .into_iter()
@@ -674,10 +657,8 @@ fn read_more_held(meanwhile: impl FnOnce(&mut Window<Screen<Bare>>)) -> Window<S
     HELD.set(false);
     window.frame();
     window.rest();
-    assert!(
-        placed(&window, &row(VIEWS)).is_some(),
-        "the second page has come"
-    );
+    // The second page has come.
+    support::whole(&window, &row(VIEWS));
     window
 }
 
@@ -717,14 +698,14 @@ fn the_pane_s_head_has_the_selected_path_over_one_row_of_what_can_be_done() {
         let path_said = Id::Region(Region::Selected);
         let told = window.app().page().find(&path_said).map(|it| it.name);
         assert_eq!(told, Some(format!("Selected: {path}")));
-        let head = placed(&window, &path_said).unwrap_or_else(|| panic!("no path"));
+        let head = support::whole(&window, &path_said);
         let actions = window.app().places();
         let actions: Vec<Rect> = actions
             .filter(|(id, ..)| matches!(id, Id::Pane(InPane::Begin(_))))
             .map(|(_, rect, _)| rect)
             .collect();
         assert_eq!(actions.len(), count, "at {path}");
-        let tree = placed(&window, &row(0)).unwrap_or_else(|| panic!("no root"));
+        let tree = support::whole(&window, &row(0));
         for own in &actions {
             assert!((own.top - actions[0].top).abs() < 0.1, "{actions:?}");
             assert!(own.top >= head.bottom && own.bottom <= tree.top);
@@ -739,7 +720,7 @@ fn the_tree_scrolls_to_the_context_that_a_location_opens_and_not_after_one_chose
         ..Start::in_zone(Zone::UTC)
     };
     let window = open(start, answer, 1280.0);
-    let whole = placed(&window, &row(VIEWS)).unwrap_or_else(|| panic!("no views"));
+    let whole = support::whole(&window, &row(VIEWS));
     // Room for about two rows, from the first frame on.
     let low = whole.top - 60.0;
     let start = Start {
@@ -747,19 +728,19 @@ fn the_tree_scrolls_to_the_context_that_a_location_opens_and_not_after_one_chose
         ..Start::in_zone(Zone::UTC)
     };
     let mut window = open_low(start, low);
-    let own = placed(&window, &row(VIEWS)).unwrap_or_else(|| panic!("views is out of view"));
+    let own = support::whole(&window, &row(VIEWS));
     assert!(
         own.bottom <= low && (own.height() - whole.height()).abs() < 0.5,
         "{own:?}"
     );
-    assert_eq!(placed(&window, &row(0)), None, "root is still in view");
+    assert!(support::is_away(&window, &row(0)), "root is still in view");
     // What a person then does in the tree moves nothing.
-    let tour = placed(&window, &row(TOUR)).unwrap_or_else(|| panic!("tour is out of view"));
-    window.click(tour.center());
+    let tour = support::extent(&window, &row(TOUR));
+    window.click(support::shows(&window, &row(TOUR)).center());
     window.frame();
     window.rest();
     assert_eq!(window.app().app.state().selected(), id(TOUR));
-    assert_eq!(placed(&window, &row(TOUR)), Some(tour));
+    assert_eq!(support::extent(&window, &row(TOUR)), tour);
 }
 
 /// A window this high from its first frame on.

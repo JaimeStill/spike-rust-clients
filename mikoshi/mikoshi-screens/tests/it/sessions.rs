@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::support::{Announced, Bare, open};
+use crate::support::{self, Announced, Bare, open};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::{PDF, SHARE, occurrence, problem};
@@ -86,11 +86,6 @@ fn painted(window: &Shown, words: &str) -> Option<Rect> {
     })
 }
 
-fn told(window: &Shown, region: Region) -> Option<String> {
-    let page = window.app().page();
-    page.find(&Id::Region(region)).map(|it| it.name)
-}
-
 /// Goes by Tab to a control.
 fn go_to(window: &mut Shown, id: &Id) {
     for _ in 0..80 {
@@ -125,7 +120,7 @@ fn each_session_says_when_it_was_made_and_used_and_whether_it_is_saved() {
         assert!(index > 2 || place.top > above, "{words} is in its order");
         above = place.top;
     }
-    assert_eq!(told(&window, Region::Standing), None);
+    assert_eq!(support::declared(&window, Region::Standing), None);
 }
 
 #[test]
@@ -149,7 +144,7 @@ fn what_there_is_to_say_of_the_list_is_said_under_its_heading() {
         } else {
             Region::Standing
         };
-        let standing = told(&window, region).unwrap_or_default();
+        let standing = support::declared(&window, region).unwrap_or_default();
         assert!(standing.contains(says), "{standing}, not {says}");
         let place = painted(&window, &standing).unwrap();
         let heading = painted(&window, "Sessions").unwrap();
@@ -196,7 +191,7 @@ fn a_first_message_that_is_refused_comes_back_with_the_reason() {
     window.frame();
     window.frame();
     assert_eq!(window.app().app.state().draft(), "Who was there?");
-    let why = told(&window, Region::Failure).unwrap();
+    let why = support::declared(&window, Region::Failure).unwrap();
     let place = painted(&window, &why).unwrap();
     let title = painted(&window, "Chat").unwrap();
     let heading = painted(&window, "Sessions").unwrap();
@@ -281,7 +276,7 @@ fn a_message_whose_context_is_gone_stays_and_says_why_it_cannot_be_sent() {
     window.frame();
     window.rest();
     assert_eq!(window.app().app.state().draft(), "Who was there?");
-    let why = told(&window, Region::Failure).unwrap();
+    let why = support::declared(&window, Region::Failure).unwrap();
     let said = "This context is gone, so nothing can be sent here. What you wrote stays, to copy.";
     assert_eq!(why, said);
     assert!(painted(&window, said).is_some());
@@ -418,7 +413,7 @@ fn a_link_in_a_dialog_stays_in_view_as_what_is_over_it_grows_and_one_scrolled_aw
     let last = links(&whole).pop().unwrap();
     let first = links(&whole).remove(0);
     let far = |window: &Shown| {
-        let [first, last] = [&first, &last].map(|id| place(window, id).unwrap());
+        let [first, last] = [&first, &last].map(|id| support::whole(window, id));
         (last.top - first.top, last.height())
     };
     let before = far(&whole);
@@ -429,12 +424,10 @@ fn a_link_in_a_dialog_stays_in_view_as_what_is_over_it_grows_and_one_scrolled_aw
         let mut window = opened(300.0);
         go_to(&mut window, &last);
         window.rest();
-        let is_shown = |window: &Shown, (_, high): (f32, f32)| {
-            place(window, &last).is_some_and(|at| (at.height() - high).abs() < 1.0)
-        };
-        assert!(is_shown(&window, before));
+        let is_shown = |window: &Shown| window.app().whole(&last).is_some();
+        assert!(is_shown(&window));
         if goes_away {
-            let body = place(&window, &Id::Region(Region::Body)).unwrap();
+            let body = support::whole(&window, &Id::Region(Region::Body));
             window.point(body.center());
             window.frame();
             window.wheel(Wheel {
@@ -443,16 +436,16 @@ fn a_link_in_a_dialog_stays_in_view_as_what_is_over_it_grows_and_one_scrolled_aw
             });
             window.frame();
             window.rest();
-            assert!(!is_shown(&window, before), "it isn't scrolled away");
+            assert!(!is_shown(&window), "it isn't scrolled away");
         }
         name(&mut window);
         assert_eq!(window.app().page().find(&last).unwrap().name, LONG);
         assert_eq!(window.app().focus(), Some(&last));
         assert_eq!(
-            is_shown(&window, after),
+            is_shown(&window),
             !goes_away,
             "{:?}",
-            place(&window, &last)
+            support::extent(&window, &last)
         );
     }
 }
@@ -465,11 +458,6 @@ fn fifty(request: &Request) -> Option<Answer> {
     })
 }
 
-fn place(window: &Shown, id: &Id) -> Option<Rect> {
-    let mut places = window.app().places();
-    places.find(|(own, ..)| *own == id).map(|(_, rect, _)| rect)
-}
-
 /// The composer and the headings stay in reach, and the sessions go by beneath them, by wheel and by keyboard.
 #[test]
 fn the_sessions_scroll_beneath_a_head_that_stays() {
@@ -479,17 +467,17 @@ fn the_sessions_scroll_beneath_a_head_that_stays() {
         let (first, last) = (row(1), row(50));
         let head = |window: &Shown| {
             let heading = painted(window, "Sessions").unwrap();
-            (place(window, &message).unwrap(), heading)
+            (support::whole(window, &message), heading)
         };
         let before = head(&window);
         let shown = |window: &Shown, id: &Id| window.app().whole(id).is_some();
         assert!(shown(&window, &first) && !shown(&window, &last));
         if width > 700.0 {
             // As far apart as a browser sets them.
-            let tops = [1, 2, 3].map(|it| place(&window, &row(it)).unwrap().top);
+            let tops = [1, 2, 3].map(|it| support::whole(&window, &row(it)).top);
             assert_eq!([tops[1] - tops[0], tops[2] - tops[1]], [37.5; 2]);
         }
-        window.point(place(&window, &first).unwrap().center());
+        window.point(support::whole(&window, &first).center());
         window.wheel(Wheel {
             points: -9000.0,
             ..Wheel::default()

@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::support::{Bare, open, to_the_path};
+use crate::support::{self, Bare, open, to_the_path};
 use mikoshi_domain::content::json::Unlaid;
 use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::{Part, Preview, Text};
@@ -161,22 +161,12 @@ fn painted_below(window: &Shown, words: &str) -> Option<Rect> {
     })
 }
 
-fn told(window: &Shown, region: Region) -> Option<String> {
-    let page = window.app().page();
-    page.find(&Id::Region(region)).map(|it| it.name)
-}
-
-fn place(window: &Shown, id: &Id) -> Rect {
-    let mut places = window.app().places();
-    places.find(|(own, _, _)| *own == id).unwrap().1
-}
-
 #[test]
 fn an_item_says_its_name_type_size_date_and_how_its_ingest_stands() {
     for size in SIZES {
         let window = at(answer::<0>, size);
         let facts: Vec<_> = (0..6)
-            .map_while(|at| told(&window, Region::Fact(at)))
+            .map_while(|at| support::declared(&window, Region::Fact(at)))
             .collect();
         assert_eq!(facts.len(), 5);
         for (fact, words) in facts.iter().zip([
@@ -210,7 +200,7 @@ fn an_ingest_that_failed_offers_to_run_again_beside_what_it_says() {
             _ => None,
         });
         let said = said.unwrap();
-        let retry = place(&window, &Id::View(InView::Retry));
+        let retry = support::whole(&window, &Id::View(InView::Retry));
         assert!(retry.left > said.right - 1.0 || size.0 < 700.0, "{size:?}");
         assert_eq!(window.app().whole(&Id::View(InView::Retry)), Some(retry));
         let beside = retry.top < said.bottom && said.top < retry.bottom;
@@ -235,7 +225,7 @@ fn the_text_in_an_item_is_read_as_what_it_is_in_a_region_of_its_own() {
         assert!(painted(&window, "Plan").is_some());
         assert!(painted(&window, "bold").is_some());
         assert!(painted(&window, "**").is_none(), "its marks show");
-        assert_eq!(told(&window, Region::Standing), None);
+        assert_eq!(support::declared(&window, Region::Standing), None);
         let is_answer = window.told(|heard| {
             let mut nodes = heard.nodes.values();
             nodes.any(|it| it.role == Role::Article || it.label.as_deref() == Some("Answer"))
@@ -304,7 +294,7 @@ fn a_text_stands_in_one_box_and_scrolls_with_what_is_over_it_and_under_it() {
         window.press(Key::End, Modifiers::NONE);
         rest(&mut window);
         let last = painted(&window, "\"299\": 1").unwrap();
-        let link = place(&window, &Id::View(InView::Origin(Lead::Context)));
+        let link = support::whole(&window, &Id::View(InView::Origin(Lead::Context)));
         let whole = window.app().whole(&Id::View(InView::Origin(Lead::Context)));
         assert!(link.top > last.bottom && whole.is_some(), "{link:?}");
         let shows = |window: &Shown, words| {
@@ -333,7 +323,7 @@ fn go_to(window: &mut Shown, id: &Id) {
 fn what_shows_of_a_text_that_isn_t_whole_says_so_over_it() {
     let it = text(Kind::Text, "the start\n", Part::Beginning, None);
     let window = holding(answer::<0>, SIZES[0], it);
-    let said = told(&window, Region::Standing).unwrap();
+    let said = support::declared(&window, Region::Standing).unwrap();
     assert!(said.starts_with("Only the beginning shows. "), "{said}");
     assert!(said.contains("745.8\u{a0}kB"), "{said}");
     let over = painted(&window, "Only the beginning shows.").unwrap();
@@ -346,13 +336,13 @@ fn what_shows_of_a_text_that_isn_t_whole_says_so_over_it() {
         Some(Unlaid::Invalid("line 1".to_owned())),
     );
     let window = holding(answer::<4>, SIZES[0], it);
-    let said = told(&window, Region::Standing).unwrap();
+    let said = support::declared(&window, Region::Standing).unwrap();
     assert_eq!(said, "Invalid JSON, shown as text. It isn't JSON: line 1.");
     assert!(painted(&window, "{oops").is_some());
 }
 
 fn standing(window: &Shown) -> String {
-    told(window, Region::Standing).unwrap()
+    support::declared(window, Region::Standing).unwrap()
 }
 
 /// Who reads to the end of a beginning finds there what is said over it, and the button, and reads on at the same letters.
@@ -367,7 +357,7 @@ fn the_end_of_a_beginning_says_so_and_offers_the_rest_there_too() {
     for size in SIZES {
         let beginning = |part| text(Kind::Markdown, &lines(200), part, None);
         let to_its_end = |window: &mut Shown| {
-            let at = place(window, &Id::Region(Region::Conversation)).center();
+            let at = support::whole(window, &Id::Region(Region::Conversation)).center();
             window.point(at);
             window.wheel(Wheel {
                 points: -90_000.0,
@@ -384,7 +374,10 @@ fn the_end_of_a_beginning_says_so_and_offers_the_rest_there_too() {
         let button = painted_below(&window, &name).unwrap();
         assert!(last.bottom <= said.top && said.bottom <= button.top);
         assert!(button.bottom <= size.1, "it is in view");
-        assert_eq!(told(&window, Region::Below), Some(standing(&window)));
+        assert_eq!(
+            support::declared(&window, Region::Below),
+            Some(standing(&window))
+        );
         window.click(button.center());
         rest(&mut window);
         let name = window.app().page().find(&below).unwrap().name;
@@ -395,7 +388,7 @@ fn the_end_of_a_beginning_says_so_and_offers_the_rest_there_too() {
         let after = painted(&window, "line 199").unwrap();
         assert!((after.top - before.top).abs() < 1.0, "{before:?} {after:?}");
         assert_eq!(window.app().page().find(&below), None);
-        assert_eq!(told(&window, Region::Below), None);
+        assert_eq!(support::declared(&window, Region::Below), None);
 
         let mut window = holding(answer::<0>, size, beginning(Part::TooLong));
         to_its_end(&mut window);
@@ -457,7 +450,7 @@ fn the_rest_that_is_asked_for_at_the_end_leaves_the_reader_where_they_are() {
                 // As Tab goes there.
                 window.ask(Action::Focus, node_id(&below));
                 rest(&mut window);
-                let view = place(&window, &Id::Region(Region::Listed));
+                let view = support::whole(&window, &Id::Region(Region::Listed));
                 let said = painted_below(&window, "Only the beginning shows.").unwrap();
                 let (own, gap) = last.get_or_insert_with(|| {
                     let line = line_at(&window, said.top).unwrap();
@@ -490,7 +483,7 @@ fn the_rest_that_is_asked_for_at_the_end_leaves_the_reader_where_they_are() {
                     rest(&mut window);
                 }
                 let up = lines * 60.0;
-                let moved = place(&window, &Id::Region(Region::Listed)).top - view.top;
+                let moved = support::whole(&window, &Id::Region(Region::Listed)).top - view.top;
                 let now = top_of(&window, &line).map(|top| top - up - moved);
                 if now.is_none_or(|now| (now - line.2).abs() > 1.5) {
                     lost.push(format!(
@@ -514,7 +507,7 @@ fn a_double_click_on_the_button_reads_all_of_a_text() {
     let mut window = holding(answer::<0>, SIZES[0], beginning);
     let fetch = Id::View(InView::Fetch);
     let name = |window: &Shown| window.app().page().find(&fetch).unwrap().name;
-    let at = place(&window, &fetch).center();
+    let at = support::whole(&window, &fetch).center();
     window.click(at);
     assert_eq!(name(&window), "Stop reading");
     window.click(at);
@@ -599,7 +592,7 @@ fn all_of_a_text_is_asked_for_stopped_and_asked_for_again_over_its_beginning() {
         rest(&mut window);
         let lost = ServiceError::Network("it was lost".to_owned()).into();
         hear(&mut window, Heard::Failed(lost));
-        let said = told(&window, Region::Failure).unwrap();
+        let said = support::declared(&window, Region::Failure).unwrap();
         assert!(said.starts_with("Couldn't read all of it. "), "{said}");
         assert!(painted(&window, "line 0").is_some());
         window.press(Key::Enter, Modifiers::NONE);
@@ -609,7 +602,7 @@ fn all_of_a_text_is_asked_for_stopped_and_asked_for_again_over_its_beginning() {
         hear(&mut window, own);
         assert!(standing(&window).ends_with("are here, and are made ready to show."));
         // What a person reads stays where it is when all of it comes.
-        let at = place(&window, &Id::Region(Region::Conversation)).center();
+        let at = support::whole(&window, &Id::Region(Region::Conversation)).center();
         window.point(at);
         window.wheel(Wheel {
             points: -900.0,
@@ -632,7 +625,7 @@ fn all_of_a_text_is_asked_for_stopped_and_asked_for_again_over_its_beginning() {
         let content = Id::Region(Region::Conversation);
         assert_eq!(window.app().focus(), Some(&content), "what they asked for");
         assert_eq!(
-            (told(&window, Region::Standing), name(&window)),
+            (support::declared(&window, Region::Standing), name(&window)),
             (None, None)
         );
     }
@@ -659,7 +652,7 @@ fn a_text_too_long_or_too_heavy_says_why_and_offers_the_download() {
             let below = Id::View(InView::SaveBelow);
             assert!(page.find(&below).is_some());
             let words = painted_below(&window, "Only the beginning shows.").unwrap();
-            assert!(place(&window, &below).top >= words.bottom);
+            assert!(support::whole(&window, &below).top >= words.bottom);
         }
     }
     let mut likely = text(Kind::Text, "a line", Part::Beginning, None);
@@ -689,7 +682,7 @@ fn a_picture_shows_no_larger_than_it_is_and_no_wider_than_there_is_room() {
             (own.name.as_str(), own.role),
             ("dot.gif", Some(Role::Image))
         );
-        let at = place(&window, &id);
+        let at = support::whole(&window, &id);
         assert_eq!((at.width(), at.height()), (2.0, 1.0));
         let marks = window.app().marks();
         let drawn = marks.iter().any(|it| matches!(it, Mark::Picture(..)));
@@ -707,7 +700,7 @@ fn a_picture_wider_than_the_window_is_as_wide_as_there_is_room() {
     for size in SIZES {
         let it = Heard::Preview(Preview::Picture(picture.clone()));
         let window = holding(answer::<1>, size, it);
-        let at = place(&window, &Id::Region(Region::Picture));
+        let at = support::extent(&window, &Id::Region(Region::Picture));
         let drawn = window.app().marks().iter().find_map(|mark| match mark {
             Mark::Picture(at, _) => Some(*at),
             _ => None,
@@ -728,16 +721,16 @@ fn what_can_t_be_shown_says_why_and_offers_the_file_there() {
     for size in SIZES {
         let it = Heard::Preview(Preview::Unshown(None));
         let window = holding(answer::<2>, size, it);
-        let said = told(&window, Region::Standing).unwrap();
+        let said = support::declared(&window, Region::Standing).unwrap();
         let words = "This content type can't be shown. application/vnd.ms-excel isn't text.";
         assert_eq!(said, words);
-        let save = place(&window, &Id::View(InView::Save));
+        let save = support::whole(&window, &Id::View(InView::Save));
         let why = painted(&window, "This content type can't be shown.").unwrap();
         assert!(save.top > why.bottom && (save.left - why.left).abs() < 1.0);
     }
     let it = Heard::Preview(Preview::NotYet(Kind::Video));
     let window = holding(answer::<3>, SIZES[0], it);
-    let said = told(&window, Region::Standing).unwrap();
+    let said = support::declared(&window, Region::Standing).unwrap();
     assert_eq!(said, "This client doesn't play video yet.");
 }
 
@@ -747,10 +740,10 @@ fn what_went_wrong_with_the_content_is_told_as_a_trouble_and_can_be_tried_again(
         let error = Error::Service(ServiceError::Timeout);
         holding(answer::<0>, SIZES[0], Heard::Failed(error))
     };
-    let said = told(&window, Region::Failure).unwrap();
+    let said = support::declared(&window, Region::Failure).unwrap();
     assert!(said.starts_with("Couldn't load this artifact. "), "{said}");
-    assert_eq!(told(&window, Region::Standing), None);
-    assert!(place(&window, &Id::View(InView::Fetch)).height() > 0.0);
+    assert_eq!(support::declared(&window, Region::Standing), None);
+    assert!(support::whole(&window, &Id::View(InView::Fetch)).height() > 0.0);
 }
 
 #[test]
@@ -765,7 +758,7 @@ fn the_download_and_a_long_text_are_reached_by_the_keyboard() {
         met.extend(window.app().focus().cloned());
     }
     assert!(met.contains(&Id::View(InView::Save)), "{met:?}");
-    let save = place(&window, &Id::View(InView::Save));
+    let save = support::whole(&window, &Id::View(InView::Save));
     window.click(save.center());
     rest(&mut window);
     let state = window.app().app.state();
@@ -786,7 +779,7 @@ fn a_download_says_how_far_it_is_and_how_it_ended_where_it_was_asked_for() {
                 Heard::Preview(Preview::Unshown(None))
             };
             let mut window = holding(answer::<0>, size, it);
-            assert_eq!(told(&window, Region::Saved), None);
+            assert_eq!(support::declared(&window, Region::Saved), None);
             for (heard, said) in [
                 (
                     Heard::Saved("/home/me/Downloads/notes.md".into()),
@@ -798,7 +791,7 @@ fn a_download_says_how_far_it_is_and_how_it_ended_where_it_was_asked_for() {
                 ),
             ] {
                 let save = Id::View(InView::Save);
-                window.click(place(&window, &save).center());
+                window.click(support::whole(&window, &save).center());
                 rest(&mut window);
                 let listens = window.app().app.state().listens().into_iter();
                 let mut listens = listens.filter(|it| matches!(it.source, Source::Save(..)));
@@ -806,9 +799,12 @@ fn a_download_says_how_far_it_is_and_how_it_ended_where_it_was_asked_for() {
                 let mut hear = |it| {
                     window.app_mut().app.feed_mut().state.hear(&saving, it);
                     rest(&mut window);
-                    let said = told(&window, Region::Saved).unwrap();
+                    let said = support::declared(&window, Region::Saved).unwrap();
                     // It is under what was pressed, and in the window.
-                    let (at, by) = (painted(&window, &said).unwrap(), place(&window, &save));
+                    let (at, by) = (
+                        painted(&window, &said).unwrap(),
+                        support::whole(&window, &save),
+                    );
                     assert!((0.0..12.0).contains(&(at.top - by.bottom)), "{at:?} {by:?}");
                     assert!(at.right <= size.0 && at.bottom <= size.1, "{at:?}");
                     said
@@ -819,10 +815,10 @@ fn a_download_says_how_far_it_is_and_how_it_ended_where_it_was_asked_for() {
                 assert!(ended.starts_with(said), "{ended}");
             }
             for _ in 0..2 {
-                window.click(place(&window, &Id::View(InView::Save)).center());
+                window.click(support::whole(&window, &Id::View(InView::Save)).center());
                 rest(&mut window);
             }
-            let stopped = told(&window, Region::Saved);
+            let stopped = support::declared(&window, Region::Saved);
             assert_eq!(stopped.as_deref(), Some("Stopped saving notes.md."));
             assert!(painted(&window, "Stopped saving notes.md.").is_some());
         }
@@ -836,7 +832,7 @@ fn an_item_that_cant_be_read_offers_to_try_again_beneath_why() {
         SIZES[1],
     );
     let why = painted(&window, "Couldn't load this artifact.").unwrap();
-    let again = place(&window, &Id::View(InView::Reload));
+    let again = support::whole(&window, &Id::View(InView::Reload));
     assert!(again.top >= why.bottom, "{why:?} {again:?}");
 }
 
@@ -859,7 +855,7 @@ fn a_text_that_has_the_keyboard_comes_into_view_in_a_low_window() {
         }
     }
     assert_eq!(window.app().focus(), Some(&content));
-    let at = place(&window, &content);
+    let at = support::whole(&window, &content);
     assert!(at.top < 300.0 && at.height() > 60.0, "{at:?}");
 }
 
@@ -872,13 +868,13 @@ fn a_download_that_ends_leaves_a_person_where_they_have_scrolled() {
         let it = text(Kind::Markdown, &long, Part::Whole, None);
         let mut window = holding(answer::<0>, size, it);
         let save = Id::View(InView::Save);
-        window.click(place(&window, &save).center());
+        window.click(support::whole(&window, &save).center());
         rest(&mut window);
         let listens = window.app().app.state().listens().into_iter();
         let mut listens = listens.filter(|it| matches!(it.source, Source::Save(..)));
         let saving = listens.next().unwrap();
         let content = Id::Region(Region::Conversation);
-        window.point(place(&window, &content).center());
+        window.point(support::whole(&window, &content).center());
         window.frame();
         for _ in 0..5 {
             window.wheel(Wheel {
@@ -903,7 +899,7 @@ fn a_download_that_ends_leaves_a_person_where_they_have_scrolled() {
         state.hear(&saving, Heard::Failed(why));
         rest(&mut window);
         assert!(
-            told(&window, Region::Saved)
+            support::declared(&window, Region::Saved)
                 .unwrap()
                 .contains("wasn't saved")
         );
@@ -932,7 +928,7 @@ fn a_link_that_shows_stays_in_view_as_what_is_over_it_grows_and_one_scrolled_awa
         let saving = listens.next().unwrap();
         let link = Id::View(InView::Origin(Lead::Context));
         go_to(&mut window, &link);
-        let list = place(&window, &Id::Region(Region::Listed));
+        let list = support::whole(&window, &Id::Region(Region::Listed));
         let is_shown = |window: &Shown| window.app().whole(&link).is_some();
         assert!(is_shown(&window));
         if goes_away {
@@ -950,10 +946,15 @@ fn a_link_that_shows_stays_in_view_as_what_is_over_it_grows_and_one_scrolled_awa
         let state = &mut window.app_mut().app.feed_mut().state;
         state.hear(&saving, Heard::Failed(why));
         rest(&mut window);
-        let said = told(&window, Region::Saved).unwrap();
+        let said = support::declared(&window, Region::Saved).unwrap();
         assert!(said.contains("wasn't saved"), "{said}");
         assert_eq!(window.app().focus(), Some(&link));
-        assert_eq!(is_shown(&window), !goes_away, "{:?}", place(&window, &link));
+        assert_eq!(
+            is_shown(&window),
+            !goes_away,
+            "{:?}",
+            support::whole(&window, &link)
+        );
         if goes_away {
             assert_eq!(painted(&window, "failed.json"), name, "nothing moves");
         }
@@ -994,7 +995,7 @@ fn a_person_who_comes_back_from_what_opens_over_a_text_finds_their_place() {
             ] {
                 let it = text(Kind::Markdown, &long.concat(), Part::Whole, None);
                 let mut window = holding(answer::<0>, size, it);
-                let content = place(&window, &Id::Region(Region::Conversation));
+                let content = support::whole(&window, &Id::Region(Region::Conversation));
                 if clicks {
                     window.click(content.center());
                 } else {
@@ -1046,7 +1047,7 @@ fn a_text_left_by_the_tree_comes_back_where_it_was_scrolled() {
     let long: Vec<_> = (0..200).map(|at| format!("line {at}\n\n")).collect();
     let it = text(Kind::Markdown, &long.concat(), Part::Whole, None);
     let mut window = holding(answer::<0>, SIZES[0], it);
-    window.point(place(&window, &Id::Region(Region::Conversation)).center());
+    window.point(support::whole(&window, &Id::Region(Region::Conversation)).center());
     window.frame();
     window.wheel(Wheel {
         points: -2000.0,
@@ -1056,7 +1057,7 @@ fn a_text_left_by_the_tree_comes_back_where_it_was_scrolled() {
     let before = read(&window);
     assert!(before.iter().all(|(line, _)| line != "line 0") && before.len() > 5);
     let root = Id::Pane(InPane::Row(RowKey::Context(ContextId::ROOT)));
-    window.click(place(&window, &root).center());
+    window.click(support::whole(&window, &root).center());
     rest(&mut window);
     assert_eq!(window.app().app.state().location(), Location::HOME);
     window.ask(Action::Focus, node_id(&Id::View(InView::Context)));
@@ -1078,7 +1079,7 @@ fn escape_closes_the_notices_over_a_text_before_it_lets_go_of_what_is_selected()
         for selects in [false, true] {
             let it = text(Kind::Markdown, "some words", Part::Whole, None);
             let mut window = holding(answer::<0>, size, it);
-            window.click(place(&window, &content).center());
+            window.click(support::whole(&window, &content).center());
             rest(&mut window);
             if selects {
                 window.select_all();
