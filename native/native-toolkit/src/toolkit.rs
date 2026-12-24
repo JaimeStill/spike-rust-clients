@@ -1,5 +1,6 @@
 //! A window's frame: what a person did, what the program makes of it, and what it shows.
 
+use crate::control::is_own;
 use crate::fields::{Fields, Written};
 use crate::focus::Focus;
 use crate::hint::Hints;
@@ -12,7 +13,7 @@ use crate::telling::{Shown, Telling};
 use crate::typed::{At, Typed, begins_line};
 use crate::{Backend, Budget, Control, Event, Input, Page, Point, Ui, Wheel};
 use native_controls::aria::{Action, NodeId};
-use native_controls::{Key, Kind, Modifiers, Place, Press, opens, route};
+use native_controls::{Key, Kind, Modifiers, Press, opens};
 use std::hash::Hash;
 
 /// A program in a window.
@@ -329,15 +330,10 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         // One whose list is open was shown as it opened, or the focus had just come to it.
         let is_select =
             matches!(control.kind, Kind::Select { .. }) && !self.select.is_open(&self.focus);
-        let place = Place {
-            kind: control.kind,
-            leave: None,
-            hears_shortcuts: false,
-        };
         !self.focus.has_just_come()
             && !is_moving
             && control.refused.is_none()
-            && ((is_select && opens(&first)) || route(&first, &place, &[]).is_some())
+            && ((is_select && opens(&first)) || is_own(&control.kind, press))
             && !page.reach(id).1.is_empty()
             && self.has_room(page, id)
             && !self.drawn().any(|it| it.id == *id && it.is_seen())
@@ -419,7 +415,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 if let Some(own) = self.select.press(&mut self.focus, &press, now, page) {
                     return own;
                 }
-                let command = id.as_ref().and_then(|id| press_at(page, id, &press));
+                let command = id.as_ref().and_then(|id| page.pressed(id, &press));
                 if command.is_none() {
                     let turn = id.and_then(|id| turn_of(page, &id, &press));
                     if let Some((list, turn)) = turn {
@@ -468,8 +464,8 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 pressed
                     .and_then(|(id, part)| match part {
                         Part::List => None,
-                        Part::Whole => click(page.find(&id)?),
-                        Part::Key(key) => press_at(page, &id, &Press::from(key)),
+                        Part::Whole => page.clicked(&id),
+                        Part::Key(key) => page.pressed(&id, &Press::from(key)),
                         Part::Option(index) => {
                             let control = page.find(&id)?;
                             let picked = control.kind.pick(index);
@@ -550,9 +546,9 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         }
         match (action, id) {
             (Action::Focus, Some(id)) => Some(Outcome::Focus(id, true)),
-            (Action::Click, Some(id)) => click(page.find(&id)?).map(Outcome::Command),
+            (Action::Click, Some(id)) => page.clicked(&id).map(Outcome::Command),
             (_, Some(id)) if key.is_some() => {
-                press_at(page, &id, &Press::from(key?)).map(Outcome::Command)
+                page.pressed(&id, &Press::from(key?)).map(Outcome::Command)
             }
             _ => {
                 self.telling.ask(action, node);
@@ -598,51 +594,7 @@ fn hit<'a, I: Clone + PartialEq + Hash>(
     list.and_then(|it| it.hit(at)).or_else(|| places.hit(at))
 }
 
-/// What a press means to the control with the focus, then to the regions around it, then to the page, and last to what
-/// [`Page::hear_last`] said.
-fn press_at<I, C>(page: &Page<'_, I, C>, id: &I, press: &Press) -> Option<C>
-where
-    I: Clone + PartialEq + Hash,
-    C: Clone,
-{
-    let control = page.find(id)?;
-    let is_text = control.kind.takes_text();
-    let mut place = Place {
-        kind: control.kind,
-        leave: None,
-        hears_shortcuts: false,
-    };
-    let first = Press {
-        repeated: false,
-        ..*press
-    };
-    if route(&first, &place, &[]).is_some() {
-        // A key that is the control's own means nothing else, also while it's held or can't be used.
-        return route(press, &place, &[]).filter(|_| control.refused.is_none());
-    }
-    if !press.composed
-        && !(is_text && is_for_text(press))
-        && let Some(command) = page.heard(id, press)
-    {
-        return Some(command);
-    }
-    place.leave.clone_from(&page.leave);
-    place.hears_shortcuts = true;
-    let last = || page.heard_last(id, press).filter(|_| !press.composed);
-    route(press, &place, &page.shortcuts).or_else(last)
-}
-
 /// Whether a key presses the control that has the focus.
 fn is_press(press: &Press) -> bool {
     press.modifiers == Modifiers::NONE && matches!(press.key, Key::Enter | Key::Space)
-}
-
-/// Whether a field uses a press itself.
-fn is_for_text(press: &Press) -> bool {
-    press.key != Key::Escape
-}
-
-fn click<C: Clone>(control: Control<C>) -> Option<C> {
-    let is_usable = control.refused.is_none();
-    control.kind.click().filter(|_| is_usable).cloned()
 }

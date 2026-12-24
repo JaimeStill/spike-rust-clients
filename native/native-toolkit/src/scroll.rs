@@ -1,8 +1,9 @@
 //! The regions that scroll: which of them a turn of the wheel, a press, or a key is for, and which a person can't see.
 
+use crate::control::is_own;
 use crate::places::Drawn;
 use crate::{Page, Point, Rect};
-use native_controls::{Key, Kind, Modifiers, Place, Press, route};
+use native_controls::{Key, Kind, Modifiers, Press};
 use std::hash::Hash;
 
 /// What a window's lists are to each other as they scroll, each by its name.
@@ -210,16 +211,7 @@ where
     if control.kind.takes_text() || is_choice && press.key == Key::Space {
         return None;
     }
-    let place = Place {
-        kind: control.kind,
-        leave: None,
-        hears_shortcuts: false,
-    };
-    let first = Press {
-        repeated: false,
-        ..*press
-    };
-    if route(&first, &place, &[]).is_some() {
+    if is_own(&control.kind, press) {
         // Its own, which a control that can't be used, or a key held down, doesn't send.
         return None;
     }
