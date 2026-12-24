@@ -333,6 +333,11 @@ impl<C> Kind<C> {
         }
     }
 
+    /// Whether a key only takes the focus from here to another, as an arrow does in a tree.
+    pub fn moves_on(&self, key: Key) -> bool {
+        matches!(self, Self::Row { moves, .. } if keyed(moves, key).is_some())
+    }
+
     fn takes_letters(&self) -> bool {
         self.takes_text() || matches!(self, Self::Choice { .. })
     }

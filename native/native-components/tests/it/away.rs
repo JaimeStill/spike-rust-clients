@@ -1,0 +1,175 @@
+//! A press on what has the keyboard and was scrolled out of view: it brings that into view, and does no more.
+
+use crate::reading::usual;
+use native_components::Kind::Plain;
+use native_components::{Theme, button, check, choice};
+use native_toolkit::contract::{Driver, WIDTH, Watched};
+use native_toolkit::controls::aria::Role;
+use native_toolkit::controls::{Key, Kind, Modifiers};
+use native_toolkit::{App, Backend, Control, List, Page, Point, Rect, Ui, Wheel};
+
+on_each_backend!(
+    a_press_on_what_was_scrolled_away_brings_it_into_view_and_the_next_one_presses_it,
+    a_press_that_comes_with_the_tab_before_it_acts,
+    a_click_acts_on_what_is_under_it_wherever_the_keyboard_is,
+);
+
+const HEIGHT: f32 = 300.0;
+/// How high all that scrolls is, and where each control is in it.
+const ALL: f32 = 1500.0;
+const ROOM: f32 = 60.0;
+
+const AROUND: u8 = 0;
+const BOX: u8 = 1;
+const CHOICE: u8 = 2;
+const BUTTON: u8 = 3;
+/// It is at the other end.
+const LAST: u8 = 4;
+
+struct Sheet {
+    theme: Theme,
+    list: List<u8, ()>,
+    ran: Vec<u8>,
+}
+
+impl Sheet {
+    fn new() -> Self {
+        let mut list = List::new("sheet", false);
+        list.replace(0..0, vec![(0, ALL, (0.0, 0.0))], 0);
+        Self {
+            theme: usual(false),
+            list,
+            ran: Vec::new(),
+        }
+    }
+}
+
+impl App for Sheet {
+    type Id = u8;
+    type Command = u8;
+
+    fn page(&self) -> Page<'_, u8, u8> {
+        let mut page = Page::default();
+        page.open(AROUND, Control::inert("All", Role::Region), Vec::new());
+        page.scrolls("sheet");
+        let toggle = Kind::Check {
+            checked: false,
+            toggle: BOX,
+        };
+        page.add(BOX, Control::new("Always", toggle));
+        let options = ["one", "two"].map(|name| (name.to_owned(), CHOICE));
+        let which = Kind::Choice {
+            chosen: None,
+            options: options.into(),
+            keys: Vec::new(),
+        };
+        page.add(CHOICE, Control::new("Which", which));
+        page.add(BUTTON, Control::button("Send", BUTTON));
+        page.add(LAST, Control::button("Last", LAST));
+        page.close();
+        page
+    }
+
+    fn run(&mut self, ran: u8, _backend: &mut dyn Backend) {
+        self.ran.push(ran);
+    }
+
+    fn show(&mut self, ui: &mut Ui<'_, u8>) {
+        let theme = self.theme.clone();
+        let view = ui.window();
+        ui.place(&AROUND, view);
+        let at = |id: u8| match id {
+            LAST => ALL - ROOM,
+            _ => ROOM * f32::from(id),
+        };
+        let look = theme.look(view.width());
+        let mut lay = |_: &mut dyn Backend, _: &u8, (): &mut ()| ALL;
+        self.list.settle(ui.budget(), view, &look, &mut lay);
+        self.list.scroll(ui, view);
+        if let Some(id) = ui.focus().copied().filter(|_| ui.has_gone()) {
+            let part = (at(id), at(id) + ROOM);
+            self.list.reveal(ui.budget(), 0, &mut lay, |()| Some(part));
+        }
+        self.list.settle(ui.budget(), view, &look, &mut lay);
+        let top = self.list.top(0);
+        let place = |id| Rect::new(20.0, top + at(id), 280.0, top + at(id) + ROOM - 10.0);
+        ui.within(view, |ui| {
+            check(ui, &theme, &BOX, (place(BOX), "Always"));
+            choice(ui, &theme, &CHOICE, place(CHOICE));
+            for id in [BUTTON, LAST] {
+                button(ui, &theme, Plain, &id, |_, _| place(id).corner());
+            }
+        });
+    }
+}
+
+/// With the keyboard on one of them.
+fn on<D: Driver<Sheet>>(id: u8) -> D {
+    let mut window = D::open((WIDTH, HEIGHT), Watched::new(Sheet::new()));
+    window.rest();
+    for _ in 0..8 {
+        if window.app().focus() == Some(&id) {
+            return window;
+        }
+        window.tab(false);
+        window.frame();
+        window.rest();
+    }
+    panic!("Tab doesn't come to {id}");
+}
+
+fn scroll<D: Driver<Sheet>>(window: &mut D, points: f32) {
+    window.point(Point::new(290.0, 150.0));
+    window.frame();
+    window.wheel(Wheel { points, lines: 0.0 });
+    window.frame();
+    window.rest();
+}
+
+fn a_press_on_what_was_scrolled_away_brings_it_into_view_and_the_next_one_presses_it<
+    D: Driver<Sheet>,
+>() {
+    for (id, key) in [
+        (BOX, Key::Space),
+        (CHOICE, Key::Space),
+        (CHOICE, Key::Down),
+        (BUTTON, Key::Space),
+        (BUTTON, Key::Enter),
+    ] {
+        let mut window = on::<D>(id);
+        assert!(window.app().app.list.top(0) > -1.0);
+        scroll(&mut window, -900.0);
+        assert!(window.app().app.list.top(0) < -800.0, "it is out of view");
+        window.press(key, Modifiers::NONE);
+        window.rest();
+        let app = &window.app().app;
+        assert_eq!(app.ran, [0; 0], "{key:?} on {id} does something unseen");
+        let top = app.list.top(0) + ROOM * f32::from(id);
+        assert!(
+            (0.0..HEIGHT - ROOM + 1.0).contains(&top),
+            "{id} is at {top}"
+        );
+        assert_eq!(window.app().focus(), Some(&id));
+        window.press(key, Modifiers::NONE);
+        window.rest();
+        assert_eq!(window.app().app.ran, [id], "{key:?} on {id}");
+    }
+}
+
+/// Whoever knows a page by heart is quicker than a frame. The press is meant for where Tab goes, which is brought anyway.
+fn a_press_that_comes_with_the_tab_before_it_acts<D: Driver<Sheet>>() {
+    let mut window = on::<D>(BUTTON);
+    window.tab(false);
+    window.press(Key::Enter, Modifiers::NONE);
+    window.rest();
+    assert_eq!(window.app().app.ran, [LAST]);
+}
+
+fn a_click_acts_on_what_is_under_it_wherever_the_keyboard_is<D: Driver<Sheet>>() {
+    let mut window = on::<D>(BOX);
+    scroll(&mut window, -3000.0);
+    let top = window.app().app.list.top(0) + ALL - ROOM;
+    window.click(Point::new(30.0, top + 10.0));
+    window.rest();
+    assert_eq!(window.app().app.ran, [LAST]);
+}
