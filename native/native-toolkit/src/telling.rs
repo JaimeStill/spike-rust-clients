@@ -2,14 +2,13 @@
 
 use crate::access::content_id;
 use crate::adapter::Update;
-use crate::control::{Entry, focus_node, option_id};
 use crate::fields::Fields;
 use crate::focus::Focus;
 use crate::places::{Part, Places};
 use crate::select::Select;
 use crate::{Backend, Control, Page, ROOT, Stop, node_id};
-use native_interface::Kind;
 use native_interface::aria::{Action, Bounds, Node, NodeId, Role};
+use native_interface::{Entry, Kind, focus_node, option_id};
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 

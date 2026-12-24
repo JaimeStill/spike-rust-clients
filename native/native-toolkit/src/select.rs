@@ -13,14 +13,15 @@
 //! the select itself only closes it. The list closes too where its select is gone, can't be used, is covered, or loses the
 //! focus, and where the window loses it.
 
-use crate::control::option_id;
 use crate::focus::{Focus, Landing};
 use crate::list::Look;
 use crate::outcome::Outcome;
 use crate::places::{Part, Places};
 use crate::{Backend, Color, Control, Laid, List, Page, Painter, Point, Rect, Ui, node_id};
 use native_interface::aria::{Action, Bounds, Node, NodeId, Role};
-use native_interface::{Kind, Press, SelectOption, Selected, Selecting, opens, place_of};
+use native_interface::{
+    Kind, Press, SelectOption, Selected, Selecting, opens, option_id, place_of,
+};
 use std::hash::Hash;
 use std::rc::Rc;
 

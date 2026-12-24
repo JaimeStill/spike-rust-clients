@@ -128,7 +128,7 @@ impl<C> Control<C> {
         if let Kind::Select { chosen, options } = &self.kind {
             let chosen = chosen.and_then(|chosen| options.get(chosen));
             node.value = chosen.map(SelectOption::value);
-            // Whether its list is open is the toolkit's to say.
+            // Whether its list is open is for what drives the window to say.
             node.expanded = Some(false);
             if self.refused.is_none() {
                 node.actions.extend([Action::Click, Action::Expand]);

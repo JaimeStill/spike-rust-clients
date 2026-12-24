@@ -1,7 +1,6 @@
 //! What an event means: the part of [`Interaction`] that asks all of its others, on the page as it is as the event comes.
 
 use super::{Acting, Interaction};
-use crate::control::is_own;
 use crate::outcome::Outcome;
 use crate::places::{Layers, Part};
 use crate::pointer::Reach;
@@ -131,7 +130,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         !self.focus.has_just_come()
             && !is_moving
             && control.refused.is_none()
-            && ((is_select && opens(&first)) || is_own(&control.kind, press))
+            && ((is_select && opens(&first)) || control.kind.acts_on(press))
             && !page.reach(id).1.is_empty()
             && self.has_room(page, id)
             && !self.drawn().shows(id)

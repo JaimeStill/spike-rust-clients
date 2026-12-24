@@ -1,9 +1,8 @@
 //! Which of the lists a turn of the wheel, a press, or a key is for.
 
-use crate::control::{Entry, is_own};
 use crate::rooms::Rooms;
 use crate::{Page, Point};
-use native_interface::{Key, Kind, Modifiers, Press};
+use native_interface::{Entry, Key, Kind, Modifiers, Press};
 use std::hash::Hash;
 
 /// What a window's lists are to each other as they scroll, each by its name.
@@ -135,7 +134,7 @@ where
     if control.kind.takes_text() || is_choice && press.key == Key::Space {
         return None;
     }
-    if is_own(&control.kind, press) {
+    if control.kind.acts_on(press) {
         // Its own, which a control that can't be used, or a key held down, doesn't send.
         return None;
     }

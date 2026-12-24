@@ -1,0 +1,316 @@
+//! A page of controls, read without a window: where Tab goes, what a press and a click mean, what is covered, and what a
+//! page says of its regions, lists and layers.
+
+use native_interface::aria::Role;
+use native_interface::{Control, Entry, Key, Kind, Many, Modifiers, Press, Stop, node_id};
+
+type Page<'a> = native_interface::Page<'a, &'static str, &'static str, ()>;
+
+/// A control's rows, of which some may be passed by, or one alone be a stop.
+struct Rows {
+    ids: Vec<&'static str>,
+    passed: Vec<usize>,
+    stop: Option<usize>,
+}
+
+impl Many<&'static str, &'static str> for Rows {
+    fn count(&self) -> usize {
+        self.ids.len()
+    }
+    fn id(&self, index: usize) -> &'static str {
+        self.ids[index]
+    }
+    fn index(&self, id: &&'static str) -> Option<usize> {
+        self.ids.iter().position(|own| own == id)
+    }
+    fn control(&self, index: usize) -> Control<&'static str> {
+        Control::button(self.ids[index], self.ids[index])
+    }
+    fn version(&self) -> u64 {
+        0
+    }
+    fn stop(&self) -> Option<usize> {
+        self.stop
+    }
+    fn is_passed(&self, index: usize) -> bool {
+        self.passed.contains(&index)
+    }
+}
+
+fn region(name: &str) -> Control<&'static str> {
+    Control::inert(name, Role::Region)
+}
+
+/// Every place that Tab comes to from here, until it is back.
+fn round(page: &Page<'_>, from: &'static str, back: bool) -> Vec<&'static str> {
+    let mut seen = vec![from];
+    let mut at = from;
+    while let Some(next) = page.next(&at, back) {
+        assert!(seen.len() < 20, "Tab never comes back to {from}: {seen:?}");
+        if next == from {
+            break;
+        }
+        seen.push(next);
+        at = next;
+    }
+    seen
+}
+
+fn held(press: impl Into<Press>) -> Press {
+    Press {
+        repeated: true,
+        ..press.into()
+    }
+}
+
+#[test]
+fn tab_goes_from_stop_to_stop_as_they_are_declared_and_round_again() {
+    let mut page = Page::default();
+    page.add("save", Control::button("Save", "save"));
+    let mut heading = Control::inert("Files", Role::Heading);
+    heading.stop = Stop::Program;
+    page.add("heading", heading);
+    page.add("note", Control::inert("A note", Role::Text));
+    let ids = vec!["one", "words", "two"];
+    let (passed, stop) = (vec![1], None);
+    page.add_many("links", Rows { ids, passed, stop });
+    let ids = vec!["root", "leaf"];
+    let (passed, stop) = (vec![], Some(1));
+    page.add_many("tree", Rows { ids, passed, stop });
+
+    assert_eq!(page.stops(), 4);
+    assert_eq!(round(&page, "save", false), ["save", "one", "two", "leaf"]);
+    assert_eq!(round(&page, "save", true), ["save", "leaf", "two", "one"]);
+    // The program may send the focus to a heading, and Tab goes on from there to what follows.
+    assert_eq!(page.next(&"heading", false), Some("one"));
+    assert_eq!(page.next(&"heading", true), Some("save"));
+    assert_eq!(page.place(&"note"), None);
+    assert_eq!(page.place(&"words"), None);
+    // A tree is one stop, wherever in it the focus is.
+    assert_eq!(page.place(&"root"), page.place(&"leaf"));
+}
+
+#[test]
+fn a_detour_takes_tab_forward_alone_and_only_where_it_leads_to_a_stop() {
+    let mut page = Page::default();
+    for id in ["one", "two", "three"] {
+        page.add(id, Control::button(id, id));
+    }
+    page.detour("one", "three");
+    page.detour("two", "gone");
+    assert_eq!(page.next(&"one", false), Some("three"));
+    assert_eq!(page.next(&"two", true), Some("one"));
+    assert_eq!(page.next(&"two", false), Some("three"));
+    assert_eq!(page.detour_from(&"one"), Some(&"three"));
+    assert_eq!(page.detour_from(&"three"), None);
+}
+
+#[test]
+fn what_is_covered_is_there_and_can_t_be_reached_and_says_why() {
+    let mut page = Page::default();
+    page.cover(Some("A dialog is open".to_owned()));
+    page.hear(Key::Char('k').into(), "search");
+    page.open("list", region("List"), vec![]);
+    page.add("under", Control::button("Under", "under"));
+    page.close();
+    page.cover(None);
+    page.add("over", Control::button("Over", "over"));
+
+    let under = page.find(&"under").unwrap();
+    assert_eq!(under.refused.as_deref(), Some("A dialog is open"));
+    assert_eq!(under.stop, Stop::Never);
+    assert!(page.covers(&"under") && page.covers(&"list") && !page.covers(&"over"));
+    assert_eq!(page.clicked(&"under"), None);
+    assert_eq!(page.pressed(&"under", &Key::Enter.into()), None);
+    assert_eq!(page.place(&"under"), None);
+    assert_eq!(page.resolve(&"list"), None);
+    assert_eq!((page.stops(), page.stop(0)), (1, Some("over")));
+    assert_eq!(page.pressed(&"over", &Key::Char('k').into()), None);
+    let covers = page.entries().map(|(_, cover)| cover.is_some());
+    assert_eq!(covers.collect::<Vec<_>>(), [true, true, true, false]);
+}
+
+#[test]
+fn a_press_is_the_control_s_then_its_regions_from_the_innermost_then_the_page_s() {
+    let press = |key: Key| Press::from(key);
+    let mut page = Page::default();
+    page.leave = Some("leave");
+    page.hear(press(Key::Down), "page down");
+    page.hear_last("outer", press(Key::Escape), "never, since Escape leaves");
+    page.hear_last("outer", press(Key::Home), "last");
+    let keys = vec![(press(Key::Down), "outer"), (press(Key::Up), "outer")];
+    page.open("outer", region("Outer"), keys);
+    let keys = vec![(held(Key::Down), "inner"), (press(Key::Enter), "inner")];
+    page.open("inner", region("Inner"), keys);
+    page.add("save", Control::button("Save", "save"));
+    let field = Kind::Field { submit: "send" };
+    page.add("field", Control::new("Message", field));
+    page.close();
+    page.close();
+    page.add("beside", Control::button("Beside", "beside"));
+
+    assert_eq!(page.pressed(&"save", &press(Key::Enter)), Some("save"));
+    assert_eq!(page.pressed(&"save", &press(Key::Down)), Some("inner"));
+    assert_eq!(page.pressed(&"save", &press(Key::Up)), Some("outer"));
+    assert_eq!(page.pressed(&"save", &press(Key::Home)), Some("last"));
+    assert_eq!(page.pressed(&"save", &press(Key::Escape)), Some("leave"));
+    assert_eq!(
+        page.pressed(&"beside", &press(Key::Down)),
+        Some("page down")
+    );
+    assert_eq!(page.pressed(&"beside", &press(Key::Home)), None);
+    // Held, a key goes on only where that was declared, and never presses a button again.
+    assert_eq!(page.pressed(&"save", &held(Key::Down)), Some("inner"));
+    assert_eq!(page.pressed(&"save", &held(Key::Up)), None);
+    assert_eq!(page.pressed(&"save", &held(Key::Enter)), None);
+    // A field's arrows are its own, and what it sends is by Enter.
+    assert_eq!(page.pressed(&"field", &press(Key::Down)), None);
+    assert_eq!(page.pressed(&"field", &press(Key::Enter)), Some("send"));
+    assert_eq!(page.keys().count(), 5);
+}
+
+#[test]
+fn a_control_that_is_refused_sends_nothing_and_its_key_means_nothing_else() {
+    let mut page = Page::default();
+    page.open(
+        "around",
+        region("Around"),
+        vec![(Key::Enter.into(), "around")],
+    );
+    let mut save = Control::button("Save", "save");
+    save.refused = Some("Nothing has changed".to_owned());
+    page.add("save", save);
+    page.close();
+    assert_eq!(page.pressed(&"save", &Key::Enter.into()), None);
+    assert_eq!(page.clicked(&"save"), None);
+}
+
+#[test]
+fn a_region_gives_the_focus_to_the_first_in_it_that_can_have_it() {
+    let mut page = Page::default();
+    page.add("before", Control::button("Before", "before"));
+    page.open("outer", region("Outer"), vec![]);
+    page.add("text", Control::inert("Text", Role::Text));
+    page.open("empty", region("Empty"), vec![]);
+    page.close();
+    page.open("inner", region("Inner"), vec![]);
+    page.add("first", Control::button("First", "first"));
+    page.close();
+    page.close();
+    assert_eq!(page.resolve(&"outer"), Some("first"));
+    assert_eq!(page.resolve(&"first"), Some("first"));
+    assert_eq!(page.resolve(&"empty"), None);
+    assert_eq!(page.resolve(&"gone"), None);
+    assert_eq!(page.ids()[1..4], [(0, "outer"), (1, "text"), (1, "empty")]);
+}
+
+#[test]
+fn the_controls_of_a_region_are_others_with_its_next_generation() {
+    let page = |generation| {
+        let mut page = Page::default();
+        page.open("outlet", region("Outlet"), vec![]);
+        page.add("in", Control::button("In", "in"));
+        page.close();
+        page.add("out", Control::button("Out", "out"));
+        page.generation("outlet", generation);
+        page
+    };
+    let (one, two) = (page(1), page(2));
+    let inside = one.generations_of(&"in");
+    assert_eq!(inside, [("outlet", 1)]);
+    assert!(one.has_generations(&inside) && !two.has_generations(&inside));
+    assert!(two.has_generations(&one.generations_of(&"out")));
+}
+
+#[test]
+fn a_page_says_which_lists_scroll_a_control_and_whose_end_no_stop_reaches() {
+    let mut page = Page::default();
+    page.open("outer", region("Outer"), vec![]);
+    page.scrolls("body");
+    page.add("top", Control::button("Top", "top"));
+    page.open("inner", region("Inner"), vec![]);
+    let ids = vec!["row", "words"];
+    let (passed, stop) = (vec![1], None);
+    page.add_many("rows", Rows { ids, passed, stop });
+    page.close();
+    page.add("bottom", Control::inert("Bottom", Role::Text));
+    page.close();
+
+    assert_eq!(page.scroller_of(&"row"), Some("body"));
+    assert_eq!(
+        page.reach(&"row"),
+        (vec!["outer", "inner"], vec!["rows", "body"])
+    );
+    assert_eq!(page.reach(&"top").1, ["body"]);
+    // Only a stop that is drawn as low as the end reaches it, and text is none.
+    assert!(page.is_end_unreached("body", ["bottom"].iter()));
+    assert!(!page.is_end_unreached("body", ["bottom", "top"].iter()));
+    assert!(!page.is_end_unreached("no such list", ["bottom"].iter()));
+    assert_eq!(page.place(&"outer"), None);
+    page.stop_at(&["body"]);
+    assert_eq!(page.place(&"outer"), Some(0));
+    // It is a stop for the list's sake, so what is asked of the list stays as it was.
+    assert!(page.is_end_unreached("body", ["bottom"].iter()));
+}
+
+#[test]
+fn entries_tell_all_that_was_declared_in_its_order() {
+    let mut page = Page::default();
+    page.open("region", region("Region"), vec![]);
+    page.scrolls("body");
+    page.add("save", Control::button("Save", "save"));
+    page.close();
+    let ids = vec!["row"];
+    let (passed, stop) = (vec![], None);
+    page.add_many("rows", Rows { ids, passed, stop });
+    let said = page.entries().map(|(entry, _)| match entry {
+        Entry::Open(id, _) => format!("open {id}"),
+        Entry::Close => "close".to_owned(),
+        Entry::One(id, _) => id.to_string(),
+        Entry::List(list, many) => format!("{list} of {}", many.count()),
+        Entry::Scrolls(list) => format!("in {list}"),
+    });
+    let said: Vec<_> = said.collect();
+    assert_eq!(
+        said,
+        ["open region", "in body", "save", "close", "rows of 1"]
+    );
+}
+
+#[test]
+fn a_node_names_its_control_and_an_option_the_choice_it_is_of() {
+    let mut page = Page::default();
+    let options = vec![("One".to_owned(), "one"), ("Two".to_owned(), "two")];
+    let (chosen, keys) = (Some(0), vec![]);
+    let choice = Kind::Choice {
+        chosen,
+        options,
+        keys,
+    };
+    page.add("choice", Control::new("How many", choice));
+    let two = native_interface::option_id(&"choice", 1);
+    assert_eq!(page.named(node_id("choice")), Some("choice"));
+    assert_eq!(page.named(two), Some("choice"));
+    assert_eq!(page.picked(two), Some("two"));
+    assert_eq!(page.picked(node_id("choice")), None);
+    assert_eq!(page.named(node_id("gone")), None);
+    let control = page.find(&"choice");
+    let focus = native_interface::focus_node(&"choice", control.as_ref());
+    assert_eq!(focus, native_interface::option_id(&"choice", 0));
+}
+
+#[test]
+fn a_letter_with_a_modifier_is_no_shortcut() {
+    let mut page = Page::default();
+    page.add("save", Control::button("Save", "save"));
+    let command = "find";
+    let character = '/';
+    page.shortcuts = vec![native_interface::Shortcut { character, command }];
+    let mut press = Press::from(Key::Char('/'));
+    assert_eq!(page.pressed(&"save", &press), Some("find"));
+    press.modifiers = Modifiers {
+        control: true,
+        ..Modifiers::NONE
+    };
+    assert_eq!(page.pressed(&"save", &press), None);
+}

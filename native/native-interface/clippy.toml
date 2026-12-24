@@ -1,0 +1,24 @@
+# See STANDARDS.md. The repository's own rules, and beside them the ban that keeps this crate free of input and
+# output (layer 1, docs/layers.md): a page is declared and read, and whoever drives a window does the rest.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+disallowed-types = [
+  { path = "std::fs::File", reason = "layer 1 has no I/O" },
+  { path = "std::fs::OpenOptions", reason = "layer 1 has no I/O" },
+  { path = "std::fs::ReadDir", reason = "layer 1 has no I/O" },
+  { path = "std::net::TcpStream", reason = "layer 1 has no I/O" },
+  { path = "std::net::UdpSocket", reason = "layer 1 has no I/O" },
+  { path = "std::process::Command", reason = "layer 1 has no I/O" },
+]
+disallowed-methods = [
+  { path = "std::fs::read", reason = "layer 1 has no I/O" },
+  { path = "std::fs::read_to_string", reason = "layer 1 has no I/O" },
+  { path = "std::fs::read_dir", reason = "layer 1 has no I/O" },
+  { path = "std::fs::metadata", reason = "layer 1 has no I/O" },
+  { path = "std::fs::write", reason = "layer 1 has no I/O" },
+  { path = "std::fs::create_dir_all", reason = "layer 1 has no I/O" },
+  { path = "std::fs::remove_file", reason = "layer 1 has no I/O" },
+  { path = "std::fs::remove_dir_all", reason = "layer 1 has no I/O" },
+  { path = "std::env::var", reason = "layer 1 has no I/O" },
+  { path = "std::env::var_os", reason = "layer 1 has no I/O" },
+]

@@ -1,7 +1,7 @@
 //! A row of a tree, as an accessibility tool is told of it.
 
-use native_toolkit::controls::aria::{Action, Role};
-use native_toolkit::{Branch, Control};
+use native_interface::aria::{Action, Role};
+use native_interface::{Branch, Control};
 
 fn row(is_open: Option<bool>) -> Control<()> {
     let mut row = Control::<()>::inert("second", Role::TreeItem);

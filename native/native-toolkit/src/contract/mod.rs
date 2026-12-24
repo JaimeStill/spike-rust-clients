@@ -28,7 +28,6 @@ pub use form::{Act, Form, keep_backend};
 pub use screen::{Area, Ink, Letters, Out};
 
 use crate::adapter::Update;
-use crate::control::{Entry, option_id};
 use crate::places::{Drawn, Part};
 use crate::{
     App, Backend, Budget, Color, Control, Doing, Edited, Effect, Field, FileList, Files, Input,
@@ -36,6 +35,7 @@ use crate::{
     Ui, WebAddress, Wheel, focus_node, node_id,
 };
 use native_interface::aria::{Action, NodeId};
+use native_interface::{Entry, option_id};
 use native_interface::{Key, Kind, Modifiers, Place, Press, route};
 use std::collections::HashSet;
 use std::fmt::Debug;

@@ -1,41 +1,11 @@
 //! The controls there are, declared once: the order of Tab, what a key or a click sends, and what an
 //! accessibility tool reads all come from here, and none of it from what is drawn.
 
-use native_interface::aria::NodeId;
-use native_interface::{Control, Key, Kind, Place, Press, Shortcut, Stop, route};
+use crate::aria::NodeId;
+use crate::many::stops_of;
+use crate::{Control, Key, Kind, Many, Place, Press, Shortcut, Stop, route};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
-
-/// Many controls in a [`List`](crate::List), each asked for only when it's needed.
-pub trait Many<I, C> {
-    /// How many there are.
-    fn count(&self) -> usize;
-    /// The name of one, by its place.
-    fn id(&self, index: usize) -> I;
-    /// Its place, if it's one of them.
-    fn index(&self, id: &I) -> Option<usize>;
-    /// What it is.
-    fn control(&self, index: usize) -> Control<C>;
-    /// Changes whenever one of them may have.
-    fn version(&self) -> u64;
-    /// The only one where Tab stops, or `None` where it stops at each.
-    fn stop(&self) -> Option<usize>;
-    /// Whether one is there to be read and not used, such as a line of text between buttons: Tab passes it by, and the
-    /// focus can't go there. Only a list where Tab stops at each has such.
-    fn is_passed(&self, _: usize) -> bool {
-        false
-    }
-    /// Whether they are the rows of a tree, in order, each with its [`Branch`](crate::Branch): a tool is then told each row's
-    /// children in a group inside it, as WAI-ARIA's tree view has them, so that it reads a row's set from there.
-    fn nests(&self) -> bool {
-        false
-    }
-}
-
-/// The places of those in a list that Tab stops at, where it stops at more than one.
-fn stops_of<I, C>(many: &dyn Many<I, C>) -> impl DoubleEndedIterator<Item = usize> {
-    (0..many.count()).filter(|index| !many.is_passed(*index))
-}
 
 /// Why what is added can't be reached now, where something covers it.
 type Cover = Option<Rc<str>>;
@@ -68,8 +38,8 @@ pub struct Page<'a, I, C, F> {
     pub shortcuts: Vec<Shortcut<C>>,
     /// What Escape does.
     pub leave: Option<C>,
-    /// What the system's own ways to go back do, wherever the focus is, a field too: see
-    /// [`Event::Travel`](crate::Event::Travel).
+    /// What the system's own ways to go back do, wherever the focus is, a field too: Alt
+    /// with an arrow, or a mouse's button made for that.
     pub back: Option<C>,
     /// What those that go forward do.
     pub forward: Option<C>,
@@ -188,16 +158,17 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
 
     /// Says that the list with this name shows the open region, so that the wheel over a control in it is that
     /// list's, and so are the keys that scroll, where nothing else hears them. While the list has more than it shows and
-    /// Tab can't reach its end, the region is a stop, as a browser's scroller is, and what shows it marks it as any other
-    /// ([`Ui::is_marked`](crate::Ui::is_marked)). It isn't needed for a list whose rows are controls.
+    /// Tab can't reach its end, the region is a stop, as a browser's scroller is, and what shows it marks it as any other.
+    /// It isn't needed for a list whose rows are controls.
     ///
-    /// Whether a stop reaches the end is told by where each was placed in the last frame, so every stop in the region has
-    /// to be placed in each frame, by [`Ui::place`](crate::Ui::place), whether or not it shows then.
+    /// Whether a stop reaches the end is told by where each was placed in the last frame, so what shows the region
+    /// has to say in each frame where every stop in it is, whether or not it shows then.
     pub fn scrolls(&mut self, list: &'static str) {
         self.push(Item::Scrolls(list));
     }
 
-    /// Makes stops of the regions that these lists show: the toolkit's own doing, by [`Self::is_end_unreached`].
+    /// Makes stops of the regions that these lists show, those whose [end no stop reaches](Self::is_end_unreached). It is
+    /// for what drives the window, which has seen where the last frame was drawn; a program says [`Self::scrolls`].
     pub fn stop_at(&mut self, lists: &[&'static str]) {
         for list in lists {
             let Some(region) = self.region_of(list) else {
@@ -228,7 +199,7 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
     }
 
     /// Whether no stop reaches the end of what a list shows, so that Tab alone never brings a person there. `low` are the
-    /// controls that were drawn so low that the list's end shows with them.
+    /// controls that were drawn so low that the list's end shows with them, which is for what drives the window to say.
     pub fn is_end_unreached<'d>(&self, list: &str, mut low: impl Iterator<Item = &'d I>) -> bool
     where
         I: 'd,
@@ -271,7 +242,8 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
         !low.any(is_stop)
     }
 
-    /// The innermost list that shows a region around a control, itself included.
+    /// The innermost list that shows a region around a control, itself included: what the keys that scroll are for, where the
+    /// focus is on it.
     pub fn scroller_of(&self, id: &I) -> Option<&'static str> {
         let (around, _) = self.shown_around(id);
         around.iter().rev().find_map(|(_, list)| *list)
@@ -318,7 +290,8 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
         self.generations.push((region, generation));
     }
 
-    /// The generation of each region around a control that has one.
+    /// The generation of each region around a control that has one, for what keeps where the focus is from one page to the
+    /// next, and asks that by [`Self::has_generations`].
     pub fn generations_of(&self, id: &I) -> Vec<(I, u64)> {
         if self.generations.is_empty() {
             return Vec::new();
@@ -475,7 +448,7 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
         found.is_some_and(|(cover, _)| cover.is_some())
     }
 
-    /// The control an accessibility tool names.
+    /// The control whose node this is, or one of whose options, as an accessibility tool names what it acts on.
     pub fn named(&self, node: NodeId) -> Option<I> {
         // The options of a choice or a select name that, which has the focus for each of them.
         let single = self.singles().find(|(id, control, _)| {
@@ -599,7 +572,8 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
         })
     }
 
-    /// The regions around a control, itself included, and the lists that it's in or that are in it.
+    /// The regions around a control, itself included, the outermost first, and the lists that it's in or that are in it: all
+    /// that a press there may scroll.
     /// The lists are told from the innermost out.
     pub fn reach(&self, id: &I) -> (Vec<I>, Vec<&'static str>) {
         let (around, mut lists) = self.shown_around(id);
@@ -656,7 +630,7 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
     pub fn pressed(&self, id: &I, press: &Press) -> Option<C> {
         let control = self.find(id)?;
         let is_text = control.kind.takes_text();
-        if is_own(&control.kind, press) {
+        if control.kind.acts_on(press) {
             // A key that is the control's own means nothing else, also while it's held or can't be used.
             return own(control.kind, press).filter(|_| control.refused.is_none());
         }
@@ -676,7 +650,7 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
         route(press, &place, &self.shortcuts).or_else(last)
     }
 
-    /// What the text means that a person has left in a field.
+    /// The command for the text that is in a field now, by what [`Self::write`] says.
     pub fn written(&self, id: &I, text: String) -> Option<C> {
         self.write.and_then(|write| write(id, text))
     }
@@ -731,14 +705,16 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
     }
 }
 
-/// Whether a key is one that a control of this kind acts on, which then means nothing else: also while it is held down, or
-/// the control can't be used.
-pub fn is_own<C: Clone>(kind: &Kind<C>, press: &Press) -> bool {
-    let first = Press {
-        repeated: false,
-        ..*press
-    };
-    own(kind.clone(), &first).is_some()
+impl<C: Clone> Kind<C> {
+    /// Whether a key is one that a control of this kind acts on, which then means nothing else: also while it is held down,
+    /// or the control can't be used.
+    pub fn acts_on(&self, press: &Press) -> bool {
+        let first = Press {
+            repeated: false,
+            ..*press
+        };
+        own(self.clone(), &first).is_some()
+    }
 }
 
 /// What a press means to a control of this kind alone.

@@ -23,7 +23,6 @@
 
 mod event;
 
-use crate::control::Entry;
 use crate::ends::Ends;
 use crate::focus::{Before, Effect, Focus};
 use crate::hint::Hints;
@@ -37,6 +36,7 @@ use crate::typed::Typed;
 use crate::ui::{Facts, Given};
 use crate::{Backend, Budget, Control, Input, Page, Ui, Wheel};
 use event::Came;
+use native_interface::Entry;
 use std::hash::Hash;
 
 /// Where a person is in a window, and what they saw there last.

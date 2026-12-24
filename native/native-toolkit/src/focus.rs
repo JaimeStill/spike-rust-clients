@@ -1,6 +1,6 @@
 //! The focus, as the DOM's is on the web: where it is, and where it goes as controls and layers come and go.
 
-use crate::{Event, Page, control};
+use crate::{Event, Page};
 use native_interface::{Key, Press};
 use std::hash::Hash;
 
@@ -298,7 +298,7 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
         let mut closed = self.layers.split_off(kept).into_iter();
         let outermost = closed.next();
         let mut gives_back = outermost.map(|it| it.opener);
-        for control::Layer { id, key, first } in &page.layers()[kept..] {
+        for native_interface::Layer { id, key, first } in &page.layers()[kept..] {
             // A layer that takes another's place gives the focus back where that one would have.
             let opener = gives_back.take().unwrap_or_else(|| self.left());
             self.layers.push(Layer {
