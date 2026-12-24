@@ -17,12 +17,13 @@ mod cover;
 mod covered;
 mod form;
 mod screen;
+mod select;
 
 pub use form::{Act, Form, keep_backend};
 pub use screen::{Area, Ink, Letters, Out};
 
 use crate::adapter::{HeardNode, Listener, Update};
-use crate::control::Entry;
+use crate::control::{Entry, option_id};
 use crate::toolkit::{Drawn, Part};
 use crate::{
     App, Backend, Budget, Color, Control, Doing, Edited, Effect, Field, FileList, Files, Input,
@@ -423,6 +424,8 @@ pub struct Told {
     pub controls: usize,
     /// How many of them were not drawn, and were told of nonetheless.
     pub undrawn: usize,
+    /// How many lists of selects were opened and looked at, at one size or another.
+    pub lists: usize,
 }
 
 /// How long frames took.
@@ -471,6 +474,7 @@ where
     letters_that_are_commands_type_nothing::<D, A>(&open);
     covered::nothing_reaches_what_is_covered::<D, A>(&open);
     covered::a_lost_release_ends_it::<D, A>(&open);
+    used.alike += select::a_list_takes_what_is_done_on_it::<D, A>(&open);
     used
 }
 
@@ -486,9 +490,10 @@ where
 {
     let open = Open { app: &open, width };
     tab_shows_each_stop::<D, A>(&open);
-    let told = everything_is_told::<D, A>(&open);
+    let mut told = everything_is_told::<D, A>(&open);
     for (dark, large) in [(false, false), (true, false), (false, true)] {
         everything_fits::<D, A>(&open, Look { dark, large });
+        told.lists += select::a_list_fits::<D, A>(&open, Look { dark, large });
     }
     rest_is_rest::<D, A>(&open);
     a_key_marks_the_focus::<D, A>(&open);
@@ -550,8 +555,13 @@ fn focus<A: App<Id: Debug>>(window: &impl Driver<A>, after: &str) -> A::Id {
     );
     let told = window.told(|heard| heard.focus);
     let control = app.page().find(focus);
+    let due = match &app.active {
+        // It is on the active option of an open list.
+        Some((id, active)) if id == focus => option_id(id, *active),
+        _ => focus_node(focus, control.as_ref()),
+    };
     assert!(
-        told == Some(focus_node(focus, control.as_ref())),
+        told == Some(due),
         "focus: on {focus:?}, and a tool is told {told:?}, after {after}"
     );
     focus.clone()
@@ -965,6 +975,7 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
             Part::Key(key) => own::<A>(&page, &hit.id, &key.into()),
             Part::Whole => (control.kind.click()).map(|_| usize::from(is_usable)),
             Part::Option(_) => Some(usize::from(is_usable)),
+            Part::List => Some(0),
         };
         // What the click made anew, as a view that opens, has the focus no more.
         let generations = page.keys_of(&hit.id);
@@ -1067,6 +1078,7 @@ fn everything_is_told<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> To
     Told {
         controls: stops.len(),
         undrawn,
+        lists: 0,
     }
 }
 
@@ -1122,67 +1134,7 @@ fn everything_fits<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>, worn: Lo
         let wants = window.app().wants;
         window.resize((width, HEIGHT));
         settle(&mut window);
-        look(&window, &format!("{worn:?} at {width}"));
-        let app = window.app();
-        if let Some((one, other)) = screen::crossed(app.marks()) {
-            panic!("{worn:?} at {width}: {one:?} and {other:?} are painted over each other");
-        }
-        let page = app.page();
-        for it in &app.drawn {
-            assert!(
-                page.find(&it.id).is_some(),
-                "{worn:?} at {width}: {:?} is placed, and isn't declared",
-                it.id
-            );
-            let is_inside = it.rect.left >= -1.0 && it.rect.right <= width + 1.0;
-            assert!(
-                is_inside,
-                "{worn:?} at {width}: {:?} is at {:?}",
-                it.id, it.rect
-            );
-        }
-        let refused = app.drawn.iter().filter(|it| {
-            let control = page.find(&it.id);
-            // What a person wrote in a field is theirs to read, whether or not they can change it now.
-            control.is_some_and(|it| it.refused.is_some() && !it.kind.takes_text())
-        });
-        let refused: Vec<Rect> = refused.map(|it| it.rect).collect();
-        drop(page);
-        if let Some(fault) = screen::apart(app) {
-            panic!("{worn:?} at {width}: {fault}");
-        }
-        let texts = app.marks.iter().filter_map(|mark| match mark {
-            Mark::Text(text) => Some(text),
-            _ => None,
-        });
-        let texts: Vec<&Painted> = texts.collect();
-        assert!(!texts.is_empty(), "{worn:?} at {width}: no text shows");
-        for Painted {
-            text,
-            rect,
-            clip,
-            inks,
-            ..
-        } in texts
-        {
-            if rect.top > clip.bottom || rect.bottom < clip.top {
-                continue;
-            }
-            let is_inside = rect.left >= clip.left - 1.0 && rect.right <= clip.right + 1.0;
-            assert!(
-                is_inside,
-                "{worn:?} at {width}: {text:?} at {rect:?} is cut off by {clip:?}"
-            );
-            let is_refused = refused.iter().any(|it| it.cut(rect) == *rect);
-            let least = if is_refused { REFUSED } else { CONTRAST };
-            for (ink, behind) in inks {
-                let found = contrast(*ink, *behind);
-                assert!(
-                    found >= least,
-                    "{worn:?}: {text:?} has a contrast of {found:.1}, {ink:?} on {behind:?}"
-                );
-            }
-        }
+        fits(&window, width, &format!("{worn:?} at {width}"));
         // Where there is less room it may be gone, or under what opens then, which the program knows.
         let now = focus(&window, "a new width");
         let is_there = window.app().page().place(&before).is_some();
@@ -1191,6 +1143,68 @@ fn everything_fits<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>, worn: Lo
             "{worn:?} at {width}: the focus moved"
         );
         before = now;
+    }
+}
+
+/// What is drawn in a window this wide, `when` it is: each control where its picture is, nothing cut off at the side, and
+/// every text to be told from what is behind it.
+fn fits<A: App<Id: Debug>>(window: &impl Driver<A>, width: f32, when: &str) {
+    look(window, when);
+    let app = window.app();
+    if let Some((one, other)) = screen::crossed(app.marks()) {
+        panic!("{when}: {one:?} and {other:?} are painted over each other");
+    }
+    let page = app.page();
+    for it in &app.drawn {
+        assert!(
+            page.find(&it.id).is_some(),
+            "{when}: {:?} is placed, and isn't declared",
+            it.id
+        );
+        let is_inside = it.rect.left >= -1.0 && it.rect.right <= width + 1.0;
+        assert!(is_inside, "{when}: {:?} is at {:?}", it.id, it.rect);
+    }
+    let refused = app.drawn.iter().filter(|it| {
+        let control = page.find(&it.id);
+        // What a person wrote in a field is theirs to read, whether or not they can change it now.
+        control.is_some_and(|it| it.refused.is_some() && !it.kind.takes_text())
+    });
+    let refused: Vec<Rect> = refused.map(|it| it.rect).collect();
+    drop(page);
+    if let Some(fault) = screen::apart(app) {
+        panic!("{when}: {fault}");
+    }
+    let texts = app.marks.iter().filter_map(|mark| match mark {
+        Mark::Text(text) => Some(text),
+        _ => None,
+    });
+    let texts: Vec<&Painted> = texts.collect();
+    assert!(!texts.is_empty(), "{when}: no text shows");
+    for Painted {
+        text,
+        rect,
+        clip,
+        inks,
+        ..
+    } in texts
+    {
+        if rect.top > clip.bottom || rect.bottom < clip.top {
+            continue;
+        }
+        let is_inside = rect.left >= clip.left - 1.0 && rect.right <= clip.right + 1.0;
+        assert!(
+            is_inside,
+            "{when}: {text:?} at {rect:?} is cut off by {clip:?}"
+        );
+        let is_refused = refused.iter().any(|it| it.cut(rect) == *rect);
+        let least = if is_refused { REFUSED } else { CONTRAST };
+        for (ink, behind) in inks {
+            let found = contrast(*ink, *behind);
+            assert!(
+                found >= least,
+                "{when}: {text:?} has a contrast of {found:.1}, {ink:?} on {behind:?}"
+            );
+        }
     }
 }
 
@@ -1413,6 +1427,8 @@ pub struct Watched<A: App> {
     wants: usize,
     focus: Option<A::Id>,
     is_marked: bool,
+    /// The active option of the select whose list is open.
+    active: Option<(A::Id, usize)>,
     /// The lists whose regions the toolkit makes stops, which a rule asks the page for.
     unreached: Vec<&'static str>,
     /// The lists that had more than they showed in the last frame, and so a scroll bar.
@@ -1439,6 +1455,7 @@ impl<A: App> Watched<A> {
             wants: 0,
             focus: None,
             is_marked: false,
+            active: None,
             unreached: Vec::new(),
             scrolled: Vec::new(),
             drawn: Vec::new(),
@@ -1542,15 +1559,17 @@ impl<A: App> App for Watched<A> {
         let mut own = Ui::new(&mut *ui.toolkit, ui.input, &mut eyes);
         self.app.show(&mut own);
         // Over all of it, as the toolkit does for a program with no eyes on it.
-        own.show_hint();
+        own.show_over();
         self.marks = eyes.marks;
         self.window = window;
         self.shape = eyes.shape;
         let toolkit = &mut *ui.toolkit;
         self.due = toolkit.edits.len();
         self.took = self.started.elapsed();
-        self.focus.clone_from(&toolkit.focus);
+        self.focus = toolkit.focus.id().cloned();
         self.is_marked = toolkit.is_marked;
+        let active = toolkit.active_option();
+        self.active = active.map(|(id, active)| (id.clone(), active));
         self.unreached.clone_from(&toolkit.unreached);
         self.scrolled = toolkit.ends.iter().map(|(list, _)| *list).collect();
         let place = |it: &Drawn<A::Id>| Seen {

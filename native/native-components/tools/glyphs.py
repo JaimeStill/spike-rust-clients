@@ -26,6 +26,8 @@ ICONS = [
     ("ARROW_RIGHT", "arrow-right", "Goes forward."),
     ("CHEVRON_LEFT", "chevron-left", "The page before."),
     ("CHEVRON_RIGHT", "chevron-right", "The page after."),
+    ("CHEVRON_DOWN", "chevron-down", "Opens a list."),
+    ("CHECK", "check", "It is chosen."),
     ("PLUS", "plus", "Makes a new one."),
     ("PENCIL", "pencil", "Renames."),
     ("MOVE", "file-moved", "Moves it elsewhere."),
@@ -126,6 +128,7 @@ def segments(d):
 
 def main(dist):
     print("//! The web client's icons as paths in a 16-unit box: GitHub's Octicons, MIT. Written by `tools/glyphs.py`.\n")
+    print('#![allow(clippy::approx_constant, reason = "a coordinate that comes near a constant is not that")]\n')
     print("use native_toolkit::Segment::{self, Close, Cubic, Line, Move};")
     print("use native_toolkit::Point;\n")
     print("const fn p(x: f32, y: f32) -> Point {\n    Point { x, y }\n}\n")

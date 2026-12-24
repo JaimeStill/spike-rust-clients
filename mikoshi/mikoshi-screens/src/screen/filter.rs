@@ -7,7 +7,7 @@ use crate::Feed;
 use mikoshi_state::command::Field;
 use mikoshi_state::filter::Purpose;
 use mikoshi_state::focus::{InDialog, InFilter};
-use native_components::{glyph_button_size, stepper_inline_size};
+use native_components::glyph_button_size;
 use native_toolkit::controls::Kind as Does;
 use native_toolkit::{Point, Rect, Ui};
 
@@ -43,6 +43,11 @@ fn condition(id: &Id) -> Option<usize> {
 /// Whether a control is of the conditions.
 pub(super) fn is_in_filter(id: &Id) -> bool {
     matches!(id, Id::Dialog(InDialog::Filter(_)))
+}
+
+/// Whether a control is a condition's operator.
+pub(super) fn is_operator(id: &Id) -> bool {
+    matches!(id, Id::Dialog(InDialog::Filter(InFilter::Op(_))))
 }
 
 /// What stands beside a check: one of the words that a value may be is that word alone, since its row has the number that a
@@ -142,8 +147,7 @@ impl<F: Feed> Screen<F> {
             sizes.push(match id {
                 id if removes(id) => glyph_button_size(ui, theme, None),
                 id if is_field(ui, id) => (0.0, native_components::field_height(theme, 1, false)),
-                Id::Dialog(InDialog::Filter(InFilter::Word(..))) => self.size(ui, id, room),
-                id => stepper_inline_size(ui, theme, id, (room, false)),
+                id => self.size(ui, id, room),
             });
         }
         let last = sizes.last().map_or(0.0, |it| it.0);

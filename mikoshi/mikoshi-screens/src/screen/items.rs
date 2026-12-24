@@ -323,7 +323,7 @@ impl<F: Feed> Screen<F> {
         let top = rule + theme.width.thin + space.xs;
         let high = field_height(theme, 1, false);
         let size = Id::View(InView::PageSize);
-        let (wide, own) = stepper_inline_size(ui, theme, &size, (f32::INFINITY, true));
+        let (wide, own) = stepper_inline_size(ui, theme, &size, f32::INFINITY);
         let first = Rect::sized(Point::new(reach, top), wide, own);
 
         let number = self.number();

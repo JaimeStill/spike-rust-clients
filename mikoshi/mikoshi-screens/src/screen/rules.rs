@@ -35,6 +35,8 @@ const REMOVED: &str = "removed";
 /// How high the sheet is at most, in em. It is as high whatever it holds, since a second press comes late, and lands on
 /// what stands there by then.
 pub(super) const HIGH: f32 = 40.0;
+/// How much room, in em, what becomes of a tool's calls without a rule takes beside the choice of the tool, on one line.
+const DEFAULT: f32 = 20.0;
 /// How many lines beside or over the button that adds are kept free for what is said there.
 const KEPT: f32 = 2.0;
 
@@ -298,20 +300,9 @@ impl<F: Feed> Screen<F> {
                 Line::Rule(id) => self.rule_row(ui, &mut inside, id, width),
                 // The rule's row has it.
                 Line::Control(InDialog::RemoveRule(_)) => {}
+                Line::Control(InDialog::Tool) => self.tool(ui, &mut inside, width),
                 Line::Control(control) => {
-                    let is_tool = control == InDialog::Tool;
                     self.flown(ui, &mut inside, &[Id::Dialog(control)], width);
-                    if is_tool {
-                        // Its line is there before a tool is chosen: what is under it is about to be pressed.
-                        let said = self.tool_default().unwrap_or_default();
-                        let style = theme.small(theme.muted);
-                        let top = inside.next(theme.space.xs3);
-                        inside.grow(top + style.line);
-                        let words = self.lines(ui, &said, style, width);
-                        let at = Point::new(0.0, top);
-                        let place = Rect::sized(at, words.width.ceil(), words.height);
-                        inside.add(place, Part::Said(words));
-                    }
                 }
             }
         }
@@ -325,6 +316,33 @@ impl<F: Feed> Screen<F> {
             inside.add(Rect::sized(at, width, high), Part::Picker);
         }
         inside
+    }
+
+    /// The choice of a tool, and what becomes of its calls when no rule decides: beside it, or under it where there is no
+    /// room.
+    fn tool(&self, ui: &mut Ui<'_, Id>, inside: &mut Inside, width: f32) {
+        let theme = &self.theme;
+        let id = Id::Dialog(InDialog::Tool);
+        let (wide, high) = self.size(ui, &id, width);
+        let place = Rect::sized(Point::new(0.0, inside.next(theme.space.xs)), wide, high);
+        inside.put(id, place);
+        let said = self.tool_default().unwrap_or_default();
+        let style = theme.small(theme.muted);
+        let line = style.line;
+        let left = place.right + theme.space.xs;
+        let words = if width - left >= theme.em(DEFAULT) {
+            let words = self.lines(ui, &said, style, width - left);
+            let top = (place.center().y - words.height / 2.0).max(place.top);
+            (Point::new(left, top.round()), words)
+        } else {
+            // Its line is there before a tool is chosen: what is under it is about to be pressed.
+            let top = inside.next(theme.space.xs3);
+            inside.grow(top + line);
+            (Point::new(0.0, top), self.lines(ui, &said, style, width))
+        };
+        let (at, words) = words;
+        let place = Rect::sized(at, words.width.ceil(), words.height);
+        inside.add(place, Part::Said(words));
     }
 
     /// A rule, and beside one of the context's own the button that removes it. The row is as high as once it is removed, so

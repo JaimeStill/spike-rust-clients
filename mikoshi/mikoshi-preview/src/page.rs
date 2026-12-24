@@ -753,24 +753,20 @@ fn cases() -> Vec<Case> {
             open_talking(Open::Chosen, Talk::Asking),
             Part::View,
             within(
-                [
-                    said(Said::Agents),
-                    said(Said::Conversation),
-                    said(Said::Decisions),
-                ]
-                .into_iter()
-                .chain(call(0, InView::Always))
-                .chain(call(1, InView::Note))
-                .chain([
-                    said(Said::Count),
-                    view(InView::Decide),
-                    said(Said::Standing),
-                    said(Said::Beside),
-                    said(Said::Queued(queued[0])),
-                    said(Said::Queued(queued[1])),
-                    view(Message),
-                ])
-                .collect(),
+                [said(Said::Conversation), said(Said::Decisions)]
+                    .into_iter()
+                    .chain(call(0, InView::Always))
+                    .chain(call(1, InView::Note))
+                    .chain([
+                        said(Said::Count),
+                        view(InView::Decide),
+                        said(Said::Standing),
+                        said(Said::Beside),
+                        said(Said::Queued(queued[0])),
+                        said(Said::Queued(queued[1])),
+                        view(Message),
+                    ])
+                    .collect(),
             ),
         ),
         (
@@ -778,24 +774,20 @@ fn cases() -> Vec<Case> {
             open_talking(Open::Side, Talk::Asking),
             Part::View,
             within(
-                [
-                    said(Said::Agents),
-                    said(Said::Conversation),
-                    said(Said::Decisions),
-                ]
-                .into_iter()
-                .chain(call(2, InView::Verdict))
-                .chain([
-                    said(Said::Count),
-                    view(InView::Undecided),
-                    view(InView::Decide),
-                    said(Said::Standing),
-                    said(Said::Beside),
-                    said(Said::Queued(queued[0])),
-                    said(Said::Queued(queued[1])),
-                    view(Message),
-                ])
-                .collect(),
+                [said(Said::Conversation), said(Said::Decisions)]
+                    .into_iter()
+                    .chain(call(2, InView::Verdict))
+                    .chain([
+                        said(Said::Count),
+                        view(InView::Undecided),
+                        view(InView::Decide),
+                        said(Said::Standing),
+                        said(Said::Beside),
+                        said(Said::Queued(queued[0])),
+                        said(Said::Queued(queued[1])),
+                        view(Message),
+                    ])
+                    .collect(),
             ),
         ),
         (
@@ -803,7 +795,6 @@ fn cases() -> Vec<Case> {
             talking(Talk::Agents),
             Part::View,
             within(vec![
-                said(Said::Agents),
                 view(InView::Agent),
                 said(Said::Conversation),
                 view(Message),
@@ -814,7 +805,6 @@ fn cases() -> Vec<Case> {
             open_talking(Open::Agent(Shown::Ended), Talk::Agents),
             Part::View,
             within(vec![
-                said(Said::Agents),
                 view(InView::Agent),
                 said(Said::Conversation),
                 said(Said::EndedSide),
@@ -826,7 +816,6 @@ fn cases() -> Vec<Case> {
             open_talking(Open::Agent(Shown::Unread), Talk::Agents),
             Part::View,
             within(vec![
-                said(Said::Agents),
                 view(InView::Agent),
                 said(Said::Conversation),
                 said(Said::ReadingSide),
@@ -838,7 +827,6 @@ fn cases() -> Vec<Case> {
             open_talking(Open::Agent(Shown::Nobody), Talk::Agents),
             Part::View,
             within(vec![
-                said(Said::Agents),
                 view(InView::Agent),
                 said(Said::Conversation),
                 said(Said::Empty),

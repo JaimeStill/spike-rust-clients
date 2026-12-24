@@ -52,6 +52,8 @@ pub enum Talk {
     Agents,
     /// The same once the one that works has finished.
     AgentsEnded,
+    /// The same with four more, one of which waits for a decision.
+    EightAgents,
     /// One call of a tool that nobody knows, which was given what can't be read, and one whose agent isn't known.
     Strange,
     /// One call that was given 1 MiB.
@@ -82,9 +84,12 @@ pub fn side(agent: Option<&str>) -> Option<Location> {
 
 /// The sub-agent of [`Talk::Agents`] that works, the one that failed, the one whose side isn't read, and one there is not.
 pub const WORKING: &str = "00000000-0000-0000-0000-000000000021";
-const FAILED: &str = "00000000-0000-0000-0000-000000000022";
+pub const FAILED: &str = "00000000-0000-0000-0000-000000000022";
 pub const UNREAD: &str = "00000000-0000-0000-0000-000000000023";
 pub const NOBODY: &str = "00000000-0000-0000-0000-000000000099";
+/// Two of [`Talk::EightAgents`] that a model called alike, but for their last word.
+pub const SUMMER: &str = "00000000-0000-0000-0000-000000000025";
+pub const WINTER: &str = "00000000-0000-0000-0000-000000000027";
 /// What a model called the one that failed.
 const COAST: &str =
     "The carriers of the whole northern and eastern coast, and what each says of delays at sea";
@@ -105,22 +110,51 @@ fn survey() -> Option<String> {
 }
 
 /// The sub-agents of [`Talk::Agents`].
-fn agents(talk: Talk) -> Option<[String; 4]> {
+fn agents(talk: Talk) -> Option<Vec<String>> {
     let works = if talk == Talk::AgentsEnded {
         "finished"
     } else {
         "running"
     };
-    let named = |id, target, status, name: &str| {
+    let named = |id: &str, target, status, name: &str| {
         let own = child(id, "call-3", &name_of(target)?.to_string(), status);
         Some(own.replace("Survey", name))
     };
-    Some([
+    let mut agents = vec![
         named(SURVEY, 8, "finished", "Survey")?,
         named(WORKING, 11, works, "Main agent")?,
         named(FAILED, 11, "failed", COAST)?,
         named(UNREAD, 8, "running", "Survey")?,
-    ])
+    ];
+    if talk == Talk::EightAgents {
+        agents.extend([
+            named(
+                "00000000-0000-0000-0000-000000000024",
+                8,
+                "paused",
+                "Cold store",
+            )?,
+            named(
+                SUMMER,
+                11,
+                "running",
+                "soundings-northern-approach-of-the-harbour-summer.md",
+            )?,
+            named(
+                "00000000-0000-0000-0000-000000000026",
+                8,
+                "queued",
+                "East quay",
+            )?,
+            named(
+                WINTER,
+                11,
+                "cancelled",
+                "soundings-northern-approach-of-the-harbour-winter.md",
+            )?,
+        ]);
+    }
+    Some(agents)
 }
 
 /// What the main agent was told of them, and a message that it took in the place of the one that had finished.
@@ -167,7 +201,7 @@ fn told_of(talk: Talk) -> Option<Held> {
     }
     Some(Held {
         turns,
-        children: agents(talk)?.into(),
+        children: agents(talk)?,
         ..Held::default()
     })
 }
@@ -178,7 +212,7 @@ pub fn read_agent(talk: Talk, agent: SubagentId) -> Option<Result<SubagentTransc
         asked("List the agreements that have no end."),
         called("c1", "list", "{}"),
     ];
-    let own = if matches!(talk, Talk::Agents | Talk::AgentsEnded) {
+    let own = if matches!(talk, Talk::Agents | Talk::AgentsEnded | Talk::EightAgents) {
         let id = agent.to_string();
         if id == UNREAD {
             return None;
@@ -316,6 +350,7 @@ pub fn read(talk: Talk) -> Option<Result<Read, Error>> {
         | Talk::Asking
         | Talk::Agents
         | Talk::AgentsEnded
+        | Talk::EightAgents
         | Talk::Strange
         | Talk::Huge => Vec::new(),
         Talk::Silent => return None,
@@ -348,7 +383,7 @@ pub fn read(talk: Talk) -> Option<Result<Read, Error>> {
     };
     let held = match talk {
         Talk::Asking => asking()?,
-        Talk::Agents | Talk::AgentsEnded => told_of(talk)?,
+        Talk::Agents | Talk::AgentsEnded | Talk::EightAgents => told_of(talk)?,
         Talk::Strange => strange(),
         Talk::Huge => huge(),
         _ => said,

@@ -65,8 +65,6 @@ const NO_ITEMS_HERE: &str = "No documents on this page.";
 pub(super) const UNREAD: &str = "Couldn't load the documents.";
 /// What the heading over the sessions says.
 const SESSIONS: &str = "Sessions";
-/// What the choice of agent is in, which scrolls where there are many.
-const AGENTS: &str = "Agents";
 /// What the part of a dialog that scrolls is called, where a person stops there to scroll it.
 const CONTENT: &str = "Content";
 /// What is said of something that the client will have, and this screen hasn't.
@@ -83,6 +81,9 @@ pub(super) fn refusal(kind: &Kind<Offer>) -> Option<&Refusal> {
             .iter()
             .map(|(_, offer)| offer)
             .find(|it| it.is_err())?,
+        Kind::Select { options, .. } => {
+            options.iter().map(|it| &it.sends).find(|it| it.is_err())?
+        }
         Kind::Row { activate, .. } => activate.as_ref()?,
     };
     offer.as_ref().err()
@@ -449,7 +450,6 @@ impl<F: Feed> Screen<F> {
             Region::Picture => (self.item_name(), Role::Image),
             // It says what is told over the text already, so this is no status.
             Region::Below => (self.below_told().unwrap_or_default(), Role::Text),
-            Region::Agents => (AGENTS.to_owned(), Role::Group),
             Region::Beside => (self.beside_name().to_owned(), Role::Group),
             Region::Queued(_) | Region::UnreadQueued(_) | Region::Queueing => {
                 (self.queued_said(region), Role::Text)

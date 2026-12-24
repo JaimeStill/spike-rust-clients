@@ -1,6 +1,7 @@
 //! A field of text with its name above it.
 
 use crate::{Theme, kbd, kbd_size};
+use native_toolkit::controls::Short;
 use native_toolkit::{Field, Job, Laid, Point, Rect, Style, Ui, text_place};
 use std::hash::Hash;
 use std::rc::Rc;
@@ -82,6 +83,60 @@ pub(crate) fn cut<I: Clone + PartialEq + Hash>(
     let fits = stops.iter().rfind(|(_, x)| x + dots + 1.0 <= width);
     let end = fits.map_or(0, |(offset, _)| *offset);
     ui.words(&format!("{}\u{2026}", text[..end].trim_end()), style)
+}
+
+/// Lays out what a closed select shows on one line this wide. Where that has no room the name gives up its middle, so that two
+/// names which differ only at an end still differ. What stands around the name is never cut.
+///
+/// As many letters are kept as fit, by trying: letters that run from right to left, or join otherwise once others are gone,
+/// have other places in a part of a text than in the whole.
+pub(crate) fn cut_within<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    short: &Short,
+    style: Style,
+    width: f32,
+) -> Rc<Laid> {
+    let whole = ui.words(&short.to_string(), style.clone());
+    if whole.width <= width {
+        return whole;
+    }
+    let Short {
+        before,
+        name,
+        after,
+    } = short;
+    let own = ui.words(name, style.clone());
+    let lines = own.lines();
+    let mut starts: Vec<usize> = lines
+        .first()
+        .map_or(&[][..], |line| &line.stops)
+        .iter()
+        .map(|(offset, _)| *offset)
+        .collect();
+    starts.extend([0, name.len()]);
+    starts.sort_unstable();
+    starts.dedup();
+    let letters = starts.len() - 1;
+    let mut with = |kept: usize| {
+        let head = name[..starts[kept.div_ceil(2)]].trim_end();
+        let tail = name[starts[letters - kept / 2]..].trim_start();
+        ui.words(
+            &format!("{before}{head}\u{2026}{tail}{after}"),
+            style.clone(),
+        )
+    };
+    let mut best = with(0);
+    let (mut fits, mut over) = (0, letters);
+    while over - fits > 1 {
+        let kept = usize::midpoint(fits, over);
+        let laid = with(kept);
+        if laid.width <= width {
+            (fits, best) = (kept, laid);
+        } else {
+            over = kept;
+        }
+    }
+    best
 }
 
 /// What a field says of itself while there is no text in it, in place of a name above it or with it.

@@ -80,6 +80,12 @@ pub enum Role {
     RadioGroup,
     /// `radio`.
     Radio,
+    /// `combobox`, one that only selects, whose [`Node::value`] is what is chosen and which opens a list.
+    Combobox,
+    /// `listbox`.
+    Listbox,
+    /// `option`, with [`Node::position`] and [`Node::selected`].
+    Option,
     /// `tree`.
     Tree,
     /// `treeitem`, with [`Node::level`], [`Node::position`], and, where it opens, [`Node::expanded`].

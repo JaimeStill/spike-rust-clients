@@ -9,6 +9,7 @@
 use crate::client::{self, Client, Open, Shown};
 use crate::contexts::Stock;
 use crate::item::{Held, Shows};
+use crate::rules::Ruling;
 use crate::search::{Texts, Went};
 use crate::session::Talk;
 use crate::upload::Adding;
@@ -145,8 +146,9 @@ each_state! {
     the_whole_screen: screen(WIDE, Open::Nothing), |it| it.alike > 20, |it| it.controls > 20;
     notices_over_it: screen(WIDE, Open::Notices), |it| it.alike > 20, |it| it.controls > 20;
     a_dialog_over_it: screen(WIDE, Open::Dialog), |it| it.alike > 1, |it| it.controls > 1;
-    a_dialog_with_a_filter: screen(WIDE, Open::Query), |it| it.alike > 2, |it| it.controls > 2;
-    a_filter_that_was_refused: screen(PHONE, Open::Refused), |it| it.alike > 2, |it| it.controls > 2;
+    a_dialog_with_a_filter: screen(WIDE, Open::Query), |it| it.alike > 2, |it| it.controls > 2 && it.lists > 2;
+    a_new_tool_rule: screen(WIDE, Open::Rules(Ruling::Written)), |it| it.alike > 2, |it| it.controls > 2 && it.lists > 2;
+    a_filter_that_was_refused: screen(PHONE, Open::Refused), |it| it.alike > 2, |it| it.controls > 2 && it.lists > 2;
     a_context_to_rename: screen(PHONE, Open::Rename), |it| it.sent > 0, |it| it.controls > 0;
     a_context_to_move: screen(WIDE, Open::Move), |it| it.alike > 2, |it| it.controls > 2;
     a_context_to_move_on_a_phone: screen(PHONE, Open::Move), |it| it.alike > 2, |it| it.controls > 2;
@@ -168,7 +170,7 @@ each_state! {
     a_search_that_found_nothing: screen(PHONE, Open::Search(Went::Nothing)), |it| it.alike > 5, |it| it.controls > 5;
     a_search_on_its_way: screen(PHONE, Open::Search(Went::Reading)), |it| it.alike > 5, |it| it.controls > 5;
     a_search_that_was_refused: screen(PHONE, Open::Search(Went::Refused)), |it| it.alike > 5, |it| it.controls > 5;
-    the_filters: screen(WIDE, Open::Filters(Went::Found(Texts::Dozen))), |it| it.alike > 2, |it| it.controls > 2;
+    the_filters: screen(WIDE, Open::Filters(Went::Found(Texts::Dozen))), |it| it.alike > 2, |it| it.controls > 2 && it.lists > 2;
     filters_that_were_refused: screen(PHONE, Open::Filters(Went::Refused)), |it| it.alike > 2, |it| it.controls > 2;
     a_place_to_add_files: screen(PHONE, Open::Upload(Adding::Nothing)), |it| it.alike > 2, |it| it.controls > 2;
     files_that_were_dropped: screen(PHONE, Open::Upload(Adding::Listed)), |it| it.alike > 2, |it| it.controls > 8;
@@ -181,14 +183,17 @@ each_state! {
     calls_that_wait_on_a_phone: talking(PHONE, Open::Nothing, Talk::Asking), |it| it.alike > 5, |it| it.controls > 8;
     calls_that_are_chosen_on: talking(PHONE, Open::Chosen, Talk::Asking), |it| it.alike > 5, |it| it.controls > 8;
     a_sub_agent_s_call_that_waits: talking(PHONE, Open::Side, Talk::Asking), |it| it.alike > 5, |it| it.controls > 8;
-    sub_agents_to_choose_from: talking(WIDE, Open::Nothing, Talk::Agents), |it| it.alike > 20, |it| it.controls > 20;
-    sub_agents_on_a_phone: talking(PHONE, Open::Nothing, Talk::Agents), |it| it.alike > 5, |it| it.controls > 8;
+    sub_agents_to_choose_from: talking(WIDE, Open::Nothing, Talk::Agents), |it| it.alike > 20, |it| it.controls > 20 && it.lists > 2;
+    sub_agents_on_a_phone: talking(PHONE, Open::Nothing, Talk::Agents), |it| it.alike > 5, |it| it.controls > 8 && it.lists > 2;
     a_sub_agent_that_ended_as_it_was_written_to: talking(PHONE, Open::Agent(Shown::Ended), Talk::Agents), |it| it.alike > 5, |it| it.controls > 8;
     a_sub_agent_whose_side_isnt_read: talking(PHONE, Open::Agent(Shown::Unread), Talk::Agents), |it| it.alike > 5, |it| it.controls > 8;
+    a_sub_agent_with_a_long_name_among_eight: talking(PHONE, Open::Agent(Shown::Failed), Talk::EightAgents), |it| it.alike > 5, |it| it.controls > 8 && it.lists > 2;
+    a_sub_agent_called_nearly_as_another: talking(PHONE, Open::Agent(Shown::Winter), Talk::EightAgents), |it| it.alike > 5, |it| it.controls > 8 && it.lists > 2;
     a_sub_agent_that_there_is_not: talking(PHONE, Open::Agent(Shown::Nobody), Talk::Agents), |it| it.alike > 5, |it| it.controls > 8;
     a_call_that_nobody_knows: talking(PHONE, Open::Nothing, Talk::Strange), |it| it.alike > 5, |it| it.controls > 8;
     what_was_written_in_a_session_that_is_gone: screen(PHONE, Open::Gone), |it| it.alike > 5, |it| it.controls > 8;
-    a_new_context_whose_place_is_gone: screen(PHONE, Open::Kept), |it| it.alike > 2, |it| it.controls > 5;
+    // Its selects are refused, and count as no click here; the arrows of the steppers they replaced did.
+    a_new_context_whose_place_is_gone: screen(PHONE, Open::Kept), |it| it.alike > 1, |it| it.controls > 5;
     a_phone: screen(PHONE, Open::Nothing), |it| it.alike > 5, |it| it.controls > 5;
     the_drawer: screen(PHONE, Open::Drawer), |it| it.alike > 10, |it| it.controls > 10;
     a_dialog_on_a_phone: screen(PHONE, Open::Dialog), |it| it.sent > 0, |it| it.controls > 0;

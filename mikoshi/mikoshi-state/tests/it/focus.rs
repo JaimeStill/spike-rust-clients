@@ -93,6 +93,7 @@ fn enter(state: &State, focus: &Focus) -> Option<Result<Command, Refusal>> {
 fn offered(kind: Does<Result<Command, Refusal>>) -> Vec<Result<Command, Refusal>> {
     match kind {
         Does::Choice { options, .. } => options.into_iter().map(|(_, offer)| offer).collect(),
+        Does::Select { options, .. } => options.into_iter().map(|it| it.sends).collect(),
         Does::Row {
             activate,
             moves,
@@ -201,7 +202,8 @@ fn every_key_on_every_control_in_every_state_does_at_most_what_the_control_is_fo
                 }
                 if let Key::Char(_) = pressed.key {
                     assert!(state.settings().has_shortcuts, "{}", told());
-                    let takes = role.takes_text() || matches!(role, Does::Choice { .. });
+                    let takes = role.takes_text()
+                        || matches!(role, Does::Choice { .. } | Does::Select { .. });
                     assert!(!takes, "{}", told());
                     let Modifiers {
                         control, alt, meta, ..
