@@ -8,6 +8,9 @@
 //!   keys, clicks, and what an accessibility tool asks for into the commands that the page's controls declare. An
 //!   app asks for the focus by its outbox, [`App::events`], and hears of it only by the command a control declares
 //!   for when the focus lands there; the page declares the rest: its layers, fallbacks, and generations.
+//!   What it remembers is parted into types that each own one matter and say in their documentation what they own, derive
+//!   and keep: the focus, the pointer, what is typed, the fields, the open list of a select, what scrolls, the hints, where
+//!   things were drawn, and what a tool was told. None reads another's fields.
 //! - A component is a function of a [`Ui`], a place, and its state. It paints, and places the
 //!   page's controls. What is typed into a field is a command too, which [`Page::write`] makes. It changes only what a person
 //!   sees of it, such as how far it is scrolled.
