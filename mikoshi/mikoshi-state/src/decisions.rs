@@ -4,14 +4,13 @@
 //! went takes its choice with it, and never hands it to another. Nothing is chosen by itself.
 //!
 //! The service keeps the calls waiting until the turn that the decisions start is kept. So choices that were sent stay
-//! until an update of the answer or a read says that they were taken, and a refusal, or an answer cut off before that,
-//! gives them back as they were.
+//! until an update of the answer that they started, or a read, says that they were taken. After a refusal, or an answer cut
+//! off before that, they are the person's again as they were.
 //!
-//! It owns the choices, and whether they were sent and not heard of since. What waits is the session's thread to say, and
-//! that nobody knows whether they arrived is [`Doubts`](crate::doubt::Doubts)' alone.
+//! It owns the choices, and which of them may have arrived once. What waits is the session's thread to say, and that nobody
+//! knows now whether they arrived is [`Doubts`](crate::doubt::Doubts)' alone: while that stands nothing can be chosen.
 
 use mikoshi_domain::chat::{Decided, Decision, Pending};
-use mikoshi_domain::id::InteractionId;
 
 use crate::command::Choice;
 
@@ -46,23 +45,36 @@ pub(crate) enum Went {
     Gone,
     /// One waits by the same id and is another call.
     Changed,
+    /// They don't wait as they were, and what decided them may be what the person had sent.
+    Unclear,
 }
 
 /// The choices on the calls of one session.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Choices {
-    /// Each with the call as it was when it was chosen on.
-    held: Vec<(Pending, Chosen)>,
-    /// Whether they were sent, and nothing has said since what became of that.
-    is_sent: bool,
+    held: Vec<Held>,
+}
+
+/// What was chosen on one call.
+#[derive(Debug, Clone, PartialEq)]
+struct Held {
+    /// The call as it was when it was chosen on.
+    ask: Pending,
+    chosen: Chosen,
+    /// Whether a decision on it was sent once, and nobody ever said that it didn't arrive.
+    may_have_arrived: bool,
 }
 
 impl Choices {
     /// What was chosen on this very call.
     pub(crate) fn of(&self, ask: &Pending) -> Chosen {
-        let mut held = self.held.iter();
-        let found = held.find(|(own, _)| own == ask);
-        found.map(|(_, chosen)| chosen.clone()).unwrap_or_default()
+        let own = self.held.iter().find(|own| own.ask == *ask);
+        own.map(|own| own.chosen.clone()).unwrap_or_default()
+    }
+
+    /// Whether nothing is chosen, or the service has it.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.held.is_empty()
     }
 
     pub(crate) fn choose(&mut self, ask: &Pending, choice: Choice) {
@@ -78,10 +90,17 @@ impl Choices {
     }
 
     fn change(&mut self, ask: &Pending, change: impl FnOnce(&mut Chosen)) {
-        let mut chosen = self.of(ask);
+        if let Some(own) = self.held.iter_mut().find(|own| own.ask == *ask) {
+            return change(&mut own.chosen);
+        }
+        let mut chosen = Chosen::default();
         change(&mut chosen);
-        self.held.retain(|(own, _)| own.id != ask.id);
-        self.held.push((ask.clone(), chosen));
+        self.held.retain(|own| own.ask.id != ask.id);
+        self.held.push(Held {
+            ask: ask.clone(),
+            chosen,
+            may_have_arrived: false,
+        });
     }
 
     /// The decision on each of these calls that was chosen on, in their order.
@@ -96,14 +115,11 @@ impl Choices {
         decided.collect()
     }
 
-    /// Notes that they are sent.
-    pub(crate) fn send(&mut self) {
-        self.is_sent = true;
-    }
-
-    /// Whether they were sent, and nobody has heard since what became of that.
-    pub(crate) fn is_sent(&self) -> bool {
-        self.is_sent
+    /// Notes that they were sent, and that nobody knows whether they arrived.
+    pub(crate) fn may_have_arrived(&mut self) {
+        for own in &mut self.held {
+            own.may_have_arrived = true;
+        }
     }
 
     /// Takes in that the service has them, so that they are the person's to change no more.
@@ -111,29 +127,25 @@ impl Choices {
         *self = Self::default();
     }
 
-    /// Gives them back: they weren't taken, or nobody will say.
-    pub(crate) fn give_back(&mut self) {
-        self.is_sent = false;
-    }
-
     /// Whether one of the calls they are on still waits.
     pub(crate) fn wait(&self, asks: &[&Pending]) -> bool {
-        self.held.iter().any(|(own, _)| asks.contains(&own))
+        self.held.iter().any(|own| asks.contains(&&own.ask))
     }
 
     /// Forgets those on calls that don't wait as they were any more, and says what became of these where a person had
     /// approved or denied one.
     pub(crate) fn keep(&mut self, asks: &[&Pending]) -> Option<Went> {
-        let lost = self.held.extract_if(.., |(own, _)| !asks.contains(&&*own));
-        let lost: Vec<InteractionId> = lost
-            .filter(|(_, chosen)| chosen.approves.is_some())
-            .map(|(own, _)| own.id)
-            .collect();
-        let has_changed = lost.iter().any(|id| asks.iter().any(|ask| ask.id == *id));
-        (!lost.is_empty()).then_some(if has_changed {
-            Went::Changed
+        let lost = self.held.extract_if(.., |own| !asks.contains(&&own.ask));
+        let lost: Vec<Held> = lost.filter(|own| own.chosen.approves.is_some()).collect();
+        let has_changed = |own: &Held| asks.iter().any(|ask| ask.id == own.ask.id);
+        if lost.is_empty() {
+            None
+        } else if lost.iter().any(|own| own.may_have_arrived) {
+            Some(Went::Unclear)
+        } else if lost.iter().any(has_changed) {
+            Some(Went::Changed)
         } else {
-            Went::Gone
-        })
+            Some(Went::Gone)
+        }
     }
 }

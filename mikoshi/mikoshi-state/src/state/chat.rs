@@ -15,6 +15,7 @@ use super::State;
 use super::fresh::Topic;
 use crate::chat::{Chat, Standing};
 use crate::command::{Address, NoticeKey, Refusal};
+use crate::doubt::Aim;
 use crate::kit::load::Load;
 use crate::kit::notices::Notice;
 use crate::location::Location;
@@ -131,7 +132,7 @@ impl State {
             || self.is_busy_in(chat.id)
             || thread.is_some_and(|thread| thread.asks().next().is_some())
             || chat.trouble.is_some()
-            || chat.choices.is_sent()
+            || self.doubts.of(&Aim::Decide(chat.id)).is_some()
             || self.drafts.has_returned(chat.id)
     }
 
@@ -146,11 +147,17 @@ impl State {
         if chat.thread.is_reading() && self.concerns_anyone(chat) {
             return Some(Request::Session(chat.context, chat.id));
         }
-        let (agent, side) = chat.side.as_ref()?;
-        let worker = chat.thread.shown()?.worker(*agent)?;
-        let is_still = !self.is_busy_in(chat.id) || worker.subagent().status.is_ended();
-        let is_wanted = is_still && side.is_reading() && self.shows(chat.id);
-        is_wanted.then_some(Request::Subagent(chat.context, chat.id, *agent))
+        let is_busy = self.is_busy_in(chat.id);
+        let side = chat.side.as_ref().and_then(|(agent, side)| {
+            let worker = chat.thread.shown()?.worker(*agent)?;
+            let is_still = !is_busy || worker.subagent().status.is_ended();
+            let is_wanted = is_still && side.is_reading() && self.shows(chat.id);
+            is_wanted.then_some(*agent)
+        });
+        let mut askers = chat.askers.iter().filter(|(_, it)| it.is_reading());
+        let asker = askers.next().filter(|_| !is_busy).map(|(agent, _)| *agent);
+        let agent = side.or(asker)?;
+        Some(Request::Subagent(chat.context, chat.id, agent))
     }
 
     pub(super) fn awaited_chat(&self, session: SessionId) -> Option<Request> {
@@ -218,6 +225,11 @@ impl State {
         if chat.thread.error().is_some_and(Error::is_gone) {
             self.strand(session, &names);
         }
+        if let Some(chat) = self.chat_mut(session) {
+            let to_read = chat.thread.shown().map(Thread::askers_to_read);
+            let to_read = to_read.unwrap_or_default().into_iter();
+            chat.askers = to_read.map(|it| (it, Load::Reading(None))).collect();
+        }
         let is_undecided = self.settle_decisions(session);
         self.settle_doubts(session);
         let is_in_doubt = self.drafts.is_in_doubt(session);
@@ -248,12 +260,16 @@ impl State {
                 thread.fill(read);
             }
         });
+        if let Some(asker) = chat.askers.get_mut(&agent) {
+            asker.settle(read.clone());
+        }
         if let Some((shown, side)) = &mut chat.side
             && *shown == agent
         {
             side.settle(read);
         }
         self.settle_doubts(session);
+        self.note_waiting(session);
     }
 
     /// Sets the notice of a session that waits for decisions, or takes it away once it doesn't. One that a
@@ -263,6 +279,10 @@ impl State {
         let Some(chat) = self.chat_mut(session) else {
             return;
         };
+        if chat.askers.values().any(Load::is_reading) {
+            // It is told once, with whose they are.
+            return;
+        }
         let Some((text, agent)) = chat.waiting() else {
             chat.told = None;
             self.notices.clear(&key);

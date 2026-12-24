@@ -13,6 +13,7 @@ use mikoshi_domain::chat::thread::{Thread, Told};
 use mikoshi_domain::chat::turn::{Author, Part};
 use mikoshi_domain::chat::{Decided, Decision, NewMessage, Reply, Sessions};
 use mikoshi_domain::error::Error;
+use mikoshi_domain::id::SubagentId;
 use mikoshi_domain::rules::{Effect, NewRule, Tool};
 use mikoshi_fixture::chat::{
     AGENT, Held, SESSION, answered, asked, by, called, child, child_transcript, committed, delta,
@@ -134,10 +135,6 @@ fn a_session_is_read_with_everything_in_it() {
     counted.call.arguments = r#"{"page": 2.0}"#.to_owned();
     let paged = Some(rule("list", Some(("page", "2.0"))));
     assert_eq!(counted.always(&tool("list", Some("page"))), paged);
-    assert_eq!(
-        second.call.id.starter(),
-        Some(read.subagents[0].as_ref().unwrap().call.clone())
-    );
     let thread = Thread::new(read);
     let asks: Vec<&str> = thread.asks().map(|it| it.call.id.as_str()).collect();
     assert_eq!(asks, ["call-2"], "one that was decided isn't asked again");
@@ -511,4 +508,69 @@ fn sessions_are_listed_made_saved_and_their_answers_kept() {
             format!("GET {base}/{SESSION}"),
         ]
     );
+}
+
+/// Which agent's a call is, by what of the session was read.
+#[test]
+fn a_call_that_waits_is_of_the_agent_whose_turns_hold_it() {
+    let agent = |number| numbered(number).parse::<SubagentId>().unwrap();
+    let main = |calls: &[&str]| {
+        let calls: Vec<_> = calls.iter().map(|id| called(id, "list", "{}")).collect();
+        turn(1, &calls)
+    };
+    let thread = |turns: Vec<String>, waits: &[&str]| {
+        let held = Held {
+            turns,
+            pending: (30..)
+                .zip(waits)
+                .map(|(at, id)| pending(&numbered(at), id, "list", "{}"))
+                .collect(),
+            children: vec![
+                child(&numbered(20), "call-5", TOUR, "paused"),
+                child(&numbered(21), "call-5/x", TOUR, "paused"),
+            ],
+            ..Held::default()
+        };
+        Thread::new(serde_json::from_str(&transcript(SESSION, &held)).unwrap())
+    };
+    let read = |thread: &mut Thread, number: u32, start: &str, parts: &[String]| {
+        let own = child(&numbered(number), start, TOUR, "paused");
+        let own = child_transcript(&own, &[turn(1, parts)]);
+        thread.fill(serde_json::from_str(&own).unwrap());
+    };
+    let whose = |thread: &Thread| {
+        let ask = thread.asks().next().unwrap();
+        thread.asker(ask).map(|it| it.agent)
+    };
+    // The main agent's own, named as another's.
+    let own = thread(vec![main(&["call-5/x/y"])], &["call-5/x/y"]);
+    assert_eq!(whose(&own), Some(None));
+    assert_eq!(own.askers_to_read(), []);
+    let context = own.asker(own.asks().next().unwrap()).unwrap().context;
+    assert_eq!(context, own.session().context);
+    // One that has its output waits no more, so a new one of that name is another agent's.
+    let answered = main(&["call-5/x/y"]).replace(
+        "}],\"created_at\"",
+        &format!("}},{}],\"created_at\"", returned("call-5/x/y", "{}")),
+    );
+    let mut nested = thread(vec![answered], &["call-5/x/y"]);
+    assert_eq!(whose(&nested), None);
+    // Both sub-agents could have made it, so both are read.
+    assert_eq!(nested.askers_to_read(), [agent(20), agent(21)]);
+    read(&mut nested, 21, "call-5/x", &[called("y", "list", "{}")]);
+    assert_eq!(whose(&nested), None, "the other isn't read yet");
+    let mut both = nested.clone();
+    read(&mut nested, 20, "call-5", &[called("z", "list", "{}")]);
+    assert_eq!(whose(&nested), Some(Some(agent(21))));
+    assert_eq!(nested.askers_to_read(), []);
+    read(&mut both, 20, "call-5", &[called("x/y", "list", "{}")]);
+    assert_eq!(whose(&both), None, "both made one");
+    // A turn that can't be read may hold it.
+    let damaged = r#"{"seq":1,"items":3}"#.to_owned();
+    let mut hidden = thread(vec![damaged], &["call-5/z"]);
+    read(&mut hidden, 20, "call-5", &[called("z", "list", "{}")]);
+    assert_eq!(whose(&hidden), None);
+    // A name that waits twice says nothing of either.
+    let twice = thread(vec![main(&["call-6"])], &["call-6", "call-6"]);
+    assert_eq!(whose(&twice), None);
 }

@@ -132,26 +132,17 @@ pub struct Call {
     pub arguments: String,
 }
 
-/// Names a call within its session. One a sub-agent made is named by the call that started the sub-agent, a
-/// `/`, and the sub-agent's own name for it.
+/// Names a call within its session. A model makes it up. Among the calls that wait, one that a sub-agent made is named by
+/// the call that started the sub-agent, a `/`, and the sub-agent's own name for it, and the main agent's can look the same:
+/// [`Thread::asker`](super::thread::Thread::asker) says whose one is.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, serde::Serialize)]
 #[serde(transparent)]
 pub struct CallId(String);
 
 impl CallId {
-    pub(crate) fn new(id: impl Into<String>) -> Self {
-        Self(id.into())
-    }
-
     /// The id as the service writes it.
     pub fn as_str(&self) -> &str {
         &self.0
-    }
-
-    /// The main agent's call that started the sub-agent whose call this is, or `None` for a call of the main
-    /// agent's own.
-    pub fn starter(&self) -> Option<Self> {
-        self.0.split_once('/').map(|(start, _)| Self::new(start))
     }
 }
 

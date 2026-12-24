@@ -68,6 +68,8 @@ pub(super) struct Placed {
     /// Wide buttons with a glyph alone.
     pub marks: Vec<(Id, &'static [Segment], Rect)>,
     pub said: Vec<Said>,
+    /// The pieces of texts of any length. Only those in view are drawn.
+    pub pieces: Vec<Said>,
     /// The line beneath the tabs.
     pub rule: f32,
     /// The line over what stands beneath the list.
@@ -482,8 +484,10 @@ impl<F: Feed> Screen<F> {
             mark_button(ui, theme, id, (mark, at(place)));
         }
         for (place, words) in &placed.said {
+            ui.backend.text(place.moved(left, top), words, None);
+        }
+        for (place, words) in &placed.pieces {
             let corner = place.moved(left, top);
-            // A long text comes in pieces, most of them out of view.
             if ui.shows(Rect::sized(corner, words.width, words.height)) {
                 ui.backend.text(corner, words, None);
             }

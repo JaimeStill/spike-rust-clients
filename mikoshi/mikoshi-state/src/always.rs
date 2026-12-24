@@ -31,7 +31,7 @@ pub enum Allows {
     NoTool(String),
     /// The call lacks the argument that a rule on its tool goes by, so the service refuses it.
     NoValue(String),
-    /// It would go on the context that a sub-agent works over, and that one can't be read.
+    /// It would go on the context that the agent works over whose call it is, and which one that is isn't known.
     NoPlace,
     /// It adds this.
     Rule {
@@ -54,9 +54,9 @@ impl fmt::Display for Allows {
                 "The service lists no tool called {tool}, so what a rule would allow isn't known."
             ),
             Self::NoValue(key) => write!(f, "The call has no {key}, which a rule on it goes by."),
-            Self::NoPlace => {
-                f.write_str("The sub-agent can't be read, so where a rule would go isn't known.")
-            }
+            Self::NoPlace => f.write_str(
+                "It can't be told which agent asks, so where a rule would go isn't known.",
+            ),
             Self::Rule { rule, on, outdone } => {
                 write!(
                     f,

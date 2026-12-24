@@ -387,7 +387,7 @@ impl<F: Feed> Screen<F> {
         for piece in given.lay(ui, &theme.code(theme.ink), width).iter() {
             let start = Point::new(within.left, at);
             at += piece.height.ceil();
-            placed.said.push((start, Rc::clone(piece)));
+            placed.pieces.push((start, Rc::clone(piece)));
         }
         at += space.xs3;
         let said = Rect::new(within.left, top + space.xs, within.right, at);

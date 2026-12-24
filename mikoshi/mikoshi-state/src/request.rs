@@ -547,7 +547,7 @@ pub enum Trouble {
     Arrived,
     /// The answer that decisions started was cut off before it said that the service has them.
     NotSaid,
-    /// Decisions of which nobody knew weren't taken: the calls wait still.
+    /// Decisions of which nobody knew don't seem to have arrived: the calls waited still at every look.
     NotDecided,
     /// The calls that a person had chosen on don't wait any more, and what they chose wasn't sent.
     DecidedElsewhere,
@@ -754,7 +754,7 @@ impl Trouble {
                 "The answer stopped before it said whether your decisions were taken.",
             ),
             Self::NotDecided => f.write_str(
-                "Your decisions weren't taken: the calls still wait. One that you approved may have run all the same. You can send your choices again.",
+                "The calls still waited each time the session was read, so your decisions don't seem to have arrived. One that you approved may have run all the same. You can send your choices again.",
             ),
             Self::DecidedElsewhere => f.write_str(
                 "Someone else has decided the calls you had chosen on. What you chose wasn't sent.",

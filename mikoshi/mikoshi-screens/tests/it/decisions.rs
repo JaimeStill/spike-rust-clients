@@ -5,7 +5,7 @@
 
 use crate::support::{Bare, open};
 use mikoshi_domain::chat::answer::{Ending, Update};
-use mikoshi_domain::chat::{Decided, Decision};
+use mikoshi_domain::chat::{Decided, Decision, SubagentTranscript};
 use mikoshi_domain::contexts::Path;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, InteractionId};
@@ -13,7 +13,7 @@ use mikoshi_domain::rules::RuleSet;
 use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::{self, ROOT, SHARE, context};
 use mikoshi_fixture::chat::{
-    self as fixture, Held, SESSION, TOOLS, answered, asked, child, numbered, pending,
+    self as fixture, Held, SESSION, TOOLS, answered, asked, called, child, numbered, pending,
 };
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, InNotice, Region};
@@ -43,8 +43,37 @@ thread_local! {
     static HAS_RULES: Cell<bool> = const { Cell::new(true) };
 }
 
+/// The main agent's calls that wait stand in its last turn, as they do in the service's.
 fn keeps(held: &Held) {
-    KEPT.with_borrow_mut(|kept| *kept = fixture::transcript(SESSION, held));
+    #[derive(serde::Deserialize)]
+    struct Named {
+        call_id: String,
+        name: String,
+    }
+    let calls = held.pending.iter().map(|it| {
+        let own: Named = serde_json::from_str(it).unwrap();
+        (own.call_id, own.name)
+    });
+    let own = calls.filter(|(id, _)| !id.contains('/'));
+    let own: Vec<String> = own.map(|(id, name)| called(&id, &name, "{}")).collect();
+    let mut turns = held.turns.clone();
+    if !own.is_empty() {
+        turns.push(fixture::turn(u32::try_from(turns.len()).unwrap() + 1, &own));
+    }
+    let held = Held {
+        turns,
+        pending: held.pending.clone(),
+        children: held.children.clone(),
+        queued: held.queued.clone(),
+    };
+    KEPT.with_borrow_mut(|kept| *kept = fixture::transcript(SESSION, &held));
+}
+
+/// What the sub-agent of the session did until its call.
+fn survey() -> SubagentTranscript {
+    let agent = child(&numbered(20), "c0", SHARE, "paused");
+    let turn = fixture::turn(1, &[asked("Survey."), called("c1", "list", "{}")]);
+    serde_json::from_str(&fixture::child_transcript(&agent, &[turn])).unwrap()
 }
 
 fn service(request: &Request) -> Option<Answer> {
@@ -53,6 +82,7 @@ fn service(request: &Request) -> Option<Answer> {
         Request::Session(..) if KEPT.with_borrow(|it| !it.is_empty()) => {
             Answer::Session(Box::new(Ok(read())))
         }
+        Request::Subagent(..) => Answer::Subagent(Box::new(Ok(survey()))),
         Request::Rules(_) if HAS_RULES.get() => {
             let mut tools: HashMap<String, Vec<_>> = serde_json::from_str(TOOLS).unwrap();
             Answer::Rules(Box::new(Ok(Ruled {
@@ -274,7 +304,7 @@ fn what_a_call_hides_shows_and_what_nobody_knows_is_said() {
     }
     let named = |it| told(&window, Region::Ask(ask(it)));
     assert_eq!(named(31), "ti\u{FFFD}dy, The main agent");
-    assert_eq!(named(34), "search, A sub-agent that can't be read");
+    assert_eq!(named(34), "search, It can't be told which agent asks");
 }
 
 #[test]
@@ -603,7 +633,7 @@ fn a_lost_answer_is_said_beside_the_message_and_sends_nothing_again() {
         reload(&mut window);
     }
     let failure = told(&window, Region::Failure);
-    let said = "Your decisions weren't taken: the calls still wait.";
+    let said = "The calls still waited each time the session was read, so your decisions don't seem to have arrived.";
     assert!(failure.starts_with(said), "{failure}");
     assert_eq!(
         [31, 32].map(|it| chosen(&window, it)),
@@ -666,7 +696,7 @@ fn the_notice_of_a_sub_agent_s_call_leads_to_its_side_by_keyboard() {
     let notice = window.app().page().find(&link).unwrap().name;
     assert_eq!(
         notice,
-        "list (Survey) waits for a decision, in a chat session"
+        "list (Sub-agent Survey) waits for a decision, in a chat session"
     );
     window.press(Key::Enter, Modifiers::NONE);
     frame(&mut window);
