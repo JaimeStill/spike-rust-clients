@@ -98,7 +98,7 @@ fn what_shows_nothing_is_hidden_whatever_its_class() {
 fn a_long_run_of_spaces_shows_by_how_many_they_are() {
     let few = " ".repeat(16);
     let many = " ".repeat(17);
-    let counted = "\\u0020\u{d7}17";
+    let counted = "\\u0020{17}";
     let word = |space: &str| format!("\"on{space}The main agent\"");
     assert_eq!(json(&word(&few)).unwrap(), word(&few));
     assert_eq!(json(&word(&many)).unwrap(), word(counted));
