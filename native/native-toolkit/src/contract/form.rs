@@ -287,7 +287,6 @@ const SHIFT: Modifiers = Modifiers {
     ..Modifiers::NONE
 };
 
-/// Each key that moves the caret or selects does what it says.
 /// Enter is text in a field of several lines from which nothing is sent, also held down, and what was selected goes. The one
 /// that an input method used is that method's.
 fn enter_begins_a_line_where_nothing_is_sent<D: Driver<Form>>() {
@@ -324,6 +323,7 @@ fn enter_begins_a_line_where_nothing_is_sent<D: Driver<Form>>() {
     }
 }
 
+/// Each key that moves the caret or selects does what it says.
 fn keys_work_in_a_field<D: Driver<Form>>() {
     use Key::{Char, Down, End, Home, Left, Right, Up};
     const NONE: Modifiers = Modifiers::NONE;

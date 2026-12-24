@@ -852,7 +852,8 @@ fn held_with_another_key_a_letter_is_no_command<D: Driver<A>, A: App<Id: Debug>>
 }
 
 /// A field says what is typed into it by a command, sends nothing else for the Enter that accepts composed
-/// text, and sends once for an Enter that comes with letters before it. One that is refused keeps what it said. See [`keep_backend`] for what it sends.
+/// text, and sends once for an Enter that comes with letters before it, or not at all where it only has lines. One that is
+/// refused keeps what it said. See [`keep_backend`] for what it sends.
 fn fields_take_text<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
     let first = start::<D, A>(open);
     let mut fields = stops(&first);
@@ -903,9 +904,10 @@ fn fields_take_text<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
                 );
             });
         }
-        // What is empty may refuse to be sent, and isn't now.
+        // What is empty may refuse to be sent, and isn't now. An Enter in lines begins one, and sends nothing.
         let control = window.app().page().find(id);
-        let due = usize::from(control.is_some_and(|control| control.refused.is_none()));
+        let sends = |it: &Control<_>| it.refused.is_none() && !matches!(it.kind, Kind::Lines);
+        let due = usize::from(control.is_some_and(|control| sends(&control)));
         window.text("more");
         window.key(Key::Enter, Modifiers::NONE, true);
         settle(&mut window);
