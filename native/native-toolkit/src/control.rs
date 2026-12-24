@@ -178,7 +178,7 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
         self.push(Item::Scrolls(list));
     }
 
-    /// Makes stops of the regions that these lists show: the toolkit's own doing, by [`Self::unreached`].
+    /// Makes stops of the regions that these lists show: the toolkit's own doing, by [`Self::is_end_unreached`].
     pub(crate) fn stop_at(&mut self, lists: &[&'static str]) {
         for list in lists {
             let Some(region) = self.region_of(list) else {
@@ -208,58 +208,52 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
         found
     }
 
-    /// Of the lists that have more than they show, each with how low a stop has to end for a person who goes there to
-    /// see the list's end, those whose end no stop reaches. `drawn` is each control that was drawn, with its bottom.
-    pub(crate) fn unreached<'d>(
+    /// Whether no stop reaches the end of what a list shows, so that Tab alone never brings a person there. `low` are the
+    /// controls that were drawn so low that the list's end shows with them.
+    pub(crate) fn is_end_unreached<'d>(
         &self,
-        ends: &[(&'static str, f32)],
-        drawn: impl Iterator<Item = (&'d I, f32)> + Clone,
-    ) -> Vec<&'static str>
+        list: &str,
+        mut low: impl Iterator<Item = &'d I>,
+    ) -> bool
     where
         I: 'd,
     {
-        let is_unreached = |(list, least): &&(&'static str, f32)| {
-            let Some(region) = self.region_of(list) else {
-                return false;
-            };
-            let Item::Open(_, control, _) = &self.items[region].1 else {
-                return false;
-            };
-            if control.stop == Stop::Tab && !self.stopped_at.contains(list) {
-                // It is a stop of its own, and has its own keys.
-                return false;
-            }
-            let mut depth = 1;
-            let inside = self.items[region + 1..].iter().take_while(|(_, item)| {
-                match item {
-                    Item::Open(..) => depth += 1,
-                    Item::Close => depth -= 1,
-                    _ => {}
-                }
-                depth > 0
-            });
-            let stops: Vec<_> = inside.filter(|item| self.stops_in(item) > 0).collect();
-            // A list of controls places only those in view, so it is told by its last, whether or not that shows.
-            let last = stops.iter().find_map(|(_, item)| match item {
-                Item::Many(own, many) if own == list => Some(many.is_passed(many.count() - 1)),
-                _ => None,
-            });
-            if let Some(is_passed) = last {
-                return is_passed;
-            }
-            let is_stop = |id: &I| {
-                stops.iter().any(|(_, item)| match item {
-                    Item::Open(own, ..) | Item::One(own, _) => own == id,
-                    Item::Many(_, many) => many.index(id).is_some(),
-                    _ => false,
-                })
-            };
-            !drawn
-                .clone()
-                .any(|(id, bottom)| bottom >= *least && is_stop(id))
+        let Some(region) = self.region_of(list) else {
+            return false;
         };
-        let unreached = ends.iter().filter(is_unreached);
-        unreached.map(|(list, _)| *list).collect()
+        let Item::Open(_, control, _) = &self.items[region].1 else {
+            return false;
+        };
+        if control.stop == Stop::Tab && !self.stopped_at.iter().any(|own| *own == list) {
+            // It is a stop of its own, and has its own keys.
+            return false;
+        }
+        let mut depth = 1;
+        let inside = self.items[region + 1..].iter().take_while(|(_, item)| {
+            match item {
+                Item::Open(..) => depth += 1,
+                Item::Close => depth -= 1,
+                _ => {}
+            }
+            depth > 0
+        });
+        let stops: Vec<_> = inside.filter(|item| self.stops_in(item) > 0).collect();
+        // A list of controls places only those in view, so it is told by its last, whether or not that shows.
+        let last = stops.iter().find_map(|(_, item)| match item {
+            Item::Many(own, many) if *own == list => Some(many.is_passed(many.count() - 1)),
+            _ => None,
+        });
+        if let Some(is_passed) = last {
+            return is_passed;
+        }
+        let is_stop = |id: &I| {
+            stops.iter().any(|(_, item)| match item {
+                Item::Open(own, ..) | Item::One(own, _) => own == id,
+                Item::Many(_, many) => many.index(id).is_some(),
+                _ => false,
+            })
+        };
+        !low.any(is_stop)
     }
 
     /// The innermost list that shows a region around a control, itself included.
