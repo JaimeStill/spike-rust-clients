@@ -14,7 +14,7 @@ use native_core::page::{Page, PageRequest};
 use super::fresh::Topic;
 use super::{Event, State};
 use crate::agents;
-use crate::chat::{Chat, Standing};
+use crate::chat::{Chat, Standing, Told};
 use crate::command::{Address, NoticeKey, Refusal};
 use crate::doubt::Aim;
 use crate::kit::load::Load;
@@ -354,18 +354,16 @@ impl State {
             // It is told once, with whose they are.
             return;
         }
-        let Some((text, agent)) = chat.waiting() else {
+        let Some((text, agent, now)) = chat.waiting() else {
             chat.told = None;
             self.notices.clear(&key);
             return;
         };
-        let asks: Vec<_> = chat.waiting_calls().iter().map(|it| it.id).collect();
-        let now = (text.clone(), asks);
         if chat.told.as_ref() == Some(&now) {
             return;
         }
-        let before = chat.told.replace(now.clone()).unwrap_or_default().1;
-        let has_new = now.1.iter().any(|it| !before.contains(it));
+        let has_new = now.has_new(chat.told.as_ref().unwrap_or(&Told::default()));
+        chat.told = Some(now);
         let to = Location::Session {
             context: chat.context,
             session,

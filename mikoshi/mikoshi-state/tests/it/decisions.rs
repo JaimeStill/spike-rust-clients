@@ -414,6 +414,12 @@ fn a_session_that_waits_for_decisions_is_told_of_once() {
     world.run(&mut state, Command::Dismiss(key.clone()));
     world.run(&mut state, Command::Reload);
     assert!(state.notices().is_empty(), "it was taken away");
+    // The service promises no order of them.
+    world.keeps(waiting(), |held| held.pending.reverse());
+    world.run(&mut state, Command::Reload);
+    assert!(state.notices().is_empty(), "they are the same calls");
+    assert_eq!(state.told(), [""; 0]);
+    world.keeps(waiting(), |held| held.pending.reverse());
     world.keeps(waiting(), |held| drop(held.pending.remove(0)));
     world.run(&mut state, Command::Reload);
     let notice = state.notices().get(&key).unwrap();
