@@ -1,8 +1,27 @@
 //! The focus, as the DOM's is on the web: where it is, and where it goes as controls and layers come and go.
 
-use crate::{Effect, Event, Page};
+use crate::{Event, Page};
 use native_controls::{Key, Press};
 use std::hash::Hash;
+
+/// What a program asks of the toolkit.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Effect<I> {
+    /// Moves the focus to a control, as the DOM's `focus()` does: at once where it can have it, and otherwise
+    /// not at all. Nothing waits.
+    Focus(I),
+    /// Moves the focus back to what had it when a person left a view that now comes back, which stands as they left it:
+    /// as [`Focus`](Self::Focus), but the view doesn't scroll to it, as the DOM's `focus({ preventScroll: true })`.
+    Restore(I),
+    /// Gives the focus back to what had it before it came to a control, by a person or by [`Focus`](Self::Focus), and the
+    /// view doesn't scroll to it either. Where the focus is on another control by now, nothing is to be given back.
+    Return {
+        /// The control that is left.
+        from: I,
+        /// Where it goes if what had it is gone, as from any that is gone. Where this isn't there either, it stays.
+        to: I,
+    },
+}
 
 /// The focus of a window.
 ///

@@ -2,7 +2,7 @@
 
 use super::cover::{self, STRAY};
 use super::{Mark, Painted, Seen, Watched, behind, contrast, over};
-use crate::toolkit::Part;
+use crate::places::Part;
 use crate::{App, Color, Family, Generic, Path, Point, Rect, Style};
 use native_controls::Kind;
 use std::collections::HashMap;

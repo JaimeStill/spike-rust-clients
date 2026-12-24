@@ -7,27 +7,42 @@ use crate::fields::Fields;
 use crate::focus::Focus;
 use crate::places::{Part, Places};
 use crate::select::Select;
-use crate::toolkit::ROOT;
 use crate::{Backend, Control, Page, Stop, node_id};
 use native_controls::Kind;
 use native_controls::aria::{Action, Bounds, Node, NodeId, Role};
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
+/// The node that all others are in.
+pub const ROOT: NodeId = NodeId(0);
+
+/// What the lists of one frame tell of what is in them, which the page doesn't say.
+///
+/// It owns that, derives nothing, and is a part of the [frame as it was shown](crate::scene::Scene).
+#[derive(Default)]
+pub(crate) struct Described {
+    nodes: Vec<(NodeId, Node)>,
+    lists: HashSet<&'static str>,
+}
+
+impl Described {
+    /// Adds what is in a list.
+    pub fn add(&mut self, list: &'static str, nodes: Vec<(NodeId, Node)>) {
+        self.lists.insert(list);
+        self.nodes.extend(nodes);
+    }
+}
+
 /// What an accessibility tool knows.
 ///
 /// It owns what the tool was last sent of each node, and what it asked of nodes that aren't controls. It derives the tree
-/// from the [`Page`] as each frame was shown, with [where things stand](Shown). It keeps, within a frame, the nodes that
-/// components tell of what is in their lists.
+/// from the [`Page`] as each frame was shown, with [where things stand](Shown).
 #[derive(Default)]
 pub(crate) struct Telling {
     /// How often a tool had asked for everything by the last frame.
     listener: Option<u64>,
     /// What the tool was last sent of each node.
     sent: HashMap<NodeId, Node>,
-    /// What the frame's components told of themselves, and the lists among them.
-    nodes: Vec<(NodeId, Node)>,
-    lists: HashSet<&'static str>,
     /// What the tool asked of nodes that aren't controls.
     asked: Vec<(Action, NodeId)>,
 }
@@ -63,12 +78,6 @@ impl Telling {
         listener.map(|_| listener != self.listener)
     }
 
-    /// Adds what is in a list.
-    pub fn add(&mut self, list: &'static str, nodes: Vec<(NodeId, Node)>) {
-        self.lists.insert(list);
-        self.nodes.extend(nodes);
-    }
-
     /// Sends an accessibility tool the tree update: every control, drawn or not, and the nodes the components
     /// described, where they have changed since it was last sent them.
     ///
@@ -77,6 +86,7 @@ impl Telling {
     pub fn tell<I: Clone + PartialEq + Hash, C: Clone>(
         &mut self,
         page: &Page<'_, I, C>,
+        described: Described,
         shown: &Shown<'_, I>,
         listener: Option<u64>,
         backend: &mut dyn Backend,
@@ -89,8 +99,7 @@ impl Telling {
         } = shown;
         let is_new = self.is_new(listener);
         self.listener = listener;
-        let mut nodes = std::mem::take(&mut self.nodes);
-        let lists = std::mem::take(&mut self.lists);
+        let Described { mut nodes, lists } = described;
         let Some(is_new) = is_new else {
             return;
         };

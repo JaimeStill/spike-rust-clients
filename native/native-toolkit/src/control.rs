@@ -693,6 +693,11 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
         route(press, &place, &self.shortcuts).or_else(last)
     }
 
+    /// What the text means that a person has left in a field.
+    pub(crate) fn written(&self, id: &I, text: String) -> Option<C> {
+        self.write.and_then(|write| write(id, text))
+    }
+
     /// What a click on a control means, where it can be used.
     pub(crate) fn clicked(&self, id: &I) -> Option<C> {
         let control = self.find(id)?;

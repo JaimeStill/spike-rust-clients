@@ -1,0 +1,335 @@
+//! What an event means: the part of [`Interaction`] that asks all of its others, on the page as it is as the event comes.
+
+use super::{Interaction, Next};
+use crate::control::is_own;
+use crate::outcome::Outcome;
+use crate::places::{Layers, Part};
+use crate::pointer::Reach;
+use crate::scroll::turn_of;
+use crate::select;
+use crate::typed::{At, begins_line};
+use crate::{Control, Event, Page, Point};
+use native_controls::aria::{Action, NodeId};
+use native_controls::{Key, Kind, Modifiers, Press, opens};
+use std::hash::Hash;
+
+impl<I: Clone + PartialEq + Hash> Interaction<I> {
+    /// Goes through these events from the `next` one on, until the program is asked for something, the focus goes elsewhere,
+    /// or one has to wait for the next frame.
+    pub(super) fn go_through<C: Clone>(
+        &mut self,
+        events: &[Event],
+        next: &mut usize,
+        page: &Page<'_, I, C>,
+    ) -> Option<Next<C>> {
+        self.end_event();
+        while let Some(event) = events.get(*next) {
+            if self.typed.waits(event) {
+                break;
+            }
+            if matches!(event, Event::Tab { .. })
+                && let Some(command) = self.select.choose_active(&self.focus, page)
+            {
+                // It chooses what is active in an open list, and goes on from there on the page that comes of it.
+                return Some(Next::Command(command));
+            }
+            *next += 1;
+            let at = self.at(event, page);
+            if !self.typed.take(event, self.input.time, at) {
+                continue;
+            }
+            self.hush_by(event);
+            self.focus.hear(event);
+            match self.take(event, page) {
+                Outcome::Nothing => {}
+                Outcome::Reveal => self.focus.bring(),
+                Outcome::Command(command) => {
+                    self.typed.spend(event);
+                    return Some(Next::Command(command));
+                }
+                Outcome::Focus(id, by_keyboard) => {
+                    self.focus.go(id, by_keyboard);
+                    return Some(Next::Focus);
+                }
+                Outcome::Open(id) => {
+                    self.focus.go(id, true);
+                    self.select.open_here(&self.focus, page);
+                    return Some(Next::Focus);
+                }
+            }
+        }
+        None
+    }
+
+    /// Notes that all that came of the event before is over. What is typed after one that moved the focus is for the control
+    /// that has it now.
+    pub(super) fn end_event(&mut self) {
+        if self.focus.end_event() {
+            self.typed.turn();
+        }
+    }
+
+    /// Hides the hint that an event is about. One press of Escape hides it and does what it does without one, as in a
+    /// browser.
+    fn hush_by(&mut self, event: &Event) {
+        let Event::Key(press) = event else {
+            return;
+        };
+        if *press == Press::from(Key::Escape)
+            && let Some(id) = self.hints.take_shown(self.frame)
+        {
+            self.hush_at(id);
+        }
+        if is_press(press)
+            && let Some(id) = self.focus.id().cloned()
+        {
+            self.hush_at(id);
+        }
+    }
+
+    /// Hides the hint of a control, as when it is pressed.
+    fn hush_at(&mut self, id: I) {
+        let place = self.drawn().shown(&id).unwrap_or_default();
+        self.hints.hush(id, place);
+    }
+
+    /// Whether there is room on the screen for a control. What is only scrolled out of view has some.
+    fn has_room<C: Clone>(&self, page: &Page<'_, I, C>, id: &I) -> bool {
+        let (_, lists) = page.reach(id);
+        if lists.is_empty() {
+            !self.drawn().is_hidden(id)
+        } else {
+            !self.last.rooms.is_cramped(&lists)
+        }
+    }
+
+    /// Whether a press would do something to a control of which nothing shows where it scrolls, so that nobody could see what.
+    /// A browser does it all the same. It holds until a frame has drawn the control, for a key held down as well. Not where
+    /// the focus came in this very frame, as by the Tab before the press, which the person meant to go together;
+    /// not in a field, which what is typed brings; and not for a control that has no room to show at all.
+    fn is_unseen<C: Clone>(&self, page: &Page<'_, I, C>, id: &I, press: &Press) -> bool {
+        let Some(control) = page.find(id).filter(|it| !it.kind.takes_text()) else {
+            return false;
+        };
+        let first = Press {
+            repeated: false,
+            ..*press
+        };
+        let is_moving = control.kind.moves_on(press.key);
+        // One whose list is open was shown as it opened, or the focus had just come to it.
+        let is_select =
+            matches!(control.kind, Kind::Select { .. }) && !self.select.is_open(&self.focus);
+        !self.focus.has_just_come()
+            && !is_moving
+            && control.refused.is_none()
+            && ((is_select && opens(&first)) || is_own(&control.kind, press))
+            && !page.reach(id).1.is_empty()
+            && self.has_room(page, id)
+            && !self.drawn().shows(id)
+    }
+
+    /// Where Tab goes from a control: to the next for which there is room.
+    fn next<C: Clone>(&self, page: &Page<'_, I, C>, from: &I, back: bool) -> Option<I> {
+        let mut next = page.next(from, back)?;
+        for _ in 0..page.stops() {
+            if self.has_room(page, &next) {
+                return Some(next);
+            }
+            next = page.next(&next, back)?;
+        }
+        None
+    }
+
+    /// What the pointer reaches of what was drawn last.
+    pub(super) fn reach<C: Clone>(&self, page: &Page<'_, I, C>) -> Option<Reach<I>> {
+        self.reach_at(self.pointer.at()?, page)
+    }
+
+    fn reach_at<C: Clone>(&self, at: Point, page: &Page<'_, I, C>) -> Option<Reach<I>> {
+        let drawn = self.drawn();
+        if drawn.is_list(at) {
+            return Some(Reach {
+                lists: vec![select::LIST],
+                ..Reach::default()
+            });
+        }
+        let hit = drawn.hit(at)?;
+        if page.covers(&hit.id) {
+            return Some(Reach::default());
+        }
+        let (mut around, lists) = page.reach(&hit.id);
+        if !around.contains(&hit.id) {
+            around.push(hit.id.clone());
+        }
+        Some(Reach { around, lists })
+    }
+
+    /// What an event finds that has the focus.
+    fn at<C: Clone>(&self, event: &Event, page: &Page<'_, I, C>) -> At {
+        let control = self.focus.id().and_then(|id| page.find(id));
+        control.map_or_else(At::default, |control| At {
+            is_field: control.kind.takes_text(),
+            is_text: matches!(control.kind, Kind::Lines) && begins_line(event),
+        })
+    }
+
+    /// What an event means, on this page.
+    fn take<C: Clone>(&mut self, event: &Event, page: &Page<'_, I, C>) -> Outcome<I, C> {
+        let now = self.input.time;
+        let found = match *event {
+            Event::Key(press) => {
+                let id = self.focus.id().cloned();
+                if let Some(id) = id.as_ref().filter(|id| self.is_unseen(page, id, &press)) {
+                    // As if the focus came there now: it comes into view, and the next press is for what the person sees.
+                    return Outcome::Focus(id.clone(), true);
+                }
+                if let Some(own) = self.select.press(&self.focus, &press, now, page) {
+                    return own;
+                }
+                let command = id.as_ref().and_then(|id| page.pressed(id, &press));
+                if command.is_none() {
+                    let turn = id.and_then(|id| turn_of(page, &id, &press));
+                    if let Some((list, turn)) = turn {
+                        self.scroll.turn(list, turn);
+                    }
+                }
+                command.map(Outcome::Command)
+            }
+            Event::Tab { back } => {
+                let id = self.focus.id();
+                let next = id.and_then(|id| self.next(page, id, back));
+                next.map(|id| Outcome::Focus(id, true))
+            }
+            Event::Travel { back, .. } => {
+                self.select.close();
+                let command = if back { &page.back } else { &page.forward };
+                command.clone().map(Outcome::Command)
+            }
+            Event::Moved(at) => {
+                if self.pointer.go(at) {
+                    self.select.point_at(&self.focus, at, page);
+                }
+                None
+            }
+            Event::Left => {
+                self.pointer.leave();
+                None
+            }
+            Event::Lost => {
+                self.pointer.lose();
+                self.select.close();
+                None
+            }
+            Event::Down { at, touch, shift } => self.press(at, (touch, shift), page),
+            Event::Up(at) => {
+                let drawn = Layers::new(&self.last.places, self.select.places(&self.focus));
+                let hit = drawn.hit(at).map(|it| (&it.id, it.part));
+                let pressed = self.pointer.up(at, hit);
+                let on = pressed.as_ref().and_then(|(id, _)| page.find(id));
+                if let (Some((id, part)), Some(control)) = (&pressed, &on)
+                    && matches!(control.kind, Kind::Select { .. })
+                {
+                    let command = self.select.release_on(&self.focus, (id, *part), control);
+                    return command.map_or(Outcome::Nothing, Outcome::Command);
+                }
+                pressed
+                    .and_then(|(id, part)| match part {
+                        Part::List => None,
+                        Part::Whole => page.clicked(&id),
+                        Part::Key(key) => page.pressed(&id, &Press::from(key)),
+                        Part::Option(index) => {
+                            let control = page.find(&id)?;
+                            let picked = control.kind.pick(index);
+                            picked.filter(|_| control.refused.is_none()).cloned()
+                        }
+                    })
+                    .map(Outcome::Command)
+            }
+            Event::Asked(action, node) => self.ask(action, node, page),
+            Event::Files(ref files) => {
+                let on = files.at().map(|at| self.reach_at(at, page));
+                let on = on.map(|on| on.unwrap_or_default().around);
+                let take = page.files;
+                take.and_then(|take| take(files, on.as_deref()))
+                    .map(Outcome::Command)
+            }
+            // The field takes them when it's shown.
+            Event::Text(_) | Event::Own(_) => None,
+        };
+        found.unwrap_or(Outcome::Nothing)
+    }
+
+    /// Decides all that a press is for: what is drawn on top there, and of what that is in, the control that
+    /// follows a drag and the lists that scroll. What is drawn beneath and isn't around it gets nothing.
+    fn press<C: Clone>(
+        &mut self,
+        at: Point,
+        (is_finger, shift): (bool, bool),
+        page: &Page<'_, I, C>,
+    ) -> Option<Outcome<I, C>> {
+        let down = self.pointer.down(at, (is_finger, shift), self.input.time);
+        let (around, lists) = self.reach(page).map(|it| (it.around, it.lists)).unzip();
+        self.scroll.aim(lists, Some(at), &self.last.rooms);
+        let hit = self.drawn().hit(at).filter(|hit| !page.covers(&hit.id));
+        let hit = hit.map(|hit| (hit.id.clone(), hit.part));
+        let own = hit.as_ref().map(|(id, part)| (id, *part));
+        if self.select.press_on(&self.focus, own) {
+            let (id, part) = hit?;
+            // On the select itself, it has closed the list, and doesn't open it again.
+            if matches!(part, Part::Option(_)) {
+                self.pointer.press_part(&down, id.clone(), part);
+            }
+            return Some(Outcome::Focus(id, false));
+        }
+        let (id, part) = hit?;
+        self.hush_at(id.clone());
+        let control = page.find(&id);
+        let takes_focus = control.as_ref().is_some_and(Control::takes_focus);
+        let around = (&self.last.places, &*around.unwrap_or_default());
+        self.pointer
+            .press(&down, (id.clone(), part), control, around);
+        takes_focus.then(|| Outcome::Focus(id, false))
+    }
+
+    /// What an accessibility tool asks for by this, of a node of this page.
+    fn ask<C: Clone>(
+        &mut self,
+        action: Action,
+        node: NodeId,
+        page: &Page<'_, I, C>,
+    ) -> Option<Outcome<I, C>> {
+        if let Some(own) = self.select.ask(&self.focus, action, node, page) {
+            return Some(own);
+        }
+        let key = match action {
+            Action::Expand => Some(Key::Right),
+            Action::Collapse => Some(Key::Left),
+            _ => None,
+        };
+        if action == Action::Click
+            && let Some(command) = page.picked(node)
+        {
+            return Some(Outcome::Command(command));
+        }
+        let id = page.named(node);
+        if id.as_ref().is_some_and(|id| page.covers(id)) {
+            return None;
+        }
+        match (action, id) {
+            (Action::Focus, Some(id)) => Some(Outcome::Focus(id, true)),
+            (Action::Click, Some(id)) => page.clicked(&id).map(Outcome::Command),
+            (_, Some(id)) if key.is_some() => {
+                page.pressed(&id, &Press::from(key?)).map(Outcome::Command)
+            }
+            _ => {
+                self.telling.ask(action, node);
+                None
+            }
+        }
+    }
+}
+
+/// Whether a key presses the control that has the focus.
+fn is_press(press: &Press) -> bool {
+    press.modifiers == Modifiers::NONE && matches!(press.key, Key::Enter | Key::Space)
+}

@@ -25,7 +25,7 @@ pub use screen::{Area, Ink, Letters, Out};
 
 use crate::adapter::{HeardNode, Listener, Update};
 use crate::control::{Entry, option_id};
-use crate::toolkit::{Drawn, Part};
+use crate::places::{Drawn, Part};
 use crate::{
     App, Backend, Budget, Color, Control, Doing, Edited, Effect, Field, FileList, Files, Input,
     Job, Laid, Line, Many, NoFiles, Page, Paint, Path, Picture, Point, ROOT, Rect, Shape, Stop,
@@ -1557,8 +1557,9 @@ impl<A: App> App for Watched<A> {
 
     fn show(&mut self, ui: &mut Ui<'_, A::Id>) {
         let window = ui.window();
-        let mut eyes = Eyes::new(&mut *ui.backend, window);
-        let mut own = Ui::new(&mut *ui.toolkit, ui.input, &mut eyes);
+        let (backend, mut given) = ui.split();
+        let mut eyes = Eyes::new(backend, window);
+        let mut own = Ui::new(given.again(), &mut eyes);
         self.app.show(&mut own);
         // Over all of it, as the toolkit does for a program with no eyes on it.
         own.show_over();
@@ -1566,7 +1567,7 @@ impl<A: App> App for Watched<A> {
         self.window = window;
         self.shape = eyes.shape;
         self.took = self.started.elapsed();
-        let view = View::of(ui.toolkit);
+        let view = View::of(&given);
         self.due = view.edits;
         self.focus = view.focus.cloned();
         self.is_marked = view.is_marked;
