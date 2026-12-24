@@ -5,6 +5,7 @@ use std::path::Path;
 
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, ItemId};
+use mikoshi_domain::time::Timestamp;
 use mikoshi_domain::uploads::{Doing, Now, Order, Reached};
 use native_core::error::Error as ServiceError;
 
@@ -34,6 +35,8 @@ pub struct Upload {
     /// The folder the file is in, where another upload's is called the same.
     folder: Option<String>,
     now: Option<Now>,
+    /// When this client first began to send it.
+    began: Option<Timestamp>,
     stage: Stage,
 }
 
@@ -73,6 +76,7 @@ impl Upload {
             order,
             turn: 0,
             now: None,
+            began: None,
             stage,
         }
     }
@@ -144,6 +148,15 @@ impl Upload {
             Stage::Done { item, .. } | Stage::Left(item) => Some(item),
             _ => None,
         }
+    }
+
+    /// The item it became, wherever that is, with when this client began to send it.
+    pub(crate) fn became(&self) -> Option<(ItemId, Timestamp)> {
+        let item = match self.stage {
+            Stage::Homeless(item) => Some(item),
+            _ => self.item(),
+        };
+        Some((item?, self.began?))
     }
 
     /// Whether nothing more is done for it, whatever a person does.
@@ -231,6 +244,11 @@ impl Upload {
         self.stage = stage;
     }
 
+    /// Takes when the work began. One that goes on after a pause began before it.
+    pub(super) fn begins(&mut self, at: Timestamp) {
+        self.began = self.began.or(Some(at));
+    }
+
     /// Takes how far the work came.
     pub(super) fn reach(&mut self, now: Now) {
         self.order.reached = now.reached.clone();
@@ -246,6 +264,7 @@ impl Upload {
     pub(super) fn rewind(&mut self) {
         if let Stage::Failed(Error::Service(ServiceError::FileChanged)) = self.stage {
             self.order.reached = Reached::Nothing;
+            self.began = None;
         }
         self.now = None;
     }

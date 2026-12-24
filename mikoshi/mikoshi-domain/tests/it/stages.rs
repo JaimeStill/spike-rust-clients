@@ -8,6 +8,7 @@ use std::time::Duration;
 use crate::support::{PDF, Service, pdf};
 use mikoshi_domain::events::{Events, Heard};
 use mikoshi_domain::items::IngestState;
+use mikoshi_domain::signals::{Flow, Signal};
 use mikoshi_domain::stages::{Stages, Standing, Step};
 use mikoshi_fixture::answers::DIGEST;
 use mikoshi_fixture::ingest::{J1, J2, Told, told};
@@ -16,7 +17,10 @@ use native_core::events::Reconnect;
 
 /// The stages after `events`, as the service would send them.
 fn after(events: &[Told]) -> Stages {
-    let events: Vec<String> = told(PDF, events);
+    after_sent(told(PDF, events))
+}
+
+fn after_sent(events: Vec<String>) -> Stages {
     let count = events.len();
     let service = Service::handled(move |_, stream| {
         open_events(stream);
@@ -205,22 +209,72 @@ fn after_a_break_with_no_place_to_go_on_from_everything_comes_again() {
 
 #[test]
 fn a_step_that_cannot_be_read_is_named() {
-    let broken =
-        told(PDF, &[Told::Batch(J1, 0)])[0].replace(r#""sequence":0"#, r#""sequence":"x""#);
+    let batch = &told(PDF, &[Told::Batch(J1, 0)])[0];
+    let is_unreadable = |event: String| {
+        let service = Service::handled(move |_, stream| {
+            open_events(stream);
+            resumable(stream, "1", &event);
+            support::wait_for_close(stream);
+        });
+        let mut feed = Events::new(service.client())
+            .of_item(pdf(), Reconnect::default())
+            .unwrap();
+        service.wait(async {
+            feed.next().await;
+            match feed.next().await {
+                Heard::Event(Ok(_)) => false,
+                Heard::Event(Err(unreadable)) => unreadable.id.is_some(),
+                other => panic!("{other:?}"),
+            }
+        })
+    };
+    let broken = batch.replace(r#""sequence":0"#, r#""sequence":"x""#);
     assert!(broken.contains(r#":"x""#) && broken.contains(DIGEST));
-    let service = Service::handled(move |_, stream| {
-        open_events(stream);
-        resumable(stream, "1", &broken);
-        support::wait_for_close(stream);
-    });
-    let mut feed = Events::new(service.client())
-        .of_item(pdf(), Reconnect::default())
-        .unwrap();
-    service.wait(async {
-        feed.next().await;
-        let Heard::Event(Err(unreadable)) = feed.next().await else {
-            panic!("it was read");
-        };
-        assert!(unreadable.id.is_some());
-    });
+    assert!(is_unreadable(broken));
+
+    // It would say that the ingest is complete, of a job that nobody knows.
+    let done = &told(PDF, &[Told::Ingested(J1)])[0];
+    let job = format!(r#""job":"{J1}""#);
+    assert!(done.contains(&job));
+    for wrong in [r#""job":" ""#, r#""job":7"#, r#""job":["a"]"#] {
+        assert!(is_unreadable(done.replace(&job, wrong)), "{wrong}");
+    }
+    let (envelope, _) = done.split_once(r#","data":"#).unwrap();
+    for data in ["", r#","data":null"#, r#","data":"x""#, r#","data":[]"#] {
+        assert!(is_unreadable(format!("{envelope}{data}}}")), "{data}");
+    }
+    for none in [r#""job":null"#, r#""work":1"#] {
+        assert!(!is_unreadable(done.replace(&job, none)), "it names none");
+    }
+}
+
+/// The signal flow reads the same events, by the same reading.
+#[test]
+fn an_attempt_and_a_batch_with_an_odd_number_are_taken_as_the_signal_flow_takes_them() {
+    let events = [Told::Queued(J1), Told::Started(J1, 7), Told::Batch(J1, 4)];
+    for (odd, attempt) in [
+        ("\"7\"", Some(7)),
+        ("-1", None),
+        ("1.5", None),
+        ("null", None),
+    ] {
+        let mut sent = told(PDF, &events);
+        sent[1] = sent[1].replace(r#""attempt":7"#, &format!(r#""attempt":{odd}"#));
+        sent[2] = sent[2].replace(r#""sequence":4"#, r#""sequence":"4""#);
+        assert!(sent[1].contains(odd) && sent[2].contains(r#":"4""#));
+        let mut flow = Flow::default();
+        for json in &sent {
+            flow.take(Signal::read(json), "2026-12-19T16:04:00Z".parse().unwrap());
+        }
+        let pressure = flow.pressure("2026-12-19T16:04:00Z".parse().unwrap());
+        assert_eq!(pressure.waiting, 0);
+        let retried: Vec<u32> = pressure.latest.iter().map(|it| it.attempt).collect();
+        assert_eq!(retried, Vec::from_iter(attempt), "{odd}");
+
+        let stages = after_sent(sent).each();
+        assert_eq!(stages[2].standing, Standing::Active, "{odd}");
+        assert_eq!(stages[2].attempt, attempt);
+        assert_eq!(stages[2].note.as_deref(), Some("replica-7"));
+        assert_eq!(stages[3].note.as_deref(), Some("1 batch committed"));
+    }
 }

@@ -7,11 +7,11 @@
 
 use std::collections::BTreeSet;
 
-use serde::Deserialize;
-use serde::de::DeserializeOwned;
+use serde::de::Error;
 
 use crate::entry::Entry;
 use crate::events::{Sent, read_event};
+use crate::ingest::{Reading, Said, read_ingest};
 use crate::items::IngestState;
 use crate::time::Timestamp;
 
@@ -88,62 +88,29 @@ impl Progress {
 }
 
 fn step(sent: &Sent<'_>) -> serde_json::Result<Progress> {
-    #[derive(Deserialize)]
-    struct Attempt {
-        attempt: Option<u32>,
-        replica: Option<String>,
+    let reading = read_ingest(sent.kind, sent.correlation, None, sent.data);
+    let Reading { job, said, .. } = reading;
+    let lacks = |what| serde_json::Error::custom(format!("it has no {what} that can be read"));
+    // Without its job it would be taken for the one that goes on, which may not be over.
+    if reading.is_job_unread {
+        return Err(lacks("job"));
     }
-    #[derive(Deserialize)]
-    struct Reason {
-        error: Option<String>,
-    }
-    #[derive(Deserialize)]
-    struct Batch {
-        sequence: u64,
-    }
-    #[derive(Deserialize)]
-    struct End {
-        outcome: IngestState,
-        error: Option<String>,
-    }
-    #[derive(Deserialize)]
-    struct OfJob {
-        job: Option<String>,
-    }
-    fn of<T: DeserializeOwned>(sent: &Sent<'_>) -> serde_json::Result<T> {
-        serde_json::from_str(sent.data)
-    }
-    let said = |text: Option<String>| text.filter(|text| !text.trim().is_empty());
-    let step = match sent.kind {
-        "mikoshi.item.created" => Step::Uploaded,
-        "bunrei.job.queued" => Step::Queued,
-        "bunrei.job.started" => {
-            let Attempt { attempt, replica } = of(sent)?;
-            let replica = said(replica);
-            Step::Started { attempt, replica }
-        }
-        "bunrei.job.attempt.failed" => Step::AttemptFailed(said(of::<Reason>(sent)?.error)),
-        "bunrei.job.completed" => Step::Completed,
-        "bunrei.job.failed" => Step::Failed(said(of::<Reason>(sent)?.error)),
-        "bunrei.job.cancelled" => Step::Cancelled,
-        "mikoshi.content.batch.committed" => Step::Committed(of::<Batch>(sent)?.sequence),
-        "mikoshi.content.ingested" => Step::Ingested,
-        "mikoshi.content.ingest.ended" => {
-            let End { outcome, error } = of(sent)?;
-            let reason = said(error);
-            Step::Ended { outcome, reason }
-        }
-        "mikoshi.content.ingest.retried" => Step::Retried,
-        _ => Step::Unknown,
-    };
-    // Bunrei's events name their job on the envelope. Mikoshi's own name it in their data, and a retry's
-    // envelope names the request that asked for it instead.
-    let job = if sent.kind.starts_with("bunrei.") {
-        sent.correlation.map(str::to_owned)
-    } else if sent.kind.starts_with("mikoshi.content.") {
-        of::<OfJob>(sent)?.job
-    } else {
-        None
+    let step = match said {
+        Said::Made => Step::Uploaded,
+        Said::Queued(_) => Step::Queued,
+        Said::Started { attempt, replica } => Step::Started { attempt, replica },
+        Said::AttemptFailed { reason, .. } => Step::AttemptFailed(reason),
+        Said::Completed => Step::Completed,
+        Said::Failed(reason) => Step::Failed(reason),
+        Said::Cancelled => Step::Cancelled,
+        Said::Committed(number) => Step::Committed(number.ok_or_else(|| lacks("sequence"))?),
+        Said::Ingested => Step::Ingested,
+        Said::Ended { outcome, reason } => Step::Ended {
+            outcome: outcome.ok_or_else(|| lacks("outcome"))?,
+            reason,
+        },
+        Said::Retried => Step::Retried,
+        Said::Worked | Said::Inferred(_) | Said::Batch(_) | Said::Other => Step::Unknown,
     };
     Ok(Progress {
         time: sent.time,

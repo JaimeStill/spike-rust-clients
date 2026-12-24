@@ -44,7 +44,7 @@ impl<F: Feed> Screen<F> {
         );
         let (top, rest) = self.before(controls, |id| *id != Id::View(InView::Top));
         self.declare_controls(page, top, leave);
-        let is_in_a_context = !matches!(state.view(), View::Signals | View::Unknown(_));
+        let is_in_a_context = !matches!(state.view(), View::Signals(_) | View::Unknown(_));
         self.declare_said(
             page,
             [
@@ -57,7 +57,7 @@ impl<F: Feed> Screen<F> {
             View::Sessions(_) => self.declare_sessions(page, rest, leave),
             View::Context(_) | View::Search(_) => self.declare_entries(page, rest, leave),
             View::Item(_) => self.declare_item(page, rest, leave),
-            View::Signals | View::Unknown(_) => self.declare_controls(page, rest, leave),
+            View::Signals(_) | View::Unknown(_) => self.declare_controls(page, rest, leave),
         }
     }
 

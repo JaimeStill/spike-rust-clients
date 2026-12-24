@@ -43,7 +43,7 @@ impl State {
                     .flat_map(|found| &found.matches.found);
                 controls.extend(found.map(|it| InView::Match(it.text_sha256, it.item)));
             }
-            View::Signals => {}
+            View::Signals(_) => {}
             View::Unknown(_) => controls.push(InView::Home),
         }
         controls
@@ -60,7 +60,7 @@ impl State {
             None => has_failed.then(|| self.button("Try again", Command::Reload)),
         };
         match (self.view(), control) {
-            (View::Signals | View::Unknown(_), InView::Context | InView::Chat) => None,
+            (View::Signals(_) | View::Unknown(_), InView::Context | InView::Chat) => None,
             (_, InView::Context) => Some(self.link("Context", Location::Context(self.selected()))),
             (_, InView::Chat) => Some(self.link("Chat", Location::Sessions(self.selected()))),
             (View::Sessions(_), InView::Top) => Some(top("Chat")),
@@ -69,7 +69,7 @@ impl State {
             (View::Session(view), control) => self.session_control(view, control),
             (View::Context(_), InView::Top) => Some(top("Items")),
             (View::Search(_), InView::Top) => Some(top("Search")),
-            (View::Signals, InView::Top) => Some(top("Signals")),
+            (View::Signals(_), InView::Top) => Some(top("Signals")),
             (View::Unknown(_), InView::Top) => Some(top("Not found")),
             (View::Item(view), InView::Top) => {
                 let detail = view.detail().shown();

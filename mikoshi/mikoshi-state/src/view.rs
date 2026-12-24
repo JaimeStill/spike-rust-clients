@@ -16,6 +16,7 @@ use crate::kit::list::{Growing, again};
 use crate::kit::load::Load;
 use crate::location::{Location, Terms, UnknownPath};
 use crate::request::{Covered, Found, Names, Paging, Request};
+use crate::signals::SignalsView;
 use crate::state::Live;
 
 /// What the main pane shows. The context it is in is the state's selected one, and isn't repeated here.
@@ -32,8 +33,8 @@ pub enum View {
     /// One chat session. What is in it outlives the view, so the state
     /// [holds](crate::state::State::chat) it.
     Session(SessionView),
-    /// The signal flow, which a later slice fills.
-    Signals,
+    /// How the ingest jobs cross the architecture.
+    Signals(Box<SignalsView>),
     /// Nothing lives here.
     Unknown(UnknownPath),
 }
@@ -501,7 +502,7 @@ impl View {
             Location::Session { session, agent, .. } => {
                 Self::Session(SessionView { session, agent })
             }
-            Location::Signals => Self::Signals,
+            Location::Signals => Self::Signals(Box::default()),
             Location::Unknown(path) => Self::Unknown(path),
         }
     }
@@ -523,7 +524,7 @@ impl View {
                 session: view.session,
                 agent: view.agent,
             },
-            Self::Signals => Location::Signals,
+            Self::Signals(_) => Location::Signals,
             Self::Unknown(path) => Location::Unknown(path.clone()),
         }
     }
@@ -550,7 +551,7 @@ impl View {
                 let held = view.sessions.entries().len();
                 view.sessions.restart(again(held, usual, most));
             }
-            Self::Session(_) | Self::Signals | Self::Unknown(_) => {}
+            Self::Session(_) | Self::Signals(_) | Self::Unknown(_) => {}
         }
     }
 
@@ -590,7 +591,7 @@ impl View {
                 }
             }
             Self::Sessions(view) => view.sessions = Growing::reading(),
-            Self::Session(_) | Self::Signals | Self::Unknown(_) => {}
+            Self::Session(_) | Self::Signals(_) | Self::Unknown(_) => {}
         }
     }
 
@@ -638,7 +639,7 @@ impl View {
                 let page = view.sessions.awaited()?;
                 Some(Request::Sessions(context, page.clone()))
             }
-            Self::Session(_) | Self::Signals | Self::Unknown(_) => None,
+            Self::Session(_) | Self::Signals(_) | Self::Unknown(_) => None,
         }
     }
 }

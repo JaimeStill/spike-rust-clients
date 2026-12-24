@@ -649,7 +649,7 @@ impl<F: Feed> Screen<F> {
             View::Search(_) => "Search",
             View::Sessions(_) => "Sessions",
             View::Session(_) => "Session",
-            View::Signals => "Signals",
+            View::Signals(_) => "Signals",
             View::Unknown(_) => "Not found",
         }
     }

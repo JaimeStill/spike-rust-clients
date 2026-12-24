@@ -280,6 +280,10 @@ impl Model {
     pub(crate) fn hear(&mut self, id: UploadId, heard: Heard) -> Option<Event> {
         let upload = self.get_mut(id)?;
         match heard {
+            Heard::Began(at) => {
+                upload.begins(at);
+                None
+            }
             Heard::Upload(now) => {
                 upload.reach(now);
                 None

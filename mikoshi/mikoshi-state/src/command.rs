@@ -10,6 +10,7 @@ use mikoshi_domain::filter::Op;
 use mikoshi_domain::id::{ContextId, InteractionId, ItemId, RuleId, SessionId, SubagentId};
 use mikoshi_domain::items::Item;
 use mikoshi_domain::rules::{Effect, NewRule};
+use mikoshi_domain::signals::JobId;
 
 use crate::drafts::UnsentId;
 use crate::focus::InDialog;
@@ -142,6 +143,8 @@ pub enum Command {
     StopFetching,
     /// Show or hide the stages of the item's ingest.
     ToggleStages,
+    /// Show this job of the signal flow from now on, in place of the latest.
+    ShowJob(JobId),
     /// Shows the system prompt that the analysis was made with, or hides it.
     TogglePrompt,
     /// Write an item's content to this file.
@@ -232,6 +235,7 @@ impl Command {
             | Self::Fetch
             | Self::StopFetching
             | Self::ToggleStages
+            | Self::ShowJob(_)
             | Self::TogglePrompt
             | Self::Save(..)
             | Self::StopSaving(_) => false,
@@ -299,6 +303,7 @@ impl Command {
             | Self::Clear(_)
             | Self::Fetch
             | Self::ToggleStages
+            | Self::ShowJob(_)
             | Self::TogglePrompt
             | Self::Save(..) => false,
         }
