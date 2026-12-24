@@ -20,7 +20,7 @@ use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Covered, Heard, Listen, Request, Source};
 use mikoshi_state::settings::{Setting, Settings, TextSize};
 use mikoshi_state::state::{Start, State};
-use mikoshi_state::uploads::UploadId;
+use mikoshi_state::uploads::{Stage, UploadId};
 use native_components::tokens::Scheme;
 use native_core::error::Error as ServiceError;
 use native_own::Window;
@@ -276,9 +276,9 @@ fn a_drop_brings_what_came_into_view_and_leaves_the_focus() {
         assert_eq!(window.app().focus().cloned(), focus, "{size:?}");
         let waiting = Region::Waiting(listed(&window, 0));
         assert!(shows(&window, waiting), "{size:?}: the first name");
-        let said = window.app().app.said().unwrap_or_default().to_owned();
+        let said = words(&window, Region::Listing);
         let expected = "6 files listed for share/psyops, and not uploaded yet.";
-        assert_eq!(said, expected);
+        assert_eq!(said.as_deref(), Some(expected));
         for _ in 0..4 {
             rest(&mut window);
         }
@@ -458,12 +458,79 @@ fn dropped_files_are_looked_at_and_sent_by_the_keyboard() {
         Some(&next),
         "it goes on down the list"
     );
-    let choose = Id::Dialog(InDialog::Choose);
     enter(&mut window, InDialog::Confirm);
     let sent: Vec<String> = names(&window).into_iter().map(|it| it.0).collect();
     assert_eq!(sent, ["one.pdf", "three.pdf"]);
-    assert_eq!(label(&window), None);
-    assert_eq!(window.app().focus(), Some(&choose));
+    // It stays there, and so does the focus, for a second press to do nothing.
+    assert_eq!(label(&window).as_deref(), Some("Upload files"));
+    assert_eq!(window.app().focus(), Some(&confirm));
+    press(&mut window, Key::Enter);
+    assert_eq!(state(&window).uploads().len(), 2);
+}
+
+/// Who presses twice where they meant once does nothing the second time: what sent the files stays beneath the pointer,
+/// however much higher the rows of uploads are than those of files.
+#[test]
+fn a_second_press_on_upload_lands_on_the_same_button() {
+    let largest = *TextSize::ALL.last().unwrap();
+    for size in [(1280.0, 720.0), (1280.0, 1200.0), (390.0, 844.0)] {
+        for text in [TextSize::default(), largest] {
+            for count in [1, 3, 12] {
+                let mut window = opened(PSYOPS, size, text, false);
+                let names: Vec<String> = (0..count).map(|it| format!("tape {it}.wav")).collect();
+                let names: Vec<&str> = names.iter().map(String::as_str).collect();
+                drop_on(&mut window, Ok(list(&names)));
+                let confirm = Id::Dialog(InDialog::Confirm);
+                let own = place(&window, &confirm).unwrap();
+                for _ in 0..2 {
+                    window.click(own.center());
+                    rest(&mut window);
+                    let now = place(&window, &confirm).unwrap();
+                    let told = format!("{size:?}, {text:?}, {count}: {own:?}, {now:?}");
+                    assert!(now.contains(own.center()), "{told}");
+                    assert_eq!(state(&window).uploads().len(), count, "{told}");
+                    let mut stages = state(&window).uploads().iter();
+                    assert!(stages.all(|it| *it.stage() != Stage::Cancelling), "{told}");
+                }
+                let sheet = place(&window, &Id::Region(Region::Dialog)).unwrap();
+                assert!(sheet.top >= 0.0 && sheet.bottom <= size.1, "{sheet:?}");
+            }
+        }
+    }
+}
+
+/// Who asks for more names goes on from the first of them, in view.
+#[test]
+fn more_names_are_gone_on_with_from_the_first() {
+    let mut window = at(PSYOPS);
+    let names: Vec<String> = (0..250).map(|it| format!("tape {it}.wav")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    drop_on(&mut window, Ok(list(&names)));
+    enter(&mut window, InDialog::MoreFiles);
+    let first = state(&window).files_listed().unwrap().files()[100].id();
+    let own = Id::Dialog(InDialog::LeaveOut(first));
+    assert_eq!(window.app().focus(), Some(&own));
+    assert!(place(&window, &Id::Region(Region::Waiting(first))).is_some());
+    assert!(says(&window, "tape 100.wav"));
+}
+
+/// All of them can be taken away at once, and what a tool is told of the list goes with it.
+#[test]
+fn the_whole_list_can_be_left_out_and_nothing_is_said_of_it_then() {
+    let mut window = at(PSYOPS);
+    drop_on(&mut window, Ok(list(&["one.pdf", "two.pdf"])));
+    let said = "2 files listed for share/psyops, and not uploaded yet.";
+    assert_eq!(words(&window, Region::Listing).as_deref(), Some(said));
+    assert!(says(&window, said));
+    let announced = window.told(|heard| heard.announced().to_vec());
+    assert!(announced.iter().any(|it| it == said), "{announced:?}");
+    enter(&mut window, InDialog::LeaveAllOut);
+    assert_eq!(words(&window, Region::Listing), None);
+    window.told(|heard| {
+        let mut names = heard.nodes.values().filter_map(|it| it.label.as_deref());
+        assert!(!names.any(|it| it.contains("listed for")));
+    });
+    assert_eq!(window.app().focus(), Some(&Id::Dialog(InDialog::Choose)));
 }
 
 /// Why no files came is said, and a dialog that a person closed says nothing.
@@ -489,10 +556,19 @@ fn why_no_files_came_is_said_unless_the_person_wanted_none() {
     assert!(!waits(&window));
     enter(&mut window, InDialog::Choose);
     assert!(waits(&window));
-    window.answer(1, Err(NoFiles::NoPicker("no portal".to_owned())));
+    window.answer(1, Err(NoFiles::NoPicker("Install one".to_owned())));
     rest(&mut window);
     assert!(!waits(&window));
-    assert!(says(&window, "This system has no file dialog"));
+    // It stands where files are asked for and covers nothing, until the person asks again.
+    let said = "This system has no dialog for files. Install one. Files can still be dropped here.";
+    assert_eq!(words(&window, Region::NoFiles).as_deref(), Some(said));
+    let own = place(&window, &Id::Region(Region::NoFiles)).unwrap();
+    let choose = place(&window, &Id::Dialog(InDialog::Choose)).unwrap();
+    assert!(own.top >= choose.bottom, "{own:?}, {choose:?}");
+    let marks = window.app().marks().len();
+    press(&mut window, Key::Escape);
+    assert!(state(&window).dialog().is_none(), "nothing stood over it");
+    assert!(window.app().marks().len() < marks);
 }
 
 /// Files that aren't taken say why where a person looks: what is open over the page, or that the client only reads.
@@ -608,6 +684,80 @@ fn each_upload_says_how_it_stands_and_what_can_be_done_with_it() {
     rest(&mut window);
     let said = words(&window, Region::Upload(half)).unwrap();
     assert!(said.ends_with("into share/psyops"), "{said}");
+}
+
+/// The service took the file, and its context went meanwhile: the row says so, leads nowhere, and can only be cleared.
+#[test]
+fn a_file_whose_context_is_gone_is_in_none_and_can_only_be_cleared() {
+    let mut window = at(PSYOPS);
+    press(&mut window, Key::Char('u'));
+    let files = vec![path("lost.pdf")];
+    let listed = Handed::dropped(files.clone(), Vec::new());
+    window.app_mut().app.ask(Command::Take(listed));
+    window.app_mut().app.ask(Command::Upload(id(PSYOPS), files));
+    let item = numbered(77).parse().unwrap();
+    hear(&mut window, 0, Heard::Sent(Sent::Homeless(item)));
+    rest(&mut window);
+    let own = state(&window).uploads()[0].id();
+    let said = words(&window, Region::Upload(own)).unwrap();
+    assert!(said.starts_with("lost.pdf: It arrived, but its context is gone"), "{said}");
+    assert!(!said.contains("into "), "{said}");
+    let tally = words(&window, Region::Tally);
+    assert_eq!(tally.as_deref(), Some("1 failed"));
+    let has = |control| place(&window, &Id::Dialog(control)).is_some();
+    assert!(!has(InDialog::Uploaded(own)), "no link");
+    assert!(!has(InDialog::Pause(own)), "no way to try again");
+    let clear = Id::Dialog(InDialog::Cancel(own));
+    assert_eq!(told(&window, &clear).unwrap().0, "Clear lost.pdf");
+    enter(&mut window, InDialog::Cancel(own));
+    assert_eq!(state(&window).uploads(), []);
+}
+
+/// Two of one name keep their folder once they were sent, a finished one says how large it is, and the first is told from the
+/// second by its buttons too.
+#[test]
+fn sent_files_of_one_name_say_their_folders_and_a_finished_one_its_size() {
+    let mut window = opened(PSYOPS, (1280.0, 1200.0), TextSize::default(), false);
+    sending(&mut window, &["one/a.pdf", "b.pdf", "two/a.pdf"]);
+    let ids = [0, 2].map(|number| state(&window).uploads()[number].id());
+    for (own, folder) in ids.into_iter().zip(["one", "two"]) {
+        let folder = path(folder).to_string_lossy().into_owned();
+        assert!(says(&window, &format!("in {folder}")), "{folder} is drawn");
+        let named = format!("a.pdf in {folder}");
+        let said = words(&window, Region::Upload(own)).unwrap();
+        assert!(said.starts_with(&named), "{said}");
+        let cancel = told(&window, &Id::Dialog(InDialog::Cancel(own))).unwrap().0;
+        assert!(cancel.ends_with(&named), "{cancel}");
+    }
+    let mut window = at(PSYOPS);
+    let [half, ..] = sending(&mut window, &["half.pdf", "failed.pdf", "there.pdf"]);
+    let item = numbered(78).parse().unwrap();
+    let placed = Placed {
+        item,
+        was_there: false,
+    };
+    hear(&mut window, 0, Heard::Sent(Sent::Placed(placed)));
+    rest(&mut window);
+    let said = words(&window, Region::Upload(half)).unwrap();
+    assert!(said.ends_with("Uploaded \u{b7} 4\u{a0}MB"), "{said}");
+}
+
+/// Files don't go to a context that can't be read, which a person hears by the button before they pick any.
+#[test]
+fn a_target_that_cannot_be_read_takes_no_files() {
+    let deaf = |request: &Request| match request {
+        Request::Path(it) if *it == id(TOUR) => Some(Answer::Path(Err(gone()))),
+        _ => service(request),
+    };
+    let mut window = opened(PSYOPS, (1280.0, 720.0), TextSize::default(), false);
+    window.app_mut().app.feed_mut().answer = deaf;
+    press(&mut window, Key::Char('u'));
+    window.app_mut().app.ask(Command::ChooseTarget(id(TOUR)));
+    rest(&mut window);
+    let why = Refusal::Unreadable.to_string();
+    assert!(says(&window, &why));
+    enter(&mut window, InDialog::Choose);
+    assert_eq!(window.picks(), []);
 }
 
 /// A person stops an upload, goes on with it, clears one that is there and gives another up, by the keyboard, and the focus

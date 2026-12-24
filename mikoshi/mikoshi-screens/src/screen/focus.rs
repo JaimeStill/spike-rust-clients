@@ -36,6 +36,7 @@ fn fallbacks(id: &Id) -> Vec<Id> {
             InDialog::Cancel(_)
             | InDialog::Uploaded(_)
             | InDialog::LeaveOut(_)
+            | InDialog::LeaveAllOut
             | InDialog::ClearRefused
             | InDialog::MoreFiles
             | InDialog::MoreUploads

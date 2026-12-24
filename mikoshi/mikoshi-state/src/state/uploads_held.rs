@@ -62,12 +62,15 @@ impl State {
     /// Those whose way down is still to be read. That of the chosen one says whether it can be read at all, though the tree
     /// has it. The others are called what the tree has, where it has them. The selected one's is read already.
     pub(super) fn ways_wanted(&self) -> Vec<ContextId> {
-        let (Some(adding), Some(to)) = (self.adding(), self.dialog().and_then(Dialog::picker)) else {
+        let (Some(adding), Some(to)) = (self.adding(), self.dialog().and_then(Dialog::picker))
+        else {
             return Vec::new();
         };
         let chosen = to.chosen().map(|it| it.id);
         let rows = self.rows_of_files().uploads.into_iter();
-        let named = rows.map(Upload::context).filter(|id| to.tree().names(*id).is_none());
+        let named = rows
+            .map(Upload::context)
+            .filter(|id| to.tree().names(*id).is_none());
         let mut wanted = Vec::new();
         for id in chosen.into_iter().chain(named) {
             let is_known = id == self.selected || adding.way(id).is_some();
@@ -101,7 +104,10 @@ impl State {
         if upload.is_homeless() || to.chosen().is_some_and(|it| it.id == context) {
             return None;
         }
-        let names = to.tree().names(context).or_else(|| self.names_on_path(context));
+        let names = to
+            .tree()
+            .names(context)
+            .or_else(|| self.names_on_path(context));
         if let Some(names) = names {
             let id = context;
             return Some(format!("into {}", Subject { id, names }));
@@ -122,7 +128,10 @@ impl State {
             1 => "1 file".to_owned(),
             count => format!("{count} files"),
         };
-        let chosen = self.dialog().and_then(Dialog::picker).and_then(Picker::chosen);
+        let chosen = self
+            .dialog()
+            .and_then(Dialog::picker)
+            .and_then(Picker::chosen);
         let place = chosen.map_or(String::new(), |to| format!(" for {to}"));
         Some(format!("{files} listed{place}, and not uploaded yet."))
     }

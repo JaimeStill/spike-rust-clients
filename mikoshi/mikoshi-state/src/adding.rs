@@ -110,7 +110,11 @@ impl Adding {
     /// Has the ways read again that `changed` may be on, which are all of them where that isn't known.
     pub(crate) fn forget_ways(&mut self, changed: Option<ContextId>) {
         self.ways.retain(|_, way| match (way, changed) {
-            (Ok(way), Some(changed)) => !way.contexts().iter().map(Context::id).any(|id| id == changed),
+            (Ok(way), Some(changed)) => !way
+                .contexts()
+                .iter()
+                .map(Context::id)
+                .any(|id| id == changed),
             _ => false,
         });
     }

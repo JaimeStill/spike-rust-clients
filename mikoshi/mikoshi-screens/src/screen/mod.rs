@@ -63,7 +63,7 @@ use mikoshi_state::view::View;
 use native_catalog::{Event, Themes};
 use native_components::tokens::Scheme;
 use native_components::{Command as Reading, Destination, Grip, Lead, LinkKey, Theme, Tree};
-use native_toolkit::{Backend, Effect, Files, Input, Page, Rect, Ui};
+use native_toolkit::{Backend, Effect, Files, Input, Page, Point, Rect, Ui};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::mem::Discriminant;
@@ -182,6 +182,10 @@ pub enum Region {
     Chosen,
     /// The place to drop files.
     Drop,
+    /// Why the last ask for files, or the last drop, brought none.
+    NoFiles,
+    /// How many files wait for the person's word, and where they would go.
+    Listing,
     /// That files are over the window, and what a drop does with them.
     Over,
     /// What wasn't taken of what was dropped or picked, and why.
@@ -250,6 +254,8 @@ pub struct Screen<F> {
     asks: Vec<Ask>,
     /// Whether files are over the window, which a drop may bring.
     is_over: bool,
+    /// Where the sheet of a dialog ends whose foot has to stay in its place: that dialog, the window's size, and the edge.
+    foot: Option<(u64, Point, f32)>,
     /// What has come to the open upload dialog and is still to be brought into view.
     came: Option<Came>,
     /// The field of the open dialog that the person is at.
@@ -299,6 +305,7 @@ impl<F: Feed> Screen<F> {
             asks: Vec::new(),
             is_over: false,
             came: None,
+            foot: None,
             filling: Filling::default(),
             refusal: Told::default(),
             refused: None,

@@ -232,6 +232,7 @@ fn whatever_is_open_the_page_has_each_part_and_each_control_once_in_the_states_o
         Open::Kept,
         Open::Upload(Adding::Listed),
         Open::Upload(Adding::Going),
+        Open::Upload(Adding::Stuck),
     ];
     opens.extend(held.into_iter().chain(long.map(Held::Long)).map(Open::Item));
     opens.extend(went.map(Open::Search));
@@ -421,18 +422,24 @@ fn cases() -> Vec<Case> {
     let files = files.into_iter().flatten().map(|it| it.id());
     let files = files.flat_map(|id| [said(Said::Waiting(id)), dialog(InDialog::LeaveOut(id))]);
     let refused = [said(Said::NotTaken), dialog(InDialog::ClearRefused)];
-    let foot = [said(Said::Chosen), dialog(InDialog::Confirm)];
-    let waiting_said: Vec<Id> = refused.into_iter().chain(files).chain(foot).collect();
-    assert_eq!(waiting_said.len(), 16, "six files");
+    let foot = || [said(Said::Chosen), dialog(InDialog::Confirm)];
+    let listing = [said(Said::Listing), dialog(InDialog::LeaveAllOut)];
+    let refused = refused.into_iter().chain(listing);
+    let waiting_said: Vec<Id> = refused.chain(files).chain(foot()).collect();
+    assert_eq!(waiting_said.len(), 18, "six files");
     let going = open(Open::Upload(Adding::Going));
     let mut ids: Vec<_> = going.state().uploads().iter().map(|it| it.id()).collect();
     assert_eq!(ids.len(), 5);
-    // The second failed.
-    ids.swap(0, 1);
+    // One failed, two aren't over, and two are.
+    ids = [1, 4, 0, 3, 2].map(|it| ids[it]).to_vec();
     let rows = ids
         .into_iter()
         .flat_map(|id| [said(Said::Upload(id)), dialog(InDialog::Cancel(id))]);
-    let going_said: Vec<Id> = [said(Said::Tally)].into_iter().chain(rows).collect();
+    let going_said: Vec<Id> = [said(Said::Tally)]
+        .into_iter()
+        .chain(rows)
+        .chain(foot())
+        .collect();
 
     vec![
         (

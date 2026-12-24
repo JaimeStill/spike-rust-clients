@@ -450,6 +450,11 @@ impl<F: Feed> Screen<F> {
                 (format!("{}{chosen}{left}", self.tree_said().1), Role::Text)
             }
             Region::Drop => (DROP.to_owned(), Role::Text),
+            Region::NoFiles => (self.no_files().unwrap_or_default().to_owned(), Role::Alert),
+            Region::Listing => {
+                let said = self.feed.state().listing_said();
+                (said.unwrap_or_default(), Role::Status)
+            }
             Region::NotTaken => (self.not_taken().unwrap_or_default(), Role::Text),
             Region::Waiting(id) => (self.waiting_said(id), Role::Text),
             Region::Over => (self.said_of_over().unwrap_or_default(), Role::Status),

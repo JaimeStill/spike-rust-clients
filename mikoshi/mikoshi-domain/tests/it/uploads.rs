@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::support::SHARE;
 use crate::support::uploads::{Case, TEXT};
-use mikoshi_domain::uploads::{Cancelled, Doing, Now, Reached};
+use mikoshi_domain::uploads::{Cancelled, Doing, Now, Order, Reached, Sent};
 use mikoshi_fixture::answers::problem;
 use mikoshi_fixture::server::respond;
 use mikoshi_fixture::store::Store;
@@ -35,6 +35,37 @@ fn a_file_is_sent_and_placed() {
         Reached::Arrived(_) => 3,
     };
     assert!(told.iter().map(order).is_sorted(), "{told:?}");
+    // What the service keeps is never more than what it has or is on its way, and is all of it in the end.
+    let kept = |now: &Now| match now.doing {
+        Doing::Sending(sent) => now.kept.is_some_and(|kept| kept <= sent),
+        _ => true,
+    };
+    assert!(told.iter().all(kept), "{told:?}");
+    let is_behind = |now: &Now| matches!(now.doing, Doing::Sending(sent) if now.kept < Some(sent));
+    assert!(told.iter().any(is_behind), "{told:?}");
+    assert_eq!(told.last().unwrap().kept, Some(TEXT.len() as u64));
+}
+
+/// The service takes the file, whatever became of the context meanwhile, which only the placing finds out. An item that is
+/// gone is refused in the same way, and is another trouble.
+#[test]
+fn a_file_whose_context_is_gone_is_an_item_in_none() {
+    let case = Case::new("homeless", Store::new(100, |it| it));
+    case.store.contexts.remove(SHARE);
+    let sent = case.send_noting(&case.order).0;
+    let [held] = &case.store.items()[..] else {
+        panic!("{:?}", case.store.items());
+    };
+    assert_eq!(sent, Ok(Sent::Homeless(held.id.parse().unwrap())));
+    assert!(held.contexts.is_empty());
+
+    let case = Case::new("itemless", Store::new(100, |it| it));
+    let order = Order {
+        reached: Reached::Arrived(held.id.parse().unwrap()),
+        ..case.order.clone()
+    };
+    let error = case.send(&order).0.unwrap_err();
+    assert!(error.is_gone(), "{error}");
 }
 
 #[test]

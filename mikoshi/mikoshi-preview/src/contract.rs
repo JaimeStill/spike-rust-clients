@@ -160,6 +160,7 @@ each_state! {
     a_place_to_add_files: screen(PHONE, Open::Upload(Adding::Nothing)), |it| it.alike > 2, |it| it.controls > 2;
     files_that_were_dropped: screen(PHONE, Open::Upload(Adding::Listed)), |it| it.alike > 2, |it| it.controls > 8;
     files_on_their_way: screen(WIDE, Open::Upload(Adding::Going)), |it| it.alike > 2, |it| it.controls > 8;
+    files_that_came_to_nothing: screen(PHONE, Open::Upload(Adding::Stuck)), |it| it.alike > 2, |it| it.controls > 8;
     files_on_their_way_on_a_phone: screen(PHONE, Open::Upload(Adding::Going)), |it| it.alike > 2, |it| it.controls > 8;
     a_message_whose_context_is_gone: screen(PHONE, Open::CutOff), |it| it.alike > 5, |it| it.controls > 5;
     a_new_context_whose_place_is_gone: screen(PHONE, Open::Kept), |it| it.alike > 2, |it| it.controls > 5;

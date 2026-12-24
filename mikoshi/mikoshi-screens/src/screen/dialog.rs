@@ -161,12 +161,26 @@ impl<F: Feed> Screen<F> {
         let around = 2.0 * (edge - reach) + head + theme.space.m + foot;
         // As a browser caps a modal dialog: by the window less 2em and 6 pixels.
         let room = (window.height() - theme.em(2.0) - 6.0 - around - 2.0 * reach).max(40.0);
+        // Once files were listed for upload the sheet ends where it did, whatever it holds since: a second press on the
+        // button that sent them comes late, and lands on what stands in its place by then.
+        let state = self.feed.state();
+        let keeps = has_confirm && matches!(state.dialog(), Some(Dialog::Upload { .. }));
+        let size = Point::new(window.width(), window.height());
+        let of_this = (state.dialogs(), size);
+        let kept = self.foot.filter(|it| keeps && (it.0, it.1) == of_this);
+        let kept = kept.map(|(.., bottom)| bottom);
+        let least = theme.em(1.0) + 3.0 + reach;
+        let room = kept.map_or(room, |bottom| room.min(bottom - least - around).max(40.0));
         let inside = self.inside(ui, (inner, room - 2.0 * reach));
         let height = inside.height + 2.0 * reach;
         let shown = height.min(room);
         let high = 2.0 * edge + head + theme.space.m + foot + shown - 2.0 * reach;
         let corner = window.center().moved(-width / 2.0, -high / 2.0);
-        let corner = Point::new(corner.x.round(), corner.y.round().max(0.0));
+        let top = kept
+            .map_or(corner.y.round(), |bottom| bottom - high)
+            .max(0.0);
+        let corner = Point::new(corner.x.round(), top);
+        self.foot = keeps.then_some((of_this.0, of_this.1, top + high));
         let sheet = Rect::sized(corner, width, high);
         ui.backend.fill(window, 0.0, theme.bg.scrim);
         self.sheet(ui, &Id::Region(Region::Dialog), sheet);

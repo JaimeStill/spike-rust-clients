@@ -19,7 +19,10 @@ pub(super) struct Stopped {
 impl Stopped {
     /// The notice there is of them: of one what is wrong with it, and of several how many there are, since the dialog says
     /// of each why.
-    fn notice(&self, is_homeless: impl Fn(UploadId) -> bool) -> Option<(NoticeKey, Notice<Location>)> {
+    fn notice(
+        &self,
+        is_homeless: impl Fn(UploadId) -> bool,
+    ) -> Option<(NoticeKey, Notice<Location>)> {
         Some(match &self.held[..] {
             [] => return None,
             // Its context is no place to lead to, so its notice leads to the dialog, as that of several does.

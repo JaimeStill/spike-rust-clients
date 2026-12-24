@@ -15,7 +15,6 @@ use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::events::{Happening, Heard as Told, Put};
 use mikoshi_domain::id::SessionId;
-use mikoshi_domain::rules::Effect;
 use mikoshi_domain::stages::Step;
 use mikoshi_domain::time::Zone;
 use mikoshi_domain::uploads::{Cancelled, Reached};
@@ -586,9 +585,6 @@ fn next_heard(dice: &mut Dice, world: &World, state: &State, listen: &Listen) ->
         _ => happened(Happening::ItemDeleted(item(1))),
     }
 }
-
-/// What is written of a rule beside the context it is about: its tool and its effect.
-type Written = Option<(Option<String>, Effect)>;
 
 /// What a person sees that nothing heard may take from them.
 fn in_hand(state: &State) -> impl PartialEq + use<> {

@@ -5,7 +5,6 @@ use super::dialog::{Inside, Part};
 use super::page::Leave;
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
-use mikoshi_domain::id::ContextId;
 use mikoshi_domain::items::size_in_words;
 use mikoshi_state::command::Command as Asked;
 use mikoshi_state::dialog::Dialog;
@@ -119,16 +118,23 @@ impl<F: Feed> Screen<F> {
         };
         match files {
             Ok(files) => self.ask(Asked::Take(handed(&files, was_picked))),
+            // A person who closed the system's dialog wants nothing, and the ask has its answer. Refused, it was ended by
+            // another context's being chosen.
+            Err(NoFiles::Cancelled) if was_picked => {
+                let _ = self
+                    .feed
+                    .run(Asked::Take(Handed::picked(Vec::new(), Vec::new())));
+            }
+            Err(NoFiles::Cancelled) => {}
             Err(why) => {
-                if was_picked {
-                    // The ask has its answer. Refused, it was ended by another context's being chosen.
-                    let _ = self
-                        .feed
-                        .run(Asked::Take(Handed::picked(Vec::new(), Vec::new())));
+                let mut said = format!("{why}.");
+                if let NoFiles::NoPicker(_) = why {
+                    said.push_str(" Files can still be dropped here.");
                 }
-                // A person who closed the system's dialog wants nothing.
-                if why != NoFiles::Cancelled {
-                    self.tell_once(&format!("{why}."));
+                // The open dialog says it where it asks for files, and covers nothing with it.
+                let nothing = Asked::Take(Handed::nothing(said.clone(), was_picked));
+                if self.feed.run(nothing).is_err() {
+                    self.tell_once(&said);
                 }
             }
         }
@@ -169,22 +175,12 @@ impl<F: Feed> Screen<F> {
     /// How an upload stands, with where it goes where that is another context than the one chosen now.
     fn standing_of(&self, upload: &Upload) -> String {
         let mut said = vec![upload.to_string()];
-        if !upload.is_over()
-            && let Some((sent, all)) = upload.sent()
-        {
+        if upload.is_over() {
+            said.extend(upload.length().map(size_in_words));
+        } else if let Some((sent, all)) = upload.sent() {
             said.push(format!("{} of {}", size_in_words(sent), size_in_words(all)));
         }
-        if let Some(Dialog::Upload { to, .. }) = self.feed.state().dialog()
-            && to.chosen().is_none_or(|it| it.id != upload.context())
-        {
-            let names = to.tree().names(upload.context());
-            let names = names.filter(|names| !names.is_empty());
-            said.push(match names {
-                Some(names) => format!("into {}", names.join("/")),
-                None if upload.context() == ContextId::ROOT => "into root".to_owned(),
-                None => "into another context".to_owned(),
-            });
-        }
+        said.extend(self.feed.state().goes_into(upload));
         said.join(" \u{b7} ")
     }
 
@@ -192,7 +188,7 @@ impl<F: Feed> Screen<F> {
     pub(super) fn upload_said(&self, id: UploadId) -> String {
         let upload = self.feed.state().upload(id);
         upload.map_or(String::new(), |it| {
-            format!("{}: {}", it.name(), self.standing_of(it))
+            format!("{}: {}", it.said(), self.standing_of(it))
         })
     }
 
@@ -216,14 +212,22 @@ impl<F: Feed> Screen<F> {
         let kinds: [(&str, Is); 4] = [
             ("under way", |it| !it.is_over() && !it.is_stopped()),
             ("paused", |it| *it.stage() == Stage::Paused),
-            ("failed", |it| matches!(it.stage(), Stage::Failed(_))),
-            ("done", Upload::is_over),
+            ("failed", Upload::has_failed),
+            ("done", |it| it.is_over() && !it.has_failed()),
         ];
         let said = kinds.into_iter().filter_map(|(kind, is_it)| {
             let count = uploads.iter().filter(|it| is_it(it)).count();
             (count > 0).then(|| format!("{count} {kind}"))
         });
         Some(said.collect::<Vec<_>>().join(", "))
+    }
+
+    /// Why the last ask for files, or the last drop, brought none.
+    pub(super) fn no_files(&self) -> Option<&str> {
+        match self.feed.state().dialog() {
+            Some(Dialog::Upload { adding, .. }) => adding.no_files(),
+            _ => None,
+        }
     }
 
     /// What wasn't taken, what came last first, and why, a line each.
@@ -271,7 +275,15 @@ impl<F: Feed> Screen<F> {
         leave: Leave<'_>,
     ) {
         let mut last = None;
+        let mut has_listing = false;
         for at in controls {
+            let is_listing = matches!(
+                at,
+                Focus::Dialog(InDialog::LeaveAllOut | InDialog::LeaveOut(_))
+            );
+            if is_listing && !std::mem::replace(&mut has_listing, true) {
+                self.declare_said(page, [(Region::Listing, true)]);
+            }
             let row = match at {
                 Focus::Dialog(InDialog::Choose) => Some(Region::Drop),
                 Focus::Dialog(InDialog::LeaveOut(file)) => Some(Region::Waiting(*file)),
@@ -289,7 +301,11 @@ impl<F: Feed> Screen<F> {
             }
             self.declare_control(page, at, leave);
             if *at == Focus::Dialog(InDialog::Choose) {
-                self.declare_said(page, [(Region::NotTaken, self.not_taken().is_some())]);
+                let said = [
+                    (Region::NoFiles, self.no_files().is_some()),
+                    (Region::NotTaken, self.not_taken().is_some()),
+                ];
+                self.declare_said(page, said);
             }
         }
     }
@@ -326,6 +342,7 @@ impl<F: Feed> Screen<F> {
             // Else the first would read as one more that isn't taken.
             inside.grow(inside.next(theme.space.xs));
         }
+        self.listed_over(ui, &mut inside, width);
         for file in rows.files {
             self.waiting(ui, &mut inside, file, width);
         }
@@ -373,6 +390,13 @@ impl<F: Feed> Screen<F> {
         if let Some(why) = &why {
             bottom = at.y + why.height;
         }
+        if let Some(none) = self.no_files() {
+            let words = self.lines(ui, none, theme.small(theme.danger.ink), across);
+            let at = Point::new(pad, bottom + gap);
+            bottom = at.y + words.height;
+            let place = Rect::sized(at, words.width.ceil(), words.height);
+            inside.add(place, Part::Words(Region::NoFiles, words));
+        }
         let around = Rect::new(0.0, top, width, bottom + pad);
         inside.add(around, Part::Edge);
         if let [said, button] = places[..] {
@@ -398,6 +422,49 @@ impl<F: Feed> Screen<F> {
         }
     }
 
+    /// How many files are listed, over them, and the button that takes them all off the list, beside that or beneath.
+    fn listed_over(&self, ui: &mut Ui<'_, Id>, inside: &mut Inside, width: f32) {
+        let Some(said) = self.feed.state().listing_said() else {
+            return;
+        };
+        let theme = &self.theme;
+        let all = Id::Dialog(InDialog::LeaveAllOut);
+        let button = ui.control(&all).map(|_| self.size(ui, &all, width));
+        let wide = button.map_or(0.0, |(wide, _)| wide + theme.space.xs);
+        let is_beside = width - wide >= theme.em(NAME);
+        let across = if is_beside { width - wide } else { width };
+        let words = self.lines(ui, &said, theme.small(theme.muted), across);
+        let top = inside.next(theme.space.xs);
+        let high = button.map_or(0.0, |(_, high)| high);
+        let down = if is_beside {
+            ((high - words.height) / 2.0).round().max(0.0)
+        } else {
+            0.0
+        };
+        let at = Point::new(0.0, top + down);
+        let place = Rect::sized(at, words.width.ceil(), words.height);
+        inside.add(place, Part::Words(Region::Listing, words));
+        if let Some((wide, high)) = button {
+            let at = if is_beside {
+                Point::new(width - wide, top)
+            } else {
+                Point::new(0.0, inside.next(theme.space.xs3))
+            };
+            inside.put(all, Rect::sized(at, wide, high));
+        }
+    }
+
+    /// The folder a file is in, beneath its name, where another is called the same.
+    fn folder(&self, ui: &mut Ui<'_, Id>, inside: &mut Inside, folder: Option<&str>, width: f32) {
+        if let Some(folder) = folder {
+            let style = self.theme.small(self.theme.muted);
+            let words = self.lines(ui, &format!("in {folder}"), style, width);
+            let at = Point::new(0.0, inside.next(0.0));
+            let place = Rect::sized(at, words.width.ceil(), words.height);
+            inside.add(place, Part::Said(words));
+        }
+    }
+
     /// A file that waits for the person's word, and the button that takes it off the list. Its name shows whole, on as many
     /// lines as it needs: a name that is cut hides its end, and with it what kind of file it is.
     fn waiting(&self, ui: &mut Ui<'_, Id>, inside: &mut Inside, file: &ListedFile, width: f32) {
@@ -412,18 +479,7 @@ impl<F: Feed> Screen<F> {
         let at = Point::new(0.0, top + ((first - line) / 2.0).round());
         let place = Rect::sized(at, words.width.ceil(), words.height);
         inside.add(place, Part::Words(Region::Waiting(file.id()), words));
-        if let Some(folder) = file.folder() {
-            // Another is called the same.
-            let words = self.lines(
-                ui,
-                &format!("in {folder}"),
-                theme.small(theme.muted),
-                across,
-            );
-            let at = Point::new(0.0, inside.next(0.0));
-            let place = Rect::sized(at, words.width.ceil(), words.height);
-            inside.add(place, Part::Said(words));
-        }
+        self.folder(ui, inside, file.folder(), across);
         let at = Point::new(width - wide, top + ((first - high) / 2.0).round());
         let id = Id::Dialog(InDialog::LeaveOut(file.id()));
         inside.put(id, Rect::sized(at, wide, high));
@@ -488,6 +544,7 @@ impl<F: Feed> Screen<F> {
                 left += wide + gap;
             }
         }
+        self.folder(ui, inside, upload.folder(), across);
         if let Some((sent, all)) = upload.sent().filter(|_| !upload.is_over()) {
             let at = Point::new(0.0, inside.next(theme.space.xs3));
             let bar = Rect::sized(at, width, progress_height(theme));
@@ -521,7 +578,7 @@ impl<F: Feed> Screen<F> {
     fn standing_style(&self, upload: &Upload) -> Style {
         let theme = &self.theme;
         theme.small(match upload.stage() {
-            Stage::Failed(_) => theme.danger.ink,
+            Stage::Failed(_) | Stage::Homeless(_) => theme.danger.ink,
             Stage::Done { .. } => theme.success.ink,
             _ => theme.muted,
         })

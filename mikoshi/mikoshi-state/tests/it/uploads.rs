@@ -575,7 +575,7 @@ fn noted_of(state: &State) -> Noted {
         Request::Note(_, noted) => noted.map(|it| *it),
         _ => None,
     });
-    noted.unwrap()
+    noted.unwrap_or_else(|| panic!("no note"))
 }
 
 /// A client that closes with a failure on its screen leaves no notice, since the next one goes on with the file by itself.
@@ -1652,9 +1652,7 @@ fn a_file_whose_context_is_gone_as_it_arrives_is_said_to_be_in_none() {
     let listen = upload(&state, "a").unwrap();
     hear(&mut state, &listen, [Heard::Sent(Sent::Homeless(item(7)))]);
     let arrived = "arrived, but its context is gone, so it was put in none";
-    let told = format!(
-        "a {arrived}. Choosing the file again for another context puts it there."
-    );
+    let told = format!("a {arrived}. Choosing the file again for another context puts it there.");
     assert_eq!(state.told(), [&told[..]]);
     // The notice leads to the dialog, since the context is no place.
     assert_eq!(state.notices().get(&NoticeKey::Uploads).unwrap().text, told);
@@ -1720,7 +1718,10 @@ fn a_paused_upload_says_what_the_service_keeps() {
     hear(&mut state, &listen, [sending(60, Reached::Nothing)]);
     assert_eq!(named(&state, "a").sent(), Some((60, 100)));
     let id = named(&state, "a").id();
-    run(&mut state, [Command::Begin(Task::Upload), Command::Pause(id)]);
+    run(
+        &mut state,
+        [Command::Begin(Task::Upload), Command::Pause(id)],
+    );
     assert_eq!(named(&state, "a").sent(), Some((30, 100)));
 }
 
@@ -1730,9 +1731,8 @@ fn sent_files_of_one_name_say_which_folder_each_is_in() {
     let world = World::new();
     let mut state = world.open(&at(SHARE));
     send(&mut state, &["x/a", "y/a", "x/b"]);
-    let said = |state: &State| -> Vec<String> {
-        state.uploads().iter().map(|it| it.said()).collect()
-    };
+    let said =
+        |state: &State| -> Vec<String> { state.uploads().iter().map(|it| it.said()).collect() };
     assert_eq!(said(&state), ["a in /x", "a in /y", "b"]);
     run(&mut state, [Command::Begin(Task::Upload)]);
     let first = state.uploads()[0].id();
@@ -1782,7 +1782,11 @@ fn a_context_is_read_for_its_name_and_before_files_go_into_it() {
     world.run(&mut state, Command::Expand(TreeId::Target, context(SHARE)));
     run(&mut state, [Command::ChooseTarget(context(PSYOPS))]);
     let pick = Command::Pick(Pick::Files(context(PSYOPS)));
-    assert_eq!(click(&state, InDialog::Choose), Ok(pick.clone()), "the tree has read it");
+    assert_eq!(
+        click(&state, InDialog::Choose),
+        Ok(pick.clone()),
+        "the tree has read it"
+    );
     let events = the_events(&state);
     state.hear(&events, missed());
     let fails = || Some(Answer::Path(Err(silence())));
