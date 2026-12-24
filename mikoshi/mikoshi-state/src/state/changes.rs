@@ -6,10 +6,10 @@ use mikoshi_domain::id::ContextId;
 
 use super::State;
 use super::fresh::Topic;
-use super::overlay::Overlay;
 use crate::command::{Change, Command, NoticeKey, Refusal};
 use crate::dialog::{Dialog, Subject};
 use crate::doubt::{Aim, noticed};
+use crate::kept_answers::SavedAnswer;
 use crate::kit::notices::Notice;
 use crate::removal::{Removal, Target, became_of, leaves_open};
 use crate::request::{Expected, Outcome, Pace, Report, Request, Trouble, Wait};
@@ -192,10 +192,8 @@ impl State {
             | Change::MoveContext(context, _)
             | Change::DeleteContext { context, .. } => self.check_not_root(*context),
             Change::RetryIngest(item) => self.check_retry(*item),
-            Change::DeleteItem(_)
-            | Change::SaveSession(..)
-            | Change::SaveAnswer { .. }
-            | Change::RemoveRule(..) => Ok(()),
+            Change::DeleteItem(_) | Change::SaveSession(..) | Change::RemoveRule(..) => Ok(()),
+            Change::SaveAnswer { session, seq, .. } => self.check_save_answer(*session, *seq),
             // The service takes the same rule twice.
             Change::AddRule(context, _) if self.doubts.may_have_added(*context) => {
                 Err(Refusal::Unfinished(IN_DOUBT.to_owned()))
@@ -229,10 +227,9 @@ impl State {
     }
 
     fn send(&mut self, change: Change, expected: Option<Expected>, from: Origin) {
-        if let Some(Overlay::Dialog(_, trouble)) = &mut self.overlay
-            && from == Origin::Dialog
-        {
-            *trouble = None;
+        if self.dialog().is_some() && from == Origin::Dialog {
+            self.set_trouble(None);
+            self.note_tried(&change);
         }
         let turn = self.next_turn();
         let doubt = Aim::of(&change).and_then(|it| self.doubts.of(&it));
@@ -297,7 +294,10 @@ impl State {
     fn done(&mut self, sending: &Sending, outcome: &Outcome) {
         let failed = NoticeKey::Failed(sending.change.clone());
         self.notices.clear(&failed);
-        let stays_open = matches!(self.dialog(), Some(Dialog::Rules { .. }));
+        let stays_open = matches!(
+            self.dialog(),
+            Some(Dialog::Rules { .. } | Dialog::Answers { .. })
+        );
         if sending.from == Origin::Dialog && !stays_open {
             self.close();
         }
@@ -323,7 +323,9 @@ impl State {
                 self.session_saved(*session, *is_saved);
             }
             (Change::SaveAnswer { session, seq, .. }, Outcome::AnswerSaved(item)) => {
-                self.answer_saved(*session, *seq, item.id);
+                let (seq, item, name) = (*seq, item.id, item.name.clone());
+                self.kept_answers
+                    .save(*session, SavedAnswer { seq, item, name });
             }
             (Change::AddRule(context, _), _) => self.rule_added(*context, sending.from),
             (Change::RemoveRule(context, rule), _) => self.rule_removed(*context, *rule),
@@ -377,11 +379,9 @@ impl State {
             let around = self.trees().find_map(|tree| tree.parent(place));
             let topics = self.branches(around);
             self.touch(&topics);
-            if let (Origin::Dialog, Some(Overlay::Dialog(dialog, shown))) =
-                (from, &mut self.overlay)
-                && dialog.is_about(Target::Context(place))
-            {
-                *shown = Some(Trouble::Gone);
+            let is_of = |it: &Dialog| it.is_about(Target::Context(place));
+            if *from == Origin::Dialog && self.dialog().is_some_and(is_of) {
+                self.set_trouble(Some(Trouble::Gone));
                 return;
             }
         }
@@ -394,13 +394,13 @@ impl State {
             }
             return;
         }
-        if let (Origin::Dialog, Some(Overlay::Dialog(dialog, shown))) = (from, &mut self.overlay) {
+        if let (Origin::Dialog, Some(dialog)) = (from, self.dialog_mut()) {
             if let Trouble::Failed(Error::Conditions { refused, .. }) = trouble
                 && let Some(filter) = dialog.filter_mut()
             {
                 filter.refuse(refused);
             }
-            *shown = Some(trouble.clone());
+            self.set_trouble(Some(trouble.clone()));
             if trouble.may_be_done() {
                 self.ask_again(false);
             }
@@ -412,9 +412,10 @@ impl State {
         }
         let to = self.where_it_is(change);
         let text = match change {
-            Change::AddRule(..) | Change::RemoveRule(..) => {
-                noticed(change, sending.name(), trouble)
-            }
+            Change::AddRule(..)
+            | Change::RemoveRule(..)
+            | Change::SaveSession(..)
+            | Change::SaveAnswer { .. } => noticed(change, sending.name(), trouble),
             _ => trouble.to_string(),
         };
         let key = NoticeKey::Failed(change.clone());

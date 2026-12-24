@@ -114,7 +114,8 @@ fn passed_on(request: &Received) -> Vec<u8> {
 /// A way to this experiment's own Mikoshi that loses the answer to the first request `cut` names: the request
 /// reaches the service whole, and its answer never comes back, as when a connection breaks after a write was sent.
 /// Every other request and answer passes through as it is.
-pub fn breaking(cut: &'static str) -> Service {
+pub fn breaking(cut: impl Into<String>) -> Service {
+    let cut = cut.into();
     let is_cut = AtomicBool::new(false);
     Service::handled(move |request, stream| {
         let answer = passed_on(request);

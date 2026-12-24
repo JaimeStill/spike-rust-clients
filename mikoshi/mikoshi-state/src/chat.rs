@@ -7,7 +7,7 @@ use mikoshi_domain::chat::thread::{Thread, Worker};
 use mikoshi_domain::chat::turn::CallId;
 use mikoshi_domain::chat::{Decided, Decision, Pending};
 use mikoshi_domain::error::Error;
-use mikoshi_domain::id::{ContextId, InteractionId, ItemId, SessionId, SubagentId};
+use mikoshi_domain::id::{ContextId, InteractionId, SessionId, SubagentId};
 
 use crate::command::{Choice, Refusal};
 use crate::kit::load::Load;
@@ -34,7 +34,6 @@ pub struct Chat {
     pub(crate) trouble: Option<Trouble>,
     pub(crate) ending: Option<Ending>,
     pub(crate) looks: u8,
-    pub(crate) saved: Vec<(u32, ItemId)>,
     /// What its notice last said.
     pub(crate) told: Option<String>,
 }
@@ -103,7 +102,6 @@ impl Chat {
             trouble: None,
             ending: None,
             looks: 0,
-            saved: Vec::new(),
             told: None,
         }
     }
@@ -149,12 +147,6 @@ impl Chat {
     /// How the last answer that streamed here ended.
     pub fn ending(&self) -> Option<&Ending> {
         self.ending.as_ref()
-    }
-
-    /// The item that the answer of a turn was saved as, when that was done here.
-    pub fn saved_as(&self, seq: u32) -> Option<ItemId> {
-        let mut saved = self.saved.iter().rev();
-        saved.find(|(of, _)| *of == seq).map(|(_, item)| *item)
     }
 
     /// The calls of one agent that wait for a decision.

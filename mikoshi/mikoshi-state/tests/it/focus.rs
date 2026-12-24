@@ -36,6 +36,7 @@ use mikoshi_state::settings::{self, SetName, Setting, Settings};
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::tree::{RowKey, TreeId};
 use mikoshi_state::uploads::{Stage, UploadId};
+use mikoshi_state::view::Lead;
 
 const KEYS: [Key; 17] = [
     Key::Enter,
@@ -114,11 +115,12 @@ fn is_covered(state: &State, focus: &Focus) -> bool {
 
 /// The controls that may send a change, which is every one a person means to.
 fn may_change(focus: &Focus) -> bool {
-    use InDialog::{Confirm, Filter, Name, RemoveRule};
+    use InDialog::{Answer, AnswerName, Confirm, Filter, Name, RemoveRule};
     matches!(
         focus,
-        Focus::Dialog(Confirm | Name | Filter(InFilter::Value(_)) | RemoveRule(_))
-            | Focus::View(InView::Retry | InView::Keep)
+        Focus::Dialog(
+            Confirm | Name | Answer(_) | AnswerName(_) | Filter(InFilter::Value(_)) | RemoveRule(_)
+        ) | Focus::View(InView::Retry | InView::Keep)
     )
 }
 
@@ -442,7 +444,7 @@ fn a_control_that_is_gone_does_nothing() {
     for gone in [
         Focus::View(InView::Delete),
         Focus::View(InView::Item(item(99))),
-        Focus::View(InView::Origin(7)),
+        Focus::View(InView::Origin(Lead::Context)),
         Focus::Dialog(InDialog::Confirm),
         Focus::Dialog(InDialog::Filter(InFilter::Remove(3))),
         Focus::row(TreeId::Side, RowKey::Context(context(99))),

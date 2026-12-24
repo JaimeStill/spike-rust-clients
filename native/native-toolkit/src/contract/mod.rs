@@ -1458,7 +1458,8 @@ impl<A: App> Watched<A> {
         self.focus.as_ref()
     }
 
-    /// Where each control was drawn, as much as shows of it, with the key a click there stands for.
+    /// Where each control was drawn, as much as shows of it, with the key a click there stands for: where to click it. It
+    /// never reaches past what shows, however far the control does, so whether one is in view is for [`whole`](Self::whole).
     pub fn places(&self) -> impl Iterator<Item = (&A::Id, Rect, Option<Key>)> {
         self.drawn.iter().map(|it| {
             let key = match it.part {
@@ -1467,6 +1468,33 @@ impl<A: App> Watched<A> {
             };
             (&it.id, it.shown, key)
         })
+    }
+
+    /// Where a control is, with what of it is out of view.
+    pub fn extent(&self, id: &A::Id) -> Option<Rect> {
+        let whole = self.wholes(id).map(|it| it.rect);
+        whole.reduce(|all, it| all.join(it))
+    }
+
+    /// Where a control is, if all of it shows in the window and in every part that scrolls and holds it. What is drawn over
+    /// it later isn't looked at.
+    pub fn whole(&self, id: &A::Id) -> Option<Rect> {
+        /// How much may be cut from a side, in points: what an edge between two pixels loses.
+        const LEAST: f32 = 0.5;
+        let is_whole = self.wholes(id).all(|it| {
+            let (is, shows) = (it.rect, it.shown);
+            shows.left - is.left <= LEAST
+                && shows.top - is.top <= LEAST
+                && is.right - shows.right <= LEAST
+                && is.bottom - shows.bottom <= LEAST
+        });
+        self.extent(id).filter(|_| is_whole)
+    }
+
+    /// What was drawn of a control as a whole: more than once where it stands in several pieces.
+    fn wholes(&self, id: &A::Id) -> impl Iterator<Item = &Seen<A::Id>> {
+        let own = self.drawn.iter().filter(move |it| it.id == *id);
+        own.filter(|it| it.part == Part::Whole)
     }
 
     /// What the last frame painted, in order, without what is in fields.

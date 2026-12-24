@@ -196,3 +196,29 @@ fn an_item_whose_context_goes_as_it_is_deleted_is_not_called_gone() {
     assert!(matches!(left, Err(Trouble::PlacedAnew { .. })), "{left:?}");
     assert_eq!(lines(&server), [""; 0], "nothing was sent");
 }
+
+/// What can't be read may still be there, so only what the service has no more is called gone.
+#[test]
+fn names_say_what_is_gone_and_leave_out_what_cannot_be_read() {
+    let server = Store::usual().serve(|request, stream| {
+        let breaks = request.line.contains(&numbered(8));
+        if breaks {
+            answer(stream, "500 Broken", "application/json", "{}");
+        }
+        breaks
+    });
+    let there = id(TOUR);
+    let [gone, broken] = [7, 8].map(numbered);
+    let contexts = vec![there, id(&gone), id(&broken)];
+    let items = vec![pdf(), gone.parse().unwrap(), broken.parse().unwrap()];
+    let asked = Request::Names(pdf(), contexts, items);
+    let names = match runtime().block_on(service(&server).answer(asked)) {
+        Answer::Names(names) => names,
+        other => panic!("{other:?}"),
+    };
+    let known: Vec<_> = names.contexts.iter().map(|(id, _)| *id).collect();
+    assert_eq!((known, names.gone.contexts), (vec![there], vec![id(&gone)]));
+    let known: Vec<_> = names.items.iter().map(|(id, _)| *id).collect();
+    let gone = vec![gone.parse().unwrap()];
+    assert_eq!((known, names.gone.items), (vec![pdf()], gone));
+}

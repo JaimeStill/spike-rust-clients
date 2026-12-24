@@ -5,14 +5,14 @@ use mikoshi_domain::items::size_in_words;
 use mikoshi_domain::occurrence::Occurrence;
 
 use super::{CitedPlace, Control, InDialog, InView, Offer};
-use crate::command::{Command, Refusal, Task};
+use crate::command::{Command, Refusal};
 use crate::dialog::Dialog;
 use crate::handed::ListedFile;
 use crate::kit::controls::{Key, Kind, OwnKey};
 use crate::kit::load::Load;
 use crate::location::Location;
 use crate::settings::{self, CodeLines, Scheme, SetName, Setting, TextSize};
-use crate::state::{State, beginning};
+use crate::state::State;
 use crate::uploads::{Stage, Upload, UploadId};
 use crate::view::{ItemView, Remainder};
 
@@ -33,6 +33,9 @@ impl InDialog {
         ROWS.contains(self)
     }
 }
+
+/// How many letters of an answer the button that saves it says, to tell it from the others.
+const NAMED: usize = 60;
 
 impl State {
     /// How many uploads are under way.
@@ -57,9 +60,16 @@ impl State {
                 let rows = places.map(|it| InDialog::Occurrence(Box::new(row(it))));
                 rows.collect()
             }
-            Dialog::Answers => {
-                let answers = self.answers().into_iter();
-                answers.map(|turn| InDialog::Answer(turn.seq)).collect()
+            Dialog::Answers { .. } => {
+                let answers = self.answers().into_iter().map(|turn| turn.seq);
+                let row = |seq| {
+                    [
+                        InDialog::AnswerName(seq),
+                        InDialog::SavedAs(seq),
+                        InDialog::Answer(seq),
+                    ]
+                };
+                answers.flat_map(row).collect()
             }
             _ => Vec::new(),
         }
@@ -369,10 +379,38 @@ impl State {
                 let (context, item) = (self.selected(), at.item);
                 self.link(name, Location::Item { context, item })
             }
-            (Dialog::Answers, InDialog::Answer(seq)) => {
-                let turn = self.answers().into_iter().find(|turn| turn.seq == seq)?;
-                let label = format!("Save answer {seq}: {}", beginning(turn));
-                self.button(label, Command::Begin(Task::SaveAnswer(seq)))
+            (Dialog::Answers { .. }, control) => self.answer_control(control)?,
+            _ => return None,
+        })
+    }
+
+    /// A control of an answer in their dialog: the field for its name until it is saved, then the link to what it was saved
+    /// as in that place, and the button beside them, which stays for the press of a double click that comes late.
+    fn answer_control(&self, control: InDialog) -> Option<Control> {
+        let (InDialog::AnswerName(seq) | InDialog::SavedAs(seq) | InDialog::Answer(seq)) = control
+        else {
+            return None;
+        };
+        let turn = self.answers().into_iter().find(|turn| turn.seq == seq)?;
+        let saved = self.saved_answer(seq);
+        let save = self.save_answer(seq)?;
+        Some(match (control, saved) {
+            (InDialog::AnswerName(_), None) => Control {
+                label: format!("Analysis name for answer {seq}"),
+                kind: Kind::Field {
+                    submit: self.offer(save),
+                },
+            },
+            (InDialog::SavedAs(_), Some(saved)) => {
+                let (context, item) = (self.selected(), saved.item);
+                self.link(saved.name.clone(), Location::Item { context, item })
+            }
+            (InDialog::Answer(_), saved) => {
+                let label = match saved {
+                    Some(_) => format!("Saved: answer {seq}"),
+                    None => format!("Save as analysis: answer {seq}, {}", turn.beginning(NAMED)),
+                };
+                self.button(label, save)
             }
             _ => return None,
         })

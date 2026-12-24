@@ -1,4 +1,4 @@
-//! The changes of contexts, items and tool rules whose answer was lost, each until somebody knows what became of it.
+//! The changes of contexts, items, tool rules and what is kept of a chat whose answer was lost, each until somebody knows what became of it.
 //!
 //! [`Doubts`] is the one owner of that. The dialog that sent the change and the notice that says so while it is closed are
 //! two views of the same [`Doubt`], so neither has to hand it to the other. It ends when a later try of the same is
@@ -12,20 +12,24 @@
 //!   place by then, or it doesn't, and the person can try again.
 //! - **A rule** added or removed is looked for the same way, in the rules of its context, whether or not their dialog is open.
 //!   Until they are read no other is [added](Doubts::may_have_added): the service takes the same rule twice.
+//! - **A session** saved or no longer saved is read again, and says which it is.
+//! - **An answer** saved as an analysis is [looked for](Keep::Answer) by its text and its turn, and again whenever an item is
+//!   made. Until that was read it isn't [saved again](Doubts::may_have_saved): the service makes another analysis each time. Where no look
+//!   can say it, it is in doubt no more, and its notice says that.
 //! - **A create** leaves nothing to look for by its id. A context by its name, where it was to be, may be it.
 
 use std::collections::BTreeSet;
 use std::fmt;
 
 use mikoshi_domain::contexts::{Context, Name};
-use mikoshi_domain::id::{ContextId, RuleId};
+use mikoshi_domain::id::{ContextId, RuleId, SessionId};
 use mikoshi_domain::rules::NewRule;
 
 use crate::command::{Change, NoticeKey};
 use crate::kit::notices::Notice;
 use crate::location::Location;
 use crate::removal::Target;
-use crate::request::{Trouble, rule_called};
+use crate::request::{Request, Trouble, rule_called, saving_answer};
 use crate::rules::Ruled;
 
 /// What a change in doubt was to do, which a later try of the same is told by.
@@ -41,6 +45,27 @@ pub(crate) enum Aim {
     AddRule(ContextId, NewRule),
     /// It removes this rule from this context.
     RemoveRule(ContextId, RuleId),
+    /// It keeps this of a chat, or lets it go.
+    Keep(Keep),
+}
+
+/// What can be kept of a chat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Keep {
+    /// This session of this context.
+    Session(ContextId, SessionId),
+    /// The answer of this turn of a session.
+    Answer(ContextId, SessionId, u32),
+}
+
+impl Keep {
+    /// The read that says whether it is kept: of the session, or of what the answer was saved as.
+    pub(crate) fn request(self) -> Request {
+        match self {
+            Self::Session(context, session) => Request::Session(context, session),
+            Self::Answer(context, session, seq) => Request::SavedAs(context, session, seq),
+        }
+    }
 }
 
 impl Aim {
@@ -51,7 +76,18 @@ impl Aim {
             Change::RenameContext(id, _) | Change::MoveContext(id, _) => Some(Self::Alter(*id)),
             Change::AddRule(context, rule) => Some(Self::AddRule(*context, rule.clone())),
             Change::RemoveRule(context, rule) => Some(Self::RemoveRule(*context, *rule)),
-            _ => Target::of(change).map(Self::Delete),
+            Change::SaveSession(context, session, _) => {
+                Some(Self::Keep(Keep::Session(*context, *session)))
+            }
+            Change::SaveAnswer {
+                context,
+                session,
+                seq,
+                ..
+            } => Some(Self::Keep(Keep::Answer(*context, *session, *seq))),
+            Change::DeleteContext { .. } | Change::DeleteItem(_) | Change::RetryIngest(_) => {
+                Target::of(change).map(Self::Delete)
+            }
         }
     }
 
@@ -62,7 +98,16 @@ impl Aim {
             Self::Delete(Target::Item(_))
             | Self::Create(..)
             | Self::AddRule(..)
-            | Self::RemoveRule(..) => None,
+            | Self::RemoveRule(..)
+            | Self::Keep(_) => None,
+        }
+    }
+
+    /// What it was to keep of a chat.
+    fn keep(&self) -> Option<Keep> {
+        match self {
+            Self::Keep(keep) => Some(*keep),
+            _ => None,
         }
     }
 
@@ -102,7 +147,8 @@ impl Doubt {
         trouble: &Trouble,
         to: Location,
     ) -> Self {
-        let is_looked_for = matches!(aim, Aim::Alter(_)) || aim.ruled().is_some();
+        let is_looked_for =
+            matches!(aim, Aim::Alter(_)) || aim.ruled().is_some() || aim.keep().is_some();
         let mut doubt = Self {
             aim,
             change: change.clone(),
@@ -188,6 +234,9 @@ pub(crate) fn noticed(change: &Change, name: Option<&str>, trouble: &Trouble) ->
         }
         Change::AddRule(..) => ("Adding", Some(rule_called(name))),
         Change::RemoveRule(..) => ("Removing", Some(rule_called(name))),
+        Change::SaveSession(_, _, true) => ("Saving", Some("the session".to_owned())),
+        Change::SaveSession(_, _, false) => ("Unsaving", Some("the session".to_owned())),
+        Change::SaveAnswer { seq, .. } => return saving_answer(*seq, trouble),
         _ => ("", None),
     };
     match name {
@@ -360,6 +409,52 @@ impl Doubts {
     fn on_rules_of(&mut self, context: ContextId) -> impl Iterator<Item = &mut Doubt> {
         let held = self.held.iter_mut();
         held.filter(move |it| it.aim.ruled() == Some(context))
+    }
+
+    /// Whether the answer of a turn may have been saved, and nobody has looked yet.
+    pub(crate) fn may_have_saved(&self, session: SessionId, seq: u32) -> bool {
+        let mut held = self.held.iter();
+        held.any(|it| {
+            matches!(it.aim, Aim::Keep(Keep::Answer(_, on, of)) if (on, of) == (session, seq))
+                && it.trouble.may_be_done()
+        })
+    }
+
+    /// What is being read to know whether it is kept of a chat.
+    pub(crate) fn looks_at_kept(&self) -> impl Iterator<Item = Keep> {
+        let looks = self.held.iter().filter(|it| it.is_looked_for);
+        looks.filter_map(|it| it.aim.keep())
+    }
+
+    /// What of a chat another read may say more of.
+    pub(crate) fn kept(&self) -> impl Iterator<Item = Keep> {
+        let held = self.held.iter();
+        let may_be_told = held.filter(|it| !matches!(it.trouble, Trouble::CannotTell(_)));
+        may_be_told.filter_map(|it| it.aim.keep())
+    }
+
+    /// Has one of them read again.
+    pub(crate) fn look_at_kept(&mut self, keep: Keep) {
+        for doubt in &mut self.held {
+            doubt.is_looked_for |= doubt.aim.keep() == Some(keep);
+        }
+    }
+
+    /// Takes what a read said of what was to be kept: whether that `is_done`, or what there is to say where the read failed.
+    pub(crate) fn see_kept(&mut self, keep: Keep, is_done: Result<bool, Trouble>) -> Option<Seen> {
+        let aim = Aim::Keep(keep);
+        let place = self.held.iter().position(|it| it.aim == aim)?;
+        let doubt = &mut self.held[place];
+        doubt.is_looked_for = false;
+        let trouble = match (is_done, &doubt.change) {
+            (Ok(true), _) => return self.end(&aim).map(|it| Seen::Done(Box::new(it))),
+            (Ok(false), Change::SaveSession(_, _, is_saved)) => Trouble::NotKept {
+                is_saved: *is_saved,
+            },
+            (Ok(false), _) => Trouble::NotSaved,
+            (Err(trouble), _) => trouble,
+        };
+        Some(Seen::NotYet(self.say(place, trouble)))
     }
 
     /// Takes the names of the contexts in one, where a context was to be made. Returns what there is to say anew.

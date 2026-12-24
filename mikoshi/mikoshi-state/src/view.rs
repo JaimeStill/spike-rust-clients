@@ -63,8 +63,27 @@ pub struct ItemView {
     pub(crate) stages: Option<StagesView>,
     /// Whether the person opened or closed the stages, if they did.
     pub(crate) opens_stages: Option<bool>,
+    /// Whether the system prompt of its origin shows.
+    pub(crate) shows_prompt: bool,
     /// Whether all of a long text showed, and was let go of since.
     pub(crate) lost_whole: bool,
+}
+
+/// What a link of an analysis's origin leads to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Lead {
+    /// The context of the chat that made it.
+    Context,
+    /// The context a sub-agent worked over.
+    Target,
+    /// The chat session that made it.
+    Session,
+    /// What the sub-agent said and did there.
+    Subagent,
+    /// The analysis it goes on from.
+    Continues,
+    /// An item it cites, by the place of the cited text among those and of the occurrence among the text's.
+    Cited(usize, usize),
 }
 
 /// What is in an item.
@@ -331,34 +350,50 @@ impl ItemView {
         }
     }
 
-    /// The places its origin leads to, each once: the contexts, then the items it cites or continues. The
-    /// items are seen from the context the citations were found in.
-    pub fn links(&self) -> Vec<Location> {
+    /// Whether it has an origin that this client can't read.
+    pub fn has_unreadable_origin(&self) -> bool {
+        let detail = self.detail.shown();
+        detail.is_some_and(|it| it.origin == Provenance::Unreadable)
+    }
+
+    /// The places its origin leads to, in the order they are said. The items are seen from the context the citations were
+    /// found in.
+    pub fn leads(&self) -> Vec<(Lead, Location)> {
         let Some(origin) = self.origin() else {
             return Vec::new();
         };
-        let mut contexts = vec![origin.context];
-        let mut items = Vec::new();
+        let home = origin.context;
+        let session = |agent| Location::Session {
+            context: home,
+            session: origin.session,
+            agent,
+        };
+        let mut leads = vec![(Lead::Context, Location::Context(home))];
+        let (mut context, mut subagent) = (home, None);
         if let Making::Bound {
-            target, subagent, ..
+            target,
+            subagent: made_by,
+            ..
         } = &origin.making
         {
-            contexts.insert(0, *target);
-            items.extend(subagent.iter().filter_map(|subagent| subagent.continues));
+            leads.push((Lead::Target, Location::Context(*target)));
+            (context, subagent) = (*target, made_by.as_ref());
         }
-        let context = contexts[0];
-        let cited = origin.citations.iter().flat_map(|cited| &cited.occurrences);
-        items.extend(cited.map(|occurrence| occurrence.item));
-        let items = items
-            .into_iter()
-            .map(|item| Location::Item { context, item });
-        let mut links = Vec::new();
-        for link in contexts.into_iter().map(Location::Context).chain(items) {
-            if !links.contains(&link) {
-                links.push(link);
-            }
+        let item = |item| Location::Item { context, item };
+        leads.push((Lead::Session, session(None)));
+        leads.extend(subagent.map(|it| (Lead::Subagent, session(Some(it.id)))));
+        let continues = subagent.and_then(|it| it.continues);
+        leads.extend(continues.map(|it| (Lead::Continues, item(it))));
+        for (text, cited) in origin.citations.iter().enumerate() {
+            let places = cited.occurrences.iter().enumerate();
+            leads.extend(places.map(|(at, it)| (Lead::Cited(text, at), item(it.item))));
         }
-        links
+        leads
+    }
+
+    /// Whether the system prompt shows that an analysis was made with, which a person asks for.
+    pub fn shows_prompt(&self) -> bool {
+        self.shows_prompt
     }
 }
 
@@ -435,6 +470,7 @@ impl View {
                 lost_whole: false,
                 stages: None,
                 opens_stages: None,
+                shows_prompt: false,
             })),
             Location::Search { terms, .. } => Self::Search(SearchView {
                 conditions: terms.conditions,
@@ -560,10 +596,10 @@ impl View {
             Self::Item(view) if view.detail.is_reading() => Some(Request::Item(view.id)),
             Self::Item(view) => {
                 let (mut contexts, mut items) = (Vec::new(), Vec::new());
-                for link in view.links() {
+                for (_, link) in view.leads() {
                     match link {
-                        Location::Context(context) => contexts.push(context),
-                        Location::Item { item, .. } => items.push(item),
+                        Location::Context(it) if !contexts.contains(&it) => contexts.push(it),
+                        Location::Item { item, .. } if !items.contains(&item) => items.push(item),
                         _ => {}
                     }
                 }

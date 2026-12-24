@@ -5,7 +5,7 @@ use std::fmt;
 use mikoshi_domain::contexts::{Move, Name, NewContext};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::filter::Filter;
-use mikoshi_domain::id::{ContextId, ItemId, RuleId, SessionId, SubagentId};
+use mikoshi_domain::id::{ContextId, ItemId, RuleId, SubagentId};
 use mikoshi_domain::rules::Tool;
 use mikoshi_domain::search::{Conditions, Query};
 use mikoshi_domain::time::Zone;
@@ -43,8 +43,11 @@ pub enum Dialog {
         /// The items whose names were asked for. One that couldn't be read shows its id.
         asked: Vec<ItemId>,
     },
-    /// The answers of the session that shows, each of which can be saved.
-    Answers,
+    /// The answers of the session that shows, each of which can be saved as an analysis. It stays open while they are.
+    Answers {
+        /// The turn whose answer was last to be saved from here, which is what the dialog's trouble is of.
+        tried: Option<u32>,
+    },
     /// Making a context.
     CreateContext {
         /// The context to make it in.
@@ -82,17 +85,6 @@ pub enum Dialog {
         news: Box<RuleNews>,
         /// The rule being written.
         draft: RuleDraft,
-    },
-    /// Saving an answer as an analysis.
-    SaveAnswer {
-        /// The context of its session.
-        context: ContextId,
-        /// Its session.
-        session: SessionId,
-        /// Its turn.
-        seq: u32,
-        /// The name to save it under. With none, the service gives it one.
-        name: String,
     },
     /// Narrowing a search.
     FilterSearch {
@@ -136,7 +128,7 @@ impl Dialog {
             Self::Settings => "Settings",
             Self::Upload { .. } => "Upload",
             Self::Citations { .. } => "Citations",
-            Self::Answers => "Answers",
+            Self::Answers { .. } => "Answers",
             Self::CreateContext { .. } => "New context",
             Self::RenameContext { .. } => "Rename context",
             Self::MoveContext { .. } => "Move context",
@@ -145,7 +137,6 @@ impl Dialog {
                 Target::Item(_) => "Delete item",
             },
             Self::Rules { .. } => "Tool rules",
-            Self::SaveAnswer { .. } => "Save answer",
             Self::FilterSearch { .. } => "Filters",
         }
     }
@@ -153,7 +144,9 @@ impl Dialog {
     /// What its button that goes ahead says, if it has one.
     pub fn action(&self) -> Option<String> {
         Some(match self {
-            Self::Help | Self::Settings | Self::Citations { .. } | Self::Answers => return None,
+            Self::Help | Self::Settings | Self::Citations { .. } | Self::Answers { .. } => {
+                return None;
+            }
             Self::Upload { adding, .. } => match adding.listed().files().len() {
                 0 if !adding.listed().has_been_used() => return None,
                 // It stays where it is: a press that comes late would else land on what takes its place.
@@ -166,7 +159,6 @@ impl Dialog {
             Self::MoveContext { .. } => "Move".to_owned(),
             Self::Delete(removal) => removal.action(),
             Self::Rules { .. } => "Add rule".to_owned(),
-            Self::SaveAnswer { .. } => "Save".to_owned(),
             Self::FilterSearch { .. } => "Apply".to_owned(),
         })
     }
@@ -175,7 +167,7 @@ impl Dialog {
     /// could have given with no dialog.
     pub fn command(&self, zone: &Zone) -> Result<Command, Refusal> {
         Ok(match self {
-            Self::Help | Self::Settings | Self::Citations { .. } | Self::Answers => {
+            Self::Help | Self::Settings | Self::Citations { .. } | Self::Answers { .. } => {
                 return Err(Refusal::NotThere);
             }
             Self::Upload { adding, .. } if adding.listed().files().is_empty() => {
@@ -231,20 +223,6 @@ impl Dialog {
                 }
                 Command::Change(Change::AddRule(context.id, rule))
             }
-            Self::SaveAnswer {
-                context,
-                session,
-                seq,
-                name,
-            } => {
-                let name = name.trim();
-                Command::Change(Change::SaveAnswer {
-                    context: *context,
-                    session: *session,
-                    seq: *seq,
-                    name: (!name.is_empty()).then(|| name.to_owned()),
-                })
-            }
             Self::FilterSearch {
                 context,
                 query,
@@ -279,12 +257,9 @@ impl Dialog {
     /// The text in one of its fields, if it has that field.
     pub fn text(&self, field: Field) -> Option<&str> {
         match (self, field) {
-            (
-                Self::CreateContext { name, .. }
-                | Self::RenameContext { name, .. }
-                | Self::SaveAnswer { name, .. },
-                Field::Name,
-            ) => Some(name),
+            (Self::CreateContext { name, .. } | Self::RenameContext { name, .. }, Field::Name) => {
+                Some(name)
+            }
             (_, Field::Condition(index)) => Some(self.filter()?.drafts().get(index)?.text()),
             _ => None,
         }

@@ -4,7 +4,7 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::organize::{PSYOPS, RECORDS, SHARE, TOUR, context, failed, id, numbered, page};
-use crate::support::{Bare, themes};
+use crate::support::{Bare, in_view, themes};
 use mikoshi_domain::contexts::Path;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
@@ -260,10 +260,7 @@ fn an_ask_goes_with_its_dialog_though_another_opens_within_the_frame() {
 #[test]
 fn a_drop_brings_what_came_into_view_and_leaves_the_focus() {
     let largest = *TextSize::ALL.last().unwrap();
-    let shows = |window: &Shown, region: Region| {
-        let own = place(window, &Id::Region(region));
-        own.is_some_and(|it| it.height() > 8.0)
-    };
+    let shows = |window: &Shown, region: Region| window.app().whole(&Id::Region(region)).is_some();
     let listed = |window: &Shown, at: usize| state(window).files_listed().unwrap().files()[at].id();
     for size in [(390.0, 844.0), (390.0, 500.0)] {
         let mut window = opened(PSYOPS, size, largest, false);
@@ -492,8 +489,8 @@ fn a_second_press_on_upload_lands_on_the_same_button() {
                     let mut stages = state(&window).uploads().iter();
                     assert!(stages.all(|it| *it.stage() != Stage::Cancelling), "{told}");
                 }
-                let sheet = place(&window, &Id::Region(Region::Dialog)).unwrap();
-                assert!(sheet.top >= 0.0 && sheet.bottom <= size.1, "{sheet:?}");
+                let sheet = window.app().whole(&Id::Region(Region::Dialog));
+                assert!(sheet.is_some(), "{size:?}, {text:?}, {count}: it is cut");
             }
         }
     }
@@ -586,8 +583,8 @@ fn why_no_files_came_is_brought_into_view() {
     let why = "Install one".to_owned();
     window.answer(0, Err(NoFiles::NoPicker(why)));
     rest(&mut window);
-    let own = place(&window, &Id::Region(Region::NoFiles));
-    assert!(own.is_some_and(|it| it.height() > 60.0), "{own:?}");
+    let own = window.app().whole(&Id::Region(Region::NoFiles));
+    assert!(own.is_some());
 }
 
 /// Files that aren't taken say why where a person looks: what is open over the page, or that the client only reads.
@@ -692,11 +689,10 @@ fn each_upload_says_how_it_stands_and_what_can_be_done_with_it() {
     ] {
         let control = Id::Dialog(control);
         assert_eq!(told(&window, &control).unwrap().0, name);
-        let own = place(&window, &control).unwrap();
         let mut marks = window.app().marks().iter();
         let is_in = |mark: &Mark| matches!(mark, Mark::Text(it) if it.text == short);
         assert!(marks.any(is_in), "{short} is drawn");
-        assert!(own.height() > 1.0, "{short} has a place");
+        assert!(window.app().whole(&control).is_some(), "{short} shows");
     }
     // What is chosen now is said of what goes elsewhere.
     window.app_mut().app.ask(Command::ChooseTarget(id(TOUR)));
@@ -827,8 +823,8 @@ fn long_names_fit_a_small_window_with_the_largest_text() {
         let mut window = opened(PSYOPS, size, largest, false);
         let [half, ..] = sending(&mut window, &names);
         drop_on(&mut window, Ok(list(&names)));
-        let sheet = place(&window, &Id::Region(Region::Dialog)).unwrap();
-        assert!(sheet.right <= size.0, "{size:?}: {sheet:?}");
+        let sheet = window.app().whole(&Id::Region(Region::Dialog));
+        let sheet = sheet.unwrap_or_else(|| panic!("{size:?}: it is cut"));
         let named = place(&window, &Id::Region(Region::Upload(half))).unwrap();
         let told = format!("{size:?}: {named:?} in {sheet:?}");
         assert!(named.width() * 2.0 > sheet.width(), "{told}");
@@ -840,7 +836,11 @@ fn long_names_fit_a_small_window_with_the_largest_text() {
             let own = place(&window, &focus).unwrap();
             let told = format!("{size:?}, {focus:?}: {own:?} in {sheet:?}");
             assert!(own.left >= sheet.left && own.right <= sheet.right, "{told}");
-            assert!(own.height() > 8.0, "{told}");
+            assert_eq!(
+                in_view(&window, &focus, &Id::Region(Region::Body)),
+                Ok(()),
+                "{told}"
+            );
             seen += usize::from(matches!(focus, Id::Dialog(InDialog::LeaveOut(_))));
         }
         assert!(seen >= 3, "{size:?}: every row is come to");

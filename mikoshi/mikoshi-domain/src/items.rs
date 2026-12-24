@@ -17,7 +17,7 @@ use crate::contexts::Path;
 use crate::digest::Sha256;
 use crate::entry::{Entry, Listed, entries};
 use crate::error::Error;
-use crate::id::{ContextId, DecisionId, ItemId, SessionId};
+use crate::id::{ContextId, DecisionId, ItemId, SessionId, SubagentId};
 use crate::occurrence::Occurrence;
 use crate::time::Timestamp;
 use crate::word::words;
@@ -266,11 +266,23 @@ pub enum Making {
     Unreadable,
 }
 
+impl Making {
+    /// The system prompt it was made with, where the service keeps one.
+    pub fn system_prompt(&self) -> Option<&str> {
+        match self {
+            Self::Answer { system_prompt, .. } | Self::Bound { system_prompt, .. } => {
+                Some(system_prompt)
+            }
+            Self::Extraction { .. } | Self::Unreadable => None,
+        }
+    }
+}
+
 /// The sub-agent an analysis came from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Subagent {
-    /// Its own session.
-    pub session: SessionId,
+    /// Its id, which is that of its own session.
+    pub id: SubagentId,
     /// The analysis it made before this one, when it was resumed after making one.
     pub continues: Option<ItemId>,
 }
@@ -315,7 +327,7 @@ struct SentOrigin {
     schema: Option<Box<RawValue>>,
     citations: Vec<Citation>,
     approval: Option<Approval>,
-    subagent_session_id: Option<SessionId>,
+    subagent_session_id: Option<SubagentId>,
     continues: Option<ItemId>,
 }
 
@@ -332,8 +344,8 @@ impl From<SentOrigin> for Origin {
                 instruction,
                 system_prompt,
                 approval: sent.approval,
-                subagent: sent.subagent_session_id.map(|session| Subagent {
-                    session,
+                subagent: sent.subagent_session_id.map(|id| Subagent {
+                    id,
                     continues: sent.continues,
                 }),
             },

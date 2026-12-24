@@ -16,6 +16,7 @@ use mikoshi_domain::id::{ContextId, SessionId};
 
 use super::State;
 use crate::dialog::Dialog;
+use crate::doubt::Keep;
 use crate::removal::Target;
 use crate::request::{Pace, Request, Wait};
 use crate::tree::TreeId;
@@ -34,6 +35,8 @@ pub(super) enum Topic {
     Chat(SessionId),
     /// The rules of a context: the open dialog's, or those a change in doubt is of.
     Rules(ContextId),
+    /// What became of something that was to be kept of a chat.
+    Kept(Keep),
     /// The names of the contexts that lose the item the open dialog deletes.
     Losers,
 }
@@ -123,6 +126,7 @@ impl State {
                 self.read_rules_of(context);
                 self.doubts.look_at_rules(context);
             }
+            Topic::Kept(keep) => self.doubts.look_at_kept(keep),
             Topic::Losers => {
                 if let Some(removal) = self.removal_mut() {
                     removal.read_names_again();
@@ -158,6 +162,10 @@ impl State {
                 let is_awaited = own.as_ref() == Some(&rules)
                     || self.doubts.rule_looks().any(|it| it == context);
                 is_awaited.then_some(rules)
+            }
+            Topic::Kept(keep) => {
+                let is_awaited = self.doubts.looks_at_kept().any(|it| it == keep);
+                is_awaited.then(|| keep.request())
             }
             Topic::Losers => self.removal()?.waits_for(),
         }
@@ -239,6 +247,7 @@ impl State {
         let ruled = self.doubts.ruled().chain(self.rules_open());
         let ruled: BTreeSet<ContextId> = ruled.collect();
         topics.extend(ruled.into_iter().map(Topic::Rules));
+        topics.extend(self.doubts.kept().map(Topic::Kept));
         for id in [TreeId::Side, TreeId::Target] {
             let open = self.tree(id).map(|tree| tree.read_branches());
             let open = open.into_iter().flatten();
@@ -301,7 +310,13 @@ impl State {
                 let ruled: BTreeSet<ContextId> = doubts.chain(shown).collect();
                 ruled.into_iter().map(Topic::Rules).collect()
             }
-            Happening::ItemMade(_) | Happening::Unknown(_) => Vec::new(),
+            // It may be what an answer in doubt was saved as.
+            Happening::ItemMade(_) => {
+                let kept = self.doubts.kept();
+                let answers = kept.filter(|it| matches!(it, Keep::Answer(..)));
+                answers.map(Topic::Kept).collect()
+            }
+            Happening::Unknown(_) => Vec::new(),
         }
     }
 

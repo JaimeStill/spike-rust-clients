@@ -4,6 +4,7 @@
 use crate::bench::{Bench, Measure};
 use crate::contexts::{REFUSED, Service, Stock};
 use crate::item::{Held, Shows};
+use crate::keeping::Keeping;
 use crate::rules::Ruling;
 use crate::search::Went;
 use crate::session::{self, ANSWER, PIECE, QUESTION, Talk};
@@ -70,6 +71,8 @@ pub(crate) enum Open {
     Upload(Adding),
     /// The dialog of tool rules, which stands like this.
     Rules(Ruling),
+    /// The dialog of the conversation's answers, which stands like this.
+    Answers(Keeping),
     /// A first message that is being written in a context, which another client has deleted since.
     CutOff,
     /// Two messages that weren't sent, over a third that is being written.
@@ -161,6 +164,10 @@ impl Client {
             Open::Rules(ruling) => Some(ruling),
             _ => None,
         };
+        let keeping = match options.open {
+            Open::Answers(keeping) => Some(keeping),
+            _ => None,
+        };
         let mut start = Start {
             location: held
                 .and_then(|_| Held::location())
@@ -177,7 +184,7 @@ impl Client {
         start.left.settings = options.settings;
         let feed = Fixture {
             state: State::new(start),
-            service: Service::talking(options.stock, options.talk, (held, went, ruling)),
+            service: Service::talking(options.stock, options.talk, (held, went), (ruling, keeping)),
         };
         let mut client = Self {
             screen: mikoshi_screens::Screen::new(feed, themes, options.system),
@@ -207,7 +214,12 @@ impl Client {
             Open::Help => &[Asked::ShowHelp],
             Open::Upload(_) => &[Asked::Begin(Task::Upload)],
             Open::Rules(_) => &[Asked::Begin(Task::EditRules)],
+            Open::Answers(_) => &[Asked::Begin(Task::Answers)],
         };
+        if matches!(options.open, Open::Answers(_)) {
+            // There has to be something to save.
+            client.screen.feed_mut().settle();
+        }
         for command in opening {
             client.ask(command.clone());
         }
@@ -240,6 +252,7 @@ impl Client {
             Open::Delete => client.confirm(),
             Open::Upload(adding) => client.add_files(adding),
             Open::Rules(ruling) => client.rule(ruling),
+            Open::Answers(keeping) => client.keep(keeping),
             Open::CutOff => {
                 let words = "What did the harbor master sign, and when?".to_owned();
                 client.ask(Asked::Write(Field::Message, words));

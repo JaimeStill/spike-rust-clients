@@ -138,16 +138,6 @@ fn place_of(window: &Window<Screen<Bare>>, id: &Id) -> Option<native_toolkit::Re
     places.find(|(it, _, _)| *it == id).map(|(_, rect, _)| rect)
 }
 
-/// Whether all of a place shows in a window this wide, and 720 high.
-fn is_in_view(place: native_toolkit::Rect, width: f32) -> bool {
-    let has_room = place.width() > 0.0 && place.height() > 0.0;
-    has_room
-        && place.left >= 0.0
-        && place.top >= 0.0
-        && place.right <= width
-        && place.bottom <= 720.0
-}
-
 const SAID: &str = "a.toml: not TOML; the default set stands in";
 
 #[test]
@@ -164,9 +154,8 @@ fn a_notice_is_named_in_the_tree_with_its_link_and_its_dismiss_button() {
         );
         assert_eq!(heard, Some(expected), "at {width}");
         for part in [InNotice::Follow, InNotice::Dismiss] {
-            let place = place_of(&window, &Id::Notice(0, part));
-            let place = place.unwrap_or_else(|| panic!("{part:?} isn't drawn at {width}"));
-            assert!(is_in_view(place, width), "{part:?} is cut at {width}");
+            let place = window.app().whole(&Id::Notice(0, part));
+            assert!(place.is_some(), "{part:?} is cut at {width}");
         }
     }
 }
@@ -298,9 +287,8 @@ fn a_service_out_of_reach_is_told_at_once_in_the_main_pane_at_every_width() {
         assert_eq!(*live, Some(Live::Assertive));
         let about = about.as_deref().unwrap_or_default();
         assert!(about.starts_with("Why: connection refused"), "{about}");
-        let banner = place_of(&window, &Id::Region(Region::Unreachable));
-        let banner = banner.unwrap_or_else(|| panic!("no banner drawn at {width}"));
-        assert!(is_in_view(banner, width), "at {width}: {banner:?}");
+        let banner = window.app().whole(&Id::Region(Region::Unreachable));
+        assert!(banner.is_some(), "it is cut at {width}");
 
         // Trying again, and failing for another reason, tells the reason and doesn't say it all again.
         let ids = |window: &Window<Screen<Bare>>| {
@@ -344,11 +332,8 @@ fn a_client_that_only_reads_says_so_at_launch_and_its_writes_say_why() {
             )],
             "at {width}"
         );
-        let banner = place_of(&window, &Id::Region(Region::ReadOnly));
-        assert!(
-            banner.is_some_and(|it| is_in_view(it, width)),
-            "at {width}: {banner:?}"
-        );
+        let banner = window.app().whole(&Id::Region(Region::ReadOnly));
+        assert!(banner.is_some(), "it is cut at {width}");
     }
     let window = open(start, silent, 1280.0);
     let create = window.told(|heard| {
@@ -497,11 +482,8 @@ fn a_view_that_failed_says_why_beside_a_try_again_that_fits_at_every_width() {
             Some(("Try again".to_owned(), Some(error.to_string()))),
             "at {width}"
         );
-        let place = place_of(&window, &Id::View(InView::Reload));
-        assert!(
-            place.is_some_and(|it| is_in_view(it, width)),
-            "at {width}: {place:?}"
-        );
+        let place = window.app().whole(&Id::View(InView::Reload));
+        assert!(place.is_some(), "it is cut at {width}");
     }
 }
 

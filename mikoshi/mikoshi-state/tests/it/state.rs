@@ -4,6 +4,8 @@ use crate::support;
 
 use std::num::{NonZeroU16, NonZeroU64};
 
+use crate::support::chat::{agent, quiet, said};
+use crate::support::states::run;
 use crate::support::{
     ANALYSIS, FAILED, PLAIN, PSYOPS, ROOT, SHARE, TAPES, TOUR, VIEWS, World, ZULU, conditions,
     context, gone, held, item, make, name, refusal, silence, terms,
@@ -14,15 +16,16 @@ use mikoshi_domain::error::Error;
 use mikoshi_domain::items::IngestState;
 use mikoshi_domain::search::Conditions;
 use mikoshi_domain::time::Zone;
+use mikoshi_fixture::store::Held;
 use mikoshi_state::command::{Change, Command, Field, Kind, NoticeKey, Refusal, Task};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog, InHeader, InPane, InView};
 use mikoshi_state::kit::load::Load;
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Answer, Expected, Request, Trouble, Wait};
+use mikoshi_state::request::{Answer, Expected, Gone, Names, Request, Trouble, Wait};
 use mikoshi_state::state::{Event, Start, State};
 use mikoshi_state::tree::TreeId;
-use mikoshi_state::view::View;
+use mikoshi_state::view::{Lead, View};
 
 fn at(number: u32) -> Location {
     Location::Context(context(number))
@@ -180,28 +183,147 @@ fn a_late_search_never_replaces_the_newer_one() {
     }
 }
 
+/// What each link of an analysis's origin says and leads to, in the order they are gone through.
+fn leads(state: &State) -> Vec<(Lead, String, String)> {
+    let links = state.controls().into_iter().filter_map(|focus| {
+        let Focus::View(InView::Origin(lead)) = focus else {
+            return None;
+        };
+        let control = state.control(&focus)?;
+        let Some(Ok(Command::Open(to))) = control.kind.click() else {
+            panic!("{control:?}");
+        };
+        Some((lead, control.label, to.to_string()))
+    });
+    links.collect()
+}
+
 #[test]
 fn an_analysis_links_to_what_it_came_from_by_name() {
     let world = World::new();
     let path = format!("/contexts/{}/items/{}", context(PSYOPS), item(ANALYSIS));
     let mut state = world.open(&path);
-    let label = |state: &State, index| {
-        let control = state.control(&Focus::View(InView::Origin(index)));
-        control.map(|control| control.label)
+    let home = context(PSYOPS);
+    let place = format!("/contexts/{home}");
+    let cited = format!("{place}/items/{}", item(PLAIN));
+    let expected = |home_named: &str, cited_named: &str| {
+        let cited = (cited_named.to_owned(), cited.clone());
+        vec![
+            (Lead::Context, home_named.to_owned(), place.clone()),
+            (
+                Lead::Session,
+                home.to_string(),
+                format!("{place}/chat/{home}"),
+            ),
+            (Lead::Cited(0, 0), cited.0.clone(), cited.1.clone()),
+            (Lead::Cited(0, 1), cited.0, cited.1),
+        ]
     };
-    assert_eq!(label(&state, 0).as_deref(), Some("share/psyops"));
-    assert_eq!(label(&state, 1).as_deref(), Some("item 3"));
-    assert_eq!(label(&state, 2), None);
-    state = State::new(Start {
-        location: Location::read(&path),
-        ..Start::in_zone(Zone::UTC)
-    });
+    assert_eq!(leads(&state), expected("share/psyops", "item 3"));
+    // No system prompt is kept of an extraction.
+    assert_eq!(state.control(&Focus::View(InView::Prompt)), None);
+    assert_eq!(state.check(&Command::TogglePrompt), Err(Refusal::NotThere));
+
+    // The names can't be read, and then what it cites is gone, which isn't the same.
+    let start = || {
+        State::new(Start {
+            location: Location::read(&path),
+            ..Start::in_zone(Zone::UTC)
+        })
+    };
+    state = start();
     state.settle_with(|request| match request {
-        Request::Names(..) => Some(request.failed(gone())),
+        Request::Names(..) => Some(request.failed(silence())),
         _ => world.answer(request),
     });
-    assert_eq!(label(&state, 1), Some(item(PLAIN).to_string()));
+    let (home, plain) = (home.to_string(), item(PLAIN).to_string());
+    assert_eq!(leads(&state), expected(&home, &plain));
     assert_eq!(state.waits_for(), []);
+    let asked = std::cell::Cell::new(0);
+    state = start();
+    state.settle_with(|request| match request {
+        Request::Names(_, contexts, items) => {
+            asked.set(asked.get() + 1);
+            assert_eq!(
+                (contexts.len(), items.len()),
+                (1, 1),
+                "each is asked for once"
+            );
+            let gone = Gone {
+                contexts: contexts.clone(),
+                items: items.clone(),
+            };
+            let names = Names {
+                gone,
+                ..Names::default()
+            };
+            Some(Answer::Names(names))
+        }
+        _ => world.answer(request),
+    });
+    let deleted = |id: &str| format!("{id} (deleted)");
+    assert_eq!(leads(&state), expected(&deleted(&home), &deleted(&plain)));
+    assert_eq!(asked.get(), 1);
+}
+
+#[test]
+fn a_bound_analysis_leads_to_both_contexts_and_to_what_its_sub_agent_did() {
+    let world = World::new();
+    let (home, target, own) = (context(PSYOPS), context(TOUR), quiet());
+    let origin = format!(
+        r#"{{"context_id":"{home}","target_context_id":"{target}","session_id":"{own}","model":"m","instruction":"i","system_prompt":"p","subagent_session_id":"{}","continues":"{}","citations":[]}}"#,
+        agent(),
+        item(PLAIN)
+    );
+    let mut held = Held::file(
+        &item(50).to_string(),
+        "bound",
+        "text/markdown",
+        b"",
+        &[&home.to_string()],
+    );
+    held.origin = Some(origin);
+    world.store.put(held);
+    let mut state = world.open(&format!("/contexts/{home}/items/{}", item(50)));
+    let chat = format!("/contexts/{home}/chat/{own}");
+    let expected = [
+        (
+            Lead::Context,
+            "share/psyops".to_owned(),
+            format!("/contexts/{home}"),
+        ),
+        (
+            Lead::Target,
+            "tour".to_owned(),
+            format!("/contexts/{target}"),
+        ),
+        (Lead::Session, own.to_string(), chat.clone()),
+        (
+            Lead::Subagent,
+            agent().to_string(),
+            format!("{chat}?agent={}", agent()),
+        ),
+        (
+            Lead::Continues,
+            "item 3".to_owned(),
+            format!("/contexts/{target}/items/{}", item(PLAIN)),
+        ),
+    ];
+    assert_eq!(leads(&state), expected);
+    let prompt = Focus::View(InView::Prompt);
+    let shows = |state: &State| {
+        let View::Item(view) = state.view() else {
+            panic!("{:?}", state.view());
+        };
+        (state.control(&prompt).unwrap().label, view.shows_prompt())
+    };
+    assert_eq!(shows(&state), ("Show the system prompt".to_owned(), false));
+    let toggle = state.place(&prompt).kind.click().cloned().unwrap().unwrap();
+    run(&mut state, [toggle]);
+    assert_eq!(shows(&state), ("Hide the system prompt".to_owned(), true));
+    let (_, _, there) = leads(&state).remove(3);
+    world.run(&mut state, Command::Open(Location::read(&there)));
+    assert_eq!(said(&state, own, Some(agent())), "survey|surveyed");
 }
 
 #[test]

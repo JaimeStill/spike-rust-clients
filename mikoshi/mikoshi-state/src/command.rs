@@ -141,6 +141,8 @@ pub enum Command {
     StopFetching,
     /// Show or hide the stages of the item's ingest.
     ToggleStages,
+    /// Shows the system prompt that the analysis was made with, or hides it.
+    TogglePrompt,
     /// Write an item's content to this file.
     Save(Box<Item>, PathBuf),
     /// Stop that.
@@ -175,14 +177,16 @@ impl Command {
             | Self::ChooseTarget(_)
             | Self::EditRule(_)
             | Self::GoToMissing
-            | Self::Write(Field::Message | Field::Note(_) | Field::Name, _)
+            | Self::Write(
+                Field::Message | Field::Note(_) | Field::Name | Field::AnswerName(_),
+                _,
+            )
             | Self::Begin(
                 Task::CreateContext
                 | Task::RenameContext
                 | Task::MoveContext
                 | Task::DeleteContext
                 | Task::DeleteItem
-                | Task::SaveAnswer(_)
                 | Task::Answers,
             ) => true,
             Self::Open(_)
@@ -227,6 +231,7 @@ impl Command {
             | Self::Fetch
             | Self::StopFetching
             | Self::ToggleStages
+            | Self::TogglePrompt
             | Self::Save(..)
             | Self::StopSaving(_) => false,
         }
@@ -293,6 +298,7 @@ impl Command {
             | Self::Clear(_)
             | Self::Fetch
             | Self::ToggleStages
+            | Self::TogglePrompt
             | Self::Save(..) => false,
         }
     }
@@ -365,13 +371,11 @@ pub enum Task {
     FilterSearch,
     /// Seeing, adding, and removing the tool rules of the selected context.
     EditRules,
-    /// Saving what the agent said in this turn of the session that shows.
-    SaveAnswer(u32),
     /// Uploading files, and seeing how they stand.
     Upload,
     /// Seeing every place that the side of the session that shows cites.
     Citations,
-    /// Choosing which answer of the session that shows to save.
+    /// Saving the answers of the session that shows.
     Answers,
 }
 
@@ -420,8 +424,10 @@ pub enum Change {
 pub enum Field {
     /// What to search for.
     Search,
-    /// The name of the context being made or renamed, or of the answer being saved.
+    /// The name of the context being made or renamed.
     Name,
+    /// The name to save the answer of a turn under. With none, the service gives it one.
+    AnswerName(u32),
     /// The number of the page of items to show.
     Page,
     /// A condition's value.
@@ -526,6 +532,8 @@ pub enum Refusal {
     Unreadable,
     /// The item is on its way to the disk already.
     Saving,
+    /// The answer was saved here already. The service would make another analysis of it.
+    IsSaved,
     /// The rule isn't on the context any more, though its row still says what it was.
     RuleGone,
     /// The client may only read at this service: it isn't one it may change.
@@ -555,6 +563,7 @@ impl fmt::Display for Refusal {
             Self::Unreadable => "The context couldn't be read, so no file is uploaded into it.",
             Self::Saving => "It is being saved already.",
             Self::ReadOnly => "This client only reads at this service, and changes nothing there.",
+            Self::IsSaved => "This answer is saved already.",
             Self::RuleGone => "This rule is removed already.",
             Self::CutOff => "This context is gone, so nothing can be sent here.",
             Self::Ended => "The sub-agent has ended. Write to the main agent.",

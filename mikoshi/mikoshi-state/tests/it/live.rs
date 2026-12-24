@@ -5,8 +5,8 @@
 //! cargo nextest run -p mikoshi-state --test it --run-ignored only -E "test(/^live::/)"
 //! ```
 //!
-//! It changes only the contexts it makes, which it removes again. It needs the demo tree. It sends no message, since
-//! the agent behind it may cost money.
+//! It changes only the contexts it makes, which it removes again. It needs the demo tree. One test sends one short
+//! message, and only one, since the agent behind it may cost money.
 
 use std::fs;
 use std::path::Path;
@@ -18,7 +18,7 @@ use crate::support::files::send;
 use crate::support::live::{
     Cleanup, HalfSent, ItemCleanup, app, app_in, app_on, breaking, client, finish, in_pieces, run,
 };
-use mikoshi_domain::chat::Sessions;
+use mikoshi_domain::chat::{NewMessage, Sessions};
 use mikoshi_domain::content::{Part, Preview};
 use mikoshi_domain::contexts::{Move, Name, NewContext};
 use mikoshi_domain::id::ContextId;
@@ -27,9 +27,9 @@ use mikoshi_domain::stages::{Stage, Standing};
 use mikoshi_domain::uploads::Doing;
 use mikoshi_fixture::server::{SOON, runtime};
 use mikoshi_state::app::App;
-use mikoshi_state::command::{Change, Command, Field, RuleEdit, Task};
+use mikoshi_state::command::{Address, Change, Command, Field, Refusal, RuleEdit, Task};
 use mikoshi_state::dialog::Dialog;
-use mikoshi_state::focus::{Focus, InDialog, InHeader};
+use mikoshi_state::focus::{Focus, InDialog, InHeader, InView};
 use mikoshi_state::kit::controls::{Key, Press};
 use mikoshi_state::location::Location;
 use mikoshi_state::state::{Live, State};
@@ -291,6 +291,69 @@ fn a_context_made_over_a_connection_that_breaks_is_sent_once_and_held_once() {
         "{told:?}"
     );
     assert_eq!(held.len(), 1, "the service holds it once");
+}
+
+/// A question's answer, saved by the dialog's own controls over a connection that loses the first save's answer: the client
+/// finds out that it was done, and by which item, and nothing is saved twice. The session is saved and unsaved before.
+#[test]
+#[ignore = "it needs this experiment's own Mikoshi running, and has its agent answer once"]
+fn an_answer_whose_save_is_not_heard_of_is_found_and_saved_once() {
+    let made = format!("mikoshi-state-kept-{}", std::process::id());
+    let on = new_context(&made);
+    println!("context {on}");
+    let _cleanup = Cleanup(on);
+    let sessions = Sessions::new(client(Access::ReadWrite));
+    let session = runtime().block_on(sessions.create(on, &once())).unwrap().id;
+    println!("session {session}");
+    let way = breaking(format!(
+        "POST /api/contexts/{on}/sessions/{session}/analyses"
+    ));
+    let mut app = app_on(way.client());
+    let at = Location::Session {
+        context: on,
+        session,
+        agent: None,
+    };
+    run(&mut app, Command::Open(at));
+    let ask = NewMessage::new("Reply with the one word yes.").unwrap();
+    run(&mut app, Command::Say(Address::Session(on, session), ask));
+    let has_answer = |state: &State| !state.answers().is_empty();
+    app.wait_until(INGEST, has_answer);
+    assert!(has_answer(app.state()), "no answer came");
+    finish(&mut app);
+
+    let is_saved = || {
+        let read = runtime().block_on(sessions.find(on, session)).unwrap();
+        read.session.is_saved
+    };
+    let keep = Focus::View(InView::Keep);
+    for wanted in [true, false] {
+        assert_eq!(app.click(&keep), Some(Ok(())));
+        finish(&mut app);
+        assert_eq!(is_saved(), wanted);
+    }
+
+    run(&mut app, Command::Begin(Task::Answers));
+    let named = Command::Write(Field::AnswerName(1), format!("{made}.md"));
+    run(&mut app, named);
+    let save = Focus::Dialog(InDialog::Answer(1));
+    assert_eq!(app.click(&save), Some(Ok(())));
+    let is_found = |state: &State| state.saved_answer(1).is_some();
+    // The event that tells of the new item has it looked for.
+    app.wait_until(SOON, is_found);
+    finish(&mut app);
+    let kept = runtime()
+        .block_on(sessions.saved_as(on, session, 1))
+        .unwrap();
+    let _items: Vec<ItemCleanup> = kept.iter().map(|it| ItemCleanup(it.id)).collect();
+    println!("items {kept:?}");
+    assert!(is_found(app.state()));
+    let names: Vec<&str> = kept.iter().map(|it| it.name.as_str()).collect();
+    assert_eq!(names, [format!("{made}.md")]);
+    assert_eq!(app.click(&save), Some(Err(Refusal::IsSaved)));
+    let writes = way.arrived().into_iter();
+    let writes = writes.filter(|it| it.line.ends_with("/analyses"));
+    assert_eq!(writes.count(), 1, "sent once");
 }
 
 /// A real file, by the service itself: half of it is sent when the client ends, the next client sends what is missing

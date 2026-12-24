@@ -1215,15 +1215,15 @@ fn the_message_being_written_stays_in_view_whatever_was_not_sent() {
                 window.rest();
                 let view = place(&window, &Id::Region(Region::View)).unwrap();
                 let field = place(&window, &message).unwrap_or_default();
-                let is_whole = field.height() > line.height() - 1.0 && field.bottom <= view.bottom;
+                let is_whole = window.app().whole(&message).is_some();
                 assert!(
                     is_whole,
                     "{width} by {height}, {is_typing}, {count}: {field:?} in {view:?}"
                 );
                 let ids = window.app().app.state().unsent().map(|it| it.id());
                 let last = Id::View(InView::Unsent(ids.last().unwrap(), Act::Discard));
-                let shows = place(&window, &last).unwrap_or_default().height();
-                assert!(height < 600.0 || shows > 20.0, "{width}, {count}: {shows}");
+                let shows = window.app().whole(&last).is_some();
+                assert!(height < 600.0 || shows, "{width}, {count}: it is cut");
                 if is_typing {
                     window.text("x");
                     frame(&mut window);

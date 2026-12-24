@@ -17,6 +17,7 @@ mod places;
 #[cfg(test)]
 mod removing;
 mod rules;
+mod saved;
 mod searching;
 mod service;
 mod settings;

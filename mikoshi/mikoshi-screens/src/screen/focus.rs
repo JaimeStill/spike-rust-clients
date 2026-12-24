@@ -48,6 +48,9 @@ fn fallbacks(id: &Id) -> Vec<Id> {
             | InDialog::MoreUploads
             | InDialog::Confirm,
         ) => vec![Id::Dialog(InDialog::Choose)],
+        // In its place, once an answer is saved, or what it was saved as is gone.
+        Id::Dialog(InDialog::AnswerName(seq)) => vec![Id::Dialog(InDialog::Answer(*seq))],
+        Id::Dialog(InDialog::SavedAs(seq)) => vec![Id::Dialog(InDialog::AnswerName(*seq))],
         // Once all of the text is there, which was asked for by it.
         Id::View(InView::Fetch | InView::FetchBelow) => vec![Id::Region(Region::Conversation)],
         Id::Notice(..) => vec![Id::Region(Region::Notices), Id::Header(InHeader::Notices)],

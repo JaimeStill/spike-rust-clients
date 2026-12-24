@@ -5,7 +5,7 @@
 //! change: [`crate::settings`], [`crate::uploads`] and `crate::drafts`. `settings_held`, `uploads_held` and `drafts_held`
 //! turn their events into notices and the outbox. Each other feature is still a file of `State`, sharing its privacy, with whether its commands can be run,
 //! what they do, and what its answers change: `places`, `contexts`, `items`, `content`, `search`, `rules`,
-//! and for chat `chat`, `posts`, and `answers`. The rest is what they share: `overlay` is
+//! and for chat `chat`, `posts`, `answers`, and `keep`. The rest is what they share: `overlay` is
 //! what is open on top and what that covers, `changes` sends a change and takes it back, `fresh` reads again
 //! what an event made old, and `focus` keeps the focus on something a person can use.
 
@@ -20,6 +20,7 @@ mod ended;
 mod focus;
 mod fresh;
 mod items;
+mod keep;
 mod overlay;
 mod places;
 mod posts;
@@ -40,10 +41,11 @@ use crate::chat::Chat;
 use crate::command::{Command, Field, NoticeKey, Pick, Refusal, Task};
 use crate::dialog::Dialog;
 use crate::disk::Left;
-use crate::doubt::Doubts;
+use crate::doubt::{Doubts, Keep};
 use crate::drafts;
 use crate::focus::{Focus, InHeader, InView};
 use crate::handed::Came;
+use crate::kept_answers::KeptAnswers;
 use crate::kit::history::History;
 use crate::kit::load::Load;
 use crate::kit::notices::{Notice, Notices};
@@ -62,8 +64,6 @@ use places::{Called, Kept, Step};
 use posts::Post;
 use stopped::Stopped;
 
-pub(crate) use answers::beginning;
-pub(crate) use chat::is_savable;
 pub use content::{Save, Saving};
 pub use ended::AllNotices;
 use ended::Ended;
@@ -210,6 +210,7 @@ pub struct State {
     /// Whether the person has been at the name in the open dialog, and gone on.
     name_was_left: bool,
     chats: Vec<Chat>,
+    kept_answers: KeptAnswers,
     posts: Vec<Post>,
     drafts: drafts::Model,
     /// What happened since the frame loop last asked, for [`State::events`].
@@ -265,6 +266,7 @@ impl State {
             dialogs: 0,
             name_was_left: false,
             chats: Vec::new(),
+            kept_answers: KeptAnswers::default(),
             posts: Vec::new(),
             drafts: drafts::Model::default(),
             outbox: news.into_iter().map(Event::Told).collect(),
@@ -399,7 +401,10 @@ impl State {
         let ways: Vec<Request> = ways.filter(|it| !looks.contains(it)).collect();
         let reads = path.iter().cloned().chain(looks).chain(ways).chain(view);
         let reads = reads.chain(pages).chain(dialog);
-        let chats = self.chat_reads().into_iter().chain(self.cited_read());
+        let chats: Vec<Request> = self.chat_reads();
+        let kept = self.doubts.looks_at_kept().map(Keep::request);
+        let kept: Vec<Request> = kept.filter(|it| !chats.contains(it)).collect();
+        let chats = chats.into_iter().chain(kept).chain(self.cited_read());
         reads.chain(chats).collect()
     }
 
@@ -486,13 +491,12 @@ impl State {
                 self.check_begin_on_context()
             }
             Command::Begin(Task::EditRules) => self.check_begin_rules(),
-            Command::Begin(Task::SaveAnswer(seq)) => self.check_begin_save(*seq),
             Command::Begin(Task::DeleteItem) => self.check_begin_delete_item(),
             Command::Begin(Task::FilterSearch) => self.check_begin_filters(),
             Command::Begin(Task::Upload) => Ok(()),
             Command::Begin(Task::Citations) => self.check_begin_citations(),
             Command::Begin(Task::Answers) => self.check_begin_answers(),
-            Command::Write(Field::Name | Field::Condition(_), _)
+            Command::Write(Field::Name | Field::AnswerName(_) | Field::Condition(_), _)
             | Command::Leave(_)
             | Command::ChooseKind(_)
             | Command::ChooseParent(_)
@@ -527,6 +531,7 @@ impl State {
             Command::Fetch => self.check_fetch(),
             Command::StopFetching => self.check_stop_fetching(),
             Command::ToggleStages => self.check_stages(),
+            Command::TogglePrompt => self.check_prompt(),
             Command::Save(item, _) => self.check_save(item),
             Command::StopSaving(item) => self.check_stop_save(*item),
             Command::Change(change) => self.check_change(change),
@@ -581,15 +586,15 @@ impl State {
             Command::Begin(Task::MoveContext) => self.begin_move(),
             Command::Begin(Task::DeleteContext) => self.begin_delete_context(),
             Command::Begin(Task::EditRules) => self.begin_rules(),
-            Command::Begin(Task::SaveAnswer(seq)) => self.begin_save(seq),
             Command::Begin(Task::DeleteItem) => self.begin_delete_item()?,
             Command::Begin(Task::FilterSearch) => self.begin_filters()?,
             Command::Begin(Task::Upload) => self.begin_upload(),
             Command::Begin(Task::Citations) => self.begin_citations(),
-            Command::Begin(Task::Answers) => self.ask(Dialog::Answers),
+            Command::Begin(Task::Answers) => self.ask(Dialog::Answers { tried: None }),
             Command::Write(Field::Search, text) => self.write_query(text),
             Command::Write(Field::Page, text) => self.write_page(text),
             Command::Write(Field::Name, text) => self.write_name(text),
+            Command::Write(Field::AnswerName(seq), text) => self.write_answer_name(seq, text),
             Command::Write(Field::Condition(index), text) => self.write_condition(index, text),
             Command::Leave(field) => self.leave_field(field),
             Command::ChooseKind(kind) => self.choose_kind(kind),
@@ -634,6 +639,7 @@ impl State {
             Command::Fetch => self.fetch(),
             Command::StopFetching => self.stop_fetching(),
             Command::ToggleStages => self.toggle_stages(),
+            Command::TogglePrompt => self.toggle_prompt(),
             Command::Save(item, to) => self.save(item, to),
             Command::StopSaving(item) => self.stop_save(item),
             Command::Change(change) => self.change(change),
@@ -718,8 +724,19 @@ impl State {
             (Request::Sessions(_, page), Answer::Sessions(sessions)) => {
                 self.take_sessions(page, sessions);
             }
-            (Request::Session(_, session), Answer::Session(read)) => {
-                self.take_session(*session, *read);
+            (Request::Session(context, session), Answer::Session(read)) => {
+                // It may have been read for a change in doubt alone, while an answer streams into it.
+                let is_awaited = self.awaited_chat(*session).as_ref() == Some(&wait.request);
+                self.see_session(
+                    (*context, *session),
+                    read.as_ref().as_ref().map(|it| &it.session),
+                );
+                if is_awaited {
+                    self.take_session(*session, *read);
+                }
+            }
+            (Request::SavedAs(context, session, seq), Answer::SavedAs(saved)) => {
+                self.see_saved((*context, *session, *seq), saved);
             }
             (Request::Subagent(_, session, agent), Answer::Subagent(read)) => {
                 self.take_subagent(*session, *agent, *read);

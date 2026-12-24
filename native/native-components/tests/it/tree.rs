@@ -303,12 +303,9 @@ fn a_link_with_the_focus_stays_in_view_while_more_arrives<D: Driver<Window>>() {
                 frames(&mut reading, 2);
             }
             let focus = reading.app().focus().copied();
-            let mut places = reading.app().places();
-            let is_in_view = |(id, rect, _): (&Id, Rect, _)| {
-                Some(*id) == focus && matches!(id, Id::Link(_)) && rect.height() > 4.0
-            };
+            let link = focus.filter(|it| matches!(it, Id::Link(_)));
             assert!(
-                places.any(is_in_view),
+                link.is_some_and(|it| reading.app().whole(&it).is_some()),
                 "after {lines} lines, by a click: {by_click}, it's on {focus:?}"
             );
         }

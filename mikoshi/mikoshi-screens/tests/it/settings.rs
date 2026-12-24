@@ -791,6 +791,7 @@ fn no_word_of_the_settings_or_the_help_is_broken_at_the_largest_text_and_390_px(
             both.width() < 0.5 || both.height() < 0.5,
             "{title:?} {close:?}"
         );
-        assert!(close.right < sheet(&window).right, "{close:?}");
+        let whole = window.app().whole(&Id::Dialog(InDialog::Close));
+        assert!(whole.is_some_and(|it| it.right < sheet(&window).right));
     }
 }

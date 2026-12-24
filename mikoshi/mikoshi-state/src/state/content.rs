@@ -166,6 +166,21 @@ impl State {
         }
     }
 
+    pub(super) fn check_prompt(&self) -> Result<(), Refusal> {
+        let origin = match &self.view {
+            View::Item(view) => view.origin(),
+            _ => None,
+        };
+        let prompt = origin.and_then(|it| it.making.system_prompt());
+        prompt.map(|_| ()).ok_or(Refusal::NotThere)
+    }
+
+    pub(super) fn toggle_prompt(&mut self) {
+        if let View::Item(view) = &mut self.view {
+            view.shows_prompt = !view.shows_prompt;
+        }
+    }
+
     /// Listens again after the work that listened broke down.
     pub(super) fn reload_item(&mut self) {
         let turn = self.next_turn();

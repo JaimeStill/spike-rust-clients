@@ -8,7 +8,8 @@ use mikoshi_domain::chat::{NewMessage, Queued, Session, SubagentTranscript};
 use mikoshi_domain::entry::{Entry, Unreadable};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::events::{self, Event, Happening};
-use mikoshi_domain::id::{ContextId, InteractionId, RuleId, SessionId, SubagentId};
+use mikoshi_domain::id::{ContextId, InteractionId, ItemId, RuleId, SessionId, SubagentId};
+use mikoshi_domain::items::Item;
 use mikoshi_domain::rules::{NewRule, Rule, RuleSet, Tool};
 use mikoshi_fixture::answers::PDF;
 use mikoshi_fixture::chat::{
@@ -22,7 +23,7 @@ use mikoshi_state::focus::{Act, Focus, InView};
 use mikoshi_state::request::{Heard, Listen, Source, Trouble};
 use mikoshi_state::state::State;
 
-use super::{PSYOPS, SHARE, TOUR, World, context, gone, item, refusal};
+use super::{ANALYSIS, PSYOPS, SHARE, TOUR, World, context, detail, gone, item, refusal};
 
 /// What the model wrote to start a sub-agent.
 const START: &str = r#"{"target":"share/tour","instruction":"survey","name":"Survey"}"#;
@@ -80,6 +81,8 @@ pub struct Chats {
     pub sessions: Arc<Mutex<Sessions>>,
     pub workers: Vec<(SubagentId, String, Vec<String>)>,
     pub rules: Vec<Rule>,
+    /// Each analysis an answer was saved as, by its session and its turn.
+    pub analyses: Vec<(SessionId, u32, ItemId, String)>,
     /// The number of the last rule made.
     made: u32,
 }
@@ -161,8 +164,27 @@ impl Chats {
                 rule(51, context(PSYOPS), "extract"),
                 rule(52, context(SHARE), "search"),
             ],
+            analyses: Vec::new(),
             made: 100,
         }
+    }
+
+    /// Saves an answer, each time as another analysis. The first is one that the store has.
+    pub fn save_answer(&mut self, id: SessionId, seq: u32, name: Option<&str>) -> Item {
+        let mut made = detail(item(ANALYSIS)).item;
+        if !self.analyses.is_empty() {
+            made.id = item(200 + u32::try_from(self.analyses.len()).unwrap());
+        }
+        made.name = name.map_or(format!("answer-{seq}.md"), str::to_owned);
+        self.analyses.push((id, seq, made.id, made.name.clone()));
+        made
+    }
+
+    /// What an answer was saved as, the newest first.
+    pub fn saved_as(&self, id: SessionId, seq: u32) -> Vec<(ItemId, String)> {
+        let own = self.analyses.iter().rev();
+        let own = own.filter(|(of, turn, ..)| (*of, *turn) == (id, seq));
+        own.map(|(.., item, name)| (*item, name.clone())).collect()
     }
 
     /// Every session.
