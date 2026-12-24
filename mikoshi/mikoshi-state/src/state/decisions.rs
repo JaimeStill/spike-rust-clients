@@ -18,7 +18,7 @@ use crate::decisions::{Adds, Went};
 use crate::doubt::{Aim, Doubt};
 use crate::kit::notices::Notice;
 use crate::location::Location;
-use crate::request::{Source, Trouble};
+use crate::request::{Calls, Source, Trouble};
 use crate::view::View;
 
 /// What became of what a person was told that an approval for always adds.
@@ -155,7 +155,7 @@ impl State {
         Some(self.allows_of(chat, chat.waits_with(call)?))
     }
 
-    fn allows_of(&self, chat: &Chat, ask: &Pending) -> Allows {
+    pub(crate) fn allows_of(&self, chat: &Chat, ask: &Pending) -> Allows {
         match chat.asker(ask) {
             Some(asker) => self.always.of(ask, asker.context),
             None => Allows::NoPlace,
@@ -213,16 +213,19 @@ impl State {
             return;
         }
         let session = chat.id;
-        let tools: BTreeSet<String> = lost
-            .iter()
-            .map(|it| marked_strictly(&it.call.name))
-            .collect();
-        let tools = tools.into_iter().collect::<Vec<_>>().join(" and ");
+        let tools = tools_of(&lost);
         for ask in &lost {
             self.choose(session, ask, Choice::Always(false));
         }
         self.say_of_decisions(session, Trouble::AlwaysOtherwise { tools });
     }
+}
+
+/// The tools that these calls are of, each once.
+fn tools_of(calls: &[Pending]) -> String {
+    let names = calls.iter().map(|it| marked_strictly(&it.call.name));
+    let names: BTreeSet<String> = names.collect();
+    names.into_iter().collect::<Vec<_>>().join(" and ")
 }
 
 /// What becomes of them.
@@ -359,7 +362,13 @@ impl State {
         let asks: Vec<Pending> = chat.waiting_calls().into_iter().cloned().collect();
         let went = chat.choices.keep(&asks.iter().collect::<Vec<_>>());
         match went {
-            Some(Went::Unclear) => self.say_of_decisions(session, Trouble::DecidedUnclear),
+            Some(Went::Unclear { sent, unsent }) => {
+                let [sent, unsent] = [sent, unsent].map(|calls| Calls {
+                    count: calls.len(),
+                    tools: tools_of(&calls),
+                });
+                self.say_of_decisions(session, Trouble::DecidedUnclear { sent, unsent });
+            }
             Some(Went::Gone) => self.say_of_decisions(session, Trouble::WaitNoMore),
             Some(Went::Changed) => self.say_of_decisions(session, Trouble::AskChanged),
             None => {}

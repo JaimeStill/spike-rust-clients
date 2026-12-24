@@ -154,9 +154,9 @@ pub enum Kind<C> {
     /// Several lines of text that are one part of a form, as a `textarea` in HTML. Every key is text, Enter a new line
     /// among them, and nothing is sent from there.
     Lines,
-    /// One of a few options, such as a group of radio buttons. The arrows choose the
-    /// one before or after, the first after the last and the last before the first. It has one place in the Tab
-    /// order, and the focus is on the option chosen.
+    /// One of a few options, such as a group of radio buttons. It has one place in the Tab order, and
+    /// the focus is on the option chosen, or on the first while none is. The arrows choose the one before or after that,
+    /// the first after the last and the last before the first. Space chooses the one that has the focus.
     Choice {
         /// Which option is chosen.
         chosen: Option<usize>,
@@ -301,15 +301,14 @@ impl<C> Kind<C> {
                     Some((_, OwnKey::Is(_))) => return None,
                     None => {}
                 }
-                // As a radio group does (WAI-ARIA APG): past the last comes the first, and before the first the last.
-                let count = options.len();
-                let option = match (key, chosen) {
-                    (Key::Down | Key::Right, None) => 0,
-                    (Key::Down | Key::Right, Some(chosen)) => (chosen + 1) % count.max(1),
-                    (Key::Up | Key::Left, None) => count.checked_sub(1)?,
-                    (Key::Up | Key::Left, Some(chosen)) => {
-                        chosen.checked_sub(1).or(count.checked_sub(1))?
-                    }
+                // As a radio group does (WAI-ARIA APG): from the option that has the focus, which is the first while none is
+                // chosen; past the last comes the first, and before the first the last.
+                let last = options.len().checked_sub(1)?;
+                let from = chosen.unwrap_or(0);
+                let option = match key {
+                    Key::Down | Key::Right if from >= last => 0,
+                    Key::Down | Key::Right => from + 1,
+                    Key::Up | Key::Left => from.checked_sub(1).unwrap_or(last),
                     _ => return None,
                 };
                 // Going round to what is chosen already, as in a group of one, chooses nothing.
@@ -339,10 +338,25 @@ impl<C> Kind<C> {
                 },
                 Key::Enter,
             ) => Some(command),
+            // The first has the focus while none is chosen, and Space chooses what has it. Enter chooses nothing, here as in
+            // HTML, where it sends the form.
+            (
+                Self::Choice {
+                    chosen: None,
+                    options,
+                    ..
+                },
+                Key::Space,
+            ) => options.first().map(|(_, command)| command),
             (Self::Row { activate, .. }, Key::Enter | Key::Space) => activate.as_ref(),
             (Self::Row { acts, .. }, key) => keyed(acts, key),
             _ => None,
         }
+    }
+
+    /// Whether a key only takes the focus from here to another, as an arrow does in a tree.
+    pub fn moves_on(&self, key: Key) -> bool {
+        matches!(self, Self::Row { moves, .. } if keyed(moves, key).is_some())
     }
 
     fn takes_letters(&self) -> bool {

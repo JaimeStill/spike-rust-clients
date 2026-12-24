@@ -7,7 +7,7 @@ use mikoshi_domain::id::{ItemId, SessionId, SubagentId};
 
 use super::{Act, Control, InView, Offer};
 use crate::agents::{self, AgentName};
-use crate::always::Called;
+use crate::always::{Allows, Called};
 use crate::chat::{Chat, Standing};
 use crate::command::{Change, Choice, Command, Refusal, Task};
 use crate::drafts::{Unsent, UnsentId};
@@ -50,12 +50,20 @@ impl Unsent {
     }
 }
 
-/// What an approval for always is called.
-pub fn always_label(ask: &Pending) -> String {
-    format!("Always allow {}", marked_strictly(&ask.call.name))
-}
-
 impl State {
+    /// What an approval of a call for always is called: the rule it adds, or the tool alone where that isn't known. A person
+    /// ticks it by its name, so that has all that it allows, whatever else of the call is in view. The calls it allows are
+    /// set apart, so that a value which is empty, or ends in a space, is seen to be so.
+    pub fn always_label(&self, ask: &Pending) -> String {
+        let allows = self.shown_chat().map(|chat| self.allows_of(chat, ask));
+        match allows {
+            Some(Allows::Rule { rule, .. }) => {
+                format!("Always allow \u{201c}{}\u{201d}", rule.calls())
+            }
+            _ => format!("Always allow {}", marked_strictly(&ask.call.name)),
+        }
+    }
+
     /// A session that the list shows, and when it was last used, in words.
     pub fn listed(&self, id: SessionId) -> Option<(&Session, String)> {
         let View::Sessions(view) = self.view() else {
@@ -300,9 +308,9 @@ impl State {
                     ],
                 },
             },
-            // Which rule that is, `State::allows` says.
+            // Where that rule goes, and whether it decides there, `State::allows` says.
             InView::Always(_) if chosen.approves == Some(true) => Control {
-                label: always_label(ask),
+                label: self.always_label(ask),
                 kind: Kind::Check {
                     checked: chosen.always,
                     toggle: choose(Choice::Always(!chosen.always)),

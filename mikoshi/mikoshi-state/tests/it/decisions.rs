@@ -18,7 +18,7 @@ use mikoshi_domain::time::Zone;
 use mikoshi_fixture::chat::{asked, called, launched, numbered, pending, returned, turn};
 use mikoshi_state::chat::Standing;
 use mikoshi_state::command::{Choice, Command, Field, NoticeKey, Refusal, Task};
-use mikoshi_state::focus::{Focus, InView, always_label};
+use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::kit::controls::Kind;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard, Request, Source, Trouble};
@@ -169,12 +169,11 @@ fn an_approval_for_always_says_which_rule_it_adds_and_where_before_it_can_be_pre
     world.settle(&mut state);
     assert_eq!(
         adds(&state, main),
-        "Adds the rule \u{201c}allow start_subagent when target is share\u{201d} to share/psyops \
-         and everything below it."
+        "Adds a rule to share/psyops and everything below it."
     );
     assert_eq!(
         adds(&state, side),
-        "Adds the rule \u{201c}allow list\u{201d} to tour and everything below it.",
+        "Adds a rule to tour and everything below it.",
         "it goes on what the sub-agent works over"
     );
     assert_eq!(state.check(&always), Ok(()));
@@ -182,10 +181,26 @@ fn an_approval_for_always_says_which_rule_it_adds_and_where_before_it_can_be_pre
         let always = state.control(&Focus::View(InView::Always(call)));
         always.unwrap().label
     };
-    assert_eq!(label(&state, main), "Always allow start_subagent");
+    // The box names the rule, so that whoever ticks it has that before them.
+    assert_eq!(
+        label(&state, main),
+        "Always allow \u{201c}start_subagent when target is share\u{201d}"
+    );
     let side_path = format!("{}?agent={}", chat_path(waiting()), paused());
     world.run(&mut state, Command::Open(Location::read(&side_path)));
-    assert_eq!(label(&state, side), "Always allow list");
+    assert_eq!(label(&state, side), "Always allow \u{201c}list\u{201d}");
+    // What is empty, or ends in a space, can be told.
+    for (value, said) in [("", ""), ("share ", "share ")] {
+        let arguments = format!(r#"{{"target":"{value}"}}"#);
+        world.keeps(waiting(), |held| {
+            held.pending[0] = pending(&numbered(31), "call-6", "start_subagent", &arguments);
+        });
+        let mut state = world.open(&chat_path(waiting()));
+        let approves = Command::Choose(waiting(), now(&state, main), Choice::Approve);
+        run(&mut state, [approves]);
+        let rule = format!("Always allow \u{201c}start_subagent when target is {said}\u{201d}");
+        assert_eq!(label(&state, main), rule);
+    }
 }
 
 #[test]
@@ -394,6 +409,39 @@ fn calls_that_another_client_decided_stop_asking_and_take_their_choices_along() 
     assert_eq!(chat.decisions().unwrap().len(), 1);
 }
 
+/// Whose a call is may be read late. That changes what the notice says where it is there, and brings none back.
+#[test]
+fn a_notice_that_was_taken_away_stays_so_as_whose_the_call_is_becomes_known() {
+    for is_dismissed in [false, true] {
+        let world = World::new();
+        world.keeps(waiting(), |held| drop(held.pending.remove(0)));
+        let mut state = State::new(Start {
+            location: Location::read(&chat_path(waiting())),
+            ..Start::in_zone(Zone::UTC)
+        });
+        state.settle_with(|it| match it {
+            Request::Subagent(..) => Some(it.failed(silence())),
+            _ => world.answer(it),
+        });
+        let key = NoticeKey::Waits(waiting());
+        let said = |state: &State| state.notices().get(&key).map(|it| it.text.clone());
+        assert!(said(&state).unwrap().contains("which agent isn't known"));
+        if is_dismissed {
+            run(&mut state, [Command::Dismiss(key.clone())]);
+        }
+        state.told();
+        let side = format!("{}?agent={}", chat_path(waiting()), paused());
+        world.run(&mut state, Command::Open(Location::read(&side)));
+        world.run(&mut state, Command::Reload);
+        let whose = state.whose(&now(&state, calls()[1]));
+        assert_eq!(whose.unwrap(), "Sub-agent \u{201c}Survey\u{201d}");
+        let now = said(&state);
+        assert_eq!(now.is_none(), is_dismissed, "{now:?}");
+        assert!(now.is_none_or(|it| it.contains("Survey")));
+        assert_eq!(state.told(), [""; 0], "it is the same call");
+    }
+}
+
 #[test]
 fn a_session_that_waits_for_decisions_is_told_of_once() {
     let world = World::new();
@@ -414,6 +462,12 @@ fn a_session_that_waits_for_decisions_is_told_of_once() {
     world.run(&mut state, Command::Dismiss(key.clone()));
     world.run(&mut state, Command::Reload);
     assert!(state.notices().is_empty(), "it was taken away");
+    // The service promises no order of them.
+    world.keeps(waiting(), |held| held.pending.reverse());
+    world.run(&mut state, Command::Reload);
+    assert!(state.notices().is_empty(), "they are the same calls");
+    assert_eq!(state.told(), [""; 0]);
+    world.keeps(waiting(), |held| held.pending.reverse());
     world.keeps(waiting(), |held| drop(held.pending.remove(0)));
     world.run(&mut state, Command::Reload);
     let notice = state.notices().get(&key).unwrap();
@@ -465,6 +519,14 @@ fn the_next_call_that_waits_is_told_of_where_it_is_called_as_the_one_before() {
         }
         world.settle(&mut state);
         let told = state.told();
+        if !is_known {
+            // It stands right under the call that waits now, which is one of the same tool.
+            let trouble = state.trouble_of_decisions(waiting()).unwrap();
+            assert_eq!(
+                trouble.of_decisions(),
+                "The earlier call of extract waits no more. Whether your choice decided it isn't known."
+            );
+        }
         let waits = "extract (main agent) waits for a decision, in \u{201c}Hello?\u{201d}";
         let count = told.iter().filter(|it| *it == waits).count();
         assert_eq!(count, 1, "{is_known}, {is_dismissed}: {told:?}");
@@ -695,7 +757,7 @@ fn asks(state: &State, call: InteractionId) -> (String, String) {
 
 const WENT: &str = "The calls you had chosen on wait no more. What you chose wasn't sent";
 /// The same where the choices had been sent, and may have arrived.
-const UNCLEAR: &str = "The calls wait no more. Whether your choices decided them isn't known";
+const UNCLEAR: &str = "The earlier calls of list and start_subagent wait no more. Whether your choices decided them isn't known";
 const UNTOLD: &str = "It can't be told which agent asks";
 
 /// The main agent's model names its own calls, and can name one as the service names a sub-agent's.
@@ -721,9 +783,7 @@ fn a_call_is_of_the_agent_that_was_read_to_make_it_whatever_its_name_says() {
         held.pending[0] = pending(&numbered(32), "call-5/zz", "list", "{}");
     });
     let mut state = world.open(&chat_path(waiting()));
-    let on = |place: &str| {
-        format!("Adds the rule \u{201c}allow list\u{201d} to {place} and everything below it.")
-    };
+    let on = |place: &str| format!("Adds a rule to {place} and everything below it.");
     let main = ("The main agent".to_owned(), on("share/psyops"));
     assert_eq!(asks(&state, side), main);
     let notice = NoticeKey::Waits(waiting());
@@ -810,7 +870,7 @@ fn a_tool_s_and_an_agent_s_name_hide_no_space_where_a_person_decides() {
     let label = |control| state.control(&Focus::View(control)).unwrap().label;
     assert_eq!(label(InView::Verdict(main)), format!("Decision on {tool}"));
     assert_eq!(
-        always_label(&now(&state, main)),
+        state.always_label(&now(&state, main)),
         format!("Always allow {tool}")
     );
 }
@@ -851,7 +911,7 @@ fn another_answer_says_nothing_of_the_decisions_and_the_doubt_ends_as_the_sessio
     );
     assert_eq!(state.notices().get(&key), None);
     let shown = state.trouble_of_decisions(waiting());
-    assert_eq!(shown, Some(&Trouble::DecidedUnclear));
+    assert_eq!(shown.unwrap().of_decisions(), format!("{UNCLEAR}."));
 }
 
 /// Decisions that may have arrived, and that the person was handed back, can still be what decided the calls.
@@ -875,6 +935,33 @@ fn nobody_is_told_that_someone_else_decided_where_their_own_decisions_may_have()
         world.run(&mut state, Command::Reload);
         let told = format!("{UNCLEAR}, in \u{201c}Hello?\u{201d}.");
         assert_eq!(state.told(), [told], "{is_dismissed}");
+    }
+}
+
+/// One call was decided on after the rest had been sent, and that never went out. Nobody is told that it may have.
+#[test]
+fn what_was_never_sent_is_said_apart_from_what_may_have_arrived() {
+    for (count, tail) in [(1, "one more, of extract,"), (2, "2 more, of extract,")] {
+        let world = World::new();
+        let (mut state, _) = sent(&world);
+        let post = posts(&state).remove(0);
+        hear(&mut state, &post, [Heard::Refused(Trouble::Died)]);
+        world.settle(&mut state);
+        let more = [51, 52].map(|it| pending(&numbered(it), &format!("c{it}"), "extract", "{}"));
+        world.keeps(waiting(), |held| {
+            held.pending.extend_from_slice(&more[..count]);
+        });
+        world.run(&mut state, Command::Reload);
+        for number in [51, 52].into_iter().take(count) {
+            let ask = now(&state, numbered(number).parse().unwrap());
+            let approves = Command::Choose(waiting(), ask, Choice::Approve);
+            run(&mut state, [approves]);
+        }
+        world.keeps(waiting(), |held| held.pending.clear());
+        world.run(&mut state, Command::Reload);
+        let shown = state.trouble_of_decisions(waiting()).unwrap();
+        let said = format!("{UNCLEAR}. What you chose on {tail} wasn't sent.");
+        assert_eq!(shown.of_decisions(), said);
     }
 }
 

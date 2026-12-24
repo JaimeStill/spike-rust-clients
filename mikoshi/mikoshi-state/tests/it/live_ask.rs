@@ -120,7 +120,7 @@ fn what_the_service_answers_to_decisions() {
         run(&mut app, Command::Choose(session, asked.clone(), choice));
     }
     let adds = app.state().allows(asked.id).unwrap().to_string();
-    assert!(adds.starts_with("Adds the rule \u{201c}allow list\u{201d} to mikoshi-state-ask-"));
+    assert!(adds.starts_with("Adds a rule to mikoshi-state-ask-"));
     let nothing = "It changes nothing while \u{201c}ask list\u{201d} is there.";
     assert!(adds.ends_with(nothing), "{adds}");
     let decided = app.state().shown_chat().unwrap().decisions().unwrap();

@@ -12,6 +12,7 @@ use native_toolkit::{App, Backend, Control, List, Page, Point, ROOT, Rect, Ui, W
 
 on_each_backend!(
     it_opens_whole_from_a_part_that_scrolls_and_keeps_that_still,
+    keys_in_one_frame_choose_only_from_a_select_that_shows,
     a_click_on_an_option_chooses_it_and_nothing_under_it,
     a_press_elsewhere_closes_it_and_does_what_it_does,
     a_click_on_the_select_opens_it_and_another_closes_it,
@@ -298,6 +299,44 @@ fn it_opens_whole_from_a_part_that_scrolls_and_keeps_that_still<D: Driver<Shelf>
     window.frame();
     window.rest();
     assert_eq!(scrolled(&window), -50.0, "closed, the part scrolls again");
+}
+
+/// A slow frame may bring several presses. On a select in view they do what they do one by one; on one that is scrolled
+/// away the first brings it back, and none chooses what nobody saw.
+fn keys_in_one_frame_choose_only_from_a_select_that_shows<D: Driver<Shelf>>() {
+    for is_away in [false, true] {
+        let mut window = open::<D>();
+        if is_away {
+            window.point(places(&window, Id::Kind)[0].center());
+            window.frame();
+            window.wheel(Wheel {
+                lines: 0.0,
+                points: -400.0,
+            });
+            window.frame();
+            window.rest();
+            let shown = window.app().extent(&Id::Kind);
+            assert!(window.app().whole(&Id::Kind).is_none(), "{shown:?}");
+        }
+        for key in [Key::Enter, Key::Down, Key::Enter] {
+            window.press(key, Modifiers::NONE);
+        }
+        window.frame();
+        window.rest();
+        let due = if is_away {
+            Vec::new()
+        } else {
+            vec![choose("Cherry")]
+        };
+        assert_eq!(did(&mut window), due, "away: {is_away}");
+        assert!(!is_open(&window, Id::Kind), "away: {is_away}");
+        assert!(
+            window.app().whole(&Id::Kind).is_some(),
+            "it is back in view"
+        );
+        press(&mut window, Key::Enter);
+        assert!(is_open(&window, Id::Kind), "the next press opens it");
+    }
 }
 
 fn a_click_on_an_option_chooses_it_and_nothing_under_it<D: Driver<Shelf>>() {

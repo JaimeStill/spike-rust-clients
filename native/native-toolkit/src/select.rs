@@ -177,7 +177,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             };
             if opens(press) {
                 self.open_select(&id, &control, Some((press, now)));
-                // It may be scrolled out of view.
+                // Part of it may be scrolled out of view. Where all of it is, the press never comes here.
                 self.has_gone = true;
             }
             // Held down, it means nothing else.

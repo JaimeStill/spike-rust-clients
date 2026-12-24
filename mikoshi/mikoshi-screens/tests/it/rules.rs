@@ -361,7 +361,8 @@ fn a_rule_is_added_by_the_keyboard_and_said_whole_before_it_is() {
     assert!(about.unwrap().contains("Asks when no rule decides."));
     assert!(says(&window, "Choose what becomes of its calls."));
     go(&mut window, &Id::Dialog(InDialog::Effect));
-    press(&mut window, Key::Down);
+    // The first, which the focus is at though none is chosen.
+    press(&mut window, Key::Space);
     assert!(says(&window, "Allow without asking"));
     assert!(says(&window, "Choose a context."));
     for _ in 0..3 {
