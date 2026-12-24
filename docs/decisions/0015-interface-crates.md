@@ -1,7 +1,7 @@
 # 0015: The interface's crates
 
-**Status:** the direction and the order are Jaime's (2026-12-24). The domains are a proposal until the two probes below
-have held, and this page is set right by what they show.
+**Status:** the direction and the order are Jaime's (2026-12-24). Both probes below held the same day, and the domains
+are set right by what they showed. `native-view` and its name are a proposal.
 
 ## Decided
 
@@ -30,8 +30,9 @@ apart.
 | `native-frame` | 5, on the view | The order within one window's frame: event, page, command, show, tell. A backend calls it; it has no loop | The page, while no command ran |
 | `native-components` | 7 | Components, made from the above | A component's own state |
 
-Files, picking and addresses have no clear domain yet, and travel with the surface. So does the frame's budget: it asks
-a clock, which the interaction may not (C21).
+Files, picking and addresses have no clear domain yet, and travel with the surface. The frame's budget
+stays with the frame: in the surface, any component could refill its own. It isn't the interaction's either, since it asks
+a clock (C21).
 
 **What checkpoint A drew otherwise** (2026-12-24; journals of [the types](../../context/journal/2026-12-24-m3-closed.md)
 and [the frame](../../context/journal/2026-12-24-m3-frame.md)). The open list is no part of the focus: it is open only
