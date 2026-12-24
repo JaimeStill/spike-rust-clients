@@ -8,11 +8,13 @@ use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, ItemId, SessionId};
 
 use super::State;
-use crate::command::{Change, Command, Refusal};
+use crate::command::{Change, Command, NoticeKey, Refusal};
 use crate::dialog::Dialog;
 use crate::doubt::{Aim, Doubt, Keep, Seen, noticed};
 use crate::kept_answers::SavedAnswer;
-use crate::request::{Trouble, becomes_of};
+use crate::kit::notices::Notice;
+use crate::location::Location;
+use crate::request::{Trouble, answer_saved, becomes_of};
 
 /// Why an answer isn't saved while it may have been.
 const IN_DOUBT: &str =
@@ -145,6 +147,32 @@ impl State {
         }
     }
 
+    /// Keeps what an answer was saved as by `change`. Its dialog says so and leads there. Where that isn't open, a notice does,
+    /// once.
+    pub(super) fn answer_saved(&mut self, change: &Change, saved: SavedAnswer) {
+        let Change::SaveAnswer {
+            context, session, ..
+        } = change
+        else {
+            return;
+        };
+        if !self.is_of_answers(change) {
+            let (context, item) = (*context, saved.item);
+            let notice = Notice {
+                text: answer_saved(saved.seq, &saved.name),
+                to: Location::Item { context, item },
+            };
+            self.notices.set(NoticeKey::SavedAnswer(item), notice);
+        }
+        self.kept_answers.save(*session, saved);
+    }
+
+    /// Forgets what an answer was saved as, with the notice that leads there: the item is gone.
+    pub(super) fn forget_saved_answer(&mut self, item: ItemId) {
+        self.kept_answers.forget(item);
+        self.notices.clear(&NoticeKey::SavedAnswer(item));
+    }
+
     /// Takes what an answer was saved as, for a save of it in doubt. Whoever saved it, it is saved.
     pub(super) fn see_saved(
         &mut self,
@@ -159,9 +187,10 @@ impl State {
                 let Some((item, name)) = named_as_asked(&doubt, seq, saved) else {
                     return;
                 };
-                self.tell(format!("Answer {seq} is saved as {name}."));
-                self.kept_answers
-                    .save(session, SavedAnswer { seq, item, name });
+                self.tell(answer_saved(seq, &name));
+                if let Some(change) = doubt.change() {
+                    self.answer_saved(change, SavedAnswer { seq, item, name });
+                }
                 self.end_trouble_of(session, seq);
             }
             Some(Seen::NotYet(Some(trouble))) => self.say_not_kept(keep, trouble),

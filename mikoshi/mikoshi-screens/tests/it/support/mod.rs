@@ -2,7 +2,7 @@
 
 pub mod reader;
 
-use mikoshi_screens::screen::Id;
+use mikoshi_screens::screen::{Id, Region};
 use mikoshi_screens::{Feed, Screen};
 use mikoshi_state::command::{Command, Refusal};
 use mikoshi_state::focus::InView;
@@ -14,7 +14,7 @@ use native_components::tokens::Scheme;
 use native_own::Window;
 use native_toolkit::contract::{Driver, Watched};
 use native_toolkit::controls::aria::{Action, NodeId};
-use native_toolkit::{Rect, node_id};
+use native_toolkit::{App as _, Rect, node_id};
 
 /// What an accessibility tool says by itself, heard after each frame: a live node's name, as that comes or changes.
 #[derive(Default)]
@@ -116,6 +116,37 @@ pub fn in_view_of<F: mikoshi_screens::Feed>(
     is_seen
         .then_some(())
         .ok_or_else(|| format!("{id:?} is cut: {shows:?} of {own:?} in {view:?}"))
+}
+
+/// What is drawn over something else that stands beside it on the page, in the same region: each pair, with where they are.
+pub fn overlaps<F: mikoshi_screens::Feed>(window: &Window<Screen<F>>) -> Vec<String> {
+    /// How much two that touch may share, in points: what an edge between two pixels takes.
+    const LEAST: f32 = 1.0;
+    let app = window.app();
+    let mut around: Vec<Id> = Vec::new();
+    let mut beside: Vec<(Option<Id>, Id, Rect)> = Vec::new();
+    for (deep, id) in app.page().ids() {
+        around.truncate(deep);
+        let shows = app.places().find(|it| *it.0 == id && it.2.is_none());
+        beside.extend(shows.map(|it| (around.last().cloned(), id.clone(), it.1)));
+        around.push(id);
+    }
+    let mut found = Vec::new();
+    for (at, (of, one, place)) in beside.iter().enumerate() {
+        // What isn't in a region, such as a dialog, may lie over the page.
+        for (_, other, its) in beside[..at].iter().filter(|it| of.is_some() && it.0 == *of) {
+            // The heading of an item scrolls with its text, and is declared before that.
+            let (listed, top) = (Id::Region(Region::Listed), Id::View(InView::Top));
+            if (one, other) == (&listed, &top) && place.contains(its.center()) {
+                continue;
+            }
+            let both = place.cut(its);
+            if both.width() > LEAST && both.height() > LEAST {
+                found.push(format!("{one:?} at {place:?} over {other:?} at {its:?}"));
+            }
+        }
+    }
+    found
 }
 
 /// Nothing is answered: every read waits.

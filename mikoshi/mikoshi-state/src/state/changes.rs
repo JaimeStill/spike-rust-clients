@@ -322,10 +322,9 @@ impl State {
             (Change::SaveSession(_, session, _), Outcome::SessionSaved(is_saved)) => {
                 self.session_saved(*session, *is_saved);
             }
-            (Change::SaveAnswer { session, seq, .. }, Outcome::AnswerSaved(item)) => {
+            (change @ Change::SaveAnswer { seq, .. }, Outcome::AnswerSaved(item)) => {
                 let (seq, item, name) = (*seq, item.id, item.name.clone());
-                self.kept_answers
-                    .save(*session, SavedAnswer { seq, item, name });
+                self.answer_saved(change, SavedAnswer { seq, item, name });
             }
             (Change::AddRule(context, _), _) => self.rule_added(*context, sending.from),
             (Change::RemoveRule(context, rule), _) => self.rule_removed(*context, *rule),

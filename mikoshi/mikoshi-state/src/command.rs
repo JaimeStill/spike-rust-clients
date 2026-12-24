@@ -489,6 +489,8 @@ pub enum NoticeKey {
     Listed,
     /// An item whose content couldn't be saved to the disk.
     Save(ItemId),
+    /// An analysis that an answer was saved as, while the dialog that says so wasn't open.
+    SavedAnswer(ItemId),
     /// The sets the screen is drawn from: one chosen that is missing or damaged.
     Look,
     /// The machine's time zone, which couldn't be read.

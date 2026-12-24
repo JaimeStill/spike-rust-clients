@@ -77,6 +77,11 @@ fn notices(state: &State) -> Vec<String> {
         .collect()
 }
 
+/// What a person is told as an answer is saved.
+fn told_as(seq: u32, name: &str) -> String {
+    format!("Answer {seq} is saved as {name}. The link to it is under Answers.")
+}
+
 /// The names of the analyses there are.
 fn analyses(world: &World) -> Vec<String> {
     let chats = world.chats.borrow();
@@ -118,7 +123,7 @@ fn answers_are_saved_one_after_another_in_one_dialog_each_under_its_name() {
     assert_eq!(save, Command::Change(expected));
     world.run(&mut state, save);
     let taken = state.take();
-    assert_eq!(taken.told, ["Saved ghosts.md."]);
+    assert_eq!(taken.told, [told_as(1, "ghosts.md")]);
     assert_eq!(state.control(&NAME(1)), None);
     assert_eq!(
         taken.focus, None,
@@ -130,7 +135,7 @@ fn answers_are_saved_one_after_another_in_one_dialog_each_under_its_name() {
     run(&mut state, [write(2, "  ")]);
     let save = press(&state, &SAVE(2)).unwrap();
     world.run(&mut state, save);
-    assert_eq!(state.told(), ["Saved answer-2.md."]);
+    assert_eq!(state.told(), [told_as(2, "answer-2.md")]);
     assert_eq!(analyses(&world), ["ghosts.md", "answer-2.md"]);
     let follow = press(&state, &SAVED(1)).unwrap();
     let there = Location::Item {
@@ -143,6 +148,42 @@ fn answers_are_saved_one_after_another_in_one_dialog_each_under_its_name() {
     assert_eq!(state.first_control(), Some(Focus::Dialog(InDialog::Top)));
     world.run(&mut state, follow);
     assert_eq!(state.location(), there);
+}
+
+/// The session's controls are the same however many answers are saved. The open dialog says what each was saved as, and a
+/// notice does for one that was saved once that was closed, until what it leads to is gone.
+#[test]
+fn a_saved_answer_adds_nothing_to_the_session_and_is_told_once() {
+    let world = World::new();
+    let mut state = listing(&world, &["Yes.", "No."]);
+    let session = |state: &mut State| {
+        run(state, [Command::Close]);
+        let controls = state.controls();
+        run(state, [Command::Begin(Task::Answers)]);
+        controls
+    };
+    let before = session(&mut state);
+    let save = press(&state, &SAVE(1)).unwrap();
+    world.run(&mut state, save);
+    assert_eq!(session(&mut state), before);
+    assert_eq!(notices(&state), [""; 0], "the dialog said so");
+
+    let save = press(&state, &SAVE(2)).unwrap();
+    run(&mut state, [save, Command::Close]);
+    world.settle(&mut state);
+    assert_eq!(state.controls(), before);
+    assert_eq!(notices(&state), [told_as(2, "answer-2.md")]);
+    let all: Vec<_> = state
+        .notices()
+        .iter()
+        .map(|(_, it)| it.to.clone())
+        .collect();
+    let [Location::Item { item, .. }] = all[..] else {
+        panic!("{all:?}");
+    };
+    let events = the_events(&state);
+    state.hear(&events, happened(Happening::ItemDeleted(item)));
+    assert_eq!(notices(&state), [""; 0]);
 }
 
 /// The service makes another analysis of the same answer each time it is asked to.
@@ -302,7 +343,7 @@ fn an_answer_whose_save_got_no_answer_is_looked_for_before_it_is_saved_again() {
         state.hear(&events, Heard::Events(back));
         world.settle(&mut state);
         if arrives {
-            assert_eq!(state.told(), ["Answer 2 is saved as ghosts.md."]);
+            assert_eq!(state.told(), [told_as(2, "ghosts.md")]);
             assert_eq!((state.trouble(), notices(&state)), (None, vec![]));
             assert_eq!(label(&state, &SAVED(2)).unwrap(), "ghosts.md");
             assert_eq!(press(&state, &SAVE(2)), Err(Refusal::IsSaved));
@@ -336,8 +377,8 @@ fn a_save_that_comes_in_late_is_learnt_when_the_service_tells_of_an_item() {
     let made = || happened(Happening::ItemMade(item(ANALYSIS)));
     state.hear(&events, made());
     world.settle(&mut state);
-    assert_eq!(state.told(), ["Answer 1 is saved as answer-1.md."]);
-    assert_eq!(notices(&state), [""; 0]);
+    assert_eq!(state.told(), [told_as(1, "answer-1.md")]);
+    assert_eq!(notices(&state), [told_as(1, "answer-1.md")]);
     state.hear(&events, made());
     assert_eq!(state.waits_for(), [], "nothing is in doubt any more");
 }

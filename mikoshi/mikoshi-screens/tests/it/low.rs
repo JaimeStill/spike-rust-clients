@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::support::{Bare, open};
+use crate::support::{Bare, open, overlaps};
 use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::items::ItemDetail;
 use mikoshi_domain::time::Zone;
@@ -142,6 +142,25 @@ fn each_control_that_the_focus_comes_to_shows_whole() {
                 seen.push(control);
             }
             assert!(seen.len() >= least, "{path} at {height}: only {seen:?}");
+        }
+    }
+}
+
+/// Whatever the view and however low the window, each part has a place of its own.
+#[test]
+fn no_part_of_a_view_is_drawn_over_another() {
+    for path in [
+        format!("/contexts/{SHARE}"),
+        format!("/contexts/{SHARE}/items/{}", numbered(1)),
+        format!("/contexts/{SHARE}/chat"),
+        format!("/contexts/{SHARE}/chat/{}", chat(1)),
+        format!("/contexts/{SHARE}/search?q=file"),
+    ] {
+        for is_read_only in [false, true] {
+            for height in [844.0, 620.0, 500.0, 440.0, 320.0] {
+                let window = opened(&path, height, is_read_only);
+                assert_eq!(overlaps(&window), [""; 0], "{path} at {height}");
+            }
         }
     }
 }

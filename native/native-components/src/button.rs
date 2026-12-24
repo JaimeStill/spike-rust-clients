@@ -211,6 +211,14 @@ pub fn glyph_button<I: Clone + PartialEq + Hash>(
     }
 }
 
+/// How wide the words of a hint are at the most, in em: some forty letters of the interface's font.
+const HINT: f32 = 24.0;
+
+/// How wide the words of a hint in this style are at the most, where there is room for `most`.
+pub(crate) fn hint_width(style: &Style, most: f32) -> f32 {
+    (style.size * HINT).min(most)
+}
+
 /// Shows a control's name as its hint, by its place, where it shows a mark in place of that.
 fn hint<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
@@ -224,9 +232,11 @@ fn hint<I: Clone + PartialEq + Hash>(
         line: (size * theme.leading.ui).round(),
         ..theme.words(theme.bg.base)
     };
-    // What is said about a control may be longer than a small window is wide.
+    // What is said about a control may be long: it breaks where a line is easy to read, or a small window ends.
+    let most = (ui.window().width() - 2.0 * theme.space.xs2).max(1.0);
+    let width = hint_width(&style, most);
     let mut job = Job::new(name, style);
-    job.width = (ui.window().width() - 2.0 * theme.space.xs2).max(1.0);
+    job.width = width;
     let hint = Hint {
         words: ui.backend.lay(job),
         ground: theme.ink,

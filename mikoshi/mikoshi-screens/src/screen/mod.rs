@@ -59,7 +59,6 @@ use crate::follow;
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::id::{ContextId, InteractionId, MessageId, RuleId, SessionId, SubagentId};
 use mikoshi_state::command::{Command as Asked, Refusal};
-use mikoshi_state::dialog::Dialog;
 use mikoshi_state::drafts::UnsentId;
 use mikoshi_state::focus::{InDialog, InHeader, InPane, InView, Offer};
 use mikoshi_state::handed::{Came, ListedId};
@@ -72,8 +71,6 @@ use native_components::tokens::Scheme;
 use native_components::{Command as Reading, Destination, Grip, Lead, LinkKey, Theme, Tree};
 use native_toolkit::{Backend, Effect, Files, Input, Page, Point, Rect, Ui};
 use std::cell::RefCell;
-use std::collections::HashMap;
-use std::mem::Discriminant;
 use std::rc::Rc;
 
 /// What the client is called: the window's title, its frame's name for a tool, and the header's name.
@@ -314,9 +311,8 @@ pub struct Screen<F> {
     chosen_side: (Option<(SessionId, Option<SubagentId>)>, f32),
     /// What had the focus in a place that has just come back, until the toolkit is asked to give it back.
     returned: Option<Id>,
-    /// What scrolls of each dialog that was open, by which dialog it is: one stays where it was left, and none has
-    /// another's place.
-    bodies: HashMap<Discriminant<Dialog>, Body>,
+    /// What scrolls of the open dialog, or of the last one, by [which](State::dialogs) that is.
+    body: Option<(u64, Body)>,
     /// What the system is to be asked, in order: of its dialog for files, and of the clipboard.
     asks: Vec<Ask>,
     /// Whether files are over the window, which a drop may bring.
@@ -376,7 +372,7 @@ impl<F: Feed> Screen<F> {
             agents: Body::new(body::AGENTS),
             chosen_side: (None, 0.0),
             returned: None,
-            bodies: HashMap::new(),
+            body: None,
             asks: Vec::new(),
             is_over: false,
             came: None,

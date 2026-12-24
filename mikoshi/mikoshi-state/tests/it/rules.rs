@@ -110,11 +110,9 @@ fn the_next_rule_starts_with_nothing_chosen() {
     world.run(&mut state, deny());
     assert_eq!(confirm(&state), missing("Choose a context."));
     world.run(&mut state, target());
-    // The same rule to the word.
-    assert_eq!(
-        confirm(&state),
-        missing("The context has this rule already.")
-    );
+    // The same rule to the word, which is said, since what is told over it may be of another one.
+    let rule = "The context has the rule deny start_subagent when target is tour already.";
+    assert_eq!(confirm(&state), missing(rule));
 }
 
 #[test]
@@ -237,7 +235,7 @@ fn a_rule_is_added_once_however_often_it_is_asked_for() {
         &mut state,
         [tool("search"), edit(RuleEdit::Effect(Effect::Deny))],
     );
-    let twice = "The context has this rule already.".to_owned();
+    let twice = "The context has the rule deny search already.".to_owned();
     assert_eq!(confirm(&state), Err(Refusal::Unfinished(twice)));
     run(&mut state, [edit(RuleEdit::Effect(Effect::Ask))]);
     assert!(confirm(&state).is_ok(), "another effect is another rule");

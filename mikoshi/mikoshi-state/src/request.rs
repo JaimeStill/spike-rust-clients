@@ -444,7 +444,10 @@ impl fmt::Display for Report {
             }
             Ok(Outcome::Retried(state)) => write!(f, "The ingest is {}.", state.as_str()),
             Ok(Outcome::SessionSaved(is_saved)) => f.write_str(&session_saved(*is_saved)),
-            Ok(Outcome::AnswerSaved(item)) => write!(f, "Saved {}.", item.name),
+            Ok(Outcome::AnswerSaved(item)) => match &self.change {
+                Change::SaveAnswer { seq, .. } => f.write_str(&answer_saved(*seq, &item.name)),
+                _ => write!(f, "Saved {}.", item.name),
+            },
             Ok(Outcome::RuleAdded(rule)) => match &self.name {
                 Some(name) => write!(f, "Added the rule {name}."),
                 None => write!(f, "Added a rule for {}.", rule.tool),
@@ -819,6 +822,11 @@ fn when_deleted() -> String {
         "{} days after its last message or its unsaving, unless the server is set otherwise",
         Session::IDLE_DAYS
     )
+}
+
+/// What a person is told of the answer of a turn that was saved: as what, and where that is found from the session.
+pub(crate) fn answer_saved(seq: u32, name: &str) -> String {
+    format!("Answer {seq} is saved as {name}. The link to it is under Answers.")
 }
 
 /// What went wrong as the answer of a turn was saved, with which one: a dialog has them all.

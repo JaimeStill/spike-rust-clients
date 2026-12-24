@@ -219,7 +219,10 @@ impl Dialog {
                 let rule = draft.ready(self.tool());
                 let rule = rule.map_err(|it| unfinished(&it.to_string()))?;
                 if ruled.has(&rule) {
-                    return Err(unfinished("The context has this rule already."));
+                    // Which one, since what became of another may be told beside it.
+                    let rule = draft.words(&rule);
+                    let there = format!("The context has the rule {rule} already.");
+                    return Err(Refusal::Unfinished(there));
                 }
                 Command::Change(Change::AddRule(context.id, rule))
             }
