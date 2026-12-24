@@ -67,5 +67,5 @@ be read against this table.
 | Tokens written: builders, reviewers | 427k, 121k |
 | Builders at once | 1, then 2 |
 | Rounds of review, for each of its two branches | 3 and 4 |
-| Faults that a review found and no test did | 1: a regression by which Enter could press what nobody had seen |
+| Faults that a review found and no test did | 2: a regression by which Enter could press what nobody had seen, and a key that reached a field that came after it |
 | What a person would notice | Lists and a panel that Tab came to out of view, a name that lay over text; a key that reached a field that came after it |

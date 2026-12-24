@@ -59,16 +59,17 @@ asked, not a type.
 A window's frame in this repository, 2026-12-24 ([journal](../../context/journal/2026-12-24-m3-frame.md)).
 
 - **The order went into the types, and the code can be read.** A round of a frame passes from step to step by value. Of
-  eleven orders that callers had kept, three are gone, four are in the types, and four stand in one place with their
-  reason.
-- **"No order" is the best form in practice, too.** A note of the last event was kept from one frame to the next, and a
-  review found that a key could press what nobody had seen. The mend proposed was to clear it at the right moment. The
-  one made has the note go with the step that needs it, so that there is nothing to clear.
+  eleven orders that callers had kept, three are gone (one leaves a remainder: the open list's places are still emptied,
+  in `show`), four are in the types, and four stand in one place with their reason.
+- **What needs no clearing can't be cleared too late.** A note of the last event was kept from one frame to the next,
+  and a review found that a key could press what nobody had seen. The mend proposed was to clear it at the right moment.
+  The one made has the note go with the step that needs it, by value, so that there is nothing to clear.
 - **What no type can hold is the driver's part:** a page that is out of date, a command that it was given and didn't
   run.
 - **The core still does some output:** it tells an accessibility tool and asks for another frame itself. Giving both
-  back as values is some fifteen lines, and is next.
+  back as values is next (0015, step 5); its size isn't measured.
 - **One exception stands.** To paint needs the measures of a text at once, so what shows a page is handed the surface.
-  It is a part of its own, over the core, and no part of it.
+  It is to be a part of its own, over the core; today the core's step `show` still builds it, and that cut is untried.
 
-It is one use in one program. Two more are wanted before this goes up: another domain here, and one in Go.
+It is one use in one program. Two more are wanted before this goes up: another domain here, and one in Go, which is
+outside this repository and Jaime's to choose.

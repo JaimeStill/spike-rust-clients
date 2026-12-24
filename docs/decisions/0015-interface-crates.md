@@ -1,7 +1,10 @@
 # 0015: The interface's crates
 
-**Status:** the direction and the order are Jaime's (2026-12-24). Both probes below held the same day, and the domains
-are set right by what they showed. `native-view` and its name are a proposal.
+**Status:** the direction and the order of steps 1 to 4 are Jaime's (2026-12-24); what steps 5 and 6 gained after
+checkpoint A is the lead's. Both probes below held the same day, for the types and for the frame over `Interaction`. The
+cut between `native-interaction` and `native-view` is the lead's proposal, and no probe has tried it: today the
+interaction's own step `show` builds the `Ui`, and `Select` and `Hints` both decide and paint. It is probed before step
+5's moves.
 
 ## Decided
 
@@ -26,30 +29,34 @@ apart.
 | `native-surface` | 5, lowest | What a backend provides: geometry, text, paths, pictures, input and events | Nothing |
 | `native-design` | 5, on the surface | Theme, glyphs and layout. It styles parts by their ids, and alone names `taffy` | Nothing |
 | `native-interaction` | 5, on the interface, and the surface's plain geometry | The rules of where a person is and what an event means: focus, pointer, scrolling, the typing run, which hint is due, the open list, what a tool is told. It draws nothing | Where the person is, as its only owner; the last frame as it was shown |
-| `native-view` (a working name) | 5, on interaction and the surface | What a component shows itself with: `Ui`, the list that lays out only what shows, how an open list and a hint look | Nothing |
-| `native-frame` | 5, on the view | The order within one window's frame: event, page, command, show, tell. A backend calls it; it has no loop | The page, while no command ran |
+| `native-view` (proposed, and a working name) | 5, on interaction and the surface | What a component shows itself with: `Ui`, the list that lays out only what shows, how an open list and a hint look; the budget's type | Nothing |
+| `native-frame` | 5, on the view | The order within one window's frame: event, page, command, show, tell. A backend calls it; it has no loop | The page, while no command ran; the budget's value |
+| The contract (no name yet) | 5, on the frame | The rules that every page and backend must pass, for tests alone | Nothing |
 | `native-components` | 7 | Components, made from the above | A component's own state |
 
-Files, picking and addresses have no clear domain yet, and travel with the surface. The frame's budget
-stays with the frame: in the surface, any component could refill its own. It isn't the interaction's either, since it asks
-a clock (C21).
+Files, picking and addresses have no clear domain yet, and travel with the surface. The budget is no part of the
+surface: no backend provides or reads it (checkpoint B's first probe, 2026-12-24, whose journal comes with its slice).
+The frame owns its value and alone begins it. Its type lives with what spends it, the view, since `Ui` lends it to
+components and `List` counts by it. The interaction must stop naming it, since it asks a clock (C21): `show` takes it
+today.
 
 **What checkpoint A drew otherwise** (2026-12-24; journals of [the types](../../context/journal/2026-12-24-m3-closed.md)
 and [the frame](../../context/journal/2026-12-24-m3-frame.md)). The open list is no part of the focus: it is open only
 while the stay it began in goes on. Where things were shown, which fields showed and how much room a list had are one
-value, a frame as it was shown, and the next one takes its place whole. The interaction and what draws for it part, by
-the review: together they would be a state machine with a drawing kit, of 5,400 lines.
+value, a frame as it was shown, and the next one takes its place whole. The lead proposes, from the frame's last review,
+that the interaction and what draws for it part: together they are a state machine with a drawing kit, of about 5,400
+lines. The frame's journal holds the case against: each needs the other's inside, and a list could be laid out twice.
 
 ## Rules
 
 - The state is the one owner of order and of which controls there are. Design never makes a control.
 - The document holds no pixels, no closures and no window widths, so that a tool, a test or another host can read it.
 - An exception to one order for eye and ear has a name: a group that is one node, a detour.
-- Interaction never calls the app, and hands back what a tool is told and whether another frame is wanted, for the frame
-  to do. The one exception to C21 is the view: it is handed the surface to show a page with, since to paint needs the
-  text's measures at once, and 0002 refuses a protocol for measuring.
+- Interaction never calls the app, and is to hand back what a tool is told and whether another frame is wanted, for the
+  frame to do. The one exception to C21 is to be the view: it is handed the surface to show a page with, since to paint
+  needs the text's measures at once, and 0002 refuses a protocol for measuring.
 - `native-frame` drives and `native-interaction` decides (C21). So the frame imports no key, kind, role or rectangle,
-  and never asks what an event means. Components and state may not depend on it, which `deny.toml` holds.
+  and never asks what an event means. Components and state may not depend on it directly, which `deny.toml` holds.
 - A thread is a property that a subsystem states. Windows take turns on the main thread, since winit wants its loop
   there on every system. A window's values aren't `Send`, on purpose.
 - What must be done in an order is in the types, or is one operation (C22): a crate's public steps can't be taken
@@ -69,8 +76,10 @@ Main works after each step, and a move is apart from a change.
 3. **Second probe, held:** a window's frame is a function over one type's public methods, `Interaction`, and the order
    of its steps is in the types.
 4. `native-surface`, `native-interface` and `native-design` move out, the last with the layout.
-5. What a tool is told and the wish for another frame are given back as values. Then `native-interaction`,
-   `native-view`, `native-frame` and the contract's crate move out, and the toolkit is gone.
+5. **A probe first:** `show` leaves the interaction, and `Select` and `Hints` part into what decides and what paints,
+   without laying a list out twice. If it fails, the two stay one crate. What a tool is told and the wish for another
+   frame are given back as values. Then `native-interaction`, `native-view`, `native-frame` and the contract's crate
+   move out, and the toolkit is gone.
 6. `Page` holds four functions (`write`, `on_focus`, `fallback`, `files`): each becomes data, or the rule against
    closures says why not. The state declares groups and what is said; the decision card comes first, by the tests below.
 

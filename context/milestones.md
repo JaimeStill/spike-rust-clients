@@ -115,8 +115,8 @@ must still pass.
 
 | | Checkpoint | What is shown at its end |
 |---|---|---|
-| A, done | **The toolkit's memory is closed** | Focus, pointer, typing, scrolling, hints and telling are types with private fields, and a window's frame is written by their public methods alone. If they can't be closed so, the domains are redrawn before any crate moves. Then the shared contract opens every page in a low window with the largest text (issue 185), so that B and C are judged by it |
-| B | **The crates, and who tends them** | `native-surface`, `native-interface`, `native-design`, `native-interaction`, `native-view` and `native-frame` stand alone beside `native-lifecycle`, which is built, and the toolkit is gone. The agents' profiles follow the same pillars |
+| A, done | **The toolkit's memory is closed** | Focus, pointer, typing, scrolling, hints and telling are types with private fields, and a window's frame is written over the public methods of one type above them, `Interaction`. If they can't be closed so, the domains are redrawn before any crate moves. Then the shared contract opens 90 of the preview's states in a low window with the largest text, so that B and C are judged by it (issue 185 keeps what it doesn't see) |
+| B | **The crates, and who tends them** | `native-surface`, `native-interface`, `native-design`, `native-interaction` and `native-frame` (and `native-view`, the lead's proposal, if its probe holds) stand alone beside `native-lifecycle`, which is built, and the toolkit is gone. The agents' profiles follow the same pillars |
 | C | **A page said once** | The state declares the decision card, and design lays it out by name, by the seven tests of [0015](../docs/decisions/0015-interface-crates.md). Its lines and its faults are counted against the old. It opens 8 |
 
 **Two probes come before their checkpoint:** dropping and picking files (issue 82) opens 6, and playing media

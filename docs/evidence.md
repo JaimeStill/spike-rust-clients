@@ -190,7 +190,8 @@ heart of the reason we layer our architecture the way we do and should be a cent
 established form is [sans-I/O](https://sans-io.readthedocs.io/how-to-sans-io.html), as in
 [quinn-proto](https://docs.rs/quinn-proto), which holds QUIC's rules, with no networking code and no reading of the
 system's time. What is added to it here: it goes for any domain, not a network protocol alone, and it binds both sides, so
-that the driver doesn't name the inside of what it drives. The first test is `native-interaction` and `native-frame`.
+that the driver doesn't name the inside of what it drives. The first test is `Toolkit::frame` over
+`interaction`, in `native-toolkit`.
 
 ## C22
 
@@ -198,7 +199,7 @@ that the driver doesn't name the inside of what it drives. The first test is `na
 
 Jaime, 2026-12-24: "This should also be standardized for elements that rely on a specific construction sequence." The
 established form is [typestate](https://docs.rust-embedded.org/book/static-guarantees/typestate-programming.html). Found
-first by the review of the toolkit's closed types the same day: their fields were private, and about half still gave a wrong
-answer, with nothing said, when their methods were called in another order. "Safety that rests on the order of calls" had
+first by the review of the toolkit's closed types the same day: their fields were private, and the frame still called
+them in eleven orders that only it knew ([journal](../context/journal/2026-12-24-m3-closed.md)). "Safety that rests on the order of calls" had
 been on CLAUDE.md's list of faults that reviews keep finding, so it is a second of a kind. Its limits: where the state is
 known only as the program runs, it is an enum (C3a); steps that may come in any order get no types for it.
