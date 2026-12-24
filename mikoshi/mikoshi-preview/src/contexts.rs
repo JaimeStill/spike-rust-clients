@@ -124,6 +124,8 @@ pub struct Service {
     is_gone: Cell<bool>,
     /// Whether the session has been deleted.
     is_session_gone: Cell<bool>,
+    /// Whether the sub-agent that worked has ended.
+    has_agent_ended: Cell<bool>,
     /// The contexts that were made since.
     made: RefCell<Vec<Context>>,
 }
@@ -147,7 +149,22 @@ impl Service {
             has_failed: Cell::new(false),
             is_gone: Cell::new(false),
             is_session_gone: Cell::new(false),
+            has_agent_ended: Cell::new(false),
             made: RefCell::default(),
+        }
+    }
+
+    /// Has the sub-agent that worked end.
+    pub fn end_agent(&self) {
+        self.has_agent_ended.set(true);
+    }
+
+    /// What is said in the session now.
+    fn talk(&self) -> Talk {
+        if self.has_agent_ended.get() {
+            Talk::AgentsEnded
+        } else {
+            self.talk
         }
     }
 
@@ -195,10 +212,10 @@ impl Service {
                 Some(Answer::Session(Box::new(Err(gone))))
             }
             Request::Subagent(_, _, agent) => {
-                let read = session::read_agent(self.talk, *agent)?;
+                let read = session::read_agent(self.talk(), *agent)?;
                 Some(Answer::Subagent(Box::new(read)))
             }
-            Request::Session(..) => Some(Answer::Session(Box::new(session::read(self.talk)?))),
+            Request::Session(..) => Some(Answer::Session(Box::new(session::read(self.talk())?))),
             Request::Change(Change::CreateContext(_), _) if self.is_gone.get() => {
                 Some(Answer::Change(Err(Trouble::Failed(gone()))))
             }

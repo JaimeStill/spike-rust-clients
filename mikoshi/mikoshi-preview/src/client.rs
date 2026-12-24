@@ -374,7 +374,11 @@ impl Client {
                 status,
                 item: None,
             };
-            self.hear(&post, Heard::Update(ended));
+            self.screen.feed_mut().service.end_agent();
+            for update in [ended, Update::Ended(Ending::Done)] {
+                self.hear(&post, Heard::Update(update));
+            }
+            self.screen.feed_mut().settle();
         }
     }
 

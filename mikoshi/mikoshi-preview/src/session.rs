@@ -50,6 +50,8 @@ pub enum Talk {
     /// Four sub-agents: one that finished and one that failed, each of which the main agent was told of; one that works
     /// still, which a model named after the main agent; and one that works, whose side isn't read.
     Agents,
+    /// The same once the one that works has finished.
+    AgentsEnded,
     /// One call of a tool that nobody knows, which was given what can't be read.
     Strange,
     /// One call that was given 1 MiB.
@@ -103,21 +105,26 @@ fn survey() -> Option<String> {
 }
 
 /// The sub-agents of [`Talk::Agents`].
-fn agents() -> Option<[String; 4]> {
+fn agents(talk: Talk) -> Option<[String; 4]> {
+    let works = if talk == Talk::AgentsEnded {
+        "finished"
+    } else {
+        "running"
+    };
     let named = |id, target, status, name: &str| {
         let own = child(id, "call-3", &name_of(target)?.to_string(), status);
         Some(own.replace("Survey", name))
     };
     Some([
         named(SURVEY, 8, "finished", "Survey")?,
-        named(WORKING, 11, "running", "Main agent")?,
+        named(WORKING, 11, works, "Main agent")?,
         named(FAILED, 11, "failed", COAST)?,
         named(UNREAD, 8, "running", "Survey")?,
     ])
 }
 
 /// What the main agent was told of them, and a message that it took in the place of the one that had finished.
-fn told_of() -> Option<Held> {
+fn told_of(talk: Talk) -> Option<Held> {
     let (warehouses, coast) = (name_of(8)?.to_string(), name_of(11)?.to_string());
     let answer = "Two of the **warehouse** agreements have no end [h1]:\n\n- the one of the east quay\n- the one of \
                   the cold store";
@@ -156,7 +163,7 @@ fn told_of() -> Option<Held> {
     ];
     Some(Held {
         turns: turns.into(),
-        children: agents()?.into(),
+        children: agents(talk)?.into(),
         ..Held::default()
     })
 }
@@ -167,13 +174,13 @@ pub fn read_agent(talk: Talk, agent: SubagentId) -> Option<Result<SubagentTransc
         asked("List the agreements that have no end."),
         called("c1", "list", "{}"),
     ];
-    let own = if talk == Talk::Agents {
+    let own = if matches!(talk, Talk::Agents | Talk::AgentsEnded) {
         let id = agent.to_string();
         if id == UNREAD {
             return None;
         }
         parts.push(answered("Two of them have no end, so far."));
-        agents()?.into_iter().find(|it| it.contains(&id))?
+        agents(talk)?.into_iter().find(|it| it.contains(&id))?
     } else {
         survey()?
     };
@@ -292,7 +299,12 @@ pub fn read(talk: Talk) -> Option<Result<Read, Error>> {
             ("And *this* one?", ANSWER),
         ],
         Talk::Working | Talk::Failing => vec![(QUESTION, FOUND)],
-        Talk::Empty | Talk::Asking | Talk::Agents | Talk::Strange | Talk::Huge => Vec::new(),
+        Talk::Empty
+        | Talk::Asking
+        | Talk::Agents
+        | Talk::AgentsEnded
+        | Talk::Strange
+        | Talk::Huge => Vec::new(),
         Talk::Silent => return None,
         Talk::Broken => {
             let trouble = ServiceError::Network("the service can't be reached".to_owned());
@@ -323,7 +335,7 @@ pub fn read(talk: Talk) -> Option<Result<Read, Error>> {
     };
     let held = match talk {
         Talk::Asking => asking()?,
-        Talk::Agents => told_of()?,
+        Talk::Agents | Talk::AgentsEnded => told_of(talk)?,
         Talk::Strange => strange(),
         Talk::Huge => huge(),
         _ => said,
