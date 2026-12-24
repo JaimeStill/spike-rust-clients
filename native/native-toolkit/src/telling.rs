@@ -7,14 +7,11 @@ use crate::fields::Fields;
 use crate::focus::Focus;
 use crate::places::{Part, Places};
 use crate::select::Select;
-use crate::{Backend, Control, Page, Stop, node_id};
+use crate::{Backend, Control, Page, ROOT, Stop, node_id};
 use native_controls::Kind;
 use native_controls::aria::{Action, Bounds, Node, NodeId, Role};
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
-
-/// The node that all others are in.
-pub const ROOT: NodeId = NodeId(0);
 
 /// What the lists of one frame tell of what is in them, which the page doesn't say.
 ///

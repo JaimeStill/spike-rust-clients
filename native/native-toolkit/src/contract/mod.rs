@@ -23,20 +23,21 @@ mod screen;
 mod select;
 mod view;
 
+pub use crate::adapter::Heard;
 pub use form::{Act, Form, keep_backend};
 pub use screen::{Area, Ink, Letters, Out};
 
-use crate::adapter::{HeardNode, Listener, Update};
+use crate::adapter::Update;
 use crate::control::{Entry, option_id};
 use crate::places::{Drawn, Part};
 use crate::{
     App, Backend, Budget, Color, Control, Doing, Edited, Effect, Field, FileList, Files, Input,
-    Job, Laid, Line, Many, NoFiles, Page, Paint, Path, Picture, Point, ROOT, Rect, Shape, Stop,
-    Style, Ui, WebAddress, Wheel, focus_node, node_id,
+    Job, Laid, Line, Many, NoFiles, Page, Paint, Path, Picture, Point, Rect, Shape, Stop, Style,
+    Ui, WebAddress, Wheel, focus_node, node_id,
 };
 use native_controls::aria::{Action, NodeId};
 use native_controls::{Key, Kind, Modifiers, Place, Press, route};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fmt::Debug;
 use std::hash::Hash;
 use std::ops::Range;
@@ -213,131 +214,6 @@ impl Keys {
                 line: (Key::Home, NONE),
             }
         }
-    }
-}
-
-/// What an accessibility tool knows.
-#[derive(Debug)]
-pub struct Heard {
-    /// The same, as the system's own library has it, unless a test measures memory.
-    listener: Option<Listener>,
-    /// Every node it was ever told of, as the backend handed it over last.
-    pub nodes: HashMap<NodeId, HeardNode>,
-    /// What has the focus.
-    pub focus: Option<NodeId>,
-    /// How many nodes it has been sent, over every update: what the system's adapter has had to read.
-    pub sent: usize,
-    /// How long taking all that over, and checking it, took: a test's own time, and no part of a frame that is measured.
-    pub spent: Duration,
-}
-
-impl Default for Heard {
-    fn default() -> Self {
-        Self {
-            listener: Some(Listener::default()),
-            nodes: HashMap::new(),
-            focus: None,
-            sent: 0,
-            spent: Duration::ZERO,
-        }
-    }
-}
-
-impl Heard {
-    /// Keeps no tree of AccessKit's from here on, which takes more than what a test of memory measures.
-    pub fn keep_no_tree(&mut self) {
-        self.listener = None;
-    }
-
-    /// What the system's adapter has announced, in order: each live node's name as it came or changed, and nothing of the
-    /// first tree it was given.
-    pub fn announced(&self) -> &[String] {
-        self.listener.as_ref().map_or(&[], Listener::announced)
-    }
-
-    /// Takes over what it's told, and forgets what is in the tree no more, as the system does.
-    ///
-    /// # Panics
-    ///
-    /// If it's told of a node that isn't in the tree, or not of one that is. The system ends the program for it.
-    pub fn hear(&mut self, update: &Update) {
-        let began = Instant::now();
-        // What is wrong is said by name here, before AccessKit panics over it.
-        self.take_over(update);
-        if let Some(listener) = &mut self.listener {
-            listener.hear(update);
-        }
-        self.spent += began.elapsed();
-    }
-
-    fn take_over(&mut self, update: &Update) {
-        self.focus = Some(update.focus());
-        if !self.nodes.contains_key(&ROOT) {
-            // What was there before the toolkit had said anything is the backend's own.
-            self.nodes.clear();
-        }
-        let mut told = Vec::new();
-        let mut named = HashSet::new();
-        let mut is_less = false;
-        for (id, node) in update.nodes() {
-            self.sent += 1;
-            let old = self.nodes.get(&id);
-            is_less |= old.is_some_and(|old| {
-                let now: HashSet<_> = node.children.iter().collect();
-                old.children.iter().any(|child| !now.contains(child))
-            });
-            named.extend(node.children.iter().copied());
-            told.push((id, old.is_some()));
-            self.nodes.insert(id, node);
-        }
-        if !self.nodes.contains_key(&ROOT) {
-            return;
-        }
-        for &(id, was_there) in &told {
-            let is_there = was_there || id == ROOT || named.contains(&id);
-            assert!(
-                is_there,
-                "accessibility: {id:?} is told of, and isn't in the tree"
-            );
-        }
-        for id in named {
-            let is_there = self.nodes.contains_key(&id);
-            assert!(
-                is_there,
-                "accessibility: {id:?} is in the tree, and isn't told of"
-            );
-        }
-        // Looking through all of it takes long, and is needed only where something was taken out.
-        if is_less {
-            let reached = self.reached();
-            let reached = reached.unwrap_or_else(|fault| panic!("accessibility: {fault}"));
-            for (id, _) in told {
-                // AccessKit forgets it with what it was in, or not, by the order of the update's nodes, and ends the program
-                // over it then or at the next update.
-                assert!(
-                    reached.contains(&id),
-                    "accessibility: {id:?}, a {:?}, is told of as what it was in goes",
-                    self.nodes[&id].role
-                );
-            }
-            self.nodes.retain(|id, _| reached.contains(id));
-        }
-    }
-
-    /// Every node that can be reached from the window, or the name of one that can't be, or twice.
-    fn reached(&self) -> Result<HashSet<NodeId>, String> {
-        let mut reached = HashSet::new();
-        let mut left = vec![ROOT];
-        while let Some(id) = left.pop() {
-            if !reached.insert(id) {
-                return Err(format!("{id:?} is in two places"));
-            }
-            match self.nodes.get(&id) {
-                Some(node) => left.extend(node.children.iter().copied()),
-                None => return Err(format!("{id:?} is named as a child, and isn't told of")),
-            }
-        }
-        Ok(reached)
     }
 }
 

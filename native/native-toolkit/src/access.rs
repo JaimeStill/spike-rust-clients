@@ -6,7 +6,7 @@
 //! each frame.
 
 use crate::list::Row;
-use crate::{Lines, List, Many, Rect, Ui, node_id};
+use crate::{Lines, List, Many, Ui, node_id};
 use native_controls::aria::{Bounds, Node, NodeId, Role};
 use std::collections::{BTreeSet, HashMap};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -884,16 +884,5 @@ impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
         self.teller.top = top;
         nodes.push((content_id(self.name), content));
         ui.add_nodes(self.name, nodes);
-    }
-}
-
-impl From<Rect> for Bounds {
-    fn from(rect: Rect) -> Self {
-        Self {
-            left: f64::from(rect.left),
-            top: f64::from(rect.top),
-            right: f64::from(rect.right),
-            bottom: f64::from(rect.bottom),
-        }
     }
 }
