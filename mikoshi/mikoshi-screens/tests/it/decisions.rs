@@ -4,9 +4,10 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::support::{Bare, open};
-use mikoshi_domain::chat::answer::Ending;
+use mikoshi_domain::chat::answer::{Ending, Update};
 use mikoshi_domain::chat::{Decided, Decision};
 use mikoshi_domain::contexts::Path;
+use mikoshi_domain::error::Error;
 use mikoshi_domain::id::InteractionId;
 use mikoshi_domain::rules::RuleSet;
 use mikoshi_domain::time::Zone;
@@ -15,11 +16,11 @@ use mikoshi_fixture::chat::{
     self as fixture, Held, SESSION, TOOLS, answered, asked, child, numbered, pending,
 };
 use mikoshi_screens::Screen;
-use mikoshi_screens::screen::{Id, Region};
+use mikoshi_screens::screen::{Id, InNotice, Region};
 use mikoshi_state::command::{Command, Field};
 use mikoshi_state::focus::InView;
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Answer, Heard, Listen, Request, Source};
+use mikoshi_state::request::{Answer, Heard, Listen, Request, Source, Trouble};
 use mikoshi_state::rules::Ruled;
 use mikoshi_state::settings::{Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
@@ -36,6 +37,7 @@ type Shown = Window<Screen<Bare>>;
 const CLAUSES: usize = 60;
 
 thread_local! {
+    /// The session as it is read, which nothing answers while it is empty.
     static KEPT: RefCell<String> = const { RefCell::new(String::new()) };
     /// Whether the rules are answered yet.
     static HAS_RULES: Cell<bool> = const { Cell::new(true) };
@@ -48,7 +50,9 @@ fn keeps(held: &Held) {
 fn service(request: &Request) -> Option<Answer> {
     let read = || KEPT.with_borrow(|kept| serde_json::from_str(kept).unwrap());
     Some(match request {
-        Request::Session(..) => Answer::Session(Box::new(Ok(read()))),
+        Request::Session(..) if KEPT.with_borrow(|it| !it.is_empty()) => {
+            Answer::Session(Box::new(Ok(read())))
+        }
         Request::Rules(_) if HAS_RULES.get() => {
             let mut tools: HashMap<String, Vec<_>> = serde_json::from_str(TOOLS).unwrap();
             Answer::Rules(Box::new(Ok(Ruled {
@@ -119,7 +123,7 @@ fn frame(window: &mut Shown) {
     window.frame();
 }
 
-/// Where a control or a region was places, whether or not it was in view.
+/// Where a control or a region was placed, whether or not it was in view.
 fn place(window: &Shown, id: &Id) -> Rect {
     window.app().whole(id).unwrap()
 }
@@ -309,7 +313,7 @@ fn nothing_is_chosen_for_a_person_and_all_goes_out_together_once() {
         pending: Vec::new(),
         ..two()
     });
-    let done = mikoshi_domain::chat::answer::Update::Ended(Ending::Done);
+    let done = Update::Ended(Ending::Done);
     for heard in [Heard::Started, Heard::Update(done)] {
         window.app_mut().app.feed_mut().state.hear(post, heard);
     }
@@ -541,4 +545,106 @@ fn a_sub_agent_s_calls_are_led_to_and_name_it() {
     window.press(Key::Enter, Modifiers::NONE);
     frame(&mut window);
     assert_eq!(posts(&window)[0].1.len(), 2, "with what was chosen beside");
+}
+
+/// A lost answer is said where the person sends the next message, nothing goes out again by itself, and what was chosen can
+/// be sent again once it is known that it wasn't taken.
+#[test]
+fn a_lost_answer_is_said_beside_the_message_and_sends_nothing_again() {
+    keeps(&two());
+    let mut window = at(390.0);
+    choose(&mut window, 31, true);
+    choose(&mut window, 32, false);
+    go_to(&mut window, &SEND);
+    window.press(Key::Enter, Modifiers::NONE);
+    frame(&mut window);
+    let post = posts(&window).remove(0).0;
+    let lost = Trouble::Failed(Error::Service(native_core::error::Error::Timeout));
+    // The session can't be read yet, so nothing says what became of them.
+    KEPT.with_borrow_mut(String::clear);
+    let feed = window.app_mut().app.feed_mut();
+    feed.state.hear(&post, Heard::Refused(lost));
+    window.frame();
+    let failure = told(&window, Region::Failure);
+    let said = "No answer came to your decisions, so they may have arrived";
+    assert!(failure.starts_with(said), "{failure}");
+    assert!(painted(&window, said).is_some(), "it shows");
+    window.press(Key::Enter, Modifiers::NONE);
+    frame(&mut window);
+    assert_eq!(posts(&window), []);
+    // It can be read again, and the calls still wait.
+    keeps(&two());
+    for _ in 0..4 {
+        reload(&mut window);
+    }
+    let failure = told(&window, Region::Failure);
+    let said = "Your decisions weren't taken: the calls still wait.";
+    assert!(failure.starts_with(said), "{failure}");
+    assert_eq!(
+        [31, 32].map(|it| chosen(&window, it)),
+        [Some(true), Some(false)]
+    );
+    assert_eq!(posts(&window), []);
+}
+
+#[test]
+fn a_call_that_waits_with_an_answer_under_way_is_shown_whole_and_can_t_be_decided_yet() {
+    let agent = numbered(20);
+    keeps(&Held {
+        turns: two().turns,
+        children: vec![child(&agent, "c0", SHARE, "running")],
+        ..Held::default()
+    });
+    let mut from = start(1280.0, TextSize::default());
+    if let Location::Session { agent: side, .. } = &mut from.location {
+        *side = Some(agent.parse().unwrap());
+    }
+    let mut window = open(from, service, 1280.0);
+    go_to(&mut window, &Id::View(InView::Message));
+    window.text("Go on.");
+    window.press(Key::Enter, Modifiers::NONE);
+    frame(&mut window);
+    let state = &mut window.app_mut().app.feed_mut().state;
+    let listens = state.listens().into_iter();
+    let mut answers = listens.filter(|it| matches!(it.source, Source::Message(..)));
+    let post = answers.next().unwrap();
+    let call = serde_json::from_str(&pending(&numbered(33), "c0/c1", "list", "{}")).unwrap();
+    let paused = Update::Paused {
+        agent: agent.parse().unwrap(),
+        calls: vec![Ok(call)],
+    };
+    for heard in [Heard::Started, Heard::Update(paused)] {
+        state.hear(&post, heard);
+    }
+    frame(&mut window);
+    let said = told(&window, Region::Asked(ask(33)));
+    assert_eq!(said, "{}\nDecidable once the answer stops.");
+    assert!(painted(&window, "Decidable once the answer stops.").is_some());
+    assert!(!is_there(&window, &verdict(33)) && !is_there(&window, &SEND));
+}
+
+/// A notice of the calls is a link to the side that asks.
+#[test]
+fn the_notice_of_a_sub_agent_s_call_leads_to_its_side_by_keyboard() {
+    let agent = numbered(20);
+    keeps(&Held {
+        pending: vec![pending(&numbered(32), "c0/c1", "list", "{}")],
+        children: vec![child(&agent, "c0", SHARE, "paused")],
+        ..Held::default()
+    });
+    let mut window = at(1280.0);
+    assert!(!is_there(&window, &verdict(32)), "it is on its own side");
+    window.press(Key::Char('n'), Modifiers::NONE);
+    window.rest();
+    let link = Id::Notice(0, InNotice::Follow);
+    assert_eq!(window.app().focus(), Some(&link));
+    let notice = window.app().page().find(&link).unwrap().name;
+    assert_eq!(
+        notice,
+        "list (Survey) waits for a decision, in a chat session"
+    );
+    window.press(Key::Enter, Modifiers::NONE);
+    frame(&mut window);
+    assert!(is_there(&window, &verdict(32)));
+    assert_eq!(chosen(&window, 32), None);
 }
