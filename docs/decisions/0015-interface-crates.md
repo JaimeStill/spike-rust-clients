@@ -25,7 +25,7 @@ a part is and how it looks would have been a second owner of the order, which th
 | `native-surface` | 5, lowest | What a backend provides: geometry, text, paths, pictures, input and events | Nothing |
 | `native-design` | 5, on the surface | Theme, glyphs and layout. It styles parts by their ids, and alone names `taffy` | Nothing |
 | `native-interaction` | 5, on the interface and the surface | Focus, pointer, scrolling, the typing run, hints, open layers | Where the person is, as its only owner |
-| `native-frame` | 5, on interaction | The order within one window's frame: event, page, command, show, tell. A backend calls it; it has no loop. It holds the contract that every backend runs | The page, while no command ran |
+| `native-frame` | 5, on interaction | The order within one window's frame: event, page, command, show, tell. A backend calls it; it has no loop. | The page, while no command ran |
 | `native-components` | 7 | Components, made from the above | A component's own state |
 
 Telling an accessibility tool and windowed lists are domains of their own. They travel with `native-interaction` in B, as
@@ -76,7 +76,9 @@ The decision card, written so, must pass each of these:
 ## What it changes in other decisions
 
 - **[0002](0002-foundation.md)** puts focus, the order of Tab, scrolling and the tree in `native-toolkit`; they go to the
-  crates above. Its contract goes to `native-frame`. `native-own` stays frozen until M3's end, as 0002 has it: a move
+  crates above. Its contract names keys, roles and rectangles, and the
+  components' tests run it, so by the rules above it can't live in `native-frame`. It moves with `native-interaction`,
+  behind its `contract` feature, as a test's dependency; the second probe says whether it needs a crate of its own. `native-own` stays frozen until M3's end, as 0002 has it: a move
   changes what it imports, and nothing more.
 - **0002** also refuses a measuring protocol and a styling system. Layout by `taffy` revises that in a decision of its own,
   0014, a draft on the branch `m3-layout-rules`, which also has the licence. `taffy` enters `deny.toml` with step 4.
