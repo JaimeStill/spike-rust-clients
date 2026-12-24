@@ -58,7 +58,8 @@ pub struct ContextView {
 pub struct ItemView {
     pub(crate) id: ItemId,
     pub(crate) detail: Load<ItemDetail, Error>,
-    pub(crate) names: Option<Names>,
+    /// What its origin names is called. What was read before stays while that is read again.
+    pub(crate) names: Load<Names, Error>,
     pub(crate) content: Option<ContentView>,
     pub(crate) stages: Option<StagesView>,
     /// Whether the person opened or closed the stages, if they did.
@@ -301,7 +302,7 @@ impl ItemView {
     /// Names for the links of its [`origin`](Self::origin), or `None` until they are read. A link with no
     /// name here shows its id.
     pub fn names(&self) -> Option<&Names> {
-        self.names.as_ref()
+        self.names.shown()
     }
 
     /// What is in the item, once the item itself is read.
@@ -391,6 +392,20 @@ impl ItemView {
         leads
     }
 
+    /// Whether its origin names this context, by a link or on the way to one.
+    pub(crate) fn names_context(&self, context: ContextId) -> bool {
+        let is_led_to = |(_, to): (Lead, Location)| to == Location::Context(context);
+        let ways = self.names().into_iter().flat_map(|it| &it.contexts);
+        let mut on_ways = ways.flat_map(|(_, path)| path.contexts());
+        self.leads().into_iter().any(is_led_to) || on_ways.any(|it| it.id() == context)
+    }
+
+    /// Whether its origin names this item.
+    pub(crate) fn names_item(&self, item: ItemId) -> bool {
+        let is_it = |to: &Location| matches!(to, Location::Item { item: own, .. } if *own == item);
+        self.leads().iter().any(|(_, to)| is_it(to))
+    }
+
     /// Whether the system prompt shows that an analysis was made with, which a person asks for.
     pub fn shows_prompt(&self) -> bool {
         self.shows_prompt
@@ -465,7 +480,7 @@ impl View {
             Location::Item { item, .. } => Self::Item(Box::new(ItemView {
                 id: item,
                 detail: Load::Reading(None),
-                names: None,
+                names: Load::Reading(None),
                 content: None,
                 lost_whole: false,
                 stages: None,
@@ -566,7 +581,7 @@ impl View {
         match self {
             Self::Context(view) => view.covered = Load::Reading(None),
             Self::Item(view) => {
-                (view.detail, view.names) = (Load::Reading(None), None);
+                (view.detail, view.names) = (Load::Reading(None), Load::Reading(None));
                 view.let_go_of_content();
             }
             Self::Search(view) => {
@@ -603,7 +618,7 @@ impl View {
                         _ => {}
                     }
                 }
-                let is_named = view.names.is_some() || (contexts.is_empty() && items.is_empty());
+                let is_named = !view.names.is_reading() || (contexts.is_empty() && items.is_empty());
                 (!is_named).then_some(Request::Names(view.id, contexts, items))
             }
             Self::Search(view) => {

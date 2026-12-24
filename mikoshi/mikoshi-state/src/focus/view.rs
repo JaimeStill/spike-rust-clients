@@ -208,12 +208,14 @@ impl State {
 }
 
 /// What a link of an analysis's origin is called: the name of what it leads to, or its id where that isn't known, and that it
-/// was deleted where that is. Whether a session is there is known once it is opened, which says so: reading it is reading
-/// all of it.
+/// was deleted where that is. A session goes with its context. Whether one is there whose context is, is known once it is
+/// opened, which says so: reading it is reading all of it.
 fn origin_label(view: &ItemView, link: &Location) -> String {
     let names = view.names();
     let is_gone = |it: &Names| match link {
-        Location::Context(id) => it.gone.contexts.contains(id),
+        Location::Context(id) | Location::Session { context: id, .. } => {
+            it.gone.contexts.contains(id)
+        }
         Location::Item { item, .. } => it.gone.items.contains(item),
         _ => false,
     };

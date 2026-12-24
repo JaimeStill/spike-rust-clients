@@ -26,7 +26,7 @@ impl State {
             return;
         }
         if let View::Item(view) = &mut self.view {
-            view.names = None;
+            view.names.again();
             view.detail.settle(detail);
             let item = view.detail.shown().map(|detail| &detail.item);
             if let Some((id, places)) = item.map(|item| (item.id, item.placements.clone())) {
@@ -41,7 +41,7 @@ impl State {
         if let View::Item(view) = &mut self.view
             && is_own
         {
-            view.names = Some(names);
+            view.names.settle(Ok(names));
         }
     }
 

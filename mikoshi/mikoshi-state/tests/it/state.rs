@@ -4,7 +4,7 @@ use crate::support;
 
 use std::num::{NonZeroU16, NonZeroU64};
 
-use crate::support::chat::{agent, quiet, said};
+use crate::support::chat::{agent, happened, quiet, said, the_events};
 use crate::support::states::run;
 use crate::support::{
     ANALYSIS, FAILED, PLAIN, PSYOPS, ROOT, SHARE, TAPES, TOUR, VIEWS, World, ZULU, conditions,
@@ -13,6 +13,8 @@ use crate::support::{
 use crate::support::{Frame, told_of};
 use mikoshi_domain::contexts::{Contents, Move, NewContext};
 use mikoshi_domain::error::Error;
+use mikoshi_domain::events::{Happening, Put};
+use mikoshi_domain::id::ContextId;
 use mikoshi_domain::items::IngestState;
 use mikoshi_domain::search::Conditions;
 use mikoshi_domain::time::Zone;
@@ -262,8 +264,60 @@ fn an_analysis_links_to_what_it_came_from_by_name() {
         _ => world.answer(request),
     });
     let deleted = |id: &str| format!("{id} (deleted)");
-    assert_eq!(leads(&state), expected(&deleted(&home), &deleted(&plain)));
+    let mut gone = expected(&deleted(&home), &deleted(&plain));
+    // A session goes with its context.
+    gone[1].1 = deleted(&home);
+    assert_eq!(leads(&state), gone);
     assert_eq!(asked.get(), 1);
+}
+
+/// What an open origin names is read again as that is renamed or deleted, with the names there were shown until then.
+#[test]
+fn an_open_origin_follows_what_becomes_of_what_it_names() {
+    let world = World::new();
+    let (home, target, own) = (context(PSYOPS), context(TOUR), quiet());
+    let origin = format!(
+        r#"{{"context_id":"{target}","session_id":"{own}","model":"m","instruction":"i","schema":{{}},"citations":[]}}"#
+    );
+    let places = [home.to_string()];
+    let mut held = Held::file(
+        &item(50).to_string(),
+        "kept",
+        "text/markdown",
+        b"",
+        &[&places[0]],
+    );
+    held.origin = Some(origin);
+    world.store.put(held);
+    let mut state = world.open(&format!("/contexts/{home}/items/{}", item(50)));
+    let labels =
+        |state: &State| -> Vec<String> { leads(state).into_iter().map(|it| it.1).collect() };
+    let own = own.to_string();
+    assert_eq!(labels(&state), ["tour", &own]);
+    let events = the_events(&state);
+
+    world.store.contexts.rename(&target.to_string(), "voyage").unwrap();
+    let put = Happening::ContextPut {
+        context: target,
+        parent: Some(ContextId::ROOT),
+        how: Put::Renamed,
+    };
+    state.hear(&events, happened(put));
+    assert_eq!(labels(&state), ["tour", &own], "until it is read");
+    world.settle(&mut state);
+    assert_eq!(labels(&state), ["voyage", &own]);
+
+    world.store.contexts.remove(&target.to_string());
+    state.hear(&events, happened(Happening::ContextDeleted(target)));
+    world.settle(&mut state);
+    let deleted = |id: &str| format!("{id} (deleted)");
+    assert_eq!(labels(&state), [deleted(&target.to_string()), deleted(&own)]);
+
+    // Nothing is read for what it doesn't name.
+    state.hear(&events, happened(Happening::ContextDeleted(context(TAPES))));
+    let reads = state.waits_for().into_iter();
+    let mut reads = reads.filter(|it| matches!(it.request, Request::Item(_)));
+    assert_eq!(reads.next(), None);
 }
 
 #[test]

@@ -279,7 +279,7 @@ impl State {
                 let branches: BTreeSet<_> = parent.iter().copied().chain(was_in).collect();
                 let mut topics = self.branches(branches);
                 topics.extend(self.is_on_path(*context).then_some(Topic::Path));
-                topics.extend(view(is_list && *how != Put::Made));
+                topics.extend(view(is_list && *how != Put::Made || self.origin_names(*context)));
                 let loses = self.removal().is_some_and(|it| it.names(*context));
                 topics.extend(loses.then_some(Topic::Losers));
                 let shows = self.rules_show(*context, *how);
@@ -295,7 +295,7 @@ impl State {
                 let was_in: BTreeSet<_> = was_in.collect();
                 let mut topics = self.branches(was_in);
                 topics.extend(self.is_on_path(*context).then_some(Topic::Path));
-                topics.extend(view(is_list));
+                topics.extend(view(is_list || self.origin_names(*context)));
                 let shows = self.rules_show(*context, Put::Renamed);
                 let doubts = self.doubts.ruled().filter(|it| it == context);
                 let ruled = doubts.chain(shows).chain(self.always.mentioning(*context));
@@ -304,7 +304,8 @@ impl State {
                 topics
             }
             Happening::Placed { item, .. } | Happening::ItemDeleted(item) => {
-                let shows = matches!(&self.view, View::Item(view) if view.id == *item);
+                let shows =
+                    matches!(&self.view, View::Item(view) if view.id == *item || view.names_item(*item));
                 view(is_list || shows).into_iter().collect()
             }
             Happening::Ingest(sha256) => view(self.shows_content(*sha256)).into_iter().collect(),
@@ -373,6 +374,11 @@ impl State {
             return true;
         };
         context == self.selected || is_in(path, context)
+    }
+
+    /// Whether an item shows that came from this context, or from what lies in it.
+    fn origin_names(&self, context: ContextId) -> bool {
+        matches!(&self.view, View::Item(view) if view.names_context(context))
     }
 
     /// Whether what shows has this content. While that isn't read it may have.
