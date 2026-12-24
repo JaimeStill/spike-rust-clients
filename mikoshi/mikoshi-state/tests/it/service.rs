@@ -1,5 +1,6 @@
 //! The service with no state and no UI, as a command line would use it.
 
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use crate::support::service::{create, id, lines, name, pdf};
@@ -195,6 +196,27 @@ fn an_item_whose_context_goes_as_it_is_deleted_is_not_called_gone() {
     let left = runtime.block_on(service.change(&Change::DeleteItem(pdf()), Some(&expected)));
     assert!(matches!(left, Err(Trouble::PlacedAnew { .. })), "{left:?}");
     assert_eq!(lines(&server), [""; 0], "nothing was sent");
+}
+
+/// A name that got no answer is asked for again, as any read is: a rule would say of a context that is there that it may be
+/// gone, until something else had the rules read again.
+#[test]
+fn a_path_that_gets_no_answer_at_first_is_asked_for_again() {
+    let left = AtomicU32::new(2);
+    let server = Store::usual().serve(move |request, _| {
+        let is_path = request.line.contains(TOUR);
+        is_path
+            && left
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |it| it.checked_sub(1))
+                .is_ok()
+    });
+    let asked = Request::Names(pdf(), vec![id(TOUR)], Vec::new());
+    let names = match runtime().block_on(service(&server).answer(asked)) {
+        Answer::Names(names) => names,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(names.contexts.len(), 1, "{names:?}");
+    assert_eq!(server.arrived().len(), 3);
 }
 
 /// What can't be read may still be there, so only what the service has no more is called gone.
