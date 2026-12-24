@@ -75,7 +75,8 @@ pub fn choice_height<I: Clone + PartialEq + Hash>(
     options(ui, theme, &names, Rect::sized(Point::ZERO, width, 0.0)).1
 }
 
-/// Shows a control of the page as a group of options with a mark before each, of which one is chosen.
+/// Shows a control of the page as a group of options with a mark before each, of which one is chosen,
+/// or none yet.
 pub fn choice<I: Clone + PartialEq + Hash>(ui: &mut Ui<'_, I>, theme: &Theme, id: &I, rect: Rect) {
     let Some(control) = ui.control(id) else {
         return;
@@ -116,7 +117,8 @@ pub fn choice<I: Clone + PartialEq + Hash>(ui: &mut Ui<'_, I>, theme: &Theme, id
         }
         name_beside(ui, theme, name, (circle, place), control.refused.is_some());
         ui.place_option(id, index, place);
-        if is_chosen && ui.is_marked(id) {
+        // While none is chosen the first is the one that has the keyboard, as in a browser's group of radios.
+        if (is_chosen || (chosen.is_none() && index == 0)) && ui.is_marked(id) {
             ring(ui, theme, place);
         }
     }

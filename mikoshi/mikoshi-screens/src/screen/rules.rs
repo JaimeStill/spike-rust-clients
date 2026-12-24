@@ -169,9 +169,9 @@ impl<F: Feed> Screen<F> {
     pub(super) fn tool_default(&self) -> Option<String> {
         let tool = self.feed.state().dialog()?.tool()?;
         Some(match tool.default.as_str() {
-            "allow" => "Runs when no rule decides.".to_owned(),
+            "allow" => "Allowed when no rule decides.".to_owned(),
             "ask" => "Asks when no rule decides.".to_owned(),
-            "deny" => "Is denied when no rule decides.".to_owned(),
+            "deny" => "Denied when no rule decides.".to_owned(),
             other => format!("When no rule decides: {other}."),
         })
     }

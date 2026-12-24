@@ -40,7 +40,7 @@ struct Service {
     /// Whether an answer to a change comes.
     is_silent: bool,
     /// Why the next rule isn't added.
-    refuses: Option<String>,
+    refuses: Option<(u16, String)>,
 }
 
 fn contexts() -> Contexts {
@@ -131,9 +131,9 @@ impl Service {
     fn change(&mut self, change: &Change) -> Result<Outcome, Trouble> {
         match change {
             Change::AddRule(on, new) => {
-                if let Some(why) = self.refuses.take() {
+                if let Some((status, why)) = self.refuses.take() {
                     let body = serde_json::json!({ "detail": why }).to_string();
-                    return Err(Trouble::Failed(failed((400, body))));
+                    return Err(Trouble::Failed(failed((status, body))));
                 }
                 let about = new.only.as_ref().map(|(_, values)| values[0].as_str());
                 let said = (new.effect.as_str(), new.tool.as_str());
@@ -322,14 +322,20 @@ fn the_rules_are_read_by_the_context_they_are_on_the_nearest_first() {
     let from = |it| words(&window, Region::RulesFrom(it)).unwrap();
     assert_eq!(from(id(SHARE)), "From share");
     assert_eq!(from(ContextId::ROOT), "From root");
-    let ids = window.app().app.state();
-    assert!(ids.trouble().is_none());
-    let tops: Vec<f32> = [Region::Rule(rule_id(3)), Region::RulesFrom(id(SHARE))]
+    let order = [
+        Region::Rule(rule_id(3)),
+        Region::RulesFrom(id(SHARE)),
+        Region::Rule(rule_id(4)),
+        Region::RulesFrom(ContextId::ROOT),
+        Region::Rule(rule_id(5)),
+    ];
+    let tops: Vec<f32> = order
         .iter()
         .filter_map(|it| place(&window, &Id::Region(*it)))
         .map(|it| it.top)
         .collect();
-    assert!(tops[0] < tops[1], "{tops:?}");
+    assert_eq!(tops.len(), 5);
+    assert!(tops.is_sorted(), "{tops:?}");
 }
 
 /// A person writes a rule by the keyboard. Nothing is chosen for them, and beside the button stands what it adds, on which
@@ -374,6 +380,13 @@ fn a_rule_is_added_by_the_keyboard_and_said_whole_before_it_is() {
     // The second press comes late: the form is empty by then, and says what was done.
     let focus = window.app().focus().cloned();
     assert_eq!(focus, Some(Id::Dialog(InDialog::Tool)));
+    let tool = place(&window, &Id::Dialog(InDialog::Tool)).unwrap();
+    let is_ring = |mark: &Mark| match mark {
+        Mark::Edge(at, wide, ..) => *wide > 1.5 && tool.contains(at.center()),
+        _ => false,
+    };
+    let has_ring = window.app().marks().iter().any(is_ring);
+    assert!(has_ring, "the focus shows, though no tool is chosen");
     assert_eq!(kept(&mut window), ["allow start_subagent"]);
     let said = words(&window, Region::Chosen).unwrap();
     assert_eq!(
@@ -453,7 +466,7 @@ fn a_refusal_shows_beside_the_button_and_the_form_keeps_what_was_written() {
             window.app_mut().app.ask(Command::EditRule(edit));
         }
         rest(&mut window);
-        service(&mut window).refuses = Some(WHY.to_owned());
+        service(&mut window).refuses = Some((400, WHY.to_owned()));
         let before = place(&window, &CONFIRM).unwrap();
         window.click(before.center());
         rest(&mut window);
@@ -566,4 +579,26 @@ fn a_press_while_a_change_is_under_way_sends_nothing() {
     window.point(Point::new(5.0, 5.0));
     rest(&mut window);
     assert_eq!(kept(&mut window).len(), 2);
+}
+
+/// Another client deletes the context while a rule is written. The dialog says so, and has nothing more to press.
+#[test]
+fn a_rule_for_a_context_that_is_gone_says_so_and_offers_nothing_more() {
+    let mut window = ruling(some());
+    for edit in [
+        RuleEdit::Tool("extract".to_owned()),
+        RuleEdit::Effect(Effect::Allow),
+    ] {
+        window.app_mut().app.ask(Command::EditRule(edit));
+    }
+    rest(&mut window);
+    service(&mut window).refuses = Some((404, "there is no such context".to_owned()));
+    go(&mut window, &CONFIRM);
+    press(&mut window, Key::Enter);
+    let said = words(&window, Region::Trouble).unwrap();
+    assert!(said.starts_with("share/psyops is gone"), "{said}");
+    assert!(place(&window, &Id::Region(Region::Trouble)).is_some());
+    for id in [&CONFIRM, &remove(1), &Id::Region(Region::OwnRules)] {
+        assert_eq!(place(&window, id), None, "{id:?}");
+    }
 }
