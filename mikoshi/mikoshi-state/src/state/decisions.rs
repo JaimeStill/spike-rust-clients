@@ -46,7 +46,7 @@ impl State {
         }
         // A rule is added by nobody who can't know which.
         if choice == Choice::Always(true) {
-            let unfinished = |why: Allows| Refusal::Unfinished(why.to_string());
+            let unfinished = |why: Box<Allows>| Refusal::Unfinished(why.to_string());
             return self.adds(chat, ask).map(drop).map_err(unfinished);
         }
         Ok(())
@@ -61,11 +61,11 @@ impl State {
     }
 
     /// What approving a call for always adds, or why there is nothing to say of that.
-    fn adds(&self, chat: &Chat, ask: &Pending) -> Result<Adds, Allows> {
-        let by = chat.asker(ask).ok_or(Allows::NoPlace)?;
+    fn adds(&self, chat: &Chat, ask: &Pending) -> Result<Adds, Box<Allows>> {
+        let by = chat.asker(ask).ok_or(Box::new(Allows::NoPlace))?;
         match self.always.of(ask, by.context) {
             Allows::Rule { rule, on, .. } => Ok(Adds { by, rule, on }),
-            other => Err(other),
+            other => Err(Box::new(other)),
         }
     }
 
@@ -80,7 +80,7 @@ impl State {
                 }
                 "What a context is called that it is about can't be read now.".to_owned()
             }
-            Err(why @ (Allows::Reading | Allows::Unread(_))) => why.to_string(),
+            Err(why) if matches!(*why, Allows::Reading | Allows::Unread(_)) => why.to_string(),
             Err(_) => return Stands::Otherwise,
         };
         Stands::Unknown(why)
