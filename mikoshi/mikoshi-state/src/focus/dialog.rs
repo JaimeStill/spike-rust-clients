@@ -7,7 +7,7 @@ use super::{Control, Focus, InDialog, InFilter, Offer};
 use crate::command::{Change, Command, Field, FilterEdit, Kind, Refusal, RuleEdit};
 use crate::dialog::Dialog;
 use crate::filter::FilterDraft;
-use crate::kit::controls::Kind as Does;
+use crate::kit::controls::{Kind as Does, SelectOption};
 use crate::rules::in_full;
 use crate::state::State;
 use crate::tree::TreeId;
@@ -193,14 +193,13 @@ impl State {
     pub(super) fn filter_control(&self, dialog: &Dialog, control: InFilter) -> Option<Control> {
         let filter = dialog.filter()?;
         let edit = |edit| self.offer(Command::EditFilter(edit));
-        let choice = |label: String, options: Vec<(&str, FilterEdit)>, chosen: &str| Control {
+        let select = |label: String, options: Vec<(&str, FilterEdit)>, chosen: &str| Control {
             label,
-            kind: Does::Choice {
-                keys: Vec::new(),
+            kind: Does::Select {
                 chosen: options.iter().position(|(option, _)| *option == chosen),
                 options: options
                     .into_iter()
-                    .map(|(option, change)| (option.to_owned(), edit(change)))
+                    .map(|(option, change)| SelectOption::new(option, edit(change)))
                     .collect(),
             },
         };
@@ -214,14 +213,14 @@ impl State {
                     .iter()
                     .map(|field| (field.name, FilterEdit::Field(index, field.name.to_owned())));
                 let label = format!("Field, condition {}", number(index));
-                choice(label, fields.collect(), draft(index)?.field().name)
+                select(label, fields.collect(), draft(index)?.field().name)
             }
             InFilter::Op(index) => {
                 let draft = draft(index)?;
                 let ops = draft.field().ops.iter();
                 let ops = ops.map(|op| (op.as_str(), FilterEdit::Op(index, *op)));
                 let label = format!("Operator, condition {}", number(index));
-                choice(label, ops.collect(), draft.op().as_str())
+                select(label, ops.collect(), draft.op().as_str())
             }
             InFilter::Value(index) => {
                 let draft = draft(index)?;
@@ -236,7 +235,7 @@ impl State {
                         let words = words.iter();
                         let words =
                             words.map(|word| (*word, FilterEdit::Word(index, (*word).to_owned())));
-                        choice(label, words.collect(), draft.text())
+                        select(label, words.collect(), draft.text())
                     }
                     _ => Control {
                         label,

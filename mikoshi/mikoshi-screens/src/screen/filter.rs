@@ -7,7 +7,7 @@ use crate::Feed;
 use mikoshi_state::command::Field;
 use mikoshi_state::filter::Purpose;
 use mikoshi_state::focus::{InDialog, InFilter};
-use native_components::{glyph_button_size, stepper_inline_size};
+use native_components::glyph_button_size;
 use native_toolkit::controls::Kind as Does;
 use native_toolkit::{Point, Rect, Ui};
 
@@ -142,8 +142,7 @@ impl<F: Feed> Screen<F> {
             sizes.push(match id {
                 id if removes(id) => glyph_button_size(ui, theme, None),
                 id if is_field(ui, id) => (0.0, native_components::field_height(theme, 1, false)),
-                Id::Dialog(InDialog::Filter(InFilter::Word(..))) => self.size(ui, id, room),
-                id => stepper_inline_size(ui, theme, id, (room, false)),
+                id => self.size(ui, id, room),
             });
         }
         let last = sizes.last().map_or(0.0, |it| it.0);

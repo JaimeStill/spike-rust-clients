@@ -161,10 +161,7 @@ impl<F: Feed> Screen<F> {
             }
             Does::Choice { .. } if is_row(id) => stepper(ui, &theme, id, rect),
             Does::Choice { .. } if *id == Id::View(InView::PageSize) => {
-                stepper_inline(ui, &theme, id, (rect, true));
-            }
-            Does::Choice { .. } if is_in_filter(id) => {
-                stepper_inline(ui, &theme, id, (rect, false));
+                stepper_inline(ui, &theme, id, rect);
             }
             Does::Field { .. }
                 if control.refused.is_some() && field_of(id) == Some(Field::Page) =>

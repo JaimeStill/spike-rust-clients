@@ -109,7 +109,7 @@ fn lay_inline<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
     id: &I,
-    (most, is_named): (f32, bool),
+    most: f32,
 ) -> Option<(Row, f32)> {
     let control = ui.control(id)?;
     let Kind::Choice {
@@ -124,14 +124,9 @@ fn lay_inline<I: Clone + PartialEq + Hash>(
     for (text, ()) in &options {
         widest = widest.max(ui.words(text, ink.clone()).width.ceil());
     }
-    let name = if is_named { &*control.name } else { "" };
-    let name = ui.words(name, theme.small(theme.muted));
+    let name = ui.words(&control.name, theme.small(theme.muted));
     let arrow = theme.size.m * ARROW + 2.0 * theme.space.xs3;
-    let first = if is_named {
-        name.width.ceil() + theme.space.xs2
-    } else {
-        0.0
-    };
+    let first = name.width.ceil() + theme.space.xs2;
     let gap = theme.space.xs2;
     let wide = (widest + gap)
         .min(most - first - 2.0 * arrow)
@@ -157,26 +152,25 @@ fn lay_inline<I: Clone + PartialEq + Hash>(
     Some((row, on.right))
 }
 
-/// How wide and high a choice is as [`stepper_inline`] shows it, with its name where `is_named`, at most `most` wide.
+/// How wide and high a choice is as [`stepper_inline`] shows it, at most `most` wide.
 pub fn stepper_inline_size<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
     id: &I,
-    (most, is_named): (f32, bool),
+    most: f32,
 ) -> (f32, f32) {
-    lay_inline(ui, theme, id, (most, is_named)).map_or((0.0, 0.0), |(row, wide)| (wide, row.height))
+    lay_inline(ui, theme, id, most).map_or((0.0, 0.0), |(row, wide)| (wide, row.height))
 }
 
 /// Shows a choice as [`stepper`] does, on one line among other controls, with its value and the arrows in a frame as a
-/// field has, in a place of [`stepper_inline_size`]. With no name before it, only a tool is told that, so what stands
-/// around it has to say what it is.
+/// field has, in a place of [`stepper_inline_size`].
 pub fn stepper_inline<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
     id: &I,
-    (rect, is_named): (Rect, bool),
+    rect: Rect,
 ) {
-    let Some((row, _)) = lay_inline(ui, theme, id, (rect.width(), is_named)) else {
+    let Some((row, _)) = lay_inline(ui, theme, id, rect.width()) else {
         return;
     };
     let [back, on] = row.arrows;
