@@ -64,7 +64,7 @@ be read against this table.
 | | A, the toolkit's memory is closed |
 |---|---|
 | From the first brief to the last acceptance | 12:24 to 17:20, about 5 hours |
-| Tokens written: builders, reviewers | 427k, 118k |
+| Tokens written: builders, reviewers | 427k, 121k |
 | Builders at once | 1, then 2 |
 | Rounds of review, for each of its two branches | 3 and 4 |
 | Faults that a review found and no test did | 1: a regression by which Enter could press what nobody had seen |
