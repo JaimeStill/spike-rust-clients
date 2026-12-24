@@ -1,8 +1,8 @@
 //! What each part of a session is in the conversation: who says it or which step it is, its title, and its text.
 
 use mikoshi_domain::chat::turn::{Author, Call, CallId, Outcome, Part};
+use mikoshi_domain::legible;
 use native_markdown::{Citations, Content, Form, Speaker, Title, Tone};
-use serde::de::IgnoredAny;
 use std::borrow::Cow;
 
 /// How an entry stands.
@@ -179,64 +179,5 @@ fn title(pieces: &[(Tone, &str)], stands: Stands, folds: bool) -> Title {
 
 /// JSON with each member on a line of its own, as the web client shows it, and anything else as it is.
 fn readable(text: &str) -> Cow<'_, str> {
-    if serde_json::from_str::<IgnoredAny>(text).is_ok() {
-        indented(text).into()
-    } else {
-        text.into()
-    }
-}
-
-/// How deep a level is set in at most: what a call gave is anyone's text, and thousands of brackets, each further in than
-/// the last, would come to far more than what was read.
-const DEEPEST: usize = 32;
-
-/// Sets JSON out by two spaces a level. Its members, their order, and its numbers stay as they are written, which
-/// reading it into values wouldn't keep.
-fn indented(json: &str) -> String {
-    let mut out = String::with_capacity(json.len() * 2);
-    let mut depth = 0_usize;
-    let mut is_quoted = false;
-    let mut is_escaped = false;
-    let line = |out: &mut String, depth: usize| {
-        out.push('\n');
-        out.extend(std::iter::repeat_n("  ", depth.min(DEEPEST)));
-    };
-    let mut letters = json.chars().peekable();
-    while let Some(letter) = letters.next() {
-        if is_quoted {
-            out.push(letter);
-            is_quoted = letter != '"' || is_escaped;
-            is_escaped = letter == '\\' && !is_escaped;
-            continue;
-        }
-        match letter {
-            '"' => {
-                is_quoted = true;
-                out.push(letter);
-            }
-            '{' | '[' => {
-                out.push(letter);
-                while letters.next_if(|it| it.is_ascii_whitespace()).is_some() {}
-                if let Some(end) = letters.next_if(|it| matches!(it, '}' | ']')) {
-                    out.push(end);
-                } else {
-                    depth += 1;
-                    line(&mut out, depth);
-                }
-            }
-            '}' | ']' => {
-                depth = depth.saturating_sub(1);
-                line(&mut out, depth);
-                out.push(letter);
-            }
-            ',' => {
-                out.push(letter);
-                line(&mut out, depth);
-            }
-            ':' => out.push_str(": "),
-            letter if letter.is_ascii_whitespace() => {}
-            letter => out.push(letter),
-        }
-    }
-    out
+    legible::json(text).map_or_else(|| legible::plain(text), Cow::Owned)
 }

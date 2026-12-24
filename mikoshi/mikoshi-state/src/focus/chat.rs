@@ -1,13 +1,14 @@
 //! Chat: the list of sessions, one session, the calls that wait for a decision, and the composer.
 
 use mikoshi_domain::chat::thread::{Lane, Thread};
-use mikoshi_domain::chat::{Allowance, NewMessage, Pending, Session};
+use mikoshi_domain::chat::{NewMessage, Pending, Session};
 use mikoshi_domain::id::{ItemId, SessionId, SubagentId};
 
 use super::{Act, Control, InView, Offer};
 use crate::chat::{Chat, Standing};
 use crate::command::{Change, Choice, Command, Refusal, Task};
 use crate::drafts::{Unsent, UnsentId};
+use crate::handed::shown as shown_name;
 use crate::kit::controls::Kind;
 use crate::kit::list::Rest;
 use crate::location::Location;
@@ -18,6 +19,8 @@ use native_core::page::At;
 /// What reads the next page of sessions, and what is said while it is read.
 const MORE: &str = "More sessions";
 const READING: &str = "More sessions are being read.";
+/// Why Enter does nothing in a note.
+const NOTE: &str = "Send decisions sends the note.";
 
 impl Unsent {
     /// What can be done with it, and by which words, but for [putting it back](Act::PutBack). A discarded one has them still,
@@ -43,6 +46,11 @@ impl Unsent {
             vec![again, (Act::Edit, "Edit".to_owned()), copy, discard]
         }
     }
+}
+
+/// What an approval for always is called.
+pub fn always_label(ask: &Pending) -> String {
+    format!("Always allow {}", shown_name(&ask.call.name))
 }
 
 impl State {
@@ -276,10 +284,23 @@ impl State {
         name.or_else(target).unwrap_or_else(|| agent.to_string())
     }
 
+    /// What a sub-agent of the session that shows is called.
+    pub fn agent_named(&self, agent: SubagentId) -> Option<String> {
+        let thread = self.shown_chat()?.thread().shown()?;
+        Some(shown_name(&self.agent_name(thread, agent)))
+    }
+
+    /// Whose a call of the session that shows is, in words.
+    pub fn whose(&self, ask: &Pending) -> Option<String> {
+        let chat = self.shown_chat()?;
+        let thread = chat.thread().shown()?;
+        Some(chat.whose(ask, |agent| self.agent_name(thread, agent)))
+    }
+
     fn decision_control(&self, chat: &Chat, ask: &Pending, control: &InView) -> Option<Control> {
         let chosen = chat.chosen(ask.id);
         let choose = |choice| self.offer(Command::Choose(chat.id(), ask.id, choice));
-        let name = &ask.call.name;
+        let name = shown_name(&ask.call.name);
         Some(match control {
             InView::Verdict(_) => Control {
                 label: format!("Decision on {name}"),
@@ -292,33 +313,27 @@ impl State {
                     ],
                 },
             },
+            // Which rule that is, `State::allows` says.
             InView::Always(_) if chosen.approves == Some(true) => Control {
-                label: format!("Always allow {}", self.allowance(ask)),
+                label: always_label(ask),
                 kind: Kind::Check {
                     checked: chosen.always,
                     toggle: choose(Choice::Always(!chosen.always)),
                 },
             },
-            InView::Note(_) if chosen.approves == Some(false) => Control {
-                label: format!("Note on {name}"),
-                kind: Kind::Field {
-                    submit: self.decide_offer(chat),
-                },
-            },
+            InView::Note(_) if chosen.approves == Some(false) => {
+                // Enter sends nothing: what is written here is one part of what goes out together.
+                let nothing = || Err(Refusal::Unfinished(NOTE.to_owned()));
+                Control {
+                    label: "Note to the model (optional)".to_owned(),
+                    kind: Kind::Area {
+                        submit: nothing(),
+                        urgent: nothing(),
+                    },
+                }
+            }
             _ => return None,
         })
-    }
-
-    /// What an approval for always allows, with the context in it by its names when they are known.
-    fn allowance(&self, ask: &Pending) -> Allowance {
-        match ask.always_allows() {
-            Allowance::SubagentsOn(target) => {
-                let id = target.parse().ok();
-                let named = id.map(|id| self.subject(id).to_string());
-                Allowance::SubagentsOn(named.unwrap_or(target))
-            }
-            tool => tool,
-        }
     }
 
     fn decide_offer(&self, chat: &Chat) -> Offer {

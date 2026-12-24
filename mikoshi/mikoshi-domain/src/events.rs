@@ -18,7 +18,7 @@ use serde_json::value::RawValue;
 use crate::digest::Sha256;
 use crate::entry::{Entry, Unreadable};
 use crate::error::Error;
-use crate::id::{ContextId, ItemId, SessionId};
+use crate::id::{ContextId, ItemId, RuleId, SessionId};
 use crate::stages::{Progress, STAGE_TYPES};
 use crate::time::Timestamp;
 use crate::word::UnknownWord;
@@ -72,7 +72,13 @@ pub enum Happening {
         session: SessionId,
     },
     /// Someone decided on the calls a session waited with.
-    Decided(SessionId),
+    Decided {
+        /// The session.
+        session: SessionId,
+        /// The rules that were added for the calls that were allowed for always. The service sends no
+        /// [`Rules`](Self::Rules) for these, and doesn't say on which contexts they are.
+        rules: Vec<RuleId>,
+    },
     /// A rule was added to a context, or removed from it.
     Rules(ContextId),
     /// Something this client has no name for.
@@ -199,6 +205,17 @@ fn happening(kind: String, subject: &str, data: &str) -> serde_json::Result<Happ
         session_id: SessionId,
     }
     #[derive(Deserialize)]
+    struct Decisions {
+        session_id: SessionId,
+        #[serde(default)]
+        calls: Vec<DecidedCall>,
+    }
+    #[derive(Deserialize)]
+    struct DecidedCall {
+        #[serde(default)]
+        rule_id: Option<RuleId>,
+    }
+    #[derive(Deserialize)]
     struct OnContext {
         context_id: ContextId,
     }
@@ -237,7 +254,13 @@ fn happening(kind: String, subject: &str, data: &str) -> serde_json::Result<Happ
             context: serde_json::from_value(subject.into())?,
             session: of::<InSession>(data)?.session_id,
         },
-        "mikoshi.chat.interaction.decided" => Happening::Decided(of::<InSession>(data)?.session_id),
+        "mikoshi.chat.interaction.decided" => {
+            let Decisions { session_id, calls } = of(data)?;
+            Happening::Decided {
+                session: session_id,
+                rules: calls.into_iter().filter_map(|call| call.rule_id).collect(),
+            }
+        }
         "mikoshi.chat.rule.added" | "mikoshi.chat.rule.removed" => {
             Happening::Rules(of::<OnContext>(data)?.context_id)
         }

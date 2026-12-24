@@ -1,17 +1,18 @@
-//! What is sent to a session: messages and decisions, the answers that stream back, and stopping one.
+//! What is sent to a session, the answers that stream back, and stopping one. What decisions there are to send is
+//! [`super::decisions`]' to say.
 //!
 //! A message is no [`Change`](crate::command::Change). It has a lane of its own for each session, so an answer
 //! that takes minutes keeps back neither a rename nor another session.
 
 use mikoshi_domain::chat::answer::{Ending, Update};
 use mikoshi_domain::chat::thread::Thread;
-use mikoshi_domain::chat::{Decided, NewMessage, Queued, Session};
-use mikoshi_domain::id::{ContextId, InteractionId, SessionId};
+use mikoshi_domain::chat::{NewMessage, Queued, Session};
+use mikoshi_domain::id::{ContextId, SessionId};
 
 use super::State;
 use super::fresh::Topic;
 use crate::chat::{Chat, LOOKS, Standing};
-use crate::command::{Address, Choice, NoticeKey, Refusal};
+use crate::command::{Address, NoticeKey, Refusal};
 use crate::kit::load::Load;
 use crate::location::Location;
 use crate::request::{Heard, Listen, Source, Trouble};
@@ -42,7 +43,7 @@ impl Post {
     }
 }
 
-/// Saying something, stopping an answer, and deciding.
+/// Saying something, and stopping an answer.
 impl State {
     /// A session takes a message while its answer streams, but not while the one before is on its way: the two
     /// could arrive in either order.
@@ -65,7 +66,7 @@ impl State {
         self.drafts.check_seen((address, message.agent()), message)
     }
 
-    fn check_there(&self, context: ContextId) -> Result<(), Refusal> {
+    pub(super) fn check_there(&self, context: ContextId) -> Result<(), Refusal> {
         let is_gone = self.is_cut_off() && context == self.selected;
         (!is_gone).then_some(()).ok_or(Refusal::CutOff)
     }
@@ -106,7 +107,7 @@ impl State {
         self.drafts.note_sent(from, message, chat.thread.shown())
     }
 
-    fn post(&mut self, address: Address, source: Source, known: Option<usize>) {
+    pub(super) fn post(&mut self, address: Address, source: Source, known: Option<usize>) {
         if let Address::Session(_, session) = address
             && let Some(chat) = self.chat_mut(session)
             && let Load::Reading(Some(thread)) = &chat.thread
@@ -145,67 +146,6 @@ impl State {
         }
         self.look_again(session);
     }
-
-    pub(super) fn check_choose(
-        &self,
-        session: SessionId,
-        call: InteractionId,
-    ) -> Result<(), Refusal> {
-        let chat = self.chat(session).ok_or(Refusal::NotThere)?;
-        chat.waits_with(call).ok_or(Refusal::NotThere)?;
-        let is_busy = self.is_busy_in(session);
-        (!is_busy).then_some(()).ok_or(Refusal::Sending)
-    }
-
-    pub(super) fn choose(&mut self, session: SessionId, call: InteractionId, choice: Choice) {
-        if let Some(chat) = self.chat_mut(session) {
-            chat.choose(call, choice);
-        }
-    }
-
-    pub(super) fn check_note(&self, call: InteractionId) -> Result<(), Refusal> {
-        let chat = self.shown_chat().ok_or(Refusal::NotThere)?;
-        self.check_choose(chat.id, call)
-    }
-
-    pub(super) fn write_note(&mut self, call: InteractionId, note: String) {
-        if let View::Session(view) = &self.view {
-            let session = view.session;
-            if let Some(chat) = self.chat_mut(session) {
-                chat.note(call, note);
-            }
-        }
-    }
-
-    /// The decisions have to be on exactly the calls that wait, which are all decided at once.
-    pub(super) fn check_decide(
-        &self,
-        session: SessionId,
-        decisions: &[Decided],
-    ) -> Result<(), Refusal> {
-        let chat = self.chat(session).ok_or(Refusal::NotThere)?;
-        self.check_there(chat.context)?;
-        if self.is_busy_in(session) {
-            return Err(Refusal::Sending);
-        }
-        let thread = chat.thread.shown().ok_or(Refusal::NotRead)?;
-        let asks: Vec<_> = thread.asks().map(|ask| &ask.call.id).collect();
-        let decided: Vec<_> = decisions.iter().map(|it| &it.call).collect();
-        let is_all = !asks.is_empty()
-            && asks.len() == decided.len()
-            && asks.iter().all(|ask| decided.contains(ask));
-        is_all.then_some(()).ok_or(Refusal::NotThere)
-    }
-
-    pub(super) fn decide(&mut self, session: SessionId, decisions: Vec<Decided>) {
-        let Some(chat) = self.chat_mut(session) else {
-            return;
-        };
-        chat.trouble = None;
-        let context = chat.context;
-        let source = Source::Decisions(context, session, decisions);
-        self.post(Address::Session(context, session), source, None);
-    }
 }
 
 /// What is heard.
@@ -238,9 +178,8 @@ impl State {
             Heard::Started => {
                 let post = &mut self.posts[index];
                 post.has_started = true;
-                let decided = matches!(post.listen.source, Source::Decisions(..));
                 if let Address::Session(_, session) = post.address {
-                    self.answer_started(session, decided);
+                    self.answer_started(session);
                 }
             }
             Heard::Update(update) => self.take_update(index, update),
@@ -297,12 +236,9 @@ impl State {
         }
     }
 
-    fn answer_started(&mut self, session: SessionId, decided: bool) {
+    fn answer_started(&mut self, session: SessionId) {
         if let Some(chat) = self.chat_mut(session) {
             chat.ending = None;
-            if decided {
-                chat.chosen.clear();
-            }
             if let Some(thread) = chat.thread.shown_mut() {
                 thread.goes_on();
             }
@@ -321,6 +257,7 @@ impl State {
             self.look_again(session);
             return;
         }
+        self.decisions_go_on(session, &update);
         let is_taken = matches!(update, Update::Took { .. });
         if let Some(chat) = self.chat_mut(session)
             && let Some(thread) = chat.thread.shown_mut()
@@ -340,9 +277,11 @@ impl State {
             thread.take(Update::Ended(ending.clone()));
         }
         chat.ending = Some(ending.clone());
-        chat.keep_choices();
+        let is_in_doubt = self.decisions_end(session, &ending);
         self.note_waiting(session);
         match ending {
+            // What is told of the decisions says that it stopped.
+            Ending::Cut(_) if is_in_doubt => {}
             Ending::Failed { message, .. } => self.note_broken(session, &message),
             Ending::Cut(_) => self.note_broken(session, &Standing::Stopped.to_string()),
             Ending::Done | Ending::Asks(_) => {}
@@ -352,27 +291,20 @@ impl State {
     /// Gives a message back to where it was written, and says why. It isn't sent again by itself: it may have
     /// arrived, and only reading the session tells.
     fn refuse(&mut self, post: &Post, trouble: Trouble) {
-        let text = match post.message() {
-            Some(_) => trouble.of_message(),
-            None => trouble.to_string(),
-        };
+        if let (None, Address::Session(_, session)) = (post.message(), post.address) {
+            return self.decisions_refused(session, trouble);
+        }
+        let text = trouble.of_message();
         let was_not_made = matches!(trouble, Trouble::NotMade(_));
         let agent = post.message().and_then(NewMessage::agent);
         if let Some(message) = post.message().cloned() {
             let to = (post.address, agent);
             let why = (trouble, post.known);
             self.drafts.come_back(to, message, why, &mut self.turns);
-        } else if let Address::Session(_, session) = post.address
-            && let Some(chat) = self.chat_mut(session)
-        {
-            chat.trouble = Some(trouble);
         }
         match post.address {
             Address::New(_) => self.tell(text),
-            Address::Session(_, session) if post.message().is_some() => {
-                self.note_unsent(session, agent, &text);
-            }
-            Address::Session(_, session) => self.note_broken(session, &text),
+            Address::Session(_, session) => self.note_unsent(session, agent, &text),
         }
         if was_not_made {
             // The list tells whether it was made.

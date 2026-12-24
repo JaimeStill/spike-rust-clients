@@ -1,4 +1,4 @@
-//! The changes of contexts, items and tool rules whose answer was lost, each until somebody knows what became of it.
+//! The changes of contexts, items and tool rules, and the decisions on calls, whose answer was lost, each until somebody knows what became of it.
 //!
 //! [`Doubts`] is the one owner of that. The dialog that sent the change and the notice that says so while it is closed are
 //! two views of the same [`Doubt`], so neither has to hand it to the other. It ends when a later try of the same is
@@ -12,7 +12,10 @@
 //!   place by then, or it doesn't, and the person can try again.
 //! - **A rule** added or removed is looked for the same way, in the rules of its context, whether or not their dialog is open.
 //!   Until they are read no other is [added](Doubts::may_have_added): the service takes the same rule twice.
+//! - **[Decisions](decided)** on the calls a session waits with are looked for in that, by the calls that wait still.
 //! - **A create** leaves nothing to look for by its id. A context by its name, where it was to be, may be it.
+
+mod decided;
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -21,6 +24,7 @@ use mikoshi_domain::contexts::{Context, Name};
 use mikoshi_domain::id::{ContextId, RuleId};
 use mikoshi_domain::rules::NewRule;
 
+use self::decided::Undecided;
 use crate::command::{Change, NoticeKey};
 use crate::kit::notices::Notice;
 use crate::location::Location;
@@ -209,6 +213,7 @@ pub(crate) enum Seen {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Doubts {
     held: Vec<Doubt>,
+    undecided: Vec<Undecided>,
     /// How often the notices made of them have changed.
     version: u64,
 }
@@ -237,9 +242,11 @@ impl Doubts {
 
     /// The person has dismissed its notice, and wants to know no more of it.
     pub(crate) fn dismiss(&mut self, key: &NoticeKey) {
-        let count = self.held.len();
+        let count = self.held.len() + self.undecided.len();
         self.held.retain(|it| it.key != *key);
-        self.version += u64::from(self.held.len() != count);
+        self.undecided.retain(|it| it.key() != key);
+        let is_left = self.held.len() + self.undecided.len() == count;
+        self.version += u64::from(!is_left);
     }
 
     /// Has each context that was to be deleted and that `may_be_gone` looked for.
@@ -392,7 +399,8 @@ impl Doubts {
     }
 
     pub(crate) fn notices(&self) -> impl Iterator<Item = (&NoticeKey, &Notice<Location>)> {
-        self.held.iter().map(|it| (&it.key, &it.notice))
+        let held = self.held.iter().map(|it| (&it.key, &it.notice));
+        held.chain(self.undecided.iter().map(Undecided::notice))
     }
 
     pub(crate) fn version(&self) -> u64 {

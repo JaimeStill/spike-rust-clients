@@ -193,7 +193,7 @@ pub fn rules(own: &[String], inherited: &[String]) -> String {
 }
 
 /// The agent's tools, three of them.
-pub const TOOLS: &str = r#"{"tools":[{"name":"search","default":"allow"},{"name":"extract","default":"allow"},{"name":"start_subagent","default":"ask","key":"target"}]}"#;
+pub const TOOLS: &str = r#"{"tools":[{"name":"search","default":"allow"},{"name":"extract","default":"allow"},{"name":"list","default":"allow"},{"name":"start_subagent","default":"ask","key":"target"}]}"#;
 
 /// An event of the relay's, as JSON.
 pub fn happened(id: &str, kind: &str, subject: &str, data: &str) -> String {

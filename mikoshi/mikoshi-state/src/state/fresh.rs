@@ -122,6 +122,7 @@ impl State {
             Topic::Rules(context) => {
                 self.read_rules_of(context);
                 self.doubts.look_at_rules(context);
+                self.always.read_rules_again(context);
             }
             Topic::Losers => {
                 if let Some(removal) = self.removal_mut() {
@@ -156,7 +157,8 @@ impl State {
                 let own = self.dialog().and_then(Dialog::waits_for);
                 let rules = Request::Rules(context);
                 let is_awaited = own.as_ref() == Some(&rules)
-                    || self.doubts.rule_looks().any(|it| it == context);
+                    || self.doubts.rule_looks().any(|it| it == context)
+                    || self.always.rule_reads().any(|it| it == context);
                 is_awaited.then_some(rules)
             }
             Topic::Losers => self.removal()?.waits_for(),
@@ -237,6 +239,7 @@ impl State {
     fn all(&self) -> Vec<Topic> {
         let mut topics = vec![Topic::Path, Topic::View, Topic::Losers];
         let ruled = self.doubts.ruled().chain(self.rules_open());
+        let ruled = ruled.chain(self.always.contexts());
         let ruled: BTreeSet<ContextId> = ruled.collect();
         topics.extend(ruled.into_iter().map(Topic::Rules));
         for id in [TreeId::Side, TreeId::Target] {
@@ -270,7 +273,12 @@ impl State {
                 topics.extend(view(is_list && *how != Put::Made));
                 let loses = self.removal().is_some_and(|it| it.names(*context));
                 topics.extend(loses.then_some(Topic::Losers));
-                topics.extend(self.rules_show(*context, *how).map(Topic::Rules));
+                let shows = self.rules_show(*context, *how);
+                let ruled: BTreeSet<ContextId> = shows
+                    .into_iter()
+                    .chain(self.always.mentioning(*context))
+                    .collect();
+                topics.extend(ruled.into_iter().map(Topic::Rules));
                 topics
             }
             Happening::ContextDeleted(context) => {
@@ -281,7 +289,8 @@ impl State {
                 topics.extend(view(is_list));
                 let shows = self.rules_show(*context, Put::Renamed);
                 let doubts = self.doubts.ruled().filter(|it| it == context);
-                let ruled: BTreeSet<ContextId> = doubts.chain(shows).collect();
+                let ruled = doubts.chain(shows).chain(self.always.mentioning(*context));
+                let ruled: BTreeSet<ContextId> = ruled.collect();
                 topics.extend(ruled.into_iter().map(Topic::Rules));
                 topics
             }
@@ -294,11 +303,20 @@ impl State {
                 let lists = matches!(self.view, View::Sessions(_)) && self.selected == *context;
                 view(lists).into_iter().chain(chat(*session)).collect()
             }
-            Happening::Decided(session) => chat(*session).into_iter().collect(),
+            Happening::Decided { session, rules } => {
+                // No other event tells of the rules it added, nor on which contexts these are.
+                let ruled = self.doubts.ruled().chain(self.rules_open());
+                let ruled: BTreeSet<ContextId> = ruled.chain(self.always.contexts()).collect();
+                let ruled = ruled.into_iter().filter(|_| !rules.is_empty());
+                let ruled = ruled.map(Topic::Rules);
+                chat(*session).into_iter().chain(ruled).collect()
+            }
             Happening::Rules(context) => {
                 let shown = self.rules_open().filter(|_| self.is_on_path(*context));
                 let doubts = self.doubts.ruled().filter(|it| it == context);
-                let ruled: BTreeSet<ContextId> = doubts.chain(shown).collect();
+                // Whether one of these is below it isn't known of a context that a sub-agent works over.
+                let ruled = doubts.chain(shown).chain(self.always.contexts());
+                let ruled: BTreeSet<ContextId> = ruled.collect();
                 ruled.into_iter().map(Topic::Rules).collect()
             }
             Happening::ItemMade(_) | Happening::Unknown(_) => Vec::new(),

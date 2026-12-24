@@ -468,6 +468,8 @@ pub enum NoticeKey {
     Waits(SessionId),
     /// A session whose answer or decisions went wrong while something else showed.
     Broke(SessionId),
+    /// The decisions sent to a session, of which nobody knows whether they arrived.
+    Decided(SessionId),
     /// A message to an agent of a session that came back to its draft while something else showed.
     Unsent(SessionId, Option<SubagentId>),
     /// An upload that failed, while it is the only one there is to say that of.
@@ -509,6 +511,10 @@ pub enum Refusal {
     NothingToUndo,
     /// The message before this one hasn't been answered yet, not even by the start of an answer.
     Sending,
+    /// Decisions were sent here, and nobody knows yet whether the service took them.
+    Undecided,
+    /// The decisions aren't those that are chosen now, on the calls that wait now.
+    ChoicesChanged,
     /// The message has only just come back, so whoever sends it again can't have seen that yet.
     CameBack,
     /// What stood where the person presses has just moved, or gone into the draft, so a second press isn't for what is there
@@ -546,6 +552,12 @@ impl fmt::Display for Refusal {
             Self::NotRetryable => "Only an ingest that ended unfinished can be retried.",
             Self::NothingToUndo => "There is nothing to undo.",
             Self::Sending => "The message before is still being sent.",
+            Self::Undecided => {
+                "Whether your decisions arrived isn't known yet. The session is read again to tell."
+            }
+            Self::ChoicesChanged => {
+                "What waits here, or what you chose, has just changed. Look at it again."
+            }
             Self::CameBack => "The message has just come back. Why is told beside it.",
             Self::JustMoved => "What stands here has just changed.",
             Self::JustChanged => "What this deletes has only just shown. Read it first.",

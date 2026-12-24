@@ -8,17 +8,19 @@ pub mod answer;
 pub mod thread;
 pub mod turn;
 
-use std::fmt;
+use std::collections::HashMap;
 
 use native_core::page::{Page, PageRequest};
 use native_core::request::Write;
 use native_http::client::{Client, Reply as Answered};
 use serde::{Deserialize, Serialize, Serializer};
+use serde_json::value::RawValue;
 
 use crate::entry::{Entry, Listed, entries, rows};
 use crate::error::Error;
 use crate::id::{ContextId, InteractionId, ItemId, MessageId, SessionId, SubagentId};
 use crate::items::Item;
+use crate::rules::{Effect, NewRule, Tool};
 use crate::time::Timestamp;
 use crate::word::words;
 use answer::AnswerStream;
@@ -102,41 +104,41 @@ impl Listed for Pending {
     const ID: &'static str = "call_id";
 }
 
-/// The tool that starts a sub-agent. Allowing it always allows it for the one context alone.
-pub const START_SUBAGENT: &str = "start_subagent";
-
 impl Pending {
-    /// What [always allowing](Decision::Approve) it would allow from then on.
-    pub fn always_allows(&self) -> Allowance {
+    /// The context that it names as its target, by which a call that waits names it whatever the model wrote.
+    pub fn target(&self) -> Option<ContextId> {
         #[derive(Deserialize)]
-        struct Target {
-            target: String,
+        struct Named {
+            target: ContextId,
         }
-        let arguments = (self.call.name == START_SUBAGENT)
-            .then(|| serde_json::from_str::<Target>(&self.call.arguments).ok());
-        match arguments.flatten() {
-            Some(Target { target }) => Allowance::SubagentsOn(target),
-            None => Allowance::Tool(self.call.name.clone()),
-        }
+        let named = serde_json::from_str::<Named>(&self.call.arguments);
+        named.ok().map(|it| it.target)
     }
-}
 
-/// What an approval that is meant for always allows.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Allowance {
-    /// Every call of a tool.
-    Tool(String),
-    /// Sub-agents on one context, by its id, which the service puts in a call that waits whatever the model
-    /// wrote.
-    SubagentsOn(String),
-}
-
-impl fmt::Display for Allowance {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Tool(tool) => f.write_str(tool),
-            Self::SubagentsOn(target) => write!(f, "sub-agents on {target}"),
-        }
+    /// The rule that [always allowing](Decision::Approve) it adds, where the service has `tool` as what it is a call of:
+    /// for the calls with the same value of the tool's key, or for every one where the tool has none. `None` where the call
+    /// has no value for the key, and the service refuses it.
+    ///
+    /// The rule goes on the context that the agent works over whose call it is. The order is that of `always` in Mikoshi's
+    /// `domain/chat/interactions.go`.
+    pub fn always(&self, tool: &Tool) -> Option<NewRule> {
+        let only = match &tool.key {
+            None => None,
+            Some(key) => {
+                let arguments = serde_json::from_str(&self.call.arguments);
+                let mut arguments: HashMap<String, Box<RawValue>> = arguments.ok()?;
+                let value = arguments.remove(key)?;
+                // A word's text, and anything else as it is written.
+                let word = serde_json::from_str::<String>(value.get());
+                let value = word.unwrap_or_else(|_| value.get().to_owned());
+                Some((key.clone(), vec![value]))
+            }
+        };
+        Some(NewRule {
+            tool: self.call.name.clone(),
+            only,
+            effect: Effect::Allow,
+        })
     }
 }
 
@@ -241,7 +243,7 @@ impl NewMessage {
 pub enum Decision {
     /// It may run.
     Approve {
-        /// Whether a rule allows the [same](Pending::always_allows) from now on.
+        /// Whether a rule allows the [same](Pending::always) from now on.
         always: bool,
     },
     /// It may not.
@@ -254,6 +256,9 @@ pub enum Decision {
 /// A decision and its call.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Decided {
+    /// The very ask that was answered. It isn't sent, since the service takes a call's name alone; it keeps a decision from
+    /// being taken for one on another ask of the same name.
+    pub ask: InteractionId,
     /// The call.
     pub call: CallId,
     /// The decision.

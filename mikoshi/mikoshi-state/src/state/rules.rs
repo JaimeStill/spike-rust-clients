@@ -40,6 +40,7 @@ impl State {
         let is_gone = ruled.as_ref().is_err_and(Error::is_gone);
         let is_read = ruled.is_ok();
         let seen = self.doubts.see_rules(context, ruled.as_ref().ok());
+        self.always.take_rules(context, &ruled);
         if let Some(Dialog::Rules { read, news, .. }) = self.rules_dialog(context) {
             if let (Some(before), Ok(now)) = (read.shown(), &ruled) {
                 news.follow(&before.rules.own, &now.rules.own);

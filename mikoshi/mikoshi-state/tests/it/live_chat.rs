@@ -271,7 +271,7 @@ fn decisions_that_another_client_gave_first_are_told_and_read() {
     go(&mut app, Command::Decide(known(SESSION), decided));
     until(&mut app, |state| {
         let chat = state.shown_chat().unwrap();
-        chat.trouble().is_some() && chat.asks(None).is_empty()
+        state.trouble_of_decisions(chat.id()).is_some() && chat.asks(None).is_empty()
     });
     let waits = NoticeKey::Waits(known(SESSION));
     assert_eq!(app.state().notices().get(&waits), None);

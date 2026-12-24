@@ -133,6 +133,7 @@ impl State {
             || self.is_busy_in(chat.id)
             || thread.is_some_and(|thread| thread.asks().next().is_some())
             || chat.trouble.is_some()
+            || chat.choices.is_sent()
             || self.drafts.has_returned(chat.id)
     }
 
@@ -216,15 +217,15 @@ impl State {
             }
             (Err(error), thread) => *thread = Load::Failed(error),
         }
-        chat.keep_choices();
         if chat.thread.error().is_some_and(Error::is_gone) {
             self.strand(session, &names);
         }
+        let is_undecided = self.settle_decisions(session);
         self.settle_doubts(session);
         let is_in_doubt = self.drafts.is_in_doubt(session);
         let looks_again = self.chat_mut(session).is_some_and(|chat| {
             let is_unsettled = chat.thread.shown().is_some_and(Thread::is_unsettled);
-            let looks_again = (is_unsettled || is_in_doubt) && chat.looks > 0;
+            let looks_again = (is_unsettled || is_in_doubt || is_undecided) && chat.looks > 0;
             chat.looks -= u8::from(looks_again);
             looks_again
         });
@@ -326,7 +327,7 @@ impl State {
     /// Tells of something in a session, with which it was.
     pub(super) fn tell_of(&mut self, session: SessionId, what: &str) {
         if let Some(chat) = self.chat(session) {
-            let text = placed(chat, what);
+            let text = chat.said_of(what);
             self.tell(text);
         }
     }
@@ -346,7 +347,7 @@ impl State {
             session,
             agent,
         };
-        let text = placed(chat, what);
+        let text = chat.said_of(what);
         self.notices.set(key, Notice { text, to });
     }
 }
@@ -386,11 +387,6 @@ impl State {
         }
         self.view.read_again();
     }
-}
-
-/// What happened, with the session it was in.
-fn placed(chat: &Chat, what: &str) -> String {
-    format!("{}{}.", what.trim_end_matches('.'), chat.place())
 }
 
 /// Whether what the agent said in `turn` can be saved now. The service is told which by the turn's number, and the

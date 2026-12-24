@@ -138,7 +138,14 @@ fn an_event_reads_again_what_it_concerns_and_nothing_else() {
         (&chat, other, vec![]),
         (&chat, Happening::Rules(ROOT), vec![]),
         (&chat, Happening::ItemMade(item(1)), vec![]),
-        (&chat, Happening::Decided(waiting()), vec![]),
+        (
+            &chat,
+            Happening::Decided {
+                session: waiting(),
+                rules: Vec::new(),
+            },
+            vec![],
+        ),
         (&chat, tour.clone(), vec![Box::new(is_children(ROOT))]),
         (
             &list,

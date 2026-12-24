@@ -26,6 +26,7 @@ use crate::tree::{RowKey, Tree, TreeId};
 use crate::uploads::UploadId;
 use crate::view::View;
 
+pub use chat::always_label;
 pub(crate) use chat::cited;
 
 /// A command that can be run now, or why there is none.

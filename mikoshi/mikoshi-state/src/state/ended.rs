@@ -146,6 +146,7 @@ impl State {
         }
         self.dismiss_stopped(key);
         self.doubts.dismiss(key);
+        self.dismiss_decisions(key);
         self.saved.see(key);
     }
 }

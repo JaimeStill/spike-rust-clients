@@ -8,6 +8,7 @@ mod filter;
 mod items;
 mod json;
 mod kind;
+mod legible;
 mod live;
 mod operation;
 mod phrase;

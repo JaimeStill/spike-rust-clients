@@ -8,7 +8,8 @@
 //! its commands are separate `impl` blocks, and a read-only client refuses every command before it
 //! reaches the network.
 //!
-//! [`content`] says what an item's file is shown as, and makes its text ready to show.
+//! [`content`] says what an item's file is shown as, and makes its text ready to show. [`legible`] sets out what an agent
+//! wrote for a tool, and [`hidden`] marks the characters that change how what comes from outside shows.
 //!
 //! # What the service sends
 //!
@@ -41,8 +42,10 @@ pub mod entry;
 pub mod error;
 pub mod events;
 pub mod filter;
+pub mod hidden;
 pub mod id;
 pub mod items;
+pub mod legible;
 pub mod occurrence;
 pub mod operation;
 pub mod phrase;

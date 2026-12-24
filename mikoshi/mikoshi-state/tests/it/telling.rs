@@ -69,6 +69,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
     let unsent = an_unsent(&World::new());
     let held = Box::new(detail(item(FAILED)).item);
     let decided = Decided {
+        ask: calls()[0],
         call: parse("\"call-9\""),
         decision: Decision::Approve { always: false },
     };

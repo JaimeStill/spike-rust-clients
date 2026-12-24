@@ -11,8 +11,9 @@ use crate::support::{PDF, SHARE, Service, TOUR, item, page, problem, wait_for_cl
 use mikoshi_domain::chat::answer::{AnswerStream, Ending, Reason, Update};
 use mikoshi_domain::chat::thread::{Thread, Told};
 use mikoshi_domain::chat::turn::{Author, Part};
-use mikoshi_domain::chat::{Allowance, Decided, Decision, NewMessage, Reply, Sessions};
+use mikoshi_domain::chat::{Decided, Decision, NewMessage, Reply, Sessions};
 use mikoshi_domain::error::Error;
+use mikoshi_domain::rules::{Effect, NewRule, Tool};
 use mikoshi_fixture::chat::{
     AGENT, Held, SESSION, answered, asked, by, called, child, child_transcript, committed, delta,
     interactions, numbered, pending, queued, result, returned, session, started, took, transcript,
@@ -111,9 +112,28 @@ fn a_session_is_read_with_everything_in_it() {
         panic!("{:?}", read.pending);
     };
     let (first, second) = (first.as_ref().unwrap(), second.as_ref().unwrap());
-    let target = Allowance::SubagentsOn(TOUR.into());
-    assert_eq!(first.always_allows(), target);
-    assert_eq!(second.always_allows(), Allowance::Tool("list".into()));
+    let tool = |name: &str, key: Option<&str>| Tool {
+        name: name.to_owned(),
+        default: Effect::Ask,
+        key: key.map(str::to_owned),
+    };
+    let rule = |tool: &str, only: Option<(&str, &str)>| NewRule {
+        tool: tool.to_owned(),
+        only: only.map(|(key, value)| (key.to_owned(), vec![value.to_owned()])),
+        effect: Effect::Allow,
+    };
+    let start = tool("start_subagent", Some("target"));
+    let on_target = rule("start_subagent", Some(("target", TOUR)));
+    assert_eq!(first.always(&start), Some(on_target));
+    let keyless = tool("start_subagent", None);
+    assert_eq!(first.always(&keyless), Some(rule("start_subagent", None)));
+    assert_eq!(second.always(&tool("list", None)), Some(rule("list", None)));
+    let keyed = tool("list", Some("target"));
+    assert_eq!(second.always(&keyed), None, "it has no target");
+    let mut counted = second.clone();
+    counted.call.arguments = r#"{"page": 2.0}"#.to_owned();
+    let paged = Some(rule("list", Some(("page", "2.0"))));
+    assert_eq!(counted.always(&tool("list", Some("page"))), paged);
     assert_eq!(
         second.call.id.starter(),
         Some(read.subagents[0].as_ref().unwrap().call.clone())
@@ -411,6 +431,7 @@ fn decisions_are_sent_all_at_once_in_the_services_words() {
         ("e", deny("  ")),
     ]
     .map(|(id, decision)| Decided {
+        ask: numbered(1).parse().unwrap(),
         call: call(id),
         decision,
     })

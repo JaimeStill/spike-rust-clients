@@ -5,11 +5,13 @@ use std::fmt;
 use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::chat::thread::{Thread, Worker};
 use mikoshi_domain::chat::turn::CallId;
-use mikoshi_domain::chat::{Decided, Decision, Pending};
+use mikoshi_domain::chat::{Decided, Pending};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, InteractionId, ItemId, SessionId, SubagentId};
 
 use crate::command::{Choice, Refusal};
+use crate::decisions::{Choices, Chosen};
+use crate::handed::shown;
 use crate::kit::load::Load;
 use crate::request::Trouble;
 
@@ -30,37 +32,13 @@ pub struct Chat {
     pub(crate) origin: u64,
     pub(crate) stale: Option<Error>,
     pub(crate) side: Option<(SubagentId, Load<(), Error>)>,
-    pub(crate) chosen: Vec<(InteractionId, Chosen)>,
+    pub(crate) choices: Choices,
     pub(crate) trouble: Option<Trouble>,
     pub(crate) ending: Option<Ending>,
     pub(crate) looks: u8,
     pub(crate) saved: Vec<(u32, ItemId)>,
     /// What its notice last said.
     pub(crate) told: Option<String>,
-}
-
-/// What a person chose on a call so far.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Chosen {
-    /// Whether it may run, once that is chosen.
-    pub approves: Option<bool>,
-    /// Whether an approval is for always. It is kept while a denial is chosen.
-    pub always: bool,
-    /// What a denial tells the agent. It is kept while an approval is chosen.
-    pub note: String,
-}
-
-impl Chosen {
-    fn decision(&self) -> Option<Decision> {
-        self.approves.map(|approves| match approves {
-            true => Decision::Approve {
-                always: self.always,
-            },
-            false => Decision::Deny {
-                note: self.note.clone(),
-            },
-        })
-    }
 }
 
 /// How a session stands, as its status line says.
@@ -99,7 +77,7 @@ impl Chat {
             origin: 0,
             stale: None,
             side: None,
-            chosen: Vec::new(),
+            choices: Choices::default(),
             trouble: None,
             ending: None,
             looks: 0,
@@ -140,9 +118,9 @@ impl Chat {
         self.side.as_ref().map(|(_, side)| side)
     }
 
-    /// Why the last decisions weren't sent, or may not have been. A message's is the draft's it came back to, which
-    /// [`State::returned`](crate::state::State::returned) says.
-    pub fn trouble(&self) -> Option<&Trouble> {
+    /// What became of the last decisions, where they weren't taken as they were chosen. That nobody knows is
+    /// [`State::trouble_of_decisions`](crate::state::State::trouble_of_decisions)' to say.
+    pub(crate) fn trouble(&self) -> Option<&Trouble> {
         self.trouble.as_ref()
     }
 
@@ -167,10 +145,48 @@ impl Chat {
             .collect()
     }
 
+    /// The calls that a sub-agent has paused with, while the answer goes on. They can be decided once that has ended.
+    pub fn asks_later(&self, agent: Option<SubagentId>) -> Vec<&Pending> {
+        let worker = agent.and_then(|agent| self.thread.shown()?.worker(agent));
+        worker.map_or(Vec::new(), |worker| worker.waits_with().collect())
+    }
+
+    /// Every call that waits for a decision, whosever it is.
+    pub(crate) fn waiting_calls(&self) -> Vec<&Pending> {
+        let thread = self.thread.shown();
+        thread.map_or(Vec::new(), |thread| thread.asks().collect())
+    }
+
+    /// The sub-agent whose call this is, or `None` for the main agent, and the context it works over. That isn't known
+    /// where the sub-agent can't be read.
+    pub(crate) fn asker(&self, ask: &Pending) -> (Option<SubagentId>, Option<ContextId>) {
+        let Some(starter) = ask.call.id.starter() else {
+            return (None, Some(self.context));
+        };
+        let thread = self.thread.shown();
+        let worker = thread.and_then(|thread| thread.started_by(&starter));
+        let own = worker.map(Worker::subagent);
+        (own.map(|it| it.id), own.map(|it| it.target))
+    }
+
+    /// Whose a call is, in words, by what `name` calls a sub-agent.
+    pub(crate) fn whose(&self, ask: &Pending, name: impl Fn(SubagentId) -> String) -> String {
+        match self.asker(ask) {
+            (Some(agent), _) => format!("Sub-agent {}", shown(&name(agent))),
+            (None, Some(_)) => "The main agent".to_owned(),
+            (None, None) => "A sub-agent that can't be read".to_owned(),
+        }
+    }
+
+    /// Something said of it, with which it is.
+    pub(crate) fn said_of(&self, what: &str) -> String {
+        format!("{}{}.", what.trim_end_matches('.'), self.place())
+    }
+
     /// What was chosen on a call so far.
     pub fn chosen(&self, call: InteractionId) -> Chosen {
-        let found = self.chosen.iter().find(|(id, _)| *id == call);
-        found.map(|(_, chosen)| chosen.clone()).unwrap_or_default()
+        let ask = self.waits_with(call);
+        ask.map(|ask| self.choices.of(ask)).unwrap_or_default()
     }
 
     pub(crate) fn waits_with(&self, call: InteractionId) -> Option<&Pending> {
@@ -179,31 +195,15 @@ impl Chat {
     }
 
     pub(crate) fn choose(&mut self, call: InteractionId, choice: Choice) {
-        self.change_choice(call, |chosen| match choice {
-            Choice::Approve => chosen.approves = Some(true),
-            Choice::Deny => chosen.approves = Some(false),
-            Choice::Always(always) => chosen.always = always,
-        });
+        if let Some(ask) = self.waits_with(call).cloned() {
+            self.choices.choose(&ask, choice);
+        }
     }
 
     pub(crate) fn note(&mut self, call: InteractionId, note: String) {
-        self.change_choice(call, |chosen| chosen.note = note);
-    }
-
-    fn change_choice(&mut self, call: InteractionId, change: impl FnOnce(&mut Chosen)) {
-        let mut chosen = self.chosen(call);
-        change(&mut chosen);
-        self.chosen.retain(|(id, _)| *id != call);
-        self.chosen.push((call, chosen));
-    }
-
-    /// Forgets what was chosen on calls that don't wait any more, such as after someone else has decided.
-    pub(crate) fn keep_choices(&mut self) {
-        let Some(thread) = self.thread.shown() else {
-            return;
-        };
-        self.chosen
-            .retain(|(call, _)| thread.asks().any(|it| it.id == *call));
+        if let Some(ask) = self.waits_with(call).cloned() {
+            self.choices.note(&ask, note);
+        }
     }
 
     /// The decisions on every call that waits, or how many are still to be made.
@@ -212,15 +212,8 @@ impl Chat {
         if let Some(unreadable) = thread.unreadable_asks().next() {
             return Err(Refusal::Unfinished(unreadable.to_string()));
         }
-        let mut decided = Vec::new();
-        let mut total = 0;
-        for ask in thread.asks() {
-            total += 1;
-            decided.extend(self.chosen(ask.id).decision().map(|decision| Decided {
-                call: ask.call.id.clone(),
-                decision,
-            }));
-        }
+        let total = thread.asks().count();
+        let decided = self.choices.decided(thread.asks());
         match (decided.len(), total) {
             (_, 0) => Err(Refusal::NotThere),
             (chosen, total) if chosen < total => {
@@ -235,7 +228,7 @@ impl Chat {
         let thread = self.thread.shown()?;
         let open = thread
             .asks()
-            .filter(|it| self.chosen(it.id).approves.is_none());
+            .filter(|it| self.choices.of(it).approves.is_none());
         let mut agents = open.map(|it| asker(thread, &it.call.id));
         agents.find(|it| *it != agent)
     }
@@ -259,7 +252,7 @@ impl Chat {
                     name.unwrap_or_else(|| "a sub-agent".to_owned())
                 }
             };
-            let call = format!("{} ({who})", ask.call.name);
+            let call = format!("{} ({})", shown(&ask.call.name), shown(&who));
             match calls.iter_mut().find(|(known, _)| *known == call) {
                 Some((_, count)) => *count += 1,
                 None => calls.push((call, 1)),
@@ -294,7 +287,7 @@ impl Chat {
         let opening = self.thread.shown().and_then(Thread::opening);
         let opening = opening.map(str::trim).filter(|text| !text.is_empty());
         opening.map_or(", in a chat session".to_owned(), |text| {
-            let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            let line = shown(&text.split_whitespace().collect::<Vec<_>>().join(" "));
             let mut quoted: String = line.chars().take(QUOTED).collect();
             if quoted.len() < line.len() {
                 quoted.push('\u{2026}');
