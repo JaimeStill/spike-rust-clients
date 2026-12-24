@@ -102,7 +102,8 @@ fn divide<I: Clone + PartialEq + Hash>(
         return (width, false);
     };
     let needs = needs(ui, theme, option.shown());
-    let is_beneath = needs + theme.space.xs2 + stands.width.ceil() > width;
+    // A place that was moved is as wide as before but for a rounding.
+    let is_beneath = needs + theme.space.xs2 + stands.width.ceil() > width + 0.5;
     (needs.min(width), is_beneath)
 }
 

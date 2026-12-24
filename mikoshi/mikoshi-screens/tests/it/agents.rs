@@ -594,7 +594,9 @@ fn a_short_name_has_the_label_before_it_and_how_it_stands_after() {
         children: vec![child(&numbered(1), "call-1", SHARE, "running")],
         ..Held::default()
     });
-    for (width, agent) in [(1280.0, 1), (390.0, 1), (1280.0, 0), (390.0, 0)] {
+    // Widths at which places round one way and the other.
+    let phones = (0..12).map(|it| (380.0 + it as f32 * 1.3, it % 2));
+    for (width, agent) in [(1280.0, 1), (1280.0, 0)].into_iter().chain(phones) {
         let of = format!("{width}, {agent}");
         let agent = (agent > 0).then(|| numbered(agent));
         let window = at(side(agent.as_deref()), width);

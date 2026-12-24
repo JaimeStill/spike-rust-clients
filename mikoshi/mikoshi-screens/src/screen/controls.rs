@@ -63,7 +63,8 @@ fn label_at(ui: &mut Ui<'_, Id>, theme: &Theme, id: &Id, width: f32) -> Label {
         _ if is_in_filter(id) => Label::Hidden,
         Id::View(InView::Agent) if width < theme.em(NAMED) => {
             let whole = (f32::INFINITY, Label::Beside, unchosen(id));
-            if select_size(ui, theme, id, whole).0 <= width {
+            // A place that was moved is as wide as before but for a rounding.
+            if select_size(ui, theme, id, whole).0 <= width + 0.5 {
                 Label::Beside
             } else {
                 Label::Hidden

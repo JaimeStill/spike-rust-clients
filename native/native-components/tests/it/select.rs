@@ -430,6 +430,7 @@ fn a_list_is_open_only_on_the_select_that_has_the_focus<D: Driver<Shelf>>() {
     window.rest();
     assert_eq!(did(&mut window), []);
     assert!(!is_open(&window, Id::Kind) && is_open(&window, Id::Next));
+    assert_eq!(heard(&window), "Red", "it opened anew, at what is chosen");
 }
 
 /// Sixty options, of which the first is chosen.
