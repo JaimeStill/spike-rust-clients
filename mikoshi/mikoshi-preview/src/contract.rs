@@ -227,8 +227,8 @@ macro_rules! each_low_state {
 }
 
 // The other states that the preview opens. Their controls are of the kinds that are used in the states above, and what
-// differs is how much there is of them. An answer that is being written isn't one: its dots move, so it never rests. Nor
-// are the most files that may be added: Tab stops at each, which takes 20 seconds and shows no more than a few do.
+// differs is how much there is of them. The most files that may be added aren't among them: Tab stops at each, which takes
+// 20 seconds and shows no more than a few do. Nor is a tree of hundreds, whose rows are like a small one's.
 each_low_state! {
     a_text_whose_rest_failed: screen(PHONE, Open::Item(Held::Long(Shows::Failed)));
     a_text_that_is_too_long: screen(PHONE, Open::Item(Held::Long(Shows::TooLong)));
@@ -252,10 +252,14 @@ each_low_state! {
     an_analysis_whose_origin_is_gone: screen(PHONE, Open::Item(Held::Analysis(Made::Gone)));
     an_analysis_whose_origin_isnt_read: screen(PHONE, Open::Item(Held::Analysis(Made::Unreadable)));
     a_long_conversation: talking(PHONE, Open::Nothing, Talk::Long);
+    an_answer_that_is_written: talking(PHONE, Open::Nothing, Talk::Working);
     an_answer_that_failed: talking(PHONE, Open::Nothing, Talk::Failing);
     a_huge_call: talking(PHONE, Open::Nothing, Talk::Huge);
     decisions_that_may_have_arrived: talking(PHONE, Open::Doubted, Talk::Asking);
+    sub_agents_that_all_ended: talking(PHONE, Open::Nothing, Talk::AgentsEnded);
     a_sub_agent_among_eight: talking(PHONE, Open::Agent(Shown::Summer), Talk::EightAgents);
+    a_tree_opened_deep: tree(Stock::Deep);
+    a_drawer_opened_deep: State { stock: Stock::Deep, ..screen(PHONE, Open::Drawer) };
     a_conversation_that_is_empty: talking(PHONE, Open::Nothing, Talk::Empty);
     a_conversation_that_is_loading: talking(PHONE, Open::Nothing, Talk::Silent);
     a_conversation_that_isnt_read: talking(PHONE, Open::Nothing, Talk::Broken);

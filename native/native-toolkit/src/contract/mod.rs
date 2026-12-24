@@ -508,7 +508,8 @@ where
 pub use low::{overlaps, shows_whole};
 
 /// Keeps the rules of a window of 390 by 500 with the largest text, or panics: whatever Tab comes to shows whole, but for
-/// what is higher than its view, and nothing lies over anything else. Returns how many stops it looked at.
+/// what is higher than its view ([`shows_whole`]), and nothing lies over what can be pressed or stands beside it
+/// ([`overlaps`], which says what it can't see). Returns how many stops it looked at.
 ///
 /// `known` names the faults that the page is known to have, each as the panic names it, so that a new one fails, and one
 /// that is mended has to be struck from the list.

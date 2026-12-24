@@ -23,6 +23,18 @@ enum Fault {
     Over,
     /// It lies on the words.
     OnWords,
+    /// It lies on a text of no region's, all of which it hides.
+    OverText,
+    /// It is higher than the window and begins at its top, which is none.
+    High,
+    /// The same, where the region that scrolls it is higher than the window too.
+    InCut,
+    /// The region that scrolls it has 30 points, and it is higher.
+    Squeezed,
+    /// It is higher than the window, whose top it reaches over.
+    Above,
+    /// It is higher than the window, whose right side it reaches over.
+    Beyond,
 }
 
 /// Two buttons, and words between them, in one region.
@@ -40,6 +52,9 @@ impl App for Room {
     fn page(&self) -> Page<'_, u8, u8> {
         let mut page = Page::default();
         page.open(AROUND, Control::inert("Room", Role::Region), Vec::new());
+        if matches!(self.1, Fault::InCut | Fault::Squeezed) {
+            page.scrolls("room");
+        }
         page.add(FIRST, Control::button("First", FIRST));
         page.add(WORDS, Control::inert("Some words", Role::Paragraph));
         page.add(SECOND, Control::button("Second", SECOND));
@@ -53,16 +68,47 @@ impl App for Room {
         let Self(theme, fault) = self;
         let window = ui.window();
         ui.backend.fill(window, 0.0, theme.bg.base);
-        ui.place(&AROUND, window);
+        let around = Rect {
+            bottom: match fault {
+                Fault::InCut => window.bottom + 100.0,
+                Fault::Squeezed => 30.0,
+                _ => window.bottom,
+            },
+            ..window
+        };
+        ui.place(&AROUND, around);
         button(ui, theme, Kind::Plain, &FIRST, |_, _| {
             Point::new(12.0, 12.0)
         });
         ui.place(&WORDS, Rect::new(12.0, 200.0, 300.0, 240.0));
+        let high = Rect::new(320.0, 0.0, 380.0, window.bottom + 50.0);
+        let high = match fault {
+            Fault::High | Fault::InCut => Some(high),
+            Fault::Above => Some(Rect { top: -20.0, ..high }),
+            Fault::Beyond => Some(Rect {
+                right: window.right + 20.0,
+                ..high
+            }),
+            _ => None,
+        };
+        if *fault == Fault::Squeezed {
+            let low = Rect::new(320.0, 0.0, 380.0, 40.0);
+            ui.within(around, |ui| ui.place(&SECOND, low));
+            return;
+        }
+        if let Some(high) = high {
+            ui.place(&SECOND, high);
+            return;
+        }
+        if *fault == Fault::OverText {
+            let words = ui.words("It", theme.words(theme.ink));
+            ui.backend.text(Point::new(40.0, 312.0), &words, None);
+        }
         let top = match fault {
-            Fault::None => 300.0,
             Fault::Cut => window.bottom - 20.0,
             Fault::Over => 20.0,
             Fault::OnWords => 220.0,
+            _ => 300.0,
         };
         button(ui, theme, Kind::Plain, &SECOND, |_, _| {
             Point::new(12.0, top)
@@ -86,6 +132,12 @@ fn a_low_window_s_faults_are_refused_and_a_known_one_is_struck_once_it_is_mended
         (Fault::Over, None, Some("3 is over 1")),
         (Fault::Over, Some(cut), Some("3 is over 1")),
         (Fault::OnWords, None, Some("3 is over 2")),
+        (Fault::OverText, None, Some("3 hides \"It\"")),
+        (Fault::High, None, None),
+        (Fault::InCut, None, Some("what scrolls it is cut itself")),
+        (Fault::Squeezed, None, Some(cut)),
+        (Fault::Above, None, Some(cut)),
+        (Fault::Beyond, None, Some(cut)),
     ] {
         let kept = std::panic::catch_unwind(|| {
             keep_low::<D, _>(|look| Room(worn(look), fault), known.as_slice())
