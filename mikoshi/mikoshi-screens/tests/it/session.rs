@@ -11,7 +11,9 @@ use mikoshi_domain::error::Error;
 use mikoshi_domain::items::Citation;
 use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::{SHARE, occurrence, problem};
-use mikoshi_fixture::chat::{self as fixture, Held, SESSION, answered, asked, called, returned};
+use mikoshi_fixture::chat::{
+    self as fixture, AGENT, Held, SESSION, answered, asked, called, child, returned,
+};
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::{Address, Command, Field};
@@ -529,6 +531,41 @@ fn a_message_that_interrupts_is_marked_so_while_it_waits() {
         Some("Queued messages")
     );
     assert!(is_painted(&window, "Interrupt"));
+}
+
+/// With a sub-agent there, one that waits says whom it is for, or that this isn't known.
+#[test]
+fn a_message_that_waits_tells_the_main_agent_from_one_that_nobody_knows() {
+    keeps(&Held {
+        queued: vec![fixture::queued(&fixture::numbered(61), "Two?")],
+        children: vec![child(AGENT, "c0", SHARE, "running")],
+        ..Held::default()
+    });
+    let mut window = at(1280.0);
+    let unknown = "Two?\nQueued \u{b7} To which agent isn't known";
+    assert_eq!(waits(&window), [unknown]);
+    assert!(is_painted(
+        &window,
+        "Queued \u{b7} To which agent isn't known"
+    ));
+    let first = send(&mut window, "One?");
+    hear(&mut window, &first, [Heard::Started]);
+    let screen = &mut window.app_mut().app;
+    let chat = screen.state().shown_chat().unwrap();
+    let to = Address::Session(chat.context(), chat.id());
+    let message = mikoshi_domain::chat::NewMessage::new("Three?").unwrap();
+    screen.ask(Command::Say(to, message));
+    frame(&mut window);
+    let posts = window.app().app.state().listens().into_iter();
+    let mut posts = posts.filter(|it| matches!(it.source, Source::Message(..)));
+    let second = posts.nth(1).unwrap();
+    let sending = "Three?\nSending \u{b7} To the main agent";
+    assert_eq!(waits(&window), [unknown, sending]);
+    let queued = fixture::queued(&fixture::numbered(62), "Three?");
+    let queued = Heard::Queued(serde_json::from_str(&queued).unwrap());
+    hear(&mut window, &second, [queued]);
+    let known = "Three?\nQueued \u{b7} To the main agent";
+    assert_eq!(waits(&window), [unknown, known]);
 }
 
 #[test]

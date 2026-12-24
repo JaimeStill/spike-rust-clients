@@ -24,14 +24,17 @@ impl State {
     pub(super) fn check_choose(
         &self,
         session: SessionId,
-        call: InteractionId,
-        choice: Option<Choice>,
+        shown: &Pending,
+        choice: Choice,
     ) -> Result<(), Refusal> {
         let chat = self.chat(session).ok_or(Refusal::NotThere)?;
-        let ask = chat.waits_with(call).ok_or(Refusal::NotThere)?;
+        let ask = chat.waits_with(shown.id).ok_or(Refusal::NotThere)?;
         self.check_free(chat)?;
+        if ask != shown {
+            return Err(Refusal::ChoicesChanged);
+        }
         // A rule is added by nobody who can't know which.
-        if choice == Some(Choice::Always(true)) {
+        if choice == Choice::Always(true) {
             return self.check_always(chat, ask);
         }
         Ok(())
@@ -52,7 +55,7 @@ impl State {
         }
     }
 
-    pub(super) fn choose(&mut self, session: SessionId, call: InteractionId, choice: Choice) {
+    pub(super) fn choose(&mut self, session: SessionId, call: &Pending, choice: Choice) {
         if let Some(chat) = self.chat_mut(session) {
             chat.choose(call, choice);
         }
@@ -60,7 +63,8 @@ impl State {
 
     pub(super) fn check_note(&self, call: InteractionId) -> Result<(), Refusal> {
         let chat = self.shown_chat().ok_or(Refusal::NotThere)?;
-        self.check_choose(chat.id, call, None)
+        chat.waits_with(call).ok_or(Refusal::NotThere)?;
+        self.check_free(chat)
     }
 
     pub(super) fn write_note(&mut self, call: InteractionId, note: String) {

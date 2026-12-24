@@ -258,10 +258,10 @@ fn decisions_that_another_client_gave_first_are_told_and_read() {
     let desk = Desk::new(vec![(SESSION, held)]);
     let mut app = desk.open(&path(SESSION), true);
     let feed = desk.feed();
-    let call = numbered(5).parse().unwrap();
     until(&mut app, |state| {
         !state.shown_chat().unwrap().asks(None).is_empty()
     });
+    let call = app.state().shown_chat().unwrap().asks(None)[0].clone();
     go(
         &mut app,
         Command::Choose(known(SESSION), call, Choice::Approve),

@@ -528,9 +528,7 @@ impl State {
             Command::PutBack(id) => self.check_put_back(*id),
             Command::SendAnew(id) => self.check_send_anew(*id),
             Command::Stop(session) => self.check_stop(*session),
-            Command::Choose(session, call, choice) => {
-                self.check_choose(*session, *call, Some(*choice))
-            }
+            Command::Choose(session, call, choice) => self.check_choose(*session, call, *choice),
             Command::Decide(session, decisions) => self.check_decide(*session, decisions),
             Command::Pick(Pick::Files(context)) => self.check_pick(*context),
             Command::Pick(Pick::Place(item)) => self.check_save(item),
@@ -630,7 +628,7 @@ impl State {
             Command::CopyUnsent(id) => self.copy_unsent(id),
             Command::SendAnew(id) => self.send_anew(id)?,
             Command::Stop(session) => self.stop(session),
-            Command::Choose(session, call, choice) => self.choose(session, call, choice),
+            Command::Choose(session, call, choice) => self.choose(session, &call, choice),
             Command::Decide(session, decisions) => self.decide(session, decisions),
             Command::Pick(pick) => self.pick(pick),
             Command::Upload(context, files) => self.upload_into(context, files),

@@ -117,7 +117,7 @@ fn what_the_service_answers_to_decisions() {
 
     // The client says what the approval adds, and that it won't decide.
     for choice in [Choice::Approve, Choice::Always(true)] {
-        run(&mut app, Command::Choose(session, asked.id, choice));
+        run(&mut app, Command::Choose(session, asked.clone(), choice));
     }
     let adds = app.state().allows(asked.id).unwrap().to_string();
     assert!(adds.starts_with("Adds the rule \u{201c}allow list\u{201d} to mikoshi-state-ask-"));

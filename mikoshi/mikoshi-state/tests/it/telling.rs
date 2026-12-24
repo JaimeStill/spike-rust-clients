@@ -5,7 +5,7 @@ use std::num::{NonZeroU16, NonZeroU64};
 use std::path::PathBuf;
 
 use crate::support::Frame;
-use crate::support::chat::{an_unsent, calls, here, parse, quiet, say, the_events};
+use crate::support::chat::{an_unsent, ask_of, calls, here, parse, quiet, say, the_events};
 use crate::support::{FAILED, TOUR, VIEWS, World, context, detail, item, name, refusal, silence};
 use mikoshi_domain::chat::{Decided, Decision};
 use mikoshi_domain::events::Heard as Told;
@@ -147,7 +147,10 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (Command::Discard(unsent), false),
         (Command::PutBack(unsent), false),
         (Command::Stop(quiet()), true),
-        (Command::Choose(quiet(), calls()[0], Choice::Approve), true),
+        (
+            Command::Choose(quiet(), ask_of(calls()[0]), Choice::Approve),
+            true,
+        ),
         (Command::Decide(quiet(), vec![decided]), true),
         (Command::Pick(Pick::Files(share)), true),
         (Command::Pick(Pick::Place(held.clone())), false),

@@ -179,14 +179,15 @@ impl Chat {
         ask.map(|ask| self.choices.of(ask)).unwrap_or_default()
     }
 
-    pub(crate) fn waits_with(&self, call: InteractionId) -> Option<&Pending> {
+    /// The call with this id, where it waits for a decision.
+    pub fn waits_with(&self, call: InteractionId) -> Option<&Pending> {
         let mut asks = self.thread.shown()?.asks();
         asks.find(|it| it.id == call)
     }
 
-    pub(crate) fn choose(&mut self, call: InteractionId, choice: Choice) {
-        if let Some(ask) = self.waits_with(call).cloned() {
-            self.choices.choose(&ask, choice);
+    pub(crate) fn choose(&mut self, ask: &Pending, choice: Choice) {
+        if self.waits_with(ask.id) == Some(ask) {
+            self.choices.choose(ask, choice);
         }
     }
 

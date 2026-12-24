@@ -5,7 +5,8 @@
 //!
 //! An approval acts for the person, so nothing here moves under a press. What a choice opens has its room before anything
 //! is chosen, and whatever a second press on the same spot finds, it isn't the button that sends. What a press on that
-//! button sends is what the state had chosen as the page was made, which it checks once more.
+//! button sends is what the state had chosen as the page was made that takes the press in, which it checks once more. Where a
+//! call went while the button was down, that is less than was drawn as the press began.
 
 use super::page::Leave;
 use super::session::Placed;

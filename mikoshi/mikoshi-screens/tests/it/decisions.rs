@@ -27,7 +27,7 @@ use mikoshi_state::state::Start;
 use native_own::Window;
 use native_toolkit::contract::{Driver, Mark};
 use native_toolkit::controls::{Key, Modifiers};
-use native_toolkit::{App, Rect};
+use native_toolkit::{App, Point, Rect};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
@@ -229,7 +229,9 @@ fn choose(window: &mut Shown, number: u32, is_approved: bool) {
         false => mikoshi_state::command::Choice::Deny,
     };
     let screen = &mut window.app_mut().app;
-    screen.ask(Command::Choose(session, ask(number), choice));
+    let chat = screen.state().shown_chat().unwrap();
+    let call = chat.waits_with(ask(number)).unwrap().clone();
+    screen.ask(Command::Choose(session, call, choice));
     frame(window);
 }
 
@@ -381,7 +383,44 @@ fn nothing_is_chosen_for_a_person_and_all_goes_out_together_once() {
     assert_eq!(window.app().app.state().draft(), "half a");
 }
 
-/// A call comes, goes, or changes while the button is down on what sends, or on a choice.
+/// A choice is on the call it was pressed for, and on no other that came to its place, as the next
+/// answer's call of the same name does. An ask itself never changes in the service.
+#[test]
+fn a_press_on_a_choice_chooses_on_no_call_that_took_the_place_of_its_own() {
+    let mut other = two();
+    other.pending[0] = pending(&numbered(33), "c1", "extract", "{}");
+    let gone = Held {
+        pending: two().pending[1..].to_vec(),
+        ..two()
+    };
+    for changed in [other, gone] {
+        for is_begun in [false, true] {
+            keeps(&two());
+            let mut window = at(1280.0);
+            go_to(&mut window, &verdict(31));
+            window.rest();
+            let choice = shown(&window, &verdict(31));
+            let approve = Point::new(choice.left + 12.0, choice.center().y);
+            window.point(approve);
+            if is_begun {
+                window.button(approve, false, true);
+                window.frame();
+            }
+            keeps(&changed);
+            let feed = window.app_mut().app.feed_mut();
+            feed.state.run(Command::Reload).unwrap();
+            if !is_begun {
+                window.button(approve, false, true);
+            }
+            window.button(approve, false, false);
+            frame(&mut window);
+            let now = [31, 32, 33].map(|it| chosen(&window, it));
+            assert_eq!(now, [None; 3], "{is_begun}");
+        }
+    }
+}
+
+/// A call comes, goes, or changes while the button is down on what sends.
 #[test]
 fn a_press_that_was_on_its_way_as_the_calls_changed_sends_no_choice_on_another() {
     let gone = Held {
@@ -420,16 +459,23 @@ fn a_press_that_was_on_its_way_as_the_calls_changed_sends_no_choice_on_another()
                 window.button(at, false, false);
             }
             frame(&mut window);
+            let sent = |window: &Shown| -> Vec<Vec<InteractionId>> {
+                let posts = posts(window).into_iter();
+                posts
+                    .map(|it| it.1.iter().map(|it| it.ask).collect())
+                    .collect()
+            };
+            // What waits alone still was chosen on, so the press sends that, less than was drawn as it began. The press
+            // that follows sends nothing more.
+            let all = if changed.pending.len() == 1 {
+                vec![vec![ask(32)]]
+            } else {
+                Vec::new()
+            };
+            assert_eq!(sent(&window), all);
             window.click(at);
             frame(&mut window);
-            let sent: Vec<_> = posts(&window).into_iter().map(|it| it.1).collect();
-            // The one that waits alone still was chosen on, and is all that a press after that can send.
-            let alone = |it: &Vec<Decided>| it.len() == 1 && it[0].ask == ask(32);
-            let is_one = changed.pending.len() == 1;
-            assert!(
-                sent.iter().all(alone) && (is_one || sent.is_empty()),
-                "{sent:?}"
-            );
+            assert_eq!(sent(&window), all);
             let now = [31, 32, 33].map(|it| chosen(&window, it));
             assert_eq!(now[1], left[1]);
             assert!(now[0] == left[0] || changed.pending.len() == 2 && now[0] != Some(true));
@@ -719,9 +765,10 @@ fn what_was_chosen_is_said_by_the_button_that_sends_it() {
     choose(&mut window, 32, true);
     assert_eq!(told(&window, Region::Count), "2 of 2 chosen: 2 approved");
     let session = SESSION.parse().unwrap();
+    let chat = window.app().app.state().shown_chat().unwrap();
     let always = Command::Choose(
         session,
-        ask(31),
+        chat.waits_with(ask(31)).unwrap().clone(),
         mikoshi_state::command::Choice::Always(true),
     );
     window.app_mut().app.ask(always);

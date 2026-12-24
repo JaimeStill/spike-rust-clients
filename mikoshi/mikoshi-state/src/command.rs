@@ -4,7 +4,7 @@ use std::fmt;
 use std::num::{NonZeroU16, NonZeroU64};
 use std::path::PathBuf;
 
-use mikoshi_domain::chat::{Decided, NewMessage};
+use mikoshi_domain::chat::{Decided, NewMessage, Pending};
 use mikoshi_domain::contexts::{Move, Name, NewContext};
 use mikoshi_domain::filter::Op;
 use mikoshi_domain::id::{ContextId, InteractionId, ItemId, RuleId, SessionId, SubagentId};
@@ -104,8 +104,9 @@ pub enum Command {
     PutBack(UnsentId),
     /// Stop the answer that streams into a session. What the service has kept of it stays.
     Stop(SessionId),
-    /// Choose on a call that waits for a decision. Nothing is sent before [`Decide`](Self::Decide).
-    Choose(SessionId, InteractionId, Choice),
+    /// Choose on a call that waits for a decision, which has to wait still just as this has it: as the person was shown it.
+    /// Nothing is sent before [`Decide`](Self::Decide).
+    Choose(SessionId, Pending, Choice),
     /// Send the decisions on every call a session waits with, and listen to the answer that goes on.
     Decide(SessionId, Vec<Decided>),
     /// Ask the person for files or for a place, which the shell does with the system's own dialog.

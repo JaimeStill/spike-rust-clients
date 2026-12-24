@@ -299,7 +299,7 @@ impl State {
 
     fn decision_control(&self, chat: &Chat, ask: &Pending, control: &InView) -> Option<Control> {
         let chosen = chat.chosen(ask.id);
-        let choose = |choice| self.offer(Command::Choose(chat.id(), ask.id, choice));
+        let choose = |choice| self.offer(Command::Choose(chat.id(), ask.clone(), choice));
         let name = shown_name(&ask.call.name);
         Some(match control {
             InView::Verdict(_) => Control {
