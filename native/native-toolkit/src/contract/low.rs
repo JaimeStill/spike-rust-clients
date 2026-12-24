@@ -298,7 +298,7 @@ fn open_marks<A: App>(app: &Watched<A>) -> &[Mark] {
 /// What the fill of a control here was painted over.
 fn hidden<A: App>(app: &Watched<A>, own: &Rect) -> Vec<String> {
     let marks = open_marks(app);
-    let is_it = |mark: &Mark| matches!(mark, Mark::Fill(rect, color) if color.3 == u8::MAX && is(rect, own));
+    let is_it = |mark: &Mark| matches!(mark, Mark::Fill(rect, color) if color.parts()[3] == u8::MAX && is(rect, own));
     let filled = marks.iter().rposition(is_it).unwrap_or_default();
     let marks = marks.iter().take(filled);
     let under = marks.filter_map(|mark| {

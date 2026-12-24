@@ -595,7 +595,7 @@ fn has_ring<A: App>(app: &Watched<A>, id: &A::Id) -> bool {
         let shown = edge.cut(clip);
         let is_there = shown.width() > 1.0 && shown.height() > 1.0;
         let hides = |over: &Mark| match over {
-            Mark::Fill(rect, color) => color.3 == 255 && rect.cut(&shown) == shown,
+            Mark::Fill(rect, color) => color.parts()[3] == 255 && rect.cut(&shown) == shown,
             _ => false,
         };
         let is_around = |it: &Seen<A::Id>| {
@@ -608,7 +608,7 @@ fn has_ring<A: App>(app: &Watched<A>, id: &A::Id) -> bool {
             it.id == *id && sides.into_iter().all(|(one, other)| near(one, other))
         };
         *width >= RING.0
-            && color.3 == 255
+            && color.parts()[3] == 255
             && is_there
             && !app.marks[place + 1..].iter().any(hides)
             && app.drawn.iter().any(is_around)
@@ -1297,7 +1297,8 @@ fn contrast(one: Color, other: Color) -> f32 {
                 ((part + 0.055) / 1.055).powf(2.4)
             }
         };
-        0.2126 * part(color.0) + 0.7152 * part(color.1) + 0.0722 * part(color.2) + 0.05
+        let [red, green, blue, _] = color.parts();
+        0.2126 * part(red) + 0.7152 * part(green) + 0.0722 * part(blue) + 0.05
     };
     let (one, other) = (light(one), light(other));
     one.max(other) / one.min(other)
@@ -1568,16 +1569,17 @@ fn behind(marks: &[Mark], at: Point) -> Option<Color> {
 /// A color as it looks with another behind it.
 fn over(color: Color, behind: Color) -> Color {
     let part = |color_part: u8, behind: u8| {
-        let alpha = u32::from(color.3);
+        let alpha = u32::from(color.parts()[3]);
         let mixed = u32::from(color_part) * alpha + u32::from(behind) * (255 - alpha);
         u8::try_from(mixed / 255).unwrap_or(u8::MAX)
     };
-    let Color(red, green, blue, _) = color;
-    Color(
-        part(red, behind.0),
-        part(green, behind.1),
-        part(blue, behind.2),
-        behind.3,
+    let [red, green, blue, _] = color.parts();
+    let [under_red, under_green, under_blue, alpha] = behind.parts();
+    Color::rgba(
+        part(red, under_red),
+        part(green, under_green),
+        part(blue, under_blue),
+        alpha,
     )
 }
 
