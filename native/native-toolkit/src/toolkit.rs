@@ -200,7 +200,6 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             {
                 self.hush_at(id);
             }
-            let before = self.focus.id().cloned();
             self.focus.hear(event);
             let outcome = self.take(event, input.time, &page);
             drop(page);
@@ -213,7 +212,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 Outcome::Focus(id, by_keyboard) => self.focus.go(id, by_keyboard),
             }
             self.keep_focus(app, backend);
-            if self.focus.end_event(event, before.as_ref()) {
+            if self.focus.end_event() {
                 self.typed.turn(index);
             }
         }

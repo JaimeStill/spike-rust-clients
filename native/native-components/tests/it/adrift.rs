@@ -2,7 +2,7 @@
 
 use crate::reading::usual;
 use native_components::{Kind, button, field};
-use native_toolkit::contract::{Driver, Watched};
+use native_toolkit::contract::{Driver, Keys, Watched};
 use native_toolkit::controls::aria::Role;
 use native_toolkit::controls::{self, Key, Modifiers, Shortcut};
 use native_toolkit::{App, Backend, Control, Page, Point, Rect, Ui};
@@ -20,6 +20,7 @@ on_each_backend!(
 enum Id {
     Open,
     Dialog,
+    View,
     Field,
     Other,
 }
@@ -39,6 +40,8 @@ enum At {
     Dialog,
     /// In the view, where the focus goes to the button as another takes the view's place.
     View,
+    /// In a view that is a new one each time a person goes back, where the focus goes to the field of the same name.
+    Renewed,
     /// Gone.
     Nowhere,
     /// Gone, with another in its place, which the focus falls back to.
@@ -78,11 +81,18 @@ impl App for Room {
                 page.layer(Id::Dialog, 0, Some(Id::Field));
             }
             At::View => page.add(Id::Field, field("Name")),
+            At::Renewed => {
+                page.open(Id::View, Control::inert("View", Role::Main), Vec::new());
+                page.add(Id::Field, field("Name"));
+                page.close();
+                page.generation(Id::View, self.done.len() as u64);
+                page.back = Some(Act::Send);
+            }
             At::Nowhere => {}
             At::Replaced => page.add(Id::Other, field("Other")),
         }
         page.fallback = Some(|id| match id {
-            Id::Field => vec![Id::Other, Id::Open],
+            Id::Field => vec![Id::Other, Id::Field, Id::Open],
             _ => Vec::new(),
         });
         page.write = Some(|id, text| Some(Act::Write(*id, text)));
@@ -106,7 +116,7 @@ impl App for Room {
         button(ui, &theme, Kind::Plain, &Id::Open, at);
         let place = Rect::new(20.0, 100.0, 280.0, 150.0);
         match self.at {
-            At::Dialog | At::View => {
+            At::Dialog | At::View | At::Renewed => {
                 field(ui, &theme, &Id::Field, place, (&self.written, None));
             }
             At::Replaced => field(ui, &theme, &Id::Other, place, (&self.other, None)),
@@ -264,4 +274,21 @@ fn a_shortcut_that_is_tried_again_and_again_is_one_after_three_seconds<D: Driver
     }
     strike_after(&mut window, 42);
     assert_eq!(window.app().app.done, [Act::Settings]);
+}
+
+/// The key that goes to the line's start came before the person went back, which made the field another, all in one frame. So
+/// that key is for the one before. On egui each key has the frame end before what follows it, so only our own backend hands
+/// all of them over at once.
+#[test]
+fn a_field_of_a_new_generation_gets_nothing_that_was_pressed_before_it() {
+    let mut window: native_own::Window<Room> = typed(At::Renewed, At::Renewed);
+    let (start, held) = Keys::of(false).line;
+    window.key(start, held, true);
+    window.travel(true, true);
+    window.key(Key::Char('x'), Modifiers::NONE, true);
+    window.frame();
+    window.frame();
+    assert_eq!(window.app().app.done, [Act::Send]);
+    assert_eq!(window.app().focus(), Some(&Id::Field));
+    assert_eq!(window.app().app.written, "nax");
 }
