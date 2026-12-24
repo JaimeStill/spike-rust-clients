@@ -27,7 +27,7 @@ use mikoshi_domain::stages::{Stage, Standing};
 use mikoshi_domain::uploads::Doing;
 use mikoshi_fixture::server::{SOON, runtime};
 use mikoshi_state::app::App;
-use mikoshi_state::command::{Change, Command, Field, Task};
+use mikoshi_state::command::{Change, Command, Field, RuleEdit, Task};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog, InHeader};
 use mikoshi_state::kit::controls::{Key, Press};
@@ -446,4 +446,62 @@ fn a_file_whose_context_goes_half_way_is_said_to_be_in_none_and_can_be_put_elsew
     send(&mut own, [path]);
     own.wait_until(SOON, |state| state.uploads()[1].is_over());
     assert_eq!(own.state().uploads()[1].item(), Some(item));
+}
+
+/// What the dialog of tool rules does, on the real service: a rule is added and removed by the controls a person has. And what
+/// the service answers to a rule that is there already, a tool it doesn't know, a target that is gone, and a rule removed
+/// twice, on which the dialog's own rules rest.
+#[test]
+#[ignore = "it needs this experiment's own Mikoshi running"]
+fn a_rule_is_added_and_removed_by_the_dialog_and_the_service_takes_what_it_is_sent() {
+    let made = format!("mikoshi-state-rules-{}", std::process::id());
+    let on = new_context(&made);
+    let _cleanup = Cleanup(on);
+    let target = new_context(&format!("{made}-target"));
+    let _cleanup_target = Cleanup(target);
+    let mut app = app(Access::ReadWrite);
+    run(&mut app, Command::Open(Location::Context(on)));
+    run(&mut app, Command::Begin(Task::EditRules));
+    for edit in [
+        RuleEdit::Tool("search".to_owned()),
+        RuleEdit::Effect(Effect::Deny),
+    ] {
+        run(&mut app, Command::EditRule(edit));
+    }
+    let confirm = Focus::Dialog(InDialog::Confirm);
+    assert_eq!(app.click(&confirm), Some(Ok(())));
+    assert_eq!(finish(&mut app), ["Added the rule deny search."]);
+
+    let rules = mikoshi_domain::rules::Rules::new(client(Access::ReadWrite));
+    let wait = |rule: &NewRule| runtime().block_on(rules.add(on, rule, &once()));
+    let deny = |tool: &str, only: Option<ContextId>| NewRule {
+        tool: tool.to_owned(),
+        only: only.map(|it| ("target".to_owned(), vec![it.to_string()])),
+        effect: Effect::Deny,
+    };
+    assert_eq!(wait(&deny("search", None)).unwrap().tool, "search");
+    let unknown = wait(&deny("shell", None)).unwrap_err().to_string();
+    assert!(unknown.contains("unknown tool"), "{unknown}");
+    let contexts = mikoshi_domain::contexts::Contexts::new(client(Access::ReadWrite));
+    let deleted = runtime().block_on(contexts.delete(target, 0, &once()));
+    assert!(deleted.is_ok(), "{deleted:?}");
+    let gone = wait(&deny("start_subagent", Some(target))).unwrap();
+    assert_eq!(gone.values, [target.to_string()]);
+    run(&mut app, Command::Reload);
+    let Some(Dialog::Rules { read, .. }) = app.state().dialog() else {
+        panic!("{:?}", app.state().dialog());
+    };
+    let ruled = read.shown().unwrap().clone();
+    let own: Vec<_> = ruled.rules.own.iter().flatten().collect();
+    assert_eq!(own.len(), 3);
+    for rule in &own {
+        let remove = Focus::Dialog(InDialog::RemoveRule(rule.id));
+        assert_eq!(app.click(&remove), Some(Ok(())));
+        let told = format!("Removed the rule {}.", ruled.words(rule));
+        assert_eq!(finish(&mut app), [told]);
+        let again = runtime().block_on(rules.remove(on, rule.id, &once()));
+        assert!(again.is_err_and(|it| it.is_gone()));
+    }
+    let left = runtime().block_on(rules.of(on)).unwrap();
+    assert_eq!(left.own, []);
 }

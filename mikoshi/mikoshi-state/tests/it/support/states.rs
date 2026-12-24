@@ -5,6 +5,7 @@ use std::num::NonZeroU64;
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::content::kind::Kind as Shown;
 use mikoshi_domain::filter::Op;
+use mikoshi_domain::rules::Effect;
 use mikoshi_domain::time::Zone;
 use mikoshi_state::command::{Change, Choice, Command, Field, FilterEdit, Kind, RuleEdit, Task};
 use mikoshi_state::handed::{Handed, NotTaken};
@@ -84,6 +85,8 @@ fn chats(world: &World) -> Vec<(&'static str, State)> {
     let mut ruled = rules.clone();
     let tool = RuleEdit::Tool("start_subagent".into());
     world.run(&mut ruled, Command::EditRule(tool));
+    let allow = RuleEdit::Effect(Effect::Allow);
+    world.run(&mut ruled, Command::EditRule(allow));
     let target = RuleEdit::Target(context(TOUR));
     world.run(&mut ruled, Command::EditRule(target));
     let mut new = world.open(&list);

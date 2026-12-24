@@ -493,6 +493,8 @@ pub enum Refusal {
     Unreadable,
     /// The item is on its way to the disk already.
     Saving,
+    /// The rule isn't on the context any more, though its row still says what it was.
+    RuleGone,
     /// The client may only read at this service: it isn't one it may change.
     ReadOnly,
 }
@@ -519,6 +521,7 @@ impl fmt::Display for Refusal {
             Self::Unreadable => "The context couldn't be read, so no file is uploaded into it.",
             Self::Saving => "It is being saved already.",
             Self::ReadOnly => "This client only reads at this service, and changes nothing there.",
+            Self::RuleGone => "This rule is removed already.",
             Self::CutOff => "This context is gone, so nothing can be sent here.",
             Self::Ended => "The sub-agent has ended. Write to the main agent.",
         })

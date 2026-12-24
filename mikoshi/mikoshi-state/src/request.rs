@@ -14,7 +14,7 @@ use mikoshi_domain::error::Error;
 use mikoshi_domain::events;
 use mikoshi_domain::id::{ContextId, ItemId, SessionId, SubagentId};
 use mikoshi_domain::items::{IngestState, Item, ItemDetail};
-use mikoshi_domain::rules::{Rule, RuleSet, Tool};
+use mikoshi_domain::rules::Rule;
 use mikoshi_domain::search::{Matches, Query, Search, Semantic};
 use mikoshi_domain::stages::Progress;
 use mikoshi_domain::uploads::{Cancelled, Now, Order, Sent};
@@ -26,6 +26,7 @@ use crate::command::{Address, Change};
 use crate::disk::Noted;
 use crate::location::Location;
 use crate::removal::{Target, deleted, was_gone};
+pub use crate::ruled::Ruled;
 use crate::settings::Settings;
 use crate::tree::TreeId;
 use crate::uploads::UploadId;
@@ -361,17 +362,6 @@ pub struct Names {
     pub items: Vec<(ItemId, String)>,
 }
 
-/// The tool rules that hold in a context, with what it takes to show and to add them.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Ruled {
-    /// The rules.
-    pub rules: RuleSet,
-    /// The tools a rule can be about.
-    pub tools: Vec<Entry<Tool, String>>,
-    /// The way down to each context a rule is on or names. One that can't be read is left out.
-    pub paths: Vec<(ContextId, Path)>,
-}
-
 /// What a change did.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
@@ -439,8 +429,14 @@ impl fmt::Display for Report {
             Ok(Outcome::SessionSaved(true)) => f.write_str("Saved the session."),
             Ok(Outcome::SessionSaved(false)) => f.write_str("The session is no longer saved."),
             Ok(Outcome::AnswerSaved(item)) => write!(f, "Saved {}.", item.name),
-            Ok(Outcome::RuleAdded(rule)) => write!(f, "Added a rule for {}.", rule.tool),
-            Ok(Outcome::RuleRemoved) => f.write_str("Removed the rule."),
+            Ok(Outcome::RuleAdded(rule)) => match &self.name {
+                Some(name) => write!(f, "Added the rule {name}."),
+                None => write!(f, "Added a rule for {}.", rule.tool),
+            },
+            Ok(Outcome::RuleRemoved) => match &self.name {
+                Some(name) => write!(f, "Removed the rule {name}."),
+                None => f.write_str("Removed the rule."),
+            },
             Err(Trouble::Gone) => {
                 let what = Target::of(&self.change);
                 f.write_str(&was_gone(what, self.name.as_deref()))
@@ -500,6 +496,12 @@ pub enum Trouble {
         /// The name.
         name: Name,
     },
+    /// The rule to remove was gone already.
+    RuleGone,
+    /// No answer came as a rule was added, and it isn't on the context.
+    NotAdded,
+    /// No answer came as a rule was removed, and it is on the context still.
+    NotRemoved,
     /// The work ended before its answer, so it may have been done.
     Died,
     /// A message that nobody knew of did arrive. What came back to its draft was changed since, so that is still there.
@@ -550,6 +552,9 @@ impl Trouble {
             | Self::ChoiceLost { .. }
             | Self::NotRenamed { .. }
             | Self::NotMoved
+            | Self::RuleGone
+            | Self::NotAdded
+            | Self::NotRemoved
             | Self::Arrived => false,
         }
     }
@@ -629,6 +634,13 @@ impl Trouble {
             ),
             Self::NotMoved => f.write_str(
                 "No answer came, but it isn't in the context you chose, so it wasn't moved. You can try again.",
+            ),
+            Self::RuleGone => f.write_str("That rule was gone already: someone else has removed it."),
+            Self::NotAdded => f.write_str(
+                "No answer came, but the rule isn't on the context, so it wasn't added. You can try again.",
+            ),
+            Self::NotRemoved => f.write_str(
+                "No answer came, but the rule is still on the context, so it wasn't removed. You can try again.",
             ),
             Self::MaybeMade { name } => write!(
                 f,

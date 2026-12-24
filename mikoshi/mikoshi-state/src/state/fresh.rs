@@ -267,6 +267,7 @@ impl State {
                 topics.extend(view(is_list && *how != Put::Made));
                 let loses = self.removal().is_some_and(|it| it.names(*context));
                 topics.extend(loses.then_some(Topic::Losers));
+                topics.extend(self.rules_show(*context, *how).then_some(Topic::Rules));
                 topics
             }
             Happening::ContextDeleted(context) => {
@@ -275,6 +276,8 @@ impl State {
                 let mut topics = self.branches(was_in);
                 topics.extend(self.is_on_path(*context).then_some(Topic::Path));
                 topics.extend(view(is_list));
+                let shows = self.rules_show(*context, Put::Renamed);
+                topics.extend(shows.then_some(Topic::Rules));
                 topics
             }
             Happening::Placed { item, .. } | Happening::ItemDeleted(item) => {
@@ -301,6 +304,16 @@ impl State {
         let both =
             |context| [TreeId::Side, TreeId::Target].map(|tree| Topic::Branch(tree, context));
         contexts.flat_map(both).collect()
+    }
+
+    /// Whether what happened to a context alters what the open dialog of tool rules shows: which rules are inherited, where
+    /// the context they hold in is moved with or without those above it, or what a context that a rule names is called.
+    fn rules_show(&self, context: ContextId, how: Put) -> bool {
+        let Some(Dialog::Rules { read, .. }) = self.dialog() else {
+            return false;
+        };
+        let is_moved = how == Put::Moved && self.is_on_path(context);
+        is_moved || read.shown().is_some_and(|ruled| ruled.mentions(context))
     }
 
     /// Whether a context is the selected one or above it. While that isn't known it may be.

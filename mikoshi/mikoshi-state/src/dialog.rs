@@ -17,8 +17,10 @@ use crate::kit::load::Load;
 use crate::location::{Location, Terms};
 use crate::picker::Picker;
 use crate::removal::{Removal, Target};
-use crate::request::{Names, Request, Ruled};
+use crate::request::{Names, Request};
 use crate::rule::RuleDraft;
+use crate::rule_news::{RuleNews, RuleRow};
+use crate::ruled::{RuleWords, Ruled};
 
 /// The open dialog, with what was filled in so far.
 #[derive(Debug, Clone, PartialEq)]
@@ -78,6 +80,8 @@ pub enum Dialog {
         context: Subject,
         /// Its rules and the tools.
         read: Load<Ruled, Error>,
+        /// What became of its rules since it opened.
+        news: RuleNews,
         /// The rule being written.
         draft: RuleDraft,
     },
@@ -102,6 +106,10 @@ pub enum Dialog {
         filter: FilterDraft,
     },
 }
+
+/// Why no rule is added while the last one may have been.
+const IN_DOUBT: &str =
+    "Nobody knows yet whether the last rule was added. The rules have to be read again first.";
 
 /// The context a dialog is about. It shows as its path of names, or as its id when they aren't known.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -212,8 +220,24 @@ impl Dialog {
                 Command::Change(Change::MoveContext(context.id, to))
             }
             Self::Delete(removal) => Command::Change(removal.ready()?),
-            Self::Rules { context, draft, .. } => {
-                Command::Change(Change::AddRule(context.id, draft.ready(self.tool())?))
+            Self::Rules {
+                context,
+                read,
+                news,
+                draft,
+            } => {
+                let unfinished = |why: &str| Refusal::Unfinished(why.to_owned());
+                if news.may_have_added() {
+                    return Err(unfinished(IN_DOUBT));
+                }
+                let Some(ruled) = read.shown() else {
+                    return Err(unfinished("The rules aren't read yet."));
+                };
+                let rule = draft.ready(self.tool())?;
+                if ruled.has(&rule) {
+                    return Err(unfinished("The context has this rule already."));
+                }
+                Command::Change(Change::AddRule(context.id, rule))
             }
             Self::SaveAnswer {
                 context,
@@ -311,9 +335,23 @@ impl Dialog {
         let Self::Rules { read, draft, .. } = self else {
             return None;
         };
-        let name = draft.tool()?;
-        let mut tools = read.shown()?.tools.iter().flatten();
-        tools.find(|tool| tool.name == name)
+        read.shown()?.tool(draft.tool()?)
+    }
+
+    /// The context's own rules as they are listed, with those that went since it opened, once they are read.
+    pub fn rule_rows(&self) -> Option<Vec<RuleRow<'_>>> {
+        let Self::Rules { read, news, .. } = self else {
+            return None;
+        };
+        Some(news.rows(&read.shown()?.rules.own))
+    }
+
+    /// What the rule being written says, once nothing is missing in it.
+    pub fn rule_written(&self) -> Option<RuleWords> {
+        let Self::Rules { draft, .. } = self else {
+            return None;
+        };
+        Some(draft.words(&draft.ready(self.tool()).ok()?))
     }
 
     /// The context it is about, where it shows its name.

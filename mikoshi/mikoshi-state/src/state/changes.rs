@@ -113,15 +113,19 @@ fn alter_became(
                 name: new.name.clone(),
             })
         }
+        (Change::RemoveRule(..), Err(Trouble::Failed(error))) if error.is_gone() => {
+            Err(Trouble::RuleGone)
+        }
         (_, result) => result,
     }
 }
 
-/// The context that a change puts another in.
+/// The context that a change puts another, or a rule, in.
 fn place_of(change: &Change) -> Option<ContextId> {
     match change {
         Change::CreateContext(new) => Some(new.parent),
         Change::MoveContext(_, to) => Some(to.parent),
+        Change::AddRule(context, _) => Some(*context),
         _ => None,
     }
 }
@@ -293,7 +297,7 @@ impl State {
             (Change::SaveAnswer { session, seq, .. }, Outcome::AnswerSaved(item)) => {
                 self.answer_saved(*session, *seq, item.id);
             }
-            (Change::AddRule(context, _), _) => self.rules_changed(*context, true),
+            (Change::AddRule(context, _), _) => self.rule_added(*context, sending.from),
             (Change::RemoveRule(context, rule), _) => self.rule_removed(*context, *rule),
             _ => {}
         }
@@ -334,9 +338,7 @@ impl State {
         if let Trouble::Changed { now } = trouble {
             self.context_altered(now);
         }
-        if let Change::AddRule(context, _) | Change::RemoveRule(context, _) = change {
-            self.rules_changed(*context, false);
-        }
+        self.rule_failed(change, trouble);
         if trouble.may_be_done() {
             self.read_what_changed(change);
         }
@@ -379,7 +381,11 @@ impl State {
             return;
         }
         let to = self.where_it_is(change);
-        let text = trouble.to_string();
+        let text = match (change, sending.name()) {
+            (Change::AddRule(..), Some(rule)) => format!("Adding the rule {rule}: {trouble}"),
+            (Change::RemoveRule(..), Some(rule)) => format!("Removing the rule {rule}: {trouble}"),
+            _ => trouble.to_string(),
+        };
         let key = NoticeKey::Failed(change.clone());
         self.notices.set(key, Notice { text, to });
     }
