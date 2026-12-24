@@ -14,6 +14,10 @@ const ANSWER: &str = include_str!("../../fixture/answer.md");
 /// The field's height.
 const FIELD: f32 = 56.0;
 
+/// The drawing that says that the screen is ready: those before it are done by then, and the field has the focus that the
+/// first one asked for.
+const READY: u8 = 3;
+
 /// What there is to use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Id {
@@ -38,6 +42,8 @@ struct Screen {
     draft: String,
     /// Whether the field still has to take the focus, as the screen opens.
     is_new: bool,
+    /// How many times the screen has been drawn, as far as [`READY`].
+    drawn: u8,
     /// Where the system's bars leave room, which our toolkit doesn't know yet.
     context: Context,
 }
@@ -79,6 +85,13 @@ impl App for Screen {
     }
 
     fn show(&mut self, ui: &mut Ui<'_, Id>) {
+        if self.drawn < READY {
+            self.drawn += 1;
+            if self.drawn == READY {
+                eprintln!("ready");
+            }
+            ui.backend.wake();
+        }
         let window = ui.window();
         let inside = self.context.content_rect();
         let (top, bottom) = (inside.min.y, inside.max.y.min(window.bottom));
@@ -157,6 +170,7 @@ pub fn run() -> eframe::Result {
                 },
                 draft: String::new(),
                 is_new: true,
+                drawn: 0,
                 context: ctx.clone(),
             };
             // The shipped default's stacks, resolved among the system's faces.

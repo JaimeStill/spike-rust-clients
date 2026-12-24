@@ -7,10 +7,10 @@
 - eframe does the window, the drawing, and the keyboard, through winit's UIKit backend and wgpu on Metal.
   There is no shell of ours, unlike Android.
 - `src/main.rs` is the entry point and `src/screen.rs` the screen. What is typed is printed to the standard
-  error as `field: "…"`.
+  error as `field: "…"`, and `ready` once, at the third drawing.
 - `ios/Info.plist` makes the bundle. There is no Xcode project: `ci/build.sh` builds with Cargo and bundles
   by hand, signed ad hoc, for the simulator alone.
-- `ci/simulator.sh` boots a simulator, opens the app, types from the Mac's keyboard through System Events,
+- `ci/simulator.sh` boots a simulator, opens the app, waits for `ready`, types from the Mac's keyboard through System Events,
   and fails unless the app printed what was typed.
 - `native-egui` leaves eframe's clipboard, system fonts, Wayland, and X11 out on iOS: arboard, beneath the
   clipboard, builds Wayland's code there, since egui-winit leaves it out on Android alone.

@@ -11,7 +11,8 @@ The lead session also reads [`context/leading.md`](context/leading.md): how work
 - **Heavy work runs by `.agent/scripts/bounded.sh [--limit SECONDS] COMMAND`:** one at a time, within a time and a
   memory, on a machine a person is using. That is any `cargo` that builds or tests, `mise run check` and `mise run
   stress`; a hook refuses one given without it. `check:fast`, `mutants`, `plant` and `look` use it themselves. When it
-  says that too little memory is free, wait; don't go around it.
+  says that too little memory is free, wait; don't go around it. A series, such as a run for each planted fault, takes it
+  once for each run, so that others get in between.
 - `mise run check` runs every gate CI runs, by the step scripts in `scripts/check/`. It runs once, before a push.
 - `mise run check:fast` is the check while working: what the diff against `origin/main` touches; `--own` leaves out the
   crates that depend on it.
@@ -30,7 +31,8 @@ build into `target/` at the top. The agent's tasks are in `.agent/mise-tasks/`, 
 - **Question the brief.** Say at once when an item isn't worth its cost, another order is better, or a rule gets in the
   way, and go on with the rest meanwhile.
 - **Start with the brief's probe:** the riskiest assumption, tried in about 15 minutes and reported before building on it.
-- **Give a time limit to any command that could hang.**
+- **Give a time limit to any command that could hang,** a wait of your own among them. Wait for a job's exit where it
+  has one; a wait on its words matches a whole line that the job alone prints.
 - **Commit as you go,** each commit naming the item it closes, so that a crash or a handoff loses nothing.
 - **Look for the faults reviews keep finding** before handing back: a test, a comment or a record that claims more than the code holds; safety that
   rests on the order of calls; a read, a walk, or a wait without a stated limit; a test that depends on the machine (its
