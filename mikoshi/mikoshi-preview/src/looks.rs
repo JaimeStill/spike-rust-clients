@@ -3,6 +3,7 @@
 //! stands in. Each is read from what the backend drew, not from the theme.
 
 use crate::client::{Client, Options, shipped};
+use crate::session::Talk;
 use mikoshi_state::command::Command;
 use mikoshi_state::focus::{Focus, InDialog};
 use mikoshi_state::kit::controls::Kind as Does;
@@ -22,6 +23,7 @@ on_each_backend!(
     a_missing_set_is_told_of_on_the_screen,
     a_set_added_to_the_folder_is_offered_when_the_settings_open,
     what_is_wrong_with_a_folder_is_told_on_the_screen,
+    a_row_with_no_glyphs_leaves_its_width_to_what_is_in_it,
 );
 
 const SIZE: (f32, f32) = (1280.0, 720.0);
@@ -265,4 +267,25 @@ fn what_is_wrong_with_a_folder_is_told_on_the_screen<D: Driver<Client>>() {
     let (_, all) = letters(&window);
     let all: String = all.split_whitespace().collect();
     assert!(all.contains("default.toml:defaultisthebuilt-in"), "{all}");
+}
+
+/// A gap was left for glyphs that weren't there, and the button broke over two lines in a phone's width.
+fn a_row_with_no_glyphs_leaves_its_width_to_what_is_in_it<D: Driver<Client>>() {
+    let high = |width| {
+        let options = Options {
+            settings: Settings::default().with(Setting::TextSize(TextSize::Largest)),
+            talk: Talk::Broken,
+            ..Options::default()
+        };
+        let app = Watched::new(Client::new(options, shipped(), "none"));
+        let mut window = D::open((width, 844.0), app);
+        window.rest();
+        window.told(|heard| {
+            let mut all = heard.nodes.values();
+            let again = all.find(|it| it.label.as_deref() == Some("Read the session again"));
+            again.and_then(|it| it.bounds).map(|it| it.bottom - it.top)
+        })
+    };
+    assert!(high(1280.0).is_some());
+    assert_eq!(high(390.0), high(1280.0));
 }

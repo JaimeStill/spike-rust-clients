@@ -491,8 +491,9 @@ fn a_text_wraps_unless_it_is_told_to_stay_on_one_line() {
     let (place, shown) = said(long(), 124.0);
     assert_eq!((place.width(), place.height()), (64.0, 40.0));
     assert_eq!(shown, ["one two three"]);
-    let (place, shown) = said(long().nowrap(), 124.0);
-    assert_eq!((place.width(), place.height()), (64.0, 20.0));
+    let (place, shown) = said(long().nowrap(), 136.0);
+    // A letter more would fit without the ellipsis.
+    assert_eq!((place.width(), place.height()), (76.0, 20.0));
     assert_eq!(shown, ["one two\u{2026}"]);
     let (place, shown) = said(long().nowrap(), 400.0);
     assert_eq!((place.width(), place.height()), (104.0, 20.0));
