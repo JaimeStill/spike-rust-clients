@@ -116,15 +116,21 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         self.draw(id, rect, Part::Option(index), false);
     }
 
-    pub(crate) fn draw(&mut self, id: &I, rect: Rect, part: Part, drags: bool) {
-        self.toolkit.drawn.push(Drawn {
+    fn draw(&mut self, id: &I, rect: Rect, part: Part, drags: bool) {
+        let drawn = self.drawn_at(id, rect, part);
+        self.toolkit.drawn.push(Drawn { drags, ..drawn });
+    }
+
+    /// What is drawn here, with as much of it as shows.
+    pub(crate) fn drawn_at(&self, id: &I, rect: Rect, part: Part) -> Drawn<I> {
+        Drawn {
             id: id.clone(),
             rect,
             shown: rect.cut(&self.clip),
             part,
-            drags,
+            drags: false,
             handle: false,
-        });
+        }
     }
 
     /// Lays out a text in one style, on one line.
@@ -146,12 +152,12 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
 
     /// Whether a control is to be marked as the one with the keyboard.
     pub fn is_marked(&self, id: &I) -> bool {
-        self.toolkit.is_marked && self.focus() == Some(id)
+        self.toolkit.focus.is_marked() && self.focus() == Some(id)
     }
 
     /// Whether the focus has just gone somewhere that may be out of view, or was typed in there: it comes into view then.
     pub fn has_gone(&self) -> bool {
-        self.toolkit.has_gone
+        self.toolkit.focus.is_due()
     }
 
     /// Where the pointer is, if a control is under it, or a region around that. What lies over it, or covers it,
@@ -233,7 +239,7 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
             drags: &drags,
             is_under: is_covered || at.is_some() && self.pointer_on(id).is_none(),
             is_new,
-            is_whole: typed.is_some() && self.toolkit.is_tabbed && !field.lines,
+            is_whole: typed.is_some() && self.toolkit.focus.is_tabbed() && !field.lines,
             is_held,
         };
         let Field { text, .. } = field;

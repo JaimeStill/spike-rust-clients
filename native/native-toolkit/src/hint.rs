@@ -67,7 +67,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
 
     /// Hides the hint of a control, whether it shows yet or not, as when it is pressed.
     pub(crate) fn hush_at(&mut self, id: I) {
-        let own = self.drawn.iter().find(|it| it.id == id);
+        let own = self.drawn().find(|it| it.id == id);
         let place = own.map(|it| it.shown).unwrap_or_default();
         self.hushed.retain(|it| it.id != id);
         self.hushed.push(Hushed { id, place });
