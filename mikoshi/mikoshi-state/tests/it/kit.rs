@@ -256,7 +256,12 @@ fn every_key_in_every_place_means_one_thing_or_nothing() {
                             .filter(|_| key == Key::Escape || (hears_shortcuts && !takes_letters));
                         let expected = match own.or(anywhere) {
                             _ if composed => None,
-                            Some(command) if repeated && !goes_on.contains(&command) => None,
+                            Some(command)
+                                if repeated
+                                    && (key == Key::Space || !goes_on.contains(&command)) =>
+                            {
+                                None
+                            }
                             command => command,
                         };
                         assert_eq!(
