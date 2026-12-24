@@ -549,8 +549,15 @@ pub enum Trouble {
     NotSaid,
     /// Decisions of which nobody knew don't seem to have arrived: the calls waited still at every look.
     NotDecided,
-    /// The calls that a person had chosen on don't wait any more, and what they chose wasn't sent.
-    DecidedElsewhere,
+    /// The calls that a person had chosen on don't wait any more, and what they chose wasn't sent. Who decided them can't be
+    /// known: another client, or a message of the person's own, which has the service deny them.
+    WaitNoMore,
+    /// What an approval for always would add is no longer what the person was told as they ticked it, so it is one for once
+    /// again.
+    AlwaysOtherwise {
+        /// The tools of these calls.
+        tools: String,
+    },
     /// A call that a person had chosen on has become another.
     AskChanged,
 }
@@ -611,7 +618,8 @@ impl Trouble {
             | Self::NotSaved
             | Self::CannotTell(_)
             | Self::NotDecided
-            | Self::DecidedElsewhere
+            | Self::WaitNoMore
+            | Self::AlwaysOtherwise { .. }
             | Self::AskChanged
             | Self::Arrived => false,
         }
@@ -704,7 +712,7 @@ impl Trouble {
             Self::NoPlace { name } => f.write_str(&is_gone(name)),
             Self::ChoiceLost { name } => write!(
                 f,
-                "{name} isn't there any more: someone else has moved, renamed or deleted it. Choose again."
+                "{name} isn't there any more: it was moved, renamed or deleted. Choose again."
             ),
             Self::NotRenamed { now } => write!(
                 f,
@@ -756,8 +764,12 @@ impl Trouble {
             Self::NotDecided => f.write_str(
                 "The calls still waited each time the session was read, so your decisions don't seem to have arrived. One that you approved may have run all the same. You can send your choices again.",
             ),
-            Self::DecidedElsewhere => f.write_str(
-                "Someone else has decided the calls you had chosen on. What you chose wasn't sent.",
+            Self::WaitNoMore => f.write_str(
+                "The calls you had chosen on wait no more. What you chose wasn't sent.",
+            ),
+            Self::AlwaysOtherwise { tools } => write!(
+                f,
+                "What \u{201c}Always allow {tools}\u{201d} would add isn't what it was as you ticked it, so that was taken back. Nothing was sent. Look at it again."
             ),
             Self::AskChanged => f.write_str(
                 "A call you had chosen on has changed since. Nothing was sent. Look at it again.",
@@ -809,9 +821,9 @@ pub(crate) fn rule_called(name: Option<&str>) -> String {
     name.map_or_else(|| "the rule".to_owned(), |name| format!("the rule {name}"))
 }
 
-/// What a person is told of a context that someone else has deleted while they were to use it.
+/// What a person is told of a context that was deleted while they were to use it. By whom can't be known.
 pub(crate) fn is_gone(name: &str) -> String {
-    format!("{name} is gone: someone else has deleted it.")
+    format!("{name} is gone: it was deleted.")
 }
 
 /// Whether the service itself says why it won't do anything now. Its own problems name their `instance`.

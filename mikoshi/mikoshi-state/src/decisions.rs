@@ -10,9 +10,11 @@
 //! It owns the choices, and which of them may have arrived once. What waits is the session's thread to say, and that nobody
 //! knows now whether they arrived is [`Doubts`](crate::doubt::Doubts)' alone: while that stands nothing can be chosen.
 
+use mikoshi_domain::chat::thread::Asker;
 use mikoshi_domain::chat::{Decided, Decision, Pending};
 
 use crate::command::Choice;
+use crate::rules::RuleWords;
 
 /// What a person chose on a call so far.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -38,6 +40,17 @@ impl Chosen {
     }
 }
 
+/// What an approval for always adds, as a person is told it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Adds {
+    /// Whose call it is.
+    pub by: Asker,
+    /// The rule.
+    pub rule: RuleWords,
+    /// What the context is called that it is added to.
+    pub on: String,
+}
+
 /// What became of calls that a person had chosen on, and that don't wait any more as they were.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Went {
@@ -61,6 +74,8 @@ struct Held {
     /// The call as it was when it was chosen on.
     ask: Pending,
     chosen: Chosen,
+    /// What the person was told as they ticked always, while that is ticked.
+    adds: Option<Adds>,
     /// Whether a decision on it was sent once, and nobody ever said that it didn't arrive.
     may_have_arrived: bool,
 }
@@ -77,34 +92,45 @@ impl Choices {
         self.held.is_empty()
     }
 
-    pub(crate) fn choose(&mut self, ask: &Pending, choice: Choice) {
-        self.change(ask, |chosen| match choice {
-            Choice::Approve => chosen.approves = Some(true),
-            // An approval that follows is for one call again.
-            Choice::Deny => {
-                chosen.approves = Some(false);
-                chosen.always = false;
+    /// Takes in a choice. `adds` is what always adds now, without which that can't be chosen.
+    pub(crate) fn choose(&mut self, ask: &Pending, choice: Choice, adds: Option<Adds>) {
+        self.change(ask, |own| {
+            match choice {
+                Choice::Approve => own.chosen.approves = Some(true),
+                // An approval that follows is for one call again.
+                Choice::Deny => {
+                    own.chosen.approves = Some(false);
+                    own.adds = None;
+                }
+                Choice::Always(always) => own.adds = adds.filter(|_| always),
             }
-            Choice::Always(always) => chosen.always = always,
+            own.chosen.always = own.adds.is_some();
         });
+    }
+
+    /// The calls that always is ticked on, each with what the person was told that it adds.
+    pub(crate) fn ticked(&self) -> impl Iterator<Item = (&Pending, &Adds)> {
+        let held = self.held.iter();
+        held.filter_map(|own| Some((&own.ask, own.adds.as_ref()?)))
     }
 
     pub(crate) fn note(&mut self, ask: &Pending, note: String) {
-        self.change(ask, |chosen| chosen.note = note);
+        self.change(ask, |own| own.chosen.note = note);
     }
 
-    fn change(&mut self, ask: &Pending, change: impl FnOnce(&mut Chosen)) {
+    fn change(&mut self, ask: &Pending, change: impl FnOnce(&mut Held)) {
         if let Some(own) = self.held.iter_mut().find(|own| own.ask == *ask) {
-            return change(&mut own.chosen);
+            return change(own);
         }
-        let mut chosen = Chosen::default();
-        change(&mut chosen);
-        self.held.retain(|own| own.ask.id != ask.id);
-        self.held.push(Held {
+        let mut own = Held {
             ask: ask.clone(),
-            chosen,
+            chosen: Chosen::default(),
+            adds: None,
             may_have_arrived: false,
-        });
+        };
+        change(&mut own);
+        self.held.retain(|own| own.ask.id != ask.id);
+        self.held.push(own);
     }
 
     /// The decision on each of these calls that was chosen on, in their order.
@@ -129,6 +155,11 @@ impl Choices {
     /// Takes in that the service has them, so that they are the person's to change no more.
     pub(crate) fn taken(&mut self) {
         *self = Self::default();
+    }
+
+    /// The calls they are on.
+    pub(crate) fn asks(&self) -> impl Iterator<Item = &Pending> {
+        self.held.iter().map(|own| &own.ask)
     }
 
     /// Whether one of the calls they are on still waits.

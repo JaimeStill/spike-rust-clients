@@ -11,7 +11,7 @@ use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::id::{ContextId, InteractionId, SessionId, SubagentId};
 
 use crate::command::{Choice, Refusal};
-use crate::decisions::{Choices, Chosen};
+use crate::decisions::{Adds, Choices, Chosen};
 use crate::handed::shown;
 use crate::kit::load::Load;
 use crate::request::Trouble;
@@ -174,6 +174,12 @@ impl Chat {
         format!("{}{}.", what.trim_end_matches('.'), self.place())
     }
 
+    /// Whether every sub-agent was read that a call of the session may be of.
+    pub(crate) fn has_read_askers(&self) -> bool {
+        let mut askers = self.askers.values();
+        askers.all(|it| !it.is_reading() && it.error().is_none())
+    }
+
     /// What was chosen on a call so far.
     pub fn chosen(&self, call: InteractionId) -> Chosen {
         let ask = self.waits_with(call);
@@ -186,9 +192,9 @@ impl Chat {
         asks.find(|it| it.id == call)
     }
 
-    pub(crate) fn choose(&mut self, ask: &Pending, choice: Choice) {
+    pub(crate) fn choose(&mut self, ask: &Pending, choice: Choice, adds: Option<Adds>) {
         if self.waits_with(ask.id) == Some(ask) {
-            self.choices.choose(ask, choice);
+            self.choices.choose(ask, choice, adds);
         }
     }
 
