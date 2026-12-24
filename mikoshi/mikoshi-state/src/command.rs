@@ -479,6 +479,8 @@ pub enum NoticeKey {
     Decided(SessionId),
     /// A message to an agent of a session that came back to its draft while something else showed.
     Unsent(SessionId, Option<SubagentId>),
+    /// A message to a sub-agent of a session that the main agent took, since the sub-agent had ended.
+    PassedOn(SessionId, SubagentId),
     /// An upload that failed, while it is the only one there is to say that of.
     Upload(UploadId),
     /// Several uploads that failed.
@@ -531,6 +533,10 @@ pub enum Refusal {
     JustChanged,
     /// The sub-agent has ended, and takes no more messages.
     Ended,
+    /// The session has no such sub-agent.
+    NoAgent,
+    /// The sub-agent can't be read, so nobody knows whether it takes messages.
+    UnreadAgent,
     /// The context is gone, and with it whatever took messages there.
     CutOff,
     /// No file can be uploaded into a query context.
@@ -579,7 +585,13 @@ impl fmt::Display for Refusal {
             Self::IsSaved => "This answer is saved already.",
             Self::RuleGone => "This rule is removed already.",
             Self::CutOff => "This context is gone, so nothing can be sent here.",
-            Self::Ended => "The sub-agent has ended. Write to the main agent.",
+            Self::Ended => {
+                "This sub-agent has ended, so it takes no more messages: switch to the main agent to send one."
+            }
+            Self::NoAgent => "This session has no such sub-agent. Choose the main agent to go on.",
+            Self::UnreadAgent => {
+                "This sub-agent can't be read. Choose the main agent to go on."
+            }
         })
     }
 }

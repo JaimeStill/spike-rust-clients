@@ -6,13 +6,16 @@ use crate::support::TOUR;
 use crate::support::chat::{
     Kept, agent, answer, before, committed, message, opened, parse, text, told, took, words,
 };
+use mikoshi_domain::chat::Transcript;
 use mikoshi_domain::chat::answer::{Ending, Update};
 use mikoshi_domain::chat::thread::{Thread, Told};
-use mikoshi_domain::chat::turn::{Author, Part};
+use mikoshi_domain::chat::turn::{Author, Part, SubagentStatus};
 use mikoshi_domain::entry::Unreadable;
 use mikoshi_domain::id::SubagentId;
+use mikoshi_fixture::answers::PDF;
 use mikoshi_fixture::chat::{
-    AGENT, Held, SESSION, answered, asked, child, numbered, queued, transcript, turn,
+    AGENT, Held, SESSION, answered, asked, called, child, launched, numbered, pending, queued,
+    reported, returned, transcript, turn,
 };
 
 /// The rules: after a cut at any point, however much further the service came without telling, and whether or
@@ -215,6 +218,277 @@ fn a_sub_agent_that_ends_is_told_of_in_the_turn_after_the_one_under_way() {
         lane(&thread).turns().last(),
         Some(Ok(turn)) if matches!(turn.parts[..], [Ok(Part::Reported(_))])
     ));
+}
+
+/// The order is that of a real answer, as it was heard on 2026-12-24: the turn that starts the sub-agent, another of the main
+/// agent's, the sub-agent's own and its end, and the turn that has its result.
+fn surveyed(status: &str) -> (Thread, Transcript) {
+    const START: &str = r#"{"target":"share/tour","instruction":"survey","name":"Survey"}"#;
+    let mut thread = opened(&before());
+    let started = [
+        took(None, 1, "ask1"),
+        Update::Called {
+            agent: None,
+            call: parse(&called("call-1", "start_subagent", START)),
+        },
+        Update::Started {
+            agent: agent(),
+            call: parse("\"call-1\""),
+            target: parse(&format!("\"{TOUR}\"")),
+            name: Some("Survey".to_owned()),
+        },
+        Update::Returned {
+            agent: None,
+            call: parse("\"call-1\""),
+            output: launched(AGENT, TOUR),
+        },
+        committed(None),
+        text(None, "Wait."),
+        committed(None),
+        text(Some(agent()), "All "),
+        text(Some(agent()), "quiet."),
+        committed(Some(agent())),
+        Update::Finished {
+            agent: agent(),
+            status: parse(&format!("\"{status}\"")),
+            item: Some(parse(&format!("\"{PDF}\""))),
+        },
+        text(None, "Done."),
+        committed(None),
+        Update::Ended(Ending::Done),
+    ];
+    for update in started {
+        thread.take(update);
+    }
+    let held = Held {
+        turns: vec![
+            turn(1, &[asked("before"), answered("long ago")]),
+            turn(
+                2,
+                &[
+                    asked("ask1"),
+                    called("call-1", "start_subagent", START),
+                    returned("call-1", &launched(AGENT, TOUR)),
+                ],
+            ),
+            turn(3, &[answered("Wait.")]),
+            turn(
+                4,
+                &[reported(AGENT, TOUR, PDF, "All quiet."), answered("Done.")],
+            ),
+        ],
+        children: vec![child(AGENT, "call-1", TOUR, status)],
+        ..Held::default()
+    };
+    (thread, parse(&transcript(SESSION, &held)))
+}
+
+#[test]
+fn what_a_sub_agent_came_to_is_the_same_live_and_after_a_read() {
+    let (mut thread, read) = surveyed("finished");
+    let parts = |thread: &Thread| -> Vec<Part> {
+        let turns = thread.lane(None).unwrap().turns().iter().flatten();
+        turns
+            .flat_map(|turn| &turn.parts)
+            .flatten()
+            .cloned()
+            .collect()
+    };
+    let (live, edition) = (parts(&thread), thread.edition());
+    let reports = live.iter().filter_map(|part| match part {
+        Part::Reported(outcome) => outcome.content.as_deref(),
+        _ => None,
+    });
+    assert_eq!(reports.collect::<Vec<_>>(), ["All quiet."]);
+    thread.renew(read);
+    assert_eq!(parts(&thread), live);
+    assert_eq!(thread.edition(), edition, "a view reads nothing again");
+}
+
+/// What it said is no answer then, and why it ended comes with the read.
+#[test]
+fn a_sub_agent_that_failed_is_not_told_to_have_answered() {
+    let (thread, _) = surveyed("failed");
+    let turns = thread.lane(None).unwrap().turns();
+    let last = turns.last().unwrap().as_ref().unwrap();
+    assert!(matches!(
+        &last.parts[0],
+        Ok(Part::Reported(outcome)) if outcome.content.is_none() && outcome.error.is_none()
+    ));
+}
+
+/// The service says that it runs until the next answer, though nothing does its work (docs/chat.md, "a cut").
+#[test]
+fn a_sub_agent_whose_answer_was_cut_off_has_stopped_whatever_a_read_says() {
+    let status = |thread: &Thread| thread.workers()[0].subagent().status.as_str().to_owned();
+    let steps = answer();
+    let mut thread = opened(&before());
+    for (update, _) in &steps[..6] {
+        thread.take(update.clone());
+    }
+    assert_eq!(status(&thread), "running");
+    thread.cut();
+    assert_eq!(status(&thread), "stopped");
+    let (read, worker) = steps[8].1.read(true);
+    thread.renew(read);
+    assert_eq!(status(&thread), "stopped", "after a read");
+    thread.fill(worker.unwrap());
+    assert_eq!(status(&thread), "stopped", "after its own");
+    thread.take(steps[4].0.clone());
+    assert_eq!(status(&thread), "running", "it was taken on again");
+    // One that is only read, another client's answer may be running.
+    let (read, _) = steps[8].1.read(true);
+    assert_eq!(status(&Thread::new(read)), "running");
+}
+
+/// The service has noticed the cut once a read says anything but that it runs. What runs then is another client's answer.
+#[test]
+fn a_sub_agent_that_another_client_takes_on_after_a_cut_was_noticed_runs() {
+    let status = |thread: &Thread| thread.workers()[0].subagent().status.clone();
+    let steps = answer();
+    let read = |status: &str| {
+        let held = Held {
+            children: vec![child(AGENT, "call-1", TOUR, status)],
+            ..Held::default()
+        };
+        parse::<Transcript>(&transcript(SESSION, &held))
+    };
+    let mut thread = opened(&before());
+    for (update, _) in &steps[..6] {
+        thread.take(update.clone());
+    }
+    thread.cut();
+    thread.renew(read("running"));
+    assert_eq!(status(&thread), SubagentStatus::Stopped, "not noticed yet");
+    thread.renew(read("stopped"));
+    thread.renew(read("running"));
+    assert_eq!(status(&thread), SubagentStatus::Running);
+}
+
+/// By which the main agent's side says whom it was for, as the answer comes and once it is read.
+#[test]
+fn a_message_that_the_main_agent_took_is_for_the_sub_agent_live_and_after_a_read() {
+    let to = |thread: &Thread| {
+        let lane = thread.lane(None).unwrap();
+        let kept = lane.turns().iter().flatten().flat_map(|turn| &turn.parts);
+        let parts = kept.flatten().chain(lane.arriving());
+        let to = parts.filter_map(|part| match part {
+            Part::Said {
+                by: Author::Person,
+                text,
+                to,
+                ..
+            } => Some((text.clone(), *to)),
+            _ => None,
+        });
+        to.collect::<Vec<_>>()
+    };
+    let child = child(AGENT, "call-1", TOUR, "finished");
+    let read = |turns: Vec<String>| {
+        let held = Held {
+            turns,
+            children: vec![child.clone()],
+            ..Held::default()
+        };
+        parse::<Transcript>(&transcript(SESSION, &held))
+    };
+    let mut thread = Thread::new(read(Vec::new()));
+    let late = asked("late").replace(
+        r#""role":"user""#,
+        &format!(r#""role":"user","to":"{AGENT}""#),
+    );
+    let expected = [
+        ("late".to_owned(), Some(agent())),
+        ("next".to_owned(), None),
+    ];
+    thread.goes_on();
+    for update in [
+        Update::Redirected {
+            agent: agent(),
+            status: SubagentStatus::Finished,
+        },
+        took(None, 1, "late"),
+        took(None, 2, "next"),
+    ] {
+        thread.take(update);
+    }
+    assert_eq!(to(&thread), expected, "as it streams");
+    assert_eq!(thread.passed_on(), [], "no turn has it yet");
+    thread.take(committed(None));
+    assert_eq!(to(&thread), expected, "as it is kept");
+    assert_eq!(thread.passed_on(), [agent()]);
+    thread.renew(read(vec![turn(1, &[late, asked("next")])]));
+    assert_eq!(to(&thread), expected, "as it is read");
+}
+
+/// A read has them by their ids. Two that start at once may be told of in another order.
+#[test]
+fn sub_agents_stand_in_the_order_that_a_read_has_them() {
+    let started = |number| Update::Started {
+        agent: parse(&format!("\"{}\"", numbered(number))),
+        call: parse("\"call-1\""),
+        target: parse(&format!("\"{TOUR}\"")),
+        name: Some("Survey".to_owned()),
+    };
+    let mut thread = opened(&before());
+    for number in [72, 71, 73] {
+        thread.take(started(number));
+    }
+    let ids = thread
+        .workers()
+        .iter()
+        .map(|it| it.subagent().id.to_string());
+    let ids: Vec<String> = ids.filter(|id| id != AGENT).collect();
+    assert_eq!(ids, [71, 72, 73].map(numbered));
+}
+
+#[test]
+fn a_paused_sub_agent_whose_calls_are_decided_is_queued() {
+    let read = |status: &str, decision: &str| {
+        let call = pending(&numbered(31), "call-1/c1", "list", "{}");
+        let held = Held {
+            pending: vec![call.replace(r#""{}"}"#, &format!(r#""{{}}"{decision}}}"#))],
+            children: vec![child(AGENT, "call-1", TOUR, status)],
+            ..Held::default()
+        };
+        Thread::new(parse(&transcript(SESSION, &held)))
+    };
+    let decided = r#","decision":"approve""#;
+    assert!(read("paused", decided).is_queued(agent()));
+    assert!(!read("paused", "").is_queued(agent()));
+    assert!(!read("running", decided).is_queued(agent()));
+}
+
+/// The answer that goes on from the decisions starts without a word of the sub-agent, which gets a slot when there is one.
+#[test]
+fn a_sub_agent_is_queued_from_when_its_calls_are_decided_until_it_goes_on() {
+    let held = Held {
+        pending: vec![pending(&numbered(31), "call-1/c1", "list", "{}")],
+        children: vec![child(AGENT, "call-1", TOUR, "paused")],
+        ..Held::default()
+    };
+    let read = || Thread::new(parse(&transcript(SESSION, &held)));
+    let mut thread = read();
+    thread.goes_on();
+    assert!(thread.is_queued(agent()));
+    let started = Update::Started {
+        agent: agent(),
+        call: parse("\"call-1\""),
+        target: parse(&format!("\"{TOUR}\"")),
+        name: Some("Survey".to_owned()),
+    };
+    let paused = Update::Paused {
+        agent: agent(),
+        calls: Vec::new(),
+    };
+    thread.take(started);
+    assert!(!thread.is_queued(agent()), "it runs");
+    thread.take(paused.clone());
+    assert!(!thread.is_queued(agent()), "it asks again");
+    let mut thread = read();
+    thread.goes_on();
+    thread.take(paused);
+    assert!(!thread.is_queued(agent()), "it asks at once");
 }
 
 #[test]

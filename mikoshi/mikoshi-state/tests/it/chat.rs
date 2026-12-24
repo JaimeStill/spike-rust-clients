@@ -122,6 +122,7 @@ fn text_that_streams_grows_by_what_arrived() {
 #[test]
 fn a_draft_is_kept_for_each_place_and_goes_with_its_message() {
     let world = World::new();
+    world.chats.borrow_mut().stands(agent(), "running");
     let mut state = world.open(&format!("{}/chat", at(PSYOPS)));
     run(&mut state, [write("new")]);
     let side = format!("{}?agent={}", chat_path(quiet()), agent());
@@ -453,6 +454,7 @@ fn deleted(world: &World, state: &mut State) {
 /// Quiet's main side and its sub-agent's, both written in, and gone when the person comes back.
 fn written_in_and_deleted(world: &World) -> State {
     let side = format!("{}?agent={}", chat_path(quiet()), agent());
+    world.chats.borrow_mut().stands(agent(), "running");
     let mut state = world.open(&side);
     run(&mut state, [write("to the side")]);
     let main = Command::Open(Location::read(&chat_path(quiet())));
@@ -471,7 +473,13 @@ fn what_was_written_in_a_session_that_is_gone_shows_where_it_was_until_the_perso
     let mut state = written_in_and_deleted(&world);
     let why = "The session is gone, so this wasn't sent.";
     let whom = [0, 1].map(|of| state.unsent().nth(of).unwrap().addressee());
-    assert_eq!(whom, [Some("the sub-agent Survey".to_owned()), None]);
+    assert_eq!(
+        whom,
+        [
+            Some("the sub-agent \u{201c}Survey\u{201d}".to_owned()),
+            None
+        ]
+    );
     let labels = [0, 1].map(|of| {
         let id = state.unsent().nth(of).unwrap().id();
         let anew = state.control(&Focus::View(InView::Unsent(id, Act::Anew)));
@@ -621,7 +629,7 @@ fn what_was_written_to_a_sub_agent_says_so_and_is_its_draft_again_if_the_session
     let thread = world.open(&chat_path(waiting()));
     let thread = thread.shown_chat().unwrap().thread().shown().unwrap();
     let name = thread.worker(paused()).unwrap().subagent().name.clone();
-    let named = Some(format!("the sub-agent {}", name.unwrap()));
+    let named = Some(format!("the sub-agent \u{201c}{}\u{201d}", name.unwrap()));
     let expected = [
         ("first", named.clone()),
         ("mine", None),
@@ -1536,7 +1544,7 @@ fn a_sub_agent_that_has_ended_takes_no_message() {
     let mut state = world.open(&chat_path(waiting()));
     assert_eq!(state.check(&open), Ok(()));
     let unknown = Command::Say(here(waiting()), message("more").to(Some(agent())));
-    assert_eq!(state.check(&unknown), Err(Refusal::NotThere));
+    assert_eq!(state.check(&unknown), Err(Refusal::NoAgent));
     run(&mut state, [open]);
 }
 

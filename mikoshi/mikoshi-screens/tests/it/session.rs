@@ -1093,10 +1093,13 @@ fn what_was_not_sent_stands_over_the_message_that_is_being_written() {
         assert_eq!(state.draft(), format!("{text}\n\nhalf a"));
         assert_eq!(window.app().focus(), Some(&Id::View(InView::Message)));
         let left = told(&window, Region::Unsent(ids[1])).unwrap();
-        assert_eq!(left, "Why?\nDiscarded");
+        assert_eq!(left, format!("Why?\n{DISCARDED}"));
         assert_eq!(told(&window, Region::Failure).as_deref(), Some("Too long"));
     }
 }
+
+/// What is said of a message that the person discarded, which is how long they can put it back.
+const DISCARDED: &str = "Discarded. It goes for good once you send a message or leave the session.";
 
 /// The session that a person writes in is gone. What they wrote shows there, whole, and starts a new one.
 #[test]
@@ -1228,8 +1231,8 @@ fn a_double_press_on_discard_takes_one_message_which_can_be_put_back() {
             let left = (0..ids.len()).filter(|it| place(&window, &discard(*it)).is_some());
             assert_eq!(left.count(), ids.len() - 1, "{width}, {is_gone}, {of}");
             let said = told(&window, Region::Unsent(ids[of])).unwrap();
-            assert!(said.ends_with("\nDiscarded"), "{said}");
-            assert!(is_painted(&window, "Discarded"));
+            assert!(said.ends_with(&format!("\n{DISCARDED}")), "{said}");
+            assert!(is_painted(&window, DISCARDED));
             let back = Id::View(InView::Unsent(ids[of], Act::PutBack));
             let back = place(&window, &back).unwrap();
             assert!(!back.contains(at), "{back:?} is under {at:?}");

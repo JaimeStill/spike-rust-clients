@@ -4,12 +4,13 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use mikoshi_domain::chat::answer::Ending;
-use mikoshi_domain::chat::thread::{Asker, Thread, Worker};
+use mikoshi_domain::chat::thread::{Asker, Thread};
 use mikoshi_domain::chat::{Decided, Pending};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::id::{ContextId, InteractionId, SessionId, SubagentId};
 
+use crate::agents::{self, AgentName};
 use crate::command::{Choice, Refusal};
 use crate::decisions::{Adds, Choices, Chosen};
 use crate::handed::shown;
@@ -44,6 +45,8 @@ pub struct Chat {
     pub(crate) looks: u8,
     /// What its notice last said.
     pub(crate) told: Option<String>,
+    /// The status of each sub-agent as that was last looked at.
+    pub(crate) stood: Option<Vec<(SubagentId, String)>>,
 }
 
 /// How a session stands, as its status line says.
@@ -88,6 +91,7 @@ impl Chat {
             ending: None,
             looks: 0,
             told: None,
+            stood: None,
         }
     }
 
@@ -105,6 +109,20 @@ impl Chat {
     /// Its id.
     pub fn id(&self) -> SessionId {
         self.id
+    }
+
+    /// The context that an agent of it works over, from where what it cites and saved is found.
+    pub fn works_over(&self, agent: Option<SubagentId>) -> ContextId {
+        let worker = agent.and_then(|agent| self.thread.shown()?.worker(agent));
+        worker.map_or(self.context, |it| it.subagent().target)
+    }
+
+    /// The status of each sub-agent.
+    pub(crate) fn stand(&self) -> Option<Vec<(SubagentId, String)>> {
+        let thread = self.thread.shown()?;
+        let ids = thread.workers().iter().map(|it| it.subagent().id);
+        let stand = ids.filter_map(|id| Some((id, agents::status(thread, id)?)));
+        Some(stand.collect())
     }
 
     /// What is in it, as far as it has come.
@@ -155,10 +173,11 @@ impl Chat {
         thread.map_or(Vec::new(), |thread| thread.asks().collect())
     }
 
-    /// Whose a call is, in words, by what `name` calls a sub-agent.
-    pub(crate) fn whose(&self, ask: &Pending, name: impl Fn(SubagentId) -> String) -> String {
+    /// Whose a call is, in words.
+    pub(crate) fn whose(&self, ask: &Pending) -> String {
+        let name = |agent| agents::name(self.thread.shown()?, agent);
         match self.asker(ask).map(|it| it.agent) {
-            Some(Some(agent)) => format!("Sub-agent {}", marked_strictly(&name(agent))),
+            Some(Some(agent)) => name(agent).map_or("A sub-agent".to_owned(), |it| it.to_string()),
             Some(None) => "The main agent".to_owned(),
             None => UNTOLD.to_owned(),
         }
@@ -240,17 +259,12 @@ impl Chat {
             let who = match asker.map(|it| it.agent) {
                 Some(None) => "main agent".to_owned(),
                 Some(Some(agent)) => {
-                    let name = thread.worker(agent);
-                    let name = name.and_then(|it| it.subagent().name.as_deref());
-                    name.map_or("a sub-agent".to_owned(), |name| format!("Sub-agent {name}"))
+                    let name = agents::name(thread, agent);
+                    name.map_or("a sub-agent".to_owned(), |it| it.within())
                 }
                 None => "which agent isn't known".to_owned(),
             };
-            let call = format!(
-                "{} ({})",
-                marked_strictly(&ask.call.name),
-                marked_strictly(&who)
-            );
+            let call = format!("{} ({who})", marked_strictly(&ask.call.name));
             match calls.iter_mut().find(|(known, _)| *known == call) {
                 Some((_, count)) => *count += 1,
                 None => calls.push((call, 1)),
@@ -272,12 +286,9 @@ impl Chat {
         Some((format!("{said}{}", self.place()), first.flatten()))
     }
 
-    /// What its sub-agents are called, of those that were read and have a name.
-    pub(crate) fn names(&self) -> Vec<(SubagentId, String)> {
-        let thread = self.thread.shown().into_iter();
-        let workers = thread.flat_map(Thread::workers).map(Worker::subagent);
-        let names = workers.filter_map(|it| it.name.clone().map(|name| (it.id, name)));
-        names.collect()
+    /// What its sub-agents are called, of those that were read.
+    pub(crate) fn names(&self) -> Vec<(SubagentId, AgentName)> {
+        self.thread.shown().map(agents::names).unwrap_or_default()
     }
 
     /// How a sentence about it ends, such as `, in “Who was there?”`.

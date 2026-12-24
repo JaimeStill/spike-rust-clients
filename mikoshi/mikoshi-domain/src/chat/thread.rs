@@ -60,6 +60,11 @@ pub struct Worker {
     subagent: Subagent,
     lane: Lane,
     asks: Vec<Entry<Pending, String>>,
+    /// Whether the answer that ran it was cut off here while it worked. The service goes on saying that it runs until the
+    /// next answer, and it never goes on.
+    is_cut: bool,
+    /// Whether the calls that it paused with were decided as the answer under way started, and it hasn't gone on yet.
+    is_decided: bool,
 }
 
 /// A message in the queue.
@@ -183,6 +188,21 @@ impl Lane {
         }
     }
 
+    /// What the agent said in the last turn that the service keeps, which is what a sub-agent that finished answered.
+    fn answer(&self) -> Option<String> {
+        let parts = &self.turns.last()?.as_ref().ok()?.parts;
+        let said = parts.iter().flatten().filter_map(|part| match part {
+            Part::Said {
+                by: Author::Agent,
+                text,
+                ..
+            } => Some(text.as_str()),
+            _ => None,
+        });
+        let said: String = said.collect();
+        (!said.trim().is_empty()).then_some(said)
+    }
+
     fn last(&self) -> u32 {
         let counted = u32::try_from(self.turns.len()).unwrap_or(u32::MAX);
         match self.turns.last() {
@@ -285,6 +305,15 @@ fn to_another(part: &Part) -> Option<SubagentId> {
 }
 
 impl Worker {
+    /// Mends what a read says of one that was cut off here: that it runs, until the service has noticed. Once a read has said
+    /// anything else it has, and its word holds from then, since another client's answer may take the sub-agent on.
+    fn mend(&mut self) {
+        self.is_cut &= self.subagent.status == SubagentStatus::Running;
+        if self.is_cut {
+            self.subagent.status = SubagentStatus::Stopped;
+        }
+    }
+
     /// The sub-agent.
     pub fn subagent(&self) -> &Subagent {
         &self.subagent
@@ -365,6 +394,26 @@ impl Thread {
     pub fn asks(&self) -> impl Iterator<Item = &Pending> {
         let pending = self.pending.iter().flatten();
         pending.filter(|it| it.decided.is_none())
+    }
+
+    /// Whether a sub-agent that has paused goes on by itself: its calls are decided, and it waits for others to end first.
+    pub fn is_queued(&self, agent: SubagentId) -> bool {
+        let Some(worker) = self.worker(agent) else {
+            return false;
+        };
+        let is_its = |ask: &Pending| match self.asker(ask) {
+            Some(asker) => asker.agent == Some(agent),
+            // Its turns aren't read yet, and the call's name can be of no other.
+            None => {
+                let mut named = self.named_by(ask).map(|(it, _)| it.subagent.id);
+                named.next() == Some(agent)
+                    && named.next().is_none()
+                    && !self.main.waits_with(ask.call.id.as_str())
+            }
+        };
+        let mut decided = self.pending.iter().flatten();
+        worker.subagent.status == SubagentStatus::Paused
+            && (worker.is_decided || decided.any(|it| it.decided.is_some() && is_its(it)))
     }
 
     /// Whose a call is: of the agent in whose own turns it stands and waits. `None` where that isn't known.
@@ -487,6 +536,13 @@ impl Thread {
         }
     }
 
+    /// The sub-agents that a kept turn of the main agent has a message for, which it took since they had ended.
+    pub fn passed_on(&self) -> Vec<SubagentId> {
+        let turns = self.main.turns.iter().flatten();
+        let parts = turns.flat_map(|turn| &turn.parts).flatten();
+        parts.filter_map(to_another).collect()
+    }
+
     /// Whether a message waits that a cut-off answer had taken and the service hasn't shown since. It shows
     /// again in the queue, or in a turn, once the service has noticed.
     pub fn is_unsettled(&self) -> bool {
@@ -511,11 +567,13 @@ impl Thread {
 
 /// What happens to it.
 impl Thread {
-    /// Notes that an answer has started, by a message or by decisions. No call waits for a decision then.
+    /// Notes that an answer has started, by a message or by decisions. No call waits for a decision then: a message that
+    /// starts one denies those that did.
     pub fn goes_on(&mut self) {
         self.pending.clear();
         for worker in &mut self.workers {
             worker.asks.clear();
+            worker.is_decided = worker.subagent.status == SubagentStatus::Paused;
         }
     }
 
@@ -581,6 +639,7 @@ impl Thread {
                 if let Some(worker) = self.worker_mut(agent) {
                     worker.subagent.status = SubagentStatus::Paused;
                     worker.asks = calls;
+                    worker.is_decided = false;
                 }
             }
             Update::Finished {
@@ -669,6 +728,7 @@ impl Thread {
         if let Some(worker) = self.worker_mut(subagent.id) {
             worker.subagent.status = SubagentStatus::Running;
             worker.asks.clear();
+            (worker.is_cut, worker.is_decided) = (false, false);
             return;
         }
         #[derive(Deserialize)]
@@ -697,14 +757,22 @@ impl Thread {
                     to: None,
                 }),
         );
-        self.workers.push(Worker {
+        let worker = Worker {
             subagent,
             lane,
             asks: Vec::new(),
-        });
+            is_cut: false,
+            is_decided: false,
+        };
+        // In the order a read has them, by their ids, which the service makes in the order of time.
+        let place = self
+            .workers
+            .partition_point(|it| it.subagent.id < worker.subagent.id);
+        self.workers.insert(place, worker);
     }
 
-    /// The main agent is told of it in the turn after the one under way, or in the next one when none is.
+    /// The main agent is told of it in the turn after the one under way, or in the next one when none is. What it answered
+    /// is in its own last turn, as the service has it too; why it ended without an answer comes with a read alone.
     fn finish(&mut self, agent: SubagentId, status: SubagentStatus, item: Option<ItemId>) {
         let Some(worker) = self.worker_mut(agent) else {
             return;
@@ -712,13 +780,15 @@ impl Thread {
         worker.subagent.status = status.clone();
         worker.subagent.item = item.or(worker.subagent.item);
         worker.asks.clear();
+        let has_finished = worker.subagent.status == SubagentStatus::Finished;
+        let content = worker.lane.answer().filter(|_| has_finished);
         let report = Part::Reported(Outcome {
             subagent: agent,
             target: Some(worker.subagent.target),
             name: worker.subagent.name.clone(),
             status,
             item,
-            content: None,
+            content,
             error: None,
         });
         let only_reports = |part: &Part| matches!(part, Part::Reported(_));
@@ -736,6 +806,7 @@ impl Thread {
     }
 
     fn end(&mut self, ending: Ending) {
+        let is_cut_off = matches!(ending, Ending::Cut(_) | Ending::Failed { .. });
         let lanes = self.workers.iter().map(|it| &it.lane).chain([&self.main]);
         let was_under_way = lanes.filter(|lane| !lane.arriving.is_empty()).count() > 0;
         let returned = |lane: &mut Lane, by| {
@@ -750,6 +821,10 @@ impl Thread {
             // What a sub-agent's own turns hold is known for sure only by reading them.
             worker.lane.is_whole &= !came;
             worker.asks.clear();
+            if is_cut_off && worker.subagent.status == SubagentStatus::Running {
+                worker.is_cut = true;
+                worker.subagent.status = SubagentStatus::Stopped;
+            }
         }
         self.redirected = None;
         self.taken.clear();
@@ -779,12 +854,17 @@ impl Thread {
                         .workers
                         .iter()
                         .position(|it| it.subagent.id == subagent.id);
-                    let lane = place.map(|place| self.workers.remove(place).lane);
-                    workers.push(Worker {
+                    let known = place.map(|place| self.workers.remove(place));
+                    let (lane, is_cut) = known.map(|it| (it.lane, it.is_cut)).unwrap_or_default();
+                    let mut worker = Worker {
                         subagent,
-                        lane: lane.unwrap_or_default(),
+                        lane,
                         asks: Vec::new(),
-                    });
+                        is_cut,
+                        is_decided: false,
+                    };
+                    worker.mend();
+                    workers.push(worker);
                 }
                 Err(unreadable) => self.unreadable.push(unreadable),
             }
@@ -831,6 +911,7 @@ impl Thread {
             return;
         };
         worker.subagent = read.subagent;
+        worker.mend();
         let has_changed = worker.lane.renew(read.turns);
         let (agent, lane) = (worker.subagent.id, worker.lane.clone());
         let is_taken = |it: &Returned| {

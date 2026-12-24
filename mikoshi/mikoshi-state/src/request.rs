@@ -543,6 +543,8 @@ pub enum Trouble {
     Died,
     /// The session that it was written in is gone, before it was sent.
     NoSession,
+    /// It was only written, in a session that was gone for a while.
+    OnlyWritten,
     /// A message that nobody knew of did arrive. What came back to its draft was changed since, so that is still there.
     Arrived,
     /// The answer that decisions started was cut off before it said that the service has them.
@@ -611,6 +613,7 @@ impl Trouble {
             | Self::NotRenamed { .. }
             | Self::NotMoved
             | Self::NoSession
+            | Self::OnlyWritten
             | Self::RuleGone
             | Self::NotAdded { .. }
             | Self::NotRemoved { .. }
@@ -755,6 +758,7 @@ impl Trouble {
                 "No answer came, but there is a context called {name} there now. It may be the one just made."
             ),
             Self::NoSession => f.write_str("The session is gone, so this wasn't sent."),
+            Self::OnlyWritten => f.write_str("You wrote this before, and didn't send it."),
             Self::Arrived => {
                 f.write_str("Your message did arrive. What is written here now wasn't sent.")
             }

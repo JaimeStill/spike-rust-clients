@@ -6,6 +6,7 @@ use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, SessionId, SubagentId};
 
 use super::State;
+use crate::agents::AgentName;
 use crate::command::{Address, NoticeKey, Refusal};
 use crate::drafts::{Draft, Event, Unsent, UnsentId};
 use crate::focus::{Focus, InView};
@@ -90,7 +91,11 @@ impl State {
 /// What a person does.
 impl State {
     pub(super) fn check_message(&self) -> Result<(), Refusal> {
-        self.here().map(|_| ()).ok_or(Refusal::NotThere)
+        let (address, agent) = self.here().ok_or(Refusal::NotThere)?;
+        match address {
+            Address::Session(_, session) => self.check_agent(session, agent),
+            Address::New(_) => Ok(()),
+        }
     }
 
     pub(super) fn write_message(&mut self, text: String) {
@@ -236,7 +241,7 @@ impl State {
     }
 
     /// Keeps what was written in a session that is gone, where it was.
-    pub(super) fn strand(&mut self, session: SessionId, names: &[(SubagentId, String)]) {
+    pub(super) fn strand(&mut self, session: SessionId, names: &[(SubagentId, AgentName)]) {
         let events = self.drafts.strand(session, names, &mut self.turns);
         self.take_draft_events(events);
     }

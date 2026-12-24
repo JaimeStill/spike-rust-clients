@@ -87,6 +87,7 @@
 //!   since such a client never starts one to fail.
 
 pub mod adding;
+pub mod agents;
 pub mod always;
 pub mod app;
 pub mod chat;

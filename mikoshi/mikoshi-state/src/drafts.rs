@@ -79,6 +79,7 @@ use mikoshi_domain::chat::NewMessage;
 use mikoshi_domain::chat::thread::Thread;
 use mikoshi_domain::id::{ContextId, SessionId, SubagentId};
 
+use crate::agents::AgentName;
 use crate::command::{Address, Refusal};
 use crate::kit::turns::Turns;
 use crate::request::{Pace, Request, Trouble, Wait};
@@ -143,7 +144,7 @@ pub struct Unsent {
     /// Whether the person has given it up, and can still put it back.
     is_discarded: bool,
     /// What the sub-agent that it was for is called, where the session is gone and that was known.
-    name: Option<String>,
+    name: Option<AgentName>,
 }
 
 impl Unsent {
@@ -171,7 +172,7 @@ impl Unsent {
     pub fn addressee(&self) -> Option<String> {
         self.agent().filter(|_| self.is_homeless)?;
         Some(match &self.name {
-            Some(name) => format!("the sub-agent {name}"),
+            Some(name) => format!("the {}", name.within()),
             None => "a sub-agent".to_owned(),
         })
     }
@@ -574,7 +575,7 @@ impl Model {
     pub(crate) fn strand(
         &mut self,
         session: SessionId,
-        names: &[(SubagentId, String)],
+        names: &[(SubagentId, AgentName)],
         turns: &mut Turns,
     ) -> Vec<Event> {
         let name = |agent: Option<SubagentId>| {
@@ -644,21 +645,33 @@ impl Model {
         events
     }
 
-    /// What was only written in a session that is there after all is what is being written there.
+    /// What was only written in a session that is there after all is what is being written there, unless the person is
+    /// writing something else by now: then it lies beside that, as a message that comes back does. Where they have just put
+    /// it back it isn't sent by a press that was meant for that.
     fn give_back(&mut self, session: SessionId) -> Vec<Event> {
         let is_draft = |it: &mut Unsent| {
             is_in(it.to, session) && it.trouble == Trouble::NoSession && !it.is_discarded
         };
-        let drafts: Vec<_> = self.unsent.extract_if(.., is_draft).collect();
-        let events = drafts.into_iter().map(|unsent| {
-            let text = match self.text(unsent.to) {
-                "" => unsent.text().to_owned(),
-                since => joined(unsent.text(), since),
-            };
-            self.set(unsent.to, text);
-            Event::Forgotten(unsent.to)
-        });
-        events.collect()
+        let written: Vec<_> = self.unsent.extract_if(.., is_draft).collect();
+        let mut events = Vec::new();
+        for mut unsent in written {
+            if self.text(unsent.to).is_empty() {
+                let text = unsent.text().to_owned();
+                self.set(unsent.to, text.clone());
+                if let Some(turn) = unsent.unseen {
+                    self.hold = Some(Hold { turn, draft: text });
+                }
+            } else {
+                unsent.trouble = Trouble::OnlyWritten;
+                let to = unsent.to;
+                let order = self.unsent.partition_point(|it| it.id.0 < unsent.id.0);
+                self.unsent.insert(order, unsent);
+                events.push(Event::Forgotten(to));
+                continue;
+            }
+            events.push(Event::Forgotten(unsent.to));
+        }
+        events
     }
 
     fn arrived(&mut self, id: UnsentId) -> Option<Event> {

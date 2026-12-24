@@ -8,6 +8,7 @@ use super::decisions::Cards;
 use super::{Id, Region, Screen};
 use crate::Feed;
 use crate::follow::Shown;
+use mikoshi_domain::id::{SessionId, SubagentId};
 use mikoshi_state::focus::InView;
 use mikoshi_state::state::State;
 use mikoshi_state::view::View;
@@ -30,10 +31,22 @@ pub(super) enum Shows {
     Answer(u64),
 }
 
+/// Whose side of which session.
+type Side = (SessionId, Option<SubagentId>);
+
+fn side_of(state: &State) -> Option<Side> {
+    match state.view() {
+        View::Session(view) => Some((view.session, view.agent)),
+        _ => None,
+    }
+}
+
 /// One step of the history as the screen shows it.
 pub(super) struct Place {
     /// The step, by the state's number for it.
     step: u64,
+    /// Whose side of which session it shows, where it shows one.
+    pub(super) side: Option<Side>,
     pub(super) transcript: Transcript<Id>,
     /// The calls that wait at its end, and what of them is kept in view.
     pub(super) cards: Cards,
@@ -62,7 +75,7 @@ pub(super) struct Place {
 impl Place {
     /// The place of a step that was just made: at its top, or at a conversation's end.
     /// The place of an item has the item's content where a session has its conversation, called `content`.
-    pub(super) fn new(step: u64, content: Option<String>) -> Self {
+    pub(super) fn new(state: &State) -> Self {
         let names = Names {
             whole: Id::Region(Region::Conversation),
             link: Id::Link,
@@ -75,8 +88,9 @@ impl Place {
             },
         };
         Self {
-            step,
-            transcript: match content {
+            step: state.step(),
+            side: side_of(state),
+            transcript: match content_name(state) {
                 Some(told) => Transcript::document(TEXT, names, told),
                 None => Transcript::new(TALK, names),
             },
@@ -106,7 +120,7 @@ impl Place {
 }
 
 /// What the content of the item that shows is called.
-pub(super) fn content_name(state: &State) -> Option<String> {
+fn content_name(state: &State) -> Option<String> {
     matches!(state.view(), View::Item(_)).then(|| "Content".to_owned())
 }
 
@@ -130,18 +144,31 @@ fn is_in_view(id: &Id) -> bool {
 
 impl<F: Feed> Screen<F> {
     /// Shows the place of the state's step: the one that was kept, whose focus the toolkit is asked to give back, or a
-    /// new one.
+    /// new one. A person who goes from one agent of a session to another and back, by whichever way, finds each where they
+    /// left it, so there a side is one place, whatever step it is at: a browser's page would be, that shows one after the
+    /// other.
     pub(super) fn follow_step(&mut self) {
         let state = self.feed.state();
         let step = state.step();
         if step == self.here.step {
             return;
         }
+        let side = side_of(state);
         let kept = self.places.iter().position(|place| place.step == step);
-        let next = match kept {
-            Some(at) => self.places.swap_remove(at),
-            None => Place::new(step, content_name(state)),
+        let is_it = |place: &Place| side.is_some() && place.side == side;
+        // The last that was left of them.
+        let at = kept.or_else(|| self.places.iter().rposition(is_it));
+        let mut next = match at {
+            Some(at) => self.places.remove(at),
+            None => Place::new(state),
         };
+        next.step = step;
+        // Who goes through the agents by keyboard stays at the choice of them.
+        let agent = Id::View(InView::Agent);
+        let is_beside = side
+            .zip(self.here.side)
+            .is_some_and(|(to, from)| to.0 == from.0);
+        let is_choosing = kept.is_none() && is_beside && self.here.focus.as_ref() == Some(&agent);
         // One left while the focus was elsewhere, as a click in the tree does, kept none. Where the focus is in the view
         // that goes, it can't stay where it is either: it goes to the heading, and leaves the place where it was scrolled.
         let is_leaving = kept.is_some() && self.here.focus.is_some();
@@ -149,7 +176,7 @@ impl<F: Feed> Screen<F> {
         // The first message makes a session, which shows once it is made, and a person types on in the message field
         // meanwhile. It is the same field to them: with the focus elsewhere, their next letters would be shortcuts.
         let message = Id::View(InView::Message);
-        let is_typing = kept.is_none()
+        let is_typing = at.is_none()
             && matches!(state.view(), View::Session(_))
             && self.here.focus.as_ref() == Some(&message);
         let message = is_typing.then_some(message);
@@ -157,12 +184,22 @@ impl<F: Feed> Screen<F> {
             // The heading would say it, and the focus doesn't go there.
             self.said.add(OPENED);
         }
-        self.returned = next.focus.clone().or(heading).or(message);
+        self.returned = if kept.is_some() {
+            next.focus.clone().or(heading)
+        } else {
+            is_choosing.then_some(agent).or(message)
+        };
         let left = std::mem::replace(&mut self.here, next);
         self.places.push(left);
         // Those of a history that has gone another way, or that are further than the state keeps whole.
         let steps: Vec<u64> = state.steps().collect();
-        self.places.retain(|place| steps.contains(&place.step));
+        // Of the session that shows, every side that was seen stays, which its agents bound.
+        let is_of_it = |place: &Place| {
+            let both = place.side.zip(side);
+            both.is_some_and(|(own, shown)| own.0 == shown.0)
+        };
+        self.places
+            .retain(|place| steps.contains(&place.step) || is_of_it(place));
     }
 
     /// Notes where the focus is, for coming back to the place that shows.

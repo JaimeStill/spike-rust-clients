@@ -1,10 +1,16 @@
 //! What each part of a session is in the conversation: who says it or which step it is, its title, and its text.
 
-use mikoshi_domain::chat::turn::{Author, Call, CallId, Outcome, Part};
+use mikoshi_domain::chat::turn::{Author, Call, CallId, Outcome, Part, SubagentStatus};
 use mikoshi_domain::hidden::marked_strictly;
+use mikoshi_domain::id::SubagentId;
 use mikoshi_domain::legible;
+use mikoshi_state::agents::AgentName;
+use mikoshi_state::location::Location;
 use native_markdown::{Citations, Content, Form, Speaker, Title, Tone};
 use std::borrow::Cow;
+
+/// What is said of a sub-agent that ended without an answer, while the answer that ran it goes on: it alone is told then.
+const UNTOLD: &str = "Why is told once the session is read again.";
 
 /// How an entry stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,18 +39,28 @@ pub(crate) struct Entry<'a> {
 }
 
 impl<'a> Entry<'a> {
-    /// What a part shows as. `name_of` is the tool that a call named, for what it gave.
+    /// What a part shows as. `name_of` is the tool that a call named, for what it gave, and `who` what a sub-agent is called.
     pub(crate) fn of(
         part: &'a Part,
         stands: Stands,
         name_of: impl FnOnce(&CallId) -> Option<&'a str>,
+        who: impl FnOnce(SubagentId) -> Option<AgentName>,
     ) -> Self {
         match part {
             Part::Said {
-                by, text, refusal, ..
+                by,
+                text,
+                refusal,
+                to,
             } => {
                 let name = match by {
-                    Author::Person => return Self::person(text, stands),
+                    Author::Person => {
+                        let to = to.map(|agent| match who(agent) {
+                            Some(name) => format!("to {}, which had ended", name.within()),
+                            None => "to a sub-agent that had ended".to_owned(),
+                        });
+                        return Self::said(text, to.as_deref(), stands);
+                    }
                     Author::Agent => "Assistant",
                     // Nobody else's words pass for the agent's.
                     Author::Unknown(word) => word.as_str(),
@@ -83,7 +99,7 @@ impl<'a> Entry<'a> {
                 let pieces = [(Tone::Name, "Reasoning")];
                 Self::step(&pieces, stands, text, "No reasoning text.", Form::Markdown)
             }
-            Part::Reported(outcome) => Self::outcome(outcome, stands),
+            Part::Reported(outcome) => Self::outcome(outcome, who(outcome.subagent), stands),
             Part::Unknown(word) => {
                 let kind = word.to_string();
                 let pieces = [(Tone::Name, "Something else"), (Tone::Code, kind.as_str())];
@@ -95,9 +111,16 @@ impl<'a> Entry<'a> {
 
     /// What a person wrote.
     pub(crate) fn person(text: &'a str, stands: Stands) -> Self {
+        Self::said(text, None, stands)
+    }
+
+    /// The same, with whom it was sent `to` where another agent took it.
+    fn said(text: &'a str, to: Option<&str>, stands: Stands) -> Self {
+        let to = to.map(|to| (Tone::Quiet, to));
+        let pieces: Vec<_> = [(Tone::Name, "User")].into_iter().chain(to).collect();
         Self {
             speaker: Speaker::Person,
-            title: title(&[(Tone::Name, "User")], stands, false),
+            title: title(&pieces, stands, false),
             form: Form::Lines,
             text: text.into(),
         }
@@ -133,22 +156,38 @@ impl<'a> Entry<'a> {
         }
     }
 
-    /// What a sub-agent came to. Its own side of the session is told elsewhere.
-    fn outcome(outcome: &'a Outcome, stands: Stands) -> Self {
-        let name = outcome.name.as_deref().unwrap_or_default();
-        let mut pieces = vec![(Tone::Name, "Sub-agent")];
-        if !name.is_empty() {
-            pieces.push((Tone::Code, name));
+    /// What a sub-agent came to, by what it is `called`: its answer, under the way to the analysis that it is saved as, or why
+    /// it has none.
+    fn outcome(outcome: &'a Outcome, called: Option<AgentName>, stands: Stands) -> Self {
+        let name = called.unwrap_or_else(|| AgentName::given(outcome.name.as_deref()));
+        let name = name.own();
+        let pieces = [
+            (Tone::Name, "Sub-agent"),
+            (Tone::Code, name.as_str()),
+            (Tone::Quiet, outcome.status.as_str()),
+        ];
+        let pieces: Vec<_> = pieces
+            .into_iter()
+            .filter(|(_, it)| !it.is_empty())
+            .collect();
+        if let Some(why) = &outcome.error {
+            return Self::step(&pieces, stands, why, "", Form::Plain);
         }
-        pieces.push((Tone::Quiet, outcome.status.as_str()));
-        let text = outcome.error.as_deref().or(outcome.content.as_deref());
-        Self::step(
-            &pieces,
-            stands,
-            text.unwrap_or_default(),
-            "No answer.",
-            Form::Markdown,
-        )
+        let Some(content) = &outcome.content else {
+            let none = if outcome.status == SubagentStatus::Finished {
+                "No answer."
+            } else {
+                UNTOLD
+            };
+            return Self::step(&pieces, stands, "", none, Form::Plain);
+        };
+        let mut own = Self::step(&pieces, stands, content, "No answer.", Form::Markdown);
+        if let Some((context, item)) = outcome.target.zip(outcome.item) {
+            let place = Location::Item { context, item };
+            own.text = format!("[Saved analysis]({place})\n\n{content}").into();
+            own.form = Form::Markdown;
+        }
+        own
     }
 
     /// Gives it to the transcript, with the JSON of a call set out to be read. That costs as much as it is long, and so

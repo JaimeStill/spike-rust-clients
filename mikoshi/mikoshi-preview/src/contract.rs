@@ -6,7 +6,7 @@
 //! `native-components`' program with every kind of control, on each; and by each state here on egui, which people use,
 //! among the stress tests, since a fault may need both that backend and one screen.
 
-use crate::client::{self, Client, Open};
+use crate::client::{self, Client, Open, Shown};
 use crate::contexts::Stock;
 use crate::item::{Held, Shows};
 use crate::search::{Texts, Went};
@@ -181,6 +181,11 @@ each_state! {
     calls_that_wait_on_a_phone: talking(PHONE, Open::Nothing, Talk::Asking), |it| it.alike > 5, |it| it.controls > 8;
     calls_that_are_chosen_on: talking(PHONE, Open::Chosen, Talk::Asking), |it| it.alike > 5, |it| it.controls > 8;
     a_sub_agent_s_call_that_waits: talking(PHONE, Open::Side, Talk::Asking), |it| it.alike > 5, |it| it.controls > 8;
+    sub_agents_to_choose_from: talking(WIDE, Open::Nothing, Talk::Agents), |it| it.alike > 20, |it| it.controls > 20;
+    sub_agents_on_a_phone: talking(PHONE, Open::Nothing, Talk::Agents), |it| it.alike > 5, |it| it.controls > 8;
+    a_sub_agent_that_ended_as_it_was_written_to: talking(PHONE, Open::Agent(Shown::Ended), Talk::Agents), |it| it.alike > 5, |it| it.controls > 8;
+    a_sub_agent_whose_side_isnt_read: talking(PHONE, Open::Agent(Shown::Unread), Talk::Agents), |it| it.alike > 5, |it| it.controls > 8;
+    a_sub_agent_that_there_is_not: talking(PHONE, Open::Agent(Shown::Nobody), Talk::Agents), |it| it.alike > 5, |it| it.controls > 8;
     a_call_that_nobody_knows: talking(PHONE, Open::Nothing, Talk::Strange), |it| it.alike > 5, |it| it.controls > 8;
     what_was_written_in_a_session_that_is_gone: screen(PHONE, Open::Gone), |it| it.alike > 5, |it| it.controls > 8;
     a_new_context_whose_place_is_gone: screen(PHONE, Open::Kept), |it| it.alike > 2, |it| it.controls > 5;

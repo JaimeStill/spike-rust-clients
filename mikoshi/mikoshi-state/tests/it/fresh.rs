@@ -146,7 +146,15 @@ fn an_event_reads_again_what_it_concerns_and_nothing_else() {
             },
             vec![],
         ),
-        (&chat, tour.clone(), vec![Box::new(is_children(ROOT))]),
+        (
+            &chat,
+            tour.clone(),
+            vec![
+                Box::new(is_children(ROOT)),
+                // Its sub-agent works there, and is said to.
+                Box::new(|it| *it == Request::Path(context(TOUR))),
+            ],
+        ),
         (
             &list,
             tour,

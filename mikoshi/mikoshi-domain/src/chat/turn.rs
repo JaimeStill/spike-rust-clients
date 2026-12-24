@@ -199,10 +199,10 @@ pub struct Outcome {
     /// The analysis it saved.
     #[serde(default, rename = "item_id")]
     pub item: Option<ItemId>,
-    /// Its answer. An answer that still streams tells of the end without it.
+    /// Its answer.
     #[serde(default)]
     pub content: Option<String>,
-    /// Why it ended without one.
+    /// Why it ended without one, which is known only once the session is read.
     #[serde(default)]
     pub error: Option<String>,
 }

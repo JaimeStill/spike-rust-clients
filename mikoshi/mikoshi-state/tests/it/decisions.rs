@@ -68,7 +68,10 @@ fn decisions_go_out_together_once_every_call_is_chosen() {
     );
     assert_eq!(offer(&state), some("1 of 2 chosen"));
     let undecided = state.control(&Focus::View(InView::Undecided)).unwrap();
-    assert_eq!(undecided.label, "Survey still waits for your choices");
+    assert_eq!(
+        undecided.label,
+        "Sub-agent \u{201c}Survey\u{201d} still waits for your choices"
+    );
     let Some(Ok(to)) = undecided.kind.click().cloned() else {
         panic!("{undecided:?}");
     };
@@ -399,7 +402,7 @@ fn a_session_that_waits_for_decisions_is_told_of_once() {
         ..Start::in_zone(Zone::UTC)
     };
     let (mut state, told) = world.open_telling(start);
-    let said = "2 calls wait for decisions: start_subagent (main agent), list (Sub-agent Survey), in \
+    let said = "2 calls wait for decisions: start_subagent (main agent), list (sub-agent \u{201c}Survey\u{201d}), in \
                 \u{201c}Hello?\u{201d}";
     assert_eq!(told, [said]);
     let key = NoticeKey::Waits(waiting());
@@ -416,7 +419,7 @@ fn a_session_that_waits_for_decisions_is_told_of_once() {
     let notice = state.notices().get(&key).unwrap();
     assert_eq!(
         notice.text,
-        "list (Sub-agent Survey) waits for a decision, in \u{201c}Hello?\u{201d}"
+        "list (sub-agent \u{201c}Survey\u{201d}) waits for a decision, in \u{201c}Hello?\u{201d}"
     );
     let side = format!("{}?agent={}", chat_path(waiting()), paused());
     assert_eq!(notice.to.to_string(), side);
@@ -580,7 +583,7 @@ fn choices_are_kept_until_the_service_has_them() {
         let told = state.told();
         let said = "The answer stopped before it said whether your decisions were taken, in \
                     \u{201c}Hello?\u{201d}.";
-        assert_eq!(told[0] == said, !is_taken, "{told:?}");
+        assert_eq!(told.iter().any(|it| it == said), !is_taken, "{told:?}");
         // The service keeps the calls waiting until it has them.
         world.settle(&mut state);
         let kept = if is_taken { None } else { Some(true) };
@@ -723,9 +726,9 @@ fn whose_a_call_is_is_said_once_the_turns_it_is_in_are_read() {
     let said = |who: &str| format!("list ({who}) waits for a decision, in \u{201c}Hello?\u{201d}");
     assert_eq!(failed.told(), [said("which agent isn't known")]);
     world.settle(&mut state);
-    assert_eq!(asks(&state, side).0, "Sub-agent Survey");
+    assert_eq!(asks(&state, side).0, "Sub-agent \u{201c}Survey\u{201d}");
     assert!(asks(&state, side).1.contains(" to tour and"));
-    assert_eq!(state.told(), [said("Sub-agent Survey")]);
+    assert_eq!(state.told(), [said("sub-agent \u{201c}Survey\u{201d}")]);
 }
 
 /// A space that only looks like the common one can make one name pass for another, so it is marked wherever the name of what
@@ -748,9 +751,9 @@ fn a_tool_s_and_an_agent_s_name_hide_no_space_where_a_person_decides() {
     };
     let (state, told) = world.open_telling(start);
     let tool = "start\u{FFFD}subagent";
-    let agent = "Sub-agent Sur\u{FFFD}vey";
+    let agent = "Sub-agent \u{201c}Sur\u{FFFD}vey\u{201d}";
     let said = format!(
-        "2 calls wait for decisions: {tool} (main agent), list ({agent}), in \u{201c}Hello?\u{201d}"
+        "2 calls wait for decisions: {tool} (main agent), list (sub-agent \u{201c}Sur\u{FFFD}vey\u{201d}), in \u{201c}Hello?\u{201d}"
     );
     assert_eq!(told, [said]);
     assert_eq!(asks(&state, side).0, agent);
@@ -790,12 +793,16 @@ fn another_answer_says_nothing_of_the_decisions_and_the_doubt_ends_as_the_sessio
         ended(Ending::Done),
     ];
     hear(&mut state, &post, answer);
-    assert_eq!(state.told(), [""; 0], "nothing was seen of the decisions");
+    let queued = "Sub-agent \u{201c}Survey\u{201d}: queued.";
+    assert_eq!(state.told(), [queued], "nothing was seen of the decisions");
     assert!(state.notices().get(&key).is_some());
     world.keeps(waiting(), |held| held.pending.clear());
     world.settle(&mut state);
     let told = format!("{UNCLEAR}, in \u{201c}Hello?\u{201d}.");
-    assert_eq!(state.told(), [told]);
+    assert_eq!(
+        state.told(),
+        [told.as_str(), "Sub-agent \u{201c}Survey\u{201d}: paused."]
+    );
     assert_eq!(state.notices().get(&key), None);
     assert_eq!(state.trouble_of_decisions(waiting()), None);
 }
@@ -843,7 +850,9 @@ fn calls_that_the_person_s_own_message_answered_are_said_to_be_decided_by_nobody
     world.keeps(waiting(), |held| held.pending.clear());
     world.settle(&mut state);
     let told = format!("{WENT}, in \u{201c}Hello?\u{201d}.");
-    assert_eq!(state.told(), [told]);
+    let [queued, paused] =
+        ["queued", "paused"].map(|it| format!("Sub-agent \u{201c}Survey\u{201d}: {it}."));
+    assert_eq!(state.told(), [queued, told, paused]);
 }
 
 /// The sub-agent's call is approved for always, beside the main agent's, and what the service has changes before that is

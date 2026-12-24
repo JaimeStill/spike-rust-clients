@@ -63,7 +63,7 @@ mod session;
 mod upload;
 
 use bench::Measure;
-use client::{Open, Options};
+use client::{Open, Options, Shown};
 use contexts::{DEEP, Stock, name_of};
 use item::{Held, Shows};
 use keeping::{Keeping, Made};
@@ -200,6 +200,10 @@ fn options() -> Result<Options, String> {
         "chosen" => (options.talk, options.open) = (Talk::Asking, Open::Chosen),
         "doubted" => (options.talk, options.open) = (Talk::Asking, Open::Doubted),
         "asking-side" => (options.talk, options.open) = (Talk::Asking, Open::Side),
+        "agents" => options.talk = Talk::Agents,
+        "agent-ended" => (options.talk, options.open) = (Talk::Agents, Open::Agent(Shown::Ended)),
+        "agent-unread" => (options.talk, options.open) = (Talk::Agents, Open::Agent(Shown::Unread)),
+        "agent-nobody" => (options.talk, options.open) = (Talk::Agents, Open::Agent(Shown::Nobody)),
         "strange" => options.talk = Talk::Strange,
         "huge" => options.talk = Talk::Huge,
         "empty" => (options.stock, options.talk) = (Stock::Empty, Talk::Empty),

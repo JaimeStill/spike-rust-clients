@@ -3,10 +3,11 @@
 use crate::contexts::name_of;
 use mikoshi_domain::chat::{SubagentTranscript, Transcript as Read};
 use mikoshi_domain::error::Error;
+use mikoshi_domain::id::SubagentId;
 use mikoshi_fixture::answers::{SHARE, occurrence, problem};
 use mikoshi_fixture::chat::{
-    Held, SESSION, answered, asked, called, child, child_transcript, pending, queued, returned,
-    transcript, turn,
+    Held, SESSION, answered, asked, called, child, child_transcript, pending, queued, reported,
+    returned, transcript, turn,
 };
 use mikoshi_state::location::Location;
 use native_core::error::Error as ServiceError;
@@ -46,6 +47,11 @@ pub enum Talk {
     /// Calls that wait for a decision: two of the main agent's, one of them long, and one of a sub-agent's; and two messages
     /// that wait too.
     Asking,
+    /// Four sub-agents: one that finished and one that failed, each of which the main agent was told of; one that works
+    /// still, which a model named after the main agent; and one that works, whose side isn't read.
+    Agents,
+    /// The same once the one that works has finished.
+    AgentsEnded,
     /// One call of a tool that nobody knows, which was given what can't be read, and one whose agent isn't known.
     Strange,
     /// One call that was given 1 MiB.
@@ -59,12 +65,29 @@ pub enum Talk {
 }
 
 pub fn location() -> Option<Location> {
+    side(None)
+}
+
+/// One agent's side of it.
+pub fn side(agent: Option<&str>) -> Option<Location> {
     Some(Location::Session {
         context: name_of(IN)?,
         session: SESSION.parse().ok()?,
-        agent: None,
+        agent: match agent {
+            Some(agent) => Some(agent.parse().ok()?),
+            None => None,
+        },
     })
 }
+
+/// The sub-agent of [`Talk::Agents`] that works, the one that failed, the one whose side isn't read, and one there is not.
+pub const WORKING: &str = "00000000-0000-0000-0000-000000000021";
+const FAILED: &str = "00000000-0000-0000-0000-000000000022";
+pub const UNREAD: &str = "00000000-0000-0000-0000-000000000023";
+pub const NOBODY: &str = "00000000-0000-0000-0000-000000000099";
+/// What a model called the one that failed.
+const COAST: &str =
+    "The carriers of the whole northern and eastern coast, and what each says of delays at sea";
 
 /// The sub-agent of [`Talk::Asking`].
 pub const SURVEY: &str = "00000000-0000-0000-0000-000000000020";
@@ -81,13 +104,91 @@ fn survey() -> Option<String> {
     Some(child(SURVEY, "call-3", &target, "paused"))
 }
 
-/// What the sub-agent did until it asked.
-pub fn read_survey() -> Option<Result<SubagentTranscript, Error>> {
-    let parts = [
+/// The sub-agents of [`Talk::Agents`].
+fn agents(talk: Talk) -> Option<[String; 4]> {
+    let works = if talk == Talk::AgentsEnded {
+        "finished"
+    } else {
+        "running"
+    };
+    let named = |id, target, status, name: &str| {
+        let own = child(id, "call-3", &name_of(target)?.to_string(), status);
+        Some(own.replace("Survey", name))
+    };
+    Some([
+        named(SURVEY, 8, "finished", "Survey")?,
+        named(WORKING, 11, works, "Main agent")?,
+        named(FAILED, 11, "failed", COAST)?,
+        named(UNREAD, 8, "running", "Survey")?,
+    ])
+}
+
+/// What the main agent was told of them, and a message that it took in the place of the one that had finished.
+fn told_of(talk: Talk) -> Option<Held> {
+    let (warehouses, coast) = (name_of(8)?.to_string(), name_of(11)?.to_string());
+    let answer = "Two of the **warehouse** agreements have no end [h1]:\n\n- the one of the east quay\n- the one of \
+                  the cold store";
+    let found = reported(SURVEY, &warehouses, SESSION, answer);
+    let failed = reported(FAILED, &coast, SESSION, "")
+        .replace("Survey", COAST)
+        .replace(r#""status":"finished""#, r#""status":"failed""#)
+        .replace(
+            r#""content":"""#,
+            r#""error":"The model took too long to answer.""#,
+        );
+    let late = asked("And the ones that ended last year?").replace(
+        r#""role":"user""#,
+        &format!(r#""role":"user","to":"{SURVEY}""#),
+    );
+    let mut turns = vec![
+        turn(
+            1,
+            &[asked(QUESTION), answered("I have four sub-agents look.")],
+        ),
+        turn(
+            2,
+            &[
+                found,
+                answered("Two have no end. The rest are looked at still."),
+            ],
+        ),
+        turn(
+            3,
+            &[
+                late,
+                failed,
+                answered("None ended last year, as far as was read."),
+            ],
+        ),
+    ];
+    if talk == Talk::AgentsEnded {
+        let last = "Two of them have no end, as the last sub-agent found too.";
+        turns.push(turn(4, &[asked(QUESTION), answered(last)]));
+    }
+    Some(Held {
+        turns,
+        children: agents(talk)?.into(),
+        ..Held::default()
+    })
+}
+
+/// What a sub-agent did: until it asked, or so far.
+pub fn read_agent(talk: Talk, agent: SubagentId) -> Option<Result<SubagentTranscript, Error>> {
+    let mut parts = vec![
         asked("List the agreements that have no end."),
         called("c1", "list", "{}"),
     ];
-    let json = child_transcript(&survey()?, &[turn(1, &parts)]);
+    let own = if matches!(talk, Talk::Agents | Talk::AgentsEnded) {
+        let id = agent.to_string();
+        if id == UNREAD {
+            return None;
+        }
+        parts.push(answered("Two of them have no end, so far."));
+        agents(talk)?.into_iter().find(|it| it.contains(&id))?
+    } else {
+        survey()?
+    };
+    let json = child_transcript(&own, &[turn(1, &parts)]);
     Some(serde_json::from_str(&json).map_err(|error| {
         let trouble = ServiceError::Network(error.to_string());
         Error::Service(trouble)
@@ -211,7 +312,12 @@ pub fn read(talk: Talk) -> Option<Result<Read, Error>> {
             ("And *this* one?", ANSWER),
         ],
         Talk::Working | Talk::Failing => vec![(QUESTION, FOUND)],
-        Talk::Empty | Talk::Asking | Talk::Strange | Talk::Huge => Vec::new(),
+        Talk::Empty
+        | Talk::Asking
+        | Talk::Agents
+        | Talk::AgentsEnded
+        | Talk::Strange
+        | Talk::Huge => Vec::new(),
         Talk::Silent => return None,
         Talk::Broken => {
             let trouble = ServiceError::Network("the service can't be reached".to_owned());
@@ -242,6 +348,7 @@ pub fn read(talk: Talk) -> Option<Result<Read, Error>> {
     };
     let held = match talk {
         Talk::Asking => asking()?,
+        Talk::Agents | Talk::AgentsEnded => told_of(talk)?,
         Talk::Strange => strange(),
         Talk::Huge => huge(),
         _ => said,

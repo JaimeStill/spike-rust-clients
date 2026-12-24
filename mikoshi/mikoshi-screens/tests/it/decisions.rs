@@ -641,7 +641,7 @@ fn a_sub_agent_s_calls_are_led_to_and_name_it() {
     frame(&mut window);
     assert_eq!(
         told(&window, Region::Ask(ask(32))),
-        "list, Sub-agent Survey"
+        "list, Sub-agent \u{201c}Survey\u{201d}"
     );
     choose(&mut window, 32, true);
     go_to(&mut window, &SEND);
@@ -744,7 +744,7 @@ fn the_notice_of_a_sub_agent_s_call_leads_to_its_side_by_keyboard() {
     let notice = window.app().page().find(&link).unwrap().name;
     assert_eq!(
         notice,
-        "list (Sub-agent Survey) waits for a decision, in a chat session"
+        "list (sub-agent \u{201c}Survey\u{201d}) waits for a decision, in a chat session"
     );
     window.press(Key::Enter, Modifiers::NONE);
     frame(&mut window);

@@ -13,7 +13,7 @@ mod view;
 
 use mikoshi_domain::contexts::Path;
 use mikoshi_domain::digest::Sha256;
-use mikoshi_domain::id::{ContextId, InteractionId, ItemId, RuleId, SessionId, SubagentId};
+use mikoshi_domain::id::{ContextId, InteractionId, ItemId, RuleId, SessionId};
 use mikoshi_domain::occurrence::Occurrence;
 
 use crate::command::{Command, Field, NoticeKey, Refusal, Task};
@@ -235,10 +235,8 @@ pub enum InView {
     Older,
     /// Whose side of the session shows.
     Agent,
-    /// The link to the sub-agent that a call started.
-    Worker(SubagentId),
-    /// The link to the analysis a sub-agent saved.
-    Analysis(SubagentId),
+    /// The link to the analysis that the sub-agent which shows saved last.
+    Analysis,
     /// The link to the item that a turn was saved as here.
     Saved(u32),
     /// Whether the session is kept.

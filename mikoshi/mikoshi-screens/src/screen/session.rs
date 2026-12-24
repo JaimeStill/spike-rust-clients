@@ -4,6 +4,7 @@
 //! The conversation has the room the rest leaves, and a few lines at the least. Where the window is lower than that,
 //! all of it scrolls as one, as the web client's page does.
 
+use super::agents::AGENT;
 use super::controls::count;
 use super::decisions::is_decision;
 use super::names::{is_below, is_beside};
@@ -90,6 +91,8 @@ pub(super) struct Placed {
     pub sending: Option<Rect>,
     /// What scrolls by itself, and the place of it: the sessions.
     pub listed: Option<(Rect, Rc<Placed>)>,
+    /// The choice of agent, which scrolls by itself too: the place of it, and how high all of it is.
+    pub agents: Option<(Rect, f32)>,
     /// The messages over the one to send, which scroll by themselves too, and the place of them.
     pub beside: Option<(Rect, Rc<Placed>)>,
     /// The place of a context's items or a search's matches, which scroll by themselves too.
@@ -135,7 +138,9 @@ impl Placed {
             }
         }
         let within = |(place, listed): &(Rect, Rc<Self>)| listed.place(id).map(|_| *place);
+        let agents = self.agents.filter(|_| *id == AGENT);
         self.place(id)
+            .or_else(|| agents.map(|(place, _)| place))
             .or_else(|| self.listed.as_ref().and_then(within))
             .or_else(|| {
                 let (place, beside) = self.beside.as_ref()?;
@@ -163,12 +168,20 @@ impl<F: Feed> Screen<F> {
     ) {
         let (tools, rest) = self.before(controls, |id| is_decision(id) || is_below(id));
         let (decisions, composer) = self.before(rest, is_below);
-        self.declare_controls(page, tools, leave);
+        for at in tools {
+            match at {
+                Focus::View(InView::Agent) => self.declare_agents(page, at, leave),
+                _ => self.declare_control(page, at, leave),
+            }
+        }
         self.here.transcript.declare(page, Command::Conversation);
         self.declare_decisions(page, decisions, leave);
         let chat = self.feed.state().shown_chat();
         let is_read = chat.is_some_and(|chat| chat.thread().shown().is_some());
-        let is_empty = is_read && self.here.transcript.conversation().messages().is_empty();
+        // Of a side that isn't read yet nobody knows whether it is empty.
+        let is_empty = is_read
+            && self.here.transcript.conversation().messages().is_empty()
+            && !self.has_unread_side();
         self.declare_said(
             page,
             [
@@ -231,6 +244,7 @@ impl<F: Feed> Screen<F> {
             let top = top + over;
             self.show_session(ui, &theme, &placed, (inside, top));
             self.show_listed(ui, &theme, &placed, (inside.left, top));
+            self.show_agents(ui, &theme, &placed, (inside.left, top));
             self.show_beside(ui, &theme, &placed, (inside.left, top));
             if let Some((place, parts)) = &placed.around {
                 self.show_text(ui, &theme, place.moved(inside.left, top), parts);
@@ -330,19 +344,27 @@ impl<F: Feed> Screen<F> {
             placed.glyphs.push((id, place));
         }
         let row = Rect::new(0.0, top, (width - wide).max(1.0), top);
-        // A choice breaks its options to the row that it has.
-        let across = |ui: &Ui<'_, Id>, id| match ui.control(id).map(|it| it.kind) {
-            Some(Does::Choice { .. }) => row.width(),
-            _ => 0.0,
-        };
         let mut sizes = Vec::new();
+        // How high the choice of agent would be with all its room.
+        let mut whole = 0.0;
         for id in &plain {
-            let across = across(ui, id);
-            sizes.push(self.size(ui, id, across));
+            sizes.push(if *id == AGENT {
+                whole = self.size(ui, id, Self::agents_within(row).width()).1;
+                let high = Self::agents_height(theme, whole, inside.height());
+                (row.width(), high)
+            } else {
+                self.size(ui, id, 0.0)
+            });
         }
         let (places, end) = flow(row, (gap, gap), sizes);
         let end = if plain.is_empty() { top } else { end };
-        placed.controls.extend(plain.into_iter().zip(places));
+        for (id, place) in plain.into_iter().zip(places) {
+            if id == AGENT {
+                placed.agents = Some((place, whole));
+            } else {
+                placed.controls.push((id, place));
+            }
+        }
         top = end.max(top + if wide > 0.0 { glyph.1 } else { 0.0 }) + gap;
         // What stands beneath the conversation, by how high it is.
         let beside = self.arrange_beside(ui, theme, width);
@@ -371,7 +393,14 @@ impl<F: Feed> Screen<F> {
             (beside, high)
         });
         let least = theme.reading(theme.ink).line * LEAST + 2.0 * theme.space.xs;
-        let room = inside.height() - top - below;
+        let mut room = inside.height() - top - below;
+        if let Some((place, _)) = &mut placed.agents {
+            // Where the window is so low, the choice gives way before the message to send does.
+            let given = (least - room).clamp(0.0, Self::agents_give(theme, place.height()));
+            place.bottom -= given;
+            top -= given;
+            room += given;
+        }
         let talk = Rect::new(
             0.0,
             top,
@@ -555,7 +584,9 @@ impl<F: Feed> Screen<F> {
         ui.backend
             .edge(talk, theme.radius.s, theme.width.thin, theme.rule);
         if let Some(empty) = ui.control(&Id::Region(Region::Empty)) {
-            let words = ui.words(&empty.name, theme.reading(theme.muted));
+            let mut job = Job::new(&empty.name, theme.reading(theme.muted));
+            job.width = (talk.width() - 2.0 * theme.space.s).max(1.0);
+            let words = ui.backend.lay(job);
             let corner = talk.corner().moved(theme.space.s, theme.space.xs);
             ui.within(talk, |ui| ui.backend.text(corner, &words, None));
         }
