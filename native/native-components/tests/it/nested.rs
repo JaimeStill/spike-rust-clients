@@ -10,6 +10,7 @@ use native_toolkit::{App, Backend, Control, List, Page, Point, Rect, Ui, Wheel};
 on_each_backend!(
     a_turn_of_the_wheel_moves_the_innermost_that_has_room_and_no_other,
     a_finger_moves_the_innermost_that_has_room_and_no_other,
+    a_turn_of_the_wheel_beside_a_list_in_its_region_moves_the_one_around_it,
 );
 
 /// How high the window is, and what is in the outer region and in the inner.
@@ -29,6 +30,8 @@ struct Nested {
     theme: Theme,
     outer: List<u8, ()>,
     inner: List<u8, ()>,
+    /// How high the inner region is above its list, as with a title that doesn't scroll.
+    head: f32,
 }
 
 impl Nested {
@@ -42,6 +45,7 @@ impl Nested {
             theme: usual(false),
             outer: list("outer", OUTER),
             inner: list("inner", INNER),
+            head: 0.0,
         }
     }
 
@@ -76,18 +80,23 @@ impl App for Nested {
         let theme = self.theme.clone();
         ui.backend.fill(ui.window(), 0.0, theme.bg.base);
         let window = ui.window();
-        let show = |ui: &mut Ui<'_, Id>, list: &mut List<u8, ()>, id, view: Rect, height| {
-            ui.place(&id, view);
+        let show = |ui: &mut Ui<'_, Id>,
+                    list: &mut List<u8, ()>,
+                    id,
+                    (head, view): (f32, Rect),
+                    height| {
+            let region = Rect::new(view.left, view.top - head, view.right, view.bottom);
+            ui.place(&id, region);
             let look = theme.look(view.width());
             let mut lay = |_: &mut dyn Backend, _: &u8, (): &mut ()| height;
             list.settle(ui.budget(), view, &look, &mut lay);
             list.scroll(ui, view);
             list.settle(ui.budget(), view, &look, &mut lay);
         };
-        show(ui, &mut self.outer, Id::Outer, window, OUTER);
+        show(ui, &mut self.outer, Id::Outer, (0.0, window), OUTER);
         let top = self.outer.top(0) + AT.0;
         let view = Rect::new(20.0, top, 220.0, top + AT.1);
-        show(ui, &mut self.inner, Id::Inner, view, INNER);
+        show(ui, &mut self.inner, Id::Inner, (self.head, view), INNER);
     }
 }
 
@@ -139,4 +148,19 @@ fn a_finger_moves_the_innermost_that_has_room_and_no_other<D: Driver<Nested>>() 
     let (outer, inner) = window.app().app.offsets();
     assert!(outer.abs() < 1.0, "the outer moved by {outer}");
     assert!((inner - 90.0).abs() < 1.0, "the inner moved by {inner}");
+}
+
+fn a_turn_of_the_wheel_beside_a_list_in_its_region_moves_the_one_around_it<D: Driver<Nested>>() {
+    let mut window = open::<D>();
+    window.app_mut().app.head = 30.0;
+    window.point(Point::new(WITHIN.x, AT.0 - 15.0));
+    window.frame();
+    let lines = 0.0;
+    let points = -40.0;
+    window.wheel(Wheel { points, lines });
+    window.frame();
+    window.rest();
+    let (outer, inner) = window.app().app.offsets();
+    assert!((outer - 40.0).abs() < 1.0, "the outer moved by {outer}");
+    assert!(inner.abs() < 1.0, "the inner moved by {inner}");
 }

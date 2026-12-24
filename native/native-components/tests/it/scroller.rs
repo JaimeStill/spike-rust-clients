@@ -230,7 +230,9 @@ fn a_region_that_scrolls_is_a_stop_only_while_no_other_stop_reaches_its_end<D: D
     assert_eq!(window.app().focus(), Some(&Id::Body));
     window.app_mut().app.lines = 3;
     window.app_mut().app.list = List::new("body", false);
-    for _ in 0..3 {
+    window.frame();
+    assert!(!window.is_resting(), "it shows by itself what comes of it");
+    for _ in 0..2 {
         window.frame();
     }
     assert_eq!(window.app().focus(), Some(&Id::Top));
