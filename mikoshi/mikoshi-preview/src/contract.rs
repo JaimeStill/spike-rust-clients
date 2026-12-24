@@ -185,6 +185,7 @@ each_state! {
     sub_agents_on_a_phone: talking(PHONE, Open::Nothing, Talk::Agents), |it| it.alike > 5, |it| it.controls > 8;
     a_sub_agent_that_ended_as_it_was_written_to: talking(PHONE, Open::Agent(Shown::Ended), Talk::Agents), |it| it.alike > 5, |it| it.controls > 8;
     a_sub_agent_whose_side_isnt_read: talking(PHONE, Open::Agent(Shown::Unread), Talk::Agents), |it| it.alike > 5, |it| it.controls > 8;
+    a_sub_agent_with_a_long_name_among_eight: talking(PHONE, Open::Agent(Shown::Failed), Talk::EightAgents), |it| it.alike > 5, |it| it.controls > 8;
     a_sub_agent_that_there_is_not: talking(PHONE, Open::Agent(Shown::Nobody), Talk::Agents), |it| it.alike > 5, |it| it.controls > 8;
     a_call_that_nobody_knows: talking(PHONE, Open::Nothing, Talk::Strange), |it| it.alike > 5, |it| it.controls > 8;
     what_was_written_in_a_session_that_is_gone: screen(PHONE, Open::Gone), |it| it.alike > 5, |it| it.controls > 8;

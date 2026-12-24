@@ -11,7 +11,7 @@ use crate::always::Called;
 use crate::chat::{Chat, Standing};
 use crate::command::{Change, Choice, Command, Refusal, Task};
 use crate::drafts::{Unsent, UnsentId};
-use crate::kit::controls::Kind;
+use crate::kit::controls::{Kind, SelectOption};
 use crate::kit::list::Rest;
 use crate::location::Location;
 use crate::state::State;
@@ -244,25 +244,24 @@ impl State {
                 // It joins once it is read, and says nothing where it can't be.
                 Called::Reading | Called::Unread => None,
             };
-            (Some(id), [Some(name.to_string()), on])
+            (Some(id), name.to_string(), on)
         });
-        let main = (None, [Some("Main agent".to_owned()), None]);
+        let main = (None, "Main agent".to_owned(), None);
         let agents: Vec<_> = [main].into_iter().chain(others).collect();
-        let option = |(agent, said): &(Option<SubagentId>, [Option<String>; 2])| {
-            let stands = Some(agents::stands(chat, *agent)).filter(|it| !it.is_empty());
-            // How it stands comes before the context, which can be long: where the choice shows no more than two lines of
-            // it, those say that.
-            let [name, on] = said.clone();
-            let label: Vec<String> = [name, stands, on].into_iter().flatten().collect();
-            let to = Command::Open(self.side(view.session, *agent));
-            (label.join(" \u{b7} "), self.offer(to))
+        let chosen = agents.iter().position(|(agent, ..)| *agent == view.agent);
+        let option = |(agent, name, about)| SelectOption {
+            state: Some(agents::stands(chat, agent)).filter(|it| !it.is_empty()),
+            about,
+            ..SelectOption::new(
+                name,
+                self.offer(Command::Open(self.side(view.session, agent))),
+            )
         };
         Control {
             label: "Agent".to_owned(),
-            kind: Kind::Choice {
-                keys: Vec::new(),
-                chosen: agents.iter().position(|(agent, _)| *agent == view.agent),
-                options: agents.iter().map(option).collect(),
+            kind: Kind::Select {
+                chosen,
+                options: agents.into_iter().map(option).collect(),
             },
         }
     }

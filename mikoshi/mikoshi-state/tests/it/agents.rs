@@ -11,7 +11,7 @@ use mikoshi_domain::id::SubagentId;
 use mikoshi_fixture::chat::{child, numbered, pending};
 use mikoshi_state::command::{Command, Field, NoticeKey, Refusal};
 use mikoshi_state::focus::{Act, Focus, InView};
-use mikoshi_state::kit::controls::Kind;
+use mikoshi_state::kit::controls::{Kind, SelectOption};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard, Listen, Request, Wait};
 use mikoshi_state::state::State;
@@ -35,9 +35,9 @@ fn send(state: &State) -> Result<Command, Refusal> {
 /// The agents there are to choose from, and which is.
 fn agents(state: &State) -> (Vec<String>, Option<usize>) {
     match state.control(&Focus::View(InView::Agent)).map(|it| it.kind) {
-        Some(Kind::Choice {
-            chosen, options, ..
-        }) => (options.into_iter().map(|(name, _)| name).collect(), chosen),
+        Some(Kind::Select { chosen, options }) => {
+            (options.iter().map(SelectOption::said).collect(), chosen)
+        }
         other => panic!("{other:?}"),
     }
 }
@@ -325,11 +325,11 @@ fn a_place_that_names_a_sub_agent_which_is_not_there_says_so_and_leads_to_the_ma
     assert_eq!(state.check_typing(Field::Message), Err(Refusal::NoAgent));
     let (names, chosen) = agents(&state);
     assert_eq!((names.len(), chosen), (2, None));
-    let Kind::Choice { mut options, .. } = state.control(&Focus::View(InView::Agent)).unwrap().kind
+    let Kind::Select { mut options, .. } = state.control(&Focus::View(InView::Agent)).unwrap().kind
     else {
-        panic!("a choice")
+        panic!("a select")
     };
-    let to_main = options.remove(0).1.unwrap();
+    let to_main = options.remove(0).sends.unwrap();
     // One that can't be read is another matter, and shows among them.
     world.keeps(quiet(), |held| {
         let id = nobody.to_string();

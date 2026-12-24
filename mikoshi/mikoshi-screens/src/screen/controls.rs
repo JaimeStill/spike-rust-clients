@@ -13,9 +13,10 @@ use mikoshi_state::focus::{BINDINGS, Focus, InDialog, InHeader, InView};
 use mikoshi_state::state::State;
 use native_components::glyph::octicons;
 use native_components::{
-    Kind, Prompt, Theme, button_saying, button_size, button_size_within, button_within, check,
-    check_size, choice, choice_height, danger_button, danger_button_size, field, glyph_button,
-    named_height, stepper, stepper_height, stepper_inline,
+    Kind, Label, Prompt, Theme, button_saying, button_size, button_size_within, button_within,
+    check, check_size, choice, choice_height, danger_button, danger_button_size, field,
+    glyph_button, named_height, select, select_height, select_width, stepper, stepper_height,
+    stepper_inline,
 };
 use native_toolkit::controls::Kind as Does;
 use native_toolkit::{Job, Point, Rect, Style, Ui};
@@ -42,6 +43,23 @@ pub(super) fn count(ui: &mut Ui<'_, Id>, theme: &Theme, count: usize, button: Re
     ui.backend.text(at, &words, None);
 }
 
+/// What a select says while nothing is chosen in it.
+const UNCHOSEN: &str = "None chosen";
+
+/// How wide the choice of agent is, in em, where there is room: a name of some words with how it stands, and the same
+/// whatever its options say, so that nothing moves as they change.
+const AGENT: f32 = 30.0;
+
+/// Where the name of a select stands. A condition's row has its number, and the selects say what they are by what they hold,
+/// as in the web client.
+fn label_at(id: &Id) -> Label {
+    match id {
+        Id::View(_) => Label::Beside,
+        _ if is_in_filter(id) => Label::Hidden,
+        _ => Label::Above,
+    }
+}
+
 /// What was written so far to go with a denial.
 fn note(state: &State, call: InteractionId) -> String {
     let chat = state.shown_chat();
@@ -62,6 +80,15 @@ impl<F: Feed> Screen<F> {
             }
             Does::Choice { .. } if is_row(id) => (width, stepper_height(ui, theme, id, width)),
             Does::Choice { .. } => (width, choice_height(ui, theme, id, width)),
+            Does::Select { .. } => {
+                let label = label_at(id);
+                let wide = if *id == Id::View(InView::Agent) {
+                    width.min(theme.em(AGENT))
+                } else {
+                    select_width(ui, theme, id, (width, label))
+                };
+                (wide, select_height(ui, theme, id, (wide, label)))
+            }
             Does::Field { .. } | Does::Area { .. } | Does::Lines => {
                 let name = (control.name.as_str(), width);
                 (width, named_height(ui, theme, name, 1))
@@ -145,6 +172,7 @@ impl<F: Feed> Screen<F> {
                 self.only_page(ui, id, rect);
             }
             Does::Choice { .. } => choice(ui, &theme, id, rect),
+            Does::Select { .. } => select(ui, &theme, id, (rect, label_at(id), UNCHOSEN)),
             Does::Field { .. } | Does::Area { .. } | Does::Lines => self.edit(ui, id, rect),
             Does::Inert | Does::Row { .. } => {
                 let is_said = *id == Id::Dialog(InDialog::Warnings);

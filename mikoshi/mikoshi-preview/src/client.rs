@@ -98,6 +98,8 @@ pub(crate) enum Shown {
     Ended,
     /// It works, and its side isn't read yet.
     Unread,
+    /// It failed, and has a long name.
+    Failed,
     /// The session has none like it.
     Nobody,
 }
@@ -196,6 +198,7 @@ impl Client {
                 .or_else(|| went?.location())
                 .or_else(|| match options.open {
                     Open::Agent(Shown::Unread) => session::side(Some(session::UNREAD)),
+                    Open::Agent(Shown::Failed) => session::side(Some(session::FAILED)),
                     Open::Agent(Shown::Nobody) => session::side(Some(session::NOBODY)),
                     _ => None,
                 })

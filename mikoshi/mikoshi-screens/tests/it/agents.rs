@@ -134,10 +134,7 @@ fn picture(window: &Shown) -> Vec<(String, Rect)> {
     let talk = Id::Region(Region::Conversation);
     let place = places.find(|(id, ..)| **id == talk).unwrap().1;
     let words = window.app().marks().iter().filter_map(|mark| match mark {
-        // The options of the choice over it are drawn beyond its edge, which cuts them.
-        Mark::Text(text)
-            if place.contains(text.rect.center()) && !text.text.starts_with("Sub-agent") =>
-        {
+        Mark::Text(text) if place.contains(text.rect.center()) => {
             Some((text.text.clone(), text.rect))
         }
         _ => None,
@@ -164,14 +161,33 @@ fn go_to(window: &mut Shown, id: &Id) {
     panic!("Tab doesn't come to {id:?}");
 }
 
-/// Goes this many agents on, or back, by the arrows at the choice of them.
+/// Opens the list of agents, goes this many on, or back, from the one whose side shows, and chooses that one.
 fn choose(window: &mut Shown, by: i32) {
     go_to(window, &AGENTS);
+    window.press(Key::Enter, Modifiers::NONE);
+    rest(window);
     let key = if by < 0 { Key::Up } else { Key::Down };
     for _ in 0..by.abs() {
         window.press(key, Modifiers::NONE);
         rest(window);
     }
+    window.press(Key::Enter, Modifiers::NONE);
+    rest(window);
+}
+
+/// What the closed select of agents shows: each text that is painted within it, with its place.
+fn chosen(window: &Shown) -> Vec<(String, Rect)> {
+    let place = window.app().whole(&AGENTS).unwrap();
+    let marks = window.app().marks().iter();
+    let own = marks.filter_map(|mark| match mark {
+        Mark::Text(text) if place.contains(text.rect.center()) => {
+            assert!(place.left <= text.rect.left && text.rect.right <= place.right);
+            assert!(place.top <= text.rect.top && text.rect.bottom <= place.bottom);
+            Some((text.text.clone(), text.rect))
+        }
+        _ => None,
+    });
+    own.collect()
 }
 
 fn scroll(window: &mut Shown, points: f32) {
@@ -452,9 +468,10 @@ fn each_agent_s_side_is_found_as_it_was_left() {
     }
 }
 
-/// The one whose side shows is in view all the same, by the arrows and where a link led there.
+/// However many agents there are, and whichever was chosen, the choice is one line that says who it is and how it stands,
+/// also in a window as low as a phone's with its keyboard up, at the largest text.
 #[test]
-fn the_choice_of_many_agents_leaves_the_conversation_most_of_the_view() {
+fn the_choice_of_agent_is_one_line_with_who_it_is_and_how_it_stands() {
     let children = (1..=12).map(|it| {
         let id = numbered(it);
         child(&id, &format!("call-{id}"), SHARE, "running")
@@ -464,98 +481,46 @@ fn the_choice_of_many_agents_leaves_the_conversation_most_of_the_view() {
         children: children.collect(),
         ..Held::default()
     });
-    let check = |window: &Shown, of: u32| {
-        let region = |region| {
-            let mut places = window.app().places();
-            places
-                .find(|(id, ..)| **id == Id::Region(region))
-                .unwrap()
-                .1
-        };
-        let (agents, talk) = (region(Region::Agents), region(Region::Conversation));
-        assert!(agents.height() <= talk.height(), "{agents:?}, {talk:?}");
-        assert!(window.app().whole(&MESSAGE).is_some(), "{of}");
-        let name = match of {
-            1 => "Sub-agent \u{201c}Survey\u{201d} \u{b7}".to_owned(),
-            of => format!("Sub-agent \u{201c}Survey\u{201d} ({of}) \u{b7}"),
-        };
-        let marks = window.app().marks().iter();
-        let own = marks.filter_map(|mark| match mark {
-            Mark::Text(text) if text.text.starts_with(&name) => Some(text.rect),
-            _ => None,
-        });
-        let own: Vec<Rect> = own.collect();
-        let is_in = |it: &Rect| it.top >= agents.top && it.bottom <= agents.bottom;
-        assert!(
-            own.len() == 1 && own.iter().all(is_in),
-            "{of}: {own:?}, {agents:?}"
-        );
-    };
-    for width in [1280.0, 390.0] {
-        let mut window = at(side(None), width);
-        for of in 1..=4 {
-            choose(&mut window, 1);
-            check(&window, of);
+    let mut heights = Vec::new();
+    for text in [TextSize::default(), TextSize::Largest] {
+        for size in [(1280.0, 720.0), (390.0, 720.0), (390.0, 500.0)] {
+            for agent in [None, Some(10)] {
+                let of = format!("{text:?}, {size:?}, {agent:?}");
+                let agent = agent.map(numbered);
+                let mut window = sized(side(agent.as_deref()), size.0, text);
+                window.resize(size);
+                rest(&mut window);
+                let [(shown, place)] = &chosen(&window)[..] else {
+                    panic!("{of}: {:?}", chosen(&window));
+                };
+                let ends = if agent.is_some() {
+                    " \u{b7} running"
+                } else {
+                    "Main agent"
+                };
+                assert!(shown.ends_with(ends), "{of}: {shown}");
+                let starts = if agent.is_some() { "Sub-agent" } else { "Main" };
+                assert!(shown.starts_with(starts), "{of}: {shown}");
+                // One line of it.
+                assert!(
+                    !shown.contains('\n') && place.height() < 40.0,
+                    "{of}: {place:?}"
+                );
+                let is_low = size.1 < 720.0 && text == TextSize::Largest;
+                // There the window has no room for all of it, and scrolls.
+                assert!(is_low || window.app().whole(&MESSAGE).is_some(), "{of}");
+                heights.push((text, window.app().whole(&AGENTS).unwrap().height()));
+            }
         }
-        let window = at(side(Some(&numbered(10))), width);
-        check(&window, 10);
+    }
+    for text in [TextSize::default(), TextSize::Largest] {
+        let mut own = heights.iter().filter(|it| it.0 == text).map(|it| it.1);
+        let first = own.next().unwrap();
+        assert!(own.all(|it| (it - first).abs() < 0.5), "{heights:?}");
     }
 }
 
-/// In a window as low as a phone's with its keyboard up, the message to send is in view as the session opens, whichever side
-/// shows, and so is the agent whose side it is, with how that stands, also at the largest text.
-#[test]
-fn the_choice_of_agent_leaves_the_message_to_send_in_view_in_a_low_window() {
-    let children = (1..=8).map(|it| {
-        let id = numbered(it);
-        child(&id, &format!("call-{id}"), SHARE, "running")
-    });
-    keeps(&Held {
-        turns: turns("main", 40),
-        children: children.collect(),
-        ..Held::default()
-    });
-    for (agent, size) in [
-        (None, TextSize::default()),
-        (Some(numbered(5)), TextSize::default()),
-        (Some(numbered(5)), TextSize::Largest),
-    ] {
-        let mut window = sized(side(agent.as_deref()), 390.0, size);
-        window.resize((390.0, 500.0));
-        rest(&mut window);
-        // At the largest text the window has no room for all of it, and scrolls.
-        let is_seen = window.app().whole(&MESSAGE).is_some();
-        assert!(is_seen || size == TextSize::Largest, "{agent:?}");
-        let mut places = window.app().places();
-        let group = Id::Region(Region::Agents);
-        let (_, group, _) = places.find(|(id, ..)| **id == group).unwrap();
-        let name = agent
-            .as_ref()
-            .map_or("Main agent", |_| "Sub-agent \u{201c}Survey\u{201d} (5)");
-        let mut marks = window.app().marks().iter();
-        let own = marks.find_map(|mark| match mark {
-            Mark::Text(text) if text.text.starts_with(name) => Some(text),
-            _ => None,
-        });
-        // Each word of it that says who it is and how it stands lies on a line that shows whole.
-        let own = own.unwrap();
-        let stands = agent.as_ref().map(|_| "running");
-        for word in [Some("gent"), stands].into_iter().flatten() {
-            let at = own.text.find(word).unwrap();
-            let mut lines = own.lines.iter();
-            let line = lines.find(|line| line.stops.iter().any(|(stop, _)| *stop == at));
-            let line = line.unwrap();
-            let (top, bottom) = (own.rect.top + line.top, own.rect.top + line.bottom);
-            assert!(
-                top >= group.top && bottom <= group.bottom,
-                "{agent:?}, {size:?}: {word} at {top} to {bottom}, in {group:?}"
-            );
-        }
-    }
-}
-
-/// However little room there is, each part of a session has a place of its own: the choice of agent gives way in a low window,
-/// and what stands under it, as the link to what the sub-agent saved does, moves up with it.
+/// However little room there is, each part of a session has a place of its own, the link to what the sub-agent saved among them.
 #[test]
 fn no_part_of_a_session_is_drawn_over_another() {
     SAVES.set(true);
@@ -589,7 +554,8 @@ fn no_part_of_a_session_is_drawn_over_another() {
     }
 }
 
-/// Keys that a person has pressed at one agent's message aren't the next agent's, though both come in one frame.
+/// Keys that a person has pressed at one agent's message aren't the next agent's, though the list is opened in the same
+/// frame.
 #[test]
 fn what_is_typed_as_another_agent_is_chosen_stays_with_the_one_it_was_typed_to() {
     let other = child(AGENT, "call-1", SHARE, "running");
@@ -601,10 +567,19 @@ fn what_is_typed_as_another_agent_is_chosen_stays_with_the_one_it_was_typed_to()
     go_to(&mut window, &MESSAGE);
     window.text("mine");
     rest(&mut window);
-    let options = option_places(&window);
     window.text(" too");
-    window.button(options[1].center(), false, true);
-    window.button(options[1].center(), false, false);
+    let closed = window.app().whole(&AGENTS).unwrap().center();
+    window.button(closed, false, true);
+    window.button(closed, false, false);
+    rest(&mut window);
+    // The list has the letters now, and the message none of them.
+    window.text("s");
+    rest(&mut window);
+    let mut places = window.app().places().filter(|(id, ..)| **id == AGENTS);
+    // After the select itself, the list, and the main agent.
+    let second = places.nth(3).unwrap().1.center();
+    drop(places);
+    window.click(second);
     rest(&mut window);
     let state = window.app().app.state();
     assert_eq!(state.location(), side(Some(AGENT)));
@@ -612,22 +587,6 @@ fn what_is_typed_as_another_agent_is_chosen_stays_with_the_one_it_was_typed_to()
     window.app_mut().app.ask(Command::Open(side(None)));
     rest(&mut window);
     assert_eq!(window.app().app.state().draft(), "mine too");
-}
-
-/// Where the words of each option of the choice are painted.
-fn option_places(window: &Shown) -> Vec<Rect> {
-    let marks = window.app().marks().iter();
-    let names = marks.filter_map(|mark| match mark {
-        Mark::Text(text)
-            if ["Main agent", "Sub-agent "]
-                .iter()
-                .any(|it| text.text.starts_with(it)) =>
-        {
-            Some(text.rect)
-        }
-        _ => None,
-    });
-    names.collect()
 }
 
 /// The words stay in the field, to be copied, and the reason stands in view over it.
@@ -719,7 +678,10 @@ fn a_side_that_is_not_there_or_not_read_yet_does_not_pass_for_an_empty_one() {
         let inside = picture(&window);
         assert_eq!(inside.len(), 1, "all of it is in the conversation's place");
         go_to(&mut window, &AGENTS);
-        window.press(Key::Down, Modifiers::NONE);
+        // Nothing is chosen, so the list opens at the first of them.
+        window.press(Key::Enter, Modifiers::NONE);
+        rest(&mut window);
+        window.press(Key::Enter, Modifiers::NONE);
         rest(&mut window);
         assert_eq!(window.app().app.state().location(), side(None));
         assert_eq!(told(&window, Region::Empty), None);
