@@ -155,7 +155,7 @@ impl State {
         Some(self.allows_of(chat, chat.waits_with(call)?))
     }
 
-    fn allows_of(&self, chat: &Chat, ask: &Pending) -> Allows {
+    pub(crate) fn allows_of(&self, chat: &Chat, ask: &Pending) -> Allows {
         match chat.asker(ask) {
             Some(asker) => self.always.of(ask, asker.context),
             None => Allows::NoPlace,

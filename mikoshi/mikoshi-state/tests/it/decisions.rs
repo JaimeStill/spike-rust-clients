@@ -18,7 +18,7 @@ use mikoshi_domain::time::Zone;
 use mikoshi_fixture::chat::{asked, called, launched, numbered, pending, returned, turn};
 use mikoshi_state::chat::Standing;
 use mikoshi_state::command::{Choice, Command, Field, NoticeKey, Refusal, Task};
-use mikoshi_state::focus::{Focus, InView, always_label};
+use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::kit::controls::Kind;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard, Request, Source, Trouble};
@@ -169,12 +169,11 @@ fn an_approval_for_always_says_which_rule_it_adds_and_where_before_it_can_be_pre
     world.settle(&mut state);
     assert_eq!(
         adds(&state, main),
-        "Adds the rule \u{201c}allow start_subagent when target is share\u{201d} to share/psyops \
-         and everything below it."
+        "Adds a rule to share/psyops and everything below it."
     );
     assert_eq!(
         adds(&state, side),
-        "Adds the rule \u{201c}allow list\u{201d} to tour and everything below it.",
+        "Adds a rule to tour and everything below it.",
         "it goes on what the sub-agent works over"
     );
     assert_eq!(state.check(&always), Ok(()));
@@ -182,7 +181,11 @@ fn an_approval_for_always_says_which_rule_it_adds_and_where_before_it_can_be_pre
         let always = state.control(&Focus::View(InView::Always(call)));
         always.unwrap().label
     };
-    assert_eq!(label(&state, main), "Always allow start_subagent");
+    // The box names the rule, so that whoever ticks it has that before them.
+    assert_eq!(
+        label(&state, main),
+        "Always allow start_subagent when target is share"
+    );
     let side_path = format!("{}?agent={}", chat_path(waiting()), paused());
     world.run(&mut state, Command::Open(Location::read(&side_path)));
     assert_eq!(label(&state, side), "Always allow list");
@@ -735,9 +738,7 @@ fn a_call_is_of_the_agent_that_was_read_to_make_it_whatever_its_name_says() {
         held.pending[0] = pending(&numbered(32), "call-5/zz", "list", "{}");
     });
     let mut state = world.open(&chat_path(waiting()));
-    let on = |place: &str| {
-        format!("Adds the rule \u{201c}allow list\u{201d} to {place} and everything below it.")
-    };
+    let on = |place: &str| format!("Adds a rule to {place} and everything below it.");
     let main = ("The main agent".to_owned(), on("share/psyops"));
     assert_eq!(asks(&state, side), main);
     let notice = NoticeKey::Waits(waiting());
@@ -824,7 +825,7 @@ fn a_tool_s_and_an_agent_s_name_hide_no_space_where_a_person_decides() {
     let label = |control| state.control(&Focus::View(control)).unwrap().label;
     assert_eq!(label(InView::Verdict(main)), format!("Decision on {tool}"));
     assert_eq!(
-        always_label(&now(&state, main)),
+        state.always_label(&now(&state, main)),
         format!("Always allow {tool}")
     );
 }
