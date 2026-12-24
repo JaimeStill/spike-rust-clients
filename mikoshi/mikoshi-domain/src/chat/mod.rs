@@ -39,16 +39,22 @@ pub struct Session {
     /// When it was made.
     #[serde(rename = "created_at")]
     pub created: Timestamp,
-    /// When something last happened in it.
+    /// When a message, a turn of the answer, or an unsave last came.
     #[serde(rename = "active_at")]
     pub active: Timestamp,
 }
 
 impl Session {
-    /// How many days the service keeps a session that isn't [saved](Self::is_saved) after its last use: a message, an
-    /// answer, or that it was saved until then. It is what the service comes with. Whoever runs one can set another time, and
-    /// it says nowhere which.
+    /// How many days the service keeps a session that isn't [saved](Self::is_saved) after it was last [active](Self::active):
+    /// after a message, a turn of the answer, or that it was unsaved. To read it isn't that, nor to save an answer. It is what
+    /// the service comes with. Whoever runs one can set another time, and it says nowhere which.
     pub const IDLE_DAYS: u32 = 30;
+
+    /// What the service calls the analysis of the answer of this turn where it is saved under no name. It is the service's own
+    /// rule, written here again: a change of it there would be told as a wrong name here until an answer is saved.
+    pub fn usual_name(seq: u32) -> String {
+        format!("answer-{seq}.md")
+    }
 }
 
 impl Listed for Session {

@@ -521,6 +521,7 @@ impl Thread {
             _ => lane.arriving.push(Part::Said {
                 by: Author::Agent,
                 text: delta.to_owned(),
+                refusal: None,
                 to: None,
             }),
         }
@@ -564,6 +565,7 @@ impl Thread {
             Part::Said {
                 by: Author::Person,
                 text,
+                refusal: None,
                 to,
             },
         );
@@ -605,6 +607,7 @@ impl Thread {
                 .map(|Given { instruction }| Part::Said {
                     by: Author::Person,
                     text: instruction,
+                    refusal: None,
                     to: None,
                 }),
         );

@@ -84,7 +84,7 @@ fn a_session_is_read_with_everything_in_it() {
         .parts
         .iter()
         .map(|part| match part.as_ref().unwrap() {
-            Part::Said { by, text, to } => format!("{} {text} {}", by.as_str(), to.is_some()),
+            Part::Said { by, text, to, .. } => format!("{} {text} {}", by.as_str(), to.is_some()),
             Part::Called(call) => format!("{} {} {}", call.id, call.name, call.arguments),
             Part::Returned { call, output } => format!("{call} {output}"),
             Part::Thought(text) => text.clone(),

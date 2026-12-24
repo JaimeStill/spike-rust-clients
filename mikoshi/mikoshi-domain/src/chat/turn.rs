@@ -34,34 +34,32 @@ impl Listed for Turn {
 }
 
 impl Turn {
-    /// Whether the agent said something in it, which is what can be saved as an analysis.
-    pub fn has_answer(&self) -> bool {
+    /// The texts of what the agent said in it. Run together with nothing between them they are what the service saves as an
+    /// analysis, byte for byte. What it refused isn't among them.
+    pub fn answer(&self) -> impl Iterator<Item = &str> {
         let parts = self.parts.iter().flatten();
-        let mut said = parts.filter_map(|part| match part {
-            Part::Said {
-                by: Author::Agent,
-                text,
-                ..
-            } => Some(text),
-            _ => None,
-        });
-        said.any(|text| !text.trim().is_empty())
-    }
-
-    /// How the answer begins, on one line and without its Markdown's marks: no more than this many letters.
-    pub fn beginning(&self, most: usize) -> String {
-        // What marks take, as the address of a link does, leaves less to read of what is looked at.
-        const LOOKED_AT: usize = 4;
-        let said = self.parts.iter().flatten().filter_map(|part| match part {
+        parts.filter_map(|part| match part {
             Part::Said {
                 by: Author::Agent,
                 text,
                 ..
             } => Some(text.as_str()),
             _ => None,
-        });
+        })
+    }
+
+    /// Whether the agent said something in it, which is what can be saved as an analysis.
+    pub fn has_answer(&self) -> bool {
+        self.answer().any(|text| !text.trim().is_empty())
+    }
+
+    /// How the answer begins, on one line and without its Markdown's marks: no more than this many letters.
+    pub fn beginning(&self, most: usize) -> String {
+        // What marks take, as the address of a link does, leaves less to read of what is looked at.
+        const LOOKED_AT: usize = 4;
         let looked_at = LOOKED_AT * most;
-        let mut text: String = said
+        let mut text: String = self
+            .answer()
             .flat_map(|it| it.chars().chain(['\n', '\n']))
             .take(looked_at + 1)
             .collect();
@@ -90,6 +88,8 @@ pub enum Part {
         by: Author,
         /// Its text, in Markdown.
         text: String,
+        /// What the agent said in place of an answer, which is no text of its own.
+        refusal: Option<String>,
         /// The sub-agent a person sent it to, when the main agent took it because that one had ended.
         to: Option<SubagentId>,
     },
@@ -250,9 +250,16 @@ fn read(json: &str) -> serde_json::Result<Part> {
     Ok(match kind.as_str() {
         "message" => {
             let Message { role, content, to } = serde_json::from_str(json)?;
+            let is_refusal = |it: &mut Content| it.refusal.is_some();
+            let mut content = content;
+            let refused: Vec<String> = content
+                .extract_if(.., is_refusal)
+                .filter_map(|it| it.refusal)
+                .collect();
             Part::Said {
                 by: role,
                 text: joined(content),
+                refusal: (!refused.is_empty()).then(|| refused.join("\n\n")),
                 to,
             }
         }
@@ -286,10 +293,18 @@ struct Content {
     refusal: Option<String>,
 }
 
+/// The pieces of an answer run together, as they do while it streams and as the service saves them. Any other stands apart.
 fn joined(content: Vec<Content>) -> String {
-    let texts = content.into_iter().map(|piece| {
-        let text = piece.text.or(piece.refusal);
-        text.unwrap_or_else(|| format!("[{}]", piece.kind))
-    });
-    texts.collect::<Vec<_>>().join("\n\n")
+    let mut text = String::new();
+    let mut was_answer = true;
+    for piece in content {
+        let is_answer = piece.kind == "output_text";
+        if !text.is_empty() && !(is_answer && was_answer) {
+            text.push_str("\n\n");
+        }
+        was_answer = is_answer;
+        let own = piece.text.unwrap_or_else(|| format!("[{}]", piece.kind));
+        text.push_str(&own);
+    }
+    text
 }

@@ -5,7 +5,7 @@
 use crate::support::chat::{id, share};
 use crate::support::{DIGEST, SHARE, Service, page, problem};
 use mikoshi_domain::chat::Sessions;
-use mikoshi_domain::chat::turn::Turn;
+use mikoshi_domain::chat::turn::{Part, Turn};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::items::Item;
 use mikoshi_fixture::answers::item;
@@ -130,6 +130,40 @@ fn a_turn_that_is_not_there_is_no_answer() {
         .wait(sessions.saved_as(share(), id(), 2))
         .unwrap_err();
     assert_eq!(missing.to_string(), "the session has no turn 2");
+}
+
+/// What the client can't read may be a part of what was saved, so the digest of the rest would say that nothing was.
+#[test]
+fn a_turn_that_cannot_be_read_whole_is_no_answer() {
+    let odd = r#"{"type":"message","role":"assistant"}"#.to_owned();
+    for own in [turn(2, &[answered("b"), odd]), r#"{"seq":2}"#.to_owned()] {
+        let held = Held {
+            turns: vec![own],
+            ..Held::default()
+        };
+        let service = Service::answering([(200, transcript(SESSION, &held))]);
+        let sessions = Sessions::new(service.client());
+        let read = service.wait(sessions.saved_as(share(), id(), 2));
+        let said = read.unwrap_err().to_string();
+        assert_eq!(said, "this client can't read turn 2");
+    }
+}
+
+/// The service saves no refusal, so it is held apart from what is said.
+#[test]
+fn a_refusal_is_no_answer() {
+    let read = |pieces: &str| -> Turn {
+        let said = format!(r#"{{"type":"message","role":"assistant","content":[{pieces}]}}"#);
+        serde_json::from_str(&turn(1, &[said])).unwrap()
+    };
+    let refused = r#"{"type":"refusal","refusal":"no"}"#;
+    let said = r#"{"type":"output_text","text":"one "}"#;
+    assert!(!read(refused).has_answer());
+    let both = read(&format!("{said},{refused},{said}"));
+    assert!(both.has_answer());
+    assert_eq!(both.answer().collect::<String>(), "one one ");
+    let part = both.parts[0].as_ref().unwrap();
+    assert!(matches!(part, Part::Said { refusal: Some(refusal), .. } if refusal == "no"));
 }
 
 /// A turn is told from the others by how its answer begins, in plain words on one line, however it is marked up.

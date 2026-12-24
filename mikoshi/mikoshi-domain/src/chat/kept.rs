@@ -6,7 +6,6 @@
 
 use native_core::page::PageRequest;
 use native_http::digest::Digest;
-use serde::Deserialize;
 
 use super::Sessions;
 use crate::digest::Sha256;
@@ -20,41 +19,6 @@ const PAGES: usize = 10;
 /// How many of them are read, the newest first.
 const READ: usize = 50;
 
-/// A session's turns, as the service puts an analysis together from one.
-#[derive(Deserialize)]
-struct Written {
-    turns: Vec<WrittenTurn>,
-}
-
-#[derive(Deserialize)]
-struct WrittenTurn {
-    seq: u32,
-    items: Vec<WrittenPart>,
-}
-
-#[derive(Deserialize)]
-struct WrittenPart {
-    #[serde(rename = "type")]
-    kind: String,
-    #[serde(default)]
-    role: Option<String>,
-    /// Text, or pieces of it, or whatever another kind of part holds.
-    #[serde(default)]
-    content: serde_json::Value,
-}
-
-impl WrittenTurn {
-    /// The text the service saves: every piece the agent wrote, with nothing between them, and no refusal.
-    fn text(&self) -> String {
-        let is_said =
-            |it: &&WrittenPart| it.kind == "message" && it.role.as_deref() == Some("assistant");
-        let said = self.items.iter().filter(is_said);
-        let pieces = said.flat_map(|it| it.content.as_array().into_iter().flatten());
-        let texts = pieces.filter(|it| it["type"] == "output_text");
-        texts.filter_map(|it| it["text"].as_str()).collect()
-    }
-}
-
 impl Sessions {
     /// Every analysis that the answer of one turn of the main agent was saved as, the newest first.
     ///
@@ -66,16 +30,20 @@ impl Sessions {
         session: SessionId,
         seq: u32,
     ) -> Result<Vec<Item>, Error> {
-        let path = [
-            "contexts",
-            &context.to_string(),
-            "sessions",
-            &session.to_string(),
-        ];
-        let written: Written = self.client.get(&path, &[]).await?;
-        let turn = written.turns.iter().find(|it| it.seq == seq);
+        let read = self.find(context, session).await?;
+        // One that can't be read may be the one.
+        let unreadable = || Error::Invalid(format!("this client can't read turn {seq}"));
+        let turn = read.turns.iter().find(|it| match it {
+            Ok(turn) => turn.seq == seq,
+            Err(it) => it.id == Some(seq),
+        });
         let turn = turn.ok_or_else(|| Error::Invalid(format!("the session has no turn {seq}")))?;
-        let text = Digest::of(turn.text().as_bytes());
+        let turn = turn.as_ref().map_err(|_| unreadable())?;
+        if turn.parts.iter().any(Result::is_err) {
+            return Err(unreadable());
+        }
+        let text: String = turn.answer().collect();
+        let text = Digest::of(text.as_bytes());
         let items = Items::new(self.client.clone());
         let mut alike = analyses_of(&items, (*text.as_bytes()).into()).await?;
         alike.sort_by_key(|it| std::cmp::Reverse((it.created, it.id)));

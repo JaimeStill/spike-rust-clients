@@ -147,6 +147,7 @@ fn words_that_were_cut_off_show_until_the_next_answer_starts() {
     let lane = thread.lane(None).unwrap();
     assert!(lane.is_cut());
     let said = |text: &str| Part::Said {
+        refusal: None,
         by: Author::Agent,
         text: text.to_owned(),
         to: None,
