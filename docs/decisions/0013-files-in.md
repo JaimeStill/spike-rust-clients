@@ -209,6 +209,8 @@ The events, `Picking`, the limits, and the refusals would stay.
   where the program dies. Each ask has a connection of its own, which is closed however the ask ends.
 - **The dialog stands over the window,** by `xdg-foreign` on Wayland, tried, and by the window's number on X11, not tried.
   Where the name can't be had it stands by itself.
+- **Why there is no dialog is said in the dialog that asks,** by its button: what to install, and that dropping still
+  works. The bus's own words go to the log. At first they were shown to the person, in a note that covered what sends files.
 - **`rfd` can't close its dialog** on Windows and macOS. Taking the ask back answers at once, and what is picked there
   still is dropped.
 - **A window tells its source that it takes files anywhere,** also where nothing beneath the pointer does: the compositor
