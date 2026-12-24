@@ -13,7 +13,9 @@ use native_toolkit::{List, Page, Rect, Ui};
 /// The most of the view's height that the choice takes.
 const SHARE: f32 = 0.25;
 /// How many lines of it show all the same. The half one says that there are more.
-const LEAST: f32 = 4.5;
+const LINES: f32 = 4.5;
+/// How many show where the message to send would lie out of view otherwise.
+const LEAST: f32 = 2.5;
 
 pub(super) const AGENT: Id = Id::View(InView::Agent);
 
@@ -39,8 +41,14 @@ impl<F: Feed> Screen<F> {
 
     /// How high the choice shows, of the `whole` that it needs, in a view this high.
     pub(super) fn agents_height(theme: &Theme, whole: f32, view: f32) -> f32 {
-        let least = theme.reading(theme.ink).line * LEAST;
+        let least = theme.reading(theme.ink).line * LINES;
         whole.min((view * SHARE).max(least).floor())
+    }
+
+    /// How much of its `height` the choice can do without.
+    pub(super) fn agents_give(theme: &Theme, height: f32) -> f32 {
+        let least = theme.reading(theme.ink).line * LEAST;
+        (height - least).floor().max(0.0)
     }
 
     /// Shows the choice where it has scrolled to, with the agent whose side shows in view as that comes to show, wherever the

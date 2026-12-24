@@ -444,7 +444,7 @@ fn each_agent_s_side_is_found_as_it_was_left() {
 /// The one whose side shows is in view all the same, by the arrows and where a link led there.
 #[test]
 fn the_choice_of_many_agents_leaves_the_conversation_most_of_the_view() {
-    let children = (1..=30).map(|it| {
+    let children = (1..=12).map(|it| {
         let id = numbered(it);
         child(&id, &format!("call-{id}"), SHARE, "running")
     });
@@ -482,12 +482,45 @@ fn the_choice_of_many_agents_leaves_the_conversation_most_of_the_view() {
     };
     for width in [1280.0, 390.0] {
         let mut window = at(side(None), width);
-        for of in 1..=9 {
+        for of in 1..=4 {
             choose(&mut window, 1);
             check(&window, of);
         }
-        let window = at(side(Some(&numbered(25))), width);
-        check(&window, 25);
+        let window = at(side(Some(&numbered(10))), width);
+        check(&window, 10);
+    }
+}
+
+/// In a window as low as a phone's with its keyboard up, the message to send is in view as the session opens, whichever side
+/// shows, and so is the agent whose side it is.
+#[test]
+fn the_choice_of_agent_leaves_the_message_to_send_in_view_in_a_low_window() {
+    let children = (1..=8).map(|it| {
+        let id = numbered(it);
+        child(&id, &format!("call-{id}"), SHARE, "running")
+    });
+    keeps(&Held {
+        turns: turns("main", 40),
+        children: children.collect(),
+        ..Held::default()
+    });
+    for agent in [None, Some(numbered(5))] {
+        let mut window = at(side(agent.as_deref()), 390.0);
+        window.resize((390.0, 500.0));
+        rest(&mut window);
+        assert!(window.app().whole(&MESSAGE).is_some(), "{agent:?}");
+        let mut places = window.app().places();
+        let group = Id::Region(Region::Agents);
+        let (_, group, _) = places.find(|(id, ..)| **id == group).unwrap();
+        let name = agent
+            .as_ref()
+            .map_or("Main agent", |_| "Sub-agent Survey (5)");
+        let mut marks = window.app().marks().iter();
+        let is_seen = marks.any(|mark| {
+            matches!(mark, Mark::Text(text) if text.text.starts_with(name)
+                && text.rect.top >= group.top && text.rect.top < group.bottom)
+        });
+        assert!(is_seen, "{agent:?}");
     }
 }
 

@@ -393,7 +393,14 @@ impl<F: Feed> Screen<F> {
             (beside, high)
         });
         let least = theme.reading(theme.ink).line * LEAST + 2.0 * theme.space.xs;
-        let room = inside.height() - top - below;
+        let mut room = inside.height() - top - below;
+        if let Some((place, _)) = &mut placed.agents {
+            // Where the window is so low, the choice gives way before the message to send does.
+            let given = (least - room).clamp(0.0, Self::agents_give(theme, place.height()));
+            place.bottom -= given;
+            top -= given;
+            room += given;
+        }
         let talk = Rect::new(
             0.0,
             top,
