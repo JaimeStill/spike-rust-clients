@@ -66,6 +66,7 @@ use mikoshi_state::state::State;
 use mikoshi_state::uploads::UploadId;
 use mikoshi_state::view::View;
 use native_catalog::{Event, Themes};
+use native_components::layout::Breadth;
 use native_components::tokens::Scheme;
 use native_components::{Command as Reading, Destination, Grip, Lead, LinkKey, Theme, Tree};
 use native_toolkit::{Backend, Effect, Files, Input, Page, Point, Rect, Ui};
@@ -74,8 +75,6 @@ use std::rc::Rc;
 
 /// What the client is called: the window's title, its frame's name for a tool, and the header's name.
 pub const TITLE: &str = "Mikoshi";
-/// How wide a window is at least that has room for the contexts beside the conversation.
-const WIDE: f32 = 768.0;
 /// How wide the contexts are, and a dialog at most, in em: layout, not tokens.
 const PANE: f32 = 320.0 / 16.0;
 const DIALOG: f32 = 56.0;
@@ -302,6 +301,8 @@ pub struct Screen<F> {
     /// The place that shows, and those a person may come back to.
     here: Place,
     places: Vec<Place>,
+    /// Whether the boxes of its layouts show, with their names.
+    shows_boxes: bool,
     /// What had the focus in a place that has just come back, until the toolkit is asked to give it back.
     returned: Option<Id>,
     /// What scrolls of the open dialog, or of the last one, by [which](State::dialogs) that is.
@@ -362,6 +363,7 @@ impl<F: Feed> Screen<F> {
             selected_in_tree: None,
             here,
             places: Vec::new(),
+            shows_boxes: false,
             returned: None,
             body: None,
             asks: Vec::new(),
@@ -381,6 +383,11 @@ impl<F: Feed> Screen<F> {
         };
         client.settle();
         client
+    }
+
+    /// Shows the boxes of its layouts over them, each with its name, as a browser's inspector does: for whoever works on it.
+    pub fn show_boxes(&mut self) {
+        self.shows_boxes = true;
     }
 
     /// Everything the screen shows.
@@ -472,7 +479,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
     type Command = Command;
 
     fn begin(&mut self, input: &Input, _backend: &mut dyn Backend) {
-        let is_wide = input.size.0 >= WIDE;
+        let is_wide = Breadth::of(input.size.0) == Breadth::Wide;
         if self.feed.state().is_wide() != is_wide {
             let _ = self.feed.run(Asked::SetWide(is_wide));
         }

@@ -3,6 +3,7 @@
 #[macro_use]
 mod reading;
 mod adrift;
+mod arranging;
 mod away;
 mod choice;
 mod contract;

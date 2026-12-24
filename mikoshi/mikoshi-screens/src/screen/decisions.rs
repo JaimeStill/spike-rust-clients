@@ -9,7 +9,7 @@
 //! call went while the button was down, that is less than was drawn as the press began.
 
 use super::page::Leave;
-use super::session::Placed;
+use super::session::{Measures, Placed};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_domain::chat::{Decision, Pending};
@@ -18,6 +18,7 @@ use mikoshi_domain::id::InteractionId;
 use mikoshi_domain::legible;
 use mikoshi_state::focus::{Focus, InView, NOTE};
 use mikoshi_state::view::View;
+use native_components::layout::{Length, Outline, Part, Room, Sizes};
 use native_components::{Theme, check_size, named_height};
 use native_toolkit::{Job, Laid, List, Page, Point, Rect, Style, Ui};
 use std::cell::RefCell;
@@ -112,6 +113,38 @@ type Look = (Style, f32, u64);
 /// A text in the pieces it is laid out in.
 type Pieces = (Look, Rc<[Rc<Laid>]>);
 
+/// What a card is made of: what has a name on the page, and what the call was given.
+#[derive(Clone, Debug, PartialEq)]
+enum Of {
+    Id(Id),
+    Given(InteractionId),
+}
+
+impl<F: Feed> Sizes<Of> for Measures<'_, '_, F> {
+    fn lay(&mut self, job: Job) -> Rc<Laid> {
+        self.ui.backend.lay(job)
+    }
+
+    fn size(&mut self, key: &Of, room: Room) -> (f32, f32) {
+        match key {
+            Of::Id(id) => self.size(id, room),
+            Of::Given(ask) => {
+                let Some(given) = self.screen.given_to(*ask) else {
+                    return (0.0, 0.0);
+                };
+                let style = self.screen.theme.code(self.screen.theme.ink);
+                let pieces = given.lay(self.ui, &style, room.width());
+                (0.0, pieces.iter().map(|it| it.height.ceil()).sum())
+            }
+        }
+    }
+}
+
+/// How high the note to the model is, with its name.
+pub(super) fn note_height(ui: &mut Ui<'_, Id>, theme: &Theme, width: f32) -> f32 {
+    named_height(ui, theme, (NOTE, width), LINES)
+}
+
 impl Given {
     fn of(ask: &Pending) -> Self {
         let given = Arc::clone(&ask.call.arguments);
@@ -128,6 +161,12 @@ impl Given {
             given,
             laid: RefCell::default(),
         }
+    }
+
+    /// The pieces as they were last laid out.
+    fn pieces(&self) -> Rc<[Rc<Laid>]> {
+        let laid = self.laid.borrow();
+        laid.as_ref().map(|it| Rc::clone(&it.1)).unwrap_or_default()
     }
 
     /// Lays it out in pieces, one under the other, so that a frame draws those that show and no more.
@@ -184,6 +223,24 @@ impl<F: Feed> Screen<F> {
         made
     }
 
+    /// What the call with this id was given, if it shows.
+    fn given_to(&self, ask: InteractionId) -> Option<Rc<Given>> {
+        self.card_of(ask).map(|it| self.given(it))
+    }
+
+    /// How large the box is that allows always, with its name.
+    pub(super) fn always_size(
+        &self,
+        ui: &mut Ui<'_, Id>,
+        ask: InteractionId,
+        width: f32,
+    ) -> (f32, f32) {
+        let label = self
+            .card_of(ask)
+            .map(|it| self.feed.state().always_label(it));
+        check_size(ui, &self.theme, &label.unwrap_or_default(), width)
+    }
+
     /// The calls of the agent that shows: those to decide, or while an answer goes on those it will wait with.
     fn cards(&self) -> (Vec<&Pending>, bool) {
         let state = self.feed.state();
@@ -197,7 +254,7 @@ impl<F: Feed> Screen<F> {
         (asks, true)
     }
 
-    fn card(&self, id: InteractionId) -> Option<&Pending> {
+    fn card_of(&self, id: InteractionId) -> Option<&Pending> {
         self.cards().0.into_iter().find(|it| it.id == id)
     }
 
@@ -218,7 +275,7 @@ impl<F: Feed> Screen<F> {
     }
 
     pub(super) fn card_name(&self, id: InteractionId) -> String {
-        self.card(id).map_or(String::new(), |ask| {
+        self.card_of(id).map_or(String::new(), |ask| {
             let (tool, whose) = self.card_title(ask);
             format!("{tool}, {whose}")
         })
@@ -253,7 +310,7 @@ impl<F: Feed> Screen<F> {
 
     /// What is told of a call: all that shows of it.
     pub(super) fn card_said(&self, id: InteractionId) -> String {
-        let Some(ask) = self.card(id) else {
+        let Some(ask) = self.card_of(id) else {
             return String::new();
         };
         let mut said: Vec<String> = self.card_notes(ask).into_iter().map(|it| it.0).collect();
@@ -352,7 +409,39 @@ impl<F: Feed> Screen<F> {
         let (cards, is_open) = self.cards();
         let mut top = gap;
         for ask in cards {
-            top = self.arrange_card(ui, theme, &mut placed, (ask, is_open), (row, top)) + gap;
+            let [always, note] = [InView::Always(ask.id), InView::Note(ask.id)].map(Id::View);
+            let opens = [always, note].map(|id| ui.control(&id).is_some());
+            let card = self.card(ask, is_open, opens);
+            let places = card.lay(&mut self.measures(ui, f32::INFINITY), row.width());
+            let moved = |place: Rect| place.moved(row.left, top);
+            for (of, place) in places.keyed() {
+                let place = moved(place);
+                match of {
+                    Of::Given(_) => {
+                        let mut at = place.corner();
+                        for piece in self.given(ask).pieces().iter() {
+                            placed.pieces.push((at, Rc::clone(piece)));
+                            at = at.moved(0.0, piece.height.ceil());
+                        }
+                    }
+                    Of::Id(id @ Id::Region(region)) => {
+                        if matches!(region, Region::Ask(_)) {
+                            placed.boxes.push(place);
+                        }
+                        placed.regions.push((id.clone(), place));
+                    }
+                    Of::Id(id) => placed.controls.push((id.clone(), place)),
+                }
+            }
+            let words = places.words();
+            let words = words.map(|(at, words)| (at.moved(row.left, top), words));
+            placed.pieces.extend(words);
+            let outlines = self.outlines(&places).map(|it| Outline {
+                rect: moved(it.rect),
+                ..it
+            });
+            placed.outlines.extend(outlines);
+            top += places.height() + gap;
         }
         if let Some(count) = self.chosen_count() {
             top = self.arrange_count(ui, theme, &mut placed, &count, (row, top)) + gap;
@@ -368,108 +457,55 @@ impl<F: Feed> Screen<F> {
         Some(placed)
     }
 
-    /// Finds the place of one call from `top` down. Returns where it ends.
-    fn arrange_card(
-        &self,
-        ui: &mut Ui<'_, Id>,
-        theme: &Theme,
-        placed: &mut Placed,
-        (ask, is_open): (&Pending, bool),
-        (row, top): (Rect, f32),
-    ) -> f32 {
+    /// One call: what it is and what it was given, over what can be chosen on it. `opens` says whether the choice opens the
+    /// box that allows always, or the note.
+    fn card(&self, ask: &Pending, is_open: bool, opens: [bool; 2]) -> Part<Of> {
+        let theme = &self.theme;
         let (space, gap) = (theme.space, theme.space.xs2);
-        let within = row.inset(space.xs, 0.0);
-        let width = within.width().max(1.0);
-        let mut at = top + space.xs;
-        let mut say = |ui: &mut Ui<'_, Id>, words: String, style: Style, at: &mut f32| {
-            let mut job = Job::new(words, style);
-            job.width = width;
-            let words = ui.backend.lay(job);
-            let start = Point::new(within.left, *at);
-            *at += words.height.ceil() + space.xs3;
-            placed.said.push((start, words));
-        };
+        let quiet = theme.small(theme.muted);
         let (tool, whose) = self.card_title(ask);
-        say(ui, tool, theme.code(theme.success.ink), &mut at);
-        say(ui, whose, theme.small(theme.muted), &mut at);
-        for (note, is_warning) in self.card_notes(ask) {
+        let notes = self.card_notes(ask).into_iter().map(|(note, is_warning)| {
             let ink = if is_warning {
                 theme.danger.ink
             } else {
                 theme.ink
             };
-            say(ui, note, theme.small(ink), &mut at);
+            Part::words(Job::new(note, theme.small(ink)))
+        });
+        let asked = Part::column().gap(space.xs3).with([
+            Part::words(Job::new(tool, theme.code(theme.success.ink))),
+            Part::words(Job::new(whose, quiet.clone())),
+        ]);
+        let asked = asked.with(notes).with([Part::named(Of::Given(ask.id))]);
+        let card = Part::column().key(Of::Id(Id::Region(Region::Ask(ask.id))));
+        let card = card.padding(space.xs, space.xs).with([asked
+            .key(Of::Id(Id::Region(Region::Asked(ask.id))))
+            .margin_bottom(space.xs3)]);
+        if !is_open {
+            return card.with([Part::words(Job::new(LATER, quiet))]);
         }
-        let given = self.given(ask);
-        for piece in given.lay(ui, &theme.code(theme.ink), width).iter() {
-            let start = Point::new(within.left, at);
-            at += piece.height.ceil();
-            placed.pieces.push((start, Rc::clone(piece)));
-        }
-        at += space.xs3;
-        let said = Rect::new(within.left, top + space.xs, within.right, at);
-        if is_open {
-            at += gap;
-            let verdict = Id::View(InView::Verdict(ask.id));
-            let (_, high) = self.size(ui, &verdict, width);
-            let place = Rect::new(within.left, at, within.right, at + high);
-            placed.controls.push((verdict, place));
-            at = self.arrange_more(ui, theme, placed, ask, (within, place.bottom + gap));
-        } else {
-            let mut job = Job::new(LATER, theme.small(theme.muted));
-            job.width = width;
-            let words = ui.backend.lay(job);
-            let high = words.height.ceil();
-            placed.said.push((Point::new(within.left, at), words));
-            at += high;
-        }
-        let place = Rect::new(row.left, top, row.right, (at + space.xs).ceil());
-        placed.boxes.push(place);
-        placed
-            .regions
-            .push((Id::Region(Region::Ask(ask.id)), place));
-        placed
-            .regions
-            .push((Id::Region(Region::Asked(ask.id)), said));
-        place.bottom
+        let verdict = Part::named(Of::Id(Id::View(InView::Verdict(ask.id))));
+        card.with([
+            verdict.width(Length::Share(1.0)).margin_top(gap),
+            self.more(ask, opens).margin_top(gap),
+        ])
     }
 
-    /// Finds the place of what a choice opens. It has the room of the highest there may be whatever is chosen, so that what
-    /// follows stays where it is.
-    fn arrange_more(
-        &self,
-        ui: &mut Ui<'_, Id>,
-        theme: &Theme,
-        placed: &mut Placed,
-        ask: &Pending,
-        (within, top): (Rect, f32),
-    ) -> f32 {
-        let width = within.width().max(1.0);
+    /// What a choice opens. All that it may be is there, one over the other, and what isn't chosen is hidden: so it has the room of
+    /// the highest, and what follows stays where it is.
+    fn more(&self, ask: &Pending, [is_always, is_noted]: [bool; 2]) -> Part<Of> {
+        let quiet = self.theme.small(self.theme.muted);
         let adds = self.feed.state().allows(ask.id);
         let adds = adds.map(|it| it.to_string()).unwrap_or_default();
-        let mut job = Job::new(adds, theme.small(theme.muted));
-        job.width = width;
-        let adds = ui.backend.lay(job);
-        let (_, check) = check_size(ui, theme, &self.feed.state().always_label(ask), width);
-        // Its room is there before a choice is made, so that nothing below moves as one is.
-        let note = named_height(ui, theme, (NOTE, width), LINES);
-        let bottom = top + note.max(check + adds.height.ceil());
-        let place = |high: f32| Rect::new(within.left, top, within.right, top + high);
-        let (always, noted) = (InView::Always(ask.id), InView::Note(ask.id));
-        if ui.control(&Id::View(always.clone())).is_some() {
-            // What it adds stands before the box, so that whoever comes down to the box has passed it.
-            let down = adds.height.ceil();
-            placed.said.push((Point::new(within.left, top), adds));
-            placed
-                .controls
-                .push((Id::View(always), place(check).moved(0.0, down)));
-        } else if ui.control(&Id::View(noted.clone())).is_some() {
-            placed.controls.push((Id::View(noted), place(note)));
-        } else {
-            let words = ui.words(UNCHOSEN, theme.small(theme.muted));
-            placed.said.push((Point::new(within.left, top), words));
-        }
-        bottom
+        let [always, note] = [InView::Always(ask.id), InView::Note(ask.id)];
+        let [always, note] = [always, note].map(|it| Part::named(Of::Id(Id::View(it))));
+        // What it adds stands before the box, so that whoever comes down to the box has passed it.
+        let adds = Part::words(Job::new(adds, quiet.clone()));
+        Part::stack([
+            Part::column().with([adds, always]).hidden(!is_always),
+            Part::column().with([note]).hidden(!is_noted),
+            Part::words(Job::new(UNCHOSEN, quiet)).hidden(is_always || is_noted),
+        ])
     }
 
     /// Finds the place of what stands under them all: how many are chosen on, and the button at the end, on one row where
