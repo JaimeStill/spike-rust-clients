@@ -905,6 +905,33 @@ fn nobody_is_told_that_someone_else_decided_where_their_own_decisions_may_have()
     }
 }
 
+/// One call was decided on after the rest had been sent, and that never went out. Nobody is told that it may have.
+#[test]
+fn what_was_never_sent_is_said_apart_from_what_may_have_arrived() {
+    for (count, tail) in [(1, "one more, of extract,"), (2, "2 more, of extract,")] {
+        let world = World::new();
+        let (mut state, _) = sent(&world);
+        let post = posts(&state).remove(0);
+        hear(&mut state, &post, [Heard::Refused(Trouble::Died)]);
+        world.settle(&mut state);
+        let more = [51, 52].map(|it| pending(&numbered(it), &format!("c{it}"), "extract", "{}"));
+        world.keeps(waiting(), |held| {
+            held.pending.extend_from_slice(&more[..count]);
+        });
+        world.run(&mut state, Command::Reload);
+        for number in [51, 52].into_iter().take(count) {
+            let ask = now(&state, numbered(number).parse().unwrap());
+            let approves = Command::Choose(waiting(), ask, Choice::Approve);
+            run(&mut state, [approves]);
+        }
+        world.keeps(waiting(), |held| held.pending.clear());
+        world.run(&mut state, Command::Reload);
+        let shown = state.trouble_of_decisions(waiting()).unwrap();
+        let said = format!("{UNCLEAR}. What you chose on {tail} wasn't sent.");
+        assert_eq!(shown.of_decisions(), said);
+    }
+}
+
 /// The service denies every call that waits as it takes an interrupting message, so nobody else need have acted.
 #[test]
 fn calls_that_the_person_s_own_message_answered_are_said_to_be_decided_by_nobody() {

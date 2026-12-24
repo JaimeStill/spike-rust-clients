@@ -58,8 +58,13 @@ pub(crate) enum Went {
     Gone,
     /// One waits by the same id and is another call.
     Changed,
-    /// These don't wait as they were, and what decided them may be what the person had sent.
-    Unclear(Vec<Pending>),
+    /// They don't wait as they were, and what decided some of them may be what the person had sent.
+    Unclear {
+        /// Those.
+        sent: Vec<Pending>,
+        /// The rest, on which nothing was sent.
+        unsent: Vec<Pending>,
+    },
 }
 
 /// The choices on the calls of one session.
@@ -176,7 +181,13 @@ impl Choices {
         if lost.is_empty() {
             None
         } else if lost.iter().any(|own| own.may_have_arrived) {
-            Some(Went::Unclear(lost.into_iter().map(|own| own.ask).collect()))
+            let (sent, unsent): (Vec<_>, Vec<_>) =
+                lost.into_iter().partition(|own| own.may_have_arrived);
+            let asks = |held: Vec<Held>| held.into_iter().map(|own| own.ask).collect();
+            Some(Went::Unclear {
+                sent: asks(sent),
+                unsent: asks(unsent),
+            })
         } else if lost.iter().any(has_changed) {
             Some(Went::Changed)
         } else {

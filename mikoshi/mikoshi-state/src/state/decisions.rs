@@ -18,7 +18,7 @@ use crate::decisions::{Adds, Went};
 use crate::doubt::{Aim, Doubt};
 use crate::kit::notices::Notice;
 use crate::location::Location;
-use crate::request::{Source, Trouble};
+use crate::request::{Calls, Source, Trouble};
 use crate::view::View;
 
 /// What became of what a person was told that an approval for always adds.
@@ -362,10 +362,12 @@ impl State {
         let asks: Vec<Pending> = chat.waiting_calls().into_iter().cloned().collect();
         let went = chat.choices.keep(&asks.iter().collect::<Vec<_>>());
         match went {
-            Some(Went::Unclear(calls)) => {
-                let tools = tools_of(&calls);
-                let is_one = calls.len() == 1;
-                self.say_of_decisions(session, Trouble::DecidedUnclear { tools, is_one });
+            Some(Went::Unclear { sent, unsent }) => {
+                let [sent, unsent] = [sent, unsent].map(|calls| Calls {
+                    count: calls.len(),
+                    tools: tools_of(&calls),
+                });
+                self.say_of_decisions(session, Trouble::DecidedUnclear { sent, unsent });
             }
             Some(Went::Gone) => self.say_of_decisions(session, Trouble::WaitNoMore),
             Some(Went::Changed) => self.say_of_decisions(session, Trouble::AskChanged),
