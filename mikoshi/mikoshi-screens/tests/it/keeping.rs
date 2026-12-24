@@ -642,7 +642,9 @@ fn every_link_of_an_origin_is_reached_and_in_view() {
                     at.top >= list.top - 0.5,
                     "{size:?} {text:?} {id:?}: {at:?} in {list:?}"
                 );
-                let shown = at.bottom <= list.bottom + 0.5 || at.height() > list.height();
+                // One as high as the view shows from its top, with the margin that a reveal keeps.
+                let is_tall = at.height() + 8.0 > list.height();
+                let shown = at.bottom <= list.bottom + 0.5 || is_tall;
                 assert!(shown, "{size:?} {text:?} {id:?}: {at:?} in {list:?}");
             }
         }
