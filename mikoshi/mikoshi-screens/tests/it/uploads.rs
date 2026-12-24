@@ -565,6 +565,11 @@ fn why_no_files_came_is_said_unless_the_person_wanted_none() {
     let own = place(&window, &Id::Region(Region::NoFiles)).unwrap();
     let choose = place(&window, &Id::Dialog(InDialog::Choose)).unwrap();
     assert!(own.top >= choose.bottom, "{own:?}, {choose:?}");
+    let times = window.told(|heard| {
+        let names = heard.nodes.values().filter_map(|it| it.label.as_deref());
+        names.filter(|it| it.contains("Install one")).count()
+    });
+    assert_eq!(times, 1, "it is said there alone");
     let marks = window.app().marks().len();
     press(&mut window, Key::Escape);
     assert!(state(&window).dialog().is_none(), "nothing stood over it");

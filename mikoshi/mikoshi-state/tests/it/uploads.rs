@@ -1313,6 +1313,9 @@ fn why_no_files_came_is_said_in_the_dialog_until_the_next_ask() {
         assert_eq!(said(&state), None);
         run(&mut state, [nothing(was_picked)]);
         assert_eq!(said(&state).as_deref(), Some(why));
+        run(&mut state, [ask.clone()]);
+        assert_eq!(said(&state), None);
+        run(&mut state, [nothing(was_picked)]);
         // What is dropped then is listed, since that ask is over.
         run(&mut state, [dropped(&["/a"])]);
         assert_eq!((said(&state), listed(&state).len()), (None, 1));
