@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use crate::{Feed, Fonts};
 
 /// How long after the start the faces are waited for. They take tens of milliseconds on the Linux machine this is built
-/// on; a Windows runner that ran other tests beside took 2.9 s (issue 167).
+/// on; a Windows runner that ran other tests beside took over two seconds (issue 167).
 pub const FONTS_TIME: Duration = Duration::from_secs(2);
 
 /// The faces for the stacks, being resolved.
