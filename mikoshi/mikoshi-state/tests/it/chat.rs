@@ -605,24 +605,37 @@ fn a_message_that_has_only_just_come_back_is_not_sent_as_a_new_session() {
 #[test]
 fn what_was_written_to_a_sub_agent_says_so_and_is_its_draft_again_if_the_session_is_back() {
     let world = World::new();
-    let side = Location::read(&format!("{}?agent={}", chat_path(quiet()), agent()));
-    let main = Location::read(&chat_path(quiet()));
-    let mut state = world.open(&chat_path(quiet()));
+    let side = Location::read(&format!("{}?agent={}", chat_path(waiting()), paused()));
+    let main = Location::read(&chat_path(waiting()));
+    let mut state = world.open(&chat_path(waiting()));
     run(&mut state, [write("mine"), Command::Open(side.clone())]);
     world.settle(&mut state);
-    run(&mut state, [write("to the side"), Command::Reload]);
+    let to_them = Command::Say(here(waiting()), message("first").to(Some(paused())));
+    run(&mut state, [write("first"), to_them, write("to the side")]);
+    refuse(&mut state, "no");
+    run(&mut state, [Command::Reload]);
     deleted(&world, &mut state);
-    let whom = state.unsent().find_map(|it| it.addressee());
-    let thread = world.open(&chat_path(quiet()));
+    let whom: Vec<_> = state
+        .unsent()
+        .map(|it| (it.text(), it.addressee()))
+        .collect();
+    let thread = world.open(&chat_path(waiting()));
     let thread = thread.shown_chat().unwrap().thread().shown().unwrap();
-    let name = thread.worker(agent()).unwrap().subagent().name.clone();
-    assert_eq!(whom, Some(format!("the sub-agent {}", name.unwrap())));
+    let name = thread.worker(paused()).unwrap().subagent().name.clone();
+    let named = Some(format!("the sub-agent {}", name.unwrap()));
+    let expected = [
+        ("first", named.clone()),
+        ("mine", None),
+        ("to the side", named),
+    ];
+    assert_eq!(whom, expected);
     run(&mut state, [Command::Open(main), Command::Reload]);
     world.settle(&mut state);
     assert_eq!((state.unsent().count(), state.draft()), (0, "mine"));
     assert_eq!(state.returned(), None);
     run(&mut state, [Command::Open(side)]);
     assert_eq!(state.draft(), "to the side");
+    assert_eq!(unsent(&state), [("first".to_owned(), "No".to_owned())]);
 }
 
 /// The notice of a doubt leads to the side it was written on. Once the session is gone there is one for all of them.
@@ -636,7 +649,8 @@ fn the_notice_of_a_doubt_goes_with_its_session() {
     hear(&mut state, &post, [failed()]);
     let side = Location::read(&format!("{}?agent={}", chat_path(quiet()), agent()));
     let key = NoticeKey::Unsent(quiet(), None);
-    run(&mut state, [Command::Open(side.clone())]);
+    // Nothing else is written there that could take the notice along.
+    run(&mut state, [write(""), Command::Open(side.clone())]);
     assert!(state.notices().get(&key).is_some());
     deleted(&world, &mut state);
     assert_eq!(state.notices().get(&key), None, "it shows here");
