@@ -15,6 +15,7 @@ use native_http::upload::{Options, Progress, Ticket, Upload};
 use serde::{Deserialize, Serialize};
 
 use crate::content::kind::media_type_of;
+use crate::contexts::Contexts;
 use crate::error::Error;
 use crate::id::{ContextId, ItemId};
 use crate::items::{Item, ItemType, Items};
@@ -64,6 +65,8 @@ pub struct Now {
     pub length: u64,
     /// How far it came.
     pub reached: Reached,
+    /// How many bytes of it the service has said it keeps, once that is known.
+    pub kept: Option<u64>,
     /// What is done for it.
     pub doing: Doing,
 }
@@ -83,7 +86,16 @@ pub enum Doing {
     Waiting(Error),
 }
 
-/// What became of an [`Order`].
+/// What became of an [`Order`] that was sent to its end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sent {
+    /// It is in its context.
+    Placed(Placed),
+    /// Its context is gone. It is this item, which was placed in none.
+    Homeless(ItemId),
+}
+
+/// An [`Order`] in its context.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Placed {
     /// The item.
@@ -106,6 +118,7 @@ pub enum Cancelled {
 pub struct Uploads {
     client: Client,
     items: Items,
+    contexts: Contexts,
     options: Options,
 }
 
@@ -117,6 +130,7 @@ impl Uploads {
     pub fn new(client: Client, options: Options) -> Self {
         Self {
             items: Items::new(client.clone()),
+            contexts: Contexts::new(client.clone()),
             client,
             options,
         }
@@ -140,7 +154,7 @@ impl Uploads {
         order: &Order,
         tell: impl Fn(Now) + Send + Sync + 'static,
         noted: impl Fn(Ticket) -> F,
-    ) -> Result<Placed, Error> {
+    ) -> Result<Sent, Error> {
         let tell: Tell = Arc::new(tell);
         if let Reached::Arrived(item) = order.reached {
             return self.place(item, order, 0, true, &tell).await;
@@ -153,7 +167,7 @@ impl Uploads {
             upload = upload.resuming(ticket.clone());
         }
         // What was told last, so that each step begins from there.
-        let known = Known::new(Mutex::new(order.reached.clone()));
+        let known = Known::new(Mutex::new((order.reached.clone(), None)));
         let mut was_forgotten = false;
         let item = loop {
             let is_new = upload.ticket().is_none();
@@ -170,7 +184,7 @@ impl Uploads {
                     {
                         break item;
                     }
-                    *lock(&known) = Reached::Nothing;
+                    *lock(&known) = (Reached::Nothing, None);
                 }
                 Err(error) => return Err(error.into()),
             }
@@ -222,9 +236,10 @@ impl Uploads {
         length: u64,
         is_again: bool,
         tell: &Tell,
-    ) -> Result<Placed, Error> {
+    ) -> Result<Sent, Error> {
         tell(Now {
             length,
+            kept: Some(length),
             reached: Reached::Arrived(item),
             doing: Doing::Placing,
         });
@@ -232,10 +247,24 @@ impl Uploads {
         let was_there = !is_again && self.trying(|| self.items.is_placed(item, context)).await?;
         if !was_there {
             let write = self.client.write();
-            self.trying(|| self.items.place(item, context, &write))
-                .await?;
+            let placed = self.trying(|| self.items.place(item, context, &write));
+            if let Err(error) = placed.await {
+                // The service refuses so for want of the context or of the item, and says which in words alone.
+                if error.is_gone() && self.is_gone(context).await? {
+                    return Ok(Sent::Homeless(item));
+                }
+                return Err(error);
+            }
         }
-        Ok(Placed { item, was_there })
+        Ok(Sent::Placed(Placed { item, was_there }))
+    }
+
+    async fn is_gone(&self, context: ContextId) -> Result<bool, Error> {
+        match self.trying(|| self.contexts.path(context)).await {
+            Ok(_) => Ok(false),
+            Err(error) if error.is_gone() => Ok(true),
+            Err(error) => Err(error),
+        }
     }
 
     /// Does what is safe to do twice, again after a failure that may pass.
@@ -258,10 +287,10 @@ impl Uploads {
     }
 }
 
-/// How far an order came, which each step of it goes on from.
-type Known = Arc<Mutex<Reached>>;
+/// How far an order came, which each step of it goes on from, and how many bytes the service keeps.
+type Known = Arc<Mutex<(Reached, Option<u64>)>>;
 
-fn lock(known: &Known) -> std::sync::MutexGuard<'_, Reached> {
+fn lock(known: &Known) -> std::sync::MutexGuard<'_, (Reached, Option<u64>)> {
     known
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -272,23 +301,25 @@ fn told(tell: &Tell, length: u64, known: &Known) -> impl Fn(Progress) + Send + S
     let (tell, known) = (Arc::clone(tell), Arc::clone(known));
     move |progress| {
         let mut known = lock(&known);
-        let ticket = known.ticket().cloned();
+        let (reached, kept) = &mut *known;
+        let ticket = reached.ticket().cloned();
         let doing = match progress {
             Progress::Reading(read) => Doing::Reading(read),
             Progress::Begun(ticket) => {
-                *known = Reached::Sending(ticket);
+                (*reached, *kept) = (Reached::Sending(ticket), Some(0));
                 Doing::Sending(0)
             }
-            Progress::Sending(count) => {
+            Progress::Sending { kept: held, sent } => {
+                *kept = Some(held);
                 // It is sent still, or the service has just said how much it holds, so it has made nothing of it.
                 if let Some(ticket) = ticket {
-                    *known = Reached::Sending(ticket);
+                    *reached = Reached::Sending(ticket);
                 }
-                Doing::Sending(count)
+                Doing::Sending(sent)
             }
             Progress::Finishing => {
                 if let Some(ticket) = ticket {
-                    *known = Reached::Sent(ticket);
+                    *reached = Reached::Sent(ticket);
                 }
                 Doing::Finishing
             }
@@ -296,7 +327,8 @@ fn told(tell: &Tell, length: u64, known: &Known) -> impl Fn(Progress) + Send + S
         };
         tell(Now {
             length,
-            reached: known.clone(),
+            reached: reached.clone(),
+            kept: *kept,
             doing,
         });
     }

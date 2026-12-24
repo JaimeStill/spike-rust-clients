@@ -19,6 +19,7 @@ use mikoshi_domain::rules::Effect;
 use mikoshi_domain::stages::Step;
 use mikoshi_domain::time::Zone;
 use mikoshi_domain::uploads::{Cancelled, Reached};
+use mikoshi_state::adding::Adding;
 use mikoshi_state::command::{
     Address, Change, Command, Field, FilterEdit, Kind, Pick, Refusal, Task,
 };
@@ -590,7 +591,7 @@ fn next_heard(dice: &mut Dice, world: &World, state: &State, listen: &Listen) ->
 type Written = Option<(Option<String>, Effect)>;
 
 /// What a person sees that nothing heard may take from them.
-fn in_hand(state: &State) -> (Option<Dialog>, Written, bool, bool, String, String) {
+fn in_hand(state: &State) -> impl PartialEq + use<> {
     let written = match state.dialog() {
         Some(Dialog::Rules { draft, .. }) => {
             Some((draft.tool().map(str::to_owned), draft.effect().clone()))
@@ -609,14 +610,16 @@ fn in_hand(state: &State) -> (Option<Dialog>, Written, bool, bool, String, Strin
             context,
             to: Picker::new(),
         },
-        Dialog::Upload { adding, .. } => Dialog::Upload {
+        Dialog::Upload { .. } => Dialog::Upload {
             to: Picker::new(),
-            adding,
+            adding: Adding::default(),
         },
         other => other,
     });
+    let files = state.files_listed().cloned();
+    let rows = state.rows_of_files().files.len();
     (
-        dialog,
+        (dialog, files, rows),
         written,
         state.shows_notices(),
         state.shows_contexts(),

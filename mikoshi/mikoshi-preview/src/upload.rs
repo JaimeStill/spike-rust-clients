@@ -1,7 +1,7 @@
 //! Made-up files on their way into a context, for the upload dialog.
 
 use crate::client::Client;
-use mikoshi_domain::uploads::{Doing, Now, Placed, Reached};
+use mikoshi_domain::uploads::{Doing, Now, Placed, Reached, Sent};
 use mikoshi_state::command::Command as Asked;
 use mikoshi_state::handed::{Handed, NotTaken};
 use mikoshi_state::request::{Heard, Listen, Source};
@@ -62,13 +62,14 @@ impl Client {
             Heard::Upload(Now {
                 length: 48_200_000,
                 reached: Reached::Nothing,
+                kept: Some(sent),
                 doing: Doing::Sending(sent),
             })
         };
         let item = "00000000-0000-0000-0000-000000000091".parse();
         let placed = |was_there| {
             let item = item.clone().ok()?;
-            Some(Heard::Placed(Placed { item, was_there }))
+            Some(Heard::Sent(Sent::Placed(Placed { item, was_there })))
         };
         let lost = ServiceError::Network("the connection was lost".to_owned());
         let heard = [

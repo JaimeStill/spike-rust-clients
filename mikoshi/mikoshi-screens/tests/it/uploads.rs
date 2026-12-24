@@ -9,7 +9,7 @@ use mikoshi_domain::contexts::Path;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::time::Zone;
-use mikoshi_domain::uploads::{Doing, Now, Placed, Reached};
+use mikoshi_domain::uploads::{Doing, Now, Placed, Reached, Sent};
 use mikoshi_fixture::contexts::{Context as Kept, Contexts};
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
@@ -389,6 +389,7 @@ fn uploads_go_on_when_the_dialog_closes_and_the_header_counts_them() {
     let now = Now {
         length: 4_000_000,
         reached: Reached::Nothing,
+        kept: Some(1_000_000),
         doing: Doing::Sending(2_000_000),
     };
     hear(&mut window, 0, Heard::Upload(now));
@@ -551,6 +552,7 @@ fn sending(window: &mut Shown, names: &[&str; 3]) -> [UploadId; 3] {
     let now = Now {
         length: 4_000_000,
         reached: Reached::Nothing,
+        kept: Some(1_000_000),
         doing: Doing::Sending(1_000_000),
     };
     hear(window, 0, Heard::Upload(now));
@@ -560,7 +562,7 @@ fn sending(window: &mut Shown, names: &[&str; 3]) -> [UploadId; 3] {
         item,
         was_there: true,
     };
-    hear(window, 2, Heard::Placed(placed));
+    hear(window, 2, Heard::Sent(Sent::Placed(placed)));
     rest(window);
     [0, 1, 2].map(|number| state(window).uploads()[number].id())
 }

@@ -276,7 +276,7 @@ impl Service {
                     move |now| slot.show(Heard::Upload(now)),
                     |ticket| self.until_noted(id, ticket),
                 );
-                let sent = sent.await.map_or_else(Heard::Failed, Heard::Placed);
+                let sent = sent.await.map_or_else(Heard::Failed, Heard::Sent);
                 sink.send(sent).await;
                 return sink;
             }

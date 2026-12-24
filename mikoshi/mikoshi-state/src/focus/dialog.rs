@@ -108,6 +108,7 @@ impl State {
             | InDialog::Warnings => self.setting_control(dialog, control)?,
             InDialog::Choose
             | InDialog::ClearRefused
+            | InDialog::LeaveAllOut
             | InDialog::LeaveOut(_)
             | InDialog::MoreFiles
             | InDialog::MoreUploads => self.hand_control(dialog, control)?,

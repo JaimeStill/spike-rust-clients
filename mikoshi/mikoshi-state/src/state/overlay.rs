@@ -141,6 +141,7 @@ impl State {
                 | Command::Clear(_)
                 | Command::Take(_)
                 | Command::LeaveOut(_)
+                | Command::LeaveAllOut
                 | Command::ClearRefused
                 | Command::ShowMoreFiles
                 | Command::ShowMoreUploads => {

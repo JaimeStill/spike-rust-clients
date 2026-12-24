@@ -148,6 +148,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         ),
         (Command::Take(dropped()), true),
         (Command::LeaveOut(listed()), false),
+        (Command::LeaveAllOut, false),
         (Command::ClearRefused, false),
         (Command::ShowMoreFiles, false),
         (Command::ShowMoreUploads, false),
@@ -209,6 +210,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             | Command::Upload(..)
             | Command::Take(_)
             | Command::LeaveOut(_)
+            | Command::LeaveAllOut
             | Command::ClearRefused
             | Command::ShowMoreFiles
             | Command::ShowMoreUploads

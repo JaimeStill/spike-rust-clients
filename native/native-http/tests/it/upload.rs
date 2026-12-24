@@ -41,7 +41,7 @@ fn a_file_arrives_in_pieces_and_says_how_far_it_is() {
     let sent: Vec<u64> = told
         .iter()
         .filter_map(|it| match it {
-            Progress::Sending(sent) => Some(*sent),
+            Progress::Sending { sent, .. } => Some(*sent),
             _ => None,
         })
         .collect();

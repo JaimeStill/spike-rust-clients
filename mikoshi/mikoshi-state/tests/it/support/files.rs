@@ -10,7 +10,7 @@ use mikoshi_domain::id::ItemId;
 use mikoshi_domain::items::IngestState;
 use mikoshi_domain::stages::{Progress, Step};
 use mikoshi_domain::time::Zone;
-use mikoshi_domain::uploads::{Doing, Now, Placed, Reached};
+use mikoshi_domain::uploads::{Doing, Now, Placed, Reached, Sent};
 use mikoshi_fixture::answers::SHARE as SHARED;
 use mikoshi_fixture::server::{SOON, Service, runtime};
 use mikoshi_fixture::store::Store;
@@ -86,12 +86,13 @@ pub fn sending(sent: u64, reached: Reached) -> Heard {
     Heard::Upload(Now {
         length: 100,
         reached,
+        kept: Some(sent / 2),
         doing: Doing::Sending(sent),
     })
 }
 
 pub fn placed(item: ItemId, was_there: bool) -> Heard {
-    Heard::Placed(Placed { item, was_there })
+    Heard::Sent(Sent::Placed(Placed { item, was_there }))
 }
 
 /// Uploads files as a person does, one after the other, into the selected context: each is listed, and they say that it

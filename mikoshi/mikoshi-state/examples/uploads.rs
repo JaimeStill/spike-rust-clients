@@ -97,6 +97,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let sent = Now {
             length: 10,
             reached: Reached::Nothing,
+            kept: Some(1),
             doing: Doing::Sending(1),
         };
         time(

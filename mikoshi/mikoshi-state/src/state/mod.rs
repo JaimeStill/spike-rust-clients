@@ -391,8 +391,10 @@ impl State {
         let dialog = self.dialog().and_then(Dialog::waits_for);
         // The way down to the selected one is read already.
         let looks = self.doubts.looks().map(Request::Path);
-        let looks = looks.filter(|it| Some(it) != path.as_ref());
-        let reads = path.iter().cloned().chain(looks).chain(view);
+        let looks: Vec<Request> = looks.filter(|it| Some(it) != path.as_ref()).collect();
+        let ways = self.ways_wanted().into_iter().map(Request::Path);
+        let ways: Vec<Request> = ways.filter(|it| !looks.contains(it)).collect();
+        let reads = path.iter().cloned().chain(looks).chain(ways).chain(view);
         let reads = reads.chain(pages).chain(dialog);
         let chats = self.chat_reads().into_iter().chain(self.cited_read());
         reads.chain(chats).collect()
@@ -506,6 +508,7 @@ impl State {
             Command::Take(handed) => self.check_take(handed),
             Command::LeaveOut(id) => self.check_leave_out(*id),
             Command::ClearRefused => self.check_clear_refused(),
+            Command::LeaveAllOut => self.check_leave_all_out(),
             Command::ShowMoreFiles => self.check_more_files(),
             Command::ShowMoreUploads => self.check_more_uploads(),
             Command::Pause(id) => self.uploads.check_pause(*id),
@@ -596,6 +599,7 @@ impl State {
             Command::Take(handed) => self.take_files(handed),
             Command::LeaveOut(id) => self.leave_out(id),
             Command::ClearRefused => self.clear_refused(),
+            Command::LeaveAllOut => self.leave_all_out(),
             Command::ShowMoreFiles => self.show_more_files(),
             Command::ShowMoreUploads => self.show_more_uploads(),
             Command::Pause(id) => self.uploads.pause(id, &mut self.turns),
@@ -607,7 +611,10 @@ impl State {
                 let event = self.uploads.cancel(id, &mut self.turns);
                 self.take_upload_events([event]);
             }
-            Command::Clear(id) => self.uploads.clear(id),
+            Command::Clear(id) => {
+                let event = self.uploads.clear(id);
+                self.take_upload_events([event]);
+            }
             Command::Fetch => self.fetch(),
             Command::StopFetching => self.stop_fetching(),
             Command::ToggleStages => self.toggle_stages(),
@@ -677,6 +684,7 @@ impl State {
         match (&wait.request, answer) {
             (Request::Path(id), Answer::Path(path)) => {
                 self.take_look(*id, &path);
+                self.take_way(*id, &path);
                 if *id == self.selected && self.path.is_reading() {
                     self.take_path(path);
                 }

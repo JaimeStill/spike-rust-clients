@@ -22,6 +22,8 @@ pub struct Handed {
     files: Vec<PathBuf>,
     refused: Vec<NotTaken>,
     was_picked: bool,
+    /// Why nothing came, where that is for a person to know.
+    no_files: Option<String>,
 }
 
 impl Handed {
@@ -36,6 +38,7 @@ impl Handed {
             files,
             refused: refused.into_iter().chain(partial).collect(),
             was_picked: false,
+            no_files: None,
         }
     }
 
@@ -46,6 +49,21 @@ impl Handed {
             was_picked: true,
             ..Self::dropped(files, refused)
         }
+    }
+
+    /// Nothing, for a reason that a person is to be told: picked in the system's dialog, which was the answer to the upload
+    /// dialog's ask, or dropped.
+    pub fn nothing(why: String, was_picked: bool) -> Self {
+        Self {
+            was_picked,
+            no_files: Some(why),
+            ..Self::dropped(Vec::new(), Vec::new())
+        }
+    }
+
+    /// Why nothing came, where a person is to be told.
+    pub(crate) fn no_files(&self) -> Option<&str> {
+        self.no_files.as_deref()
     }
 
     /// Whether nothing came.
@@ -130,10 +148,7 @@ impl ListedFile {
 
     /// What tells it from every other listed file: its name, and its folder where that is needed.
     pub fn said(&self) -> String {
-        match &self.folder {
-            Some(folder) => format!("{} in {folder}", self.name),
-            None => self.name.clone(),
-        }
+        named_in(&self.name, self.folder())
     }
 }
 
@@ -153,6 +168,16 @@ impl Listed {
     /// The files, in the order they came.
     pub fn files(&self) -> &[ListedFile] {
         &self.files
+    }
+
+    /// Whether a file has been listed since the dialog opened, though it may be gone since.
+    pub fn has_been_used(&self) -> bool {
+        self.next > 0
+    }
+
+    /// Takes every file away.
+    pub(crate) fn leave_all_out(&mut self) {
+        self.files.clear();
     }
 
     /// What wasn't taken, what came last first, and how many more there were, until the person has cleared it.
@@ -216,13 +241,9 @@ impl Listed {
 
     /// Has files that are called the same say which folder each is in.
     fn tell_apart(&mut self) {
-        let mut counts: HashMap<String, usize> = HashMap::new();
-        for file in &self.files {
-            *counts.entry(file.name.clone()).or_default() += 1;
-        }
-        for file in &mut self.files {
-            let folder = file.path.parent().filter(|_| counts[&file.name] > 1);
-            file.folder = folder.map(|it| shown(&it.to_string_lossy()));
+        let folders = folders_apart(self.files.iter().map(|it| (it.name(), &*it.path)));
+        for (file, folder) in self.files.iter_mut().zip(folders) {
+            file.folder = folder;
         }
     }
 
@@ -269,6 +290,31 @@ fn cut(name: String) -> String {
         .chain(['\u{2026}'])
         .chain(name.chars().skip(count - side))
         .collect()
+}
+
+/// The folder of each of these files, which come with their names, where one in another folder is called the same.
+pub(crate) fn folders_apart<'a>(
+    files: impl Iterator<Item = (&'a str, &'a Path)> + Clone,
+) -> Vec<Option<String>> {
+    let mut found: HashMap<&str, (Option<&Path>, bool)> = HashMap::new();
+    for (name, path) in files.clone() {
+        let folder = path.parent();
+        let (first, has_several) = found.entry(name).or_insert((folder, false));
+        *has_several |= *first != folder;
+    }
+    let folder = |(name, path): (&str, &'a Path)| {
+        let folder = path.parent().filter(|_| found[name].1);
+        folder.map(|it| shown(&it.to_string_lossy()))
+    };
+    files.map(folder).collect()
+}
+
+/// A file's name, with its folder where that is needed.
+pub(crate) fn named_in(name: &str, folder: Option<&str>) -> String {
+    match folder {
+        Some(folder) => format!("{name} in {folder}"),
+        None => name.to_owned(),
+    }
 }
 
 /// What a file is called, [safe to show](shown).

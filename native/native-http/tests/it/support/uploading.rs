@@ -157,5 +157,6 @@ pub fn changed_by(
 }
 
 pub fn until_sent(told: &Receiver<Progress>, length: u64) {
-    while told.recv_timeout(SOON).unwrap() != Progress::Sending(length) {}
+    let is_sent = |it| matches!(it, Progress::Sending { sent, .. } if sent == length);
+    while !is_sent(told.recv_timeout(SOON).unwrap()) {}
 }

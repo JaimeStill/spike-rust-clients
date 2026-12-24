@@ -103,6 +103,8 @@ pub enum Command {
     Take(Handed),
     /// Take a listed file off the list, so that it isn't uploaded.
     LeaveOut(ListedId),
+    /// Take every listed file off the list.
+    LeaveAllOut,
     /// Put away what is said of files that weren't taken.
     ClearRefused,
     /// Show more rows of the open dialog's list of files.
@@ -192,6 +194,7 @@ impl Command {
             | Self::ReadOlder
             | Self::Pick(Pick::Place(_))
             | Self::LeaveOut(_)
+            | Self::LeaveAllOut
             | Self::ClearRefused
             | Self::ShowMoreFiles
             | Self::ShowMoreUploads
@@ -220,6 +223,7 @@ impl Command {
             | Self::Upload(..)
             | Self::Take(_)
             | Self::LeaveOut(_)
+            | Self::LeaveAllOut
             | Self::ClearRefused
             | Self::ShowMoreFiles
             | Self::ShowMoreUploads

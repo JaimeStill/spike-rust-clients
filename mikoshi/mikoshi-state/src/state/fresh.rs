@@ -194,6 +194,7 @@ impl State {
                 // are among it, and the rest cost one read each, once. What a view has of it that isn't worth reading
                 // again, the view itself keeps (`View::read_again`).
                 if missed || was_lost {
+                    self.forget_ways(None);
                     self.doubts.look_again(|_| true);
                     self.all()
                 } else {
@@ -207,8 +208,12 @@ impl State {
             Heard::Event(Ok(Event { what, .. })) => {
                 let topics = self.concerns(&what);
                 match what {
-                    Happening::ContextDeleted(id) => _ = self.is_gone_now(Target::Context(id)),
+                    Happening::ContextDeleted(id) => {
+                        self.forget_ways(Some(id));
+                        _ = self.is_gone_now(Target::Context(id));
+                    }
                     Happening::ContextPut { context, .. } => {
+                        self.forget_ways(Some(context));
                         self.doubts.look_again(|id| id == context);
                     }
                     Happening::ItemDeleted(id) => _ = self.is_gone_now(Target::Item(id)),
@@ -218,6 +223,7 @@ impl State {
             }
             // It can't say what changed, so anything may have.
             Heard::Event(Err(_)) => {
+                self.forget_ways(None);
                 self.doubts.look_again(|_| true);
                 self.all()
             }

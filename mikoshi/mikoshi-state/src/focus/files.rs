@@ -81,7 +81,11 @@ impl State {
                 InDialog::Cancel(id),
             ]
         };
-        let mut controls = vec![InDialog::Choose, InDialog::ClearRefused];
+        let mut controls = vec![
+            InDialog::Choose,
+            InDialog::ClearRefused,
+            InDialog::LeaveAllOut,
+        ];
         controls.extend(rows.files.iter().map(of));
         controls.push(InDialog::MoreFiles);
         controls.extend(rows.last.map(of));
@@ -249,11 +253,11 @@ impl State {
             return None;
         };
         let upload = self.upload(id)?;
-        let name = upload.name();
+        let name = &upload.said();
         Some(match control {
             InDialog::Uploaded(_) => {
                 upload.item()?;
-                self.link(name, upload.place())
+                self.link(upload.name(), upload.place())
             }
             InDialog::Pause(_) => match upload.stage() {
                 Stage::Waiting | Stage::Going => {
@@ -298,6 +302,9 @@ impl State {
                 let file = listed.files().iter().find(|it| it.id() == id)?;
                 self.button(format!("Leave out {}", file.said()), Command::LeaveOut(id))
             }
+            // One has a button of its own for it.
+            InDialog::LeaveAllOut if listed.files().len() < 2 => return None,
+            InDialog::LeaveAllOut => self.button("Leave all out", Command::LeaveAllOut),
             InDialog::ClearRefused if listed.refused().0.is_empty() => return None,
             InDialog::ClearRefused => self.button("Clear what wasn't taken", Command::ClearRefused),
             InDialog::MoreFiles => self.more(

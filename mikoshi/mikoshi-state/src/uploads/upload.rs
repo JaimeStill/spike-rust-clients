@@ -9,9 +9,12 @@ use mikoshi_domain::uploads::{Doing, Now, Order, Reached};
 use native_core::error::Error as ServiceError;
 
 use crate::disk::Noted;
-use crate::handed::name_of;
+use crate::handed::{name_of, named_in};
 use crate::location::Location;
 use crate::request::{Listen, Source, Trouble};
+
+/// What is said of one whose context was gone as it arrived. Its content may be in others from before.
+const HOMELESS: &str = "arrived, but its context is gone, so it was put in none";
 
 /// Tells one upload of this client from the others.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -28,6 +31,8 @@ pub struct Upload {
     /// The turn that work was asked in.
     turn: u64,
     name: String,
+    /// The folder the file is in, where another upload's is called the same.
+    folder: Option<String>,
     now: Option<Now>,
     stage: Stage,
 }
@@ -52,6 +57,8 @@ pub enum Stage {
         /// Whether it was in the context before.
         was_there: bool,
     },
+    /// It arrived, and its context was gone by then. It is this item, which was put in none.
+    Homeless(ItemId),
     /// It was cancelled after the service had all of it. It is this item, which isn't in its context.
     Left(ItemId),
 }
@@ -61,6 +68,7 @@ impl Upload {
         Self {
             id,
             name: name_of(&order.path),
+            folder: None,
             from: order.clone(),
             order,
             turn: 0,
@@ -77,6 +85,16 @@ impl Upload {
     /// The file's name, [safe to show](crate::handed::shown).
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// The folder the file is in, safe to show too, where another upload's file in another folder is called the same.
+    pub fn folder(&self) -> Option<&str> {
+        self.folder.as_deref()
+    }
+
+    /// What tells it from every other upload into its context: the file's name, and its folder where that is needed.
+    pub fn said(&self) -> String {
+        named_in(&self.name, self.folder())
     }
 
     /// Where the file is.
@@ -99,20 +117,28 @@ impl Upload {
         self.now.as_ref()
     }
 
-    /// How many bytes of how many the service has, or has on their way, once that is known.
+    /// How many bytes of how many the service has, or has on their way while they are sent, once that is known. What was on
+    /// its way as it stopped may be lost.
     pub fn sent(&self) -> Option<(u64, u64)> {
         let now = self.now.as_ref()?;
         let sent = match now.doing {
+            _ if self.is_stopped() => now.kept?,
             Doing::Reading(_) => 0,
             Doing::Sending(sent) => sent,
             Doing::Finishing | Doing::Placing => now.length,
             Doing::Waiting(_) => return None,
         };
-        // One that had arrived before says no length.
-        (now.length > 0).then_some((sent, now.length))
+        Some((sent, self.length()?))
     }
 
-    /// The item it became.
+    /// How long the file is, once that is known.
+    pub fn length(&self) -> Option<u64> {
+        // One that had arrived before says no length.
+        let length = self.now.as_ref()?.length;
+        (length > 0).then_some(length)
+    }
+
+    /// The item it became, where that can be opened from its context.
     pub fn item(&self) -> Option<ItemId> {
         match self.stage {
             Stage::Done { item, .. } | Stage::Left(item) => Some(item),
@@ -122,7 +148,17 @@ impl Upload {
 
     /// Whether nothing more is done for it, whatever a person does.
     pub fn is_over(&self) -> bool {
-        self.item().is_some()
+        self.item().is_some() || self.is_homeless()
+    }
+
+    /// Whether it arrived and was put in no context, since its own was gone.
+    pub fn is_homeless(&self) -> bool {
+        matches!(self.stage, Stage::Homeless(_))
+    }
+
+    /// Whether it didn't come where it was to go, by no wish of the person's.
+    pub fn has_failed(&self) -> bool {
+        matches!(self.stage, Stage::Failed(_)) || self.is_homeless()
     }
 
     /// Whether nobody knows if the service has made an item of it: it stopped after all of it was sent, and no answer has
@@ -152,10 +188,16 @@ impl Upload {
 
     /// What a person is told of its failure, if it failed.
     pub(crate) fn failure(&self) -> Option<String> {
-        let Stage::Failed(why) = &self.stage else {
-            return None;
-        };
         let name = &self.name;
+        let why = match &self.stage {
+            Stage::Failed(why) => why,
+            Stage::Homeless(_) => {
+                return Some(format!(
+                    "{name} {HOMELESS}. Choosing the file again for another context puts it there."
+                ));
+            }
+            _ => return None,
+        };
         Some(if let Some(unplaced) = self.unplaced() {
             format!("{name} {unplaced}: {why}. Trying again places it.")
         } else if self.may_be_there() {
@@ -208,9 +250,15 @@ impl Upload {
         self.now = None;
     }
 
-    /// What is to be on disk of it: nothing once it is over.
+    /// Says which folder its file is in, or that nobody needs to know.
+    pub(super) fn is_in(&mut self, folder: Option<String>) {
+        self.folder = folder;
+    }
+
+    /// What is to be on disk of it: nothing once a person has nothing to do about it. The next client finds out anew that
+    /// its context is gone, for a person who hasn't seen it.
     pub(super) fn to_note(&self) -> Option<Noted> {
-        (!self.is_over()).then(|| Noted {
+        self.item().is_none().then(|| Noted {
             order: self.order.clone(),
             is_paused: self.stage == Stage::Paused,
         })
@@ -251,6 +299,10 @@ impl fmt::Display for Upload {
                 was_there: true, ..
             } => f.write_str("Already in this context"),
             Stage::Done { .. } => f.write_str("Uploaded"),
+            Stage::Homeless(_) => write!(
+                f,
+                "It {HOMELESS}. Choose the file again for another context to put it there"
+            ),
             Stage::Left(_) => f.write_str("Cancelled too late: the service has it as an item"),
             Stage::Going => match self.now.as_ref().map(|now| (&now.doing, now.length)) {
                 None => f.write_str("Starting\u{2026}"),

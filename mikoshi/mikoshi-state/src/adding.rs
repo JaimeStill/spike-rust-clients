@@ -1,8 +1,14 @@
 //! What the upload dialog holds beside its tree: the files that wait for the person's word, whether they were asked for
-//! some, and how much shows of its lists.
+//! some, how much shows of its lists, and the ways down to the contexts it names.
 
-use crate::handed::{Listed, ListedFile, ROWS};
-use crate::uploads::{Stage, Upload};
+use std::collections::BTreeMap;
+
+use mikoshi_domain::contexts::{Context, Path};
+use mikoshi_domain::error::Error;
+use mikoshi_domain::id::ContextId;
+
+use crate::handed::{Listed, ListedFile, ListedId, ROWS};
+use crate::uploads::{Upload, UploadId};
 
 /// What the upload dialog holds beside its tree.
 #[derive(Debug, Clone, PartialEq)]
@@ -11,6 +17,10 @@ pub struct Adding {
     /// Whether the person was asked for files for the chosen context, and hasn't answered yet: what they pick goes there at
     /// once.
     is_asking: bool,
+    /// Why the last ask, or the last drop, brought no files.
+    no_files: Option<String>,
+    /// The ways down to the contexts it names, as each was read since it opened.
+    ways: BTreeMap<ContextId, Result<Path, Error>>,
     /// How many of the listed files show at the most.
     files_shown: usize,
     /// How many of the uploads do.
@@ -22,6 +32,8 @@ impl Default for Adding {
         Self {
             listed: Listed::default(),
             is_asking: false,
+            no_files: None,
+            ways: BTreeMap::new(),
             files_shown: ROWS,
             uploads_shown: ROWS,
         }
@@ -38,7 +50,8 @@ pub struct FileRows<'a> {
     /// The last of them, where it isn't among those. It always shows: a list that was cut short can name another file than
     /// was meant, and it is the last that does (0013).
     pub last: Option<&'a ListedFile>,
-    /// The uploads, those that failed first, which wait for the person, and else in the order they were asked for.
+    /// The uploads: those that failed, which wait for the person, then those that aren't over, and then the others. Of each
+    /// kind the one that was asked for last stands first, where a person sees what they have just begun.
     pub uploads: Vec<&'a Upload>,
     /// How many of them don't show.
     pub uploads_left: usize,
@@ -62,11 +75,44 @@ impl Adding {
     /// Notes that the person is asked for files for the chosen context.
     pub(crate) fn ask(&mut self) {
         self.is_asking = true;
+        self.no_files = None;
     }
 
     /// Ends the ask, by its answer, whatever that is, or since another context is chosen. It returns whether there was one.
     pub(crate) fn end_ask(&mut self) -> bool {
         std::mem::take(&mut self.is_asking)
+    }
+
+    /// Why the last ask for files, or the last drop, brought none, until another does or is made.
+    pub fn no_files(&self) -> Option<&str> {
+        self.no_files.as_deref()
+    }
+
+    /// Notes what came: nothing, for this reason, or something.
+    pub(crate) fn came(&mut self, no_files: Option<String>) {
+        self.no_files = no_files;
+    }
+
+    /// The way down to a context, once it was read for this dialog, or why it couldn't be.
+    pub(crate) fn way(&self, id: ContextId) -> Option<&Result<Path, Error>> {
+        self.ways.get(&id)
+    }
+
+    pub(crate) fn take_way(&mut self, id: ContextId, way: Result<Path, Error>) {
+        self.ways.insert(id, way);
+    }
+
+    /// Has a way read again, where it is wanted still.
+    pub(crate) fn forget_way(&mut self, id: ContextId) {
+        self.ways.remove(&id);
+    }
+
+    /// Has the ways read again that `changed` may be on, which are all of them where that isn't known.
+    pub(crate) fn forget_ways(&mut self, changed: Option<ContextId>) {
+        self.ways.retain(|_, way| match (way, changed) {
+            (Ok(way), Some(changed)) => !way.contexts().iter().map(Context::id).any(|id| id == changed),
+            _ => false,
+        });
     }
 
     /// What shows of the listed files, and of these uploads.
@@ -79,10 +125,11 @@ impl Adding {
         };
         let (files, rest) = all.split_at(count);
         let last = rest.last();
-        let has_failed = |it: &&Upload| matches!(it.stage(), Stage::Failed(_));
-        let (failed, others): (Vec<_>, Vec<_>) = uploads.iter().partition(has_failed);
-        let shown = failed.into_iter().chain(others).take(self.uploads_shown);
-        let shown: Vec<&Upload> = shown.collect();
+        let of = |is_it: fn(&Upload) -> bool| uploads.iter().rev().filter(move |it| is_it(it));
+        let shown = of(Upload::has_failed)
+            .chain(of(|it| !it.has_failed() && !it.is_over()))
+            .chain(of(|it| !it.has_failed() && it.is_over()));
+        let shown: Vec<&Upload> = shown.take(self.uploads_shown).collect();
         FileRows {
             files,
             files_left: rest.len() - usize::from(last.is_some()),
@@ -92,11 +139,17 @@ impl Adding {
         }
     }
 
-    pub(crate) fn show_more_files(&mut self) {
+    /// Shows more of the listed files, and returns the first of them.
+    pub(crate) fn show_more_files(&mut self) -> Option<ListedId> {
+        let first = self.listed.files().get(self.files_shown);
         self.files_shown += ROWS;
+        first.map(ListedFile::id)
     }
 
-    pub(crate) fn show_more_uploads(&mut self) {
+    /// Shows more of these uploads, and returns the first of them.
+    pub(crate) fn show_more_uploads(&mut self, uploads: &[Upload]) -> Option<UploadId> {
+        let before = self.uploads_shown;
         self.uploads_shown += ROWS;
+        self.rows(uploads).uploads.get(before).map(|it| it.id())
     }
 }

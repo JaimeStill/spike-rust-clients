@@ -335,6 +335,8 @@ pub enum InDialog {
     Choose,
     /// The button that takes a listed file off the list.
     LeaveOut(ListedId),
+    /// The button that takes every listed file off the list.
+    LeaveAllOut,
     /// The button that puts away what is said of files that weren't taken.
     ClearRefused,
     /// The button that shows more of the listed files.

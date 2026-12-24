@@ -153,7 +153,9 @@ impl Dialog {
         Some(match self {
             Self::Help | Self::Settings | Self::Citations { .. } | Self::Answers => return None,
             Self::Upload { adding, .. } => match adding.listed().files().len() {
-                0 => return None,
+                0 if !adding.listed().has_been_used() => return None,
+                // It stays where it is: a press that comes late would else land on what takes its place.
+                0 => "Upload files".to_owned(),
                 1 => "Upload 1 file".to_owned(),
                 count => format!("Upload {count} files"),
             },
@@ -175,7 +177,7 @@ impl Dialog {
                 return Err(Refusal::NotThere);
             }
             Self::Upload { adding, .. } if adding.listed().files().is_empty() => {
-                return Err(Refusal::NotThere);
+                return Err(Refusal::Unfinished("No file is listed.".to_owned()));
             }
             Self::Upload { adding, .. } => Command::Upload(self.target()?, adding.listed().paths()),
             Self::CreateContext {
