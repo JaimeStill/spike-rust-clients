@@ -230,7 +230,7 @@ fn a_drag_ends_as_a_dialog_opens_over_it<D: Driver<Beneath>>() {
     page.point(at);
     page.button(at, false, true);
     page.frame();
-    let mut to = |page: &mut D, x: f32| {
+    let to = |page: &mut D, x: f32| {
         page.point(at.moved(x, 0.0));
         page.frame();
         page.frame();

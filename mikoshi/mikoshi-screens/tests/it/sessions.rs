@@ -144,7 +144,7 @@ fn what_there_is_to_say_of_the_list_is_said_under_its_heading() {
         } else {
             Region::Standing
         };
-        let standing = support::declared(&window, region).unwrap_or_default();
+        let standing = support::declared(&window, region).unwrap();
         assert!(standing.contains(says), "{standing}, not {says}");
         let place = painted(&window, &standing).unwrap();
         let heading = painted(&window, "Sessions").unwrap();

@@ -145,15 +145,15 @@ fn row(number: u32) -> Id {
 }
 
 /// What a tool hears of a row.
-fn heard(window: &Window<Screen<Bare>>, number: u32) -> Reading {
+fn reading(window: &Window<Screen<Bare>>, number: u32) -> Reading {
     let node = node_id(&row(number));
     let reading = window.told(|heard| read(heard, node));
     reading.unwrap_or_else(|| panic!("row {number} isn't in the tree a tool reads"))
 }
 
 /// What a tool hears of a row: its level, its place among its siblings and their count, and whether it is open.
-fn place(window: &Window<Screen<Bare>>, number: u32) -> (usize, (usize, usize), Option<bool>) {
-    let read = heard(window, number);
+fn standing(window: &Window<Screen<Bare>>, number: u32) -> (usize, (usize, usize), Option<bool>) {
+    let read = reading(window, number);
     assert_eq!(read.role, Role::TreeItem, "{read:?}");
     let level = read
         .level
@@ -183,27 +183,27 @@ fn each_row_is_heard_with_its_place_among_its_siblings_and_carries_its_level_and
             window.rest();
         }
         assert_eq!(
-            place(&window, 0),
+            standing(&window, 0),
             (1, (1, 1), Some(true)),
             "root at {width}"
         );
         assert_eq!(
-            place(&window, SHARE),
+            standing(&window, SHARE),
             (2, (1, 3), Some(true)),
             "share at {width}"
         );
         assert_eq!(
-            place(&window, PSYOPS),
+            standing(&window, PSYOPS),
             (3, (1, 1), Some(false)),
             "psyops at {width}"
         );
         assert_eq!(
-            place(&window, TOUR),
+            standing(&window, TOUR),
             (2, (2, 3), Some(false)),
             "tour at {width}"
         );
         assert_eq!(
-            place(&window, VIEWS),
+            standing(&window, VIEWS),
             (2, (3, 3), Some(false)),
             "views at {width}"
         );
@@ -218,7 +218,7 @@ fn each_row_is_heard_with_its_place_among_its_siblings_and_carries_its_level_and
 #[test]
 fn the_current_context_is_the_one_selected_row() {
     let window = on_psyops();
-    let selected = [0, SHARE, PSYOPS, TOUR, VIEWS].map(|it| heard(&window, it).selected);
+    let selected = [0, SHARE, PSYOPS, TOUR, VIEWS].map(|it| reading(&window, it).selected);
     assert_eq!(
         selected,
         [
@@ -238,13 +238,13 @@ fn a_branch_opened_is_heard_open_and_its_rows_in_a_set_of_their_own() {
     window.ask(Action::Expand, psyops);
     window.frame();
     window.rest();
-    assert_eq!(place(&window, PSYOPS), (3, (1, 1), Some(true)));
-    assert_eq!(place(&window, TAPES), (4, (1, 1), Some(false)));
+    assert_eq!(standing(&window, PSYOPS), (3, (1, 1), Some(true)));
+    assert_eq!(standing(&window, TAPES), (4, (1, 1), Some(false)));
     window.ask(Action::Collapse, node_id(&row(SHARE)));
     window.frame();
     window.rest();
-    assert_eq!(place(&window, SHARE), (2, (1, 3), Some(false)));
-    assert_eq!(place(&window, TOUR), (2, (2, 3), Some(false)));
+    assert_eq!(standing(&window, SHARE), (2, (1, 3), Some(false)));
+    assert_eq!(standing(&window, TOUR), (2, (2, 3), Some(false)));
     let gone = window.told(|heard| read(heard, psyops));
     assert_eq!(gone, None, "a closed branch's rows go");
 }
@@ -331,7 +331,7 @@ fn arrows_go_as_the_tree_view_idiom_says() {
     focus_on(&mut window, PSYOPS);
     // Right on a closed row opens it, and again goes into it.
     press(&mut window, Key::Right);
-    assert_eq!(heard(&window, PSYOPS).expanded, Some(true));
+    assert_eq!(reading(&window, PSYOPS).expanded, Some(true));
     assert_eq!(window.app().focus(), Some(&row(PSYOPS)));
     press(&mut window, Key::Right);
     assert_eq!(window.app().focus(), Some(&row(TAPES)));
@@ -339,7 +339,7 @@ fn arrows_go_as_the_tree_view_idiom_says() {
     press(&mut window, Key::Left);
     assert_eq!(window.app().focus(), Some(&row(PSYOPS)));
     press(&mut window, Key::Left);
-    assert_eq!(heard(&window, PSYOPS).expanded, Some(false));
+    assert_eq!(reading(&window, PSYOPS).expanded, Some(false));
     assert_eq!(window.app().focus(), Some(&row(PSYOPS)));
     press(&mut window, Key::Home);
     assert_eq!(window.app().focus(), Some(&row(0)));
@@ -363,8 +363,8 @@ fn a_click_on_a_rows_marker_sends_what_its_arrow_does() {
     window.button(at, false, false);
     window.frame();
     window.rest();
-    assert_eq!(heard(&window, PSYOPS).expanded, Some(true));
-    assert_eq!(place(&window, TAPES), (4, (1, 1), Some(false)));
+    assert_eq!(reading(&window, PSYOPS).expanded, Some(true));
+    assert_eq!(standing(&window, TAPES), (4, (1, 1), Some(false)));
 }
 
 #[test]
@@ -792,7 +792,7 @@ fn a_query_context_says_so_doesn_t_open_and_offers_no_context_under_it() {
         ..Start::in_zone(Zone::UTC)
     };
     let window = open(start, answer_with_a_query, 1280.0);
-    assert_eq!(place(&window, TOUR), (2, (2, 3), None));
+    assert_eq!(standing(&window, TOUR), (2, (2, 3), None));
     let create = Id::Pane(InPane::Begin(Task::CreateContext));
     let why = window.app().page().find(&create).and_then(|it| it.refused);
     let why = why.unwrap_or_else(|| panic!("New context is offered"));
