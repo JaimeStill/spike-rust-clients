@@ -88,8 +88,13 @@ impl Progress {
 }
 
 fn step(sent: &Sent<'_>) -> serde_json::Result<Progress> {
-    let Reading { job, said, .. } = read_ingest(sent.kind, sent.correlation, None, sent.data);
+    let reading = read_ingest(sent.kind, sent.correlation, None, sent.data);
+    let Reading { job, said, .. } = reading;
     let lacks = |what| serde_json::Error::custom(format!("it has no {what} that can be read"));
+    // Without its job it would be taken for the one that goes on, which may not be over.
+    if reading.is_job_unread {
+        return Err(lacks("job"));
+    }
     let step = match said {
         Said::Made => Step::Uploaded,
         Said::Queued(_) => Step::Queued,

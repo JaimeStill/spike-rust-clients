@@ -209,24 +209,43 @@ fn after_a_break_with_no_place_to_go_on_from_everything_comes_again() {
 
 #[test]
 fn a_step_that_cannot_be_read_is_named() {
-    let broken =
-        told(PDF, &[Told::Batch(J1, 0)])[0].replace(r#""sequence":0"#, r#""sequence":"x""#);
+    let batch = &told(PDF, &[Told::Batch(J1, 0)])[0];
+    let is_unreadable = |event: String| {
+        let service = Service::handled(move |_, stream| {
+            open_events(stream);
+            resumable(stream, "1", &event);
+            support::wait_for_close(stream);
+        });
+        let mut feed = Events::new(service.client())
+            .of_item(pdf(), Reconnect::default())
+            .unwrap();
+        service.wait(async {
+            feed.next().await;
+            match feed.next().await {
+                Heard::Event(Ok(_)) => false,
+                Heard::Event(Err(unreadable)) => unreadable.id.is_some(),
+                other => panic!("{other:?}"),
+            }
+        })
+    };
+    let broken = batch.replace(r#""sequence":0"#, r#""sequence":"x""#);
     assert!(broken.contains(r#":"x""#) && broken.contains(DIGEST));
-    let service = Service::handled(move |_, stream| {
-        open_events(stream);
-        resumable(stream, "1", &broken);
-        support::wait_for_close(stream);
-    });
-    let mut feed = Events::new(service.client())
-        .of_item(pdf(), Reconnect::default())
-        .unwrap();
-    service.wait(async {
-        feed.next().await;
-        let Heard::Event(Err(unreadable)) = feed.next().await else {
-            panic!("it was read");
-        };
-        assert!(unreadable.id.is_some());
-    });
+    assert!(is_unreadable(broken));
+
+    // It would say that the ingest is complete, of a job that nobody knows.
+    let done = &told(PDF, &[Told::Ingested(J1)])[0];
+    let job = format!(r#""job":"{J1}""#);
+    assert!(done.contains(&job));
+    for wrong in [r#""job":" ""#, r#""job":7"#, r#""job":["a"]"#] {
+        assert!(is_unreadable(done.replace(&job, wrong)), "{wrong}");
+    }
+    let (envelope, _) = done.split_once(r#","data":"#).unwrap();
+    for data in ["", r#","data":null"#, r#","data":"x""#, r#","data":[]"#] {
+        assert!(is_unreadable(format!("{envelope}{data}}}")), "{data}");
+    }
+    for none in [r#""job":null"#, r#""work":1"#] {
+        assert!(!is_unreadable(done.replace(&job, none)), "it names none");
+    }
 }
 
 /// The signal flow reads the same events, by the same reading.

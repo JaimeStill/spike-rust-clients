@@ -73,7 +73,7 @@ impl Pressure<'_> {
             )),
         };
         let Some(oldest) = &self.oldest else {
-            let none = || "no job waiting".to_owned();
+            let none = || "no job read is waiting".to_owned();
             return format!("Queue: {}", doubted.unwrap_or_else(none));
         };
         // To the second, so that it changes once in one.

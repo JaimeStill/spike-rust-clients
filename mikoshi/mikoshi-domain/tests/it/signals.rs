@@ -482,7 +482,7 @@ fn what_waits_and_what_is_tried_again_press_on_the_jobs() {
     );
     let none = after(&ran()[..3]);
     let none = none.pressure(moment(1_000));
-    assert_eq!(none.queue_text(), "Queue: no job waiting");
+    assert_eq!(none.queue_text(), "Queue: no job read is waiting");
     assert_eq!(none.retries_text(), "Retries: none");
 
     // The start of the attempt is heard of after its failure, and both are heard twice.

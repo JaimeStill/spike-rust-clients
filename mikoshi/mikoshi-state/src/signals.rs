@@ -142,8 +142,8 @@ pub struct Shown<'a> {
     pub chart: Option<Chart<'a>>,
     /// What waits, and what was tried again.
     pub pressure: Pressure<'a>,
-    /// How long all of this stays as it is while no event comes: zero where a bar grows, and `None` where time alone
-    /// changes nothing.
+    /// How long to leave all of this as it is while no event comes: until the queue's line changes, within a second, where a
+    /// job waits, and with that a bar grows, or `None` where time alone changes nothing.
     pub stays: Option<Duration>,
     flow: &'a Flow,
     zone: &'a Zone,
@@ -180,10 +180,9 @@ impl<'a> Shown<'a> {
         let job = flow.shown();
         let waterfall = job.and_then(|job| flow.waterfall(job.id, uploads));
         let pressure = flow.pressure(now);
-        let is_growing = waterfall.as_ref().is_some_and(Waterfall::is_open);
         let stays = match view.lost_at {
             Some(_) => None,
-            None if is_growing => Some(Duration::ZERO),
+            // A bar that grows is of a job that waits, and moves too little to be drawn more often than the line.
             None => pressure.stays(now),
         };
         let chart = waterfall.map(|waterfall| Chart {

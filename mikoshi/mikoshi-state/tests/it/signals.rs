@@ -472,7 +472,9 @@ fn what_shows_is_of_one_moment_and_says_how_long_it_stays() {
     hears(&mut state, [connected(true)]);
     passes(&mut state, &[waits.queued(0)]);
     let shown = state.signals_at(moment(20_300)).unwrap();
-    assert_eq!(shown.stays, Some(Duration::ZERO), "its bar grows");
+    assert!(shown.chart.as_ref().unwrap().waterfall.is_open());
+    let second = Some(Duration::from_millis(700));
+    assert_eq!(shown.stays, second, "a bar that grows waits for the line");
     assert_eq!(
         shown.chart.as_ref().unwrap().axis.range(),
         Duration::from_millis(20_300)

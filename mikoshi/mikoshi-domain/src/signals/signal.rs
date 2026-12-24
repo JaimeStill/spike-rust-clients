@@ -132,6 +132,7 @@ impl Signal {
             job,
             said,
             data: given,
+            ..
         } = read_ingest(&kind, member("correlationid").as_deref(), sequence, raw);
         let made_name = given.get("name").copied().and_then(text);
         let made_name = made_name.filter(|_| said == Said::Made);

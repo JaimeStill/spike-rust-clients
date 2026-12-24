@@ -19,6 +19,9 @@ pub(crate) struct Reading<'a> {
     /// The job it is of. Bunrei's events name theirs on the envelope. Mikoshi's events of a content name it in their
     /// data: the envelope of a retry names the request that asked for it.
     pub(crate) job: Option<String>,
+    /// Whether it is an event of a content whose data can't be read, or has a job that is none: then nobody knows which job
+    /// it is of. One that names no job is no such event.
+    pub(crate) is_job_unread: bool,
     pub(crate) said: Said,
     /// The members of its data, where anything reads them.
     pub(crate) data: Members<'a>,
@@ -75,11 +78,13 @@ pub(crate) fn read_ingest<'a>(
     sequence: Option<&RawValue>,
     data: &'a str,
 ) -> Reading<'a> {
-    let data: Members<'_> = if is_read(kind) {
-        serde_json::from_str(data).unwrap_or_default()
+    let data: Option<Members<'_>> = if is_read(kind) {
+        serde_json::from_str(data).ok()
     } else {
-        Members::new()
+        Some(Members::new())
     };
+    let is_unread = data.is_none();
+    let data = data.unwrap_or_default();
     let member = |name: &str| data.get(name).copied();
     let text_in = |name: &str| member(name).and_then(text);
     let number_in = |name: &str| member(name).and_then(number);
@@ -113,12 +118,19 @@ pub(crate) fn read_ingest<'a>(
         "mikoshi.content.ingest.retried" => Said::Retried,
         _ => Said::Other,
     };
+    let is_of_content = kind.starts_with("mikoshi.content.");
     let job = if kind.starts_with("bunrei.job.") {
         correlation.map(str::to_owned)
     } else {
-        text_in("job").filter(|_| kind.starts_with("mikoshi.content."))
+        text_in("job").filter(|_| is_of_content)
     };
-    Reading { job, said, data }
+    let names_one = member("job").is_some_and(|it| it.get() != "null");
+    Reading {
+        is_job_unread: is_of_content && (is_unread || (names_one && job.is_none())),
+        job,
+        said,
+        data,
+    }
 }
 
 /// Whether anything reads the data of an event of this type. That of a batch is most of all that is sent, and nothing
