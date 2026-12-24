@@ -18,6 +18,7 @@ mod covered;
 mod form;
 mod screen;
 mod select;
+mod view;
 
 pub use form::{Act, Form, keep_backend};
 pub use screen::{Area, Ink, Letters, Out};
@@ -38,6 +39,7 @@ use std::hash::Hash;
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+use view::View;
 
 /// A window of a backend's, which shows a program and takes what a person does on the path the real one does.
 ///
@@ -1563,23 +1565,22 @@ impl<A: App> App for Watched<A> {
         self.marks = eyes.marks;
         self.window = window;
         self.shape = eyes.shape;
-        let toolkit = &mut *ui.toolkit;
-        self.due = toolkit.edits.len();
         self.took = self.started.elapsed();
-        self.focus = toolkit.focus.id().cloned();
-        self.is_marked = toolkit.is_marked;
-        let active = toolkit.active_option();
-        self.active = active.map(|(id, active)| (id.clone(), active));
-        self.unreached.clone_from(&toolkit.unreached);
-        self.scrolled = toolkit.ends.iter().map(|(list, _)| *list).collect();
-        let place = |it: &Drawn<A::Id>| Seen {
+        let view = View::of(ui.toolkit);
+        self.due = view.edits;
+        self.focus = view.focus.cloned();
+        self.is_marked = view.is_marked;
+        self.active = view.active.map(|(id, active)| (id.clone(), active));
+        self.unreached = view.unreached.to_vec();
+        self.scrolled = view.scrolled;
+        let place = |it: &&Drawn<A::Id>| Seen {
             id: it.id.clone(),
             rect: it.rect,
             shown: it.shown,
             part: it.part,
             drags: it.drags,
         };
-        self.drawn = toolkit.drawn.iter().map(place).collect();
+        self.drawn = view.drawn.iter().map(place).collect();
     }
 
     fn landed(&mut self, command: A::Command, backend: &mut dyn Backend) {
