@@ -1,8 +1,7 @@
 //! A part of a layout, as it is declared.
 
-use super::{Lays, Places, solve};
-use native_toolkit::{Job, Laid};
-use std::rc::Rc;
+use super::{Places, Sizes, solve};
+use native_toolkit::Job;
 use taffy::prelude::{TaffyAuto, TaffyFitContent, fr, length, line, minmax, percent};
 use taffy::{
     AlignContent, AlignItems, Dimension, Display, FlexDirection, FlexWrap, GridTemplateComponent,
@@ -121,30 +120,30 @@ impl Room {
     }
 }
 
-/// Says how wide and high something is, where there is this much room across.
-type Measure<'a, C> = Box<dyn Fn(&mut C, Room) -> (f32, f32) + 'a>;
-
 /// What is in a part.
-pub(super) enum Inside<'a, K, C> {
-    Parts(Vec<Part<'a, K, C>>),
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Inside<K> {
+    Parts(Vec<Part<K>>),
     Words(Job),
-    Laid(Rc<Laid>),
-    Measured(Measure<'a, C>),
+    /// Its size is asked for by its key as it is laid out.
+    Named,
+    Sized(f32, f32),
 }
 
-/// A part of a layout: its key, its style, and what is in it. `K` is what a screen finds its place by, and `C` what its
-/// contents are measured with, a [`native_toolkit::Ui`] mostly.
-pub struct Part<'a, K, C> {
+/// A part of a layout: its key, its style, and what is in it. It is plain data, which holds nothing of the screen it is
+/// for. `K` is what a screen finds its place by.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Part<K> {
     pub(super) key: Option<K>,
     pub(super) style: Style,
-    pub(super) inside: Inside<'a, K, C>,
+    pub(super) inside: Inside<K>,
     pub(super) is_hidden: bool,
     /// What it is, for whoever looks at the boxes.
     pub(super) what: &'static str,
 }
 
-impl<'a, K, C> Part<'a, K, C> {
-    fn new(what: &'static str, style: Style, inside: Inside<'a, K, C>) -> Self {
+impl<K> Part<K> {
+    fn new(what: &'static str, style: Style, inside: Inside<K>) -> Self {
         Self {
             key: None,
             style,
@@ -201,20 +200,15 @@ impl<'a, K, C> Part<'a, K, C> {
         Self::new("words", Style::default(), Inside::Words(job))
     }
 
-    /// A text that is laid out already.
-    pub fn laid(laid: Rc<Laid>) -> Self {
-        Self::new("laid", Style::default(), Inside::Laid(laid))
-    }
-
-    /// Anything that says itself how large it is. It is asked once for each room that the rules try it in.
-    pub fn measured(key: K, measure: impl Fn(&mut C, Room) -> (f32, f32) + 'a) -> Self {
-        let inside = Inside::Measured(Box::new(measure));
-        Self::new("measured", Style::default(), inside).key(key)
+    /// Something that is asked how large it is as it is laid out, once for each room that the rules try it in
+    /// ([`Sizes::size`]).
+    pub fn named(key: K) -> Self {
+        Self::new("named", Style::default(), Inside::Named).key(key)
     }
 
     /// Something this wide and high, which gives way across where it must.
     pub fn sized(key: K, (width, height): (f32, f32)) -> Self {
-        Self::measured(key, move |_, _| (width, height))
+        Self::new("sized", Style::default(), Inside::Sized(width, height)).key(key)
     }
 
     /// Something with no size of its own, such as what scrolls by itself.
@@ -346,10 +340,10 @@ impl<'a, K, C> Part<'a, K, C> {
     }
 }
 
-impl<K: Clone, C: Lays> Part<'_, K, C> {
+impl<K: Clone> Part<K> {
     /// Finds the place of each part, from the top left corner down, where all of it is this wide. It is as high as it
     /// comes to be.
-    pub fn lay(self, with: &mut C, width: f32) -> Places<K> {
+    pub fn lay(self, with: &mut impl Sizes<K>, width: f32) -> Places<K> {
         solve::lay(self.width(width.max(0.0)), with)
     }
 }

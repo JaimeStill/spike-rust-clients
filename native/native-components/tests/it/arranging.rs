@@ -1,9 +1,10 @@
 //! Where the parts of a layout go: the rules of CSS that a screen counts on, and a whole view as one would declare it.
 
-use native_components::layout::{Align, Breadth, Justify, Lays, Length, Part, Places, Room, Track};
+use native_components::layout::{
+    Align, Breadth, Justify, Length, Part, Places, Room, Sizes, Track,
+};
 use native_toolkit::{Color, Job, Laid, Line, Rect, Shaped, Style};
 use std::any::Any;
-use std::cell::Cell;
 use std::fmt::Debug;
 use std::rc::Rc;
 
@@ -32,9 +33,8 @@ impl Shaped for Words {
     }
 }
 
-impl Lays for Letters {
+impl<K> Sizes<K> for Letters {
     fn lay(&mut self, job: Job) -> Rc<Laid> {
-        self.asked += 1;
         let wide = |word: &str| word.chars().count() as f32 * LETTER.0;
         let (mut widest, mut across, mut count) = (0.0_f32, 0.0, 1);
         for word in job.text.split(' ') {
@@ -48,11 +48,16 @@ impl Lays for Letters {
         let size = (widest, count as f32 * LETTER.1);
         Rc::new(Laid::new(job, size, count, Box::new(Words(longest))))
     }
+
+    /// What has a name here is a running text, 400 wide on one line.
+    fn size(&mut self, _: &K, room: Room) -> (f32, f32) {
+        self.asked += 1;
+        let lines = (400.0 / room.width()).ceil().max(1.0);
+        (room.width().min(400.0), lines * LETTER.1)
+    }
 }
 
-type Piece<'a, K> = Part<'a, K, Letters>;
-
-fn words<'a, K>(text: &str) -> Piece<'a, K> {
+fn words<K>(text: &str) -> Part<K> {
     Part::words(Job::new(text, style()))
 }
 
@@ -63,7 +68,7 @@ fn style() -> Style {
     }
 }
 
-fn lay<K: Clone>(part: Piece<'_, K>, width: f32) -> Places<K> {
+fn lay<K: Clone>(part: Part<K>, width: f32) -> Places<K> {
     part.lay(&mut Letters::default(), width)
 }
 
@@ -160,17 +165,23 @@ fn what_shares_a_place_has_room_for_the_largest_whichever_shows() {
     }
 }
 
+/// A declaration holds nothing of a screen, so one is held to another as any other value is.
+#[test]
+fn what_is_declared_is_a_value() {
+    let page = |gap| {
+        Part::column()
+            .gap(gap)
+            .with([Part::named("one"), words("two")])
+    };
+    assert_eq!(page(8.0), page(8.0).clone());
+    assert_ne!(page(8.0), page(4.0));
+}
+
 /// The rules try a part in several widths, and in the same one again for each part around it.
 #[test]
 fn what_is_measured_is_asked_once_for_each_width_however_deep_it_lies() {
     for depth in [1, 6, 16] {
-        let asked = Cell::new(0);
-        let count = |_: &mut Letters, room: Room| {
-            asked.set(asked.get() + 1);
-            let lines = (400.0 / room.width()).ceil().max(1.0);
-            (room.width().min(400.0), lines * 20.0)
-        };
-        let mut part = Part::measured("deep", count);
+        let mut part = Part::named("deep");
         for level in 0..depth {
             let around = if level % 2 == 0 {
                 Part::row()
@@ -179,8 +190,9 @@ fn what_is_measured_is_asked_once_for_each_width_however_deep_it_lies() {
             };
             part = around.with([part]);
         }
-        let _ = lay(part, 300.0);
-        assert!(asked.get() <= 5, "{} at {depth}", asked.get());
+        let mut letters = Letters::default();
+        let _ = part.lay(&mut letters, 300.0);
+        assert!(letters.asked <= 5, "{} at {depth}", letters.asked);
     }
 }
 
@@ -212,7 +224,7 @@ const LANES: [(&str, &str); 7] = [
 ];
 
 /// The view as a screen would declare it, this high. The waterfall scrolls, so what is in it is a layout of its own.
-fn signals<'a>(height: f32) -> Piece<'a, Signals> {
+fn signals(height: f32) -> Part<Signals> {
     use Signals::*;
     let (gap, close) = (8.0, 4.0);
     let head = Part::row().gap(gap).align_items(Align::Center);
@@ -244,7 +256,7 @@ fn signals<'a>(height: f32) -> Piece<'a, Signals> {
 }
 
 /// Its lanes: three columns, or where it is narrow each lane's label and summary over its track.
-fn waterfall<'a>(breadth: Breadth) -> Piece<'a, Signals> {
+fn waterfall(breadth: Breadth) -> Part<Signals> {
     use Signals::*;
     let track = |lane| Part::sized(Track(lane), (0.0, 12.0));
     let label = |lane: usize| words(LANES[lane].0).key(Label(lane));
@@ -341,7 +353,7 @@ fn the_boxes_of_a_layout_can_be_read_with_their_names() {
 column \"page\" at 0,0 100x34
   row row at 0,0 100x20
     words \"text\" at 0,0 24x20
-  measured \"gone\" at 0,24 100x10, hidden
+  sized \"gone\" at 0,24 100x10, hidden
 ";
     assert_eq!(lay(page, 100.0).tree(), tree);
 }

@@ -1,6 +1,6 @@
 //! The one place that asks `taffy`: a layout's parts as the tree it reads, which goes as this returns.
 
-use super::Lays;
+use super::Sizes;
 use super::part::{Inside, Part, Room};
 use super::places::{Place, Places};
 use native_toolkit::{Laid, Rect};
@@ -11,21 +11,21 @@ use taffy::{AvailableSpace, NodeId, Size, TaffyTree, compute_leaf_layout};
 const SLACK: f32 = 1.0;
 
 /// What a node holds besides its style.
-struct Held<'a, K, C> {
+struct Held<K> {
     key: Option<K>,
     what: &'static str,
     is_hidden: bool,
-    inside: Inside<'a, K, C>,
+    inside: Inside<K>,
     /// How large it said that it is, for each room it was asked for. The rules ask for the same again and again.
     sizes: Vec<(Room, (f32, f32))>,
     /// A text as it was laid out for each of those.
     laid: Vec<Rc<Laid>>,
 }
 
-type Tree<'a, K, C> = TaffyTree<Held<'a, K, C>>;
+type Tree<K> = TaffyTree<Held<K>>;
 
 /// Finds the place of every part.
-pub(super) fn lay<K: Clone, C: Lays>(root: Part<'_, K, C>, with: &mut C) -> Places<K> {
+pub(super) fn lay<K: Clone>(root: Part<K>, with: &mut impl Sizes<K>) -> Places<K> {
     let mut places = Places { all: Vec::new() };
     let mut tree = TaffyTree::new();
     let room = Size {
@@ -48,9 +48,9 @@ pub(super) fn lay<K: Clone, C: Lays>(root: Part<'_, K, C>, with: &mut C) -> Plac
 }
 
 /// Puts a part in the tree, and all that is in it.
-fn grow<'a, K: Clone, C>(
-    tree: &mut Tree<'a, K, C>,
-    part: Part<'a, K, C>,
+fn grow<K: Clone>(
+    tree: &mut Tree<K>,
+    part: Part<K>,
     is_hidden: bool,
 ) -> taffy::TaffyResult<NodeId> {
     let is_hidden = part.is_hidden || is_hidden;
@@ -77,11 +77,11 @@ fn grow<'a, K: Clone, C>(
 }
 
 /// Takes in a node and all in it, from the corner of the one around it and as deep as it lies.
-fn gather<K: Clone, C: Lays>(
-    tree: &Tree<'_, K, C>,
+fn gather<K: Clone>(
+    tree: &Tree<K>,
     node: NodeId,
     (left, top, depth): (f32, f32, usize),
-    with: &mut C,
+    with: &mut impl Sizes<K>,
     places: &mut Places<K>,
 ) -> taffy::TaffyResult<()> {
     let layout = tree.layout(node)?;
@@ -107,11 +107,11 @@ fn gather<K: Clone, C: Lays>(
     Ok(())
 }
 
-impl<K, C: Lays> Held<'_, K, C> {
+impl<K> Held<K> {
     /// How large what it holds is, in this much room.
     fn measure(
         &mut self,
-        with: &mut C,
+        with: &mut impl Sizes<K>,
         known: Size<Option<f32>>,
         room: Size<AvailableSpace>,
     ) -> Size<f32> {
@@ -132,11 +132,14 @@ impl<K, C: Lays> Held<'_, K, C> {
         }
     }
 
-    fn size(&mut self, with: &mut C, room: Room) -> (f32, f32) {
+    fn size(&mut self, with: &mut impl Sizes<K>, room: Room) -> (f32, f32) {
         match &self.inside {
             Inside::Parts(_) => (0.0, 0.0),
-            Inside::Laid(laid) => (laid.width.ceil(), laid.height.ceil()),
-            Inside::Measured(measure) => measure(with, room),
+            Inside::Sized(width, height) => (*width, *height),
+            Inside::Named => match &self.key {
+                Some(key) => with.size(key, room),
+                None => (0.0, 0.0),
+            },
             Inside::Words(job) => {
                 let mut job = job.clone();
                 job.width = match room {
@@ -152,10 +155,9 @@ impl<K, C: Lays> Held<'_, K, C> {
     }
 
     /// Its text, laid out for the width that it got.
-    fn words(&self, with: &mut C, width: f32) -> Option<Rc<Laid>> {
+    fn words(&self, with: &mut impl Sizes<K>, width: f32) -> Option<Rc<Laid>> {
         let job = match &self.inside {
             Inside::Words(job) if !self.is_hidden => job,
-            Inside::Laid(laid) => return Some(Rc::clone(laid)),
             _ => return None,
         };
         let fits = |it: &&Rc<Laid>| it.job.width + SLACK >= width && it.width <= width + SLACK;

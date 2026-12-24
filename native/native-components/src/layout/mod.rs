@@ -6,6 +6,9 @@
 //! and dropped, so this is a function from rectangles to rectangles still
 //! ([0002](../../../../docs/decisions/0002-foundation.md)).
 //!
+//! A declaration is plain data: it can be compared, copied, and tested with made-up sizes. What it can't know, how large a
+//! control or a text is, it asks by its key as it is laid out, through [`Sizes`].
+//!
 //! It owns places and sizes alone. Scrolling, drawing, focus and accessibility are the toolkit's. What scrolls by itself is
 //! one part here, and what is in it a layout of its own.
 //!
@@ -27,20 +30,16 @@ pub use inspect::outline;
 pub use part::{Align, Justify, Length, Part, Room, Track};
 pub use places::{Outline, Places};
 
-use native_toolkit::{Job, Laid, Ui};
-use std::hash::Hash;
+use native_toolkit::{Job, Laid};
 use std::rc::Rc;
 
-/// What lays out the texts of a layout.
-pub trait Lays {
+/// What a layout asks as it is laid out: a screen, by what it shows.
+pub trait Sizes<K> {
     /// Lays a text out, its lines broken to fit the job's width.
     fn lay(&mut self, job: Job) -> Rc<Laid>;
-}
 
-impl<I: Clone + PartialEq + Hash> Lays for Ui<'_, I> {
-    fn lay(&mut self, job: Job) -> Rc<Laid> {
-        self.backend.lay(job)
-    }
+    /// How wide and high what has this key is, where there is this much room across.
+    fn size(&mut self, key: &K, room: Room) -> (f32, f32);
 }
 
 /// How wide a window is at least, or a part of it, to be [`Breadth::Middle`] and [`Breadth::Wide`]: the web client's 36rem

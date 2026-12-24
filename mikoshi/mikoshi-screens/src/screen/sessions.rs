@@ -85,7 +85,7 @@ impl<F: Feed> Screen<F> {
         placed.said.push((place.corner(), words));
         top = place.bottom + space.xs;
 
-        let (composer, height) = self.composer(ui, theme, (width, inside.height()));
+        let (composer, height) = self.composer(ui, (width, inside.height()));
         if let Some(beside) = self.arrange_beside(ui, theme, width) {
             let free = inside.height() - top - height - space.xs2;
             let high = self.beside_height(theme, &beside, free / 2.0);
