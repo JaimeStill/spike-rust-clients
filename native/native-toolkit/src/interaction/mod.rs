@@ -5,19 +5,20 @@
 //! what happened and the page there is, and does what it says. It never calls the program, and gets the backend only to
 //! show, to tell a tool, and to ask for another frame.
 //!
-//! One frame is a [`Round`] of it, and the types keep its order: each step takes the one before, so none can be left out,
-//! done twice, or done too early. A round that is dropped halfway leaves everything as it was by then, and the next begins
-//! as any does; what a person did in it that wasn't asked for is lost.
+//! One frame is a [`Round`] of it, and the types keep its order: each step takes the one before and gives the next, so none
+//! can be left out, done twice, or done too early.
 //!
-//! | Step | What it does | What can be asked of it |
+//! | The round | What it takes on | What that gives |
 //! |---|---|---|
-//! | [`Interaction::begin`] | Takes in what happened | [`Round::next`], as often as it says something |
-//! | [`Round::rest`] | Settles where a person is, on the page that came of that | |
-//! | [`Round::show`] | Has the frame shown, and takes it in | |
-//! | [`Round::tell`] | Tells an accessibility tool of it, and hands out what was written in it | |
-//! | [`Round::end`] | Asks for another frame, where one is wanted | |
+//! | | [`Interaction::begin`], with what happened | `Changed<Acting>` |
+//! | [`Changed`], whatever is after it | [`Round::follow`], with the page | The same again, with a command for the program, or what is after it |
+//! | [`Acting`] | [`Round::next`], with the page | `Changed<Acting>`, with a command or without, or [`Rested`] |
+//! | [`Rested`] | [`Round::show`], with the backend | [`Seen`] |
+//! | [`Seen`] | [`Round::tell`], with the page | [`Told`], or `Changed<Told>` with what was written in the fields |
+//! | [`Told`] | [`Round::end`], with the page | The frame is over |
 //!
-//! Before the third step and after the fourth, [`Round::follow`] keeps the focus on a page that has changed.
+//! A round that is dropped halfway leaves everything as it was by then, and the next begins as any does. What a person did
+//! in it and wasn't gone through is lost.
 
 mod event;
 
@@ -33,6 +34,7 @@ use crate::telling::{Shown, Telling};
 use crate::typed::Typed;
 use crate::ui::{Facts, Given};
 use crate::{Backend, Budget, Control, Input, Page, Ui, Wheel};
+use event::Came;
 use std::hash::Hash;
 
 /// Where a person is in a window, and what they saw there last.
@@ -85,14 +87,21 @@ pub(crate) struct Round<'a, I, Step> {
     step: Step,
 }
 
-/// What a person did is being done.
+/// The program may have changed the page, so the focus [follows](Round::follow) it before anything else.
+pub(crate) struct Changed<Then> {
+    /// How often the program may still be told where the focus landed.
+    left: usize,
+    then: Then,
+}
+
+/// What a person did is gone through.
 pub(crate) struct Acting {
     /// Which of the events is next.
     next: usize,
 }
 
-/// All of that is done, and nothing is shown of it yet.
-pub(crate) struct Done;
+/// All of that is done, and where the person is by it is settled.
+pub(crate) struct Rested;
 
 /// It is shown.
 pub(crate) struct Seen;
@@ -100,17 +109,41 @@ pub(crate) struct Seen;
 /// A tool was told of it.
 pub(crate) struct Told;
 
-/// The steps at which the program may have changed the page, which the focus then follows.
-pub(crate) trait Changes {}
-impl Changes for Acting {}
-impl Changes for Told {}
+/// What came of the focus following the page.
+pub(crate) enum Followed<'a, I, C, Then> {
+    /// It landed on a control that declares this for it, which the program is told.
+    Landed(C, Round<'a, I, Changed<Then>>),
+    /// It stays where it is.
+    Stays(Round<'a, I, Then>),
+}
 
-/// What came of what a person did.
-pub(crate) enum Next<C> {
+/// What comes of what a person did.
+pub(crate) enum Next<'a, I, C> {
     /// The program is asked for this.
-    Command(C),
+    Command(C, Round<'a, I, Changed<Acting>>),
     /// The focus went elsewhere.
-    Focus,
+    Focus(Round<'a, I, Changed<Acting>>),
+    /// Nothing more does.
+    Rest(Round<'a, I, Rested>),
+}
+
+/// What a person wrote in the frame that was shown.
+pub(crate) enum Wrote<'a, I> {
+    /// Each field that they changed, with what it says now.
+    Fields(Vec<(I, String)>, Round<'a, I, Changed<Told>>),
+    /// Nothing.
+    Nothing(Round<'a, I, Told>),
+}
+
+/// How often in a row the focus may move by what its control's command asked, before it stays where it is. What
+/// the command of the last landing asks for then is dropped, not left for the next frame: a cycle of controls that
+/// each ask for the next would otherwise move the focus in every frame without end, and a request would wait a frame,
+/// which [`Effect::Focus`] says none does.
+const HEARD: usize = 4;
+
+/// The page may have changed, and this is next once the focus has followed it.
+fn changed<Then>(then: Then) -> Changed<Then> {
+    Changed { left: HEARD, then }
 }
 
 impl<I: Clone + PartialEq + Hash> Interaction<I> {
@@ -120,7 +153,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
     }
 
     /// Begins a frame with what happened since the last, after what waited for this one.
-    pub fn begin(&mut self, input: Input) -> Round<'_, I, Acting> {
+    pub fn begin(&mut self, input: Input) -> Round<'_, I, Changed<Acting>> {
         self.input = input;
         self.typed.start_frame(&mut self.input.events);
         self.telling.start_frame();
@@ -128,7 +161,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         self.scroll.start_frame();
         self.focus.start_frame();
         self.frame += 1;
-        let step = Acting { next: 0 };
+        let step = changed(Acting { next: 0 });
         Round { own: self, step }
     }
 
@@ -142,6 +175,20 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
     fn used<'p, C: Clone>(&self, mut page: Page<'p, I, C>) -> Page<'p, I, C> {
         self.ends.add_to(&mut page);
         page
+    }
+
+    /// Settles where a person is on the page that came of what they did.
+    fn settle<C: Clone>(&mut self, page: &Page<'_, I, C>) {
+        if !self.input.held && !self.typed.is_kept() {
+            // It ended where we weren't told.
+            self.pointer.let_go(None);
+        }
+        self.pointer.follow(page);
+        self.pointer.rest_on(self.reach(page));
+        self.aim_wheel();
+        self.scroll.follow(page);
+        self.select.settle(&self.focus, page);
+        self.controls = page.plain();
     }
 
     /// Has the wheel turn what the pointer rests on.
@@ -167,61 +214,76 @@ impl<'a, I: Clone + PartialEq + Hash, Step> Round<'a, I, Step> {
     }
 }
 
-impl<I: Clone + PartialEq + Hash, Step: Changes> Round<'_, I, Step> {
-    /// Keeps the focus on what can have it, as the page is now: goes where a layer that opens or closes, or the program,
-    /// sends it, and from a control that is gone or covered to its fallback. Says what the control where it landed declares
-    /// for that, once for each landing. The program may send it on by that, so this is asked again after it.
-    pub fn follow<C: Clone>(&mut self, page: Page<'_, I, C>, asked: Vec<Effect<I>>) -> Option<C> {
-        let own = &mut *self.own;
+impl<I: Clone + PartialEq + Hash> Round<'_, I, Changed<Acting>> {
+    /// What happened, with what waited, for the program to look at as the frame begins.
+    pub fn input(&self) -> &Input {
+        &self.own.input
+    }
+}
+
+impl<'a, I: Clone + PartialEq + Hash, Then> Round<'a, I, Changed<Then>> {
+    /// Keeps the focus on what can have it, as the page is now: goes where a layer that opens or closes, or the program by
+    /// what it `asked`, sends it, and from a control that is gone or covered to its fallback. Says what the control where it
+    /// landed declares for that, once for each landing. The program may send it on by that, [`HEARD`] times at most.
+    pub fn follow<C: Clone>(
+        self,
+        page: Page<'_, I, C>,
+        asked: Vec<Effect<I>>,
+    ) -> Followed<'a, I, C, Then> {
+        let Self { own, step } = self;
+        let Changed { left, then } = step;
+        let Some(left) = left.checked_sub(1) else {
+            return Followed::Stays(Round { own, step: then });
+        };
         let page = own.used(page);
         let landed = own.focus.follow(&page, asked);
         let command = landed.and_then(|id| page.on_focus.and_then(|on| on(id)));
         own.select.follow(&own.focus, &page);
-        command
+        match command {
+            Some(command) => {
+                let step = Changed { left, then };
+                Followed::Landed(command, Round { own, step })
+            }
+            None => Followed::Stays(Round { own, step: then }),
+        }
     }
 }
 
 impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Acting> {
-    /// What happened, with what waited.
-    pub fn input(&self) -> &Input {
-        &self.own.input
-    }
-
-    /// Goes through what a person did, in order, until something comes of it, on the page as it is now.
+    /// Goes through what a person did, in order, until something comes of it, on the page as it is now. Where nothing more
+    /// does, it settles where they are on that page, for it to be shown.
     ///
-    /// It ends, whatever the program does meanwhile: the events were all there as the frame began, and each time it says
-    /// something it has taken one of them, or closed a list that only another event can open again.
-    pub fn next<C: Clone>(&mut self, page: Page<'_, I, C>) -> Option<Next<C>> {
-        let page = self.own.used(page);
-        let events = std::mem::take(&mut self.own.input.events);
-        let next = self.own.go_through(&events, &mut self.step.next, &page);
-        self.own.input.events = events;
-        next
-    }
-
-    /// Settles where a person is on the page that came of what they did, for it to be shown. What wasn't gone through waits
-    /// for the next frame: a field takes what was typed while it's shown, so what comes after that and means something
-    /// outside of it comes later, such as the Enter that sends the text.
-    pub fn rest<C: Clone>(self, page: Page<'_, I, C>) -> Round<'a, I, Done> {
+    /// A field takes what was typed while it's shown, so what comes after that and means something outside of it waits for the
+    /// next frame, such as the Enter that sends the text.
+    ///
+    /// It comes to rest, whatever the program does meanwhile: the events were all there as the frame began, and each time it
+    /// says something it has taken one of them, or closed a list that only another event can open again.
+    pub fn next<C: Clone>(mut self, page: Page<'_, I, C>) -> Next<'a, I, C> {
         let own = &mut *self.own;
         let page = own.used(page);
-        own.end_event();
-        own.typed.keep(own.input.events.split_off(self.step.next));
-        if !own.input.held && !own.typed.is_kept() {
-            // It ended where we weren't told.
-            own.pointer.let_go(None);
+        let events = std::mem::take(&mut own.input.events);
+        let came = own.go_through(&events, &mut self.step.next, &page);
+        own.input.events = events;
+        match came {
+            Some(Came::Command(command)) => Next::Command(command, self.change()),
+            Some(Came::Focus) => Next::Focus(self.change()),
+            None => {
+                let later = own.input.events.split_off(self.step.next);
+                own.typed.keep(later);
+                own.settle(&page);
+                Next::Rest(self.on(Rested))
+            }
         }
-        own.pointer.follow(&page);
-        own.pointer.rest_on(own.reach(&page));
-        own.aim_wheel();
-        own.scroll.follow(&page);
-        own.select.settle(&own.focus, &page);
-        own.controls = page.plain();
-        self.on(Done)
+    }
+
+    fn change(self) -> Round<'a, I, Changed<Acting>> {
+        let Self { own, step } = self;
+        let step = changed(step);
+        Round { own, step }
     }
 }
 
-impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Done> {
+impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Rested> {
     /// Has the frame shown by `show`, and what lies over all of it after that, and takes in what a person sees now.
     pub fn show(
         self,
@@ -270,16 +332,11 @@ impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Done> {
 }
 
 impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Seen> {
-    /// Tells an accessibility tool of the page that was shown, and hands out what was written in its fields, for the program:
-    /// each field with what it says now.
+    /// Tells an accessibility tool of the page that was shown, and hands out what was written in its fields, for the program.
     ///
     /// The tool is told first, for what was written may bring another page: a dialog that an answer closes there has its
     /// field drawn already, and nothing that the field would be in. What comes of it is drawn and told in the next frame.
-    pub fn tell<C: Clone>(
-        self,
-        page: Page<'_, I, C>,
-        backend: &mut dyn Backend,
-    ) -> (Round<'a, I, Told>, Vec<(I, String)>) {
+    pub fn tell<C: Clone>(self, page: Page<'_, I, C>, backend: &mut dyn Backend) -> Wrote<'a, I> {
         let own = &mut *self.own;
         let drawn = Layers::new(&own.last.places, own.select.places(&own.focus));
         if own.ends.find(&page, &own.last.rooms, &drawn) {
@@ -297,7 +354,11 @@ impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Seen> {
         own.telling
             .tell(&page, described, &shown, listener, backend);
         let edits = own.last.fields.take_edits();
-        (self.on(Told), edits)
+        if edits.is_empty() {
+            Wrote::Nothing(self.on(Told))
+        } else {
+            Wrote::Fields(edits, self.on(changed(Told)))
+        }
     }
 }
 
