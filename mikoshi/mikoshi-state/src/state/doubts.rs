@@ -252,6 +252,9 @@ impl State {
 
     /// What a change is about, by name, where that is known: a delete by all of it, so that it can't be taken for another.
     pub(super) fn name_of(&self, change: &Change) -> Option<String> {
+        if let Change::AddRule(..) | Change::RemoveRule(..) = change {
+            return self.rule_named(change);
+        }
         let target = match change {
             Change::RenameContext(id, _) | Change::MoveContext(id, _) => Target::Context(*id),
             _ => Target::of(change)?,

@@ -1,14 +1,14 @@
 //! The open dialog, and the conditions and the tool rules in it.
 
 use mikoshi_domain::filter::{Arity, FieldKind};
-use mikoshi_domain::rules::{Effect, Rule};
+use mikoshi_domain::rules::Effect;
 
-use super::{Control, Focus, InDialog, InFilter, Offer, path_label};
+use super::{Control, Focus, InDialog, InFilter, Offer};
 use crate::command::{Change, Command, Field, FilterEdit, Kind, Refusal, RuleEdit};
 use crate::dialog::Dialog;
 use crate::filter::FilterDraft;
 use crate::kit::controls::Kind as Does;
-use crate::request::Ruled;
+use crate::rules::in_full;
 use crate::state::State;
 use crate::tree::TreeId;
 
@@ -129,6 +129,7 @@ impl State {
             context,
             read,
             draft,
+            ..
         } = dialog
         else {
             return None;
@@ -161,15 +162,19 @@ impl State {
                 choice("Tool", options.collect(), chosen)
             }
             InDialog::Effect => {
-                let options = Effect::ALL.map(|it| (it.as_str().to_owned(), RuleEdit::Effect(it)));
-                let chosen = Effect::ALL.iter().position(|it| it == draft.effect());
+                let options = Effect::ALL.map(|it| (in_full(&it), RuleEdit::Effect(it)));
+                let chosen = Effect::ALL.iter().position(|it| Some(it) == draft.effect());
                 choice("Effect", options.into(), chosen)
             }
             InDialog::RemoveRule(id) => {
-                let mut own = ruled.rules.own.iter().flatten();
-                let rule = own.find(|rule| rule.id == id)?;
-                let label = format!("Remove {}", rule_label(rule, ruled));
-                self.button(label, Command::Change(Change::RemoveRule(context.id, id)))
+                let rows = dialog.rule_rows()?.into_iter();
+                let mut rules = rows.filter_map(|row| row.rule.ok());
+                let rule = rules.find(|rule| rule.id == id)?;
+                let remove = Command::Change(Change::RemoveRule(context.id, id));
+                Control {
+                    label: format!("Remove {}", ruled.words(rule)),
+                    kind: Does::Button(self.offer(remove)),
+                }
             }
             _ => return None,
         })
@@ -268,27 +273,10 @@ impl State {
 }
 
 fn rule_controls(dialog: &Dialog) -> Vec<InDialog> {
-    let Dialog::Rules { read, .. } = dialog else {
+    let Dialog::Rules { .. } = dialog else {
         return Vec::new();
     };
-    let own = read.shown().map(|ruled| &ruled.rules.own);
-    let own = own.into_iter().flatten().flatten();
-    let own = own.map(|rule| InDialog::RemoveRule(rule.id));
+    let rows = dialog.rule_rows().into_iter().flatten();
+    let own = rows.filter_map(|row| Some(InDialog::RemoveRule(row.rule.ok()?.id)));
     own.chain([InDialog::Tool, InDialog::Effect]).collect()
-}
-
-/// What a rule says, such as `allow start_subagent when target is share/psyops`.
-pub fn rule_label(rule: &Rule, ruled: &Ruled) -> String {
-    let what = format!("{} {}", rule.effect.as_str(), rule.tool);
-    let Some(argument) = &rule.argument else {
-        return what;
-    };
-    let shown = |value: &String| {
-        let mut paths = ruled.paths.iter();
-        let path =
-            paths.find(|(id, _)| rule.targets().any(|it| it == *id) && id.to_string() == *value);
-        path.map_or(value.clone(), |(_, path)| path_label(path))
-    };
-    let values: Vec<String> = rule.values.iter().map(shown).collect();
-    format!("{what} when {argument} is {}", values.join(" or "))
 }

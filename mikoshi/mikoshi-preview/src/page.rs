@@ -4,6 +4,7 @@
 use crate::client::{Client, Id, Open, Options, Region, shipped};
 use crate::contexts::{DEEP, Stock, name_of};
 use crate::item::{Held, Shows};
+use crate::rules::Ruling;
 use crate::search::{Texts, Went};
 use crate::session::{self, Talk};
 use crate::upload::Adding;
@@ -133,8 +134,7 @@ const UNHEARD: [(Kind, &str); 8] = [
     ((Part::Dialog, "saving an answer"), "carried: issue 155"),
 ];
 
-/// What opens over a state. The dialog of tool rules is the state's alone so far: nothing on the screen
-/// opens it, and its rows are on no page.
+/// What opens over a state.
 fn overlays() -> Vec<Asked> {
     let tasks = [
         Task::CreateContext,
@@ -144,6 +144,7 @@ fn overlays() -> Vec<Asked> {
         Task::DeleteItem,
         Task::FilterSearch,
         Task::Upload,
+        Task::EditRules,
         Task::Citations,
         Task::Answers,
         Task::SaveAnswer(1),
@@ -236,6 +237,14 @@ fn whatever_is_open_the_page_has_each_part_and_each_control_once_in_the_states_o
         Open::Upload(Adding::Listed),
         Open::Upload(Adding::Going),
         Open::Upload(Adding::Stuck),
+        Open::Rules(Ruling::Some),
+        Open::Rules(Ruling::Nothing),
+        Open::Rules(Ruling::Reading),
+        Open::Rules(Ruling::Failed),
+        Open::Rules(Ruling::Removed),
+        Open::Rules(Ruling::Written),
+        Open::Rules(Ruling::Outdone),
+        Open::Rules(Ruling::Refused),
     ];
     opens.extend(held.into_iter().chain(long.map(Held::Long)).map(Open::Item));
     opens.extend(went.map(Open::Search));
@@ -455,7 +464,109 @@ fn cases() -> Vec<Case> {
         .chain(foot())
         .collect();
 
+    // The dialog of tool rules begins so.
+    let ruling = |rest: Vec<Id>| -> Vec<Id> {
+        let begins = [
+            said(Said::Dialog),
+            dialog(InDialog::Close),
+            said(Said::Body),
+            said(Said::Subject),
+        ];
+        begins.into_iter().chain(rest).collect()
+    };
+    let rule = |number: u64| {
+        let id = format!("00000000-0000-0000-0002-{number:012}").parse();
+        id.unwrap_or_else(|error| panic!("{error}"))
+    };
+    let own = (1..=4).flat_map(|it| {
+        let remove = dialog(InDialog::RemoveRule(rule(it)));
+        [said(Said::Rule(rule(it))), remove]
+    });
+    let from = |it: u64| name_of(it).map_or(said(Said::View), |it| said(Said::RulesFrom(it)));
+    let inherited = [
+        said(Said::InheritedRules),
+        from(1),
+        said(Said::Rule(rule(5))),
+        said(Said::Rule(rule(6))),
+        from(0),
+        said(Said::Rule(rule(7))),
+    ];
+    let form = || {
+        [
+            said(Said::Decides),
+            said(Said::NewRule),
+            dialog(InDialog::Tool),
+            dialog(InDialog::Effect),
+        ]
+    };
+    let ruled = |foot: &[Id]| {
+        let lists = [said(Said::OwnRules)].into_iter().chain(own.clone());
+        let lists = lists.chain(inherited.clone()).chain(form());
+        ruling(lists.chain(foot.iter().cloned()).collect())
+    };
+    let confirm = || dialog(InDialog::Confirm);
+    let none = [
+        said(Said::OwnRules),
+        said(Said::NoOwnRules),
+        said(Said::InheritedRules),
+        said(Said::NoInheritedRules),
+    ];
+    let none = none.into_iter().chain(form()).chain([confirm()]).collect();
+
     vec![
+        (
+            "tool rules, before one is written",
+            open(Open::Rules(Ruling::Some)),
+            Part::Dialog,
+            ruled(&[confirm()]),
+        ),
+        (
+            "a tool rule that is written",
+            open(Open::Rules(Ruling::Written)),
+            Part::Dialog,
+            ruled(&[said(Said::Targets), said(Said::Chosen), confirm()]),
+        ),
+        (
+            "a tool rule that was refused",
+            open(Open::Rules(Ruling::Refused)),
+            Part::Dialog,
+            ruled(&[
+                said(Said::Targets),
+                said(Said::Trouble),
+                said(Said::Chosen),
+                confirm(),
+            ]),
+        ),
+        (
+            "a tool rule that another decides in place of",
+            open(Open::Rules(Ruling::Outdone)),
+            Part::Dialog,
+            ruled(&[said(Said::Chosen), confirm()]),
+        ),
+        (
+            "tool rules of which one was removed",
+            open(Open::Rules(Ruling::Removed)),
+            Part::Dialog,
+            ruled(&[said(Said::LastRule), confirm()]),
+        ),
+        (
+            "no tool rules",
+            open(Open::Rules(Ruling::Nothing)),
+            Part::Dialog,
+            ruling(none),
+        ),
+        (
+            "tool rules that are read still",
+            open(Open::Rules(Ruling::Reading)),
+            Part::Dialog,
+            ruling(vec![said(Said::ReadingRules)]),
+        ),
+        (
+            "tool rules that can't be read",
+            open(Open::Rules(Ruling::Failed)),
+            Part::Dialog,
+            ruling(vec![said(Said::Unruled), dialog(InDialog::Reload)]),
+        ),
         (
             "a session whose answer failed",
             talking(Talk::Failing),

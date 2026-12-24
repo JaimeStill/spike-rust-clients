@@ -13,6 +13,7 @@ use crate::support::{
 use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::events::{Happening, Heard as Told, Put};
 use mikoshi_domain::id::ContextId;
+use mikoshi_domain::rules::Effect;
 use mikoshi_fixture::answers::DIGEST;
 use mikoshi_fixture::chat::{answered, asked, turn};
 use mikoshi_state::command::{Change, Command, Field, Refusal, RuleEdit, Task};
@@ -333,6 +334,7 @@ fn what_a_rule_is_to_be_about_is_marked_until_it_is_gone() {
     let edit = Command::EditRule;
     let tool = RuleEdit::Tool("start_subagent".to_owned());
     world.run(&mut state, edit(tool));
+    world.run(&mut state, edit(RuleEdit::Effect(Effect::Allow)));
     assert_eq!(state.marked(TreeId::Target), None);
     world.run(&mut state, edit(RuleEdit::Target(context(TOUR))));
     assert_eq!(state.marked(TreeId::Target), Some(context(TOUR)));

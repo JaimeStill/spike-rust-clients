@@ -32,8 +32,8 @@ pub(super) enum Topic {
     View,
     /// A session.
     Chat(SessionId),
-    /// The open dialog's rules.
-    Rules,
+    /// The rules of a context: the open dialog's, or those a change in doubt is of.
+    Rules(ContextId),
     /// The names of the contexts that lose the item the open dialog deletes.
     Losers,
 }
@@ -119,10 +119,9 @@ impl State {
             }
             Topic::View => self.view.read_again(),
             Topic::Chat(session) => self.read_chat_again(session),
-            Topic::Rules => {
-                if let Some(Dialog::Rules { read, .. }) = self.dialog_mut() {
-                    read.again();
-                }
+            Topic::Rules(context) => {
+                self.read_rules_of(context);
+                self.doubts.look_at_rules(context);
             }
             Topic::Losers => {
                 if let Some(removal) = self.removal_mut() {
@@ -153,11 +152,12 @@ impl State {
             }
             Topic::View => self.view.waits_for(self.selected),
             Topic::Chat(session) => self.awaited_chat(session),
-            Topic::Rules => {
-                let rules = self
-                    .dialog()
-                    .filter(|it| matches!(it, Dialog::Rules { .. }));
-                rules?.waits_for()
+            Topic::Rules(context) => {
+                let own = self.dialog().and_then(Dialog::waits_for);
+                let rules = Request::Rules(context);
+                let is_awaited = own.as_ref() == Some(&rules)
+                    || self.doubts.rule_looks().any(|it| it == context);
+                is_awaited.then_some(rules)
             }
             Topic::Losers => self.removal()?.waits_for(),
         }
@@ -235,7 +235,10 @@ impl State {
 
     /// Everything that shows.
     fn all(&self) -> Vec<Topic> {
-        let mut topics = vec![Topic::Path, Topic::View, Topic::Rules, Topic::Losers];
+        let mut topics = vec![Topic::Path, Topic::View, Topic::Losers];
+        let ruled = self.doubts.ruled().chain(self.rules_open());
+        let ruled: BTreeSet<ContextId> = ruled.collect();
+        topics.extend(ruled.into_iter().map(Topic::Rules));
         for id in [TreeId::Side, TreeId::Target] {
             let open = self.tree(id).map(|tree| tree.read_branches());
             let open = open.into_iter().flatten();
@@ -267,6 +270,7 @@ impl State {
                 topics.extend(view(is_list && *how != Put::Made));
                 let loses = self.removal().is_some_and(|it| it.names(*context));
                 topics.extend(loses.then_some(Topic::Losers));
+                topics.extend(self.rules_show(*context, *how).map(Topic::Rules));
                 topics
             }
             Happening::ContextDeleted(context) => {
@@ -275,6 +279,10 @@ impl State {
                 let mut topics = self.branches(was_in);
                 topics.extend(self.is_on_path(*context).then_some(Topic::Path));
                 topics.extend(view(is_list));
+                let shows = self.rules_show(*context, Put::Renamed);
+                let doubts = self.doubts.ruled().filter(|it| it == context);
+                let ruled: BTreeSet<ContextId> = doubts.chain(shows).collect();
+                topics.extend(ruled.into_iter().map(Topic::Rules));
                 topics
             }
             Happening::Placed { item, .. } | Happening::ItemDeleted(item) => {
@@ -288,9 +296,10 @@ impl State {
             }
             Happening::Decided(session) => chat(*session).into_iter().collect(),
             Happening::Rules(context) => {
-                let is_open = matches!(self.dialog(), Some(Dialog::Rules { .. }));
-                let concerns = is_open && self.is_on_path(*context);
-                concerns.then_some(Topic::Rules).into_iter().collect()
+                let shown = self.rules_open().filter(|_| self.is_on_path(*context));
+                let doubts = self.doubts.ruled().filter(|it| it == context);
+                let ruled: BTreeSet<ContextId> = doubts.chain(shown).collect();
+                ruled.into_iter().map(Topic::Rules).collect()
             }
             Happening::ItemMade(_) | Happening::Unknown(_) => Vec::new(),
         }
@@ -301,6 +310,28 @@ impl State {
         let both =
             |context| [TreeId::Side, TreeId::Target].map(|tree| Topic::Branch(tree, context));
         contexts.flat_map(both).collect()
+    }
+
+    /// The context whose rules the open dialog shows.
+    fn rules_open(&self) -> Option<ContextId> {
+        match self.dialog()? {
+            Dialog::Rules { context, .. } => Some(context.id),
+            _ => None,
+        }
+    }
+
+    /// The context of the open dialog of tool rules, where what happened to `context` alters what that shows: which rules are inherited, where
+    /// the context they hold in is moved with or without those above it, or what a context that a rule names is called.
+    fn rules_show(&self, context: ContextId, how: Put) -> Option<ContextId> {
+        let Some(Dialog::Rules {
+            context: on, read, ..
+        }) = self.dialog()
+        else {
+            return None;
+        };
+        let is_moved = how == Put::Moved && self.is_on_path(context);
+        let concerns = is_moved || read.shown().is_some_and(|ruled| ruled.mentions(context));
+        concerns.then_some(on.id)
     }
 
     /// Whether a context is the selected one or above it. While that isn't known it may be.

@@ -4,6 +4,7 @@
 use crate::bench::{Bench, Measure};
 use crate::contexts::{REFUSED, Service, Stock};
 use crate::item::{Held, Shows};
+use crate::rules::Ruling;
 use crate::search::Went;
 use crate::session::{self, ANSWER, PIECE, QUESTION, Talk};
 use crate::upload::Adding;
@@ -67,6 +68,8 @@ pub(crate) enum Open {
     Filters(Went),
     /// The upload dialog, with this in it.
     Upload(Adding),
+    /// The dialog of tool rules, which stands like this.
+    Rules(Ruling),
     /// A first message that is being written in a context, which another client has deleted since.
     CutOff,
     /// Two messages that weren't sent, over a third that is being written.
@@ -154,6 +157,10 @@ impl Client {
             Open::Search(went) | Open::Filters(went) => Some(went),
             _ => None,
         };
+        let ruling = match options.open {
+            Open::Rules(ruling) => Some(ruling),
+            _ => None,
+        };
         let mut start = Start {
             location: held
                 .and_then(|_| Held::location())
@@ -170,7 +177,7 @@ impl Client {
         start.left.settings = options.settings;
         let feed = Fixture {
             state: State::new(start),
-            service: Service::talking(options.stock, options.talk, (held, went)),
+            service: Service::talking(options.stock, options.talk, (held, went, ruling)),
         };
         let mut client = Self {
             screen: mikoshi_screens::Screen::new(feed, themes, options.system),
@@ -199,6 +206,7 @@ impl Client {
             Open::Settings => &[Asked::ShowSettings],
             Open::Help => &[Asked::ShowHelp],
             Open::Upload(_) => &[Asked::Begin(Task::Upload)],
+            Open::Rules(_) => &[Asked::Begin(Task::EditRules)],
         };
         for command in opening {
             client.ask(command.clone());
@@ -231,6 +239,7 @@ impl Client {
             }
             Open::Delete => client.confirm(),
             Open::Upload(adding) => client.add_files(adding),
+            Open::Rules(ruling) => client.rule(ruling),
             Open::CutOff => {
                 let words = "What did the harbor master sign, and when?".to_owned();
                 client.ask(Asked::Write(Field::Message, words));
@@ -296,7 +305,12 @@ impl Client {
 
     /// Goes ahead with the open dialog, as its button does.
     fn confirm(&mut self) {
-        let button = self.state().control(&Focus::Dialog(InDialog::Confirm));
+        self.click(&Focus::Dialog(InDialog::Confirm));
+    }
+
+    /// Does what a control does, where it does anything now.
+    pub(crate) fn click(&mut self, at: &Focus) {
+        let button = self.state().control(at);
         if let Some(Ok(command)) = button.and_then(|it| it.kind.click().cloned()) {
             self.ask(command);
         }

@@ -31,7 +31,7 @@ use mikoshi_state::kit::load::Load;
 use mikoshi_state::location::Location;
 use mikoshi_state::picker::Picker;
 use mikoshi_state::request::{Answer, Heard, Listen, Request, Source, Trouble, Wait};
-use mikoshi_state::rule::RuleDraft;
+use mikoshi_state::rules::RuleDraft;
 use mikoshi_state::settings::{self, SetName, Setting, Settings};
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::tree::{RowKey, TreeId};
@@ -590,7 +590,7 @@ fn next_heard(dice: &mut Dice, world: &World, state: &State, listen: &Listen) ->
 fn in_hand(state: &State) -> impl PartialEq + use<> {
     let written = match state.dialog() {
         Some(Dialog::Rules { draft, .. }) => {
-            Some((draft.tool().map(str::to_owned), draft.effect().clone()))
+            Some((draft.tool().map(str::to_owned), draft.effect().cloned()))
         }
         _ => None,
     };
@@ -599,6 +599,7 @@ fn in_hand(state: &State) -> impl PartialEq + use<> {
         Dialog::Rules { context, .. } => Dialog::Rules {
             context,
             read: Load::Reading(None),
+            news: Box::default(),
             draft: RuleDraft::new(),
         },
         // Its tree is read again too, and what was chosen there may be gone.

@@ -1,0 +1,797 @@
+//! Tool rules as a person reads, adds and removes them, by the keyboard and the pointer, and as a tool is told of them, on
+//! rules that are kept as the service keeps them.
+
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
+use crate::organize::{PSYOPS, SHARE, TOUR, context, failed, id, numbered, page};
+use crate::support::themes;
+use mikoshi_domain::contexts::Path;
+use mikoshi_domain::id::{ContextId, RuleId};
+use mikoshi_domain::rules::{Effect, Rule, RuleSet};
+use mikoshi_domain::time::Zone;
+use mikoshi_fixture::contexts::{Context as Kept, Contexts};
+use mikoshi_screens::screen::{Id, Region};
+use mikoshi_screens::{Feed, Screen};
+use mikoshi_state::command::{Change, Command, Refusal, RuleEdit, Task};
+use mikoshi_state::focus::{InDialog, InPane};
+use mikoshi_state::location::Location;
+use mikoshi_state::request::{Answer, Covered, Outcome, Request, Trouble};
+use mikoshi_state::rules::Ruled;
+use mikoshi_state::settings::{Setting, Settings, TextSize};
+use mikoshi_state::state::{Event, Start, State};
+use mikoshi_state::tree::TreeId;
+use native_components::tokens::Scheme;
+use native_own::Window;
+use native_toolkit::contract::{Driver, Mark, Watched};
+use native_toolkit::controls::aria::Action;
+use native_toolkit::controls::{Key, Modifiers};
+use native_toolkit::node_id;
+use native_toolkit::{Point, Rect, Wheel};
+
+type Shown = Window<Screen<Service>>;
+
+const LONG: usize = 6;
+const LONG_NAME: &str =
+    "Lagervereinbarungen-und-Zusatzvereinbarungen-für-Gefahrgut-im-Nordhafen-am-Kai";
+
+/// The state over rules that are kept, answered at once.
+struct Service {
+    state: State,
+    rules: Vec<Rule>,
+    /// Whether an answer to a change comes.
+    is_silent: bool,
+    /// Why the next rule isn't added.
+    refuses: Option<(u16, String)>,
+}
+
+fn contexts() -> Contexts {
+    let own = |number: usize, parent: &str, name: &str| Kept::new(&numbered(number), parent, name);
+    let root = ContextId::ROOT.to_string();
+    let contexts = [
+        own(SHARE, &root, "share"),
+        own(PSYOPS, &numbered(SHARE), "psyops"),
+        own(LONG, &numbered(PSYOPS), LONG_NAME),
+        own(TOUR, &root, "tour"),
+    ];
+    Contexts::new(contexts, |number| numbered(100 + number))
+}
+
+fn path(id: ContextId) -> Option<Path> {
+    let way = contexts().path(&id.to_string()).ok()?;
+    Path::try_from(way.iter().map(context).collect::<Vec<_>>()).ok()
+}
+
+fn rule_id(number: usize) -> RuleId {
+    numbered(500 + number).parse().unwrap()
+}
+
+fn rule(number: usize, on: ContextId, (effect, tool): (&str, &str), about: Option<&str>) -> Rule {
+    let rule = serde_json::json!({
+        "id": numbered(500 + number),
+        "context_id": on.to_string(),
+        "tool": tool,
+        "argument": about.map(|_| "target"),
+        "values": about.into_iter().collect::<Vec<_>>(),
+        "effect": effect,
+        "created_at": "2026-12-20T09:00:00Z",
+    });
+    serde_json::from_value(rule).unwrap()
+}
+
+/// Three rules of psyops's own, one on share and one on the root.
+fn some() -> Vec<Rule> {
+    vec![
+        rule(1, id(PSYOPS), ("allow", "search"), None),
+        rule(2, id(PSYOPS), ("ask", "extract"), None),
+        rule(
+            3,
+            id(PSYOPS),
+            ("deny", "start_subagent"),
+            Some(&numbered(LONG)),
+        ),
+        rule(4, id(SHARE), ("deny", "extract"), None),
+        rule(5, ContextId::ROOT, ("ask", "search"), None),
+    ]
+}
+
+impl Service {
+    fn ruled(&self, on: ContextId) -> Ruled {
+        let way: Vec<ContextId> = path(on)
+            .unwrap()
+            .contexts()
+            .iter()
+            .map(|it| it.id())
+            .collect();
+        let of = |it: &ContextId| {
+            let own = self.rules.iter().filter(|rule| rule.context == *it);
+            own.cloned().map(Ok).collect::<Vec<_>>()
+        };
+        let above = way.iter().rev().filter(|it| **it != on);
+        let named = self.rules.iter();
+        let mut named: Vec<ContextId> = named
+            .flat_map(|it| it.targets().chain([it.context]))
+            .collect();
+        named.sort();
+        named.dedup();
+        let tools = r#"[{"name":"search","default":"allow"}, {"name":"extract","default":"allow"},
+            {"name":"start_subagent","default":"ask","key":"target"}]"#;
+        let tools: Vec<_> = serde_json::from_str(tools).unwrap();
+        Ruled {
+            rules: RuleSet {
+                own: of(&on),
+                inherited: above.flat_map(of).collect(),
+            },
+            tools: tools.into_iter().map(Ok).collect(),
+            paths: named
+                .into_iter()
+                .filter_map(|it| Some((it, path(it)?)))
+                .collect(),
+        }
+    }
+
+    fn change(&mut self, change: &Change) -> Result<Outcome, Trouble> {
+        match change {
+            Change::AddRule(on, new) => {
+                if let Some((status, why)) = self.refuses.take() {
+                    let body = serde_json::json!({ "detail": why }).to_string();
+                    return Err(Trouble::Failed(failed((status, body))));
+                }
+                let about = new.only.as_ref().map(|(_, values)| values[0].as_str());
+                let said = (new.effect.as_str(), new.tool.as_str());
+                let rule = rule(20 + self.rules.len(), *on, said, about);
+                self.rules.push(rule.clone());
+                Ok(Outcome::RuleAdded(Box::new(rule)))
+            }
+            Change::RemoveRule(on, id) => {
+                let is_it = |it: &Rule| it.id == *id && it.context == *on;
+                if !self.rules.iter().any(is_it) {
+                    let body = r#"{"detail":"not found"}"#.to_owned();
+                    return Err(Trouble::Failed(failed((404, body))));
+                }
+                self.rules.retain(|it| !is_it(it));
+                Ok(Outcome::RuleRemoved)
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn answer(&mut self, request: &Request) -> Option<Answer> {
+        Some(match request {
+            Request::Path(id) => Answer::Path(Ok(path(*id)?)),
+            Request::Children(_, parent, _) => {
+                let below = contexts().children(&parent.to_string()).map_err(failed);
+                Answer::Children(below.map(|it| page(it.iter().map(context).map(Ok).collect())))
+            }
+            Request::Covered(..) => Answer::Covered(Ok(Covered {
+                page: page(Vec::new()),
+                below: Vec::new(),
+            })),
+            Request::Rules(on) => Answer::Rules(Box::new(Ok(self.ruled(*on)))),
+            Request::Change(..) if self.is_silent => return None,
+            Request::Change(change, _) => Answer::Change(self.change(change)),
+            _ => return None,
+        })
+    }
+}
+
+impl Feed for Service {
+    fn state(&self) -> &State {
+        &self.state
+    }
+
+    fn run(&mut self, command: Command) -> Result<(), Refusal> {
+        self.state.run(command)
+    }
+
+    fn settle(&mut self) {
+        // Each answer may have the state ask for more.
+        for _ in 0..20 {
+            let waits = self.state.waits_for();
+            let mut is_done = true;
+            for wait in waits {
+                if let Some(answer) = self.answer(&wait.request) {
+                    self.state.answer(&wait, answer);
+                    is_done = false;
+                }
+            }
+            if is_done {
+                return;
+            }
+        }
+    }
+
+    fn events(&mut self) -> Vec<Event> {
+        self.state.events()
+    }
+}
+
+fn rest(window: &mut Shown) {
+    window.frame();
+    window.rest();
+}
+
+fn opened(rules: Vec<Rule>, size: (f32, f32), text: TextSize, is_read_only: bool) -> Shown {
+    let mut start = Start {
+        location: Location::Context(id(PSYOPS)),
+        is_wide: size.0 > 768.0,
+        is_read_only,
+        ..Start::in_zone(Zone::UTC)
+    };
+    start.left.settings = Settings::default().with(Setting::TextSize(text));
+    let feed = Service {
+        state: State::new(start),
+        rules,
+        is_silent: false,
+        refuses: None,
+    };
+    let screen = Screen::new(feed, themes(), Scheme::Light);
+    let mut window: Shown = Window::open(size, Watched::new(screen));
+    rest(&mut window);
+    window
+}
+
+/// The dialog, open over psyops with these rules.
+fn ruling(rules: Vec<Rule>) -> Shown {
+    let mut window = opened(rules, (1280.0, 720.0), TextSize::default(), false);
+    window.app_mut().app.ask(Command::Begin(Task::EditRules));
+    rest(&mut window);
+    window
+}
+
+fn press(window: &mut Shown, key: Key) {
+    window.press(key, Modifiers::NONE);
+    rest(window);
+}
+
+/// Goes to a control by Tab alone.
+fn go(window: &mut Shown, to: &Id) {
+    for _ in 0..200 {
+        if window.app().focus() == Some(to) {
+            return;
+        }
+        window.tab(false);
+        rest(window);
+    }
+    panic!("Tab doesn't come to {to:?}");
+}
+
+/// Goes to a choice by Tab, and to one of its options by the arrows.
+fn choose(window: &mut Shown, choice: InDialog, downs: usize) {
+    go(window, &Id::Dialog(choice));
+    for _ in 0..downs {
+        press(window, Key::Down);
+    }
+}
+
+fn told(window: &Shown, id: &Id) -> Option<(String, Option<String>)> {
+    let node = window.told(|heard| heard.nodes.get(&node_id(id)).cloned())?;
+    let words = node.value.as_ref().or(node.label.as_ref()).cloned();
+    Some((words.unwrap_or_default(), node.description.clone()))
+}
+
+fn words(window: &Shown, region: Region) -> Option<String> {
+    told(window, &Id::Region(region)).map(|it| it.0)
+}
+
+fn says(window: &Shown, words: &str) -> bool {
+    let mut marks = window.app().marks().iter();
+    marks.any(|mark| matches!(mark, Mark::Text(text) if text.text.contains(words)))
+}
+
+fn place(window: &Shown, id: &Id) -> Option<Rect> {
+    let mut places = window.app().places();
+    places.find(|(own, ..)| *own == id).map(|(_, it, _)| it)
+}
+
+fn service(window: &mut Shown) -> &mut Service {
+    window.app_mut().app.feed_mut()
+}
+
+/// The rules the service has on psyops, by number of the made-up ones, or `None` for one that was added.
+fn kept(window: &mut Shown) -> Vec<String> {
+    let rules = service(window).rules.iter();
+    let own = rules.filter(|it| it.context == id(PSYOPS));
+    own.map(|it| format!("{} {}", it.effect.as_str(), it.tool))
+        .collect()
+}
+
+const CONFIRM: Id = Id::Dialog(InDialog::Confirm);
+
+fn remove(number: usize) -> Id {
+    Id::Dialog(InDialog::RemoveRule(rule_id(number)))
+}
+
+/// A person opens the rules from the pane, and reads what holds here and why: the context's own, then those above it, the
+/// nearest first, each in words that say what becomes of which calls.
+#[test]
+fn the_rules_are_read_by_the_context_they_are_on_the_nearest_first() {
+    let mut window = opened(some(), (1280.0, 720.0), TextSize::default(), false);
+    go(&mut window, &Id::Pane(InPane::Begin(Task::EditRules)));
+    press(&mut window, Key::Enter);
+    let subject = words(&window, Region::Subject).unwrap();
+    assert_eq!(
+        subject,
+        "Rules on share/psyops, which hold in the contexts below it too."
+    );
+    let rules = [1, 2, 3, 4, 5].map(|it| words(&window, Region::Rule(rule_id(it))).unwrap());
+    let about = format!("deny start_subagent when target is share/psyops/{LONG_NAME}");
+    let expected = [
+        "allow search",
+        "ask extract",
+        about.as_str(),
+        "deny extract",
+        "ask search",
+    ];
+    assert_eq!(rules, expected);
+    assert_eq!(told(&window, &remove(1)).unwrap().0, "Remove allow search");
+    assert_eq!(told(&window, &remove(4)), None, "it is share's to remove");
+    let from = |it| words(&window, Region::RulesFrom(it)).unwrap();
+    assert_eq!(from(id(SHARE)), "From share");
+    assert_eq!(from(ContextId::ROOT), "From root");
+    let order = [
+        Region::Rule(rule_id(3)),
+        Region::RulesFrom(id(SHARE)),
+        Region::Rule(rule_id(4)),
+        Region::RulesFrom(ContextId::ROOT),
+        Region::Rule(rule_id(5)),
+    ];
+    let tops: Vec<f32> = order
+        .iter()
+        .filter_map(|it| place(&window, &Id::Region(*it)))
+        .map(|it| it.top)
+        .collect();
+    assert_eq!(tops.len(), 5);
+    assert!(tops.is_sorted(), "{tops:?}");
+}
+
+/// A person writes a rule by the keyboard. Nothing is chosen for them, and beside the button stands what it adds, on which
+/// context, before they press it.
+#[test]
+fn a_rule_is_added_by_the_keyboard_and_said_whole_before_it_is() {
+    let mut window = ruling(Vec::new());
+    assert!(says(&window, "No rules on this context."));
+    assert!(says(&window, "Choose a tool."));
+    assert_eq!(words(&window, Region::Chosen), None);
+    let why = told(&window, &CONFIRM).unwrap().1;
+    assert!(why.unwrap().contains("Choose a tool."));
+    // The last of the three tools, by its arrows, is the one with a target.
+    choose(&mut window, InDialog::Tool, 3);
+    let about = told(&window, &Id::Dialog(InDialog::Tool)).unwrap().1;
+    assert!(about.unwrap().contains("Asks when no rule decides."));
+    assert!(says(&window, "Choose what becomes of its calls."));
+    choose(&mut window, InDialog::Effect, 1);
+    assert!(says(&window, "Allow without asking"));
+    assert!(says(&window, "Choose a context."));
+    for _ in 0..3 {
+        window.tab(false);
+        rest(&mut window);
+        if matches!(window.app().focus(), Some(Id::Dialog(InDialog::Row(_)))) {
+            break;
+        }
+    }
+    assert!(
+        matches!(window.app().focus(), Some(Id::Dialog(InDialog::Row(_)))),
+        "{:?}",
+        window.app().focus()
+    );
+    press(&mut window, Key::End);
+    press(&mut window, Key::Enter);
+    let said = words(&window, Region::Chosen).unwrap();
+    assert_eq!(
+        said,
+        "Adds allow start_subagent when target is tour on share/psyops"
+    );
+    go(&mut window, &CONFIRM);
+    press(&mut window, Key::Enter);
+    // The second press comes late: the form is empty by then, and says what was done.
+    let focus = window.app().focus().cloned();
+    assert_eq!(focus, Some(Id::Dialog(InDialog::Tool)));
+    let tool = place(&window, &Id::Dialog(InDialog::Tool)).unwrap();
+    let is_ring = |mark: &Mark| match mark {
+        Mark::Edge(at, wide, ..) => *wide > 1.5 && tool.contains(at.center()),
+        _ => false,
+    };
+    let has_ring = window.app().marks().iter().any(is_ring);
+    assert!(has_ring, "the focus shows, though no tool is chosen");
+    assert_eq!(kept(&mut window), ["allow start_subagent"]);
+    let said = words(&window, Region::LastRule).unwrap();
+    assert_eq!(
+        said,
+        "Added the rule allow start_subagent when target is tour."
+    );
+    let at = place(&window, &CONFIRM).unwrap().center();
+    window.click(at);
+    rest(&mut window);
+    assert_eq!(kept(&mut window).len(), 1);
+    let added = service(&mut window).rules[0].id;
+    assert_eq!(
+        words(&window, Region::Rule(added)).as_deref(),
+        Some("allow start_subagent when target is tour")
+    );
+}
+
+/// The second press of a double click comes after the first one's rule is gone. Whatever stands under the pointer by then, it
+/// is no other rule's button, and Enter pressed twice is the same.
+#[test]
+fn a_doubled_press_removes_one_rule_and_not_the_next() {
+    let sizes = [(1280.0, 720.0), (390.0, 844.0)];
+    for size in sizes {
+        for is_by_key in [false, true] {
+            let largest = *TextSize::ALL.last().unwrap();
+            let mut window = opened(some(), size, largest, false);
+            window.app_mut().app.ask(Command::Begin(Task::EditRules));
+            rest(&mut window);
+            go(&mut window, &remove(1));
+            let at = place(&window, &remove(1)).unwrap();
+            let next = place(&window, &Id::Region(Region::Rule(rule_id(2)))).unwrap();
+            for _ in 0..3 {
+                if is_by_key {
+                    press(&mut window, Key::Enter);
+                } else {
+                    window.click(at.center());
+                    rest(&mut window);
+                }
+            }
+            assert_eq!(
+                kept(&mut window),
+                ["ask extract", "deny start_subagent"],
+                "{size:?}"
+            );
+            assert_eq!(window.app().focus(), Some(&remove(1)));
+            assert_eq!(place(&window, &remove(1)), Some(at), "{size:?}");
+            let now = place(&window, &Id::Region(Region::Rule(rule_id(2))));
+            assert_eq!(now, Some(next), "{size:?}: the rows stay");
+            let said = words(&window, Region::Rule(rule_id(1))).unwrap();
+            assert_eq!(said, "allow search, removed");
+            let (name, why) = told(&window, &remove(1)).unwrap();
+            assert_eq!(name, "Remove allow search");
+            assert!(why.unwrap().contains("removed already"));
+        }
+    }
+}
+
+/// A refusal shows where the person is, by the button they pressed or the row, wherever the lists are scrolled to, and what
+/// they wrote stays.
+#[test]
+fn a_refusal_shows_beside_the_button_and_the_form_keeps_what_was_written() {
+    const WHY: &str =
+        "invalid chat request: rule (tool \"search\"): unknown tool; the tools are read and list";
+    let largest = *TextSize::ALL.last().unwrap();
+    let sizes = [
+        ((1280.0, 720.0), TextSize::default()),
+        ((390.0, 844.0), largest),
+        ((390.0, 500.0), TextSize::default()),
+    ];
+    for (size, text) in sizes {
+        let mut window = opened(some(), size, text, false);
+        window.app_mut().app.ask(Command::Begin(Task::EditRules));
+        for edit in [
+            RuleEdit::Tool("search".to_owned()),
+            RuleEdit::Effect(Effect::Deny),
+        ] {
+            window.app_mut().app.ask(Command::EditRule(edit));
+        }
+        rest(&mut window);
+        service(&mut window).refuses = Some((400, WHY.to_owned()));
+        let before = place(&window, &CONFIRM).unwrap();
+        window.click(before.center());
+        rest(&mut window);
+        let body = place(&window, &Id::Region(Region::Body)).unwrap();
+        window.point(body.center());
+        window.wheel(Wheel {
+            points: 9000.0,
+            ..Wheel::default()
+        });
+        rest(&mut window);
+        let trouble = place(&window, &Id::Region(Region::Trouble)).unwrap();
+        let (_, high) = size;
+        assert!(
+            trouble.top >= body.top && trouble.bottom <= high,
+            "{size:?}: {trouble:?}"
+        );
+        assert!(
+            words(&window, Region::Trouble)
+                .unwrap()
+                .contains("unknown tool")
+        );
+        assert_eq!(place(&window, &CONFIRM), Some(before), "{size:?}: it stays");
+        // The same again goes, once the service takes it.
+        window.click(before.center());
+        rest(&mut window);
+        assert_eq!(words(&window, Region::Trouble), None);
+        assert_eq!(kept(&mut window).last().unwrap(), "deny search");
+        assert_eq!(place(&window, &CONFIRM), Some(before), "{size:?}: it stays");
+    }
+}
+
+/// While a change is under way, and with rules or none, the sheet and its button keep their places, and every control comes
+/// into view as Tab lands on it, in a small window with the largest text too.
+#[test]
+fn the_sheet_stays_and_every_control_comes_into_view() {
+    let largest = *TextSize::ALL.last().unwrap();
+    let regular = TextSize::default();
+    let sizes = [
+        ((1280.0, 900.0), regular),
+        ((390.0, 844.0), largest),
+        ((390.0, 500.0), largest),
+    ];
+    for (size, text) in sizes {
+        let open = |rules| {
+            let mut window = opened(rules, size, text, false);
+            window.app_mut().app.ask(Command::Begin(Task::EditRules));
+            rest(&mut window);
+            window
+        };
+        let sheet = Id::Region(Region::Dialog);
+        let none = open(Vec::new());
+        let mut window = open(some());
+        for id in [&sheet, &CONFIRM] {
+            assert_eq!(place(&none, id), place(&window, id), "{size:?}: {id:?}");
+        }
+        let edit = RuleEdit::Tool("start_subagent".to_owned());
+        window.app_mut().app.ask(Command::EditRule(edit));
+        rest(&mut window);
+        assert_eq!(place(&none, &sheet), place(&window, &sheet), "{size:?}");
+        let body = place(&window, &Id::Region(Region::Body)).unwrap();
+        let mut seen = 0;
+        for _ in 0..12 {
+            window.tab(false);
+            rest(&mut window);
+            let Some(ref id @ Id::Dialog(ref control)) = window.app().focus().cloned() else {
+                continue;
+            };
+            let own = place(&window, id).unwrap();
+            let is_in_body =
+                !matches!(control, InDialog::Close | InDialog::Confirm | InDialog::Top);
+            if is_in_body {
+                seen += 1;
+                assert!(
+                    own.top < body.bottom && own.bottom > body.top,
+                    "{size:?}: {id:?}"
+                );
+                assert!(own.height() > 8.0, "{size:?}: {id:?} is cut away");
+            }
+        }
+        assert!(seen >= 6, "{seen}");
+    }
+}
+
+/// A client that only reads shows the rules, and says why it changes none.
+#[test]
+fn a_client_that_only_reads_shows_the_rules_and_changes_none() {
+    let mut window = opened(some(), (1280.0, 720.0), TextSize::default(), true);
+    window.app_mut().app.ask(Command::Begin(Task::EditRules));
+    rest(&mut window);
+    assert!(words(&window, Region::Rule(rule_id(1))).is_some());
+    let at = node_id(&remove(1));
+    window.ask(Action::Click, at);
+    rest(&mut window);
+    assert_eq!(kept(&mut window).len(), 3);
+    assert!(says(&window, &Refusal::ReadOnly.to_string()));
+}
+
+/// While the service has a change, nothing else is asked for, and the dialog can still be read and scrolled.
+#[test]
+fn a_press_while_a_change_is_under_way_sends_nothing() {
+    let mut window = ruling(some());
+    service(&mut window).is_silent = true;
+    for number in [1, 2] {
+        go(&mut window, &remove(number));
+        press(&mut window, Key::Enter);
+    }
+    let changes = service(&mut window).state.waits_for().into_iter();
+    let changes: Vec<_> = changes
+        .filter_map(|it| match it.request {
+            Request::Change(change, _) => Some(change),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(changes, [Change::RemoveRule(id(PSYOPS), rule_id(1))]);
+    service(&mut window).is_silent = false;
+    window.point(Point::new(5.0, 5.0));
+    rest(&mut window);
+    assert_eq!(kept(&mut window).len(), 2);
+}
+
+/// Another client deletes the context while a rule is written. The dialog says so, and has nothing more to press.
+#[test]
+fn a_rule_for_a_context_that_is_gone_says_so_and_offers_nothing_more() {
+    let mut window = ruling(some());
+    for edit in [
+        RuleEdit::Tool("extract".to_owned()),
+        RuleEdit::Effect(Effect::Allow),
+    ] {
+        window.app_mut().app.ask(Command::EditRule(edit));
+    }
+    rest(&mut window);
+    service(&mut window).refuses = Some((404, "there is no such context".to_owned()));
+    go(&mut window, &CONFIRM);
+    press(&mut window, Key::Enter);
+    let said = words(&window, Region::Trouble).unwrap();
+    assert!(said.starts_with("share/psyops is gone"), "{said}");
+    assert!(place(&window, &Id::Region(Region::Trouble)).is_some());
+    for id in [&CONFIRM, &remove(1), &Id::Region(Region::OwnRules)] {
+        assert_eq!(place(&window, id), None, "{id:?}");
+    }
+}
+
+/// The rule that is written is said for as long as the button adds it, whatever else there is to say of the last change.
+#[test]
+fn what_the_button_adds_is_said_beside_what_became_of_the_last_change() {
+    let largest = *TextSize::ALL.last().unwrap();
+    let sizes = [
+        ((1280.0, 720.0), TextSize::default()),
+        ((390.0, 844.0), largest),
+    ];
+    for (size, text) in sizes {
+        let mut window = opened(some(), size, text, false);
+        window.app_mut().app.ask(Command::Begin(Task::EditRules));
+        for edit in [
+            RuleEdit::Tool("search".to_owned()),
+            RuleEdit::Effect(Effect::Deny),
+        ] {
+            window.app_mut().app.ask(Command::EditRule(edit));
+        }
+        rest(&mut window);
+        let adds = Some("Adds deny search on share/psyops");
+        let chosen = |window: &Shown| words(window, Region::Chosen);
+        assert_eq!(chosen(&window).as_deref(), adds);
+        let button = place(&window, &CONFIRM);
+
+        go(&mut window, &remove(1));
+        press(&mut window, Key::Enter);
+        assert_eq!(chosen(&window).as_deref(), adds, "after another is removed");
+        let news = words(&window, Region::LastRule);
+        assert_eq!(news.as_deref(), Some("Removed the rule allow search."));
+
+        // Another client was first.
+        service(&mut window).rules.retain(|it| it.id != rule_id(2));
+        go(&mut window, &remove(2));
+        press(&mut window, Key::Enter);
+        assert_eq!(chosen(&window).as_deref(), adds, "after one was gone");
+        let trouble = words(&window, Region::Trouble);
+        assert_eq!(trouble.as_deref(), Some("That rule was gone already."));
+        let places = [Region::Trouble, Region::Chosen].map(|it| place(&window, &Id::Region(it)));
+        let [Some(trouble), Some(chosen)] = places else {
+            panic!("{places:?}");
+        };
+        assert!(trouble.bottom <= chosen.top, "each on its own line");
+        assert_eq!(place(&window, &CONFIRM), button, "{size:?}: it stays");
+    }
+}
+
+/// What decides is said whole over the form, and beside the button that adding this rule would change nothing, and why.
+#[test]
+fn a_rule_that_changes_nothing_is_said_to_beside_the_button() {
+    let mut window = ruling(some());
+    let decides = words(&window, Region::Decides).unwrap();
+    let order = "a rule on a target comes before one on the whole tool, and then ask before allow";
+    assert!(decides.contains(order), "{decides}");
+    // The context asks before it searches, and the one above extracts nothing.
+    service(&mut window).rules[0].effect = Effect::Ask;
+    window.app_mut().app.ask(Command::Reload);
+    rest(&mut window);
+    let cases = [
+        ("search", "this context has ask search"),
+        ("extract", "share has deny extract"),
+    ];
+    for (tool, why) in cases {
+        for edit in [
+            RuleEdit::Tool(tool.to_owned()),
+            RuleEdit::Effect(Effect::Allow),
+        ] {
+            window.app_mut().app.ask(Command::EditRule(edit));
+        }
+        rest(&mut window);
+        let said = words(&window, Region::Chosen).unwrap();
+        let expected =
+            format!("Adds allow {tool} on share/psyops. It changes nothing while {why}.");
+        assert_eq!(said, expected);
+        assert!(says(&window, why), "it is drawn too");
+    }
+    window.app_mut().app.ask(Command::EditRule(RuleEdit::Tool(
+        "start_subagent".to_owned(),
+    )));
+    rest(&mut window);
+    assert_eq!(words(&window, Region::Chosen), None);
+}
+
+/// Pressed too early, the button goes to what is still to be chosen, as a browser does with a form: with many rules and a
+/// small window that is below the fold.
+#[test]
+fn the_button_pressed_too_early_goes_to_the_first_choice_that_is_missing() {
+    let largest = *TextSize::ALL.last().unwrap();
+    for (size, text) in [
+        ((390.0, 844.0), largest),
+        ((390.0, 500.0), TextSize::default()),
+    ] {
+        for is_by_key in [true, false] {
+            let mut window = opened(some(), size, text, false);
+            window.app_mut().app.ask(Command::Begin(Task::EditRules));
+            rest(&mut window);
+            let pressed = |window: &mut Shown| {
+                if is_by_key {
+                    go(window, &CONFIRM);
+                    press(window, Key::Enter);
+                } else {
+                    let at = place(window, &CONFIRM).unwrap().center();
+                    window.click(at);
+                    rest(window);
+                }
+                let focus = window.app().focus().cloned().unwrap();
+                let body = place(window, &Id::Region(Region::Body)).unwrap();
+                let own = place(window, &focus).unwrap();
+                assert!(
+                    own.top >= body.top && own.top + 8.0 < body.bottom,
+                    "{size:?}: {focus:?} at {own:?} in {body:?}"
+                );
+                focus
+            };
+            assert_eq!(pressed(&mut window), Id::Dialog(InDialog::Tool));
+            let tool = RuleEdit::Tool("start_subagent".to_owned());
+            window.app_mut().app.ask(Command::EditRule(tool));
+            rest(&mut window);
+            assert_eq!(pressed(&mut window), Id::Dialog(InDialog::Effect));
+            let deny = RuleEdit::Effect(Effect::Deny);
+            window.app_mut().app.ask(Command::EditRule(deny));
+            rest(&mut window);
+            let row = pressed(&mut window);
+            assert!(matches!(row, Id::Dialog(InDialog::Row(_))), "{row:?}");
+            assert_eq!(kept(&mut window).len(), 3, "nothing is added");
+        }
+    }
+}
+
+/// However much there is to say of a rule with a long name that was refused, the button stays in the window and the form can
+/// be reached: what has no room by the button ends the body.
+#[test]
+fn the_button_stays_in_the_window_however_much_is_said_by_it() {
+    let largest = *TextSize::ALL.last().unwrap();
+    for (size, text) in [
+        ((390.0, 720.0), largest),
+        ((390.0, 500.0), TextSize::default()),
+        ((1280.0, 400.0), largest),
+    ] {
+        let mut window = opened(some(), size, text, false);
+        window.app_mut().app.ask(Command::Begin(Task::EditRules));
+        let on = id(LONG);
+        for command in [
+            Command::EditRule(RuleEdit::Tool("start_subagent".to_owned())),
+            Command::EditRule(RuleEdit::Effect(Effect::Allow)),
+            Command::Expand(TreeId::Target, id(SHARE)),
+            Command::Expand(TreeId::Target, id(PSYOPS)),
+            Command::EditRule(RuleEdit::Target(on)),
+        ] {
+            window.app_mut().app.ask(command);
+            rest(&mut window);
+        }
+        let why = "invalid chat request: rule (tool \"start_subagent\"): unknown tool";
+        service(&mut window).refuses = Some((400, why.to_owned()));
+        let button = place(&window, &CONFIRM).unwrap();
+        window.click(button.center());
+        rest(&mut window);
+        assert!(
+            words(&window, Region::Trouble)
+                .unwrap()
+                .contains("unknown tool")
+        );
+        assert!(words(&window, Region::Chosen).unwrap().contains(LONG_NAME));
+        assert_eq!(place(&window, &CONFIRM), Some(button), "{size:?}: it stays");
+        assert!(
+            button.bottom <= size.1 && button.top >= 0.0,
+            "{size:?}: {button:?}"
+        );
+        let body = place(&window, &Id::Region(Region::Body)).unwrap();
+        assert!(body.height() > 60.0, "{size:?}: {body:?}");
+        assert!(body.bottom <= button.top, "{size:?}: {body:?}");
+        // All of it can be read, by the button or at the body's end.
+        window.point(body.center());
+        window.wheel(Wheel {
+            points: -9000.0,
+            ..Wheel::default()
+        });
+        rest(&mut window);
+        let said = place(&window, &Id::Region(Region::Chosen)).unwrap();
+        assert!(said.bottom <= button.bottom, "{size:?}: {said:?}");
+    }
+}

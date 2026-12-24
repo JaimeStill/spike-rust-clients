@@ -83,6 +83,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (Command::ShowHelp, false),
         (Command::ShowSettings, false),
         (Command::GoToSetting(InDialog::Scheme), false),
+        (Command::GoToMissing, true),
         (
             Command::Settings(settings::Command::Set(Setting::Palette(SetName::new(
                 "github",
@@ -188,6 +189,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             | Command::ShowHelp
             | Command::ShowSettings
             | Command::GoToSetting(_)
+            | Command::GoToMissing
             | Command::Settings(_)
             | Command::SetWide(_)
             | Command::EditSearch

@@ -5,7 +5,7 @@ use std::fmt;
 use mikoshi_domain::contexts::{Move, Name, NewContext};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::filter::Filter;
-use mikoshi_domain::id::{ContextId, ItemId, SessionId, SubagentId};
+use mikoshi_domain::id::{ContextId, ItemId, RuleId, SessionId, SubagentId};
 use mikoshi_domain::rules::Tool;
 use mikoshi_domain::search::{Conditions, Query};
 use mikoshi_domain::time::Zone;
@@ -17,8 +17,8 @@ use crate::kit::load::Load;
 use crate::location::{Location, Terms};
 use crate::picker::Picker;
 use crate::removal::{Removal, Target};
-use crate::request::{Names, Request, Ruled};
-use crate::rule::RuleDraft;
+use crate::request::{Names, Request};
+use crate::rules::{Missing, Outdone, RuleDraft, RuleNews, RuleRow, RuleWords, Ruled};
 
 /// The open dialog, with what was filled in so far.
 #[derive(Debug, Clone, PartialEq)]
@@ -78,6 +78,8 @@ pub enum Dialog {
         context: Subject,
         /// Its rules and the tools.
         read: Load<Ruled, Error>,
+        /// What became of its rules since it opened.
+        news: Box<RuleNews>,
         /// The rule being written.
         draft: RuleDraft,
     },
@@ -212,8 +214,22 @@ impl Dialog {
                 Command::Change(Change::MoveContext(context.id, to))
             }
             Self::Delete(removal) => Command::Change(removal.ready()?),
-            Self::Rules { context, draft, .. } => {
-                Command::Change(Change::AddRule(context.id, draft.ready(self.tool())?))
+            Self::Rules {
+                context,
+                read,
+                draft,
+                ..
+            } => {
+                let unfinished = |why: &str| Refusal::Unfinished(why.to_owned());
+                let Some(ruled) = read.shown() else {
+                    return Err(unfinished("The rules aren't read yet."));
+                };
+                let rule = draft.ready(self.tool());
+                let rule = rule.map_err(|it| unfinished(&it.to_string()))?;
+                if ruled.has(&rule) {
+                    return Err(unfinished("The context has this rule already."));
+                }
+                Command::Change(Change::AddRule(context.id, rule))
             }
             Self::SaveAnswer {
                 context,
@@ -311,9 +327,48 @@ impl Dialog {
         let Self::Rules { read, draft, .. } = self else {
             return None;
         };
-        let name = draft.tool()?;
-        let mut tools = read.shown()?.tools.iter().flatten();
-        tools.find(|tool| tool.name == name)
+        read.shown()?.tool(draft.tool()?)
+    }
+
+    /// The context's own rules as they are listed, with those that went since it opened, once they are read.
+    pub fn rule_rows(&self) -> Option<Vec<RuleRow<'_>>> {
+        let Self::Rules { read, news, .. } = self else {
+            return None;
+        };
+        Some(news.rows(&read.shown()?.rules.own))
+    }
+
+    /// What was done last to the rules here, until the person writes on.
+    pub fn rule_done(&self) -> Option<&str> {
+        match self {
+            Self::Rules { news, .. } => news.done(),
+            _ => None,
+        }
+    }
+
+    /// What the rule being written says, once nothing is missing in it.
+    pub fn rule_written(&self) -> Option<RuleWords> {
+        let Self::Rules { draft, .. } = self else {
+            return None;
+        };
+        Some(draft.words(&draft.ready(self.tool()).ok()?))
+    }
+
+    /// The rule that decides in place of the one being written, so that adding that would change nothing.
+    pub fn rule_outdone(&self) -> Option<Outdone> {
+        let Self::Rules { read, draft, .. } = self else {
+            return None;
+        };
+        read.shown()?.outdone(&draft.ready(self.tool()).ok()?)
+    }
+
+    /// What the rule being written lacks first, once the rules are read.
+    pub(crate) fn missing(&self) -> Option<Missing> {
+        let Self::Rules { read, draft, .. } = self else {
+            return None;
+        };
+        read.shown()?;
+        draft.ready(self.tool()).err()
     }
 
     /// The context it is about, where it shows its name.
@@ -348,15 +403,25 @@ impl Dialog {
         }
     }
 
-    /// Whether `change` removes one of the rules it lists.
-    pub(crate) fn removes(&self, change: &Change) -> bool {
-        let (Self::Rules { context, read, .. }, Change::RemoveRule(from, rule)) = (self, change)
-        else {
+    /// Whether `change` removes a rule that has a row here, which one that went since has too.
+    pub(crate) fn lists(&self, change: &Change) -> bool {
+        let Change::RemoveRule(from, rule) = change else {
             return false;
         };
-        let own = read.shown().map(|ruled| &ruled.rules.own);
-        let mut own = own.into_iter().flatten().flatten();
-        *from == context.id && own.any(|held| held.id == *rule)
+        self.check_remove(*from, *rule) != Err(Refusal::NotThere)
+    }
+
+    /// Whether a rule can be removed here, and why not. One that has no row, such as a rule of a context above, can't.
+    pub(crate) fn check_remove(&self, from: ContextId, rule: RuleId) -> Result<(), Refusal> {
+        let subject = self.subject().filter(|it| it.id == from);
+        let rows = subject.and_then(|_| self.rule_rows());
+        let mut rows = rows.into_iter().flatten();
+        let row = rows.find(|row| row.rule.is_ok_and(|it| it.id == rule));
+        match row {
+            Some(row) if row.is_gone => Err(Refusal::RuleGone),
+            Some(_) => Ok(()),
+            None => Err(Refusal::NotThere),
+        }
     }
 
     /// What it waits for besides its tree.

@@ -42,6 +42,9 @@ pub enum Command {
     ShowSettings,
     /// Goes to a control of the open settings, as a row's Up and Down do.
     GoToSetting(InDialog),
+    /// Go to the first choice that the rule being written lacks, as a browser goes to the first field of a form that keeps it
+    /// from being sent.
+    GoToMissing,
     /// One of the settings': a choice, or what the catalog tells of the sets.
     Settings(settings::Command),
     /// The window has room for the side pane beside the view, or hasn't. The UI tells it when that changes.
@@ -171,6 +174,7 @@ impl Command {
             | Self::ChooseParent(_)
             | Self::ChooseTarget(_)
             | Self::EditRule(_)
+            | Self::GoToMissing
             | Self::Write(Field::Message | Field::Note(_) | Field::Name, _)
             | Self::Begin(
                 Task::CreateContext
@@ -269,6 +273,7 @@ impl Command {
             | Self::ShowHelp
             | Self::ShowSettings
             | Self::GoToSetting(_)
+            | Self::GoToMissing
             | Self::Settings(_)
             | Self::SetWide(_)
             | Self::EditSearch
@@ -521,6 +526,8 @@ pub enum Refusal {
     Unreadable,
     /// The item is on its way to the disk already.
     Saving,
+    /// The rule isn't on the context any more, though its row still says what it was.
+    RuleGone,
     /// The client may only read at this service: it isn't one it may change.
     ReadOnly,
 }
@@ -548,6 +555,7 @@ impl fmt::Display for Refusal {
             Self::Unreadable => "The context couldn't be read, so no file is uploaded into it.",
             Self::Saving => "It is being saved already.",
             Self::ReadOnly => "This client only reads at this service, and changes nothing there.",
+            Self::RuleGone => "This rule is removed already.",
             Self::CutOff => "This context is gone, so nothing can be sent here.",
             Self::Ended => "The sub-agent has ended. Write to the main agent.",
         })

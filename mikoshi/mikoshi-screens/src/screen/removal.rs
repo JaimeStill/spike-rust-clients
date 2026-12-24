@@ -28,6 +28,11 @@ impl<F: Feed> Screen<F> {
                 (context.to_string(), true),
                 plain(" under the context chosen below."),
             ],
+            Dialog::Rules { context, .. } => vec![
+                plain("Rules on "),
+                (context.to_string(), true),
+                plain(", which hold in the contexts below it too."),
+            ],
             Dialog::Upload { .. } => vec![plain(INTO), (self.chosen_in_tree()?, true)],
             Dialog::Delete(removal) => {
                 vec![plain("Delete "), (removal.name(), true), plain("?")]
@@ -61,7 +66,7 @@ impl<F: Feed> Screen<F> {
         job
     }
 
-    fn drawn(&self, said: Said, width: f32) -> Job {
+    pub(super) fn drawn(&self, said: Said, width: f32) -> Job {
         let theme = &self.theme;
         let style = theme.reading(theme.ink);
         let mut job = Job::new("", style.clone());

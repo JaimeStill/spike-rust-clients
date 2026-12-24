@@ -28,9 +28,10 @@ use crate::kit::resend::resend;
 use crate::kit::streams::Sink;
 use crate::removal::{are_named_the_same, is_as_shown, is_in_the_same};
 use crate::request::{
-    Answer, Covered, Expected, Found, Heard, Names, Outcome, Request, Ruled, Source, Trouble,
+    Answer, Covered, Expected, Found, Heard, Names, Outcome, Request, Source, Trouble,
     is_unanswered,
 };
+use crate::rules::Ruled;
 use crate::settings::{self, Setting, Settings};
 use crate::uploads::UploadId;
 

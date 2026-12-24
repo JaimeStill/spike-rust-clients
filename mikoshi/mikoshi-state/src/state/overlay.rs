@@ -131,7 +131,9 @@ impl State {
                 | Command::Collapse(TreeId::Target, _)
                 | Command::ReadMore(TreeId::Target, _)
                 | Command::GoToRow(TreeId::Target, _) => true,
-                Command::Reload => matches!(self.dialog(), Some(Dialog::Rules { .. })),
+                Command::Reload | Command::GoToMissing => {
+                    matches!(self.dialog(), Some(Dialog::Rules { .. }))
+                }
                 Command::GoToSetting(_) | Command::Settings(settings::Command::Set(_)) => {
                     matches!(self.dialog(), Some(Dialog::Settings))
                 }
@@ -165,7 +167,7 @@ impl State {
             return false;
         }
         if let (Some(dialog), Command::Change(change)) = (self.dialog(), command)
-            && dialog.removes(change)
+            && dialog.lists(change)
         {
             return true;
         }

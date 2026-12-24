@@ -9,13 +9,17 @@ use super::fresh::Topic;
 use super::overlay::Overlay;
 use crate::command::{Change, Command, NoticeKey, Refusal};
 use crate::dialog::{Dialog, Subject};
-use crate::doubt::Aim;
+use crate::doubt::{Aim, noticed};
 use crate::kit::notices::Notice;
-use crate::removal::{Removal, Target, became_of};
+use crate::removal::{Removal, Target, became_of, leaves_open};
 use crate::request::{Expected, Outcome, Pace, Report, Request, Trouble, Wait};
 use crate::tree::{Tree, TreeId};
 
 const UNDO_LIMIT: usize = 50;
+
+/// Why no rule is added while the last one may have been.
+const IN_DOUBT: &str =
+    "Nobody knows yet whether the last rule was added. The rules have to be read again first.";
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Sending {
@@ -84,7 +88,8 @@ impl Sending {
 
 /// Reads what became of any change but a delete. The context to rename or move is read first, so that one that isn't there
 /// is gone; where it was there, what isn't found is `place`, the context to put something in. A create that is refused for
-/// its name, after one whose answer was lost, may meet what that made.
+/// its name, after one whose answer was lost, may meet what that made. A rule to remove that isn't there was removed by that one,
+/// as [a delete](became_of) is read; else nobody knows by whom, or whether its context took it along.
 fn alter_became(
     change: &Change,
     follows_doubt: bool,
@@ -113,15 +118,28 @@ fn alter_became(
                 name: new.name.clone(),
             })
         }
+        (Change::RemoveRule(..), Err(Trouble::Failed(error))) if error.is_gone() => {
+            if follows_doubt {
+                Ok(Outcome::RuleRemoved)
+            } else {
+                Err(Trouble::RuleGone)
+            }
+        }
+        (Change::RemoveRule(..), Err(Trouble::Failed(error)))
+            if follows_doubt && leaves_open(&error) =>
+        {
+            Err(Trouble::Unsure(error))
+        }
         (_, result) => result,
     }
 }
 
-/// The context that a change puts another in.
+/// The context that a change puts another, or a rule, in.
 fn place_of(change: &Change) -> Option<ContextId> {
     match change {
         Change::CreateContext(new) => Some(new.parent),
         Change::MoveContext(_, to) => Some(to.parent),
+        Change::AddRule(context, _) => Some(*context),
         _ => None,
     }
 }
@@ -157,6 +175,11 @@ impl State {
     }
 
     pub(super) fn check_change(&self, change: &Change) -> Result<(), Refusal> {
+        if let Change::RemoveRule(context, rule) = change
+            && let Some(dialog) = self.dialog()
+        {
+            dialog.check_remove(*context, *rule)?;
+        }
         if self.sending.is_some() {
             return Err(Refusal::Busy);
         }
@@ -172,8 +195,12 @@ impl State {
             Change::DeleteItem(_)
             | Change::SaveSession(..)
             | Change::SaveAnswer { .. }
-            | Change::AddRule(..)
             | Change::RemoveRule(..) => Ok(()),
+            // The service takes the same rule twice.
+            Change::AddRule(context, _) if self.doubts.may_have_added(*context) => {
+                Err(Refusal::Unfinished(IN_DOUBT.to_owned()))
+            }
+            Change::AddRule(..) => Ok(()),
         }
     }
 
@@ -208,7 +235,8 @@ impl State {
             *trouble = None;
         }
         let turn = self.next_turn();
-        let follows_doubt = Aim::of(&change).is_some_and(|it| self.doubts.of(&it).is_some());
+        let doubt = Aim::of(&change).and_then(|it| self.doubts.of(&it));
+        let follows_doubt = doubt.is_some_and(|it| it.trouble().may_be_done());
         let name = self.name_of(&change);
         let before = match &change {
             Change::RenameContext(id, _) | Change::MoveContext(id, _) => self.on_path(*id).cloned(),
@@ -255,11 +283,15 @@ impl State {
             Ok(outcome) => self.done(&sending, outcome),
             Err(trouble) => self.failed(&sending, trouble),
         }
-        Some(Report {
+        let report = Report {
             change: sending.change,
             result,
             name: sending.name,
-        })
+        };
+        if sending.from == Origin::Dialog && report.result.is_ok() {
+            self.note_of_rules(report.to_string());
+        }
+        Some(report)
     }
 
     fn done(&mut self, sending: &Sending, outcome: &Outcome) {
@@ -293,7 +325,7 @@ impl State {
             (Change::SaveAnswer { session, seq, .. }, Outcome::AnswerSaved(item)) => {
                 self.answer_saved(*session, *seq, item.id);
             }
-            (Change::AddRule(context, _), _) => self.rules_changed(*context, true),
+            (Change::AddRule(context, _), _) => self.rule_added(*context, sending.from),
             (Change::RemoveRule(context, rule), _) => self.rule_removed(*context, *rule),
             _ => {}
         }
@@ -335,7 +367,7 @@ impl State {
             self.context_altered(now);
         }
         if let Change::AddRule(context, _) | Change::RemoveRule(context, _) = change {
-            self.rules_changed(*context, false);
+            self.read_rules_of(*context);
         }
         if trouble.may_be_done() {
             self.read_what_changed(change);
@@ -379,7 +411,12 @@ impl State {
             return;
         }
         let to = self.where_it_is(change);
-        let text = trouble.to_string();
+        let text = match change {
+            Change::AddRule(..) | Change::RemoveRule(..) => {
+                noticed(change, sending.name(), trouble)
+            }
+            _ => trouble.to_string(),
+        };
         let key = NoticeKey::Failed(change.clone());
         self.notices.set(key, Notice { text, to });
     }

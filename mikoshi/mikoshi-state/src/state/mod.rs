@@ -391,7 +391,10 @@ impl State {
         let dialog = self.dialog().and_then(Dialog::waits_for);
         // The way down to the selected one is read already.
         let looks = self.doubts.looks().map(Request::Path);
-        let looks: Vec<Request> = looks.filter(|it| Some(it) != path.as_ref()).collect();
+        let looks = looks.filter(|it| Some(it) != path.as_ref());
+        let rules = self.doubts.rule_looks().map(Request::Rules);
+        let rules = rules.filter(|it| Some(it) != dialog.as_ref());
+        let looks: Vec<Request> = looks.chain(rules).collect();
         let ways = self.ways_wanted().into_iter().map(Request::Path);
         let ways: Vec<Request> = ways.filter(|it| !looks.contains(it)).collect();
         let reads = path.iter().cloned().chain(looks).chain(ways).chain(view);
@@ -465,6 +468,7 @@ impl State {
             | Command::LeaveSearch
             | Command::Write(Field::Search, _) => Ok(()),
             Command::GoToSetting(control) => self.check_setting(control.clone()),
+            Command::GoToMissing => self.missing().map(|_| ()).ok_or(Refusal::NotThere),
             Command::Settings(command) => self.settings.check(command),
             Command::Back => self.check_back(),
             Command::Forward => self.check_forward(),
@@ -554,6 +558,7 @@ impl State {
             Command::ShowHelp => self.ask(Dialog::Help),
             Command::ShowSettings => self.ask(Dialog::Settings),
             Command::GoToSetting(control) => self.request_focus(Focus::Dialog(control)),
+            Command::GoToMissing => self.go_to_missing(),
             Command::Settings(command) => self.apply_settings(command),
             Command::SetWide(is_wide) => self.fit_width(is_wide),
             Command::Close => self.close(),
@@ -734,7 +739,7 @@ impl State {
                 self.drafts.seen(wait.turn);
                 self.end_unseen_removal(wait.turn);
             }
-            (Request::Rules(_), Answer::Rules(ruled)) => self.take_rules(*ruled),
+            (Request::Rules(on), Answer::Rules(ruled)) => self.take_rules(*on, *ruled),
             (Request::Change(..), Answer::Change(result)) => return self.take_result(result),
             _ => {}
         }

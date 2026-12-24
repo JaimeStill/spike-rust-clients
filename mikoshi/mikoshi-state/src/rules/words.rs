@@ -1,0 +1,74 @@
+//! How a rule and its effect are said.
+
+use std::fmt;
+
+use mikoshi_domain::id::ContextId;
+use mikoshi_domain::rules::{Effect, TARGET};
+
+use super::RuleBody;
+use crate::handed::shown;
+
+/// A rule in words, in its parts, so that each can be drawn as what it is. Together they read
+/// `allow start_subagent when target is share/psyops`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuleWords {
+    /// What becomes of the calls.
+    pub effect: String,
+    /// The tool.
+    pub tool: String,
+    /// Which argument the calls are told by and the values it has in them, or `None` for every call.
+    pub only: Option<(String, String)>,
+}
+
+impl fmt::Display for RuleWords {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} {}", self.effect, self.tool)?;
+        match &self.only {
+            Some((argument, values)) => write!(f, " when {argument} is {values}"),
+            None => Ok(()),
+        }
+    }
+}
+
+impl RuleWords {
+    /// Those of a rule, each context it is about by what `name` says of it. One that has no name has its id, and is said to
+    /// be so, since nobody can tell from that what the rule lets happen where.
+    pub(crate) fn of(rule: RuleBody<'_>, name: impl Fn(ContextId) -> Option<String>) -> Self {
+        let only = rule.only.map(|(argument, values)| {
+            let said = |value: &String| match value.parse().ok().filter(|_| argument == TARGET) {
+                None => shown(value),
+                Some(id) => match name(id) {
+                    Some(name) => shown(&name),
+                    None => format!("{} (gone, or can't be read)", shown(value)),
+                },
+            };
+            let values: Vec<String> = values.iter().map(said).collect();
+            (shown(argument), values.join(" or "))
+        });
+        Self {
+            effect: shown(rule.effect.as_str()),
+            tool: shown(rule.tool),
+            only,
+        }
+    }
+}
+
+/// What an effect is called where it is chosen, so that nobody has to know what the word does.
+pub fn in_full(effect: &Effect) -> String {
+    match effect {
+        Effect::Allow => "Allow without asking".to_owned(),
+        Effect::Ask => "Ask each time".to_owned(),
+        Effect::Deny => "Deny".to_owned(),
+        Effect::Unknown(_) => shown(effect.as_str()),
+    }
+}
+
+/// What becomes of a tool's calls that no rule is about, where this is its default.
+pub fn by_default(effect: &Effect) -> String {
+    match effect {
+        Effect::Allow => "Allowed when no rule decides.".to_owned(),
+        Effect::Ask => "Asks when no rule decides.".to_owned(),
+        Effect::Deny => "Denied when no rule decides.".to_owned(),
+        Effect::Unknown(_) => format!("When no rule decides: {}.", shown(effect.as_str())),
+    }
+}

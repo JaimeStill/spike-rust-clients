@@ -24,7 +24,7 @@ words! {
 
 impl Effect {
     /// Those a new rule can have.
-    pub const ALL: [Self; 3] = [Self::Allow, Self::Deny, Self::Ask];
+    pub const ALL: [Self; 3] = [Self::Allow, Self::Ask, Self::Deny];
 }
 
 /// A rule on a context, which holds for the contexts below it too.

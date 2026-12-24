@@ -14,7 +14,7 @@ use mikoshi_domain::error::Error;
 use mikoshi_domain::events;
 use mikoshi_domain::id::{ContextId, ItemId, SessionId, SubagentId};
 use mikoshi_domain::items::{IngestState, Item, ItemDetail};
-use mikoshi_domain::rules::{Rule, RuleSet, Tool};
+use mikoshi_domain::rules::Rule;
 use mikoshi_domain::search::{Matches, Query, Search, Semantic};
 use mikoshi_domain::stages::Progress;
 use mikoshi_domain::uploads::{Cancelled, Now, Order, Sent};
@@ -26,6 +26,7 @@ use crate::command::{Address, Change};
 use crate::disk::Noted;
 use crate::location::Location;
 use crate::removal::{Target, deleted, was_gone};
+use crate::rules::Ruled;
 use crate::settings::Settings;
 use crate::tree::TreeId;
 use crate::uploads::UploadId;
@@ -361,17 +362,6 @@ pub struct Names {
     pub items: Vec<(ItemId, String)>,
 }
 
-/// The tool rules that hold in a context, with what it takes to show and to add them.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Ruled {
-    /// The rules.
-    pub rules: RuleSet,
-    /// The tools a rule can be about.
-    pub tools: Vec<Entry<Tool, String>>,
-    /// The way down to each context a rule is on or names. One that can't be read is left out.
-    pub paths: Vec<(ContextId, Path)>,
-}
-
 /// What a change did.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
@@ -439,8 +429,14 @@ impl fmt::Display for Report {
             Ok(Outcome::SessionSaved(true)) => f.write_str("Saved the session."),
             Ok(Outcome::SessionSaved(false)) => f.write_str("The session is no longer saved."),
             Ok(Outcome::AnswerSaved(item)) => write!(f, "Saved {}.", item.name),
-            Ok(Outcome::RuleAdded(rule)) => write!(f, "Added a rule for {}.", rule.tool),
-            Ok(Outcome::RuleRemoved) => f.write_str("Removed the rule."),
+            Ok(Outcome::RuleAdded(rule)) => match &self.name {
+                Some(name) => write!(f, "Added the rule {name}."),
+                None => write!(f, "Added a rule for {}.", rule.tool),
+            },
+            Ok(Outcome::RuleRemoved) => match &self.name {
+                Some(name) => write!(f, "Removed the rule {name}."),
+                None => f.write_str("Removed the rule."),
+            },
             Err(Trouble::Gone) => {
                 let what = Target::of(&self.change);
                 f.write_str(&was_gone(what, self.name.as_deref()))
@@ -500,6 +496,18 @@ pub enum Trouble {
         /// The name.
         name: Name,
     },
+    /// The rule to remove was gone already.
+    RuleGone,
+    /// No answer came as a rule was added, and it isn't on the context.
+    NotAdded {
+        /// The rule, as [`rule_called`] says it.
+        rule: String,
+    },
+    /// No answer came as a rule was removed, and it is on the context still.
+    NotRemoved {
+        /// The same.
+        rule: String,
+    },
     /// The work ended before its answer, so it may have been done.
     Died,
     /// The session that it was written in is gone, before it was sent.
@@ -553,6 +561,9 @@ impl Trouble {
             | Self::NotRenamed { .. }
             | Self::NotMoved
             | Self::NoSession
+            | Self::RuleGone
+            | Self::NotAdded { .. }
+            | Self::NotRemoved { .. }
             | Self::Arrived => false,
         }
     }
@@ -637,6 +648,15 @@ impl Trouble {
             Self::NotMoved => f.write_str(
                 "No answer came, but it isn't in the context you chose, so it wasn't moved. You can try again.",
             ),
+            Self::RuleGone => f.write_str("That rule was gone already."),
+            Self::NotAdded { rule } => write!(
+                f,
+                "No answer came, but {rule} isn't on the context, so it wasn't added. You can try again."
+            ),
+            Self::NotRemoved { rule } => write!(
+                f,
+                "No answer came, but {rule} is still on the context, so it wasn't removed. You can try again."
+            ),
             Self::MaybeMade { name } => write!(
                 f,
                 "No answer came, but there is a context called {name} there now. It may be the one just made."
@@ -648,6 +668,11 @@ impl Trouble {
             Self::Died => write!(f, "The work for it ended early, so it may have {happened}."),
         }
     }
+}
+
+/// What a rule is called in a sentence, by what it says where that is known.
+pub(crate) fn rule_called(name: Option<&str>) -> String {
+    name.map_or_else(|| "the rule".to_owned(), |name| format!("the rule {name}"))
 }
 
 /// What a person is told of a context that someone else has deleted while they were to use it.
