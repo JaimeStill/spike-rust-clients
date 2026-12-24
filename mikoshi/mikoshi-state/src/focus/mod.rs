@@ -26,8 +26,8 @@ use crate::tree::{RowKey, Tree, TreeId};
 use crate::uploads::UploadId;
 use crate::view::{Lead, View};
 
+pub use chat::NOTE;
 pub(crate) use chat::cited;
-pub use chat::{NOTE, always_label};
 
 /// A command that can be run now, or why there is none.
 pub type Offer = Result<Command, Refusal>;

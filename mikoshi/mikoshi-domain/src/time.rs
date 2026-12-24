@@ -2,6 +2,7 @@
 
 use std::fmt;
 use std::str::FromStr;
+use std::time::Duration;
 
 use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
@@ -40,6 +41,22 @@ impl Timestamp {
     /// What a clock in `zone` shows at this moment.
     pub fn local(self, zone: &Zone) -> LocalTime {
         LocalTime(zone.0.to_datetime(self.0))
+    }
+
+    /// This moment, by the machine's clock. Only what hears something from outside asks it, and hands it on.
+    pub fn now() -> Self {
+        Self(jiff::Timestamp::now())
+    }
+
+    /// How long after `earlier` it is: nothing where it is no later.
+    pub fn since(self, earlier: Self) -> Duration {
+        let time = self.0.duration_since(earlier.0);
+        time.try_into().unwrap_or_default()
+    }
+
+    /// The moment this long before it, where there is one.
+    pub fn before(self, time: Duration) -> Option<Self> {
+        self.0.checked_sub(time).ok().map(Self)
     }
 }
 
@@ -96,6 +113,11 @@ impl LocalTime {
     /// The date and the time to the minute in words, as in "Dec 22, 2026, 11:12 AM".
     pub fn in_words(self) -> String {
         self.0.strftime("%b %-d, %Y, %-I:%M %p").to_string()
+    }
+
+    /// The same to the second, as in "Dec 22, 2026, 11:12:05 AM".
+    pub fn in_words_to_the_second(self) -> String {
+        self.0.strftime("%b %-d, %Y, %-I:%M:%S %p").to_string()
     }
 }
 

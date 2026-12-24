@@ -5,10 +5,11 @@ use native_components::Kind::Plain;
 use native_components::{button, check, choice};
 use native_toolkit::contract::{Driver, Mark, Watched};
 use native_toolkit::controls::{Key, Kind, Modifiers};
-use native_toolkit::{App, Backend, Control, Page, Point, Rect, Ui};
+use native_toolkit::{App, Backend, Control, Page, Point, Rect, Ui, node_id};
 
 on_each_backend!(
     a_choice_with_nothing_chosen_shows_the_keyboard_at_its_first_option,
+    each_key_of_a_choice_does_what_it_does_in_a_group_of_radio_buttons,
     a_choice_and_a_check_that_are_off_look_off
 );
 
@@ -16,6 +17,8 @@ on_each_backend!(
 #[derive(Default)]
 struct Choosing {
     chosen: Option<usize>,
+    /// Why it can't be used.
+    refused: Option<&'static str>,
 }
 
 impl App for Choosing {
@@ -31,7 +34,9 @@ impl App for Choosing {
         };
         let mut page = Page::default();
         page.add(1, Control::button("Before", 0));
-        page.add(0, Control::new("Which", kind));
+        let mut which = Control::new("Which", kind);
+        which.refused = self.refused.map(str::to_owned);
+        page.add(0, which);
         page
     }
 
@@ -73,8 +78,8 @@ fn a_choice_with_nothing_chosen_shows_the_keyboard_at_its_first_option<D: Driver
     assert_eq!(window.app().focus(), Some(&0));
     let first = rings(&window);
     assert_eq!(first.len(), 1);
-    // The first press chooses that option, and the next goes on from it.
-    window.press(Key::Down, Modifiers::NONE);
+    // Space chooses that option, and an arrow goes on from it.
+    window.press(Key::Space, Modifiers::NONE);
     window.rest();
     assert_eq!(window.app().app.chosen, Some(0));
     assert_eq!(rings(&window), first);
@@ -83,6 +88,53 @@ fn a_choice_with_nothing_chosen_shows_the_keyboard_at_its_first_option<D: Driver
     assert_eq!(window.app().app.chosen, Some(1));
     assert_eq!(rings(&window).len(), 1);
     assert!(rings(&window)[0].left > first[0].left);
+}
+
+/// The keys are those of ARIA's radio group and of HTML's: an arrow goes from the one that has the keyboard, which is the first
+/// where none is chosen, and chooses the next one or the one before, round the ends. Space chooses the one that has the
+/// keyboard, and Enter chooses nothing. While it can't be used none
+/// does anything, and a tool is told why.
+fn each_key_of_a_choice_does_what_it_does_in_a_group_of_radio_buttons<D: Driver<Choosing>>() {
+    const WHY: &str = "It is being sent";
+    let on = [
+        (None, Key::Space, Some(0)),
+        (None, Key::Enter, None),
+        (None, Key::Down, Some(1)),
+        (None, Key::Right, Some(1)),
+        (None, Key::Up, Some(2)),
+        (None, Key::Left, Some(2)),
+        (Some(1), Key::Space, Some(1)),
+        (Some(1), Key::Enter, Some(1)),
+        (Some(1), Key::Down, Some(2)),
+        (Some(1), Key::Right, Some(2)),
+        (Some(1), Key::Up, Some(0)),
+        (Some(1), Key::Left, Some(0)),
+        (Some(2), Key::Down, Some(0)),
+        (Some(0), Key::Up, Some(2)),
+    ];
+    let off = on.map(|(chosen, key, _)| (chosen, key, chosen));
+    for (refused, cases) in [(None, on), (Some(WHY), off)] {
+        for (chosen, key, expected) in cases {
+            let mut window = D::open((400.0, 200.0), Watched::new(Choosing { chosen, refused }));
+            for _ in 0..3 {
+                window.tab(false);
+                window.frame();
+                if window.app().focus() == Some(&0) {
+                    break;
+                }
+            }
+            assert_eq!(window.app().focus(), Some(&0));
+            window.press(key, Modifiers::NONE);
+            window.rest();
+            let now = window.app().app.chosen;
+            assert_eq!(now, expected, "{key:?} with {chosen:?}, off: {refused:?}");
+            window.told(|heard| {
+                let node = &heard.nodes[&node_id(&0u8)];
+                let said = node.description.as_deref();
+                assert_eq!(said.is_some_and(|it| it.contains(WHY)), refused.is_some());
+            });
+        }
+    }
 }
 
 /// A choice and a check, each with something chosen, which are off where it `is_off`.

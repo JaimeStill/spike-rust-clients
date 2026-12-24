@@ -16,7 +16,7 @@ use mikoshi_domain::chat::{Decision, Pending};
 use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::id::InteractionId;
 use mikoshi_domain::legible;
-use mikoshi_state::focus::{Focus, InView, NOTE, always_label};
+use mikoshi_state::focus::{Focus, InView, NOTE};
 use mikoshi_state::view::View;
 use native_components::{Theme, check_size, named_height};
 use native_toolkit::{Job, Laid, List, Page, Point, Rect, Style, Ui};
@@ -450,7 +450,7 @@ impl<F: Feed> Screen<F> {
         let mut job = Job::new(adds, theme.small(theme.muted));
         job.width = width;
         let adds = ui.backend.lay(job);
-        let (_, check) = check_size(ui, theme, &always_label(ask), width);
+        let (_, check) = check_size(ui, theme, &self.feed.state().always_label(ask), width);
         // Its room is there before a choice is made, so that nothing below moves as one is.
         let note = named_height(ui, theme, (NOTE, width), LINES);
         let bottom = top + note.max(check + adds.height.ceil());

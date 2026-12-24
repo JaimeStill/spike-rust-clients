@@ -354,12 +354,14 @@ fn a_rule_is_added_by_the_keyboard_and_said_whole_before_it_is() {
     assert_eq!(words(&window, Region::Chosen), None);
     let why = told(&window, &CONFIRM).unwrap().1;
     assert!(why.unwrap().contains("Choose a tool."));
-    // The last of the three tools, by its arrows, is the one with a target.
-    choose(&mut window, InDialog::Tool, 3);
+    // The last of the three tools is the one with a target. The arrows go from the first, though none is chosen.
+    choose(&mut window, InDialog::Tool, 2);
     let about = told(&window, &Id::Dialog(InDialog::Tool)).unwrap().1;
     assert!(about.unwrap().contains("Asks when no rule decides."));
     assert!(says(&window, "Choose what becomes of its calls."));
-    choose(&mut window, InDialog::Effect, 1);
+    // Space chooses the first.
+    choose(&mut window, InDialog::Effect, 0);
+    press(&mut window, Key::Space);
     assert!(says(&window, "Allow without asking"));
     assert!(says(&window, "Choose a context."));
     for _ in 0..3 {

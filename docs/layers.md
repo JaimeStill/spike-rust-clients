@@ -14,7 +14,7 @@ are (Jaime, 2026-12-20); M5's review settles the boundaries, and M6 writes them 
 | # | Layer | What belongs | No dependency on | Crates |
 |---|---|---|---|---|
 | 1 | Foundations | Arithmetic and data with no input or output and no platform; compiles anywhere, WebAssembly included | anything above, any I/O | `native-tokens`, `native-markdown`, `native-controls`: keys, what a key means, a control as plain data, and WAI-ARIA's roles, states, and properties; `native-core`, a client's requests and answers as plain data (the sans-I/O half of the client); `native-picture`, a picture's bytes as pixels |
-| 2 | Platform services | The network, files and the catalog's folders, secrets, the clock | domain, state, UI | `native-http`, which sends `native-core`'s requests over hyper, Tokio and rustls, and keeps the client's files; `native-catalog`, the fonts a token set names, resolved from the shipped faces, the system's and the person's; `native-fixture`, a scripted test service |
+| 2 | Platform services | The network, files and the catalog's folders, secrets, the clock | domain, state, UI | `native-http`, which sends `native-core`'s requests over hyper, Tokio and rustls, and keeps the client's files; `native-catalog`, the fonts a token set names, resolved from the shipped faces, the system's and the person's; `native-lifecycle`, how a program starts its parts in layers, stops them in reverse, runs as one copy and takes orders from its Reactors, on the standard library alone; `native-fixture`, a scripted test service |
 | 3 | Domain | Mikoshi's own concepts and its service's language | state, UI | `mikoshi-domain`, what a file is shown as included; `mikoshi-fixture`, a stand-in Mikoshi for tests |
 | 4 | State | What the app holds and decides: the facts, the commands (N7), settings by name | any UI crate | `mikoshi-state` |
 | 5 | Toolkit contract | Controls, focus, accessibility, what a backend must provide, files from outside included | any backend, any app | `native-toolkit` |
@@ -50,7 +50,9 @@ transport, so that a WebAssembly client or another transport can stand on it; th
 `wasm32-unknown-unknown`, and its `clippy.toml` holds the same denylist as `native-tokens`'. `native-tokens` keeps no
 input or output: its `clippy.toml` denies `std::fs`, `std::net`,
 `std::process::Command` and `std::env::var` (a denylist, not a structural bar, since WebAssembly's `std::fs` compiles
-as a stub, so its WebAssembly check alone wouldn't catch a file read).
+as a stub, so its WebAssembly check alone wouldn't catch a file read). `native-lifecycle` left `mikoshi-app` on 2026-12-24 with
+one user, by Jaime's decision of that day and not by the rule of two users above: the coordinator, the claim on being
+the one copy, and the inbox that Reactors send orders to. The Reactors themselves and the root stay in the app.
 
 ## Incubating now, with where each would go
 

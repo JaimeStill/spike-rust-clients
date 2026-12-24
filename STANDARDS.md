@@ -94,8 +94,8 @@ A rule keeps its number. A letter marks one of several that shared a number unti
 | C13b | Each kind of file says what removes it, and when | Reviewer | Partly: issue 41 |
 | C13c | A lock on a file has a time limit | Reviewer | Testing: no test waits one out |
 | C14a | Every fact and every operation has one owner; everything else asks it, and keeps no copy without a measurement that calls for one | Reviewer | Partly: issues 36, 37, 38 |
-| C14b | Each crate's documentation says what it owns, what it derives, and from what | Reviewer | Partly: about 6 of 16 crates |
-| C15 | A module's interface is Queries, Commands, Events and Reactors, as plain data that names no transport | Reviewer | Partly: 3 of 16 crates list theirs |
+| C14b | Each crate's documentation says what it owns, what it derives, and from what | Reviewer | Partly: 9 of 19 crates |
+| C15 | A module's interface is Queries, Commands, Events and Reactors, as plain data that names no transport | Reviewer | Partly: 7 of 19 crates list theirs |
 | C16 | The established way to do a thing, an open standard first, is found before one is designed; what is added to it says why | Reviewer | Testing: a working rule more than a code rule |
 | C17 | Code and scripts that start heavy work bound its memory as well as its time | `bounded.sh`, its hook | Testing |
 | C18a | A file defines one core type, the operations it owns, and the smaller types that build it. A file that holds only operations of a type defined elsewhere is kept for those that touch fields shared under C18c, and its first line says whose they are | Reviewer | Testing: `native-core`'s `Request` was the first; `State`, `Screen` and the domain's `content/mod.rs` break it (issue 123) |

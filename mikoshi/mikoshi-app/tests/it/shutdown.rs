@@ -4,10 +4,10 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::mpsc::channel;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
-use mikoshi_app::lifecycle::{Ended, Failure, Late, Lifecycle, Part, Start, Subsystem};
-use mikoshi_app::reactors::orders;
 use mikoshi_app::root::{Keeper, Opened, Shell, Threads};
 use mikoshi_fixture::server::Service as Server;
 use mikoshi_screens::Screen;
@@ -19,6 +19,10 @@ use mikoshi_state::settings::{self, Scheme, SetName, Setting};
 use native_catalog::Themes;
 use native_http::client::Client;
 use native_http::folders::Folders;
+use native_lifecycle::lifecycle::{
+    Ended, Failure, Late, Lifecycle, Part, Shutdown, Start, Subsystem,
+};
+use native_lifecycle::orders::orders;
 
 /// How the window ends.
 #[derive(Clone, Copy, Debug)]
@@ -181,7 +185,7 @@ fn a_window_that_keeps_the_state_is_a_failure_and_not_a_quiet_end() {
     else {
         panic!("the edge returned");
     };
-    let [("state", Failure::Failed(said))] = failures.as_slice() else {
+    let [("state", Failure::Late(said))] = failures.as_slice() else {
         panic!("{failures:?}");
     };
     assert!(said.contains("didn't give the state back"), "{said}");
@@ -204,4 +208,47 @@ fn another_service_opens_at_its_own_start_and_not_where_this_one_was_left() {
         };
         assert_eq!((ran, failures), (Ok(()), vec![]));
     }
+}
+
+#[test]
+fn a_choice_still_being_written_when_the_time_is_over_is_late_and_not_cancelled() {
+    let server = Server::routed(|_| (404, String::new()));
+    let folders = folders("shutdown-late");
+    let mut lifecycle = Lifecycle::default();
+    let (disk, runtime) = (lifecycle.late("disk"), lifecycle.late("runtime"));
+    let state = lifecycle.late::<App>("state");
+    disk.put(Disk::open(&folders, server.client()));
+    let mut threads = Threads::new(runtime.clone());
+    assert_eq!(threads.start(), Ok(()));
+    let (disk, runtime) = (disk.for_("state"), runtime.for_("state"));
+    let threads = runtime.get();
+    let mut keeper = Keeper::new(disk, runtime, (None, None), Arc::new(|| {}), state.clone());
+    assert_eq!(keeper.start(), Ok(()));
+    let mut app = state.take_if_there().unwrap();
+    // Nothing is written while both of the runtime's threads are held, so lateness doesn't hang on the disk's speed.
+    let (frees, freed) = channel::<()>();
+    let (holds, held) = channel();
+    let freed = Arc::new(Mutex::new(freed));
+    let holding: Vec<_> = (0..2)
+        .map(|_| {
+            let (holds, freed) = (holds.clone(), Arc::clone(&freed));
+            threads.spawn(async move {
+                _ = holds.send(());
+                _ = freed.lock().map(|it| it.recv());
+            })
+        })
+        .collect();
+    for _ in &holding {
+        assert_eq!(held.recv_timeout(Duration::from_secs(10)), Ok(()));
+    }
+    let dark = Setting::Scheme(Scheme::Dark);
+    let chosen = app.run(Command::Settings(settings::Command::Set(dark)));
+    assert_eq!(chosen, Ok(()));
+    state.put(app);
+    let late = keeper.shutdown(Instant::now());
+    assert!(matches!(late, Err(Failure::Late(_))), "{late:?}");
+    // The write goes on: asked again, it ends.
+    drop(frees);
+    assert_eq!(keeper.shutdown(Instant::now() + keeper.limit()), Ok(()));
+    assert_eq!(kept(&folders, &server).0, Scheme::Dark);
 }

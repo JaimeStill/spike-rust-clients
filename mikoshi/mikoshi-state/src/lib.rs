@@ -16,6 +16,7 @@
 //! - What gives many answers is a [`Listen`](request::Listen): the service's events, and the answer to a chat
 //!   message. The state [hears](state::State::hear) each piece, which no open dialog keeps out. An event only
 //!   says what changed, and the state reads that again.
+//! - [`signals`] is what the signal-flow view shows, by a read of its own that lasts as long as the view.
 //! - An [`Upload`](uploads::Upload), a [`Save`](state::Save), and the [content](view::ContentView) that shows are
 //!   listened to as well, so none of them holds back a change or another of its kind.
 //! - A [`Disk`](disk::Disk) is what the client keeps on this machine: the [`settings`], and, for
@@ -109,6 +110,7 @@ pub mod request;
 pub mod rules;
 pub mod service;
 pub mod settings;
+pub mod signals;
 pub mod state;
 pub mod tree;
 pub mod uploads;

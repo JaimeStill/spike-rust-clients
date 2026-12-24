@@ -9,6 +9,7 @@ use mikoshi_domain::chat::answer::Update;
 use mikoshi_domain::chat::{Decided, NewMessage, Queued, Session, SubagentTranscript, Transcript};
 use mikoshi_domain::content::{Asked, Preview};
 use mikoshi_domain::contexts::{Context, Name, Path};
+use mikoshi_domain::digest::Sha256;
 use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::events;
@@ -16,7 +17,9 @@ use mikoshi_domain::id::{ContextId, ItemId, SessionId, SubagentId};
 use mikoshi_domain::items::{IngestState, Item, ItemDetail};
 use mikoshi_domain::rules::Rule;
 use mikoshi_domain::search::{Matches, Query, Search, Semantic};
+use mikoshi_domain::signals::Signal;
 use mikoshi_domain::stages::Progress;
+use mikoshi_domain::time::Timestamp;
 use mikoshi_domain::uploads::{Cancelled, Now, Order, Sent};
 use native_core::error::Error as ServiceError;
 use native_core::page::{Page, PageRequest};
@@ -96,12 +99,14 @@ pub enum Source {
     Save(Box<Item>, PathBuf),
     /// How an item's ingest goes.
     Stages(ItemId),
+    /// Every event of the relay's from now on.
+    Signals,
 }
 
 impl Source {
     /// Whether it goes on for as long as someone listens, so that its end is nothing to wait for.
     pub fn is_endless(&self) -> bool {
-        matches!(self, Self::Events | Self::Stages(_))
+        matches!(self, Self::Events | Self::Stages(_) | Self::Signals)
     }
 }
 
@@ -120,6 +125,8 @@ pub enum Heard {
     Update(Update),
     /// The message or the decisions weren't sent, or may not have been.
     Refused(Trouble),
+    /// The work on an upload began, at this moment. How it stands follows.
+    Began(Timestamp),
     /// How an upload stands. The next takes the place of one that wasn't heard yet.
     Upload(Now),
     /// All of the upload is with the service, and in its context where that is there still, and that is all.
@@ -134,6 +141,8 @@ pub enum Heard {
     Saved(PathBuf),
     /// From [`Source::Stages`].
     Stage(events::Heard<Progress>),
+    /// From [`Source::Signals`], and when it arrived.
+    Signal(events::Heard<Signal>, Timestamp),
     /// An upload, the content, or a save went wrong, and that is all.
     Failed(Error),
     /// The work for it ended early, so anything may have followed.
@@ -155,6 +164,8 @@ pub enum Request {
     Names(ItemId, Vec<ContextId>, Vec<ItemId>),
     /// The names of the items that a session cites.
     Cited(Vec<ItemId>),
+    /// What the first item over a content is called.
+    ContentName(Sha256),
     /// A search.
     Search(Search),
     /// A page of a context's chat sessions.
@@ -215,6 +226,8 @@ pub enum Answer {
     /// For [`Request::Names`] and [`Request::Cited`]. A name that can't be read is left out, and what is
     /// [gone](Names::gone) is said to be.
     Names(Names),
+    /// For [`Request::ContentName`]: `None` where no item is over it.
+    ContentName(Result<Option<String>, Error>),
     /// For [`Request::Search`].
     Search(Result<Found, Error>),
     /// For [`Request::Sessions`].
@@ -248,6 +261,7 @@ impl Request {
             Self::Covered(..) => Answer::Covered(Err(error)),
             Self::Item(_) => Answer::Item(Box::new(Err(error))),
             Self::Names(..) | Self::Cited(_) => Answer::Names(Names::default()),
+            Self::ContentName(_) => Answer::ContentName(Err(error)),
             Self::Search(_) => Answer::Search(Err(error)),
             Self::Sessions(..) => Answer::Sessions(Err(error)),
             Self::Session(..) => Answer::Session(Box::new(Err(error))),
@@ -469,6 +483,15 @@ impl fmt::Display for Report {
     }
 }
 
+/// Some calls, as they are named together.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Calls {
+    /// How many.
+    pub count: usize,
+    /// The tools they are of, each once.
+    pub tools: String,
+}
+
 /// Why a change wasn't done, or may not have been.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Trouble {
@@ -558,7 +581,13 @@ pub enum Trouble {
     /// known: another client, or a message of the person's own, which has the service deny them.
     WaitNoMore,
     /// The calls don't wait any more, and what the person chose may have arrived. Whether that decided them can't be known.
-    DecidedUnclear,
+    /// Another call may wait by now where this is said, of the same tool even.
+    DecidedUnclear {
+        /// Those on which a choice may have arrived.
+        sent: Calls,
+        /// Those that went with them, on which what was chosen wasn't sent.
+        unsent: Calls,
+    },
     /// What an approval for always would add is no longer what the person was told as they ticked it, so it is one for once
     /// again.
     AlwaysOtherwise {
@@ -627,7 +656,7 @@ impl Trouble {
             | Self::CannotTell(_)
             | Self::NotDecided
             | Self::WaitNoMore
-            | Self::DecidedUnclear
+            | Self::DecidedUnclear { .. }
             | Self::AlwaysOtherwise { .. }
             | Self::AskChanged
             | Self::Arrived => false,
@@ -777,9 +806,26 @@ impl Trouble {
             Self::WaitNoMore => f.write_str(
                 "The calls you had chosen on wait no more. What you chose wasn't sent.",
             ),
-            Self::DecidedUnclear => f.write_str(
-                "The calls wait no more. Whether your choices decided them isn't known.",
-            ),
+            Self::DecidedUnclear { sent, unsent } => {
+                let tools = &sent.tools;
+                if sent.count == 1 {
+                    write!(
+                        f,
+                        "The earlier call of {tools} waits no more. Whether your choice decided it isn't known."
+                    )?;
+                } else {
+                    write!(
+                        f,
+                        "The earlier calls of {tools} wait no more. Whether your choices decided them isn't known."
+                    )?;
+                }
+                let tools = &unsent.tools;
+                match unsent.count {
+                    0 => Ok(()),
+                    1 => write!(f, " What you chose on one more, of {tools}, wasn't sent."),
+                    count => write!(f, " What you chose on {count} more, of {tools}, wasn't sent."),
+                }
+            }
             Self::AlwaysOtherwise { tools } => write!(
                 f,
                 "What \u{201c}Always allow {tools}\u{201d} would add isn't what it was as you ticked it, so that was taken back. Nothing was sent. Look at it again."

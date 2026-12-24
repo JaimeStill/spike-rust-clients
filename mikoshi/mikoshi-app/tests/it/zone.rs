@@ -4,9 +4,9 @@
 use std::process::Command as Process;
 use std::sync::Arc;
 
-use mikoshi_app::lifecycle::Ended;
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::search::Conditions;
+use native_lifecycle::lifecycle::Ended;
 
 use mikoshi_domain::time::Timestamp;
 use mikoshi_fixture::server::Service as Server;

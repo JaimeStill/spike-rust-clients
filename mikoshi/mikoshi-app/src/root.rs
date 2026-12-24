@@ -1,5 +1,5 @@
 //! The composition root: it declares every piece of the app and what each needs, and hands the declaration to the
-//! [lifecycle](crate::lifecycle) coordinator, which runs it. Nothing beneath it constructs a dependency.
+//! [lifecycle](native_lifecycle::lifecycle) coordinator, which runs it. Nothing beneath it constructs a dependency.
 //!
 //! **Owns** the composition. **Derives** each piece from the [`Entry`] the entrypoint hands it, and keeps none of
 //! them after [`run`] returns.
@@ -9,7 +9,7 @@
 //!
 //! | Subsystem | Needs | Starts by | Shuts down by |
 //! |---|---|---|---|
-//! | `instance` | | claiming the one copy, or handing over; what it tells the person is its value | letting go of the claim |
+//! | `instance` | | claiming the one copy, or handing over; what is wrong with the claim is its value | taking no more handovers; the claim goes with the process |
 //! | `client` | | making the network client | |
 //! | `runtime` | | starting the threads | cancelling what still runs |
 //! | `themes` | | reading the catalog of sets | |
@@ -26,7 +26,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use mikoshi_domain::time::Zone;
 use mikoshi_screens::screen::Command as ScreenCommand;
@@ -48,9 +48,13 @@ use native_http::folders::Folders;
 use native_http::runtime::Runtime;
 use native_toolkit::{Backend, Effect, Input, Page, Ui};
 
-use crate::instance::{Instance, Launch};
-use crate::lifecycle::{Ended, Failure, Late, Lifecycle, Need, Part, Shutdown, Start, Subsystem};
-use crate::reactors::{CatalogWatcher, Inbox, Order, SchemeWatcher, orders};
+use crate::claim;
+use crate::reactors::{CatalogWatcher, Order, SchemeWatcher};
+use native_lifecycle::instance::{Instance, Launch, Trouble};
+use native_lifecycle::lifecycle::{
+    Ended, Failure, Late, Lifecycle, Need, Part, Shutdown, Start, Subsystem,
+};
+use native_lifecycle::orders::{Inbox, orders};
 
 /// This experiment's own Mikoshi: the one service the app may write to, until a person's keys and consent exist.
 /// A development address, which a shipped program must not fall back on.
@@ -69,8 +73,9 @@ pub fn access_to(address: &str, only_reads: bool) -> Access {
 
 /// How long the person's last choices have to reach the disk once the window has closed.
 pub const KEEPING: Duration = Duration::from_secs(5);
-/// How long a launch waits for a running copy to come to the front, or to let go once it has closed: longer than
-/// that copy takes to keep the person's choices.
+/// How long a launch waits for a running copy to come to the front, or to end once it has closed: longer than
+/// all that copy's subsystems have to shut down, one after the other: [`KEEPING`], and the common limit for each of the
+/// two that stop a thread, `catalog` and `instance`.
 const PATIENCE: Duration = Duration::from_secs(10);
 /// How often the sets' folders are looked at.
 const WATCHING: Duration = Duration::from_secs(1);
@@ -243,14 +248,16 @@ pub fn run(entry: Entry) -> Outcome {
         Ended::Ran(Ok(()), failures) => Outcome::Failed(said(&failures)),
         Ended::Ran(Err(why), _) => Outcome::Failed(why),
         Ended::NotStarted(_, Failure::HandedOver, _) => Outcome::HandedOver,
-        Ended::NotStarted(name, failure, _) => Outcome::Failed(format!("{name}: {failure}")),
+        Ended::NotStarted(name, failure, _) => {
+            Outcome::Failed(format!("{name}: {}", claim::why(&failure)))
+        }
     }
 }
 
 fn said(failures: &[(&'static str, Failure)]) -> String {
     let lines: Vec<String> = failures
         .iter()
-        .map(|(name, it)| format!("{name}: {it}"))
+        .map(|(name, it)| format!("{name}: {}", claim::why(it)))
         .collect();
     lines.join("; ")
 }
@@ -294,8 +301,8 @@ impl Start for Threads {
 }
 
 impl Shutdown for Threads {
-    /// Lets go of the threads, which cancels what still runs once the state has let go of them too.
-    fn shutdown(&mut self) -> Result<(), Failure> {
+    /// Lets go of the threads, which cancels what still runs once the state has let go of them too. It never waits.
+    fn shutdown(&mut self, _by: Instant) -> Result<(), Failure> {
         drop(self.out.take_if_there());
         Ok(())
     }
@@ -320,7 +327,7 @@ impl Start for Sets {
 pub struct Opened {
     folders: Folders,
     client: Need<Client>,
-    told: Option<Need<Vec<String>>>,
+    told: Option<Need<Option<Trouble>>>,
     out: Late<(Disk, Left)>,
 }
 
@@ -330,7 +337,7 @@ impl Opened {
     pub fn new(
         folders: Folders,
         client: Need<Client>,
-        told: Option<Need<Vec<String>>>,
+        told: Option<Need<Option<Trouble>>>,
         out: Late<(Disk, Left)>,
     ) -> Self {
         Self {
@@ -347,7 +354,7 @@ impl Start for Opened {
         let client = self.client.get();
         let (disk, mut left) = Disk::open(&self.folders, client);
         if let Some(told) = &self.told {
-            left.news.extend(told.take());
+            left.news.extend(told.take().as_ref().map(claim::told));
         }
         self.out.put((disk, left));
         Ok(())
@@ -412,22 +419,28 @@ impl Start for Keeper {
 }
 
 impl Shutdown for Keeper {
-    /// Writes what the person chose last. An app the window never gave back is a failure, never a quiet end:
-    /// what was chosen in it may be lost.
-    fn shutdown(&mut self) -> Result<(), Failure> {
+    /// Writes what the person chose last. An app the window never gave back is late, never a quiet end: what was chosen in
+    /// it may be lost, and it still runs. So is one that still writes a choice when its time is over, and it is kept, since
+    /// dropping it would cancel the write.
+    fn shutdown(&mut self, by: Instant) -> Result<(), Failure> {
         let Some(mut app) = self.out.take_if_there() else {
-            return Err(Failure::Failed(
+            return Err(Failure::Late(
                 "the window didn't give the state back, so what you chose last may not be kept"
                     .to_owned(),
             ));
         };
-        if keep_last(&mut app, KEEPING) {
-            Ok(())
-        } else {
-            Err(Failure::Failed(
-                "what you chose last couldn't be kept in time".to_owned(),
-            ))
+        if keep_last(&mut app, by.saturating_duration_since(Instant::now())) {
+            return Ok(());
         }
+        self.out.put(app);
+        Err(Failure::Late(
+            "what you chose last couldn't be kept in time".to_owned(),
+        ))
+    }
+
+    /// Longer than the common one, since it writes what the person chose.
+    fn limit(&self) -> Duration {
+        KEEPING
     }
 }
 
@@ -440,7 +453,7 @@ fn open(
     (themes, scheme): (&Need<Themes>, Scheme),
     fonts: &[PathBuf],
     front: &Front,
-    inbox: Inbox,
+    inbox: Inbox<Order>,
 ) -> Result<(), String> {
     let app = lent.take();
     let themes = themes.take();
@@ -476,9 +489,9 @@ struct Front {
     stop: Stop,
 }
 
-/// Waits for the person's choices, and where they are, to reach the disk, for `limit` at most, and says whether the choices did
-/// or were refused there, which the app has told already. Nobody is told of a place that was late, as of one that couldn't be
-/// written. It blocks, so it is for shutting down.
+/// Waits for the person's choices, and where they are, to reach the disk, for `limit` at most, and says whether the
+/// choices did or were refused there, which the app has told already. Nobody is told of a place that was late, as
+/// of one that couldn't be written. It blocks, so it is for shutting down.
 pub fn keep_last(app: &mut App, limit: Duration) -> bool {
     app.wait_until(limit, |state| !state.is_keeping());
     !app.state().is_keeping_choices()
@@ -489,13 +502,13 @@ pub fn keep_last(app: &mut App, limit: Duration) -> bool {
 /// to its keeper, so that the keeper's shutdown can write what the person chose.
 pub struct Shell {
     screen: Option<Screen>,
-    inbox: Inbox,
+    inbox: Inbox<Order>,
     home: Late<App>,
 }
 
 impl Shell {
     /// The window's program: `screen`, its orders from `inbox`, and `home`, where its app goes back.
-    pub fn new(screen: Screen, inbox: Inbox, home: Late<App>) -> Self {
+    pub fn new(screen: Screen, inbox: Inbox<Order>, home: Late<App>) -> Self {
         Self {
             screen: Some(screen),
             inbox,
