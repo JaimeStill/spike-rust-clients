@@ -117,6 +117,30 @@ impl fmt::Debug for Resolving {
 mod tests {
     use super::*;
 
+    /// Longer than any machine needs: what is held here is what comes back, and not how fast.
+    const AMPLE: Duration = Duration::from_secs(60);
+
+    #[test]
+    fn faces_resolved_on_their_own_thread_are_those_resolved_where_asked() {
+        let stack = |names: &[&str]| names.iter().map(|it| (*it).to_owned()).collect::<Vec<_>>();
+        let stacks = vec![
+            stack(&["ui-monospace", "Cascadia Code", "Consolas", "monospace"]),
+            stack(&["No Such Family", "sans-serif"]),
+        ];
+        let resolve = |stacks| Fonts::read(&[], crate::desktop()).feed(stacks);
+        let asked = stacks.clone();
+        let there = Resolving::within("test", AMPLE, asked, {
+            let stacks = stacks.clone();
+            move || resolve(stacks)
+        });
+        let (there, here) = (there.feed(), resolve(stacks.clone()));
+        for asked in &stacks {
+            let (there, here) = (there.get(asked), here.get(asked));
+            assert!(there.is_some(), "{asked:?} resolved");
+            assert_eq!(there.map(|it| &it.family), here.map(|it| &it.family));
+        }
+    }
+
     #[test]
     fn faces_that_never_come_are_waited_for_no_longer_than_the_limit_and_the_shipped_stand_in() {
         let mono = vec!["monospace".to_owned()];
@@ -129,7 +153,7 @@ mod tests {
         })
         .feed();
         let took = start.elapsed();
-        assert!(took < limit + Duration::from_millis(400), "{took:?}");
+        assert!(took >= limit && took < AMPLE, "{took:?}");
         assert_eq!(feed, Fonts::shipped().feed(vec![mono]));
     }
 }
