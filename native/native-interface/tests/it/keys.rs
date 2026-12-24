@@ -1,6 +1,6 @@
 //! What a key means at each kind of control, what a press means on a page, and what a tool is told of a control.
 
-use native_interface::aria::{Action, Role};
+use native_interface::aria::{Action, Live, Role};
 use native_interface::{
     Control, Key, Kind, Modifiers, OwnKey, Place, Press, SelectOption, Shortcut, Stop, route,
 };
@@ -213,6 +213,9 @@ fn a_select_sends_only_an_option_that_isn_t_chosen_already() {
 fn a_tool_is_told_what_a_control_is_and_what_it_can_do() {
     let said = Control::<C>::inert("Saved", Role::Text).node();
     assert_eq!((said.label, said.value), (None, Some("Saved".to_owned())));
+    assert_eq!(Role::Status.live(), Some(Live::Polite));
+    assert_eq!(Role::Alert.live(), Some(Live::Assertive));
+    assert_eq!(Role::Text.live(), None);
     let dialog = Control::<C>::inert("Delete it?", Role::Dialog);
     assert!(dialog.node().modal && !dialog.takes_focus());
     assert_eq!(dialog.node().label.as_deref(), Some("Delete it?"));
