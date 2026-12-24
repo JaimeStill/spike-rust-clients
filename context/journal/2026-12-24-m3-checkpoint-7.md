@@ -44,3 +44,7 @@ said that the name was lost at 390. And to save room it had the quotation marks 
 a model name one "The main agent" and have it read as ours, where a person decides on its calls. The review found it by
 reading, and the tester by having a real model do it. **A rule, in leading:** what tells a person whose words they read is
 never dropped to save room.
+
+The fifth look, at d727726, found the marks whole at every size, and "The main agent" told from ours. Closed at 390 with
+the largest text, two names alike in their first seven and last three characters would still look the same; the open list
+has them whole. It also found that a program started at the very moment the old one closes opens nothing (issue 183).
