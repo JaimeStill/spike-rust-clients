@@ -322,7 +322,7 @@ fn what_a_call_hides_shows_and_what_nobody_knows_is_said() {
         ],
         ..Held::default()
     });
-    let window = at(1280.0);
+    let mut window = at(1280.0);
     let said = [31, 32, 33, 34].map(|it| told(&window, Region::Asked(ask(it))));
     assert_eq!(
         said[0],
@@ -339,6 +339,9 @@ fn what_a_call_hides_shows_and_what_nobody_knows_is_said() {
         "\u{201c}q\u{201d} stands twice in its arguments. Which of the two counts isn't known.";
     let said = told(&window, Region::Asked(ask(35)));
     assert_eq!(said, format!("{twice}\n{{\n  \"q\": 1,\n  \"q\": 2\n}}"));
+    // What is out of view isn't painted, so a person comes to it first.
+    go_to(&mut window, &verdict(35));
+    window.rest();
     assert!(painted(&window, twice).is_some());
     let named = |it| told(&window, Region::Ask(ask(it)));
     assert_eq!(named(31), "ti\u{FFFD}dy\u{FFFD}up, The main agent");
