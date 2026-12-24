@@ -2,6 +2,7 @@
 //! scrolls beneath the context's path and tabs. A text scrolls it all, since only what is in view of a long one is laid
 //! out.
 
+use super::body::{LISTED, TEXT};
 use super::session::{Placed, fit};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
@@ -9,7 +10,7 @@ use mikoshi_domain::content::json::Unlaid;
 use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::{Part, Preview, Text, WHOLE_AT_MOST};
 use mikoshi_domain::items::{ItemDetail, ItemType, size_in_words};
-use mikoshi_state::focus::InView;
+use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::state::Saving;
 use mikoshi_state::view::{ItemView, Remainder, View};
 use native_components::{Theme, flow, glyph_button_size, link_size};
@@ -105,15 +106,54 @@ impl<F: Feed> Screen<F> {
         (said.unwrap_or_default(), role)
     }
 
+    /// Declares an item: under the tabs all of it scrolls, what there is to say of it, what is in it, and what there is to
+    /// do about each.
+    pub(super) fn declare_item<'a>(&'a self, page: &mut Page<'a, Id, Command>, controls: &[Focus]) {
+        let is_tab = |id: &Id| matches!(id, Id::View(InView::Context | InView::Chat));
+        // Where these stand, what is said of the content is over them. The download is one where that has its place.
+        let is_after = |id: &Id| match id {
+            Id::View(
+                InView::Reload
+                | InView::Fetch
+                | InView::FetchBelow
+                | InView::SaveBelow
+                | InView::Origin(_),
+            ) => true,
+            Id::View(InView::Save) => self.says_all(),
+            _ => false,
+        };
+        let (tabs, own) = self.before(controls, |id| !is_tab(id));
+        let (delete, rest) = self.before(own, |id| *id != Id::View(InView::Delete));
+        let (tools, rest) = self.before(rest, is_after);
+        // The button for the rest of a text stands over it.
+        let (fetch, after) = self.before(rest, |id| *id != Id::View(InView::Fetch));
+        self.declare_controls(page, tabs);
+        if !own.is_empty() {
+            let listed = Region::Listed;
+            page.open(Id::Region(listed), self.region(listed), Vec::new());
+            page.scrolls(if self.has_text() { TEXT } else { LISTED });
+        }
+        self.declare_controls(page, delete);
+        self.facts_said(page);
+        self.declare_controls(page, tools);
+        self.content_said(page);
+        self.declare_controls(page, fetch);
+        self.text_said(page);
+        self.declare_controls(page, after);
+        if !own.is_empty() {
+            page.close();
+        }
+    }
+
     /// Declares what there is to say of the item.
-    pub(super) fn facts_said(&self, page: &mut Page<'_, Id, Command>) {
+    fn facts_said(&self, page: &mut Page<'_, Id, Command>) {
         for at in 0..self.facts().len() {
             page.add(Id::Region(Region::Fact(at)), self.region(Region::Fact(at)));
         }
     }
 
     /// Declares what is said of what is in the item.
-    pub(super) fn content_said(&self, page: &mut Page<'_, Id, Command>) {
+    fn content_said(&self, page: &mut Page<'_, Id, Command>) {
         for (said, there) in [
             (Region::Standing, self.content_told(false).is_some()),
             (Region::Failure, self.content_told(true).is_some()),
@@ -128,7 +168,7 @@ impl<F: Feed> Screen<F> {
 
     /// Declares the text in the item, under what is said of it and the button for the rest, and where only its beginning
     /// shows what is said of that again, at its end.
-    pub(super) fn text_said<'a>(&'a self, page: &mut Page<'a, Id, Command>) {
+    fn text_said<'a>(&'a self, page: &mut Page<'a, Id, Command>) {
         if self.has_text() {
             self.here.transcript.declare(page, Command::Conversation);
         }

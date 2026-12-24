@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The one way to copy the work, to build or change it elsewhere: mutants.sh and plant.sh copy by it, and so does a
 # reviewer who wants a copy to try things in. The work is what git would commit of this checkout as it stands: what
-# isn't committed yet and new files with it, and nothing git ignores.
+# isn't committed yet and new files with it, and nothing git ignores. The copy's own two settings files for mise are
+# trusted, so that its tools run there: copy only work whose settings may run on this machine.
 #
 # usage: .agent/scripts/copy-work.sh DEST
 #   Afterwards DEST holds the work's files and nothing else: whatever else is in it is deleted. So DEST has to be new,
@@ -34,3 +35,10 @@ done | LC_ALL=C sort -z >"$files"
   find . -mindepth 1 -type d -empty -delete
 )
 rsync -rlpD --checksum --from0 --files-from="$files" ./ "$dest/"
+# Untrusted, every tool that mise stands before, python3 among them, refuses to run in the copy: a planted fault, and the
+# code of a capture, never went in. Each file is trusted by its name, and nothing above the copy or below it.
+if command -v mise >/dev/null; then
+  for settings in mise.toml mise.agent.toml; do
+    if [ -f "$dest/$settings" ]; then mise trust --quiet "$dest/$settings"; fi
+  done
+fi

@@ -49,6 +49,8 @@ mod looks;
 #[cfg(test)]
 mod overlay;
 #[cfg(test)]
+mod page;
+#[cfg(test)]
 mod parity;
 mod search;
 mod session;

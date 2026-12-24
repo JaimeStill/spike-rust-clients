@@ -7,16 +7,16 @@ use super::body::{BODY, Body};
 use super::filter::is_in_filter;
 use super::help::{NOTE, table};
 use super::page::place_of;
-use super::{DIALOG, Id, Region, Screen};
+use super::{Command, DIALOG, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::command::Field;
 use mikoshi_state::dialog::Dialog;
-use mikoshi_state::focus::{BINDINGS, CitedPlace, InDialog};
+use mikoshi_state::focus::{BINDINGS, CitedPlace, Focus, InDialog};
 use native_components::{
     Table, TableLaid, Theme, chosen_place, flow, glyph, glyph_button, glyph_button_size, link,
     link_size, preview, preview_height, ring,
 };
-use native_toolkit::{Job, Laid, Point, Rect, Style, Ui};
+use native_toolkit::{Job, Laid, Page, Point, Rect, Style, Ui};
 use std::mem::discriminant;
 use std::rc::Rc;
 
@@ -503,14 +503,80 @@ impl<F: Feed> Screen<F> {
         inside
     }
 
+    /// Declares what is in the open dialog: its heading and Close, its body, which scrolls, and the button that goes
+    /// ahead, with which context is chosen before it.
+    pub(super) fn declare_dialog<'a>(
+        &'a self,
+        page: &mut Page<'a, Id, Command>,
+        controls: &[Focus],
+    ) {
+        let state = self.feed.state();
+        let (head, rest) = self.before(controls, |id| band(id) != Some(Band::Head));
+        let (body, foot) = self.before(rest, |id| band(id) == Some(Band::Foot));
+        self.declare_controls(page, head);
+        let around = Region::Body;
+        page.open(Id::Region(around), self.region(around), Vec::new());
+        page.scrolls(BODY);
+        if state.dialog() == Some(&Dialog::Help) {
+            self.declare_help(page);
+        }
+        self.declare_said(
+            page,
+            [
+                (Region::Subject, self.subject().is_some()),
+                (Region::Costs, self.costs().is_some()),
+                (Region::Trouble, state.trouble().is_some()),
+            ],
+        );
+        for at in body {
+            match at {
+                Focus::Dialog(InDialog::Row(_)) => {
+                    self.declare_picker(page);
+                    continue;
+                }
+                Focus::Dialog(InDialog::Palette) => {
+                    self.declare_said(page, [(Region::Theme, true)]);
+                }
+                Focus::Dialog(InDialog::Shortcuts) => {
+                    self.declare_said(page, [(Region::Keyboard, true)]);
+                }
+                _ => {}
+            }
+            self.declare_control(page, at);
+        }
+        page.close();
+        let is_choosing = !foot.is_empty() && self.chosen_parent().is_some();
+        self.declare_said(page, [(Region::Chosen, is_choosing)]);
+        self.declare_controls(page, foot);
+    }
+
     /// The controls in the open dialog's body, in order.
     fn body_ids(&self) -> Vec<Id> {
-        use InDialog::{Close, Confirm, Top};
-        self.ids(|id| match id {
-            Id::Dialog(control) => !matches!(control, Top | Close | Confirm),
-            _ => false,
-        })
+        self.ids(|id| band(id) == Some(Band::Body))
     }
+}
+
+/// The bands of a dialog, from its top.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Band {
+    /// Its heading and Close, which stay.
+    Head,
+    /// What scrolls between the others.
+    Body,
+    /// The button that goes ahead, which stays.
+    Foot,
+}
+
+/// The band of the open dialog that a control is in, where it is one of a dialog's: the page and the drawing both ask here.
+fn band(id: &Id) -> Option<Band> {
+    let Id::Dialog(control) = id else {
+        return None;
+    };
+    Some(match control {
+        InDialog::Top | InDialog::Close => Band::Head,
+        InDialog::Confirm => Band::Foot,
+        _ => Band::Body,
+    })
 }
 
 /// What the part of the settings that says how it looks is called, and the one that says what keys do.

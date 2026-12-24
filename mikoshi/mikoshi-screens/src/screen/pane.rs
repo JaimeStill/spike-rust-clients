@@ -1,14 +1,14 @@
 //! The side pane: the selected context's path over its actions, and the tree of contexts, docked or as a drawer.
 
 use super::names::rows;
-use super::{Id, Region, Screen};
+use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::command::{Command as Asked, Refusal, Task};
-use mikoshi_state::focus::InPane;
+use mikoshi_state::focus::{Focus, InPane};
 use mikoshi_state::tree::RowKey;
 use native_components::glyph::octicons;
 use native_components::{Theme, glyph_button, glyph_button_size};
-use native_toolkit::{Job, Point, Rect, Segment, Ui};
+use native_toolkit::{Job, Page, Point, Rect, Segment, Ui};
 
 /// The icon of an action on the selected context.
 fn icon(task: &Task) -> Option<&'static [Segment]> {
@@ -23,6 +23,27 @@ fn icon(task: &Task) -> Option<&'static [Segment]> {
 }
 
 impl<F: Feed> Screen<F> {
+    /// Declares what is in the pane: the selected context's path, right before the actions on it, and the tree.
+    pub(super) fn declare_pane<'a>(&'a self, page: &mut Page<'a, Id, Command>, controls: &[Focus]) {
+        let state = self.feed.state();
+        for at in controls {
+            match at {
+                Focus::Pane(InPane::Row(_)) => {
+                    if let Some(rows) = rows(state) {
+                        let tree = Id::Region(Region::Contexts);
+                        self.tree.declare(page, (tree, "Context tree"), rows);
+                    }
+                    continue;
+                }
+                Focus::Pane(InPane::Begin(Task::CreateContext)) => {
+                    self.declare_said(page, [(Region::Selected, state.path_said().is_some())]);
+                }
+                _ => {}
+            }
+            self.declare_control(page, at);
+        }
+    }
+
     pub(super) fn pane(&mut self, ui: &mut Ui<'_, Id>, pane: Rect) {
         let theme = self.theme.clone();
         let space = theme.space;
