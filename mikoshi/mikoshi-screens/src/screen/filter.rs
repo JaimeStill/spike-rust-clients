@@ -45,6 +45,11 @@ pub(super) fn is_in_filter(id: &Id) -> bool {
     matches!(id, Id::Dialog(InDialog::Filter(_)))
 }
 
+/// Whether a control is a condition's operator.
+pub(super) fn is_operator(id: &Id) -> bool {
+    matches!(id, Id::Dialog(InDialog::Filter(InFilter::Op(_))))
+}
+
 /// What stands beside a check: one of the words that a value may be is that word alone, since its row has the number that a
 /// tool is told in its name.
 pub(super) fn label_of<'a>(id: &'a Id, name: &'a str) -> &'a str {

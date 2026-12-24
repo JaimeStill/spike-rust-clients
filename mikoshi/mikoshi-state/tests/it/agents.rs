@@ -194,7 +194,7 @@ fn how_a_sub_agent_stands_shows_as_it_changes_and_is_told_once() {
     };
     for (heard, now) in [
         (text(Some(agent()), "so"), "running"),
-        (paused, "paused \u{b7} decision waiting"),
+        (paused, "decision waiting"),
         (started(), "running"),
         (finished(), "finished"),
         (started(), "running"),

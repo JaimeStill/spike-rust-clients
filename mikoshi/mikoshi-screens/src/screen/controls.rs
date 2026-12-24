@@ -2,7 +2,7 @@
 
 use super::answers::ANALYSIS_NAME;
 use super::dialog::is_row;
-use super::filter::{is_in_filter, label_of, removes};
+use super::filter::{is_in_filter, is_operator, label_of, removes};
 use super::names::field_of;
 use super::{Id, Screen};
 use crate::Feed;
@@ -54,6 +54,8 @@ fn unchosen(id: &Id) -> &'static str {
 /// How wide the choice of agent is, in em, where there is room: a name of some words with how it stands, and the same
 /// whatever its options say, so that nothing moves as they change.
 const AGENT: f32 = 30.0;
+/// How wide a condition's operator is at least, in em, so that the values line up.
+const OPERATOR: f32 = 5.0;
 /// From what width, in em, it has its name beside it.
 const NAMED: f32 = 16.0;
 
@@ -89,10 +91,13 @@ impl<F: Feed> Screen<F> {
             Does::Choice { .. } => (width, choice_height(ui, theme, id, width)),
             Does::Select { .. } => {
                 let label = label_at(theme, id, width);
-                let wide = if *id == Id::View(InView::Agent) {
-                    width.min(theme.em(AGENT))
-                } else {
-                    select_width(ui, theme, id, (width, label))
+                let wide = match id {
+                    Id::View(InView::Agent) => width.min(theme.em(AGENT)),
+                    id => {
+                        let least = if is_operator(id) { OPERATOR } else { 0.0 };
+                        let wide = select_width(ui, theme, id, (width, label));
+                        wide.max(theme.em(least)).min(width)
+                    }
                 };
                 (wide, select_height(ui, theme, id, (wide, label)))
             }

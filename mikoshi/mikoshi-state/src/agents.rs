@@ -4,6 +4,7 @@
 use std::fmt;
 
 use mikoshi_domain::chat::thread::Thread;
+use mikoshi_domain::chat::turn::SubagentStatus;
 use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::id::SubagentId;
 
@@ -122,10 +123,11 @@ pub(crate) fn status(thread: &Thread, agent: SubagentId) -> Option<String> {
 }
 
 /// How an agent stands, in words: a sub-agent by its [`status`], and either that a call of it waits for
-/// a decision. Of the main one nothing else is said here.
+/// a decision, which is why one is paused, so that is all that is said then. Of the main one nothing else is said here.
 pub(crate) fn stands(chat: &Chat, agent: Option<SubagentId>) -> String {
     let status = agent.and_then(|agent| status(chat.thread().shown()?, agent));
     let waits = !chat.asks(agent).is_empty() || !chat.asks_later(agent).is_empty();
+    let status = status.filter(|it| !waits || *it != SubagentStatus::Paused.as_str());
     let waits = waits.then(|| "decision waiting".to_owned());
     let said: Vec<String> = status.into_iter().chain(waits).collect();
     said.join(" \u{b7} ")
