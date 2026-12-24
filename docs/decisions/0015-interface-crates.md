@@ -31,14 +31,14 @@ apart.
 | `native-interaction` | 5, on the interface, and the surface's plain geometry | The rules of where a person is and what an event means: focus, pointer, scrolling, the typing run, which hint is due, the open list, what a tool is told. It draws nothing | Where the person is, as its only owner; the last frame as it was shown |
 | `native-view` (proposed, and a working name) | 5, on interaction and the surface | What a component shows itself with: `Ui`, the list that lays out only what shows, how an open list and a hint look; the budget's type | Nothing |
 | `native-frame` | 5, on the view | The order within one window's frame: event, page, command, show, tell. A backend calls it; it has no loop | The page, while no command ran; the budget's value |
-| The contract (no name yet) | 5, on the frame | The rules that every page and backend must pass, for tests alone | Nothing |
+| The contract (no name yet) | 5, on the frame | The rules that every page and backend must pass; for tests, and for `native-own`, the window that runs them | Nothing |
 | `native-components` | 7 | Components, made from the above | A component's own state |
 
 Files, picking and addresses have no clear domain yet, and travel with the surface. The budget is no part of the
-surface: no backend provides or reads it (checkpoint B's first probe, 2026-12-24, whose journal comes with its slice).
-The frame owns its value and alone begins it. Its type lives with what spends it, the view, since `Ui` lends it to
-components and `List` counts by it. The interaction must stop naming it, since it asks a clock (C21): `show` takes it
-today.
+surface: nothing in `Backend` provides or reads it, and a backend's window only passes on the one it is given, by
+`set_budget` (checkpoint B's first probe, 2026-12-24, whose journal comes with its slice). The frame owns its value and
+alone begins it. Its type lives with what spends it, the view, since `Ui` lends it to components and `List` counts by
+it. The interaction must stop naming it, since it asks a clock (C21): `show` takes it today.
 
 **What checkpoint A drew otherwise** (2026-12-24; journals of [the types](../../context/journal/2026-12-24-m3-closed.md)
 and [the frame](../../context/journal/2026-12-24-m3-frame.md)). The open list is no part of the focus: it is open only
@@ -104,9 +104,9 @@ The decision card, written so, must pass each of these:
 - **[0002](0002-foundation.md)** puts focus, the order of Tab, scrolling and the tree in `native-toolkit`; they go to
   the crates above. Its contract names keys, roles and rectangles, and the components' tests run it, so by the rules
   above it can't live in `native-frame`. Nor can it go with `native-interaction`, since it drives whole frames (the
-  second probe, 2026-12-24). It becomes a crate of its own above `native-frame`, for tests alone, and reads the
-  interaction by one read-only view behind a feature. `native-own` stays frozen until M3's end, as 0002 has it: a move
-  changes what it imports, and nothing more.
+  second probe, 2026-12-24). It becomes a crate of its own above `native-frame`, for tests and for `native-own`, which
+  runs them, and reads the interaction by one read-only view behind a feature. `native-own` stays frozen until M3's end, as
+  0002 has it: a move changes what it imports, and nothing more.
 - **0002** also refuses a measuring protocol and a styling system. Layout by `taffy` revises that in a decision of its
   own, 0014, a draft on the branch `m3-layout-rules`, which also has the licence. `taffy` enters `deny.toml` with step
   4.
