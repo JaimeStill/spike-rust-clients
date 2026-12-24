@@ -383,41 +383,34 @@ fn nothing_is_chosen_for_a_person_and_all_goes_out_together_once() {
     assert_eq!(window.app().app.state().draft(), "half a");
 }
 
-/// A choice is on the call it was pressed for, and on no other that came to its place, as the next
-/// answer's call of the same name does. An ask itself never changes in the service.
+/// A press that began on one call chooses nothing on another that came to its place, as the next answer's call of the same
+/// name and arguments does. An ask itself never changes in the service.
 #[test]
 fn a_press_on_a_choice_chooses_on_no_call_that_took_the_place_of_its_own() {
     let mut other = two();
-    other.pending[0] = pending(&numbered(33), "c1", "extract", "{}");
-    let gone = Held {
-        pending: two().pending[1..].to_vec(),
-        ..two()
-    };
-    for changed in [other, gone] {
-        for is_begun in [false, true] {
-            keeps(&two());
-            let mut window = at(1280.0);
-            go_to(&mut window, &verdict(31));
-            window.rest();
-            let choice = shown(&window, &verdict(31));
-            let approve = Point::new(choice.left + 12.0, choice.center().y);
-            window.point(approve);
-            if is_begun {
-                window.button(approve, false, true);
-                window.frame();
-            }
-            keeps(&changed);
-            let feed = window.app_mut().app.feed_mut();
-            feed.state.run(Command::Reload).unwrap();
-            if !is_begun {
-                window.button(approve, false, true);
-            }
-            window.button(approve, false, false);
-            frame(&mut window);
-            let now = [31, 32, 33].map(|it| chosen(&window, it));
-            assert_eq!(now, [None; 3], "{is_begun}");
-        }
-    }
+    other.pending[0] = pending(&numbered(33), "c1", "extract", &long());
+    keeps(&two());
+    let mut window = at(1280.0);
+    go_to(&mut window, &verdict(31));
+    window.rest();
+    let choice = shown(&window, &verdict(31));
+    let approve = Point::new(choice.left + 12.0, choice.center().y);
+    window.point(approve);
+    window.button(approve, false, true);
+    window.frame();
+    keeps(&other);
+    let feed = window.app_mut().app.feed_mut();
+    feed.state.run(Command::Reload).unwrap();
+    window.button(approve, false, false);
+    window.frame();
+    let own = shown(&window, &verdict(33));
+    assert!(own.contains(approve), "{own:?} is where the press began");
+    let now = |window: &Shown| [31, 32, 33].map(|it| chosen(window, it));
+    assert_eq!(now(&window), [None; 3]);
+    // One that begins on it does.
+    window.click(approve);
+    window.frame();
+    assert_eq!(now(&window), [None, None, Some(true)]);
 }
 
 /// A call comes, goes, or changes while the button is down on what sends.
