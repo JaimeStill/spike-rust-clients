@@ -42,8 +42,9 @@ screens.
   window, long names, many of whatever can grow, and the keyboard alone. Checkpoint 1's faults were found there, by
   someone else and later.
 - **A control that the web client has and we lack is a question for the lead,** not a reason for another control. Radio
-  buttons stood for a select in three places, and cost faults in low windows until Jaime asked why (2026-12-24).
-- **A tester uses each part as soon as it runs on the service,** not all parts at a checkpoint's end. Three rows of
+  buttons and steppers stood where the web has a select, in the choice of agent, the filters and the rules, until Jaime
+  asked why (2026-12-24). The choice of agent cost faults in low windows.
+- **A tester uses each part as soon as it runs on the service,** not all parts at a checkpoint's end. Four rows of
   checkpoint 7 had passed every test and review, and failed within the first hour of use.
 - **Mend now only** what blocks the milestone, loses or leaks a person's work, or would be copied into later code. The
   rest is an issue, one each, labelled with the slice that will mend it and closed by its pull request.

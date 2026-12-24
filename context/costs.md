@@ -40,10 +40,11 @@ builders, the reviewers and the tester wrote. The lead isn't counted, nor what e
 
 | | Search (Q1 to Q8) | Add files (U1 to U6) | Work with the agent (15 rows) |
 |---|---|---|---|
-| Begun, and done | 05:09, merged 11:38 | 16:33, accepted 20:55; merged by 21:25 | 21:27, accepted 12:30 the next day |
+| Begun, and done | 05:09, merged 11:38 | 16:33, accepted 20:55; merged by 21:25 | 21:27, accepted 12:30 the next day, at its fifth look |
 | Hours a row | 0.81 | 0.73 to its acceptance, 0.81 to its merge | 1.0 to its acceptance |
 | Tokens written: builders, reviewers, tester | 433k, 103k, 141k | 436k, 58k, 106k | 1,608k, 365k, 170k |
 | Tokens a row | 85k | 100k | 143k |
+| Verdicts of the review | 8 | 5 | not counted |
 | Rounds of use | 4 | 2 | 5 |
 
 From Search to Add files, fewer rounds was the gain that showed. The third is the dearest so far:

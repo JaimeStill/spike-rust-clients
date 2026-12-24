@@ -18,18 +18,18 @@ a part is and how it looks would have been a second owner of the order, which th
 
 ## The crates
 
-| Crate | Owns | Keeps |
-|---|---|---|
-| `native-interface`, layer 1 | The document: parts, grouping, order, layers, meaning, keys. The state declares it as plain data (issue 68) | Nothing |
-| `native-surface` | What a backend provides: geometry, text, paths, pictures, input and events | Nothing |
-| `native-design` | Theme, glyphs and layout. It styles parts by their ids, and alone names `taffy` | Nothing |
-| `native-interaction` | Focus, pointer, scrolling, the typing run, hints, open layers | Where the person is, as its only owner |
-| `native-frame` | The order within one window's frame: event, page, command, show, tell. A backend calls it; it has no loop | The page, while no command ran |
-| `native-lifecycle`, layer 2 | Starting in layers, stopping in reverse, the single instance, the inbox for orders. Built (pull request 182) | The claim, for the process's life |
-| `native-components` | Components, made from the above | A component's own state |
+| Crate | Layer | Owns | Keeps |
+|---|--:|---|---|
+| `native-interface` | 1 | The document: parts, grouping, order, layers, meaning, keys. `native-controls` becomes it, so keys and a control as plain data keep one owner. The state declares the document as plain data (issue 68) | Nothing |
+| `native-lifecycle` | 2 | Starting in layers, stopping in reverse, the single instance, the inbox for orders. Built (pull request 182) | The claim, for the process's life |
+| `native-surface` | 5, lowest | What a backend provides: geometry, text, paths, pictures, input and events | Nothing |
+| `native-design` | 5, on the surface | Theme, glyphs and layout. It styles parts by their ids, and alone names `taffy` | Nothing |
+| `native-interaction` | 5, on the interface and the surface | Focus, pointer, scrolling, the typing run, hints, open layers | Where the person is, as its only owner |
+| `native-frame` | 5, on interaction | The order within one window's frame: event, page, command, show, tell. A backend calls it; it has no loop. It holds the contract that every backend runs | The page, while no command ran |
+| `native-components` | 7 | Components, made from the above | A component's own state |
 
-Telling an accessibility tool and windowed lists are domains of their own, and graduate once they are closed. Files,
-picking, addresses and the budget have no clear domain yet, and travel with the surface.
+Telling an accessibility tool and windowed lists are domains of their own. They travel with `native-interaction` in B, as
+closed types, and may graduate later. Files, picking, addresses and the budget have no clear domain yet, and travel with the surface.
 
 ## Rules
 
@@ -48,13 +48,16 @@ picking, addresses and the budget have no clear domain yet, and travel with the 
 
 Main works after each step, and a move is apart from a change.
 
-1. What is under way lands. The layout trial waits on its branch for step 4.
-2. **First probe:** the toolkit's fields, 47 of them, become closed types where they stand, with private fields. The
-   toolkit's contract passes unedited.
+1. What is under way lands: the select (pull request 180). The layout trial waits on the branch `m3-layout-rules` for
+   step 4.
+2. **First probe:** the 47 fields of `Toolkit` in `native-toolkit/src/toolkit.rs` (counted at d727726) become closed types
+   where they stand, with private fields. The toolkit's contract passes unedited.
 3. **Second probe:** a window's frame is a function over those types' public methods alone.
 4. `native-surface`, `native-interface` and `native-design` move out, the last with the layout.
-5. The state declares groups and what is said; the decision card comes first, by the tests below.
-6. `native-interaction` and `native-frame` move out, and the toolkit is gone.
+5. `native-interaction` and `native-frame` move out, and the toolkit is gone.
+6. The state declares groups and what is said; the decision card comes first, by the tests below.
+
+Steps 2 and 3 are checkpoint A, 4 and 5 are B, and 6 is C.
 
 **If a probe fails, the domains are drawn wrong,** and they are redrawn before any crate moves.
 
@@ -62,13 +65,23 @@ The decision card, written so, must pass each of these:
 
 | Test | It fails when |
 |---|---|
-| It is declared without a window | Its document needs a backend, or differs from the old one in any state of the preview |
+| It is declared without a window | Its document needs a backend, or the accessibility tree of any state of the preview differs from the commit before |
 | The order is the same | The preview's and the state's tests of order had to be changed |
-| A large call stays cheap | 1 MiB of arguments takes a frame well over 0.6 ms, or is copied |
-| The borrow holds | It needs a new `RefCell` beside the transcript's own state |
+| A large call stays cheap | 1 MiB of arguments, as in the [approvals' journal](../../context/journal/2026-12-24-m3-approvals.md), takes a frame more than 0.65 ms at the median on our own backend, or 0.85 ms on egui, while it scrolls (0.57 and 0.73 now); or its bytes are copied in a frame, by a test that counts allocations |
+| The borrow holds | It needs any new interior mutability (`Cell`, `RefCell`, `Mutex`) |
 | Scrolling is the same | The tests of coming into view had to be changed |
 | A fault is seen | Two parts swapped, or one left out, pass every test |
-| It is shorter | It takes more lines than what it replaces, the layer counted apart |
+| It is shorter | It takes more lines than what it replaces. The lines of the layer beneath are given beside it |
+
+## What it changes in other decisions
+
+- **[0002](0002-foundation.md)** puts focus, the order of Tab, scrolling and the tree in `native-toolkit`; they go to the
+  crates above. Its contract goes to `native-frame`. `native-own` stays frozen until M3's end, as 0002 has it: a move
+  changes what it imports, and nothing more.
+- **0002** also refuses a measuring protocol and a styling system. Layout by `taffy` revises that in a decision of its own,
+  0014, a draft on the branch `m3-layout-rules`, which also has the licence. `taffy` enters `deny.toml` with step 4.
+- **[Layers](../layers.md)** is written anew as each crate moves. It keeps the tree's updates in layer 5 until a second
+  backend ships, and that stands: checkpoint A closes telling into a type, and B doesn't move it out by itself.
 
 ## Known limits
 

@@ -3,7 +3,7 @@
 **A tester who built none of it used it beside the web client,** with real answers of the workstation's own model, on this
 experiment's Mikoshi: 87a7365 from 04:32 to 05:07, and e692086, with the mends, from 07:04 to 07:20. No call was ever
 approved that they hadn't chosen, in any run: by keyboard and by pointer, with the connection cut before and after the
-decisions arrived, with the web client deciding while choices stood here. The scripts and captures are in that worktree's
+decisions arrived, with the web client deciding while choices stood here. Three more looks, at the select, are [below](#the-select-used-three-times). The scripts and captures are in that worktree's
 `.state/verify/`; their contexts and items were deleted by their ids.
 
 | First look, 87a7365 | What failed, which every test and review had passed | Second look, e692086 |
@@ -32,7 +32,7 @@ found one more: Space chose nothing in a group of radio buttons in which nothing
 **Not seen:** two calls of one agent in one turn, since the model makes one at a time; a sub-agent that failed; a real
 extraction's origin; a rule refused by the service itself; a screen reader, since only the accessibility tree was read.
 
-## The select, used twice more
+## The select, used three times
 
 | Look | What failed | Then |
 |---|---|---|
