@@ -1,8 +1,6 @@
 //! Where the parts of a layout go: the rules of CSS that a screen counts on, and a whole view as one would declare it.
 
-use native_components::layout::{
-    Align, Breadth, Justify, Length, Part, Places, Room, Sizes, Track,
-};
+use native_design::layout::{Align, Breadth, Justify, Length, Part, Places, Room, Sizes, Track};
 use native_toolkit::{Color, Job, Laid, Line, Rect, Shaped, Style};
 use std::any::Any;
 use std::fmt::Debug;

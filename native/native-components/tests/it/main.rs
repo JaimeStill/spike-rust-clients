@@ -3,7 +3,6 @@
 #[macro_use]
 mod reading;
 mod adrift;
-mod arranging;
 mod away;
 mod choice;
 mod contract;
@@ -30,7 +29,6 @@ mod select;
 mod stepper;
 mod table;
 mod telling;
-mod theme;
 mod touch;
 mod tree;
 mod under;

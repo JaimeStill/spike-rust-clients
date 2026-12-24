@@ -2388,12 +2388,12 @@ name = "native-components"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "native-design",
  "native-egui",
  "native-markdown",
  "native-own",
  "native-tokens",
  "native-toolkit",
- "taffy",
  "unicode-segmentation",
 ]
 
@@ -2408,6 +2408,15 @@ dependencies = [
  "http",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "native-design"
+version = "0.1.0"
+dependencies = [
+ "native-tokens",
+ "native-toolkit",
+ "taffy",
 ]
 
 [[package]]

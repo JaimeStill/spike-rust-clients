@@ -58,14 +58,14 @@ the one copy, and the inbox that Reactors send orders to. The Reactors themselve
 
 | What | Lives in | Would graduate to |
 |---|---|---|
-| Lengths: the fluid range, space steps, type scale | `native-components`' theme | layer 1, in `native-tokens`, so the web gets them ([tokens](tokens.md) §6) |
+| Lengths: the fluid range, space steps, type scale | `native-design`'s theme | layer 1, in `native-tokens`, so the web gets them ([tokens](tokens.md) §6) |
 | Accessibility tree updates, and which parts are inert under a modal | `native-toolkit`, its vocabulary in `native-controls` | stays in layer 5 until a second backend ships |
 | Selection by touch: handles and the copy menu | `native-components`' grips | stays in layer 7; its arithmetic (`move_end`, `ends`) to layer 1 when a second thing selects text |
 | Picking files in the system's dialog, by `zbus` and `rfd` | `native-egui`'s `files/providers/` | layer 2, when a second program needs it; of the window it needs only a name |
 | The settings store | `mikoshi-state` | layer 2 or 4, once a second app has settings |
 | A control's settle time | not built | layer 5 |
 | What a file is shown as, and JSON laid out to be read | `mikoshi-domain`'s `content::kind` and `content::json` (from `native-core`, 2026-12-23: no transport asks for them) | layer 1, once a second app shows files |
-| Icons: the web client's Octicons as vector paths, converted by `native/native-components/tools/glyphs.py`, drawn in the text color, named by their control (Jaime, 2026-12-21) | `native-components`, `glyph` | layer 1, `native-icons`, the twin of `@standards-lab/web-icons` |
+| Icons: the web client's Octicons as vector paths, converted by `native/native-design/tools/glyphs.py`, drawn in the text color, named by their control (Jaime, 2026-12-21) | `native-design`, `glyph` | layer 1, `native-icons`, the twin of `@standards-lab/web-icons` |
 
 Each slice says in its pull request which layers it touches and what it incubates. Each milestone's report draws its
 signal-flow map from this page.

@@ -10,10 +10,8 @@ mod danger;
 mod entry;
 mod field;
 mod flow;
-pub mod glyph;
 mod grips;
 mod kbd;
-pub mod layout;
 mod line;
 mod link;
 mod marked;
@@ -22,7 +20,6 @@ mod progress;
 mod select;
 mod stepper;
 mod table;
-mod theme;
 mod transcript;
 mod tree;
 
@@ -36,21 +33,22 @@ pub use danger::{danger_button, danger_button_size};
 pub use entry::{Entries, Entry, EntryList};
 pub use field::{Prompt, area_height, field, field_height, named_height};
 pub use flow::flow;
-pub use glyph::glyph;
 pub use grips::{Grip, declare_grips, show_grips};
 pub use kbd::{kbd, kbd_size};
 pub use line::line;
 pub use link::{link, link_size};
 pub use marked::Marked;
+pub use native_design::glyph::glyph;
+pub use native_design::{
+    Durations, Families, Leading, Radii, Scale, Sizes, Spaces, Surfaces, Theme, Widths, glyph,
+    layout,
+};
 pub use native_tokens as tokens;
 pub use preview::{preview, preview_height};
 pub use progress::{progress, progress_height};
 pub use select::{Label, select, select_height, select_size, select_width};
 pub use stepper::{stepper, stepper_height, stepper_inline, stepper_inline_size};
 pub use table::{Cell, Table, TableLaid};
-pub use theme::{
-    Durations, Families, Leading, Radii, Scale, Sizes, Spaces, Surfaces, Theme, Widths,
-};
 pub use transcript::{
     Command, Destination, Inside, Lead, LinkKey, Names, Scroll, Sheet, Transcript, Wanted,
 };
