@@ -48,11 +48,12 @@ use native_http::folders::Folders;
 use native_http::runtime::Runtime;
 use native_toolkit::{Backend, Effect, Input, Page, Ui};
 
-use crate::reactors::{CatalogWatcher, Inbox, Order, SchemeWatcher, orders};
+use crate::reactors::{CatalogWatcher, Order, SchemeWatcher};
 use native_lifecycle::instance::{Instance, Launch};
 use native_lifecycle::lifecycle::{
     Ended, Failure, Late, Lifecycle, Need, Part, Shutdown, Start, Subsystem,
 };
+use native_lifecycle::orders::{Inbox, orders};
 
 /// This experiment's own Mikoshi: the one service the app may write to, until a person's keys and consent exist.
 /// A development address, which a shipped program must not fall back on.
@@ -442,7 +443,7 @@ fn open(
     (themes, scheme): (&Need<Themes>, Scheme),
     fonts: &[PathBuf],
     front: &Front,
-    inbox: Inbox,
+    inbox: Inbox<Order>,
 ) -> Result<(), String> {
     let app = lent.take();
     let themes = themes.take();
@@ -491,13 +492,13 @@ pub fn keep_last(app: &mut App, limit: Duration) -> bool {
 /// to its keeper, so that the keeper's shutdown can write what the person chose.
 pub struct Shell {
     screen: Option<Screen>,
-    inbox: Inbox,
+    inbox: Inbox<Order>,
     home: Late<App>,
 }
 
 impl Shell {
     /// The window's program: `screen`, its orders from `inbox`, and `home`, where its app goes back.
-    pub fn new(screen: Screen, inbox: Inbox, home: Late<App>) -> Self {
+    pub fn new(screen: Screen, inbox: Inbox<Order>, home: Late<App>) -> Self {
         Self {
             screen: Some(screen),
             inbox,

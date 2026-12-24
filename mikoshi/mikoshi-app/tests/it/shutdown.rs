@@ -6,7 +6,6 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use mikoshi_app::reactors::orders;
 use mikoshi_app::root::{Keeper, Opened, Shell, Threads};
 use mikoshi_fixture::server::Service as Server;
 use mikoshi_screens::Screen;
@@ -19,6 +18,7 @@ use native_catalog::Themes;
 use native_http::client::Client;
 use native_http::folders::Folders;
 use native_lifecycle::lifecycle::{Ended, Failure, Late, Lifecycle, Part, Start, Subsystem};
+use native_lifecycle::orders::orders;
 
 /// How the window ends.
 #[derive(Clone, Copy, Debug)]

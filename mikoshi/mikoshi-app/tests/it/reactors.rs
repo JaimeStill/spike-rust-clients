@@ -6,8 +6,9 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use mikoshi_app::reactors::{CatalogWatcher, Order, orders};
+use mikoshi_app::reactors::{CatalogWatcher, Order};
 use native_lifecycle::lifecycle::{Shutdown, Start};
+use native_lifecycle::orders::orders;
 
 /// Far longer than a look takes.
 const BOUND: Duration = Duration::from_secs(10);
