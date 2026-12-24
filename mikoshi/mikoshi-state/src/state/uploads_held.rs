@@ -10,10 +10,12 @@ use super::State;
 use super::fresh::Topic;
 use super::overlay::Overlay;
 use crate::adding::{Adding, FileRows};
-use crate::command::{Pick, Refusal};
+use crate::command::{NoticeKey, Pick, Refusal};
 use crate::dialog::Dialog;
 use crate::focus::{Focus, InDialog};
 use crate::handed::{Handed, Listed, ListedId};
+use crate::kit::notices::Notice;
+use crate::location::Location;
 use crate::picker::Picker;
 use crate::uploads::{Event, Upload, UploadId};
 use crate::view::View;
@@ -191,6 +193,22 @@ impl State {
             self.tell(said.join(" "));
             self.outbox.push(super::Event::FilesCame(shows));
         }
+    }
+
+    /// Has a notice say that what is listed goes nowhere, as another place shows in the stead of the dialog that lists it.
+    /// Closing that is a person's own no, and says nothing.
+    pub(super) fn note_listed(&mut self) {
+        let count = self.files_listed().map_or(0, |it| it.files().len());
+        let text = match count {
+            0 => return,
+            1 => "1 listed file wasn't uploaded, since its dialog closed.".to_owned(),
+            count => format!("{count} listed files weren't uploaded, since their dialog closed."),
+        };
+        let chosen = self.dialog().and_then(Dialog::picker);
+        let chosen = chosen.and_then(Picker::chosen).map(|it| it.id);
+        let to = Location::Context(chosen.unwrap_or(self.selected));
+        self.tell(text.clone());
+        self.notices.set(NoticeKey::Listed, Notice { text, to });
     }
 
     pub(super) fn check_clear_refused(&self) -> Result<(), Refusal> {

@@ -125,18 +125,29 @@ impl Upload {
         self.item().is_some()
     }
 
-    /// Whether nobody knows if the service has made an item of it, or placed that: it stopped after all of it was sent, and
-    /// no answer has come that shows otherwise. Going on with it finds out, and makes no second one.
+    /// Whether nobody knows if the service has made an item of it: it stopped after all of it was sent, and no answer has
+    /// come to that. What was refused since may have been the question, and not the file. Going on with it finds out, and
+    /// makes no second one.
     pub fn may_be_there(&self) -> bool {
-        let Stage::Failed(error) = &self.stage else {
-            return false;
+        matches!(
+            (&self.stage, &self.order.reached),
+            (Stage::Failed(_), Reached::Sent(_))
+        )
+    }
+
+    /// What is known of one that the service has as an item, and that stopped before it was known to be in its context. Going
+    /// on with it places it, and does so once.
+    fn unplaced(&self) -> Option<&'static str> {
+        let (Stage::Failed(why), Reached::Arrived(_)) = (&self.stage, &self.order.reached) else {
+            return None;
         };
-        match &self.order.reached {
-            Reached::Nothing | Reached::Sending(_) => false,
-            // What was refused since may have been the question, and not the file.
-            Reached::Sent(_) => true,
-            Reached::Arrived(_) => Trouble::Failed(error.clone()).may_be_done(),
-        }
+        // The answer to its placing may be all that was lost.
+        let may_be_placed = Trouble::Failed(why.clone()).may_be_done();
+        Some(if may_be_placed {
+            "arrived, but may not be in the context yet"
+        } else {
+            "arrived, but isn't in the context yet"
+        })
     }
 
     /// What a person is told of its failure, if it failed.
@@ -145,7 +156,9 @@ impl Upload {
             return None;
         };
         let name = &self.name;
-        Some(if self.may_be_there() {
+        Some(if let Some(unplaced) = self.unplaced() {
+            format!("{name} {unplaced}: {why}. Trying again places it.")
+        } else if self.may_be_there() {
             format!("No answer came to all of {name}, so it may have arrived: {why}.")
         } else {
             format!("{name} wasn't uploaded: {why}.")
@@ -229,10 +242,11 @@ impl fmt::Display for Upload {
             Stage::Waiting => f.write_str("Waiting"),
             Stage::Paused => f.write_str("Paused"),
             Stage::Cancelling => f.write_str("Cancelling\u{2026}"),
-            Stage::Failed(error) if self.may_be_there() => {
-                write!(f, "It may have arrived: {error}")
-            }
-            Stage::Failed(error) => write!(f, "Not uploaded: {error}"),
+            Stage::Failed(error) => match self.unplaced() {
+                Some(unplaced) => write!(f, "It {unplaced}: {error}. Try again places it"),
+                None if self.may_be_there() => write!(f, "It may have arrived: {error}"),
+                None => write!(f, "Not uploaded: {error}"),
+            },
             Stage::Done {
                 was_there: true, ..
             } => f.write_str("Already in this context"),

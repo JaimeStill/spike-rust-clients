@@ -385,7 +385,7 @@ fn what_is_picked_for_a_context_that_is_gone_by_then_is_listed_and_not_sent() {
 }
 
 /// All of a file was sent and no answer came. Nobody knows then whether it is there, so nobody is told that it isn't, and
-/// trying again asks the service first.
+/// trying again asks the service first. One that is there and wasn't placed is said to be there.
 #[test]
 fn a_lost_last_answer_is_told_as_a_doubt() {
     let world = World::new();
@@ -394,11 +394,14 @@ fn a_lost_last_answer_is_told_as_a_doubt() {
     let silent = silence().to_string();
     let doubted = format!("It may have arrived: {silent}");
     let told = format!("No answer came to all of a, so it may have arrived: {silent}.");
+    let unplaced = "arrived, but may not be in the context yet";
+    let unsure = format!("It {unplaced}: {silent}. Try again places it");
+    let unsure_told = format!("a {unplaced}: {silent}. Trying again places it.");
     let missing = format!("Not uploaded: {silent}");
     let not_there = format!("a wasn't uploaded: {silent}.");
     for (reached, stands, says) in [
         (Reached::Sent(ticket.clone()), &doubted, &told),
-        (Reached::Arrived(item(7)), &doubted, &told),
+        (Reached::Arrived(item(7)), &unsure, &unsure_told),
         (Reached::Sending(ticket.clone()), &missing, &not_there),
         (Reached::Nothing, &missing, &not_there),
     ] {
@@ -436,7 +439,19 @@ fn a_lost_last_answer_is_told_as_a_doubt() {
         Heard::Failed(support::gone()),
     ];
     hear(&mut state, &listen, refused);
-    assert!(!named(&state, "a").may_be_there());
+    let gone = support::gone().to_string();
+    let unplaced = "arrived, but isn't in the context yet";
+    assert_eq!(
+        named(&state, "a").to_string(),
+        format!("It {unplaced}: {gone}. Try again places it")
+    );
+    let told = format!("a {unplaced}: {gone}. Trying again places it.");
+    assert_eq!(state.told(), [told]);
+    let id = named(&state, "a").id();
+    run(&mut state, [Command::GoOn(id)]);
+    let listen = upload(&state, "a").unwrap();
+    hear(&mut state, &listen, [placed(item(7), false)]);
+    assert_eq!(named(&state, "a").to_string(), "Uploaded");
 }
 
 /// A person can choose the files at once, before the tree has read as far as the context that it opens on.
@@ -1225,6 +1240,45 @@ fn after_one_is_left_out_the_focus_goes_to_the_next() {
     for (gone, next) in [(1, row(2)), (2, row(0)), (0, None)] {
         run(&mut state, [Command::LeaveOut(ids[gone])]);
         assert_eq!(state.take().focus, next);
+    }
+}
+
+/// A link in the row of an upload leads away from the dialog, and from the files that it lists. That is no word to drop
+/// them, so a notice says that they went nowhere. Closing the dialog is one.
+#[test]
+fn a_link_out_of_the_dialog_says_which_files_it_left() {
+    let world = World::new();
+    for (count, said) in [
+        (0, None),
+        (
+            1,
+            Some("1 listed file wasn't uploaded, since its dialog closed."),
+        ),
+        (
+            2,
+            Some("2 listed files weren't uploaded, since their dialog closed."),
+        ),
+    ] {
+        let mut state = world.open(&at(SHARE));
+        send(&mut state, &["there"]);
+        let listen = upload(&state, "there").unwrap();
+        hear(&mut state, &listen, [placed(item(1), false)]);
+        world.run(&mut state, Command::Begin(Task::Upload));
+        run(&mut state, [Command::ChooseTarget(context(TOUR))]);
+        if count > 0 {
+            run(&mut state, [dropped(&["/a", "/b"][..count])]);
+        }
+        state.take();
+        let mut closed = state.clone();
+        run(&mut closed, [Command::Close]);
+        assert!(closed.notices().is_empty() && closed.told().is_empty());
+        let link = Command::Open(link_of(&state, "there"));
+        run(&mut state, [link]);
+        let notice = state.notices().get(&NoticeKey::Listed).cloned();
+        assert_eq!(notice.as_ref().map(|it| it.text.as_str()), said);
+        assert_eq!(state.told(), Vec::from_iter(said));
+        let to = notice.map(|it| it.to);
+        assert_eq!(to, said.map(|_| Location::Context(context(TOUR))));
     }
 }
 

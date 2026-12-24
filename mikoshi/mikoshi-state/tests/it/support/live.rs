@@ -6,7 +6,7 @@ use std::net::TcpStream;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use mikoshi_domain::contexts::Contexts;
 use mikoshi_domain::error::Error;
@@ -82,11 +82,11 @@ pub fn run(app: &mut App, command: Command) -> Vec<String> {
 }
 
 /// This experiment's own Mikoshi's answer to `request`, byte for byte, which it is handed as it came. The service
-/// has [`LONG`] for each part of it.
+/// has [`LONG`] for all of it.
 fn passed_on(request: &Received) -> Vec<u8> {
+    let until = Instant::now() + LONG;
     let address = OWN_ADDRESS.parse().unwrap();
     let mut upstream = TcpStream::connect_timeout(&address, LONG).unwrap();
-    upstream.set_read_timeout(Some(LONG)).unwrap();
     upstream.set_write_timeout(Some(LONG)).unwrap();
     let mut head = format!("{} HTTP/1.1\r\n", request.line);
     for (name, value) in &request.headers {
@@ -98,8 +98,17 @@ fn passed_on(request: &Received) -> Vec<u8> {
     upstream.write_all(head.as_bytes()).unwrap();
     upstream.write_all(&request.bytes).unwrap();
     let mut answer = Vec::new();
-    upstream.read_to_end(&mut answer).unwrap();
-    answer
+    let mut part = vec![0; 1 << 16];
+    loop {
+        // Each read has what is left, so that an answer that trickles ends as one that never comes does.
+        let left = until.saturating_duration_since(Instant::now());
+        assert!(!left.is_zero(), "no whole answer to {}", request.line);
+        upstream.set_read_timeout(Some(left)).unwrap();
+        match upstream.read(&mut part).unwrap() {
+            0 => return answer,
+            count => answer.extend_from_slice(&part[..count]),
+        }
+    }
 }
 
 /// A way to this experiment's own Mikoshi that loses the answer to the first request `cut` names: the request

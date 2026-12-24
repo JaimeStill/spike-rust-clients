@@ -440,6 +440,8 @@ pub enum NoticeKey {
     Upload(UploadId),
     /// Several uploads that failed.
     Uploads,
+    /// Files that were listed for upload as the dialog that listed them gave way to a place.
+    Listed,
     /// An item whose content couldn't be saved to the disk.
     Save(ItemId),
     /// The sets the screen is drawn from: one chosen that is missing or damaged.
