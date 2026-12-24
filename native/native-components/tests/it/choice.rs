@@ -78,8 +78,8 @@ fn a_choice_with_nothing_chosen_shows_the_keyboard_at_its_first_option<D: Driver
     assert_eq!(window.app().focus(), Some(&0));
     let first = rings(&window);
     assert_eq!(first.len(), 1);
-    // The first press chooses that option, and the next goes on from it.
-    window.press(Key::Down, Modifiers::NONE);
+    // Space chooses that option, and an arrow goes on from it.
+    window.press(Key::Space, Modifiers::NONE);
     window.rest();
     assert_eq!(window.app().app.chosen, Some(0));
     assert_eq!(rings(&window), first);
@@ -90,16 +90,17 @@ fn a_choice_with_nothing_chosen_shows_the_keyboard_at_its_first_option<D: Driver
     assert!(rings(&window)[0].left > first[0].left);
 }
 
-/// The keys are those of ARIA's radio group and of HTML's: an arrow chooses the next one or the one before, round the ends,
-/// Space chooses the one that has the keyboard where none is chosen, and Enter chooses nothing. While it can't be used none
+/// The keys are those of ARIA's radio group and of HTML's: an arrow goes from the one that has the keyboard, which is the first
+/// where none is chosen, and chooses the next one or the one before, round the ends. Space chooses the one that has the
+/// keyboard, and Enter chooses nothing. While it can't be used none
 /// does anything, and a tool is told why.
 fn each_key_of_a_choice_does_what_it_does_in_a_group_of_radio_buttons<D: Driver<Choosing>>() {
     const WHY: &str = "It is being sent";
     let on = [
         (None, Key::Space, Some(0)),
         (None, Key::Enter, None),
-        (None, Key::Down, Some(0)),
-        (None, Key::Right, Some(0)),
+        (None, Key::Down, Some(1)),
+        (None, Key::Right, Some(1)),
         (None, Key::Up, Some(2)),
         (None, Key::Left, Some(2)),
         (Some(1), Key::Space, Some(1)),

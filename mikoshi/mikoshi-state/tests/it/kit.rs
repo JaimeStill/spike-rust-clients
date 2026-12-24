@@ -65,7 +65,10 @@ fn ended(jobs: &mut Jobs<u8, u8>, bell: &Bell) -> Ended<u8, u8> {
     }
 }
 
-/// What each key means on a control.
+/// What each key means on a control, by the ARIA Authoring Practices Guide's pattern for it, and not by what the code does. Of a
+/// group of radio buttons it has: with none checked the focus is on the first; Space checks the one with the focus; Right and
+/// Down go from there to the next and check it, from the last to the first; Left and Up to the one before, from the first to
+/// the last.
 type Means = Vec<(Key, Word)>;
 
 fn roles() -> Vec<(Kind<Word>, Means)> {
@@ -77,9 +80,9 @@ fn roles() -> Vec<(Kind<Word>, Means)> {
         chosen,
         options: options.clone(),
     };
-    let alone = Kind::Choice {
+    let alone = |chosen| Kind::Choice {
         keys: Vec::new(),
-        chosen: Some(0),
+        chosen,
         options: vec![("only".to_owned(), "only")],
     };
     // Up is this one's own, and letters stand for it and for Left, as Right does. The last stands for Right, which stands
@@ -107,9 +110,15 @@ fn roles() -> Vec<(Kind<Word>, Means)> {
     };
     vec![
         (Kind::Inert, vec![]),
-        (alone, vec![]),
+        (alone(Some(0)), vec![]),
+        (
+            alone(None),
+            [Key::Space, Key::Down, Key::Right, Key::Up, Key::Left]
+                .map(|key| (key, "only"))
+                .to_vec(),
+        ),
         (steered(None), {
-            let mut keys = steers("one", "three");
+            let mut keys = steers("two", "three");
             keys.push((Key::Space, "one"));
             keys
         }),
@@ -142,8 +151,8 @@ fn roles() -> Vec<(Kind<Word>, Means)> {
             choice(None),
             vec![
                 (Key::Space, "one"),
-                (Key::Down, "one"),
-                (Key::Right, "one"),
+                (Key::Down, "two"),
+                (Key::Right, "two"),
                 (Key::Up, "three"),
                 (Key::Left, "three"),
             ],
@@ -238,7 +247,7 @@ fn every_key_in_every_place_means_one_thing_or_nothing() {
                         let is_area = matches!(role, Kind::Area { .. });
                         let is_urgent = is_area && is_command && key == Key::Enter;
                         let own = if is_urgent { Some("urgent") } else { own };
-                        let goes_on = ["one", "two", "three", "above", "last"];
+                        let goes_on = ["one", "two", "three", "only", "above", "last"];
                         let shift_at_most = Modifiers {
                             shift: false,
                             ..modifiers
@@ -275,7 +284,7 @@ fn every_key_in_every_place_means_one_thing_or_nothing() {
             }
         }
     }
-    assert_eq!(tried, 15 * 4 * 17 * 16 * 4);
+    assert_eq!(tried, 16 * 4 * 17 * 16 * 4);
 }
 
 #[test]
