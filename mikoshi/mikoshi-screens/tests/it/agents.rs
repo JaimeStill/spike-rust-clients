@@ -517,7 +517,8 @@ fn the_choice_of_agent_is_one_line_with_who_it_is_and_how_it_stands() {
     for text in [TextSize::default(), TextSize::Largest] {
         let mut own = heights.iter().filter(|it| it.0 == text).map(|it| it.1);
         let first = own.next().unwrap();
-        assert!(own.all(|it| (it - first).abs() < 0.5), "{heights:?}");
+        // But for how its edges fall on pixels.
+        assert!(own.all(|it| (it - first).abs() < 1.5), "{heights:?}");
     }
 }
 
