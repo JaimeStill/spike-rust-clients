@@ -85,7 +85,7 @@ impl State {
     /// what shows stays.
     pub(super) fn is_gone_now(&mut self, target: Target) -> bool {
         if let Target::Item(item) = target {
-            self.kept_answers.forget(item);
+            self.forget_saved_answer(item);
         }
         if self.is_deleting(target) {
             if let Some(was_in) = self.sent_is_gone() {

@@ -21,6 +21,8 @@ pub(crate) enum Keeping {
     Nothing,
     /// The first is saved, and the second under a name longer than its place.
     Saved,
+    /// Six are saved, some under long names.
+    Six,
     /// The first is on its way.
     Saving,
     /// The service refused the second.
@@ -62,7 +64,7 @@ impl Keeping {
                 let why = session::refused(400, why);
                 Some(Answer::Change(Err(Trouble::Failed(why))))
             }
-            Self::Nothing | Self::Saved => {
+            Self::Nothing | Self::Saved | Self::Six => {
                 let name = name.clone().unwrap_or_else(|| format!("answer-{seq}.md"));
                 let id = format!("00000000-0000-0000-0003-{seq:012}");
                 let made = serde_json::from_str(&item(&id, &name)).ok()?;
@@ -79,6 +81,14 @@ impl Client {
             Keeping::Nothing => &[],
             Keeping::Saving | Keeping::Doubt => &[(1, "")],
             Keeping::Saved => &[(1, "Retention.md"), (2, LONG_NAME)],
+            Keeping::Six => &[
+                (1, "Retention.md"),
+                (2, LONG_NAME),
+                (3, ""),
+                (4, "Ports.md"),
+                (5, ""),
+                (6, "東京倉庫との契約.md"),
+            ],
             Keeping::Refused => &[(2, "Retention: all.md")],
         };
         for (seq, name) in names {

@@ -361,7 +361,7 @@ impl Service {
                 Err(_) => {}
             }
         }
-        let read = |id| async move { (id, self.path(id).await) };
+        let read = |id| async move { (id, self.read(|| self.path(id)).await) };
         let paths = gather(READS_AT_ONCE, contexts.into_iter().map(read).collect()).await;
         for (id, path) in paths {
             match path {

@@ -14,7 +14,7 @@ on_each_backend!(
     escape_hides_a_name_until_a_person_comes_back_and_does_what_it_does,
     a_hidden_name_stays_so_until_the_pointer_and_the_focus_have_both_left,
     a_name_stands_clear_of_the_controls_around_it,
-    what_is_said_of_a_glyph_breaks_where_the_window_ends,
+    what_is_said_of_a_glyph_breaks_at_a_width_to_read_and_where_the_window_ends,
 );
 
 /// How many frames a window here shows in a second.
@@ -319,8 +319,16 @@ impl App for Told {
     }
 }
 
-fn what_is_said_of_a_glyph_breaks_where_the_window_ends<D: Driver<Told>>() {
-    let mut window = D::open((300.0, 200.0), Watched::new(Told));
+fn what_is_said_of_a_glyph_breaks_at_a_width_to_read_and_where_the_window_ends<D: Driver<Told>>() {
+    // However wide the window, a line has some forty letters.
+    let widest = said_in::<D>((1280.0, 200.0)).width();
+    assert!((200.0..=400.0).contains(&widest), "{widest}");
+    said_in::<D>((300.0, 200.0));
+}
+
+/// Where the hint shows in a window of this size, which holds all of it, on more than one line.
+fn said_in<D: Driver<Told>>(size: (f32, f32)) -> Rect {
+    let mut window = D::open(size, Watched::new(Told));
     window.frame();
     window.point(GEAR.center());
     for _ in 0..FRAMES {
@@ -334,6 +342,7 @@ fn what_is_said_of_a_glyph_breaks_where_the_window_ends<D: Driver<Told>>() {
     let said = said.unwrap_or_else(|| panic!("no hint"));
     assert!(said.lines.len() > 1, "{} lines", said.lines.len());
     let at = said.rect;
-    assert!(at.left >= 0.0 && at.right <= 300.0, "{at:?}");
-    assert!(at.top >= 0.0 && at.bottom <= 200.0, "{at:?}");
+    assert!(at.left >= 0.0 && at.right <= size.0, "{at:?}");
+    assert!(at.top >= 0.0 && at.bottom <= size.1, "{at:?}");
+    at
 }

@@ -3,7 +3,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::support::{Bare, open};
+use crate::support::{Bare, open, overlaps};
 use mikoshi_domain::chat::answer::{Ending, Update};
 use mikoshi_domain::contexts::Path;
 use mikoshi_domain::id::{ContextId, SubagentId};
@@ -20,6 +20,7 @@ use mikoshi_state::command::{Address, Command};
 use mikoshi_state::focus::InView;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Listen, Request, Source};
+use mikoshi_state::settings::{Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
 use native_own::Window;
 use native_toolkit::contract::{Driver, Mark};
@@ -42,6 +43,8 @@ thread_local! {
     static TURNS: Cell<Option<u32>> = const { Cell::new(Some(1)) };
     /// How each stands, as its own side is read.
     static STANDS: Cell<&'static str> = const { Cell::new("running") };
+    /// Whether each saved an analysis.
+    static SAVES: Cell<bool> = const { Cell::new(false) };
 }
 
 fn keeps(held: &Held) {
@@ -69,7 +72,10 @@ fn service(request: &Request) -> Option<Answer> {
         Request::Subagent(_, _, agent) => {
             let id = agent.to_string();
             let turns = turns(&id, TURNS.get()?);
-            let own = child(&id, &format!("call-{id}"), SHARE, STANDS.get());
+            let mut own = child(&id, &format!("call-{id}"), SHARE, STANDS.get());
+            if SAVES.get() {
+                own = own.replace(r#""item_id":null"#, &format!(r#""item_id":"{ITEM}""#));
+            }
             let read = serde_json::from_str(&child_transcript(&own, &turns)).unwrap();
             Answer::Subagent(Box::new(Ok(read)))
         }
@@ -91,11 +97,16 @@ fn side(agent: Option<&str>) -> Location {
 }
 
 fn at(location: Location, width: f32) -> Shown {
-    let start = Start {
+    sized(location, width, TextSize::default())
+}
+
+fn sized(location: Location, width: f32, text: TextSize) -> Shown {
+    let mut start = Start {
         location,
         is_wide: width > 700.0,
         ..Start::in_zone(Zone::UTC)
     };
+    start.left.settings = Settings::default().with(Setting::TextSize(text));
     let mut window = open(start, service, width);
     rest(&mut window);
     window
@@ -521,6 +532,41 @@ fn the_choice_of_agent_leaves_the_message_to_send_in_view_in_a_low_window() {
                 && text.rect.top >= group.top && text.rect.top < group.bottom)
         });
         assert!(is_seen, "{agent:?}");
+    }
+}
+
+/// However little room there is, each part of a session has a place of its own: the choice of agent gives way in a low window,
+/// and what stands under it, as the link to what the sub-agent saved does, moves up with it.
+#[test]
+fn no_part_of_a_session_is_drawn_over_another() {
+    SAVES.set(true);
+    let children = (1..=8).map(|it| {
+        let id = numbered(it);
+        child(&id, &format!("call-{id}"), SHARE, "running")
+    });
+    keeps(&Held {
+        turns: turns("main", 40),
+        children: children.collect(),
+        ..Held::default()
+    });
+    let analysis = Id::View(InView::Analysis);
+    for text in [TextSize::default(), TextSize::Largest] {
+        for agent in [None, Some(numbered(5))] {
+            for (width, heights) in [
+                (1280.0, [720.0, 500.0, 320.0]),
+                (390.0, [720.0, 500.0, 420.0]),
+            ] {
+                let mut window = sized(side(agent.as_deref()), width, text);
+                for height in heights {
+                    window.resize((width, height));
+                    rest(&mut window);
+                    let of = format!("{text:?}, {agent:?}, {width} by {height}");
+                    assert_eq!(overlaps(&window), [""; 0], "{of}");
+                    let there = window.app().extent(&analysis).is_some();
+                    assert_eq!(there, agent.is_some(), "{of}");
+                }
+            }
+        }
     }
 }
 

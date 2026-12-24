@@ -356,16 +356,20 @@ impl<F: Feed> Screen<F> {
                 self.size(ui, id, 0.0)
             });
         }
-        let (places, end) = flow(row, (gap, gap), sizes);
-        let end = if plain.is_empty() { top } else { end };
-        for (id, place) in plain.into_iter().zip(places) {
-            if id == AGENT {
-                placed.agents = Some((place, whole));
-            } else {
-                placed.controls.push((id, place));
+        let agents = plain.iter().position(|id| *id == AGENT);
+        let least_end = top + if wide > 0.0 { glyph.1 } else { 0.0 };
+        // Where each goes, and what is under them all, once the choice of agent has given this much of its height.
+        let lay = |given: f32| {
+            let mut sizes = sizes.clone();
+            if let Some(at) = agents {
+                sizes[at].1 -= given;
             }
-        }
-        top = end.max(top + if wide > 0.0 { glyph.1 } else { 0.0 }) + gap;
+            let (places, end) = flow(row, (gap, gap), sizes);
+            let end = if places.is_empty() { row.top } else { end };
+            (places, end.max(least_end) + gap)
+        };
+        let (mut places, under) = lay(0.0);
+        top = under;
         // What stands beneath the conversation, by how high it is.
         let beside = self.arrange_beside(ui, theme, width);
         let failure = failed(ui, theme, Region::Failure, width);
@@ -394,12 +398,21 @@ impl<F: Feed> Screen<F> {
         });
         let least = theme.reading(theme.ink).line * LEAST + 2.0 * theme.space.xs;
         let mut room = inside.height() - top - below;
-        if let Some((place, _)) = &mut placed.agents {
-            // Where the window is so low, the choice gives way before the message to send does.
-            let given = (least - room).clamp(0.0, Self::agents_give(theme, place.height()));
-            place.bottom -= given;
-            top -= given;
-            room += given;
+        if let Some(at) = agents {
+            // Where the window is so low, the choice gives way before the message to send does, and what stands beside it or
+            // under it is laid out anew.
+            let most = Self::agents_give(theme, places[at].height());
+            let (anew, under) = lay((least - room).clamp(0.0, most));
+            places = anew;
+            room += top - under;
+            top = under;
+        }
+        for (id, place) in plain.into_iter().zip(places) {
+            if id == AGENT {
+                placed.agents = Some((place, whole));
+            } else {
+                placed.controls.push((id, place));
+            }
         }
         let talk = Rect::new(
             0.0,
