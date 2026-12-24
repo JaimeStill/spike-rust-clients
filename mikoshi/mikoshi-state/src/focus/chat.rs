@@ -170,7 +170,8 @@ impl State {
         if *control == InView::Reload {
             let side = chat.side().and_then(|side| side.error());
             let has_failed = chat.thread().error().or(chat.stale()).or(side).is_some();
-            return has_failed.then(|| self.button("Try again", Command::Reload));
+            // It stands over the conversation, far from what says why, so it says itself what it tries.
+            return has_failed.then(|| self.button("Read the session again", Command::Reload));
         }
         if let InView::Unsent(id, act) = control {
             return self.unsent_control(*id, *act);
