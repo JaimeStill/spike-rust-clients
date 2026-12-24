@@ -214,8 +214,11 @@ fn hint<I: Clone + PartialEq + Hash>(
         line: (size * theme.leading.ui).round(),
         ..theme.words(theme.bg.base)
     };
+    // What is said about a control may be longer than a small window is wide.
+    let mut job = Job::new(name, style);
+    job.width = (ui.window().width() - 2.0 * theme.space.xs2).max(1.0);
     let hint = Hint {
-        words: ui.words(name, style),
+        words: ui.backend.lay(job),
         ground: theme.ink,
         pad: (theme.space.xs2, theme.space.xs3),
         gap: theme.space.xs3,

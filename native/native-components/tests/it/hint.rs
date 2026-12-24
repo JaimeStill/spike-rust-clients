@@ -14,6 +14,7 @@ on_each_backend!(
     escape_hides_a_name_until_a_person_comes_back_and_does_what_it_does,
     a_hidden_name_stays_so_until_the_pointer_and_the_focus_have_both_left,
     a_name_stands_clear_of_the_controls_around_it,
+    what_is_said_of_a_glyph_breaks_where_the_window_ends,
 );
 
 /// How many frames a window here shows in a second.
@@ -293,4 +294,46 @@ fn a_name_stands_clear_of_the_controls_around_it<D: Driver<Around>>() {
     let mut window: D = around(vec![own, below, above, right, left]);
     window.point(own.center());
     assert!(frames(&mut window).is_some());
+}
+
+/// A page with one glyph that has more said about it than a small window is wide.
+struct Told;
+
+impl App for Told {
+    type Id = u8;
+    type Command = ();
+
+    fn page(&self) -> Page<'_, u8, ()> {
+        let mut page = Page::default();
+        let mut gear = Control::button("Settings", ());
+        gear.about = Some("what they are for, ".repeat(6));
+        page.add(0, gear);
+        page
+    }
+
+    fn run(&mut self, (): (), _backend: &mut dyn Backend) {}
+
+    fn show(&mut self, ui: &mut Ui<'_, u8>) {
+        let face = (glyph::octicons::GEAR, None);
+        glyph_button(ui, &usual(false), &0, face, GEAR);
+    }
+}
+
+fn what_is_said_of_a_glyph_breaks_where_the_window_ends<D: Driver<Told>>() {
+    let mut window = D::open((300.0, 200.0), Watched::new(Told));
+    window.frame();
+    window.point(GEAR.center());
+    for _ in 0..FRAMES {
+        window.frame();
+    }
+    let mut marks = window.app().marks().iter();
+    let said = marks.find_map(|mark| match mark {
+        Mark::Text(text) if text.text.starts_with("Settings (") => Some(text),
+        _ => None,
+    });
+    let said = said.unwrap_or_else(|| panic!("no hint"));
+    assert!(said.lines.len() > 1, "{} lines", said.lines.len());
+    let at = said.rect;
+    assert!(at.left >= 0.0 && at.right <= 300.0, "{at:?}");
+    assert!(at.top >= 0.0 && at.bottom <= 200.0, "{at:?}");
 }

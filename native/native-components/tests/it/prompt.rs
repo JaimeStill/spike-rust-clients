@@ -9,6 +9,7 @@ use native_toolkit::{App, Backend, Control, Page, Point, Rect, Ui};
 on_each_backend!(
     a_prompt_with_no_room_ends_in_an_ellipsis_before_the_key_that_goes_to_its_field,
     what_is_typed_in_a_centered_field_stands_in_its_middle,
+    a_field_with_a_prompt_shows_a_name_of_its_own_above_it,
 );
 
 const LONG: &str = "Search aaa-the-quarterly-operational-planning-and-assessment-archive";
@@ -133,4 +134,54 @@ fn what_is_typed_in_a_centered_field_stands_in_its_middle<D: Driver<Search>>() {
         window.rest();
         assert_eq!(window.app().app.text, expected);
     }
+}
+
+/// A field whose name for a tool says more than the one that shows over it.
+struct Named(Theme);
+
+impl App for Named {
+    type Id = u8;
+    type Command = ();
+
+    fn page(&self) -> Page<'_, u8, ()> {
+        let mut page = Page::default();
+        let kind = controls::Kind::Field { submit: () };
+        page.add(0, Control::new("Analysis name for answer 1", kind));
+        page
+    }
+
+    fn run(&mut self, (): (), _backend: &mut dyn Backend) {}
+
+    fn show(&mut self, ui: &mut Ui<'_, u8>) {
+        let bottom = PLACE.top + field_height(&self.0, 1, true);
+        let prompt = Prompt {
+            words: "answer-1.md",
+            name: Some("Analysis name"),
+            key: None,
+            is_centered: false,
+        };
+        field(
+            ui,
+            &self.0,
+            &0,
+            Rect { bottom, ..PLACE },
+            ("", Some(prompt)),
+        );
+    }
+}
+
+fn a_field_with_a_prompt_shows_a_name_of_its_own_above_it<D: Driver<Named>>() {
+    let mut window = D::open((300.0, 200.0), Watched::new(Named(usual(false))));
+    window.frame();
+    let marks = window.app().marks().iter();
+    let texts = marks.filter_map(|mark| match mark {
+        Mark::Text(it) => Some((it.text.as_str(), it.rect)),
+        _ => None,
+    });
+    let texts: Vec<_> = texts.collect();
+    let [(name, over), (prompt, inside)] = texts[..] else {
+        panic!("{texts:?}");
+    };
+    assert_eq!((name, prompt), ("Analysis name", "answer-1.md"));
+    assert!(over.top >= PLACE.top && over.bottom <= inside.top);
 }

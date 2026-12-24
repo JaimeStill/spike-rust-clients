@@ -3,6 +3,7 @@
 use crate::support::chat::{id, share};
 use crate::support::{DIGEST, SHARE, Service, page, problem};
 use mikoshi_domain::chat::Sessions;
+use mikoshi_domain::chat::turn::Turn;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::items::Item;
 use mikoshi_fixture::answers::item;
@@ -122,4 +123,18 @@ fn a_turn_that_is_not_there_is_no_answer() {
         .wait(sessions.saved_as(share(), id(), 2))
         .unwrap_err();
     assert_eq!(missing.to_string(), "the session has no turn 2");
+}
+
+/// A turn is told from the others by how its answer begins, in plain words on one line, however it is marked up.
+#[test]
+fn an_answer_begins_in_plain_words_and_says_where_it_is_cut() {
+    let begins = |said: &str, most| {
+        let items = [asked("What?"), answered(said)];
+        let turn: Turn = serde_json::from_str(&turn(1, &items)).unwrap();
+        turn.beginning(most)
+    };
+    let said = "# Kept\n\nFor **seven** [years](https://example.com).\n\n- No more";
+    assert_eq!(begins(said, 80), "Kept For seven years. \u{2022} No more");
+    assert_eq!(begins(said, 8), "Kept For\u{2026}");
+    assert_eq!(begins("\u{e9}\u{e9}\u{e9}", 3), "\u{e9}\u{e9}\u{e9}");
 }
