@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use mikoshi_domain::digest::Sha256;
 use mikoshi_domain::signals::{
-    Bar, DATA_BYTES, Data, Flow, KEPT_BYTES, KEPT_EVENTS, KEPT_JOBS, LANE_BARS, LaneKind, Signal,
-    duration_text,
+    Bar, DATA_BYTES, Data, Flow, KEPT_BARS, KEPT_BYTES, KEPT_EVENTS, KEPT_ITEMS, KEPT_JOBS,
+    LANE_BARS, LaneKind, Signal, duration_text,
 };
 use mikoshi_domain::time::{Timestamp, Zone};
 use mikoshi_fixture::relay::{Passed, Run, at, busy, retried};
@@ -743,6 +743,102 @@ fn the_fixtures_retry_is_one_job_of_two_attempts() {
         retries.starts_with("Retries: 2: attempt 2 of ghost-tape-3.ogg on replica-2, attempt 1")
     );
     assert_eq!(flow.job_count(), 1);
+}
+
+#[test]
+fn a_job_that_is_worked_on_waits_no_more_though_its_start_was_not_read() {
+    let run = tape();
+    let warned = run.bunrei(400, "warning", "docproc", 3, "{}");
+    for next in [
+        run.part(400),
+        run.bunrei(400, "output", "docproc", 3, "{}"),
+        run.inference(400, 5),
+        run.batch(400, 4),
+        run.attempt_failed(400, 1),
+        run.committed(400, 4),
+        run.done(400)[1].clone(),
+        run.of_content(400, "ingest.ended", r#","outcome":"failed""#),
+        warned,
+    ] {
+        let unreadable = without(&run.started(300, 1), "type");
+        let flow = after(&[run.queued(200), unreadable, next.clone()]);
+        assert_eq!(flow.pressure(moment(9_000)).waiting, 0, "{}", next.json);
+        assert_eq!(bars(&flow, LaneKind::Queue), [], "{}", next.json);
+    }
+    let other = run.bunrei(400, "noticed", "bunrei", 3, "{}");
+    let flow = after(&[run.queued(200), other]);
+    assert_eq!(flow.pressure(moment(9_000)).waiting, 1, "that is no work");
+}
+
+#[test]
+fn an_attempt_or_a_batch_that_was_let_go_of_counts_once() {
+    let run = tape();
+    let mut flow = Flow::default();
+    for attempt in 2..=71 {
+        take(&mut flow, &[run.started(i64::from(attempt), attempt)]);
+    }
+    assert_eq!(flow.pressure(moment(0)).retries, 70);
+    take(&mut flow, &[run.started(2, 2), run.started(3, 3)]);
+    assert_eq!(flow.pressure(moment(0)).retries, 70, "heard of again");
+
+    let mut flow = Flow::default();
+    let most = u32::try_from(LANE_BARS).unwrap();
+    for number in 0..=most {
+        take(&mut flow, &[run.batch(i64::from(number), number)]);
+    }
+    let let_go = |flow: &Flow| {
+        let shown = flow.waterfall(flow.shown().unwrap().id, []).unwrap();
+        let mut lanes = shown.lanes.iter();
+        lanes
+            .find(|it| it.kind == LaneKind::BatchCommit)
+            .unwrap()
+            .let_go
+    };
+    assert_eq!(let_go(&flow), 1);
+    take(&mut flow, &[run.committed(5_000, 0)]);
+    assert_eq!(let_go(&flow), 1);
+}
+
+#[test]
+fn an_item_that_was_let_go_of_leaves_its_name_only_with_its_jobs() {
+    let run = |number: u32| Run::new(number, &format!("{number}.pdf"), 0);
+    let gone = |number: u32| {
+        let item = run(number).item();
+        let data = format!(r#"{{"id":"{item}"}}"#);
+        run(number).mikoshi(5, "item.deleted", &item, &data)
+    };
+    let first = run(0);
+    let mut flow = after(&[first.committed(0, 1)]);
+    let most = u32::try_from(KEPT_ITEMS).unwrap();
+    for number in 0..=most {
+        take(&mut flow, &[run(number).made(1)]);
+    }
+    let mut about = |passed: Passed| {
+        let signal = Signal::read(&passed.json).unwrap();
+        take(&mut flow, &[passed]);
+        flow.file_of(&signal).map(str::to_owned)
+    };
+    assert_eq!(about(gone(0)), None, "the oldest went");
+    assert_eq!(about(gone(1)).as_deref(), Some("1.pdf"));
+    assert_eq!(about(first.committed(9, 2)).as_deref(), Some("0.pdf"));
+}
+
+#[test]
+fn too_many_bars_let_go_of_whole_jobs() {
+    let each = i64::try_from(LANE_BARS).unwrap();
+    // An answer of a model has a bar in two lanes.
+    let whole = u32::try_from(KEPT_BARS / (2 * LANE_BARS)).unwrap();
+    let mut flow = Flow::default();
+    for number in 0..=whole {
+        let run = Run::new(number, "a", i64::from(number));
+        let calls: Vec<Passed> = (0..each).map(|ms| run.inference(ms, 1)).collect();
+        assert_eq!(flow.jobs_let_go(), 0, "before job {number}");
+        take(&mut flow, &calls);
+    }
+    assert_eq!(flow.jobs_let_go(), 1);
+    assert_eq!(flow.job_count(), usize::try_from(whole).unwrap());
+    let oldest = flow.jobs().last().unwrap();
+    assert_eq!(oldest.start, moment(1), "the one not heard of for longest");
 }
 
 mod stress {

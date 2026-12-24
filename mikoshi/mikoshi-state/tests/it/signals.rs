@@ -405,3 +405,49 @@ fn a_service_that_refuses_the_read_is_asked_again_and_the_view_says_so() {
     });
     assert_eq!(status(app.state()), format!("{count} events read"));
 }
+
+fn queue(state: &State, at: i64) -> String {
+    let flow = state.signals().unwrap().flow();
+    flow.pressure(moment(at)).queue_text()
+}
+
+#[test]
+fn a_job_that_waited_before_a_gap_is_not_said_to_wait_after_it() {
+    let world = World::new();
+    let mut state = world.open(SIGNALS);
+    let [one, other] = [Run::new(1, "one", 0), Run::new(2, "two", 0)];
+    hears(&mut state, [connected(true)]);
+    passes(&mut state, &[one.queued(0), other.queued(10)]);
+    hears(&mut state, [told(Told::Lost(silence())), connected(false)]);
+    let known = "Queue: 2 jobs waiting, oldest one for 5s";
+    assert_eq!(queue(&state, 5_000), known, "nothing was missed");
+
+    hears(&mut state, [told(Told::Lost(silence())), connected(true)]);
+    let unsure = "Queue: 2 jobs queued before a gap in the reading may wait still";
+    assert_eq!(queue(&state, 5_000_000), unsure);
+    passes(&mut state, &[Run::new(3, "three", 5_000).queued(0)]);
+    assert_eq!(
+        queue(&state, 9_000),
+        "Queue: 1 job waiting, oldest three for 4s; 2 jobs queued before a gap in the reading may wait still"
+    );
+    passes(&mut state, &[one.part(6_000), other.done(7_000)[0].clone()]);
+    assert_eq!(
+        queue(&state, 9_000),
+        "Queue: 1 job waiting, oldest three for 4s"
+    );
+
+    hears(&mut state, [Heard::Lost]);
+    let unsure = "Queue: 1 job queued before a gap in the reading may wait still";
+    assert_eq!(queue(&state, 9_000), unsure, "nothing reads any more");
+    passes_again(&world, &mut state);
+    passes(&mut state, &[Run::new(3, "three", 8_000).queued(1)]);
+    assert_eq!(
+        queue(&state, 9_001),
+        "Queue: 1 job waiting, oldest three for 1s"
+    );
+}
+
+fn passes_again(world: &World, state: &mut State) {
+    world.run(state, Command::Reload);
+    hears(state, [connected(true)]);
+}

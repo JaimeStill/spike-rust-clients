@@ -8,6 +8,7 @@ use std::time::Duration;
 use crate::support::{PDF, Service, pdf};
 use mikoshi_domain::events::{Events, Heard};
 use mikoshi_domain::items::IngestState;
+use mikoshi_domain::signals::{Flow, Signal};
 use mikoshi_domain::stages::{Stages, Standing, Step};
 use mikoshi_fixture::answers::DIGEST;
 use mikoshi_fixture::ingest::{J1, J2, Told, told};
@@ -16,7 +17,10 @@ use native_core::events::Reconnect;
 
 /// The stages after `events`, as the service would send them.
 fn after(events: &[Told]) -> Stages {
-    let events: Vec<String> = told(PDF, events);
+    after_sent(told(PDF, events))
+}
+
+fn after_sent(events: Vec<String>) -> Stages {
     let count = events.len();
     let service = Service::handled(move |_, stream| {
         open_events(stream);
@@ -223,4 +227,35 @@ fn a_step_that_cannot_be_read_is_named() {
         };
         assert!(unreadable.id.is_some());
     });
+}
+
+/// The signal flow reads the same events, by the same reading.
+#[test]
+fn an_attempt_and_a_batch_with_an_odd_number_are_taken_as_the_signal_flow_takes_them() {
+    let events = [Told::Queued(J1), Told::Started(J1, 7), Told::Batch(J1, 4)];
+    for (odd, attempt) in [
+        ("\"7\"", Some(7)),
+        ("-1", None),
+        ("1.5", None),
+        ("null", None),
+    ] {
+        let mut sent = told(PDF, &events);
+        sent[1] = sent[1].replace(r#""attempt":7"#, &format!(r#""attempt":{odd}"#));
+        sent[2] = sent[2].replace(r#""sequence":4"#, r#""sequence":"4""#);
+        assert!(sent[1].contains(odd) && sent[2].contains(r#":"4""#));
+        let mut flow = Flow::default();
+        for json in &sent {
+            flow.take(Signal::read(json), "2026-12-19T16:04:00Z".parse().unwrap());
+        }
+        let pressure = flow.pressure("2026-12-19T16:04:00Z".parse().unwrap());
+        assert_eq!(pressure.waiting, 0);
+        let retried: Vec<u32> = pressure.latest.iter().map(|it| it.attempt).collect();
+        assert_eq!(retried, Vec::from_iter(attempt), "{odd}");
+
+        let stages = after_sent(sent).each();
+        assert_eq!(stages[2].standing, Standing::Active, "{odd}");
+        assert_eq!(stages[2].attempt, attempt);
+        assert_eq!(stages[2].note.as_deref(), Some("replica-7"));
+        assert_eq!(stages[3].note.as_deref(), Some("1 batch committed"));
+    }
 }
