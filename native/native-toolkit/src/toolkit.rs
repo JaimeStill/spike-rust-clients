@@ -10,6 +10,7 @@ use crate::places::Places;
 pub(crate) use crate::places::{Drawn, Part};
 use crate::pointer::{Pointer, Reach};
 use crate::select::{self, Select};
+use crate::typed::{At, Typed, begins_line};
 use crate::{
     Backend, Budget, Control, Event, Hint, Input, Page, Point, Rect, Stop, Ui, Wheel, node_id,
 };
@@ -78,21 +79,6 @@ pub(crate) enum Turn {
     End,
 }
 
-/// How long a pause may be, in seconds, in the letters of one run of typing: longer than between the letters of a slow
-/// typist. A person who waits for longer has a shortcut's key back.
-const PAUSE: f64 = 0.75;
-/// How long, in seconds after the last letter that a field took, those typed on without a pause are still meant for it. It
-/// is the longest that a shortcut can be kept from a person who tries it again and again.
-const ADRIFT: f64 = 3.0;
-
-/// The letters that a person types in a run which began in a field, by when they came.
-struct Run {
-    /// The last that the field took.
-    taken: f64,
-    /// The last of all, one that was dropped among them.
-    last: f64,
-}
-
 /// What outlives the frames: the focus, and what has been drawn and told.
 ///
 /// The toolkit is the one owner of the focus, as the DOM is on the web. A program asks for it by
@@ -103,10 +89,7 @@ pub struct Toolkit<I> {
     pub(crate) select: Select<I>,
     pub(crate) places: Places<I>,
     pub(crate) pointer: Pointer<I>,
-    /// The letter of the key that is down, where that was a command.
-    spent: Option<char>,
-    /// The run of typing that a person began in a field and hasn't ended.
-    run: Option<Run>,
+    pub(crate) typed: Typed,
     /// The lists that a press or a turn of the wheel at the pointer is for, from the innermost out, or `None` where
     /// nothing is drawn.
     pub(crate) reached: Option<Vec<&'static str>>,
@@ -134,8 +117,6 @@ pub struct Toolkit<I> {
     pub(crate) has_caret_moved: bool,
     /// What an accessibility tool asked of nodes that aren't controls.
     pub(crate) asked: Vec<(Action, NodeId)>,
-    /// What happened after something was typed, and waits until the field has it.
-    later: Vec<Event>,
     /// The hints of the frame's controls, each with where its control stands, and the control that a person rests on.
     pub(crate) hints: Vec<(I, Rect, Hint)>,
     pub(crate) rested: Option<Rested<I>>,
@@ -148,8 +129,6 @@ pub struct Toolkit<I> {
     pub(crate) ends: Vec<(&'static str, f32)>,
     /// The lists that show a region whose end Tab couldn't reach in the last frame, and which is a stop for that.
     pub(crate) unreached: Vec<&'static str>,
-    /// From which of the frame's events on the control with the focus has it: what a field there is typed.
-    pub(crate) own: usize,
     /// The page's controls in this frame, but for those in lists, without their commands, and whether something
     /// covers them.
     pub(crate) controls: Vec<(I, Control<()>, bool)>,
@@ -162,8 +141,7 @@ impl<I> Default for Toolkit<I> {
             select: Select::default(),
             places: Places::default(),
             pointer: Pointer::default(),
-            spent: None,
-            run: None,
+            typed: Typed::default(),
             reached: None,
             room: (Vec::new(), Vec::new()),
             covered: Vec::new(),
@@ -179,14 +157,12 @@ impl<I> Default for Toolkit<I> {
             edits: Vec::new(),
             has_caret_moved: false,
             asked: Vec::new(),
-            later: Vec::new(),
             hints: Vec::new(),
             rested: None,
             hushed: Vec::new(),
             turns: Vec::new(),
             ends: Vec::new(),
             unreached: Vec::new(),
-            own: 0,
             controls: Vec::new(),
         }
     }
@@ -255,7 +231,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         mut input: Input,
         backend: &mut dyn Backend,
     ) {
-        input.events.splice(0..0, std::mem::take(&mut self.later));
+        self.typed.start_frame(&mut input.events);
         self.budget.start_frame();
         self.frame += 1;
         self.asked.clear();
@@ -264,13 +240,10 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         app.begin(&input, backend);
         self.keep_focus(app, backend);
         self.focus.start_frame();
-        self.own = 0;
-        let mut is_typed = false;
-        let mut dropped = Vec::new();
         // Each event finds the program as the one before left it.
         for (index, event) in input.events.iter().enumerate() {
-            if is_typed && ends_typing(event) {
-                self.later = input.events.split_off(index);
+            if self.typed.waits(event) {
+                self.typed.keep(input.events.split_off(index));
                 backend.wake();
                 break;
             }
@@ -286,10 +259,8 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 }
             }
             let page = self.page(app);
-            let is_in_field = self.is_in_field(&page);
-            let is_text = is_in_field && self.is_line_begun(event, &page);
-            if self.is_spent(event) || self.is_adrift(event, input.time, (is_in_field, is_text)) {
-                dropped.push(index);
+            let at = self.at(event, &page);
+            if !self.typed.take(index, event, input.time, at) {
                 continue;
             }
             // One press hides the hint and does what it does without one, as in a browser.
@@ -305,28 +276,23 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             }
             let before = self.focus.id().cloned();
             self.focus.hear(event);
-            let is_for_field = matches!(event, Event::Text(_) | Event::Own(_));
-            is_typed |= is_for_field && is_in_field;
             let outcome = self.take(event, input.time, &page);
             drop(page);
             match outcome {
                 Outcome::Nothing => continue,
                 Outcome::Command(command) => {
-                    self.spent = letter(event).or(self.spent);
+                    self.typed.spend(event);
                     app.run(command, backend);
                 }
                 Outcome::Focus(id, by_keyboard) => self.focus.go(id, by_keyboard),
             }
             self.keep_focus(app, backend);
             if self.focus.end_event(event, before.as_ref()) {
-                self.own = index + 1;
+                self.typed.turn(index);
             }
         }
-        for index in dropped.into_iter().rev() {
-            input.events.remove(index);
-            self.own -= usize::from(index < self.own);
-        }
-        if !input.held && self.later.is_empty() {
+        self.typed.end_events(&mut input.events);
+        if !input.held && !self.typed.is_kept() {
             // It ended where we weren't told.
             self.pointer.let_go(None);
         }
@@ -392,68 +358,6 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         if !self.pointer.rests_on(self.reach(&page).as_ref()) {
             // Something else has come under the pointer, and shows it in the next frame.
             backend.wake();
-        }
-    }
-
-    /// Whether an event is what a key types that has just been a command. The command may have moved the focus to a
-    /// field, and the letter isn't for that, however long the key is held.
-    fn is_spent(&mut self, event: &Event) -> bool {
-        match event {
-            Event::Text(text) => {
-                let mut letters = text.chars();
-                self.spent.is_some() && letters.next() == self.spent && letters.next().is_none()
-            }
-            // A backend's own key says nothing of what it types.
-            Event::Own(_) => false,
-            Event::Key(press) if press.repeated => false,
-            _ => {
-                self.spent = None;
-                false
-            }
-        }
-    }
-
-    /// Whether an event is of a run of typing whose field has gone from under the person, as when an answer closes its
-    /// dialog. It was meant for that field, so it is no shortcut, and presses nothing that has the focus now. Where the
-    /// focus has come to another field, the letters are typed there.
-    ///
-    /// The run ends by a [`PAUSE`], by a press, and by any key that types nothing, and is over in any case once it has gone
-    /// on [`ADRIFT`] of its field. It is timed by the frames that its letters come in.
-    ///
-    /// The Enter that sends what was written is its last, as it says that a person is done: where the field goes before
-    /// they type anything more, the next key is what it is anywhere, a shortcut or a press, as in a browser. Only a letter
-    /// that the field still took after that Enter begins another run. One that `is_text` there is as any letter.
-    fn is_adrift(
-        &mut self,
-        event: &Event,
-        time: f64,
-        (is_in_field, is_text): (bool, bool),
-    ) -> bool {
-        let is_enter = matches!(event, Event::Key(press) if *press == Press::from(Key::Enter));
-        let is_letter = is_text || matches!(event, Event::Text(_)) || letter(event).is_some();
-        match event {
-            Event::Text(_) | Event::Key(_) if is_letter || is_enter => {
-                let run = self.run.take();
-                let run = run.filter(|it| time - it.last <= PAUSE && time - it.taken <= ADRIFT);
-                let taken = if is_in_field {
-                    Some(time)
-                } else {
-                    run.as_ref().map(|it| it.taken)
-                };
-                let next = taken.map(|taken| Run { taken, last: time });
-                self.run = next.filter(|_| is_letter);
-                run.is_some() && !is_in_field
-            }
-            Event::Key(_)
-            | Event::Tab { .. }
-            | Event::Travel { .. }
-            | Event::Down { .. }
-            | Event::Asked(..) => {
-                self.run = None;
-                false
-            }
-            // A backend's own key says nothing of what it types, and where the pointer rests is another matter.
-            _ => false,
         }
     }
 
@@ -543,15 +447,13 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         lists
     }
 
-    fn is_in_field<C: Clone>(&self, page: &Page<'_, I, C>) -> bool {
+    /// What an event finds that has the focus.
+    fn at<C: Clone>(&self, event: &Event, page: &Page<'_, I, C>) -> At {
         let control = self.focus.id().and_then(|id| page.find(id));
-        control.is_some_and(|control| control.kind.takes_text())
-    }
-
-    /// Whether an event is an Enter that is text to the field with the focus: it [begins a line](begins_line) there.
-    fn is_line_begun<C: Clone>(&self, event: &Event, page: &Page<'_, I, C>) -> bool {
-        let control = self.focus.id().and_then(|id| page.find(id));
-        begins_line(event) && control.is_some_and(|it| matches!(it.kind, Kind::Lines))
+        control.map_or_else(At::default, |control| At {
+            is_field: control.kind.takes_text(),
+            is_text: matches!(control.kind, Kind::Lines) && begins_line(event),
+        })
     }
 
     /// Keeps the focus on what can have it: goes where a layer that opens or closes, or the program, sends it, and
@@ -917,21 +819,6 @@ fn hit<'a, I: Clone + PartialEq + Hash>(
     list.and_then(|it| it.hit(at)).or_else(|| places.hit(at))
 }
 
-/// The letter that a key types.
-fn letter(event: &Event) -> Option<char> {
-    match event {
-        Event::Key(Press {
-            key: Key::Char(letter),
-            modifiers,
-            ..
-        }) if !modifiers.control && !modifiers.alt && !modifiers.meta => Some(*letter),
-        Event::Key(Press {
-            key: Key::Space, ..
-        }) => Some(' '),
-        _ => None,
-    }
-}
-
 /// What a press means to the control with the focus, then to the regions around it, then to the page, and last to what
 /// [`Page::hear_last`] said.
 fn press_at<I, C>(page: &Page<'_, I, C>, id: &I, press: &Press) -> Option<C>
@@ -1014,34 +901,9 @@ where
     Some((page.scroller_of(id)?, turn))
 }
 
-/// Whether an event is the Enter that begins a line where [nothing is sent](Kind::Lines): alone, and not the one that an
-/// input method used.
-pub(crate) fn begins_line(event: &Event) -> bool {
-    let is_it =
-        |it: &Press| it.key == Key::Enter && it.modifiers == Modifiers::NONE && !it.composed;
-    matches!(event, Event::Key(press) if is_it(press))
-}
-
 /// Whether a key presses the control that has the focus.
 fn is_press(press: &Press) -> bool {
     press.modifiers == Modifiers::NONE && matches!(press.key, Key::Enter | Key::Space)
-}
-
-/// Whether an event can mean something outside of the field that has the focus.
-fn ends_typing(event: &Event) -> bool {
-    match event {
-        Event::Key(press) => {
-            let (modifiers, key) = (press.modifiers, press.key);
-            let is_held = modifiers.control || modifiers.alt || modifiers.meta;
-            is_held || matches!(key, Key::Enter | Key::Escape)
-        }
-        Event::Tab { .. }
-        | Event::Travel { .. }
-        | Event::Down { .. }
-        | Event::Files(_)
-        | Event::Asked(..) => true,
-        _ => false,
-    }
 }
 
 /// Whether a field uses a press itself.

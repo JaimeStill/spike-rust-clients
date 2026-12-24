@@ -2,7 +2,8 @@
 
 use crate::places::{Drawn, Part};
 use crate::pointer::Drag;
-use crate::toolkit::{Toolkit, begins_line};
+use crate::toolkit::Toolkit;
+use crate::typed::begins_line;
 use crate::{
     Backend, Budget, Control, Doing, Event, Field, Input, Job, Laid, Point, Rect, Style, node_id,
 };
@@ -213,7 +214,7 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         let node = node_id(id);
         self.toolkit.fields.insert(node);
         let is_new = !self.toolkit.known.contains(&node);
-        let typed = self.input.events.get(self.toolkit.own..);
+        let typed = self.toolkit.typed.of_focus(&self.input.events);
         let typed = typed.filter(|_| self.focus() == Some(id));
         let at = self.pointer_in(field.rect);
         let mut controls = self.toolkit.controls.iter();

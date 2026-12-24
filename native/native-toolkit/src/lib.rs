@@ -43,6 +43,7 @@ mod pointer;
 mod select;
 mod text;
 mod toolkit;
+mod typed;
 mod typing;
 mod ui;
 
