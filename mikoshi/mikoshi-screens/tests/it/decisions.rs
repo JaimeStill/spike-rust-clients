@@ -689,7 +689,7 @@ fn the_box_that_allows_always_names_its_rule_from_the_start_however_long_that_is
             window.rest();
             let view = view(&window);
             let (name, at) = painted(&window, "Always allow").unwrap();
-            assert!(name.starts_with("Always allow start_subagent when target is "));
+            assert!(name.starts_with("Always allow \u{201c}start_subagent when target is "));
             let line = 20.0;
             let is_seen = at.top >= view.top && at.top + line <= view.bottom;
             assert!(is_seen, "{width} by {height}: {at:?} in {view:?}");

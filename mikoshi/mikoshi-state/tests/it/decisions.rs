@@ -184,11 +184,23 @@ fn an_approval_for_always_says_which_rule_it_adds_and_where_before_it_can_be_pre
     // The box names the rule, so that whoever ticks it has that before them.
     assert_eq!(
         label(&state, main),
-        "Always allow start_subagent when target is share"
+        "Always allow \u{201c}start_subagent when target is share\u{201d}"
     );
     let side_path = format!("{}?agent={}", chat_path(waiting()), paused());
     world.run(&mut state, Command::Open(Location::read(&side_path)));
-    assert_eq!(label(&state, side), "Always allow list");
+    assert_eq!(label(&state, side), "Always allow \u{201c}list\u{201d}");
+    // What is empty, or ends in a space, can be told.
+    for (value, said) in [("", ""), ("share ", "share ")] {
+        let arguments = format!(r#"{{"target":"{value}"}}"#);
+        world.keeps(waiting(), |held| {
+            held.pending[0] = pending(&numbered(31), "call-6", "start_subagent", &arguments);
+        });
+        let mut state = world.open(&chat_path(waiting()));
+        let approves = Command::Choose(waiting(), now(&state, main), Choice::Approve);
+        run(&mut state, [approves]);
+        let rule = format!("Always allow \u{201c}start_subagent when target is {said}\u{201d}");
+        assert_eq!(label(&state, main), rule);
+    }
 }
 
 #[test]

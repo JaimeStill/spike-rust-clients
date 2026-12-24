@@ -52,11 +52,14 @@ impl Unsent {
 
 impl State {
     /// What an approval of a call for always is called: the rule it adds, or the tool alone where that isn't known. A person
-    /// ticks it by its name, so that has all that it allows, whatever else of the call is in view.
+    /// ticks it by its name, so that has all that it allows, whatever else of the call is in view. The calls it allows are
+    /// set apart, so that a value which is empty, or ends in a space, is seen to be so.
     pub fn always_label(&self, ask: &Pending) -> String {
         let allows = self.shown_chat().map(|chat| self.allows_of(chat, ask));
         match allows {
-            Some(Allows::Rule { rule, .. }) => format!("Always {rule}"),
+            Some(Allows::Rule { rule, .. }) => {
+                format!("Always allow \u{201c}{}\u{201d}", rule.calls())
+            }
             _ => format!("Always allow {}", marked_strictly(&ask.call.name)),
         }
     }
