@@ -83,6 +83,10 @@ fn note(state: &State, call: InteractionId) -> String {
 impl<F: Feed> Screen<F> {
     /// How wide and high a control is, where there is room for one this wide: a name that has none on a line takes more of
     /// them. Who asks says how much room there is, so that it is drawn as high as it was measured.
+    ///
+    /// Three give the whole row, though something stands beside the control: the search's filters, an item's retry, and the
+    /// buttons by the message. Each name is a word or two and takes its line; one that filled the row would lie over what is
+    /// beside it.
     pub(super) fn size(&self, ui: &mut Ui<'_, Id>, id: &Id, width: f32) -> (f32, f32) {
         let theme = &self.theme;
         let Some(control) = ui.control(id) else {

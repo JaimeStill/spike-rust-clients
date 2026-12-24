@@ -93,7 +93,7 @@ fn settle<D: Driver<A>, A: App<Id: Debug>>(window: &mut D) {
 }
 
 /// Whether all of a control shows, or of one that is higher than what scrolls it, its start, on most of that, and all of its
-/// width. Of a choice it is the option that has the focus.
+/// width. One that isn't whole and that nothing scrolls has a part that a person can't come to. Of a choice it is the option that has the focus.
 ///
 /// Of a region that scrolls it takes the place that the page gives it. Where that is only the part that shows, a strip too
 /// low to read passes for the whole.
@@ -126,11 +126,7 @@ pub fn shows_whole<A: App<Id: Debug>>(app: &Watched<A>, id: &A::Id) -> Result<()
     let Some(shows) = pieces.iter().map(|it| it.shown).reduce(Rect::join) else {
         return Err(format!("nothing of it shows, at {own:?}"));
     };
-    let Some(view) = view_of(app, &page, id) else {
-        return Err(format!(
-            "what scrolls it is cut itself: {shows:?} of {own:?}"
-        ));
-    };
+    let view = view_of(app, &page, id).map_err(|why| format!("{why}: {shows:?} of {own:?}"))?;
     // Its height is what has no room, and no reason to cut its sides.
     let is_across = pieces.iter().all(|it| {
         it.shown.left - it.rect.left < LEAST.0 && it.rect.right - it.shown.right < LEAST.0
@@ -145,22 +141,29 @@ pub fn shows_whole<A: App<Id: Debug>>(app: &Watched<A>, id: &A::Id) -> Result<()
         .ok_or_else(|| format!("{shows:?} of {own:?} shows in {view:?}"))
 }
 
-/// Where the list that scrolls a control shows it, or the window where none does. Two regions that one list shows, one under
-/// the other, are one view.
+/// Where the list that scrolls a control shows it. Two regions that one list shows, one under the other, are one view.
 ///
-/// There is none where the region is cut itself, by what is around it: a person has to have all of what little there is.
 /// Of two that share a list a page may place the whole, in view or not, so there only [`FLOOR`] speaks.
+///
+/// # Errors
+///
+/// Why there is none: nothing scrolls the control, or the region is cut itself, by what is around it, and a person has to
+/// have all of what little there is.
 fn view_of<A: App>(
     app: &Watched<A>,
     page: &Page<'_, A::Id, A::Command>,
     id: &A::Id,
-) -> Option<Rect> {
+) -> Result<Rect, &'static str> {
+    const UNSCROLLED: &str = "nothing scrolls it";
     let (around, lists) = page.reach(id);
     let mut regions = around.iter().rev().filter(|it| *it != id);
     let Some(region) = regions.find(|it| page.is_shown_by(it, &lists)) else {
-        return Some(app.window);
+        return Err(UNSCROLLED);
     };
-    let list = lists.iter().find(|it| page.is_shown_by(region, &[**it]))?;
+    let list = lists
+        .iter()
+        .find(|it| page.is_shown_by(region, &[**it]))
+        .ok_or(UNSCROLLED)?;
     let ids = page.ids().into_iter().map(|(_, id)| id);
     let shown_by_it: Vec<_> = ids.filter(|id| page.is_shown_by(id, &[*list])).collect();
     let drawn: Vec<_> = shown_by_it.iter().flat_map(|id| app.wholes(id)).collect();
@@ -169,9 +172,12 @@ fn view_of<A: App>(
             && it.rect.width() - it.shown.width() < LEAST.0
     };
     if shown_by_it.len() == 1 && !drawn.iter().all(is_whole) {
-        return None;
+        return Err("what scrolls it is cut itself");
     }
-    drawn.iter().map(|it| it.shown).reduce(Rect::join)
+    let shown = drawn.iter().map(|it| it.shown);
+    shown
+        .reduce(Rect::join)
+        .ok_or("what scrolls it isn't drawn")
 }
 
 /// Something that is drawn, with what the rule against overlap asks of it.
@@ -219,8 +225,11 @@ fn is_over(one: &Rect, other: &Rect) -> bool {
 /// are, anything over what stands beside it in one region, and a button's fill over a text, a glyph or a picture. What a dialog
 /// covers isn't looked at.
 ///
-/// It doesn't see:
+/// It looks once, at what is drawn as it is called, which [`keep_low`](super::keep_low) does at each stop at rest: what lies
+/// over something only while it moves, or scrolled to where no stop brings it, isn't seen. Among what it doesn't see besides:
 ///
+/// - What is painted without a place of its own, over a control or over words.
+/// - What a control hides where its fill isn't opaque, or isn't exactly its place.
 /// - What lies over words, or over anything inert, of another region, but for a button with a fill of its own.
 /// - What can be pressed and paints no fill, such as a link, over words that it hides none of.
 /// - What stands within something inert that is declared beside it, as a box's own buttons, or a heading that scrolls with a

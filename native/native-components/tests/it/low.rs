@@ -25,15 +25,21 @@ enum Fault {
     OnWords,
     /// It lies on a text of no region's, all of which it hides.
     OverText,
-    /// It is higher than the window and begins at its top, which is none.
+    /// It is higher than the window and begins at its top, and nothing scrolls it.
     High,
-    /// The same, where the region that scrolls it is higher than the window too.
+    /// The same, where its region scrolls it, which is none.
+    Scrolled,
+    /// The same, where the region is a strip, and another that the same list shows has the rest, which is none.
+    Shared,
+    /// The same, where it shows in the strip alone.
+    InStrip,
+    /// Its region scrolls it, and is higher than the window too.
     InCut,
     /// The region that scrolls it has 30 points, and it is higher.
     Squeezed,
-    /// It is higher than the window, whose top it reaches over.
+    /// Its region scrolls it, and it reaches over the window's top.
     Above,
-    /// It is higher than the window, whose right side it reaches over.
+    /// Its region scrolls it, and it reaches over the window's right side.
     Beyond,
 }
 
@@ -44,6 +50,29 @@ const AROUND: u8 = 0;
 const FIRST: u8 = 1;
 const WORDS: u8 = 2;
 const SECOND: u8 = 3;
+const BENEATH: u8 = 4;
+
+impl Fault {
+    fn is_scrolled(self) -> bool {
+        use Fault::{Above, Beyond, InCut, InStrip, Scrolled, Shared, Squeezed};
+        matches!(
+            self,
+            Scrolled | Shared | InStrip | InCut | Squeezed | Above | Beyond
+        )
+    }
+
+    /// Whether one list shows two regions.
+    fn is_shared(self) -> bool {
+        matches!(self, Self::Shared | Self::InStrip)
+    }
+}
+
+/// How high the strip is: too low to read in alone.
+const STRIP: f32 = 60.0;
+
+fn high_at(window: Rect) -> Rect {
+    Rect::new(320.0, 0.0, 380.0, window.bottom + 50.0)
+}
 
 impl App for Room {
     type Id = u8;
@@ -52,13 +81,18 @@ impl App for Room {
     fn page(&self) -> Page<'_, u8, u8> {
         let mut page = Page::default();
         page.open(AROUND, Control::inert("Room", Role::Region), Vec::new());
-        if matches!(self.1, Fault::InCut | Fault::Squeezed) {
+        if self.1.is_scrolled() {
             page.scrolls("room");
         }
         page.add(FIRST, Control::button("First", FIRST));
         page.add(WORDS, Control::inert("Some words", Role::Paragraph));
         page.add(SECOND, Control::button("Second", SECOND));
         page.close();
+        if self.1.is_shared() {
+            page.open(BENEATH, Control::inert("Beneath", Role::Region), Vec::new());
+            page.scrolls("room");
+            page.close();
+        }
         page
     }
 
@@ -72,18 +106,28 @@ impl App for Room {
             bottom: match fault {
                 Fault::InCut => window.bottom + 100.0,
                 Fault::Squeezed => 30.0,
+                Fault::Shared | Fault::InStrip => STRIP,
                 _ => window.bottom,
             },
             ..window
         };
         ui.place(&AROUND, around);
+        if fault.is_shared() {
+            ui.place(
+                &BENEATH,
+                Rect {
+                    top: STRIP,
+                    ..window
+                },
+            );
+        }
         button(ui, theme, Kind::Plain, &FIRST, |_, _| {
             Point::new(12.0, 12.0)
         });
         ui.place(&WORDS, Rect::new(12.0, 200.0, 300.0, 240.0));
-        let high = Rect::new(320.0, 0.0, 380.0, window.bottom + 50.0);
+        let high = high_at(window);
         let high = match fault {
-            Fault::High | Fault::InCut => Some(high),
+            Fault::High | Fault::Scrolled | Fault::Shared | Fault::InCut => Some(high),
             Fault::Above => Some(Rect { top: -20.0, ..high }),
             Fault::Beyond => Some(Rect {
                 right: window.right + 20.0,
@@ -94,6 +138,10 @@ impl App for Room {
         if *fault == Fault::Squeezed {
             let low = Rect::new(320.0, 0.0, 380.0, 40.0);
             ui.within(around, |ui| ui.place(&SECOND, low));
+            return;
+        }
+        if *fault == Fault::InStrip {
+            ui.within(around, |ui| ui.place(&SECOND, high_at(window)));
             return;
         }
         if let Some(high) = high {
@@ -133,7 +181,10 @@ fn a_low_window_s_faults_are_refused_and_a_known_one_is_struck_once_it_is_mended
         (Fault::Over, Some(cut), Some("3 is over 1")),
         (Fault::OnWords, None, Some("3 is over 2")),
         (Fault::OverText, None, Some("3 hides \"It\"")),
-        (Fault::High, None, None),
+        (Fault::High, None, Some("nothing scrolls it")),
+        (Fault::Scrolled, None, None),
+        (Fault::Shared, None, None),
+        (Fault::InStrip, None, Some(cut)),
         (Fault::InCut, None, Some("what scrolls it is cut itself")),
         (Fault::Squeezed, None, Some(cut)),
         (Fault::Above, None, Some(cut)),
