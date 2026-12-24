@@ -43,8 +43,13 @@ pub(super) fn count(ui: &mut Ui<'_, Id>, theme: &Theme, count: usize, button: Re
     ui.backend.text(at, &words, None);
 }
 
-/// What a select says while nothing is chosen in it.
-const UNCHOSEN: &str = "None chosen";
+/// What a select says while nothing is chosen in it, as while a session's place names an agent that isn't there.
+fn unchosen(id: &Id) -> &'static str {
+    match id {
+        Id::Dialog(InDialog::Tool) => "Choose a tool",
+        _ => "Choose an agent",
+    }
+}
 
 /// How wide the choice of agent is, in em, where there is room: a name of some words with how it stands, and the same
 /// whatever its options say, so that nothing moves as they change.
@@ -54,9 +59,8 @@ const AGENT: f32 = 30.0;
 /// as in the web client.
 fn label_at(id: &Id) -> Label {
     match id {
-        Id::View(_) => Label::Beside,
         _ if is_in_filter(id) => Label::Hidden,
-        _ => Label::Above,
+        _ => Label::Beside,
     }
 }
 
@@ -169,7 +173,7 @@ impl<F: Feed> Screen<F> {
                 self.only_page(ui, id, rect);
             }
             Does::Choice { .. } => choice(ui, &theme, id, rect),
-            Does::Select { .. } => select(ui, &theme, id, (rect, label_at(id), UNCHOSEN)),
+            Does::Select { .. } => select(ui, &theme, id, (rect, label_at(id), unchosen(id))),
             Does::Field { .. } | Does::Area { .. } | Does::Lines => self.edit(ui, id, rect),
             Does::Inert | Does::Row { .. } => {
                 let is_said = *id == Id::Dialog(InDialog::Warnings);

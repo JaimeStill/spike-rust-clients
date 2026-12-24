@@ -137,19 +137,7 @@ impl State {
         else {
             return None;
         };
-        let choice = |label: &str, options: Vec<(String, RuleEdit)>, chosen: Option<usize>| {
-            let options = options.into_iter();
-            Control {
-                label: label.to_owned(),
-                kind: Does::Choice {
-                    keys: Vec::new(),
-                    chosen,
-                    options: options
-                        .map(|(label, edit)| (label, self.offer(Command::EditRule(edit))))
-                        .collect(),
-                },
-            }
-        };
+        let edit = |edit| self.offer(Command::EditRule(edit));
         if control == InDialog::Reload {
             read.error()?;
             return Some(self.button("Try again", Command::Reload));
@@ -161,13 +149,26 @@ impl State {
                 let chosen = names
                     .clone()
                     .position(|name| Some(name.as_str()) == draft.tool());
-                let options = names.map(|name| (name.clone(), RuleEdit::Tool(name.clone())));
-                choice("Tool", options.collect(), chosen)
+                let option =
+                    |name: &String| SelectOption::new(name, edit(RuleEdit::Tool(name.clone())));
+                Control {
+                    label: "Tool".to_owned(),
+                    kind: Does::Select {
+                        chosen,
+                        options: names.map(option).collect(),
+                    },
+                }
             }
             InDialog::Effect => {
-                let options = Effect::ALL.map(|it| (in_full(&it), RuleEdit::Effect(it)));
-                let chosen = Effect::ALL.iter().position(|it| Some(it) == draft.effect());
-                choice("Effect", options.into(), chosen)
+                let options = Effect::ALL.map(|it| (in_full(&it), edit(RuleEdit::Effect(it))));
+                Control {
+                    label: "Effect".to_owned(),
+                    kind: Does::Choice {
+                        keys: Vec::new(),
+                        chosen: Effect::ALL.iter().position(|it| Some(it) == draft.effect()),
+                        options: options.into(),
+                    },
+                }
             }
             InDialog::RemoveRule(id) => {
                 let rows = dialog.rule_rows()?.into_iter();

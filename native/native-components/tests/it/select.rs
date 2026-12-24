@@ -547,7 +547,8 @@ fn it_lies_in_the_window_over_or_under_its_select<D: Driver<Shelf>>() {
                     let node = heard.focus.and_then(|focus| heard.nodes.get(&focus));
                     node.and_then(|node| Some((node.position?, node.bounds?)))
                 });
-                let (position, place) = index.unwrap_or_else(|| panic!("the active option isn't told: {what}"));
+                let (position, place) =
+                    index.unwrap_or_else(|| panic!("the active option isn't told: {what}"));
                 assert_eq!(position, chosen + 1, "{what}");
                 let (top, bottom) = (place.top as f32, place.bottom as f32);
                 assert!(top >= list.top && bottom <= list.bottom, "{what}");
