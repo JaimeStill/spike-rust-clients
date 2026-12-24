@@ -39,7 +39,13 @@ screens.
   for every button about double clicks, which Jaime had refused on 2026-12-20; a reviewer had proposed it, and the
   builder stopped it.
 - **A brief for a screen names what its builder tries by use** before handing back: the largest text at 390, a 390 by 500
-  window, long names, and the keyboard alone. Checkpoint 1's faults were found there, by someone else and later.
+  window, long names, many of whatever can grow, and the keyboard alone. Checkpoint 1's faults were found there, by
+  someone else and later.
+- **A control that the web client has and we lack is a question for the lead,** not a reason for another control. Radio
+  buttons and steppers stood where the web has a select, in the choice of agent, the filters and the rules, until Jaime
+  asked why (2026-12-24). The choice of agent cost faults in low windows.
+- **A tester uses each part as soon as it runs on the service,** not all parts at a checkpoint's end. Four rows of
+  checkpoint 7 had passed every test and review, and failed within the first hour of use.
 - **Mend now only** what blocks the milestone, loses or leaks a person's work, or would be copied into later code. The
   rest is an issue, one each, labelled with the slice that will mend it and closed by its pull request.
 - **Mend at the source** (Jaime, 2026-12-22): find the operation's owner, or the one it lacks, before changing a symptom.
@@ -76,6 +82,13 @@ screens.
   Answered in [questions](questions.md), not only for the open question.
 - **After each slice, look back** in the journal: rows passed, time, tokens, rework, and the one change worth making. A
   rule that didn't help is taken out.
+- **What tells a person whose words they read is never dropped to save room** (2026-12-24): a name that a model gave
+  keeps its quotation marks wherever it stands. A screen is judged at its narrowest first, by the lead too.
+- **Agents follow the pillars** (Jaime, 2026-12-24): a profile is a domain of expertise, such as interaction, design, the
+  client's screens, the state and network, or use of the app. It is not one crate, nor a single narrow domain. What a
+  domain knows is written in its crates' documents, and a profile is short and points there, since agents start fresh.
+  The lead weighs the profiles again when a crate graduates and at each checkpoint's end, by the faults that came back
+  and the rounds they cost, and changes them as the pillars shift.
 
 ## A new machine
 
