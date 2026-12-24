@@ -75,11 +75,11 @@ The decision card, written so, must pass each of these:
 
 ## What it changes in other decisions
 
-- **[0002](0002-foundation.md)** puts focus, the order of Tab, scrolling and the tree in `native-toolkit`; they go to the
-  crates above. Its contract names keys, roles and rectangles, and the
-  components' tests run it, so by the rules above it can't live in `native-frame`. It moves with `native-interaction`,
-  behind its `contract` feature, as a test's dependency; the second probe says whether it needs a crate of its own. `native-own` stays frozen until M3's end, as 0002 has it: a move
-  changes what it imports, and nothing more.
+- **[0002](0002-foundation.md)** puts focus, the order of Tab, scrolling and the tree in `native-toolkit`; they go to
+  the crates above. Its contract names keys, roles and rectangles, and the components' tests run it, so by the rules
+  above it can't live in `native-frame`. It moves with `native-interaction`, behind its `contract` feature, as a test's
+  dependency; the second probe says whether it needs a crate of its own. `native-own` stays frozen until M3's end, as
+  0002 has it: a move changes what it imports, and nothing more.
 - **0002** also refuses a measuring protocol and a styling system. Layout by `taffy` revises that in a decision of its own,
   0014, a draft on the branch `m3-layout-rules`, which also has the licence. `taffy` enters `deny.toml` with step 4.
 - **[Layers](../layers.md)** is written anew as each crate moves. It keeps the tree's updates in layer 5 until a second
