@@ -4,6 +4,7 @@
 //! The conversation has the room the rest leaves, and a few lines at the least. Where the window is lower than that,
 //! all of it scrolls as one, as the web client's page does.
 
+use super::agents::AGENT;
 use super::controls::count;
 use super::decisions::is_decision;
 use super::names::{is_below, is_beside};
@@ -90,6 +91,8 @@ pub(super) struct Placed {
     pub sending: Option<Rect>,
     /// What scrolls by itself, and the place of it: the sessions.
     pub listed: Option<(Rect, Rc<Placed>)>,
+    /// The choice of agent, which scrolls by itself too: the place of it, and how high all of it is.
+    pub agents: Option<(Rect, f32)>,
     /// The messages over the one to send, which scroll by themselves too, and the place of them.
     pub beside: Option<(Rect, Rc<Placed>)>,
     /// The place of a context's items or a search's matches, which scroll by themselves too.
@@ -135,7 +138,9 @@ impl Placed {
             }
         }
         let within = |(place, listed): &(Rect, Rc<Self>)| listed.place(id).map(|_| *place);
+        let agents = self.agents.filter(|_| *id == AGENT);
         self.place(id)
+            .or_else(|| agents.map(|(place, _)| place))
             .or_else(|| self.listed.as_ref().and_then(within))
             .or_else(|| {
                 let (place, beside) = self.beside.as_ref()?;
@@ -163,7 +168,12 @@ impl<F: Feed> Screen<F> {
     ) {
         let (tools, rest) = self.before(controls, |id| is_decision(id) || is_below(id));
         let (decisions, composer) = self.before(rest, is_below);
-        self.declare_controls(page, tools, leave);
+        for at in tools {
+            match at {
+                Focus::View(InView::Agent) => self.declare_agents(page, at, leave),
+                _ => self.declare_control(page, at, leave),
+            }
+        }
         self.here.transcript.declare(page, Command::Conversation);
         self.declare_decisions(page, decisions, leave);
         let chat = self.feed.state().shown_chat();
@@ -234,6 +244,7 @@ impl<F: Feed> Screen<F> {
             let top = top + over;
             self.show_session(ui, &theme, &placed, (inside, top));
             self.show_listed(ui, &theme, &placed, (inside.left, top));
+            self.show_agents(ui, &theme, &placed, (inside.left, top));
             self.show_beside(ui, &theme, &placed, (inside.left, top));
             if let Some((place, parts)) = &placed.around {
                 self.show_text(ui, &theme, place.moved(inside.left, top), parts);
@@ -339,13 +350,26 @@ impl<F: Feed> Screen<F> {
             _ => 0.0,
         };
         let mut sizes = Vec::new();
+        // How high the choice of agent would be with all its room.
+        let mut whole = 0.0;
         for id in &plain {
             let across = across(ui, id);
-            sizes.push(self.size(ui, id, across));
+            let mut size = self.size(ui, id, across);
+            if *id == AGENT {
+                whole = size.1;
+                size.1 = Self::agents_height(theme, whole, inside.height());
+            }
+            sizes.push(size);
         }
         let (places, end) = flow(row, (gap, gap), sizes);
         let end = if plain.is_empty() { top } else { end };
-        placed.controls.extend(plain.into_iter().zip(places));
+        for (id, place) in plain.into_iter().zip(places) {
+            if id == AGENT {
+                placed.agents = Some((place, whole));
+            } else {
+                placed.controls.push((id, place));
+            }
+        }
         top = end.max(top + if wide > 0.0 { glyph.1 } else { 0.0 }) + gap;
         // What stands beneath the conversation, by how high it is.
         let beside = self.arrange_beside(ui, theme, width);

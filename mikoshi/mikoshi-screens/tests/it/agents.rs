@@ -15,7 +15,8 @@ use mikoshi_fixture::chat::{
 };
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
-use mikoshi_state::command::Command;
+use mikoshi_state::chat::Standing;
+use mikoshi_state::command::{Address, Command};
 use mikoshi_state::focus::InView;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Listen, Request, Source};
@@ -39,6 +40,8 @@ thread_local! {
     static KEPT: RefCell<String> = const { RefCell::new(String::new()) };
     /// How many turns each sub-agent has, or none where they aren't answered.
     static TURNS: Cell<Option<u32>> = const { Cell::new(Some(1)) };
+    /// How each stands, as its own side is read.
+    static STANDS: Cell<&'static str> = const { Cell::new("running") };
 }
 
 fn keeps(held: &Held) {
@@ -66,7 +69,7 @@ fn service(request: &Request) -> Option<Answer> {
         Request::Subagent(_, _, agent) => {
             let id = agent.to_string();
             let turns = turns(&id, TURNS.get()?);
-            let own = child(&id, &format!("call-{id}"), SHARE, "running");
+            let own = child(&id, &format!("call-{id}"), SHARE, STANDS.get());
             let read = serde_json::from_str(&child_transcript(&own, &turns)).unwrap();
             Answer::Subagent(Box::new(Ok(read)))
         }
@@ -98,9 +101,15 @@ fn at(location: Location, width: f32) -> Shown {
     window
 }
 
+/// Has it come to rest, which it doesn't while an answer comes: its indicator moves.
 fn rest(window: &mut Shown) {
     window.frame();
-    window.rest();
+    window.frame();
+    let state = window.app().app.state();
+    let chat = state.shown_chat().map(|it| state.standing(it.id()));
+    if chat != Some(Standing::Answering) && chat != Some(Standing::Sending) {
+        window.rest();
+    }
 }
 
 fn told(window: &Shown, region: Region) -> Option<String> {
@@ -114,7 +123,10 @@ fn picture(window: &Shown) -> Vec<(String, Rect)> {
     let talk = Id::Region(Region::Conversation);
     let place = places.find(|(id, ..)| **id == talk).unwrap().1;
     let words = window.app().marks().iter().filter_map(|mark| match mark {
-        Mark::Text(text) if place.contains(text.rect.center()) => {
+        // The options of the choice over it are drawn beyond its edge, which cuts them.
+        Mark::Text(text)
+            if place.contains(text.rect.center()) && !text.text.starts_with("Sub-agent") =>
+        {
             Some((text.text.clone(), text.rect))
         }
         _ => None,
@@ -283,8 +295,9 @@ fn a_sub_agent_s_answer_is_the_same_line_live_and_after_a_read() {
         own.collect::<Vec<_>>()
     };
     let line = (title.to_owned(), format!("Saved analysis\n{answer}"));
-    assert_eq!(own(&window), [line]);
+    assert_eq!(own(&window), [(title.to_owned(), String::new())], "folded");
     turn_over(&mut window, title);
+    assert_eq!(own(&window), [line]);
     assert!(is_painted(&window, answer));
     hear(&mut window, &post, [commits(None)]);
     let live = said(&window);
@@ -311,7 +324,8 @@ fn a_sub_agent_s_answer_is_the_same_line_live_and_after_a_read() {
     hear(&mut window, &post, [Update::Ended(Ending::Done)]);
     assert_eq!(said(&window), live, "after the read");
     assert!(is_painted(&window, answer), "it stays open");
-    let fresh = at(side(None), 1280.0);
+    let mut fresh = at(side(None), 1280.0);
+    turn_over(&mut fresh, title);
     assert_eq!(said(&fresh), live, "in another run");
 
     // Its links: to the analysis, and none by the main agent's handle.
@@ -353,6 +367,7 @@ fn a_sub_agent_that_failed_says_why_once_that_is_known_and_never_that_it_had_no_
         item: None,
     };
     hear(&mut window, &post, [failed, commits(None)]);
+    turn_over(&mut window, "Sub-agent Survey failed");
     let last = |window: &Shown| said(window).pop().unwrap();
     let title = "Sub-agent Survey failed".to_owned();
     let untold = "Why is told once the session is read again.".to_owned();
@@ -396,6 +411,7 @@ fn each_agent_s_side_is_found_as_it_was_left() {
                 choose(&mut window, 1);
                 assert_eq!(window.app().focus(), Some(&AGENTS), "{width}, {of}");
             }
+            let at_the_end = picture(&window);
             scroll(&mut window, 300.0 * (of + 1) as f32);
             go_to(&mut window, &MESSAGE);
             window.text(&format!("to {of}"));
@@ -406,7 +422,7 @@ fn each_agent_s_side_is_found_as_it_was_left() {
             };
             let shows = picture(&window);
             assert!(shows.iter().any(|(it, _)| it.contains(&whose)), "{shows:?}");
-            assert!(!shows.iter().any(|(it, _)| it.contains("Answer 40 ")));
+            assert_ne!(shows, at_the_end, "it has scrolled");
             left.push(shows);
         }
         for of in (0..MANY).rev() {
@@ -469,17 +485,11 @@ fn option_places(window: &Shown) -> Vec<Rect> {
 /// The words stay in the field, to be copied, and the reason stands in view over it.
 #[test]
 fn a_sub_agent_that_has_ended_says_so_over_words_that_stay() {
-    let mut own = child(AGENT, "call-1", SHARE, "running");
     keeps(&Held {
-        children: vec![own.clone()],
+        children: vec![child(AGENT, "call-1", SHARE, "running")],
         ..Held::default()
     });
     for width in [1280.0, 390.0] {
-        own = child(AGENT, "call-1", SHARE, "running");
-        keeps(&Held {
-            children: vec![own.clone()],
-            ..Held::default()
-        });
         let mut window = at(side(None), width);
         let post = send(&mut window, "Go on.");
         window.app_mut().app.ask(Command::Open(side(Some(AGENT))));
@@ -492,7 +502,9 @@ fn a_sub_agent_that_has_ended_says_so_over_words_that_stay() {
             status: serde_json::from_str("\"finished\"").unwrap(),
             item: None,
         };
+        STANDS.set("finished");
         hear(&mut window, &post, [ended]);
+        STANDS.set("running");
         window.text("!");
         rest(&mut window);
         assert_eq!(window.app().focus(), Some(&MESSAGE));
@@ -501,7 +513,7 @@ fn a_sub_agent_that_has_ended_says_so_over_words_that_stay() {
         let state = window.app().app.state();
         assert_eq!(state.draft(), "One more thing");
         assert_eq!(
-            state.sent_to(mikoshi_state::command::Address::Session(
+            state.sent_to(Address::Session(
                 SHARE.parse().unwrap(),
                 SESSION.parse().unwrap(),
             )),
@@ -535,7 +547,7 @@ fn a_side_that_is_not_there_or_not_read_yet_does_not_pass_for_an_empty_one() {
         let inside = picture(&window);
         assert_eq!(inside.len(), 1, "all of it is in the conversation's place");
         go_to(&mut window, &AGENTS);
-        window.press(Key::Char(' '), Modifiers::NONE);
+        window.press(Key::Down, Modifiers::NONE);
         rest(&mut window);
         assert_eq!(window.app().app.state().location(), side(None));
         assert_eq!(told(&window, Region::Empty), None);

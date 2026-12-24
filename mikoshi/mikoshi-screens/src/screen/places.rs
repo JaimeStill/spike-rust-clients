@@ -46,7 +46,7 @@ pub(super) struct Place {
     /// The step, by the state's number for it.
     step: u64,
     /// Whose side of which session it shows, where it shows one.
-    side: Option<Side>,
+    pub(super) side: Option<Side>,
     pub(super) transcript: Transcript<Id>,
     /// The calls that wait at its end, and what of them is kept in view.
     pub(super) cards: Cards,

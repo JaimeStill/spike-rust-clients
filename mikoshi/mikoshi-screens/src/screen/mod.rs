@@ -12,6 +12,7 @@
 //! kept of each place a person has been at (`places`). This module holds the screen's ids and commands,
 //! and its frame: what the toolkit calls, in order.
 
+mod agents;
 mod answers;
 mod body;
 mod controls;
@@ -56,7 +57,7 @@ use self::search::Results;
 use crate::Feed;
 use crate::follow;
 use mikoshi_domain::content::Preview;
-use mikoshi_domain::id::{ContextId, InteractionId, MessageId, RuleId};
+use mikoshi_domain::id::{ContextId, InteractionId, MessageId, RuleId, SessionId, SubagentId};
 use mikoshi_state::command::{Command as Asked, Refusal};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::drafts::UnsentId;
@@ -172,6 +173,8 @@ pub enum Region {
     Saved,
     /// Why the last message wasn't sent, or the last answer ended before its time.
     Failure,
+    /// The choice of agent, which scrolls by itself where a session has many.
+    Agents,
     /// The messages that stand over the one to send.
     Beside,
     /// One of those that weren't sent: its text, and why.
@@ -301,6 +304,9 @@ pub struct Screen<F> {
     /// The place that shows, and those a person may come back to.
     here: Place,
     places: Vec<Place>,
+    /// The choice of agent, which stays where it is as another is chosen, and the side that it was last shown with.
+    agents: Body,
+    chosen_side: Option<(SessionId, Option<SubagentId>)>,
     /// What had the focus in a place that has just come back, until the toolkit is asked to give it back.
     returned: Option<Id>,
     /// What scrolls of each dialog that was open, by which dialog it is: one stays where it was left, and none has
@@ -360,6 +366,8 @@ impl<F: Feed> Screen<F> {
             selected_in_tree: None,
             here,
             places: Vec::new(),
+            agents: Body::new(body::AGENTS),
+            chosen_side: None,
             returned: None,
             bodies: HashMap::new(),
             asks: Vec::new(),

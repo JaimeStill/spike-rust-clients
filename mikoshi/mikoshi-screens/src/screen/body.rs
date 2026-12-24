@@ -33,6 +33,8 @@ pub(super) const TEXT: &str = "content";
 pub(super) const ITEMS: &str = "items";
 /// The sessions of a context, beneath the message that starts one.
 pub(super) const LISTED: &str = "sessions";
+/// The agents of a session, to choose whose side shows.
+pub(super) const AGENTS: &str = "agents";
 /// The messages that stand over the one to send.
 pub(super) const BESIDE: &str = "unsent";
 
