@@ -331,7 +331,7 @@ fn nothing_is_chosen_for_a_person_and_all_goes_out_together_once() {
 
 /// A call comes, goes, or changes while the button is down on what sends, or on a choice.
 #[test]
-fn a_press_that_was_on_its_way_as_the_calls_changed_sends_nothing() {
+fn a_press_that_was_on_its_way_as_the_calls_changed_sends_no_choice_on_another() {
     let gone = Held {
         pending: two().pending[1..].to_vec(),
         ..two()

@@ -270,7 +270,7 @@ impl<F: Feed> Screen<F> {
             placed.said.push((start, words));
         };
         let (tool, whose) = self.card_title(ask);
-        say(ui, tool, theme.code(theme.ink), &mut at);
+        say(ui, tool, theme.code(theme.success.ink), &mut at);
         say(ui, whose, theme.small(theme.muted), &mut at);
         for (note, is_warning) in self.card_notes(ask) {
             let ink = if is_warning {
