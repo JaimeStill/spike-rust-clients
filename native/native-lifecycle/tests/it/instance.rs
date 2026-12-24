@@ -9,10 +9,12 @@ use std::fs::{self, OpenOptions};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use native_lifecycle::instance::{Instance, Launch};
-use native_lifecycle::lifecycle::{Failure, Late, Lifecycle, Shutdown, Start};
+use native_lifecycle::lifecycle::{
+    Ended, Failure, Late, Lifecycle, Need, Part, Shutdown, Start, Subsystem,
+};
 
 /// Far longer than a handover takes.
 const PATIENT: Duration = Duration::from_secs(10);
@@ -23,6 +25,11 @@ fn folder(name: &str) -> PathBuf {
     let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     _ = fs::remove_dir_all(&folder);
     folder
+}
+
+/// A moment to have shut down by, which none of these comes near.
+fn soon() -> Instant {
+    Instant::now() + PATIENT
 }
 
 fn told() -> Late<Vec<String>> {
@@ -68,7 +75,7 @@ fn a_launch_that_hands_over_passes_its_activation_token_to_the_running_copy() {
         let (mut later, _) = launch(&folder, token, |_| true, PATIENT);
         assert_eq!(later.start(), Err(Failure::HandedOver));
     }
-    assert_eq!(running.shutdown(), Ok(()));
+    assert_eq!(running.shutdown(soon()), Ok(()));
     let heard = heard.lock().unwrap().clone();
     // One with a space isn't a token, and is passed over rather than sent in part.
     assert_eq!(heard, [Some("kwin-1234_TIME5678".to_owned()), None, None]);
@@ -95,7 +102,7 @@ fn of_launches_at_once_exactly_one_runs_and_the_rest_hand_over_to_it() {
                     let started = copy.start();
                     // The one that runs keeps running until every other launch has ended.
                     all_started.wait();
-                    (started, copy.shutdown())
+                    (started, copy.shutdown(soon()))
                 })
             })
             .collect();
@@ -122,12 +129,12 @@ fn a_launch_waits_for_a_copy_that_is_closing_and_runs_once_it_lets_go() {
         let folder = folder.clone();
         move || {
             let (mut next, _) = instance(&folder, || true, PATIENT);
-            (next.start(), next.shutdown())
+            (next.start(), next.shutdown(soon()))
         }
     });
     // Let it try against the closing copy before that one lets go; it passes either way, as long as it runs.
     std::thread::sleep(Duration::from_millis(100));
-    assert_eq!(closing.shutdown(), Ok(()));
+    assert_eq!(closing.shutdown(soon()), Ok(()));
     assert_eq!(next.join().unwrap(), (Ok(()), Ok(())));
 }
 
@@ -150,7 +157,7 @@ fn a_copy_that_never_answers_is_told_of_and_is_not_a_handover() {
     is_open.store(true, Ordering::Release);
     let (mut later, _) = instance(&folder, || true, PATIENT);
     assert_eq!(later.start(), Err(Failure::HandedOver));
-    assert_eq!(running.shutdown(), Ok(()));
+    assert_eq!(running.shutdown(soon()), Ok(()));
 }
 
 #[test]
@@ -163,7 +170,7 @@ fn a_socket_that_a_crashed_copy_left_is_taken_over() {
     assert_eq!(next.start(), Ok(()));
     let (mut second, _) = instance(&folder, || true, PATIENT);
     assert_eq!(second.start(), Err(Failure::HandedOver));
-    assert_eq!(next.shutdown(), Ok(()));
+    assert_eq!(next.shutdown(soon()), Ok(()));
 }
 
 #[test]
@@ -184,7 +191,7 @@ fn a_claim_that_cannot_be_made_runs_without_it_and_tells_the_person() {
         told[0].contains("Ledger couldn't make sure it runs only once"),
         "{told:?}"
     );
-    assert_eq!(copy.shutdown(), Ok(()));
+    assert_eq!(copy.shutdown(soon()), Ok(()));
 }
 
 #[cfg(unix)]
@@ -219,7 +226,7 @@ fn what_is_not_a_token_is_never_passed_on_and_the_raise_goes_without_it() {
         let expected: &[u8] = if said.len() > 200 { b"" } else { b"!" };
         assert_eq!(answer, expected, "{said:?}");
     }
-    assert_eq!(running.shutdown(), Ok(()));
+    assert_eq!(running.shutdown(soon()), Ok(()));
     assert_eq!(*heard.lock().unwrap(), [None, None, None, None, None]);
 }
 
@@ -228,7 +235,6 @@ fn what_is_not_a_token_is_never_passed_on_and_the_raise_goes_without_it() {
 fn a_handover_that_drips_is_cut_and_a_real_launch_still_hands_over() {
     use std::io::Write;
     use std::os::unix::net::UnixStream;
-    use std::time::Instant;
     let folder = folder("i7");
     let (mut running, _) = instance(&folder, || true, PATIENT);
     assert_eq!(running.start(), Ok(()));
@@ -253,7 +259,7 @@ fn a_handover_that_drips_is_cut_and_a_real_launch_still_hands_over() {
         "after {:?}",
         began.elapsed()
     );
-    assert_eq!(running.shutdown(), Ok(()));
+    assert_eq!(running.shutdown(soon()), Ok(()));
     dripping.join().unwrap();
 }
 
@@ -269,5 +275,93 @@ fn only_the_person_may_write_the_socket() {
         .permissions()
         .mode();
     assert_eq!(mode & 0o777, 0o600);
-    assert_eq!(running.shutdown(), Ok(()));
+    assert_eq!(running.shutdown(soon()), Ok(()));
+}
+
+/// One that writes a person's work, in the folder that the claim guards, and has ended by the time it is asked, or not.
+struct Writer {
+    _claimed: Need<Vec<String>>,
+    is_late: bool,
+}
+
+impl Start for Writer {
+    fn start(&mut self) -> Result<(), Failure> {
+        Ok(())
+    }
+}
+
+impl Shutdown for Writer {
+    fn shutdown(&mut self, _by: Instant) -> Result<(), Failure> {
+        if self.is_late {
+            return Err(Failure::Late("it still writes".to_owned()));
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn the_claim_is_let_go_only_once_what_writes_has_ended() {
+    for (name, is_late) in [("i9", false), ("i10", true)] {
+        let folder = folder(name);
+        let mut lifecycle = Lifecycle::default();
+        let told = lifecycle.late("instance");
+        let launch = Launch {
+            program: "Ledger".to_owned(),
+            folder: folder.clone(),
+            token: None,
+        };
+        // Its need of the claim is the value it reads, as the app's disk reads it.
+        let writer = Writer {
+            _claimed: told.for_("writer"),
+            is_late,
+        };
+        let claim = Instance::new(launch, |_| false, PATIENT, told);
+        for (name, part) in [
+            ("writer", Part::both(writer)),
+            ("instance", Part::both(claim)),
+        ] {
+            lifecycle.add(Subsystem {
+                name,
+                needs: Vec::new(),
+                part,
+            });
+        }
+        let late = is_late.then(|| ("writer", Failure::Late("it still writes".to_owned())));
+        let ended = lifecycle.run("edge", || ());
+        assert_eq!(ended, Ended::Ran((), late.into_iter().collect()));
+        // The run is over, and this process isn't: another copy would write beside the late one.
+        let (mut next, _) = instance(&folder, || true, Duration::from_millis(50));
+        let is_refused = matches!(next.start(), Err(Failure::Failed(_)));
+        assert_eq!(is_refused, is_late);
+    }
+}
+
+#[test]
+fn a_listener_that_hangs_is_late_and_the_next_launch_runs_all_the_same() {
+    use std::io::Write;
+    use std::os::unix::net::UnixStream;
+    use std::sync::Mutex;
+    use std::sync::mpsc::channel;
+    let folder = folder("i11");
+    let (hangs, is_hung) = channel();
+    let (frees, freed) = channel::<()>();
+    let (hangs, freed) = (Mutex::new(hangs), Mutex::new(freed));
+    // A raise that never returns, against what it promises.
+    let raise = move || {
+        _ = hangs.lock().unwrap().send(());
+        _ = freed.lock().unwrap().recv();
+        false
+    };
+    let (mut running, _) = instance(&folder, raise, PATIENT);
+    assert_eq!(running.start(), Ok(()));
+    let mut stream = UnixStream::connect(folder.join("instance.sock")).unwrap();
+    stream.write_all(b"raise\n").unwrap();
+    assert_eq!(is_hung.recv_timeout(PATIENT), Ok(()));
+    let late = running.shutdown(Instant::now() + Duration::from_millis(20));
+    assert!(matches!(late, Err(Failure::Late(_))), "{late:?}");
+    let (mut next, told) = instance(&folder, || true, PATIENT);
+    assert_eq!(next.start(), Ok(()));
+    assert_eq!(told.take_if_there(), Some(Vec::new()));
+    assert_eq!(next.shutdown(soon()), Ok(()));
+    drop(frees);
 }

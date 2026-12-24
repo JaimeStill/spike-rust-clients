@@ -23,7 +23,6 @@ native-markdown = { path = "native-markdown" }
 native-own = { path = "native-own" }
 native-controls = { path = "native-controls" }
 native-http = { path = "native-http" }
-native-lifecycle = { path = "native-lifecycle" }
 native-toolkit = { path = "native-toolkit" }
 native-tokens = { path = "native-tokens" }
 accesskit = "0.25.2"

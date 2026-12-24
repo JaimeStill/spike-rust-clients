@@ -26,7 +26,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use mikoshi_domain::time::Zone;
 use mikoshi_screens::screen::Command as ScreenCommand;
@@ -73,7 +73,8 @@ pub fn access_to(address: &str, only_reads: bool) -> Access {
 /// How long the person's last choices have to reach the disk once the window has closed.
 pub const KEEPING: Duration = Duration::from_secs(5);
 /// How long a launch waits for a running copy to come to the front, or to let go once it has closed: longer than
-/// that copy takes to keep the person's choices.
+/// all that copy's subsystems have to shut down, one after the other: [`KEEPING`], and the common limit for each of the
+/// two that stop a thread, `catalog` and `instance`.
 const PATIENCE: Duration = Duration::from_secs(10);
 /// How often the sets' folders are looked at.
 const WATCHING: Duration = Duration::from_secs(1);
@@ -217,7 +218,7 @@ pub fn run(entry: Entry) -> Outcome {
     let opened = Opened::new(
         entry.folders.clone(),
         client.for_("disk"),
-        Some(told.for_("disk")),
+        told.for_("disk"),
         disk.clone(),
     );
     add("disk", &[], Part::start(opened));
@@ -298,8 +299,8 @@ impl Start for Threads {
 }
 
 impl Shutdown for Threads {
-    /// Lets go of the threads, which cancels what still runs once the state has let go of them too.
-    fn shutdown(&mut self) -> Result<(), Failure> {
+    /// Lets go of the threads, which cancels what still runs once the state has let go of them too. It never waits.
+    fn shutdown(&mut self, _by: Instant) -> Result<(), Failure> {
         drop(self.out.take_if_there());
         Ok(())
     }
@@ -324,17 +325,18 @@ impl Start for Sets {
 pub struct Opened {
     folders: Folders,
     client: Need<Client>,
-    told: Option<Need<Vec<String>>>,
+    told: Need<Vec<String>>,
     out: Late<(Disk, Left)>,
 }
 
 impl Opened {
     /// The subsystem that opens `folders` for the service of `client`, and puts the disk in `out`, with what
-    /// `told` has for the person among what it found.
+    /// `told`, the claim on being the one copy, has for the person among what it found. To read that is to need the claim,
+    /// so nothing opens the disk without it, and it stays for as long as anything on the disk still writes.
     pub fn new(
         folders: Folders,
         client: Need<Client>,
-        told: Option<Need<Vec<String>>>,
+        told: Need<Vec<String>>,
         out: Late<(Disk, Left)>,
     ) -> Self {
         Self {
@@ -350,9 +352,7 @@ impl Start for Opened {
     fn start(&mut self) -> Result<(), Failure> {
         let client = self.client.get();
         let (disk, mut left) = Disk::open(&self.folders, client);
-        if let Some(told) = &self.told {
-            left.news.extend(told.take());
-        }
+        left.news.extend(self.told.take());
         self.out.put((disk, left));
         Ok(())
     }
@@ -416,22 +416,34 @@ impl Start for Keeper {
 }
 
 impl Shutdown for Keeper {
-    /// Writes what the person chose last. An app the window never gave back is a failure, never a quiet end:
-    /// what was chosen in it may be lost.
-    fn shutdown(&mut self) -> Result<(), Failure> {
+    /// Writes what the person chose last, and where they were. An app the window never gave back is late, never a quiet
+    /// end: what was chosen in it may be lost, and it may still write. So is one that still writes when its time is over,
+    /// and it is kept, since dropping it would cancel the write.
+    fn shutdown(&mut self, by: Instant) -> Result<(), Failure> {
         let Some(mut app) = self.out.take_if_there() else {
-            return Err(Failure::Failed(
+            return Err(Failure::Late(
                 "the window didn't give the state back, so what you chose last may not be kept"
                     .to_owned(),
             ));
         };
-        if keep_last(&mut app, KEEPING) {
-            Ok(())
-        } else {
-            Err(Failure::Failed(
-                "what you chose last couldn't be kept in time".to_owned(),
-            ))
+        let is_kept = keep_last(&mut app, by.saturating_duration_since(Instant::now()));
+        if !app.state().is_keeping() {
+            return Ok(());
         }
+        self.out.put(app);
+        Err(Failure::Late(
+            if is_kept {
+                "where you were couldn't be written in time"
+            } else {
+                "what you chose last couldn't be kept in time"
+            }
+            .to_owned(),
+        ))
+    }
+
+    /// Longer than the common one, since it writes what the person chose.
+    fn limit(&self) -> Duration {
+        KEEPING
     }
 }
 
@@ -480,9 +492,9 @@ struct Front {
     stop: Stop,
 }
 
-/// Waits for the person's choices, and where they are, to reach the disk, for `limit` at most, and says whether the choices did
-/// or were refused there, which the app has told already. Nobody is told of a place that was late, as of one that couldn't be
-/// written. It blocks, so it is for shutting down.
+/// Waits for the person's choices, and where they are, to reach the disk, for `limit` at most, and says whether the
+/// choices did or were refused there, which the app has told already. A place that is late is no choice that was
+/// lost. It blocks, so it is for shutting down.
 pub fn keep_last(app: &mut App, limit: Duration) -> bool {
     app.wait_until(limit, |state| !state.is_keeping());
     !app.state().is_keeping_choices()

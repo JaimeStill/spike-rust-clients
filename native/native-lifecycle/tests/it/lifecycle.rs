@@ -2,9 +2,10 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use native_lifecycle::lifecycle::{
-    Ended, Failure, Late, Lifecycle, Need, Part, Shutdown, Start, Subsystem,
+    Ended, Failure, LIMIT, Late, Lifecycle, Need, Part, Shutdown, Start, Subsystem,
 };
 
 /// A subsystem that writes down what is done to it, and fails to start when told to.
@@ -25,7 +26,7 @@ impl Start for Noted {
 }
 
 impl Shutdown for Noted {
-    fn shutdown(&mut self) -> Result<(), Failure> {
+    fn shutdown(&mut self, _by: Instant) -> Result<(), Failure> {
         self.log
             .borrow_mut()
             .push(format!("shutdown {}", self.name));
@@ -233,4 +234,104 @@ fn a_value_read_by_a_name_that_is_not_declared_panics_and_names_the_fix() {
         .cloned()
         .unwrap_or_default();
     assert!(said.contains("declare a subsystem 'ghost'"), "{said}");
+}
+
+/// One that notes the time it is given to shut down, says whether it is late, and notes when it is dropped.
+struct Timed {
+    name: &'static str,
+    log: Rc<RefCell<Vec<String>>>,
+    given: Rc<RefCell<Vec<(Instant, Instant)>>>,
+    states: Option<Duration>,
+    is_late: bool,
+}
+
+impl Shutdown for Timed {
+    fn shutdown(&mut self, by: Instant) -> Result<(), Failure> {
+        self.log
+            .borrow_mut()
+            .push(format!("shutdown {}", self.name));
+        self.given.borrow_mut().push((Instant::now(), by));
+        if self.is_late {
+            return Err(Failure::Late("still at it".to_owned()));
+        }
+        Ok(())
+    }
+
+    fn limit(&self) -> Duration {
+        self.states.unwrap_or(LIMIT)
+    }
+}
+
+impl Drop for Timed {
+    fn drop(&mut self) {
+        self.log.borrow_mut().push(format!("drop {}", self.name));
+    }
+}
+
+#[test]
+fn a_late_one_is_named_and_only_what_it_needs_stays() {
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let mut lifecycle = Lifecycle::default();
+    for (name, needs) in [
+        ("lock", &[][..]),
+        ("other", &[][..]),
+        ("disk", &["lock"][..]),
+        ("saver", &["disk"][..]),
+        ("watcher", &["lock"][..]),
+    ] {
+        let value = Timed {
+            name,
+            log: Rc::clone(&log),
+            given: Rc::default(),
+            states: None,
+            is_late: name == "saver",
+        };
+        lifecycle.add(Subsystem {
+            name,
+            needs: needs.to_vec(),
+            part: Part::shutdown(value),
+        });
+    }
+    let ended = lifecycle.run("edge", || ());
+    let late = Failure::Late("still at it".to_owned());
+    assert_eq!(ended, Ended::Ran((), vec![("saver", late)]));
+    // The disk needs the lock, and the saver the disk: neither is shut down nor dropped, nor is the saver dropped.
+    assert_eq!(
+        *log.borrow(),
+        [
+            "shutdown saver",
+            "shutdown watcher",
+            "shutdown other",
+            "drop other",
+            "drop watcher",
+        ]
+    );
+}
+
+#[test]
+fn each_has_the_common_time_or_the_one_it_states() {
+    let given = Rc::new(RefCell::new(Vec::new()));
+    let long = LIMIT * 10;
+    let mut lifecycle = Lifecycle::default();
+    for (name, states) in [("saver", Some(long)), ("other", None)] {
+        let value = Timed {
+            name,
+            log: Rc::default(),
+            given: Rc::clone(&given),
+            states,
+            is_late: false,
+        };
+        lifecycle.add(Subsystem {
+            name,
+            needs: Vec::new(),
+            part: Part::shutdown(value),
+        });
+    }
+    let before = Instant::now();
+    assert_eq!(lifecycle.run("edge", || ()), Ended::Ran((), Vec::new()));
+    // In reverse. Each moment is counted from when that one was asked, so between the run's start and its own call.
+    for ((asked, by), limit) in given.borrow().iter().zip([LIMIT, long]) {
+        assert!(*by >= before + limit && *by <= *asked + limit, "{limit:?}");
+    }
+    assert_eq!(given.borrow().len(), 2);
 }

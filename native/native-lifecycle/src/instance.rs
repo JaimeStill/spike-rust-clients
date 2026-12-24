@@ -19,11 +19,10 @@
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::lifecycle::{Failure, Late, Shutdown, Start};
+use crate::worker::Worker;
 
 /// What a second launch sends, then its activation token if it has one, then a new line; and what the running copy
 /// answers once it has come to the front.
@@ -74,7 +73,7 @@ pub struct Launch {
 struct Held {
     _lock: File,
     socket: PathBuf,
-    listening: Option<(Arc<AtomicBool>, JoinHandle<()>)>,
+    listening: Option<Worker>,
 }
 
 impl Instance {
@@ -173,24 +172,25 @@ impl Start for Instance {
 }
 
 impl Shutdown for Instance {
-    /// Stops taking handovers, removes the socket, and lets go of the lock, so that the next launch runs.
-    fn shutdown(&mut self) -> Result<(), Failure> {
+    /// Stops taking handovers, removes the socket, and lets go of the lock, so that the next launch runs. It lets go
+    /// though the thread that takes handovers is late, since that writes nothing: whoever writes what the lock guards
+    /// needs this subsystem, so it has ended by now, or the coordinator doesn't call this at all.
+    fn shutdown(&mut self, by: Instant) -> Result<(), Failure> {
         let Some(held) = self.held.take() else {
             return Ok(());
         };
-        if let Some((is_over, thread)) = held.listening {
-            is_over.store(true, Ordering::Release);
-            local::wake(&held.socket);
-            _ = thread.join();
-            // The lock is still held, so the socket is this copy's own.
-            std::fs::remove_file(&held.socket).map_err(|error| {
-                Failure::Failed(format!(
-                    "can't let go of {}: {error}",
-                    held.socket.display()
-                ))
-            })?;
-        }
-        Ok(())
+        let Some(listening) = held.listening else {
+            return Ok(());
+        };
+        let stopped = listening.stop(by, || local::wake(&held.socket));
+        // The lock is still held, so the socket is this copy's own.
+        let removed = std::fs::remove_file(&held.socket).map_err(|error| {
+            Failure::Failed(format!(
+                "can't let go of {}: {error}",
+                held.socket.display()
+            ))
+        });
+        stopped.and(removed)
     }
 }
 
@@ -200,11 +200,10 @@ mod local {
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::path::Path;
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::thread::JoinHandle;
     use std::time::{Duration, Instant};
 
-    use super::{LONGEST, RAISE, RAISED, is_token};
+    use super::{LONGEST, RAISE, RAISED, Worker, is_token};
+    use crate::worker::Over;
 
     /// How long a running copy has to answer one handover, and a launch to say it, whole.
     const PATIENCE: Duration = Duration::from_secs(2);
@@ -233,7 +232,7 @@ mod local {
     pub fn listen(
         path: &Path,
         raise: Arc<dyn Fn(Option<String>) -> bool + Send + Sync>,
-    ) -> std::io::Result<Option<(Arc<AtomicBool>, JoinHandle<()>)>> {
+    ) -> std::io::Result<Option<Worker>> {
         match std::fs::remove_file(path) {
             Err(error) if error.kind() != ErrorKind::NotFound => return Err(error),
             _ => {}
@@ -241,22 +240,18 @@ mod local {
         let listener = UnixListener::bind(path)?;
         // The person's own: no other user's process may hand over, or write what reaches the window.
         std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
-        let is_over = Arc::new(AtomicBool::new(false));
-        let over = Arc::clone(&is_over);
-        let thread = std::thread::Builder::new()
-            .name("native-instance".to_owned())
-            .spawn(move || serve(&listener, &over, raise.as_ref()))?;
-        Ok(Some((is_over, thread)))
+        let serving = move |over: &Over| serve(&listener, over, raise.as_ref());
+        Worker::start("native-instance", serving).map(Some)
     }
 
     /// Answers each launch handed over while there is a window to raise, until `is_over`.
     fn serve(
         listener: &UnixListener,
-        is_over: &AtomicBool,
+        is_over: &Over,
         raise: &(dyn Fn(Option<String>) -> bool + Send + Sync),
     ) {
         for stream in listener.incoming() {
-            if is_over.load(Ordering::Acquire) {
+            if is_over.is_so() {
                 return;
             }
             let Ok(mut stream) = stream else { continue };
@@ -320,8 +315,8 @@ mod local {
 mod local {
     use std::path::Path;
     use std::sync::Arc;
-    use std::sync::atomic::AtomicBool;
-    use std::thread::JoinHandle;
+
+    use super::Worker;
 
     pub fn hand_over(_path: &Path, _token: Option<&str>) -> bool {
         false
@@ -330,7 +325,7 @@ mod local {
     pub fn listen(
         _path: &Path,
         _raise: Arc<dyn Fn(Option<String>) -> bool + Send + Sync>,
-    ) -> std::io::Result<Option<(Arc<AtomicBool>, JoinHandle<()>)>> {
+    ) -> std::io::Result<Option<Worker>> {
         Ok(None)
     }
 

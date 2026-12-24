@@ -29,7 +29,10 @@ so that settings are written, streams cancelled, and uploads' notes kept when th
 - There is no Reactor for writing settings: State writes behind each choice, one write at a time, and the `state`
   subsystem's shutdown waits for the last (the builder's proposal, accepted). The single instance is claimed by a lock held
   for the process's life, on every platform; the socket only carries the activation.
-- The coordinator was born in `mikoshi-app` and is `native-lifecycle` in layer 2 since 2026-12-24 ([layers](../layers.md)).
+- The coordinator was born in `mikoshi-app` and is `native-lifecycle` in layer 2 since 2026-12-24
+  ([layers](../layers.md)). Each subsystem has a time to shut down in, 2 seconds or a longer one of its own, as the
+  state has. A late one is named, and what it needs stays until the process ends, the claim on being the one copy with
+  it.
 
 ## Each module speaks in Queries, Commands, Events, and Reactors
 

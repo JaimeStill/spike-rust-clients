@@ -4,7 +4,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use mikoshi_app::reactors::{CatalogWatcher, Order};
 use native_lifecycle::lifecycle::{Shutdown, Start};
@@ -44,5 +44,5 @@ fn a_set_added_to_a_folder_asks_for_the_sets_to_be_read_again() {
     watcher.nudge();
     assert_eq!(wakes.recv_timeout(BOUND), Ok(()), "a set removed");
     assert_eq!(inbox.take(), [Order::ReadSets]);
-    assert_eq!(watcher.shutdown(), Ok(()));
+    assert_eq!(watcher.shutdown(Instant::now() + BOUND), Ok(()));
 }
