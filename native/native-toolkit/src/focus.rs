@@ -193,6 +193,8 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
         let has_it = self.id() == Some(&id) && page.has_keys(&self.keys);
         if !has_it && page.place(&id).is_some() {
             self.leave_for(&id);
+            // So this is another landing, though the name be the same.
+            self.set(None);
             self.send(id, is_back);
         }
     }

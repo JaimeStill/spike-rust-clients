@@ -686,9 +686,16 @@ fn tab_chooses_and_goes_on<D: Driver<Shelf>>() {
     assert!(!is_open(&window, Id::Kind));
 }
 
-/// The focus lands on the select that took the place of the one it was on, whose list went with it.
+/// The focus lands on the select that took the place of the one it was on, whose list went with it, also where the program
+/// itself asks for that.
 fn a_select_of_the_same_name_in_a_new_generation_is_closed<D: Driver<Shelf>>() {
-    for (id, is_open_dialog) in [(Id::Kind, false), (Id::Within, true)] {
+    let cases = [
+        (Id::Kind, false, vec![]),
+        (Id::Kind, false, vec![Effect::Focus(Id::Kind)]),
+        (Id::Kind, false, vec![Effect::Restore(Id::Kind)]),
+        (Id::Within, true, vec![]),
+    ];
+    for (id, is_open_dialog, asks) in cases {
         let mut window = open_with::<D>(|shelf| shelf.is_open = is_open_dialog);
         press(&mut window, Key::Enter);
         assert!(is_open(&window, id));
@@ -698,6 +705,7 @@ fn a_select_of_the_same_name_in_a_new_generation_is_closed<D: Driver<Shelf>>() {
         } else {
             shelf.generation += 1;
         }
+        shelf.asks = asks;
         window.frame();
         window.rest();
         assert_eq!(window.app().focus(), Some(&id));
