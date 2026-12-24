@@ -2,7 +2,7 @@
 [package]
 name = "mikoshi-app"
 version = "0.1.0"
-description = "The Mikoshi client on a desktop: its entrypoint, its composition root, and the lifecycle that runs it"
+description = "The Mikoshi client on a desktop: its entrypoint, its composition root, and its reactors"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -17,6 +17,7 @@ native-components.workspace = true
 native-egui.workspace = true
 native-core.workspace = true
 native-http.workspace = true
+native-lifecycle.workspace = true
 native-toolkit.workspace = true
 
 [target.'cfg(unix)'.dependencies]

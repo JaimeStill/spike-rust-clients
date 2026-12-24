@@ -4,6 +4,19 @@
 //! they run. **Keeps** nothing after [`Lifecycle::run`] returns. A value takes part only through the single-method
 //! traits [`Start`] and [`Shutdown`] that it implements, so its part can't drift from it.
 //!
+//! # Shutting down within a time
+//!
+//! Each subsystem is given a moment by which it has to have stopped: [`LIMIT`] from when it is asked, or the longer
+//! time that it states for itself, as one that writes a person's work does. One that says it is
+//! [late](Failure::Late) is named, and the rest are shut down all the same, but for what the late one needs, and what
+//! that needs in turn. Those stay as they are until the process ends, such as the threads it runs on, since they are
+//! still in use. Nothing is dropped of them, nor of the late one, so whoever calls [`Lifecycle::run`] ends the process
+//! soon after it returns.
+//!
+//! It works by each subsystem keeping to the moment it was given, as with Go's `Shutdown(ctx)`: a call can't be left from
+//! outside, so **a subsystem that ignores the moment and blocks still holds up every one after it.** What may hang
+//! belongs on a thread, by [`Worker`](crate::worker::Worker), whose wait has the limit.
+//!
 //! A wiring mistake, which no input causes and no caller can mend, panics when the run builds the layers, naming
 //! the fix: a duplicate name, a need that no subsystem meets, needs that go round in a circle, or a value made or
 //! read by a name that isn't declared. A reader's need of a value is declared once, by taking its [`Late`] handle
@@ -13,21 +26,34 @@
 use std::cell::RefCell;
 use std::fmt;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+/// How long a subsystem has to shut down that states no time of its own.
+pub const LIMIT: Duration = Duration::from_secs(2);
 
 /// Why a subsystem couldn't start or shut down.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failure {
     /// Another copy of the app runs, and was handed this launch: not a fault, and the process ends well.
     HandedOver,
-    /// It failed, and says why.
+    /// Another copy of the app runs, and didn't answer this launch within this time.
+    Unanswered(Duration),
+    /// It failed, and says why. Nothing of it runs any longer.
     Failed(String),
+    /// Something of it still runs though its time to shut down is over, and it says what that is or means.
+    Late(String),
 }
 
 impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::HandedOver => f.write_str("another copy runs, and was handed this launch"),
-            Self::Failed(why) => f.write_str(why),
+            Self::Unanswered(within) => write!(
+                f,
+                "another copy runs, and didn't answer within {} s",
+                within.as_secs()
+            ),
+            Self::Failed(why) | Self::Late(why) => f.write_str(why),
         }
     }
 }
@@ -40,53 +66,58 @@ pub trait Start {
 
 /// What a value does when the app shuts down.
 pub trait Shutdown {
-    /// Shuts it down: within a time limit of its own, since nothing after it would run otherwise.
-    fn shutdown(&mut self) -> Result<(), Failure>;
+    /// Shuts it down, and returns at `by` at the latest, since nothing after it is shut down before. Where something of it
+    /// still runs then, it says so by [`Failure::Late`], and keeps what that uses: nothing it needs is shut down.
+    fn shutdown(&mut self, by: Instant) -> Result<(), Failure>;
+
+    /// How long it has. One that writes a person's work states a longer time than the common one.
+    fn limit(&self) -> Duration {
+        LIMIT
+    }
 }
 
 /// How a subsystem's value takes part, read from the traits it implements.
-pub enum Part<'a> {
-    /// It only starts.
+pub struct Part<'a>(Does<'a>);
+
+enum Does<'a> {
     Start(Box<dyn Start + 'a>),
-    /// It only shuts down.
     Shutdown(Box<dyn Shutdown + 'a>),
-    /// It starts, and shuts down.
     Both(Box<dyn Both + 'a>),
 }
 
 /// A value that starts and shuts down.
-pub trait Both: Start + Shutdown {}
+trait Both: Start + Shutdown {}
 impl<T: Start + Shutdown> Both for T {}
 
 impl<'a> Part<'a> {
     /// The part of a value that only starts.
     pub fn start(value: impl Start + 'a) -> Self {
-        Self::Start(Box::new(value))
+        Self(Does::Start(Box::new(value)))
     }
 
     /// The part of a value that only shuts down.
     pub fn shutdown(value: impl Shutdown + 'a) -> Self {
-        Self::Shutdown(Box::new(value))
+        Self(Does::Shutdown(Box::new(value)))
     }
 
     /// The part of a value that does both.
     pub fn both(value: impl Start + Shutdown + 'a) -> Self {
-        Self::Both(Box::new(value))
+        Self(Does::Both(Box::new(value)))
     }
 
     fn start_now(&mut self) -> Result<(), Failure> {
-        match self {
-            Self::Start(value) => value.start(),
-            Self::Both(value) => value.start(),
-            Self::Shutdown(_) => Ok(()),
+        match &mut self.0 {
+            Does::Start(value) => value.start(),
+            Does::Both(value) => value.start(),
+            Does::Shutdown(_) => Ok(()),
         }
     }
 
     fn shutdown_now(&mut self) -> Result<(), Failure> {
-        match self {
-            Self::Shutdown(value) => value.shutdown(),
-            Self::Both(value) => value.shutdown(),
-            Self::Start(_) => Ok(()),
+        match &mut self.0 {
+            Does::Shutdown(value) => value.shutdown(Instant::now() + value.limit()),
+            Does::Both(value) => value.shutdown(Instant::now() + value.limit()),
+            Does::Start(_) => Ok(()),
         }
     }
 }
@@ -219,9 +250,10 @@ impl<'a> Lifecycle<'a> {
         layers
     }
 
-    /// Starts every subsystem, layer by layer, runs the edge called `name`, and shuts them down in reverse, each
-    /// once and each whatever the others did. When one can't start, the edge doesn't run, and those that started
-    /// are shut down. When the edge panics, they are shut down too, and the panic goes on after.
+    /// Starts every subsystem, layer by layer, runs the edge called `name`, and shuts them down in reverse, each once
+    /// and each whatever the others did, but for what a late one needs, which stays until the process ends. When one
+    /// can't start, the edge doesn't run, and those that started are shut down. When the edge panics, they are shut
+    /// down too, and the panic goes on after.
     ///
     /// # Panics
     ///
@@ -251,9 +283,23 @@ impl<'a> Lifecycle<'a> {
             Some(refused) => Err(refused),
         };
         let mut failures = Vec::new();
+        // The late ones and what they need, whose needs in turn come later in this order.
+        let mut in_use: Vec<&'static str> = Vec::new();
         for subsystem in by_order[..started].iter_mut().rev() {
-            if let Err(failure) = subsystem.part.shutdown_now() {
+            let mut stays = in_use.contains(&subsystem.name);
+            if !stays && let Err(failure) = subsystem.part.shutdown_now() {
+                stays = matches!(failure, Failure::Late(_));
                 failures.push((subsystem.name, failure));
+            }
+            if stays {
+                in_use.push(subsystem.name);
+                in_use.extend(self.needs_of(subsystem));
+            }
+        }
+        for subsystem in by_order {
+            if in_use.contains(&subsystem.name) {
+                // Dropping it would take away what is still in use, such as the threads a write runs on.
+                std::mem::forget(subsystem);
             }
         }
         match outcome {

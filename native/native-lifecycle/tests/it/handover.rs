@@ -1,57 +1,19 @@
-//! Exactly one copy runs, whatever launches come and when: a later one hands over to the running copy only when
-//! that copy answers, waits for one that is starting or closing, and is told when it never answers.
+//! Of all launches one copy runs, and the others hand over to it only when it answers; what they say to it is believed
+//! only as far as it is what a launch says.
 //!
 //! The handover speaks over a Unix socket, so these run on Unix alone. Off Unix the lock still keeps one copy, but a
 //! later launch can't hand over: a named pipe for Windows is M4's, with these tests run there.
 #![cfg(unix)]
 
-use std::fs::{self, OpenOptions};
-use std::path::PathBuf;
+use std::fs;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use mikoshi_app::instance::{Instance, Launch};
-use mikoshi_app::lifecycle::{Failure, Late, Lifecycle, Shutdown, Start};
+use native_lifecycle::lifecycle::{Failure, Shutdown, Start};
 
-/// Far longer than a handover takes.
-const PATIENT: Duration = Duration::from_secs(10);
+use crate::support::{PATIENT, folder, instance, launch, soon};
 
-/// A socket's path has to be short, so the folder is under the target's own, by a short name.
-/// Names are short: a Unix socket's path has a limit of about 107 bytes, and the target folder's own path takes most.
-fn folder(name: &str) -> PathBuf {
-    let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
-    _ = fs::remove_dir_all(&folder);
-    folder
-}
-
-fn told() -> Late<Vec<String>> {
-    Lifecycle::default().late("instance")
-}
-
-fn instance(
-    folder: &std::path::Path,
-    raise: impl Fn() -> bool + Send + Sync + 'static,
-    patience: Duration,
-) -> (Instance, Late<Vec<String>>) {
-    launch(folder, None, move |_| raise(), patience)
-}
-
-fn launch(
-    folder: &std::path::Path,
-    token: Option<&str>,
-    raise: impl Fn(Option<String>) -> bool + Send + Sync + 'static,
-    patience: Duration,
-) -> (Instance, Late<Vec<String>>) {
-    let told = told();
-    let launch = Launch {
-        folder: folder.to_path_buf(),
-        token: token.map(str::to_owned),
-    };
-    (Instance::new(launch, raise, patience, told.clone()), told)
-}
-
-#[cfg(unix)]
 #[test]
 fn a_launch_that_hands_over_passes_its_activation_token_to_the_running_copy() {
     let folder = folder("i0");
@@ -67,7 +29,7 @@ fn a_launch_that_hands_over_passes_its_activation_token_to_the_running_copy() {
         let (mut later, _) = launch(&folder, token, |_| true, PATIENT);
         assert_eq!(later.start(), Err(Failure::HandedOver));
     }
-    assert_eq!(running.shutdown(), Ok(()));
+    assert_eq!(running.shutdown(soon()), Ok(()));
     let heard = heard.lock().unwrap().clone();
     // One with a space isn't a token, and is passed over rather than sent in part.
     assert_eq!(heard, [Some("kwin-1234_TIME5678".to_owned()), None, None]);
@@ -94,7 +56,10 @@ fn of_launches_at_once_exactly_one_runs_and_the_rest_hand_over_to_it() {
                     let started = copy.start();
                     // The one that runs keeps running until every other launch has ended.
                     all_started.wait();
-                    (started, copy.shutdown())
+                    let stopped = copy.shutdown(soon());
+                    // So that the next round's launches find it free.
+                    copy.release_within_a_test();
+                    (started, stopped)
                 })
             })
             .collect();
@@ -112,44 +77,20 @@ fn of_launches_at_once_exactly_one_runs_and_the_rest_hand_over_to_it() {
 }
 
 #[test]
-fn a_launch_waits_for_a_copy_that_is_closing_and_runs_once_it_lets_go() {
-    let folder = folder("i2");
-    // A copy whose window has closed: it no longer answers, and is writing what the person chose.
-    let (mut closing, _) = instance(&folder, || false, PATIENT);
-    assert_eq!(closing.start(), Ok(()));
-    let next = std::thread::spawn({
-        let folder = folder.clone();
-        move || {
-            let (mut next, _) = instance(&folder, || true, PATIENT);
-            (next.start(), next.shutdown())
-        }
-    });
-    // Let it try against the closing copy before that one lets go; it passes either way, as long as it runs.
-    std::thread::sleep(Duration::from_millis(100));
-    assert_eq!(closing.shutdown(), Ok(()));
-    assert_eq!(next.join().unwrap(), (Ok(()), Ok(())));
-}
-
-#[test]
 fn a_copy_that_never_answers_is_told_of_and_is_not_a_handover() {
     let folder = folder("i3");
     let is_open = Arc::new(AtomicBool::new(false));
     let open = Arc::clone(&is_open);
     let (mut running, _) = instance(&folder, move || open.load(Ordering::Acquire), PATIENT);
     assert_eq!(running.start(), Ok(()));
-    let (mut later, _) = instance(&folder, || true, Duration::from_millis(300));
-    let Err(Failure::Failed(said)) = later.start() else {
-        panic!("a silent copy took the launch");
-    };
-    assert!(
-        said.contains("already running, and didn't come to the front"),
-        "{said}"
-    );
+    let short = Duration::from_millis(300);
+    let (mut later, _) = instance(&folder, || true, short);
+    assert_eq!(later.start(), Err(Failure::Unanswered(short)));
     // Once its window is open, it answers.
     is_open.store(true, Ordering::Release);
     let (mut later, _) = instance(&folder, || true, PATIENT);
     assert_eq!(later.start(), Err(Failure::HandedOver));
-    assert_eq!(running.shutdown(), Ok(()));
+    assert_eq!(running.shutdown(soon()), Ok(()));
 }
 
 #[test]
@@ -162,31 +103,9 @@ fn a_socket_that_a_crashed_copy_left_is_taken_over() {
     assert_eq!(next.start(), Ok(()));
     let (mut second, _) = instance(&folder, || true, PATIENT);
     assert_eq!(second.start(), Err(Failure::HandedOver));
-    assert_eq!(next.shutdown(), Ok(()));
+    assert_eq!(next.shutdown(soon()), Ok(()));
 }
 
-#[test]
-fn a_claim_that_cannot_be_made_runs_without_it_and_tells_the_person() {
-    let folder = folder("i5");
-    // A file where the folder would be, so nothing can be made in it.
-    fs::create_dir_all(folder.parent().unwrap()).unwrap();
-    OpenOptions::new()
-        .create(true)
-        .truncate(true)
-        .write(true)
-        .open(&folder)
-        .unwrap();
-    let (mut copy, told) = instance(&folder, || true, PATIENT);
-    assert_eq!(copy.start(), Ok(()));
-    let told = told.take_if_there().unwrap();
-    assert!(
-        told[0].contains("couldn't make sure it runs only once"),
-        "{told:?}"
-    );
-    assert_eq!(copy.shutdown(), Ok(()));
-}
-
-#[cfg(unix)]
 #[test]
 fn what_is_not_a_token_is_never_passed_on_and_the_raise_goes_without_it() {
     use std::io::{Read, Write};
@@ -218,16 +137,14 @@ fn what_is_not_a_token_is_never_passed_on_and_the_raise_goes_without_it() {
         let expected: &[u8] = if said.len() > 200 { b"" } else { b"!" };
         assert_eq!(answer, expected, "{said:?}");
     }
-    assert_eq!(running.shutdown(), Ok(()));
+    assert_eq!(running.shutdown(soon()), Ok(()));
     assert_eq!(*heard.lock().unwrap(), [None, None, None, None, None]);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_handover_that_drips_is_cut_and_a_real_launch_still_hands_over() {
     use std::io::Write;
     use std::os::unix::net::UnixStream;
-    use std::time::Instant;
     let folder = folder("i7");
     let (mut running, _) = instance(&folder, || true, PATIENT);
     assert_eq!(running.start(), Ok(()));
@@ -252,11 +169,10 @@ fn a_handover_that_drips_is_cut_and_a_real_launch_still_hands_over() {
         "after {:?}",
         began.elapsed()
     );
-    assert_eq!(running.shutdown(), Ok(()));
+    assert_eq!(running.shutdown(soon()), Ok(()));
     dripping.join().unwrap();
 }
 
-#[cfg(unix)]
 #[test]
 fn only_the_person_may_write_the_socket() {
     use std::os::unix::fs::PermissionsExt;
@@ -268,5 +184,36 @@ fn only_the_person_may_write_the_socket() {
         .permissions()
         .mode();
     assert_eq!(mode & 0o777, 0o600);
-    assert_eq!(running.shutdown(), Ok(()));
+    assert_eq!(running.shutdown(soon()), Ok(()));
+}
+
+#[test]
+fn a_listener_that_hangs_is_late_and_the_next_launch_runs_all_the_same() {
+    use std::io::Write;
+    use std::os::unix::net::UnixStream;
+    use std::sync::Mutex;
+    use std::sync::mpsc::channel;
+    let folder = folder("ib");
+    let (hangs, is_hung) = channel();
+    let (frees, freed) = channel::<()>();
+    let (hangs, freed) = (Mutex::new(hangs), Mutex::new(freed));
+    // A raise that never returns, against what it promises.
+    let raise = move || {
+        _ = hangs.lock().unwrap().send(());
+        _ = freed.lock().unwrap().recv();
+        false
+    };
+    let (mut running, _) = instance(&folder, raise, PATIENT);
+    assert_eq!(running.start(), Ok(()));
+    let mut stream = UnixStream::connect(folder.join("instance.sock")).unwrap();
+    stream.write_all(b"raise\n").unwrap();
+    assert_eq!(is_hung.recv_timeout(PATIENT), Ok(()));
+    let late = running.shutdown(Instant::now() + Duration::from_millis(20));
+    assert!(matches!(late, Err(Failure::Late(_))), "{late:?}");
+    running.release_within_a_test();
+    let (mut next, told) = instance(&folder, || true, PATIENT);
+    assert_eq!(next.start(), Ok(()));
+    assert!(matches!(told.take_if_there(), Some(None)));
+    assert_eq!(next.shutdown(soon()), Ok(()));
+    drop(frees);
 }

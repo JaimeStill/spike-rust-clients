@@ -1,29 +1,31 @@
-//! One copy of the app for each person: a second launch hands over to the one running, so that two copies never
-//! write one settings file. It is the only way two copies speak (0006).
+//! One copy of the program for each person: a second launch hands over to the one running, so that two copies never
+//! write the same files. It is the only way two copies speak.
 //!
-//! **Owns** the claim: a lock on `instance.lock` in the person's state folder, held for as long as the copy runs,
-//! through the standard library's file lock, so it holds on every system the library locks files on (tested on
-//! Linux). Beside it, where the system has local sockets (Unix), `instance.sock` carries the handover. Only the
-//! holder of the lock binds the socket, so a stale one is removed safely, and two launches at once can't both run.
+//! **Owns** the claim: a lock on `instance.lock` in the folder that the root names, by the standard library's file
+//! lock, so it holds on every system the library locks files on. It is held until the process ends, and the system
+//! lets go of it then: whatever of the program still writes as it closes, no other copy runs beside it. Beside the lock,
+//! where the system has local sockets (Unix), `instance.sock` carries the handover. Only the holder of the lock binds
+//! the socket, so a stale one is removed safely, and two launches at once can't both run.
 //!
 //! A launch that finds the lock held asks the running copy to come to the front, and has handed over only when it
 //! answers. It passes on its activation token, which the launcher gave it in `XDG_ACTIVATION_TOKEN`
 //! (freedesktop's startup notification), since on Wayland only a token the compositor issued for a launch lets
-//! another window take the focus (xdg-activation); a launch without one asks for the person's attention instead. A copy answers only while its window is open: one still starting, or closing and writing what the
-//! person chose, doesn't, and the launch waits for it to answer or to let go of the lock, up to its patience. A copy
-//! that never answers is told of, and the launch ends without running. Without a socket, it waits for the lock.
+//! another window take the focus (xdg-activation); a launch without one asks for the person's attention instead. A
+//! copy answers only while it can come to the front: one still starting, or closing, doesn't, and the launch waits for
+//! it to answer or to end, up to its patience. A copy that never answers is [`Failure::Unanswered`], and the launch
+//! ends without running. Without a socket, it waits for the lock.
 //!
 //! A claim that can't be made at all (a folder that can't be written, a file system that doesn't lock) is input,
-//! not wiring: the copy runs without it, and the person is told.
+//! not wiring: the copy runs without it, and says so by its [`Trouble`], which the program puts in words.
 
 use std::fs::{File, OpenOptions, TryLockError};
-use std::path::{Path, PathBuf};
+use std::mem::ManuallyDrop;
+use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::lifecycle::{Failure, Late, Shutdown, Start};
+use crate::worker::Worker;
 
 /// What a second launch sends, then its activation token if it has one, then a new line; and what the running copy
 /// answers once it has come to the front.
@@ -54,7 +56,7 @@ pub struct Instance {
     token: Option<String>,
     raise: Arc<dyn Fn(Option<String>) -> bool + Send + Sync>,
     patience: Duration,
-    told: Late<Vec<String>>,
+    told: Late<Option<Trouble>>,
     held: Option<Held>,
 }
 
@@ -67,23 +69,33 @@ pub struct Launch {
     pub token: Option<String>,
 }
 
+/// What is wrong with a claim though the copy runs, for the program to tell the person.
+#[derive(Debug)]
+pub enum Trouble {
+    /// It couldn't be made, so another copy opened now runs beside this one.
+    Unclaimed(std::io::Error),
+    /// It is made, and nothing listens for later launches, so none of them brings this copy to the front.
+    Unheard(std::io::Error),
+}
+
 /// The lock, and the thread that takes handovers.
 struct Held {
-    _lock: File,
+    /// Never closed, so that dropping the claim, as when the run returns or panics, doesn't let go of it.
+    lock: ManuallyDrop<File>,
     socket: PathBuf,
-    listening: Option<(Arc<AtomicBool>, JoinHandle<()>)>,
+    listening: Option<Worker>,
 }
 
 impl Instance {
     /// The claim of `launch`. `raise` is called on another thread whenever a later launch hands over, with that
     /// launch's activation token, and says whether there was a window to bring to the front; it must not block. A
-    /// launch waits up to `patience` for a running copy to answer or let go. What the person should be told of the
-    /// claim goes in `told`.
+    /// launch waits up to `patience` for a running copy to answer or end. What is wrong with the claim, if anything
+    /// is, goes in `told`.
     pub fn new(
         launch: Launch,
         raise: impl Fn(Option<String>) -> bool + Send + Sync + 'static,
         patience: Duration,
-        told: Late<Vec<String>>,
+        told: Late<Option<Trouble>>,
     ) -> Self {
         Self {
             folder: launch.folder,
@@ -95,9 +107,12 @@ impl Instance {
         }
     }
 
-    /// Where the lock and the socket are.
-    pub fn folder(&self) -> &Path {
-        &self.folder
+    /// Lets go of the claim while the process goes on: for a test that claims again in one process, and for nothing
+    /// else, since a program may still write until it ends.
+    pub fn release_within_a_test(&mut self) {
+        if let Some(held) = self.held.take() {
+            _ = ManuallyDrop::into_inner(held.lock);
+        }
     }
 
     fn lock(&self) -> std::io::Result<File> {
@@ -109,21 +124,19 @@ impl Instance {
             .open(self.folder.join("instance.lock"))
     }
 
-    fn unclaimed(&self, error: &dyn std::fmt::Display) -> Result<(), Failure> {
-        self.told.put(vec![format!(
-            "Mikoshi couldn't make sure it runs only once ({error}), so another copy opened now could overwrite your settings."
-        )]);
+    fn unclaimed(&self, error: std::io::Error) -> Result<(), Failure> {
+        self.told.put(Some(Trouble::Unclaimed(error)));
         Ok(())
     }
 }
 
 impl Start for Instance {
-    /// Becomes the one copy, hands over to a running one, which [`Failure::HandedOver`] says, or tells why it
+    /// Becomes the one copy, hands over to a running one, which [`Failure::HandedOver`] says, or says why it
     /// can't do either.
     fn start(&mut self) -> Result<(), Failure> {
         let lock = match self.lock() {
             Ok(lock) => lock,
-            Err(error) => return self.unclaimed(&error),
+            Err(error) => return self.unclaimed(error),
         };
         let socket = self.folder.join("instance.sock");
         let deadline = Instant::now() + self.patience;
@@ -135,29 +148,20 @@ impl Start for Instance {
                         return Err(Failure::HandedOver);
                     }
                     if Instant::now() >= deadline {
-                        return Err(Failure::Failed(format!(
-                            "Mikoshi is already running, and didn't come to the front within {} s; close it, or end it if it no longer answers",
-                            self.patience.as_secs()
-                        )));
+                        return Err(Failure::Unanswered(self.patience));
                     }
                     std::thread::sleep(AGAIN);
                 }
-                Err(TryLockError::Error(error)) => return self.unclaimed(&error),
+                Err(TryLockError::Error(error)) => return self.unclaimed(error),
             }
         }
-        let mut told = Vec::new();
-        let listening = match local::listen(&socket, Arc::clone(&self.raise)) {
-            Ok(listening) => listening,
-            Err(error) => {
-                told.push(format!(
-                    "Opening Mikoshi again won't bring this window to the front ({error})."
-                ));
-                None
-            }
+        let (listening, trouble) = match local::listen(&socket, Arc::clone(&self.raise)) {
+            Ok(listening) => (listening, None),
+            Err(error) => (None, Some(Trouble::Unheard(error))),
         };
-        self.told.put(told);
+        self.told.put(trouble);
         self.held = Some(Held {
-            _lock: lock,
+            lock: ManuallyDrop::new(lock),
             socket,
             listening,
         });
@@ -166,24 +170,20 @@ impl Start for Instance {
 }
 
 impl Shutdown for Instance {
-    /// Stops taking handovers, removes the socket, and lets go of the lock, so that the next launch runs.
-    fn shutdown(&mut self) -> Result<(), Failure> {
-        let Some(held) = self.held.take() else {
+    /// Stops taking handovers and removes the socket. The lock stays: the system lets go of it when the process ends.
+    fn shutdown(&mut self, by: Instant) -> Result<(), Failure> {
+        let Some(held) = &mut self.held else {
             return Ok(());
         };
-        if let Some((is_over, thread)) = held.listening {
-            is_over.store(true, Ordering::Release);
-            local::wake(&held.socket);
-            _ = thread.join();
-            // The lock is still held, so the socket is this copy's own.
-            std::fs::remove_file(&held.socket).map_err(|error| {
-                Failure::Failed(format!(
-                    "can't let go of {}: {error}",
-                    held.socket.display()
-                ))
-            })?;
-        }
-        Ok(())
+        let Some(listening) = held.listening.take() else {
+            return Ok(());
+        };
+        let stopped = listening.stop(by, || local::wake(&held.socket));
+        // The lock is still held, so the socket is this copy's own.
+        let removed = std::fs::remove_file(&held.socket).map_err(|error| {
+            Failure::Failed(format!("can't remove {}: {error}", held.socket.display()))
+        });
+        stopped.and(removed)
     }
 }
 
@@ -193,11 +193,10 @@ mod local {
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::path::Path;
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::thread::JoinHandle;
     use std::time::{Duration, Instant};
 
-    use super::{LONGEST, RAISE, RAISED, is_token};
+    use super::{LONGEST, RAISE, RAISED, Worker, is_token};
+    use crate::worker::Over;
 
     /// How long a running copy has to answer one handover, and a launch to say it, whole.
     const PATIENCE: Duration = Duration::from_secs(2);
@@ -226,7 +225,7 @@ mod local {
     pub fn listen(
         path: &Path,
         raise: Arc<dyn Fn(Option<String>) -> bool + Send + Sync>,
-    ) -> std::io::Result<Option<(Arc<AtomicBool>, JoinHandle<()>)>> {
+    ) -> std::io::Result<Option<Worker>> {
         match std::fs::remove_file(path) {
             Err(error) if error.kind() != ErrorKind::NotFound => return Err(error),
             _ => {}
@@ -234,22 +233,18 @@ mod local {
         let listener = UnixListener::bind(path)?;
         // The person's own: no other user's process may hand over, or write what reaches the window.
         std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
-        let is_over = Arc::new(AtomicBool::new(false));
-        let over = Arc::clone(&is_over);
-        let thread = std::thread::Builder::new()
-            .name("mikoshi-instance".to_owned())
-            .spawn(move || serve(&listener, &over, raise.as_ref()))?;
-        Ok(Some((is_over, thread)))
+        let serving = move |over: &Over| serve(&listener, over, raise.as_ref());
+        Worker::start("native-instance", serving).map(Some)
     }
 
     /// Answers each launch handed over while there is a window to raise, until `is_over`.
     fn serve(
         listener: &UnixListener,
-        is_over: &AtomicBool,
+        is_over: &Over,
         raise: &(dyn Fn(Option<String>) -> bool + Send + Sync),
     ) {
         for stream in listener.incoming() {
-            if is_over.load(Ordering::Acquire) {
+            if is_over.is_so() {
                 return;
             }
             let Ok(mut stream) = stream else { continue };
@@ -313,8 +308,8 @@ mod local {
 mod local {
     use std::path::Path;
     use std::sync::Arc;
-    use std::sync::atomic::AtomicBool;
-    use std::thread::JoinHandle;
+
+    use super::Worker;
 
     pub fn hand_over(_path: &Path, _token: Option<&str>) -> bool {
         false
@@ -323,7 +318,7 @@ mod local {
     pub fn listen(
         _path: &Path,
         _raise: Arc<dyn Fn(Option<String>) -> bool + Send + Sync>,
-    ) -> std::io::Result<Option<(Arc<AtomicBool>, JoinHandle<()>)>> {
+    ) -> std::io::Result<Option<Worker>> {
         Ok(None)
     }
 
