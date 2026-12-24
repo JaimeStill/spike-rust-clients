@@ -121,10 +121,9 @@ impl State {
         self.always.lists(ask, on)
     }
 
-    /// The context that a call names by its id as its target: what it is called, or that this isn't known. `None` where the
-    /// call names none so.
-    pub fn target_of(&self, ask: &Pending) -> Option<Called> {
-        Some(self.always.named(ask.target()?))
+    /// What the context is called that a call which shows names [as its target](Pending::target), or that this isn't known.
+    pub fn called(&self, target: ContextId) -> Called {
+        self.always.named(target)
     }
 
     /// Why the last decisions of a session weren't taken, or that nobody knows.

@@ -46,6 +46,7 @@ pub use names::rows;
 use self::body::Body;
 use self::focus::Filling;
 
+use self::decisions::Given;
 use self::items::Listing;
 use self::look::{ROLES, offer, offered_sets, tell_of_look, wanted};
 use self::outbox::{Ask, Refused, Told};
@@ -331,6 +332,8 @@ pub struct Screen<F> {
     listing: RefCell<Option<Rc<Listing>>>,
     /// What the matches on view say, and where each goes.
     results: RefCell<Option<Rc<Results>>>,
+    /// What the calls that show were given, set out and laid out once for each.
+    given: RefCell<Vec<Rc<Given>>>,
 }
 
 impl<F: Feed> Screen<F> {
@@ -371,6 +374,7 @@ impl<F: Feed> Screen<F> {
             warnings: None,
             listing: RefCell::new(None),
             results: RefCell::new(None),
+            given: RefCell::default(),
         };
         client.settle();
         client

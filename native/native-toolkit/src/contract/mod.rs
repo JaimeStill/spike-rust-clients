@@ -343,7 +343,7 @@ const CONTRAST: f32 = 4.5;
 /// The least of a control's that can't be used now, which WCAG 1.4.3 asks nothing of: enough to be read still.
 const REFUSED: f32 = 3.0;
 /// The most time that nineteen frames in twenty take, in release: what a person feels.
-const FRAME: Duration = Duration::from_millis(4);
+pub const FRAME: Duration = Duration::from_millis(4);
 /// The most frames in which an accessibility tool is told of everything, and the window comes to rest.
 const PATIENCE: usize = 600;
 /// How long a stress test lets a frame, or what a person waits for, take: the `gate` itself where a person runs it, which

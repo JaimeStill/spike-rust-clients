@@ -200,8 +200,11 @@ fn a_long_tree_is_drawn_and_told<D: Driver<Client>>() {
 
 /// Speed and scale: stress tests (STANDARDS C10), run in release by `mise run stress`.
 mod stress {
-    use super::{Client, Driver, Open, Own, PHONE, State, Stock, WIDE, screen, tree};
-    use native_toolkit::contract::keep_pace;
+    use super::{
+        Client, Driver, Open, Own, PHONE, State, Stock, Talk, WIDE, screen, talking, tree,
+    };
+    use native_toolkit::contract::{FRAME, Look, Watched, keep_pace, time_limit};
+    use native_toolkit::{Point, Wheel};
 
     /// The tree at scale.
     const LONG: State = tree(Stock::Many(5000));
@@ -219,7 +222,38 @@ mod stress {
         a_tree_of_five_thousand_is_drawn,
         #[ignore = "a measure, in release"]
         frames_keep_their_pace_where_they_cost_most,
+        #[ignore = "a measure, in release"]
+        a_frame_beside_a_huge_call_costs_by_what_shows,
     );
+
+    /// A call of 1 MiB is laid out as it comes and as its width changes, and in no other frame, whether it scrolls or not.
+    fn a_frame_beside_a_huge_call_costs_by_what_shows<D: Driver<Client>>() {
+        for talk in [Talk::Asking, Talk::Huge] {
+            let client = talking(WIDE, Open::Nothing, talk).client(Look::default());
+            let mut window = D::open((WIDE, 720.0), Watched::new(client));
+            window.frame();
+            let opens = window.app().took();
+            window.rest();
+            window.point(Point::new(800.0, 400.0));
+            let down = Wheel {
+                points: -40.0,
+                ..Wheel::default()
+            };
+            let mut took: Vec<_> = (0..200)
+                .map(|_| {
+                    window.wheel(down);
+                    window.frame();
+                    window.app().took()
+                })
+                .collect();
+            took.sort_unstable();
+            let (median, most) = (took[100], took[190]);
+            eprintln!(
+                "{talk:?}: opens in {opens:?}, then {median:?}, and {most:?} at most of 95 in 100"
+            );
+            assert!(most <= time_limit(FRAME), "{most:?}");
+        }
+    }
 
     fn a_tree_of_five_thousand_is_drawn<D: Driver<Client>>() {
         let told = LONG.drawn::<D>();

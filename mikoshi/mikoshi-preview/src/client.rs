@@ -168,7 +168,9 @@ impl Client {
         };
         let ruling = match options.open {
             Open::Rules(ruling) => Some(ruling),
-            _ if matches!(options.talk, Talk::Asking | Talk::Strange) => Some(Ruling::Nothing),
+            _ if matches!(options.talk, Talk::Asking | Talk::Strange | Talk::Huge) => {
+                Some(Ruling::Nothing)
+            }
             _ => None,
         };
         let keeping = match options.open {

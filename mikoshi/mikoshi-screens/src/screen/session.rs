@@ -482,7 +482,11 @@ impl<F: Feed> Screen<F> {
             mark_button(ui, theme, id, (mark, at(place)));
         }
         for (place, words) in &placed.said {
-            ui.backend.text(place.moved(left, top), words, None);
+            let corner = place.moved(left, top);
+            // A long text comes in pieces, most of them out of view.
+            if ui.shows(Rect::sized(corner, words.width, words.height)) {
+                ui.backend.text(corner, words, None);
+            }
         }
         for (id, place) in &placed.lines {
             self.show_line(ui, theme, id, at(place));

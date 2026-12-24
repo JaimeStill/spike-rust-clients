@@ -13,17 +13,21 @@ use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_domain::chat::{Decision, Pending};
 use mikoshi_domain::hidden::marked;
-use mikoshi_domain::id::InteractionId;
+use mikoshi_domain::id::{ContextId, InteractionId};
 use mikoshi_domain::legible;
 use mikoshi_state::focus::{Focus, InView, always_label};
 use mikoshi_state::view::View;
 use native_components::{Theme, check_size, field_height};
-use native_toolkit::{Job, List, Page, Point, Rect, Style, Ui};
+use native_toolkit::{Job, Laid, List, Page, Point, Rect, Style, Ui};
+use std::cell::RefCell;
+use std::rc::Rc;
 
 /// What is said of a call that can't be decided yet.
 const LATER: &str = "Decidable once the answer stops.";
 /// What stands where a choice opens more, before there is one.
 const UNCHOSEN: &str = "Nothing chosen yet.";
+/// How much of what a call was given is laid out in one piece, in bytes.
+const PIECE: usize = 8 * 1024;
 /// How many lines of a note show. The rest scrolls.
 const NOTE: u16 = 2;
 
@@ -79,7 +83,97 @@ fn is_of(id: &Id, ask: InteractionId) -> bool {
     matches!(id, Id::View(InView::Verdict(it) | InView::Always(it) | InView::Note(it)) if *it == ask)
 }
 
+/// What a call was given, as it shows. It is kept, since a frame may not cost by how long that is.
+pub(super) struct Given {
+    id: InteractionId,
+    /// As the model wrote it.
+    given: String,
+    is_json: bool,
+    /// All of it, set out.
+    said: String,
+    /// The context it names as its target.
+    target: Option<ContextId>,
+    laid: RefCell<Option<Pieces>>,
+}
+
+/// What a text is laid out by: its style, its width, and the fonts there are.
+type Look = (Style, f32, u64);
+/// A text in the pieces it is laid out in.
+type Pieces = (Look, Rc<[Rc<Laid>]>);
+
+impl Given {
+    fn of(ask: &Pending) -> Self {
+        let given = ask.call.arguments.clone();
+        let json = legible::json(&given);
+        let is_empty = given.trim().is_empty();
+        Self {
+            id: ask.id,
+            target: ask.target(),
+            is_json: json.is_some() || is_empty,
+            said: match json {
+                Some(json) => json,
+                None if is_empty => "No arguments.".to_owned(),
+                None => legible::plain(&given).into_owned(),
+            },
+            given,
+            laid: RefCell::default(),
+        }
+    }
+
+    /// Lays it out in pieces, one under the other, so that a frame draws those that show and no more.
+    fn lay(&self, ui: &mut Ui<'_, Id>, style: &Style, width: f32) -> Rc<[Rc<Laid>]> {
+        let look = (style.clone(), width, ui.backend.fonts());
+        let mut kept = self.laid.borrow_mut();
+        if let Some((_, laid)) = kept.as_ref().filter(|it| it.0 == look) {
+            return Rc::clone(laid);
+        }
+        let mut lay = |text: &str| {
+            let mut job = Job::new(text, style.clone());
+            job.width = width;
+            ui.backend.lay(job)
+        };
+        let mut pieces = Vec::new();
+        let mut rest = self.said.as_str();
+        while rest.len() > PIECE {
+            let piece = &rest[..rest.floor_char_boundary(PIECE)];
+            // It ends where the text breaks, or else where a line of it does.
+            let (laid, next) = if let Some(end) = piece.rfind('\n') {
+                (lay(&piece[..end]), end + 1)
+            } else {
+                let laid = lay(piece);
+                let last = laid.lines().last().and_then(|it| it.stops.first());
+                match last.map_or(0, |it| it.0) {
+                    0 => (laid, piece.len()),
+                    end => (lay(&piece[..end]), end),
+                }
+            };
+            pieces.push(laid);
+            rest = &rest[next..];
+        }
+        pieces.push(lay(rest));
+        let pieces: Rc<[_]> = pieces.into();
+        *kept = Some((look, Rc::clone(&pieces)));
+        pieces
+    }
+}
+
 impl<F: Feed> Screen<F> {
+    /// What a call was given, made once for as long as the call shows.
+    fn given(&self, ask: &Pending) -> Rc<Given> {
+        let mut kept = self.given.borrow_mut();
+        let known = kept.iter().position(|it| it.id == ask.id);
+        if let Some(own) = known.map(|at| &kept[at])
+            && own.given == ask.call.arguments
+        {
+            return Rc::clone(own);
+        }
+        let shown = self.cards().0;
+        kept.retain(|it| it.id != ask.id && shown.iter().any(|own| own.id == it.id));
+        let made = Rc::new(Given::of(ask));
+        kept.push(Rc::clone(&made));
+        made
+    }
+
     /// The calls of the agent that shows: those to decide, or while an answer goes on those it will wait with.
     fn cards(&self) -> (Vec<&Pending>, bool) {
         let state = self.feed.state();
@@ -130,24 +224,14 @@ impl<F: Feed> Screen<F> {
                 format!("The service lists no tool called {tool}: what it does isn't known.");
             notes.push((said, true));
         }
-        if let Some(target) = state.target_of(ask) {
-            notes.push((format!("target: {target}"), false));
+        if let Some(target) = self.given(ask).target {
+            notes.push((format!("target: {}", state.called(target)), false));
         }
-        let arguments = &ask.call.arguments;
-        if !arguments.trim().is_empty() && legible::json(arguments).is_none() {
+        if !self.given(ask).is_json {
             let said = "Its arguments can't be read as JSON. They show as they were written.";
             notes.push((said.to_owned(), true));
         }
         notes
-    }
-
-    /// All that a call was given.
-    fn card_arguments(ask: &Pending) -> String {
-        let arguments = &ask.call.arguments;
-        if arguments.trim().is_empty() {
-            return "No arguments.".to_owned();
-        }
-        legible::json(arguments).unwrap_or_else(|| legible::plain(arguments).into_owned())
     }
 
     /// What is told of a call: all that shows of it.
@@ -156,7 +240,7 @@ impl<F: Feed> Screen<F> {
             return String::new();
         };
         let mut said: Vec<String> = self.card_notes(ask).into_iter().map(|it| it.0).collect();
-        said.push(Self::card_arguments(ask));
+        said.push(self.given(ask).said.clone());
         if !self.cards().1 {
             said.push(LATER.to_owned());
         }
@@ -299,12 +383,13 @@ impl<F: Feed> Screen<F> {
             };
             say(ui, note, theme.small(ink), &mut at);
         }
-        say(
-            ui,
-            Self::card_arguments(ask),
-            theme.code(theme.ink),
-            &mut at,
-        );
+        let given = self.given(ask);
+        for piece in given.lay(ui, &theme.code(theme.ink), width).iter() {
+            let start = Point::new(within.left, at);
+            at += piece.height.ceil();
+            placed.said.push((start, Rc::clone(piece)));
+        }
+        at += space.xs3;
         let said = Rect::new(within.left, top + space.xs, within.right, at);
         if is_open {
             at += gap;

@@ -48,6 +48,8 @@ pub enum Talk {
     Asking,
     /// One call of a tool that nobody knows, which was given what can't be read.
     Strange,
+    /// One call that was given 1 MiB.
+    Huge,
     /// Nothing yet.
     Empty,
     /// The service never answers.
@@ -152,6 +154,19 @@ fn asking() -> Option<Held> {
     })
 }
 
+/// One call of 1 MiB, in some 26,000 lines.
+fn huge() -> Held {
+    let clause = |at| format!(r#""clause_{at:05}":"word for word, as it is""#);
+    let given = (0..26_000).map(clause).collect::<Vec<_>>().join(",");
+    let id = "00000000-0000-0000-0000-000000000031";
+    let call = pending(id, "call-3", "save_analysis", &format!("{{{given}}}"));
+    Held {
+        turns: vec![turn(1, &[asked("Keep all of it.")])],
+        pending: vec![call],
+        ..Held::default()
+    }
+}
+
 /// The same of a call that says little for itself.
 fn strange() -> Held {
     let id = "00000000-0000-0000-0000-000000000031";
@@ -181,7 +196,7 @@ pub fn read(talk: Talk) -> Option<Result<Read, Error>> {
             ("And *this* one?", ANSWER),
         ],
         Talk::Working | Talk::Failing => vec![(QUESTION, FOUND)],
-        Talk::Empty | Talk::Asking | Talk::Strange => Vec::new(),
+        Talk::Empty | Talk::Asking | Talk::Strange | Talk::Huge => Vec::new(),
         Talk::Silent => return None,
         Talk::Broken => {
             let trouble = ServiceError::Network("the service can't be reached".to_owned());
@@ -213,6 +228,7 @@ pub fn read(talk: Talk) -> Option<Result<Read, Error>> {
     let held = match talk {
         Talk::Asking => asking()?,
         Talk::Strange => strange(),
+        Talk::Huge => huge(),
         _ => said,
     };
     let json = transcript(SESSION, &held);

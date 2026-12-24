@@ -731,3 +731,31 @@ fn a_target_is_said_by_its_name_beside_the_id_that_the_model_wrote() {
         assert_eq!(painted(&window, id).unwrap().0, whole);
     }
 }
+
+/// What a call was given is kept from frame to frame, by the ask's id. It is never that of another.
+#[test]
+fn a_call_that_changed_shows_what_it_is_given_now_in_the_width_there_is_now() {
+    let held = |given: &str| Held {
+        pending: vec![pending(&numbered(31), "c1", "extract", given)],
+        ..Held::default()
+    };
+    keeps(&held(r#"{"keep":"all"}"#));
+    let mut window = at(1280.0);
+    assert!(painted(&window, "\"all\"").is_some());
+    let given = format!(r#"{{"keep":"none {}"}}"#, "at all ".repeat(40));
+    keeps(&held(&given));
+    reload(&mut window);
+    assert!(painted(&window, "\"all\"").is_none());
+    let whole = mikoshi_domain::legible::json(&given).unwrap();
+    assert_eq!(told(&window, Region::Asked(ask(31))), whole);
+    let (words, wide) = painted(&window, "at all").unwrap();
+    assert_eq!(words, whole);
+    window.resize((390.0, 720.0));
+    frame(&mut window);
+    window.rest();
+    let (_, narrow) = painted(&window, "at all").unwrap();
+    assert!(
+        narrow.width() < 390.0 && narrow.height() > wide.height(),
+        "{narrow:?} after {wide:?}"
+    );
+}

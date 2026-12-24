@@ -172,6 +172,16 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         (&mut self.toolkit.budget, self.backend)
     }
 
+    /// Whether anything at `rect` can be seen: whether it reaches into what is drawn in now.
+    pub fn shows(&self, rect: Rect) -> bool {
+        // Ink can reach a little out of its place.
+        let near = rect.inset(-8.0, -8.0);
+        near.left < self.clip.right
+            && near.right > self.clip.left
+            && near.top < self.clip.bottom
+            && near.bottom > self.clip.top
+    }
+
     /// Keeps what `show` paints and places inside a box.
     pub fn within<T>(&mut self, rect: Rect, show: impl FnOnce(&mut Self) -> T) -> T {
         let around = self.clip;
