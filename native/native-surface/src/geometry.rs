@@ -120,7 +120,7 @@ impl Rect {
 ///
 /// Its parts are read through [`Color::parts`] and it is made only by [`Color::new`] or
 /// [`Color::rgba`], so that a search for those finds every color a crate names.
-pub struct Color(pub(crate) u8, pub(crate) u8, pub(crate) u8, pub(crate) u8);
+pub struct Color(u8, u8, u8, u8);
 
 impl Color {
     /// One that covers all that is behind it.

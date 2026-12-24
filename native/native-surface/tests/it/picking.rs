@@ -1,6 +1,6 @@
 //! The asks for files to be picked: one dialog at a time, and one answer to each.
 
-use native_toolkit::{Ask, AskId, Event, Files, NoFiles, Picking};
+use native_surface::{Ask, AskId, Event, Files, NoFiles, Picking};
 
 /// What the backend is to open, with the title.
 fn opened(picking: &mut Picking) -> (String, AskId) {

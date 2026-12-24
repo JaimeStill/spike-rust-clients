@@ -2396,6 +2396,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "native-surface"
+version = "0.1.0"
+dependencies = [
+ "accesskit",
+ "accesskit_consumer",
+ "icu_properties",
+ "native-interface",
+ "url",
+]
+
+[[package]]
 name = "native-tokens"
 version = "0.1.0"
 dependencies = [
@@ -2406,11 +2417,8 @@ dependencies = [
 name = "native-toolkit"
 version = "0.1.0"
 dependencies = [
- "accesskit",
- "accesskit_consumer",
- "icu_properties",
  "native-interface",
- "url",
+ "native-surface",
 ]
 
 [[package]]

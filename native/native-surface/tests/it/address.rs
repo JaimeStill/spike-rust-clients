@@ -1,6 +1,6 @@
 //! Which links a browser is opened for, and what a person is shown of where one leads.
 
-use native_toolkit::WebAddress;
+use native_surface::WebAddress;
 
 /// What is opened for a link, where anything is.
 fn opened(target: &str) -> Option<String> {

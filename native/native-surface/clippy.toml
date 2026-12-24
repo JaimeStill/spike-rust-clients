@@ -1,0 +1,21 @@
+# See STANDARDS.md. The repository's own rules, and beside them the ban that keeps this crate from knowing a page: of
+# native-interface it names a press of a key and the words of `aria`. Clippy looks a type up by what it is, so another
+# path to it is refused too. What it can't see is a value that is used and never named.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+disallowed-types = [
+  { path = "native_interface::Page", reason = "the surface knows no page" },
+  { path = "native_interface::Entry", reason = "the surface knows no page" },
+  { path = "native_interface::Layer", reason = "the surface knows no page" },
+  { path = "native_interface::Many", reason = "the surface knows no page" },
+  { path = "native_interface::Control", reason = "the surface knows no page" },
+  { path = "native_interface::Kind", reason = "the surface knows no page" },
+  { path = "native_interface::Stop", reason = "the surface knows no page" },
+  { path = "native_interface::Place", reason = "the surface knows no page" },
+  { path = "native_interface::Shortcut", reason = "the surface knows no page" },
+  { path = "native_interface::Selecting", reason = "the surface knows no page" },
+]
+disallowed-methods = [
+  { path = "native_interface::node_id", reason = "the surface knows no control's name" },
+  { path = "native_interface::route", reason = "the surface doesn't say what a key means" },
+]

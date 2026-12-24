@@ -1,17 +1,17 @@
 //! The toolkit's one module that names AccessKit: it turns the toolkit's WAI-ARIA vocabulary
-//! ([`aria`](crate::controls::aria)) into the accessibility tree update that every backend hands to the system, and
+//! ([`aria`](native_interface::aria)) into the accessibility tree update that every backend hands to the system, and
 //! reads one back.
 //!
 //! AccessKit counts places in a set, rows, and columns from 0, where ARIA counts them from 1; its adapters add the
 //! 1 again. This module alone knows that.
 
-use crate::controls::aria::{Action, Bounds, Live, Node, NodeId, Role};
 use accesskit as ak;
+use native_interface::aria::{Action, Bounds, Live, Node, NodeId, Role};
 use std::ops::Deref;
 
-#[cfg(feature = "contract")]
+#[cfg(feature = "heard")]
 mod heard;
-#[cfg(feature = "contract")]
+#[cfg(feature = "heard")]
 pub use heard::{Heard, Reading, read};
 
 /// The node that all others are in.
@@ -498,7 +498,7 @@ mod tests {
 
     /// The reader gives AccessKit's consumer the nodes as they were handed over, with what ARIA's terms don't hold: a
     /// parent that clips what is in it, outside which nothing is shown.
-    #[cfg(feature = "contract")]
+    #[cfg(feature = "heard")]
     #[test]
     fn a_tool_reads_the_nodes_as_they_were_handed_over() {
         let at = |role, top: f64| {
@@ -533,7 +533,7 @@ mod tests {
     /// What a test's window hears is refused where it doesn't make a whole tree over what was heard before: a field told of as
     /// the dialog around it goes, wherever in the update it stands, and a node that two others name, also where the update
     /// says nothing of the first. Where the dialog's goes with it, it is taken.
-    #[cfg(feature = "contract")]
+    #[cfg(feature = "heard")]
     #[test]
     fn an_update_that_leaves_no_whole_tree_is_refused() {
         let node = |role, inside: &[u64]| Node {
@@ -606,7 +606,7 @@ mod tests {
     }
 
     /// A tool reads a row's place from 1 and its set's size from the group it is in, and doesn't read what is hidden.
-    #[cfg(feature = "contract")]
+    #[cfg(feature = "heard")]
     #[test]
     fn a_tool_reads_a_row_s_place_from_its_group_and_skips_what_is_hidden() {
         let row = |position| Node {

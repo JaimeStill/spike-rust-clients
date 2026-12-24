@@ -82,7 +82,7 @@ deny = [
     "accesskit_winit",
     "egui",
     "kittest",
-    "native-toolkit",
+    "native-surface",
     "native-egui",
     "native-own",
   ] },
@@ -92,7 +92,7 @@ deny = [
     "accesskit_macos",
     "accesskit_windows",
     "kittest",
-    "native-toolkit",  # its contract's reader, which reads the tree as AccessKit's adapters do
+    "native-surface",  # its contract's reader, which reads the tree as AccessKit's adapters do
   ] },
   { crate = "accesskit_winit", wrappers = [
     "egui-winit",
@@ -139,6 +139,7 @@ deny = [
   { crate = "native-interface", wrappers = [
     "native-http",
     "native-fixture",
+    "native-surface",
     "native-toolkit",
     "native-egui",
     "native-own",
@@ -229,7 +230,17 @@ deny = [
     "mikoshi-app",
     "mikoshi-preview",
   ] },
-  # native-toolkit: layer 5.
+  # native-surface: layer 5, the lowest of it.
+  { crate = "native-surface", wrappers = [
+    "native-toolkit",
+    "native-egui",
+    "native-own",
+    "native-components",
+    "mikoshi-screens",
+    "mikoshi-app",
+    "mikoshi-preview",
+  ] },
+  # native-toolkit: layer 5, on the surface.
   { crate = "native-toolkit", wrappers = [
     "native-egui",
     "native-own",

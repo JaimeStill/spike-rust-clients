@@ -2,8 +2,8 @@
 //! AccessKit's own adapters do it.
 
 use super::{HeardNode, ROOT, Update, accesskit_id, aria_role};
-use crate::controls::aria::{NodeId, Role};
 use accesskit as ak;
+use native_interface::aria::{NodeId, Role};
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
