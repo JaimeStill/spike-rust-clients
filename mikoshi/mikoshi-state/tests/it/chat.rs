@@ -412,7 +412,14 @@ fn a_message_in_doubt_in_a_session_that_is_gone_says_so_wherever_the_person_is()
     let world = World::new();
     let mut state = in_doubt(&world);
     run(&mut state, [Command::Open(Location::HOME)]);
-    deleted(&world, &mut state);
+    let reads = std::cell::Cell::new(0);
+    state.settle_with(|request| {
+        let is_session = matches!(request, Request::Session(..));
+        reads.set(reads.get() + usize::from(is_session));
+        is_session.then(|| request.failed(gone()))
+    });
+    assert_eq!(reads.get(), 1, "there is nothing left to look for");
+    world.settle(&mut state);
     let key = NoticeKey::Unsent(quiet(), None);
     let notice = state.notices().get(&key).unwrap().clone();
     assert!(notice.text.contains("is gone"), "{notice:?}");
