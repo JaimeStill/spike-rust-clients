@@ -1,6 +1,6 @@
 //! The pointer, or a finger: where it is, what it went down on, and what it drags.
 
-use crate::places::{Drawn, Part, Places};
+use crate::places::{Part, Places};
 use crate::{Control, Page, Point};
 use std::hash::Hash;
 use std::time::Duration;
@@ -159,9 +159,9 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
         self.under = under;
     }
 
-    /// Takes in that it moved.
-    pub fn go(&mut self, at: Point) {
-        self.at = Some(at);
+    /// Takes in where it is. Says whether it moved, for a system says so of one that lies still too.
+    pub fn go(&mut self, at: Point) -> bool {
+        let has_moved = self.at.replace(at) != Some(at);
         if let Some(held) = &mut self.held {
             held.has_strayed |= away(at, held.from) > STRAY.1;
             if held.has_strayed {
@@ -171,6 +171,7 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
         }
         let strays = |it: &Pressed<I>| it.is_finger && away(at, it.at) > STRAY.0;
         self.pressed = self.pressed.take().filter(|it| !strays(it));
+        has_moved
     }
 
     /// Takes in that it left the window.
@@ -229,12 +230,11 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
             shift,
             count,
         } = down;
-        let under = |it: &&Drawn<I>| it.drags && it.shown.contains(at) && around.contains(&it.id);
-        let mut drawn = places.all().rev().filter(under);
-        let drags = drawn.clone().find(|it| !is_finger || it.handle);
+        let drags = places.drags_at(at, around, is_finger);
         // A finger that stays still on what isn't a handle selects there.
-        let long = drawn.find(|_| is_finger && drags.is_none());
-        self.long = long.map(|it| (it.id.clone(), at, now));
+        let is_long = is_finger && drags.is_none();
+        let long = places.drags_at(at, around, false).filter(|_| is_long);
+        self.long = long.map(|id| (id.clone(), at, now));
         // With Shift, and the second time in a row, it's a drag's alone.
         let mut is_click = drags.is_none() || !shift && count == 1;
         let was = self.named.take().filter(|(it, _)| count > 1 && *it == id);
@@ -244,10 +244,10 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
             is_click &= !control.is_stop || *was == control.name;
         }
         self.named = control.map(|control| (id.clone(), control.name));
-        self.held = drags.map(|it| Held {
-            id: it.id.clone(),
+        self.held = drags.map(|own| Held {
+            id: own.clone(),
             from: at,
-            has_strayed: !is_click || it.id == id,
+            has_strayed: !is_click || *own == id,
         });
         if let Some(held) = &self.held {
             let began = Drag::Began {

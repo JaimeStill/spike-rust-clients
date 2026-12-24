@@ -2,7 +2,7 @@
 
 use crate::reading::usual;
 use native_components::{Kind, button, field};
-use native_toolkit::contract::{Driver, Watched};
+use native_toolkit::contract::{Driver, Keys, Watched};
 use native_toolkit::controls::aria::Role;
 use native_toolkit::controls::{self, Key, Modifiers, Shortcut};
 use native_toolkit::{App, Backend, Control, Page, Point, Rect, Ui};
@@ -15,12 +15,14 @@ on_each_backend!(
     a_line_that_was_begun_is_no_end_of_the_run,
     a_shortcut_that_is_tried_again_and_again_is_one_after_three_seconds,
     what_is_typed_in_a_field_after_a_letter_that_was_a_command_is_all_there,
+    a_tab_that_went_nowhere_selects_nothing_in_a_field_that_comes_later,
 );
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Id {
     Open,
     Dialog,
+    View,
     Field,
     Other,
 }
@@ -40,8 +42,12 @@ enum At {
     Dialog,
     /// In the view, where the focus goes to the button as another takes the view's place.
     View,
+    /// In a view that is a new one each time a person goes back, where the focus goes to the field of the same name.
+    Renewed,
     /// Gone.
     Nowhere,
+    /// Gone with all else that could have the focus.
+    Bare,
     /// Gone, with another in its place, which the focus falls back to.
     Replaced,
 }
@@ -69,7 +75,9 @@ impl App for Room {
         if self.at == At::Dialog {
             page.cover(Some("A dialog is open".to_owned()));
         }
-        page.add(Id::Open, Control::button("Open", Act::Open));
+        if self.at != At::Bare {
+            page.add(Id::Open, Control::button("Open", Act::Open));
+        }
         match self.at {
             At::Dialog => {
                 page.cover(None);
@@ -79,11 +87,18 @@ impl App for Room {
                 page.layer(Id::Dialog, 0, Some(Id::Field));
             }
             At::View => page.add(Id::Field, field("Name")),
-            At::Nowhere => {}
+            At::Renewed => {
+                page.open(Id::View, Control::inert("View", Role::Main), Vec::new());
+                page.add(Id::Field, field("Name"));
+                page.close();
+                page.generation(Id::View, self.done.len() as u64);
+                page.back = Some(Act::Send);
+            }
+            At::Nowhere | At::Bare => {}
             At::Replaced => page.add(Id::Other, field("Other")),
         }
         page.fallback = Some(|id| match id {
-            Id::Field => vec![Id::Other, Id::Open],
+            Id::Field => vec![Id::Other, Id::Field, Id::Open],
             _ => Vec::new(),
         });
         page.write = Some(|id, text| Some(Act::Write(*id, text)));
@@ -104,14 +119,16 @@ impl App for Room {
         let theme = usual(false);
         ui.backend.fill(ui.window(), 0.0, theme.bg.base);
         let at = |_, _| Point::new(20.0, 20.0);
-        button(ui, &theme, Kind::Plain, &Id::Open, at);
+        if self.at != At::Bare {
+            button(ui, &theme, Kind::Plain, &Id::Open, at);
+        }
         let place = Rect::new(20.0, 100.0, 280.0, 150.0);
         match self.at {
-            At::Dialog | At::View => {
+            At::Dialog | At::View | At::Renewed => {
                 field(ui, &theme, &Id::Field, place, (&self.written, None));
             }
             At::Replaced => field(ui, &theme, &Id::Other, place, (&self.other, None)),
-            At::Nowhere => {}
+            At::Nowhere | At::Bare => {}
         }
     }
 }
@@ -294,4 +311,39 @@ fn what_is_typed_in_a_field_after_a_letter_that_was_a_command_is_all_there<D: Dr
     assert_eq!(window.app().focus(), Some(&Id::Field));
     assert_eq!(window.app().app.done, [Act::Settings]);
     assert_eq!(window.app().app.written, "na");
+}
+
+/// A field that Tab comes to is selected whole, for the next letter to take the place of all of it. This one comes by
+/// itself, a frame after a Tab that found nothing to go to.
+fn a_tab_that_went_nowhere_selects_nothing_in_a_field_that_comes_later<D: Driver<Room>>() {
+    let mut window: D = typed(At::View, At::Bare);
+    window.frame();
+    assert_eq!(window.app().focus(), None);
+    window.tab(false);
+    window.frame();
+    window.app_mut().app.at = At::View;
+    window.frame();
+    assert_eq!(window.app().focus(), Some(&Id::Field));
+    window.text("x");
+    window.frame();
+    window.frame();
+    let written = &window.app().app.written;
+    assert!(["nax", "xna"].contains(&&**written), "{written}");
+}
+
+/// The key that goes to the line's start came before the person went back, which made the field another, all in one frame. So
+/// that key is for the one before. On egui each key has the frame end before what follows it, so only our own backend hands
+/// all of them over at once.
+#[test]
+fn a_field_of_a_new_generation_gets_nothing_that_was_pressed_before_it() {
+    let mut window: native_own::Window<Room> = typed(At::Renewed, At::Renewed);
+    let (start, held) = Keys::of(false).line;
+    window.key(start, held, true);
+    window.travel(true, true);
+    window.key(Key::Char('x'), Modifiers::NONE, true);
+    window.frame();
+    window.frame();
+    assert_eq!(window.app().app.done, [Act::Send]);
+    assert_eq!(window.app().focus(), Some(&Id::Field));
+    assert_eq!(window.app().app.written, "nax");
 }

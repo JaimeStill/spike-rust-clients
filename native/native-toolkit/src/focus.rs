@@ -1,8 +1,27 @@
 //! The focus, as the DOM's is on the web: where it is, and where it goes as controls and layers come and go.
 
-use crate::{Effect, Event, Page};
+use crate::{Event, Page};
 use native_controls::{Key, Press};
 use std::hash::Hash;
+
+/// What a program asks of the toolkit.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Effect<I> {
+    /// Moves the focus to a control, as the DOM's `focus()` does: at once where it can have it, and otherwise
+    /// not at all. Nothing waits.
+    Focus(I),
+    /// Moves the focus back to what had it when a person left a view that now comes back, which stands as they left it:
+    /// as [`Focus`](Self::Focus), but the view doesn't scroll to it, as the DOM's `focus({ preventScroll: true })`.
+    Restore(I),
+    /// Gives the focus back to what had it before it came to a control, by a person or by [`Focus`](Self::Focus), and the
+    /// view doesn't scroll to it either. Where the focus is on another control by now, nothing is to be given back.
+    Return {
+        /// The control that is left.
+        from: I,
+        /// Where it goes if what had it is gone, as from any that is gone. Where this isn't there either, it stays.
+        to: I,
+    },
+}
 
 /// The focus of a window.
 ///
@@ -11,7 +30,9 @@ use std::hash::Hash;
 /// where the focus goes from one that isn't, and which generation of a region the control is of. It keeps what the page
 /// said last of the control that has it, for when that is gone.
 ///
-/// Each time it goes to another control is a [`Landing`]. What lasts as long as the focus stays, as the
+/// Each time it goes to another control is a [`Landing`], and that alone says so: to the program, which hears of each, to
+/// what is typed, which is for the control of one, and to what lasts as long as the focus stays. A control by the same name in
+/// a region of a new generation is another. What lasts as long as the focus stays, as the
 /// [list of a select](crate::select) does, notes the landing that it began in, and is over by itself with that: the focus
 /// tells nobody.
 pub(crate) struct Focus<I> {
@@ -23,8 +44,8 @@ pub(crate) struct Focus<I> {
     fallbacks: Vec<I>,
     /// Where it stood among the stops, for when it's gone.
     place: usize,
-    /// Where the program last heard that it was, with the generations of the regions around that.
-    heard: Option<(I, Vec<(I, u64)>)>,
+    /// The landing that the program last heard of.
+    heard: Landing,
     /// What it last went to, by a person or the program, and from what.
     came: Option<(I, Left<I>)>,
     /// The layers that are open, each with what had the focus as it opened, and where that falls back to.
@@ -43,6 +64,13 @@ pub(crate) struct Focus<I> {
 /// One stay of the focus on a control, from its coming to its going.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Landing(u64);
+
+/// How the focus was as an event came, for telling whether it landed elsewhere by that. Whoever goes through a frame's
+/// events holds it, and no longer than they do.
+pub(crate) struct Before {
+    landing: Landing,
+    is_tab: bool,
+}
 
 /// What had the focus as it went elsewhere, for giving it back.
 struct Left<I> {
@@ -69,7 +97,7 @@ impl<I> Default for Focus<I> {
             keys: Vec::new(),
             fallbacks: Vec::new(),
             place: 0,
-            heard: None,
+            heard: Landing::default(),
             came: None,
             layers: Vec::new(),
             is_marked: false,
@@ -117,8 +145,13 @@ impl<I> Focus<I> {
         (self.has_come, self.is_tabbed) = (false, false);
     }
 
-    /// Takes in what a person does, whatever comes of it: whether they are on the keyboard, and get about by it.
-    pub fn hear(&mut self, event: &Event) {
+    /// Takes in what a person does, whatever comes of it: whether they are on the keyboard, and get about by it. Gives how it
+    /// was before, for when all that came of it is [over](Self::end_event).
+    pub fn hear(&mut self, event: &Event) -> Before {
+        let before = Before {
+            landing: self.landing,
+            is_tab: matches!(event, Event::Tab { .. }),
+        };
         self.is_by_keyboard = match event {
             Event::Key(_) | Event::Tab { .. } | Event::Asked(..) => true,
             Event::Travel { by_key, .. } => *by_key,
@@ -128,6 +161,7 @@ impl<I> Focus<I> {
         if let Event::Key(press) = event {
             self.is_marked |= shows_focus(press);
         }
+        before
     }
 
     /// Has its control come into view in the next frame that is shown, wherever that was scrolled to.
@@ -151,14 +185,13 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
         self.keys.clear();
     }
 
-    /// Notes that what came of an event is over, before which the focus was here. Says whether it is elsewhere now.
-    pub fn end_event(&mut self, event: &Event, before: Option<&I>) -> bool {
-        let has_moved = self.id() != before;
-        if has_moved {
-            self.has_come = true;
-            self.is_tabbed = matches!(event, Event::Tab { .. });
+    /// Notes that all that came of an event is over, by how it was before that. Says whether it landed elsewhere since.
+    pub fn end_event(&mut self, before: &Before) -> bool {
+        let has_landed = before.landing != self.landing;
+        if has_landed {
+            (self.has_come, self.is_tabbed) = (true, before.is_tab);
         }
-        has_moved
+        has_landed
     }
 
     /// Keeps the focus on what can have it, as the page is now: goes where a layer that opens or closes, or the program,
@@ -170,10 +203,7 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
             self.follow_effect(page, effect);
         }
         self.fall_back(page);
-        // One by the same name in a region of a new generation is another control, so the focus lands there anew.
-        let at = self.on.clone().zip(Some(self.keys.clone()));
-        let has_landed = self.heard != at;
-        self.heard = at;
+        let has_landed = std::mem::replace(&mut self.heard, self.landing) != self.landing;
         self.on.as_ref().filter(|_| has_landed)
     }
 

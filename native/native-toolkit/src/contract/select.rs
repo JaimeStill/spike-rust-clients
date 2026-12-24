@@ -4,7 +4,7 @@
 use super::{
     Driver, HEIGHT, Look, Open, Seen, WIDTHS, Watched, fits, focus, settle, start_at, stops,
 };
-use crate::toolkit::Part;
+use crate::places::Part;
 use crate::{App, Point, node_id};
 use native_controls::aria::Action;
 use native_controls::{Control, Key, Kind, Modifiers};

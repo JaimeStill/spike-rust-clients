@@ -12,10 +12,10 @@ const ADRIFT: f64 = 3.0;
 
 /// The typing of a person, over the events of the frames.
 ///
-/// It owns which of the events are for a field: what a key types that was a command isn't, nor what was meant for a field
-/// that has gone; and what means something outside of a field waits until that has taken what was typed before. It derives
-/// that from the events alone, and from being told, with each, whether a field has the focus. It keeps the run of typing
-/// that goes on, and what waits for the next frame.
+/// It owns which of the events are for a field, and hands them out: what a key types that was a command isn't, nor what was
+/// meant for a field that has gone; and what means something outside of a field waits until that has taken what was typed
+/// before. It derives that from the events alone, and from being told, with each, whether a field has the focus, and when
+/// that has gone elsewhere. It keeps the run of typing that goes on, and what waits for the next frame.
 #[derive(Default)]
 pub(crate) struct Typed {
     /// The letter of the key that is down, where that was a command.
@@ -26,10 +26,8 @@ pub(crate) struct Typed {
     later: Vec<Event>,
     /// Whether something was typed in a field in this frame.
     is_begun: bool,
-    /// Which of the frame's events are for nobody.
-    dropped: Vec<usize>,
-    /// From which of the frame's events on the control with the focus has had it.
-    from: usize,
+    /// The frame's events since the control with the focus has it, but for those that are for nobody.
+    own: Vec<Event>,
 }
 
 /// What an event finds that has the focus.
@@ -53,8 +51,8 @@ impl Typed {
     /// Begins a frame with these events, before which it puts those that waited for it.
     pub fn start_frame(&mut self, events: &mut Vec<Event>) {
         events.splice(0..0, std::mem::take(&mut self.later));
-        (self.is_begun, self.from) = (false, 0);
-        self.dropped.clear();
+        self.is_begun = false;
+        self.own.clear();
     }
 
     /// Whether an event and all after it wait for the next frame, for the field to take what was typed before.
@@ -72,14 +70,13 @@ impl Typed {
         !self.later.is_empty()
     }
 
-    /// Takes in the frame's next event. Says whether it is for anybody: one that isn't is dropped, by its place among
-    /// them.
-    pub fn take(&mut self, index: usize, event: &Event, time: f64, at: At) -> bool {
+    /// Takes in the frame's next event, by a frame's time. Says whether it is for anybody: one that isn't does nothing.
+    pub fn take(&mut self, event: &Event, time: f64, at: At) -> bool {
         if self.is_spent(event) || self.is_adrift(event, time, at) {
-            self.dropped.push(index);
             return false;
         }
         self.is_begun |= at.is_field && matches!(event, Event::Text(_) | Event::Own(_));
+        self.own.push(event.clone());
         true
     }
 
@@ -88,22 +85,14 @@ impl Typed {
         self.spent = letter(event).or(self.spent);
     }
 
-    /// Takes in that the focus came to another control by the event at this place: what comes after is for that.
-    pub fn turn(&mut self, index: usize) {
-        self.from = index + 1;
-    }
-
-    /// Takes what was dropped out of the frame's events, of which there will be no more.
-    pub fn end_events(&mut self, events: &mut Vec<Event>) {
-        for index in self.dropped.drain(..).rev() {
-            events.remove(index);
-            self.from -= usize::from(index < self.from);
-        }
+    /// Takes in that the focus came to another control by the last event: what comes after is for that.
+    pub fn turn(&mut self) {
+        self.own.clear();
     }
 
     /// Those of the frame's events that came while the control had the focus that has it now.
-    pub fn of_focus<'a>(&self, events: &'a [Event]) -> Option<&'a [Event]> {
-        events.get(self.from..)
+    pub fn of_focus(&self) -> &[Event] {
+        &self.own
     }
 
     /// Whether an event is what a key types that has just been a command. The command may have moved the focus to a

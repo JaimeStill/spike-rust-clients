@@ -12,6 +12,7 @@ use native_toolkit::{App, Backend, Control, Page, Point, ROOT, Rect, Ui, node_id
 on_each_backend!(
     regions_told_one_after_another_are_beside_each_other,
     what_an_edge_cuts_is_not_told_as_whole,
+    tab_passes_what_there_is_no_room_for,
 );
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -112,4 +113,18 @@ fn what_an_edge_cuts_is_not_told_as_whole<D: Driver<Cut>>() {
     let mut places = window.app().places();
     assert!(places.any(|(id, at, _)| *id == 4 && at.height() == 2.0));
     assert_eq!(window.app().whole(&PLACES.len()), None);
+}
+
+/// Where nothing scrolls, nothing would bring it into view. What isn't drawn may yet be.
+fn tab_passes_what_there_is_no_room_for<D: Driver<Cut>>() {
+    let mut window = D::open((300.0, 200.0), Watched::new(Cut));
+    window.frame();
+    let mut stops = Vec::new();
+    for _ in 0..PLACES.len() {
+        stops.extend(window.app().focus().copied());
+        window.tab(false);
+        window.frame();
+    }
+    assert_eq!(stops, [0, 1, 2, 3, 4, 6]);
+    assert_eq!(window.app().focus(), Some(&0), "and around");
 }

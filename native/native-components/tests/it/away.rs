@@ -6,13 +6,14 @@ use native_components::{Theme, button, check, choice};
 use native_toolkit::contract::{Driver, WIDTH, Watched};
 use native_toolkit::controls::aria::Role;
 use native_toolkit::controls::{Key, Kind, Modifiers};
-use native_toolkit::{App, Backend, Control, List, Page, Point, Rect, Ui, Wheel};
+use native_toolkit::{App, Backend, Control, Effect, List, Page, Point, Rect, Ui, Wheel};
 
 on_each_backend!(
     a_press_on_what_was_scrolled_away_brings_it_into_view_and_the_next_one_presses_it,
     a_key_held_on_what_was_scrolled_away_does_nothing_until_that_is_drawn,
     a_press_that_comes_with_the_tab_before_it_acts,
     a_click_acts_on_what_is_under_it_wherever_the_keyboard_is,
+    a_press_on_what_the_program_went_to_out_of_view_does_nothing_unseen,
 );
 
 const HEIGHT: f32 = 300.0;
@@ -31,6 +32,8 @@ struct Sheet {
     theme: Theme,
     list: List<u8, ()>,
     ran: Vec<u8>,
+    /// What it asks for at the next chance.
+    asks: Vec<Effect<u8>>,
 }
 
 impl Sheet {
@@ -41,6 +44,7 @@ impl Sheet {
             theme: usual(false),
             list,
             ran: Vec::new(),
+            asks: Vec::new(),
         }
     }
 }
@@ -73,6 +77,10 @@ impl App for Sheet {
 
     fn run(&mut self, ran: u8, _backend: &mut dyn Backend) {
         self.ran.push(ran);
+    }
+
+    fn events(&mut self) -> Vec<Effect<u8>> {
+        std::mem::take(&mut self.asks)
     }
 
     fn show(&mut self, ui: &mut Ui<'_, u8>) {
@@ -191,4 +199,20 @@ fn a_click_acts_on_what_is_under_it_wherever_the_keyboard_is<D: Driver<Sheet>>()
     window.click(Point::new(30.0, top + 10.0));
     window.rest();
     assert_eq!(window.app().app.ran, [LAST]);
+}
+
+/// The focus was sent there by the program, between two frames, so the letter of the frame before has no part in it. Enter was
+/// pressed by somebody who hasn't seen where it went.
+fn a_press_on_what_the_program_went_to_out_of_view_does_nothing_unseen<D: Driver<Sheet>>() {
+    let mut window = on::<D>(BUTTON);
+    window.text("x");
+    window.frame();
+    window.app_mut().app.asks.push(Effect::Focus(LAST));
+    window.press(Key::Enter, Modifiers::NONE);
+    window.rest();
+    let app = &window.app().app;
+    assert_eq!(app.ran, [0; 0], "it does something unseen");
+    let top = app.list.top(0) + ALL - ROOM;
+    assert!((0.0..HEIGHT - ROOM + 1.0).contains(&top), "it is at {top}");
+    assert_eq!(window.app().focus(), Some(&LAST));
 }

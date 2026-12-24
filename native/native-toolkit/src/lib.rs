@@ -8,9 +8,11 @@
 //!   keys, clicks, and what an accessibility tool asks for into the commands that the page's controls declare. An
 //!   app asks for the focus by its outbox, [`App::events`], and hears of it only by the command a control declares
 //!   for when the focus lands there; the page declares the rest: its layers, fallbacks, and generations.
-//!   What it remembers is parted into types that each own one matter and say in their documentation what they own, derive
-//!   and keep: the focus, the pointer, what is typed, the fields, the open list of a select, what scrolls, the hints, where
-//!   things were drawn, and what a tool was told. None reads another's fields.
+//!   It knows the order of a frame and nothing of what anything means. That is one type's beneath it, the interaction, whose
+//!   steps can only be taken in their order. What it remembers is parted into types that each own one matter and say in their
+//!   documentation what they own, derive and keep: the focus, the pointer, what is typed, the open list of a select, what
+//!   scrolls, which regions are stops, the hints, what a tool was told, and the last frame as it was shown. None reads
+//!   another's fields.
 //! - A component is a function of a [`Ui`], a place, and its state. It paints, and places the
 //!   page's controls. What is typed into a field is a command too, which [`Page::write`] makes. It changes only what a person
 //!   sees of it, such as how far it is scrolled.
@@ -33,17 +35,22 @@ mod budget;
 #[cfg(feature = "contract")]
 pub mod contract;
 mod control;
+mod ends;
 mod fields;
 mod files;
 mod focus;
 mod geometry;
 mod hint;
+mod interaction;
 mod list;
+mod outcome;
 mod path;
 mod picking;
 mod picture;
 mod places;
 mod pointer;
+mod rooms;
+mod scene;
 mod scroll;
 mod select;
 mod telling;
@@ -61,6 +68,7 @@ pub use backend::{Backend, Doing, Edited, Event, Field, Input, Own, Shape, Wheel
 pub use budget::Budget;
 pub use control::{Fallback, Many, Page, Take, Write, focus_node, node_id};
 pub use files::{FileList, Files, NoFiles, Refused, Unfit};
+pub use focus::Effect;
 pub use geometry::{Color, Point, Rect};
 pub use hint::Hint;
 pub use list::{Lines, List, Look, Painter, Row, Spot};
@@ -70,7 +78,8 @@ pub use picking::{Ask, AskId, Picking};
 pub use picture::{Level, Picture};
 pub use pointer::Drag;
 pub use select::Popup;
+pub use telling::ROOT;
 pub use text::{Family, Generic, Job, Laid, Line, Shaped, Style, Weight};
-pub use toolkit::{App, Effect, ROOT, Toolkit};
+pub use toolkit::{App, Toolkit};
 pub use typing::{caret_after, taken_back, text_place};
 pub use ui::Ui;

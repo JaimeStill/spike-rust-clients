@@ -14,6 +14,7 @@ use native_toolkit::{
 
 on_each_backend!(
     it_opens_whole_from_a_part_that_scrolls_and_keeps_that_still,
+    one_that_an_edge_cuts_comes_into_view_as_it_opens,
     keys_in_one_frame_choose_only_from_a_select_that_shows,
     a_list_is_open_only_on_the_select_that_has_the_focus,
     a_finger_scrolls_a_long_list_and_chooses_nothing,
@@ -351,6 +352,23 @@ fn it_opens_whole_from_a_part_that_scrolls_and_keeps_that_still<D: Driver<Shelf>
     window.frame();
     window.rest();
     assert_eq!(scrolled(&window), -50.0, "closed, the part scrolls again");
+}
+
+fn one_that_an_edge_cuts_comes_into_view_as_it_opens<D: Driver<Shelf>>() {
+    let mut window = open::<D>();
+    window.point(places(&window, Id::Kind)[0].center());
+    window.frame();
+    let lines = 0.0;
+    let points = -95.0;
+    window.wheel(Wheel { lines, points });
+    window.frame();
+    window.rest();
+    let shown = places(&window, Id::Kind);
+    assert!(window.app().whole(&Id::Kind).is_none(), "{shown:?}");
+    assert!(shown[0].height() >= 1.0, "part of it shows: {shown:?}");
+    press(&mut window, Key::Enter);
+    assert!(is_open(&window, Id::Kind));
+    assert!(window.app().whole(&Id::Kind).is_some(), "all of it shows");
 }
 
 /// A slow frame may bring several presses. On a select in view they do what they do one by one; on one that is scrolled
