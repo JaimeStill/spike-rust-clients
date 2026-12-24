@@ -6,13 +6,15 @@ What is in flight. Settled design is in [`docs/`](../docs/), and what happened, 
 **Milestone:** M3, the parity client ([milestones](milestones.md)). M2 closed on 2026-12-20 ([report](reports.md)).
 
 **Next action:** the foundation, in three checkpoints of its own ([milestones](milestones.md), A to C), by the plan in
-[0015](../docs/decisions/0015-interface-crates.md) (Jaime, 2026-12-24). **A comes first: the toolkit's memory in closed
-types.** No feature is built while they run. Checkpoints 1 to 7 of M3's nine are done, the last with the select (pull
-request 180, merged before this page): 74 of 94 rows pass ([parity](parity.md)). Beneath checkpoint 8 the signal flow is
-built without a screen (`m3-signals`); two ways to say "complete" of the wrong run are mended before its screens (issue
-179). The media probe is done ([0012](../docs/decisions/0012-media.md)); its open questions are A16 to A19, and playing
-is built in checkpoint 9, after Jaime has worked through how a file that can only be saved looks. One heavy job at a
-time, by `.agent/scripts/bounded.sh`, and one or two builders at once. Carried items are
+[0015](../docs/decisions/0015-interface-crates.md) (Jaime, 2026-12-24). A is done: what the toolkit remembers is closed
+types, and a window's frame is written over one of them. **B is next: the crates move out, `native-surface` and
+`native-interface` first, and beside them the layout is proven for `native-design`** (0015, step 4). No feature is built
+while they run. Checkpoints 1 to 7 of M3's nine are done, the last with the select (pull request 180, merged before this
+page): 74 of 94 rows pass ([parity](parity.md)). Beneath checkpoint 8 the signal flow is built without a screen
+(`m3-signals`); two ways to say "complete" of the wrong run are mended before its screens (issue 179). The media probe
+is done ([0012](../docs/decisions/0012-media.md)); its open questions are A16 to A19, and playing is built in checkpoint
+9, after Jaime has worked through how a file that can only be saved looks. One heavy job at a time, by
+`.agent/scripts/bounded.sh`, and one or two builders at once. Carried items are
 [issues](https://github.com/JaimeStill/spike-rust-clients/issues). What follows this project is in
 [horizons](horizons.md) and [the drone's ground station](follow-on-drone.md).
 

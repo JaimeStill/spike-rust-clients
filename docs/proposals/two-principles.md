@@ -39,12 +39,13 @@ fields are.
 
 By preference:
 
-1. **No order.** What was kept in step is derived when it is asked for. An open list isn't closed when the focus leaves: it
-   is open only while the focus's stay goes on.
+1. **No order.** What was kept in step is derived when it is asked for. An open list isn't closed when the focus leaves:
+   it is open only while the focus's stay goes on.
 2. **One operation.** The element does the steps itself, in one call, and they are private.
-3. **An order in the types.** Each step uses up the one before and gives the next, so that the wrong order doesn't compile.
-4. **A loud failure.** Where the language can't say it, the wrong order fails at once and says why, as a composition root's
-   wiring does at startup. It never gives a wrong answer in silence.
+3. **An order in the types.** Each step uses up the one before and gives the next, so that the wrong order doesn't
+   compile.
+4. **A loud failure.** Where the language can't say it, the wrong order fails at once and says why, as a composition
+   root's wiring does at startup. It never gives a wrong answer in silence.
 
 A language's standard says how. Rust moves a value, so that a step taken can't be taken again. Go has no such move, so
 there the second form comes before the third: one function that owns the order, or a constructor that returns only what
@@ -53,8 +54,21 @@ is ready for use.
 **Where it stops.** Steps that may come in any order get none. A state known only as the program runs is a value that is
 asked, not a type.
 
-## What is still to prove
+## What the first use showed
 
-Neither has held in finished code here yet. The first test is checkpoint A of this experiment: whether a window's frame
-can be written without naming the inside of what it drives, and whether its steps can be in the types without making it
-hard to read. If the second makes the code worse, this page says so.
+A window's frame in this repository, 2026-12-24 ([journal](../../context/journal/2026-12-24-m3-frame.md)).
+
+- **The order went into the types, and the code can be read.** A round of a frame passes from step to step by value. Of
+  eleven orders that callers had kept, three are gone, four are in the types, and four stand in one place with their
+  reason.
+- **"No order" is the best form in practice, too.** A note of the last event was kept from one frame to the next, and a
+  review found that a key could press what nobody had seen. The mend proposed was to clear it at the right moment. The
+  one made has the note go with the step that needs it, so that there is nothing to clear.
+- **What no type can hold is the driver's part:** a page that is out of date, a command that it was given and didn't
+  run.
+- **The core still does some output:** it tells an accessibility tool and asks for another frame itself. Giving both
+  back as values is some fifteen lines, and is next.
+- **One exception stands.** To paint needs the measures of a text at once, so what shows a page is handed the surface.
+  It is a part of its own, over the core, and no part of it.
+
+It is one use in one program. Two more are wanted before this goes up: another domain here, and one in Go.
