@@ -207,6 +207,13 @@ impl Chats {
             .collect()
     }
 
+    /// Has the transcript of each sub-agent call it by another name than "Survey".
+    pub fn rename_agents(&mut self, name: &str) {
+        for (_, child, _) in &mut self.workers {
+            *child = child.replace("Survey", name);
+        }
+    }
+
     pub fn subagent(&self, _: SessionId, id: SubagentId) -> Result<SubagentTranscript, Error> {
         let found = self.workers.iter().find(|(known, ..)| *known == id);
         let (_, child, turns) = found.ok_or_else(gone)?;

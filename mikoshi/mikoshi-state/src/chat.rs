@@ -7,6 +7,7 @@ use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::chat::thread::{Asker, Thread, Worker};
 use mikoshi_domain::chat::{Decided, Pending};
 use mikoshi_domain::error::Error;
+use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::id::{ContextId, InteractionId, SessionId, SubagentId};
 
 use crate::command::{Choice, Refusal};
@@ -157,7 +158,7 @@ impl Chat {
     /// Whose a call is, in words, by what `name` calls a sub-agent.
     pub(crate) fn whose(&self, ask: &Pending, name: impl Fn(SubagentId) -> String) -> String {
         match self.asker(ask).map(|it| it.agent) {
-            Some(Some(agent)) => format!("Sub-agent {}", shown(&name(agent))),
+            Some(Some(agent)) => format!("Sub-agent {}", marked_strictly(&name(agent))),
             Some(None) => "The main agent".to_owned(),
             None => UNTOLD.to_owned(),
         }
@@ -245,7 +246,11 @@ impl Chat {
                 }
                 None => "which agent isn't known".to_owned(),
             };
-            let call = format!("{} ({})", shown(&ask.call.name), shown(&who));
+            let call = format!(
+                "{} ({})",
+                marked_strictly(&ask.call.name),
+                marked_strictly(&who)
+            );
             match calls.iter_mut().find(|(known, _)| *known == call) {
                 Some((_, count)) => *count += 1,
                 None => calls.push((call, 1)),

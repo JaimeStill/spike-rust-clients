@@ -18,7 +18,7 @@ use mikoshi_domain::time::Zone;
 use mikoshi_fixture::chat::{asked, called, launched, numbered, pending, returned, turn};
 use mikoshi_state::chat::Standing;
 use mikoshi_state::command::{Choice, Command, Field, NoticeKey, Refusal, Task};
-use mikoshi_state::focus::{Focus, InView};
+use mikoshi_state::focus::{Focus, InView, always_label};
 use mikoshi_state::kit::controls::Kind;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard, Request, Source, Trouble};
@@ -725,6 +725,44 @@ fn whose_a_call_is_is_said_once_the_turns_it_is_in_are_read() {
     assert_eq!(asks(&state, side).0, "Sub-agent Survey");
     assert!(asks(&state, side).1.contains(" to tour and"));
     assert_eq!(state.told(), [said("Sub-agent Survey")]);
+}
+
+/// A space that only looks like the common one can make one name pass for another, so it is marked wherever the name of what
+/// is decided on, or of who asks, is said.
+#[test]
+fn a_tool_s_and_an_agent_s_name_hide_no_space_where_a_person_decides() {
+    let world = World::new();
+    let [main, side] = calls();
+    let name = "Sur\u{A0}vey";
+    world.chats.borrow_mut().rename_agents(name);
+    world.keeps(waiting(), |held| {
+        held.pending[0] = held.pending[0].replace("start_subagent", "start\u{202F}subagent");
+        for child in &mut held.children {
+            *child = child.replace("Survey", name);
+        }
+    });
+    let start = Start {
+        location: Location::read(&chat_path(waiting())),
+        ..Start::in_zone(Zone::UTC)
+    };
+    let (state, told) = world.open_telling(start);
+    let tool = "start\u{FFFD}subagent";
+    let agent = "Sub-agent Sur\u{FFFD}vey";
+    let said = format!(
+        "2 calls wait for decisions: {tool} (main agent), list ({agent}), in \u{201c}Hello?\u{201d}"
+    );
+    assert_eq!(told, [said]);
+    assert_eq!(asks(&state, side).0, agent);
+    assert_eq!(
+        adds(&state, main),
+        format!("The service lists no tool called {tool}, so what a rule would allow isn't known.")
+    );
+    let label = |control| state.control(&Focus::View(control)).unwrap().label;
+    assert_eq!(label(InView::Verdict(main)), format!("Decision on {tool}"));
+    assert_eq!(
+        always_label(&now(&state, main)),
+        format!("Always allow {tool}")
+    );
 }
 
 /// The answer to an interrupting message comes to its end while nobody knows what became of the decisions.

@@ -43,8 +43,10 @@ the decisions "don't seem to have arrived", since the looks have no spacing in t
 
 **What a call shows** for a person to decide on: a key that stands twice is said, and adds no rule, since the service reads
 none of such arguments; values that aren't words are compacted as it does. What shows nothing goes by Unicode's classes
-(`icu_properties`, in the tree already), so a name with another space than the common one, such as the narrow one that macOS
-puts in a screenshot's, has a mark there. More than 16 spaces within a line show by how many they are.
+(`icu_properties`, in the tree already). More than 16 spaces within a line show by how many they are. A space of any width
+shows as the common one in the name of a file, a folder or a context, since macOS puts a narrow one in each screenshot's
+(the lead's decision); a tool's, an agent's and an argument's name are held to more, and have a mark there
+(`hidden::marked` and `hidden::marked_strictly`).
 
 **What a frame costs beside a call of 1 MiB** (26,000 members, the development laptop, in release, at 1280): 73 ms at the
 median as it was first built, against the 4 ms that [0002](../../docs/decisions/0002-foundation.md) allows. It is now set out

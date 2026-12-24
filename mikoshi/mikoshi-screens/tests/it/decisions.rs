@@ -284,7 +284,7 @@ fn what_a_call_hides_shows_and_what_nobody_knows_is_said() {
     let given = "drop \u{202E}lla\u{202C}\nnow";
     keeps(&Held {
         pending: vec![
-            pending(&numbered(31), "c1", "ti\u{200B}dy", given),
+            pending(&numbered(31), "c1", "ti\u{200B}dy\u{202F}up", given),
             pending(&numbered(32), "c2", "search", "{\"q\":\"a\u{202E}b\"}"),
             pending(&numbered(33), "c3", "search", " "),
             pending(&numbered(34), "gone/c1", "search", "{}"),
@@ -296,7 +296,7 @@ fn what_a_call_hides_shows_and_what_nobody_knows_is_said() {
     let said = [31, 32, 33, 34].map(|it| told(&window, Region::Asked(ask(it))));
     assert_eq!(
         said[0],
-        "The service lists no tool called ti\u{FFFD}dy: what it does isn't known.\n\
+        "The service lists no tool called ti\u{FFFD}dy\u{FFFD}up: what it does isn't known.\n\
          Its arguments can't be read as JSON. They show as they were written.\n\
          drop \\u202ella\\u202c\nnow"
     );
@@ -311,7 +311,7 @@ fn what_a_call_hides_shows_and_what_nobody_knows_is_said() {
     assert_eq!(said, format!("{twice}\n{{\n  \"q\": 1,\n  \"q\": 2\n}}"));
     assert!(painted(&window, twice).is_some());
     let named = |it| told(&window, Region::Ask(ask(it)));
-    assert_eq!(named(31), "ti\u{FFFD}dy, The main agent");
+    assert_eq!(named(31), "ti\u{FFFD}dy\u{FFFD}up, The main agent");
     assert_eq!(named(34), "search, It can't be told which agent asks");
 }
 

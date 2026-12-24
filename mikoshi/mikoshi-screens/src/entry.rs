@@ -1,7 +1,7 @@
 //! What each part of a session is in the conversation: who says it or which step it is, its title, and its text.
 
 use mikoshi_domain::chat::turn::{Author, Call, CallId, Outcome, Part};
-use mikoshi_domain::hidden::marked;
+use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::legible;
 use native_markdown::{Citations, Content, Form, Speaker, Title, Tone};
 use std::borrow::Cow;
@@ -178,7 +178,9 @@ fn title(pieces: &[(Tone, &str)], stands: Stands, folds: bool) -> Title {
     };
     let pieces = pieces.iter().copied().chain(state);
     Title {
-        pieces: pieces.map(|(tone, words)| (tone, marked(words))).collect(),
+        pieces: pieces
+            .map(|(tone, words)| (tone, marked_strictly(words)))
+            .collect(),
         folds,
     }
 }

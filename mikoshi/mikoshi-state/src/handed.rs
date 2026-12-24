@@ -328,8 +328,9 @@ pub fn name_of(path: &Path) -> String {
     shown(&name.to_string_lossy())
 }
 
-/// A name from outside as it can be shown: whole, with a mark in the place of each character that
-/// [hides or turns others](mikoshi_domain::hidden), or that ends the line.
+/// The name of a file, a folder or a context as it can be shown: whole, with a mark in the place of each character that
+/// [hides or turns others](marked), or that ends the line. A tool's or an agent's is held to
+/// [more](mikoshi_domain::hidden::marked_strictly).
 pub fn shown(name: &str) -> String {
     marked(name)
 }

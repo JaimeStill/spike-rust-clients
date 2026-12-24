@@ -1528,6 +1528,11 @@ fn a_name_that_is_not_taken_is_cut_to_what_a_file_can_be_called() {
 fn a_name_shows_no_character_that_changes_how_the_rest_of_it_shows() {
     let expected = [
         ("plain name.txt", "plain name.txt"),
+        // As macOS names it.
+        (
+            "Screenshot 2026-12-24 at 3.15.02\u{202F}PM.png",
+            "Screenshot 2026-12-24 at 3.15.02 PM.png",
+        ),
         ("invoice\u{202E}fdp.exe", "invoice\u{FFFD}fdp.exe"),
         ("a\u{2066}b\u{2069}c\u{200F}", "a\u{FFFD}b\u{FFFD}c\u{FFFD}"),
         (

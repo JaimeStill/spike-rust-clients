@@ -1,6 +1,6 @@
 //! What an agent wrote for a tool, set out for a person to read, with what hides or turns letters made to show.
 
-use mikoshi_domain::hidden::{is_hidden, marked};
+use mikoshi_domain::hidden::{is_hidden, marked, marked_strictly};
 use mikoshi_domain::legible::{json, plain};
 
 #[test]
@@ -58,9 +58,37 @@ fn what_hides_or_turns_letters_shows_by_its_number() {
 #[test]
 fn a_name_keeps_what_joins_its_letters_and_marks_the_rest() {
     let joined = "\u{1F469}\u{200D}\u{1F4BB}\u{FE0F}";
-    assert_eq!(marked(joined), joined);
-    let turned = "cod\u{202E}exe\u{200B}\n\u{E0061}";
-    assert_eq!(marked(turned), "cod\u{FFFD}exe\u{FFFD}\u{FFFD}\u{FFFD}");
+    // The end of a line and the empty pattern of Braille are no spaces to Unicode.
+    let turned = "cod\u{202E}exe\u{200B}\n\u{E0061}\u{2028}\u{2800}\u{3164}";
+    let shown = format!("cod\u{FFFD}exe{}", "\u{FFFD}".repeat(6));
+    for marked in [marked, marked_strictly] {
+        assert_eq!(marked(joined), joined);
+        assert_eq!(marked(turned), shown);
+    }
+}
+
+/// Every space that Unicode has. macOS itself puts a narrow one in a screenshot's name, and a tool's is no such name.
+#[test]
+fn a_space_of_any_width_is_a_space_in_a_name_and_marked_where_a_disguise_matters() {
+    let screenshot = |space| format!("Screenshot 2026-12-24 at 3.15.02{space}PM.png");
+    let wide = "\u{A0}\u{1680}\u{202F}\u{205F}\u{3000}";
+    for space in wide.chars().chain('\u{2000}'..='\u{200A}') {
+        let name = screenshot(space);
+        assert_eq!(marked(&name), screenshot(' '), "{space:?}");
+        assert_eq!(marked_strictly(&name), screenshot('\u{FFFD}'), "{space:?}");
+    }
+    assert_eq!(marked_strictly(&screenshot(' ')), screenshot(' '));
+    // They count together in a run, whichever they are.
+    let run = |count| {
+        "\u{202F} \u{3000}"
+            .chars()
+            .cycle()
+            .take(count)
+            .collect::<String>()
+    };
+    let name = |space: &str| format!("a{space}b");
+    assert_eq!(marked(&name(&run(16))), name(&" ".repeat(16)));
+    assert_eq!(marked(&name(&run(17))), name("\u{FFFD}"));
 }
 
 /// Every class that Unicode has for what shows nothing, by one or two of each.
@@ -107,6 +135,8 @@ fn a_long_run_of_spaces_shows_by_how_many_they_are() {
     assert_eq!(plain(&text(&many)), text(counted));
     let code = format!("if so:\n{many}then\n{many}that");
     assert_eq!(plain(&code), code, "it sets the line in");
-    assert_eq!(marked(&text(&few)), text(&few));
-    assert_eq!(marked(&text(&many)), text("\u{FFFD}"));
+    for marked in [marked, marked_strictly] {
+        assert_eq!(marked(&text(&few)), text(&few));
+        assert_eq!(marked(&text(&many)), text("\u{FFFD}"));
+    }
 }

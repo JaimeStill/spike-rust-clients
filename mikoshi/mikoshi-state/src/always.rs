@@ -13,6 +13,7 @@ use std::fmt;
 use mikoshi_domain::chat::{NoRule, Pending};
 use mikoshi_domain::contexts::{Context, Path};
 use mikoshi_domain::error::Error;
+use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::id::ContextId;
 
 use crate::focus::path_label;
@@ -232,12 +233,12 @@ impl Always {
             return Allows::Reading;
         };
         let Some(tool) = ruled.tool(&ask.call.name) else {
-            return Allows::NoTool(shown(&ask.call.name));
+            return Allows::NoTool(marked_strictly(&ask.call.name));
         };
         let rule = match ask.always(tool) {
             Ok(rule) => rule,
-            Err(NoRule::NoValue(key)) => return Allows::NoValue(shown(&key)),
-            Err(NoRule::Twice(key)) => return Allows::Twice(shown(&key)),
+            Err(NoRule::NoValue(key)) => return Allows::NoValue(marked_strictly(&key)),
+            Err(NoRule::Twice(key)) => return Allows::Twice(marked_strictly(&key)),
         };
         let targets = ask.target().filter(|_| rule.only.is_some());
         let is_named = targets.is_none_or(|it| self.called(it).is_some());

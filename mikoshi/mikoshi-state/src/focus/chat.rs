@@ -2,13 +2,13 @@
 
 use mikoshi_domain::chat::thread::{Lane, Thread};
 use mikoshi_domain::chat::{NewMessage, Pending, Session};
+use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::id::{ItemId, SessionId, SubagentId};
 
 use super::{Act, Control, InView, Offer};
 use crate::chat::{Chat, Standing};
 use crate::command::{Change, Choice, Command, Refusal, Task};
 use crate::drafts::{Unsent, UnsentId};
-use crate::handed::shown as shown_name;
 use crate::kit::controls::Kind;
 use crate::kit::list::Rest;
 use crate::location::Location;
@@ -50,7 +50,7 @@ impl Unsent {
 
 /// What an approval for always is called.
 pub fn always_label(ask: &Pending) -> String {
-    format!("Always allow {}", shown_name(&ask.call.name))
+    format!("Always allow {}", marked_strictly(&ask.call.name))
 }
 
 impl State {
@@ -287,7 +287,7 @@ impl State {
     /// What a sub-agent of the session that shows is called.
     pub fn agent_named(&self, agent: SubagentId) -> Option<String> {
         let thread = self.shown_chat()?.thread().shown()?;
-        Some(shown_name(&self.agent_name(thread, agent)))
+        Some(marked_strictly(&self.agent_name(thread, agent)))
     }
 
     /// Whose a call of the session that shows is, in words.
@@ -300,7 +300,7 @@ impl State {
     fn decision_control(&self, chat: &Chat, ask: &Pending, control: &InView) -> Option<Control> {
         let chosen = chat.chosen(ask.id);
         let choose = |choice| self.offer(Command::Choose(chat.id(), ask.clone(), choice));
-        let name = shown_name(&ask.call.name);
+        let name = marked_strictly(&ask.call.name);
         Some(match control {
             InView::Verdict(_) => Control {
                 label: format!("Decision on {name}"),
