@@ -256,7 +256,9 @@ pub fn duration_text(time: Duration) -> String {
     match (ms, tenths) {
         (0, _) if !time.is_zero() => return "<1ms".to_owned(),
         (1..1_000, _) => return format!("{ms}ms"),
-        (_, ..600) if tenths % 10 != 0 => return format!("{}.{}s", tenths / 10, tenths % 10),
+        (_, ..600) if !tenths.is_multiple_of(10) => {
+            return format!("{}.{}s", tenths / 10, tenths % 10);
+        }
         (_, ..600) => return format!("{}s", tenths / 10),
         _ => {}
     }

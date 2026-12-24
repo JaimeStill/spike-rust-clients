@@ -17,6 +17,7 @@ use mikoshi_domain::events::{Happening, Heard as Told, Put};
 use mikoshi_domain::id::SessionId;
 use mikoshi_domain::signals::Signal;
 use mikoshi_domain::stages::Step;
+use mikoshi_domain::time::Timestamp;
 use mikoshi_domain::time::Zone;
 use mikoshi_domain::uploads::{Cancelled, Reached};
 use mikoshi_fixture::relay::{Passed, Run};
@@ -539,8 +540,7 @@ fn next_heard(dice: &mut Dice, world: &World, state: &State, listen: &Listen) ->
             };
         }
         Source::Signals => {
-            let moment = "2026-12-19T16:03:00Z".parse().unwrap();
-            let run = Run::new(u32::try_from(dice.roll(3)).unwrap(), "a", 0);
+            let run = Run::new([1, 2, 3][dice.roll(3)], "a", 0);
             let event = |passed: Passed| Told::Event(Signal::read(&passed.json));
             let heard = match dice.roll(6) {
                 0 => return Heard::Lost,
@@ -550,7 +550,7 @@ fn next_heard(dice: &mut Dice, world: &World, state: &State, listen: &Listen) ->
                 4 => event(run.started(5, 2)),
                 _ => event(run.committed(9, 1)),
             };
-            return Heard::Signal(heard, moment);
+            return Heard::Signal(heard, Timestamp::now());
         }
         Source::Events | Source::Message(..) | Source::Decisions(..) => {}
     }
