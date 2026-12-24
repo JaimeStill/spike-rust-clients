@@ -36,7 +36,9 @@ impl State {
     /// Why no file can be uploaded into a context, if none can.
     pub(crate) fn check_target(&self, context: ContextId) -> Result<(), Refusal> {
         let way = self.adding().and_then(|adding| adding.way(context));
-        if let Some(Err(_)) = way {
+        // The selected one's is the client's own.
+        let is_unreadable = context == self.selected && self.path.error().is_some();
+        if is_unreadable || matches!(way, Some(Err(_))) {
             return Err(Refusal::Unreadable);
         }
         let known = self.tree(crate::tree::TreeId::Target);
@@ -44,9 +46,6 @@ impl State {
         match known.or_else(|| self.contents(context)) {
             Some(Contents::Query(_)) => Err(Refusal::HoldsNoFiles),
             Some(Contents::Explicit | Contents::Unknown(_)) => Ok(()),
-            None if context == self.selected && self.path.error().is_some() => {
-                Err(Refusal::Unreadable)
-            }
             None if context == self.selected => Err(Refusal::NotRead),
             // Someone who knows it by its id, such as a script. The service says whether it takes files.
             None => Ok(()),
@@ -167,6 +166,9 @@ impl State {
             adding.forget_way(chosen);
             // It said that what was chosen before is gone.
             *trouble = None;
+            if chosen == self.selected && self.path.error().is_some() {
+                self.path.again();
+            }
         }
     }
 
@@ -234,14 +236,14 @@ impl State {
     }
 
     /// Ends the open dialog's ask for files, which has its answer. It returns the context that they were asked for, where
-    /// that is chosen still. Whether that takes files needn't be asked again: it did as they were asked for, and what kind a
-    /// context is never changes once it is made, since the service has no way to change it.
+    /// that is chosen still and takes files still: the way down to it is read after it is chosen, and may have failed since.
     fn end_ask(&mut self) -> Option<ContextId> {
         let Some(Dialog::Upload { to, adding }) = self.dialog_mut() else {
             return None;
         };
         let was_asking = adding.end_ask();
-        to.chosen().filter(|_| was_asking).map(|it| it.id)
+        let asked = to.chosen().filter(|_| was_asking).map(|it| it.id);
+        asked.filter(|it| self.check_target(*it).is_ok())
     }
 
     pub(super) fn take_files(&mut self, handed: Handed) {

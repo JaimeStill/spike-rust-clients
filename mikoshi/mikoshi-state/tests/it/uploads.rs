@@ -384,6 +384,63 @@ fn what_is_picked_for_a_context_that_is_gone_by_then_is_listed_and_not_sent() {
     assert_eq!(click(&state, InDialog::Confirm), Err(missing));
 }
 
+/// The system's dialog is open already as the context turns out to be gone, or not to be read. What is picked then waits for
+/// another, since the dialog refuses this one by now.
+#[test]
+fn what_is_picked_for_a_context_that_is_refused_by_then_is_listed_and_not_sent() {
+    let world = World::new();
+    for error in [silence(), support::gone()] {
+        // Chosen in the tree, and the one the client is at.
+        for at_it in [false, true] {
+            let mut state = world.open(&at(if at_it { PSYOPS } else { SHARE }));
+            world.run(&mut state, Command::Begin(Task::Upload));
+            if at_it {
+                let events = the_events(&state);
+                state.hear(&events, missed());
+            } else {
+                world.run(&mut state, Command::Expand(TreeId::Target, context(SHARE)));
+                run(&mut state, [Command::ChooseTarget(context(PSYOPS))]);
+            }
+            let pick = click(&state, InDialog::Choose);
+            run(&mut state, [pick.unwrap_or_else(|why| panic!("{why}"))]);
+            state.settle_with(|request| match request {
+                Request::Path(id) if *id == context(PSYOPS) => {
+                    Some(Answer::Path(Err(error.clone())))
+                }
+                _ => world.answer(request),
+            });
+            run(&mut state, [picked(&["/a"])]);
+            let found = (listed(&state), state.uploads().len());
+            assert_eq!(found, (vec!["a".to_owned()], 0), "{error}, {at_it}");
+            assert!(
+                click(&state, InDialog::Confirm).is_err(),
+                "{error}, {at_it}"
+            );
+        }
+    }
+}
+
+/// The context a client is at can't be read either, though the tree knows it. Choosing it again reads it again.
+#[test]
+fn the_selected_context_takes_no_files_while_it_cannot_be_read() {
+    let world = World::new();
+    let mut state = world.open(&at(PSYOPS));
+    world.run(&mut state, Command::Begin(Task::Upload));
+    let events = the_events(&state);
+    state.hear(&events, missed());
+    state.settle_with(|request| match request {
+        Request::Path(id) if *id == context(PSYOPS) => Some(Answer::Path(Err(silence()))),
+        _ => world.answer(request),
+    });
+    assert_eq!(click(&state, InDialog::Choose), Err(Refusal::Unreadable));
+    let mut other = state.clone();
+    run(&mut other, [Command::Close, Command::Begin(Task::Upload)]);
+    assert_eq!(other.marked(TreeId::Target), Some(ROOT));
+    world.run(&mut state, Command::ChooseTarget(context(PSYOPS)));
+    let pick = Command::Pick(Pick::Files(context(PSYOPS)));
+    assert_eq!(click(&state, InDialog::Choose), Ok(pick));
+}
+
 /// All of a file was sent and no answer came. Nobody knows then whether it is there, so nobody is told that it isn't, and
 /// trying again asks the service first. One that is there and wasn't placed is said to be there.
 #[test]
@@ -1798,13 +1855,16 @@ fn a_context_is_read_for_its_name_and_before_files_go_into_it() {
     assert_eq!(click(&state, InDialog::Choose), Err(Refusal::Unreadable));
     run(&mut state, [dropped(&["/b"])]);
     assert_eq!(click(&state, InDialog::Confirm), Err(Refusal::Unreadable));
-    for again in [true, false] {
+    let connected = |missed| mikoshi_domain::events::Heard::Connected { missed };
+    let lost = mikoshi_domain::events::Heard::Lost(silence());
+    for back in [vec![], vec![connected(true)], vec![lost, connected(false)]] {
         let mut state = state.clone();
-        if again {
+        if back.is_empty() {
             run(&mut state, [Command::ChooseTarget(context(PSYOPS))]);
-        } else {
-            let events = the_events(&state);
-            state.hear(&events, missed());
+        }
+        let events = the_events(&state);
+        for heard in back {
+            state.hear(&events, Heard::Events(heard));
         }
         world.settle(&mut state);
         assert_eq!(click(&state, InDialog::Choose), Ok(pick.clone()));
