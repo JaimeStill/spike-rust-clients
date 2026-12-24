@@ -31,7 +31,7 @@ use mikoshi_state::kit::load::Load;
 use mikoshi_state::location::Location;
 use mikoshi_state::picker::Picker;
 use mikoshi_state::request::{Answer, Heard, Listen, Request, Source, Trouble, Wait};
-use mikoshi_state::rule::RuleDraft;
+use mikoshi_state::rules::RuleDraft;
 use mikoshi_state::settings::{self, SetName, Setting, Settings};
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::tree::{RowKey, TreeId};

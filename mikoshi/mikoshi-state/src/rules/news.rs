@@ -1,7 +1,6 @@
-//! What became of a context's own rules while their dialog is open: which went since, and whether the last change of them
-//! was done, where no answer said so.
+//! What became of a context's own rules while their dialog is open: which went since, and what was done last here.
 //!
-//! It owns these facts, and what was done last here. The rules there are now are [`Ruled`](crate::ruled::Ruled)'s, which it is handed and doesn't keep.
+//! The rules there are now are [`Ruled`](super::Ruled)'s, which it is handed and doesn't keep.
 
 use std::collections::HashSet;
 
@@ -9,8 +8,7 @@ use mikoshi_domain::entry::{Entry, Unreadable};
 use mikoshi_domain::id::RuleId;
 use mikoshi_domain::rules::Rule;
 
-use crate::command::Change;
-use crate::ruled::Ruled;
+use super::ruled::ids;
 
 type Own = [Entry<Rule, RuleId>];
 
@@ -19,8 +17,6 @@ type Own = [Entry<Rule, RuleId>];
 pub struct RuleNews {
     /// The rules that went, each with its place among all that are listed, from the first.
     gone: Vec<(usize, Rule)>,
-    /// The last change, while nobody knows whether it was done.
-    doubt: Option<Change>,
     /// What was done last here, until the person writes on.
     done: Option<String>,
 }
@@ -49,9 +45,20 @@ impl RuleNews {
         rows
     }
 
-    /// Takes the rules as they are `now`, after they were `before`: those that went keep their places.
+    /// Takes the rules as they are `now`, after they were `before`: those that went keep their places. One that can't be read
+    /// any more hasn't gone. Where even its id can't be, it may be any that isn't there, so none is said to have gone.
     pub(crate) fn follow(&mut self, before: &Own, now: &Own) {
-        let there: HashSet<RuleId> = now.iter().flatten().map(|it| it.id).collect();
+        let is_nameless =
+            |it: &Entry<Rule, RuleId>| matches!(it, Err(unread) if unread.id.is_none());
+        let there: HashSet<RuleId> = if now.iter().any(is_nameless) {
+            let gone = self.gone.iter().map(|(_, rule)| rule.id);
+            let gone: HashSet<RuleId> = gone.collect();
+            ids(now)
+                .chain(ids(before).filter(|id| !gone.contains(id)))
+                .collect()
+        } else {
+            ids(now).collect()
+        };
         let rows = self.rows(before).into_iter().enumerate();
         let gone = rows.filter_map(|(at, row)| Some((at, row.rule.ok()?.clone())));
         self.gone = gone.filter(|(_, rule)| !there.contains(&rule.id)).collect();
@@ -65,30 +72,6 @@ impl RuleNews {
     /// What was done last here, while the person hasn't written on.
     pub(crate) fn done(&self) -> Option<&str> {
         self.done.as_deref()
-    }
-
-    /// Notes that nobody knows whether `change` was done.
-    pub(crate) fn doubt(&mut self, change: Change) {
-        self.doubt = Some(change);
-    }
-
-    /// Whether a rule may have been added that the list doesn't have yet.
-    pub(crate) fn may_have_added(&self) -> bool {
-        matches!(self.doubt, Some(Change::AddRule(..)))
-    }
-
-    /// Learns from the rules, read since, whether the change in doubt was done, and returns it with that.
-    pub(crate) fn learn(&mut self, now: &Ruled) -> Option<(Change, bool)> {
-        let change = self.doubt.take()?;
-        let is_done = match &change {
-            Change::AddRule(_, rule) => now.has(rule),
-            Change::RemoveRule(_, id) => {
-                let mut own = now.rules.own.iter().flatten();
-                own.all(|it| it.id != *id)
-            }
-            _ => return None,
-        };
-        Some((change, is_done))
     }
 }
 

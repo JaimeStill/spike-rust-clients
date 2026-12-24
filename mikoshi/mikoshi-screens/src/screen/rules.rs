@@ -4,20 +4,18 @@
 //! What is said and what is used stand in one list of [lines](Line), which the page is declared from and the body laid out
 //! from, so that a tool hears them in the order an eye finds them.
 
-use super::dialog::{Inside, Part};
+use super::dialog::{Beside, Inside, Part};
 use super::page::Leave;
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_domain::id::RuleId;
-use mikoshi_state::command::Refusal;
+use mikoshi_state::command::{Command as Asked, Refusal};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog};
-use mikoshi_state::rule_news::RuleRow;
-use mikoshi_state::ruled::{RuleWords, Ruled};
+use mikoshi_state::rules::{RuleRow, RuleWords, Ruled, by_default};
 use native_components::glyph_button_size;
 use native_toolkit::controls::aria::Role;
-use native_toolkit::{Control, Job, Laid, Page, Point, Rect, Ui};
-use std::rc::Rc;
+use native_toolkit::{Control, Job, Page, Point, Rect, Ui};
 
 /// What stands over the context's own rules, and where there is none.
 const OWN: &str = "On this context";
@@ -26,8 +24,8 @@ const NO_OWN: &str = "No rules on this context.";
 const INHERITED: &str = "Inherited";
 const NO_INHERITED: &str = "No rules are inherited from its ancestors.";
 /// Which of several rules holds, as the service decides it.
-const DECIDES: &str =
-    "Any deny wins. Otherwise the nearest context with a rule for the call decides.";
+const DECIDES: &str = "Any deny wins. Otherwise the nearest context with a rule for the call decides: there a rule on a \
+    target comes before one on the whole tool, and then ask before allow.";
 /// What stands over the form.
 const NEW: &str = "New rule";
 /// What is said while the rules are read.
@@ -60,14 +58,53 @@ enum Look {
     Trouble,
 }
 
-/// What stands by the button that adds a rule.
-pub(super) enum Foot {
-    /// Why the last change wasn't done.
+/// What stands by the button that adds a rule, from its top.
+#[derive(Default)]
+pub(super) struct Foot {
+    /// What became of the last change.
+    news: Option<News>,
+    /// What the button does.
+    does: Option<Does>,
+}
+
+enum News {
+    /// Why it wasn't done.
     Trouble(String),
-    /// What the button adds, or what was done last.
-    Said(Vec<(String, bool)>),
-    /// Why the button can't be used, which a tool is told with it.
+    /// What was done.
+    Done(String),
+}
+
+enum Does {
+    /// It adds this, in parts of which names stand out.
+    Adds(Vec<(String, bool)>),
+    /// Why it can't be used, which a tool is told with it.
     Why(String),
+}
+
+impl Foot {
+    /// What of it a tool is told as a region of its own, in order.
+    pub(super) fn regions(&self) -> impl Iterator<Item = Region> {
+        let news = self.news.as_ref().map(News::region);
+        let does = matches!(self.does, Some(Does::Adds(_))).then_some(Region::Chosen);
+        news.into_iter().chain(does)
+    }
+
+    /// What the button adds, while it can.
+    pub(super) fn adds(&self) -> Option<String> {
+        match self.does.as_ref()? {
+            Does::Adds(said) => Some(said.iter().map(|(text, _)| text.as_str()).collect()),
+            Does::Why(_) => None,
+        }
+    }
+}
+
+impl News {
+    fn region(&self) -> Region {
+        match self {
+            Self::Trouble(_) => Region::Trouble,
+            Self::Done(_) => Region::LastRule,
+        }
+    }
 }
 
 impl<F: Feed> Screen<F> {
@@ -168,12 +205,14 @@ impl<F: Feed> Screen<F> {
     /// What becomes of the chosen tool's calls where no rule is about them.
     pub(super) fn tool_default(&self) -> Option<String> {
         let tool = self.feed.state().dialog()?.tool()?;
-        Some(match tool.default.as_str() {
-            "allow" => "Allowed when no rule decides.".to_owned(),
-            "ask" => "Asks when no rule decides.".to_owned(),
-            "deny" => "Denied when no rule decides.".to_owned(),
-            other => format!("When no rule decides: {other}."),
-        })
+        Some(by_default(&tool.default))
+    }
+
+    /// Whether this is the button that adds the rule while something is still to be chosen in it. It goes to that then, which
+    /// can be out of view, as a browser's button of a form that isn't filled in does.
+    pub(super) fn goes_to_missing(&self, at: &Focus) -> bool {
+        *at == Focus::Dialog(InDialog::Confirm)
+            && self.feed.state().check(&Asked::GoToMissing).is_ok()
     }
 
     /// What a region of this dialog says, and what it is.
@@ -186,6 +225,11 @@ impl<F: Feed> Screen<F> {
             Region::NoOwnRules => text(NO_OWN),
             Region::NoInheritedRules => text(NO_INHERITED),
             Region::Decides => text(DECIDES),
+            Region::LastRule => {
+                // It is told as it is done, so this is no status.
+                let done = self.feed.state().dialog().and_then(Dialog::rule_done);
+                text(done.unwrap_or_default())
+            }
             Region::ReadingRules => (READING.to_owned(), Role::Status),
             Region::Unruled => (self.unruled().unwrap_or_default(), Role::Alert),
             Region::UnreadRule(at) => text(&self.unread_rule(at).unwrap_or_default()),
@@ -344,56 +388,77 @@ impl<F: Feed> Screen<F> {
         job
     }
 
-    /// What stands by the button that adds: what went wrong last, else what was done last, else what the button does or why
-    /// it can't.
-    pub(super) fn foot_of_rules(&self) -> Option<Foot> {
+    /// What stands by the button that adds: what became of the last change, and under it what the button does or why it
+    /// can't.
+    pub(super) fn foot_of_rules(&self) -> Foot {
         if !self.has_rules() {
-            return None;
+            return Foot::default();
         }
         let state = self.feed.state();
-        let dialog = state.dialog()?;
-        if let Some(trouble) = state.trouble() {
-            return Some(Foot::Trouble(trouble));
-        }
-        if let Some(done) = dialog.rule_done() {
-            return Some(Foot::Said(vec![(done.to_owned(), false)]));
-        }
-        if state.is_read_only() {
-            // Else it would ask for what can't be chosen.
-            return Some(Foot::Why(Refusal::ReadOnly.to_string()));
-        }
-        let confirm = state.control(&Focus::Dialog(InDialog::Confirm))?;
-        let offer = confirm.kind.click()?;
-        match (offer, dialog.rule_written()) {
-            (Ok(_) | Err(Refusal::Busy), Some(words)) => Some(Foot::Said(vec![
-                ("Adds ".to_owned(), false),
-                (words.to_string(), true),
-                (" on ".to_owned(), false),
-                (dialog.subject()?.to_string(), true),
-            ])),
-            (Err(why), _) => Some(Foot::Why(why.to_string())),
-            (Ok(_), None) => None,
+        let done = || state.dialog().and_then(Dialog::rule_done);
+        let trouble = state.trouble().map(News::Trouble);
+        Foot {
+            news: trouble.or_else(|| Some(News::Done(done()?.to_owned()))),
+            does: self.confirm_does(),
         }
     }
 
-    /// The same as it is drawn, in a place this wide, with the region that says it, and how high it is at least.
-    pub(super) fn foot_drawn(
-        &self,
-        ui: &mut Ui<'_, Id>,
-        width: f32,
-    ) -> Option<(Option<Region>, Rc<Laid>, f32)> {
-        let theme = &self.theme;
-        let style = theme.reading(theme.ink);
-        let least = KEPT * style.line;
-        let (region, job) = match self.foot_of_rules()? {
-            Foot::Trouble(why) => {
-                let job = Job::new(why, theme.reading(theme.danger.ink));
-                (Some(Region::Trouble), job)
-            }
-            Foot::Said(said) => (Some(Region::Chosen), self.drawn(said, width)),
-            Foot::Why(why) => (None, Job::new(why, theme.reading(theme.muted))),
+    fn confirm_does(&self) -> Option<Does> {
+        let state = self.feed.state();
+        let dialog = state.dialog()?;
+        if state.is_read_only() {
+            // Else it would ask for what can't be chosen.
+            return Some(Does::Why(Refusal::ReadOnly.to_string()));
+        }
+        let confirm = state.control(&Focus::Dialog(InDialog::Confirm))?;
+        let offer = confirm.kind.click()?;
+        let words = match (offer, dialog.rule_written()) {
+            (Ok(_) | Err(Refusal::Busy), Some(words)) => words,
+            (Err(why), _) => return Some(Does::Why(why.to_string())),
+            (Ok(_), None) => return None,
         };
-        let job = Job { width, ..job };
-        Some((region, ui.backend.lay(job), least))
+        let plain = |text: &str| (text.to_owned(), false);
+        let name = |text: String| (text, true);
+        let on = dialog.subject()?.to_string();
+        let mut said = vec![
+            plain("Adds "),
+            name(words.to_string()),
+            plain(" on "),
+            name(on),
+        ];
+        if let Some(outdone) = dialog.rule_outdone() {
+            said.push(plain(". It changes nothing while "));
+            said.push(match outdone.on {
+                Some(above) => name(above),
+                None => plain("this context"),
+            });
+            said.extend([plain(" has "), name(outdone.rule.to_string()), plain(".")]);
+        }
+        Some(Does::Adds(said))
+    }
+
+    /// The same as it is drawn, line under line in a place this wide.
+    pub(super) fn foot_drawn(&self, ui: &mut Ui<'_, Id>, width: f32) -> Beside {
+        let theme = &self.theme;
+        let words = |text: String, ink| Job::new(text, theme.reading(ink));
+        let foot = self.foot_of_rules();
+        let news = foot.news.map(|news| {
+            let region = Some(news.region());
+            match news {
+                News::Trouble(why) => (region, words(why, theme.danger.ink)),
+                News::Done(done) => (region, words(done, theme.ink)),
+            }
+        });
+        let does = foot.does.map(|does| match does {
+            Does::Adds(said) => (Some(Region::Chosen), self.drawn(said, width)),
+            Does::Why(why) => (None, words(why, theme.muted)),
+        });
+        let lines = news.into_iter().chain(does);
+        let lines = lines.map(|(region, job)| (region, ui.backend.lay(Job { width, ..job })));
+        Beside {
+            lines: lines.collect(),
+            gap: theme.space.xs3,
+            least: KEPT * theme.reading(theme.ink).line,
+        }
     }
 }

@@ -11,7 +11,7 @@ use mikoshi_state::command::{Change, Command as Asked, RuleEdit};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog};
 use mikoshi_state::request::{Answer, Outcome, Trouble};
-use mikoshi_state::ruled::Ruled;
+use mikoshi_state::rules::Ruled;
 use mikoshi_state::tree::TreeId;
 use native_core::error::Error as ServiceError;
 use std::cell::RefCell;
@@ -31,7 +31,9 @@ pub(crate) enum Ruling {
     Removed,
     /// A rule about a context with a long name is written.
     Written,
-    /// The same, and the service refused it.
+    /// One is written that another of the context's decides in place of.
+    Outdone,
+    /// The first of these, which the service refused.
     Refused,
 }
 
@@ -185,6 +187,10 @@ impl Client {
                 if let Some(id) = second {
                     self.click(&Focus::Dialog(InDialog::RemoveRule(id)));
                 }
+            }
+            Ruling::Outdone => {
+                self.ask(Asked::EditRule(RuleEdit::Tool("extract".to_owned())));
+                self.ask(Asked::EditRule(RuleEdit::Effect(Effect::Allow)));
             }
             Ruling::Written | Ruling::Refused => {
                 let tool = RuleEdit::Tool("start_subagent".to_owned());

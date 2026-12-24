@@ -1,10 +1,12 @@
 //! A tool rule while a person writes it.
 
+use std::fmt;
+
 use mikoshi_domain::rules::{Effect, NewRule, Tool};
 
-use crate::command::{Refusal, RuleEdit};
+use super::RuleWords;
+use crate::command::RuleEdit;
 use crate::picker::Picker;
-use crate::ruled::RuleWords;
 
 /// A rule being written.
 #[derive(Debug, Clone, PartialEq)]
@@ -53,32 +55,30 @@ impl RuleDraft {
         }
     }
 
-    /// Readies it for the next rule, which has the same effect until another is chosen.
+    /// Readies it for the next rule, with nothing chosen: what became of the last one's calls isn't what the next is to do.
     pub(crate) fn clear(&mut self) {
         self.tool = None;
+        self.effect = None;
         self.target.unchoose();
     }
 
     /// What `rule` says, made of this, with the context it is about by its path.
     pub(crate) fn words(&self, rule: &NewRule) -> RuleWords {
-        let target = self.target.chosen().filter(|target| {
-            let mut values = rule.only.iter().flat_map(|(_, values)| values);
-            values.any(|it| *it == target.id.to_string())
-        });
-        RuleWords::of_new(rule, target.map(|it| it.to_string()).as_deref())
+        let target = self.target.chosen();
+        let named = |id| target.as_ref().filter(|it| it.id == id);
+        RuleWords::of(rule.into(), |id| named(id).map(ToString::to_string))
     }
 
-    /// The rule for `tool`, which is the chosen one as the service has it, or what is missing.
-    pub(crate) fn ready(&self, tool: Option<&Tool>) -> Result<NewRule, Refusal> {
-        let missing = |what: &str| Refusal::Unfinished(what.to_owned());
-        let tool = tool.ok_or_else(|| missing("Choose a tool."))?;
+    /// The rule for `tool`, which is the chosen one as the service has it, or the first thing to choose still.
+    pub(crate) fn ready(&self, tool: Option<&Tool>) -> Result<NewRule, Missing> {
+        let tool = tool.ok_or(Missing::Tool)?;
         let effect = self.effect.clone();
-        let effect = effect.ok_or_else(|| missing("Choose what becomes of its calls."))?;
+        let effect = effect.ok_or(Missing::Effect)?;
         let only = match &tool.key {
             None => None,
             Some(key) => {
                 let target = self.target.chosen();
-                let target = target.ok_or_else(|| missing("Choose a context."))?;
+                let target = target.ok_or(Missing::Target)?;
                 Some((key.clone(), vec![target.id.to_string()]))
             }
         };
@@ -93,5 +93,23 @@ impl RuleDraft {
 impl Default for RuleDraft {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// What a rule lacks before it can be added, in the order it is chosen in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Missing {
+    Tool,
+    Effect,
+    Target,
+}
+
+impl fmt::Display for Missing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Tool => "Choose a tool.",
+            Self::Effect => "Choose what becomes of its calls.",
+            Self::Target => "Choose a context.",
+        })
     }
 }

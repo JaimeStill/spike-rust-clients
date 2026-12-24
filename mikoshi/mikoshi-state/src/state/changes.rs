@@ -9,13 +9,17 @@ use super::fresh::Topic;
 use super::overlay::Overlay;
 use crate::command::{Change, Command, NoticeKey, Refusal};
 use crate::dialog::{Dialog, Subject};
-use crate::doubt::Aim;
+use crate::doubt::{Aim, noticed};
 use crate::kit::notices::Notice;
-use crate::removal::{Removal, Target, became_of};
+use crate::removal::{Removal, Target, became_of, leaves_open};
 use crate::request::{Expected, Outcome, Pace, Report, Request, Trouble, Wait};
 use crate::tree::{Tree, TreeId};
 
 const UNDO_LIMIT: usize = 50;
+
+/// Why no rule is added while the last one may have been.
+const IN_DOUBT: &str =
+    "Nobody knows yet whether the last rule was added. The rules have to be read again first.";
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Sending {
@@ -84,7 +88,8 @@ impl Sending {
 
 /// Reads what became of any change but a delete. The context to rename or move is read first, so that one that isn't there
 /// is gone; where it was there, what isn't found is `place`, the context to put something in. A create that is refused for
-/// its name, after one whose answer was lost, may meet what that made.
+/// its name, after one whose answer was lost, may meet what that made. A rule to remove that isn't there was removed by that one,
+/// as [a delete](became_of) is read; else nobody knows by whom, or whether its context took it along.
 fn alter_became(
     change: &Change,
     follows_doubt: bool,
@@ -114,7 +119,16 @@ fn alter_became(
             })
         }
         (Change::RemoveRule(..), Err(Trouble::Failed(error))) if error.is_gone() => {
-            Err(Trouble::RuleGone)
+            if follows_doubt {
+                Ok(Outcome::RuleRemoved)
+            } else {
+                Err(Trouble::RuleGone)
+            }
+        }
+        (Change::RemoveRule(..), Err(Trouble::Failed(error)))
+            if follows_doubt && leaves_open(&error) =>
+        {
+            Err(Trouble::Unsure(error))
         }
         (_, result) => result,
     }
@@ -161,6 +175,11 @@ impl State {
     }
 
     pub(super) fn check_change(&self, change: &Change) -> Result<(), Refusal> {
+        if let Change::RemoveRule(context, rule) = change
+            && let Some(dialog) = self.dialog()
+        {
+            dialog.check_remove(*context, *rule)?;
+        }
         if self.sending.is_some() {
             return Err(Refusal::Busy);
         }
@@ -176,8 +195,12 @@ impl State {
             Change::DeleteItem(_)
             | Change::SaveSession(..)
             | Change::SaveAnswer { .. }
-            | Change::AddRule(..)
             | Change::RemoveRule(..) => Ok(()),
+            // The service takes the same rule twice.
+            Change::AddRule(context, _) if self.doubts.may_have_added(*context) => {
+                Err(Refusal::Unfinished(IN_DOUBT.to_owned()))
+            }
+            Change::AddRule(..) => Ok(()),
         }
     }
 
@@ -212,7 +235,8 @@ impl State {
             *trouble = None;
         }
         let turn = self.next_turn();
-        let follows_doubt = Aim::of(&change).is_some_and(|it| self.doubts.of(&it).is_some());
+        let doubt = Aim::of(&change).and_then(|it| self.doubts.of(&it));
+        let follows_doubt = doubt.is_some_and(|it| it.trouble().may_be_done());
         let name = self.name_of(&change);
         let before = match &change {
             Change::RenameContext(id, _) | Change::MoveContext(id, _) => self.on_path(*id).cloned(),
@@ -342,7 +366,9 @@ impl State {
         if let Trouble::Changed { now } = trouble {
             self.context_altered(now);
         }
-        self.rule_failed(change, trouble);
+        if let Change::AddRule(context, _) | Change::RemoveRule(context, _) = change {
+            self.read_rules_of(*context);
+        }
         if trouble.may_be_done() {
             self.read_what_changed(change);
         }
@@ -385,9 +411,10 @@ impl State {
             return;
         }
         let to = self.where_it_is(change);
-        let text = match (change, sending.name()) {
-            (Change::AddRule(..), Some(rule)) => format!("Adding the rule {rule}: {trouble}"),
-            (Change::RemoveRule(..), Some(rule)) => format!("Removing the rule {rule}: {trouble}"),
+        let text = match change {
+            Change::AddRule(..) | Change::RemoveRule(..) => {
+                noticed(change, sending.name(), trouble)
+            }
             _ => trouble.to_string(),
         };
         let key = NoticeKey::Failed(change.clone());

@@ -4,6 +4,7 @@ use crate::support::Frame;
 use crate::support::chat::{happened, the_events};
 use crate::support::states::{at, run};
 use crate::support::{PSYOPS, ROOT, SHARE, TAPES, TOUR, World, context, gone, refusal, silence};
+use mikoshi_domain::entry::Unreadable;
 use mikoshi_domain::events::{Happening, Put};
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::rules::{Effect, NewRule};
@@ -11,7 +12,9 @@ use mikoshi_state::command::{Change, Command, Refusal, RuleEdit, Task};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog};
 use mikoshi_state::kit::controls::Kind;
-use mikoshi_state::request::{Request, Wait};
+use mikoshi_state::location::Location;
+use mikoshi_state::request::{Answer, Request, Wait};
+use mikoshi_state::rules::{Call, RuleBody, Standing, decide};
 use mikoshi_state::state::State;
 use mikoshi_state::tree::{RowKey, TreeId};
 
@@ -70,6 +73,8 @@ fn rules_are_added_one_after_another_in_one_dialog() {
 
     assert!(state.tree(TreeId::Target).is_none());
     world.run(&mut state, tool("start_subagent"));
+    let deny = Command::EditRule(RuleEdit::Effect(Effect::Deny));
+    world.run(&mut state, deny);
     assert_eq!(confirm(&state), missing("Choose a context."));
     let row = Focus::row(TreeId::Target, RowKey::Context(context(TOUR)));
     let Kind::Row { activate, .. } = state.place(&row).kind else {
@@ -82,17 +87,17 @@ fn rules_are_added_one_after_another_in_one_dialog() {
     assert_eq!(last, "deny start_subagent when target is tour");
 }
 
-/// The next rule is about another context, so what the last one was about isn't taken for it. What it does stays.
+/// The next rule is another one, so nothing of the last is taken for it: least of all that its calls run unasked.
 #[test]
-fn the_next_rule_starts_with_no_tool_and_no_context() {
+fn the_next_rule_starts_with_nothing_chosen() {
     let world = World::new();
     let mut state = world.open(&at(PSYOPS));
     world.run(&mut state, Command::Begin(Task::EditRules));
     let edit = |edit: RuleEdit| Command::EditRule(edit);
     let tool = || edit(RuleEdit::Tool("start_subagent".to_owned()));
-    let deny = edit(RuleEdit::Effect(Effect::Deny));
+    let deny = || edit(RuleEdit::Effect(Effect::Deny));
     let target = || edit(RuleEdit::Target(context(TOUR)));
-    for command in [tool(), deny, target()] {
+    for command in [tool(), deny(), target()] {
         world.run(&mut state, command);
     }
     let add = confirm(&state).unwrap();
@@ -100,9 +105,12 @@ fn the_next_rule_starts_with_no_tool_and_no_context() {
     let missing = |text: &str| Err(Refusal::Unfinished(text.to_owned()));
     assert_eq!(confirm(&state), missing("Choose a tool."));
     world.run(&mut state, tool());
+    let effect = "Choose what becomes of its calls.";
+    assert_eq!(confirm(&state), missing(effect));
+    world.run(&mut state, deny());
     assert_eq!(confirm(&state), missing("Choose a context."));
     world.run(&mut state, target());
-    // The same rule to the word, which its effect makes it.
+    // The same rule to the word.
     assert_eq!(
         confirm(&state),
         missing("The context has this rule already.")
@@ -225,7 +233,10 @@ fn a_rule_is_added_once_however_often_it_is_asked_for() {
     assert_eq!(state.check(&add), Err(Refusal::Busy));
     world.settle(&mut state);
     assert_eq!(state.check(&add), Err(Refusal::Covered));
-    run(&mut state, [tool("search")]);
+    run(
+        &mut state,
+        [tool("search"), edit(RuleEdit::Effect(Effect::Deny))],
+    );
     let twice = "The context has this rule already.".to_owned();
     assert_eq!(confirm(&state), Err(Refusal::Unfinished(twice)));
     run(&mut state, [edit(RuleEdit::Effect(Effect::Ask))]);
@@ -245,18 +256,21 @@ fn a_rule_whose_answer_was_lost_is_looked_for_before_another_is_added() {
         lose_answer(&world, &mut state, arrives);
         assert!(state.trouble().unwrap().contains("may have been done"));
         let held_back = |state: &State| match confirm(state) {
-            Err(Refusal::Unfinished(why)) => why.starts_with("Nobody knows yet"),
-            _ => false,
+            Err(Refusal::Unfinished(why)) => why,
+            other => panic!("{other:?}"),
         };
-        assert!(held_back(&state), "{:?}", confirm(&state));
+        assert!(held_back(&state).starts_with("Nobody knows yet"));
         state.settle_with(|request| Some(request.failed(silence())));
-        assert!(held_back(&state), "the rules couldn't be read");
+        assert_eq!(held_back(&state), "The rules aren't read yet.");
         state.take();
         run(&mut state, [Command::Reload]);
         world.settle(&mut state);
         if arrives {
             assert_eq!(state.trouble(), None);
-            assert_eq!(state.told(), ["The rule was added."]);
+            let taken = state.take();
+            assert_eq!(taken.told, ["The rule deny search was added."]);
+            let tool = Focus::Dialog(InDialog::Tool);
+            assert_eq!(taken.focus, Some(tool), "as after any add");
             let next = Refusal::Unfinished("Choose a tool.".to_owned());
             assert_eq!(confirm(&state), Err(next));
         } else {
@@ -412,7 +426,7 @@ fn a_rule_that_was_gone_already_is_said_to_be_and_one_in_doubt_is_looked_for() {
     state.take();
     world.settle(&mut state);
     assert_eq!(state.trouble(), None);
-    assert_eq!(state.told(), ["The rule was removed."]);
+    assert_eq!(state.told(), ["The rule ask extract was removed."]);
     assert_eq!(rows(&state), [("ask extract".to_owned(), true)]);
 
     let mut state = world.open(&at(PSYOPS));
@@ -542,4 +556,431 @@ fn what_a_rule_is_on_and_about_is_called_as_it_is_now() {
         assert_eq!(is_asked, asks, "{moved}");
         world.settle(&mut state);
     }
+}
+
+fn notices(state: &State) -> Vec<String> {
+    let notices = state.notices();
+    notices.iter().map(|it| it.1.text.clone()).collect()
+}
+
+fn remove_first(world: &World) -> Command {
+    let id = world.chats.borrow().rules[0].id;
+    Command::Change(Change::RemoveRule(context(PSYOPS), id))
+}
+
+/// The service says of a rule that isn't there only that. It may have been this client's own first press that removed it, or
+/// the context may have taken it along.
+#[test]
+fn a_rule_that_is_not_there_is_said_to_be_gone_and_by_nobody_in_particular() {
+    let world = World::new();
+    let mut state = world.open(&at(PSYOPS));
+    world.run(&mut state, Command::Begin(Task::EditRules));
+    let remove = remove_first(&world);
+    let id = world.chats.borrow().rules[0].id;
+    world.chats.borrow_mut().remove_rule(id);
+    world.run(&mut state, remove);
+    let said = "That rule was gone already.";
+    assert_eq!(state.trouble().as_deref(), Some(said));
+
+    // Pressed again before the rules were read, after an answer that was lost: it was this client's own.
+    let world = World::new();
+    let mut state = world.open(&at(PSYOPS));
+    world.run(&mut state, Command::Begin(Task::EditRules));
+    let remove = remove_first(&world);
+    run(&mut state, [remove.clone()]);
+    lose_answer(&world, &mut state, true);
+    run(&mut state, [remove]);
+    state.take();
+    world.settle(&mut state);
+    assert_eq!(state.trouble(), None);
+    assert_eq!(state.told(), ["Removed the rule ask extract."]);
+    assert_eq!(notices(&state), [""; 0]);
+
+    // The context went, and the rule with it.
+    let world = World::new();
+    let mut state = world.open(&at(PSYOPS));
+    world.run(&mut state, Command::Begin(Task::EditRules));
+    run(&mut state, [remove_first(&world)]);
+    state.take();
+    state.settle_with(|request| match request {
+        Request::Change(..) | Request::Rules(_) => Some(request.failed(gone())),
+        _ => world.answer(request),
+    });
+    assert!(state.dialog_is_over());
+    assert_eq!(state.told()[0], said);
+}
+
+/// Each change whose answer was lost is followed to its end, whatever is sent or lost after it.
+#[test]
+fn what_became_of_each_change_in_doubt_is_told_by_the_rule() {
+    let added = "The rule deny search was added.".to_owned();
+    // Another change's answer is lost too.
+    let world = World::new();
+    let mut state = world.open(&at(PSYOPS));
+    let add = writing(&world, &mut state);
+    run(&mut state, [add]);
+    lose_answer(&world, &mut state, true);
+    run(&mut state, [remove_first(&world)]);
+    lose_answer(&world, &mut state, false);
+    assert_eq!(notices(&state).len(), 2, "{:?}", notices(&state));
+    state.take();
+    world.settle(&mut state);
+    let kept = "No answer came, but the rule ask extract is still on the context, so it wasn't removed. You can try again.";
+    let told = state.told();
+    assert!(told.contains(&added), "{told:?}");
+    assert!(told.contains(&kept.to_owned()), "{told:?}");
+    assert_eq!(state.trouble().as_deref(), Some(kept));
+    assert_eq!(notices(&state), [kept]);
+
+    // Another change is sent and done.
+    let world = World::new();
+    let mut state = world.open(&at(PSYOPS));
+    let add = writing(&world, &mut state);
+    run(&mut state, [add]);
+    lose_answer(&world, &mut state, true);
+    state.take();
+    world.run(&mut state, remove_first(&world));
+    let told = state.told();
+    assert!(told.contains(&added), "{told:?}");
+    assert_eq!(notices(&state), [""; 0]);
+
+    // The context it is about is moved away, so that the dialog says something else.
+    let world = World::new();
+    let mut state = world.open(&at(PSYOPS));
+    world.run(&mut state, Command::Begin(Task::EditRules));
+    let deny = RuleEdit::Effect(Effect::Deny);
+    let target = RuleEdit::Target(context(TOUR));
+    for command in [tool("start_subagent"), edit(deny), edit(target)] {
+        world.run(&mut state, command);
+    }
+    let add = confirm(&state).unwrap();
+    run(&mut state, [add]);
+    lose_answer(&world, &mut state, true);
+    let tour = context(TOUR).to_string();
+    world.store.contexts.delete(&tour, 0).unwrap();
+    let events = the_events(&state);
+    let deleted = Happening::ContextDeleted(context(TOUR));
+    state.hear(&events, happened(deleted));
+    state.take();
+    state.settle_with(|request| match request {
+        Request::Rules(_) => None,
+        _ => world.answer(request),
+    });
+    assert!(state.trouble().unwrap().contains("isn't there any more"));
+    world.settle(&mut state);
+    let told = state.told();
+    let added = "The rule deny start_subagent when target is tour was added.".to_owned();
+    assert!(told.contains(&added), "{told:?}");
+}
+
+/// The dialog may be closed, and the person elsewhere: the rules are read all the same, and the notice says what came of it.
+#[test]
+fn a_change_in_doubt_is_followed_once_its_dialog_is_closed() {
+    for arrives in [true, false] {
+        let world = World::new();
+        let mut state = world.open(&at(PSYOPS));
+        let add = writing(&world, &mut state);
+        run(&mut state, [add, Command::Close]);
+        lose_answer(&world, &mut state, arrives);
+        assert!(notices(&state)[0].contains("may have been done"));
+        run(
+            &mut state,
+            [Command::Open(Location::Context(context(TOUR)))],
+        );
+        state.take();
+        world.settle(&mut state);
+        let said = if arrives {
+            assert_eq!(notices(&state), [""; 0]);
+            "The rule deny search was added."
+        } else {
+            let said = "No answer came, but the rule deny search isn't on the context, so it wasn't added. You can try again.";
+            assert_eq!(notices(&state), [said]);
+            said
+        };
+        assert!(state.told().contains(&said.to_owned()));
+    }
+}
+
+/// The cases of the service's own tests of its order: `TestRulesDecide` in `sdk/agent/test/policy_test.go`, where every rule is
+/// on one context, and `TestService_PolicyComposesThePathsRules` in `domain/chat/test/rules_test.go`. Its call with a number
+/// is left out, since a rule holds text alone.
+#[test]
+fn rules_decide_in_the_services_order() {
+    use Effect::{Allow, Ask, Deny};
+    type On = (usize, &'static str, &'static [&'static str], Effect);
+    let q = |effect, values| -> On { (0, "read", values, effect) };
+    let on = |above, effect, values| -> On { (above, "read", values, effect) };
+    let cases: Vec<(&str, Vec<On>, Option<Effect>)> = vec![
+        ("allow", vec![q(Allow, &[])], Some(Allow)),
+        ("deny", vec![q(Deny, &[])], Some(Deny)),
+        ("ask", vec![q(Ask, &[])], Some(Ask)),
+        ("default", vec![], None),
+        (
+            "deny wins",
+            vec![q(Allow, &[]), q(Ask, &[]), q(Deny, &["a"])],
+            Some(Deny),
+        ),
+        (
+            "ask over allow",
+            vec![q(Allow, &[]), q(Ask, &[])],
+            Some(Ask),
+        ),
+        (
+            "ask over allow, both keyed",
+            vec![q(Allow, &["a"]), q(Ask, &["a", "b"])],
+            Some(Ask),
+        ),
+        (
+            "keyed allow over whole-tool ask",
+            vec![q(Ask, &[]), q(Allow, &["a"])],
+            Some(Allow),
+        ),
+        (
+            "keyed ask over whole-tool allow",
+            vec![q(Ask, &["a"]), q(Allow, &[])],
+            Some(Ask),
+        ),
+        (
+            "whole-tool deny over keyed allow",
+            vec![q(Allow, &["a"]), q(Deny, &[])],
+            Some(Deny),
+        ),
+        (
+            "a missed keyed allow leaves the ask",
+            vec![q(Ask, &[]), q(Allow, &["b"])],
+            Some(Ask),
+        ),
+        ("value misses", vec![q(Deny, &["b", "c"])], None),
+        ("other tool", vec![(0, "fetch", &[], Deny)], None),
+        (
+            "a deny at an ancestor beats a nearer allow",
+            vec![on(0, Allow, &[]), on(2, Deny, &["a"])],
+            Some(Deny),
+        ),
+        (
+            "the nearest allow beats an ancestor's ask",
+            vec![on(1, Allow, &[]), on(2, Ask, &[])],
+            Some(Allow),
+        ),
+        (
+            "the nearest ask beats an ancestor's allow",
+            vec![on(0, Ask, &["a"]), on(1, Allow, &[])],
+            Some(Ask),
+        ),
+        (
+            "a keyed allow does not reach past the nearest context",
+            vec![on(0, Ask, &[]), on(1, Allow, &["a"])],
+            Some(Ask),
+        ),
+        (
+            "a rule whose values miss the call does not decide it",
+            vec![on(0, Deny, &["b"]), on(1, Ask, &[])],
+            Some(Ask),
+        ),
+    ];
+    for (name, rules, expected) in cases {
+        let rules: Vec<(usize, NewRule)> = rules
+            .into_iter()
+            .map(|(above, tool, values, effect)| {
+                let values: Vec<String> = values.iter().map(ToString::to_string).collect();
+                let only = (!values.is_empty()).then(|| ("item_id".to_owned(), values));
+                let tool = tool.to_owned();
+                (above, NewRule { tool, only, effect })
+            })
+            .collect();
+        let standing: Vec<Standing<'_>> = rules
+            .iter()
+            .map(|(above, rule)| Standing {
+                above: *above,
+                rule: RuleBody::from(rule),
+            })
+            .collect();
+        let call = |with| Call { tool: "read", with };
+        let decider = decide(&standing, &call(Some(("item_id", "a"))));
+        let effect = decider.map(|at| rules[at].1.effect.clone());
+        assert_eq!(effect, expected, "{name}");
+        // "argument absent": such a call is told by no value.
+        let keyed = |at: usize| rules[at].1.only.is_some();
+        assert!(!decide(&standing, &call(None)).is_some_and(keyed), "{name}");
+    }
+}
+
+/// A person who adds "Allow without asking" where the context asks for the same calls changes nothing, and is told which rule
+/// stands in the way.
+#[test]
+fn a_rule_that_would_not_decide_names_the_one_that_does() {
+    use Effect::{Allow, Ask, Deny};
+    // A rule on every search is written with no target, one on a sub-agent with one.
+    let search = |effect: Effect| NewRule {
+        tool: "search".to_owned(),
+        only: None,
+        effect,
+    };
+    let agent = |effect: Effect, target: Option<u32>| {
+        let only = target.map(|it| ("target".to_owned(), vec![context(it).to_string()]));
+        let tool = "start_subagent".to_owned();
+        NewRule { tool, only, effect }
+    };
+    let tour = Some(TOUR);
+    // The rule there is, by the context it is on, the one written, and what stands in its way.
+    let cases = [
+        (
+            PSYOPS,
+            search(Ask),
+            search(Allow),
+            Some(("ask search", None)),
+        ),
+        (PSYOPS, search(Allow), search(Ask), None),
+        (PSYOPS, search(Allow), search(Deny), None),
+        (
+            PSYOPS,
+            search(Deny),
+            search(Ask),
+            Some(("deny search", None)),
+        ),
+        (SHARE, search(Ask), search(Allow), None),
+        (
+            SHARE,
+            search(Deny),
+            search(Allow),
+            Some(("deny search", Some("share"))),
+        ),
+        // The same again, which is as good as nothing while that one is there.
+        (
+            SHARE,
+            search(Deny),
+            search(Deny),
+            Some(("deny search", Some("share"))),
+        ),
+        (PSYOPS, search(Ask), agent(Allow, tour), None),
+        (PSYOPS, agent(Ask, None), agent(Allow, tour), None),
+        (
+            PSYOPS,
+            agent(Ask, tour),
+            agent(Allow, tour),
+            Some(("ask start_subagent when target is tour", None)),
+        ),
+        (PSYOPS, agent(Ask, Some(SHARE)), agent(Allow, tour), None),
+        (
+            SHARE,
+            agent(Deny, None),
+            agent(Allow, tour),
+            Some(("deny start_subagent", Some("share"))),
+        ),
+        (SHARE, agent(Deny, Some(SHARE)), agent(Allow, tour), None),
+    ];
+    for (on, there, new, expected) in cases {
+        let world = World::new();
+        world.chats.borrow_mut().rules.clear();
+        world.chats.borrow_mut().add_rule(context(on), &there);
+        let mut state = world.open(&at(PSYOPS));
+        world.run(&mut state, Command::Begin(Task::EditRules));
+        world.run(&mut state, tool(&new.tool));
+        world.run(&mut state, edit(RuleEdit::Effect(new.effect.clone())));
+        if new.only.is_some() {
+            world.run(&mut state, edit(RuleEdit::Target(context(TOUR))));
+        }
+        let add = confirm(&state);
+        assert!(add.is_ok(), "it can be added all the same: {add:?}");
+        let outdone = state.dialog().unwrap().rule_outdone();
+        let named = outdone.map(|it| (it.rule.to_string(), it.on));
+        let named = named.as_ref();
+        let named = named.map(|(rule, on)| (rule.as_str(), on.as_deref()));
+        assert_eq!(named, expected, "{there:?}: {new:?}");
+    }
+}
+
+/// A rule whose entry can't be read any more is on the context still, and nobody is told that it went.
+#[test]
+fn a_rule_that_turns_unreadable_is_not_said_to_be_removed() {
+    for has_id in [true, false] {
+        let world = World::new();
+        let mut state = world.open(&at(PSYOPS));
+        world.run(&mut state, Command::Begin(Task::EditRules));
+        let id = world.chats.borrow().rules[0].id;
+        let spoilt = |request: &Request| {
+            let answer = world.answer(request)?;
+            let Answer::Rules(ruled) = answer else {
+                return Some(answer);
+            };
+            let mut ruled = ruled.unwrap();
+            ruled.rules.own[0] = Err(Unreadable {
+                id: has_id.then_some(id),
+                reason: "missing field `tool`".to_owned(),
+            });
+            Some(Answer::Rules(Box::new(Ok(ruled))))
+        };
+        let events = the_events(&state);
+        let changed = Happening::Rules(context(PSYOPS));
+        state.hear(&events, happened(changed));
+        state.settle_with(spoilt);
+        let rows = state.dialog().unwrap().rule_rows().unwrap();
+        let rows: Vec<(bool, bool)> = rows
+            .iter()
+            .map(|it| (it.rule.is_ok(), it.is_gone))
+            .collect();
+        assert_eq!(rows, [(false, false)], "{has_id}");
+    }
+}
+
+/// The rules were read before the change came in: once the service tells of it, they are read again, dialog or none.
+#[test]
+fn a_change_that_comes_in_late_is_learnt_when_the_service_tells_of_it() {
+    let world = World::new();
+    let mut state = world.open(&at(PSYOPS));
+    let add = writing(&world, &mut state);
+    run(&mut state, [add, Command::Close]);
+    let late = sent(&state);
+    lose_answer(&world, &mut state, false);
+    let events = the_events(&state);
+    let changed = || happened(Happening::Rules(context(PSYOPS)));
+    // It is told of while the rules that don't have it yet are on their way.
+    let stale = {
+        let mut waits = state.waits_for().into_iter();
+        let read = waits.find(|it| matches!(it.request, Request::Rules(_)));
+        let read = read.unwrap();
+        (read.clone(), world.answer(&read.request).unwrap())
+    };
+    assert!(world.answer(&late.request).is_some());
+    state.hear(&events, changed());
+    state.answer(&stale.0, stale.1);
+    state.take();
+    world.settle(&mut state);
+    assert_eq!(state.told(), ["The rule deny search was added."]);
+    assert_eq!(notices(&state), [""; 0]);
+    state.hear(&events, changed());
+    assert_eq!(state.waits_for(), [], "nothing is in doubt any more");
+}
+
+/// What a refusal of the second try says nothing of is the first, and what a context takes along is said by its rule.
+#[test]
+fn a_change_in_doubt_stays_so_until_something_says_what_became_of_it() {
+    let world = World::new();
+    let mut state = world.open(&at(PSYOPS));
+    world.run(&mut state, Command::Begin(Task::EditRules));
+    let remove = remove_first(&world);
+    run(&mut state, [remove.clone()]);
+    lose_answer(&world, &mut state, true);
+    run(&mut state, [remove]);
+    let again = sent(&state);
+    state.answer(&again, again.request.failed(refusal(403, "no")));
+    let said = state.trouble().unwrap();
+    assert!(said.contains("may have been done"), "{said}");
+    state.take();
+    world.settle(&mut state);
+    assert_eq!(state.told(), ["The rule ask extract was removed."]);
+
+    let world = World::new();
+    let mut state = world.open(&at(PSYOPS));
+    let add = writing(&world, &mut state);
+    run(&mut state, [add, Command::Close]);
+    lose_answer(&world, &mut state, false);
+    state.take();
+    state.settle_with(|request| match request {
+        Request::Rules(_) => Some(request.failed(gone())),
+        _ => world.answer(request),
+    });
+    let said = "The context of the rule deny search is gone, and its rules with it.";
+    assert!(state.told().contains(&said.to_owned()));
+    assert_eq!(notices(&state), [""; 0]);
 }

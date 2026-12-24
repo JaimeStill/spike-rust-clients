@@ -3,7 +3,6 @@
 
 use super::dialog::{KEYBOARD, THEME};
 use super::names::{asked, field_of, name, offered};
-use super::rules::Foot;
 use super::search::MATCHES;
 use super::uploads::{DROP, take};
 use super::{Command, Id, Region, Screen, TITLE};
@@ -277,7 +276,13 @@ impl<F: Feed> Screen<F> {
 
     /// One of the state's controls as the toolkit has it.
     fn control(&self, at: &Focus) -> Option<Control<Command>> {
-        let own = self.feed.state().control(at)?;
+        let mut own = self.feed.state().control(at)?;
+        // It can be pressed all the same, and says why it doesn't go ahead yet.
+        let goes = self.goes_to_missing(at);
+        let lacks = refusal(&own.kind).filter(|_| goes).map(ToString::to_string);
+        if goes {
+            own.kind = Kind::Button(Ok(Asked::GoToMissing));
+        }
         let problem = match at {
             Focus::Dialog(InDialog::Filter(
                 InFilter::Field(index)
@@ -320,6 +325,7 @@ impl<F: Feed> Screen<F> {
             Focus::Dialog(InDialog::Top) => self.feed.state().removal().map(ToString::to_string),
             Focus::Dialog(InDialog::Filter(_) | InDialog::Name) => problem,
             Focus::Dialog(InDialog::Tool) => self.tool_default(),
+            Focus::Dialog(InDialog::Confirm) => lacks,
             _ => None,
         };
         // A button's label is one line: a reason given with Try again is said beside it, and is its description.
@@ -442,11 +448,7 @@ impl<F: Feed> Screen<F> {
             Region::Costs => (self.costs().unwrap_or_default(), Role::Text),
             Region::Targets => (self.tree_said().0.to_owned(), Role::Tree),
             Region::Chosen if self.has_rules() => {
-                let said = match self.foot_of_rules() {
-                    Some(Foot::Said(said)) => said.into_iter().map(|(text, _)| text).collect(),
-                    _ => String::new(),
-                };
-                (said, Role::Text)
+                (self.foot_of_rules().adds().unwrap_or_default(), Role::Text)
             }
             Region::Chosen => {
                 let chosen = self.chosen_in_tree().unwrap_or_default();
@@ -481,6 +483,7 @@ impl<F: Feed> Screen<F> {
             | Region::Rule(_)
             | Region::UnreadRule(_)
             | Region::Decides
+            | Region::LastRule
             | Region::NewRule
             | Region::ReadingRules
             | Region::Unruled => return self.region_of_rules(region),

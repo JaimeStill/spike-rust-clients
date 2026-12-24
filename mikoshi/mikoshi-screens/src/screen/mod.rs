@@ -215,6 +215,8 @@ pub enum Region {
     UnreadRule(usize),
     /// Which of several rules decides.
     Decides,
+    /// What was done last to the rules.
+    LastRule,
     /// The heading over the rule being written.
     NewRule,
     /// That the rules are being read.

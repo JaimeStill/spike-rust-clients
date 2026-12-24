@@ -5,7 +5,7 @@ use std::fmt;
 use mikoshi_domain::contexts::{Move, Name, NewContext};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::filter::Filter;
-use mikoshi_domain::id::{ContextId, ItemId, SessionId, SubagentId};
+use mikoshi_domain::id::{ContextId, ItemId, RuleId, SessionId, SubagentId};
 use mikoshi_domain::rules::Tool;
 use mikoshi_domain::search::{Conditions, Query};
 use mikoshi_domain::time::Zone;
@@ -18,9 +18,7 @@ use crate::location::{Location, Terms};
 use crate::picker::Picker;
 use crate::removal::{Removal, Target};
 use crate::request::{Names, Request};
-use crate::rule::RuleDraft;
-use crate::rule_news::{RuleNews, RuleRow};
-use crate::ruled::{RuleWords, Ruled};
+use crate::rules::{Missing, Outdone, RuleDraft, RuleNews, RuleRow, RuleWords, Ruled};
 
 /// The open dialog, with what was filled in so far.
 #[derive(Debug, Clone, PartialEq)]
@@ -106,10 +104,6 @@ pub enum Dialog {
         filter: FilterDraft,
     },
 }
-
-/// Why no rule is added while the last one may have been.
-const IN_DOUBT: &str =
-    "Nobody knows yet whether the last rule was added. The rules have to be read again first.";
 
 /// The context a dialog is about. It shows as its path of names, or as its id when they aren't known.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -223,17 +217,15 @@ impl Dialog {
             Self::Rules {
                 context,
                 read,
-                news,
                 draft,
+                ..
             } => {
                 let unfinished = |why: &str| Refusal::Unfinished(why.to_owned());
-                if news.may_have_added() {
-                    return Err(unfinished(IN_DOUBT));
-                }
                 let Some(ruled) = read.shown() else {
                     return Err(unfinished("The rules aren't read yet."));
                 };
-                let rule = draft.ready(self.tool())?;
+                let rule = draft.ready(self.tool());
+                let rule = rule.map_err(|it| unfinished(&it.to_string()))?;
                 if ruled.has(&rule) {
                     return Err(unfinished("The context has this rule already."));
                 }
@@ -362,6 +354,23 @@ impl Dialog {
         Some(draft.words(&draft.ready(self.tool()).ok()?))
     }
 
+    /// The rule that decides in place of the one being written, so that adding that would change nothing.
+    pub fn rule_outdone(&self) -> Option<Outdone> {
+        let Self::Rules { read, draft, .. } = self else {
+            return None;
+        };
+        read.shown()?.outdone(&draft.ready(self.tool()).ok()?)
+    }
+
+    /// What the rule being written lacks first, once the rules are read.
+    pub(crate) fn missing(&self) -> Option<Missing> {
+        let Self::Rules { read, draft, .. } = self else {
+            return None;
+        };
+        read.shown()?;
+        draft.ready(self.tool()).err()
+    }
+
     /// The context it is about, where it shows its name.
     pub fn subject(&self) -> Option<&Subject> {
         match self {
@@ -394,15 +403,25 @@ impl Dialog {
         }
     }
 
-    /// Whether `change` removes one of the rules it lists.
-    pub(crate) fn removes(&self, change: &Change) -> bool {
-        let (Self::Rules { context, read, .. }, Change::RemoveRule(from, rule)) = (self, change)
-        else {
+    /// Whether `change` removes a rule that has a row here, which one that went since has too.
+    pub(crate) fn lists(&self, change: &Change) -> bool {
+        let Change::RemoveRule(from, rule) = change else {
             return false;
         };
-        let own = read.shown().map(|ruled| &ruled.rules.own);
-        let mut own = own.into_iter().flatten().flatten();
-        *from == context.id && own.any(|held| held.id == *rule)
+        self.check_remove(*from, *rule) != Err(Refusal::NotThere)
+    }
+
+    /// Whether a rule can be removed here, and why not. One that has no row, such as a rule of a context above, can't.
+    pub(crate) fn check_remove(&self, from: ContextId, rule: RuleId) -> Result<(), Refusal> {
+        let subject = self.subject().filter(|it| it.id == from);
+        let rows = subject.and_then(|_| self.rule_rows());
+        let mut rows = rows.into_iter().flatten();
+        let row = rows.find(|row| row.rule.is_ok_and(|it| it.id == rule));
+        match row {
+            Some(row) if row.is_gone => Err(Refusal::RuleGone),
+            Some(_) => Ok(()),
+            None => Err(Refusal::NotThere),
+        }
     }
 
     /// What it waits for besides its tree.

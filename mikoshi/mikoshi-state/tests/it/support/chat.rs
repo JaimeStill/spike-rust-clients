@@ -227,6 +227,10 @@ impl Chats {
         added
     }
 
+    pub fn has_rule(&self, id: RuleId) -> bool {
+        self.rules.iter().any(|rule| rule.id == id)
+    }
+
     pub fn remove_rule(&mut self, id: RuleId) {
         self.rules.retain(|rule| rule.id != id);
     }

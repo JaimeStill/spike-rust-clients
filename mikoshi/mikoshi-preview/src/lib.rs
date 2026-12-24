@@ -166,6 +166,7 @@ fn options() -> Result<Options, String> {
         "unread-rules" => options.open = Open::Rules(Ruling::Failed),
         "removed-rule" => options.open = Open::Rules(Ruling::Removed),
         "new-rule" => options.open = Open::Rules(Ruling::Written),
+        "outdone-rule" => options.open = Open::Rules(Ruling::Outdone),
         "refused-rule" => options.open = Open::Rules(Ruling::Refused),
         "cut-off" => options.open = Open::CutOff,
         "kept" => options.open = Open::Kept,

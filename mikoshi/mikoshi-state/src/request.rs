@@ -26,7 +26,7 @@ use crate::command::{Address, Change};
 use crate::disk::Noted;
 use crate::location::Location;
 use crate::removal::{Target, deleted, was_gone};
-pub use crate::ruled::Ruled;
+use crate::rules::Ruled;
 use crate::settings::Settings;
 use crate::tree::TreeId;
 use crate::uploads::UploadId;
@@ -499,9 +499,15 @@ pub enum Trouble {
     /// The rule to remove was gone already.
     RuleGone,
     /// No answer came as a rule was added, and it isn't on the context.
-    NotAdded,
+    NotAdded {
+        /// The rule, as [`rule_called`] says it.
+        rule: String,
+    },
     /// No answer came as a rule was removed, and it is on the context still.
-    NotRemoved,
+    NotRemoved {
+        /// The same.
+        rule: String,
+    },
     /// The work ended before its answer, so it may have been done.
     Died,
     /// A message that nobody knew of did arrive. What came back to its draft was changed since, so that is still there.
@@ -553,8 +559,8 @@ impl Trouble {
             | Self::NotRenamed { .. }
             | Self::NotMoved
             | Self::RuleGone
-            | Self::NotAdded
-            | Self::NotRemoved
+            | Self::NotAdded { .. }
+            | Self::NotRemoved { .. }
             | Self::Arrived => false,
         }
     }
@@ -635,12 +641,14 @@ impl Trouble {
             Self::NotMoved => f.write_str(
                 "No answer came, but it isn't in the context you chose, so it wasn't moved. You can try again.",
             ),
-            Self::RuleGone => f.write_str("That rule was gone already: someone else has removed it."),
-            Self::NotAdded => f.write_str(
-                "No answer came, but the rule isn't on the context, so it wasn't added. You can try again.",
+            Self::RuleGone => f.write_str("That rule was gone already."),
+            Self::NotAdded { rule } => write!(
+                f,
+                "No answer came, but {rule} isn't on the context, so it wasn't added. You can try again."
             ),
-            Self::NotRemoved => f.write_str(
-                "No answer came, but the rule is still on the context, so it wasn't removed. You can try again.",
+            Self::NotRemoved { rule } => write!(
+                f,
+                "No answer came, but {rule} is still on the context, so it wasn't removed. You can try again."
             ),
             Self::MaybeMade { name } => write!(
                 f,
@@ -652,6 +660,11 @@ impl Trouble {
             Self::Died => write!(f, "The work for it ended early, so it may have {happened}."),
         }
     }
+}
+
+/// What a rule is called in a sentence, by what it says where that is known.
+pub(crate) fn rule_called(name: Option<&str>) -> String {
+    name.map_or_else(|| "the rule".to_owned(), |name| format!("the rule {name}"))
 }
 
 /// What a person is told of a context that someone else has deleted while they were to use it.

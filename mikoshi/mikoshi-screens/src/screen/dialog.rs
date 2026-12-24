@@ -8,7 +8,7 @@ use super::filter::is_in_filter;
 use super::help::{NOTE, table};
 use super::page::Leave;
 use super::page::place_of;
-use super::rules::{self, Foot};
+use super::rules;
 use super::{Command, DIALOG, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::command::Field;
@@ -61,6 +61,24 @@ pub(super) struct Inside {
     controls: Vec<(Id, Rect)>,
     pub(super) parts: Vec<(Rect, Part)>,
     height: f32,
+}
+
+/// What stands by the button that goes ahead, or over it, line under line.
+#[derive(Default)]
+pub(super) struct Beside {
+    /// Each with the region that a tool is told it as, if it is.
+    pub(super) lines: Vec<(Option<Region>, Rc<Laid>)>,
+    /// How far they are apart.
+    pub(super) gap: f32,
+    /// How much height is kept for them at least.
+    pub(super) least: f32,
+}
+
+impl Beside {
+    fn height(&self) -> f32 {
+        let high: f32 = self.lines.iter().map(|(_, it)| it.height).sum();
+        high + self.gap * self.lines.len().saturating_sub(1) as f32
+    }
 }
 
 impl Inside {
@@ -154,13 +172,16 @@ impl<F: Feed> Screen<F> {
         let has_beside = beside >= theme.em(CHOSEN);
         let across = if has_beside { beside } else { inner };
         let is_steady = self.has_rules();
-        let chosen = if is_steady {
+        let said = if is_steady {
             self.foot_drawn(ui, across)
         } else {
-            let chosen = self.chosen_beside(ui, across);
-            chosen.map(|words| (Some(Region::Chosen), words, 0.0))
+            let chosen = self.chosen_beside(ui, across).into_iter();
+            Beside {
+                lines: chosen.map(|it| (Some(Region::Chosen), it)).collect(),
+                ..Beside::default()
+            }
         };
-        let words = chosen.as_ref().map_or(0.0, |it| it.1.height.max(it.2));
+        let words = said.height().max(said.least);
         let foot = match (has_confirm, has_beside || words == 0.0) {
             (false, _) => 0.0,
             (true, true) => button.1.max(words) + theme.space.m,
@@ -215,19 +236,18 @@ impl<F: Feed> Screen<F> {
             let (wide, high) = button;
             let corner = Point::new(within.right - wide, within.bottom - high);
             self.put(ui, &confirm, Rect::sized(corner, wide, high));
-            if let Some((region, words, _)) = chosen {
-                let top = within.bottom - foot + theme.space.m;
-                let down = if has_beside {
-                    ((foot - theme.space.m - words.height) / 2.0).round()
-                } else {
-                    0.0
-                };
-                let at = Point::new(within.left, top + down);
+            let mut top = within.bottom - foot + theme.space.m;
+            if has_beside {
+                top += ((foot - theme.space.m - said.height()) / 2.0).round();
+            }
+            for (region, words) in &said.lines {
+                let at = Point::new(within.left, top);
                 if let Some(region) = region {
                     let place = Rect::sized(at, words.width.ceil(), words.height);
-                    ui.place(&Id::Region(region), place);
+                    ui.place(&Id::Region(*region), place);
                 }
-                ui.backend.text(at, &words, None);
+                ui.backend.text(at, words, None);
+                top += words.height + said.gap;
             }
         }
 
@@ -568,12 +588,8 @@ impl<F: Feed> Screen<F> {
         if self.has_rules() {
             self.declare_rules(page, body, leave);
             page.close();
-            let foot_said = self.foot_of_rules();
-            let said = [
-                (Region::Trouble, matches!(foot_said, Some(Foot::Trouble(_)))),
-                (Region::Chosen, matches!(foot_said, Some(Foot::Said(_)))),
-            ];
-            self.declare_said(page, said);
+            let said = self.foot_of_rules();
+            self.declare_said(page, said.regions().map(|it| (it, true)));
             self.declare_controls(page, foot, leave);
             return;
         }

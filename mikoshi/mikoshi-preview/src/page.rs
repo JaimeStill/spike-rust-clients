@@ -240,6 +240,7 @@ fn whatever_is_open_the_page_has_each_part_and_each_control_once_in_the_states_o
         Open::Rules(Ruling::Failed),
         Open::Rules(Ruling::Removed),
         Open::Rules(Ruling::Written),
+        Open::Rules(Ruling::Outdone),
         Open::Rules(Ruling::Refused),
     ];
     opens.extend(held.into_iter().chain(long.map(Held::Long)).map(Open::Item));
@@ -515,13 +516,24 @@ fn cases() -> Vec<Case> {
             "a tool rule that was refused",
             open(Open::Rules(Ruling::Refused)),
             Part::Dialog,
-            ruled(&[said(Said::Targets), said(Said::Trouble), confirm()]),
+            ruled(&[
+                said(Said::Targets),
+                said(Said::Trouble),
+                said(Said::Chosen),
+                confirm(),
+            ]),
+        ),
+        (
+            "a tool rule that another decides in place of",
+            open(Open::Rules(Ruling::Outdone)),
+            Part::Dialog,
+            ruled(&[said(Said::Chosen), confirm()]),
         ),
         (
             "tool rules of which one was removed",
             open(Open::Rules(Ruling::Removed)),
             Part::Dialog,
-            ruled(&[said(Said::Chosen), confirm()]),
+            ruled(&[said(Said::LastRule), confirm()]),
         ),
         (
             "no tool rules",

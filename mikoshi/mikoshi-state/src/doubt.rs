@@ -1,4 +1,4 @@
-//! The changes of contexts and items whose answer was lost, each until somebody knows what became of it.
+//! The changes of contexts, items and tool rules whose answer was lost, each until somebody knows what became of it.
 //!
 //! [`Doubts`] is the one owner of that. The dialog that sent the change and the notice that says so while it is closed are
 //! two views of the same [`Doubt`], so neither has to hand it to the other. It ends when a later try of the same is
@@ -10,18 +10,23 @@
 //!   deleted that alone. So a context above is [looked for](Doubts::look_for) before it is called gone.
 //! - **A rename or a move** is looked for at once, and whenever it may have changed since: the context has the new name or
 //!   place by then, or it doesn't, and the person can try again.
+//! - **A rule** added or removed is looked for the same way, in the rules of its context, whether or not their dialog is open.
+//!   Until they are read no other is [added](Doubts::may_have_added): the service takes the same rule twice.
 //! - **A create** leaves nothing to look for by its id. A context by its name, where it was to be, may be it.
 
+use std::collections::BTreeSet;
 use std::fmt;
 
 use mikoshi_domain::contexts::{Context, Name};
-use mikoshi_domain::id::ContextId;
+use mikoshi_domain::id::{ContextId, RuleId};
+use mikoshi_domain::rules::NewRule;
 
 use crate::command::{Change, NoticeKey};
 use crate::kit::notices::Notice;
 use crate::location::Location;
 use crate::removal::Target;
-use crate::request::Trouble;
+use crate::request::{Trouble, rule_called};
+use crate::rules::Ruled;
 
 /// What a change in doubt was to do, which a later try of the same is told by.
 #[derive(Debug, Clone, PartialEq)]
@@ -32,6 +37,10 @@ pub(crate) enum Aim {
     Alter(ContextId),
     /// It makes a context by this name in this one.
     Create(ContextId, Name),
+    /// It adds this rule to this context.
+    AddRule(ContextId, NewRule),
+    /// It removes this rule from this context.
+    RemoveRule(ContextId, RuleId),
 }
 
 impl Aim {
@@ -40,6 +49,8 @@ impl Aim {
         match change {
             Change::CreateContext(new) => Some(Self::Create(new.parent, new.name.clone())),
             Change::RenameContext(id, _) | Change::MoveContext(id, _) => Some(Self::Alter(*id)),
+            Change::AddRule(context, rule) => Some(Self::AddRule(*context, rule.clone())),
+            Change::RemoveRule(context, rule) => Some(Self::RemoveRule(*context, *rule)),
             _ => Target::of(change).map(Self::Delete),
         }
     }
@@ -48,7 +59,18 @@ impl Aim {
     fn context(&self) -> Option<ContextId> {
         match self {
             Self::Delete(Target::Context(id)) | Self::Alter(id) => Some(*id),
-            Self::Delete(Target::Item(_)) | Self::Create(..) => None,
+            Self::Delete(Target::Item(_))
+            | Self::Create(..)
+            | Self::AddRule(..)
+            | Self::RemoveRule(..) => None,
+        }
+    }
+
+    /// The context whose rules say what became of it.
+    fn ruled(&self) -> Option<ContextId> {
+        match self {
+            Self::AddRule(context, _) | Self::RemoveRule(context, _) => Some(*context),
+            _ => None,
         }
     }
 }
@@ -80,7 +102,7 @@ impl Doubt {
         trouble: &Trouble,
         to: Location,
     ) -> Self {
-        let is_looked_for = matches!(aim, Aim::Alter(_));
+        let is_looked_for = matches!(aim, Aim::Alter(_)) || aim.ruled().is_some();
         let mut doubt = Self {
             aim,
             change: change.clone(),
@@ -143,22 +165,38 @@ impl Doubt {
 /// What its notice says.
 impl fmt::Display for Doubt {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let doing = match &self.change {
-            Change::CreateContext(new) => {
-                return write!(f, "Creating {}: {}", new.name, self.trouble);
-            }
-            Change::RenameContext(..) => "Renaming",
-            Change::MoveContext(..) => "Moving",
-            _ => "Deleting",
-        };
-        match &self.name {
-            Some(name) => write!(f, "{doing} {name}: {}", self.trouble),
-            None => self.trouble.fmt(f),
-        }
+        f.write_str(&noticed(&self.change, self.name(), &self.trouble))
     }
 }
 
-/// What a look for a context that was to be altered says of that.
+/// What a notice says of a change that wasn't done, or that nobody knows of. What the change is about is called `name`.
+pub(crate) fn noticed(change: &Change, name: Option<&str>, trouble: &Trouble) -> String {
+    let (doing, name) = match change {
+        Change::CreateContext(new) => ("Creating", Some(new.name.to_string())),
+        Change::RenameContext(..) => ("Renaming", name.map(str::to_owned)),
+        Change::MoveContext(..) => ("Moving", name.map(str::to_owned)),
+        Change::DeleteContext { .. } | Change::DeleteItem(_) => {
+            ("Deleting", name.map(str::to_owned))
+        }
+        // These name the rule themselves.
+        _ if matches!(
+            trouble,
+            Trouble::NotAdded { .. } | Trouble::NotRemoved { .. }
+        ) =>
+        {
+            ("", None)
+        }
+        Change::AddRule(..) => ("Adding", Some(rule_called(name))),
+        Change::RemoveRule(..) => ("Removing", Some(rule_called(name))),
+        _ => ("", None),
+    };
+    match name {
+        Some(name) => format!("{doing} {name}: {trouble}"),
+        None => trouble.to_string(),
+    }
+}
+
+/// What a look for what a change was to do says of that.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Seen {
     /// It is as it was to be, so there is no doubt any more.
@@ -225,10 +263,7 @@ impl Doubts {
     /// The contexts that are being looked for, each once.
     pub(crate) fn looks(&self) -> impl Iterator<Item = ContextId> {
         let looks = self.held.iter().filter(|it| it.is_looked_for);
-        let mut looks: Vec<ContextId> = looks.filter_map(|it| it.aim.context()).collect();
-        looks.sort_unstable();
-        looks.dedup();
-        looks.into_iter()
+        each_once(looks.filter_map(|it| it.aim.context()))
     }
 
     /// Ends the look for a context, and says whether there was one.
@@ -255,6 +290,76 @@ impl Doubts {
             },
         };
         Some(Seen::NotYet(self.say(place, trouble)))
+    }
+
+    /// Whether a rule may have been added to a context that isn't among those read of it yet.
+    pub(crate) fn may_have_added(&self, context: ContextId) -> bool {
+        let mut held = self.held.iter();
+        held.any(|it| {
+            matches!(&it.aim, Aim::AddRule(on, _) if *on == context) && it.trouble.may_be_done()
+        })
+    }
+
+    /// The contexts whose rules are being read to know what became of a change of them, each once.
+    pub(crate) fn rule_looks(&self) -> impl Iterator<Item = ContextId> {
+        let looks = self.held.iter().filter(|it| it.is_looked_for);
+        each_once(looks.filter_map(|it| it.aim.ruled()))
+    }
+
+    /// The contexts with a change of their rules in doubt, each once.
+    pub(crate) fn ruled(&self) -> impl Iterator<Item = ContextId> {
+        each_once(self.held.iter().filter_map(|it| it.aim.ruled()))
+    }
+
+    /// Has a context's rules read, where a change of them is in doubt.
+    pub(crate) fn look_at_rules(&mut self, context: ContextId) {
+        for doubt in self.on_rules_of(context) {
+            doubt.is_looked_for = true;
+        }
+    }
+
+    /// Takes a context's rules as they are `now`, or that they couldn't be read, and returns what that says of each change
+    /// of them in doubt.
+    pub(crate) fn see_rules(&mut self, context: ContextId, now: Option<&Ruled>) -> Vec<Seen> {
+        for doubt in self.on_rules_of(context) {
+            doubt.is_looked_for = false;
+        }
+        let Some(now) = now else {
+            return Vec::new();
+        };
+        let own = self.held.iter().map(|it| &it.aim);
+        let own = own.filter(|it| it.ruled() == Some(context));
+        let own: Vec<Aim> = own.cloned().collect();
+        own.iter()
+            .filter_map(|aim| self.see_rule(aim, now))
+            .collect()
+    }
+
+    fn see_rule(&mut self, aim: &Aim, now: &Ruled) -> Option<Seen> {
+        let place = self.held.iter().position(|it| it.aim == *aim)?;
+        let rule = rule_called(self.held[place].name());
+        let (is_done, trouble) = match aim {
+            Aim::AddRule(_, new) => (now.has(new), Trouble::NotAdded { rule }),
+            Aim::RemoveRule(_, id) => (!now.lists(*id), Trouble::NotRemoved { rule }),
+            _ => return None,
+        };
+        if is_done {
+            return self.end(aim).map(|it| Seen::Done(Box::new(it)));
+        }
+        Some(Seen::NotYet(self.say(place, trouble)))
+    }
+
+    /// Ends every change in doubt of the rules of a context that is gone, and hands them back.
+    pub(crate) fn end_rules_of(&mut self, context: ContextId) -> Vec<Doubt> {
+        let is_its = |it: &mut Doubt| it.aim.ruled() == Some(context);
+        let ended: Vec<Doubt> = self.held.extract_if(.., is_its).collect();
+        self.version += u64::from(!ended.is_empty());
+        ended
+    }
+
+    fn on_rules_of(&mut self, context: ContextId) -> impl Iterator<Item = &mut Doubt> {
+        let held = self.held.iter_mut();
+        held.filter(move |it| it.aim.ruled() == Some(context))
     }
 
     /// Takes the names of the contexts in one, where a context was to be made. Returns what there is to say anew.
@@ -293,4 +398,9 @@ impl Doubts {
     pub(crate) fn version(&self) -> u64 {
         self.version
     }
+}
+
+fn each_once(contexts: impl Iterator<Item = ContextId>) -> impl Iterator<Item = ContextId> {
+    let contexts: BTreeSet<ContextId> = contexts.collect();
+    contexts.into_iter()
 }

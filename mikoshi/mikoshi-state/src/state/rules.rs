@@ -10,11 +10,13 @@ use super::changes::Origin;
 use super::overlay::Overlay;
 use crate::command::{Change, Refusal, RuleEdit};
 use crate::dialog::Dialog;
+use crate::doubt::{Doubt, Seen};
 use crate::focus::{Focus, InDialog};
 use crate::kit::load::Load;
-use crate::request::Trouble;
-use crate::rule::RuleDraft;
-use crate::ruled::Ruled;
+use crate::removal::Target;
+use crate::request::{Trouble, rule_called};
+use crate::rules::{Missing, RuleDraft, Ruled};
+use crate::tree::TreeId;
 
 impl State {
     /// Unlike the other tasks on a context, the root has this one too.
@@ -32,72 +34,93 @@ impl State {
         });
     }
 
-    pub(super) fn take_rules(&mut self, ruled: Result<Ruled, Error>) {
-        let selected = self.selected;
-        let Some(Dialog::Rules {
-            context,
-            read,
-            news,
-            ..
-        }) = self.dialog_mut()
-        else {
-            return;
-        };
+    /// Takes the rules of a context, for the dialog that shows them and for each change of them in doubt.
+    pub(super) fn take_rules(&mut self, context: ContextId, ruled: Result<Ruled, Error>) {
         // The service says only of a context that it doesn't have it.
-        let is_gone = ruled.as_ref().is_err_and(Error::is_gone) && context.id == selected;
-        let learnt = ruled.as_ref().ok().and_then(|now| {
-            if let Some(before) = read.shown() {
+        let is_gone = ruled.as_ref().is_err_and(Error::is_gone);
+        let is_read = ruled.is_ok();
+        let seen = self.doubts.see_rules(context, ruled.as_ref().ok());
+        if let Some(Dialog::Rules { read, news, .. }) = self.rules_dialog(context) {
+            if let (Some(before), Ok(now)) = (read.shown(), &ruled) {
                 news.follow(&before.rules.own, &now.rules.own);
             }
-            news.learn(now)
-        });
-        read.settle(ruled);
+            // What was read for a change in doubt is as new for the dialog.
+            read.again();
+            read.settle(ruled);
+        }
         if is_gone {
-            _ = self.selected_is_gone();
-        } else if let Some((change, is_done)) = learnt {
-            self.rules_learnt(&change, is_done);
+            for doubt in self.doubts.end_rules_of(context) {
+                let name = rule_called(doubt.name());
+                self.tell(format!(
+                    "The context of {name} is gone, and its rules with it."
+                ));
+            }
+            _ = if context == self.selected {
+                self.selected_is_gone()
+            } else {
+                self.is_gone_now(Target::Context(context))
+            };
+            return;
+        }
+        if is_read
+            && self.rules_dialog(context).is_some()
+            && let Some(Overlay::Dialog(_, trouble)) = &mut self.overlay
+        {
+            // Nothing is in doubt here any more.
+            _ = trouble.take_if(|it| it.may_be_done());
+        }
+        for seen in seen {
+            match seen {
+                Seen::Done(doubt) => self.rule_was_done(context, &doubt),
+                Seen::NotYet(Some(trouble)) => self.rule_was_not_done(context, trouble),
+                Seen::NotYet(None) => {}
+            }
         }
     }
 
-    /// Says what became of a change of the rules whose answer was lost, now that they were read again.
-    fn rules_learnt(&mut self, change: &Change, is_done: bool) {
-        let Some(Overlay::Dialog(dialog, trouble)) = &mut self.overlay else {
+    /// The open dialog, where it is that of this context's rules.
+    fn rules_dialog(&mut self, context: ContextId) -> Option<&mut Dialog> {
+        let dialog = self.dialog_mut()?;
+        let is_its = matches!(dialog, Dialog::Rules { context: own, .. } if own.id == context);
+        is_its.then_some(dialog)
+    }
+
+    /// Tells of a change in doubt that it was done, as its answer would have.
+    fn rule_was_done(&mut self, context: ContextId, doubt: &Doubt) {
+        let done = match doubt.change() {
+            Change::AddRule(..) => "added",
+            _ => "removed",
+        };
+        let done = match doubt.name() {
+            Some(rule) => format!("The rule {rule} was {done}."),
+            None => format!("The rule was {done}."),
+        };
+        self.tell(done.clone());
+        let Some(dialog) = self.rules_dialog(context) else {
             return;
         };
-        // Where another dialog sent it, a notice says of it that nobody knows.
-        if !trouble.as_ref().is_some_and(Trouble::may_be_done) {
-            return;
-        }
-        let is_added = matches!(change, Change::AddRule(..));
-        if !is_done {
-            *trouble = Some(if is_added {
-                Trouble::NotAdded
-            } else {
-                Trouble::NotRemoved
-            });
-            let told = self.trouble().unwrap_or_default();
-            self.tell(told);
-            return;
-        }
-        *trouble = None;
-        let written = match (&mut **dialog, change) {
-            (Dialog::Rules { read, draft, .. }, Change::AddRule(_, rule)) => {
-                let tool = read.shown().and_then(|it| it.tool(&rule.tool));
-                let is_it = draft.ready(tool).as_ref() == Ok(rule);
-                is_it.then_some(draft)
+        let written = match (&*dialog, doubt.change()) {
+            (Dialog::Rules { draft, .. }, Change::AddRule(_, rule)) => {
+                draft.ready(dialog.tool()).as_ref() == Ok(rule)
             }
-            _ => None,
+            _ => false,
         };
-        if let Some(draft) = written {
-            draft.clear();
+        self.note_of_rules(done);
+        if written {
+            self.ready_next_rule();
         }
-        let done = if is_added {
-            "The rule was added."
-        } else {
-            "The rule was removed."
-        };
-        self.note_of_rules(done.to_owned());
-        self.tell(done.to_owned());
+    }
+
+    /// Tells of a change in doubt that it wasn't done, which its notice says by now, and its dialog where that is open.
+    fn rule_was_not_done(&mut self, context: ContextId, trouble: Trouble) {
+        self.tell(trouble.to_string());
+        let is_sending = self.sends_for() == Some(Origin::Dialog);
+        if self.rules_dialog(context).is_some()
+            && !is_sending
+            && let Some(Overlay::Dialog(_, shown)) = &mut self.overlay
+        {
+            *shown = Some(trouble);
+        }
     }
 
     /// Keeps what was done to the rules in their dialog, for the person to see where they did it.
@@ -119,14 +142,8 @@ impl State {
     }
 
     /// Reads the open dialog's rules again, where they are `context`'s.
-    fn read_rules_of(&mut self, context: ContextId) {
-        if let Some(Dialog::Rules {
-            context: subject,
-            read,
-            ..
-        }) = self.dialog_mut()
-            && subject.id == context
-        {
+    pub(super) fn read_rules_of(&mut self, context: ContextId) {
+        if let Some(Dialog::Rules { read, .. }) = self.rules_dialog(context) {
             read.again();
         }
     }
@@ -135,11 +152,32 @@ impl State {
     /// dialog may have been closed and opened since, and what is written there is another rule.
     pub(super) fn rule_added(&mut self, context: ContextId, from: Origin) {
         self.read_rules_of(context);
-        if from == Origin::Dialog
-            && let Some(Dialog::Rules { draft, .. }) = self.dialog_mut()
-        {
+        if from == Origin::Dialog {
+            self.ready_next_rule();
+        }
+    }
+
+    /// Empties the form for the next rule once the one written there is added, and goes to its first choice.
+    fn ready_next_rule(&mut self) {
+        if let Some(Dialog::Rules { draft, .. }) = self.dialog_mut() {
             draft.clear();
             self.request_focus(Focus::Dialog(InDialog::Tool));
+        }
+    }
+
+    /// Where the first choice is that the rule being written lacks.
+    pub(super) fn missing(&self) -> Option<Focus> {
+        let dialog = self.dialog().filter(|_| !self.dialog_is_over())?;
+        Some(match dialog.missing()? {
+            Missing::Tool => Focus::Dialog(InDialog::Tool),
+            Missing::Effect => Focus::Dialog(InDialog::Effect),
+            Missing::Target => Focus::row(TreeId::Target, self.tree(TreeId::Target)?.current()),
+        })
+    }
+
+    pub(super) fn go_to_missing(&mut self) {
+        if let Some(missing) = self.missing() {
+            self.request_focus(missing);
         }
     }
 
@@ -154,25 +192,6 @@ impl State {
             news.follow(&before, &ruled.rules.own);
         }
         self.read_rules_of(context);
-    }
-
-    /// Reads the rules again after a change of them failed, and holds back another where nobody knows whether this one was
-    /// done: the service takes the same rule twice.
-    pub(super) fn rule_failed(&mut self, change: &Change, trouble: &Trouble) {
-        let (Change::AddRule(context, _) | Change::RemoveRule(context, _)) = change else {
-            return;
-        };
-        self.read_rules_of(*context);
-        if let Some(Dialog::Rules {
-            context: subject,
-            news,
-            ..
-        }) = self.dialog_mut()
-            && subject.id == *context
-            && trouble.may_be_done()
-        {
-            news.doubt(change.clone());
-        }
     }
 
     /// What a rule to add or to remove says, as far as the open dialog knows it.

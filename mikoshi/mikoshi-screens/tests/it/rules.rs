@@ -16,7 +16,7 @@ use mikoshi_state::command::{Change, Command, Refusal, RuleEdit, Task};
 use mikoshi_state::focus::{InDialog, InPane};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Covered, Outcome, Request, Trouble};
-use mikoshi_state::ruled::Ruled;
+use mikoshi_state::rules::Ruled;
 use mikoshi_state::settings::{Setting, Settings, TextSize};
 use mikoshi_state::state::{Event, Start, State};
 use native_components::tokens::Scheme;
@@ -141,8 +141,13 @@ impl Service {
                 self.rules.push(rule.clone());
                 Ok(Outcome::RuleAdded(Box::new(rule)))
             }
-            Change::RemoveRule(_, id) => {
-                self.rules.retain(|it| it.id != *id);
+            Change::RemoveRule(on, id) => {
+                let is_it = |it: &Rule| it.id == *id && it.context == *on;
+                if !self.rules.iter().any(is_it) {
+                    let body = r#"{"detail":"not found"}"#.to_owned();
+                    return Err(Trouble::Failed(failed((404, body))));
+                }
+                self.rules.retain(|it| !is_it(it));
                 Ok(Outcome::RuleRemoved)
             }
             other => panic!("{other:?}"),
@@ -388,7 +393,7 @@ fn a_rule_is_added_by_the_keyboard_and_said_whole_before_it_is() {
     let has_ring = window.app().marks().iter().any(is_ring);
     assert!(has_ring, "the focus shows, though no tool is chosen");
     assert_eq!(kept(&mut window), ["allow start_subagent"]);
-    let said = words(&window, Region::Chosen).unwrap();
+    let said = words(&window, Region::LastRule).unwrap();
     assert_eq!(
         said,
         "Added the rule allow start_subagent when target is tour."
@@ -606,5 +611,132 @@ fn a_rule_for_a_context_that_is_gone_says_so_and_offers_nothing_more() {
     assert!(place(&window, &Id::Region(Region::Trouble)).is_some());
     for id in [&CONFIRM, &remove(1), &Id::Region(Region::OwnRules)] {
         assert_eq!(place(&window, id), None, "{id:?}");
+    }
+}
+
+/// The rule that is written is said for as long as the button adds it, whatever else there is to say of the last change.
+#[test]
+fn what_the_button_adds_is_said_beside_what_became_of_the_last_change() {
+    let largest = *TextSize::ALL.last().unwrap();
+    let sizes = [
+        ((1280.0, 720.0), TextSize::default()),
+        ((390.0, 844.0), largest),
+    ];
+    for (size, text) in sizes {
+        let mut window = opened(some(), size, text, false);
+        window.app_mut().app.ask(Command::Begin(Task::EditRules));
+        for edit in [
+            RuleEdit::Tool("search".to_owned()),
+            RuleEdit::Effect(Effect::Deny),
+        ] {
+            window.app_mut().app.ask(Command::EditRule(edit));
+        }
+        rest(&mut window);
+        let adds = Some("Adds deny search on share/psyops");
+        let chosen = |window: &Shown| words(window, Region::Chosen);
+        assert_eq!(chosen(&window).as_deref(), adds);
+        let button = place(&window, &CONFIRM);
+
+        go(&mut window, &remove(1));
+        press(&mut window, Key::Enter);
+        assert_eq!(chosen(&window).as_deref(), adds, "after another is removed");
+        let news = words(&window, Region::LastRule);
+        assert_eq!(news.as_deref(), Some("Removed the rule allow search."));
+
+        // Another client was first.
+        service(&mut window).rules.retain(|it| it.id != rule_id(2));
+        go(&mut window, &remove(2));
+        press(&mut window, Key::Enter);
+        assert_eq!(chosen(&window).as_deref(), adds, "after one was gone");
+        let trouble = words(&window, Region::Trouble);
+        assert_eq!(trouble.as_deref(), Some("That rule was gone already."));
+        let places = [Region::Trouble, Region::Chosen].map(|it| place(&window, &Id::Region(it)));
+        let [Some(trouble), Some(chosen)] = places else {
+            panic!("{places:?}");
+        };
+        assert!(trouble.bottom <= chosen.top, "each on its own line");
+        assert_eq!(place(&window, &CONFIRM), button, "{size:?}: it stays");
+    }
+}
+
+/// What decides is said whole over the form, and beside the button that adding this rule would change nothing, and why.
+#[test]
+fn a_rule_that_changes_nothing_is_said_to_beside_the_button() {
+    let mut window = ruling(some());
+    let decides = words(&window, Region::Decides).unwrap();
+    let order = "a rule on a target comes before one on the whole tool, and then ask before allow";
+    assert!(decides.contains(order), "{decides}");
+    // The context asks before it searches, and the one above extracts nothing.
+    service(&mut window).rules[0].effect = Effect::Ask;
+    window.app_mut().app.ask(Command::Reload);
+    rest(&mut window);
+    let cases = [
+        ("search", "this context has ask search"),
+        ("extract", "share has deny extract"),
+    ];
+    for (tool, why) in cases {
+        for edit in [
+            RuleEdit::Tool(tool.to_owned()),
+            RuleEdit::Effect(Effect::Allow),
+        ] {
+            window.app_mut().app.ask(Command::EditRule(edit));
+        }
+        rest(&mut window);
+        let said = words(&window, Region::Chosen).unwrap();
+        let expected =
+            format!("Adds allow {tool} on share/psyops. It changes nothing while {why}.");
+        assert_eq!(said, expected);
+        assert!(says(&window, why), "it is drawn too");
+    }
+    window.app_mut().app.ask(Command::EditRule(RuleEdit::Tool(
+        "start_subagent".to_owned(),
+    )));
+    rest(&mut window);
+    assert_eq!(words(&window, Region::Chosen), None);
+}
+
+/// Pressed too early, the button goes to what is still to be chosen, as a browser does with a form: with many rules and a
+/// small window that is below the fold.
+#[test]
+fn the_button_pressed_too_early_goes_to_the_first_choice_that_is_missing() {
+    let largest = *TextSize::ALL.last().unwrap();
+    for (size, text) in [
+        ((390.0, 844.0), largest),
+        ((390.0, 500.0), TextSize::default()),
+    ] {
+        for is_by_key in [true, false] {
+            let mut window = opened(some(), size, text, false);
+            window.app_mut().app.ask(Command::Begin(Task::EditRules));
+            rest(&mut window);
+            let pressed = |window: &mut Shown| {
+                if is_by_key {
+                    go(window, &CONFIRM);
+                    press(window, Key::Enter);
+                } else {
+                    let at = place(window, &CONFIRM).unwrap().center();
+                    window.click(at);
+                    rest(window);
+                }
+                let focus = window.app().focus().cloned().unwrap();
+                let body = place(window, &Id::Region(Region::Body)).unwrap();
+                let own = place(window, &focus).unwrap();
+                assert!(
+                    own.top >= body.top && own.top + 8.0 < body.bottom,
+                    "{size:?}: {focus:?} at {own:?} in {body:?}"
+                );
+                focus
+            };
+            assert_eq!(pressed(&mut window), Id::Dialog(InDialog::Tool));
+            let tool = RuleEdit::Tool("start_subagent".to_owned());
+            window.app_mut().app.ask(Command::EditRule(tool));
+            rest(&mut window);
+            assert_eq!(pressed(&mut window), Id::Dialog(InDialog::Effect));
+            let deny = RuleEdit::Effect(Effect::Deny);
+            window.app_mut().app.ask(Command::EditRule(deny));
+            rest(&mut window);
+            let row = pressed(&mut window);
+            assert!(matches!(row, Id::Dialog(InDialog::Row(_))), "{row:?}");
+            assert_eq!(kept(&mut window).len(), 3, "nothing is added");
+        }
     }
 }

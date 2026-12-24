@@ -8,6 +8,7 @@ use crate::command::{Change, Command, Field, FilterEdit, Kind, Refusal, RuleEdit
 use crate::dialog::Dialog;
 use crate::filter::FilterDraft;
 use crate::kit::controls::Kind as Does;
+use crate::rules::in_full;
 use crate::state::State;
 use crate::tree::TreeId;
 
@@ -167,16 +168,12 @@ impl State {
             }
             InDialog::RemoveRule(id) => {
                 let rows = dialog.rule_rows()?.into_iter();
-                let mut rows = rows.filter_map(|row| Some((row.rule.ok()?, row.is_gone)));
-                let (rule, is_gone) = rows.find(|(rule, _)| rule.id == id)?;
+                let mut rules = rows.filter_map(|row| row.rule.ok());
+                let rule = rules.find(|rule| rule.id == id)?;
                 let remove = Command::Change(Change::RemoveRule(context.id, id));
                 Control {
                     label: format!("Remove {}", ruled.words(rule)),
-                    kind: Does::Button(if is_gone {
-                        Err(Refusal::RuleGone)
-                    } else {
-                        self.offer(remove)
-                    }),
+                    kind: Does::Button(self.offer(remove)),
                 }
             }
             _ => return None,
@@ -282,14 +279,4 @@ fn rule_controls(dialog: &Dialog) -> Vec<InDialog> {
     let rows = dialog.rule_rows().into_iter().flatten();
     let own = rows.filter_map(|row| Some(InDialog::RemoveRule(row.rule.ok()?.id)));
     own.chain([InDialog::Tool, InDialog::Effect]).collect()
-}
-
-/// What an effect is called where it is chosen, so that nobody has to know what the word does.
-fn in_full(effect: &Effect) -> String {
-    match effect {
-        Effect::Allow => "Allow without asking".to_owned(),
-        Effect::Ask => "Ask each time".to_owned(),
-        Effect::Deny => "Deny".to_owned(),
-        Effect::Unknown(_) => effect.as_str().to_owned(),
-    }
 }

@@ -41,6 +41,9 @@ pub enum Command {
     ShowSettings,
     /// Goes to a control of the open settings, as a row's Up and Down do.
     GoToSetting(InDialog),
+    /// Go to the first choice that the rule being written lacks, as a browser goes to the first field of a form that keeps it
+    /// from being sent.
+    GoToMissing,
     /// One of the settings': a choice, or what the catalog tells of the sets.
     Settings(settings::Command),
     /// The window has room for the side pane beside the view, or hasn't. The UI tells it when that changes.
@@ -155,6 +158,7 @@ impl Command {
             | Self::ChooseParent(_)
             | Self::ChooseTarget(_)
             | Self::EditRule(_)
+            | Self::GoToMissing
             | Self::Write(Field::Message | Field::Note(_) | Field::Name, _)
             | Self::Begin(
                 Task::CreateContext
@@ -244,6 +248,7 @@ impl Command {
             | Self::ShowHelp
             | Self::ShowSettings
             | Self::GoToSetting(_)
+            | Self::GoToMissing
             | Self::Settings(_)
             | Self::SetWide(_)
             | Self::EditSearch
