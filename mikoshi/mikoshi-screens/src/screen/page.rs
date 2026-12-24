@@ -466,6 +466,8 @@ impl<F: Feed> Screen<F> {
                 let said = self.standing();
                 (self.found_told(said), Role::Status)
             }
+            Region::ReadingSide => (self.reading_side().to_owned(), Role::Status),
+            Region::EndedSide => (self.ended_side(), Role::Status),
             Region::Notices => {
                 let name = if self.feed.state().notices().is_empty() {
                     "No notices"
@@ -559,10 +561,7 @@ impl<F: Feed> Screen<F> {
         match self.feed.state().view() {
             View::Session(view) => match self.feed.state().shown_chat().map(|chat| chat.thread()) {
                 Some(thread) if thread.shown().is_some() => {
-                    let standing = self.feed.state().standing(view.session).to_string();
-                    let said = [standing, self.standing_of_side()].into_iter();
-                    let said: Vec<String> = said.filter(|it| !it.is_empty()).collect();
-                    said.join(" ")
+                    self.feed.state().standing(view.session).to_string()
                 }
                 // Why it can't be read is told as what failed.
                 Some(thread) if thread.error().is_some() => String::new(),
@@ -597,29 +596,33 @@ impl<F: Feed> Screen<F> {
         lane.is_some_and(|it| !it.is_whole())
     }
 
-    /// What is said of the sub-agent whose side shows, beside how the session stands: that it is read, that some of it comes
-    /// later, or that it has ended and takes no message.
-    fn standing_of_side(&self) -> String {
+    /// That the sub-agent whose side shows is read, or that some of it comes later.
+    pub(super) fn reading_side(&self) -> &'static str {
         let state = self.feed.state();
         let (View::Session(view), Some(chat)) = (state.view(), state.shown_chat()) else {
-            return String::new();
+            return "";
         };
-        let ended = state.takes_none().filter(|it| *it == Refusal::Ended);
         let is_reading = chat.side().is_some_and(|it| it.error().is_none());
         let is_busy = state.standing(view.session) == Standing::Answering;
-        let read = match (
+        match (
             self.has_unread_side() && is_reading,
-            is_busy && ended.is_none(),
+            is_busy && self.ended_side().is_empty(),
         ) {
             (true, true) => LATER,
             (true, false) => READING_SIDE,
             (false, _) => "",
-        };
-        let ended = ended.map(|it| it.to_string()).unwrap_or_default();
-        let said = [read.to_owned(), ended].into_iter();
-        said.filter(|it| !it.is_empty())
-            .collect::<Vec<_>>()
-            .join(" ")
+        }
+    }
+
+    /// That the sub-agent whose side shows has ended and takes no message.
+    pub(super) fn ended_side(&self) -> String {
+        let state = self.feed.state();
+        let is_read = state
+            .shown_chat()
+            .is_some_and(|it| it.thread().shown().is_some());
+        let ended = state.takes_none();
+        let ended = ended.filter(|it| is_read && *it == Refusal::Ended);
+        ended.map(|it| it.to_string()).unwrap_or_default()
     }
 
     /// Why the items, or the sessions, or more of these, can't be read.

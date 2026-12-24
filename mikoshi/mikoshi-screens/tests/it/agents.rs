@@ -26,7 +26,7 @@ use native_own::Window;
 use native_toolkit::contract::{Driver, Mark};
 use native_toolkit::controls::aria::Action;
 use native_toolkit::controls::{Key, Modifiers};
-use native_toolkit::{App, Rect, Wheel};
+use native_toolkit::{App, Rect, Wheel, node_id};
 use std::cell::{Cell, RefCell};
 
 type Shown = Window<Screen<Bare>>;
@@ -593,11 +593,11 @@ fn option_places(window: &Shown) -> Vec<Rect> {
 /// The words stay in the field, to be copied, and the reason stands in view over it.
 #[test]
 fn a_sub_agent_that_has_ended_says_so_over_words_that_stay() {
-    keeps(&Held {
-        children: vec![child(AGENT, "call-1", SHARE, "running")],
-        ..Held::default()
-    });
     for width in [1280.0, 390.0] {
+        keeps(&Held {
+            children: vec![child(AGENT, "call-1", SHARE, "running")],
+            ..Held::default()
+        });
         let mut window = at(side(None), width);
         let post = send(&mut window, "Go on.");
         window.app_mut().app.ask(Command::Open(side(Some(AGENT))));
@@ -612,7 +612,6 @@ fn a_sub_agent_that_has_ended_says_so_over_words_that_stay() {
         };
         STANDS.set("finished");
         hear(&mut window, &post, [ended]);
-        STANDS.set("running");
         window.text("!");
         rest(&mut window);
         assert_eq!(window.app().focus(), Some(&MESSAGE));
@@ -628,13 +627,39 @@ fn a_sub_agent_that_has_ended_says_so_over_words_that_stay() {
             None
         );
         let why = "This sub-agent has ended, so it takes no more messages";
-        let standing = told(&window, Region::Standing).unwrap();
-        assert!(standing.contains(why), "{standing}");
+        let ended = told(&window, Region::EndedSide).unwrap();
+        assert!(ended.contains(why), "{ended}");
+        // It is told once: what else is said beside it changes as the answer goes on, and as that ends.
+        let lives = |window: &Shown| {
+            window.told(|heard| {
+                let nodes = heard.nodes.iter().filter(|(_, it)| it.live.is_some());
+                let words = nodes.filter_map(|(id, it)| Some((*id, it.label.clone()?)));
+                let own = words.filter(|(_, it)| it.contains(why));
+                own.collect::<Vec<_>>()
+            })
+        };
+        let first = lives(&window);
+        let own = node_id(&Id::Region(Region::EndedSide));
+        assert!(first.iter().any(|(id, _)| *id == own), "{first:?}");
+        let before = told(&window, Region::Standing);
+        keeps(&Held {
+            children: vec![child(AGENT, "call-1", SHARE, "finished")],
+            ..Held::default()
+        });
+        hear(&mut window, &post, [Update::Ended(Ending::Done)]);
+        assert_ne!(told(&window, Region::Standing), before);
+        let now = lives(&window);
+        assert!(now.iter().any(|(id, _)| *id == own), "{now:?}");
+        assert!(
+            now.iter().all(|it| first.contains(it)),
+            "{now:?}, {first:?}"
+        );
         assert!(is_painted(&window, "it takes no more messages"), "{width}");
         assert!(window.app().whole(&MESSAGE).is_some());
         window.select_all();
         window.frame();
         assert_eq!(window.copy().as_deref(), Some("One more thing"));
+        STANDS.set("running");
     }
 }
 
@@ -662,7 +687,7 @@ fn a_side_that_is_not_there_or_not_read_yet_does_not_pass_for_an_empty_one() {
         TURNS.set(None);
         let window = at(side(Some(AGENT)), width);
         assert_eq!(told(&window, Region::Empty), None, "nobody knows yet");
-        let standing = told(&window, Region::Standing);
+        let standing = told(&window, Region::ReadingSide);
         assert_eq!(standing.as_deref(), Some("Reading the sub-agent\u{2026}"));
         TURNS.set(Some(1));
     }

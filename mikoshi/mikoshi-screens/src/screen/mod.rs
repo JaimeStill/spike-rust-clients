@@ -143,6 +143,10 @@ pub enum Region {
     Empty,
     /// How the session stands, or why there is nothing to see.
     Standing,
+    /// How the sub-agent's side that shows is read, beside how the session stands.
+    ReadingSide,
+    /// That the sub-agent whose side shows has ended. Each of these three is told by itself, as it comes to be so.
+    EndedSide,
     /// What is said of a text of which only the beginning shows, at its end.
     Below,
     /// By which filters a search was asked.
