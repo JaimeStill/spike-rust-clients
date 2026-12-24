@@ -301,7 +301,7 @@ impl Shutdown for Writer {
 
 #[test]
 fn the_claim_is_let_go_only_once_what_writes_has_ended() {
-    for (name, is_late) in [("i9", false), ("i10", true)] {
+    for (name, is_late) in [("i9", false), ("ia", true)] {
         let folder = folder(name);
         let mut lifecycle = Lifecycle::default();
         let told = lifecycle.late("instance");
@@ -342,7 +342,7 @@ fn a_listener_that_hangs_is_late_and_the_next_launch_runs_all_the_same() {
     use std::os::unix::net::UnixStream;
     use std::sync::Mutex;
     use std::sync::mpsc::channel;
-    let folder = folder("i11");
+    let folder = folder("ib");
     let (hangs, is_hung) = channel();
     let (frees, freed) = channel::<()>();
     let (hangs, freed) = (Mutex::new(hangs), Mutex::new(freed));
