@@ -80,6 +80,11 @@ impl State {
         let from = (address, message.agent());
         let event = self.drafts.take(from, &message);
         self.take_draft_events([event]);
+        self.send_message(address, message);
+    }
+
+    /// Sends a message whose words are taken from where they were.
+    pub(super) fn send_message(&mut self, address: Address, message: NewMessage) {
         if let Address::Session(_, session) = address
             && let Some(chat) = self.chat_mut(session)
         {

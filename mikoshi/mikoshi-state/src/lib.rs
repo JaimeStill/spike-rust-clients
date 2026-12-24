@@ -93,7 +93,7 @@ pub mod command;
 pub mod dialog;
 pub mod disk;
 mod doubt;
-mod drafts;
+pub mod drafts;
 pub mod filter;
 pub mod focus;
 pub mod handed;

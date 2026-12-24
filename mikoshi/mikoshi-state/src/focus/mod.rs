@@ -17,6 +17,7 @@ use mikoshi_domain::id::{ContextId, InteractionId, ItemId, RuleId, SessionId, Su
 use mikoshi_domain::occurrence::Occurrence;
 
 use crate::command::{Command, Field, NoticeKey, Refusal, Task};
+use crate::drafts::UnsentId;
 use crate::handed::ListedId;
 use crate::kit::controls::{Kind, Place, Shortcut};
 use crate::location::{Location, Terms};
@@ -250,6 +251,8 @@ pub enum InView {
     Decide,
     /// The link to another side of the session with a call that nothing was chosen on yet.
     Undecided,
+    /// A button of a message that wasn't sent, which stands over the one being written.
+    Unsent(UnsentId, Act),
     /// The message being written, whose keys send it, or while an answer streams queue it, or interrupt with it.
     Message,
     /// The button that sends it, in whose place Stop stands while an answer streams.
@@ -270,6 +273,17 @@ pub enum InView {
     Save,
     /// The button that shows and hides the stages of the item's ingest.
     Stages,
+}
+
+/// What can be done with a message that wasn't sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Act {
+    /// Send it once more, as it is.
+    Again,
+    /// Put it into the draft.
+    Edit,
+    /// Give it up.
+    Discard,
 }
 
 /// A control of the list of notices.

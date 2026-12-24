@@ -18,7 +18,7 @@ use mikoshi_domain::time::Zone;
 use mikoshi_fixture::chat::{answered, asked, numbered, queued, turn};
 use mikoshi_state::chat::Standing;
 use mikoshi_state::command::{Address, Change, Choice, Command, Field, NoticeKey, Refusal, Task};
-use mikoshi_state::focus::{Focus, InView};
+use mikoshi_state::focus::{Act, Focus, InView};
 use mikoshi_state::kit::controls::{Key, Modifiers, Press, route};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard, Request, Source, Trouble, Wait};
@@ -148,27 +148,208 @@ fn a_draft_is_kept_for_each_place_and_goes_with_its_message() {
     assert_eq!(state.draft(), "new");
 }
 
+/// Someone who is typing the next message as the first comes back doesn't look at it: their next key, and Enter, are
+/// meant for what they type.
 #[test]
-fn a_message_that_was_refused_comes_back_before_what_was_written_since() {
+fn a_message_that_comes_back_while_another_is_typed_lies_beside_it_and_is_not_sent_with_it() {
     let world = World::new();
     let mut state = world.open(&chat_path(quiet()));
     run(
         &mut state,
-        [write("first"), say(here(quiet()), "first"), write("second")],
+        [write("first"), say(here(quiet()), "first"), write("sec")],
     );
     assert_eq!(state.sent_to(here(quiet())), Some(&message("first")));
     assert_eq!(
-        state.check(&say(here(quiet()), "second")),
+        state.check(&say(here(quiet()), "sec")),
         Err(Refusal::Sending)
     );
-    let post = posts(&state).remove(0);
-    let refused = Heard::Refused(Trouble::Failed(refusal(422, "too long")));
-    hear(&mut state, &post, [refused]);
-    assert_eq!(state.draft(), "first\n\nsecond");
-    assert_eq!(state.returned().unwrap().to_string(), "too long");
+    refuse(&mut state, "too long");
+    assert_eq!(state.draft(), "sec", "what is typed isn't touched");
+    assert_eq!(state.returned(), None);
+    assert_eq!(
+        unsent(&state),
+        [("first".to_owned(), "too long".to_owned())]
+    );
     world.settle(&mut state);
-    assert_eq!(state.draft(), "first\n\nsecond");
     assert_eq!(posts(&state), [], "it isn't sent again by itself");
+    run(&mut state, [write("second"), say(here(quiet()), "second")]);
+    let sent = posts(&state).remove(0).source;
+    assert_eq!(sent, Source::Message(here(quiet()), message("second")));
+    assert_eq!(unsent(&state).len(), 1, "it stays until the person says");
+}
+
+/// The last message is refused, for this.
+fn refuse(state: &mut State, why: &str) {
+    let post = posts(state).pop().unwrap();
+    let refused = Heard::Refused(Trouble::Failed(refusal(422, why)));
+    hear(state, &post, [refused]);
+}
+
+/// What lies beside the draft that shows, with why.
+fn unsent(state: &State) -> Vec<(String, String)> {
+    let unsent = state.unsent();
+    let said = unsent.map(|it| (it.text().to_owned(), it.trouble().to_string()));
+    said.collect()
+}
+
+/// Sends each of these, which is refused while `typed` is being written.
+fn refused(state: &mut State, texts: &[&str], typed: &str) {
+    for text in texts {
+        run(state, [write(text), say(here(quiet()), text), write(typed)]);
+        refuse(state, "no");
+    }
+}
+
+/// The command of a button of the message that lies there at this place.
+fn act(state: &State, index: usize, act: Act) -> Result<Command, Refusal> {
+    let id = state.unsent().nth(index).unwrap().id();
+    let button = state.control(&Focus::View(InView::Unsent(id, act)));
+    button.unwrap().kind.click().unwrap().clone()
+}
+
+/// Lets a person see what came back.
+fn passes(world: &World, state: &mut State) {
+    let waits = state.waits_for().into_iter();
+    let pauses = waits.filter(|it| matches!(it.request, Request::Pause(_)));
+    for pause in pauses.collect::<Vec<_>>() {
+        world.give(state, &pause);
+    }
+}
+
+#[test]
+fn a_message_that_lies_apart_is_sent_again_alone_taken_into_the_draft_or_discarded() {
+    let world = World::new();
+    let mut state = world.open(&chat_path(quiet()));
+    refused(&mut state, &["a", "b", "c"], "typed");
+    let why = || "no".to_owned();
+    let all = ["a", "b", "c"].map(|text| (text.to_owned(), why()));
+    assert_eq!(unsent(&state), all, "in the order they were sent");
+    // The second press of a double click on the button that sent it finds it there again.
+    let again = act(&state, 2, Act::Again);
+    assert_eq!(again, Err(Refusal::CameBack));
+    passes(&world, &mut state);
+
+    let mut sent = state.clone();
+    let again = act(&sent, 1, Act::Again).unwrap();
+    run(&mut sent, [again.clone()]);
+    let post = posts(&sent).remove(0).source;
+    assert_eq!(post, Source::Message(here(quiet()), message("b")));
+    assert_eq!(sent.draft(), "typed");
+    assert_eq!(sent.run(again), Err(Refusal::NotThere), "pressed twice");
+    assert_eq!(act(&sent, 0, Act::Again), Err(Refusal::Sending));
+    refuse(&mut sent, "no");
+    let texts: Vec<_> = unsent(&sent).into_iter().map(|(text, _)| text).collect();
+    assert_eq!(texts, ["a", "c", "b"]);
+
+    let mut edited = state.clone();
+    let edit = act(&edited, 1, Act::Edit).unwrap();
+    run(&mut edited, [edit]);
+    assert_eq!(edited.draft(), "b\n\ntyped");
+    assert_eq!(edited.returned().unwrap().to_string(), "no");
+    assert_eq!(unsent(&edited).len(), 2);
+    let edit = act(&edited, 1, Act::Edit).unwrap();
+    run(&mut edited, [edit, say(here(quiet()), "c\n\nb\n\ntyped")]);
+    assert_eq!((edited.draft(), edited.returned()), ("", None));
+
+    let discard = act(&state, 0, Act::Discard).unwrap();
+    run(&mut state, [discard]);
+    assert_eq!(unsent(&state), all[1..]);
+    assert_eq!(state.draft(), "typed");
+}
+
+/// Sent as it is, it waits its turn: the answer that it was to interrupt is over, and calls may wait by now.
+#[test]
+fn a_message_that_was_to_interrupt_interrupts_nothing_when_it_is_sent_again() {
+    let world = World::new();
+    let mut state = answering(&world);
+    let urgent = Command::Say(here(quiet()), message("now").interrupting());
+    run(&mut state, [write("now"), urgent, write("more")]);
+    refuse(&mut state, "no");
+    passes(&world, &mut state);
+    let again = act(&state, 0, Act::Again).unwrap();
+    run(&mut state, [again]);
+    let post = posts(&state).pop().unwrap().source;
+    assert_eq!(post, Source::Message(here(quiet()), message("now")));
+}
+
+/// Beside the draft it is as it would be in it: the list stays for it, a notice tells of its doubt, and a delete says that
+/// it goes too.
+#[test]
+fn what_lies_apart_is_kept_as_a_draft_is() {
+    let world = World::new();
+    let list = format!("{}/chat", at(PSYOPS));
+    let address = Address::New(context(PSYOPS));
+    let mut state = world.open(&list);
+    run(&mut state, [write("a"), say(address, "a"), write("b")]);
+    let post = posts(&state).remove(0);
+    let lost = Heard::Refused(Trouble::NotMade(silence()));
+    hear(&mut state, &post, [lost]);
+    run(&mut state, [write("")]);
+    world.settle(&mut state);
+    run(&mut state, [Command::Begin(Task::DeleteContext)]);
+    let removal = state.removal().unwrap();
+    assert!(removal.unsent().is_some(), "{removal}");
+    run(&mut state, [Command::Close]);
+    world.run(&mut state, Command::Open(Location::HOME));
+    world.run(&mut state, Command::Back);
+    assert_eq!(unsent(&state).len(), 1);
+    // Once the context is gone it can be copied from here, and go nowhere.
+    let events = the_events(&state);
+    let id = context(PSYOPS);
+    world.store.contexts.delete(&id.to_string(), 1).unwrap();
+    hear(
+        &mut state,
+        &events,
+        [happened(Happening::ContextDeleted(id))],
+    );
+    world.settle(&mut state);
+    assert!(matches!(state.view(), View::Sessions(_)));
+    assert_eq!(unsent(&state).len(), 1);
+    assert_eq!(act(&state, 0, Act::Again), Err(Refusal::CutOff));
+    assert!(act(&state, 0, Act::Edit).is_ok());
+}
+
+/// Two of the same words are lost, and what an agent has by then can be either.
+#[test]
+fn the_same_words_sent_after_a_message_in_doubt_are_no_sign_of_it() {
+    let world = World::new();
+    let mut state = world.open(&chat_path(quiet()));
+    let lose = |state: &mut State| {
+        run(state, [write("go"), say(here(quiet()), "go"), write("x")]);
+        let post = posts(state).remove(0);
+        hear(state, &post, [failed()]);
+        world.settle(state);
+    };
+    lose(&mut state);
+    let label = |state: &State| {
+        let id = state.unsent().next().unwrap().id();
+        let button = state.control(&Focus::View(InView::Unsent(id, Act::Again)));
+        button.unwrap().label
+    };
+    assert_eq!(label(&state), "Send again, though it may have arrived");
+    lose(&mut state);
+    let arrives = |state: &mut State, seq| {
+        let turn = turn(seq, &[asked("go")]);
+        world.keeps(quiet(), |held| held.turns.push(turn));
+        world.run(state, Command::Reload);
+    };
+    arrives(&mut state, 3);
+    assert_eq!(unsent(&state).len(), 2, "that may be either");
+    // One that is known not to have arrived counts no more.
+    let mut refused = state.clone();
+    run(
+        &mut refused,
+        [write("go"), say(here(quiet()), "go"), write("x")],
+    );
+    refuse(&mut refused, "no");
+    world.settle(&mut refused);
+    assert_eq!(unsent(&refused).len(), 3);
+    arrives(&mut state, 4);
+    assert_eq!(unsent(&state), [], "both are there");
+    assert_eq!(state.draft(), "x");
+    world.run(&mut refused, Command::Reload);
+    let whys = unsent(&refused).into_iter().map(|(_, why)| why);
+    assert_eq!(whys.collect::<Vec<_>>(), ["no"]);
 }
 
 /// A doubt has its notice wherever it began, for as long as it lasts, and what is told last is how it stands.
@@ -252,7 +433,7 @@ fn words_that_came_back_are_not_sent_by_a_press_at_once() {
 }
 
 #[test]
-fn a_message_with_no_answer_that_arrived_after_all_leaves_the_draft_again() {
+fn a_message_with_no_answer_that_arrived_after_all_goes_from_beside_the_draft_again() {
     for arrives_at in 0..=4 {
         let world = World::new();
         let mut state = world.open(&chat_path(quiet()));
@@ -262,7 +443,8 @@ fn a_message_with_no_answer_that_arrived_after_all_leaves_the_draft_again() {
         );
         let post = posts(&state).remove(0);
         hear(&mut state, &post, [failed()]);
-        assert_eq!(state.draft(), "again\n\nmore");
+        assert_eq!(state.draft(), "more");
+        assert_eq!(unsent(&state).len(), 1);
         let mut reads = 0;
         while let Some(wait) = state.waits_for().first().cloned() {
             if let Request::Session(..) = wait.request {
@@ -276,10 +458,8 @@ fn a_message_with_no_answer_that_arrived_after_all_leaves_the_draft_again() {
         }
         let is_found = arrives_at < 4;
         assert_eq!(reads, if is_found { arrives_at + 1 } else { 4 });
-        let expected = if is_found { "more" } else { "again\n\nmore" };
-        assert_eq!(state.draft(), expected, "{arrives_at}");
-        let trouble = state.returned();
-        assert_eq!(trouble.is_none(), is_found, "{arrives_at}");
+        assert_eq!(state.draft(), "more", "{arrives_at}");
+        assert_eq!(unsent(&state).is_empty(), is_found, "{arrives_at}");
     }
 }
 
@@ -372,6 +552,50 @@ fn a_doubt_ends_once_the_draft_was_cleared_for_other_words_and_not_by_an_undo() 
     assert_eq!(state.returned(), None);
     world.settle(&mut state);
     assert_eq!(state.draft(), "x");
+}
+
+/// Nothing is written there that could be taken for what wasn't sent. An undo puts the words back, and then that is told.
+#[test]
+fn a_message_that_arrives_after_its_draft_was_cleared_is_told_to_have_and_no_more() {
+    let world = World::new();
+    let mut state = in_doubt(&world);
+    run(&mut state, [write("")]);
+    let _ = state.told();
+    world.settle(&mut state);
+    let told = state.told();
+    assert_eq!(told.len(), 1);
+    assert!(
+        told[0].starts_with("Your message did arrive, in "),
+        "{told:?}"
+    );
+    run(&mut state, [write("m")]);
+    assert_eq!(state.returned(), Some(&Trouble::Arrived));
+}
+
+#[test]
+fn a_dismissed_notice_of_a_doubt_does_not_come_back_for_the_same_one() {
+    let world = World::new();
+    let mut state = in_doubt(&world);
+    let key = NoticeKey::Unsent(quiet(), None);
+    let list = Location::read(&format!("{}/chat", at(PSYOPS)));
+    let here = Location::read(&chat_path(quiet()));
+    let leave = |state: &mut State| {
+        run(
+            state,
+            [Command::Open(here.clone()), Command::Open(list.clone())],
+        );
+        state.notices().get(&key).is_some()
+    };
+    assert!(leave(&mut state));
+    run(&mut state, [Command::Dismiss(key.clone())]);
+    assert!(!leave(&mut state), "the person has seen it");
+    // Another one is news.
+    run(&mut state, [Command::Open(here.clone())]);
+    state.settle_with(|request| Some(request.failed(silence())));
+    run(&mut state, [write("n"), say(self::here(quiet()), "n")]);
+    let post = posts(&state).remove(0);
+    hear(&mut state, &post, [failed()]);
+    assert!(leave(&mut state));
 }
 
 #[test]

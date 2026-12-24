@@ -11,6 +11,7 @@ use mikoshi_domain::id::{ContextId, InteractionId, ItemId, RuleId, SessionId, Su
 use mikoshi_domain::items::Item;
 use mikoshi_domain::rules::{Effect, NewRule};
 
+use crate::drafts::UnsentId;
 use crate::focus::InDialog;
 use crate::handed::{Handed, ListedId};
 use crate::location::Location;
@@ -86,6 +87,12 @@ pub enum Command {
     /// Send a message, and listen to its answer. It isn't a [`Change`], since an answer can take minutes, and
     /// changes wait for each other.
     Say(Address, NewMessage),
+    /// Send a message that [wasn't sent](crate::state::State::unsent) once more, alone and as it is.
+    SendAgain(UnsentId),
+    /// Put it into the draft, before what is written there.
+    EditUnsent(UnsentId),
+    /// Give it up.
+    Discard(UnsentId),
     /// Stop the answer that streams into a session. What the service has kept of it stays.
     Stop(SessionId),
     /// Choose on a call that waits for a decision. Nothing is sent before [`Decide`](Self::Decide).
@@ -144,6 +151,8 @@ impl Command {
             Self::Change(_)
             | Self::Undo
             | Self::Say(..)
+            | Self::SendAgain(_)
+            | Self::EditUnsent(_)
             | Self::Stop(_)
             | Self::Choose(..)
             | Self::Decide(..)
@@ -188,6 +197,7 @@ impl Command {
             | Self::ShowPageSize(_)
             | Self::Begin(Task::FilterSearch | Task::EditRules | Task::Upload | Task::Citations)
             | Self::Close
+            | Self::Discard(_)
             | Self::Leave(_)
             | Self::Write(Field::Search | Field::Page | Field::Condition(_), _)
             | Self::EditFilter(_)
@@ -217,6 +227,9 @@ impl Command {
             Self::Change(_)
             | Self::Undo
             | Self::Say(..)
+            | Self::SendAgain(_)
+            | Self::EditUnsent(_)
+            | Self::Discard(_)
             | Self::Choose(..)
             | Self::Decide(..)
             | Self::Pick(_)

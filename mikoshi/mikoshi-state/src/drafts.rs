@@ -1,17 +1,26 @@
-//! What a person writes to an agent: one text for each place they write in. A closed module of the state.
+//! What a person writes to an agent: one text for each place they write in, and beside it the messages from there that
+//! weren't sent. A closed module of the state.
 //!
-//! A draft goes with its message when that is sent, and comes back when the message doesn't arrive.
+//! A draft goes with its message when that is sent. A message that doesn't arrive comes back:
+//!
+//! - into the draft, where nothing is written there;
+//! - and otherwise [apart](Unsent) from it, whole, with why. What the person is typing by then isn't touched, so no key and
+//!   no Enter that is meant for that sends the first words again within it.
+//!
+//! This is how a client keeps an unsent message by custom: beside what is being written, to be sent again, and never
+//! mixed with it. The draft that takes it back while it is empty is what this client adds, since there it can be mended
+//! and sent as anything else is.
 //!
 //! # A message that nobody knows of
 //!
 //! The service gives a message no id that this client could ask about, and takes the same words twice. So one whose
-//! send got no answer goes back to its draft and is in doubt there. Words leave their draft only when it is certain that
-//! they arrived. The doubt ends in one of three ways:
+//! send got no answer comes back too, and is in doubt. Words leave their place only when it is certain that they
+//! arrived. The doubt ends in one of three ways:
 //!
 //! - The very agent that the message was for is seen to have been told its words more often than it can have been
 //!   without it. Where the person has changed its words since, theirs stay, and they are told.
-//! - The person sends from that draft, knowing of the doubt.
-//! - The person clears the draft and writes something else.
+//! - The person sends the words, knowing of the doubt: from that draft, or again as they are.
+//! - The person clears the draft and writes something else, or discards the message.
 //!
 //! What is certain is what an agent's turns hold, and what waits for it: the service's queue doesn't say for whom a
 //! message is, so one there counts only where this client sent it and heard so, or where the session has no sub-agent.
@@ -20,11 +29,13 @@
 //! What an agent can have been told is counted the other way, at each send, as the most it can be: what it was seen to
 //! be told, every message that waits for nobody known, and every one sent to it from here before, seen or not and given
 //! up or not ([`Said`]). So whichever of them shows later, or is taken later, was counted, and is no sign of this one.
+//! And the same words sent after it, while it is still in doubt, are counted against it: which of the two an agent then
+//! has, nobody can tell.
 //!
-//! The price is that a doubt can stay though the message arrived, until the person sends or clears:
+//! The price is that a doubt can stay though the message arrived, until the person sends or gives it up:
 //!
 //! - where the agent's turns weren't all read when it was sent, or when the same words were sent to it before;
-//! - where the same words were sent to it before and never arrived, as after a second try;
+//! - where the same words were sent to it before or after and never arrived, as after a second try;
 //! - where the same words waited for nobody known when it was sent, and another agent took those.
 //!
 //! # A press that was meant for the send before
@@ -37,15 +48,16 @@
 //!
 //! # What it owns, derives, and keeps (C14)
 //!
-//! It owns the drafts, what came back to each, and how often each text was sent. Nothing outside it writes them. It is
+//! It owns the drafts, the messages that weren't sent, and how often each text was. Nothing outside it writes them. It is
 //! handed the session's thread, where that is read, and the turns, which the state that holds it counts for all that it
 //! asks.
 //!
 //! # Its interface (C15)
 //!
-//! - **Queries:** [`Model::text`], [`Model::returned`], and what a session has of them.
+//! - **Queries:** [`Model::text`], [`Model::returned`], [`Model::apart`], and what a session has of them.
 //! - **Commands:** `write`; `take`, which a message goes with, and `note_sent`, which says how it can be recognised;
-//!   `come_back`, for one that didn't arrive; and `go_along`, for what was written before a session was made.
+//!   `come_back`, for one that didn't arrive; `take_apart` and `edit` for one that lies apart; `dismiss`, for
+//!   what is told of a doubt elsewhere; and `go_along`, for what was written before a session was made.
 //! - **Requests:** the time in which a person can have seen what came back, by [`Model::waits`] and [`Model::seen`].
 //! - **Events:** each operation that ends a doubt returns what the state that holds it has to do.
 
@@ -66,34 +78,78 @@ pub(crate) type Draft = (Address, Option<SubagentId>);
 /// systems let take half a second, with the time to look on top.
 pub(crate) const SEEN: Duration = Duration::from_secs(1);
 
-/// What became of what came back to a draft, for the state that holds them.
+/// What became of what came back, for the state that holds it.
 #[must_use]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Event {
-    /// The person goes on from this draft, so what was told of it holds no more.
+    /// The person goes on from there, so what was told of it holds no more.
     Forgotten(Draft),
-    /// The message in doubt there did arrive.
+    /// A message in doubt there did arrive.
     Arrived {
-        /// The draft.
+        /// Where it was written.
         to: Draft,
-        /// Whether its words have left the draft. Where the person had changed them, theirs stay.
-        is_whole: bool,
+        /// Whether what is written there now is the person's own, made of its words, which weren't sent.
+        is_changed: bool,
     },
 }
 
-/// A message that came back to its draft.
+/// Names a message that wasn't sent, for as long as the client runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct UnsentId(u64);
+
+/// A message that a person sent and that came back.
 #[derive(Debug, Clone, PartialEq)]
-struct Returned {
+pub struct Unsent {
+    id: UnsentId,
     to: Draft,
     message: NewMessage,
     /// Why it did.
     trouble: Trouble,
-    /// The most often that its agent can have been told the same words before, where that was known.
+    /// The most often that its agent can have been told the same words without it, where that is known.
     known: Option<usize>,
+    /// Whether it lies beside the draft, and isn't in it.
+    is_apart: bool,
     /// What the draft held when the person cleared it, while it is empty.
     cleared: Option<String>,
-    /// While nobody can have seen it yet: what the draft held then, and the turn of the wait for [`SEEN`].
-    unseen: Option<(String, u64)>,
+    /// While nobody can have seen it yet: the turn of the wait for [`SEEN`].
+    unseen: Option<u64>,
+    /// Whether the person has dismissed the notice of its doubt.
+    is_dismissed: bool,
+}
+
+impl Unsent {
+    /// Its name.
+    pub fn id(&self) -> UnsentId {
+        self.id
+    }
+
+    /// What the person wrote.
+    pub fn text(&self) -> &str {
+        self.message.text()
+    }
+
+    /// Why it wasn't sent, or that it may have been.
+    pub fn trouble(&self) -> &Trouble {
+        &self.trouble
+    }
+
+    /// The message as it goes again: it waits its turn, since what it was to interrupt is over.
+    pub(crate) fn again(&self) -> Option<(Address, NewMessage)> {
+        let message = NewMessage::new(self.text()).ok()?;
+        Some((self.to.0, message.to(self.to.1)))
+    }
+
+    fn is_in_doubt(&self) -> bool {
+        self.trouble.may_be_done()
+    }
+
+    fn is_in_draft(&self, to: Draft) -> bool {
+        !self.is_apart && self.to == to
+    }
+
+    fn is_again(&self, from: Draft, message: &NewMessage) -> bool {
+        self.is_in_doubt() && self.to == from && self.text() == message.text()
+    }
 }
 
 /// The same words, sent from one draft. It is kept for as long as the client runs, since a message can show late. There
@@ -111,8 +167,8 @@ struct Said {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Model {
     drafts: Vec<(Draft, String)>,
-    /// One for each draft at the most.
-    returned: Vec<Returned>,
+    /// In the order they came back.
+    unsent: Vec<Unsent>,
     said: Vec<Said>,
 }
 
@@ -124,21 +180,42 @@ impl Model {
         found.map_or("", |(_, text)| text.as_str())
     }
 
-    /// Why the message that was last sent from there came back. It is told for as long as the draft holds something that
-    /// could be sent again.
+    /// Why a message that is in the draft again came back: of several that the person took into it, the last in doubt, or
+    /// the last. It is told for as long as the draft holds something that could be sent again.
     pub(crate) fn returned(&self, to: Draft) -> Option<&Trouble> {
-        let mut returned = self.returned.iter().filter(|_| !self.text(to).is_empty());
-        returned.find(|it| it.to == to).map(|it| &it.trouble)
+        let mut here = self.unsent.iter().filter(|it| it.is_in_draft(to));
+        let mut doubts = here.clone().filter(|it| it.is_in_doubt());
+        let found = doubts.next_back().or(here.next_back())?;
+        (!self.text(to).is_empty()).then_some(&found.trouble)
     }
 
-    /// The contexts that have a draft.
+    /// The messages from there that weren't sent and lie apart, in the order they came back, which is that in which they
+    /// were sent.
+    pub(crate) fn apart(&self, to: Draft) -> impl Iterator<Item = &Unsent> {
+        let unsent = self.unsent.iter();
+        unsent.filter(move |it| it.is_apart && it.to == to)
+    }
+
+    /// The doubt that a person is to be told of who isn't there: the last whose notice they haven't dismissed.
+    pub(crate) fn doubt(&self, to: Draft) -> Option<&Trouble> {
+        let is_written = !self.text(to).is_empty();
+        let unsent = self.unsent.iter().filter(|it| it.to == to);
+        let mut doubts = unsent.filter(|it| it.is_in_doubt() && !it.is_dismissed);
+        let last = doubts.rfind(|it| it.is_apart || is_written);
+        last.map(|it| &it.trouble)
+    }
+
+    /// The contexts that have something written which wasn't sent.
     pub(crate) fn contexts(&self) -> impl Iterator<Item = ContextId> {
-        self.drafts.iter().map(|((to, _), _)| to.context())
+        let apart = self.unsent.iter().filter(|it| it.is_apart);
+        let drafts = self.drafts.iter().map(|(to, _)| to);
+        let all = drafts.chain(apart.map(|it| &it.to));
+        all.map(|(to, _)| to.context())
     }
 
-    /// Whether a message that came back is in a draft of this session, and whether one of those is in doubt.
+    /// Whether a message of this session came back and is there still, and whether one of those is in doubt.
     pub(crate) fn has_returned(&self, session: SessionId) -> bool {
-        self.returned.iter().any(|it| is_in(it.to, session))
+        self.unsent.iter().any(|it| is_in(it.to, session))
     }
 
     /// See [`has_returned`](Self::has_returned).
@@ -146,9 +223,9 @@ impl Model {
         self.doubts(session).next().is_some()
     }
 
-    fn doubts(&self, session: SessionId) -> impl Iterator<Item = &Returned> {
-        let returned = self.returned.iter();
-        returned.filter(move |it| is_in(it.to, session) && it.trouble.may_be_done())
+    fn doubts(&self, session: SessionId) -> impl Iterator<Item = &Unsent> {
+        let unsent = self.unsent.iter();
+        unsent.filter(move |it| is_in(it.to, session) && it.is_in_doubt())
     }
 }
 
@@ -162,14 +239,16 @@ impl Model {
         // still what it was. Other words are another message.
         let held = Some(self.text(to)).filter(|held| !held.is_empty());
         let held = held.map(str::to_owned);
-        if let Some(returned) = self.returned.iter_mut().find(|it| it.to == to) {
+        let mut is_another = false;
+        for returned in self.unsent.iter_mut().filter(|it| it.is_in_draft(to)) {
             if text.is_empty() {
-                returned.cleared = held.or(returned.cleared.take());
-            } else if let Some(cleared) = returned.cleared.take()
-                && !text.starts_with(&cleared)
-            {
-                event = Some(self.forget(to));
+                returned.cleared = held.clone().or(returned.cleared.take());
+            } else if let Some(cleared) = returned.cleared.take() {
+                is_another |= !text.starts_with(&cleared);
             }
+        }
+        if is_another {
+            event = Some(self.forget(to));
         }
         self.set(to, text);
         event
@@ -177,11 +256,8 @@ impl Model {
 
     /// Refuses to send words that have only just come back there.
     pub(crate) fn check_seen(&self, from: Draft, message: &NewMessage) -> Result<(), Refusal> {
-        let mut returned = self.returned.iter().filter(|it| it.to == from);
-        let is_unseen = returned.any(|it| {
-            let mut unseen = it.unseen.iter();
-            unseen.any(|(text, _)| text == message.text())
-        });
+        let mut back = self.unsent.iter().filter(|it| it.to == from);
+        let is_unseen = back.any(|it| it.unseen.is_some() && it.text() == message.text());
         (!is_unseen).then_some(()).ok_or(Refusal::CameBack)
     }
 
@@ -201,6 +277,13 @@ impl Model {
         thread: Option<&Thread>,
     ) -> Option<usize> {
         let before = self.most_said(from, message, thread);
+        for unsent in self
+            .unsent
+            .iter_mut()
+            .filter(|it| it.is_again(from, message))
+        {
+            unsent.known = unsent.known.map(|known| known + 1);
+        }
         self.set_said(from, message.text(), before.map(|before| before + 1));
         before
     }
@@ -210,10 +293,44 @@ impl Model {
         let since = self.text(from).to_owned();
         self.set(from, String::new());
         self.set(to, since);
+        let goes = |it: &&mut Unsent| it.is_in_draft(from) && it.cleared.is_none();
+        for returned in self.unsent.iter_mut().filter(goes) {
+            returned.to = to;
+        }
     }
 
-    /// Puts a message back where it was written, before whatever was written there since, with why it came back. `known`
-    /// is what [`note_sent`](Self::note_sent) said of it.
+    /// Takes away a message that lies apart, since the person sends it again or gives it up.
+    pub(crate) fn take_apart(&mut self, id: UnsentId) -> Option<Event> {
+        let unsent = self.unsent.extract_if(.., |it| it.id == id).next()?;
+        Some(Event::Forgotten(unsent.to))
+    }
+
+    /// Puts a message that lies apart into the draft, before what is written there. It stays known for what came back, so
+    /// that its doubt is told and ends there as it would have.
+    pub(crate) fn edit(&mut self, id: UnsentId) -> Option<Event> {
+        let unsent = self.unsent.iter().find(|it| it.id == id)?;
+        let to = unsent.to;
+        let text = match self.text(to) {
+            "" => unsent.text().to_owned(),
+            since => joined(unsent.text(), since),
+        };
+        let event = self.write(to, text);
+        if let Some(unsent) = self.unsent.iter_mut().find(|it| it.id == id) {
+            (unsent.is_apart, unsent.unseen) = (false, None);
+        }
+        event
+    }
+
+    /// The person has dismissed the notice of the doubts there, which isn't to come back for the same ones.
+    pub(crate) fn dismiss(&mut self, session: SessionId, agent: Option<SubagentId>) {
+        let there = self.unsent.iter_mut();
+        for unsent in there.filter(|it| is_in(it.to, session) && it.to.1 == agent) {
+            unsent.is_dismissed = true;
+        }
+    }
+
+    /// Puts a message back where it was written, or beside it where anything is there by now, with why it came back.
+    /// `known` is what [`note_sent`](Self::note_sent) said of it.
     pub(crate) fn come_back(
         &mut self,
         to: Draft,
@@ -221,24 +338,36 @@ impl Model {
         (trouble, known): (Trouble, Option<usize>),
         turns: &mut Turns,
     ) {
-        let text = match self.text(to) {
-            "" => message.text().to_owned(),
-            since => joined(message.text(), since),
-        };
-        self.set(to, text.clone());
+        // What came back before and was cleared may be put back by an undo, so that draft is in use.
+        let has_cleared = |it: &Unsent| it.is_in_draft(to) && it.cleared.is_some();
+        let is_apart = !self.text(to).is_empty() || self.unsent.iter().any(has_cleared);
+        if !is_apart {
+            self.set(to, message.text().to_owned());
+            self.unsent.retain(|it| !it.is_in_draft(to));
+        }
         if matches!(to.0, Address::Session(..)) && !trouble.may_be_done() {
             // It is known not to have arrived. Nothing else is sent to a session while one is on its way, so no later one
-            // was counted.
+            // was counted, and those before it were counted for it.
             self.set_said(to, message.text(), known);
+            for unsent in self
+                .unsent
+                .iter_mut()
+                .filter(|it| it.is_again(to, &message))
+            {
+                unsent.known = unsent.known.map(|known| known.saturating_sub(1));
+            }
         }
-        self.returned.retain(|it| it.to != to);
-        self.returned.push(Returned {
+        let turn = turns.take();
+        self.unsent.push(Unsent {
+            id: UnsentId(turn),
             to,
             message,
             trouble,
             known,
+            is_apart,
             cleared: None,
-            unseen: Some((text, turns.take())),
+            unseen: Some(turn),
+            is_dismissed: false,
         });
     }
 }
@@ -247,9 +376,9 @@ impl Model {
 impl Model {
     /// The waits for the time in which a person can have seen what came back.
     pub(crate) fn waits(&self) -> impl Iterator<Item = Wait> {
-        let unseen = self.returned.iter().filter_map(|it| it.unseen.as_ref());
-        unseen.map(|(_, turn)| Wait {
-            turn: *turn,
+        let unseen = self.unsent.iter().filter_map(|it| it.unseen);
+        unseen.map(|turn| Wait {
+            turn,
             request: Request::Pause(SEEN),
             pace: Pace::Now,
         })
@@ -257,39 +386,43 @@ impl Model {
 
     /// That time has gone by.
     pub(crate) fn seen(&mut self, turn: u64) {
-        for returned in &mut self.returned {
-            returned.unseen.take_if(|(_, own)| *own == turn);
+        for unsent in &mut self.unsent {
+            unsent.unseen.take_if(|own| *own == turn);
         }
     }
 
-    /// Takes the messages in doubt that a session's `thread` shows to have arrived out of their drafts again.
+    /// Takes the messages in doubt that a session's `thread` shows to have arrived away again.
     #[must_use = "the state has to do what it says"]
     pub(crate) fn settle(&mut self, session: SessionId, thread: &Thread) -> Vec<Event> {
-        let has_arrived = |it: &&Returned| {
+        let has_arrived = |it: &&Unsent| {
             let now = thread.told(&it.message).sure;
             it.known.is_some_and(|known| now > known)
         };
         let arrived = self.doubts(session).filter(has_arrived);
-        let arrived: Vec<Draft> = arrived.map(|it| it.to).collect();
-        let events = arrived.into_iter().filter_map(|to| self.arrived(to));
+        let arrived: Vec<UnsentId> = arrived.map(|it| it.id).collect();
+        let events = arrived.into_iter().filter_map(|id| self.arrived(id));
         events.collect()
     }
 
-    fn arrived(&mut self, to: Draft) -> Option<Event> {
-        let place = self.returned.iter().position(|it| it.to == to)?;
-        let mut returned = self.returned.remove(place);
-        let is_whole = self.take_away(to, returned.message.text());
-        if !is_whole {
-            returned.trouble = Trouble::Arrived;
-            self.returned.push(returned);
+    fn arrived(&mut self, id: UnsentId) -> Option<Event> {
+        let place = self.unsent.iter().position(|it| it.id == id)?;
+        let mut unsent = self.unsent.remove(place);
+        let to = unsent.to;
+        let mut is_changed = false;
+        if !unsent.is_apart && !self.take_away(to, unsent.message.text()) {
+            // One that was cleared holds nothing to say it of, until an undo puts it back.
+            is_changed = !self.text(to).is_empty();
+            unsent.trouble = Trouble::Arrived;
+            self.unsent.insert(place, unsent);
         }
-        Some(Event::Arrived { to, is_whole })
+        Some(Event::Arrived { to, is_changed })
     }
 }
 
 impl Model {
+    /// Ends what is told of what the draft holds. What lies apart stays.
     fn forget(&mut self, to: Draft) -> Event {
-        self.returned.retain(|it| it.to != to);
+        self.unsent.retain(|it| !it.is_in_draft(to));
         Event::Forgotten(to)
     }
 
