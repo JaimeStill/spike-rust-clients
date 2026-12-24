@@ -13,7 +13,6 @@ use crate::chat::SavedAnswer;
 use crate::command::{Change, Command, Refusal};
 use crate::dialog::Dialog;
 use crate::doubt::{Doubt, Look, Seen, noticed};
-use crate::focus::{Focus, InDialog};
 use crate::request::Trouble;
 
 /// Why an answer isn't saved while it may have been.
@@ -96,11 +95,6 @@ impl State {
             chat.saved.retain(|it| it.seq != seq);
             chat.saved.push(saved);
         }
-    }
-
-    /// Goes on from the field of an answer that is saved, which is gone with that, to its button, which stays.
-    pub(super) fn leave_saved(&mut self, seq: u32) {
-        self.request_focus(Focus::Dialog(InDialog::Answer(seq)));
     }
 
     /// Forgets that an answer was saved as an item that is gone, so that it can be saved again.

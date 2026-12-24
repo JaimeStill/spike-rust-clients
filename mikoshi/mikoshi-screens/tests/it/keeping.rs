@@ -619,12 +619,29 @@ fn every_link_of_an_origin_is_reached_and_in_view() {
             for id in links {
                 go(&mut window, &id);
                 let list = place(&window, &Id::Region(Region::Listed));
-                let at = place(&window, &id);
+                // As its words are drawn: the place of what is out of view is cut off.
+                let label = told(&window, &id).unwrap().0;
+                let middle = place(&window, &id).center().y;
+                let mut marks = window.app().marks().iter();
+                let drawn = marks.find_map(|mark| match mark {
+                    Mark::Text(text)
+                        if text.text == label
+                            && text.rect.top <= middle
+                            && middle <= text.rect.bottom =>
+                    {
+                        Some(text.rect)
+                    }
+                    _ => None,
+                });
+                let at = drawn.unwrap_or_else(|| panic!("{label} isn't drawn"));
                 assert!(
                     at.left >= list.left && at.right <= list.right,
                     "{size:?} {text:?} {id:?}"
                 );
-                assert!(at.top >= list.top - 0.5, "{size:?} {text:?} {id:?}: {at:?}");
+                assert!(
+                    at.top >= list.top - 0.5,
+                    "{size:?} {text:?} {id:?}: {at:?} in {list:?}"
+                );
                 let shown = at.bottom <= list.bottom + 0.5 || at.height() > list.height();
                 assert!(shown, "{size:?} {text:?} {id:?}: {at:?} in {list:?}");
             }

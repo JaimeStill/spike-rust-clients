@@ -113,10 +113,10 @@ fn answers_are_saved_one_after_another_in_one_dialog_each_under_its_name() {
     world.run(&mut state, save);
     let taken = state.take();
     assert_eq!(taken.told, ["Saved ghosts.md."]);
-    // The field it was sent from has gone.
+    assert_eq!(state.control(&NAME(1)), None);
     assert_eq!(
-        (state.control(&NAME(1)), taken.focus),
-        (None, Some(SAVE(1)))
+        taken.focus, None,
+        "the UI goes on from the field that is gone"
     );
     assert_eq!(label(&state, &SAVED(1)).unwrap(), "ghosts.md");
     assert_eq!(state.shown_chat().unwrap().answer_name(2), "other");

@@ -86,12 +86,13 @@ fn an_answer_that_was_saved_is_found_by_its_text_and_its_turn() {
         // A file of the same text, which has no origin to read.
         (4, item(&numbered(4), "copy").replace(DIGEST, GHOST)),
         (5, analysis(5, 45, &of_turn(SESSION, 2))),
+        (6, analysis(6, 55, &of_turn(SESSION, 3))),
     ];
     let (saved, lines) = found(held, 2);
     let names: Vec<String> = saved.unwrap().into_iter().map(|it| it.name).collect();
     assert_eq!(names, ["a5", "a1"], "the newest first");
     assert_eq!(lines[1], format!("GET /api/items?sha256={GHOST}"));
-    assert_eq!(lines.len(), 1 + 3 + 4, "the file isn't read: {lines:?}");
+    assert_eq!(lines.len(), 1 + 3 + 5, "the file isn't read: {lines:?}");
     assert_eq!(found(Vec::new(), 2).0.unwrap(), []);
 }
 
@@ -117,7 +118,11 @@ fn what_cannot_be_told_is_no_answer() {
 
 #[test]
 fn a_turn_that_is_not_there_is_no_answer() {
-    let service = Service::answering([(200, transcript(SESSION, &Held::default()))]);
+    let held = Held {
+        turns: vec![turn(1, &[asked("a"), answered("b")])],
+        ..Held::default()
+    };
+    let service = Service::answering([(200, transcript(SESSION, &held))]);
     let sessions = Sessions::new(service.client());
     let missing = service
         .wait(sessions.saved_as(share(), id(), 2))

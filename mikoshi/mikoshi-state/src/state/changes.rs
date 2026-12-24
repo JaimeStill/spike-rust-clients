@@ -328,9 +328,6 @@ impl State {
             (Change::SaveAnswer { session, seq, .. }, Outcome::AnswerSaved(item)) => {
                 let (seq, item, name) = (*seq, item.id, item.name.clone());
                 self.answer_saved(*session, SavedAnswer { seq, item, name });
-                if sending.from == Origin::Dialog {
-                    self.leave_saved(seq);
-                }
             }
             (Change::AddRule(context, _), _) => self.rule_added(*context, sending.from),
             (Change::RemoveRule(context, rule), _) => self.rule_removed(*context, *rule),
