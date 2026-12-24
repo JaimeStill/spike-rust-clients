@@ -177,9 +177,13 @@ impl App for Shelf {
         let mut lay = |_: &mut dyn Backend, _: &u8, (): &mut ()| WHOLE;
         self.part.settle(ui.budget(), view, &look, &mut lay);
         self.part.scroll(ui, view);
+        let high = select_height(ui, &theme, &Id::Kind, (200.0, Label::Above));
+        if ui.has_gone() && ui.focus() == Some(&Id::Kind) {
+            let part = (self.down, self.down + high);
+            self.part.reveal(ui.budget(), 0, &mut lay, |()| Some(part));
+        }
         self.part.settle(ui.budget(), view, &look, &mut lay);
         let top = self.part.top(0);
-        let high = select_height(ui, &theme, &Id::Kind, (200.0, Label::Above));
         let own = Rect::sized(Point::new(20.0, top + self.down), 200.0, high);
         ui.within(view, |ui| {
             for at in 0..UNDER {
