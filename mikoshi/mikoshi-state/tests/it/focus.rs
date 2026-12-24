@@ -15,16 +15,17 @@ use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::events::{Happening, Heard as Told, Put};
 use mikoshi_domain::id::SessionId;
-use mikoshi_domain::rules::Effect;
 use mikoshi_domain::stages::Step;
 use mikoshi_domain::time::Zone;
 use mikoshi_domain::uploads::{Cancelled, Reached};
+use mikoshi_state::adding::Adding;
 use mikoshi_state::command::{
     Address, Change, Command, Field, FilterEdit, Kind, Pick, Refusal, Task,
 };
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::disk::Noted;
 use mikoshi_state::focus::{Focus, InDialog, InFilter, InHeader, InPane, InView};
+use mikoshi_state::handed::{Handed, NotTaken};
 use mikoshi_state::kit::controls::{Key, Kind as Does, Modifiers, Press, route};
 use mikoshi_state::kit::load::Load;
 use mikoshi_state::location::Location;
@@ -127,12 +128,13 @@ fn may_send(command: &Command, focus: &Focus) -> bool {
     match command {
         Command::Say(..) => matches!(focus, Focus::View(Message | Send)),
         Command::Decide(..) => matches!(focus, Focus::View(Decide | Note(_))),
-        Command::Pick(Pick::Files(_)) => *focus == Focus::Dialog(InDialog::Confirm),
+        Command::Pick(Pick::Files(_)) => *focus == Focus::Dialog(InDialog::Choose),
         Command::Pick(Pick::Place(_)) | Command::StopSaving(_) => {
             *focus == Focus::View(InView::Save)
         }
-        // Only the system's own dialog can name a file.
-        Command::Upload(..) | Command::Save(..) => false,
+        // Only the system can name a file: what it hands over is listed, and goes by this alone.
+        Command::Upload(..) => *focus == Focus::Dialog(InDialog::Confirm),
+        Command::Take(_) | Command::Save(..) => false,
         Command::Pause(id) | Command::GoOn(id) => *focus == Focus::Dialog(InDialog::Pause(*id)),
         Command::Cancel(id) | Command::Clear(id) => *focus == Focus::Dialog(InDialog::Cancel(*id)),
         Command::Settings(settings::Command::Set(_)) => {
@@ -473,10 +475,6 @@ fn offers(state: &State) -> Vec<Command> {
         Command::Open(Location::read(&chat_path(waiting()))),
         Command::Stop(quiet()),
         Command::Stop(waiting()),
-        Command::Upload(
-            context(SHARE),
-            ["a", "b", "c", "d", "e"].map(Into::into).into(),
-        ),
         Command::Save(Box::new(detail(item(PLAIN)).item), "a".into()),
         Command::Settings(settings::Command::Set(Setting::Palette(SetName::new(
             "github",
@@ -485,6 +483,10 @@ fn offers(state: &State) -> Vec<Command> {
             "catppuccin",
         )))),
         Command::Begin(Task::Upload),
+        Command::Take(Handed::dropped(
+            ["/f", "/g"].map(Into::into).into(),
+            vec![NotTaken::new("h", "It is a folder")],
+        )),
         Command::Open(Location::read(&support::states::of_item(PLAIN))),
     ];
     for focus in state.controls() {
@@ -584,11 +586,8 @@ fn next_heard(dice: &mut Dice, world: &World, state: &State, listen: &Listen) ->
     }
 }
 
-/// What is written of a rule beside the context it is about: its tool and its effect.
-type Written = Option<(Option<String>, Effect)>;
-
 /// What a person sees that nothing heard may take from them.
-fn in_hand(state: &State) -> (Option<Dialog>, Written, bool, bool, String, String) {
+fn in_hand(state: &State) -> impl PartialEq + use<> {
     let written = match state.dialog() {
         Some(Dialog::Rules { draft, .. }) => {
             Some((draft.tool().map(str::to_owned), draft.effect().clone()))
@@ -607,11 +606,16 @@ fn in_hand(state: &State) -> (Option<Dialog>, Written, bool, bool, String, Strin
             context,
             to: Picker::new(),
         },
-        Dialog::Upload { .. } => Dialog::Upload { to: Picker::new() },
+        Dialog::Upload { .. } => Dialog::Upload {
+            to: Picker::new(),
+            adding: Adding::default(),
+        },
         other => other,
     });
+    let files = state.files_listed().cloned();
+    let rows = state.rows_of_files().files.len();
     (
-        dialog,
+        (dialog, files, rows),
         written,
         state.shows_notices(),
         state.shows_contexts(),

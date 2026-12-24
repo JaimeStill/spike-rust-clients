@@ -931,10 +931,10 @@ fn files_are_asked_for_once<D: Driver<Form>>() {
     );
     let closed = ask(&mut window, |it| it.pick(None));
     assert_eq!(closed, [None], "files: taken back");
-    let cancelled = Files::Picked(Err(NoFiles::Cancelled));
+    let taken_back = Files::Picked(Err(NoFiles::TakenBack));
     assert_eq!(
         came(&mut window),
-        [cancelled],
+        [taken_back],
         "files: the answer to what is taken back"
     );
     assert!(

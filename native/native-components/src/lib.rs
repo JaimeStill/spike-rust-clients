@@ -17,6 +17,7 @@ mod line;
 mod link;
 mod marked;
 mod preview;
+mod progress;
 mod stepper;
 mod table;
 mod theme;
@@ -25,8 +26,8 @@ mod tree;
 
 pub use busy::busy;
 pub use button::{
-    Kind, button, button_size, button_size_within, button_within, glyph_button, glyph_button_size,
-    label_size, mark_button, mark_button_size, ring,
+    Kind, button, button_saying, button_size, button_size_within, button_within, glyph_button,
+    glyph_button_size, label_size, mark_button, mark_button_size, ring,
 };
 pub use choice::{check, check_size, choice, choice_height, chosen_place};
 pub use danger::{danger_button, danger_button_size};
@@ -41,6 +42,7 @@ pub use link::{link, link_size};
 pub use marked::Marked;
 pub use native_tokens as tokens;
 pub use preview::{preview, preview_height};
+pub use progress::{progress, progress_height};
 pub use stepper::{stepper, stepper_height, stepper_inline, stepper_inline_size};
 pub use table::{Cell, Table, TableLaid};
 pub use theme::{

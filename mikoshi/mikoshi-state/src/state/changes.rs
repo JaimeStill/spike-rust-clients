@@ -385,7 +385,7 @@ impl State {
     }
 
     /// The trees a context may be in: the open dialog's, and the side pane's.
-    fn trees(&self) -> impl Iterator<Item = &Tree> {
+    pub(super) fn trees(&self) -> impl Iterator<Item = &Tree> {
         let own = self.tree(TreeId::Target);
         own.into_iter().chain([&self.tree])
     }

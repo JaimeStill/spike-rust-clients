@@ -431,10 +431,20 @@ pub fn read(heard: &crate::contract::Heard, id: NodeId) -> Option<Reading> {
 /// the one before, as in the program that a person uses.
 #[cfg(feature = "contract")]
 #[derive(Debug, Default)]
-pub struct Listener(Option<accesskit_consumer::Tree>);
+pub struct Listener {
+    tree: Option<accesskit_consumer::Tree>,
+    /// What it has announced, in order: each live node's name as it came or changed.
+    announced: Vec<String>,
+}
 
 #[cfg(feature = "contract")]
 impl Listener {
+    /// What it has announced, in order, as AccessKit's adapters do: of the first tree nothing.
+    #[must_use]
+    pub fn announced(&self) -> &[String] {
+        &self.announced
+    }
+
     /// Applies an update, and reads what changed as the adapters do.
     ///
     /// # Panics
@@ -450,8 +460,8 @@ impl Listener {
             tree_id: TreeId::ROOT,
             focus: update.focus,
         };
-        let Some(tree) = &mut self.0 else {
-            self.0 = Some(Tree::new(theirs, true));
+        let Some(tree) = &mut self.tree else {
+            self.tree = Some(Tree::new(theirs, true));
             return;
         };
         fn find(state: &TreeState, id: ak::NodeId) -> Option<accesskit_consumer::NodeRef<'_>> {
@@ -465,7 +475,7 @@ impl Listener {
                 moved.extend(former.filter(|it| it.0 != *parent).map(|it| (*child, it.0)));
             }
         }
-        tree.update_and_process_changes(theirs, &mut Reads);
+        tree.update_and_process_changes(theirs, &mut Reads(&mut self.announced));
         for (child, former) in moved {
             let former = find(tree.state(), former);
             let is_in_two = former.is_some_and(|it| it.data().children().contains(&child));
@@ -474,12 +484,21 @@ impl Listener {
     }
 }
 
-/// Reads of each node that changed what the adapters read: what it is in, and a text and what is selected in it.
+/// Reads of each node that changed what the adapters read: what it is in, and a text and what is selected in it. It keeps what
+/// they announce.
 #[cfg(feature = "contract")]
-struct Reads;
+struct Reads<'a>(&'a mut Vec<String>);
 
 #[cfg(feature = "contract")]
-impl Reads {
+impl Reads<'_> {
+    /// Announces a live node by its name, where that isn't what it was `before`.
+    fn announce(&mut self, node: &accesskit_consumer::NodeRef<'_>, before: Option<String>) {
+        let name = node.label().filter(|name| !name.is_empty());
+        let is_live = node.live() != ak::Live::Off;
+        self.0
+            .extend(name.filter(|name| is_live && before.as_ref() != Some(name)));
+    }
+
     fn read(node: &accesskit_consumer::NodeRef<'_>) {
         let mut around = node.parent();
         while let Some(it) = around {
@@ -493,9 +512,10 @@ impl Reads {
 }
 
 #[cfg(feature = "contract")]
-impl accesskit_consumer::TreeChangeHandler for Reads {
+impl accesskit_consumer::TreeChangeHandler for Reads<'_> {
     fn node_added(&mut self, node: &accesskit_consumer::NodeRef<'_>) {
         Self::read(node);
+        self.announce(node, None);
     }
 
     fn node_updated(
@@ -505,6 +525,7 @@ impl accesskit_consumer::TreeChangeHandler for Reads {
     ) {
         Self::read(old);
         Self::read(new);
+        self.announce(new, old.label());
     }
 
     fn focus_moved(

@@ -40,12 +40,15 @@ impl Files {
 /// Why no files came. It says so in plain words, for a person.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NoFiles {
-    /// The person closed the dialog, or the program took its ask back.
+    /// The person closed the dialog.
     Cancelled,
-    /// There is no dialog to pick in, with the system's own words. Asking again helps only once one is installed, and
-    /// files can still be dropped.
+    /// The program took its ask back, so this is no answer to an ask it has made since.
+    TakenBack,
+    /// There is no dialog to pick in, with what would bring one, for a person. Asking again helps only once one is
+    /// installed, and files can still be dropped. The system's own words are for whoever looks into it, so a provider
+    /// writes them to the program's log.
     NoPicker(String),
-    /// The dialog, or what was dropped, failed, with the system's own words.
+    /// The dialog, or what was dropped, failed: how, for a person.
     Failed(String),
     /// There were more than [`FileList::MOST_FILES`].
     TooMany,
@@ -61,7 +64,8 @@ impl fmt::Display for NoFiles {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Cancelled => f.write_str("Nothing was picked"),
-            Self::NoPicker(why) => write!(f, "This system has no file dialog: {why}"),
+            Self::TakenBack => f.write_str("They are asked for no more"),
+            Self::NoPicker(remedy) => write!(f, "This system has no dialog for files. {remedy}"),
             Self::Failed(why) => write!(f, "The files didn't come: {why}"),
             Self::TooMany => write!(f, "More than {} files at once", FileList::MOST_FILES),
             Self::TooLong => f.write_str("The list of files is too long"),

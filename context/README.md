@@ -5,21 +5,20 @@ What is in flight. Settled design is in [`docs/`](../docs/), and what happened, 
 
 **Milestone:** M3, the parity client ([milestones](milestones.md)). M2 closed on 2026-12-20 ([report](reports.md)).
 
-**Next action:** checkpoints 1 to 5 of M3's nine ([milestones](milestones.md)) are done: 54 of 94 rows pass. How files
-reach the platform is built ([0013](../docs/decisions/0013-files-in.md), issue 82). Before the client's upload dialog
-and rows, checkpoint 6 (U1 to U6, with issue 113), comes the code's structure (C18, issue 123), whose review and
-refactoring Jaime gave the lead on 2026-12-23: one move a pull request. A move changes no behavior; a commit that does
-says so. A request's own type, what a file is shown as, `Picker`, the uploads' own type and the page declared by
-region are done, so checkpoint 6 is next. The media probe is done ([0012](../docs/decisions/0012-media.md)); its open questions are A16 to
-A19, and playing is built in checkpoint 9, after Jaime has worked through how a file that can only be saved looks. One
-heavy job at a time, by `.agent/scripts/bounded.sh`. Carried items are
-[issues](https://github.com/JaimeStill/spike-rust-clients/issues).
+**Next action:** checkpoints 1 to 6 of M3's nine ([milestones](milestones.md)) are done: 60 of 94 rows pass
+([parity](parity.md)). Next is checkpoint 7, work with the agent (H6, H9 to H14, I11, R1 to R4, N1 to N3). Before it come items 1 and 5 of issue 128, and issue 115, since it builds on the
+same drafts and the same Stop. The review of the code's structure (C18, issue 123) goes on beside it, one move a pull
+request; a move changes no behavior, and a commit that does says so. The media probe is done
+([0012](../docs/decisions/0012-media.md)); its open questions are A16 to A19, and playing is built in checkpoint 9, after
+Jaime has worked through how a file that can only be saved looks. One heavy job at a time, by `.agent/scripts/bounded.sh`.
+Carried items are [issues](https://github.com/JaimeStill/spike-rust-clients/issues).
 
 **Blockers:** none.
 
 **Carried:** once gateway keys are stored (A4 in [questions](questions.md)), the upload notes say whose key they
-belong to, by an id that isn't secret. A real model answer came through whole on 2026-12-22 (issue 84); a real upload's
-ingest is untested.
+belong to, by an id that isn't secret. A real model answer came through whole on 2026-12-22 (issue 84). A
+real upload's ingest ended with every stage complete, and its text was read back whole, on 2026-12-23: a text file of 5 KB
+(`live::a_file_that_was_half_sent_goes_on_after_a_restart_is_placed_and_is_read`). No other kind of file was tried so.
 
 ## State
 

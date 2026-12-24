@@ -7,12 +7,13 @@ use mikoshi_domain::occurrence::Occurrence;
 use super::{CitedPlace, Control, InDialog, InView, Offer};
 use crate::command::{Command, Refusal, Task};
 use crate::dialog::Dialog;
+use crate::handed::ListedFile;
 use crate::kit::controls::{Key, Kind, OwnKey};
 use crate::kit::load::Load;
 use crate::location::Location;
 use crate::settings::{self, CodeLines, Scheme, SetName, Setting, TextSize};
 use crate::state::{State, beginning};
-use crate::uploads::{Stage, UploadId};
+use crate::uploads::{Stage, Upload, UploadId};
 use crate::view::{ItemView, Remainder};
 
 /// The rows of the settings, each one value of a few, in the web client's order. The size of text is this client's
@@ -35,7 +36,7 @@ impl InDialog {
 
 impl State {
     /// How many uploads are under way.
-    pub(super) fn uploads_going(&self) -> usize {
+    pub fn uploads_going(&self) -> usize {
         let going = self.uploads().iter();
         going.filter(|it| !it.is_over() && !it.is_stopped()).count()
     }
@@ -46,17 +47,6 @@ impl State {
             Dialog::Settings => {
                 let last = [InDialog::Warnings, InDialog::Shortcuts];
                 ROWS.into_iter().chain(last).collect()
-            }
-            Dialog::Upload { .. } => {
-                let ids = self.uploads().iter().map(|upload| upload.id());
-                let row = |id| {
-                    [
-                        InDialog::Uploaded(id),
-                        InDialog::Pause(id),
-                        InDialog::Cancel(id),
-                    ]
-                };
-                ids.flat_map(row).collect()
             }
             Dialog::Citations { .. } => {
                 let places = self.occurrences().into_iter();
@@ -73,6 +63,35 @@ impl State {
             }
             _ => Vec::new(),
         }
+    }
+
+    /// The rows of the upload dialog, which stand beneath its tree: the way to choose files, those that wait for the
+    /// person's word, and the uploads.
+    pub(super) fn upload_controls(&self, dialog: &Dialog) -> Vec<InDialog> {
+        if !matches!(dialog, Dialog::Upload { .. }) {
+            return Vec::new();
+        }
+        let rows = self.rows_of_files();
+        let of = |file: &ListedFile| InDialog::LeaveOut(file.id());
+        let row = |upload: &&Upload| {
+            let id = upload.id();
+            [
+                InDialog::Uploaded(id),
+                InDialog::Pause(id),
+                InDialog::Cancel(id),
+            ]
+        };
+        let mut controls = vec![
+            InDialog::Choose,
+            InDialog::ClearRefused,
+            InDialog::LeaveAllOut,
+        ];
+        controls.extend(rows.files.iter().map(of));
+        controls.push(InDialog::MoreFiles);
+        controls.extend(rows.last.map(of));
+        controls.extend(rows.uploads.iter().flat_map(row));
+        controls.push(InDialog::MoreUploads);
+        controls
     }
 
     pub(super) fn setting_control(&self, dialog: &Dialog, control: InDialog) -> Option<Control> {
@@ -234,24 +253,70 @@ impl State {
             return None;
         };
         let upload = self.upload(id)?;
-        let name = upload.name();
+        let name = &upload.said();
         Some(match control {
             InDialog::Uploaded(_) => {
                 upload.item()?;
-                self.link(name, upload.place())
+                self.link(upload.name(), upload.place())
             }
             InDialog::Pause(_) => match upload.stage() {
                 Stage::Waiting | Stage::Going => {
                     self.button(format!("Pause {name}"), Command::Pause(id))
                 }
                 Stage::Paused => self.button(format!("Go on with {name}"), Command::GoOn(id)),
-                Stage::Failed(_) => self.button(format!("Try {name} again"), Command::GoOn(id)),
+                Stage::Failed(_) => {
+                    self.button(format!("Try again with {name}"), Command::GoOn(id))
+                }
                 _ => return None,
             },
             InDialog::Cancel(_) if upload.is_over() => {
                 self.button(format!("Clear {name}"), Command::Clear(id))
             }
             InDialog::Cancel(_) => self.button(format!("Cancel {name}"), Command::Cancel(id)),
+            _ => return None,
+        })
+    }
+
+    /// The button that shows more of a list, of which so many are left.
+    fn more(&self, left: usize, what: &str, command: Command) -> Option<Control> {
+        let more = left.min(crate::handed::ROWS);
+        let label = if more == left {
+            format!("Show {left} more {what}")
+        } else {
+            format!("Show {more} more of {left} {what}")
+        };
+        (left > 0).then(|| self.button(label, command))
+    }
+
+    pub(super) fn hand_control(&self, dialog: &Dialog, control: InDialog) -> Option<Control> {
+        let Dialog::Upload { adding, .. } = dialog else {
+            return None;
+        };
+        let listed = adding.listed();
+        Some(match control {
+            InDialog::Choose => Control {
+                label: "Choose files".to_owned(),
+                kind: Kind::Button(dialog.pick().and_then(|pick| self.offer(pick))),
+            },
+            InDialog::LeaveOut(id) => {
+                let file = listed.files().iter().find(|it| it.id() == id)?;
+                self.button(format!("Leave out {}", file.said()), Command::LeaveOut(id))
+            }
+            // One has a button of its own for it.
+            InDialog::LeaveAllOut if listed.files().len() < 2 => return None,
+            InDialog::LeaveAllOut => self.button("Leave all out", Command::LeaveAllOut),
+            InDialog::ClearRefused if listed.refused().0.is_empty() => return None,
+            InDialog::ClearRefused => self.button("Clear what wasn't taken", Command::ClearRefused),
+            InDialog::MoreFiles => self.more(
+                self.rows_of_files().files_left,
+                "files",
+                Command::ShowMoreFiles,
+            )?,
+            InDialog::MoreUploads => self.more(
+                self.rows_of_files().uploads_left,
+                "uploads",
+                Command::ShowMoreUploads,
+            )?,
             _ => return None,
         })
     }

@@ -90,8 +90,7 @@ impl State {
         // UI and the catalog tell is no person's doing, and nothing covers it.
         if matches!(
             command,
-            Command::Upload(..)
-                | Command::Save(..)
+            Command::Save(..)
                 | Command::SetWide(_)
                 | Command::Settings(settings::Command::Offer(_) | settings::Command::TellOfLook(_))
         ) {
@@ -136,15 +135,25 @@ impl State {
                 Command::GoToSetting(_) | Command::Settings(settings::Command::Set(_)) => {
                     matches!(self.dialog(), Some(Dialog::Settings))
                 }
-                Command::Pause(_) | Command::GoOn(_) | Command::Cancel(_) | Command::Clear(_) => {
+                Command::Pause(_)
+                | Command::GoOn(_)
+                | Command::Cancel(_)
+                | Command::Clear(_)
+                | Command::Take(_)
+                | Command::LeaveOut(_)
+                | Command::LeaveAllOut
+                | Command::ClearRefused
+                | Command::ShowMoreFiles
+                | Command::ShowMoreUploads => {
                     matches!(self.dialog(), Some(Dialog::Upload { .. }))
                 }
                 Command::Begin(Task::SaveAnswer(_)) => {
                     matches!(self.dialog(), Some(Dialog::Answers))
                 }
-                Command::Open(_) | Command::Change(_) | Command::Pick(Pick::Files(_)) => {
-                    self.is_dialogs(command)
-                }
+                Command::Open(_)
+                | Command::Change(_)
+                | Command::Pick(Pick::Files(_))
+                | Command::Upload(..) => self.is_dialogs(command),
                 _ => false,
             },
         }
@@ -165,7 +174,10 @@ impl State {
         {
             return true;
         }
-        let own = self.dialog().map(|dialog| dialog.command(&self.zone));
+        let own = self.dialog().map(|dialog| match command {
+            Command::Pick(_) => dialog.pick(),
+            _ => dialog.command(&self.zone),
+        });
         matches!(own, Some(Ok(own)) if own == *command)
     }
 }
@@ -277,7 +289,7 @@ impl State {
             }
             Pane::Drawer { is_open: true } => self.close(),
             Pane::Drawer { is_open: false } => {
-                self.overlay = None;
+                self.put_over(None);
                 self.pane = Pane::Drawer { is_open: true };
             }
         }
@@ -287,7 +299,7 @@ impl State {
         if self.shows_notices() {
             self.close();
         } else {
-            self.overlay = Some(Overlay::Notices);
+            self.put_over(Some(Overlay::Notices));
         }
     }
 
@@ -316,7 +328,7 @@ impl State {
                 _ => false,
             },
             Command::ChooseTarget(target) => match dialog {
-                Dialog::Upload { to } => to.has(*target),
+                Dialog::Upload { to, .. } => to.has(*target),
                 _ => false,
             },
             Command::EditRule(RuleEdit::Tool(tool)) => match dialog {
@@ -349,7 +361,17 @@ impl State {
     pub(super) fn ask(&mut self, dialog: Dialog) {
         self.dialogs += 1;
         self.name_was_left = false;
-        self.overlay = Some(Overlay::Dialog(Box::new(dialog), None));
+        self.put_over(Some(Overlay::Dialog(Box::new(dialog), None)));
+    }
+
+    /// Puts this on top, or nothing, in place of what is there. With the upload dialog goes its ask for files, and what it said of
+    /// uploads that failed becomes a notice.
+    pub(super) fn put_over(&mut self, overlay: Option<Overlay>) {
+        if self.files_listed().is_some() {
+            self.outbox.push(super::Event::PickOver);
+            self.note_all_stopped();
+        }
+        self.overlay = overlay;
     }
 
     /// What is on top, which takes the focus as it opens, and the control that it takes it to: as a modal
@@ -371,7 +393,7 @@ impl State {
             Dialog::CreateContext { .. }
             | Dialog::RenameContext { .. }
             | Dialog::SaveAnswer { .. } => InDialog::Name,
-            Dialog::MoveContext { to, .. } | Dialog::Upload { to } => {
+            Dialog::MoveContext { to, .. } | Dialog::Upload { to, .. } => {
                 InDialog::Row(to.tree().current())
             }
             Dialog::Settings => InDialog::Palette,
@@ -398,7 +420,7 @@ impl State {
     }
 
     pub(super) fn drop_overlay(&mut self) {
-        self.overlay = None;
+        self.put_over(None);
         self.dialog_closed();
     }
 

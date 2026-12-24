@@ -417,7 +417,19 @@ pub(crate) fn read_all(from: impl io::Read, limit: usize) -> io::Result<Option<V
 }
 
 pub(crate) fn failed(what: &str, path: &Path, error: &io::Error) -> Error {
-    Error::File(format!("can't {what} {}: {error}", path.display()))
+    Error::File(format!(
+        "can't {what} {}: {}",
+        path.display(),
+        in_words(error)
+    ))
+}
+
+/// What went wrong as a person is told it: Rust adds the system's number to the system's own words.
+fn in_words(error: &io::Error) -> String {
+    let told = error.to_string();
+    let number = error.raw_os_error().map(|it| format!(" (os error {it})"));
+    let words = number.and_then(|number| told.strip_suffix(&number));
+    words.unwrap_or(&told).to_owned()
 }
 
 const LONGEST_NAME: usize = 200;
@@ -455,5 +467,22 @@ pub fn safe_name(name: &str, fallback: &str) -> String {
         "" => fallback.to_owned(),
         name if is_device => format!("_{name}"),
         name => name.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_the_system_says_comes_without_its_number() {
+        let path = Path::new("/a");
+        let says = |error: &io::Error| failed("read", path, error).to_string();
+        let missing = io::Error::from_raw_os_error(2);
+        assert!(missing.to_string().contains("os error 2"));
+        assert!(!says(&missing).contains("os error"), "{}", says(&missing));
+        assert!(says(&missing).starts_with("can't read /a: "));
+        let own = io::Error::other("the end is missing");
+        assert_eq!(says(&own), "can't read /a: the end is missing");
     }
 }

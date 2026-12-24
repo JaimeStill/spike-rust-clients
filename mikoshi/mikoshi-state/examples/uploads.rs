@@ -16,6 +16,7 @@ use mikoshi_state::app::App;
 use mikoshi_state::command::{Command, Task};
 use mikoshi_state::disk::Disk;
 use mikoshi_state::focus::{Focus, InDialog, InHeader};
+use mikoshi_state::handed::Handed;
 use mikoshi_state::request::{Answer, Heard, Request, Source};
 use mikoshi_state::service::Options;
 use mikoshi_state::state::{Start, State};
@@ -58,8 +59,10 @@ fn files() -> Vec<PathBuf> {
         .collect()
 }
 
-fn pick() -> Command {
-    Command::Upload(ContextId::ROOT, files())
+/// Lists them and says that they go, as a person does.
+fn pick(state: &mut State) {
+    _ = state.run(Command::Take(Handed::dropped(files(), Vec::new())));
+    _ = state.run(Command::Upload(ContextId::ROOT, files()));
 }
 
 /// A note is written for one after the other, and the rest waits.
@@ -76,10 +79,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "picking them",
         || State::new(Start::in_zone(Zone::UTC)),
         |state| {
-            _ = black_box(state.run(pick()));
+            pick(state);
+            black_box(state);
         },
     );
-    _ = picked.run(pick());
+    pick(&mut picked);
     let mut noted = picked.clone();
     all_noted(&mut noted);
     _ = noted.run(Command::Begin(Task::Upload));
@@ -93,6 +97,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let sent = Now {
             length: 10,
             reached: Reached::Nothing,
+            kept: Some(1),
             doing: Doing::Sending(1),
         };
         time(
@@ -162,7 +167,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (start, options) = (Start::in_zone(Zone::UTC), Options::default());
     let mut app = App::new(Disk::none(client), runtime, start, options, || {});
     let begun = Instant::now();
-    _ = app.run(pick());
+    _ = app.run(Command::Take(Handed::dropped(files(), Vec::new())));
+    _ = app.run(Command::Upload(ContextId::ROOT, files()));
     println!("a whole client picks them: {:?}", begun.elapsed());
     let mut frames = Vec::new();
     while begun.elapsed() < Duration::from_secs(20)

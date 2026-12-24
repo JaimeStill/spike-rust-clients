@@ -34,19 +34,19 @@ use native_toolkit::node_id;
 use native_toolkit::{Point, Rect, Wheel};
 use serde::de::DeserializeOwned;
 
-fn numbered(number: usize) -> String {
+pub fn numbered(number: usize) -> String {
     format!("01a28f30-0000-7000-8000-{number:012}")
 }
 
-fn id(number: usize) -> ContextId {
+pub fn id(number: usize) -> ContextId {
     numbered(number).parse().unwrap()
 }
 
-const SHARE: usize = 1;
-const PSYOPS: usize = 2;
+pub const SHARE: usize = 1;
+pub const PSYOPS: usize = 2;
 const TAPES: usize = 3;
-const TOUR: usize = 4;
-const RECORDS: usize = 5;
+pub const TOUR: usize = 4;
+pub const RECORDS: usize = 5;
 const ITEM: usize = 90;
 
 /// The state over contexts that are kept, answered at once.
@@ -67,11 +67,11 @@ fn parse<T: DeserializeOwned>(json: &str) -> T {
     serde_json::from_str(json).unwrap()
 }
 
-fn context(kept: &Kept) -> Context {
+pub fn context(kept: &Kept) -> Context {
     parse(&kept.json())
 }
 
-fn failed((status, body): Answered) -> Error {
+pub fn failed((status, body): Answered) -> Error {
     let body: serde_json::Value = parse(&body);
     if let Some(descendants) = body["descendants"].as_u64() {
         return Error::Unconfirmed { descendants };
@@ -83,7 +83,7 @@ fn failed((status, body): Answered) -> Error {
     Error::Service(ServiceError::Refused(parse(&problem.to_string())))
 }
 
-fn page<T>(items: Vec<T>) -> Page<T> {
+pub fn page<T>(items: Vec<T>) -> Page<T> {
     Page {
         size: 100,
         more: false,

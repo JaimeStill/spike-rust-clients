@@ -28,6 +28,10 @@ const CHOOSER: &str = "org.freedesktop.portal.FileChooser";
 /// The bus's own name, which it gives no program.
 const BUS: &str = "org.freedesktop.DBus";
 
+/// What a system without a dialog lacks.
+const INSTALL: &str = "To have one, install xdg-desktop-portal and the part of it for your desktop, such as \
+                       xdg-desktop-portal-gtk";
+
 /// How long each call may take, which may be what starts the portal: what D-Bus's own library gives a call. The dialog
 /// itself has no limit, since a person is at it: it ends by them, by [`Dialog`]'s end, or with the portal.
 const CALL: Duration = Duration::from_secs(25);
@@ -129,8 +133,14 @@ fn ask(
     parent: &str,
     at: &Mutex<At>,
 ) -> Result<FileList, NoFiles> {
-    let none = |why: zbus::Error| NoFiles::NoPicker(why.to_string());
-    let failed = |why: zbus::Error| NoFiles::Failed(why.to_string());
+    let none = |why: zbus::Error| {
+        eprintln!("there is no file dialog: {why}");
+        NoFiles::NoPicker(INSTALL.to_owned())
+    };
+    let failed = |why: zbus::Error| {
+        eprintln!("the file dialog failed: {why}");
+        NoFiles::Failed("the desktop's portal failed".to_owned())
+    };
     // zbus has no limit for connecting: a bus that never authenticates holds this thread until the program ends, and
     // nothing else, since the person can cancel.
     let builder = builder.map_or_else(Builder::session, Ok).map_err(none)?;
@@ -520,7 +530,8 @@ mod tests {
                 runs: false,
             };
             let told = Desktop::new(bus, false, None).told();
-            assert!(matches!(told, Ok(Err(NoFiles::NoPicker(_)))), "{told:?}");
+            // What to install, and nothing of the bus's own words.
+            assert_eq!(told, Ok(Err(NoFiles::NoPicker(INSTALL.to_owned()))));
         }
     }
 

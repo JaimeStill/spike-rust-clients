@@ -9,9 +9,9 @@ use mikoshi_state::command::Field;
 use mikoshi_state::focus::{BINDINGS, InDialog, InHeader, InView};
 use native_components::glyph::octicons;
 use native_components::{
-    Kind, Prompt, Theme, button_size, button_size_within, button_within, check, check_size, choice,
-    choice_height, danger_button, danger_button_size, field, field_height, glyph_button, stepper,
-    stepper_height, stepper_inline,
+    Kind, Prompt, Theme, button_saying, button_size, button_size_within, button_within, check,
+    check_size, choice, choice_height, danger_button, danger_button_size, field, field_height,
+    glyph_button, stepper, stepper_height, stepper_inline,
 };
 use native_toolkit::controls::Kind as Does;
 use native_toolkit::{Job, Point, Rect, Style, Ui};
@@ -105,6 +105,10 @@ impl<F: Feed> Screen<F> {
                 // Send looks as any other button, as the web's does.
                 let goes_on = *id == Id::Dialog(InDialog::Confirm);
                 let kind = if goes_on { Kind::Primary } else { Kind::Plain };
+                if let Some(said) = self.short(id) {
+                    button_saying(ui, &theme, kind, (id, said), rect.width(), at);
+                    return;
+                }
                 button_within(ui, &theme, kind, id, rect.width(), at);
             }
             Does::Link(()) => drop(button_within(ui, &theme, Kind::Link, id, rect.width(), at)),

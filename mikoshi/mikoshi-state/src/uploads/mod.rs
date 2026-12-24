@@ -31,13 +31,13 @@ use std::path::{Path, PathBuf};
 
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, ItemId};
-use mikoshi_domain::uploads::{Cancelled, Order, Placed, Reached};
+use mikoshi_domain::uploads::{Cancelled, Order, Placed, Reached, Sent};
 use native_core::error::Error as ServiceError;
 
 use crate::command::Refusal;
 use crate::disk::Noted;
+use crate::handed::folders_apart;
 use crate::kit::turns::Turns;
-use crate::location::Location;
 use crate::request::{Heard, Listen, Wait};
 use notes::Notes;
 
@@ -50,7 +50,7 @@ const AT_ONCE: usize = 3;
 pub(crate) enum Event {
     /// A person is to be told this.
     Told(String),
-    /// It goes on or is given up, so what was said of its failure holds no more.
+    /// It goes on, is given up, or is taken off the list, so what was said of its failure holds no more.
     Resumed(UploadId),
     /// It stopped.
     Failed {
@@ -58,8 +58,6 @@ pub(crate) enum Event {
         id: UploadId,
         /// Why, as a person is told.
         text: String,
-        /// Where it was to go.
-        to: Location,
     },
     /// It is in its context.
     Placed {
@@ -118,6 +116,7 @@ impl Model {
             model.put(Upload::new(id, noted.order.clone(), stage));
             model.notes.found(id, noted);
         }
+        model.tell_apart();
         let going = model.uploads.iter();
         let going = going.filter(|it| *it.stage() == Stage::Waiting);
         let going: Vec<&str> = going.map(Upload::name).collect();
@@ -153,6 +152,16 @@ impl Model {
             let id = UploadId(self.next);
             self.next += 1;
             self.put(Upload::new(id, order, Stage::Waiting));
+        }
+        self.tell_apart();
+    }
+
+    /// Has files that are called the same say which folder each is in.
+    fn tell_apart(&mut self) {
+        let uploads = self.uploads.iter();
+        let folders = folders_apart(uploads.map(|it| (it.name(), it.path())));
+        for (upload, folder) in self.uploads.iter_mut().zip(folders) {
+            upload.is_in(folder);
         }
     }
 
@@ -207,13 +216,15 @@ impl Model {
     }
 
     /// Takes one that is over away.
-    pub(crate) fn clear(&mut self, id: UploadId) {
+    pub(crate) fn clear(&mut self, id: UploadId) -> Event {
         self.remove(id);
+        Event::Resumed(id)
     }
 
     fn remove(&mut self, id: UploadId) {
         self.notes.mark(id);
         self.uploads.retain(|upload| upload.id() != id);
+        self.tell_apart();
     }
 
     fn begin(&mut self, id: UploadId, stage: Stage, turns: &mut Turns) {
@@ -273,7 +284,11 @@ impl Model {
                 upload.reach(now);
                 None
             }
-            Heard::Placed(Placed { item, was_there }) => {
+            Heard::Sent(Sent::Homeless(item)) => {
+                upload.end(Stage::Homeless(item));
+                Some(told_failed(upload))
+            }
+            Heard::Sent(Sent::Placed(Placed { item, was_there })) => {
                 upload.end(Stage::Done { item, was_there });
                 let name = upload.name();
                 let text = if was_there {
@@ -329,11 +344,13 @@ fn left(upload: &mut Upload, item: ItemId) -> Event {
 }
 
 fn failed(upload: &mut Upload, error: Error) -> Event {
-    let text = format!("{} wasn't uploaded: {error}.", upload.name());
     upload.end(Stage::Failed(error));
+    told_failed(upload)
+}
+
+fn told_failed(upload: &Upload) -> Event {
     Event::Failed {
         id: upload.id(),
-        text,
-        to: upload.place(),
+        text: upload.failure().unwrap_or_default(),
     }
 }

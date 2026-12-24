@@ -27,6 +27,7 @@ mod removals;
 mod rules;
 mod search;
 mod settings_held;
+mod stopped;
 mod uploads_held;
 
 use mikoshi_domain::contexts::Path;
@@ -41,6 +42,7 @@ use crate::dialog::Dialog;
 use crate::disk::Left;
 use crate::doubt::Doubts;
 use crate::focus::{Focus, InHeader, InView};
+use crate::handed::Came;
 use crate::kit::history::History;
 use crate::kit::load::Load;
 use crate::kit::notices::{Notice, Notices};
@@ -58,6 +60,7 @@ use fresh::Pin;
 use overlay::{Overlay, Pane};
 use places::{Called, Kept, Step};
 use posts::Post;
+use stopped::Stopped;
 
 pub(crate) use answers::beginning;
 pub(crate) use chat::is_savable;
@@ -115,6 +118,11 @@ pub enum Event {
     /// The shell is to ask the person for this with the system's own dialog. Its answer comes back as a command
     /// that carries all of it.
     PickWanted(Pick),
+    /// The dialog that wanted [files](Pick::Files) has gone, so the shell closes the system's, if one is open still: what is
+    /// picked there would come where nobody waits for it.
+    PickOver,
+    /// This has come to the open upload dialog, and the UI is to bring it into view, once. The focus stays where it is.
+    FilesCame(Came),
     /// The UI is to move the focus here, at once where the control is there and can have it, and otherwise not at
     /// all, as the DOM's `focus()` does. The UI owns the focus; the state keeps none.
     FocusRequested(Focus),
@@ -134,7 +142,11 @@ impl std::fmt::Display for Event {
         match self {
             Self::Reported(report) => report.fmt(f),
             Self::Told(text) => f.write_str(text),
-            Self::PickWanted(_) | Self::FocusRequested(_) | Self::FocusReturned { .. } => Ok(()),
+            Self::PickWanted(_)
+            | Self::PickOver
+            | Self::FilesCame(_)
+            | Self::FocusRequested(_)
+            | Self::FocusReturned { .. } => Ok(()),
         }
     }
 }
@@ -144,7 +156,11 @@ impl Event {
     pub fn told(&self) -> Option<String> {
         match self {
             Self::Reported(_) | Self::Told(_) => Some(self.to_string()),
-            Self::PickWanted(_) | Self::FocusRequested(_) | Self::FocusReturned { .. } => None,
+            Self::PickWanted(_)
+            | Self::PickOver
+            | Self::FilesCame(_)
+            | Self::FocusRequested(_)
+            | Self::FocusReturned { .. } => None,
         }
     }
 }
@@ -177,6 +193,7 @@ pub struct State {
     unasked: Option<String>,
     overlay: Option<Overlay>,
     notices: Notices<NoticeKey, Location>,
+    stopped: Stopped,
     sending: Option<Sending>,
     doubts: Doubts,
     undo: Vec<Undo>,
@@ -236,6 +253,7 @@ impl State {
             unasked: None,
             overlay: None,
             notices: Notices::default(),
+            stopped: Stopped::default(),
             sending: None,
             doubts: Doubts::default(),
             undo: Vec::new(),
@@ -373,8 +391,10 @@ impl State {
         let dialog = self.dialog().and_then(Dialog::waits_for);
         // The way down to the selected one is read already.
         let looks = self.doubts.looks().map(Request::Path);
-        let looks = looks.filter(|it| Some(it) != path.as_ref());
-        let reads = path.iter().cloned().chain(looks).chain(view);
+        let looks: Vec<Request> = looks.filter(|it| Some(it) != path.as_ref()).collect();
+        let ways = self.ways_wanted().into_iter().map(Request::Path);
+        let ways: Vec<Request> = ways.filter(|it| !looks.contains(it)).collect();
+        let reads = path.iter().cloned().chain(looks).chain(ways).chain(view);
         let reads = reads.chain(pages).chain(dialog);
         let chats = self.chat_reads().into_iter().chain(self.cited_read());
         reads.chain(chats).collect()
@@ -482,9 +502,15 @@ impl State {
             Command::Stop(session) => self.check_stop(*session),
             Command::Choose(session, call, _) => self.check_choose(*session, *call),
             Command::Decide(session, decisions) => self.check_decide(*session, decisions),
-            Command::Pick(Pick::Files(context)) => self.check_target(*context),
+            Command::Pick(Pick::Files(context)) => self.check_pick(*context),
             Command::Pick(Pick::Place(item)) => self.check_save(item),
             Command::Upload(context, files) => self.check_upload(*context, files),
+            Command::Take(handed) => self.check_take(handed),
+            Command::LeaveOut(id) => self.check_leave_out(*id),
+            Command::ClearRefused => self.check_clear_refused(),
+            Command::LeaveAllOut => self.check_leave_all_out(),
+            Command::ShowMoreFiles => self.check_more_files(),
+            Command::ShowMoreUploads => self.check_more_uploads(),
             Command::Pause(id) => self.uploads.check_pause(*id),
             Command::GoOn(id) => self.uploads.check_go_on(*id),
             Command::Cancel(id) => self.uploads.check_cancel(*id),
@@ -527,7 +553,7 @@ impl State {
             Command::SetWide(is_wide) => self.fit_width(is_wide),
             Command::Close => self.close(),
             Command::EditSearch => {
-                self.overlay = None;
+                self.put_over(None);
                 self.request_focus(Focus::Header(InHeader::Search));
             }
             Command::LeaveSearch => {
@@ -568,8 +594,14 @@ impl State {
             Command::Stop(session) => self.stop(session),
             Command::Choose(session, call, choice) => self.choose(session, call, choice),
             Command::Decide(session, decisions) => self.decide(session, decisions),
-            Command::Pick(pick) => self.outbox.push(Event::PickWanted(pick)),
-            Command::Upload(context, files) => self.uploads.add(context, files),
+            Command::Pick(pick) => self.pick(pick),
+            Command::Upload(context, files) => self.upload_into(context, files),
+            Command::Take(handed) => self.take_files(handed),
+            Command::LeaveOut(id) => self.leave_out(id),
+            Command::ClearRefused => self.clear_refused(),
+            Command::LeaveAllOut => self.leave_all_out(),
+            Command::ShowMoreFiles => self.show_more_files(),
+            Command::ShowMoreUploads => self.show_more_uploads(),
             Command::Pause(id) => self.uploads.pause(id, &mut self.turns),
             Command::GoOn(id) => {
                 let event = self.uploads.go_on(id, &mut self.turns);
@@ -579,7 +611,10 @@ impl State {
                 let event = self.uploads.cancel(id, &mut self.turns);
                 self.take_upload_events([event]);
             }
-            Command::Clear(id) => self.uploads.clear(id),
+            Command::Clear(id) => {
+                let event = self.uploads.clear(id);
+                self.take_upload_events([event]);
+            }
             Command::Fetch => self.fetch(),
             Command::StopFetching => self.stop_fetching(),
             Command::ToggleStages => self.toggle_stages(),
@@ -649,6 +684,7 @@ impl State {
         match (&wait.request, answer) {
             (Request::Path(id), Answer::Path(path)) => {
                 self.take_look(*id, &path);
+                self.take_way(*id, &path);
                 if *id == self.selected && self.path.is_reading() {
                     self.take_path(path);
                 }

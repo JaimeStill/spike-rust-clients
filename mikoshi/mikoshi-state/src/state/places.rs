@@ -253,6 +253,7 @@ impl State {
         }
         self.view = view;
         self.open_chat();
+        self.note_listed();
         let was_covered = self.close_drawer() || self.overlay.is_some();
         self.drop_overlay();
         // The view's controls are new ones: the focus on one is gone, and the UI takes it to the new heading. What

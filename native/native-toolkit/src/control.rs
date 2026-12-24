@@ -267,6 +267,27 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
         around.iter().rev().find_map(|(_, list)| *list)
     }
 
+    /// Whether one of these lists shows this region itself, or its rows as the region's own, and so has its scroll bar at
+    /// the region's right. A region around that one has none.
+    #[cfg(any(test, feature = "contract"))]
+    pub(crate) fn is_shown_by(&self, id: &I, lists: &[&'static str]) -> bool {
+        let mut open = Vec::new();
+        self.items.iter().any(|(_, item)| match item {
+            Item::Open(region, ..) => {
+                open.push(region);
+                false
+            }
+            Item::Close => {
+                open.pop();
+                false
+            }
+            Item::Scrolls(list) | Item::Many(list, _) => {
+                lists.contains(list) && open.last() == Some(&id)
+            }
+            Item::One(..) => false,
+        })
+    }
+
     /// Adds a control.
     pub fn add(&mut self, id: I, control: Control<C>) {
         self.push(Item::One(id, control));

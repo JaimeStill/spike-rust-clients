@@ -3,8 +3,8 @@
 
 use super::dialog::{KEYBOARD, THEME};
 use super::names::{asked, field_of, name, offered};
-use super::picker::PARENT;
 use super::search::MATCHES;
+use super::uploads::{DROP, take};
 use super::{Command, Id, Region, Screen, TITLE};
 use crate::Feed;
 use mikoshi_domain::chat::answer::Ending;
@@ -22,6 +22,9 @@ use native_toolkit::controls::aria::Role;
 use native_toolkit::controls::{Key, Kind, Modifiers, Press, Shortcut};
 use native_toolkit::{Control, Page, Stop};
 use std::num::NonZeroU64;
+
+/// What Escape does wherever the focus is. A control says it for itself only where it does something else.
+pub(super) type Leave<'l> = Option<&'l Command>;
 
 /// What a banner says while the service can't be reached. It stays the same while that holds, so that it is told
 /// once; why is its description.
@@ -57,7 +60,7 @@ const SESSIONS: &str = "Sessions";
 /// What the part of a dialog that scrolls is called, where a person stops there to scroll it.
 const CONTENT: &str = "Content";
 /// What is said of something that the client will have, and this screen hasn't.
-pub(super) const MISSING: &str = "This screen doesn't have that yet.";
+const MISSING: &str = "This screen doesn't have that yet.";
 
 /// Why none of what a control offers can be done. What Enter does in a field isn't why that can't be used:
 /// [`State::check_typing`](mikoshi_state::state::State::check_typing) says it.
@@ -79,9 +82,7 @@ pub(super) fn refusal(kind: &Kind<Offer>) -> Option<&Refusal> {
 fn is_missing(at: &Focus) -> bool {
     matches!(
         at,
-        Focus::Header(InHeader::Upload)
-            | Focus::View(InView::Stages)
-            | Focus::Pane(InPane::Begin(Task::EditRules))
+        Focus::View(InView::Stages) | Focus::Pane(InPane::Begin(Task::EditRules))
     )
 }
 
@@ -139,10 +140,9 @@ impl<F: Feed> Screen<F> {
         let state = self.feed.state();
         let place = state.place(&Focus::Elsewhere);
         let mut page = Page::default();
-        // Before the parts, whose controls each say only where Escape does something else.
-        page.leave = place.leave.map(offered);
+        let leave = place.leave.map(offered);
         for part in Part::ALL {
-            self.declare_part(&mut page, part);
+            self.declare_part(&mut page, part, leave.as_ref());
         }
         let control = Modifiers {
             control: true,
@@ -152,11 +152,13 @@ impl<F: Feed> Screen<F> {
             modifiers: control,
             ..Key::Char('q').into()
         };
+        page.leave = leave;
         page.cover(None);
         page.title = TITLE.to_owned();
         page.hear(quit, Command::Quit);
         page.back = self.travel(Asked::Back);
         page.forward = self.travel(Asked::Forward);
+        page.files = Some(take);
         page.write = Some(|id, text| Some(asked(Asked::Write(field_of(id)?, text))));
         if let Some((count, why)) = self.refusal.paged() {
             page.add(Id::Refused(count), Control::inert(why, Role::Alert));
@@ -164,19 +166,13 @@ impl<F: Feed> Screen<F> {
         if let Some((count, said)) = self.said.paged() {
             page.add(Id::Said(count), Control::inert(said, Role::Status));
         }
+        self.declare_said(&mut page, [(Region::Over, self.is_over)]);
         self.declare_focus(&mut page);
         if place.hears_shortcuts {
             let shortcuts = state.shortcuts().into_iter();
-            let shortcuts = shortcuts.map(|it| {
-                let opens = matches!(it.command, Ok(Asked::Begin(Task::Upload)));
-                Shortcut {
-                    character: it.character,
-                    command: if opens {
-                        Command::Missing
-                    } else {
-                        offered(it.command)
-                    },
-                }
+            let shortcuts = shortcuts.map(|it| Shortcut {
+                character: it.character,
+                command: offered(it.command),
             });
             page.shortcuts = shortcuts.collect();
         }
@@ -185,7 +181,7 @@ impl<F: Feed> Screen<F> {
 
     /// Declares one part of the page as a region, with what covers it, where the part has a control now. What is in it,
     /// and in which order, the part says itself.
-    fn declare_part<'a>(&'a self, page: &mut Page<'a, Id, Command>, part: Part) {
+    fn declare_part<'a>(&'a self, page: &mut Page<'a, Id, Command>, part: Part, leave: Leave<'_>) {
         let state = self.feed.state();
         let controls = state.order_in(part);
         let is_covered = controls.first().is_some_and(|at| state.covers(at));
@@ -206,32 +202,42 @@ impl<F: Feed> Screen<F> {
         };
         page.open(Id::Region(region), self.region(region), Vec::new());
         match part {
-            Part::Header | Part::Notices => self.declare_controls(page, &controls),
-            Part::Pane => self.declare_pane(page, &controls),
-            Part::View => self.declare_view(page, &controls),
-            Part::Dialog => self.declare_dialog(page, &controls),
+            Part::Header | Part::Notices => self.declare_controls(page, &controls, leave),
+            Part::Pane => self.declare_pane(page, &controls, leave),
+            Part::View => self.declare_view(page, &controls, leave),
+            Part::Dialog => self.declare_dialog(page, &controls, leave),
         }
         page.close();
     }
 
     /// Declares these controls of the state's, in the order they are given.
-    pub(super) fn declare_controls(&self, page: &mut Page<'_, Id, Command>, controls: &[Focus]) {
+    pub(super) fn declare_controls(
+        &self,
+        page: &mut Page<'_, Id, Command>,
+        controls: &[Focus],
+        leave: Leave<'_>,
+    ) {
         for at in controls {
-            self.declare_control(page, at);
+            self.declare_control(page, at, leave);
         }
     }
 
     /// Declares one control of the state's.
-    pub(super) fn declare_control(&self, page: &mut Page<'_, Id, Command>, at: &Focus) {
+    pub(super) fn declare_control(
+        &self,
+        page: &mut Page<'_, Id, Command>,
+        at: &Focus,
+        leave: Leave<'_>,
+    ) {
         let state = self.feed.state();
         let Some((id, control)) = name(state, at).zip(self.control(at)) else {
             return;
         };
-        let leave = state.place(at).leave.map(offered);
-        match leave.filter(|leave| Some(leave) != page.leave.as_ref()) {
-            Some(leave) => {
+        let own = state.place(at).leave.map(offered);
+        match own.filter(|own| Some(own) != leave) {
+            Some(own) => {
                 // Escape leaves this control otherwise than the page, as the search field does.
-                page.open(id, control, vec![(Key::Escape.into(), leave)]);
+                page.open(id, control, vec![(Key::Escape.into(), own)]);
                 page.close();
             }
             None => page.add(id, control),
@@ -435,11 +441,25 @@ impl<F: Feed> Screen<F> {
             }
             Region::Body => (CONTENT.to_owned(), Role::Group),
             Region::Costs => (self.costs().unwrap_or_default(), Role::Text),
-            Region::Targets => (PARENT.to_owned(), Role::Tree),
+            Region::Targets => (self.tree_said().0.to_owned(), Role::Tree),
             Region::Chosen => {
-                let chosen = self.chosen_parent().unwrap_or_default();
-                (format!("{PARENT}: {chosen}"), Role::Text)
+                let chosen = self.chosen_in_tree().unwrap_or_default();
+                let left = self
+                    .names_left()
+                    .map_or(String::new(), |it| format!(". {it}."));
+                (format!("{}{chosen}{left}", self.tree_said().1), Role::Text)
             }
+            Region::Drop => (DROP.to_owned(), Role::Text),
+            Region::NoFiles => (self.no_files().unwrap_or_default().to_owned(), Role::Alert),
+            Region::Listing => {
+                let said = self.feed.state().listing_said();
+                (said.unwrap_or_default(), Role::Status)
+            }
+            Region::NotTaken => (self.not_taken().unwrap_or_default(), Role::Text),
+            Region::Waiting(id) => (self.waiting_said(id), Role::Text),
+            Region::Over => (self.said_of_over().unwrap_or_default(), Role::Status),
+            Region::Tally => (self.tally().unwrap_or_default(), Role::Text),
+            Region::Upload(id) => (self.upload_said(id), Role::Text),
             Region::Subject => (self.subject().unwrap_or_default(), Role::Text),
             Region::Trouble => {
                 let state = self.feed.state();

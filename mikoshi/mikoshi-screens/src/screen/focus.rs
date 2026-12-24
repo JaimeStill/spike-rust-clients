@@ -27,6 +27,21 @@ fn fallbacks(id: &Id) -> Vec<Id> {
             | InView::Note(_)
             | InView::Decide,
         ) => vec![Id::View(InView::Message)],
+        // What was done with a file's row leaves the rest of the list to go on with.
+        Id::Dialog(InDialog::Pause(id)) => vec![
+            Id::Dialog(InDialog::Cancel(*id)),
+            Id::Dialog(InDialog::Choose),
+        ],
+        Id::Dialog(
+            InDialog::Cancel(_)
+            | InDialog::Uploaded(_)
+            | InDialog::LeaveOut(_)
+            | InDialog::LeaveAllOut
+            | InDialog::ClearRefused
+            | InDialog::MoreFiles
+            | InDialog::MoreUploads
+            | InDialog::Confirm,
+        ) => vec![Id::Dialog(InDialog::Choose)],
         // Once all of the text is there, which was asked for by it.
         Id::View(InView::Fetch | InView::FetchBelow) => vec![Id::Region(Region::Conversation)],
         Id::Notice(..) => vec![Id::Region(Region::Notices), Id::Header(InHeader::Notices)],

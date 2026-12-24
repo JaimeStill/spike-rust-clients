@@ -43,6 +43,7 @@ fn found(window: &Window<Screen<Bare>>) -> Found {
         location: state.location(),
         dialog: title.map(|it| match it.as_str() {
             "Settings" => "Settings",
+            "Upload" => "Upload",
             "Keyboard shortcuts" => "Keyboard shortcuts",
             other => panic!("{other}"),
         }),
@@ -80,9 +81,7 @@ fn each_key_does_what_its_control_in_the_header_does_from_anywhere_but_a_field_o
             clicked.click(at.center());
             clicked.rest();
             let expected = found(&clicked);
-            // Upload's dialog isn't drawn yet: its key and its button both change nothing.
-            let is_missing = binding.control == InHeader::Upload;
-            assert_eq!(expected == before, is_missing, "{binding:?} at {width}");
+            assert_ne!(expected, before, "{binding:?} at {width}");
             for from in [InHeader::Contexts, InHeader::Settings] {
                 let mut pressed = start();
                 focus(&mut pressed, &Id::Header(from));

@@ -1,9 +1,10 @@
 //! What the state hands on each frame, its outbox: what a person is told, and where it asks the focus to go.
 
 use super::names::name;
+use super::uploads::Ask;
 use super::{Id, Screen};
 use crate::Feed;
-use mikoshi_state::command::{Command as Asked, Refusal};
+use mikoshi_state::command::{Command as Asked, Pick, Refusal};
 use mikoshi_state::focus::Focus;
 use mikoshi_state::state::{Event as Happened, State};
 use native_toolkit::Effect;
@@ -132,8 +133,15 @@ impl<F: Feed> Screen<F> {
                     // The open dialog says it already, as an alert.
                     told.extend(event.told().filter(|_| event.told() != in_dialog));
                 }
-                // Not yet wired: the screen asks no system dialog for files yet.
-                Happened::PickWanted(_) => {}
+                Happened::PickWanted(Pick::Files(_)) => self.asks.push(Ask::Open),
+                Happened::PickOver => {
+                    self.asks.push(Ask::Close);
+                    // It came to the dialog that has gone.
+                    self.came = None;
+                }
+                Happened::FilesCame(came) => self.came = Some(came),
+                // Not yet wired: a place to save to.
+                Happened::PickWanted(Pick::Place(_)) => {}
             }
         }
         if !told.is_empty() {

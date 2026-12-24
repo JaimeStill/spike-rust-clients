@@ -7,7 +7,7 @@ use std::sync::mpsc::channel;
 use std::time::Duration;
 
 use mikoshi_domain::error::Error;
-use mikoshi_domain::uploads::{Cancelled, Now, Order, Placed, Reached, Uploads};
+use mikoshi_domain::uploads::{Cancelled, Now, Order, Placed, Reached, Sent, Uploads};
 use mikoshi_fixture::store::Store;
 use native_core::events::Reconnect;
 use native_http::upload::{Options, Ticket};
@@ -17,7 +17,7 @@ use super::{SHARE, Service, context_id};
 pub const TEXT: &[u8] = b"what was said on the tape";
 
 /// What came of it, what was told, and each ticket with the bytes that the service held when it was noted.
-pub type Sent = (Result<Placed, Error>, Vec<Now>, Vec<(Ticket, usize)>);
+pub type Noting = (Result<Sent, Error>, Vec<Now>, Vec<(Ticket, usize)>);
 
 pub struct Case {
     pub store: Store,
@@ -70,11 +70,15 @@ impl Case {
 
     pub fn send(&self, order: &Order) -> (Result<Placed, Error>, Vec<Now>) {
         let (sent, told, _) = self.send_noting(order);
+        let sent = sent.map(|sent| match sent {
+            Sent::Placed(placed) => placed,
+            Sent::Homeless(item) => panic!("{item} has no context"),
+        });
         (sent, told)
     }
 
     /// Sends it, and gives with each ticket the pieces that had arrived when it was noted.
-    pub fn send_noting(&self, order: &Order) -> Sent {
+    pub fn send_noting(&self, order: &Order) -> Noting {
         let (sender, told) = channel();
         let uploads = self.uploads();
         let noted = RefCell::new(Vec::new());

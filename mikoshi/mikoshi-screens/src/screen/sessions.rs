@@ -2,6 +2,7 @@
 //! client's order.
 
 use super::body::LISTED;
+use super::page::Leave;
 use super::page::is_row;
 use super::session::{Placed, failed, fit};
 use super::{Command, Id, Region, Screen};
@@ -21,12 +22,17 @@ const MORE: f32 = 1.0 / 16.0;
 impl<F: Feed> Screen<F> {
     /// Declares the message that starts a session, why the last wasn't sent, and the sessions under their heading, whose
     /// rows scroll.
-    pub(super) fn declare_sessions(&self, page: &mut Page<'_, Id, Command>, controls: &[Focus]) {
+    pub(super) fn declare_sessions(
+        &self,
+        page: &mut Page<'_, Id, Command>,
+        controls: &[Focus],
+        leave: Leave<'_>,
+    ) {
         let state = self.feed.state();
         let is_again = |id: &Id| *id == Id::View(InView::Reload);
         let (tools, rest) = self.before(controls, |id| is_again(id) || is_row(id));
         let (again, rows) = self.before(rest, is_row);
-        self.declare_controls(page, tools);
+        self.declare_controls(page, tools, leave);
         let address = Address::New(state.selected());
         self.declare_said(
             page,
@@ -38,12 +44,12 @@ impl<F: Feed> Screen<F> {
                 (Region::Unlisted, self.unlisted().is_some()),
             ],
         );
-        self.declare_controls(page, again);
+        self.declare_controls(page, again, leave);
         if !rows.is_empty() {
             let listed = Region::Listed;
             page.open(Id::Region(listed), self.region(listed), Vec::new());
             page.scrolls(LISTED);
-            self.declare_controls(page, rows);
+            self.declare_controls(page, rows, leave);
             page.close();
         }
     }

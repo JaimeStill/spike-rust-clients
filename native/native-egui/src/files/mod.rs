@@ -70,7 +70,7 @@ impl Door {
         if !self.has_picker
             && let Some(Ask::Open(_, ask)) = self.picking.due()
         {
-            let why = NoFiles::NoPicker("none is built in here".to_owned());
+            let why = NoFiles::NoPicker("This program has none of its own yet".to_owned());
             self.picking.answer(ask, Err(why));
         }
     }

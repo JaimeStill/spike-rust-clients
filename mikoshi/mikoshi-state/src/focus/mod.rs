@@ -17,6 +17,7 @@ use mikoshi_domain::id::{ContextId, InteractionId, ItemId, RuleId, SessionId, Su
 use mikoshi_domain::occurrence::Occurrence;
 
 use crate::command::{Command, Field, NoticeKey, Refusal, Task};
+use crate::handed::ListedId;
 use crate::kit::controls::{Kind, Place, Shortcut};
 use crate::location::{Location, Terms};
 use crate::state::State;
@@ -330,6 +331,18 @@ pub enum InDialog {
     Shortcuts,
     /// Where the chosen palette fails the check, which the client words; a stop, so that the keyboard reaches it.
     Warnings,
+    /// The button that asks for files to upload.
+    Choose,
+    /// The button that takes a listed file off the list.
+    LeaveOut(ListedId),
+    /// The button that takes every listed file off the list.
+    LeaveAllOut,
+    /// The button that puts away what is said of files that weren't taken.
+    ClearRefused,
+    /// The button that shows more of the listed files.
+    MoreFiles,
+    /// The button that shows more of the uploads.
+    MoreUploads,
     /// The button that stops an upload for now, or goes on with it.
     Pause(UploadId),
     /// The button that gives an upload up, or takes a finished one off the list.
@@ -614,6 +627,11 @@ impl State {
             InNotices::Follow(NoticeKey::Look) => Control {
                 label: notice.text.clone(),
                 kind: Kind::Link(self.offer(Command::ShowSettings)),
+            },
+            // Each of them says there why, and is tried again.
+            InNotices::Follow(NoticeKey::Uploads) => Control {
+                label: notice.text.clone(),
+                kind: Kind::Link(self.offer(Command::Begin(Task::Upload))),
             },
             InNotices::Follow(_) => self.link(&notice.text, notice.to.clone()),
             InNotices::Dismiss(_) => self.button("Dismiss", Command::Dismiss(key.clone())),

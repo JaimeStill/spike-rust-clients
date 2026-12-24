@@ -6,14 +6,17 @@ use crate::contexts::{DEEP, Stock, name_of};
 use crate::item::{Held, Shows};
 use crate::search::{Texts, Went};
 use crate::session::{self, Talk};
+use crate::upload::Adding;
 use mikoshi_domain::error::Error;
 use mikoshi_fixture::chat::{numbered, session as listed};
 use mikoshi_screens::screen::InNotice;
 use mikoshi_state::command::{Command as Asked, Task};
+use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog, InNotices, InPane, InView, Part};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Covered, Request};
 use mikoshi_state::state::State;
+use mikoshi_state::view::View;
 use native_core::error::Error as ServiceError;
 use native_core::page::Page;
 use native_toolkit::App as _;
@@ -44,8 +47,8 @@ fn named(state: &State, at: &Focus) -> Option<Id> {
     })
 }
 
-/// Holds the page to the state, and returns which parts it has.
-fn hold(client: &Client, told: &str) -> Vec<Part> {
+/// Holds the page to the state, and returns which kinds of its parts it has.
+fn hold(client: &Client, told: &str) -> Vec<Kind> {
     let state = client.state();
     let ids = client.page().ids();
     let mut seen = HashSet::new();
@@ -79,11 +82,58 @@ fn hold(client: &Client, told: &str) -> Vec<Part> {
     let declared: Vec<&Id> = declared.collect();
     let order: Vec<&Id> = order.iter().collect();
     assert_eq!(declared, order, "{told}: the state's controls");
-    parts
+    parts.into_iter().map(|part| kind(state, part)).collect()
 }
 
-/// What opens over a state. The dialogs of uploads and of tool rules are the state's alone so far: nothing on the screen
-/// opens them, and their rows are on no page.
+/// A kind of what a person can meet: a part of the page, and for the main view and a dialog which one it is.
+type Kind = (Part, &'static str);
+
+/// Which one of its kinds a part is now. A new view or dialog is named here before this builds.
+fn kind(state: &State, part: Part) -> Kind {
+    let name = match part {
+        Part::Header | Part::Notices | Part::Pane => "",
+        Part::View => match state.view() {
+            View::Context(_) => "a context's items",
+            View::Item(_) => "an item",
+            View::Search(_) => "a search",
+            View::Sessions(_) => "the sessions",
+            View::Session(_) => "a session",
+            View::Signals => "the signals",
+            View::Unknown(_) => "where nothing lives",
+        },
+        Part::Dialog => match state.dialog() {
+            None => "none",
+            Some(Dialog::Help) => "the keys",
+            Some(Dialog::Settings) => "the settings",
+            Some(Dialog::Upload { .. }) => "adding files",
+            Some(Dialog::Citations { .. }) => "what is cited",
+            Some(Dialog::Answers) => "the answers",
+            Some(Dialog::CreateContext { .. }) => "a new context",
+            Some(Dialog::RenameContext { .. }) => "renaming",
+            Some(Dialog::MoveContext { .. }) => "moving",
+            Some(Dialog::Delete(_)) => "deleting",
+            Some(Dialog::Rules { .. }) => "tool rules",
+            Some(Dialog::SaveAnswer { .. }) => "saving an answer",
+            Some(Dialog::FilterSearch { .. }) => "a search's filters",
+        },
+    };
+    (part, name)
+}
+
+/// The kinds that no case of the table of what is heard has, each with why.
+const UNHEARD: [(Kind, &str); 8] = [
+    ((Part::Header, ""), "carried: issue 155"),
+    ((Part::Notices, ""), "carried: issue 155"),
+    ((Part::View, "the signals"), "nothing is in it yet"),
+    ((Part::Dialog, "renaming"), "carried: issue 155"),
+    ((Part::Dialog, "a search's filters"), "carried: issue 155"),
+    ((Part::Dialog, "what is cited"), "carried: issue 155"),
+    ((Part::Dialog, "the answers"), "carried: issue 155"),
+    ((Part::Dialog, "saving an answer"), "carried: issue 155"),
+];
+
+/// What opens over a state. The dialog of tool rules is the state's alone so far: nothing on the screen
+/// opens it, and its rows are on no page.
 fn overlays() -> Vec<Asked> {
     let tasks = [
         Task::CreateContext,
@@ -92,6 +142,7 @@ fn overlays() -> Vec<Asked> {
         Task::DeleteContext,
         Task::DeleteItem,
         Task::FilterSearch,
+        Task::Upload,
         Task::Citations,
         Task::Answers,
         Task::SaveAnswer(1),
@@ -123,8 +174,22 @@ fn hold_all(options: &[Options]) {
             });
         }
     }
-    let missing = Part::ALL.iter().find(|part| !found.contains(part));
+    let missing = Part::ALL
+        .iter()
+        .find(|part| !found.iter().any(|(it, _)| it == *part));
     assert_eq!(missing, None, "no state has it");
+    let cases = cases();
+    let heard = cases.iter().map(|case| kind(case.1.state(), case.2));
+    let heard: Vec<Kind> = heard.collect();
+    let exempt = UNHEARD.map(|it| it.0);
+    let is_held = |kind: &Kind| heard.contains(kind) || exempt.contains(kind);
+    let unheard = found.iter().find(|kind| !is_held(kind));
+    assert_eq!(
+        unheard, None,
+        "the table of what is heard has no case of it"
+    );
+    let stale = exempt.iter().find(|kind| heard.contains(kind));
+    assert_eq!(stale, None, "it has a case, and is no exemption");
 }
 
 fn on_both_widths(options: Options) -> [Options; 2] {
@@ -165,6 +230,9 @@ fn whatever_is_open_the_page_has_each_part_and_each_control_once_in_the_states_o
         Open::Delete,
         Open::CutOff,
         Open::Kept,
+        Open::Upload(Adding::Listed),
+        Open::Upload(Adding::Going),
+        Open::Upload(Adding::Stuck),
     ];
     opens.extend(held.into_iter().chain(long.map(Held::Long)).map(Open::Item));
     opens.extend(went.map(Open::Search));
@@ -290,10 +358,25 @@ fn no_answer(request: &Request) -> Option<Answer> {
 }
 
 /// The order is the one that the client had before each part said its own (3d8b930), whether or not it is the best one: where
-/// it isn't, the case names the issue. What a case expects is every region of the part, so one said twice, or left out, or
+/// it isn't, the case names the issue. Two things are newer: the dialog that uploads, and a list with nothing in it, which
+/// says so before what turns its pages. What a case expects is every region of the part, so one said twice, or left out, or
 /// said where it wasn't, fails too.
 #[test]
 fn what_is_said_is_heard_where_it_belongs_among_the_controls() {
+    let mut wrong = Vec::new();
+    for (told, client, part, wanted) in cases() {
+        let heard = heard(&client, part, &wanted);
+        if heard != wanted {
+            wrong.push(format!("{told}:\n  heard  {heard:?}\n  wanted {wanted:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// What each case is called, its state, the part of the page it is about, and what is heard there.
+type Case = (&'static str, Client, Part, Vec<Id>);
+
+fn cases() -> Vec<Case> {
     use InView::{Chat, Context, Filters, Message, Reload, Save, Send, Top};
     use Region as Said;
     let said = Id::Region;
@@ -321,7 +404,44 @@ fn what_is_said_is_heard_where_it_belongs_among_the_controls() {
     let first = first.map(InView::Item).unwrap_or(Top);
     let listed = numbered(1).parse().map(InView::Session).unwrap_or(Top);
 
-    let cases: Vec<(&str, Client, Part, Vec<Id>)> = vec![
+    // The dialog that uploads begins so.
+    let adding = |rest: Vec<Id>| -> Vec<Id> {
+        let begins = [
+            said(Said::Dialog),
+            dialog(InDialog::Close),
+            said(Said::Body),
+            said(Said::Subject),
+            said(Said::Targets),
+            said(Said::Drop),
+            dialog(InDialog::Choose),
+        ];
+        begins.into_iter().chain(rest).collect()
+    };
+    let waiting = open(Open::Upload(Adding::Listed));
+    let files = waiting.state().files_listed().map(|it| it.files());
+    let files = files.into_iter().flatten().map(|it| it.id());
+    let files = files.flat_map(|id| [said(Said::Waiting(id)), dialog(InDialog::LeaveOut(id))]);
+    let refused = [said(Said::NotTaken), dialog(InDialog::ClearRefused)];
+    let foot = || [said(Said::Chosen), dialog(InDialog::Confirm)];
+    let listing = [said(Said::Listing), dialog(InDialog::LeaveAllOut)];
+    let refused = refused.into_iter().chain(listing);
+    let waiting_said: Vec<Id> = refused.chain(files).chain(foot()).collect();
+    assert_eq!(waiting_said.len(), 18, "six files");
+    let going = open(Open::Upload(Adding::Going));
+    let mut ids: Vec<_> = going.state().uploads().iter().map(|it| it.id()).collect();
+    assert_eq!(ids.len(), 5);
+    // One failed, two aren't over, and two are.
+    ids = [1, 4, 0, 3, 2].map(|it| ids[it]).to_vec();
+    let rows = ids
+        .into_iter()
+        .flat_map(|id| [said(Said::Upload(id)), dialog(InDialog::Cancel(id))]);
+    let going_said: Vec<Id> = [said(Said::Tally)]
+        .into_iter()
+        .chain(rows)
+        .chain(foot())
+        .collect();
+
+    vec![
         (
             "a session whose answer failed",
             talking(Talk::Failing),
@@ -405,13 +525,13 @@ fn what_is_said_is_heard_where_it_belongs_among_the_controls() {
             ]),
         ),
         (
-            "a context with none, which says so after what turns the pages: issue 152",
+            "a context with none, which says so first",
             read_again(items.clone(), no_items),
             Part::View,
             within(vec![
+                said(Said::Standing),
                 view(InView::PageSize),
                 view(InView::NextPage),
-                said(Said::Standing),
             ]),
         ),
         (
@@ -544,6 +664,24 @@ fn what_is_said_is_heard_where_it_belongs_among_the_controls() {
             ],
         ),
         (
+            "a place to add files",
+            open(Open::Upload(Adding::Nothing)),
+            Part::Dialog,
+            adding(Vec::new()),
+        ),
+        (
+            "files listed, and one not taken",
+            waiting,
+            Part::Dialog,
+            adding(waiting_said),
+        ),
+        (
+            "uploads in each state, of which one that failed is first",
+            going,
+            Part::Dialog,
+            adding(going_said),
+        ),
+        (
             "a new context that was refused",
             open(Open::Refused),
             Part::Dialog,
@@ -584,13 +722,5 @@ fn what_is_said_is_heard_where_it_belongs_among_the_controls() {
                 said(Said::Note),
             ],
         ),
-    ];
-    let mut wrong = Vec::new();
-    for (told, client, part, wanted) in cases {
-        let heard = heard(&client, part, &wanted);
-        if heard != wanted {
-            wrong.push(format!("{told}:\n  heard  {heard:?}\n  wanted {wanted:?}"));
-        }
-    }
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    ]
 }

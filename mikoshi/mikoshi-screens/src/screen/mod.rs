@@ -33,6 +33,7 @@ mod removal;
 mod search;
 mod session;
 mod sessions;
+mod uploads;
 mod view;
 
 pub use names::rows;
@@ -43,10 +44,10 @@ use self::focus::Filling;
 use self::items::Listing;
 use self::look::{ROLES, offer, offered_sets, tell_of_look, wanted};
 use self::outbox::{Refused, Told};
-use self::page::MISSING;
 use self::picker::Choosing;
 use self::places::{Place, content_name};
 use self::search::Results;
+use self::uploads::Ask;
 use crate::Feed;
 use crate::follow;
 use mikoshi_domain::content::Preview;
@@ -54,13 +55,15 @@ use mikoshi_domain::id::ContextId;
 use mikoshi_state::command::{Command as Asked, Refusal};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{InDialog, InHeader, InPane, InView, Offer};
+use mikoshi_state::handed::{Came, ListedId};
 use mikoshi_state::location::Location;
 use mikoshi_state::state::State;
+use mikoshi_state::uploads::UploadId;
 use mikoshi_state::view::View;
 use native_catalog::{Event, Themes};
 use native_components::tokens::Scheme;
 use native_components::{Command as Reading, Destination, Grip, Lead, LinkKey, Theme, Tree};
-use native_toolkit::{Backend, Effect, Input, Page, Rect, Ui};
+use native_toolkit::{Backend, Effect, Files, Input, Page, Point, Rect, Ui};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::mem::Discriminant;
@@ -177,6 +180,22 @@ pub enum Region {
     Targets,
     /// Which context is chosen in it.
     Chosen,
+    /// The place to drop files.
+    Drop,
+    /// Why the last ask for files, or the last drop, brought none.
+    NoFiles,
+    /// How many files wait for the person's word, and where they would go.
+    Listing,
+    /// That files are over the window, and what a drop does with them.
+    Over,
+    /// What wasn't taken of what was dropped or picked, and why.
+    NotTaken,
+    /// The name of a file that waits for the person's word.
+    Waiting(ListedId),
+    /// How many uploads there are of each kind.
+    Tally,
+    /// An upload: its file's name, and how it stands.
+    Upload(UploadId),
     /// Why the open dialog's last attempt failed.
     Trouble,
     /// The heading over the settings of the look.
@@ -196,8 +215,8 @@ pub enum Command {
     Mikoshi(Box<Offer>),
     /// Something in the conversation.
     Conversation(Reading),
-    /// What the client will have, and this screen hasn't, which it says.
-    Missing,
+    /// Files that came from outside: dropped, or picked in the system's dialog.
+    Files(Files),
     /// Closes the window.
     Quit,
     /// Reads the sets again and offers what is there now, as when a file of them changed. Sending it twice is safe.
@@ -231,6 +250,14 @@ pub struct Screen<F> {
     /// What scrolls of each dialog that was open, by which dialog it is: one stays where it was left, and none has
     /// another's place.
     bodies: HashMap<Discriminant<Dialog>, Body>,
+    /// What the system's dialog for files is to be asked, in order: to open, or to close.
+    asks: Vec<Ask>,
+    /// Whether files are over the window, which a drop may bring.
+    is_over: bool,
+    /// Where the sheet of a dialog ends whose foot has to stay in its place: that dialog, the window's size, and the edge.
+    foot: Option<(u64, Point, f32)>,
+    /// What has come to the open upload dialog and is still to be brought into view.
+    came: Option<Came>,
     /// The field of the open dialog that the person is at.
     filling: Filling,
     /// Why the last thing that was asked for couldn't be done, until something else is asked for, a person types on, or
@@ -275,6 +302,10 @@ impl<F: Feed> Screen<F> {
             places: Vec::new(),
             returned: None,
             bodies: HashMap::new(),
+            asks: Vec::new(),
+            is_over: false,
+            came: None,
+            foot: None,
             filling: Filling::default(),
             refusal: Told::default(),
             refused: None,
@@ -381,6 +412,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             let _ = self.feed.run(Asked::SetWide(is_wide));
         }
         self.filling.press(input.held);
+        self.end_over(input);
         self.say_of_left();
         self.settle();
     }
@@ -404,10 +436,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
                     self.open(&lead, backend);
                 }
             }
-            Command::Missing => {
-                self.refused = None;
-                self.refusal.tell(MISSING.to_owned());
-            }
+            Command::Files(files) => self.take_files(files),
             Command::Quit => backend.close(),
             Command::ReadSets => self.read_sets(),
             Command::Prefer(scheme) => self.prefer(scheme),
@@ -427,6 +456,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
 
     fn show(&mut self, ui: &mut Ui<'_, Id>) {
         let window = ui.window();
+        self.ask_system(ui.backend);
         self.restyle(window.width());
         let theme = self.theme.clone();
         ui.backend.fill(window, 0.0, theme.bg.base);
@@ -460,6 +490,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             self.dialog(ui, window);
         }
         self.refusal(ui, window);
+        self.over(ui, window);
         // The tree is told of what was drawn; what comes from here on, as of a letter that was typed, is the next frame's.
         self.said.was_told();
     }

@@ -84,12 +84,24 @@ pub enum Progress {
     Reading(u64),
     /// The service has made room for it. The ticket finds it after a restart.
     Begun(Ticket),
-    /// This many bytes are with the service or on their way. It falls back when some were lost.
-    Sending(u64),
+    /// The file is sent. Both fall back when some was lost, or a piece was refused.
+    Sending {
+        /// How many bytes the service has said it keeps.
+        kept: u64,
+        /// How many it keeps or are on their way.
+        sent: u64,
+    },
     /// Everything was sent, and the service is storing it.
     Finishing,
     /// It failed, and tries again in a moment.
     Waiting(Error),
+}
+
+impl Progress {
+    /// That the service keeps so many bytes, and none are on their way.
+    fn kept(kept: u64) -> Self {
+        Self::Sending { kept, sent: kept }
+    }
 }
 
 /// One file on its way to the service.
@@ -268,7 +280,7 @@ impl Upload {
                 let offset = offset_of(&answer, 0, ticket.length)?;
                 self.limit(&answer);
                 self.offset = Some(offset);
-                tell(Progress::Sending(offset));
+                tell(Progress::kept(offset));
                 Ok(Step::Further)
             }
             Some(offset) => self.append(&ticket, offset, tell).await,
@@ -338,7 +350,10 @@ impl Upload {
             Box::new(move |length| {
                 let length = length as u64;
                 let so_far = taken.fetch_add(length, Ordering::Relaxed) + length;
-                tell(Progress::Sending(so_far));
+                tell(Progress::Sending {
+                    kept: offset,
+                    sent: so_far,
+                });
                 if is_last && so_far == end {
                     tell(Progress::Finishing);
                 }
@@ -362,7 +377,9 @@ impl Upload {
             return decoded.map(|it| Step::Done(it.value));
         }
         if answer.is_success() {
-            self.offset = Some(offset_of(&answer, offset + 1, end)?);
+            let kept = offset_of(&answer, offset + 1, end)?;
+            self.offset = Some(kept);
+            tell(Progress::kept(kept));
             self.limit(&answer);
             return Ok(Step::Further);
         }
@@ -378,17 +395,25 @@ impl Upload {
             // and the same field, and is kept for another try.
             _ if is_final && !may_pass(&refused) => {
                 self.ticket = None;
+                tell(Progress::kept(0));
                 Err(refused)
             }
             409 => {
                 self.offset = held;
+                tell(Progress::kept(held.unwrap_or(offset)));
                 Err(refused)
             }
             413 if shorter => {
                 self.offset = Some(offset);
                 Ok(Step::Further)
             }
-            _ => Err(refused),
+            _ => {
+                if (400..500).contains(&status) {
+                    // It takes a piece whole or not at all, so this one isn't with it.
+                    tell(Progress::kept(offset));
+                }
+                Err(refused)
+            }
         }
     }
 

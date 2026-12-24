@@ -8,12 +8,14 @@ use native_core::page::{Page, PageRequest};
 
 use super::State;
 use super::changes::Origin;
+use super::overlay::Overlay;
 use crate::command::{Kind, Refusal};
 use crate::dialog::{Dialog, Subject};
 use crate::filter::{FilterDraft, Purpose};
 use crate::focus::Focus;
 use crate::location::Location;
 use crate::picker::Picker;
+use crate::request::Trouble;
 use crate::tree::{Rest, RowKey, Tree, TreeId};
 
 /// The trees.
@@ -45,8 +47,10 @@ impl State {
         match tree {
             TreeId::Side => change(&mut self.tree),
             TreeId::Target => {
-                if let Some(picker) = self.dialog_mut().and_then(Dialog::picker_mut) {
-                    picker.with_tree(change);
+                let picker = self.dialog_mut().and_then(Dialog::picker_mut);
+                let lost = picker.and_then(|picker| picker.with_tree(change));
+                if let Some(lost) = lost {
+                    self.say_of_lost_choice(&lost);
                 }
             }
         }
@@ -85,6 +89,13 @@ impl State {
     pub(super) fn on_path(&self, id: ContextId) -> Option<&Context> {
         let path = self.path.shown().map_or(&[][..], Path::contexts);
         path.iter().find(|it| it.id() == id)
+    }
+
+    /// The names down to the selected context or one above it.
+    pub(super) fn names_on_path(&self, id: ContextId) -> Option<Vec<String>> {
+        let path = self.path.shown()?;
+        let depth = path.contexts().iter().position(|it| it.id() == id)?;
+        Some(path.names().take(depth).map(ToString::to_string).collect())
     }
 
     fn selected_context(&self) -> Result<&Context, Refusal> {
@@ -156,6 +167,14 @@ impl State {
     pub(super) fn choose_parent(&mut self, chosen: ContextId) {
         if let Some(Dialog::MoveContext { to, .. }) = self.dialog_mut() {
             to.choose(chosen);
+            self.end_lost_choice();
+        }
+    }
+
+    /// Says no more that what was chosen before isn't there.
+    pub(super) fn end_lost_choice(&mut self) {
+        if let Some(Overlay::Dialog(_, trouble)) = &mut self.overlay {
+            _ = trouble.take_if(|it| matches!(it, Trouble::ChoiceLost { .. }));
         }
     }
 }

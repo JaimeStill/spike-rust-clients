@@ -17,7 +17,7 @@ use mikoshi_domain::items::{IngestState, Item, ItemDetail};
 use mikoshi_domain::rules::{Rule, RuleSet, Tool};
 use mikoshi_domain::search::{Matches, Query, Search, Semantic};
 use mikoshi_domain::stages::Progress;
-use mikoshi_domain::uploads::{Cancelled, Now, Order, Placed};
+use mikoshi_domain::uploads::{Cancelled, Now, Order, Sent};
 use native_core::error::Error as ServiceError;
 use native_core::page::{Page, PageRequest};
 use native_core::problem::Problem;
@@ -121,8 +121,8 @@ pub enum Heard {
     Refused(Trouble),
     /// How an upload stands. The next takes the place of one that wasn't heard yet.
     Upload(Now),
-    /// The upload is in its context, and that is all.
-    Placed(Placed),
+    /// All of the upload is with the service, and in its context where that is there still, and that is all.
+    Sent(Sent),
     /// The upload was given up, and that is all.
     Cancelled(Cancelled),
     /// How many bytes of the content have come. The next takes the place of one that wasn't heard yet.
@@ -483,6 +483,11 @@ pub enum Trouble {
         /// What that was called, by the way down to it, or its id.
         name: String,
     },
+    /// What was chosen in a dialog's tree isn't there any more.
+    ChoiceLost {
+        /// What it was called, by the way down to it.
+        name: String,
+    },
     /// No answer came to a rename, and the context has another name than it was to have.
     NotRenamed {
         /// What it is called.
@@ -542,6 +547,7 @@ impl Trouble {
             | Self::PlacedAnew { .. }
             | Self::Gone
             | Self::NoPlace { .. }
+            | Self::ChoiceLost { .. }
             | Self::NotRenamed { .. }
             | Self::NotMoved
             | Self::Arrived => false,
@@ -613,6 +619,10 @@ impl Trouble {
             ),
             Self::Gone => f.write_str("It was gone already."),
             Self::NoPlace { name } => f.write_str(&is_gone(name)),
+            Self::ChoiceLost { name } => write!(
+                f,
+                "{name} isn't there any more: someone else has moved, renamed or deleted it. Choose again."
+            ),
             Self::NotRenamed { now } => write!(
                 f,
                 "No answer came, but it is called {now}, so it wasn't renamed. You can try again."

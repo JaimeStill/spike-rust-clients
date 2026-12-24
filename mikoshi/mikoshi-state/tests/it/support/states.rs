@@ -7,6 +7,7 @@ use mikoshi_domain::content::kind::Kind as Shown;
 use mikoshi_domain::filter::Op;
 use mikoshi_domain::time::Zone;
 use mikoshi_state::command::{Change, Choice, Command, Field, FilterEdit, Kind, RuleEdit, Task};
+use mikoshi_state::handed::{Handed, NotTaken};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard, Trouble};
 use mikoshi_state::settings::{self, Setting};
@@ -132,10 +133,11 @@ fn files(world: &World) -> Vec<(&'static str, State)> {
     let mut saving = shown(PLAIN, Heard::Failed(silence()));
     let held = super::detail(item(PLAIN)).item;
     run(&mut saving, [Command::Save(Box::new(held), "a".into())]);
-    let mut busy = begin(&at(SHARE), upload.clone());
+    let mut busy = world.open(&at(SHARE));
     uploads(&mut busy);
     let mut closed = busy.clone();
-    run(&mut closed, [Command::Close, Command::ToggleNotices]);
+    run(&mut closed, [Command::ToggleNotices]);
+    world.run(&mut busy, upload.clone());
     let mut quiet_keys = begin(
         "/",
         Command::Settings(settings::Command::Set(Setting::Shortcuts(false))),
@@ -147,6 +149,15 @@ fn files(world: &World) -> Vec<(&'static str, State)> {
             let mut state = begin(&at(PSYOPS), upload);
             world.run(&mut state, Command::ReadMore(TreeId::Target, ROOT));
             run(&mut state, [Command::ChooseTarget(context(VIEWS))]);
+            state
+        }),
+        ("upload, with files listed", {
+            let mut state = begin(&at(SHARE), Command::Begin(Task::Upload));
+            let handed = Handed::dropped(
+                ["/one", "/two"].map(Into::into).into(),
+                vec![NotTaken::new("three", "It is a folder")],
+            );
+            run(&mut state, [Command::Take(handed)]);
             state
         }),
         ("uploads", busy),

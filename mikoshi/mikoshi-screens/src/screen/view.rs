@@ -3,6 +3,7 @@
 
 use super::body::VIEW;
 use super::names::is_below;
+use super::page::Leave;
 use super::session::Placed;
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
@@ -25,7 +26,12 @@ pub(super) struct Banner {
 
 impl<F: Feed> Screen<F> {
     /// Declares what is in the main view: what holds atop it, its heading, whose it is, and what each view says is in it.
-    pub(super) fn declare_view<'a>(&'a self, page: &mut Page<'a, Id, Command>, controls: &[Focus]) {
+    pub(super) fn declare_view<'a>(
+        &'a self,
+        page: &mut Page<'a, Id, Command>,
+        controls: &[Focus],
+        leave: Leave<'_>,
+    ) {
         let state = self.feed.state();
         page.scrolls(VIEW);
         self.declare_said(
@@ -36,7 +42,7 @@ impl<F: Feed> Screen<F> {
             ],
         );
         let (top, rest) = self.before(controls, |id| *id != Id::View(InView::Top));
-        self.declare_controls(page, top);
+        self.declare_controls(page, top, leave);
         let is_in_a_context = !matches!(state.view(), View::Signals | View::Unknown(_));
         self.declare_said(
             page,
@@ -46,17 +52,22 @@ impl<F: Feed> Screen<F> {
             ],
         );
         match state.view() {
-            View::Session(_) => self.declare_session(page, rest),
-            View::Sessions(_) => self.declare_sessions(page, rest),
-            View::Context(_) | View::Search(_) => self.declare_entries(page, rest),
-            View::Item(_) => self.declare_item(page, rest),
-            View::Signals | View::Unknown(_) => self.declare_controls(page, rest),
+            View::Session(_) => self.declare_session(page, rest, leave),
+            View::Sessions(_) => self.declare_sessions(page, rest, leave),
+            View::Context(_) | View::Search(_) => self.declare_entries(page, rest, leave),
+            View::Item(_) => self.declare_item(page, rest, leave),
+            View::Signals | View::Unknown(_) => self.declare_controls(page, rest, leave),
         }
     }
 
     /// Declares a context's items or a search's matches, with what is said of them over them, and what turns the pages
     /// under them.
-    fn declare_entries<'a>(&'a self, page: &mut Page<'a, Id, Command>, controls: &[Focus]) {
+    fn declare_entries<'a>(
+        &'a self,
+        page: &mut Page<'a, Id, Command>,
+        controls: &[Focus],
+        leave: Leave<'_>,
+    ) {
         let is_entry = |id: &Id| matches!(id, Id::View(InView::Item(_) | InView::Match(..)));
         let is_paging = |id: &Id| *id == Id::View(InView::PageSize);
         let is_again = |id: &Id| *id == Id::View(InView::Reload);
@@ -64,29 +75,23 @@ impl<F: Feed> Screen<F> {
             self.before(controls, |id| is_again(id) || is_entry(id) || is_paging(id));
         let (again, rest) = self.before(rest, |id| !is_again(id));
         // The rows declare the entries themselves, those too that can't be read, which are no controls of the state's.
-        let (entries, paging) = self.before(rest, |id| !is_entry(id));
+        let (_, paging) = self.before(rest, |id| !is_entry(id));
         let said = [
             (Region::Summary, self.filters_applied() > 0),
             (Region::Lexical, self.lexical_only().is_some()),
             (Region::Standing, !self.standing().is_empty()),
             (Region::Unlisted, self.unlisted().is_some()),
         ];
-        // A page with nothing on it that can be opened says so last, under what turns the pages: issue 152.
-        let is_said_last = again.is_empty() && entries.is_empty() && !paging.is_empty();
-        self.declare_controls(page, tools);
-        if !is_said_last {
-            self.declare_said(page, said);
-        }
-        self.declare_controls(page, again);
+        self.declare_controls(page, tools, leave);
+        // Before what turns the pages too, where there is nothing that can be opened, as it is drawn.
+        self.declare_said(page, said);
+        self.declare_controls(page, again, leave);
         if self.has_search() {
             self.declare_matches(page);
         } else {
             self.declare_items(page);
         }
-        self.declare_controls(page, paging);
-        if is_said_last {
-            self.declare_said(page, said);
-        }
+        self.declare_controls(page, paging, leave);
     }
 
     pub(super) fn view(&mut self, ui: &mut Ui<'_, Id>, view: Rect) {
@@ -159,7 +164,11 @@ impl<F: Feed> Screen<F> {
         });
         let main = Id::Region(Region::View);
         ui.place(&main, shown);
-        let top = self.here.scrolled.settle(ui, &theme, shown, height, focus) + reach;
+        let top = self
+            .here
+            .scrolled
+            .settle(ui, &theme, shown, height, focus, None)
+            + reach;
         let left = inside.left;
         ui.within(shown, |ui| {
             if over > 0.0 {

@@ -6,6 +6,8 @@
 //! 2. However many events come, a read is under way at most once, and asked again at most once after that.
 //! 3. An event neither closes nor covers anything, whatever is open on top.
 
+use std::collections::BTreeSet;
+
 use mikoshi_domain::contexts::{Context, Path};
 use mikoshi_domain::digest::Sha256;
 use mikoshi_domain::error::Error;
@@ -192,6 +194,7 @@ impl State {
                 // are among it, and the rest cost one read each, once. What a view has of it that isn't worth reading
                 // again, the view itself keeps (`View::read_again`).
                 if missed || was_lost {
+                    self.forget_ways(None);
                     self.doubts.look_again(|_| true);
                     self.all()
                 } else {
@@ -205,8 +208,12 @@ impl State {
             Heard::Event(Ok(Event { what, .. })) => {
                 let topics = self.concerns(&what);
                 match what {
-                    Happening::ContextDeleted(id) => _ = self.is_gone_now(Target::Context(id)),
+                    Happening::ContextDeleted(id) => {
+                        self.forget_ways(Some(id));
+                        _ = self.is_gone_now(Target::Context(id));
+                    }
                     Happening::ContextPut { context, .. } => {
+                        self.forget_ways(Some(context));
                         self.doubts.look_again(|id| id == context);
                     }
                     Happening::ItemDeleted(id) => _ = self.is_gone_now(Target::Item(id)),
@@ -216,6 +223,7 @@ impl State {
             }
             // It can't say what changed, so anything may have.
             Heard::Event(Err(_)) => {
+                self.forget_ways(None);
                 self.doubts.look_again(|_| true);
                 self.all()
             }
@@ -229,7 +237,7 @@ impl State {
     fn all(&self) -> Vec<Topic> {
         let mut topics = vec![Topic::Path, Topic::View, Topic::Rules, Topic::Losers];
         for id in [TreeId::Side, TreeId::Target] {
-            let open = self.tree(id).map(|tree| tree.open_branches());
+            let open = self.tree(id).map(|tree| tree.read_branches());
             let open = open.into_iter().flatten();
             topics.extend(open.map(|context| Topic::Branch(id, context)));
         }
@@ -251,8 +259,9 @@ impl State {
                 parent,
                 how,
             } => {
-                let was_in = self.tree.parent(*context).filter(|_| *how == Put::Moved);
-                let branches = parent.iter().copied().chain(was_in);
+                let was_in = self.trees().filter_map(|tree| tree.parent(*context));
+                let was_in = was_in.filter(|_| *how == Put::Moved);
+                let branches: BTreeSet<_> = parent.iter().copied().chain(was_in).collect();
                 let mut topics = self.branches(branches);
                 topics.extend(self.is_on_path(*context).then_some(Topic::Path));
                 topics.extend(view(is_list && *how != Put::Made));
@@ -261,7 +270,9 @@ impl State {
                 topics
             }
             Happening::ContextDeleted(context) => {
-                let mut topics = self.branches(self.tree.parent(*context));
+                let was_in = self.trees().filter_map(|tree| tree.parent(*context));
+                let was_in: BTreeSet<_> = was_in.collect();
+                let mut topics = self.branches(was_in);
                 topics.extend(self.is_on_path(*context).then_some(Topic::Path));
                 topics.extend(view(is_list));
                 topics

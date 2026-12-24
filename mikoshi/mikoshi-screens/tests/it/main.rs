@@ -18,3 +18,4 @@ mod settings;
 mod support;
 mod telling;
 mod tree;
+mod uploads;

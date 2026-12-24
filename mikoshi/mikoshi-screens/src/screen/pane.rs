@@ -1,6 +1,7 @@
 //! The side pane: the selected context's path over its actions, and the tree of contexts, docked or as a drawer.
 
 use super::names::rows;
+use super::page::Leave;
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::command::{Command as Asked, Refusal, Task};
@@ -24,7 +25,12 @@ fn icon(task: &Task) -> Option<&'static [Segment]> {
 
 impl<F: Feed> Screen<F> {
     /// Declares what is in the pane: the selected context's path, right before the actions on it, and the tree.
-    pub(super) fn declare_pane<'a>(&'a self, page: &mut Page<'a, Id, Command>, controls: &[Focus]) {
+    pub(super) fn declare_pane<'a>(
+        &'a self,
+        page: &mut Page<'a, Id, Command>,
+        controls: &[Focus],
+        leave: Leave<'_>,
+    ) {
         let state = self.feed.state();
         for at in controls {
             match at {
@@ -40,7 +46,7 @@ impl<F: Feed> Screen<F> {
                 }
                 _ => {}
             }
-            self.declare_control(page, at);
+            self.declare_control(page, at, leave);
         }
     }
 

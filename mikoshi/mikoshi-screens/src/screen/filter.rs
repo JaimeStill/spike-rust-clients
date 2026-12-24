@@ -54,9 +54,12 @@ pub(super) fn label_of<'a>(id: &'a Id, name: &'a str) -> &'a str {
     }
 }
 
-/// Whether a control takes a condition away, which it is drawn as a mark for.
+/// Whether a control takes a condition or a listed file away, which it is drawn as a mark for.
 pub(super) fn removes(id: &Id) -> bool {
-    matches!(id, Id::Dialog(InDialog::Filter(InFilter::Remove(_))))
+    matches!(
+        id,
+        Id::Dialog(InDialog::Filter(InFilter::Remove(_)) | InDialog::LeaveOut(_))
+    )
 }
 
 impl<F: Feed> Screen<F> {

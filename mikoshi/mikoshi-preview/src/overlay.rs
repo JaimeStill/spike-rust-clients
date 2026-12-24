@@ -8,7 +8,7 @@ use mikoshi_state::location::Location;
 use mikoshi_state::settings::{Setting, Settings, TextSize};
 use native_toolkit::contract::{Driver, Mark, Watched};
 use native_toolkit::controls::{Key, Modifiers};
-use native_toolkit::{App as _, Point, Rect, Wheel};
+use native_toolkit::{App as _, Files, NoFiles, Point, Rect, Wheel};
 
 on_each_backend!(
     a_context_is_made_by_keys_and_by_clicks,
@@ -234,15 +234,17 @@ fn what_cant_be_done_says_why_until_something_can<D: Driver<Client>>() {
         places.any(|(id, _, _)| matches!(id, Id::Refused(_)))
     };
     assert!(!alert(&window));
-    // Uploads come later, and no button for them shows here.
-    press(&mut window, Key::Char('u'));
-    assert!(says(&window, "doesn't have that yet"));
+    window.files(Files::Dropped {
+        files: Err(NoFiles::TooMany),
+        at: None,
+    });
+    window.frame();
+    window.rest();
+    let why = "More than 1000 files at once.";
+    assert!(says(&window, why));
     assert!(alert(&window));
     press(&mut window, Key::Char('n'));
-    assert!(
-        !says(&window, "doesn't have that yet"),
-        "the notices opened"
-    );
+    assert!(!says(&window, why), "the notices opened");
 }
 
 fn a_session_that_takes_no_message_shows<D: Driver<Client>>() {

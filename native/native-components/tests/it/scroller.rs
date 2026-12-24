@@ -3,7 +3,7 @@
 
 use crate::reading::usual;
 use native_components::{Kind, Theme, button, ring};
-use native_toolkit::contract::{Driver, WIDTH, Watched, keep};
+use native_toolkit::contract::{Driver, WIDTH, Watched, keep, keep_page};
 use native_toolkit::controls::aria::Role;
 use native_toolkit::controls::{self, Key, Modifiers};
 use native_toolkit::{App, Backend, Control, List, Many, Page, Point, Rect, Ui};
@@ -12,6 +12,7 @@ on_each_backend!(
     a_region_that_scrolls_is_a_stop_only_while_no_other_stop_reaches_its_end,
     each_key_that_scrolls_a_page_scrolls_the_region_around_the_focus,
     a_region_that_is_a_stop_keeps_the_contract,
+    only_a_scroll_bar_that_is_there_may_react_at_the_edge_of_a_region,
 );
 
 const HEIGHT: f32 = 300.0;
@@ -19,6 +20,8 @@ const HEIGHT: f32 = 300.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Id {
     Top,
+    /// What the region stands in, where something does.
+    Frame,
     Body,
     Inside,
     /// One of a list's controls, which stands where `Inside` does.
@@ -34,6 +37,10 @@ struct Sheet {
     button: Option<u8>,
     /// Whether that button is a list's.
     is_listed: bool,
+    /// What the region stands in.
+    frame: Option<Rect>,
+    /// A region whose right edge looks otherwise with the pointer on it, though nothing says that it does anything.
+    hot: Option<Id>,
 }
 
 /// The one control of a list.
@@ -73,6 +80,8 @@ impl Sheet {
             lines,
             button,
             is_listed: false,
+            frame: None,
+            hot: None,
         }
     }
 
@@ -82,7 +91,7 @@ impl Sheet {
     }
 
     fn view(&self) -> Rect {
-        Rect::new(10.0, 60.0, WIDTH.min(300.0), HEIGHT - 10.0)
+        Rect::new(10.0, 60.0, WIDTH * 0.3 + 6.0, HEIGHT - 10.0)
     }
 }
 
@@ -95,6 +104,9 @@ impl App for Sheet {
     fn page(&self) -> Page<'_, Id, ()> {
         let mut page = Page::default();
         page.add(Id::Top, Control::button("Close", ()));
+        if self.frame.is_some() {
+            page.open(Id::Frame, Control::inert("Desk", Role::Main), Vec::new());
+        }
         page.open(Id::Body, Control::inert("Notes", Role::Region), Vec::new());
         page.scrolls("body");
         if self.is_listed {
@@ -103,6 +115,9 @@ impl App for Sheet {
             page.add(Id::Inside, Control::button("More", ()));
         }
         page.close();
+        if self.frame.is_some() {
+            page.close();
+        }
         page
     }
 
@@ -114,6 +129,9 @@ impl App for Sheet {
         button(ui, &theme, Kind::Plain, &Id::Top, |_, _| {
             Point::new(10.0, 10.0)
         });
+        if let Some(frame) = self.frame {
+            ui.place(&Id::Frame, frame);
+        }
         let view = self.view();
         ui.place(&Id::Body, view);
         let height = LINE * f32::from(self.lines);
@@ -153,6 +171,15 @@ impl App for Sheet {
         self.list.paint_bar(ui, track);
         if ui.is_marked(&Id::Body) {
             ring(ui, &theme, view);
+        }
+        let hot = self.hot.map(|id| {
+            let frame = self.frame.filter(|_| id == Id::Frame);
+            (id, List::<u8, ()>::divide(frame.unwrap_or(view)).1)
+        });
+        if let Some((id, strip)) = hot
+            && ui.pointer_on(&id).is_some_and(|at| strip.contains(at))
+        {
+            ui.backend.fill(strip, 0.0, theme.bg.control);
         }
     }
 }
@@ -276,4 +303,35 @@ fn a_region_that_is_a_stop_keeps_the_contract<D: Driver<Sheet>>() {
         // More than the contract's window shows.
         ..Sheet::new(60, None)
     });
+}
+
+/// The contract says nothing of a scroll bar's strip. A region around the one that scrolls has none, and neither has one
+/// that shows all it holds: something that reacts there without saying so is a fault.
+fn only_a_scroll_bar_that_is_there_may_react_at_the_edge_of_a_region<D: Driver<Sheet>>() {
+    // Its right edge is where the contract points.
+    let frame = Rect::new(0.0, 55.0, WIDTH * 0.9 + 6.0, HEIGHT);
+    for (lines, hot, is_kept) in [
+        (60, None, true),
+        (60, Some(Id::Body), true),
+        (60, Some(Id::Frame), false),
+        (3, Some(Id::Body), false),
+    ] {
+        let kept = std::panic::catch_unwind(|| {
+            keep_page::<D, _>(WIDTH, |look| Sheet {
+                theme: usual(look.dark),
+                frame: Some(frame),
+                hot,
+                ..Sheet::new(lines, None)
+            })
+        });
+        let told = kept.err().map(|it| it.downcast_ref::<String>().cloned());
+        match told {
+            None => assert!(is_kept, "{lines} lines, {hot:?}"),
+            Some(told) => {
+                let told = told.unwrap_or_default();
+                let is_it = told.contains("changes what shows");
+                assert!(!is_kept && is_it, "{lines} lines, {hot:?}: {told}");
+            }
+        }
+    }
 }

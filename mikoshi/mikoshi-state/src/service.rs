@@ -115,8 +115,8 @@ impl Service {
     /// disk has one writer.
     async fn until_noted(&self, id: UploadId, ticket: Ticket) {
         if self.disk.records.is_some() {
-            let ticket = Reached::Sending(ticket);
-            self.noted.until(&id, |reached| *reached == ticket).await;
+            let is_noted = |reached: &Reached| reached.ticket() == Some(&ticket);
+            self.noted.until(&id, is_noted).await;
         }
     }
 
@@ -276,7 +276,7 @@ impl Service {
                     move |now| slot.show(Heard::Upload(now)),
                     |ticket| self.until_noted(id, ticket),
                 );
-                let sent = sent.await.map_or_else(Heard::Failed, Heard::Placed);
+                let sent = sent.await.map_or_else(Heard::Failed, Heard::Sent);
                 sink.send(sent).await;
                 return sink;
             }

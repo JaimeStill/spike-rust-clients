@@ -164,6 +164,7 @@ impl Service {
                 Some(Answer::Path(Ok(path.ok()?)))
             }
             Request::Pause(_) => Some(Answer::Paused),
+            Request::Note(..) => Some(Answer::Note(Ok(()))),
             Request::Covered(..) => Some(Answer::Covered(Ok(items(self.talk)?))),
             Request::Item(_) => Some(Answer::Item(Box::new(Ok(self.held?.detail()?)))),
             Request::Search(search) => self.went?.answer(search),

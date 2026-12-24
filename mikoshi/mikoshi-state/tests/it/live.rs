@@ -8,12 +8,23 @@
 //! It changes only the contexts it makes, which it removes again. It needs the demo tree. It sends no message, since
 //! the agent behind it may cost money.
 
-use crate::support::live::{Cleanup, app, app_on, breaking, client, finish, run};
+use std::fs;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use crate::support::files::send;
+use crate::support::live::{
+    Cleanup, HalfSent, ItemCleanup, app, app_in, app_on, breaking, client, finish, in_pieces, run,
+};
 use mikoshi_domain::chat::Sessions;
-use mikoshi_domain::content::Preview;
+use mikoshi_domain::content::{Part, Preview};
 use mikoshi_domain::contexts::{Move, Name, NewContext};
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::rules::{Effect, NewRule};
+use mikoshi_domain::stages::{Stage, Standing};
+use mikoshi_domain::uploads::Doing;
 use mikoshi_fixture::server::{SOON, runtime};
 use mikoshi_state::app::App;
 use mikoshi_state::command::{Change, Command, Field, Task};
@@ -23,9 +34,14 @@ use mikoshi_state::kit::controls::{Key, Press};
 use mikoshi_state::location::Location;
 use mikoshi_state::state::{Live, State};
 use mikoshi_state::tree::{RowKey, TreeId};
+use mikoshi_state::uploads::Stage as Uploaded;
 use mikoshi_state::view::{ItemView, View};
 use native_core::request::Access;
 use native_fixture::server::once;
+use native_markdown::Block;
+
+/// The longest a small text's ingest may take, which waits for a model of another machine.
+const INGEST: Duration = Duration::from_secs(120);
 
 #[test]
 #[ignore = "it needs this experiment's own Mikoshi running"]
@@ -275,4 +291,159 @@ fn a_context_made_over_a_connection_that_breaks_is_sent_once_and_held_once() {
         "{told:?}"
     );
     assert_eq!(held.len(), 1, "the service holds it once");
+}
+
+/// A real file, by the service itself: half of it is sent when the client ends, the next client sends what is missing
+/// and no more, it is placed, and its ingest reads it. It goes in pieces of 1 KB, so that a small file has a middle.
+#[test]
+#[ignore = "it needs this experiment's own Mikoshi running"]
+fn a_file_that_was_half_sent_goes_on_after_a_restart_is_placed_and_is_read() {
+    const PIECE: usize = 1024;
+    let made = format!("mikoshi-state-upload-{}", std::process::id());
+    let into = new_context(&made);
+    println!("context {into}");
+    let _cleanup = Cleanup(into);
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("live-upload");
+    _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("a note of the test.txt");
+    let text: String = (0..64)
+        .map(|line| format!("{made}, line {line}: the lighthouse keeper counted the boats.\n"))
+        .collect();
+    fs::write(&path, &text).unwrap();
+    let pieces = text.len().div_ceil(PIECE);
+
+    let room = Arc::new(AtomicUsize::new(pieces / 2));
+    let way = in_pieces(PIECE, Arc::clone(&room));
+    let _half = HalfSent(&folder, way.client());
+    let mut first = app_in(&folder, way.client());
+    run(&mut first, Command::Open(Location::Context(into)));
+    send(&mut first, [path]);
+    let is_stuck = |state: &State| {
+        let now = state.uploads()[0].now();
+        now.is_some_and(|now| matches!(now.doing, Doing::Waiting(_)))
+    };
+    first.wait_until(SOON, is_stuck);
+    assert!(is_stuck(first.state()), "{}", first.state().uploads()[0]);
+    drop(first);
+    way.arrived();
+
+    room.store(usize::MAX, Ordering::SeqCst);
+    let mut second = app_in(&folder, way.client());
+    let told = second.wait_until(SOON, |state| state.uploads()[0].is_over());
+    let upload = &second.state().uploads()[0];
+    println!("{told:?}\n{upload}, as {:?}", upload.item());
+    let item = upload.item().unwrap();
+    let _cleanup_item = ItemCleanup(item);
+    let sent = way.arrived().into_iter();
+    let sent: Vec<_> = sent.filter(|it| it.line.starts_with("PATCH")).collect();
+    let bytes: usize = sent.iter().map(|it| it.bytes.len()).sum();
+    assert_eq!(
+        bytes,
+        text.len() - pieces / 2 * PIECE,
+        "what was missing, once"
+    );
+
+    let mut third = app(Access::ReadOnly);
+    run(
+        &mut third,
+        Command::Open(Location::Item {
+            context: into,
+            item,
+        }),
+    );
+    let shown = |state: &State| match state.view() {
+        View::Item(view) => view.stages().is_some_and(|it| it.stages().is_over()),
+        _ => false,
+    };
+    third.wait_until(INGEST, shown);
+    assert!(shown(third.state()), "the ingest ended");
+    let View::Item(view) = third.state().view() else {
+        panic!("{:?}", third.state().view());
+    };
+    let steps: Vec<_> = view.steps().into_iter().flatten().collect();
+    for stage in &steps {
+        println!("  {}: {:?}, {:?}", stage.name, stage.standing, stage.note);
+    }
+    let is_done = |it: &Stage| it.standing == Standing::Complete;
+    assert!(!steps.is_empty() && steps.iter().all(is_done), "{steps:?}");
+    let Some(Preview::Text(kept)) = view.content().unwrap().shown().shown() else {
+        panic!("{:?}", view.content().unwrap().shown());
+    };
+    let read = kept.document.blocks().iter().flat_map(Block::texts);
+    let read: Vec<&str> = read.flat_map(|it| it.as_str().lines()).collect();
+    let sent: Vec<&str> = text.lines().collect();
+    assert_eq!((read, kept.part), (sent, Part::Whole));
+    let items = mikoshi_domain::items::Items::new(client(Access::ReadOnly));
+    let held = runtime().block_on(items.covered(into, &Default::default()));
+    let held: Vec<_> = held
+        .unwrap()
+        .items
+        .into_iter()
+        .flatten()
+        .map(|it| it.id)
+        .collect();
+    assert_eq!(held, [item], "it is there once");
+}
+
+/// Makes a context in the root, which its test deletes by its id.
+fn new_context(name: &str) -> ContextId {
+    let contexts = mikoshi_domain::contexts::Contexts::new(client(Access::ReadWrite));
+    let new = NewContext {
+        parent: ContextId::ROOT,
+        name: Name::new(name).unwrap_or_else(|error| panic!("{error:?}")),
+        filter: None,
+    };
+    let made = runtime().block_on(contexts.create(&new, &once()));
+    made.unwrap_or_else(|error| panic!("{error:?}")).id()
+}
+
+/// The service takes a file whose context is deleted half-way, and makes an item of it in no context. The client says so, and
+/// the same file chosen for another context is put there, as that one item.
+#[test]
+#[ignore = "it needs this experiment's own Mikoshi running"]
+fn a_file_whose_context_goes_half_way_is_said_to_be_in_none_and_can_be_put_elsewhere() {
+    const PIECE: usize = 1024;
+    let made = format!("mikoshi-state-homeless-{}", std::process::id());
+    let gone = new_context(&made);
+    println!("context {gone}");
+    let _cleanup = Cleanup(gone);
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("live-homeless");
+    _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("a note of the test.txt");
+    let line = format!("{made}: nobody counted the boats.\n");
+    fs::write(&path, line.repeat(80)).unwrap();
+
+    let room = Arc::new(AtomicUsize::new(1));
+    let way = in_pieces(PIECE, Arc::clone(&room));
+    let _half = HalfSent(&folder, way.client());
+    let mut own = app_in(&folder, way.client());
+    run(&mut own, Command::Open(Location::Context(gone)));
+    send(&mut own, [path.clone()]);
+    let is_stuck = |state: &State| {
+        let now = state.uploads()[0].now();
+        now.is_some_and(|now| matches!(now.doing, Doing::Waiting(_)))
+    };
+    own.wait_until(SOON, is_stuck);
+    assert!(is_stuck(own.state()), "{}", own.state().uploads()[0]);
+    let contexts = mikoshi_domain::contexts::Contexts::new(client(Access::ReadWrite));
+    let deleted = runtime().block_on(contexts.delete(gone, 0, &once()));
+    assert!(deleted.is_ok(), "{deleted:?}");
+    room.store(usize::MAX, Ordering::SeqCst);
+    own.wait_until(SOON, |state| state.uploads()[0].is_over());
+    let upload = &own.state().uploads()[0];
+    let Uploaded::Homeless(item) = *upload.stage() else {
+        panic!("{upload}");
+    };
+    println!("item {item}: {upload}");
+    let _cleanup_item = ItemCleanup(item);
+
+    let into = new_context(&format!("{made}-other"));
+    println!("context {into}");
+    let _cleanup_other = Cleanup(into);
+    run(&mut own, Command::Open(Location::Context(into)));
+    send(&mut own, [path]);
+    own.wait_until(SOON, |state| state.uploads()[1].is_over());
+    assert_eq!(own.state().uploads()[1].item(), Some(item));
 }

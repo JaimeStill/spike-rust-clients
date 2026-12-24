@@ -3,15 +3,17 @@
 use native_fixture::server::once;
 use std::io::{Read, Write};
 use std::net::TcpStream;
+use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use mikoshi_domain::contexts::Contexts;
 use mikoshi_domain::error::Error;
-use mikoshi_domain::id::ContextId;
+use mikoshi_domain::id::{ContextId, ItemId};
+use mikoshi_domain::items::Items;
 use mikoshi_domain::time::Zone;
-use mikoshi_fixture::server::{Service, runtime, write};
+use mikoshi_fixture::server::{Received, Service, runtime, write};
 use mikoshi_state::app::App;
 use mikoshi_state::command::Command;
 use mikoshi_state::disk::Disk;
@@ -20,6 +22,8 @@ use mikoshi_state::state::Start;
 use native_core::request::Access;
 use native_http::cache::Cache;
 use native_http::client::Client;
+use native_http::folders::Folders;
+use native_http::runtime::Runtime;
 
 /// Its address is fixed, so that no test can write to another.
 const OWN: &str = "http://127.0.0.1:18080/api";
@@ -40,7 +44,27 @@ pub fn app_on(client: Client) -> App {
     let folder = concat!(env!("CARGO_TARGET_TMPDIR"), "/live-content");
     let mut disk = Disk::none(client);
     disk.cache = Some(Cache::new(folder, 1 << 28));
-    let start = Start::in_zone(Zone::UTC);
+    app_with(disk, Start::in_zone(Zone::UTC), runtime)
+}
+
+/// An app on what `folder` keeps, as a client is after a restart. It listens to no events, and is on its way at once.
+pub fn app_in(folder: &Path, client: Client) -> App {
+    let folders = Folders {
+        settings: folder.join("settings"),
+        state: folder.join("state"),
+        data: folder.join("data"),
+        cache: folder.join("cache"),
+    };
+    let (disk, left) = Disk::open(&folders, client);
+    let start = Start {
+        is_live: false,
+        left,
+        ..Start::in_zone(Zone::UTC)
+    };
+    App::new(disk, Arc::new(runtime()), start, Options::default(), || {})
+}
+
+fn app_with(disk: Disk, start: Start, runtime: Arc<Runtime>) -> App {
     let mut app = App::new(disk, runtime, start, Options::default(), || {});
     finish(&mut app);
     app
@@ -57,29 +81,106 @@ pub fn run(app: &mut App, command: Command) -> Vec<String> {
     finish(app)
 }
 
+/// This experiment's own Mikoshi's answer to `request`, byte for byte, which it is handed as it came. The service
+/// has [`LONG`] for all of it.
+fn passed_on(request: &Received) -> Vec<u8> {
+    let until = Instant::now() + LONG;
+    let address = OWN_ADDRESS.parse().unwrap();
+    let mut upstream = TcpStream::connect_timeout(&address, LONG).unwrap();
+    upstream.set_write_timeout(Some(LONG)).unwrap();
+    let mut head = format!("{} HTTP/1.1\r\n", request.line);
+    for (name, value) in &request.headers {
+        if !name.eq_ignore_ascii_case("connection") {
+            head.push_str(&format!("{name}: {value}\r\n"));
+        }
+    }
+    head.push_str("connection: close\r\n\r\n");
+    upstream.write_all(head.as_bytes()).unwrap();
+    upstream.write_all(&request.bytes).unwrap();
+    let mut answer = Vec::new();
+    let mut part = vec![0; 1 << 16];
+    loop {
+        // Each read has what is left, so that an answer that trickles ends as one that never comes does.
+        let left = until.saturating_duration_since(Instant::now());
+        assert!(!left.is_zero(), "no whole answer to {}", request.line);
+        upstream.set_read_timeout(Some(left)).unwrap();
+        match upstream.read(&mut part).unwrap() {
+            0 => return answer,
+            count => answer.extend_from_slice(&part[..count]),
+        }
+    }
+}
+
 /// A way to this experiment's own Mikoshi that loses the answer to the first request `cut` names: the request
 /// reaches the service whole, and its answer never comes back, as when a connection breaks after a write was sent.
 /// Every other request and answer passes through as it is.
 pub fn breaking(cut: &'static str) -> Service {
     let is_cut = AtomicBool::new(false);
     Service::handled(move |request, stream| {
-        let mut upstream = TcpStream::connect(OWN_ADDRESS).unwrap();
-        let mut head = format!("{} HTTP/1.1\r\n", request.line);
-        for (name, value) in &request.headers {
-            if !name.eq_ignore_ascii_case("connection") {
-                head.push_str(&format!("{name}: {value}\r\n"));
-            }
-        }
-        head.push_str("connection: close\r\n\r\n");
-        upstream.write_all(head.as_bytes()).unwrap();
-        upstream.write_all(&request.bytes).unwrap();
-        let mut answer = Vec::new();
-        upstream.read_to_end(&mut answer).unwrap();
+        let answer = passed_on(request);
         if request.line == cut && !is_cut.swap(true, Ordering::SeqCst) {
             return;
         }
         write(stream, answer);
     })
+}
+
+/// A way to this experiment's own Mikoshi on which a file goes in pieces of `size` bytes, since each answer names that
+/// as the most it takes, and which carries `room` pieces: any after them never gets there, nor an answer to it.
+pub fn in_pieces(size: usize, room: Arc<AtomicUsize>) -> Service {
+    Service::handled(move |request, stream| {
+        let is_piece = request.line.starts_with("PATCH");
+        let one_less = |room: usize| room.checked_sub(1);
+        if is_piece
+            && room
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, one_less)
+                .is_err()
+        {
+            return;
+        }
+        let answer = passed_on(request);
+        let end = answer.windows(4).position(|it| it == b"\r\n\r\n").unwrap();
+        let head = str::from_utf8(&answer[..end]).unwrap().lines();
+        let head = head.map(|line| match line.split_once(": ") {
+            Some((name, _)) if name.eq_ignore_ascii_case("upload-limit") => {
+                format!("{name}: max-append-size={size}\r\n")
+            }
+            _ => format!("{line}\r\n"),
+        });
+        write(
+            stream,
+            [head.collect::<String>().as_bytes(), &answer[end + 2..]].concat(),
+        );
+    })
+}
+
+/// Gives up what a test that failed has sent of its uploads, which the folder's notes know, by the client that sent it.
+pub struct HalfSent<'a>(pub &'a Path, pub Client);
+
+impl Drop for HalfSent<'_> {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            return;
+        }
+        let mut app = app_in(self.0, self.1.clone());
+        let uploads = app.state().uploads().iter();
+        let uploads: Vec<_> = uploads.map(|it| it.id()).collect();
+        for id in uploads {
+            _ = app.run(Command::Cancel(id));
+        }
+        app.finish(LONG);
+        println!("left: {:?}", app.state().uploads());
+    }
+}
+
+/// Deletes the item a test made, which is known by its id alone.
+pub struct ItemCleanup(pub ItemId);
+
+impl Drop for ItemCleanup {
+    fn drop(&mut self) {
+        let items = Items::new(client(Access::ReadWrite));
+        _ = runtime().block_on(items.delete(self.0, &once()));
+    }
 }
 
 /// Deletes the context a test made, with what is in it, when it ends early.

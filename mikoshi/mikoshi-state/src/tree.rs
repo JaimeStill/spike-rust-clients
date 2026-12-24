@@ -44,6 +44,8 @@ pub enum RowKey {
 pub struct Tree {
     branches: HashMap<ContextId, Branch>,
     current: RowKey,
+    /// The context that the tree keeps, once it has it: what is above it is read again also where that is closed.
+    kept: Option<ContextId>,
     goal: Vec<ContextId>,
     /// How many further pages may still be read for the goal.
     reads: usize,
@@ -141,11 +143,11 @@ impl Branch {
         self.children.contains(&Child::Context(id))
     }
 
-    /// Reads its children again, if it is open. What it holds shows until it is read as far as before.
-    fn read_again(&mut self) {
+    /// Reads its children again, if it `is_needed`. What it holds shows until it is read as far as before.
+    fn read_again(&mut self, is_needed: bool) {
         let held = self.children.len();
         let (usual, most) = PAGE_SIZES;
-        if self.is_open {
+        if is_needed {
             self.anew = (held > 0).then(Vec::new);
             self.rest = Rest::Reading(again(held, usual, most));
         } else {
@@ -175,6 +177,7 @@ impl Tree {
         let mut tree = Self {
             branches: HashMap::from([(ContextId::ROOT, root)]),
             current: RowKey::Context(ContextId::ROOT),
+            kept: None,
             goal: Vec::new(),
             reads: 0,
             layout: Vec::new(),
@@ -408,10 +411,24 @@ impl Tree {
         }
     }
 
+    /// Keeps a context in the tree for as long as it is where the tree has read, whichever branches a person closes.
+    pub(crate) fn keep(&mut self, id: Option<ContextId>) {
+        self.kept = id;
+    }
+
+    /// The branches that what is kept is in.
+    fn needed(&self) -> HashSet<ContextId> {
+        self.kept
+            .into_iter()
+            .flat_map(|id| self.above(id))
+            .collect()
+    }
+
     /// Reads every open branch again, as far as each was read.
     pub(crate) fn read_again(&mut self) {
-        for branch in self.branches.values_mut() {
-            branch.read_again();
+        let needed = self.needed();
+        for (id, branch) in &mut self.branches {
+            branch.read_again(branch.is_open || needed.contains(id));
         }
         self.drop_unheld();
         self.lay_out();
@@ -419,19 +436,21 @@ impl Tree {
 
     /// Reads one branch again, as far as it was read, and no other.
     pub(crate) fn read_branch_again(&mut self, id: ContextId) {
+        let is_needed = self.needed().contains(&id);
         let Some(branch) = self.branches.get_mut(&id) else {
             return;
         };
-        branch.read_again();
+        branch.read_again(branch.is_open || is_needed);
         self.drop_unheld();
         self.lay_out();
     }
 
-    /// The open branches, in an order that is always the same.
-    pub(crate) fn open_branches(&self) -> Vec<ContextId> {
+    /// The branches that are open or needed for what is kept, in an order that is always the same.
+    pub(crate) fn read_branches(&self) -> Vec<ContextId> {
+        let needed = self.needed();
         let branches = self.branches.iter();
         let mut open: Vec<ContextId> = branches
-            .filter(|(_, branch)| branch.is_open)
+            .filter(|(id, branch)| branch.is_open || needed.contains(id))
             .map(|(id, _)| *id)
             .collect();
         open.sort_unstable();

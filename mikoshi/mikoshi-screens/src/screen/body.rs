@@ -59,7 +59,8 @@ impl Body {
         }
     }
 
-    /// Fits the body to its view, with a control that the focus has just gone to in it. Returns where its top is.
+    /// Fits the body to its view, with a control that the focus has just gone to in it, or, before that, what has
+    /// just come there, which a person is to see wherever the focus is. Returns where its top is.
     pub(super) fn settle(
         &mut self,
         ui: &mut Ui<'_, Id>,
@@ -67,9 +68,11 @@ impl Body {
         view: Rect,
         height: f32,
         focus: Option<(f32, f32)>,
+        came: Option<(f32, f32)>,
     ) -> f32 {
         let Self { list, held } = self;
         held.keep(ui, view, (height, focus), |ui, has_grown, wanted| {
+            let wanted = came.or(wanted);
             if has_grown {
                 let old = list.rows().len();
                 list.replace(0..old, vec![(0, height, (0.0, 0.0))], 0);
