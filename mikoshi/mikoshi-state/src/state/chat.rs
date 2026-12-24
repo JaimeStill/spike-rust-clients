@@ -3,6 +3,8 @@
 //! What a session holds outlives the view that shows it, for as long as something is under way in it or it waits
 //! for the person. `posts` sends to it, and [`crate::drafts`] keeps what is written.
 
+use std::collections::BTreeSet;
+
 use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::chat::thread::Thread;
 use mikoshi_domain::chat::{NewMessage, Session, SubagentTranscript, Transcript};
@@ -355,24 +357,24 @@ impl State {
             return;
         }
         let Some((text, agent)) = chat.waiting() else {
-            chat.told = None;
+            chat.told.clear();
             self.notices.clear(&key);
             return;
         };
-        let asks: Vec<_> = chat.waiting_calls().iter().map(|it| it.id).collect();
-        let now = (text.clone(), asks);
-        if chat.told.as_ref() == Some(&now) {
-            return;
-        }
-        let before = chat.told.replace(now.clone()).unwrap_or_default().1;
-        let has_new = now.1.iter().any(|it| !before.contains(it));
+        let now: BTreeSet<_> = chat.waiting_calls().iter().map(|it| it.id).collect();
+        let before = std::mem::replace(&mut chat.told, now.clone());
         let to = Location::Session {
             context: chat.context,
             session,
             agent,
         };
+        // The same calls are no news, whatever is known of them since. A notice that was taken away stays so.
+        if now == before && self.notices.get(&key).is_none() {
+            return;
+        }
         let told = text.clone();
-        if self.notices.set(key, Notice { text, to }) || has_new {
+        let is_back = self.notices.set(key, Notice { text, to });
+        if is_back || !now.is_subset(&before) {
             self.tell(told);
         }
     }

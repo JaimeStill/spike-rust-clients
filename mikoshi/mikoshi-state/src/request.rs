@@ -469,6 +469,15 @@ impl fmt::Display for Report {
     }
 }
 
+/// Some calls, as they are named together.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Calls {
+    /// How many.
+    pub count: usize,
+    /// The tools they are of, each once.
+    pub tools: String,
+}
+
 /// Why a change wasn't done, or may not have been.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Trouble {
@@ -558,7 +567,13 @@ pub enum Trouble {
     /// known: another client, or a message of the person's own, which has the service deny them.
     WaitNoMore,
     /// The calls don't wait any more, and what the person chose may have arrived. Whether that decided them can't be known.
-    DecidedUnclear,
+    /// Another call may wait by now where this is said, of the same tool even.
+    DecidedUnclear {
+        /// Those on which a choice may have arrived.
+        sent: Calls,
+        /// Those that went with them, on which what was chosen wasn't sent.
+        unsent: Calls,
+    },
     /// What an approval for always would add is no longer what the person was told as they ticked it, so it is one for once
     /// again.
     AlwaysOtherwise {
@@ -627,7 +642,7 @@ impl Trouble {
             | Self::CannotTell(_)
             | Self::NotDecided
             | Self::WaitNoMore
-            | Self::DecidedUnclear
+            | Self::DecidedUnclear { .. }
             | Self::AlwaysOtherwise { .. }
             | Self::AskChanged
             | Self::Arrived => false,
@@ -777,9 +792,26 @@ impl Trouble {
             Self::WaitNoMore => f.write_str(
                 "The calls you had chosen on wait no more. What you chose wasn't sent.",
             ),
-            Self::DecidedUnclear => f.write_str(
-                "The calls wait no more. Whether your choices decided them isn't known.",
-            ),
+            Self::DecidedUnclear { sent, unsent } => {
+                let tools = &sent.tools;
+                if sent.count == 1 {
+                    write!(
+                        f,
+                        "The earlier call of {tools} waits no more. Whether your choice decided it isn't known."
+                    )?;
+                } else {
+                    write!(
+                        f,
+                        "The earlier calls of {tools} wait no more. Whether your choices decided them isn't known."
+                    )?;
+                }
+                let tools = &unsent.tools;
+                match unsent.count {
+                    0 => Ok(()),
+                    1 => write!(f, " What you chose on one more, of {tools}, wasn't sent."),
+                    count => write!(f, " What you chose on {count} more, of {tools}, wasn't sent."),
+                }
+            }
             Self::AlwaysOtherwise { tools } => write!(
                 f,
                 "What \u{201c}Always allow {tools}\u{201d} would add isn't what it was as you ticked it, so that was taken back. Nothing was sent. Look at it again."

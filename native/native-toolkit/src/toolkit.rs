@@ -590,6 +590,36 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         }
     }
 
+    /// Whether a press would do something to a control of which nothing shows where it scrolls, so that nobody could see what.
+    /// A browser does it all the same. It holds until a frame has drawn the control, for a key held down as well. Not where
+    /// the focus came in this very frame, as by the Tab before the press, which the person meant to go together;
+    /// not in a field, which what is typed brings; and not for a control that has no room to show at all.
+    fn is_unseen<C: Clone>(&self, page: &Page<'_, I, C>, id: &I, press: &Press) -> bool {
+        let Some(control) = page.find(id).filter(|it| !it.kind.takes_text()) else {
+            return false;
+        };
+        let first = Press {
+            repeated: false,
+            ..*press
+        };
+        let is_moving = control.kind.moves_on(press.key);
+        let place = Place {
+            kind: control.kind,
+            leave: None,
+            hears_shortcuts: false,
+        };
+        let shows =
+            |it: &Drawn<I>| it.id == *id && it.shown.width() >= 1.0 && it.shown.height() >= 1.0;
+        let has_come = self.has_gone && self.own > 0;
+        !has_come
+            && !is_moving
+            && control.refused.is_none()
+            && route(&first, &place, &[]).is_some()
+            && !page.reach(id).1.is_empty()
+            && self.has_room(page, id)
+            && !self.drawn.iter().any(shows)
+    }
+
     /// Where Tab goes from a control: to the next for which there is room.
     fn next<C: Clone>(&self, page: &Page<'_, I, C>, from: &I, back: bool) -> Option<I> {
         let mut next = page.next(from, back)?;
@@ -813,6 +843,10 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         let found = match *event {
             Event::Key(press) => {
                 let id = self.focus.clone();
+                if let Some(id) = id.as_ref().filter(|id| self.is_unseen(page, id, &press)) {
+                    // As if the focus came there now: it comes into view, and the next press is for what the person sees.
+                    return Outcome::Focus(id.clone(), true);
+                }
                 let command = id.as_ref().and_then(|id| press_at(page, id, &press));
                 if command.is_none() {
                     let turn = id.and_then(|id| turn_of(page, &id, &press));

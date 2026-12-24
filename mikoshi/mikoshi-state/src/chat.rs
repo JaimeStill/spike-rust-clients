@@ -1,6 +1,6 @@
 //! A chat session as a person has it open: what is in it, what they chose, and what went wrong.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use mikoshi_domain::chat::answer::Ending;
@@ -43,8 +43,8 @@ pub struct Chat {
     pub(crate) trouble: Option<Trouble>,
     pub(crate) ending: Option<Ending>,
     pub(crate) looks: u8,
-    /// What its notice last said of the calls that wait, and which those were.
-    pub(crate) told: Option<(String, Vec<InteractionId>)>,
+    /// The calls that its notice last told of, which a read may give in another order.
+    pub(crate) told: BTreeSet<InteractionId>,
     /// The status of each sub-agent as that was last looked at.
     pub(crate) stood: Option<Vec<(SubagentId, String)>>,
 }
@@ -90,7 +90,7 @@ impl Chat {
             trouble: None,
             ending: None,
             looks: 0,
-            told: None,
+            told: BTreeSet::new(),
             stood: None,
         }
     }
