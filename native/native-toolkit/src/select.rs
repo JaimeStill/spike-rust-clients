@@ -238,12 +238,14 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         part: Part,
         control: &Control<C>,
     ) -> Option<C> {
-        match (self.focus.list_mut(), part) {
-            (None, Part::Whole) => {
+        let is_open = self.focus.list_of(id).is_some();
+        match part {
+            Part::Whole if !is_open => {
                 self.open_select(id, control, None);
                 None
             }
-            (Some(open), Part::Option(index)) => {
+            Part::Option(index) if is_open => {
+                let open = self.focus.list_mut()?;
                 let pressed = open.pressed.take()?;
                 // Another may have come to stand there since.
                 let is_there = open.laid.get(index).is_some_and(|it| it.name == pressed);

@@ -11,7 +11,26 @@
 //!
 //! Which list is open, and that it takes every key meanwhile, is the toolkit's to say, as it is a browser's.
 
+use std::fmt;
+
 use crate::{Key, Modifiers, Press};
+
+/// What a closed select shows for an option's name.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Short {
+    /// What stands before the name and is no part of it, such as a quotation mark. It is never cut.
+    pub before: String,
+    /// The name, which gives up its middle where it has no room.
+    pub name: String,
+    /// What stands after the name and is no part of it, such as a quotation mark and a number. It is never cut.
+    pub after: String,
+}
+
+impl fmt::Display for Short {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}{}{}", self.before, self.name, self.after)
+    }
+}
 
 /// One option of a select.
 #[derive(Debug, Clone, PartialEq)]
@@ -19,7 +38,7 @@ pub struct SelectOption<C> {
     /// Its name, which tells it from the others.
     pub name: String,
     /// What the closed select shows for its name, where what stands around that says the rest. A tool is told the name.
-    pub short: Option<String>,
+    pub short: Option<Short>,
     /// How it stands, such as that it is running. It shows beside the closed select too, or beneath it, and takes no
     /// room from the name.
     pub state: Option<String>,
@@ -42,8 +61,11 @@ impl<C> SelectOption<C> {
     }
 
     /// What the closed select shows of its name.
-    pub fn shown(&self) -> &str {
-        self.short.as_ref().unwrap_or(&self.name)
+    pub fn shown(&self) -> Short {
+        self.short.clone().unwrap_or_else(|| Short {
+            name: self.name.clone(),
+            ..Short::default()
+        })
     }
 
     /// What a tool is told is chosen in the closed select: its name, and how it stands.

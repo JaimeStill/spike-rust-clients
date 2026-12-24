@@ -828,6 +828,8 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 opener,
             });
             if let Some(first) = first.as_ref().and_then(|first| page.resolve(first)) {
+                // What had the focus is another control, even of the same id: it is under the layer, or gone with another.
+                self.set_focus(None);
                 self.send(first, false);
             }
         }
@@ -858,6 +860,8 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 self.has_gone = self.is_by_keyboard;
                 self.is_marked = self.is_by_keyboard;
             }
+            // Another control, even of the same id: its region is of a new generation then.
+            self.set_focus(None);
             self.set_focus(found);
         }
         self.keep_select(page);

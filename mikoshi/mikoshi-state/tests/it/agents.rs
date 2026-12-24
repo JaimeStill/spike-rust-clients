@@ -302,6 +302,9 @@ fn each_agent_is_told_from_the_others_whatever_a_model_calls_it() {
         held.children.extend([
             named(78, r#""Survey""#),
             named(79, r#""that can't be read""#),
+            named(81, r#""The main agent""#),
+            named(82, r#""Main agent.""#),
+            named(83, r#""M\u0430in agent""#),
             format!(r#"{{"id":"{cant}","name":7}}"#),
         ]);
     });
@@ -311,30 +314,36 @@ fn each_agent_is_told_from_the_others_whatever_a_model_calls_it() {
     let rest = [
         "Sub-agent \u{201c}Survey\u{201d} (3) \u{b7} running \u{b7} share",
         "Sub-agent \u{201c}that can't be read\u{201d} \u{b7} running \u{b7} share",
+        "Sub-agent \u{201c}The main agent\u{201d} \u{b7} running \u{b7} share",
+        "Sub-agent \u{201c}Main agent.\u{201d} \u{b7} running \u{b7} share",
+        "Sub-agent \u{201c}M\u{430}in agent\u{201d} \u{b7} running \u{b7} share",
         "Sub-agent that can't be read",
     ];
     assert_eq!(later[names.len()..], rest);
-    // The closed choice shows each name alone, and none that could be taken for another's.
+    // The closed choice leaves out our word, and keeps the marks around whatever a model said. What is ours has none.
     let Some(Kind::Select { options, .. }) =
         state.control(&Focus::View(InView::Agent)).map(|it| it.kind)
     else {
         panic!("a select")
     };
-    let alone: Vec<&str> = options.iter().map(|it| it.shown()).collect();
-    let long = format!("{begins}\u{2026}");
+    let alone: Vec<String> = options.iter().map(|it| it.shown().to_string()).collect();
+    let long = format!("\u{201c}{begins}\u{2026}\u{201d}");
     let expected = [
         "Main agent",
-        "Sub-agent \u{201c}Main agent\u{201d}",
-        "Survey",
-        "Survey (2)",
-        "Sub-agent \u{201c}Survey (2)\u{201d}",
-        "Survey\u{2019} (2) \u{b7} share \u{b7} finished",
-        "a\u{FFFD}b\u{FFFD}c",
+        "\u{201c}Main agent\u{201d}",
+        "\u{201c}Survey\u{201d}",
+        "\u{201c}Survey\u{201d} (2)",
+        "\u{201c}Survey (2)\u{201d}",
+        "\u{201c}Survey\u{2019} (2) \u{b7} share \u{b7} finished\u{201d}",
+        "\u{201c}a\u{FFFD}b\u{FFFD}c\u{201d}",
         "Without a name",
         "Without a name (2)",
         &long,
-        "Survey (3)",
-        "that can't be read",
+        "\u{201c}Survey\u{201d} (3)",
+        "\u{201c}that can't be read\u{201d}",
+        "\u{201c}The main agent\u{201d}",
+        "\u{201c}Main agent.\u{201d}",
+        "\u{201c}M\u{430}in agent\u{201d}",
         "Can't be read",
     ];
     assert_eq!(alone, expected);

@@ -536,12 +536,13 @@ fn the_closed_choice_tells_two_agents_apart_and_says_how_each_stands() {
                     panic!("{of}: {:?}", chosen(&window));
                 };
                 let field = window.app().whole(&AGENTS).unwrap();
+                let name = &format!("\u{201c}{name}\u{201d}");
                 // There the name has room, and so has how it stands.
                 let is_roomy = size.0 > 1000.0 && text == TextSize::default();
                 if is_roomy {
                     assert_eq!(shown, name, "{of}");
                 }
-                // One line, with both ends of the name.
+                // One line, with both ends of the name and the marks around it.
                 assert!(!shown.contains('\n') && place.height() < 40.0, "{of}");
                 let (starts, ends) = shown.split_once('\u{2026}').unwrap_or((shown, shown));
                 assert!(
@@ -578,11 +579,64 @@ fn the_closed_choice_tells_two_agents_apart_and_says_how_each_stands() {
                 let line = theme.reading(theme.ink).line;
                 assert!(talk.height() >= 4.0 * line, "{of}: {talk:?}");
                 let value = window.told(|heard| heard.nodes[&node_id(&AGENTS)].value.clone());
-                let whole = format!("Sub-agent \u{201c}{name}\u{201d} \u{b7} running");
+                let whole = format!("Sub-agent {name} \u{b7} running");
                 assert_eq!(value, Some(whole), "{of}");
                 seen.push(shown.clone());
             }
             assert_ne!(seen[0], seen[1], "{text:?}, {size:?}");
+        }
+    }
+}
+
+/// What a model called the main agent, or nearly so, stands in quotation marks in the closed choice, at every size, and the main
+/// agent stands in none: a person who decides on a call reads there whose it is. The marks are there whatever is cut.
+#[test]
+fn a_sub_agent_that_is_called_the_main_agent_is_not_taken_for_it() {
+    let wide = "\u{FDFD}".repeat(60);
+    let long = format!("Main agent {}", "of all ".repeat(6));
+    let names = [
+        "The main agent",
+        "Main agent.",
+        "M\u{430}in agent",
+        "Main agent",
+        long.trim(),
+        &wide,
+        &wide,
+    ];
+    CALLED.set(names.map(str::to_owned).to_vec());
+    let children = names.iter().zip(1..).map(|(name, it)| {
+        let id = numbered(it);
+        child(&id, &format!("call-{id}"), SHARE, "running").replace("Survey", name)
+    });
+    keeps(&Held {
+        children: children.collect(),
+        ..Held::default()
+    });
+    for (width, text) in [
+        (1280.0, TextSize::default()),
+        (390.0, TextSize::default()),
+        (390.0, TextSize::Largest),
+    ] {
+        for (name, it) in [""].iter().chain(&names).zip(0..) {
+            let of = format!("{width}, {text:?}, {name}");
+            let agent = (it > 0).then(|| numbered(it));
+            let window = sized(side(agent.as_deref()), width, text);
+            let [(shown, _)] = &chosen(&window)[..] else {
+                panic!("{of}: {:?}", chosen(&window));
+            };
+            if it == 0 {
+                assert_eq!(shown, "Main agent", "{of}");
+                continue;
+            }
+            let after = if it == 7 { "\u{201d} (2)" } else { "\u{201d}" };
+            assert!(
+                shown.starts_with('\u{201c}') && shown.ends_with(after),
+                "{of}: {shown}"
+            );
+            assert!(
+                it > 4 || *shown == format!("\u{201c}{name}\u{201d}"),
+                "{of}: {shown}"
+            );
         }
     }
 }

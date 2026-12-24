@@ -38,7 +38,7 @@ pub fn select_width<I: Clone + PartialEq + Hash>(
         return 0.0;
     };
     let style = theme.control(theme.ink);
-    let widths = options.iter().map(|it| it.shown().to_owned());
+    let widths = options.iter().map(|it| it.shown().to_string());
     let widths = widths.map(|text| ui.words(&text, style.clone()).width);
     let widest = widths.fold(0.0, f32::max);
     let name = beside(ui, theme, &control.name, label)
@@ -63,7 +63,8 @@ pub fn select_size<I: Clone + PartialEq + Hash>(
     let name = beside(ui, theme, &control.name, label)
         .map_or(0.0, |name| name.width.ceil() + theme.space.xs2);
     let chosen = chosen.and_then(|chosen| options.get(chosen));
-    let needs = needs(ui, theme, chosen.map_or(empty, SelectOption::shown));
+    let shown = chosen.map_or(empty.to_owned(), |it| it.shown().to_string());
+    let needs = needs(ui, theme, &shown);
     let stands = stands(ui, theme, chosen).map_or(0.0, |it| it.width.ceil());
     let whole = if stands > 0.0 {
         name + needs + theme.space.xs2 + stands
@@ -101,7 +102,7 @@ fn divide<I: Clone + PartialEq + Hash>(
     let (Some(option), Some(stands)) = (option, stands(ui, theme, option)) else {
         return (width, false);
     };
-    let needs = needs(ui, theme, option.shown());
+    let needs = needs(ui, theme, &option.shown().to_string());
     // A place that was moved is as wide as before but for a rounding.
     let is_beneath = needs + theme.space.xs2 + stands.width.ceil() > width + 0.5;
     (needs.min(width), is_beneath)
@@ -201,7 +202,7 @@ pub fn select<I: Clone + PartialEq + Hash>(
     let room = (field.width() - around(theme)).max(1.0);
     let style = theme.control(ink);
     let words = match option {
-        Some(option) => cut_within(ui, option.shown(), style, room),
+        Some(option) => cut_within(ui, &option.shown(), style, room),
         None => cut(ui, empty, theme.control(theme.muted), room),
     };
     let at = Point::new(

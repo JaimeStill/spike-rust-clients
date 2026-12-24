@@ -7,7 +7,7 @@ use native_components::{
 };
 use native_toolkit::contract::{Driver, Mark, Watched};
 use native_toolkit::controls::aria::{Action, NodeId, Role};
-use native_toolkit::controls::{Key, Kind, Modifiers, SelectOption, Shortcut};
+use native_toolkit::controls::{Key, Kind, Modifiers, SelectOption, Short, Shortcut};
 use native_toolkit::{
     App, Backend, Control, Effect, List, Page, Point, ROOT, Rect, Ui, Wheel, node_id,
 };
@@ -26,6 +26,7 @@ on_each_backend!(
     held_down_a_key_opens_it_once_and_chooses_nothing,
     tab_chooses_and_goes_on,
     escape_closes_it_and_not_the_dialog_around_it,
+    a_select_of_the_same_name_in_a_new_generation_is_closed,
     it_lies_in_the_window_over_or_under_its_select,
     options_that_change_leave_the_active_one_and_choose_no_other,
     a_press_means_the_option_that_was_shown,
@@ -80,6 +81,9 @@ struct Shelf {
     /// Whether there is no place for it where it is.
     is_hidden: bool,
     is_open: bool,
+    /// Which dialog it is, and which generation the part is of.
+    dialog: u64,
+    generation: u64,
     /// How far down its part, or the dialog, the select stands.
     down: f32,
     part: List<u8, ()>,
@@ -111,6 +115,8 @@ impl Shelf {
             has_select: true,
             is_hidden: false,
             is_open: false,
+            dialog: 0,
+            generation: 0,
             down: 60.0,
             part,
             did: Vec::new(),
@@ -147,6 +153,7 @@ impl App for Shelf {
         let part = Control::inert("Part", Role::Region);
         page.open(Id::Part, part, Vec::new());
         page.scrolls("part");
+        page.generation(Id::Part, self.generation);
         if self.has_select {
             page.add(Id::Kind, self.select());
         }
@@ -172,7 +179,7 @@ impl App for Shelf {
             let submit = Act::Close;
             page.add(Id::Name, Control::new("Name", Kind::Field { submit }));
             page.close();
-            page.layer(Id::Dialog, 0, Some(Id::Within));
+            page.layer(Id::Dialog, self.dialog, Some(Id::Within));
         }
         page.shortcuts.push(Shortcut {
             character: 'c',
@@ -679,6 +686,28 @@ fn tab_chooses_and_goes_on<D: Driver<Shelf>>() {
     assert!(!is_open(&window, Id::Kind));
 }
 
+/// The focus lands on the select that took the place of the one it was on, whose list went with it.
+fn a_select_of_the_same_name_in_a_new_generation_is_closed<D: Driver<Shelf>>() {
+    for (id, is_open_dialog) in [(Id::Kind, false), (Id::Within, true)] {
+        let mut window = open_with::<D>(|shelf| shelf.is_open = is_open_dialog);
+        press(&mut window, Key::Enter);
+        assert!(is_open(&window, id));
+        let shelf = &mut window.app_mut().app;
+        if is_open_dialog {
+            shelf.dialog += 1;
+        } else {
+            shelf.generation += 1;
+        }
+        window.frame();
+        window.rest();
+        assert_eq!(window.app().focus(), Some(&id));
+        assert!(!is_open(&window, id), "{id:?}");
+        press(&mut window, Key::Enter);
+        assert!(is_open(&window, id), "{id:?} opens anew");
+        assert_eq!(did(&mut window), []);
+    }
+}
+
 fn escape_closes_it_and_not_the_dialog_around_it<D: Driver<Shelf>>() {
     let mut window = open_with::<D>(|shelf| shelf.is_open = true);
     press(&mut window, Key::Enter);
@@ -1071,12 +1100,38 @@ fn a_long_name_gives_up_its_middle_and_how_it_stands_none_of_it<D: Driver<Shelf>
         "{beside:?}"
     );
     // What it shows for its name is the name to a tool all the same.
-    window.app_mut().app.options[4].short = Some("F".to_owned());
+    window.app_mut().app.options[4].short = Some(Short {
+        before: "<".to_owned(),
+        name: "F".to_owned(),
+        after: "> (2)".to_owned(),
+    });
     window.frame();
     window.rest();
-    assert_eq!(painted(&window, Id::Kind), "F");
+    assert_eq!(painted(&window, Id::Kind), "<F> (2)");
     let value = window.told(|heard| heard.nodes[&node_id(&Id::Kind)].value.clone());
     assert_eq!(value.as_deref(), Some("Fig \u{b7} ripe"));
+    // What stands around it is whole however long it is, and however its letters run.
+    let long = "Fig, of the kind that is dried and has a name with no end";
+    let hebrew = "\u{5ea}\u{5d0}\u{5e0}\u{5d4} ".repeat(20);
+    for name in [long, hebrew.trim(), &"\u{FDFD}".repeat(20)] {
+        let short = &mut window.app_mut().app.options[4].short;
+        short.as_mut().unwrap_or_else(|| panic!("is there")).name = name.to_owned();
+        window.frame();
+        window.rest();
+        let shown = painted(&window, Id::Kind);
+        let own = shown
+            .strip_prefix('<')
+            .and_then(|it| it.strip_suffix("> (2)"));
+        let (head, tail) = own
+            .and_then(|it| it.split_once('\u{2026}'))
+            .unwrap_or_else(|| panic!("{shown}"));
+        assert!(name.starts_with(head) && name.ends_with(tail), "{shown}");
+        let field = places(&window, Id::Kind)[0];
+        assert!(
+            place_of(&window, &shown).right <= field.right - 16.0,
+            "{shown}"
+        );
+    }
 }
 
 /// Where a text is painted.

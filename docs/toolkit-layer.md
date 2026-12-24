@@ -162,7 +162,8 @@ A program declares a `Kind::Select` with its options, and hears only the command
 toolkit has the rest, by ARIA's select-only combobox:
 
 - **The open list is a part of the focus** (`focus.rs`). It names no select: it is that of the control with the focus. So
-  whatever moves the focus closes it, and none opens on a control without the focus, however the events of a frame are ordered.
+  whatever moves the focus closes it, to a control of the same name in a new generation too, and none opens on a control
+  without the focus, however the events of a frame are ordered.
 - **An option is known by its name.** A press, the pointer and a tool mean the option that was shown to them; where it has
   moved it is found, and where it has gone nothing is chosen. Where the active one goes, none is active until the next
   frame shows which is.

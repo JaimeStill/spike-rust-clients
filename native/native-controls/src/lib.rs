@@ -15,7 +15,7 @@ mod control;
 mod select;
 
 pub use control::{Branch, Control, Stop};
-pub use select::{SelectOption, Selected, Selecting, opens, place_of};
+pub use select::{SelectOption, Selected, Selecting, Short, opens, place_of};
 
 /// A key that can mean a command. A toolkit's other keys aren't reported.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
