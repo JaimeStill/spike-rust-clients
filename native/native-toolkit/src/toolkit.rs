@@ -1,8 +1,5 @@
 //! What outlives the frames: the focus, what was drawn where, and what an accessibility tool knows.
 
-use crate::access::content_id;
-use crate::adapter::Update;
-use crate::control::{Entry, focus_node, option_id};
 use crate::fields::{Fields, Written};
 use crate::focus::Focus;
 use crate::hint::{Hushed, Rested};
@@ -11,13 +8,11 @@ pub(crate) use crate::places::{Drawn, Part};
 use crate::pointer::{Pointer, Reach};
 use crate::scroll::{Scroll, turn_of};
 use crate::select::{self, Select};
+use crate::telling::{Shown, Telling};
 use crate::typed::{At, Typed, begins_line};
-use crate::{
-    Backend, Budget, Control, Event, Hint, Input, Page, Point, Rect, Stop, Ui, Wheel, node_id,
-};
-use native_controls::aria::{Action, Bounds, Node, NodeId, Role};
+use crate::{Backend, Budget, Control, Event, Hint, Input, Page, Point, Rect, Ui, Wheel};
+use native_controls::aria::{Action, NodeId};
 use native_controls::{Key, Kind, Modifiers, Place, Press, opens, route};
-use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
 /// A program in a window.
@@ -80,17 +75,10 @@ pub struct Toolkit<I> {
     pub(crate) typed: Typed,
     pub(crate) scroll: Scroll,
     pub(crate) budget: Budget,
-    /// The frame's number, and how often a tool had asked for everything by the last.
+    /// The frame's number.
     pub(crate) frame: u64,
-    listener: Option<u64>,
-    /// What the tool was last sent of each node.
-    pub(crate) sent: HashMap<NodeId, Node>,
-    /// What the frame's components told of themselves.
-    pub(crate) nodes: Vec<(NodeId, Node)>,
-    pub(crate) lists: HashSet<&'static str>,
+    pub(crate) telling: Telling,
     pub(crate) fields: Fields<I>,
-    /// What an accessibility tool asked of nodes that aren't controls.
-    pub(crate) asked: Vec<(Action, NodeId)>,
     /// The hints of the frame's controls, each with where its control stands, and the control that a person rests on.
     pub(crate) hints: Vec<(I, Rect, Hint)>,
     pub(crate) rested: Option<Rested<I>>,
@@ -112,12 +100,8 @@ impl<I> Default for Toolkit<I> {
             scroll: Scroll::default(),
             budget: Budget::default(),
             frame: 0,
-            listener: None,
-            sent: HashMap::new(),
-            nodes: Vec::new(),
-            lists: HashSet::new(),
+            telling: Telling::default(),
             fields: Fields::default(),
-            asked: Vec::new(),
             hints: Vec::new(),
             rested: None,
             hushed: Vec::new(),
@@ -177,7 +161,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         self.typed.start_frame(&mut input.events);
         self.budget.start_frame();
         self.frame += 1;
-        self.asked.clear();
+        self.telling.start_frame();
         self.pointer.start_frame();
         self.scroll.start_frame();
         app.begin(&input, backend);
@@ -275,7 +259,13 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         // answer closes there has its field drawn already, and nothing that the field would be in. What comes of it is
         // drawn and told in the next frame.
         let page = self.page(app);
-        self.update(&page, &input, backend);
+        let shown = Shown {
+            focus: &self.focus,
+            select: &self.select,
+            places: &self.places,
+            fields: &self.fields,
+        };
+        self.telling.tell(&page, &shown, input.listener, backend);
         drop(page);
         let Written {
             edits,
@@ -560,7 +550,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 press_at(page, &id, &Press::from(key?)).map(Outcome::Command)
             }
             _ => {
-                self.asked.push((action, node));
+                self.telling.ask(action, node);
                 None
             }
         }
@@ -579,166 +569,6 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
     /// The option that a tool is told has the focus.
     pub(crate) fn active_option(&self) -> Option<(&I, usize)> {
         self.select.active(&self.focus)
-    }
-
-    /// Whether an accessibility tool is listening, and whether it knows nothing yet.
-    pub(crate) fn listener(&self, input: &Input) -> Option<bool> {
-        input.listener.map(|_| input.listener != self.listener)
-    }
-
-    /// Sends an accessibility tool the tree update: every control, drawn or not, and the nodes the components
-    /// described, where they have changed since it was last sent them.
-    ///
-    /// A tool tells of a live region as that comes or changes, and of nothing that is in the first tree it is given. So, as
-    /// ARIA has a page do it, the first tree has each live region empty, and the frame after it what is said there.
-    fn update<C: Clone>(
-        &mut self,
-        page: &Page<'_, I, C>,
-        input: &Input,
-        backend: &mut dyn Backend,
-    ) {
-        let is_new = self.listener(input);
-        self.listener = input.listener;
-        let mut nodes = std::mem::take(&mut self.nodes);
-        let lists = std::mem::take(&mut self.lists);
-        let Some(is_new) = is_new else {
-            return;
-        };
-        if is_new {
-            self.sent.clear();
-        }
-        // A tool's library ends the program over a node in two places, and names may come from a service.
-        let mut seen = HashSet::from([ROOT]);
-        let mut window = Node::new(Role::Window);
-        if !page.title.is_empty() {
-            window.label = Some(page.title.clone());
-        }
-        let mut open = vec![(ROOT, window, Vec::new(), true)];
-        // Whether each open node, or one around it, is hidden: only the outermost is marked.
-        let mut hiding = vec![false];
-        let mut there = HashSet::new();
-        let mut has_more = false;
-        let mut add = |id, mut node: Node| {
-            there.insert(id);
-            if is_new && node.role.live().is_some() && node.label.take().is_some() {
-                has_more = true;
-            }
-            if self.sent.get(&id) != Some(&node) {
-                self.sent.insert(id, node.clone());
-                nodes.push((id, node));
-            }
-        };
-        // Ends the region that began last: it is told with what is in it, where it was first told here; otherwise
-        // what is in it goes to the region around it.
-        let shut = |open: &mut Vec<(NodeId, Node, Vec<NodeId>, bool)>,
-                    add: &mut dyn FnMut(NodeId, Node)| {
-            let Some((id, mut node, children, is_first)) = open.pop() else {
-                return;
-            };
-            // The backend tells of a field itself, with the text in it, even where the field is a region.
-            if is_first && !self.fields.has(id) {
-                node.children = children;
-                add(id, node);
-            } else if let Some((_, _, around, _)) = open.last_mut() {
-                around.extend(children);
-            }
-        };
-        let mut focus = None;
-        for entry in page.entries() {
-            let Some((_, _, around, _)) = open.last_mut() else {
-                break;
-            };
-            let is_hidden = hiding.last().copied().unwrap_or_default();
-            match entry {
-                Entry::Open(id, control) => {
-                    let is_first = seen.insert(node_id(id));
-                    if is_first {
-                        around.push(node_id(id));
-                    }
-                    let mut node = node_of(&self.places, id, control);
-                    beneath(page, id, &mut node, is_hidden);
-                    hiding.push(is_hidden || node.hidden);
-                    open.push((node_id(id), node, Vec::new(), is_first));
-                }
-                Entry::One(id, _) if !seen.insert(node_id(id)) => {}
-                Entry::One(id, control) => {
-                    around.push(node_id(id));
-                    let mut node = node_of(&self.places, id, control);
-                    beneath(page, id, &mut node, is_hidden);
-                    let mut inside = Vec::new();
-                    for (option, node) in options(&self.places, id, control) {
-                        inside.push(option);
-                        add(option, node);
-                    }
-                    let is_open = self.select.is_open_on(&self.focus, id);
-                    if is_open {
-                        node.expanded = Some(true);
-                        node.actions.retain(|it| *it != Action::Expand);
-                        node.actions.push(Action::Collapse);
-                    }
-                    let list = self.select.told(&self.focus, id, control);
-                    inside.extend(list.first().map(|(list, _)| *list));
-                    for (part, node) in list {
-                        add(part, node);
-                    }
-                    // A control alone is a region with only its options in it, so that one place tells it.
-                    open.push((node_id(id), node, inside, true));
-                    shut(&mut open, &mut add);
-                }
-                Entry::List(list, many) => {
-                    if lists.contains(list) {
-                        around.push(content_id(list));
-                        // The rows at a tree's top are a set too, whose size a tool reads from the tree.
-                        let top =
-                            (many.nests() && many.count() > 0).then(|| many.control(0).branch);
-                        if let Some((_, node, ..)) = open.last_mut()
-                            && node.role == Role::Tree
-                            && let Some(Some(first)) = top
-                        {
-                            node.size = Some(first.siblings);
-                        }
-                    } else if self.focus.id().is_some_and(|id| many.index(id).is_some()) {
-                        // It isn't there to be read.
-                        focus = Some(ROOT);
-                    }
-                }
-                Entry::Close => {
-                    if open.len() > 1 {
-                        hiding.pop();
-                        shut(&mut open, &mut add);
-                    }
-                }
-            }
-        }
-        while !open.is_empty() {
-            shut(&mut open, &mut add);
-        }
-        if has_more {
-            backend.wake();
-        }
-        // What is gone is told anew if it comes back, since a tool has forgotten it.
-        self.sent.retain(|id, _| there.contains(id));
-        let focused = self.focus.id();
-        let focused = focused.map(|id| focus_node(id, page.find(id).as_ref()));
-        let active = self.active_option();
-        let focused = active.map_or(focused, |(id, active)| Some(option_id(id, active)));
-        let focus = focus.or(focused).unwrap_or(ROOT);
-        backend.update(Update::new(nodes, focus));
-    }
-}
-
-/// Hides from a tool what a modal dialog or drawer covers, as HTML's `inert` does beneath a modal dialog, so that a tool
-/// reads the dialog alone, as nothing beneath it can be reached by Tab, a key, or a click. What is in it is hidden with
-/// it, so only the outermost is marked, whatever is around it: a node marked anew is told anew, and a dialog that opens
-/// tells of the few regions it covers, and not of everything in them.
-fn beneath<I: Clone + PartialEq + Hash, C: Clone>(
-    page: &Page<'_, I, C>,
-    id: &I,
-    node: &mut Node,
-    is_around_hidden: bool,
-) {
-    if !is_around_hidden && page.covers(id) {
-        node.hidden = true;
     }
 }
 
@@ -810,44 +640,4 @@ fn is_for_text(press: &Press) -> bool {
 fn click<C: Clone>(control: Control<C>) -> Option<C> {
     let is_usable = control.refused.is_none();
     control.kind.click().filter(|_| is_usable).cloned()
-}
-
-/// The options of a choice, as an accessibility tool reads them.
-fn options<I: PartialEq + Hash, C>(
-    places: &Places<I>,
-    id: &I,
-    control: &Control<C>,
-) -> Vec<(NodeId, Node)> {
-    let Kind::Choice {
-        chosen, options, ..
-    } = &control.kind
-    else {
-        return Vec::new();
-    };
-    let options = options.iter().enumerate().map(|(index, (name, _))| {
-        let mut node = Node::new(Role::Radio);
-        node.label = Some(name.clone());
-        node.checked = Some(*chosen == Some(index));
-        // Counted from 1, as ARIA counts. The size is the group's.
-        node.position = Some(index + 1);
-        if control.refused.is_some() {
-            node.disabled = true;
-        } else {
-            node.actions.push(Action::Click);
-            if control.stop != Stop::Never {
-                node.actions.push(Action::Focus);
-            }
-        }
-        node.bounds = places.of(id, Part::Option(index)).map(Bounds::from);
-        (option_id(id, index), node)
-    });
-    options.collect()
-}
-
-fn node_of<I: PartialEq, C>(places: &Places<I>, id: &I, control: &Control<C>) -> Node {
-    let mut node = control.node();
-    if let Some(own) = places.of(id, Part::Whole) {
-        node.bounds = Some(Bounds::from(own));
-    }
-    node
 }

@@ -7,7 +7,7 @@ use crate::typed::begins_line;
 use crate::{
     Backend, Budget, Control, Doing, Event, Field, Input, Job, Laid, Point, Rect, Style, node_id,
 };
-use native_controls::aria::{Action, Node, NodeId, Role};
+use native_controls::aria::{Node, NodeId, Role};
 use native_controls::{Key, Kind};
 use std::hash::Hash;
 use std::rc::Rc;
@@ -287,19 +287,17 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         if self.is_covered(list) {
             return None;
         }
-        let mut asked = self.toolkit.asked.iter();
-        let wanted = asked.rfind(|(action, _)| *action == Action::ScrollIntoView);
-        wanted.map(|(_, node)| *node)
+        self.toolkit.telling.wanted()
     }
 
     /// The frame's number, and whether a tool is listening and knows nothing yet.
     pub(crate) fn listener(&self) -> (u64, Option<bool>) {
-        (self.toolkit.frame, self.toolkit.listener(self.input))
+        let listener = self.input.listener;
+        (self.toolkit.frame, self.toolkit.telling.is_new(listener))
     }
 
     /// Adds a list's nodes to this frame's accessibility tree update.
     pub(crate) fn add_nodes(&mut self, list: &'static str, nodes: Vec<(NodeId, Node)>) {
-        self.toolkit.lists.insert(list);
-        self.toolkit.nodes.extend(nodes);
+        self.toolkit.telling.add(list, nodes);
     }
 }
