@@ -56,9 +56,13 @@ fn handed(files: &FileList, was_picked: bool) -> Handed {
     }
 }
 
-/// The command that takes files from outside.
+/// The command that takes files from outside. An ask that was taken back went with its dialog, and one that has opened
+/// since may have asked anew, so its end is nobody's.
 pub(super) fn take(files: &Files, _on: Option<&[Id]>) -> Option<Command> {
-    Some(Command::Files(files.clone()))
+    match files {
+        Files::Picked(Err(NoFiles::TakenBack)) => None,
+        _ => Some(Command::Files(files.clone())),
+    }
 }
 
 impl<F: Feed> Screen<F> {
@@ -107,10 +111,6 @@ impl<F: Feed> Screen<F> {
 
     /// Takes files from outside, or tells why none came.
     pub(super) fn take_files(&mut self, files: Files) {
-        if files == Files::Picked(Err(NoFiles::TakenBack)) {
-            // Its dialog has gone, and one that has opened since may have asked anew.
-            return;
-        }
         self.is_over = matches!(files, Files::Over(_));
         let (files, was_picked) = match files {
             Files::Over(_) | Files::Left => return,
