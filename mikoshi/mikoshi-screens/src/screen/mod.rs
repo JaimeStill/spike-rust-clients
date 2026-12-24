@@ -304,9 +304,10 @@ pub struct Screen<F> {
     /// The place that shows, and those a person may come back to.
     here: Place,
     places: Vec<Place>,
-    /// The choice of agent, which stays where it is as another is chosen, and the side that it was last shown with.
+    /// The choice of agent, which stays where it is as another is chosen, and the side and the height that it was last
+    /// shown with.
     agents: Body,
-    chosen_side: Option<(SessionId, Option<SubagentId>)>,
+    chosen_side: (Option<(SessionId, Option<SubagentId>)>, f32),
     /// What had the focus in a place that has just come back, until the toolkit is asked to give it back.
     returned: Option<Id>,
     /// What scrolls of each dialog that was open, by which dialog it is: one stays where it was left, and none has
@@ -367,7 +368,7 @@ impl<F: Feed> Screen<F> {
             here,
             places: Vec::new(),
             agents: Body::new(body::AGENTS),
-            chosen_side: None,
+            chosen_side: (None, 0.0),
             returned: None,
             bodies: HashMap::new(),
             asks: Vec::new(),

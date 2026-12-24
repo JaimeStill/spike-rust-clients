@@ -187,8 +187,10 @@ fn how_a_sub_agent_stands_shows_as_it_changes_and_is_told_once() {
     });
     let stands = |state: &State| {
         let name = agents(state).0.remove(1);
-        let start = "Sub-agent \u{201c}Survey\u{201d} \u{b7} tour \u{b7} ";
-        name.strip_prefix(start).unwrap_or(&name).to_owned()
+        // How it stands comes before the context that it works over.
+        let own = name.strip_prefix("Sub-agent \u{201c}Survey\u{201d} \u{b7} ");
+        let own = own.and_then(|it| it.strip_suffix(" \u{b7} tour"));
+        own.unwrap_or(&name).to_owned()
     };
     for (heard, now) in [
         (text(Some(agent()), "so"), "running"),
@@ -243,7 +245,7 @@ fn a_sub_agent_has_stopped_once_the_person_stops_the_answer_that_ran_it() {
     let (names, _) = agents(&state);
     assert_eq!(
         names[1],
-        "Sub-agent \u{201c}Survey\u{201d} \u{b7} tour \u{b7} stopped"
+        "Sub-agent \u{201c}Survey\u{201d} \u{b7} stopped \u{b7} tour"
     );
     assert_eq!(state.check_typing(Field::Message), Err(Refusal::Ended));
 }
@@ -289,7 +291,7 @@ fn each_agent_is_told_from_the_others_whatever_a_model_calls_it() {
         "without a name (2)",
         &format!("\u{201c}{begins}\u{2026}\u{201d}"),
     ];
-    let expected = expected.map(|it| format!("Sub-agent {it} \u{b7} share \u{b7} running"));
+    let expected = expected.map(|it| format!("Sub-agent {it} \u{b7} running \u{b7} share"));
     assert_eq!(names[0], "Main agent");
     assert_eq!(names[1..], expected);
     assert_eq!(chosen, Some(0));
@@ -307,8 +309,8 @@ fn each_agent_is_told_from_the_others_whatever_a_model_calls_it() {
     let (later, _) = agents(&state);
     assert_eq!(later[..names.len()], names);
     let rest = [
-        "Sub-agent \u{201c}Survey\u{201d} (3) \u{b7} share \u{b7} running",
-        "Sub-agent \u{201c}that can't be read\u{201d} \u{b7} share \u{b7} running",
+        "Sub-agent \u{201c}Survey\u{201d} (3) \u{b7} running \u{b7} share",
+        "Sub-agent \u{201c}that can't be read\u{201d} \u{b7} running \u{b7} share",
         "Sub-agent that can't be read",
     ];
     assert_eq!(later[names.len()..], rest);

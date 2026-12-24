@@ -257,7 +257,10 @@ impl State {
         let agents: Vec<_> = [main].into_iter().chain(others).collect();
         let option = |(agent, said): &(Option<SubagentId>, [Option<String>; 2])| {
             let stands = Some(agents::stands(chat, *agent)).filter(|it| !it.is_empty());
-            let label: Vec<String> = said.iter().cloned().chain([stands]).flatten().collect();
+            // How it stands comes before the context, which can be long: where the choice shows no more than two lines of
+            // it, those say that.
+            let [name, on] = said.clone();
+            let label: Vec<String> = [name, stands, on].into_iter().flatten().collect();
             let to = Command::Open(self.side(view.session, *agent));
             (label.join(" \u{b7} "), self.offer(to))
         };

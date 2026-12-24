@@ -51,8 +51,8 @@ impl<F: Feed> Screen<F> {
         (height - least).floor().max(0.0)
     }
 
-    /// Shows the choice where it has scrolled to, with the agent whose side shows in view as that comes to show, wherever the
-    /// focus is.
+    /// Shows the choice where it has scrolled to, with the agent whose side shows in view as that comes to show, and as the
+    /// choice gets another height, wherever the focus is.
     pub(super) fn show_agents(
         &mut self,
         ui: &mut Ui<'_, Id>,
@@ -71,8 +71,8 @@ impl<F: Feed> Screen<F> {
         let chosen = chosen_place(ui, theme, &AGENT, within.width());
         let chosen = chosen.map(|it| (it.top - reach, it.bottom + reach));
         let focus = chosen.filter(|_| ui.focus() == Some(&AGENT));
-        let has_turned = self.chosen_side != self.here.side;
-        self.chosen_side = self.here.side;
+        let now = (self.here.side, view.height());
+        let has_turned = std::mem::replace(&mut self.chosen_side, now) != now;
         let came = chosen.filter(|_| has_turned);
         let top = self.agents.settle(ui, theme, view, whole, focus, came);
         // The ring around an option reaches over the edge at the side, where nothing is cut.

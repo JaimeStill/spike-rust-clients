@@ -20,6 +20,7 @@ use mikoshi_state::command::{Address, Command};
 use mikoshi_state::focus::InView;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Listen, Request, Source};
+use mikoshi_state::settings::{Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
 use native_own::Window;
 use native_toolkit::contract::{Driver, Mark};
@@ -91,11 +92,16 @@ fn side(agent: Option<&str>) -> Location {
 }
 
 fn at(location: Location, width: f32) -> Shown {
-    let start = Start {
+    sized(location, width, TextSize::default())
+}
+
+fn sized(location: Location, width: f32, size: TextSize) -> Shown {
+    let mut start = Start {
         location,
         is_wide: width > 700.0,
         ..Start::in_zone(Zone::UTC)
     };
+    start.left.settings = Settings::default().with(Setting::TextSize(size));
     let mut window = open(start, service, width);
     rest(&mut window);
     window
@@ -492,7 +498,7 @@ fn the_choice_of_many_agents_leaves_the_conversation_most_of_the_view() {
 }
 
 /// In a window as low as a phone's with its keyboard up, the message to send is in view as the session opens, whichever side
-/// shows, and so is the agent whose side it is.
+/// shows, and so is the agent whose side it is, with how that stands, also at the largest text.
 #[test]
 fn the_choice_of_agent_leaves_the_message_to_send_in_view_in_a_low_window() {
     let children = (1..=8).map(|it| {
@@ -504,11 +510,17 @@ fn the_choice_of_agent_leaves_the_message_to_send_in_view_in_a_low_window() {
         children: children.collect(),
         ..Held::default()
     });
-    for agent in [None, Some(numbered(5))] {
-        let mut window = at(side(agent.as_deref()), 390.0);
+    for (agent, size) in [
+        (None, TextSize::default()),
+        (Some(numbered(5)), TextSize::default()),
+        (Some(numbered(5)), TextSize::Largest),
+    ] {
+        let mut window = sized(side(agent.as_deref()), 390.0, size);
         window.resize((390.0, 500.0));
         rest(&mut window);
-        assert!(window.app().whole(&MESSAGE).is_some(), "{agent:?}");
+        // At the largest text the window has no room for all of it, and scrolls.
+        let is_seen = window.app().whole(&MESSAGE).is_some();
+        assert!(is_seen || size == TextSize::Largest, "{agent:?}");
         let mut places = window.app().places();
         let group = Id::Region(Region::Agents);
         let (_, group, _) = places.find(|(id, ..)| **id == group).unwrap();
@@ -516,11 +528,24 @@ fn the_choice_of_agent_leaves_the_message_to_send_in_view_in_a_low_window() {
             .as_ref()
             .map_or("Main agent", |_| "Sub-agent \u{201c}Survey\u{201d} (5)");
         let mut marks = window.app().marks().iter();
-        let is_seen = marks.any(|mark| {
-            matches!(mark, Mark::Text(text) if text.text.starts_with(name)
-                && text.rect.top >= group.top && text.rect.top < group.bottom)
+        let own = marks.find_map(|mark| match mark {
+            Mark::Text(text) if text.text.starts_with(name) => Some(text),
+            _ => None,
         });
-        assert!(is_seen, "{agent:?}");
+        // Each word of it that says who it is and how it stands lies on a line that shows whole.
+        let own = own.unwrap();
+        let stands = agent.as_ref().map(|_| "running");
+        for word in [Some("gent"), stands].into_iter().flatten() {
+            let at = own.text.find(word).unwrap();
+            let mut lines = own.lines.iter();
+            let line = lines.find(|line| line.stops.iter().any(|(stop, _)| *stop == at));
+            let line = line.unwrap();
+            let (top, bottom) = (own.rect.top + line.top, own.rect.top + line.bottom);
+            assert!(
+                top >= group.top && bottom <= group.bottom,
+                "{agent:?}, {size:?}: {word} at {top} to {bottom}, in {group:?}"
+            );
+        }
     }
 }
 
