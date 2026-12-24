@@ -11,9 +11,11 @@
 //! # Owns, derives, keeps
 //!
 //! The coordinator owns the subsystems while they run, and derives their order from what each needs. An instance owns
-//! the claim on being the one copy, a lock and a socket in the folder that the root names. Neither keeps anything once
-//! the run has ended: the lock's empty file stays, and says nothing without the lock. Where a subsystem was late to
-//! shut down, what it needs stays until the process ends, the claim with it.
+//! the claim on being the one copy, a lock and a socket in the folder that the root names. The
+//! claim is held until the process ends, and not only until the run does; the lock's empty file stays after that, and
+//! says nothing without the lock. Where a subsystem was late to shut down, what it needs stays until the process ends too.
+//! What a person is told of any of it is the program's to word: this crate hands out [`instance::Trouble`] and
+//! [`lifecycle::Failure`].
 //!
 //! # Queries, commands, events, reactors
 //!
@@ -36,8 +38,11 @@
 //! - Each subsystem is given a moment by which to have shut down. One that ignores it and blocks still holds up those
 //!   after it: a call can't be left from outside.
 //! - A thread that hangs can't be stopped. It is let go of, and ends with the process.
-//! - A second launch hands over by a Unix socket. Without one it waits for the lock, and then says that the program
-//!   runs.
+//! - A second launch hands over by a Unix socket. Without one it waits for the lock, and then says that
+//!   another copy runs.
+//! - Connecting to that socket has no limit, neither for a launch that hands over nor for the running copy, which wakes
+//!   its listener so as it shuts down: the standard library has none to set. It waits only where a listener that hangs
+//!   has a full queue of launches.
 //! - An inbox holds what is sent until it is taken, with no limit on how much: a Reactor sends seldom, and the program
 //!   takes everything each time it wakes.
 //! - A handover is read up to a stated length and within 2 seconds.

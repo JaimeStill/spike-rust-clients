@@ -9,7 +9,7 @@
 //!
 //! | Subsystem | Needs | Starts by | Shuts down by |
 //! |---|---|---|---|
-//! | `instance` | | claiming the one copy, or handing over; what it tells the person is its value | letting go of the claim |
+//! | `instance` | | claiming the one copy, or handing over; what is wrong with the claim is its value | taking no more handovers; the claim goes with the process |
 //! | `client` | | making the network client | |
 //! | `runtime` | | starting the threads | cancelling what still runs |
 //! | `themes` | | reading the catalog of sets | |
@@ -48,8 +48,9 @@ use native_http::folders::Folders;
 use native_http::runtime::Runtime;
 use native_toolkit::{Backend, Effect, Input, Page, Ui};
 
+use crate::claim;
 use crate::reactors::{CatalogWatcher, Order, SchemeWatcher};
-use native_lifecycle::instance::{Instance, Launch};
+use native_lifecycle::instance::{Instance, Launch, Trouble};
 use native_lifecycle::lifecycle::{
     Ended, Failure, Late, Lifecycle, Need, Part, Shutdown, Start, Subsystem,
 };
@@ -72,7 +73,7 @@ pub fn access_to(address: &str, only_reads: bool) -> Access {
 
 /// How long the person's last choices have to reach the disk once the window has closed.
 pub const KEEPING: Duration = Duration::from_secs(5);
-/// How long a launch waits for a running copy to come to the front, or to let go once it has closed: longer than
+/// How long a launch waits for a running copy to come to the front, or to end once it has closed: longer than
 /// all that copy's subsystems have to shut down, one after the other: [`KEEPING`], and the common limit for each of the
 /// two that stop a thread, `catalog` and `instance`.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -197,7 +198,6 @@ pub fn run(entry: Entry) -> Outcome {
         });
     };
     let launch = Launch {
-        program: mikoshi_screens::screen::TITLE.to_owned(),
         folder: entry.folders.state.clone(),
         token: entry.token.clone(),
     };
@@ -218,7 +218,7 @@ pub fn run(entry: Entry) -> Outcome {
     let opened = Opened::new(
         entry.folders.clone(),
         client.for_("disk"),
-        told.for_("disk"),
+        Some(told.for_("disk")),
         disk.clone(),
     );
     add("disk", &[], Part::start(opened));
@@ -248,14 +248,16 @@ pub fn run(entry: Entry) -> Outcome {
         Ended::Ran(Ok(()), failures) => Outcome::Failed(said(&failures)),
         Ended::Ran(Err(why), _) => Outcome::Failed(why),
         Ended::NotStarted(_, Failure::HandedOver, _) => Outcome::HandedOver,
-        Ended::NotStarted(name, failure, _) => Outcome::Failed(format!("{name}: {failure}")),
+        Ended::NotStarted(name, failure, _) => {
+            Outcome::Failed(format!("{name}: {}", claim::why(&failure)))
+        }
     }
 }
 
 fn said(failures: &[(&'static str, Failure)]) -> String {
     let lines: Vec<String> = failures
         .iter()
-        .map(|(name, it)| format!("{name}: {it}"))
+        .map(|(name, it)| format!("{name}: {}", claim::why(it)))
         .collect();
     lines.join("; ")
 }
@@ -325,18 +327,17 @@ impl Start for Sets {
 pub struct Opened {
     folders: Folders,
     client: Need<Client>,
-    told: Need<Vec<String>>,
+    told: Option<Need<Option<Trouble>>>,
     out: Late<(Disk, Left)>,
 }
 
 impl Opened {
     /// The subsystem that opens `folders` for the service of `client`, and puts the disk in `out`, with what
-    /// `told`, the claim on being the one copy, has for the person among what it found. To read that is to need the claim,
-    /// so nothing opens the disk without it, and it stays for as long as anything on the disk still writes.
+    /// `told` has for the person among what it found.
     pub fn new(
         folders: Folders,
         client: Need<Client>,
-        told: Need<Vec<String>>,
+        told: Option<Need<Option<Trouble>>>,
         out: Late<(Disk, Left)>,
     ) -> Self {
         Self {
@@ -352,7 +353,9 @@ impl Start for Opened {
     fn start(&mut self) -> Result<(), Failure> {
         let client = self.client.get();
         let (disk, mut left) = Disk::open(&self.folders, client);
-        left.news.extend(self.told.take());
+        if let Some(told) = &self.told {
+            left.news.extend(told.take().as_ref().map(claim::told));
+        }
         self.out.put((disk, left));
         Ok(())
     }
@@ -416,9 +419,9 @@ impl Start for Keeper {
 }
 
 impl Shutdown for Keeper {
-    /// Writes what the person chose last, and where they were. An app the window never gave back is late, never a quiet
-    /// end: what was chosen in it may be lost, and it may still write. So is one that still writes when its time is over,
-    /// and it is kept, since dropping it would cancel the write.
+    /// Writes what the person chose last. An app the window never gave back is late, never a quiet end: what was chosen in
+    /// it may be lost, and it still runs. So is one that still writes a choice when its time is over, and it is kept, since
+    /// dropping it would cancel the write.
     fn shutdown(&mut self, by: Instant) -> Result<(), Failure> {
         let Some(mut app) = self.out.take_if_there() else {
             return Err(Failure::Late(
@@ -426,18 +429,12 @@ impl Shutdown for Keeper {
                     .to_owned(),
             ));
         };
-        let is_kept = keep_last(&mut app, by.saturating_duration_since(Instant::now()));
-        if !app.state().is_keeping() {
+        if keep_last(&mut app, by.saturating_duration_since(Instant::now())) {
             return Ok(());
         }
         self.out.put(app);
         Err(Failure::Late(
-            if is_kept {
-                "where you were couldn't be written in time"
-            } else {
-                "what you chose last couldn't be kept in time"
-            }
-            .to_owned(),
+            "what you chose last couldn't be kept in time".to_owned(),
         ))
     }
 
@@ -493,8 +490,8 @@ struct Front {
 }
 
 /// Waits for the person's choices, and where they are, to reach the disk, for `limit` at most, and says whether the
-/// choices did or were refused there, which the app has told already. A place that is late is no choice that was
-/// lost. It blocks, so it is for shutting down.
+/// choices did or were refused there, which the app has told already. Nobody is told of a place that was late, as
+/// of one that couldn't be written. It blocks, so it is for shutting down.
 pub fn keep_last(app: &mut App, limit: Duration) -> bool {
     app.wait_until(limit, |state| !state.is_keeping());
     !app.state().is_keeping_choices()

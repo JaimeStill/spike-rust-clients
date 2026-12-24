@@ -31,8 +31,7 @@ so that settings are written, streams cancelled, and uploads' notes kept when th
   for the process's life, on every platform; the socket only carries the activation.
 - The coordinator was born in `mikoshi-app` and is `native-lifecycle` in layer 2 since 2026-12-24
   ([layers](../layers.md)). Each subsystem has a time to shut down in, 2 seconds or a longer one of its own, as the
-  state has. A late one is named, and what it needs stays until the process ends, the claim on being the one copy with
-  it.
+  state has. A late one is named, and what it needs stays until the process ends.
 
 ## Each module speaks in Queries, Commands, Events, and Reactors
 

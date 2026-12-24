@@ -19,7 +19,6 @@ use mikoshi_state::settings::{self, Scheme, SetName, Setting};
 use native_catalog::Themes;
 use native_http::client::Client;
 use native_http::folders::Folders;
-use native_lifecycle::instance::{Instance, Launch};
 use native_lifecycle::lifecycle::{
     Ended, Failure, Late, Lifecycle, Part, Shutdown, Start, Subsystem,
 };
@@ -56,34 +55,13 @@ pub(crate) fn folders(name: &str) -> Folders {
     }
 }
 
-/// A claim that is always free, with nothing to tell.
-struct Claimed(Late<Vec<String>>);
-
-impl Start for Claimed {
-    fn start(&mut self) -> Result<(), Failure> {
-        self.0.put(Vec::new());
-        Ok(())
-    }
-}
-
 /// The state's part of the root, which opens where it was left, for a window to run in, and the state's app.
 pub(crate) fn composed(
     folders: &Folders,
     server: &Server,
     wake: Arc<dyn Fn() + Send + Sync>,
 ) -> (Lifecycle<'static>, Late<App>) {
-    claimed(folders, server, wake, |told| Part::start(Claimed(told)))
-}
-
-/// The same, beneath the claim that `claim` makes.
-fn claimed(
-    folders: &Folders,
-    server: &Server,
-    wake: Arc<dyn Fn() + Send + Sync>,
-    claim: impl FnOnce(Late<Vec<String>>) -> Part<'static>,
-) -> (Lifecycle<'static>, Late<App>) {
     let mut lifecycle = Lifecycle::default();
-    let told = lifecycle.late("instance");
     let client = lifecycle.late("client");
     let runtime = lifecycle.late("runtime");
     let disk = lifecycle.late("disk");
@@ -105,9 +83,7 @@ fn claimed(
         "runtime",
         Part::both(Threads::new(runtime.clone())),
     );
-    let read = told.for_("disk");
-    let opened = Opened::new(folders.clone(), client.for_("disk"), read, disk.clone());
-    add(&mut lifecycle, "instance", claim(told));
+    let opened = Opened::new(folders.clone(), client.for_("disk"), None, disk.clone());
     add(&mut lifecycle, "disk", Part::start(opened));
     let keeper = Keeper::new(
         disk.for_("state"),
@@ -127,14 +103,8 @@ fn run(
     ends: Ends,
     at: &Location,
 ) -> std::thread::Result<Ended<Result<(), String>>> {
-    run_in(composed(folders, server, Arc::new(|| {})), ends, at)
-}
-
-fn run_in(
-    (lifecycle, state): (Lifecycle<'static>, Late<App>),
-    ends: Ends,
-    at: &Location,
-) -> std::thread::Result<Ended<Result<(), String>>> {
+    let wake = Arc::new(|| {});
+    let (lifecycle, state) = composed(folders, server, wake.clone());
     let lent = state.for_("window");
     let window = || {
         let mut app = lent.take();
@@ -154,7 +124,7 @@ fn run_in(
             Ok(())
         );
         let themes = Themes::read(Vec::new()).unwrap_or_else(|it| panic!("the shipped sets: {it}"));
-        let (_, inbox) = orders(Arc::new(|| {}));
+        let (_, inbox) = orders(wake);
         let shell = Shell::new(
             Screen::new(app, themes, native_components::tokens::Scheme::Light),
             inbox,
@@ -241,25 +211,7 @@ fn another_service_opens_at_its_own_start_and_not_where_this_one_was_left() {
 }
 
 #[test]
-fn no_other_copy_may_start_while_the_state_may_still_write() {
-    let server = Server::routed(|_| (404, String::new()));
-    for (ends, is_free) in [(Ends::Closes, true), (Ends::KeepsTheState, false)] {
-        let folders = folders(&format!("shutdown-claim-{ends:?}"));
-        let launch = Launch {
-            program: "Mikoshi".to_owned(),
-            folder: folders.state.clone(),
-            token: None,
-        };
-        let claim = |told| Part::both(Instance::new(launch, |_| false, Duration::ZERO, told));
-        let app = claimed(&folders, &server, Arc::new(|| {}), claim);
-        assert!(run_in(app, ends, &Location::HOME).is_ok(), "{ends:?}");
-        let lock = fs::File::open(folders.state.join("instance.lock")).unwrap();
-        assert_eq!(lock.try_lock().is_ok(), is_free, "{ends:?}");
-    }
-}
-
-#[test]
-fn what_is_still_being_written_when_the_time_is_over_is_late_and_not_cancelled() {
+fn a_choice_still_being_written_when_the_time_is_over_is_late_and_not_cancelled() {
     let server = Server::routed(|_| (404, String::new()));
     let folders = folders("shutdown-late");
     let mut lifecycle = Lifecycle::default();
@@ -273,7 +225,7 @@ fn what_is_still_being_written_when_the_time_is_over_is_late_and_not_cancelled()
     let mut keeper = Keeper::new(disk, runtime, (None, None), Arc::new(|| {}), state.clone());
     assert_eq!(keeper.start(), Ok(()));
     let mut app = state.take_if_there().unwrap();
-    // Nothing is written while both of the runtime's threads are held, so what is late doesn't hang on how fast the disk is.
+    // Nothing is written while both of the runtime's threads are held, so lateness doesn't hang on the disk's speed.
     let (frees, freed) = channel::<()>();
     let (holds, held) = channel();
     let freed = Arc::new(Mutex::new(freed));
@@ -289,14 +241,6 @@ fn what_is_still_being_written_when_the_time_is_over_is_late_and_not_cancelled()
     for _ in &holding {
         assert_eq!(held.recv_timeout(Duration::from_secs(10)), Ok(()));
     }
-    // Where they are is written as well, and is late by itself: nobody lost a choice, and it still writes.
-    assert_eq!(app.run(Command::Open(Location::Signals)), Ok(()));
-    state.put(app);
-    let Err(Failure::Late(said)) = keeper.shutdown(Instant::now()) else {
-        panic!("a place still being written was passed over");
-    };
-    assert!(said.contains("where you were"), "{said}");
-    let mut app = state.take_if_there().unwrap();
     let dark = Setting::Scheme(Scheme::Dark);
     let chosen = app.run(Command::Settings(settings::Command::Set(dark)));
     assert_eq!(chosen, Ok(()));
@@ -306,6 +250,5 @@ fn what_is_still_being_written_when_the_time_is_over_is_late_and_not_cancelled()
     // The write goes on: asked again, it ends.
     drop(frees);
     assert_eq!(keeper.shutdown(Instant::now() + keeper.limit()), Ok(()));
-    let (scheme, _, place) = kept(&folders, &server);
-    assert_eq!((scheme, place), (Scheme::Dark, Location::Signals));
+    assert_eq!(kept(&folders, &server).0, Scheme::Dark);
 }

@@ -9,7 +9,7 @@
 //! Each subsystem is given a moment by which it has to have stopped: [`LIMIT`] from when it is asked, or the longer
 //! time that it states for itself, as one that writes a person's work does. One that says it is
 //! [late](Failure::Late) is named, and the rest are shut down all the same, but for what the late one needs, and what
-//! that needs in turn. Those stay as they are until the process ends: its files' lock, its threads and its disk are
+//! that needs in turn. Those stay as they are until the process ends, such as the threads it runs on, since they are
 //! still in use. Nothing is dropped of them, nor of the late one, so whoever calls [`Lifecycle::run`] ends the process
 //! soon after it returns.
 //!
@@ -36,6 +36,8 @@ pub const LIMIT: Duration = Duration::from_secs(2);
 pub enum Failure {
     /// Another copy of the app runs, and was handed this launch: not a fault, and the process ends well.
     HandedOver,
+    /// Another copy of the app runs, and didn't answer this launch within this time.
+    Unanswered(Duration),
     /// It failed, and says why. Nothing of it runs any longer.
     Failed(String),
     /// Something of it still runs though its time to shut down is over, and it says what that is or means.
@@ -46,6 +48,11 @@ impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::HandedOver => f.write_str("another copy runs, and was handed this launch"),
+            Self::Unanswered(within) => write!(
+                f,
+                "another copy runs, and didn't answer within {} s",
+                within.as_secs()
+            ),
             Self::Failed(why) | Self::Late(why) => f.write_str(why),
         }
     }
@@ -70,48 +77,47 @@ pub trait Shutdown {
 }
 
 /// How a subsystem's value takes part, read from the traits it implements.
-pub enum Part<'a> {
-    /// It only starts.
+pub struct Part<'a>(Does<'a>);
+
+enum Does<'a> {
     Start(Box<dyn Start + 'a>),
-    /// It only shuts down.
     Shutdown(Box<dyn Shutdown + 'a>),
-    /// It starts, and shuts down.
     Both(Box<dyn Both + 'a>),
 }
 
 /// A value that starts and shuts down.
-pub trait Both: Start + Shutdown {}
+trait Both: Start + Shutdown {}
 impl<T: Start + Shutdown> Both for T {}
 
 impl<'a> Part<'a> {
     /// The part of a value that only starts.
     pub fn start(value: impl Start + 'a) -> Self {
-        Self::Start(Box::new(value))
+        Self(Does::Start(Box::new(value)))
     }
 
     /// The part of a value that only shuts down.
     pub fn shutdown(value: impl Shutdown + 'a) -> Self {
-        Self::Shutdown(Box::new(value))
+        Self(Does::Shutdown(Box::new(value)))
     }
 
     /// The part of a value that does both.
     pub fn both(value: impl Start + Shutdown + 'a) -> Self {
-        Self::Both(Box::new(value))
+        Self(Does::Both(Box::new(value)))
     }
 
     fn start_now(&mut self) -> Result<(), Failure> {
-        match self {
-            Self::Start(value) => value.start(),
-            Self::Both(value) => value.start(),
-            Self::Shutdown(_) => Ok(()),
+        match &mut self.0 {
+            Does::Start(value) => value.start(),
+            Does::Both(value) => value.start(),
+            Does::Shutdown(_) => Ok(()),
         }
     }
 
     fn shutdown_now(&mut self) -> Result<(), Failure> {
-        match self {
-            Self::Shutdown(value) => value.shutdown(Instant::now() + value.limit()),
-            Self::Both(value) => value.shutdown(Instant::now() + value.limit()),
-            Self::Start(_) => Ok(()),
+        match &mut self.0 {
+            Does::Shutdown(value) => value.shutdown(Instant::now() + value.limit()),
+            Does::Both(value) => value.shutdown(Instant::now() + value.limit()),
+            Does::Start(_) => Ok(()),
         }
     }
 }
@@ -292,7 +298,7 @@ impl<'a> Lifecycle<'a> {
         }
         for subsystem in by_order {
             if in_use.contains(&subsystem.name) {
-                // Dropping it would let go of a lock, or cancel a write, that is still in use.
+                // Dropping it would take away what is still in use, such as the threads a write runs on.
                 std::mem::forget(subsystem);
             }
         }

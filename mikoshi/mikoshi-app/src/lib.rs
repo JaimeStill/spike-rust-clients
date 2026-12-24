@@ -7,8 +7,8 @@
 //! # What it owns, derives, and keeps (C14)
 //!
 //! It owns no fact of its own: the person's choices are the settings file's, through `mikoshi-state`; what is
-//! shown is the state's; the sets are the catalog's. It owns only the claim on being the one copy (a socket in the
-//! state folder) while it runs, and the order things start and stop in.
+//! shown is the state's; the sets are the catalog's. It owns only the claim on being the one copy (a lock in the
+//! state folder) until it ends, and the order things start and stop in.
 //!
 //! # Its interface (C15)
 //!
@@ -42,5 +42,6 @@
 //! - **Layers start one subsystem at a time,** in the order the needs give; starting a layer's subsystems at once,
 //!   as the Go coordinator does, waits for a start that is slow enough to matter.
 
+pub mod claim;
 pub mod reactors;
 pub mod root;
