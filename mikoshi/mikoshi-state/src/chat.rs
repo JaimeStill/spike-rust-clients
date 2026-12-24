@@ -174,12 +174,6 @@ impl Chat {
         format!("{}{}.", what.trim_end_matches('.'), self.place())
     }
 
-    /// Whether every sub-agent was read that a call of the session may be of.
-    pub(crate) fn has_read_askers(&self) -> bool {
-        let mut askers = self.askers.values();
-        askers.all(|it| !it.is_reading() && it.error().is_none())
-    }
-
     /// What was chosen on a call so far.
     pub fn chosen(&self, call: InteractionId) -> Chosen {
         let ask = self.waits_with(call);

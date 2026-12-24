@@ -926,7 +926,7 @@ fn an_always_that_would_add_something_else_than_was_said_is_taken_back_and_not_s
 fn an_always_whose_rule_cannot_be_read_now_stays_and_is_not_sent() {
     let world = World::new();
     let (mut state, send) = ticked(&world);
-    // Whose it is isn't known for a moment as the session is read again.
+    // Whose it is stays known as the session is read again.
     world.run(&mut state, Command::Reload);
     let events = the_events(&state);
     let rules = vec![numbered(9).parse().unwrap()];

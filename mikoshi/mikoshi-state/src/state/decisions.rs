@@ -81,7 +81,6 @@ impl State {
                 "What a context is called that it is about can't be read now.".to_owned()
             }
             Err(why @ (Allows::Reading | Allows::Unread(_))) => why.to_string(),
-            Err(why @ Allows::NoPlace) if !chat.has_read_askers() => why.to_string(),
             Err(_) => return Stands::Otherwise,
         };
         Stands::Unknown(why)
