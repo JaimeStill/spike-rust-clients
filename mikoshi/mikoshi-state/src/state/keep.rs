@@ -132,7 +132,7 @@ impl State {
             return;
         }
         let now = read.map(|it| it.is_saved);
-        let own = self.doubts.of(&Aim::Keep(keep)).map(Doubt::change);
+        let own = self.doubts.of(&Aim::Keep(keep)).and_then(Doubt::change);
         let is_done = |now| matches!(own, Some(Change::SaveSession(_, _, to)) if *to == now);
         let seen = now.map(is_done).map_err(unseen);
         match self.doubts.see_kept(keep, seen) {
@@ -185,8 +185,8 @@ impl State {
     /// Tells that a change in doubt wasn't done, or that this can't be found out. Its notice says so by now, and its dialog
     /// where that is open.
     fn say_not_kept(&mut self, keep: Keep, trouble: Trouble) {
-        let told = match self.doubts.of(&Aim::Keep(keep)) {
-            Some(doubt) => noticed(doubt.change(), None, &trouble),
+        let told = match self.doubts.of(&Aim::Keep(keep)).and_then(Doubt::change) {
+            Some(change) => noticed(change, None, &trouble),
             None => trouble.to_string(),
         };
         if let Keep::Answer(_, session, seq) = keep
@@ -205,7 +205,7 @@ fn named_as_asked(
     mut saved: Vec<(ItemId, String)>,
 ) -> Option<(ItemId, String)> {
     let asked = match doubt.change() {
-        Change::SaveAnswer { name, .. } => name.clone(),
+        Some(Change::SaveAnswer { name, .. }) => name.clone(),
         _ => None,
     };
     let asked = asked.unwrap_or_else(|| Session::usual_name(seq));
@@ -215,6 +215,6 @@ fn named_as_asked(
 
 /// What is told of a session that a change in doubt has saved or unsaved, as its answer would have.
 fn told_of_session(doubt: &Doubt) -> String {
-    let is_saved = matches!(doubt.change(), Change::SaveSession(_, _, true));
+    let is_saved = matches!(doubt.change(), Some(Change::SaveSession(_, _, true)));
     crate::request::session_saved(is_saved)
 }

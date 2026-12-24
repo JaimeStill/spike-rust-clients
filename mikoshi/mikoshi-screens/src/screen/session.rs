@@ -5,6 +5,7 @@
 //! all of it scrolls as one, as the web client's page does.
 
 use super::controls::count;
+use super::decisions::is_decision;
 use super::names::{is_below, is_beside};
 use super::page::Leave;
 use super::page::is_row;
@@ -67,12 +68,16 @@ pub(super) struct Placed {
     /// Wide buttons with a glyph alone.
     pub marks: Vec<(Id, &'static [Segment], Rect)>,
     pub said: Vec<Said>,
+    /// The pieces of texts of any length. Only those in view are drawn.
+    pub pieces: Vec<Said>,
     /// The line beneath the tabs.
     pub rule: f32,
     /// The line over what stands beneath the list.
     pub line: Option<f32>,
     /// The conversation, and the line that says how the session stands.
     pub talk: Option<(Rect, Rect)>,
+    /// The calls that wait for a person, under the conversation, which scroll with it.
+    pub decisions: Option<Rc<Self>>,
     /// What scrolls with an item's text, over it and under it, and the place of all three.
     pub around: Option<(Rect, Rc<[Self; 2]>)>,
     /// A picture.
@@ -121,7 +126,8 @@ impl Placed {
     /// path over a conversation, where a person arrives, that comes too.
     fn part(&self, id: &Id) -> Option<Rect> {
         if let Some((talk, _)) = self.talk {
-            if *id == TALK || matches!(id, Id::Link(_) | Id::Fold(_)) {
+            let is_talk = *id == TALK || matches!(id, Id::Link(_) | Id::Fold(_));
+            if is_talk || is_decision(id) || *id == Id::Region(Region::Decisions) {
                 return Some(talk);
             }
             if *id == Id::View(InView::Top) {
@@ -155,9 +161,11 @@ impl<F: Feed> Screen<F> {
         controls: &[Focus],
         leave: Leave<'_>,
     ) {
-        let (tools, composer) = self.before(controls, is_below);
+        let (tools, rest) = self.before(controls, |id| is_decision(id) || is_below(id));
+        let (decisions, composer) = self.before(rest, is_below);
         self.declare_controls(page, tools, leave);
         self.here.transcript.declare(page, Command::Conversation);
+        self.declare_decisions(page, decisions, leave);
         let chat = self.feed.state().shown_chat();
         let is_read = chat.is_some_and(|chat| chat.thread().shown().is_some());
         let is_empty = is_read && self.here.transcript.conversation().messages().is_empty();
@@ -321,8 +329,17 @@ impl<F: Feed> Screen<F> {
             let place = Rect::sized(Point::new(left, top), glyph.0, glyph.1);
             placed.glyphs.push((id, place));
         }
-        let sizes: Vec<_> = plain.iter().map(|id| self.size(ui, id, 0.0)).collect();
         let row = Rect::new(0.0, top, (width - wide).max(1.0), top);
+        // A choice breaks its options to the row that it has.
+        let across = |ui: &Ui<'_, Id>, id| match ui.control(id).map(|it| it.kind) {
+            Some(Does::Choice { .. }) => row.width(),
+            _ => 0.0,
+        };
+        let mut sizes = Vec::new();
+        for id in &plain {
+            let across = across(ui, id);
+            sizes.push(self.size(ui, id, across));
+        }
         let (places, end) = flow(row, (gap, gap), sizes);
         let end = if plain.is_empty() { top } else { end };
         placed.controls.extend(plain.into_iter().zip(places));
@@ -331,7 +348,11 @@ impl<F: Feed> Screen<F> {
         let beside = self.arrange_beside(ui, theme, width);
         let failure = failed(ui, theme, Region::Failure, width);
         let (composer, composer_height) = self.composer(ui, theme, (width, inside.height()));
-        let status = theme.small(theme.muted).line;
+        // How it stands breaks where the words are wider than the window, at the largest text.
+        let standing = ui.control(&Id::Region(self.standing_region()));
+        let standing = standing.map(|it| it.name).unwrap_or_default();
+        let one = theme.small(theme.muted).line;
+        let status = stands(ui, theme, &standing, width).height.ceil().max(one);
         let close = theme.space.xs3;
         let mut below = close + status + close + composer_height;
         if let Some(words) = &failure {
@@ -358,6 +379,7 @@ impl<F: Feed> Screen<F> {
             top + fit(theme.focus_reach, inside, room, least),
         );
         top = talk.bottom + close;
+        placed.decisions = self.arrange_decisions(ui, theme, width).map(Rc::new);
         placed.talk = Some((talk, Rect::new(0.0, top, width, top + status)));
         top += status + close;
         if let Some((beside, high)) = beside {
@@ -464,6 +486,12 @@ impl<F: Feed> Screen<F> {
         for (place, words) in &placed.said {
             ui.backend.text(place.moved(left, top), words, None);
         }
+        for (place, words) in &placed.pieces {
+            let corner = place.moved(left, top);
+            if ui.shows(Rect::sized(corner, words.width, words.height)) {
+                ui.backend.text(corner, words, None);
+            }
+        }
         for (id, place) in &placed.lines {
             self.show_line(ui, theme, id, at(place));
         }
@@ -523,7 +551,7 @@ impl<F: Feed> Screen<F> {
             return;
         };
         let talk = at(talk);
-        self.here.transcript.show(ui, theme, talk);
+        self.show_talk(ui, theme, talk, placed.decisions.as_deref());
         ui.backend
             .edge(talk, theme.radius.s, theme.width.thin, theme.rule);
         if let Some(empty) = ui.control(&Id::Region(Region::Empty)) {
@@ -532,6 +560,61 @@ impl<F: Feed> Screen<F> {
             ui.within(talk, |ui| ui.backend.text(corner, &words, None));
         }
         self.show_standing(ui, theme, at(status));
+    }
+
+    /// Shows the conversation, with the calls that wait for a person at its end. Where a person reads on at the end the first
+    /// of those comes into view as it comes, from its top, and they find what it asks before what answers it.
+    fn show_talk(
+        &mut self,
+        ui: &mut Ui<'_, Id>,
+        theme: &Theme,
+        view: Rect,
+        decisions: Option<&Placed>,
+    ) {
+        let first = self.first_card();
+        let under = decisions.map_or(0.0, |it| it.bottom);
+        let (_, bottom) = self.here.transcript.span();
+        let is_in_view = |under: f32| bottom + under <= view.bottom + 1.0;
+        let (is_due, goes_on) = self.here.cards.turn_to((first, under), is_in_view);
+        if goes_on {
+            self.here.transcript.follow();
+        }
+        if self.here.cards.is_due() {
+            ui.backend.wake();
+        }
+        let Some(decisions) = decisions else {
+            self.here.transcript.show(ui, theme, view);
+            return;
+        };
+        let (top, bottom) = self.here.transcript.span();
+        let over = bottom - top;
+        let reach = theme.focus_reach;
+        let focus = ui.focus().and_then(|id| {
+            let mut place = decisions.place(id)?;
+            // What an approval for always adds is said between the choice and its box, and is read before that is pressed.
+            if let Id::View(InView::Always(ask)) = id {
+                place.top = decisions.place(&Id::View(InView::Verdict(*ask)))?.bottom;
+            }
+            Some(place)
+        });
+        let focus = focus.map(|it| (over + it.top - reach, over + it.bottom + reach));
+        let came = is_due.then_some((over, over + under.min(view.height() / 2.0)));
+        let transcript = &mut self.here.transcript;
+        self.here
+            .held
+            .keep(ui, view, (over + under, focus), |ui, _, wanted| {
+                let wanted = came.or(wanted);
+                let sheet = Sheet {
+                    under,
+                    wanted: wanted.map(|(top, bottom)| Wanted::Part(top, bottom)),
+                    ..Sheet::default()
+                };
+                transcript.show_in(ui, theme, view, sheet).0
+            });
+        let (_, bottom) = self.here.transcript.span();
+        ui.within(view, |ui| {
+            self.show_session(ui, theme, decisions, (view, bottom));
+        });
     }
 
     /// Shows how the session stands on its one line, with the mark of what is under way.
@@ -630,7 +713,15 @@ pub(super) fn fit(reach: f32, inside: Rect, room: f32, least: f32) -> f32 {
     room.max(least.min(most)).floor().max(0.0)
 }
 
-/// Says what one of the regions says on one line, with the mark of what is under way.
+/// Lays out how something stands, with room before it for the mark of what is under way.
+fn stands(ui: &mut Ui<'_, Id>, theme: &Theme, said: &str, width: f32) -> Rc<Laid> {
+    let style = theme.small(theme.muted);
+    let mut job = Job::new(said, style.clone());
+    job.width = (width - style.line - theme.space.xs3).max(1.0);
+    ui.backend.lay(job)
+}
+
+/// Says what one of the regions says, with the mark of what is under way.
 fn say(ui: &mut Ui<'_, Id>, theme: &Theme, line: Rect, (region, is_busy): (Region, bool)) {
     let said = ui.control(&Id::Region(region)).map(|it| it.name);
     let Some(said) = said.filter(|it| !it.is_empty()) else {
@@ -642,7 +733,7 @@ fn say(ui: &mut Ui<'_, Id>, theme: &Theme, line: Rect, (region, is_busy): (Regio
         let middle = Point::new(left, line.center().y);
         left += busy(ui.backend, theme, middle, time) + theme.space.xs3;
     }
-    let words = ui.words(&said, theme.small(theme.muted));
+    let words = stands(ui, theme, &said, line.width());
     ui.within(line, |ui| {
         ui.backend.text(Point::new(left, line.top), &words, None);
     });

@@ -1,4 +1,5 @@
-//! The changes of contexts, items, tool rules and what is kept of a chat whose answer was lost, each until somebody knows what became of it.
+//! The changes of contexts, items, tool rules and what is kept of a chat, and the decisions on calls, whose answer was lost,
+//! each until somebody knows what became of it.
 //!
 //! [`Doubts`] is the one owner of that. The dialog that sent the change and the notice that says so while it is closed are
 //! two views of the same [`Doubt`], so neither has to hand it to the other. It ends when a later try of the same is
@@ -16,6 +17,7 @@
 //! - **An answer** saved as an analysis is [looked for](Keep::Answer) by its text and its turn, and again whenever an item is
 //!   made. Until that was read it isn't [saved again](Doubts::may_have_saved): the service makes another analysis each time. Where no look
 //!   can say it, it is in doubt no more, and its notice says that.
+//! - **Decisions** on the calls a session waits with are looked for in that, by the calls that wait still.
 //! - **A create** leaves nothing to look for by its id. A context by its name, where it was to be, may be it.
 
 use std::collections::BTreeSet;
@@ -47,6 +49,9 @@ pub(crate) enum Aim {
     RemoveRule(ContextId, RuleId),
     /// It keeps this of a chat, or lets it go.
     Keep(Keep),
+    /// It decides on the calls that this session waits with. That is no change that a later try repeats: the session is
+    /// read, and says by the calls that wait still.
+    Decide(SessionId),
 }
 
 /// What can be kept of a chat.
@@ -99,7 +104,8 @@ impl Aim {
             | Self::Create(..)
             | Self::AddRule(..)
             | Self::RemoveRule(..)
-            | Self::Keep(_) => None,
+            | Self::Keep(_)
+            | Self::Decide(_) => None,
         }
     }
 
@@ -124,7 +130,8 @@ impl Aim {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Doubt {
     aim: Aim,
-    change: Change,
+    /// None of decisions, which are none.
+    change: Option<Change>,
     key: NoticeKey,
     /// What it was about, as the person was shown it.
     name: Option<String>,
@@ -151,7 +158,7 @@ impl Doubt {
             matches!(aim, Aim::Alter(_)) || aim.ruled().is_some() || aim.keep().is_some();
         let mut doubt = Self {
             aim,
-            change: change.clone(),
+            change: Some(change.clone()),
             key: NoticeKey::Failed(change.clone()),
             name,
             before,
@@ -167,6 +174,26 @@ impl Doubt {
         doubt
     }
 
+    /// Of the decisions sent to a session, of which `notice` tells.
+    pub(crate) fn of_decisions(
+        session: SessionId,
+        trouble: Trouble,
+        notice: Notice<Location>,
+    ) -> Self {
+        Self {
+            aim: Aim::Decide(session),
+            change: None,
+            key: NoticeKey::Decided(session),
+            name: None,
+            before: None,
+            is_undo: false,
+            trouble,
+            notice,
+            // Its session is read again anyway for as long as the choices are held.
+            is_looked_for: false,
+        }
+    }
+
     /// The same, of a change that `is_undo` says was to take another back.
     pub(crate) fn undoing(self, is_undo: bool) -> Self {
         Self { is_undo, ..self }
@@ -180,9 +207,9 @@ impl Doubt {
         self.name.as_deref()
     }
 
-    /// The change, as it was sent.
-    pub(crate) fn change(&self) -> &Change {
-        &self.change
+    /// The change, as it was sent. `None` of decisions.
+    pub(crate) fn change(&self) -> Option<&Change> {
+        self.change.as_ref()
     }
 
     /// The context as it was before, where that is known.
@@ -198,8 +225,8 @@ impl Doubt {
     /// Whether `now` is what it was to make of the context.
     fn is_done(&self, now: &Context) -> bool {
         match &self.change {
-            Change::RenameContext(_, name) => now.name() == name,
-            Change::MoveContext(_, to) => {
+            Some(Change::RenameContext(_, name)) => now.name() == name,
+            Some(Change::MoveContext(_, to)) => {
                 let is_named = to.name.as_ref().is_none_or(|name| now.name() == name);
                 now.parent() == Some(to.parent) && is_named
             }
@@ -211,7 +238,10 @@ impl Doubt {
 /// What its notice says.
 impl fmt::Display for Doubt {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&noticed(&self.change, self.name(), &self.trouble))
+        match &self.change {
+            Some(change) => f.write_str(&noticed(change, self.name(), &self.trouble)),
+            None => f.write_str(&self.trouble.of_decisions()),
+        }
     }
 }
 
@@ -333,7 +363,7 @@ impl Doubts {
             return self.end(&aim).map(|it| Seen::Done(Box::new(it)));
         }
         let trouble = match &self.held[place].change {
-            Change::MoveContext(..) => Trouble::NotMoved,
+            Some(Change::MoveContext(..)) => Trouble::NotMoved,
             _ => Trouble::NotRenamed {
                 now: now.name().clone(),
             },
@@ -448,7 +478,7 @@ impl Doubts {
         doubt.is_looked_for = false;
         let trouble = match (is_done, &doubt.change) {
             (Ok(true), _) => return self.end(&aim).map(|it| Seen::Done(Box::new(it))),
-            (Ok(false), Change::SaveSession(_, _, is_saved)) => Trouble::NotKept {
+            (Ok(false), Some(Change::SaveSession(_, _, is_saved))) => Trouble::NotKept {
                 is_saved: *is_saved,
             },
             (Ok(false), _) => Trouble::NotSaved,

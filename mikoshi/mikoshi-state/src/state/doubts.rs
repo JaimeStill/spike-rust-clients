@@ -97,7 +97,7 @@ impl State {
             self.dialog_is_of_gone(target);
             return false;
         };
-        let name = self.name_of(doubt.change());
+        let name = doubt.change().and_then(|it| self.name_of(it));
         let name = name.as_deref().or(doubt.name());
         self.tell(deleted(target, name, 0));
         self.show_deleted(target, None);
@@ -203,11 +203,14 @@ impl State {
         let before = doubt.before().cloned();
         let before = before.filter(|it| (it.parent(), it.name()) != (now.parent(), now.name()));
         if doubt.is_undo() {
-            self.drop_undo(doubt.change());
+            if let Some(change) = doubt.change() {
+                self.drop_undo(change);
+            }
         } else if let Some(before) = &before {
             self.keep_undo(before, now);
         }
-        let is_its = self.is_dialogs(&Command::Change(doubt.change().clone()));
+        let change = doubt.change().cloned().map(Command::Change);
+        let is_its = change.is_some_and(|it| self.is_dialogs(&it));
         if is_its && self.sending().is_none() {
             self.close();
         }
@@ -217,7 +220,7 @@ impl State {
                 format!("Renamed {} to {}.", before.name(), now.name())
             }
             Some(_) => format!("Moved {}.", now.name()),
-            None if matches!(doubt.change(), Change::MoveContext(..)) => {
+            None if matches!(doubt.change(), Some(Change::MoveContext(..))) => {
                 format!("{} is there now.", now.name())
             }
             None => format!("It is called {} now.", now.name()),

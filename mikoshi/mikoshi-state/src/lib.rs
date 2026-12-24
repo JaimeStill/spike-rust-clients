@@ -87,9 +87,11 @@
 //!   since such a client never starts one to fail.
 
 pub mod adding;
+pub mod always;
 pub mod app;
 pub mod chat;
 pub mod command;
+pub mod decisions;
 pub mod dialog;
 pub mod disk;
 mod doubt;

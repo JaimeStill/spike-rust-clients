@@ -8,13 +8,14 @@
 //! asks for (`page`) and what it needs to keep the focus (`focus`), the state's outbox (`outbox`), the look
 //! (`look`), and the drawing of each part: the header, the side pane, the main view, the open
 //! dialog, and the help in it, what else lies over them (`over`),
-//! each control (`controls`), the messages over the one to send (`unsent`), what scrolls as one (`body`), and what is
+//! each control (`controls`), the calls that wait for a person (`decisions`), the messages over the one to send (`unsent`), what scrolls as one (`body`), and what is
 //! kept of each place a person has been at (`places`). This module holds the screen's ids and commands,
 //! and its frame: what the toolkit calls, in order.
 
 mod answers;
 mod body;
 mod controls;
+mod decisions;
 mod dialog;
 mod filter;
 mod focus;
@@ -45,6 +46,7 @@ pub use names::rows;
 use self::body::Body;
 use self::focus::Filling;
 
+use self::decisions::Given;
 use self::items::Listing;
 use self::look::{ROLES, offer, offered_sets, tell_of_look, wanted};
 use self::outbox::{Ask, Refused, Told};
@@ -54,7 +56,7 @@ use self::search::Results;
 use crate::Feed;
 use crate::follow;
 use mikoshi_domain::content::Preview;
-use mikoshi_domain::id::{ContextId, RuleId};
+use mikoshi_domain::id::{ContextId, InteractionId, MessageId, RuleId};
 use mikoshi_state::command::{Command as Asked, Refusal};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::drafts::UnsentId;
@@ -174,6 +176,20 @@ pub enum Region {
     Beside,
     /// One of those that weren't sent: its text, and why.
     Unsent(UnsentId),
+    /// One that waits in the service's queue: its text, and how it waits.
+    Queued(MessageId),
+    /// One in the queue that can't be read, by its place among those.
+    UnreadQueued(usize),
+    /// The message on its way there.
+    Queueing,
+    /// The calls that wait for a person's decision, at the end of the conversation.
+    Decisions,
+    /// One of these, with what can be chosen on it.
+    Ask(InteractionId),
+    /// What one would do: its arguments, whole.
+    Asked(InteractionId),
+    /// How many of them are chosen on.
+    Count,
     /// The list of notices, when it is open.
     Notices,
     /// That the service can't be reached now, atop the main view.
@@ -316,6 +332,8 @@ pub struct Screen<F> {
     listing: RefCell<Option<Rc<Listing>>>,
     /// What the matches on view say, and where each goes.
     results: RefCell<Option<Rc<Results>>>,
+    /// What the calls that show were given, set out and laid out once for each.
+    given: RefCell<Vec<Rc<Given>>>,
 }
 
 impl<F: Feed> Screen<F> {
@@ -356,6 +374,7 @@ impl<F: Feed> Screen<F> {
             warnings: None,
             listing: RefCell::new(None),
             results: RefCell::new(None),
+            given: RefCell::default(),
         };
         client.settle();
         client

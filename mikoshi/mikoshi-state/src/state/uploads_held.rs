@@ -93,6 +93,7 @@ impl State {
         if let Some(adding) = self.adding_mut() {
             adding.forget_ways(changed);
         }
+        self.always.forget_ways(changed);
     }
 
     /// Where an upload goes, where that is another context than the one chosen now: by the way down to it, or why that

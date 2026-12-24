@@ -10,6 +10,7 @@ use crate::client::{self, Client, Open};
 use crate::contexts::Stock;
 use crate::item::{Held, Shows};
 use crate::search::{Texts, Went};
+use crate::session::Talk;
 use crate::upload::Adding;
 use mikoshi_state::location::Location;
 use mikoshi_state::settings::{Setting, Settings, TextSize};
@@ -22,11 +23,12 @@ type Own = native_own::Window<Client>;
 const WIDE: f32 = 1280.0;
 const PHONE: f32 = 390.0;
 
-/// A state of the client: the stock of its tree, what is open, where it is, and how wide its window is.
+/// A state of the client: the stock of its tree, what is open, what is said, where it is, and how wide its window is.
 #[derive(Clone, Copy, Debug)]
 struct State {
     stock: Stock,
     open: Open,
+    talk: Talk,
     is_home: bool,
     width: f32,
 }
@@ -36,6 +38,7 @@ const fn tree(stock: Stock) -> State {
     State {
         stock,
         open: Open::Nothing,
+        talk: Talk::Some,
         is_home: true,
         width: WIDTH,
     }
@@ -46,8 +49,17 @@ const fn screen(width: f32, open: Open) -> State {
     State {
         stock: Stock::Some,
         open,
+        talk: Talk::Some,
         is_home: false,
         width,
+    }
+}
+
+/// The same, with this said in the conversation.
+const fn talking(width: f32, open: Open, talk: Talk) -> State {
+    State {
+        talk,
+        ..screen(width, open)
     }
 }
 
@@ -61,6 +73,7 @@ impl State {
         let mut options = client::Options {
             stock: self.stock,
             open: self.open,
+            talk: self.talk,
             system: if look.dark {
                 Scheme::Dark
             } else {
@@ -164,6 +177,11 @@ each_state! {
     files_on_their_way_on_a_phone: screen(PHONE, Open::Upload(Adding::Going)), |it| it.alike > 2, |it| it.controls > 8;
     a_message_whose_context_is_gone: screen(PHONE, Open::CutOff), |it| it.alike > 5, |it| it.controls > 5;
     messages_that_were_not_sent: screen(PHONE, Open::Unsent), |it| it.alike > 5, |it| it.controls > 8;
+    calls_that_wait: talking(WIDE, Open::Nothing, Talk::Asking), |it| it.alike > 20, |it| it.controls > 20;
+    calls_that_wait_on_a_phone: talking(PHONE, Open::Nothing, Talk::Asking), |it| it.alike > 5, |it| it.controls > 8;
+    calls_that_are_chosen_on: talking(PHONE, Open::Chosen, Talk::Asking), |it| it.alike > 5, |it| it.controls > 8;
+    a_sub_agent_s_call_that_waits: talking(PHONE, Open::Side, Talk::Asking), |it| it.alike > 5, |it| it.controls > 8;
+    a_call_that_nobody_knows: talking(PHONE, Open::Nothing, Talk::Strange), |it| it.alike > 5, |it| it.controls > 8;
     what_was_written_in_a_session_that_is_gone: screen(PHONE, Open::Gone), |it| it.alike > 5, |it| it.controls > 8;
     a_new_context_whose_place_is_gone: screen(PHONE, Open::Kept), |it| it.alike > 2, |it| it.controls > 5;
     a_phone: screen(PHONE, Open::Nothing), |it| it.alike > 5, |it| it.controls > 5;
@@ -182,8 +200,11 @@ fn a_long_tree_is_drawn_and_told<D: Driver<Client>>() {
 
 /// Speed and scale: stress tests (STANDARDS C10), run in release by `mise run stress`.
 mod stress {
-    use super::{Client, Driver, Open, Own, PHONE, State, Stock, WIDE, screen, tree};
-    use native_toolkit::contract::keep_pace;
+    use super::{
+        Client, Driver, Open, Own, PHONE, State, Stock, Talk, WIDE, screen, talking, tree,
+    };
+    use native_toolkit::contract::{FRAME, Look, Watched, keep_pace, time_limit};
+    use native_toolkit::{Point, Wheel};
 
     /// The tree at scale.
     const LONG: State = tree(Stock::Many(5000));
@@ -201,7 +222,40 @@ mod stress {
         a_tree_of_five_thousand_is_drawn,
         #[ignore = "a measure, in release"]
         frames_keep_their_pace_where_they_cost_most,
+        #[ignore = "a measure, in release"]
+        a_frame_beside_a_huge_call_costs_by_what_shows,
     );
+
+    /// A call of 1 MiB is laid out as it comes and as its width changes, and in no other frame, whether it scrolls or not.
+    fn a_frame_beside_a_huge_call_costs_by_what_shows<D: Driver<Client>>() {
+        for talk in [Talk::Asking, Talk::Huge] {
+            let client = talking(WIDE, Open::Nothing, talk).client(Look::default());
+            // Opening shows the frame that lays it out.
+            let opens = std::time::Instant::now();
+            let mut window = D::open((WIDE, 720.0), Watched::new(client));
+            window.frame();
+            let opens = opens.elapsed();
+            window.rest();
+            window.point(Point::new(800.0, 400.0));
+            let down = Wheel {
+                points: -40.0,
+                ..Wheel::default()
+            };
+            let mut took: Vec<_> = (0..200)
+                .map(|_| {
+                    window.wheel(down);
+                    window.frame();
+                    window.app().took()
+                })
+                .collect();
+            took.sort_unstable();
+            let (median, most) = (took[100], took[190]);
+            eprintln!(
+                "{talk:?}: opens in {opens:?}, then {median:?}, and {most:?} at most of 95 in 100"
+            );
+            assert!(most <= time_limit(FRAME), "{most:?}");
+        }
+    }
 
     fn a_tree_of_five_thousand_is_drawn<D: Driver<Client>>() {
         let told = LONG.drawn::<D>();

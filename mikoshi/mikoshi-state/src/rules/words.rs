@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::rules::{Effect, TARGET};
 
@@ -36,18 +37,18 @@ impl RuleWords {
     pub(crate) fn of(rule: RuleBody<'_>, name: impl Fn(ContextId) -> Option<String>) -> Self {
         let only = rule.only.map(|(argument, values)| {
             let said = |value: &String| match value.parse().ok().filter(|_| argument == TARGET) {
-                None => shown(value),
+                None => marked_strictly(value),
                 Some(id) => match name(id) {
                     Some(name) => shown(&name),
-                    None => format!("{} (gone, or can't be read)", shown(value)),
+                    None => format!("{} (gone, or can't be read)", marked_strictly(value)),
                 },
             };
             let values: Vec<String> = values.iter().map(said).collect();
-            (shown(argument), values.join(" or "))
+            (marked_strictly(argument), values.join(" or "))
         });
         Self {
-            effect: shown(rule.effect.as_str()),
-            tool: shown(rule.tool),
+            effect: marked_strictly(rule.effect.as_str()),
+            tool: marked_strictly(rule.tool),
             only,
         }
     }
@@ -59,7 +60,7 @@ pub fn in_full(effect: &Effect) -> String {
         Effect::Allow => "Allow without asking".to_owned(),
         Effect::Ask => "Ask each time".to_owned(),
         Effect::Deny => "Deny".to_owned(),
-        Effect::Unknown(_) => shown(effect.as_str()),
+        Effect::Unknown(_) => marked_strictly(effect.as_str()),
     }
 }
 
@@ -69,6 +70,9 @@ pub fn by_default(effect: &Effect) -> String {
         Effect::Allow => "Allowed when no rule decides.".to_owned(),
         Effect::Ask => "Asks when no rule decides.".to_owned(),
         Effect::Deny => "Denied when no rule decides.".to_owned(),
-        Effect::Unknown(_) => format!("When no rule decides: {}.", shown(effect.as_str())),
+        Effect::Unknown(_) => format!(
+            "When no rule decides: {}.",
+            marked_strictly(effect.as_str())
+        ),
     }
 }

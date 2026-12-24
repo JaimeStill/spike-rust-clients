@@ -3,7 +3,8 @@
 //! places those are ([`State::steps`](mikoshi_state::state::State::steps)), as a browser's says which pages it keeps
 //! whole for Back; this follows it, and never goes anywhere itself.
 
-use super::body::{BESIDE, Body, ITEMS, LISTED, TEXT, VIEW};
+use super::body::{BESIDE, Body, Held, ITEMS, LISTED, TEXT, VIEW};
+use super::decisions::Cards;
 use super::{Id, Region, Screen};
 use crate::Feed;
 use crate::follow::Shown;
@@ -15,6 +16,8 @@ use native_markdown::Document;
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
+/// The conversation, which scrolls under this name.
+pub(super) const TALK: &str = "conversation";
 /// What is told of a session that opened while a person types on.
 const OPENED: &str = "The new session is open.";
 
@@ -32,6 +35,9 @@ pub(super) struct Place {
     /// The step, by the state's number for it.
     step: u64,
     pub(super) transcript: Transcript<Id>,
+    /// The calls that wait at its end, and what of them is kept in view.
+    pub(super) cards: Cards,
+    pub(super) held: Held,
     /// What the transcript shows.
     pub(super) shown: Option<Shown>,
     /// The text of an item that it shows, where it shows one.
@@ -72,8 +78,10 @@ impl Place {
             step,
             transcript: match content {
                 Some(told) => Transcript::document(TEXT, names, told),
-                None => Transcript::new("conversation", names),
+                None => Transcript::new(TALK, names),
             },
+            cards: Cards::default(),
+            held: Held::default(),
             shown: None,
             read: None,
             scrolled: Body::new(VIEW),
@@ -109,7 +117,11 @@ fn is_in_view(id: &Id) -> bool {
         Id::Region(region) => {
             matches!(
                 region,
-                Region::View | Region::Conversation | Region::Listed | Region::Beside
+                Region::View
+                    | Region::Conversation
+                    | Region::Listed
+                    | Region::Beside
+                    | Region::Decisions
             )
         }
         _ => false,

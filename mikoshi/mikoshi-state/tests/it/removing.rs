@@ -1044,7 +1044,7 @@ fn a_dialog_about_a_context_that_is_gone_offers_only_to_close() {
             [happened(Happening::ContextDeleted(context(TOUR)))],
         );
         world.settle(&mut state);
-        let gone = "tour is gone: someone else has deleted it.";
+        let gone = "tour is gone: it was deleted.";
         assert_eq!(state.trouble().as_deref(), Some(gone), "{task:?}");
         assert_eq!(state.told(), [gone], "{task:?}");
         let controls = state.controls();

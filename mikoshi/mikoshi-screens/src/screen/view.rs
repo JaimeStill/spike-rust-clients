@@ -2,6 +2,7 @@
 //! `session`, and a context's lists are in `sessions` and `items`.
 
 use super::body::VIEW;
+use super::decisions::is_decision;
 use super::names::is_below;
 use super::page::Leave;
 use super::session::Placed;
@@ -114,7 +115,12 @@ impl<F: Feed> Screen<F> {
             || self.has_list()
             || self.is_nowhere()
             || self.item().is_some();
-        let tools = self.ids(|id| matches!(id, Id::View(_)) && !(is_chat && is_below(id)));
+        let tools = self.ids(|id| {
+            matches!(id, Id::View(_)) && {
+                let is_elsewhere = is_chat && (is_below(id) || is_decision(id));
+                !is_elsewhere
+            }
+        });
         if is_chat {
             self.session(ui, (view, inside), tools, (&banners, over));
         } else {

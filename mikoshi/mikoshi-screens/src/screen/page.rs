@@ -12,6 +12,7 @@ use crate::Feed;
 use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::id::SessionId;
 use mikoshi_domain::occurrence::Occurrence;
+use mikoshi_state::always::Allows;
 use mikoshi_state::chat::Standing;
 use mikoshi_state::command::{Command as Asked, Field, Refusal};
 use mikoshi_state::focus::{
@@ -47,8 +48,8 @@ const READING_SESSIONS: &str = "Reading the sessions\u{2026}";
 const NOWHERE: &str = "Nothing in the app lives at this address.";
 /// What is said of a message that can't be sent any more, since its context is gone, after why.
 const KEPT: &str = "What you wrote stays, to copy.";
-/// What a tool is told the messages over the one to send are.
-const UNSENT: &str = "Not sent";
+/// What a tool is told the calls that wait for a person are.
+const DECISIONS: &str = "Decisions";
 /// What a tool is told the items are called, as the web client has it, and what is said while they are read, where there
 /// are none, and where they can't be read.
 const ITEMS: &str = "Documents";
@@ -306,6 +307,11 @@ impl<F: Feed> Screen<F> {
                 .notices()
                 .get(key)
                 .map(|it| it.text.clone()),
+            // What is refused says why itself.
+            Focus::View(InView::Always(id)) => match self.feed.state().allows(*id)? {
+                adds @ Allows::Rule { .. } => Some(adds.to_string()),
+                _ => None,
+            },
             // Each says which message it is about.
             Focus::View(InView::Unsent(id, _)) => Some(self.unsent_text(*id)?),
             // Its key isn't drawn beside it: the hint has it.
@@ -433,7 +439,14 @@ impl<F: Feed> Screen<F> {
             Region::Picture => (self.item_name(), Role::Image),
             // It says what is told over the text already, so this is no status.
             Region::Below => (self.below_told().unwrap_or_default(), Role::Text),
-            Region::Beside => (UNSENT.to_owned(), Role::Group),
+            Region::Beside => (self.beside_name().to_owned(), Role::Group),
+            Region::Queued(_) | Region::UnreadQueued(_) | Region::Queueing => {
+                (self.queued_said(region), Role::Text)
+            }
+            Region::Decisions => (DECISIONS.to_owned(), Role::Group),
+            Region::Ask(id) => (self.card_name(id), Role::Group),
+            Region::Asked(id) => (self.card_said(id), Role::Text),
+            Region::Count => (self.chosen_count().unwrap_or_default(), Role::Text),
             // What takes the focus has a name, which a plain text has not.
             Region::Unsent(id) => (self.unsent_said(id), Role::Group),
             Region::Failure => (self.failure().unwrap_or_default(), Role::Alert),
@@ -514,8 +527,11 @@ impl<F: Feed> Screen<F> {
             // The help and the items declare their own, with what is in them.
             Region::Keys | Region::Note | Region::Damaged(_) => (String::new(), Role::Text),
         };
-        // The focus goes there from a button that took a message away, or changed its own row.
-        let takes_focus = matches!(region, Region::Beside | Region::Unsent(_));
+        // The focus goes there from a button that took a message away, changed its own row, or sent decisions.
+        let takes_focus = matches!(
+            region,
+            Region::Beside | Region::Unsent(_) | Region::Decisions
+        );
         let stop = if takes_focus {
             Stop::Program
         } else {
@@ -614,8 +630,8 @@ impl<F: Feed> Screen<F> {
             });
         }
         let chat = self.feed.state().shown_chat()?;
-        if let Some(trouble) = chat.trouble() {
-            return Some(trouble.to_string());
+        if let Some(trouble) = self.feed.state().trouble_of_decisions(chat.id()) {
+            return Some(trouble.of_decisions());
         }
         let side = chat.side().and_then(|side| side.error());
         if let Some(error) = chat.thread().error().or(chat.stale()).or(side) {

@@ -1,0 +1,186 @@
+//! What a person chose on the calls a session waits with, until the service has taken it.
+//!
+//! An approval acts for the person, so a choice is on a call as it was shown, name, arguments and all: one that changed or
+//! went takes its choice with it, and never hands it to another. Nothing is chosen by itself.
+//!
+//! The service keeps the calls waiting until the turn that the decisions start is kept. So choices that were sent stay
+//! until an update of the answer that they started, or a read, says that they were taken. After a refusal, or an answer cut
+//! off before that, they are the person's again as they were.
+//!
+//! It owns the choices, and which of them may have arrived once. What waits is the session's thread to say, and that nobody
+//! knows now whether they arrived is [`Doubts`](crate::doubt::Doubts)' alone: while that stands nothing can be chosen.
+
+use mikoshi_domain::chat::thread::Asker;
+use mikoshi_domain::chat::{Decided, Decision, Pending};
+
+use crate::command::Choice;
+use crate::rules::RuleWords;
+
+/// What a person chose on a call so far.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Chosen {
+    /// Whether it may run, once that is chosen.
+    pub approves: Option<bool>,
+    /// Whether an approval is for always. A denial takes that back.
+    pub always: bool,
+    /// What a denial tells the agent. It is kept while an approval is chosen.
+    pub note: String,
+}
+
+impl Chosen {
+    fn decision(&self) -> Option<Decision> {
+        self.approves.map(|approves| match approves {
+            true => Decision::Approve {
+                always: self.always,
+            },
+            false => Decision::Deny {
+                note: self.note.clone(),
+            },
+        })
+    }
+}
+
+/// What an approval for always adds, as a person is told it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Adds {
+    /// Whose call it is.
+    pub by: Asker,
+    /// The rule.
+    pub rule: RuleWords,
+    /// What the context is called that it is added to.
+    pub on: String,
+}
+
+/// What became of calls that a person had chosen on, and that don't wait any more as they were.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Went {
+    /// They don't wait at all.
+    Gone,
+    /// One waits by the same id and is another call.
+    Changed,
+    /// They don't wait as they were, and what decided them may be what the person had sent.
+    Unclear,
+}
+
+/// The choices on the calls of one session.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct Choices {
+    held: Vec<Held>,
+}
+
+/// What was chosen on one call.
+#[derive(Debug, Clone, PartialEq)]
+struct Held {
+    /// The call as it was when it was chosen on.
+    ask: Pending,
+    chosen: Chosen,
+    /// What the person was told as they ticked always, while that is ticked.
+    adds: Option<Adds>,
+    /// Whether a decision on it was sent once, and nobody ever said that it didn't arrive.
+    may_have_arrived: bool,
+}
+
+impl Choices {
+    /// What was chosen on this very call.
+    pub(crate) fn of(&self, ask: &Pending) -> Chosen {
+        let own = self.held.iter().find(|own| own.ask == *ask);
+        own.map(|own| own.chosen.clone()).unwrap_or_default()
+    }
+
+    /// Whether nothing is chosen, or the service has it.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.held.is_empty()
+    }
+
+    /// Takes in a choice. `adds` is what always adds now, without which that can't be chosen.
+    pub(crate) fn choose(&mut self, ask: &Pending, choice: Choice, adds: Option<Adds>) {
+        self.change(ask, |own| {
+            match choice {
+                Choice::Approve => own.chosen.approves = Some(true),
+                // An approval that follows is for one call again.
+                Choice::Deny => {
+                    own.chosen.approves = Some(false);
+                    own.adds = None;
+                }
+                Choice::Always(always) => own.adds = adds.filter(|_| always),
+            }
+            own.chosen.always = own.adds.is_some();
+        });
+    }
+
+    /// The calls that always is ticked on, each with what the person was told that it adds.
+    pub(crate) fn ticked(&self) -> impl Iterator<Item = (&Pending, &Adds)> {
+        let held = self.held.iter();
+        held.filter_map(|own| Some((&own.ask, own.adds.as_ref()?)))
+    }
+
+    pub(crate) fn note(&mut self, ask: &Pending, note: String) {
+        self.change(ask, |own| own.chosen.note = note);
+    }
+
+    fn change(&mut self, ask: &Pending, change: impl FnOnce(&mut Held)) {
+        if let Some(own) = self.held.iter_mut().find(|own| own.ask == *ask) {
+            return change(own);
+        }
+        let mut own = Held {
+            ask: ask.clone(),
+            chosen: Chosen::default(),
+            adds: None,
+            may_have_arrived: false,
+        };
+        change(&mut own);
+        self.held.retain(|own| own.ask.id != ask.id);
+        self.held.push(own);
+    }
+
+    /// The decision on each of these calls that was chosen on, in their order.
+    pub(crate) fn decided<'a>(&self, asks: impl Iterator<Item = &'a Pending>) -> Vec<Decided> {
+        let decided = asks.filter_map(|ask| {
+            Some(Decided {
+                ask: ask.id,
+                call: ask.call.id.clone(),
+                decision: self.of(ask).decision()?,
+            })
+        });
+        decided.collect()
+    }
+
+    /// Notes that they were sent, and that nobody knows whether they arrived.
+    pub(crate) fn may_have_arrived(&mut self) {
+        for own in &mut self.held {
+            own.may_have_arrived = true;
+        }
+    }
+
+    /// Takes in that the service has them, so that they are the person's to change no more.
+    pub(crate) fn taken(&mut self) {
+        *self = Self::default();
+    }
+
+    /// The calls they are on.
+    pub(crate) fn asks(&self) -> impl Iterator<Item = &Pending> {
+        self.held.iter().map(|own| &own.ask)
+    }
+
+    /// Whether one of the calls they are on still waits.
+    pub(crate) fn wait(&self, asks: &[&Pending]) -> bool {
+        self.held.iter().any(|own| asks.contains(&&own.ask))
+    }
+
+    /// Forgets those on calls that don't wait as they were any more, and says what became of these where a person had
+    /// approved or denied one.
+    pub(crate) fn keep(&mut self, asks: &[&Pending]) -> Option<Went> {
+        let lost = self.held.extract_if(.., |own| !asks.contains(&&own.ask));
+        let lost: Vec<Held> = lost.filter(|own| own.chosen.approves.is_some()).collect();
+        let has_changed = |own: &Held| asks.iter().any(|ask| ask.id == own.ask.id);
+        if lost.is_empty() {
+            None
+        } else if lost.iter().any(|own| own.may_have_arrived) {
+            Some(Went::Unclear)
+        } else if lost.iter().any(has_changed) {
+            Some(Went::Changed)
+        } else {
+            Some(Went::Gone)
+        }
+    }
+}

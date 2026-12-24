@@ -258,10 +258,10 @@ fn decisions_that_another_client_gave_first_are_told_and_read() {
     let desk = Desk::new(vec![(SESSION, held)]);
     let mut app = desk.open(&path(SESSION), true);
     let feed = desk.feed();
-    let call = numbered(5).parse().unwrap();
     until(&mut app, |state| {
         !state.shown_chat().unwrap().asks(None).is_empty()
     });
+    let call = app.state().shown_chat().unwrap().asks(None)[0].clone();
     go(
         &mut app,
         Command::Choose(known(SESSION), call, Choice::Approve),
@@ -271,7 +271,7 @@ fn decisions_that_another_client_gave_first_are_told_and_read() {
     go(&mut app, Command::Decide(known(SESSION), decided));
     until(&mut app, |state| {
         let chat = state.shown_chat().unwrap();
-        chat.trouble().is_some() && chat.asks(None).is_empty()
+        state.trouble_of_decisions(chat.id()).is_some() && chat.asks(None).is_empty()
     });
     let waits = NoticeKey::Waits(known(SESSION));
     assert_eq!(app.state().notices().get(&waits), None);

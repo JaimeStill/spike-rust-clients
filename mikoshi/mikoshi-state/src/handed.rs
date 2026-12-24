@@ -8,6 +8,8 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
+use mikoshi_domain::hidden::marked;
+
 /// How many rows show of a list of files, and how many more each time a person asks for more: a frame costs by what shows.
 pub const ROWS: usize = 100;
 /// How many letters show at most of the name of something that isn't taken. No file system names a file in more, and what
@@ -326,23 +328,9 @@ pub fn name_of(path: &Path) -> String {
     shown(&name.to_string_lossy())
 }
 
-/// A name from outside as it can be shown: whole, with a mark in the place of each character that shows nothing itself and
-/// changes how the rest shows, such as one that turns the direction of what follows, by which `cod.exe` can show as
-/// `exe.doc`, or one that ends the line.
+/// The name of a file, a folder or a context as it can be shown: whole, with a mark in the place of each character that
+/// [hides or turns others](marked), or that ends the line. A tool's or an agent's is held to
+/// [more](mikoshi_domain::hidden::marked_strictly).
 pub fn shown(name: &str) -> String {
-    let is_hidden = |it: char| {
-        it.is_control()
-            || matches!(it, '\u{AD}' | '\u{61C}' | '\u{115F}' | '\u{1160}' | '\u{17B4}' | '\u{17B5}' | '\u{180E}'
-                | '\u{200B}' | '\u{200E}' | '\u{200F}' | '\u{2028}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}' | '\u{3164}' | '\u{FEFF}' | '\u{FFA0}' | '\u{FFF9}'..='\u{FFFB}'
-                | '\u{E0000}'..='\u{E007F}')
-    };
-    let mark = |it| {
-        if is_hidden(it) {
-            char::REPLACEMENT_CHARACTER
-        } else {
-            it
-        }
-    };
-    name.chars().map(mark).collect()
+    marked(name)
 }

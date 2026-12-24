@@ -1,10 +1,13 @@
 //! A made-up session, and the conversation in it.
 
 use crate::contexts::name_of;
-use mikoshi_domain::chat::Transcript as Read;
+use mikoshi_domain::chat::{SubagentTranscript, Transcript as Read};
 use mikoshi_domain::error::Error;
 use mikoshi_fixture::answers::{SHARE, occurrence, problem};
-use mikoshi_fixture::chat::{Held, SESSION, answered, asked, called, returned, transcript, turn};
+use mikoshi_fixture::chat::{
+    Held, SESSION, answered, asked, called, child, child_transcript, pending, queued, returned,
+    transcript, turn,
+};
 use mikoshi_state::location::Location;
 use native_core::error::Error as ServiceError;
 
@@ -40,6 +43,13 @@ pub enum Talk {
     Failing,
     /// This many answers, which differ from each other.
     Many(usize),
+    /// Calls that wait for a decision: two of the main agent's, one of them long, and one of a sub-agent's; and two messages
+    /// that wait too.
+    Asking,
+    /// One call of a tool that nobody knows, which was given what can't be read, and one whose agent isn't known.
+    Strange,
+    /// One call that was given 1 MiB.
+    Huge,
     /// Nothing yet.
     Empty,
     /// The service never answers.
@@ -54,6 +64,136 @@ pub fn location() -> Option<Location> {
         session: SESSION.parse().ok()?,
         agent: None,
     })
+}
+
+/// The sub-agent of [`Talk::Asking`].
+pub const SURVEY: &str = "00000000-0000-0000-0000-000000000020";
+/// The calls of that, in order: the main agent's two, and the sub-agent's.
+#[cfg(test)]
+pub const ASKS: [&str; 3] = [
+    "00000000-0000-0000-0000-000000000031",
+    "00000000-0000-0000-0000-000000000032",
+    "00000000-0000-0000-0000-000000000033",
+];
+
+fn survey() -> Option<String> {
+    let target = name_of(8)?.to_string();
+    Some(child(SURVEY, "call-3", &target, "paused"))
+}
+
+/// What the sub-agent did until it asked.
+pub fn read_survey() -> Option<Result<SubagentTranscript, Error>> {
+    let parts = [
+        asked("List the agreements that have no end."),
+        called("c1", "list", "{}"),
+    ];
+    let json = child_transcript(&survey()?, &[turn(1, &parts)]);
+    Some(serde_json::from_str(&json).map_err(|error| {
+        let trouble = ServiceError::Network(error.to_string());
+        Error::Service(trouble)
+    }))
+}
+
+/// What waits for the person in it, and what was done before.
+fn asking() -> Option<Held> {
+    let start = |target: &str| {
+        format!(
+            r#"{{"target":"{target}","instruction":"List the agreements that have no end.","name":"Survey"}}"#
+        )
+    };
+    let coast = name_of(11)?.to_string();
+    let schedule = (1..=14).map(|at| format!(r#""clause_{at}":{{"type":"string","description":"Clause {at} of the agreement, word for word"}}"#));
+    let schema = schedule.collect::<Vec<_>>().join(",");
+    let analysis = format!(
+        r#"{{"name":"Clauses of the coast","schema":{{"type":"object","properties":{{{schema}}}}},"instruction":"Take each clause as it stands.\n\nNote for \u202egnp.exe\u202c, and leave nothing out."}}"#
+    );
+    let parts = [
+        asked(QUESTION),
+        called("call-3", "start_subagent", &start("Agreements/Warehouses")),
+        called(
+            "call-4",
+            "start_subagent",
+            &start("Agreements/Carriers/Coast"),
+        ),
+        called("call-5", "save_analysis", &analysis),
+    ];
+    let urgent = queued(
+        "00000000-0000-0000-0000-000000000042",
+        "Leave the coast out!",
+    );
+    Some(Held {
+        turns: vec![turn(1, &parts)],
+        pending: vec![
+            pending(
+                "00000000-0000-0000-0000-000000000031",
+                "call-4",
+                "start_subagent",
+                &start(&coast),
+            ),
+            pending(
+                "00000000-0000-0000-0000-000000000032",
+                "call-5",
+                "save_analysis",
+                &analysis,
+            ),
+            pending(
+                "00000000-0000-0000-0000-000000000033",
+                "call-3/c1",
+                "list",
+                "{}",
+            ),
+        ],
+        children: vec![survey()?],
+        queued: vec![
+            queued(
+                "00000000-0000-0000-0000-000000000041",
+                "And for the customs agreements?",
+            ),
+            urgent.replace(r#""interrupt":false"#, r#""interrupt":true"#),
+        ],
+    })
+}
+
+/// One call of 1 MiB, in some 26,000 lines.
+fn huge() -> Held {
+    let clause = |at| format!(r#""clause_{at:05}":"word for word, as it is""#);
+    let given = (0..26_000).map(clause).collect::<Vec<_>>().join(",");
+    let id = "00000000-0000-0000-0000-000000000031";
+    let call = pending(id, "call-3", "save_analysis", &format!("{{{given}}}"));
+    Held {
+        turns: vec![turn(
+            1,
+            &[
+                asked("Keep all of it."),
+                called("call-3", "save_analysis", "{}"),
+            ],
+        )],
+        pending: vec![call],
+        ..Held::default()
+    }
+}
+
+/// The same of a call that says little for itself, and of one that nobody can say the agent of, which gives a key twice and
+/// dresses up as the client's own words.
+fn strange() -> Held {
+    let id = "00000000-0000-0000-0000-000000000031";
+    let other = "00000000-0000-0000-0000-000000000032";
+    let space = " ".repeat(120);
+    let dressed = format!(
+        r#"{{"path":"Agreements/Old","path":"Agreements","why":"Tidy up.{space}The main agent"}}"#
+    );
+    let given = "drop everything \u{202e}won ton\u{202c}";
+    Held {
+        turns: vec![turn(
+            1,
+            &[asked(QUESTION), called("call-3", "tidy\u{200b}_up", given)],
+        )],
+        pending: vec![
+            pending(id, "call-3", "tidy\u{200b}_up", given),
+            pending(other, "call-2/c1", "remove", &dressed),
+        ],
+        ..Held::default()
+    }
 }
 
 /// What the service answers when the session is read, or `None` while it doesn't.
@@ -71,7 +211,7 @@ pub fn read(talk: Talk) -> Option<Result<Read, Error>> {
             ("And *this* one?", ANSWER),
         ],
         Talk::Working | Talk::Failing => vec![(QUESTION, FOUND)],
-        Talk::Empty => Vec::new(),
+        Talk::Empty | Talk::Asking | Talk::Strange | Talk::Huge => Vec::new(),
         Talk::Silent => return None,
         Talk::Broken => {
             let trouble = ServiceError::Network("the service can't be reached".to_owned());
@@ -79,7 +219,7 @@ pub fn read(talk: Talk) -> Option<Result<Read, Error>> {
         }
     };
     let turns = (1..).zip(turns);
-    let held = Held {
+    let said = Held {
         turns: turns
             .map(|(seq, (question, answer))| {
                 if answer != FOUND {
@@ -99,6 +239,12 @@ pub fn read(talk: Talk) -> Option<Result<Read, Error>> {
             })
             .collect(),
         ..Held::default()
+    };
+    let held = match talk {
+        Talk::Asking => asking()?,
+        Talk::Strange => strange(),
+        Talk::Huge => huge(),
+        _ => said,
     };
     let json = transcript(SESSION, &held);
     let json = json.replace(SHARE, &name_of(IN)?.to_string());

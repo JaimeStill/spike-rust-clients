@@ -11,8 +11,10 @@ use crate::support::{PDF, SHARE, Service, TOUR, item, page, problem, wait_for_cl
 use mikoshi_domain::chat::answer::{AnswerStream, Ending, Reason, Update};
 use mikoshi_domain::chat::thread::{Thread, Told};
 use mikoshi_domain::chat::turn::{Author, Part};
-use mikoshi_domain::chat::{Allowance, Decided, Decision, NewMessage, Reply, Sessions};
+use mikoshi_domain::chat::{Decided, Decision, NewMessage, NoRule, Pending, Reply, Sessions};
 use mikoshi_domain::error::Error;
+use mikoshi_domain::id::SubagentId;
+use mikoshi_domain::rules::{Effect, NewRule, Tool};
 use mikoshi_fixture::chat::{
     AGENT, Held, SESSION, answered, asked, by, called, child, child_transcript, committed, delta,
     interactions, numbered, pending, queued, result, returned, session, started, took, transcript,
@@ -111,13 +113,25 @@ fn a_session_is_read_with_everything_in_it() {
         panic!("{:?}", read.pending);
     };
     let (first, second) = (first.as_ref().unwrap(), second.as_ref().unwrap());
-    let target = Allowance::SubagentsOn(TOUR.into());
-    assert_eq!(first.always_allows(), target);
-    assert_eq!(second.always_allows(), Allowance::Tool("list".into()));
-    assert_eq!(
-        second.call.id.starter(),
-        Some(read.subagents[0].as_ref().unwrap().call.clone())
-    );
+    let tool = |name: &str, key: Option<&str>| Tool {
+        name: name.to_owned(),
+        default: Effect::Ask,
+        key: key.map(str::to_owned),
+    };
+    let rule = |tool: &str, only: Option<(&str, &str)>| NewRule {
+        tool: tool.to_owned(),
+        only: only.map(|(key, value)| (key.to_owned(), vec![value.to_owned()])),
+        effect: Effect::Allow,
+    };
+    let start = tool("start_subagent", Some("target"));
+    let on_target = rule("start_subagent", Some(("target", TOUR)));
+    assert_eq!(first.always(&start), Ok(on_target));
+    let keyless = tool("start_subagent", None);
+    assert_eq!(first.always(&keyless), Ok(rule("start_subagent", None)));
+    assert_eq!(second.always(&tool("list", None)), Ok(rule("list", None)));
+    let keyed = tool("list", Some("target"));
+    let none = NoRule::NoValue("target".to_owned());
+    assert_eq!(second.always(&keyed), Err(none));
     let thread = Thread::new(read);
     let asks: Vec<&str> = thread.asks().map(|it| it.call.id.as_str()).collect();
     assert_eq!(asks, ["call-2"], "one that was decided isn't asked again");
@@ -411,6 +425,7 @@ fn decisions_are_sent_all_at_once_in_the_services_words() {
         ("e", deny("  ")),
     ]
     .map(|(id, decision)| Decided {
+        ask: numbered(1).parse().unwrap(),
         call: call(id),
         decision,
     })
@@ -489,5 +504,127 @@ fn sessions_are_listed_made_saved_and_their_answers_kept() {
             format!("GET {base}/{SESSION}/children/{AGENT}"),
             format!("GET {base}/{SESSION}"),
         ]
+    );
+}
+
+/// Which agent's a call is, by what of the session was read.
+#[test]
+fn a_call_that_waits_is_of_the_agent_whose_turns_hold_it() {
+    let agent = |number| numbered(number).parse::<SubagentId>().unwrap();
+    let main = |calls: &[&str]| {
+        let calls: Vec<_> = calls.iter().map(|id| called(id, "list", "{}")).collect();
+        turn(1, &calls)
+    };
+    let thread = |turns: Vec<String>, waits: &[&str]| {
+        let held = Held {
+            turns,
+            pending: (30..)
+                .zip(waits)
+                .map(|(at, id)| pending(&numbered(at), id, "list", "{}"))
+                .collect(),
+            children: vec![
+                child(&numbered(20), "call-5", TOUR, "paused"),
+                child(&numbered(21), "call-5/x", TOUR, "paused"),
+            ],
+            ..Held::default()
+        };
+        Thread::new(serde_json::from_str(&transcript(SESSION, &held)).unwrap())
+    };
+    let read = |thread: &mut Thread, number: u32, start: &str, parts: &[String]| {
+        let own = child(&numbered(number), start, TOUR, "paused");
+        let own = child_transcript(&own, &[turn(1, parts)]);
+        thread.fill(serde_json::from_str(&own).unwrap());
+    };
+    let whose = |thread: &Thread| {
+        let ask = thread.asks().next().unwrap();
+        thread.asker(ask).map(|it| it.agent)
+    };
+    // The main agent's own, named as another's.
+    let own = thread(vec![main(&["call-5/x/y"])], &["call-5/x/y"]);
+    assert_eq!(whose(&own), Some(None));
+    assert_eq!(own.askers_to_read(), []);
+    let context = own.asker(own.asks().next().unwrap()).unwrap().context;
+    assert_eq!(context, own.session().context);
+    // One that has its output waits no more, so a new one of that name is another agent's.
+    let answered = main(&["call-5/x/y"]).replace(
+        "}],\"created_at\"",
+        &format!("}},{}],\"created_at\"", returned("call-5/x/y", "{}")),
+    );
+    let mut nested = thread(vec![answered], &["call-5/x/y"]);
+    assert_eq!(whose(&nested), None);
+    // Both sub-agents could have made it, so both are read.
+    assert_eq!(nested.askers_to_read(), [agent(20), agent(21)]);
+    read(&mut nested, 21, "call-5/x", &[called("y", "list", "{}")]);
+    assert_eq!(whose(&nested), None, "the other isn't read yet");
+    let mut both = nested.clone();
+    read(&mut nested, 20, "call-5", &[called("z", "list", "{}")]);
+    assert_eq!(whose(&nested), Some(Some(agent(21))));
+    assert_eq!(nested.askers_to_read(), []);
+    read(&mut both, 20, "call-5", &[called("x/y", "list", "{}")]);
+    assert_eq!(whose(&both), None, "both made one");
+    // A turn that can't be read may hold it.
+    let damaged = r#"{"seq":1,"items":3}"#.to_owned();
+    let mut hidden = thread(vec![damaged], &["call-5/z"]);
+    read(&mut hidden, 20, "call-5", &[called("z", "list", "{}")]);
+    assert_eq!(whose(&hidden), None);
+    // A name that waits twice says nothing of either.
+    let twice = thread(vec![main(&["call-6"])], &["call-6", "call-6"]);
+    assert_eq!(whose(&twice), None);
+}
+
+/// The value of a tool's key is what the service would read, whose rule goes by it.
+#[test]
+fn a_call_s_values_are_read_as_the_service_reads_them() {
+    let tool = |key: Option<&str>| Tool {
+        name: "list".to_owned(),
+        default: Effect::Ask,
+        key: key.map(str::to_owned),
+    };
+    let ask = |given: &str| -> Pending {
+        serde_json::from_str(&pending(&numbered(2), "c", "list", given)).unwrap()
+    };
+    for (given, value) in [
+        (r#"{"page": "two  words"}"#, "two  words"),
+        (r#"{"page": "caf\u00e9"}"#, "caf\u{e9}"),
+        (r#"{"page": 2.0}"#, "2.0"),
+        (
+            "{\"page\": [ 1,\n {\"a b\" : \" \\u00e9 \\\" \"} ]}",
+            "[1,{\"a b\":\" \\u00e9 \\\" \"}]",
+        ),
+        (
+            r#"{"page": [{"a": 1}, {"a": 1}, ["a", "a"]]}"#,
+            r#"[{"a":1},{"a":1},["a","a"]]"#,
+        ),
+    ] {
+        let rule = ask(given).always(&tool(Some("page"))).unwrap();
+        let only = Some(("page".to_owned(), vec![value.to_owned()]));
+        assert_eq!(rule.only, only, "{given}");
+        assert_eq!(ask(given).twice(), None);
+    }
+    // The service reads no value of arguments in which a key stands twice, wherever that is and however it is written.
+    let other = numbered(9);
+    for (given, key) in [
+        (
+            format!(r#"{{"target":"{TOUR}","target":"{other}"}}"#),
+            "target",
+        ),
+        (
+            format!(r#"{{"target":"{TOUR}","t\u0061rget":1}}"#),
+            "target",
+        ),
+        (
+            format!(r#"{{"target":"{TOUR}","in":[{{"a":1,"b":{{}},"a":2}}]}}"#),
+            "a",
+        ),
+    ] {
+        let ask = ask(&given);
+        assert_eq!((ask.twice(), ask.target()), (Some(key), None), "{given}");
+        let twice = Err(NoRule::Twice(key.to_owned()));
+        assert_eq!(ask.always(&tool(Some("target"))), twice);
+        assert!(ask.always(&tool(None)).is_ok(), "it reads none for it");
+    }
+    assert_eq!(
+        ask("{} {}").always(&tool(Some("a"))),
+        Err(NoRule::NoValue("a".to_owned()))
     );
 }

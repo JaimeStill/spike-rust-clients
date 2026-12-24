@@ -63,7 +63,7 @@ fn each_event_says_what_happened() {
         let content =
             format!(r#"{{"sha256":"{DIGEST}","profile":"p","outcome":"failed","error":"e"}}"#);
         let decided = format!(
-            r#"{{"session_id":"{SESSION}","decision_id":"x","calls":[{{"interaction_id":"{TOUR}","tool":"extract","decision":"deny"}}]}}"#
+            r#"{{"session_id":"{SESSION}","decision_id":"x","calls":[{{"interaction_id":"{TOUR}","tool":"extract","decision":"deny"}},{{"interaction_id":"{TOUR}","tool":"list","decision":"approve","rule_id":"{SHARE}"}}]}}"#
         );
         let id = numbered(1);
         let removed =
@@ -115,7 +115,10 @@ fn each_event_says_what_happened() {
         Happening::ItemMade(item),
         Happening::ItemDeleted(item),
         Happening::Ingest(DIGEST.parse().unwrap()),
-        Happening::Decided(SESSION.parse().unwrap()),
+        Happening::Decided {
+            session: SESSION.parse().unwrap(),
+            rules: vec![SHARE.parse().unwrap()],
+        },
         Happening::Rules(share),
     ] {
         let event = event(next(&runtime, &mut feed)).unwrap();

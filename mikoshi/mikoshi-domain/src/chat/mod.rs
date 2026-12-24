@@ -5,11 +5,12 @@
 //! a test all show the same.
 
 pub mod answer;
+mod given;
 mod kept;
 pub mod thread;
 pub mod turn;
 
-use std::fmt;
+use std::sync::Arc;
 
 use native_core::page::{Page, PageRequest};
 use native_core::request::Write;
@@ -20,9 +21,11 @@ use crate::entry::{Entry, Listed, entries, rows};
 use crate::error::Error;
 use crate::id::{ContextId, InteractionId, ItemId, MessageId, SessionId, SubagentId};
 use crate::items::Item;
+use crate::rules::{Effect, NewRule, TARGET, Tool};
 use crate::time::Timestamp;
 use crate::word::words;
 use answer::AnswerStream;
+use given::Given;
 use turn::{CallId, SubagentStatus, Turn};
 
 /// A session, as a list has it.
@@ -100,15 +103,36 @@ impl Listed for Queued {
 
 /// A call that waits for a person's decision.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(from = "Written")]
 pub struct Pending {
     /// What names it.
     pub id: InteractionId,
     /// The call.
-    #[serde(flatten)]
     pub call: turn::Call,
     /// What was decided, when it only waits for its turn.
-    #[serde(default, rename = "decision")]
     pub decided: Option<Verdict>,
+    given: Arc<Given>,
+}
+
+#[derive(Deserialize)]
+struct Written {
+    id: InteractionId,
+    #[serde(flatten)]
+    call: turn::Call,
+    #[serde(default, rename = "decision")]
+    decided: Option<Verdict>,
+}
+
+impl From<Written> for Pending {
+    fn from(it: Written) -> Self {
+        let given = Arc::new(Given::read(&it.call.arguments));
+        Self {
+            id: it.id,
+            call: it.call,
+            decided: it.decided,
+            given,
+        }
+    }
 }
 
 impl Listed for Pending {
@@ -116,41 +140,48 @@ impl Listed for Pending {
     const ID: &'static str = "call_id";
 }
 
-/// The tool that starts a sub-agent. Allowing it always allows it for the one context alone.
-pub const START_SUBAGENT: &str = "start_subagent";
+/// Why the service adds no rule for a call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoRule {
+    /// It has no value for this, which a rule on its tool goes by.
+    NoValue(String),
+    /// This key stands twice in its arguments, so the service reads no value of them.
+    Twice(String),
+}
 
 impl Pending {
-    /// What [always allowing](Decision::Approve) it would allow from then on.
-    pub fn always_allows(&self) -> Allowance {
-        #[derive(Deserialize)]
-        struct Target {
-            target: String,
-        }
-        let arguments = (self.call.name == START_SUBAGENT)
-            .then(|| serde_json::from_str::<Target>(&self.call.arguments).ok());
-        match arguments.flatten() {
-            Some(Target { target }) => Allowance::SubagentsOn(target),
-            None => Allowance::Tool(self.call.name.clone()),
-        }
+    /// The context that it names as its target, by which a call that waits names it whatever the model wrote.
+    pub fn target(&self) -> Option<ContextId> {
+        self.given.value(TARGET)?.parse().ok()
     }
-}
 
-/// What an approval that is meant for always allows.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Allowance {
-    /// Every call of a tool.
-    Tool(String),
-    /// Sub-agents on one context, by its id, which the service puts in a call that waits whatever the model
-    /// wrote.
-    SubagentsOn(String),
-}
+    /// A key that stands twice in one object of its arguments.
+    pub fn twice(&self) -> Option<&str> {
+        self.given.twice.as_deref()
+    }
 
-impl fmt::Display for Allowance {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Tool(tool) => f.write_str(tool),
-            Self::SubagentsOn(target) => write!(f, "sub-agents on {target}"),
-        }
+    /// The rule that [always allowing](Decision::Approve) it adds, where the service has `tool` as what it is a call of:
+    /// for the calls with the same value of the tool's key, or for every one where the tool has none.
+    ///
+    /// The rule goes on the context that the agent works over whose call it is. The order is that of `always` in Mikoshi's
+    /// `domain/chat/interactions.go`, and the value that of `argument` in its `sdk/agent/policy.go`.
+    pub fn always(&self, tool: &Tool) -> Result<NewRule, NoRule> {
+        let only = match &tool.key {
+            None => None,
+            Some(key) => {
+                if let Some(twice) = self.twice() {
+                    return Err(NoRule::Twice(twice.to_owned()));
+                }
+                let value = self.given.value(key);
+                let value = value.ok_or_else(|| NoRule::NoValue(key.clone()))?;
+                Some((key.clone(), vec![value.to_owned()]))
+            }
+        };
+        Ok(NewRule {
+            tool: self.call.name.clone(),
+            only,
+            effect: Effect::Allow,
+        })
     }
 }
 
@@ -255,7 +286,7 @@ impl NewMessage {
 pub enum Decision {
     /// It may run.
     Approve {
-        /// Whether a rule allows the [same](Pending::always_allows) from now on.
+        /// Whether a rule allows the [same](Pending::always) from now on.
         always: bool,
     },
     /// It may not.
@@ -268,6 +299,9 @@ pub enum Decision {
 /// A decision and its call.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Decided {
+    /// The very ask that was answered. It isn't sent, since the service takes a call's name alone; it keeps a decision from
+    /// being taken for one on another ask of the same name.
+    pub ask: InteractionId,
     /// The call.
     pub call: CallId,
     /// The decision.

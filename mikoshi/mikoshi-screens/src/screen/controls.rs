@@ -7,8 +7,10 @@ use super::names::field_of;
 use super::{Id, Screen};
 use crate::Feed;
 use mikoshi_domain::chat::Session;
+use mikoshi_domain::id::InteractionId;
 use mikoshi_state::command::Field;
 use mikoshi_state::focus::{BINDINGS, Focus, InDialog, InHeader, InView};
+use mikoshi_state::state::State;
 use native_components::glyph::octicons;
 use native_components::{
     Kind, Prompt, Theme, button_saying, button_size, button_size_within, button_within, check,
@@ -38,6 +40,12 @@ pub(super) fn count(ui: &mut Ui<'_, Id>, theme: &Theme, count: usize, button: Re
     ui.backend.fill(pill, line / 2.0, theme.accent.solid);
     let at = Point::new(pill.center().x - words.width / 2.0, pill.top);
     ui.backend.text(at, &words, None);
+}
+
+/// What was written so far to go with a denial.
+fn note(state: &State, call: InteractionId) -> String {
+    let chat = state.shown_chat();
+    chat.map(|chat| chat.chosen(call).note).unwrap_or_default()
 }
 
 impl<F: Feed> Screen<F> {
@@ -218,6 +226,7 @@ impl<F: Feed> Screen<F> {
             Field::Search => self.feed.state().query(),
             Field::Message => self.feed.state().draft(),
             Field::AnswerName(seq) => self.feed.state().answer_name(seq),
+            Field::Note(call) => &note(self.feed.state(), call),
             _ => self
                 .feed
                 .state()

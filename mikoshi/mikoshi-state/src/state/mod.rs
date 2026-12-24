@@ -5,7 +5,7 @@
 //! change: [`crate::settings`], [`crate::uploads`] and `crate::drafts`. `settings_held`, `uploads_held` and `drafts_held`
 //! turn their events into notices and the outbox. Each other feature is still a file of `State`, sharing its privacy, with whether its commands can be run,
 //! what they do, and what its answers change: `places`, `contexts`, `items`, `content`, `search`, `rules`,
-//! and for chat `chat`, `posts`, `answers`, and `keep`. The rest is what they share: `overlay` is
+//! and for chat `chat`, `posts`, `decisions`, `answers`, and `keep`. The rest is what they share: `overlay` is
 //! what is open on top and what that covers, `changes` sends a change and takes it back, `fresh` reads again
 //! what an event made old, and `focus` keeps the focus on something a person can use.
 
@@ -14,6 +14,7 @@ mod changes;
 mod chat;
 mod content;
 mod contexts;
+mod decisions;
 mod doubts;
 mod drafts_held;
 mod ended;
@@ -35,8 +36,10 @@ use mikoshi_domain::contexts::Path;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::time::Zone;
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use crate::always::Always;
 use crate::chat::Chat;
 use crate::command::{Command, Field, NoticeKey, Pick, Refusal, Task};
 use crate::dialog::Dialog;
@@ -210,6 +213,7 @@ pub struct State {
     /// Whether the person has been at the name in the open dialog, and gone on.
     name_was_left: bool,
     chats: Vec<Chat>,
+    always: Always,
     kept_answers: KeptAnswers,
     posts: Vec<Post>,
     drafts: drafts::Model,
@@ -266,6 +270,7 @@ impl State {
             dialogs: 0,
             name_was_left: false,
             chats: Vec::new(),
+            always: Always::default(),
             kept_answers: KeptAnswers::default(),
             posts: Vec::new(),
             drafts: drafts::Model::default(),
@@ -394,10 +399,20 @@ impl State {
         // The way down to the selected one is read already.
         let looks = self.doubts.looks().map(Request::Path);
         let looks = looks.filter(|it| Some(it) != path.as_ref());
-        let rules = self.doubts.rule_looks().map(Request::Rules);
+        let rules: BTreeSet<ContextId> = self
+            .doubts
+            .rule_looks()
+            .chain(self.always.rule_reads())
+            .collect();
+        let rules = rules.into_iter().map(Request::Rules);
         let rules = rules.filter(|it| Some(it) != dialog.as_ref());
         let looks: Vec<Request> = looks.chain(rules).collect();
-        let ways = self.ways_wanted().into_iter().map(Request::Path);
+        let mut wanted = self.ways_wanted();
+        wanted.extend(self.always.way_reads());
+        wanted.sort_unstable();
+        wanted.dedup();
+        let ways = wanted.into_iter().map(Request::Path);
+        let ways = ways.filter(|it| Some(it) != path.as_ref());
         let ways: Vec<Request> = ways.filter(|it| !looks.contains(it)).collect();
         let reads = path.iter().cloned().chain(looks).chain(ways).chain(view);
         let reads = reads.chain(pages).chain(dialog);
@@ -513,7 +528,7 @@ impl State {
             Command::PutBack(id) => self.check_put_back(*id),
             Command::SendAnew(id) => self.check_send_anew(*id),
             Command::Stop(session) => self.check_stop(*session),
-            Command::Choose(session, call, _) => self.check_choose(*session, *call),
+            Command::Choose(session, call, choice) => self.check_choose(*session, call, *choice),
             Command::Decide(session, decisions) => self.check_decide(*session, decisions),
             Command::Pick(Pick::Files(context)) => self.check_pick(*context),
             Command::Pick(Pick::Place(item)) => self.check_save(item),
@@ -613,7 +628,7 @@ impl State {
             Command::CopyUnsent(id) => self.copy_unsent(id),
             Command::SendAnew(id) => self.send_anew(id)?,
             Command::Stop(session) => self.stop(session),
-            Command::Choose(session, call, choice) => self.choose(session, call, choice),
+            Command::Choose(session, call, choice) => self.choose(session, &call, choice),
             Command::Decide(session, decisions) => self.decide(session, decisions),
             Command::Pick(pick) => self.pick(pick),
             Command::Upload(context, files) => self.upload_into(context, files),
@@ -697,6 +712,7 @@ impl State {
         self.follow_subject();
         self.follow_unsent();
         self.follow_made();
+        self.follow_always();
         self.drop_pins();
         self.uploads.settle(self.is_read_only, &mut self.turns);
         self.keep_place();
@@ -707,6 +723,7 @@ impl State {
             (Request::Path(id), Answer::Path(path)) => {
                 self.take_look(*id, &path);
                 self.take_way(*id, &path);
+                self.always.take_way(*id, &path);
                 if *id == self.selected && self.path.is_reading() {
                     self.take_path(path);
                 }

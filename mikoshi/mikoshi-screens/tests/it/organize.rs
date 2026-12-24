@@ -1123,7 +1123,7 @@ fn what_was_written_for_a_context_that_is_gone_stays_in_its_dialog_to_copy() {
                 another(&mut window, delete);
             }
             assert!(state(&window).dialog_is_over(), "{case}");
-            let gone = "share/psyops/tapes is gone: someone else has deleted it.";
+            let gone = "share/psyops/tapes is gone: it was deleted.";
             let said = format!("{gone} What you wrote stays, to copy.");
             assert_eq!(words(&window, Region::Trouble), said, "{case}");
             assert!(says(&window, &said), "{case}: it is drawn");
@@ -1171,7 +1171,7 @@ fn a_move_into_a_context_that_is_gone_says_which_one_once_and_chooses_it_no_more
         window.frame();
         heard.hear(&window);
     }
-    let gone = "tour is gone: someone else has deleted it.";
+    let gone = "tour is gone: it was deleted.";
     assert_eq!(heard.said, [gone]);
     assert_eq!(words(&window, Region::Trouble), gone);
     assert_eq!(words(&window, Region::Chosen), "New parent: none chosen");

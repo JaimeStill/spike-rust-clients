@@ -194,6 +194,7 @@ impl Service {
                 let gone = session::refused(404, "there is no such session");
                 Some(Answer::Session(Box::new(Err(gone))))
             }
+            Request::Subagent(..) => Some(Answer::Subagent(Box::new(session::read_survey()?))),
             Request::Session(..) => Some(Answer::Session(Box::new(session::read(self.talk)?))),
             Request::Change(Change::CreateContext(_), _) if self.is_gone.get() => {
                 Some(Answer::Change(Err(Trouble::Failed(gone()))))
