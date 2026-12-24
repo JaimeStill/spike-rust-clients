@@ -29,6 +29,7 @@ and at which commit. What this client does differently on purpose is in
 | S7 | A session's record doesn't say when it expires | An unsaved session is deleted once idle for `age`, 720 h unless configured otherwise. The web client says "30 days" in the Save button's hint, a copy (`web/src/views/chat.ts:177`) that is wrong wherever `age` is set differently | Give the date in the record, and let clients show that | Read |
 | S8 | A search lists a file once for each passage that matches | A long file fills the list: one stood four times among 23 matches | Group the hits by item, with its passages beneath | Jaime's use, 2026-12-23; `docs/search.md`: a hit is one distinct chunk text |
 | S9 | A tool rule can be added twice, and on a target that was deleted | Two equal rules have to be removed one by one, and a rule on nothing stays in the list (issue 162) | Refuse both | Tried, `live::a_rule_is_added_and_removed_by_the_dialog_and_the_service_takes_what_it_is_sent` |
+| S10 | Saving an answer as an analysis takes no key, and makes another analysis each time | A client whose save got no answer has to look for it: by the digest of the answer's text among all items, and then by the origin of each. Nothing says of a turn that it was saved, so after a restart a client offers to save it again | Point 1 of the safe-writes proposal; and give each turn of a session's record the analyses made of it | Tried, four saves of one turn made four, 2026-12-23; `live::an_answer_whose_save_is_not_heard_of_is_found_and_saved_once` |
 
 ## The web client
 
