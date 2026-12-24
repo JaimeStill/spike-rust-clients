@@ -14,6 +14,7 @@ on_each_backend!(
     a_pause_of_three_quarters_of_a_second_ends_the_run_and_a_shorter_one_does_not,
     a_line_that_was_begun_is_no_end_of_the_run,
     a_shortcut_that_is_tried_again_and_again_is_one_after_three_seconds,
+    what_is_typed_in_a_field_after_a_letter_that_was_a_command_is_all_there,
 );
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -264,4 +265,33 @@ fn a_shortcut_that_is_tried_again_and_again_is_one_after_three_seconds<D: Driver
     }
     strike_after(&mut window, 42);
     assert_eq!(window.app().app.done, [Act::Settings]);
+}
+
+/// All of it in one slow frame: the shortcut's key, held, the Tab that comes to the field, and what is typed there. The
+/// letters that the shortcut's key types are for nobody, and take none of the field's with them.
+fn what_is_typed_in_a_field_after_a_letter_that_was_a_command_is_all_there<D: Driver<Room>>() {
+    let room = Room {
+        at: At::View,
+        sends_nothing: false,
+        written: String::new(),
+        other: String::new(),
+        done: Vec::new(),
+    };
+    let mut window = D::open((300.0, 200.0), Watched::new(room));
+    window.frame();
+    if window.app().focus() != Some(&Id::Open) {
+        window.tab(false);
+        window.frame();
+    }
+    assert_eq!(window.app().focus(), Some(&Id::Open));
+    for is_down in [true, true, true, false] {
+        window.key(Key::Char('s'), Modifiers::NONE, is_down);
+    }
+    window.tab(false);
+    window.text("na");
+    window.frame();
+    window.frame();
+    assert_eq!(window.app().focus(), Some(&Id::Field));
+    assert_eq!(window.app().app.done, [Act::Settings]);
+    assert_eq!(window.app().app.written, "na");
 }

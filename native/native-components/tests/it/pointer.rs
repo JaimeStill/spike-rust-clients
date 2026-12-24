@@ -7,6 +7,7 @@ use crate::reading::{Transcript, Window, fingers, open, painted, shown, usual};
 use native_components::{Command, Kind, LinkKey, button};
 use native_markdown::Speaker;
 use native_toolkit::contract::{Driver, Watched};
+use native_toolkit::controls::aria::Role;
 use native_toolkit::{App, Backend, Control, Page, Point, Rect, Ui};
 
 on_each_backend!(
@@ -14,6 +15,7 @@ on_each_backend!(
     a_click_may_tremble_and_a_drag_on_a_link_selects,
     the_second_of_two_clicks_selects_and_opens_nothing,
     what_covers_a_conversation_takes_the_press_the_drag_and_the_wheel,
+    a_drag_ends_as_a_dialog_opens_over_it,
 );
 
 fn written() -> Transcript {
@@ -168,4 +170,80 @@ fn what_covers_a_conversation_takes_the_press_the_drag_and_the_wheel<D: Driver<C
     page.wheel(fingers(40.0));
     page.frame();
     assert!((links(&page)[0].top - before[0].top - 40.0).abs() < 1.0);
+}
+
+/// A conversation, and a dialog over it with a button.
+struct Beneath {
+    window: Window,
+    is_open: bool,
+}
+
+const DIALOG: reading::Id = reading::Id::Fold(999);
+
+impl App for Beneath {
+    type Id = reading::Id;
+    type Command = Command;
+
+    fn page(&self) -> Page<'_, reading::Id, Command> {
+        let mut page = Page::default();
+        page.cover(self.is_open.then(|| "A dialog is open".to_owned()));
+        self.window.transcript.declare(&mut page, |command| command);
+        page.cover(None);
+        if self.is_open {
+            page.open(DIALOG, Control::inert("New", Role::Dialog), Vec::new());
+            page.add(OVER, Control::button("Over", Command::SelectAll));
+            page.close();
+            page.layer(DIALOG, 0, Some(OVER));
+        }
+        page
+    }
+
+    fn run(&mut self, command: Command, backend: &mut dyn Backend) {
+        self.window.run(command, backend);
+    }
+
+    fn show(&mut self, ui: &mut Ui<'_, reading::Id>) {
+        self.window.show(ui);
+        if self.is_open {
+            ui.place(&DIALOG, Rect::new(600.0, 0.0, 800.0, 60.0));
+            let at = |_, _| Point::new(620.0, 10.0);
+            button(ui, &usual(false), Kind::Primary, &OVER, at);
+        }
+    }
+}
+
+/// An answer may open it while the button is still down: what is under it stays as it was then, also once it has closed.
+fn a_drag_ends_as_a_dialog_opens_over_it<D: Driver<Beneath>>() {
+    let at =
+        painted(&open::<native_own::Window<_>>(SIZE, written())).find("carrier agr|eement for");
+    let window = Window {
+        transcript: written(),
+        theme: usual(false),
+        opened: Vec::new(),
+        asked: Vec::new(),
+    };
+    let is_open = false;
+    let mut page = D::open(SIZE, Watched::new(Beneath { window, is_open }));
+    page.frame();
+    page.rest();
+    let selected = |page: &D| page.app().app.window.transcript.selected();
+    page.point(at);
+    page.button(at, false, true);
+    page.frame();
+    let mut to = |page: &mut D, x: f32| {
+        page.point(at.moved(x, 0.0));
+        page.frame();
+        page.frame();
+        selected(page)
+    };
+    let before = to(&mut page, 40.0);
+    assert!(before.is_some());
+    let further = to(&mut page, 60.0);
+    assert_ne!(further, before, "it follows the pointer");
+    page.app_mut().app.is_open = true;
+    page.frame();
+    assert_eq!(to(&mut page, 100.0), further, "beneath the dialog");
+    page.app_mut().app.is_open = false;
+    page.frame();
+    assert_eq!(to(&mut page, 140.0), further, "once it has closed");
 }

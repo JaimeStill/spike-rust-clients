@@ -2,11 +2,11 @@
 
 use crate::desk::{Desk, Id};
 use crate::reading::usual;
-use native_components::{glyph, glyph_button};
+use native_components::{Label, glyph, glyph_button, select, select_height};
 use native_toolkit::contract::{Driver, Mark, Watched};
 use native_toolkit::controls::aria::Role;
-use native_toolkit::controls::{Key, Modifiers, Press};
-use native_toolkit::{App, Backend, Control, Page, Point, Rect, Ui};
+use native_toolkit::controls::{Key, Kind, Modifiers, Press, SelectOption};
+use native_toolkit::{App, Backend, Control, Hint, Page, Point, Rect, Ui};
 
 on_each_backend!(
     a_glyph_s_name_shows_once_a_person_has_rested_on_it_for_half_a_second,
@@ -15,6 +15,7 @@ on_each_backend!(
     a_hidden_name_stays_so_until_the_pointer_and_the_focus_have_both_left,
     a_name_stands_clear_of_the_controls_around_it,
     what_is_said_of_a_glyph_breaks_at_a_width_to_read_and_where_the_window_ends,
+    a_hint_that_an_open_list_kept_away_is_not_there_once_it_closes,
 );
 
 /// How many frames a window here shows in a second.
@@ -345,4 +346,73 @@ fn said_in<D: Driver<Told>>(size: (f32, f32)) -> Rect {
     assert!(at.left >= 0.0 && at.right <= size.0, "{at:?}");
     assert!(at.top >= 0.0 && at.bottom <= size.1, "{at:?}");
     at
+}
+
+/// A select, and a link whose address shows at once, as a link's does.
+struct Leads(&'static str);
+
+impl App for Leads {
+    type Id = u8;
+    type Command = ();
+
+    fn page(&self) -> Page<'_, u8, ()> {
+        let mut page = Page::default();
+        let options = ["Apple", "Fig"].map(|name| SelectOption::new(name, ()));
+        let kind = Kind::Select {
+            chosen: Some(0),
+            options: options.to_vec(),
+        };
+        page.add(0, Control::new("Fruit", kind));
+        page.add(1, Control::button("Link", ()));
+        page
+    }
+
+    fn run(&mut self, (): (), _backend: &mut dyn Backend) {}
+
+    fn show(&mut self, ui: &mut Ui<'_, u8>) {
+        let theme = usual(false);
+        let high = select_height(ui, &theme, &0, (200.0, Label::Above));
+        let own = Rect::sized(Point::new(20.0, 100.0), 200.0, high);
+        select(ui, &theme, &0, (own, Label::Above, "Nothing"));
+        ui.place(&1, GEAR);
+        let hint = Hint {
+            words: ui.words(self.0, theme.words(theme.ink)),
+            ground: theme.bg.base,
+            pad: (4.0, 4.0),
+            gap: 4.0,
+            waits: false,
+        };
+        ui.hint(&1, GEAR, hint);
+    }
+}
+
+/// While a list is open no hint shows, and none of those frames' is left for the frame that closes it: the link leads
+/// elsewhere by then.
+fn a_hint_that_an_open_list_kept_away_is_not_there_once_it_closes<D: Driver<Leads>>() {
+    let shown = |window: &D| -> Vec<&'static str> {
+        let marks = || window.app().marks().iter();
+        let is_there =
+            |it: &&str| marks().any(|mark| matches!(mark, Mark::Text(text) if text.text == *it));
+        ["old.example", "new.example"]
+            .into_iter()
+            .filter(is_there)
+            .collect()
+    };
+    let mut window = D::open((300.0, 400.0), Watched::new(Leads("old.example")));
+    window.frame();
+    if window.app().focus() != Some(&0) {
+        window.tab(false);
+        window.frame();
+    }
+    window.point(GEAR.center());
+    window.frame();
+    window.frame();
+    assert_eq!(shown(&window), ["old.example"]);
+    window.press(Key::Enter, Modifiers::NONE);
+    window.frame();
+    assert!(shown(&window).is_empty(), "the list is open");
+    window.app_mut().app.0 = "new.example";
+    window.key(Key::Escape, Modifiers::NONE, true);
+    window.frame();
+    assert_eq!(shown(&window), ["new.example"]);
 }

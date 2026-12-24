@@ -3,18 +3,20 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::reading;
-use crate::reading::{Window, change, fingers, frames, open, shown};
+use crate::reading::{Window, change, fingers, frames, open, painted, shown};
 use native_components::{Command, Scroll};
 use native_markdown::{Citations, Content, Document, Form, Speaker, Title, Tone};
 use native_own::Window as Own;
-use native_toolkit::ROOT;
+use native_toolkit::adapter::HeardNode;
 use native_toolkit::contract::{Driver, Heard};
-use native_toolkit::controls::aria::{Node, NodeId, Role};
+use native_toolkit::controls::aria::{Action, Node, NodeId, Role};
+use native_toolkit::{Point, ROOT};
 use std::sync::Arc;
 
 on_each_backend!(
     a_long_text_is_told_a_share_a_frame_from_the_view_outwards,
     what_a_tool_hears_first_is_where_a_person_goes,
+    what_a_tool_asks_to_have_in_view_is_brought_there_once,
 );
 
 const SIZE: (f32, f32) = (820.0, 500.0);
@@ -157,6 +159,35 @@ fn what_a_tool_hears_first_is_where_a_person_goes<D: Driver<Window>>() {
     }
 }
 
+/// The person at the wheel goes where they like after that.
+fn what_a_tool_asks_to_have_in_view_is_brought_there_once<D: Driver<Window>>() {
+    let mut reading = said::<D>(&texts(200)[0]);
+    rest(&mut reading);
+    let is_there = |reading: &D| {
+        let lines = painted(reading).lines;
+        lines.iter().any(|line| line.words() == "n20")
+    };
+    assert!(!is_there(&reading), "it opens at its end");
+    let node = reading.told(|heard| {
+        let says = |it: &HeardNode| it.label.as_deref().or(it.value.as_deref()) == Some("n20");
+        let mut all = heard.nodes.iter();
+        let own = all.find(|(_, it)| says(it)).map(|(id, _)| *id).unwrap();
+        let around = heard
+            .nodes
+            .iter()
+            .find(|(_, it)| it.children.contains(&own));
+        let around = around.filter(|(_, it)| it.role == Role::Paragraph);
+        around.map_or(own, |(id, _)| *id)
+    });
+    reading.ask(Action::ScrollIntoView, node);
+    frames(&mut reading, 2);
+    assert!(is_there(&reading), "it is brought into view");
+    reading.point(Point::new(400.0, 200.0));
+    reading.wheel(fingers(-1500.0));
+    frames(&mut reading, 3);
+    assert!(!is_there(&reading), "it is brought back");
+}
+
 /// What a window says: a text, words that arrive after it in a group of their own, and a step that a title folds.
 #[derive(Clone, Default)]
 struct Says {
@@ -243,7 +274,7 @@ fn assert_as_fresh(reading: &mut Own<Window>, says: &Says, size: (f32, f32), at:
         assert!(more.is_empty(), "more: {more:?}");
         for (id, node) in &fresh {
             let own = &heard.nodes[id];
-            let says = |it: &Node| {
+            let says = |it: &HeardNode| {
                 (
                     it.role,
                     it.label.clone(),
