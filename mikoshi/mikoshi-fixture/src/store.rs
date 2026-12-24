@@ -298,7 +298,8 @@ impl Store {
         }
         let (status, body) = match (method, &parts[..]) {
             ("GET", ["items"]) => {
-                let sha256 = query.strip_prefix("sha256=").unwrap();
+                let query = query.strip_prefix("sha256=").unwrap();
+                let sha256 = query.split('&').next().unwrap_or(query);
                 let found = items.iter().map(Held::json);
                 (
                     200,

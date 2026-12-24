@@ -89,8 +89,15 @@ impl State {
 
     /// Where the client is, to come back to.
     fn leave(&self) -> Step {
-        let mut view = self.view.clone();
-        view.put_away();
+        let view = match &self.view {
+            // All that it holds goes, and that can be tens of megabytes to copy first.
+            View::Signals(_) => View::at(Location::Signals),
+            view => {
+                let mut view = view.clone();
+                view.put_away();
+                view
+            }
+        };
         Step {
             number: self.step,
             context: self.selected,
@@ -236,7 +243,13 @@ impl State {
 
     /// Shows `location` anew, in the place of what shows, as when that is gone.
     pub(super) fn show(&mut self, location: Location) {
-        self.go(location.context(), View::at(location));
+        let context = location.context();
+        let view = match (location, &mut self.view) {
+            // It is up to date by itself, and what it read can't be read again.
+            (Location::Signals, View::Signals(view)) => View::Signals(std::mem::take(view)),
+            (location, _) => View::at(location),
+        };
+        self.go(context, view);
         self.step = self.visits;
     }
 
@@ -254,6 +267,7 @@ impl State {
             self.tree.go_to(RowKey::Context(context));
         }
         self.view = view;
+        self.begin_signals();
         if self.here().map(|(address, _)| address) != left {
             self.drafts.forget_discarded();
         }
@@ -315,6 +329,7 @@ impl State {
         self.tree.read_again();
         self.view.ask_again();
         self.reload_item();
+        self.reload_signals();
         if let View::Session(view) = self.view {
             self.read_chat_again(view.session);
         }

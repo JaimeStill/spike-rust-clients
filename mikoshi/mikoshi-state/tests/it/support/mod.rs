@@ -17,9 +17,11 @@ use mikoshi_domain::filter::Condition;
 use mikoshi_domain::id::{ContextId, ItemId, SessionId};
 use mikoshi_domain::items::{IngestState, ItemDetail};
 use mikoshi_domain::search::{Conditions, Query, SEARCH_FIELDS};
+use mikoshi_domain::signals::{Flow, JobId, Signal};
 use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers;
 use mikoshi_fixture::contexts::{self as fixture, Contexts};
+use mikoshi_fixture::relay::Run;
 use mikoshi_fixture::server::Service as Server;
 use mikoshi_fixture::store::{Held, Store};
 use mikoshi_state::app::App;
@@ -179,6 +181,14 @@ pub fn item(number: u32) -> ItemId {
     format!("11111111-0000-0000-0000-{number:012}")
         .parse()
         .unwrap()
+}
+
+/// A job of the signal flow, as an event names it.
+pub fn a_job() -> JobId {
+    let queued = Run::new(1, "a", 0).queued(0);
+    let mut flow = Flow::default();
+    flow.take(Signal::read(&queued.json), queued.at.parse().unwrap());
+    flow.shown().unwrap().id.clone()
 }
 
 pub fn name(text: &str) -> Name {

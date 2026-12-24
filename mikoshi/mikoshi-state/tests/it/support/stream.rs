@@ -31,7 +31,7 @@ pub enum Say {
     /// Send an event by its name and data.
     Event(&'static str, String),
     /// Send an event that a reader can resume after.
-    At(&'static str, String),
+    At(String, String),
     /// End it as the service does.
     End,
     /// Break the connection.
@@ -53,8 +53,8 @@ impl Line {
         self.say.send(Say::Event(name, data.into())).unwrap();
     }
 
-    pub fn at(&self, cursor: &'static str, data: String) {
-        self.say.send(Say::At(cursor, data)).unwrap();
+    pub fn at(&self, cursor: &str, data: String) {
+        self.say.send(Say::At(cursor.to_owned(), data)).unwrap();
     }
 
     pub fn does(&self, what: Say) {
@@ -103,7 +103,7 @@ fn serve(stream: &mut TcpStream, request: &Received, lines: &Mutex<Sender<Line>>
     for say in says {
         match say {
             Say::Event(name, data) => event(stream, name, &data),
-            Say::At(cursor, data) => resumable(stream, cursor, &data),
+            Say::At(cursor, data) => resumable(stream, &cursor, &data),
             Say::End => return end(stream),
             Say::Break => return,
             Say::Await => {

@@ -19,6 +19,7 @@ use crate::digest::Sha256;
 use crate::entry::{Entry, Unreadable};
 use crate::error::Error;
 use crate::id::{ContextId, ItemId, RuleId, SessionId};
+use crate::signals::Signal;
 use crate::stages::{Progress, STAGE_TYPES};
 use crate::time::Timestamp;
 use crate::word::UnknownWord;
@@ -298,6 +299,13 @@ impl Events {
         let mut query = types(&STAGE_TYPES);
         query.push(("item", item.to_string()));
         self.read(query, Progress::read, reconnect)
+    }
+
+    /// Reads every event from now on, for the signal-flow view. It is a read of its own beside the [feed](Self::feed):
+    /// that one lasts as long as the client and leaves the jobs' own events out, which are most of all there are.
+    pub fn signals(&self, reconnect: Reconnect) -> Result<Feed<Signal>, Error> {
+        let query = vec![("start", "end".to_owned())];
+        self.read(query, Signal::read_named, reconnect)
     }
 
     fn read<T>(
