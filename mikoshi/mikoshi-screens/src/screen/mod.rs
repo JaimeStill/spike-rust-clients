@@ -327,12 +327,12 @@ pub struct Screen<F> {
     came: Option<Came>,
     /// Whether why something failed has just come to the open dialog, which brings that into view.
     has_trouble_come: bool,
+    /// What the view said of itself in the last frame.
+    was_in_place: InPlace,
     /// The field of the open dialog that the person is at.
     filling: Filling,
     /// Why the last thing that was asked for couldn't be done, until something else is asked for, a person types on, or
     /// what is told holds no more.
-    /// What the view said of itself in the last frame.
-    was_in_place: InPlace,
     refusal: Told,
     /// What that is told of, where it can come to hold no more.
     refused: Option<Refused>,
@@ -381,11 +381,11 @@ impl<F: Feed> Screen<F> {
             is_over: false,
             came: None,
             has_trouble_come: false,
+            was_in_place: InPlace::default(),
             foot: None,
             filling: Filling::default(),
             refusal: Told::default(),
             refused: None,
-            was_in_place: InPlace::default(),
             said: Told::default(),
             warnings: None,
             listing: RefCell::new(None),
@@ -571,6 +571,6 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
         self.over(ui, window);
         // The tree is told of what was drawn; what comes from here on, as of a letter that was typed, is the next frame's.
         self.said.was_told();
+        self.was_in_place = self.in_place();
     }
 }
-        self.was_in_place = self.in_place();
