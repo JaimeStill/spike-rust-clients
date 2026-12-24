@@ -138,7 +138,7 @@ impl App for Sheet {
         if self.list.rows().is_empty() {
             self.list.replace(0..0, vec![(0, height, (0.0, 0.0))], 0);
         }
-        let look = theme.look(view.width());
+        let look = native_components::look(&theme, view.width());
         let mut lay = |_: &mut dyn Backend, _: &u8, (): &mut ()| height;
         self.list.settle(ui.budget(), view, &look, &mut lay);
         self.list.scroll(ui, view);

@@ -16,7 +16,7 @@ use mikoshi_state::chat::Standing;
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::view::View;
 use native_components::glyph::octicons;
-use native_components::layout::{Align, Justify, Outline, Part, Places, Room, Sizes, outline};
+use native_components::layout::{Align, Justify, Measure, Outline, Part, Places, Room, outline};
 use native_components::{
     Sheet, Theme, Wanted, area_height, busy, field_height, glyph_button, glyph_button_size, link,
     mark_button, ring,
@@ -75,29 +75,31 @@ pub(super) struct Measures<'a, 'u, F> {
     pub most: f32,
 }
 
-impl<F: Feed> Sizes<Id> for Measures<'_, '_, F> {
+impl<F: Feed> Measure<Id> for Measures<'_, '_, F> {
     fn lay(&mut self, job: Job) -> Rc<Laid> {
         self.ui.backend.lay(job)
     }
 
-    /// Of what is as wide as the room it gets, the width is nothing here, and the declaration has it.
-    fn size(&mut self, id: &Id, room: Room) -> (f32, f32) {
+    /// Of what is as wide as the room it gets, the width is nothing here, and the declaration has it. Known are the page's own
+    /// controls, how the session stands, which has its line with nothing to say, and what a choice on a call may open.
+    fn size(&mut self, id: &Id, room: Room) -> Option<(f32, f32)> {
         let (screen, ui, width) = (self.screen, &mut *self.ui, room.width().min(self.width));
         let theme = &screen.theme;
-        match id {
-            Id::Region(_) => {
+        Some(match id {
+            Id::Region(region) if *region == screen.standing_region() => {
                 // How a session stands breaks where the words are wider than the window, at the largest text.
                 let words = stands(ui, theme, &screen.stands_on_its_line(ui), width);
                 (0.0, words.height.ceil().max(theme.small(theme.muted).line))
             }
+            Id::View(InView::Always(ask)) => screen.always_size(ui, *ask, width),
+            Id::View(InView::Note(_)) => (0.0, note_height(ui, theme, width)),
+            _ if ui.control(id).is_none() => return None,
             Id::View(InView::Message) => {
                 let fits = |lines: &u16| field_height(theme, *lines, false) <= self.most;
                 let lines = (1..=LINES).rev().find(fits).unwrap_or(1);
                 let draft = screen.feed.state().draft();
                 (0.0, area_height(ui, theme, draft, width, lines))
             }
-            Id::View(InView::Always(ask)) => screen.always_size(ui, *ask, width),
-            Id::View(InView::Note(_)) => (0.0, note_height(ui, theme, width)),
             _ if is_tab(id) => {
                 let name = ui.control(id).map(|it| it.name).unwrap_or_default();
                 let words = ui.words(&name, theme.reading(theme.ink));
@@ -113,7 +115,7 @@ impl<F: Feed> Sizes<Id> for Measures<'_, '_, F> {
                 (either.into_iter().fold(wide, f32::max), high)
             }
             _ => screen.size(ui, id, width),
-        }
+        })
     }
 }
 
@@ -382,9 +384,9 @@ impl<F: Feed> Screen<F> {
         width: f32,
         tools: Vec<Id>,
     ) -> (Placed, Vec<Id>) {
-        let (tabs, rest) = tools.into_iter().partition(is_tab);
-        let mast = self.mast(path_of(ui), tabs);
-        let places = mast.lay(&mut self.measures(ui, (width, f32::INFINITY)), width);
+        let (tabs, rest): (Vec<_>, _) = tools.into_iter().partition(is_tab);
+        let mast = self.mast(path_of(ui), tabs.clone());
+        let places = mast.lay(&tabs, &mut self.measures(ui, (width, f32::INFINITY)), width);
         let mut placed = Placed::of(&places);
         placed.rule = places.height();
         placed.bottom = placed.rule;
@@ -476,16 +478,18 @@ impl<F: Feed> Screen<F> {
         let beside = self.arrange_beside(ui, theme, width);
         let whole = beside.as_ref().map(|it| it.bottom);
         let failure = ui.control(&Id::Region(Region::Failure)).map(|it| it.name);
-        let page = self.declare_places((path_of(ui), tools), (whole, failure), high);
+        let mut page = self.composer_ids();
+        page.extend(tools.iter().cloned());
+        let parts = self.declare_places((path_of(ui), tools), (whole, failure), high);
         let most = high - 2.0 * theme.focus_reach;
-        let places = page.lay(&mut self.measures(ui, (width, most)), width);
+        let places = parts.lay(&page, &mut self.measures(ui, (width, most)), width);
 
         let mut placed = Placed::of(&places);
         placed.outlines = self.outlines(&places).collect();
         placed.rule = placed.tabs.last().map_or(0.0, |(_, tab)| tab.bottom);
         let status = Id::Region(self.standing_region());
         placed.talk = places.get(&TALK).zip(places.get(&status));
-        placed.beside = places.get(&BESIDE).zip(beside.map(Rc::new));
+        placed.beside = beside.and_then(|it| Some((places.get(&BESIDE)?, Rc::new(it))));
         placed.decisions = self.arrange_decisions(ui, theme, width).map(Rc::new);
         placed
     }
@@ -526,8 +530,9 @@ impl<F: Feed> Screen<F> {
         (width, most): (f32, f32),
     ) -> (Vec<(Id, Rect)>, f32) {
         let most = most - 2.0 * self.theme.focus_reach;
-        let composer = self.compose(self.composer_ids());
-        let places = composer.lay(&mut self.measures(ui, (width, most)), width);
+        let page = self.composer_ids();
+        let composer = self.compose(page.clone());
+        let places = composer.lay(&page, &mut self.measures(ui, (width, most)), width);
         let keyed = places.keyed().map(|(id, place)| (id.clone(), place));
         (keyed.collect(), places.height())
     }
@@ -632,7 +637,7 @@ impl<F: Feed> Screen<F> {
             let said = said.map(|it| it.name).unwrap_or_default();
             say(ui, theme, at(line), (&said, true));
         }
-        outline(ui, theme, &placed.outlines, Point::new(left, top));
+        outline(ui.backend, theme, &placed.outlines, Point::new(left, top));
         let Some((talk, status)) = &placed.talk else {
             return;
         };

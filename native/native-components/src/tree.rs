@@ -1,6 +1,7 @@
 //! A tree of named things, such as contexts.
 
 use crate::Theme;
+use crate::look;
 use native_toolkit::controls::Key;
 use native_toolkit::controls::aria::Role;
 use native_toolkit::{
@@ -86,7 +87,7 @@ impl<I: Clone + PartialEq + Hash> Tree<I> {
         rows: &impl Rows<I, C>,
     ) {
         let (view, _) = List::<I, Option<Rc<Laid>>>::divide(rect);
-        let look = theme.look(view.width());
+        let look = look(theme, view.width());
         let drawer = Drawer {
             rows,
             theme,

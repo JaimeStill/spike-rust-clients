@@ -209,7 +209,7 @@ impl App for Shelf {
         ui.backend.fill(window, 0.0, theme.bg.base);
         let view = Rect::new(0.0, 0.0, window.right, PART.min(window.height()));
         ui.place(&Id::Part, view);
-        let look = theme.look(view.width());
+        let look = native_components::look(&theme, view.width());
         let mut lay = |_: &mut dyn Backend, _: &u8, (): &mut ()| WHOLE;
         self.part.settle(ui.budget(), view, &look, &mut lay);
         self.part.scroll(ui, view);

@@ -7,7 +7,10 @@
 //! ([0002](../../../../docs/decisions/0002-foundation.md)).
 //!
 //! A declaration is plain data: it can be compared, copied, and tested with made-up sizes. What it can't know, how large a
-//! control or a text is, it asks by its key as it is laid out, through [`Sizes`].
+//! control or a text is, it asks by its key as it is laid out, through [`Measure`].
+//!
+//! What a declaration names has to be there, and what the page has must not be left out. [`Part::lay`] is handed the page's
+//! own controls, and says so of each that has no place, of a key that two parts have, and of one that nobody can size.
 //!
 //! It owns places and sizes alone. Scrolling, drawing, focus and accessibility are the toolkit's. What scrolls by itself is
 //! one part here, and what is in it a layout of its own.
@@ -15,17 +18,20 @@
 //! What differs from CSS:
 //!
 //! - Every box is a `border-box`, and a length is in the theme's units: a token such as `theme.space.xs2`.
-//! - A word that is wider than its place breaks (`overflow-wrap: break-word`). As in CSS a text in a row has the width of its
+//! - A text goes on in another line where it has no room, unless [`Part::nowrap`] says one line. A word that is wider than
+//!   its place breaks (`overflow-wrap: break-word`). As in CSS a text in a row has the width of its
 //!   longest word at the least, unless [`Part::min_width`] says 0.
 //! - Places are rounded to whole units, each edge by itself, so that two parts that touch still do.
 //!
 //! The rules are worked out by `taffy`, which only this folder names (N6b).
 
+mod cut;
 mod inspect;
 mod part;
 mod places;
 mod solve;
 
+pub use cut::cut;
 pub use inspect::outline;
 pub use part::{Align, Justify, Length, Part, Room, Track};
 pub use places::{Outline, Places};
@@ -34,12 +40,21 @@ use native_toolkit::{Job, Laid};
 use std::rc::Rc;
 
 /// What a layout asks as it is laid out: a screen, by what it shows.
-pub trait Sizes<K> {
+pub trait Measure<K> {
     /// Lays a text out, its lines broken to fit the job's width.
     fn lay(&mut self, job: Job) -> Rc<Laid>;
 
-    /// How wide and high what has this key is, where there is this much room across.
-    fn size(&mut self, key: &K, room: Room) -> (f32, f32);
+    /// How wide and high what has this key is, where there is this much room across, or `None` for a key that the screen
+    /// knows nothing of: a fault, which is [said](Part::lay).
+    fn size(&mut self, key: &K, room: Room) -> Option<(f32, f32)>;
+}
+
+/// Says a fault in what a screen declares, which is the program's own and none of a person's doing: a debug build ends
+/// over it, and with it every test that comes by. A release goes on without the part.
+fn fault(said: impl FnOnce() -> String) {
+    if cfg!(debug_assertions) {
+        panic!("layout: {}", said());
+    }
 }
 
 /// How wide a window is at least, or a part of it, to be [`Breadth::Middle`] and [`Breadth::Wide`]: the web client's 36rem

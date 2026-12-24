@@ -18,7 +18,7 @@ use mikoshi_domain::id::InteractionId;
 use mikoshi_domain::legible;
 use mikoshi_state::focus::{Focus, InView, NOTE};
 use mikoshi_state::view::View;
-use native_components::layout::{Length, Outline, Part, Room, Sizes};
+use native_components::layout::{Length, Measure, Outline, Part, Room};
 use native_components::{Theme, check_size, named_height};
 use native_toolkit::{Job, Laid, List, Page, Point, Rect, Style, Ui};
 use std::cell::RefCell;
@@ -120,21 +120,19 @@ enum Of {
     Given(InteractionId),
 }
 
-impl<F: Feed> Sizes<Of> for Measures<'_, '_, F> {
+impl<F: Feed> Measure<Of> for Measures<'_, '_, F> {
     fn lay(&mut self, job: Job) -> Rc<Laid> {
         self.ui.backend.lay(job)
     }
 
-    fn size(&mut self, key: &Of, room: Room) -> (f32, f32) {
+    fn size(&mut self, key: &Of, room: Room) -> Option<(f32, f32)> {
         match key {
             Of::Id(id) => self.size(id, room),
             Of::Given(ask) => {
-                let Some(given) = self.screen.given_to(*ask) else {
-                    return (0.0, 0.0);
-                };
+                let given = self.screen.given_to(*ask)?;
                 let style = self.screen.theme.code(self.screen.theme.ink);
                 let pieces = given.lay(self.ui, &style, room.width());
-                (0.0, pieces.iter().map(|it| it.height.ceil()).sum())
+                Some((0.0, pieces.iter().map(|it| it.height.ceil()).sum()))
             }
         }
     }
@@ -410,10 +408,16 @@ impl<F: Feed> Screen<F> {
         let mut top = gap;
         for ask in cards {
             let [always, note] = [InView::Always(ask.id), InView::Note(ask.id)].map(Id::View);
-            let opens = [always, note].map(|id| ui.control(&id).is_some());
+            let opens = [&always, &note].map(|id| ui.control(id).is_some());
             let card = self.card(ask, is_open, opens);
+            let verdict = Id::View(InView::Verdict(ask.id));
+            let page = [verdict, always, note].into_iter();
+            let page: Vec<_> = page
+                .filter(|id| ui.control(id).is_some())
+                .map(Of::Id)
+                .collect();
             let measures = &mut self.measures(ui, (row.width(), f32::INFINITY));
-            let places = card.lay(measures, row.width());
+            let places = card.lay(&page, measures, row.width());
             let moved = |place: Rect| place.moved(row.left, top);
             for (of, place) in places.keyed() {
                 let place = moved(place);

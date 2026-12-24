@@ -188,7 +188,7 @@ pub fn glyph_button<I: Clone + PartialEq + Hash>(
     let left = rect.left + thin + theme.space.xs2;
     let middle = rect.center().y;
     let at = Point::new(left.round(), (middle - size / 2.0).round());
-    glyph(ui, icon, at, size, ink);
+    glyph(ui.backend, icon, at, size, ink);
     if let Some(key) = key {
         let high = kbd_size(ui, theme, key).1;
         let at = Point::new(
@@ -276,7 +276,13 @@ pub fn mark_button<I: Clone + PartialEq + Hash>(
         .edge(rect, theme.radius.s, theme.width.thin, edge);
     let size = theme.size.m;
     let at = rect.center().moved(-size / 2.0, -size / 2.0);
-    glyph(ui, icon, Point::new(at.x.round(), at.y.round()), size, ink);
+    glyph(
+        ui.backend,
+        icon,
+        Point::new(at.x.round(), at.y.round()),
+        size,
+        ink,
+    );
     if ui.is_marked(id) {
         ring(ui, theme, rect);
     }

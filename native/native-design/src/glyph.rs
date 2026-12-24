@@ -5,14 +5,13 @@
 
 pub mod octicons;
 
-use native_toolkit::{Color, FillRule, Paint, Path, Point, Segment, Ui};
+use native_toolkit::{Backend, Color, FillRule, Paint, Path, Point, Segment};
 
 /// The box an icon's segments are stated in.
 const BOX: f32 = 16.0;
 
 /// Draws an icon in a square this large, its top left corner at a place.
-pub fn glyph<I>(ui: &mut Ui<'_, I>, icon: &[Segment], at: Point, size: f32, color: Color) {
+pub fn glyph(backend: &mut dyn Backend, icon: &[Segment], at: Point, size: f32, color: Color) {
     let path = Path::of(icon).placed(size / BOX, at);
-    ui.backend
-        .path(&path, Paint::fill(color, FillRule::NonZero));
+    backend.path(&path, Paint::fill(color, FillRule::NonZero));
 }

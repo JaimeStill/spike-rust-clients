@@ -1,5 +1,6 @@
 //! What a layout comes to.
 
+use super::fault;
 use native_toolkit::{Laid, Point, Rect};
 use std::fmt::{Debug, Write};
 use std::rc::Rc;
@@ -51,10 +52,33 @@ impl<K> Places<K> {
     }
 }
 
-impl<K: PartialEq> Places<K> {
-    /// Where one is, if it shows.
+impl<K: PartialEq + Debug> Places<K> {
+    /// Where one is, or `None` where it is [hidden](super::Part::hidden).
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, if no part has this key.
     pub fn get(&self, key: &K) -> Option<Rect> {
-        self.keyed().find(|(own, _)| *own == key).map(|it| it.1)
+        let own = self.all.iter().find(|it| it.key.as_ref() == Some(key));
+        if own.is_none() {
+            fault(|| format!("no part is called {key:?}"));
+        }
+        own.filter(|it| !it.is_hidden).map(|it| it.rect)
+    }
+
+    /// Says whether a key stands twice, and what of the page has no place.
+    pub(super) fn hold(&self, page: &[K]) {
+        let keys: Vec<&K> = self.all.iter().filter_map(|it| it.key.as_ref()).collect();
+        for (at, key) in keys.iter().enumerate() {
+            if keys[..at].contains(key) {
+                fault(|| format!("two parts are called {key:?}"));
+            }
+        }
+        for key in page {
+            if !self.keyed().any(|(own, _)| own == key) {
+                fault(|| format!("the page has {key:?}, and the layout shows it nowhere"));
+            }
+        }
     }
 }
 

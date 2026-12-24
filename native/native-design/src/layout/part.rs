@@ -1,7 +1,8 @@
 //! A part of a layout, as it is declared.
 
-use super::{Places, Sizes, solve};
+use super::{Measure, Places, fault, solve};
 use native_toolkit::Job;
+use std::fmt::Debug;
 use taffy::prelude::{TaffyFitContent, fr, length, line, minmax, percent};
 use taffy::{
     AlignContent, AlignItems, Dimension, Display, FlexDirection, FlexWrap, GridTemplateComponent,
@@ -124,7 +125,8 @@ impl Room {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Inside<K> {
     Parts(Vec<Part<K>>),
-    Words(Job),
+    /// A text, and whether it stays on one line.
+    Words(Job, bool),
     /// Its size is asked for by its key as it is laid out.
     Named,
     Sized(f32, f32),
@@ -197,11 +199,23 @@ impl<K> Part<K> {
 
     /// A text, its lines broken to fit.
     pub fn words(job: Job) -> Self {
-        Self::new("words", Style::default(), Inside::Words(job))
+        Self::new("words", Style::default(), Inside::Words(job, false))
+    }
+
+    /// Keeps a [text](Self::words) on one line, which ends in an ellipsis where it has no room: `white-space: nowrap` with
+    /// `text-overflow: ellipsis`. All of it is still to be had somewhere, which is the screen's to see to.
+    pub fn nowrap(mut self) -> Self {
+        if let Inside::Words(_, is_one_line) = &mut self.inside {
+            *is_one_line = true;
+            self.style.min_size.width = LengthPercentageAuto::length(0.0);
+        } else {
+            fault(|| format!("{} is no text, and was told to stay on one line", self.what));
+        }
+        self
     }
 
     /// Something that is asked how large it is as it is laid out, once for each room that the rules try it in
-    /// ([`Sizes::size`]).
+    /// ([`Measure::size`]).
     pub fn named(key: K) -> Self {
         Self::new("named", Style::default(), Inside::Named).key(key)
     }
@@ -216,10 +230,12 @@ impl<K> Part<K> {
         Self::sized(key, (0.0, 0.0))
     }
 
-    /// Adds parts, or one where there is one. Does nothing to what holds none.
+    /// Adds parts, or one where there is one. Only a row, a column, a grid or a stack holds any.
     pub fn with(mut self, parts: impl IntoIterator<Item = Self>) -> Self {
         if let Inside::Parts(own) = &mut self.inside {
             own.extend(parts);
+        } else {
+            fault(|| format!("{} holds no parts, and was given some", self.what));
         }
         self
     }
@@ -340,11 +356,23 @@ impl<K> Part<K> {
     }
 }
 
-impl<K: Clone> Part<K> {
+impl<K: Clone + PartialEq + Debug> Part<K> {
     /// Finds the place of each part, from the top left corner down, where all of it is this wide. It is as high as it
     /// comes to be.
-    pub fn lay(self, with: &mut impl Sizes<K>, width: f32) -> Places<K> {
-        solve::lay(self.width(width.max(0.0)), with)
+    ///
+    /// `page` is what has to have a place: the controls that the page has here, by whoever owns which there are. This says
+    /// which was left out, and adds none.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, if one of `page` has no place or doesn't show, if two parts have one key, or if `with` knows
+    /// nothing of a part that is [named](Self::named).
+    pub fn lay(self, page: &[K], with: &mut impl Measure<K>, width: f32) -> Places<K> {
+        let places = solve::lay(self.width(width.max(0.0)), with);
+        if cfg!(debug_assertions) {
+            places.hold(page);
+        }
+        places
     }
 }
 

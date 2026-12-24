@@ -14,6 +14,7 @@ mod grips;
 mod kbd;
 mod line;
 mod link;
+mod look;
 mod marked;
 mod preview;
 mod progress;
@@ -37,6 +38,7 @@ pub use grips::{Grip, declare_grips, show_grips};
 pub use kbd::{kbd, kbd_size};
 pub use line::line;
 pub use link::{link, link_size};
+pub use look::look;
 pub use marked::Marked;
 pub use native_design::glyph::glyph;
 pub use native_design::{

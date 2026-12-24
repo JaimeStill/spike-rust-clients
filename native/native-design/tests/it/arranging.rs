@@ -1,6 +1,6 @@
 //! Where the parts of a layout go: the rules of CSS that a screen counts on, and a whole view as one would declare it.
 
-use native_design::layout::{Align, Breadth, Justify, Length, Part, Places, Room, Sizes, Track};
+use native_design::layout::{Align, Breadth, Justify, Length, Measure, Part, Places, Room, Track};
 use native_toolkit::{Color, Job, Laid, Line, Rect, Shaped, Style};
 use std::any::Any;
 use std::fmt::Debug;
@@ -18,8 +18,18 @@ struct Letters {
 struct Words(f32);
 
 impl Shaped for Words {
-    fn lines(&self, _text: &str) -> Vec<Line> {
-        Vec::new()
+    /// One line, as wide as its letters.
+    fn lines(&self, text: &str) -> Vec<Line> {
+        let ends = text.char_indices().map(|it| it.0).chain([text.len()]);
+        vec![Line {
+            top: 0.0,
+            bottom: LETTER.1,
+            stops: ends
+                .enumerate()
+                .map(|(count, at)| (at, count as f32 * LETTER.0))
+                .collect(),
+            hard: false,
+        }]
     }
 
     fn longest_word(&self) -> f32 {
@@ -31,7 +41,7 @@ impl Shaped for Words {
     }
 }
 
-impl<K> Sizes<K> for Letters {
+impl<K> Measure<K> for Letters {
     fn lay(&mut self, job: Job) -> Rc<Laid> {
         let wide = |word: &str| word.chars().count() as f32 * LETTER.0;
         let (mut widest, mut across, mut count) = (0.0_f32, 0.0, 1);
@@ -49,10 +59,10 @@ impl<K> Sizes<K> for Letters {
     }
 
     /// What has a name here is a running text, 400 wide on one line.
-    fn size(&mut self, _: &K, room: Room) -> (f32, f32) {
+    fn size(&mut self, _: &K, room: Room) -> Option<(f32, f32)> {
         self.asked += 1;
         let lines = (400.0 / room.width()).ceil().max(1.0);
-        (room.width().min(400.0), lines * LETTER.1)
+        Some((room.width().min(400.0), lines * LETTER.1))
     }
 }
 
@@ -67,8 +77,8 @@ fn style() -> Style {
     }
 }
 
-fn lay<K: Clone>(part: Part<K>, width: f32) -> Places<K> {
-    part.lay(&mut Letters::default(), width)
+fn lay<K: Clone + PartialEq + Debug>(part: Part<K>, width: f32) -> Places<K> {
+    part.lay(&[], &mut Letters::default(), width)
 }
 
 fn at<K: PartialEq + Debug>(places: &Places<K>, key: &K) -> Rect {
@@ -200,7 +210,7 @@ fn what_is_measured_is_asked_once_for_each_width_however_deep_it_lies() {
             part = around.with([part]);
         }
         let mut letters = Letters::default();
-        let _ = part.lay(&mut letters, 300.0);
+        let _ = part.lay(&[], &mut letters, 300.0);
         assert!(letters.asked <= 5, "{} at {depth}", letters.asked);
     }
 }
@@ -375,4 +385,116 @@ fn a_margin_below_nothing_moves_no_part_over_another() {
         Part::sized("second", (100.0, 40.0)).margin_top(-20.0),
     ]);
     assert_eq!(lay(page, 300.0).get(&"second").map(|it| it.top), Some(40.0));
+}
+
+/// Knows how large one part is, and no other.
+struct One(Letters);
+
+impl Measure<&'static str> for One {
+    fn lay(&mut self, job: Job) -> Rc<Laid> {
+        Measure::<&'static str>::lay(&mut self.0, job)
+    }
+
+    fn size(&mut self, key: &&'static str, _: Room) -> Option<(f32, f32)> {
+        (*key == "save").then_some((60.0, 30.0))
+    }
+}
+
+fn lay_for(page: &[&'static str], parts: Part<&'static str>) -> Places<&'static str> {
+    parts.lay(page, &mut One(Letters::default()), 300.0)
+}
+
+#[test]
+fn what_the_page_has_and_the_layout_places_is_no_fault() {
+    let parts = Part::column().with([Part::named("save"), words("beside it").key("note")]);
+    let places = lay_for(&["save"], parts);
+    assert_eq!(at(&places, &"save"), Rect::new(0.0, 0.0, 300.0, 30.0));
+    assert_eq!(at(&places, &"note").top, 30.0);
+}
+
+#[test]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "the page has \"send\", and the layout shows it nowhere")
+)]
+fn a_control_that_was_given_no_place_is_said() {
+    let _ = lay_for(
+        &["save", "send"],
+        Part::column().with([Part::named("save")]),
+    );
+}
+
+#[test]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "the page has \"save\", and the layout shows it nowhere")
+)]
+fn a_control_of_the_page_that_is_hidden_has_no_place() {
+    let _ = lay_for(
+        &["save"],
+        Part::column().with([Part::row().hidden(true).with([Part::named("save")])]),
+    );
+}
+
+#[test]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "\"sevd\" is laid out, and the screen knows nothing of it")
+)]
+fn a_part_that_the_screen_knows_nothing_of_is_said() {
+    let _ = lay_for(&[], Part::column().with([Part::named("sevd")]));
+}
+
+#[test]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "two parts are called \"save\"")
+)]
+fn a_name_that_two_parts_have_is_said() {
+    let _ = lay_for(
+        &[],
+        Part::column().with([Part::named("save"), Part::named("save")]),
+    );
+}
+
+#[test]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "no part is called \"sevd\"")
+)]
+fn a_place_asked_for_by_a_name_that_no_part_has_is_said() {
+    let _ = lay_for(&[], Part::column().with([Part::named("save")])).get(&"sevd");
+}
+
+#[test]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "words holds no parts, and was given some")
+)]
+fn a_part_put_in_what_holds_none_is_said() {
+    let _ = lay_for(&[], words("a text").with([Part::named("save")]));
+}
+
+/// A text goes on in another line, unless it is told to stay on one: it ends in an ellipsis then, and gives way in a row.
+#[test]
+fn a_text_wraps_unless_it_is_told_to_stay_on_one_line() {
+    let said = |text: Part<&'static str>, width| {
+        let row = Part::row().with([
+            text.key("text"),
+            Part::sized("end", (60.0, 20.0)).shrink(0.0),
+        ]);
+        let places = lay(row, width);
+        let shown: Vec<_> = places.words().map(|it| it.1.job.text.clone()).collect();
+        (at(&places, &"text"), shown)
+    };
+    let long = || words("one two three");
+    let (place, shown) = said(long(), 124.0);
+    assert_eq!((place.width(), place.height()), (64.0, 40.0));
+    assert_eq!(shown, ["one two three"]);
+    let (place, shown) = said(long().nowrap(), 124.0);
+    assert_eq!((place.width(), place.height()), (64.0, 20.0));
+    assert_eq!(shown, ["one two\u{2026}"]);
+    let (place, shown) = said(long().nowrap(), 400.0);
+    assert_eq!((place.width(), place.height()), (104.0, 20.0));
+    assert_eq!(shown, ["one two three"]);
 }
