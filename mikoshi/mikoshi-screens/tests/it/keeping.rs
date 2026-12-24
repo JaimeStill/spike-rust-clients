@@ -1,0 +1,644 @@
+//! What a person keeps of a chat: the session, its answers as analyses, and where an analysis says it came from, by the
+//! keyboard and the pointer, and as a tool is told of them.
+
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
+use crate::organize::failed;
+use crate::support::themes;
+use mikoshi_domain::content::kind::Kind;
+use mikoshi_domain::content::{Part, Preview, Text};
+use mikoshi_domain::error::Error;
+use mikoshi_domain::id::ItemId;
+use mikoshi_domain::items::ItemDetail;
+use mikoshi_domain::time::Zone;
+use mikoshi_fixture::answers::{PDF, SHARE, TOUR, item, occurrence};
+use mikoshi_fixture::chat::{self as fixture, AGENT, Held, SESSION, answered, asked, numbered};
+use mikoshi_screens::screen::{Id, Region};
+use mikoshi_screens::{Feed, Screen};
+use mikoshi_state::command::{Change, Command, Field, Refusal, Task};
+use mikoshi_state::focus::{Focus, InDialog, InView};
+use mikoshi_state::location::Location;
+use mikoshi_state::request::{Answer, Gone, Heard, Names, Outcome, Request, Source, Trouble};
+use mikoshi_state::settings::{Setting, Settings, TextSize};
+use mikoshi_state::state::{Event, Start, State};
+use mikoshi_state::view::Lead;
+use native_components::tokens::Scheme;
+use native_core::error::Error as ServiceError;
+use native_own::Window;
+use native_toolkit::contract::{Driver, Mark, Watched};
+use native_toolkit::controls::{Key, Modifiers};
+use native_toolkit::{App, Rect, node_id};
+use serde_json::{Value, json};
+
+type Shown = Window<Screen<Service>>;
+
+const SIZES: [(f32, f32); 3] = [(1280.0, 720.0), (390.0, 844.0), (390.0, 500.0)];
+const LONG_NAME: &str = "Aufbewahrungsfristen-der-Lagervereinbarungen-und-Zusatzvereinbarungen-für-Gefahrgut-im-Nordhafen-am-Kai.md";
+
+/// The state over a session and its analyses, which are kept as the service keeps them.
+struct Service {
+    state: State,
+    held: Held,
+    is_saved: bool,
+    /// The turn and the name of each analysis.
+    analyses: Vec<(u32, String)>,
+    /// Whether an answer to a change comes.
+    is_silent: bool,
+    /// Whether the next answer to a change is lost, and whether anything can be looked for since.
+    loses: bool,
+    /// Why the next change isn't made.
+    refuses: Option<&'static str>,
+    /// Where the item that shows came from, and whether what that names is gone.
+    origin: Value,
+    has_lost: bool,
+}
+
+impl Service {
+    fn analysis(&self, at: usize) -> String {
+        item(
+            &numbered(300 + u32::try_from(at).unwrap()),
+            &self.analyses[at].1,
+        )
+    }
+
+    fn change(&mut self, change: &Change) -> Result<Outcome, Trouble> {
+        if let Some(why) = self.refuses.take() {
+            let body = json!({ "detail": why }).to_string();
+            return Err(Trouble::Failed(failed((400, body))));
+        }
+        let outcome = match change {
+            Change::SaveSession(_, _, is_saved) => {
+                self.is_saved = *is_saved;
+                Outcome::SessionSaved(*is_saved)
+            }
+            Change::SaveAnswer { seq, name, .. } => {
+                let name = name.clone().unwrap_or(format!("answer-{seq}.md"));
+                self.analyses.push((*seq, name));
+                let made = self.analysis(self.analyses.len() - 1);
+                Outcome::AnswerSaved(Box::new(serde_json::from_str(&made).unwrap()))
+            }
+            other => panic!("{other:?}"),
+        };
+        if self.loses {
+            return Err(Trouble::Failed(lost()));
+        }
+        Ok(outcome)
+    }
+
+    fn answer(&mut self, request: &Request) -> Option<Answer> {
+        Some(match request {
+            Request::Session(..) => {
+                let mut read: Value =
+                    serde_json::from_str(&fixture::transcript(SESSION, &self.held)).unwrap();
+                assert!(read["saved"].is_boolean(), "{read}");
+                read["saved"] = json!(self.is_saved);
+                let read = serde_json::from_value(read);
+                Answer::Session(Box::new(Ok(read.unwrap())))
+            }
+            Request::Change(..) if self.is_silent => return None,
+            Request::Change(change, _) => Answer::Change(self.change(change)),
+            Request::SavedAs(..) if self.loses => Answer::SavedAs(Err(lost())),
+            Request::SavedAs(_, _, seq) => {
+                let saved = (0..).zip(&self.analyses).filter(|(_, it)| it.0 == *seq);
+                let saved = saved
+                    .map(|(at, it): (u32, _)| (numbered(300 + at).parse().unwrap(), it.1.clone()));
+                Answer::SavedAs(Ok(saved.collect()))
+            }
+            Request::Item(_) => {
+                let own = item(PDF, "kept.md").replace("application/pdf", "text/markdown");
+                let mut own: Value = serde_json::from_str(&own).unwrap();
+                own["type"] = json!("analysis");
+                own["origin"] = self.origin.clone();
+                let detail: ItemDetail = serde_json::from_value(own).unwrap();
+                Answer::Item(Box::new(Ok(detail)))
+            }
+            Request::Names(_, contexts, items) if self.has_lost => Answer::Names(Names {
+                gone: Gone {
+                    contexts: contexts.clone(),
+                    items: items.clone(),
+                },
+                ..Names::default()
+            }),
+            Request::Names(_, _, items) => Answer::Names(Names {
+                items: items.iter().map(|it| (*it, LONG_NAME.to_owned())).collect(),
+                ..Names::default()
+            }),
+            _ => return None,
+        })
+    }
+}
+
+fn lost() -> Error {
+    Error::Service(ServiceError::Timeout)
+}
+
+impl Feed for Service {
+    fn state(&self) -> &State {
+        &self.state
+    }
+
+    fn run(&mut self, command: Command) -> Result<(), Refusal> {
+        self.state.run(command)
+    }
+
+    fn settle(&mut self) {
+        // Each answer may have the state ask for more.
+        for _ in 0..20 {
+            let mut is_done = true;
+            for wait in self.state.waits_for() {
+                if let Some(answer) = self.answer(&wait.request) {
+                    self.state.answer(&wait, answer);
+                    is_done = false;
+                }
+            }
+            if is_done {
+                return;
+            }
+        }
+    }
+
+    fn events(&mut self) -> Vec<Event> {
+        self.state.events()
+    }
+}
+
+fn rest(window: &mut Shown) {
+    window.frame();
+    window.rest();
+}
+
+fn at(location: &str, size: (f32, f32), text: TextSize, origin: (Value, bool)) -> Shown {
+    let mut start = Start {
+        location: Location::read(&format!("/contexts/{SHARE}/{location}")),
+        is_wide: size.0 > 768.0,
+        ..Start::in_zone(Zone::UTC)
+    };
+    start.left.settings = Settings::default().with(Setting::TextSize(text));
+    let long = "Kept for **seven** years, see [the agreement](https://example.com/a). ".repeat(20);
+    let turns = [long.as_str(), "No.", "Perhaps."];
+    let turns = (1..)
+        .zip(turns)
+        .map(|(seq, said)| fixture::turn(seq, &[asked("a"), answered(said)]));
+    let held = Held {
+        turns: turns.collect(),
+        ..Held::default()
+    };
+    let feed = Service {
+        state: State::new(start),
+        held,
+        is_saved: false,
+        analyses: Vec::new(),
+        is_silent: false,
+        loses: false,
+        refuses: None,
+        origin: origin.0,
+        has_lost: origin.1,
+    };
+    let screen = Screen::new(feed, themes(), Scheme::Light);
+    let mut window: Shown = Window::open(size, Watched::new(screen));
+    rest(&mut window);
+    window
+}
+
+fn chatting(size: (f32, f32), text: TextSize) -> Shown {
+    at(&format!("chat/{SESSION}"), size, text, (Value::Null, false))
+}
+
+/// The dialog of the session's answers.
+fn listing(size: (f32, f32), text: TextSize) -> Shown {
+    let mut window = chatting(size, text);
+    window.app_mut().app.ask(Command::Begin(Task::Answers));
+    rest(&mut window);
+    window
+}
+
+fn press(window: &mut Shown, key: Key) {
+    window.press(key, Modifiers::NONE);
+    rest(window);
+}
+
+fn go(window: &mut Shown, to: &Id) {
+    for _ in 0..200 {
+        if window.app().focus() == Some(to) {
+            return;
+        }
+        window.tab(false);
+        rest(window);
+    }
+    panic!("Tab doesn't come to {to:?}");
+}
+
+/// What a tool is told of something: its words, and what is said about it.
+fn told(window: &Shown, id: &Id) -> Option<(String, Option<String>)> {
+    let node = window.told(|heard| heard.nodes.get(&node_id(id)).cloned())?;
+    let words = node.label.as_ref().or(node.value.as_ref()).cloned();
+    Some((words.unwrap_or_default(), node.description.clone()))
+}
+
+fn words(window: &Shown, region: Region) -> Option<String> {
+    told(window, &Id::Region(region)).map(|it| it.0)
+}
+
+fn painted(window: &Shown, words: &str) -> Option<Rect> {
+    let mut marks = window.app().marks().iter();
+    marks.find_map(|mark| match mark {
+        Mark::Text(text) if text.text.contains(words) => Some(text.rect),
+        _ => None,
+    })
+}
+
+fn place(window: &Shown, id: &Id) -> Rect {
+    let mut places = window.app().places();
+    let found = places.find(|(own, ..)| *own == id).map(|(_, it, _)| it);
+    found.unwrap_or_else(|| panic!("{id:?} has no place"))
+}
+
+fn service(window: &mut Shown) -> &mut Service {
+    window.app_mut().app.feed_mut()
+}
+
+fn largest() -> TextSize {
+    *TextSize::ALL.last().unwrap()
+}
+
+const NAME: fn(u32) -> Id = |seq| Id::Dialog(InDialog::AnswerName(seq));
+const SAVE: fn(u32) -> Id = |seq| Id::Dialog(InDialog::Answer(seq));
+const SAVED: fn(u32) -> Id = |seq| Id::Dialog(InDialog::SavedAs(seq));
+
+/// A person types a name where the dialog opens, and Enter saves it. The next is saved under the name the field shows, by
+/// its button.
+#[test]
+fn an_answer_is_saved_by_the_keyboard_under_the_name_that_is_typed_or_the_one_that_shows() {
+    let mut window = listing(SIZES[0], TextSize::default());
+    assert_eq!(window.app().focus(), Some(&NAME(1)));
+    let (name, about) = told(&window, &NAME(1)).unwrap();
+    assert_eq!(name, "Analysis name for answer 1");
+    assert_eq!(about.as_deref(), Some("answer-1.md"));
+    assert_eq!(words(&window, Region::Answer(2)).unwrap(), "Turn 2: No.");
+    window.text("years.md");
+    rest(&mut window);
+    press(&mut window, Key::Enter);
+    let kept = |window: &mut Shown| service(window).analyses.clone();
+    assert_eq!(kept(&mut window), [(1, "years.md".to_owned())]);
+    // The field is gone, and the button in its row has the focus, so that a second Enter does nothing.
+    assert_eq!(window.app().focus(), Some(&SAVE(1)));
+    press(&mut window, Key::Enter);
+    assert_eq!(kept(&mut window).len(), 1);
+    assert_eq!(words(&window, Region::SavedAs(1)).unwrap(), "Saved as");
+    assert_eq!(told(&window, &SAVED(1)).unwrap().0, "years.md");
+    go(&mut window, &SAVE(2));
+    press(&mut window, Key::Enter);
+    assert_eq!(kept(&mut window)[1..], [(2, "answer-2.md".to_owned())]);
+    go(&mut window, &SAVED(2));
+    press(&mut window, Key::Enter);
+    let item = window.app().app.state().location();
+    let made: ItemId = numbered(301).parse().unwrap();
+    assert!(
+        matches!(item, Location::Item { item, .. } if item == made),
+        "{item:?}"
+    );
+}
+
+/// The second press of a double click comes after the first one's answer is saved. It lands on the same button, which does
+/// nothing then, whatever the window and the text, and no other row has moved.
+#[test]
+fn a_doubled_press_saves_an_answer_once() {
+    for size in SIZES {
+        for text in [TextSize::default(), largest()] {
+            let mut window = listing(size, text);
+            let at = place(&window, &SAVE(1));
+            let next = place(&window, &Id::Region(Region::Answer(2)));
+            for _ in 0..3 {
+                window.click(at.corner().moved(12.0, at.height() / 2.0));
+                rest(&mut window);
+            }
+            assert_eq!(service(&mut window).analyses.len(), 1, "{size:?} {text:?}");
+            let now = place(&window, &SAVE(1));
+            assert_eq!(now.corner(), at.corner(), "{size:?} {text:?}");
+            assert_eq!(place(&window, &Id::Region(Region::Answer(2))), next);
+            let (_, why) = told(&window, &SAVE(1)).unwrap();
+            assert!(why.unwrap().contains("saved already"));
+        }
+    }
+}
+
+/// However wide the window and large the text, each row's words are on two lines at most and in the body, its button is
+/// whole, and a name longer than its place breaks.
+#[test]
+fn every_row_fits_its_place() {
+    for size in SIZES {
+        for text in [TextSize::default(), largest()] {
+            let mut window = listing(size, text);
+            let told = |what: &str| format!("{size:?} {text:?}: {what}");
+            let begins = window.app().marks().iter().find_map(|mark| match mark {
+                Mark::Text(text) if text.text.starts_with("Turn 1 ") => Some(text.clone()),
+                _ => None,
+            });
+            let begins = begins.unwrap();
+            assert_eq!(begins.lines.len(), 2, "{}", told("two lines"));
+            assert!(begins.text.ends_with('\u{2026}') && !begins.text.contains("**"));
+            let write = Command::Write(Field::AnswerName(1), LONG_NAME.to_owned());
+            window.app_mut().app.ask(write);
+            rest(&mut window);
+            press(&mut window, Key::Enter);
+            let body = place(&window, &Id::Region(Region::Body));
+            let button = place(&window, &SAVE(1));
+            let link = place(&window, &SAVED(1));
+            for own in [button, link] {
+                assert!(
+                    own.left >= body.left && own.right <= body.right,
+                    "{}",
+                    told("across")
+                );
+            }
+            let is_apart = link.right <= button.left || link.bottom <= button.top;
+            assert!(is_apart, "{}", told("apart"));
+            let next = place(&window, &Id::Region(Region::Answer(2)));
+            assert!(
+                next.top >= link.bottom.max(button.bottom),
+                "{}",
+                told("under it")
+            );
+        }
+    }
+}
+
+/// A refusal stands under the answer it is about, in view, with the name as it was typed. An answer whose save may have been
+/// done says so, and why it can't be saved again, until somebody knows.
+#[test]
+fn what_went_wrong_stands_under_its_answer() {
+    for size in SIZES {
+        let mut window = listing(size, TextSize::default());
+        go(&mut window, &NAME(2));
+        window.text("no.md");
+        rest(&mut window);
+        service(&mut window).refuses = Some("the turn has no answer text");
+        press(&mut window, Key::Enter);
+        let said = words(&window, Region::Trouble).unwrap();
+        assert_eq!(said, "Saving answer 2: the turn has no answer text");
+        let body = place(&window, &Id::Region(Region::Body));
+        let why = place(&window, &Id::Region(Region::Trouble));
+        assert!(why.top >= place(&window, &SAVE(2)).bottom, "{size:?}");
+        assert!(
+            why.top >= body.top && why.bottom <= body.bottom,
+            "{size:?}: {why:?}"
+        );
+        let chat = window.app().app.state().shown_chat().unwrap();
+        assert_eq!(chat.answer_name(2), "no.md");
+
+        service(&mut window).loses = true;
+        press(&mut window, Key::Enter);
+        let said = words(&window, Region::Trouble).unwrap();
+        assert!(said.contains("may have been done"), "{said}");
+        // Closed and opened again there is no trouble, and the button still says why it waits.
+        window.app_mut().app.ask(Command::Close);
+        window.app_mut().app.ask(Command::Begin(Task::Answers));
+        rest(&mut window);
+        assert_eq!(words(&window, Region::Trouble), None);
+        let (_, why) = told(&window, &SAVE(2)).unwrap();
+        assert!(why.unwrap().contains("Nobody knows yet"));
+        assert!(painted(&window, "Nobody knows yet").is_some());
+        service(&mut window).loses = false;
+        window.app_mut().app.ask(Command::Close);
+        window.app_mut().app.ask(Command::Reload);
+        window.app_mut().app.ask(Command::Begin(Task::Answers));
+        rest(&mut window);
+        assert_eq!(told(&window, &SAVED(2)).unwrap().0, "no.md", "{size:?}");
+        assert_eq!(service(&mut window).analyses.len(), 1);
+    }
+}
+
+/// While one is on its way, no other is sent, and no name changes.
+#[test]
+fn an_answer_on_its_way_holds_the_others() {
+    let mut window = listing(SIZES[0], TextSize::default());
+    service(&mut window).is_silent = true;
+    press(&mut window, Key::Enter);
+    for id in [NAME(1), SAVE(1), NAME(2), SAVE(2)] {
+        let (_, about) = told(&window, &id).unwrap();
+        let busy = Refusal::Busy.to_string();
+        assert!(about.unwrap().contains(&busy), "{id:?}");
+    }
+}
+
+/// The control says what becomes of the session before it is pressed, and what became of it is told after.
+#[test]
+fn a_session_says_what_becomes_of_it_saved_or_not() {
+    let keep = Id::View(InView::Keep);
+    let mut window = chatting(SIZES[0], TextSize::default());
+    let about = |window: &Shown| told(window, &keep).unwrap().1.unwrap();
+    let before = "until it is saved, the server deletes it once nobody has used it for 30 days";
+    assert_eq!(about(&window), before);
+    go(&mut window, &keep);
+    press(&mut window, Key::Space);
+    assert!(service(&mut window).is_saved);
+    let after = "the server keeps it; unsaved, it is deleted once nobody has used it for 30 days";
+    assert_eq!(about(&window), after);
+    press(&mut window, Key::Space);
+    assert!(!service(&mut window).is_saved);
+    let told = window.told(|heard| {
+        let said = heard
+            .nodes
+            .values()
+            .filter_map(|it| it.label.clone().or(it.value.clone()));
+        said.collect::<Vec<_>>()
+    });
+    let said = "The session is no longer saved. The server deletes it once nobody has used it for 30 days.";
+    assert!(told.iter().any(|it| it == said), "{told:?}");
+}
+
+/// The origin of an analysis, with these over what all have.
+fn origin(own: Value) -> Value {
+    let cited: Value = serde_json::from_str(&occurrence(PDF, "extraction")).unwrap();
+    let mut origin = json!({
+        "context_id": SHARE,
+        "session_id": SESSION,
+        "model": "a-model",
+        "citations": [{"handle": "h1", "occurrences": [cited]}],
+    });
+    for (name, value) in own.as_object().unwrap() {
+        origin[name] = value.clone();
+    }
+    origin
+}
+
+fn analysis(own: Value, has_lost: bool, size: (f32, f32), text: TextSize) -> Shown {
+    let mut window = at(&format!("items/{PDF}"), size, text, (own, has_lost));
+    let listens = window.app().app.state().listens().into_iter();
+    let mut listens = listens.filter(|it| matches!(it.source, Source::Content(..)));
+    let content = listens.next().unwrap();
+    let text = Text::read(
+        Kind::Markdown,
+        "Kept.".to_owned(),
+        Part::Whole,
+        None,
+        || true,
+    );
+    let text = Heard::Preview(Preview::Text(text.unwrap()));
+    service(&mut window).state.hear(&content, text);
+    rest(&mut window);
+    window
+}
+
+/// What a tool is told of the origin, row by row: the words and the links in the page's order.
+fn rows(window: &Shown) -> Vec<String> {
+    let ids = window.app().app.page().ids().into_iter().map(|(_, id)| id);
+    let own = ids.filter(|id| {
+        matches!(
+            id,
+            Id::Region(Region::OriginRow(..)) | Id::View(InView::Origin(_) | InView::Prompt)
+        )
+    });
+    own.map(|id| told(window, &id).unwrap().0).collect()
+}
+
+const PLACE: &str = "extraction, sha256:";
+
+#[test]
+fn each_kind_of_analysis_says_where_it_came_from() {
+    let open = |own| analysis(origin(own), false, SIZES[0], TextSize::default());
+    let place = |window: &Shown| {
+        let place = rows(window).pop().unwrap();
+        assert!(place.starts_with(PLACE), "{place}");
+        assert!(
+            place.ends_with("\u{2026} chunker 1, index 0, bytes 0\u{2013}8"),
+            "{place}"
+        );
+        place
+    };
+    let mut window = open(json!({
+        "turn_seq": 2, "messages": ["One?", "Two?"], "system_prompt": "Be brief.",
+    }));
+    let expected = [
+        "Kind: Saved answer",
+        "Context",
+        SHARE,
+        "Session",
+        SESSION,
+        "Turn: 2",
+        "Model: a-model",
+        "Messages: 1. One?",
+        "2. Two?",
+        "System prompt",
+        "Show the system prompt",
+        "Citations: 1. h1",
+        LONG_NAME,
+    ];
+    assert_eq!(rows(&window), [&expected[..], &[&place(&window)]].concat());
+    assert_eq!(words(&window, Region::Origin).unwrap(), "Origin");
+    go(&mut window, &Id::View(InView::Prompt));
+    press(&mut window, Key::Enter);
+    let shown = rows(&window);
+    assert_eq!(shown[10..12], ["Hide the system prompt", "Be brief."]);
+
+    let window = open(json!({"instruction": "Find it.", "schema": {"type": "object"}}));
+    let expected = [
+        "Kind: Extraction",
+        "Context",
+        SHARE,
+        "Session",
+        SESSION,
+        "Model: a-model",
+        "Instruction: Find it.",
+        "Schema: {\n  \"type\": \"object\"\n}",
+        "Citations: 1. h1",
+        LONG_NAME,
+    ];
+    assert_eq!(rows(&window), [&expected[..], &[&place(&window)]].concat());
+
+    let bound = json!({
+        "target_context_id": TOUR, "instruction": "Survey.", "system_prompt": "p",
+        "subagent_session_id": AGENT, "continues": numbered(9), "citations": [],
+        "approval": {"decision_id": numbered(8), "decided_at": "2026-12-19T16:01:00Z", "request_id": "r-1"},
+    });
+    let window = open(bound.clone());
+    let approved = format!(
+        "Approval: Approved Dec 19, 2026, 4:01 PM, decision {}, request r-1",
+        numbered(8)
+    );
+    let expected = [
+        "Kind: Bound analysis",
+        "Context",
+        SHARE,
+        "Target context",
+        TOUR,
+        "Session",
+        SESSION,
+        "Sub-agent session",
+        AGENT,
+        "Model: a-model",
+        "Instruction: Survey.",
+        "System prompt",
+        "Show the system prompt",
+        &approved,
+        "Continues",
+        LONG_NAME,
+        "Citations: None.",
+    ];
+    assert_eq!(rows(&window), expected);
+    let mut allowed = bound;
+    allowed["approval"] = Value::Null;
+    let said = rows(&open(allowed));
+    assert!(said.contains(&"Approval: None: a stored rule allowed the call.".to_owned()));
+}
+
+/// What an origin names may have been deleted since, and the link says so before it is followed.
+#[test]
+fn an_origin_says_what_is_gone_and_one_that_cannot_be_read_says_that() {
+    let own = json!({"instruction": "Find it.", "schema": {}});
+    let window = analysis(origin(own), true, SIZES[1], TextSize::default());
+    let link = |lead| told(&window, &Id::View(InView::Origin(lead))).unwrap().0;
+    assert_eq!(link(Lead::Context), format!("{SHARE} (deleted)"));
+    assert_eq!(link(Lead::Cited(0, 0)), format!("{PDF} (deleted)"));
+    let window = analysis(json!({"model": 3}), false, SIZES[1], TextSize::default());
+    let why = "This client can't read where this analysis came from.";
+    assert_eq!(rows(&window), [why]);
+    assert!(painted(&window, why).is_some());
+}
+
+/// Every link is reached by Tab, whole and in view, and its label stands beside it or over it.
+#[test]
+fn every_link_of_an_origin_is_reached_and_in_view() {
+    let own = json!({
+        "target_context_id": TOUR, "instruction": "Survey ".repeat(60), "system_prompt": "p",
+        "subagent_session_id": AGENT, "continues": numbered(9),
+    });
+    for size in SIZES {
+        for text in [TextSize::default(), largest()] {
+            let mut window = analysis(origin(own.clone()), false, size, text);
+            let links = window.app().app.state().controls().into_iter();
+            let links = links.filter_map(|it| match it {
+                Focus::View(at @ (InView::Origin(_) | InView::Prompt)) => Some(Id::View(at)),
+                _ => None,
+            });
+            let links: Vec<Id> = links.collect();
+            assert_eq!(links.len(), 7);
+            for id in links {
+                go(&mut window, &id);
+                let list = place(&window, &Id::Region(Region::Listed));
+                let at = place(&window, &id);
+                assert!(
+                    at.left >= list.left && at.right <= list.right,
+                    "{size:?} {text:?} {id:?}"
+                );
+                assert!(at.top >= list.top - 0.5, "{size:?} {text:?} {id:?}: {at:?}");
+                let shown = at.bottom <= list.bottom + 0.5 || at.height() > list.height();
+                assert!(shown, "{size:?} {text:?} {id:?}: {at:?} in {list:?}");
+            }
+        }
+    }
+}
+
+/// A text that nobody bounds shows so much, and says what is left out.
+#[test]
+fn a_long_message_shows_its_beginning_and_says_how_much_is_left_out() {
+    let long = "\u{e9}".repeat(20_005);
+    let own = json!({"turn_seq": 1, "messages": [long], "system_prompt": "p"});
+    let window = analysis(origin(own), false, SIZES[0], TextSize::default());
+    let said = rows(&window)
+        .into_iter()
+        .find(|it| it.starts_with("Messages: 1. "));
+    let said = said.unwrap();
+    assert!(said.ends_with("\u{2026}\n(5 more letters don't show.)"));
+    assert_eq!(said.matches('\u{e9}').count(), 20_000);
+}
