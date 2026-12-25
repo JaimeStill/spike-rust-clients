@@ -338,13 +338,10 @@ impl ItemView {
         Some(stages.map_or_else(|| read.clone(), |it| it.stages.ingest(read)))
     }
 
-    /// Whether the stages are open: while there is something to wait for, unless the person says otherwise. The item's read
-    /// says that first, since all that happened is told again as it opens, of an ingest that is long over too.
+    /// Whether the stages are open: while there is something to wait for, unless the person says otherwise.
     pub fn shows_stages(&self) -> bool {
-        let read = self.detail.shown().map(|it| &it.item.ingest);
-        let is_over = |ingest: &IngestState| ingest.is_ended();
-        let goes_on = !read.is_none_or(is_over) && !self.ingest().as_ref().is_none_or(is_over);
-        self.stages.is_some() && self.opens_stages.unwrap_or(goes_on)
+        let is_over = self.ingest().is_none_or(|ingest| ingest.is_ended());
+        self.stages.is_some() && self.opens_stages.unwrap_or(!is_over)
     }
 
     /// Where an analysis came from.

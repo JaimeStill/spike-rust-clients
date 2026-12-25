@@ -103,15 +103,13 @@ impl<F: Feed> Screen<F> {
     }
 
     /// How far the ingest is, for the one status that tells how it stands, so that a tool is told of each stage once, and of
-    /// no batch: those come many in a second.
+    /// no batch: those come many in a second. All that happened is told again as an item opens, which is no news of an
+    /// ingest that is over: of that it says why it failed.
     pub(super) fn stage_told(&self) -> Option<String> {
         let [_, queued, processing, _, ingested] = self.steps()?;
-        if ingested.standing != Standing::Pending {
-            return ingested.reason;
-        }
-        // All that happened is told again as an item opens, which is no news of one that was over by then.
-        if self.detail()?.item.ingest.is_ended() {
-            return None;
+        let ingest = self.item()?.ingest()?;
+        if ingest.is_ended() {
+            return ingested.reason.filter(|_| ingest.is_retryable());
         }
         let attempt = again(&processing).map(|attempt| format!(", attempt {attempt}"));
         let attempt = attempt.unwrap_or_default();

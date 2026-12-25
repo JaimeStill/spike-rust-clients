@@ -9,10 +9,10 @@ use mikoshi_domain::content::Part;
 use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::entry::Unreadable;
 use mikoshi_domain::error::Error;
-use mikoshi_domain::events::Heard as Told;
+use mikoshi_domain::events::{Event, Happening, Heard as Told};
 use mikoshi_domain::items::IngestState;
 use mikoshi_domain::stages::{Progress, Step};
-use mikoshi_fixture::answers::{SHARE, item};
+use mikoshi_fixture::answers::{DIGEST, SHARE, item};
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::Change;
 use mikoshi_state::focus::InView;
@@ -103,6 +103,29 @@ fn tell(window: &mut Window, it: impl IntoIterator<Item = Heard>) {
         window.app_mut().app.feed_mut().state.hear(&listen, heard);
     }
     rest(window);
+}
+
+/// Has the service hold that the ingest stands so, and tells the client that it changed, which reads the item again.
+fn stands(window: &mut Window, ingest: IngestState) {
+    let feed = window.app_mut().app.feed_mut();
+    feed.answer.ingest = ingest;
+    let mut listens = feed.state.listens().into_iter();
+    let events = listens.find(|it| it.source == Source::Events);
+    let events = events.unwrap_or_else(|| panic!("nothing listens for what happens"));
+    let changed = Event {
+        id: "one".to_owned(),
+        time: None,
+        what: Happening::Ingest(DIGEST.parse().unwrap_or_else(|it| panic!("{it:?}"))),
+    };
+    let changed = Heard::Events(Told::Event(Ok(changed)));
+    feed.state.hear(&events, changed);
+    rest(window);
+}
+
+/// Has it end like this, by its own events and by the read that follows.
+fn finish(window: &mut Window, outcome: IngestState, reason: &str) {
+    tell(window, [step(40, ended(outcome.clone(), reason))]);
+    stands(window, outcome);
 }
 
 fn started(attempt: u32) -> Step {
@@ -196,11 +219,11 @@ fn each_stage_says_how_it_stands_and_all_of_it_is_drawn_in_its_order() {
 
 #[test]
 fn they_stand_open_while_it_runs_and_close_as_it_ends_unless_a_person_said_otherwise() {
-    let end = || step(40, ended(IngestState::Completed, ""));
+    let end = |window: &mut Window| finish(window, IngestState::Completed, "");
     for size in SIZES {
         let mut window = running(size);
         assert!(is_open(&window), "it runs");
-        tell(&mut window, [end()]);
+        end(&mut window);
         assert!(!is_open(&window), "it ended");
 
         // The person closed them, and they stay so as more comes.
@@ -213,7 +236,7 @@ fn they_stand_open_while_it_runs_and_close_as_it_ends_unless_a_person_said_other
         // The person opened them, and they stay so as it ends.
         press(&mut window, Key::Space);
         assert!(is_open(&window));
-        tell(&mut window, [end()]);
+        end(&mut window);
         assert!(is_open(&window));
         assert_eq!(window.app().focus(), Some(&TOGGLE));
         window.click(support::whole(&window, &TOGGLE).center());
@@ -252,7 +275,7 @@ fn as_they_close_the_focus_and_what_a_person_reads_stay_where_they_are() {
     for size in SIZES {
         let mut window = running(size);
         go_to(&mut window, &TOGGLE);
-        tell(&mut window, [step(40, ended(IngestState::Completed, ""))]);
+        finish(&mut window, IngestState::Completed, "");
         assert!(!is_open(&window));
         assert_eq!(window.app().focus(), Some(&TOGGLE));
         support::in_view(&window, &TOGGLE);
@@ -272,7 +295,7 @@ fn as_they_close_the_focus_and_what_a_person_reads_stay_where_they_are() {
         });
         rest(&mut window);
         let line: Numbered = line_at(&window, view.top + 40.0).unwrap_or_else(|| panic!("no line"));
-        tell(&mut window, [step(40, ended(IngestState::Completed, ""))]);
+        finish(&mut window, IngestState::Completed, "");
         assert!(!is_open(&window));
         let now = top_of(&window, &line);
         assert!(
@@ -284,7 +307,7 @@ fn as_they_close_the_focus_and_what_a_person_reads_stay_where_they_are() {
 
 #[test]
 fn a_stage_that_changes_is_told_once_and_a_batch_never() {
-    let mut window = at(IngestState::Pending, SIZES[0]);
+    let mut window = at(IngestState::Running, SIZES[0]);
     let mut heard = Announced::default();
     let first = [
         Heard::Stage(Told::Connected { missed: true }),
@@ -312,9 +335,16 @@ fn a_stage_that_changes_is_told_once_and_a_batch_never() {
         ["Ingest: running. Processing, attempt 2."]
     );
     assert_eq!(
-        told(&mut window, 9, ended(IngestState::Failed, "no model")),
-        ["Ingest: failed. no model"]
+        told(&mut window, 9, Step::Failed(Some("no model".to_owned()))),
+        ["Ingest: running. Processing failed."]
     );
+    assert_eq!(
+        told(&mut window, 9, ended(IngestState::Failed, "no model")),
+        [""; 0]
+    );
+    stands(&mut window, IngestState::Failed);
+    heard.hear(&window);
+    assert_eq!(heard.said, ["Ingest: failed. no model"]);
     let ingest = window.app().page().find(&Id::Region(Region::Fact(4)));
     assert_eq!(ingest.and_then(|it| it.role), Some(Role::Status));
 }
@@ -432,6 +462,8 @@ fn a_retry_that_was_refused_or_got_no_answer_says_so_and_can_be_tried_again() {
                     step(9, Step::Retried),
                 ],
             );
+            stands(&mut window, IngestState::Pending);
+            assert!(is_open(&window));
             assert!(support::is_gone(&window, &RETRY));
         }
     }

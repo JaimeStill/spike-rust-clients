@@ -430,7 +430,9 @@ fn a_files_stages_are_heard_as_they_come() {
             .map(|it| (it.name, it.standing, it.attempt, it.note))
             .collect();
         println!("open: {}, {stages:?}", view.shows_stages());
-        view.stages().is_some_and(|it| it.stages().is_over())
+        // Its read says that it is over, a moment after its events do.
+        let is_over = view.ingest().is_some_and(|it| it.is_ended());
+        is_over && view.stages().is_some_and(|it| it.stages().is_over())
     });
     let view = shown(app.state());
     let steps = view.steps().unwrap();

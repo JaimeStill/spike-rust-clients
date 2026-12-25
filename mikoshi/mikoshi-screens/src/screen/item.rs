@@ -62,7 +62,7 @@ impl<F: Feed> Screen<F> {
         }
     }
 
-    pub(super) fn detail(&self) -> Option<&ItemDetail> {
+    fn detail(&self) -> Option<&ItemDetail> {
         self.item()?.detail().shown()
     }
 
