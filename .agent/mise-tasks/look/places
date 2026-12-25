@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#MISE description="Compare where everything stands on the client's screens with an earlier commit: look:places -- COMMIT [SCREEN...]"
+set -euo pipefail
+exec .agent/scripts/look-places.sh "$@"

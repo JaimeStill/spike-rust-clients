@@ -2,7 +2,7 @@
 //! font matching. A backend for tests: it draws the same on every machine, whatever faces the machine has.
 
 use native_toolkit::{Color, Job, Laid, Line, Shaped, Style};
-use parley::fontique::{Blob, Collection, CollectionOptions, SourceCache};
+use parley::fontique::{Blob, Collection, CollectionOptions, FamilyId, SourceCache};
 use parley::{
     Cluster, FontContext, FontData, FontFamily, FontFamilyName, FontFeatures, FontStyle,
     FontWeight, GenericFamily, Layout, LayoutContext, LineHeight, OverflowWrap, StyleProperty,
@@ -20,6 +20,10 @@ use std::sync::Arc;
 pub struct Fonts {
     pub fonts: FontContext,
     pub layouts: LayoutContext<Color>,
+    /// Another number each time they change, which they do only as a test asks for it.
+    pub version: u64,
+    /// The families of the monospace generics.
+    mono: Vec<FamilyId>,
     /// Of each font, by its data and its place in that, its family's name and its weight.
     names: HashMap<(u64, u32), (String, u16)>,
     /// Of each font, by its data and its place in that, the letter that each shape stands for.
@@ -81,10 +85,22 @@ impl Fonts {
         Self {
             fonts,
             layouts: LayoutContext::new(),
+            version: 1,
+            mono,
             names: HashMap::new(),
             letters: HashMap::new(),
             laid: HashMap::new(),
         }
+    }
+
+    /// Has the generic sans-serifs drawn in the monospace face from here on, and lays every text out anew.
+    pub fn change(&mut self) {
+        for generic in [GenericFamily::SansSerif, GenericFamily::SystemUi] {
+            let mono = self.mono.iter().copied();
+            self.fonts.collection.set_generic_families(generic, mono);
+        }
+        self.laid.clear();
+        self.version += 1;
     }
 
     /// The letters that a font's shapes stand for. Where one stands for several, it's the first in Unicode's order.

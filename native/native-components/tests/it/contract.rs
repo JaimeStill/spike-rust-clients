@@ -169,7 +169,7 @@ impl App for Faulty {
                 (theme.bg.control, gear.right)
             };
             ui.within(Rect { right, ..gear }, |ui| {
-                glyph(ui, octicons::GEAR, at, size, ink);
+                glyph(ui.backend, octicons::GEAR, at, size, ink);
             });
             kbd(ui, theme, "S", at.moved(size + 4.0, 0.0), theme.ink);
             if ui.is_marked(&0) {

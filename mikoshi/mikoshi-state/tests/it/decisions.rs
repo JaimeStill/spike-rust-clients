@@ -112,6 +112,22 @@ fn decisions_go_out_together_once_every_call_is_chosen() {
     assert!(state.notices().is_empty());
 }
 
+/// A person decides on a call where they can read what led to it.
+#[test]
+fn a_call_is_decided_on_at_the_side_of_the_agent_that_made_it() {
+    let world = World::new();
+    let mut state = world.open(&chat_path(waiting()));
+    let offered = |state: &State| {
+        let on = |call| Focus::View(InView::Verdict(call));
+        calls().map(|call| state.control(&on(call)).is_some())
+    };
+    assert_eq!(offered(&state), [true, false]);
+    run(&mut state, [approve(calls()[0])]);
+    let to_side = state.control(&Focus::View(InView::Undecided)).unwrap();
+    world.run(&mut state, to_side.kind.click().cloned().unwrap().unwrap());
+    assert_eq!(offered(&state), [false, true]);
+}
+
 #[test]
 fn an_approval_is_for_one_call_until_the_person_says_always() {
     let world = World::new();

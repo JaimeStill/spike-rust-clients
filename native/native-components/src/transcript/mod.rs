@@ -10,6 +10,7 @@ mod rows;
 mod shaped;
 mod title;
 
+use crate::look;
 use crate::{Grip, Theme, declare_grips, ring, show_grips};
 pub use command::{Command, Scroll};
 use describe::Describing;
@@ -636,7 +637,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
 
     fn settle(&mut self, ui: &mut Ui<'_, I>, theme: &Theme, view: View) {
         let mut lay = lay(&self.conversation, &self.widths, theme, view.width);
-        let look = theme.look(view.width);
+        let look = look(theme, view.width);
         self.list.settle(ui.budget(), view.rect, &look, &mut lay);
     }
 

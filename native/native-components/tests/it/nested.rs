@@ -87,7 +87,7 @@ impl App for Nested {
                     height| {
             let region = Rect::new(view.left, view.top - head, view.right, view.bottom);
             ui.place(&id, region);
-            let look = theme.look(view.width());
+            let look = native_components::look(&theme, view.width());
             let mut lay = |_: &mut dyn Backend, _: &u8, (): &mut ()| height;
             list.settle(ui.budget(), view, &look, &mut lay);
             list.scroll(ui, view);

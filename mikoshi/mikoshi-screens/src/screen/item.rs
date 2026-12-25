@@ -400,7 +400,7 @@ impl<F: Feed> Screen<F> {
         tools: Vec<Id>,
     ) -> Placed {
         let width = inside.width();
-        let (mut placed, tools) = self.masthead(ui, theme, width, tools);
+        let (mut placed, tools) = self.masthead(ui, width, tools);
         placed
             .controls
             .retain(|(id, _)| *id != Id::View(InView::Top));

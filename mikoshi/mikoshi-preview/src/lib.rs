@@ -9,14 +9,15 @@
 //! `refused-search`, `filters` and `refused-filters`), or `cut-off`, a message whose context is gone, or `kept`, a
 //! new context whose place is, or calls that wait for a decision (`asking`, `chosen`, `doubted`, `asking-side`,
 //! `strange` and `huge`), or sub-agents (`agents`, `eight-agents`, `eight-agents-long` with a long name's side,
-//! `eight-agents-summer` and `eight-agents-winter` with those of two called alike but for a word, `agent-ended`, `agent-unread` and `agent-nobody`), or the answers to save (`answers`, `saving-answer`, `saved-answers`, `six-saved`,
+//! `eight-agents-summer` and `eight-agents-winter` with those of two called alike but for a word, `agent-ended`,
+//! `agent-unread`, `agent-lost` and `agent-nobody`), or the answers to save (`answers`, `saving-answer`, `saved-answers`, `six-saved`,
 //! `refused-answer` and `lost-answer`), or an analysis by where it came from (`analysis`, `extraction`, `bound`, `gone-origin` and
 //! `unread-origin`), or the upload dialog (`upload`, `dropped`, `uploads`, `stuck-files`
 //! and `most-files`), `LOOK_THEME` the scheme, `PREVIEW_PALETTE` the palette set, `PREVIEW_TEXT` the text
 //! size, `PREVIEW_THEMES` the folder of a person's sets, `PREVIEW_ROWS` how many contexts there are, and
 //! `PREVIEW_AT` where it opens: `talk`, the conversation, by default; `home`; or `deep`, a context three pages
 //! down its parent's children. `BENCH_COPIES` puts that many answers, which differ from each other, before the
-//! last.
+//! last, and `BENCH_CALLS` has that many calls wait for a decision. `PREVIEW_BOXES` shows the boxes of the layouts, with their names.
 //!
 //! `BENCH` measures: `live` while an answer streams beside the tree, `scroll` from the first message to the last,
 //! `changes` around each change of width, text size, and scheme while an answer streams, `tree`, `dialog`, and, in a
@@ -58,6 +59,8 @@ mod overlay;
 mod page;
 #[cfg(test)]
 mod parity;
+#[cfg(test)]
+mod places;
 mod rules;
 mod search;
 mod session;
@@ -102,6 +105,7 @@ pub fn main() -> ExitCode {
 fn options() -> Result<Options, String> {
     let mut options = Options {
         system: scheme_named(env::var("LOOK_THEME").ok().as_deref())?.unwrap_or_default(),
+        shows_boxes: env::var_os("PREVIEW_BOXES").is_some(),
         measure: measure()?,
         ..Options::default()
     };
@@ -121,6 +125,9 @@ fn options() -> Result<Options, String> {
     }
     if let Some(copies) = number("BENCH_COPIES")? {
         options.talk = Talk::Many(copies);
+    }
+    if let Some(calls) = number("BENCH_CALLS")? {
+        options.talk = Talk::Waiting(calls);
     }
     match env::var("PREVIEW_AT").as_deref() {
         Err(_) | Ok("talk") => {}
@@ -215,6 +222,7 @@ fn options() -> Result<Options, String> {
         }
         "agent-ended" => (options.talk, options.open) = (Talk::Agents, Open::Agent(Shown::Ended)),
         "agent-unread" => (options.talk, options.open) = (Talk::Agents, Open::Agent(Shown::Unread)),
+        "agent-lost" => (options.talk, options.open) = (Talk::Agents, Open::Agent(Shown::Lost)),
         "agent-nobody" => (options.talk, options.open) = (Talk::Agents, Open::Agent(Shown::Nobody)),
         "strange" => options.talk = Talk::Strange,
         "huge" => options.talk = Talk::Huge,

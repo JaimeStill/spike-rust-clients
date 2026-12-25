@@ -1,0 +1,17 @@
+# See STANDARDS.md
+[package]
+name = "native-design"
+version = "0.1.0"
+description = "How a page looks: the theme, the glyphs, and where each part of a layout goes"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+native-surface.workspace = true
+native-tokens.workspace = true
+taffy.workspace = true
+
+[lints]
+workspace = true

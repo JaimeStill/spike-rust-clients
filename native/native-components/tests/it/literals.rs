@@ -1,5 +1,5 @@
 //! No component names a color: each reads the theme's tokens. Only the theme
-//! (`native/native-components/src/theme.rs`), which makes every color from a resolved set, may. A color can be made
+//! (`native/native-design/src/theme.rs`), which makes every color from a resolved set, may. A color can be made
 //! only by `Color::new` or `Color::rgba`, since the toolkit keeps its parts private, so this finds each: by those
 //! names, by a renamed import of `Color`, or by a `#rrggbb`. It holds colors alone; spaces and sizes in pixels are not
 //! checked here.
@@ -7,7 +7,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// The source files to hold to it: every one of the components but the theme.
+/// The source files to hold to it: every one of the components'.
 fn sources() -> Vec<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut found = Vec::new();
@@ -17,7 +17,7 @@ fn sources() -> Vec<PathBuf> {
             let path = entry.path();
             if path.is_dir() {
                 folders.push(path);
-            } else if path.extension().is_some_and(|e| e == "rs") && path != root.join("theme.rs") {
+            } else if path.extension().is_some_and(|e| e == "rs") {
                 found.push(path);
             }
         }

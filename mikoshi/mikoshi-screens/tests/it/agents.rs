@@ -6,6 +6,7 @@
 use crate::support::{self, Bare, apart, open};
 use mikoshi_domain::chat::answer::{Ending, Update};
 use mikoshi_domain::contexts::Path;
+use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, SubagentId};
 use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::{self, ROOT, SHARE, context, occurrence};
@@ -47,6 +48,8 @@ thread_local! {
     static CALLED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     /// Whether each saved an analysis.
     static SAVES: Cell<bool> = const { Cell::new(false) };
+    /// Whether no side of one can be read.
+    static FAILS: Cell<bool> = const { Cell::new(false) };
 }
 
 fn keeps(held: &Held) {
@@ -70,6 +73,10 @@ fn service(request: &Request) -> Option<Answer> {
         Request::Session(..) => {
             let read = KEPT.with_borrow(|kept| serde_json::from_str(kept).unwrap());
             Answer::Session(Box::new(Ok(read)))
+        }
+        Request::Subagent(..) if FAILS.get() => {
+            let lost = native_core::error::Error::Network("the connection was lost".to_owned());
+            Answer::Subagent(Box::new(Err(Error::Service(lost))))
         }
         Request::Subagent(_, _, agent) => {
             let id = agent.to_string();
@@ -677,6 +684,60 @@ fn a_short_name_has_the_label_before_it_and_how_it_stands_after() {
         );
         let stands = place("running").filter(|it| it.left > field.right && it.top < field.bottom);
         assert_eq!(stands.is_some(), agent.is_some(), "{of}");
+    }
+}
+
+/// Who reads the controls over a conversation row by row meets them in the order that Tab and a tool have them in, whatever
+/// the width: with the way to read a side again that failed, and with the link to what a sub-agent saved.
+#[test]
+fn the_controls_over_a_conversation_are_read_in_the_order_that_tab_has_them_in() {
+    let over = [
+        InView::Reload,
+        InView::Agent,
+        InView::Analysis,
+        InView::Citations,
+        InView::Answers,
+        InView::Keep,
+    ]
+    .map(Id::View);
+    CALLED.set(vec!["The carriers of the whole coast".to_owned()]);
+    let own = child(&numbered(1), "call-1", SHARE, "running");
+    keeps(&Held {
+        turns: turns("main", 2),
+        children: vec![own.replace("Survey", "The carriers of the whole coast")],
+        ..Held::default()
+    });
+    for (fails, first) in [(true, &over[0]), (false, &over[1])] {
+        FAILS.set(fails);
+        SAVES.set(!fails);
+        for (width, height) in [
+            (1280.0, 720.0),
+            (390.0, 720.0),
+            (390.0, 300.0),
+            (320.0, 720.0),
+        ] {
+            for text in [TextSize::default(), TextSize::Largest] {
+                let of = format!("{fails}, {width} by {height}, {text:?}");
+                let mut window = sized(side(Some(&numbered(1))), width, text);
+                window.resize((width, height));
+                rest(&mut window);
+                let page = window.app().page();
+                let mut told: Vec<_> = over.iter().filter(|id| page.find(id).is_some()).collect();
+                told.sort_by_key(|id| page.place(id));
+                assert_eq!(told[0], first, "{of}");
+                assert!(told.len() > 2, "{of}: {told:?}");
+                let place = |id| window.app().extent(id).unwrap();
+                for pair in told.windows(2) {
+                    let (one, next) = (place(pair[0]), place(pair[1]));
+                    let is_after = next.left >= one.right || next.top >= one.bottom;
+                    let is_over = next.bottom <= one.top;
+                    assert!(
+                        is_after && !is_over,
+                        "{of}: {pair:?} at {one:?} and {next:?}"
+                    );
+                }
+            }
+        }
     }
 }
 

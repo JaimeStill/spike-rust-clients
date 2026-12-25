@@ -8,6 +8,7 @@ use mikoshi_domain::chat::answer::{Ending, Update};
 use mikoshi_domain::chat::{Decided, Decision, SubagentTranscript};
 use mikoshi_domain::contexts::Path;
 use mikoshi_domain::error::Error;
+use mikoshi_domain::events;
 use mikoshi_domain::id::{ContextId, InteractionId};
 use mikoshi_domain::rules::{Rule, RuleSet};
 use mikoshi_domain::time::Zone;
@@ -18,11 +19,11 @@ use mikoshi_fixture::chat::{
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, InNotice, Region};
 use mikoshi_state::command::{Command, Field};
-use mikoshi_state::focus::InView;
+use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Listen, Request, Source, Trouble};
 use mikoshi_state::rules::Ruled;
-use mikoshi_state::settings::{Setting, Settings, TextSize};
+use mikoshi_state::settings::{self, SetName, Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
 use native_headless::Window;
 use native_toolkit::contract::{Driver, Mark};
@@ -44,6 +45,8 @@ thread_local! {
     static HAS_RULES: Cell<bool> = const { Cell::new(true) };
     /// What a rule of the context's own does with each call of `extract`, where there is one.
     static OWN_RULE: Cell<Option<&'static str>> = const { Cell::new(None) };
+    /// The argument that a rule on `extract` goes by, where the service has one for it.
+    static FIRST_KEY: Cell<Option<&'static str>> = const { Cell::new(None) };
 }
 
 fn own_rule(effect: &str) -> Rule {
@@ -100,7 +103,11 @@ fn service(request: &Request) -> Option<Answer> {
         }
         Request::Subagent(..) => Answer::Subagent(Box::new(Ok(survey()))),
         Request::Rules(_) if HAS_RULES.get() => {
-            let mut tools: HashMap<String, Vec<_>> = serde_json::from_str(TOOLS).unwrap();
+            let named = r#""name":"extract","#;
+            let key = FIRST_KEY.get();
+            let keyed = key.map_or(named.to_owned(), |key| format!(r#"{named}"key":"{key}","#));
+            let tools = TOOLS.replace(named, &keyed);
+            let mut tools: HashMap<String, Vec<_>> = serde_json::from_str(&tools).unwrap();
             Answer::Rules(Box::new(Ok(Ruled {
                 rules: RuleSet {
                     own: OWN_RULE.get().map(own_rule).map(Ok).into_iter().collect(),
@@ -308,7 +315,7 @@ fn what_a_call_hides_shows_and_what_nobody_knows_is_said() {
         ],
         ..Held::default()
     });
-    let window = at(1280.0);
+    let mut window = at(1280.0);
     let said =
         [31, 32, 33, 34].map(|it| support::declared(&window, Region::Asked(ask(it))).unwrap());
     assert_eq!(
@@ -326,6 +333,9 @@ fn what_a_call_hides_shows_and_what_nobody_knows_is_said() {
         "\u{201c}q\u{201d} stands twice in its arguments. Which of the two counts isn't known.";
     let said = support::declared(&window, Region::Asked(ask(35))).unwrap();
     assert_eq!(said, format!("{twice}\n{{\n  \"q\": 1,\n  \"q\": 2\n}}"));
+    // What is out of view isn't painted, so a person comes to it first.
+    go_to(&mut window, &verdict(35));
+    window.rest();
     assert!(painted(&window, twice).is_some());
     let named = |it| support::declared(&window, Region::Ask(ask(it))).unwrap();
     assert_eq!(named(31), "ti\u{FFFD}dy\u{FFFD}up, The main agent");
@@ -949,6 +959,203 @@ fn a_call_that_changed_shows_what_it_is_given_now_in_the_width_there_is_now() {
         narrow.width() < 390.0 && narrow.height() > wide.height(),
         "{narrow:?} after {wide:?}"
     );
+}
+
+/// What a card is laid out by, beside the calls.
+#[derive(Clone, Copy, Debug)]
+struct Under {
+    width: f32,
+    /// Whether the contexts are beside the view, which has less room then.
+    has_contexts: bool,
+    size: TextSize,
+    chosen: Option<bool>,
+    /// A person's palette, whose ink alone is another.
+    palette: Option<&'static str>,
+    /// The argument that a rule on the first call would go by.
+    key: Option<&'static str>,
+    has_other_fonts: bool,
+}
+
+/// A card is kept from frame to frame as it was laid out. Whatever it was laid out by may change under it: the width, the size
+/// of the text, what is chosen, the colors, the rule that an approval for always would add, and the fonts.
+#[test]
+fn a_card_that_is_kept_shows_as_one_that_is_laid_out_anew() {
+    let folder = support::folder("kept-cards");
+    let inky = "format = 1\nextends = \"zen\"\n[light]\nink = \"#102030\"\n";
+    std::fs::write(folder.join("inky.toml"), inky).unwrap();
+    let ids = [31, 32].map(|number| {
+        let views =
+            [InView::Verdict, InView::Always, InView::Note].map(|it| Id::View(it(ask(number))));
+        let regions = [Region::Ask, Region::Asked].map(|it| Id::Region(it(ask(number))));
+        views.into_iter().chain(regions)
+    });
+    let ids: Vec<Id> = ids.into_iter().flatten().collect();
+    // Where everything on the cards is, and each text on them with its inks.
+    let cards = |window: &Shown| {
+        let all = support::extent(window, &Id::Region(Region::Decisions));
+        let whole = |it: Rect| {
+            let it = it.moved(-all.left, -all.top);
+            [it.left, it.top, it.right, it.bottom].map(f32::round)
+        };
+        let places = ids.iter().map(|id| window.app().extent(id).map(whole));
+        let texts = window.app().marks().iter().filter_map(|mark| match mark {
+            Mark::Text(it) if all.contains(it.rect.corner()) => {
+                Some((it.text.clone(), whole(it.rect), it.inks().collect()))
+            }
+            _ => None,
+        });
+        (
+            places.collect::<Vec<_>>(),
+            texts.collect::<Vec<(_, _, Vec<_>)>>(),
+        )
+    };
+    let look = |under: Under| {
+        let palette = under
+            .palette
+            .map_or_else(SetName::default_set, SetName::new);
+        [
+            Setting::TextSize(under.size),
+            Setting::Palette(palette),
+            Setting::Contexts(under.has_contexts),
+        ]
+    };
+    let anew = |under: Under| {
+        let mut start = start(under.width, under.size);
+        start.left.settings = look(under)
+            .into_iter()
+            .fold(Settings::default(), Settings::with);
+        support::open_with(
+            start,
+            service,
+            under.width,
+            support::themes_in(folder.clone()),
+        )
+    };
+    // So high that all of it shows, wherever a view would have scrolled to.
+    let come_to = |window: &mut Shown, under: Under| {
+        window.resize((under.width, 6000.0));
+        if let Some(is_approved) = under.chosen {
+            choose(window, 31, is_approved);
+        }
+        for _ in 0..4 {
+            frame(window);
+        }
+    };
+    keeps(&two());
+    let first = Under {
+        width: 1280.0,
+        has_contexts: true,
+        size: TextSize::default(),
+        chosen: None,
+        palette: None,
+        key: None,
+        has_other_fonts: false,
+    };
+    let mut kept = anew(first);
+    come_to(&mut kept, first);
+    let mut last = cards(&kept);
+    let mut under = first;
+    // Each step changes one thing more. The spaces grow no more from 1280 on, so that nothing of the declaration changes with
+    // the first two, nor with the last three.
+    // The theme knows the window's width, and the second changes the card's alone.
+    let steps: [fn(&mut Under); 9] = [
+        |it| it.width = 1600.0,
+        |it| it.has_contexts = false,
+        |it| it.width = 390.0,
+        |it| it.size = TextSize::Largest,
+        |it| it.chosen = Some(false),
+        |it| it.chosen = Some(true),
+        |it| it.palette = Some("inky"),
+        |it| it.key = Some("clause_0"),
+        |it| it.has_other_fonts = true,
+    ];
+    for step in steps {
+        let was = under;
+        step(&mut under);
+        FIRST_KEY.set(under.key);
+        for setting in look(under) {
+            let command = Command::Settings(settings::Command::Set(setting));
+            kept.app_mut().app.ask(command);
+        }
+        if was.key != under.key {
+            // The rules are read again once events may have been missed.
+            let feed = kept.app_mut().app.feed_mut();
+            let mut listens = feed.state.listens().into_iter();
+            let events = listens.find(|it| it.source == Source::Events).unwrap();
+            let missed = events::Heard::Connected { missed: true };
+            feed.state.hear(&events, Heard::Events(missed));
+            feed.state.settle_with(service);
+        }
+        let mut anew = anew(under);
+        if under.has_other_fonts {
+            kept.change_fonts();
+            anew.change_fonts();
+        }
+        come_to(&mut kept, under);
+        come_to(&mut anew, under);
+        let now = cards(&kept);
+        assert!(
+            now == cards(&anew),
+            "{under:?}: {now:?}, and anew {:?}",
+            cards(&anew)
+        );
+        assert_ne!(
+            now, last,
+            "{under:?}: nothing changed, so this tells nothing"
+        );
+        last = now;
+    }
+}
+
+/// The service names each call by an id of its own. Where it gave one to two calls all the same, a choice is on the first, and
+/// the other says that it can't be decided: on another agent's side, or beside it.
+#[test]
+fn a_call_with_the_id_of_another_shows_whole_and_says_that_it_can_t_be_decided() {
+    let why = "Another call that waits has the same id, so this one can't be decided here.";
+    let said = |window: &Shown| support::declared(window, Region::Asked(ask(31))).unwrap();
+    for name in ["c0/c1", "c2"] {
+        keeps(&Held {
+            pending: vec![
+                pending(&numbered(31), "c1", "search", r#"{"query":"ghost"}"#),
+                pending(&numbered(31), name, "list", r#"{"of":"the other"}"#),
+            ],
+            children: vec![child(&numbered(20), "c0", SHARE, "paused")],
+            ..Held::default()
+        });
+        let mut window = at(1280.0);
+        window.resize((1280.0, 2000.0));
+        frame(&mut window);
+        assert!(is_there(&window, &verdict(31)), "{name}: the first's");
+        assert!(!said(&window).contains(why), "{name}: {}", said(&window));
+        let ids = window.app().page().ids().into_iter();
+        let own = ids.filter(|(_, id)| *id == verdict(31));
+        assert_eq!(own.count(), 1, "{name}: there is one to choose on");
+        let order = window.app().app.state().controls();
+        let own = order
+            .iter()
+            .filter(|it| **it == Focus::View(InView::Verdict(ask(31))));
+        assert_eq!(own.count(), 1, "{name}: and one in the state's order");
+        // A tool hears the one that can be decided, and never another's words beside its choice.
+        let node = support::heard(&window, &Id::Region(Region::Asked(ask(31)))).unwrap();
+        assert!(node.value.unwrap().contains("ghost"), "{name}");
+        choose(&mut window, 31, true);
+        assert_eq!(chosen(&window, 31), Some(true));
+        if name == "c0/c1" {
+            go_to(&mut window, &Id::View(InView::Undecided));
+            window.press(Key::Enter, Modifiers::NONE);
+            frame(&mut window);
+            assert!(said(&window).contains(why), "{}", said(&window));
+            assert!(!is_there(&window, &verdict(31)));
+        }
+        assert!(painted(&window, "the other").is_some(), "{name}");
+        assert!(painted(&window, why).is_some(), "{name}");
+        // Nothing goes out while one can't be decided.
+        let count = support::declared(&window, Region::Count).unwrap();
+        assert_eq!(count, "1 of 2 chosen", "{name}");
+        let places = window.app().marks().iter();
+        let choices = places.filter(|it| matches!(it, Mark::Text(it) if it.text == "Approve"));
+        assert_eq!(choices.count(), usize::from(name == "c2"), "{name}");
+    }
 }
 
 /// A person who follows the notice of a call comes to the call from its top, wherever they had left the session, in a window

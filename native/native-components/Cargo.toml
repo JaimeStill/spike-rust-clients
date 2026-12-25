@@ -9,6 +9,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+native-design.workspace = true
 native-markdown.workspace = true
 native-toolkit.workspace = true
 native-tokens.workspace = true

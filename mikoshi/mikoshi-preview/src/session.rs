@@ -47,6 +47,8 @@ pub enum Talk {
     /// Calls that wait for a decision: two of the main agent's, one of them long, and one of a sub-agent's; and two messages
     /// that wait too.
     Asking,
+    /// This many calls that wait, and nothing else.
+    Waiting(usize),
     /// Four sub-agents: one that finished and one that failed, each of which the main agent was told of; one that works
     /// still, which a model named after the main agent; and one that works, whose side isn't read.
     Agents,
@@ -289,6 +291,21 @@ fn asking() -> Option<Held> {
     })
 }
 
+/// This many calls that wait, each with a few lines.
+fn waiting(count: usize) -> Held {
+    let given = |at| format!(r#"{{"path":"Agreements/{at}","why":"It has ended.","copies":{at}}}"#);
+    let id = |at| format!("00000000-0000-0000-0001-{at:012}");
+    let call = |at| format!("call-{at}");
+    let parts = (1..=count).map(|at| called(&call(at), "remove", &given(at)));
+    let parts: Vec<_> = [asked(QUESTION)].into_iter().chain(parts).collect();
+    let pending = (1..=count).map(|at| pending(&id(at), &call(at), "remove", &given(at)));
+    Held {
+        turns: vec![turn(1, &parts)],
+        pending: pending.collect(),
+        ..Held::default()
+    }
+}
+
 /// One call of 1 MiB, in some 26,000 lines.
 fn huge() -> Held {
     let clause = |at| format!(r#""clause_{at:05}":"word for word, as it is""#);
@@ -348,6 +365,7 @@ pub fn read(talk: Talk) -> Option<Result<Read, Error>> {
         Talk::Working | Talk::Failing => vec![(QUESTION, FOUND)],
         Talk::Empty
         | Talk::Asking
+        | Talk::Waiting(_)
         | Talk::Agents
         | Talk::AgentsEnded
         | Talk::EightAgents
@@ -383,6 +401,7 @@ pub fn read(talk: Talk) -> Option<Result<Read, Error>> {
     };
     let held = match talk {
         Talk::Asking => asking()?,
+        Talk::Waiting(count) => waiting(count),
         Talk::Agents | Talk::AgentsEnded | Talk::EightAgents => told_of(talk)?,
         Talk::Strange => strange(),
         Talk::Huge => huge(),

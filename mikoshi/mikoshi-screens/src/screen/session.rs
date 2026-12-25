@@ -10,18 +10,20 @@ use super::names::{is_below, is_beside};
 use super::page::Leave;
 use super::page::is_row;
 use super::view::Banner;
-use super::{Command, Id, Region, Screen};
+use super::{Command, Id, Region, Screen, unsent};
 use crate::Feed;
 use mikoshi_state::chat::Standing;
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::view::View;
 use native_components::glyph::octicons;
+use native_components::layout::{Align, Measure, Outline, Part, Places, Room, outline};
 use native_components::{
-    Sheet, Theme, Wanted, area_height, busy, field_height, flow, glyph_button, glyph_button_size,
-    link, mark_button, ring,
+    Sheet, Theme, Wanted, area_height, busy, field_height, glyph_button, glyph_button_size, link,
+    mark_button, ring,
 };
 use native_toolkit::controls::Kind as Does;
 use native_toolkit::{Job, Laid, List, Page, Picture, Point, Rect, Segment, Ui};
+use std::fmt::Debug;
 use std::rc::Rc;
 
 /// How many lines of a message show at the most. The rest scrolls.
@@ -33,6 +35,10 @@ const HIGH: f32 = 24.0;
 
 /// What a conversation, or the text in an item, is called.
 const TALK: Id = Id::Region(Region::Conversation);
+/// The messages over the one to send.
+const BESIDE: Id = Id::Region(Region::Beside);
+/// The message to send.
+const MESSAGE: Id = Id::View(InView::Message);
 /// How much of it is brought into view as the keyboard goes to it.
 const FIRST: f32 = 120.0;
 
@@ -51,6 +57,62 @@ fn icon(id: &Id, is_on: bool) -> Option<&'static [Segment]> {
 /// Whether a control is one of the tabs between a context's items and its sessions.
 fn is_tab(id: &Id) -> bool {
     matches!(id, Id::View(InView::Context | InView::Chat))
+}
+
+/// A part of a layout in this client, found by what is there.
+pub(super) type Piece = Part<Id>;
+
+/// Says how large what a session is made of is, as it is laid out.
+pub(super) struct Measures<'a, 'u, F> {
+    pub screen: &'a Screen<F>,
+    pub ui: &'a mut Ui<'u, Id>,
+    /// How wide all of the layout is, which nothing in it would be wider than.
+    pub width: f32,
+    /// How high the message to send may be, so that the field shows whole, and with it the caret, which the field itself
+    /// keeps in view.
+    pub most: f32,
+}
+
+impl<F: Feed> Measure<Id> for Measures<'_, '_, F> {
+    fn lay(&mut self, job: Job) -> Rc<Laid> {
+        self.ui.backend.lay(job)
+    }
+
+    /// Of what is as wide as the room it gets, the width is nothing here, and the declaration has it. Known are the page's own
+    /// controls, and how the session stands, which has its line with nothing to say.
+    fn size(&mut self, id: &Id, room: Room) -> Option<(f32, f32)> {
+        let (screen, ui, width) = (self.screen, &mut *self.ui, room.width().min(self.width));
+        let theme = &screen.theme;
+        Some(match id {
+            Id::Region(region) if *region == screen.standing_region() => {
+                // How a session stands breaks where the words are wider than the window, at the largest text.
+                let words = stands(ui, theme, &screen.stands_on_its_line(ui), width);
+                (0.0, words.height.ceil().max(theme.small(theme.muted).line))
+            }
+            _ if ui.control(id).is_none() => return None,
+            Id::View(InView::Message) => {
+                let fits = |lines: &u16| field_height(theme, *lines, false) <= self.most;
+                let lines = (1..=LINES).rev().find(fits).unwrap_or(1);
+                let draft = screen.feed.state().draft();
+                (0.0, area_height(ui, theme, draft, width, lines))
+            }
+            _ if is_tab(id) => {
+                let name = ui.control(id).map(|it| it.name).unwrap_or_default();
+                let words = ui.words(&name, theme.reading(theme.ink));
+                let under = 2.0 * theme.space.xs3 + theme.width.thick;
+                (words.width.ceil(), (words.height + under).ceil())
+            }
+            _ if icon(id, false).is_some() => glyph_button_size(ui, theme, None),
+            _ if is_below(id) => {
+                // As wide as either name, so that the field stays as wide when Stop takes Send's place.
+                let names = ["Send", "Stop"];
+                let either = names.map(|it| native_components::label_size(ui, theme, it).0);
+                let (wide, high) = screen.size(ui, id, width);
+                (either.into_iter().fold(wide, f32::max), high)
+            }
+            _ => screen.size(ui, id, width),
+        })
+    }
 }
 
 /// Words, and where they go.
@@ -90,6 +152,8 @@ pub(super) struct Placed {
     pub regions: Vec<(Id, Rect)>,
     /// That a message is on its way, where no conversation shows it.
     pub sending: Option<Rect>,
+    /// The boxes of the layout it comes from, where a person asked to see them.
+    pub outlines: Vec<Outline>,
     /// What scrolls by itself, and the place of it: the sessions.
     pub listed: Option<(Rect, Rc<Placed>)>,
     /// The messages over the one to send, which scroll by themselves too, and the place of them.
@@ -100,6 +164,30 @@ pub(super) struct Placed {
 }
 
 impl Placed {
+    /// Takes in where the parts of a layout came to stand, each control by the way it shows, and a region as one whose words
+    /// are among what is said.
+    pub(super) fn of(places: &Places<Id>) -> Self {
+        let mut placed = Self {
+            said: places.words().collect(),
+            bottom: places.height(),
+            ..Self::default()
+        };
+        for (id, place) in places.keyed() {
+            let all = match id {
+                // Each of these shows in a way of its own, which asks for its place.
+                Id::Region(
+                    Region::Conversation | Region::Beside | Region::Standing | Region::Sending,
+                ) => continue,
+                Id::Region(_) => &mut placed.regions,
+                id if is_tab(id) => &mut placed.tabs,
+                id if icon(id, false).is_some() => &mut placed.glyphs,
+                _ => &mut placed.controls,
+            };
+            all.push((id.clone(), place));
+        }
+        placed
+    }
+
     /// Where a control goes that the focus can be on.
     pub(super) fn place(&self, id: &Id) -> Option<Rect> {
         let all = self.controls.iter().chain(&self.tabs);
@@ -122,6 +210,22 @@ impl Placed {
         self.said
             .extend(said.map(|(at, words)| (at.moved(0.0, down), words)));
         self.line = other.line.map(|line| line + down).or(self.line);
+    }
+
+    /// Takes in what a part of it has, found from that part's own corner, which goes here.
+    pub(super) fn take_in(&mut self, part: &Self, (left, top): (f32, f32)) {
+        let moved = |(id, place): &(Id, Rect)| (id.clone(), place.moved(left, top));
+        self.controls.extend(part.controls.iter().map(moved));
+        self.regions.extend(part.regions.iter().map(moved));
+        let boxes = part.boxes.iter().map(|it| it.moved(left, top));
+        self.boxes.extend(boxes);
+        let pieces = part.pieces.iter();
+        let pieces = pieces.map(|(at, words)| (at.moved(left, top), Rc::clone(words)));
+        self.pieces.extend(pieces);
+        self.outlines.extend(part.outlines.iter().map(|it| Outline {
+            rect: it.rect.moved(left, top),
+            ..it.clone()
+        }));
     }
 
     /// Where the part of the view is that has to be in it for a control to be: what scrolls by itself, as a whole. With the
@@ -273,199 +377,206 @@ impl<F: Feed> Screen<F> {
         Some(Id::View(tab))
     }
 
-    /// Finds the place of the context's path and of the tabs, which are each view's of a context, and gives back the
-    /// rest of the `tools`. What follows starts `space.xs` beneath the line.
+    /// The context's path over the tabs, which are each view's of a context.
+    fn mast(&self, path: Option<String>, tabs: Vec<Id>) -> Piece {
+        let theme = &self.theme;
+        // Until the path is read, the heading's own words stand there, or none where the heading has its own place.
+        let is_blank = (self.has_items() || self.has_search() || self.item().is_some())
+            && self.feed.state().path_said().is_none();
+        let path = path.map(|path| {
+            let said = if is_blank { " " } else { &path };
+            let words = Part::words(Job::new(said, theme.reading(theme.muted)));
+            words.key(Id::View(InView::Top)).align_self(Align::Start)
+        });
+        let tabs = tabs.into_iter().map(Part::named);
+        let tabs = Part::row().gap(theme.space.xs).with(tabs);
+        Part::column().gap(theme.space.xs).with(path).with([tabs])
+    }
+
+    /// Finds the place of the context's path and of the tabs, and gives back the rest of the `tools`. What follows starts
+    /// `space.xs` beneath the line.
     pub(super) fn masthead(
-        &mut self,
+        &self,
         ui: &mut Ui<'_, Id>,
-        theme: &Theme,
         width: f32,
         tools: Vec<Id>,
     ) -> (Placed, Vec<Id>) {
-        let mut placed = Placed::default();
-        let mut top = 0.0;
-        let quiet = theme.reading(theme.muted);
-        // Until the path is read, the heading's own words stand there, or none where the heading has its own place.
-        let path = ui.control(&Id::Region(Region::Path));
-        if let Some(path) = path.or_else(|| ui.control(&Id::View(InView::Top))) {
-            let is_blank = (self.has_items() || self.has_search() || self.item().is_some())
-                && self.feed.state().path_said().is_none();
-            let mut job = Job::new(if is_blank { " " } else { &path.name }, quiet);
-            job.width = width;
-            let words = ui.backend.lay(job);
-            placed.controls.push((
-                Id::View(InView::Top),
-                Rect::new(0.0, 0.0, words.width.ceil(), words.height),
-            ));
-            top = words.height + theme.space.xs;
-            placed.said.push((Point::default(), words));
-        }
-        let mut left = 0.0;
-        let mut under = top;
-        let (tabs, rest): (Vec<_>, Vec<_>) = tools.into_iter().partition(is_tab);
-        for id in tabs {
-            let name = ui.control(&id).map(|it| it.name).unwrap_or_default();
-            let words = ui.words(&name, theme.reading(theme.ink));
-            let high = words.height + 2.0 * theme.space.xs3 + theme.width.thick;
-            let place = Rect::sized(Point::new(left, top), words.width.ceil(), high.ceil());
-            left = place.right + theme.space.xs;
-            under = place.bottom;
-            placed.tabs.push((id, place));
-        }
-        placed.rule = under;
-        placed.bottom = under;
+        let (tabs, rest): (Vec<_>, _) = tools.into_iter().partition(is_tab);
+        let mast = self.mast(path_of(ui), tabs.clone());
+        let places = self.laid(
+            mast,
+            &tabs,
+            &mut self.measures(ui, (width, f32::INFINITY)),
+            width,
+        );
+        let mut placed = Placed::of(&places);
+        placed.rule = places.height();
+        placed.bottom = placed.rule;
         (placed, rest)
     }
 
-    /// Finds the place of everything of a session, from the top left of `inside` down.
-    fn arrange(
-        &mut self,
-        ui: &mut Ui<'_, Id>,
-        theme: &Theme,
-        inside: Rect,
-        tools: Vec<Id>,
-    ) -> Placed {
-        let (width, gap) = (inside.width(), theme.space.xs2);
-        let (mut placed, rest) = self.masthead(ui, theme, width, tools);
-        let mut top = placed.rule + theme.space.xs;
-        // The session's own row: what is chosen at its start, and what is a glyph at its end.
-        let mut plain = Vec::new();
-        let mut glyphs = Vec::new();
-        for id in rest {
-            match id {
-                Id::View(InView::Top) => {}
-                id if icon(&id, false).is_some() => glyphs.push(id),
-                id => plain.push(id),
-            }
-        }
-        let glyph = glyph_button_size(ui, theme, None);
-        let wide = (glyph.0 + gap) * glyphs.len() as f32;
-        // Beside the glyphs, or over them where the choice of agent has less room there than it takes. In a low window that
-        // row is the conversation's, and the name of an agent ends the earlier.
-        let agent = plain.iter().position(|id| *id == Id::View(InView::Agent));
-        if let Some(at) = agent.filter(|_| wide > 0.0) {
-            let (needs, high) = self.size(ui, &plain[at], width);
-            if width - wide < needs && inside.height() >= theme.em(HIGH) {
-                let place = Rect::sized(Point::new(0.0, top), needs, high);
-                placed.controls.push((plain.remove(at), place));
-                top = place.bottom + gap;
-            }
-        }
-        for (index, id) in glyphs.into_iter().enumerate() {
-            let left = width - wide + gap + (glyph.0 + gap) * index as f32;
-            let place = Rect::sized(Point::new(left, top), glyph.0, glyph.1);
-            placed.glyphs.push((id, place));
-        }
-        let row = Rect::new(0.0, top, (width - wide).max(1.0), top);
-        let sizes = plain.iter().map(|id| self.size(ui, id, row.width()));
-        let sizes: Vec<_> = sizes.collect();
-        let least_end = top + if wide > 0.0 { glyph.1 } else { 0.0 };
-        let (places, end) = flow(row, (gap, gap), sizes);
-        let end = if places.is_empty() { row.top } else { end };
-        top = end.max(least_end) + gap;
-        // What stands beneath the conversation, by how high it is.
-        let beside = self.arrange_beside(ui, theme, width);
-        let failure = failed(ui, theme, Region::Failure, width);
-        let (composer, composer_height) = self.composer(ui, theme, (width, inside.height()));
-        // How it stands breaks where the words are wider than the window, at the largest text.
-        let standing = self.stands_on_its_line(ui);
-        let one = theme.small(theme.muted).line;
-        let status = stands(ui, theme, &standing, width).height.ceil().max(one);
-        let close = theme.space.xs3;
-        let mut below = close + status + close + composer_height;
-        if let Some(words) = &failure {
-            below += words.height + gap;
-        }
-        let beside = beside.map(|beside| {
-            let free = inside.height() - top - below - gap;
-            // Without a message to write there is nothing that it could take out of view.
-            let most = if composer.is_empty() {
-                f32::INFINITY
-            } else {
-                free / 2.0
-            };
-            let high = self.beside_height(theme, &beside, most);
-            below += high + gap;
-            (beside, high)
-        });
-        let least = theme.reading(theme.ink).line * LEAST + 2.0 * theme.space.xs;
-        let room = inside.height() - top - below;
-        placed.controls.extend(plain.into_iter().zip(places));
-        let talk = Rect::new(
-            0.0,
-            top,
+    /// Lays out what has to give each of the `page`'s controls a place, and keeps what is wrong in it.
+    pub(super) fn laid<K: Clone + PartialEq + Debug>(
+        &self,
+        parts: Part<K>,
+        page: &[K],
+        with: &mut impl Measure<K>,
+        width: f32,
+    ) -> Places<K> {
+        let places = parts.lay(page, with, width);
+        self.faults.take_from(&places);
+        places
+    }
+
+    /// What says how large everything is, where the message to send may be this high.
+    pub(super) fn measures<'a, 'u>(
+        &'a self,
+        ui: &'a mut Ui<'u, Id>,
+        (width, most): (f32, f32),
+    ) -> Measures<'a, 'u, F> {
+        Measures {
+            screen: self,
+            ui,
             width,
-            top + fit(theme.focus_reach, inside, room, least),
-        );
-        top = talk.bottom + close;
+            most,
+        }
+    }
+
+    /// The session's own row, in the page's order in every width: what has words, then what is a glyph, at the row's end.
+    /// What has no room beside the others goes on in another row, and the glyphs with it. In a `low` view the glyphs stay
+    /// beside the rest, and the name of an agent ends the earlier: a row of its own is the conversation's then.
+    fn tools(&self, ids: Vec<Id>, is_low: bool) -> Piece {
+        let gap = self.theme.space.xs2;
+        let ids = ids.into_iter().filter(|id| *id != Id::View(InView::Top));
+        let (glyphs, plain): (Vec<_>, Vec<_>) = ids.partition(|id| icon(id, false).is_some());
+        let has_rows = plain.len() > 1;
+        let plain = plain.into_iter().map(|id| Part::named(id).min_width(0.0));
+        let glyphs = glyphs.into_iter().map(|id| Part::named(id).shrink(0.0));
+        let end = (glyphs.len() > 0).then(|| {
+            let end = Part::row().gap(gap).shrink(0.0).grow(1.0);
+            end.justify_end().with(glyphs)
+        });
+        let row = Part::row().gap(gap).align_items(Align::Start);
+        if !is_low {
+            return row.wrap().with(plain).with(end);
+        }
+        let start = Part::row().wrap().gap(gap).align_items(Align::Center);
+        let start = start.flex_share(1.0).with(plain);
+        // Beside the last of several rows, so that who reads row by row still comes to the glyphs last.
+        let at = if has_rows { Align::End } else { Align::Start };
+        row.with([start])
+            .with(end.map(|it| it.grow(0.0).align_self(at)))
+    }
+
+    /// A session, as high as the view at the least. The conversation and the messages over the one to send share what the
+    /// rest leaves. `beside` is how high those messages are, and `failure` what went wrong.
+    fn declare_places(
+        &self,
+        (path, tools): (Option<String>, Vec<Id>),
+        (beside, failure): (Option<f32>, Option<String>),
+        high: f32,
+    ) -> Piece {
+        let theme = &self.theme;
+        let (gap, close) = (theme.space.xs2, theme.space.xs3);
+        let line = theme.reading(theme.ink).line;
+        let (tabs, tools) = tools.into_iter().partition(is_tab);
+        let composer = self.composer_ids();
+
+        // What is higher than the view scrolls with it, so that they show whole within it even then.
+        let least = (line * LEAST + 2.0 * theme.space.xs).min(high - theme.focus_reach);
+        let talk = Part::open(TALK).flex_share(1.0).min_height(least);
+        let waiting = beside.map(|whole| {
+            let part = Part::open(BESIDE).margin_bottom(gap);
+            if composer.is_empty() {
+                return part.height(whole);
+            }
+            // Half of the room at the most, and a few lines of them at the least.
+            let part = part.flex_share(1.0).max_height(whole);
+            part.min_height(whole.min(line * unsent::LEAST))
+        });
+        let failure = failure.map(|it| {
+            Part::words(Job::new(it, theme.reading(theme.danger.ink))).margin_bottom(gap)
+        });
+        let page = Part::column().min_height(high).with([
+            self.mast(path, tabs).margin_bottom(theme.space.xs),
+            self.tools(tools, high < theme.em(HIGH)).margin_bottom(gap),
+            talk.margin_bottom(close),
+            Part::named(Id::Region(self.standing_region())).margin_bottom(close),
+        ]);
+        page.with(waiting)
+            .with(failure)
+            .with([self.compose(composer)])
+    }
+
+    /// Finds the place of everything of a session, from the top left of `inside` down.
+    fn arrange(&self, ui: &mut Ui<'_, Id>, theme: &Theme, inside: Rect, tools: Vec<Id>) -> Placed {
+        let (width, high) = (inside.width(), inside.height());
+        let beside = self.arrange_beside(ui, theme, width);
+        let whole = beside.as_ref().map(|it| it.bottom);
+        let failure = ui.control(&Id::Region(Region::Failure)).map(|it| it.name);
+        let mut page = tools.clone();
+        page.extend(self.composer_ids());
+        let parts = self.declare_places((path_of(ui), tools), (whole, failure), high);
+        let most = high - 2.0 * theme.focus_reach;
+        let places = self.laid(parts, &page, &mut self.measures(ui, (width, most)), width);
+
+        let mut placed = Placed::of(&places);
+        placed.outlines = self.outlines(&places).collect();
+        placed.rule = placed.tabs.last().map_or(0.0, |(_, tab)| tab.bottom);
+        let status = Id::Region(self.standing_region());
+        placed.talk = places.get(&TALK).zip(places.get(&status));
+        placed.beside = beside.and_then(|it| Some((places.get(&BESIDE)?, Rc::new(it))));
         placed.decisions = self.arrange_decisions(ui, theme, width).map(Rc::new);
-        placed.talk = Some((talk, Rect::new(0.0, top, width, top + status)));
-        top += status + close;
-        if let Some((beside, high)) = beside {
-            let place = Rect::new(0.0, top, width, top + high);
-            placed.beside = Some((place, Rc::new(beside)));
-            top = place.bottom + gap;
-        }
-        if let Some(words) = failure {
-            let height = words.height;
-            placed.said.push((Point::new(0.0, top), words));
-            top += height + gap;
-        }
-        let composer = composer.into_iter();
-        placed
-            .controls
-            .extend(composer.map(|(id, place)| (id, place.moved(0.0, top))));
-        placed.bottom = top + composer_height;
+        self.faults.take_from(&places);
         placed
     }
 
-    /// The message to send, with its button beside it at the bottom, and how high they are: no higher than the view, so that
-    /// the field shows whole, and with it the caret, which the field itself keeps in view.
+    /// The boxes of a layout, where they are to show.
+    pub(super) fn outlines<K: Debug>(&self, places: &Places<K>) -> impl Iterator<Item = Outline> {
+        let shown = self.shows_boxes.then(|| places.outlines());
+        shown.into_iter().flatten()
+    }
+
+    /// The message to send and its buttons, where a person can write one.
+    fn composer_ids(&self) -> Vec<Id> {
+        self.ids(|id| is_below(id) && !is_beside(id))
+    }
+
+    /// The message to send, with its button beside it at the bottom, and room for the ring around what has the keyboard, as
+    /// the web's has.
+    fn compose(&self, ids: Vec<Id>) -> Piece {
+        let around = self.theme.focus_reach;
+        let parts = ids.into_iter().map(|id| match id {
+            MESSAGE => Part::named(MESSAGE)
+                .flex_share(1.0)
+                .min_width(0.0)
+                .align_self(Align::Stretch),
+            id => Part::named(id).shrink(0.0),
+        });
+        let row = Part::row()
+            .padding(around, around)
+            .gap(self.theme.space.xs2);
+        let row = row.align_items(Align::End).justify_end();
+        row.with(parts)
+    }
+
+    /// Where the message to send and its button go, and how high they are, of `most` at the most.
     pub(super) fn composer(
-        &mut self,
+        &self,
         ui: &mut Ui<'_, Id>,
-        theme: &Theme,
         (width, most): (f32, f32),
     ) -> (Vec<(Id, Rect)>, f32) {
-        let message = Id::View(InView::Message);
-        let (fields, buttons): (Vec<Id>, Vec<Id>) = self
-            .ids(|id| is_below(id) && !is_beside(id))
-            .into_iter()
-            .partition(|id| *id == message);
-        // Room for the ring around what has the keyboard, as the web's has.
-        let around = theme.focus_reach;
-        let width = width - 2.0 * around;
-        let sizes: Vec<_> = buttons.iter().map(|id| self.size(ui, id, width)).collect();
-        // Room for either name, so that the field stays as wide when Stop takes Send's place.
-        let either = ["Send", "Stop"].map(|name| native_components::label_size(ui, theme, name).0);
-        let wide = sizes
-            .iter()
-            .map(|it| it.0)
-            .chain(either)
-            .fold(0.0, f32::max);
-        let gap = theme.space.xs2;
-        let room = (width - (wide + gap) * buttons.len() as f32).max(1.0);
-        let mut height = sizes.iter().map(|it| it.1).fold(0.0, f32::max);
-        if !fields.is_empty() {
-            let draft = self.feed.state().draft();
-            let mut counts = (1..=LINES).rev();
-            let is_fit = |lines: &u16| field_height(theme, *lines, false) <= most - 2.0 * around;
-            let lines = counts.find(is_fit).unwrap_or(1);
-            height = height.max(area_height(ui, theme, draft, room, lines));
-        }
-        let mut placed = Vec::new();
-        let place = |left: f32, top: f32, right: f32| {
-            Rect::new(left, top, right, height).moved(around, around)
-        };
-        let mut right = width;
-        for (id, (_, high)) in buttons.into_iter().zip(sizes).rev() {
-            placed.push((id, place(right - wide, height - high, right)));
-            right -= wide + gap;
-        }
-        for id in fields {
-            placed.insert(0, (id, place(0.0, 0.0, room)));
-        }
-        (placed, height + 2.0 * around)
+        let most = most - 2.0 * self.theme.focus_reach;
+        let page = self.composer_ids();
+        let composer = self.compose(page.clone());
+        let places = self.laid(
+            composer,
+            &page,
+            &mut self.measures(ui, (width, most)),
+            width,
+        );
+        let keyed = places.keyed().map(|(id, place)| (id.clone(), place));
+        (keyed.collect(), places.height())
     }
 
     /// Shows everything where it was placed, moved to where the view has scrolled.
@@ -568,6 +679,7 @@ impl<F: Feed> Screen<F> {
             let said = said.map(|it| it.name).unwrap_or_default();
             say(ui, theme, at(line), (&said, true));
         }
+        outline(ui.backend, theme, &placed.outlines, Point::new(left, top));
         let Some((talk, status)) = &placed.talk else {
             return;
         };
@@ -780,6 +892,13 @@ fn say(ui: &mut Ui<'_, Id>, theme: &Theme, line: Rect, (said, is_busy): (&str, b
     ui.within(line, |ui| {
         ui.backend.text(Point::new(left, line.top), &words, None);
     });
+}
+
+/// The path of the context, or until it is read what stands for it.
+fn path_of(ui: &Ui<'_, Id>) -> Option<String> {
+    let path = ui.control(&Id::Region(Region::Path));
+    let path = path.or_else(|| ui.control(&Id::View(InView::Top)));
+    path.map(|it| it.name)
 }
 
 /// Why something failed, laid out this wide.

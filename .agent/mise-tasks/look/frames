@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#MISE description="Time a frame of the client's screens beside an earlier commit's: look:frames -- COMMIT [SCREEN...]"
+set -euo pipefail
+exec .agent/scripts/look-places.sh --frames "$@"

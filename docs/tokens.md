@@ -63,7 +63,7 @@ declared elsewhere: `--page-gutter` 6, `--font-mono` 4 (the web client's own, un
   `context-tree.ts`, and the loops `1.4s`, `1.6s`, `1.6s`. Lengths in px/rem/em 7/12/10, mostly 1px clips and layout
   measures (`24rem`, `40rem`, `56rem`), which are layout and stay out of tokens.
 
-**The native side today** (`native/native-components/src/theme.rs`): twelve colors, light and dark, fixed in code, read 115
+**The native side today** (`native/native-design/src/theme.rs`): twelve colors, light and dark, fixed in code, read 115
 times (`text` 27, `background` 14, `accent` 14, `muted` 12, `border` 10, `selection` 7, `line` 7, `hover` 6, `raised`
 5, `danger` 5, `on_accent` 4, `link` 4). Every space and size is a literal through `theme.scaled(n)`, 16 different
 numbers in 21 places. `Look::paint` is `dark as u64`. No setting reaches it.

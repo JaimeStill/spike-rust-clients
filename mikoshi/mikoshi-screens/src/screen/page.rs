@@ -455,8 +455,6 @@ impl<F: Feed> Screen<F> {
                 (self.queued_said(region), Role::Text)
             }
             Region::Decisions => (DECISIONS.to_owned(), Role::Group),
-            Region::Ask(id) => (self.card_name(id), Role::Group),
-            Region::Asked(id) => (self.card_said(id), Role::Text),
             Region::Count => (self.chosen_count().unwrap_or_default(), Role::Text),
             // What takes the focus has a name, which a plain text has not.
             Region::Unsent(id) => (self.unsent_said(id), Role::Group),
@@ -537,8 +535,12 @@ impl<F: Feed> Screen<F> {
             Region::ReadOnly => (READ_ONLY.to_owned(), Role::Status),
             Region::Theme => (THEME.to_owned(), Role::Heading),
             Region::Keyboard => (KEYBOARD.to_owned(), Role::Heading),
-            // The help and the items declare their own, with what is in them.
-            Region::Keys | Region::Note | Region::Damaged(_) => (String::new(), Role::Text),
+            // The help, the items and the calls that wait declare their own, with what is in them.
+            Region::Keys
+            | Region::Note
+            | Region::Damaged(_)
+            | Region::Ask(_)
+            | Region::Asked(_) => (String::new(), Role::Text),
         };
         // The focus goes there from a button that took a message away, changed its own row, or sent decisions.
         let takes_focus = matches!(

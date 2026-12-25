@@ -91,7 +91,7 @@ impl App for Sheet {
             LAST => ALL - ROOM,
             _ => ROOM * f32::from(id),
         };
-        let look = theme.look(view.width());
+        let look = native_components::look(&theme, view.width());
         let mut lay = |_: &mut dyn Backend, _: &u8, (): &mut ()| ALL;
         self.list.settle(ui.budget(), view, &look, &mut lay);
         self.list.scroll(ui, view);
