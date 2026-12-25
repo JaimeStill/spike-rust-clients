@@ -72,16 +72,6 @@ impl State {
         }
     }
 
-    /// Whether something is still being read by which it is known what a ticked "always" adds: whose call it is, which
-    /// follows the session, and the rules where that is, which are read for the session that shows.
-    fn reads_what_always_adds(&self, chat: &Chat) -> bool {
-        let is_unknown = |ask| matches!(self.adds(chat, ask), Err(why) if *why == Allows::Reading);
-        let mut ticked = chat.ticked().peekable();
-        let is_asking = chat.askers.iter().any(|(_, it)| it.is_reading());
-        ticked.peek().is_some() && is_asking
-            || self.shows(chat.id) && ticked.any(|(ask, _)| is_unknown(ask))
-    }
-
     /// Whether that is still what the person was told as they ticked it.
     fn stands(&self, chat: &Chat, ask: &Pending, said: &Adds) -> Stands {
         let why = match self.adds(chat, ask) {
@@ -173,9 +163,7 @@ impl State {
     /// since, where what waits or was chosen is no longer that, or where a word has come that nothing was sent.
     pub(super) fn send_checked(&mut self) {
         let is_waiting = |chat: &Chat, decisions: &[Decided]| {
-            let is_reading = chat.thread.is_reading()
-                || self.reads_later(Topic::Chat(chat.id))
-                || self.reads_what_always_adds(chat);
+            let is_reading = chat.thread.is_reading() || self.reads_later(Topic::Chat(chat.id));
             is_reading
                 && chat.trouble.is_none()
                 && self.check_decide(chat.id, decisions) == Err(Refusal::Checking)

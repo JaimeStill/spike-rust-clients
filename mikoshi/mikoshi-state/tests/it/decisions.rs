@@ -1502,20 +1502,13 @@ fn a_refusal_is_still_told_where_an_always_is_taken_back_after_it() {
     assert!(said.contains("was taken back"), "{said}");
 }
 
-/// Whose call it is, and by that the rule which always adds, is read after the session. The decisions wait for that too.
+/// What it adds is still known once the session was read again, so it isn't kept back.
 #[test]
-fn an_always_on_a_sub_agent_s_call_goes_once_whose_it_is_was_read_again() {
+fn an_always_on_a_sub_agent_s_call_goes_once_the_calls_were_read_again() {
     let world = World::new();
     let (mut state, send) = ticked(&world);
-    run(&mut state, [send]);
-    let mut read = Vec::new();
-    while posts(&state).is_empty() {
-        let wait = state.waits_for().first().cloned().unwrap();
-        world.give(&mut state, &wait);
-        read.push(wait.request);
-        assert_eq!(state.trouble_of_decisions(waiting()), None, "{read:?}");
-    }
-    assert!(matches!(read[0], Request::Session(..)), "{read:?}");
+    world.run(&mut state, send);
+    assert_eq!(posts(&state).len(), 1);
     assert_eq!(state.told(), [""; 0]);
 }
 
