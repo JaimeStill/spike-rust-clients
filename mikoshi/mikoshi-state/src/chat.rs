@@ -216,6 +216,9 @@ impl Chat {
     }
 
     /// Gives a number to each call that is new. What was sent and may come back as it was keeps its own.
+    ///
+    /// A thread that couldn't be read again still shows, as [stale](Self::stale), and its calls with it. There is none here
+    /// where it was never read or is gone, and then its calls are.
     pub(crate) fn number_calls(&mut self, turns: &mut Turns) {
         let thread = self.thread.shown();
         let calls = thread.into_iter().flat_map(|thread| {

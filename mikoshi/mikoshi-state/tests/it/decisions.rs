@@ -650,6 +650,29 @@ fn a_call_that_differs_in_anything_has_a_number_that_none_had() {
     assert_eq!(read(&[&own[1]]), [both[1]]);
 }
 
+/// What couldn't be read again shows on, so its calls are the ones that they were, before the next good read and after it.
+#[test]
+fn a_read_that_fails_makes_no_call_another_and_brings_no_notice_back() {
+    let world = World::new();
+    let mut state = world.open(&chat_path(waiting()));
+    let before = calls().map(|call| number(&state, call));
+    let key = NoticeKey::Waits(waiting());
+    run(&mut state, [Command::Dismiss(key.clone()), Command::Reload]);
+    state.told();
+    state.settle_with(|it| match it {
+        Request::Session(..) => Some(it.failed(silence())),
+        _ => world.answer(it),
+    });
+    assert!(state.shown_chat().unwrap().stale().is_some());
+    assert_eq!(calls().map(|call| number(&state, call)), before);
+    state.told();
+    world.run(&mut state, Command::Reload);
+    assert!(state.shown_chat().unwrap().stale().is_none());
+    assert_eq!(calls().map(|call| number(&state, call)), before);
+    assert_eq!(state.notices().get(&key), None);
+    assert_eq!(state.told(), [""; 0]);
+}
+
 /// What was sent and didn't arrive waits on as it was, and is no news.
 #[test]
 fn a_call_that_comes_back_after_its_decision_failed_is_the_one_it_was() {

@@ -11,6 +11,9 @@ pub struct Control<C> {
     pub name: Text,
     /// The texts that it is made of, where it is a text of [several parts](crate::Page::text), which are told instead of its
     /// name.
+    ///
+    /// Only the page sets them. The field is open since a control is written as `Control { .., ..Control::inert(..) }`, which
+    /// Rust refuses for a type with a closed one.
     pub texts: Vec<Text>,
     /// What it is, and the command each way of using it sends.
     pub kind: Kind<C>,

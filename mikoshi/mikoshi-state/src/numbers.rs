@@ -6,8 +6,8 @@
 //! that differs in anything has another, which no call had before: its controls are others, and a press that was meant for
 //! the first finds nothing.
 //!
-//! Of two that are the same as a whole, each has a number, by their order. When one of them goes, the other has the first's:
-//! nobody could tell which of them went.
+//! Of two that are the same as a whole, each has a number, by their order. Where the calls are read again and there is one of
+//! them, it has the first's: nobody could tell which of them went.
 
 use mikoshi_domain::chat::Pending;
 
