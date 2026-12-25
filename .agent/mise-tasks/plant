@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
-#MISE description="Plant one fault in a copy of the work and run the tests that should see it: plant -- FILE OLD NEW CARGO-TEST-ARGS..."
+#MISE description="Plant one fault in a copy of the work and run the tests that should see it: plant -- [--in WORKSPACE] FILE OLD NEW CARGO-TEST-ARGS..."
 set -euo pipefail
 exec .agent/scripts/plant.sh "$@"

@@ -59,10 +59,9 @@ build into `target/` at the top. A crate's page is the top of its `src/lib.rs`; 
 
 ## Local pieces
 
-Git ignores `.agent/`, except its tasks and scripts, and `.state/`, where tools write. A new worktree needs copies of
-`.agent/private-patterns.txt` and `.agent/private-allowed.txt`, which `scripts/lint-private.sh` reads, `mise trust`, and
-`.agent/tmp/` for `TMPDIR`. `.agent/scratch/` is for throwaway files. What a new machine needs is in
-[`context/leading.md`](context/leading.md).
+Git ignores `.agent/`, except its tasks and scripts, and `.state/`, where tools write. `mise run worktree:new` makes a
+worktree with all it needs. `.agent/tmp/` is for `TMPDIR`, `.agent/scratch/` for throwaway files. What a new machine needs
+is in [`context/leading.md`](context/leading.md).
 
 ## Boundaries
 

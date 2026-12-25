@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Plants one fault in a copy of the work, shows it, and runs the tests that should see it there.
 #
-# usage: .agent/scripts/plant.sh FILE OLD NEW CARGO-TEST-ARGS...
-#   FILE is relative to the repository's top, in native/ or mikoshi/, whose workspace runs the tests; the first
-#   occurrence of OLD in it becomes NEW.
+# usage: .agent/scripts/plant.sh [--in WORKSPACE] FILE OLD NEW CARGO-TEST-ARGS...
+#   FILE is relative to the repository's top, in native/ or mikoshi/; the first occurrence of OLD in it becomes NEW.
+#   The tests are those of FILE's own workspace, or of WORKSPACE, as where mikoshi's should see a fault in native/.
 #   exit 0: a test failed, so the fault was seen. 1: the run finished and every test passed, so it wasn't. 2: no test
 #   ran, or the fault didn't build. 3: the script was used wrongly, or a plant is still under way. 4: the run didn't
 #   finish, for its time, its memory or the build lock, or a test's process died: it says nothing of the fault.
@@ -13,11 +13,17 @@
 # builds only what changed. A killed run leaves its fault in the copy alone, which the next run copies over. The build
 # runs under the shared build lock, with the caller's toolchain; the copy's mise isn't asked, since it isn't trusted.
 set -euo pipefail
-[ $# -ge 4 ] || { sed -n '4,9p' "$0" >&2; exit 3; }
+workspace=
+if [ "${1:-}" = --in ]; then
+  workspace=${2:-}
+  shift 2 || true
+fi
+[ $# -ge 4 ] || { sed -n '/^# usage:/,/^#$/p' "$0" >&2; exit 3; }
 file=$1 old=$2 new=$3
 shift 3
-workspace=${file%%/*}
-case "$workspace" in native | mikoshi) ;; *) echo "plant: $file is in neither native/ nor mikoshi/" >&2; exit 3 ;; esac
+case "${file%%/*}" in native | mikoshi) ;; *) echo "plant: $file is in neither native/ nor mikoshi/" >&2; exit 3 ;; esac
+workspace=${workspace:-${file%%/*}}
+case "$workspace" in native | mikoshi) ;; *) echo "plant: there is no workspace $workspace" >&2; exit 3 ;; esac
 top=$(git rev-parse --show-toplevel)
 plant="$top/.state/plant"
 # A test's Unix socket lies 21 bytes beneath the target folder (/tmp/iN/instance.sock), and such a path has room for

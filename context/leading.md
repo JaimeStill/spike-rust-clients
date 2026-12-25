@@ -7,7 +7,7 @@ How the lead session cuts the work, gives it to agents, and merges it. What ever
 
 1. Read [README](README.md). Do its next action.
 2. Give each bounded task to the profile that fits (`.claude/agents/`), with the paths to read. **One or two agents at
-   once,** in separate worktrees when both write, and one heavy job at a time in each lane of `bounded.sh`, whoever asks for it.
+   once,** which `mise run worktree:new` holds, and one heavy job at a time in each lane of `bounded.sh`.
 3. The agent that builds something never approves it, and neither does the lead what the lead built.
    `architect-reviewer` reviews the code against [STANDARDS](../STANDARDS.md); `parity-verifier` checks a screen against
    [parity](parity.md) by using it.
@@ -21,8 +21,8 @@ How the lead session cuts the work, gives it to agents, and merges it. What ever
    links to the journal. Since 2026-12-22, 27 of 46 merges of main had files resolved by hand, the matrix in 8 of them.
    Work that isn't recorded is lost at the next compaction or handoff.
 6. After a merge, see that `main`'s own run is green, the stress tests above all, which no pull request waits for: a
-   red one is the next thing mended. Put the main folder at `origin/main`, and remove the branch's worktree or give it to
-   the next slice; its build output goes with it.
+   red one is the next thing mended. Put the main folder at `origin/main`, and end the branch's worktree by
+   `mise run worktree:done`.
 
 The lead decides what its agents propose, writes the decision records, and closes a milestone once its end conditions
 in [milestones](milestones.md) hold. At each milestone, notify Jaime in a few lines, with a contact sheet once there are

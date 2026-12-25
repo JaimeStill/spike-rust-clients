@@ -80,7 +80,7 @@ for package in json.load(sys.stdin)["packages"]:
     opened = {d["name"] for d in behind if "contract" in d["features"]}
     # A feature of its own can ask too, by what the dependency is called there.
     keys = {(d["rename"] or d["name"]) + mark for d in behind for mark in ("/contract", "?/contract")}
-    # The view and the frame pass on their own feature `contract`, and by no other.
+    # The view and the frame pass on their own feature of that name, and by no other.
     passes = {"contract"} if package["name"] in ("native-frame", "native-view") else set()
     opened |= {it for name, its in package["features"].items() if name not in passes for it in its if it in keys}
     if opened:

@@ -155,13 +155,16 @@ class Plan(unittest.TestCase):
     def test_scripts_and_bans_are_the_policy_steps_alone(self):
         self.rows(["policy"], ".agent/scripts/look.sh", ".agent/mise-tasks/pr", "scripts/lint-private.sh",
                   "scripts/hooks/pre-push", "mise-tasks/crate/new", "native/deny.toml")
+        self.rows(["policy"], "scripts/check/test_plan.py", "scripts/check/rules_names.py", "scripts/check/ignored.py",
+                  "scripts/check/deps.sh", "scripts/check/targets.sh")
 
     def test_a_document_is_nothing_unless_a_source_includes_it(self):
         self.rows([], "docs/notes.md", "README.md", "bakeoff/README.md", ".claude/agents/scout.md")
         self.rows(EVERYTHING, "docs/shown.md")
 
     def test_what_it_does_not_know_is_everything(self):
-        self.rows(EVERYTHING, "scripts/check/lint.sh", ".github/workflows/ci.yml", ".github/workflows/new.yml",
+        self.rows(EVERYTHING, "scripts/check/lint.sh", "scripts/check/touched.py", "scripts/check/workspaces.sh",
+                  "scripts/check/plan.sh", ".github/workflows/ci.yml", ".github/workflows/new.yml",
                   "mise.toml", ".cargo/config.toml", ".config/nextest.toml", "clippy.toml", ".gitattributes",
                   "bakeoff/fixture/answer.md", "native/stray.rs", "new/thing.txt")
         self.check(lambda repo: git(repo, "rm", "-rq", "native/native-alone"), EVERYTHING)
