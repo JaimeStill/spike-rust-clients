@@ -185,7 +185,8 @@ fn show<I: Clone + PartialEq + Hash, R: Rows<I>>(
     let list = rows.parts().0;
     let edges = focus.map(|it| it.edges(list.lead.0));
     let held = ui.focus().map(node_id).zip(edges);
-    let has_moved = list.kept.follow(height, held);
+    let stays = std::mem::take(&mut list.stays);
+    let has_moved = list.kept.follow(height, held) && !stays;
     let gone = ui.focus().filter(|_| has_gone);
     let wanted = match gone.and_then(|id| rows.find(id)) {
         Some(found) => Some(Wanted::Asked(found)),

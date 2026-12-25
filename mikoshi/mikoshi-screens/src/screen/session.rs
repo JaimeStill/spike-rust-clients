@@ -225,6 +225,27 @@ impl Placed {
             .map(|(_, place)| *place)
     }
 
+    /// Says each piece of it that has a name, with its edges `down` from its top.
+    pub(super) fn each(&self, down: f32, each: &mut dyn FnMut(&Id, (f32, f32))) {
+        let mut say = |id: &Id, place: &Rect| each(id, (down + place.top, down + place.bottom));
+        let all = [&self.controls, &self.tabs, &self.glyphs, &self.lines];
+        let all = all.into_iter().chain([&self.links, &self.regions]);
+        all.flatten().for_each(|(id, place)| say(id, place));
+        self.marks.iter().for_each(|(id, _, place)| say(id, place));
+        let listed = self.listed.as_ref().map(|it| &it.0);
+        let around = self.around.as_ref().map(|it| &it.0);
+        for (region, place) in [
+            (Region::Conversation, self.talk.as_ref().map(|it| &it.0)),
+            (Region::Picture, self.picture.as_ref().map(|it| &it.0)),
+            (Region::Listed, listed.or(around).or(self.items.as_ref())),
+            (Region::Beside, self.beside.as_ref().map(|it| &it.0)),
+        ] {
+            if let Some(place) = place {
+                say(&Id::Region(region), place);
+            }
+        }
+    }
+
     /// Takes in what `other` has of controls, words, regions and its line, moved down by `down`.
     pub(super) fn append(&mut self, other: Self, down: f32) {
         let moved = |(id, place): (Id, Rect)| (id, place.moved(0.0, down));
@@ -368,7 +389,8 @@ impl<F: Feed> Screen<F> {
         let main = Id::Region(Region::View);
         ui.place(&main, shown);
         let height = over + placed.bottom + 2.0 * reach;
-        let scrolled = Scrolled::still(height, focus);
+        let pieces = |each: &mut dyn FnMut(&Id, (f32, f32))| placed.each(over + reach, each);
+        let scrolled = Scrolled::still(height, focus, &pieces);
         let place = (&main, shown, reach);
         self.show_body(Which::View, ui, &theme, place, scrolled, |it, ui, top| {
             let top = top + reach;
@@ -786,7 +808,7 @@ impl<F: Feed> Screen<F> {
             came,
             ..Sheet::default()
         };
-        let (_, bottom) = transcript.show_in(ui, theme, view, sheet);
+        let (_, bottom) = transcript.show_in(ui, theme, view, sheet, &|_| {});
         ui.within(view, |ui| {
             self.show_session(ui, theme, decisions, (view, bottom));
         });
@@ -860,7 +882,9 @@ impl<F: Feed> Screen<F> {
             },
             came: None,
         };
-        let (top, bottom) = self.here.transcript.show_in(ui, theme, view, sheet);
+        let pieces = |each: &mut dyn FnMut(&Id, (f32, f32))| over.each(0.0, each);
+        let transcript = &mut self.here.transcript;
+        let (top, bottom) = transcript.show_in(ui, theme, view, sheet, &pieces);
         let (within, _) = divide(view);
         ui.within(view, |ui| {
             let place = Rect::new(view.left + reach, top, within.right - reach, bottom);
@@ -888,7 +912,8 @@ impl<F: Feed> Screen<F> {
         let focus = ui.focus().and_then(|id| listed.place(id));
         let reach = theme.focus_reach;
         let focus = focus.map(|it| (it.top - reach, it.bottom + reach));
-        let scrolled = Scrolled::still(listed.bottom, focus);
+        let pieces = |each: &mut dyn FnMut(&Id, (f32, f32))| listed.each(0.0, each);
+        let scrolled = Scrolled::still(listed.bottom, focus, &pieces);
         let place = (&region, view, 0.0);
         self.show_body(Which::Listed, ui, theme, place, scrolled, |it, ui, top| {
             it.show_session(ui, theme, listed, (view, top));

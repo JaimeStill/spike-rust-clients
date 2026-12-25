@@ -10,6 +10,7 @@ mod rows;
 mod shaped;
 mod title;
 
+use crate::pieces::{Each, Pieces};
 use crate::{Grip, Theme, declare_grips, look, ring, show_grips};
 pub use command::{Command, Scroll};
 use describe::Describing;
@@ -141,6 +142,8 @@ pub struct Transcript<I> {
     widths: RefCell<Widths>,
     /// Whether a message was opened or folded since it was last shown.
     has_folded: bool,
+    /// What stands over it.
+    over: Pieces<I>,
 }
 
 /// What a document stands in: it scrolls with what stands over it and under it, which who shows it paints.
@@ -179,6 +182,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             starts: Vec::new(),
             held: Vec::new(),
             has_folded: false,
+            over: Pieces::default(),
             widths: RefCell::default(),
             version: 0,
             selection: None,
@@ -533,16 +537,19 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
 
     /// Shows it. What the person asks for comes from its controls, and [`Self::run`] does it.
     pub fn show(&mut self, ui: &mut Ui<'_, I>, theme: &Theme, outer: Rect) {
-        self.show_in(ui, theme, outer, Sheet::default());
+        self.show_in(ui, theme, outer, Sheet::default(), &|_| {});
     }
 
-    /// The same, with what scrolls with it. Returns where it starts and ends, from which that is painted.
+    /// The same, with what scrolls with it. `over` says each piece of what stands over it, by its edges from the top of all: what
+    /// a person has just pressed there stays where it is as something there changes. Else their line in the text does, and where
+    /// none of that shows, what they see over it. Returns where it starts and ends, from which that is painted.
     pub fn show_in(
         &mut self,
         ui: &mut Ui<'_, I>,
         theme: &Theme,
         outer: Rect,
         sheet: Sheet,
+        over: &Each<'_, I>,
     ) -> (f32, f32) {
         let (rect, _) = divide(outer);
         let margin = theme.space.s;
@@ -553,6 +560,8 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             width: width.floor(),
         };
         self.text = theme.text;
+        let shows = self.list.span().0 < rect.bottom;
+        self.over.follow(ui, outer, (&mut self.list, shows), over);
         self.list.set_lead((sheet.over, sheet.under));
         let mut showing = Showing {
             transcript: self,

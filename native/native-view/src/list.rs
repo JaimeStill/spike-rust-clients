@@ -112,6 +112,8 @@ enum Anchor {
     End,
     /// A row, and how far its top is above the view's.
     Row(usize, f32),
+    /// What scrolls with the rows and is none, by how far the view's top is from the top of everything.
+    Part(f64),
 }
 
 /// The rows, what is known of each, and which are in view. `K` names a row, and `T` is what it's laid out as.
@@ -130,6 +132,8 @@ pub struct List<K, T> {
     /// From the top of everything to the bottom, and to the top of the view.
     height: f64,
     offset: f64,
+    /// How much room there is under everything, for [what was pressed](Self::go_with) to stay where it is.
+    room: f64,
     pub(crate) view: Rect,
     pub(crate) shown: Range<usize>,
     /// How far down the scroll bar's handle the pointer holds it.
@@ -140,6 +144,10 @@ pub struct List<K, T> {
     glide: f64,
     /// By how much the person scrolled it in this frame, while they do.
     scrolled: Option<f64>,
+    /// Where the person went down on it last, since they scrolled it.
+    pressed: Option<Point>,
+    /// Whether what they pressed there stays in this frame, and so isn't brought into view.
+    stays: bool,
     version: Option<u64>,
     coming: Coming<K>,
     /// Where what has the focus is, which is kept in view.
@@ -165,12 +173,15 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
             unmeasured: false,
             height: 0.0,
             offset: 0.0,
+            room: 0.0,
             view: Rect::default(),
             shown: 0..0,
             held: None,
             finger: None,
             glide: 0.0,
             scrolled: None,
+            pressed: None,
+            stays: false,
             version: None,
             coming: Coming::default(),
             kept: Held::default(),
@@ -377,6 +388,9 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
                 self.lay(backend, row, lay);
             }
         });
+        // No more than it takes, and never more than before: what comes takes it up, and so does scrolling back.
+        let under = self.offset + f64::from(view.height()) - self.height;
+        self.room = self.room.min(under).max(0.0);
         for row in before.chain(held) {
             if !self.shown.contains(&row)
                 && let Some(row) = self.rows.get_mut(row)
@@ -444,7 +458,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
 
     /// How far there is to scroll. What fits but for how a place is rounded has nowhere to go.
     fn length(&self) -> f64 {
-        let over = self.height - f64::from(self.view.height());
+        let over = self.height + self.room - f64::from(self.view.height());
         if over < ROUNDING { 0.0 } else { over }
     }
 
@@ -454,6 +468,11 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     }
 
     fn anchored(&self) -> f64 {
+        self.aimed().round()
+    }
+
+    /// The same, before it is brought to a whole pixel.
+    fn aimed(&self) -> f64 {
         let offset = match self.anchor {
             Anchor::Start => 0.0,
             Anchor::End => self.length(),
@@ -461,8 +480,9 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
                 let row = self.rows.get(row);
                 row.map_or(0.0, |row| row.top + f64::from(shift))
             }
+            Anchor::Part(offset) => offset,
         };
-        offset.clamp(0.0, self.length()).round()
+        offset.clamp(0.0, self.length())
     }
 
     fn within(&self, offset: f64, height: f64) -> Range<usize> {
@@ -609,6 +629,46 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         let row = row.min(self.rows.len().saturating_sub(1));
         if let Some(own) = self.rows.get(row) {
             self.anchor = Anchor::Row(row, (offset - own.top) as f32);
+        }
+    }
+
+    /// What a person saw of everything as this frame began, from its top: from where to where, and how far down they pressed it
+    /// last, since they scrolled it. It is asked before the list is given what there is now.
+    pub fn seen<I: Clone + PartialEq + Hash>(
+        &mut self,
+        ui: &Ui<'_, I>,
+        rect: Rect,
+    ) -> (Range<f64>, Option<f64>) {
+        // Rows may have come since, which have no place yet.
+        self.place();
+        let from = self.aimed();
+        let (view, _) = divide(rect);
+        let strokes = ui.strokes(self.name, rect).into_iter().flatten();
+        let now = strokes.filter_map(|stroke| match stroke {
+            Stroke::Down { at, .. } if view.contains(at) => Some(at),
+            _ => None,
+        });
+        let pressed = now.last().or(self.pressed);
+        let pressed = pressed.map(|at| f64::from(at.y - self.view.top) + from);
+        (from..from + f64::from(self.view.height()), pressed)
+    }
+
+    /// Goes with what the person [saw](Self::seen) that is no row, which is this much further down now, so that it stays where
+    /// it is on the screen. It is told before the list is given what there is now. At the very top nothing is held, so that what
+    /// comes there is seen; and the end is followed on.
+    ///
+    /// What they pressed there stays under the pointer, for what they press next: also where too little is left under it, for
+    /// which there is room then until they scroll back or more comes; and it isn't brought further into view.
+    pub fn go_with(&mut self, by: f64, is_pressed: bool) {
+        let offset = self.aimed();
+        let is_held = offset > 0.0 && self.anchor != Anchor::End;
+        if is_held {
+            self.anchor = Anchor::Part(offset + by);
+        }
+        self.stays = is_pressed && (is_held || by == 0.0);
+        if self.stays {
+            // As much as it takes, once it is known where everything is.
+            self.room = f64::INFINITY;
         }
     }
 
@@ -763,6 +823,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
                     }
                 }
                 Stroke::Down { at, scrolls } => {
+                    self.pressed = Some(at).filter(|at| view.contains(*at));
                     if track.contains(at) && self.length() > 0.0 {
                         let (handle, _) = self.handle(track);
                         // A press beside the handle brings it there.
@@ -794,6 +855,10 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     fn note_scrolled(&mut self, before: f64) {
         let by = self.anchored() - before;
         self.scrolled = (by != 0.0 || self.is_held()).then_some(by);
+        if by != 0.0 {
+            // From here on they read.
+            self.pressed = None;
+        }
     }
 
     /// Whether the wheel glides on, or a person holds the bar, or a finger there. The next frame comes by itself then, or as

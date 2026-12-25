@@ -18,6 +18,7 @@ mod line;
 mod link;
 mod look;
 mod marked;
+mod pieces;
 mod preview;
 mod progress;
 mod said;
@@ -51,6 +52,7 @@ pub use native_design::{
     layout,
 };
 pub use native_tokens as tokens;
+pub use pieces::Each;
 pub use preview::{preview, preview_height};
 pub use progress::{progress, progress_height};
 pub use said::said;
