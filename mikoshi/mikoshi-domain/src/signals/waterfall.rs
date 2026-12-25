@@ -247,6 +247,31 @@ impl Axis {
         self.place_of(at.since(self.origin))
     }
 
+    /// When what is in a lane was, in words, for whoever can't see where it stands: "from 60ms to 260ms", both counted from
+    /// the axis' beginning. Of one bar it says first how long that is. Of what goes on it doesn't, so that it is the same until something happens.
+    pub fn when_text(&self, lane: &Lane<'_>) -> String {
+        let text = |at: Timestamp| duration_text(at.since(self.origin));
+        let ends = lane.bars().map(|bar| (bar.from, bar.to));
+        let ticks = lane.ticks().map(|at| (at, Some(at)));
+        // What goes on ends after all that has ended.
+        let both = |one: (Timestamp, Option<Timestamp>), other: (Timestamp, Option<Timestamp>)| {
+            let to = one.1.zip(other.1).map(|(one, other)| one.max(other));
+            (one.0.min(other.0), to)
+        };
+        let one = lane.bars().next().filter(|_| lane.bars().count() == 1);
+        let lasts = one.and_then(|bar| Some(duration_text(bar.to?.since(bar.from))));
+        let lasts = lasts.filter(|_| lane.ticks().next().is_none());
+        match ends.chain(ticks).reduce(both) {
+            None => "nothing".to_owned(),
+            Some((from, None)) => format!("from {}, goes on", text(from)),
+            Some((from, Some(to))) if from == to => format!("at {}", text(from)),
+            Some((from, Some(to))) => {
+                let when = format!("from {} to {}", text(from), text(to));
+                lasts.map_or(when.clone(), |lasts| format!("{lasts}, {when}"))
+            }
+        }
+    }
+
     /// Where a bar begins and ends. One that goes on ends now.
     pub fn span(&self, bar: &Bar) -> (f64, f64) {
         let to = bar.to.unwrap_or(self.now).max(bar.from);

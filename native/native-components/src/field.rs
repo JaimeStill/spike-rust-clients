@@ -86,8 +86,12 @@ pub(crate) fn cut<I: Clone + PartialEq + Hash>(
     ui.words(&format!("{}\u{2026}", text[..end].trim_end()), style)
 }
 
+/// How many letters of a name a person knows it by.
+const KNOWN_BY: usize = 8;
+
 /// Lays out what a closed select shows on one line this wide. Where that has no room the name gives up its middle, so that two
-/// names which differ only at an end still differ. What stands around the name is never cut.
+/// names which differ only at an end still differ. What stands around the name is never cut, but what is after it goes where it
+/// [yields](Short::yields) and fewer letters of the name were left than a person [knows it by](KNOWN_BY).
 ///
 /// As many letters are kept as fit, by trying: letters that run from right to left, or join otherwise once others are gone,
 /// have other places in a part of a text than in the whole.
@@ -105,6 +109,7 @@ pub(crate) fn cut_within<I: Clone + PartialEq + Hash>(
         before,
         name,
         after,
+        yields,
     } = short;
     let own = ui.words(name, style.clone());
     let lines = own.lines();
@@ -136,6 +141,14 @@ pub(crate) fn cut_within<I: Clone + PartialEq + Hash>(
         } else {
             over = kept;
         }
+    }
+    if *yields && fits < KNOWN_BY.min(letters) {
+        let short = Short {
+            after: String::new(),
+            yields: false,
+            ..short.clone()
+        };
+        return cut_within(ui, &short, style, width);
     }
     best
 }

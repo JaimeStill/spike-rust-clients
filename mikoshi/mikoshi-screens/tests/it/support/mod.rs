@@ -2,7 +2,7 @@
 
 pub mod reader;
 
-use mikoshi_domain::time::Zone;
+use mikoshi_domain::time::{Timestamp, Zone};
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_screens::{Feed, Screen};
 use mikoshi_state::command::{Command, Refusal};
@@ -70,11 +70,17 @@ pub struct Bare<S = Answers> {
     pub answer: S,
     /// Whether each command run tells something too.
     pub is_chatty: bool,
+    /// What time it is, which stands still but for a test that moves it.
+    pub now: Timestamp,
 }
 
 impl<S: Service> Feed for Bare<S> {
     fn state(&self) -> &State {
         &self.state
+    }
+
+    fn now(&self) -> Timestamp {
+        self.now
     }
 
     fn run(&mut self, command: Command) -> Result<(), Refusal> {
@@ -240,6 +246,7 @@ pub fn opening_at<S: Service>(
         state: State::new(start),
         answer,
         is_chatty: false,
+        now: "2026-12-19T16:03:00Z".parse().unwrap(),
     };
     let mut window: Window<_> = Window::open(size, Watched::new(Screen::new(feed, themes, scheme)));
     window.frame();

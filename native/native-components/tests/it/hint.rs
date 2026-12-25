@@ -2,8 +2,8 @@
 
 use crate::desk::{Desk, Id};
 use crate::reading::usual;
-use native_components::{Label, glyph, glyph_button, select, select_height};
-use native_contract::{Driver, Mark, Watched};
+use native_components::{Label, button, glyph, glyph_button, line, select, select_height};
+use native_contract::{Driver, Mark, WIDTH, Watched, keep_page};
 use native_frame::App;
 use native_interface::aria::Role;
 use native_interface::{Control, Key, Kind, Modifiers, Press, SelectOption};
@@ -18,6 +18,7 @@ on_each_backend!(
     a_name_stands_clear_of_the_controls_around_it,
     what_is_said_of_a_glyph_breaks_at_a_width_to_read_and_where_the_window_ends,
     a_hint_that_an_open_list_kept_away_is_not_there_once_it_closes,
+    a_line_that_is_cut_may_say_all_of_itself_and_nothing_else,
 );
 
 /// How many frames a window here shows in a second.
@@ -417,4 +418,95 @@ fn a_hint_that_an_open_list_kept_away_is_not_there_once_it_closes<D: Driver<Lead
     window.key(Key::Escape, Modifiers::NONE, true);
     window.frame();
     assert_eq!(shown(&window), ["new.example"]);
+}
+
+/// A line that does nothing and is cut, over the middle of the window, where the contract points. It is called `name`.
+struct Cut {
+    is_dark: bool,
+    name: String,
+    more: More,
+}
+
+/// What a line does besides, under the pointer.
+#[derive(Clone, Copy, PartialEq)]
+enum More {
+    Nothing,
+    /// A box is painted there too.
+    Box,
+    /// These words are its hint, cut or not.
+    Hint(&'static str),
+}
+
+impl App for Cut {
+    type Id = Id;
+    type Command = ();
+
+    fn page(&self) -> Page<'_, Id, ()> {
+        let mut page = Page::default();
+        page.add(Id::Send, Control::button("Send", ()));
+        page.add(Id::Gear, Control::inert(self.name.as_str(), Role::Text));
+        page
+    }
+
+    fn run(&mut self, (): (), _backend: &mut dyn Backend) {}
+
+    fn show(&mut self, ui: &mut Ui<'_, Id>) {
+        let theme = usual(self.is_dark);
+        let window = ui.window();
+        ui.backend.fill(window, 0.0, theme.bg.base);
+        button(
+            ui,
+            &theme,
+            native_components::Kind::Plain,
+            &Id::Send,
+            |_, _| Point::new(10.0, 10.0),
+        );
+        let place = Rect::new(20.0, 60.0, window.right - 20.0, window.bottom - 20.0);
+        let style = theme.small(theme.ink);
+        if let More::Hint(words) = self.more {
+            // Before the line's own, so that it is the one that shows.
+            let hint = Hint {
+                words: ui.words(words, theme.small(theme.bg.base)),
+                ground: theme.ink,
+                pad: (4.0, 2.0),
+                gap: 2.0,
+                waits: true,
+            };
+            ui.hint(&Id::Gear, place, hint);
+        }
+        line(ui, &theme, (&Id::Gear, &self.name), (place, style));
+        if self.more == More::Box && ui.pointer_on(&Id::Gear).is_some() {
+            ui.backend.fill(place, 0.0, theme.bg.hover);
+        }
+    }
+}
+
+/// The contract holds that nothing reacts to the pointer which does nothing. The whole of a line that is cut is no reaction.
+fn a_line_that_is_cut_may_say_all_of_itself_and_nothing_else<D: Driver<Cut>>() {
+    let long = "a line that goes on ".repeat(40);
+    let short = "a line".to_owned();
+    for (name, more, is_kept) in [
+        (&long, More::Nothing, true),
+        (&long, More::Hint("another thing"), false),
+        (&long, More::Box, false),
+        (&short, More::Nothing, true),
+        (&short, More::Hint("a line"), false),
+    ] {
+        let kept = std::panic::catch_unwind(|| {
+            keep_page::<D, _>(WIDTH, |look| Cut {
+                is_dark: look.dark,
+                name: name.clone(),
+                more,
+            })
+        });
+        let told = kept.err().map(|it| it.downcast_ref::<String>().cloned());
+        let told = told.map(Option::unwrap_or_default);
+        match told {
+            None => assert!(is_kept),
+            Some(told) => {
+                let is_it = told.contains("changes what shows");
+                assert!(!is_kept && is_it, "{told}");
+            }
+        }
+    }
 }

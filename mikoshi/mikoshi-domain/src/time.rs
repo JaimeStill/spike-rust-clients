@@ -115,6 +115,11 @@ impl LocalTime {
         self.0.strftime("%b %-d, %Y, %-I:%M %p").to_string()
     }
 
+    /// The time of day to the second in words, as in "11:12:05 AM".
+    pub fn clock_in_words(self) -> String {
+        self.0.strftime("%-I:%M:%S %p").to_string()
+    }
+
     /// The same to the second, as in "Dec 22, 2026, 11:12:05 AM".
     pub fn in_words_to_the_second(self) -> String {
         self.0.strftime("%b %-d, %Y, %-I:%M:%S %p").to_string()

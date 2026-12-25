@@ -122,10 +122,10 @@ fn an_open_list_lays_each_option_out_once<D: Driver<Shelf>>() {
     laid.take();
     window.frame();
     assert_eq!(each_once("at rest"), 0);
-    // Other options in the same places are laid out anew, and each of them once.
+    // It stands as it opened, whatever its options are called by now.
     window.app_mut().app.names[MANY - 5] = "Another".to_owned();
     window.frame();
-    assert!(each_once("as its options change") > 0);
+    assert_eq!(each_once("as its options change"), 0);
 }
 
 fn a_list_that_is_closed_and_opened_in_one_frame_is_another<D: Driver<Shelf>>() {

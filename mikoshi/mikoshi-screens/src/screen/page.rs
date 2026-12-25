@@ -3,6 +3,7 @@
 
 use super::answers::SAVED_AS;
 use super::dialog::{KEYBOARD, THEME};
+use super::events::NONE;
 use super::names::{asked, field_of, name, offered};
 use super::origin::ORIGIN;
 use super::search::MATCHES;
@@ -240,7 +241,7 @@ impl<F: Feed> Screen<F> {
         let Some((id, control)) = name(at).zip(self.control(at)) else {
             return;
         };
-        let own = self.leaves(state.place(at).leave);
+        let own = self.leaves(state.left_by(at));
         match own.filter(|own| Some(own) != leave) {
             Some(own) => {
                 // Escape leaves this control otherwise than the page, as the search field does.
@@ -436,6 +437,11 @@ impl<F: Feed> Screen<F> {
             Region::Sending => (Standing::Sending.to_string(), Role::Status),
             Region::Unlisted => (self.unlisted().unwrap_or_default(), Role::Alert),
             Region::Fact(at) => self.fact(at),
+            Region::Reading | Region::Counted | Region::File | Region::Queue | Region::Retries => {
+                self.signals_said(region)
+            }
+            Region::NoEvents => (NONE.to_owned(), Role::Text),
+            Region::EventsRead => (self.events_read().unwrap_or_default(), Role::Text),
             Region::Unheard => (self.stages_said().unwrap_or_default(), Role::Text),
             Region::Origin => (ORIGIN.to_owned(), Role::Heading),
             Region::OriginRow(row, at) => (self.origin_told(row, at), Role::Text),
@@ -538,13 +544,17 @@ impl<F: Feed> Screen<F> {
             Region::ReadOnly => (READ_ONLY.to_owned(), Role::Status),
             Region::Theme => (THEME.to_owned(), Role::Heading),
             Region::Keyboard => (KEYBOARD.to_owned(), Role::Heading),
-            // The help, the items, the stages and the calls that wait declare their own, with what is in them.
+            // The help, the items, the stages, the lanes and the calls that wait declare their own, with what is in them.
             Region::Keys
             | Region::Note
             | Region::Damaged(_)
             | Region::Stages
             | Region::Stage(_)
             | Region::StagePart(..)
+            | Region::Lanes
+            | Region::Axis
+            | Region::Lane(_)
+            | Region::LanePart(..)
             | Region::Ask(..)
             | Region::Asked(..)
             | Region::AskedPart(..) => (String::new(), Role::Text),
@@ -559,8 +569,10 @@ impl<F: Feed> Screen<F> {
         } else {
             Stop::Never
         };
+        let about = (region == Region::File).then(|| self.signals_which());
         Control {
             stop,
+            about: about.flatten(),
             ..Control::inert(label, access)
         }
     }
@@ -569,9 +581,10 @@ impl<F: Feed> Screen<F> {
     pub(super) fn standing(&self) -> String {
         match self.feed.state().view() {
             View::Session(view) => match self.feed.state().shown_chat().map(|chat| chat.thread()) {
-                Some(thread) if thread.shown().is_some() => {
-                    self.feed.state().standing(view.session).to_string()
-                }
+                Some(thread) if thread.shown().is_some() => match self.checks_long() {
+                    true => Refusal::Checking.to_string(),
+                    false => self.feed.state().standing(view.session).to_string(),
+                },
                 // Why it can't be read is told as what failed.
                 Some(thread) if thread.error().is_some() => String::new(),
                 Some(_) | None => READING.to_owned(),

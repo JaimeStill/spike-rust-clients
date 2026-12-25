@@ -78,6 +78,11 @@ impl Log {
         self.kept.get(index)
     }
 
+    /// The place, among those that are kept, of the one with this [number](Arrival::number).
+    pub fn place(&self, number: u64) -> Option<usize> {
+        self.kept.binary_search_by_key(&number, |it| it.number).ok()
+    }
+
     /// All that are kept.
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &Arrival> + ExactSizeIterator {
         self.kept.iter()

@@ -5,6 +5,7 @@
 //! replaces. The view holds on to a row, so it doesn't move meanwhile.
 
 mod coming;
+mod end;
 mod held;
 mod rows;
 
@@ -16,6 +17,7 @@ use super::access::{Placed, Teller};
 use super::budget::Left;
 use crate::{Page, Ui};
 use coming::{Coming, What};
+use end::Tended;
 use held::Held;
 use native_interaction::{Room, Stroke, Turn};
 use native_interface::{Many, node_id};
@@ -168,6 +170,12 @@ pub struct List<K, T> {
     pressed: Option<Point>,
     /// Whether they are still down on it there.
     is_down: bool,
+    /// Whether the view was at the start as they went down on it, which holds on to a row from then on until they let go.
+    was_at_start: bool,
+    /// How it follows its end, where it does so by itself.
+    tended: Tended,
+    /// Whether the rows are laid out for another look than in the frame before.
+    is_reflowed: bool,
     /// What counts as the very top: further down than that where something came over what they were down on.
     top: f64,
     /// Whether what they pressed there stays in this frame, and so isn't brought into view.
@@ -206,6 +214,9 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
             scrolled: None,
             pressed: None,
             is_down: false,
+            was_at_start: false,
+            tended: Tended::default(),
+            is_reflowed: false,
             top: 0.0,
             stays: false,
             version: None,
@@ -214,6 +225,13 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
             lead: (0.0, 0.0),
             teller: Teller::default(),
         }
+    }
+
+    /// The same, which shows its first row as it opens, whether or not it follows: from the end on, once a person has gone
+    /// there.
+    pub fn from_the_top(mut self) -> Self {
+        self.anchor = Anchor::Part(0.0);
+        self
     }
 
     /// What tells it from others in the window.
@@ -347,6 +365,19 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         estimate: f32,
         around: impl Fn(usize) -> (f32, f32),
     ) {
+        if let Some(first) = self.rows.first().filter(|_| count > 0)
+            && first.key != key(0)
+        {
+            // Some went from the start, or came there, and as many may have at the end: what the view holds on to is among
+            // those between.
+            let new = key(0);
+            if let Some(gone) = self.rows.iter().position(|row| row.key == new) {
+                self.replace(0..gone, Vec::new(), 0);
+            } else if let Some(come) = (1..count).find(|index| key(*index) == first.key) {
+                let new = (0..come).map(|index| (key(index), estimate, around(index)));
+                self.replace(0..0, new.collect(), 0);
+            }
+        }
         let old = self.rows.len();
         let both = old.min(count);
         let same = |index: &usize| self.rows[*index].key == key(*index);
@@ -425,6 +456,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
                 self.hold_at(offset);
             }
         }
+        self.look_for_end();
         for row in before.chain(held) {
             if !self.shown.contains(&row)
                 && let Some(row) = self.rows.get_mut(row)
@@ -438,6 +470,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     /// Notices what changed in how everything looks.
     fn refresh(&mut self, backend: &dyn Backend, look: &Look) {
         let now = (*look, backend.fonts());
+        self.is_reflowed = false;
         if self.look == Some(now) {
             return;
         }
@@ -456,6 +489,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         self.teller.look_again(0);
         if !is_measured {
             self.measure += 1;
+            self.is_reflowed = true;
             self.unmeasured = true;
             // The space around rows follows the scale.
             self.moved = true;
@@ -557,7 +591,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     /// Notes a row's height.
     fn measured(&mut self, row: usize, height: f32) {
         let own = &mut self.rows[row];
-        own.measured = self.measure;
+        let is_known = std::mem::replace(&mut own.measured, self.measure) != 0;
         let old = std::mem::replace(&mut own.height, height);
         let is_new = std::mem::take(&mut own.is_new);
         if old.to_bits() == height.to_bits() {
@@ -566,9 +600,15 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         if let Some(placed) = &mut own.placed {
             placed.has_parts = false;
         }
+        // Whether it says something else than it did.
+        let has_turned = !is_new && !is_known && !self.is_reflowed;
+        if has_turned && self.shown.contains(&row) {
+            self.has_turned(height > old);
+        }
         // The line at the top of the view stays there, about as far down its row as it was: the row has the same lines,
         // broken otherwise. In one that came in its place, that is told by the line, and else it's as far down as it was.
         if !is_new
+            && !has_turned
             && let Anchor::Row(held, shift) = &mut self.anchor
             && *held == row
             && *shift > 0.0
@@ -619,7 +659,11 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
 
     /// Moves the view to an offset from the top of everything.
     pub fn scroll_to(&mut self, offset: f64) {
-        if self.follows && offset >= self.length() - 1.0 {
+        // The very top is where it was before anything came over it.
+        self.top = 0.0;
+        if self.stays_paused(offset) {
+            self.hold_at(offset.clamp(0.0, self.length()));
+        } else if self.follows && offset >= self.length() - 1.0 {
             self.anchor = Anchor::End;
         } else if !self.follows && offset <= 0.0 {
             self.anchor = Anchor::Start;
@@ -646,11 +690,13 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
 
     /// Goes to the end, and stays there as more arrives.
     pub fn follow(&mut self) {
+        self.end_pause();
         self.anchor = Anchor::End;
     }
 
     /// Stays where the view is, also when more arrives.
     pub fn hold(&mut self) {
+        self.end_pause();
         if self.anchor == Anchor::End {
             self.hold_at(self.offset);
         }
@@ -660,7 +706,11 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     fn hold_at(&mut self, offset: f64) {
         let above = |row: &Row<K, T>| row.top + f64::from(row.height) <= offset;
         let row = self.rows.partition_point(above);
-        let row = row.min(self.rows.len().saturating_sub(1));
+        self.hold_row(row.min(self.rows.len().saturating_sub(1)), offset);
+    }
+
+    /// Holds on to a row, wherever it stands to a view that starts at an offset.
+    fn hold_row(&mut self, row: usize, offset: f64) {
         if let Some(own) = self.rows.get(row) {
             self.anchor = Anchor::Row(row, (offset - own.top) as f32);
         }
@@ -673,21 +723,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         ui: &Ui<'_, I>,
         rect: Rect,
     ) -> (Option<Vec<Stroke>>, Seen) {
-        let strokes = ui.strokes(self.name, rect);
-        let (view, _) = divide(rect);
-        self.is_down &= strokes.is_some();
-        for stroke in strokes.iter().flatten() {
-            match *stroke {
-                Stroke::Down { at, .. } => {
-                    self.pressed = Some(at).filter(|at| view.contains(*at));
-                    self.is_down = self.pressed.is_some();
-                }
-                Stroke::Up => self.is_down = false,
-                _ => {}
-            }
-        }
-        // Rows may have come since, which have no place yet.
-        self.place();
+        let strokes = self.hear_press(ui, rect, false);
         let from = self.aimed();
         let down = |at: Point| f64::from(at.y - self.view.top) + from;
         let seen = Seen {
@@ -696,6 +732,58 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
             rows: self.lead.0.into(),
         };
         (strokes, seen)
+    }
+
+    /// Notes whether the pointer is down on what shows. While it is, a view that is at one of its ends holds on to the row that is
+    /// pressed, so that rows that come or go leave it where it is, and the click is that row's. As they let go it is at the
+    /// start again, unless something has come meanwhile.
+    ///
+    /// `is_tended` says that this list follows [its end](Tended) by itself. Whoever shows the rows of another owns its end, as a
+    /// conversation, where a selection holds it too.
+    ///
+    /// It comes before the rows there are now are taken over, since the row to hold on to is the one that the person saw. Asked
+    /// again in the same frame, by [`Self::begin`], it does nothing more.
+    fn hear_press<I: Clone + PartialEq + Hash>(
+        &mut self,
+        ui: &Ui<'_, I>,
+        rect: Rect,
+        is_tended: bool,
+    ) -> Option<Vec<Stroke>> {
+        // Rows may have come since, which have no place yet.
+        self.place();
+        let strokes = ui.strokes(self.name, rect);
+        let (view, _) = divide(rect);
+        if strokes.is_none() {
+            self.let_go(is_tended);
+        }
+        for stroke in strokes.iter().flatten() {
+            match *stroke {
+                Stroke::Down { at, .. } => {
+                    self.pressed = Some(at).filter(|at| view.contains(*at));
+                    self.is_down = self.pressed.is_some();
+                    if self.is_down && is_tended {
+                        self.pause_at(at);
+                    }
+                    if self.is_down && self.anchor == Anchor::Start {
+                        self.was_at_start = true;
+                        self.hold_under(at);
+                    }
+                }
+                Stroke::Up => self.let_go(is_tended),
+                _ => {}
+            }
+        }
+        strokes
+    }
+
+    fn let_go(&mut self, is_tended: bool) {
+        self.is_down = false;
+        if is_tended {
+            self.end_press();
+        }
+        if std::mem::take(&mut self.was_at_start) && self.aimed() < 0.5 {
+            self.anchor = Anchor::Start;
+        }
     }
 
     /// Stays with what [went](Went) as far as this, so that it is where it was on the screen. The end is followed on, and at the
@@ -839,12 +927,16 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         let own = &self.rows[row];
         let (top, bottom) = part(&own.laid).unwrap_or((0.0, own.height));
         let place = (own.top + f64::from(top), own.top + f64::from(bottom));
-        let Some(offset) = self.offset_for(place, self.offset) else {
+        let offset = self.offset_for(place, self.offset);
+        if self.tended.is_on && self.follows {
+            self.go_to(row, offset.unwrap_or(self.offset));
+        } else if let Some(offset) = offset {
+            self.hold_row(row, offset);
+        } else {
             // It stays there, also where more arrives at the end.
             self.hold();
             return;
-        };
-        self.anchor = Anchor::Row(row, (offset - own.top) as f32);
+        }
         // It is dropped again if it isn't in view after all.
         self.shown = self.shown.start.min(row)..self.shown.end.max(row + 1);
     }
@@ -912,7 +1004,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         self.scrolled = (by != 0.0 || self.is_held()).then_some(by);
         if by != 0.0 {
             // From here on they read.
-            (self.pressed, self.top) = (None, 0.0);
+            self.pressed = None;
         }
     }
 
@@ -1057,6 +1149,17 @@ impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
         many: &dyn Many<K, C>,
         painter: &dyn Painter<K, Laid = T>,
     ) {
+        (self.tended.is_on, self.tended.now) = (true, ui.time());
+        let strokes = self.hear_press(ui, rect, true);
+        // What they do in this frame, they do to what they saw.
+        let does_nothing = |it: &Stroke| match it {
+            Stroke::Wheel(wheel) => *wheel == Wheel::default(),
+            Stroke::Moved { .. } | Stroke::Up => true,
+            Stroke::Down { .. } | Stroke::Turn(_) => false,
+        };
+        if strokes.is_none_or(|it| it.iter().all(does_nothing)) {
+            self.go_on();
+        }
         self.follow_many(look, many, painter);
         let mut controls = Controls {
             list: self,
@@ -1065,6 +1168,9 @@ impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
             width: look.width,
         };
         show_rows(&mut controls, ui, rect, look);
+        if let Some(time) = self.goes_on_in() {
+            ui.backend.wake_after(time);
+        }
     }
 }
 

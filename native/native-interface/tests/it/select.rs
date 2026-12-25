@@ -1,5 +1,4 @@
-//! A select's list while it is open: what each key does to it, how letters find an option, and what becomes of the active one
-//! as the options change.
+//! A select's list while it is open: what each key does to it, and how letters find an option.
 
 use native_interface::{Key, Modifiers, Press, SelectOption, Selected, Selecting, Short, opens};
 
@@ -70,6 +69,7 @@ fn an_option_says_more_the_more_room_there_is() {
         before: "\u{201c}".to_owned(),
         name: "4".to_owned(),
         after: "\u{201d}".to_owned(),
+        yields: false,
     });
     assert_eq!(option.shown().to_string(), "\u{201c}4\u{201d}");
     assert_eq!(option.value(), "Session 4 \u{b7} Running");
@@ -161,22 +161,6 @@ fn letters_find_the_option_that_begins_with_them() {
 }
 
 #[test]
-fn an_option_that_goes_can_t_be_chosen_until_a_person_has_seen_which_is_active_now() {
-    let mut open = at(2);
-    // It is found again where it stands now.
-    open.follow(&["New", "Apple", "Apricot", "Banana"]);
-    assert_eq!(open.active(), Some(3));
-    let less = ["New", "Apple"];
-    open.follow(&less);
-    assert_eq!(open.active(), None);
-    assert_eq!(open.press(&Key::Enter.into(), 5.0, &less), Selected::Stays);
-    assert_eq!(open.press(&with(Key::Up, ALT), 5.0, &less), Selected::Stays);
-    open.settle(&less);
-    assert_eq!(open.active(), Some(1));
-    open.settle(&less);
-    assert_eq!(
-        open.press(&Key::Enter.into(), 5.0, &less),
-        Selected::Chooses
-    );
+fn an_empty_list_has_no_active_option() {
     assert_eq!(Selecting::open(None, 0.0, &[], None).active(), None);
 }

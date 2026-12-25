@@ -19,7 +19,7 @@ use mikoshi_fixture::chat::{
     self as fixture, Held, SESSION, TOOLS, answered, asked, called, child, numbered, pending,
 };
 use mikoshi_screens::screen::{Id, Region};
-use mikoshi_state::command::{Command, Field, NoticeKey};
+use mikoshi_state::command::{Command, Field, NoticeKey, Refusal};
 use mikoshi_state::focus::{Focus, InNotices, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::numbers::CallNumber;
@@ -1756,4 +1756,52 @@ fn a_frame_copies_nothing_of_what_a_large_call_was_given() {
     assert!((1..=4).contains(&moving), "{moving} while it moves");
     copies(0.0);
     assert_eq!(copies(0.0), 0, "at rest again");
+}
+
+/// The button that sends says at once that the calls are read again, by a mark, and in words once that has lasted: most reads are
+/// over before a word could be read.
+#[test]
+fn a_press_that_waits_for_the_calls_is_marked_at_once_and_said_once_it_lasts() {
+    keeps(&two());
+    let mut window = at(1280.0);
+    window.text("");
+    choose(&mut window, 31, true);
+    choose(&mut window, 32, false);
+    go_to(&mut window, &SEND);
+    let button = support::whole(&window, &SEND);
+    let is_marked = |window: &Shown| {
+        let marks = window.app().marks().iter();
+        let mut dots = marks.filter_map(|mark| match mark {
+            Mark::Fill(rect, _) => Some(*rect),
+            _ => None,
+        });
+        dots.any(|it| {
+            let is_small = it.width() < button.height() / 2.0;
+            is_small && button.contains(it.corner()) && it.right < button.right
+        })
+    };
+    let said = |window: &Shown| support::declared(window, Region::Standing).unwrap_or_default();
+    assert!(!is_marked(&window));
+    // Nothing is answered from here on.
+    KEPT.set(String::new());
+    // It asks for frames for as long as it waits, so it never rests.
+    window.press(Key::Enter, Modifiers::NONE);
+    window.frame();
+    let refused = Refusal::Checking.to_string();
+    assert!(is_marked(&window));
+    assert_eq!(support::whole(&window, &SEND), button, "nothing moves");
+    // A tool that asks is told why from the start, and nobody is told unasked.
+    let page = window.app().page();
+    let why = page.find(&SEND).and_then(|it| it.refused.clone());
+    drop(page);
+    assert_eq!(why.as_deref(), Some(&*refused));
+    assert_ne!(said(&window), refused);
+    for (seconds, is_said) in [("00.9", false), ("01", true)] {
+        let now = format!("2026-12-19T16:03:{seconds}Z");
+        window.app_mut().app.feed_mut().now = now.parse().unwrap();
+        window.frame();
+        window.frame();
+        assert_eq!(said(&window) == refused, is_said, "{seconds}");
+    }
+    assert_eq!(posts(&window), []);
 }

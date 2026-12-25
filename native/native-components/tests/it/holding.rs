@@ -23,6 +23,7 @@ on_each_backend!(
     a_piece_that_a_body_isn_t_told_of_is_a_fault,
     a_piece_that_a_text_isn_t_told_of_is_a_fault,
     what_a_pointer_is_down_on_stays_at_the_very_top_too,
+    what_counts_as_the_very_top_is_the_top_again_once_the_view_goes_elsewhere,
     a_press_over_a_text_holds_the_text_no_less_after_it,
     a_press_over_a_text_that_follows_its_end_leaves_no_room_under_it,
     what_stands_over_a_text_stays_as_it_opens_and_the_text_where_it_is_read,
@@ -475,6 +476,29 @@ fn what_a_pointer_is_down_on_stays_at_the_very_top_too<D: Driver<Stack>>() {
         change(&mut window, &[&[(6, 20.0)], came].concat());
         stays(&mut window, 6, 0.0, "it is the top again");
     }
+}
+
+/// What came over what a pointer was down on counts as the very top only until the view goes elsewhere, by itself too.
+fn what_counts_as_the_very_top_is_the_top_again_once_the_view_goes_elsewhere<D: Driver<Stack>>() {
+    let shut: Pieces = &[(1, 60.0), (100, 40.0), (2, 260.0)];
+    let came: Pieces = &[(5, 50.0), (1, 60.0), (100, 40.0), (2, 260.0)];
+    let mut window = open::<D>(shut);
+    window.app_mut().app.next = came.to_vec();
+    let at = Point::new(20.0, 80.0);
+    window.button(at, false, true);
+    window.frame();
+    change(&mut window, came);
+    window.button(at, false, false);
+    window.frame();
+    for piece in [2, 1] {
+        window.app_mut().app.came = Some(piece);
+        window.frame();
+        window.rest();
+    }
+    let before = top(&window, 1);
+    assert!((0.0..50.0).contains(&before), "it was gone to: {before}");
+    change(&mut window, &[&[(6, 20.0)], came].concat());
+    stays(&mut window, 1, before, "it isn't the top");
 }
 
 /// The text of [`Paper`].

@@ -252,7 +252,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
             }
             Event::Moved(at) => {
                 if self.pointer.go(at) {
-                    self.select.point_at(&self.focus, at, page);
+                    self.select.point_at(&self.focus, at);
                 }
                 None
             }
