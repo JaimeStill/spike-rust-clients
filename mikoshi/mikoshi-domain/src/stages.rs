@@ -17,7 +17,8 @@
 //!
 //! The events are told from the oldest each time, and nothing says where those from before the item was read end. So they
 //! tell what happened, and when, and the item as read tells how it stands now. A client reads it again at each retry and
-//! end that the [feed](crate::events::Events::feed) tells of, which starts at the end. What is left: where an ingest was
+//! end that the [feed](crate::events::Events::feed) tells of, which starts at the end, and where it doesn't
+//! [agree](Stages::agree) with these events. What is left: where an ingest was
 //! retried and waits, the events of its first run say for a moment that it runs.
 
 use std::collections::BTreeSet;
@@ -94,6 +95,13 @@ pub enum Step {
     Retried,
     /// Something this client has no name for.
     Unknown,
+}
+
+impl Step {
+    /// Whether the ingest ended or began again with it, so that an item which was read before says otherwise.
+    pub fn ends_or_retries(&self) -> bool {
+        matches!(self, Self::Ingested | Self::Ended { .. } | Self::Retried)
+    }
 }
 
 impl Progress {
@@ -253,6 +261,14 @@ impl Stages {
     /// Whether the ingest is over, as far as the events tell.
     pub fn is_over(&self) -> bool {
         self.run.ended.is_some()
+    }
+
+    /// Whether an ingest that was read as `read` ended as the events tell, or goes on as they do.
+    pub fn agree(&self, read: &IngestState) -> bool {
+        match &self.run.ended {
+            Some((_, outcome, _)) => outcome == read,
+            None => !read.is_ended(),
+        }
     }
 
     /// The state of an ingest that was read as `read`. The events add one thing that no read is asked for: that one which

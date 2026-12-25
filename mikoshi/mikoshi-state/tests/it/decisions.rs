@@ -2,6 +2,8 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
+use std::time::Duration;
+
 use crate::support::Frame;
 use crate::support::chat::{
     agent, ask_of, calls, chat_path, committed, ended, happened, hear, here, message, number,
@@ -22,7 +24,7 @@ use mikoshi_state::decisions::Chosen;
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::kit::controls::Kind;
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Calls, Heard, Request, Source, Trouble};
+use mikoshi_state::request::{Answer, Calls, Heard, Request, Source, Trouble};
 use mikoshi_state::state::{Start, State};
 
 fn approve(call: InteractionId) -> Command {
@@ -1415,7 +1417,7 @@ fn decisions_go_once_the_calls_were_read_again_whatever_is_heard() {
 fn decisions_that_are_kept_back_never_go_and_the_person_is_told() {
     type Between = fn(&World, &mut State);
     let kept_back = "Your decisions weren't sent.";
-    let cases: [(&str, Between, &str, [Option<bool>; 2]); 5] = [
+    let cases: [(&str, Between, &str, [Option<bool>; 2]); 7] = [
         (
             "one is another call",
             |world, _| {
@@ -1428,6 +1430,32 @@ fn decisions_that_are_kept_back_never_go_and_the_person_is_told() {
             },
             "A call you had chosen on has changed since. Nothing was sent.",
             [Some(true), None],
+        ),
+        (
+            "one is another agent's than it showed",
+            |world, _| {
+                world.keeps(waiting(), |held| {
+                    let made = [asked("Go on"), called("call-5/c1", "list", "{}")];
+                    held.turns.push(turn(9, &made));
+                });
+            },
+            "Your decisions weren't sent. Another agent may have made one of the calls",
+            [Some(true); 2],
+        ),
+        (
+            "the read takes too long",
+            |_, state| {
+                let waits = state.waits_for().into_iter();
+                let mut ends = waits.filter(|it| matches!(it.request, Request::Pause(_)));
+                let end = ends.next().unwrap();
+                assert_eq!(end.request, Request::Pause(Duration::from_secs(10)));
+                state.answer(&end, Answer::Paused);
+                let decided = state.shown_chat().unwrap().decisions().unwrap();
+                let send = Command::Decide(waiting(), decided);
+                assert_eq!(state.check(&send), Ok(()), "Send is there again");
+            },
+            "Your decisions weren't sent. Reading the calls again took too long.",
+            [Some(true); 2],
         ),
         (
             "one more waits",
@@ -1484,6 +1512,42 @@ fn decisions_that_are_kept_back_never_go_and_the_person_is_told() {
 }
 
 /// What was said of the decisions before stays beside the word that an "always" was taken back.
+#[test]
+fn decisions_that_go_no_more_beside_another_word_are_said_not_to_have_gone() {
+    let world = World::new();
+    let (mut state, decided) = sent(&world);
+    let post = posts(&state).remove(0);
+    hear(&mut state, &post, [Heard::Refused(Trouble::Died)]);
+    world.settle(&mut state);
+    state.told();
+    run(&mut state, [Command::Decide(waiting(), decided)]);
+    world.keeps(waiting(), |held| held.pending.clear());
+    world.settle(&mut state);
+    assert_eq!(posts(&state), []);
+    let shown = state.trouble_of_decisions(waiting()).unwrap();
+    let said = format!("{UNCLEAR}. What you sent just now didn't go.");
+    assert_eq!(shown.of_decisions(), said);
+}
+
+/// A person who went elsewhere after the press sees nothing of the session, so they are told.
+#[test]
+fn decisions_for_a_session_that_is_gone_are_said_not_to_have_gone() {
+    let world = World::new();
+    let (mut state, _) = pressed(&world, |world| world.open(&chat_path(waiting())));
+    run(
+        &mut state,
+        [Command::Open(Location::read(&chat_path(plain())))],
+    );
+    state.settle_with(|it| match it {
+        Request::Session(..) => Some(it.failed(refusal(404, "not found"))),
+        _ => world.answer(it),
+    });
+    assert_eq!(posts(&state), []);
+    let told = state.told().join(" ");
+    let said = "The session is gone, so your decisions weren't sent";
+    assert!(told.contains(said), "{told}");
+}
+
 #[test]
 fn a_refusal_is_still_told_where_an_always_is_taken_back_after_it() {
     let world = World::new();

@@ -271,6 +271,71 @@ fn what_is_not_shown_yet_cannot_be_asked_for_and_can_be_saved() {
     assert!(save.kind.click().unwrap().is_ok(), "{save:?}");
 }
 
+/// Where the client hears nothing else, an ingest would stand as running for good beside stages that show its end. The
+/// events of the runs before are told as the item opens too, and cost one read, not one for each.
+#[test]
+fn an_end_that_only_the_item_s_own_events_tell_has_it_read_again_once() {
+    let reads = |state: &State| {
+        let waits = state.waits_for().into_iter().map(|it| it.request);
+        waits.filter(|it| matches!(it, Request::Item(_))).count()
+    };
+    let over = |outcome| {
+        step(Step::Ended {
+            outcome,
+            reason: None,
+        })
+    };
+    let failed = || over(IngestState::Failed);
+    let again = [failed(), step(Step::Retried), failed(), step(Step::Retried)];
+    let goes_on = || step(Step::Retried);
+    let cases = [
+        ("one end", vec![failed()], IngestState::Failed, 1),
+        (
+            "old runs",
+            [&again[..], &[failed()]].concat(),
+            IngestState::Failed,
+            1,
+        ),
+        (
+            "it goes on",
+            vec![failed(), goes_on()],
+            IngestState::Pending,
+            1,
+        ),
+        ("nothing new", vec![goes_on()], IngestState::Pending, 0),
+    ];
+    for (what, told, now, count) in cases {
+        let world = World::new();
+        let mut state = world.open(&of_item(FAILED));
+        world.run(
+            &mut state,
+            Command::Change(Change::RetryIngest(item(FAILED))),
+        );
+        let events = the_events(&state);
+        hear(&mut state, &events, [Heard::Lost]);
+        let listen = stages(&state).unwrap();
+        let mut before = 0;
+        let mut asked = 0;
+        for heard in told {
+            hear(&mut state, &listen, [heard]);
+            let under_way = reads(&state);
+            asked += usize::from(under_way > before);
+            before = under_way;
+        }
+        let mut answered = 0;
+        state.settle_with(|it| {
+            let mut answer = world.answer(it);
+            if let Some(Answer::Item(read)) = &mut answer {
+                answered += 1;
+                read.as_mut().as_mut().unwrap().item.ingest = now.clone();
+            }
+            answer
+        });
+        assert_eq!(shown(&state).ingest(), Some(now), "{what}");
+        assert_eq!((asked, answered), (count, count), "{what}");
+    }
+}
+
 #[test]
 fn the_stages_open_while_the_ingest_goes_on_and_a_person_says_otherwise() {
     let world = World::new();

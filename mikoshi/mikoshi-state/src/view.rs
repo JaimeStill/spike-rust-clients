@@ -157,6 +157,8 @@ pub struct StagesView {
     pub(crate) turn: u64,
     pub(crate) stages: Stages,
     pub(crate) live: Live,
+    /// Whether an end or a retry was told since the item was last held against them.
+    pub(crate) is_told: bool,
 }
 
 impl StagesView {

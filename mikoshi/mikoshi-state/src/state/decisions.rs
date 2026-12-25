@@ -3,6 +3,7 @@
 //! [what an approval for always adds](crate::always).
 
 use std::collections::BTreeSet;
+use std::time::Duration;
 
 use mikoshi_domain::chat::answer::{Ending, Update};
 use mikoshi_domain::chat::thread::Thread;
@@ -13,15 +14,19 @@ use mikoshi_domain::id::{ContextId, SessionId};
 use super::State;
 use super::fresh::Topic;
 use crate::always::{Allows, Called};
-use crate::chat::Chat;
+use crate::chat::{Chat, ToSend};
 use crate::command::{Address, Choice, Refusal};
 use crate::decisions::{Adds, Went};
 use crate::doubt::{Aim, Doubt};
+use crate::kit::load::Load;
 use crate::kit::notices::Notice;
 use crate::location::Location;
 use crate::numbers::CallNumber;
-use crate::request::{Calls, Source, Trouble};
+use crate::request::{Calls, Pace, Request, Source, Trouble, Wait};
 use crate::view::View;
+
+/// How long decisions wait for the calls to be read again: as long as a person may still look at what they sent.
+const HELD: Duration = Duration::from_secs(10);
 
 /// What became of what a person was told that an approval for always adds.
 enum Stands {
@@ -116,9 +121,7 @@ impl State {
     /// moment, such as a press that was on its way as a call came, went or changed, goes nowhere. So does an approval for
     /// always, unless it adds what the person was told as they ticked it, since a rule stays.
     ///
-    /// Nothing is sent either while the calls may be old: the service goes by the name that the model gave a call, so what was
-    /// chosen on one would be taken for another of that name. That keeps nobody from sending for long: the connection is
-    /// tried again after a second at the least, and longer each time, and a read under way is never begun anew.
+    /// While decisions wait for the calls to be read again, no others are taken, nor the same once more.
     pub(super) fn check_decide(
         &self,
         session: SessionId,
@@ -149,46 +152,84 @@ impl State {
     /// Reads the calls again, and then [sends](Self::send_checked) them: nothing may have told of a change, and an approval
     /// can't be taken back.
     pub(super) fn decide(&mut self, session: SessionId, decisions: Vec<Decided>) {
+        let turn = self.next_turn();
         let Some(chat) = self.chat_mut(session) else {
             return;
         };
         chat.trouble = None;
-        chat.to_send = Some(decisions);
+        chat.to_send = Some(ToSend {
+            decided: decisions,
+            makers: chat.makers(),
+            turn,
+        });
         self.read_chat_again(session);
         self.ask_anew();
     }
 
-    /// Sends the decisions whose calls were read again since the press, where that says what the person saw. Else they are
-    /// let go, the choices stay, and the person is told. They are let go at once where the person has sent something else
-    /// since, where what waits or was chosen is no longer that, or where a word has come that nothing was sent.
+    /// The time that decisions are held for, for each session where some are.
+    pub(super) fn held_decisions(&self) -> impl Iterator<Item = Wait> {
+        let held = self.chats.iter().filter_map(|it| it.to_send.as_ref());
+        held.map(|held| Wait {
+            turn: held.turn,
+            request: Request::Pause(HELD),
+            pace: Pace::Now,
+        })
+    }
+
+    /// Lets go of the decisions whose time is over: the person stays the one who sends, and has long looked elsewhere.
+    pub(super) fn let_decisions_go(&mut self, turn: u64) {
+        let is_its = |chat: &&mut Chat| chat.to_send.as_ref().is_some_and(|it| it.turn == turn);
+        if let Some(chat) = self.chats.iter_mut().find(is_its) {
+            chat.to_send = None;
+            let session = chat.id;
+            self.say_of_decisions(session, Trouble::Withheld(Refusal::SlowRead));
+        }
+    }
+
+    /// Sends the decisions whose calls were read again since the press, where that says what the person saw, whose each call
+    /// is included. Else they are let go, the choices stay, and the person is told. They are let go at once where the person
+    /// has sent something else since, where what waits or was chosen is no longer that, or where a word has come of the
+    /// choices.
     pub(super) fn send_checked(&mut self) {
-        let is_waiting = |chat: &Chat, decisions: &[Decided]| {
-            let is_reading = chat.thread.is_reading() || self.reads_later(Topic::Chat(chat.id));
+        let is_waiting = |chat: &Chat, held: &ToSend| {
+            let is_reading = chat.thread.is_reading()
+                || chat.askers.values().any(Load::is_reading)
+                || self.reads_later(Topic::Chat(chat.id));
             is_reading
                 && chat.trouble.is_none()
-                && self.check_decide(chat.id, decisions) == Err(Refusal::Checking)
+                && self.check_decide(chat.id, &held.decided) == Err(Refusal::Checking)
         };
         let held = self
             .chats
             .iter()
             .filter_map(|it| Some((it, it.to_send.as_ref()?)));
-        let ready = held.filter(|(chat, decisions)| !is_waiting(chat, decisions));
+        let ready = held.filter(|(chat, held)| !is_waiting(chat, held));
         let ready: Vec<SessionId> = ready.map(|(chat, _)| chat.id).collect();
         for session in ready {
             let Some(chat) = self.chat_mut(session) else {
                 continue;
             };
-            let decisions = chat.to_send.take().unwrap_or_default();
-            if chat.trouble.is_some() || chat.thread.error().is_some() {
+            let Some(held) = chat.to_send.take() else {
                 continue;
-            }
+            };
+            let kept_back = match (&chat.trouble, chat.thread.error()) {
+                (Some(trouble), _) if trouble.says_withheld() => continue,
+                (Some(trouble), _) => Some(Trouble::WithheldToo(Box::new(trouble.clone()))),
+                (None, Some(error)) if error.is_gone() => Some(Trouble::NoSession),
+                (None, Some(_)) => Some(Trouble::Withheld(Refusal::CallsOld)),
+                (None, None) => None,
+            };
             let is_old = chat.stale.is_some();
-            match self.check_decide(session, &decisions) {
-                Ok(()) if is_old => {
-                    self.say_of_decisions(session, Trouble::Withheld(Refusal::CallsOld));
-                }
-                Ok(()) => self.post_decisions(session, decisions),
-                Err(why) => self.say_of_decisions(session, Trouble::Withheld(why)),
+            let is_its = chat.makers() == held.makers;
+            let kept_back = kept_back.or_else(|| match self.check_decide(session, &held.decided) {
+                Err(why) => Some(Trouble::Withheld(why)),
+                Ok(()) if is_old => Some(Trouble::Withheld(Refusal::CallsOld)),
+                Ok(()) if !is_its => Some(Trouble::Withheld(Refusal::OtherAgent)),
+                Ok(()) => None,
+            });
+            match kept_back {
+                Some(trouble) => self.say_of_decisions(session, trouble),
+                None => self.post_decisions(session, held.decided),
             }
         }
     }

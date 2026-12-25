@@ -18,7 +18,8 @@
 //! - nothing goes again while nobody knows whether it arrived, which only a read, or the person, ends;
 //! - a choice stays until the service has it, or there is a word that says how many went and which may have arrived;
 //! - a press on Send reads the calls first, whatever the client hears, and the decisions go only as that read shows them, or
-//!   stay with a word;
+//!   stay with a word, as they do where that read takes longer than ten seconds;
+//! - none goes under another agent than its call showed as the person pressed Send;
 //! - a call is said to be of the agent that made it, or of nobody known, but while the session is being read, as at the end
 //!   of an answer that doesn't say what came of another call of its name;
 //! - a press that was meant for what showed before does nothing.
@@ -47,6 +48,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::Duration;
 
 use mikoshi_domain::chat::answer::{Ending, Reason, Update};
 use mikoshi_domain::chat::{Decided, Decision, Pending};
@@ -73,6 +75,23 @@ use crate::support::chat::{
 };
 use crate::support::states::Dice;
 use crate::support::{Frame, PSYOPS, SHARE, TOUR, World, context, gave_up, refusal, silence};
+
+/// Whether it is for the end of the time that decisions are held for.
+fn is_hold(wait: &Wait) -> bool {
+    wait.request == Request::Pause(Duration::from_secs(10))
+}
+
+/// Whether it says that what the person has just sent didn't go.
+fn says_it_did_not_go(trouble: &Trouble) -> bool {
+    let is_beside_another =
+        |before: &Trouble| matches!(before, Trouble::DecidedUnclear { .. } | Trouble::NotDecided);
+    match trouble {
+        Trouble::AlwaysOtherwise { before, .. } => {
+            !before.as_deref().is_some_and(is_beside_another)
+        }
+        other => !is_beside_another(other),
+    }
+}
 
 /// The main agent, or the sub-agent.
 type Agent = Option<SubagentId>;
@@ -136,6 +155,8 @@ enum Step {
     Cut,
     Deafen,
     Connect,
+    /// The time is over in which the decisions that were sent may still go.
+    Late,
     /// Another window, or whatever else changes what waits.
     Theirs(Theirs),
 }
@@ -292,6 +313,8 @@ struct Life {
     ears: Ears,
     /// When they sent while it heard nothing, until that went, or was kept back.
     pressed: Option<u32>,
+    /// Whose each call showed to be as they did.
+    under: Vec<(Pending, Option<Agent>)>,
     /// When something last changed that no event tells of.
     quiet: u32,
     /// A call that went, and may come back.
@@ -488,6 +511,7 @@ impl Life {
             news: Vec::new(),
             ears: Ears::Waiting,
             pressed: None,
+            under: Vec::new(),
             quiet: 0,
             gone: None,
             told: None,
@@ -629,7 +653,7 @@ impl Life {
     fn answers_others(&mut self) {
         let is_its = |wait: &Wait| match &wait.request {
             Request::Session(_, id) | Request::Subagent(_, id, _) => *id == waiting(),
-            _ => false,
+            _ => is_hold(wait),
         };
         loop {
             let waits = self.state.waits_for().into_iter();
@@ -641,7 +665,7 @@ impl Life {
         }
         let before = std::mem::take(&mut self.asked);
         let reads = self.state.waits_for().into_iter();
-        let reads = reads.map(|wait| {
+        let reads = reads.filter(|wait| !is_hold(wait)).map(|wait| {
             let known = before.iter().find(|(known, ..)| *known == wait);
             let (at, home) = known.map_or((self.now, &self.home), |(_, at, home)| (*at, home));
             (wait, at, Rc::clone(home))
@@ -697,6 +721,9 @@ impl Life {
             if place != self.place() {
                 steps.push(Go(place));
             }
+        }
+        if self.state.waits_for().iter().any(is_hold) {
+            steps.push(Late);
         }
         steps.push(Restart { arrived: false });
         if self.on_its_way().is_some_and(|post| self.is_taken(&post)) {
@@ -914,6 +941,12 @@ impl Life {
         match step {
             Step::Press(place, press) => self.presses(place, press),
             Step::Send => self.sends(),
+            Step::Late => {
+                let wait = self.state.waits_for().into_iter().find(is_hold).unwrap();
+                self.state.answer(&wait, Answer::Paused);
+                let said = Trouble::Withheld(Refusal::SlowRead);
+                hold!(self, self.trouble() == Some(&said), "nobody is told");
+            }
             Step::Arrive => self.arrives(),
             Step::Refuse => {
                 let post = self.on_its_way().unwrap();
@@ -1163,13 +1196,27 @@ impl Life {
         made.chosen.always = made.adds.is_some();
     }
 
+    /// Whose each call is as it shows.
+    fn makers(&self) -> Vec<(Pending, Option<Agent>)> {
+        let chat = self.state.chat(waiting()).unwrap();
+        let thread = chat.thread().shown().unwrap();
+        let shown = self.shown().into_iter();
+        let shown = shown.map(|ask| {
+            let by = thread.asker(&ask).map(|it| it.agent);
+            (ask, by)
+        });
+        shown.collect()
+    }
+
     fn sends(&mut self) {
         let send = self.offer().unwrap().unwrap();
         let count = posts(&self.state).len();
+        let under = self.makers();
         assert_eq!(self.state.run(send.clone()), Ok(()));
         hold!(self, self.state.run(send).is_err(), "it is pressed twice");
         assert_eq!(posts(&self.state).len(), count, "the calls are read first");
         self.pressed = Some(self.now);
+        self.under = under;
     }
 
     /// The decisions that are out, with no answer to them yet or with one.
@@ -1185,6 +1232,14 @@ impl Life {
     fn goes(&mut self, decided: &[Decided]) {
         let is_read = self.pressed.is_some_and(|at| self.read >= at);
         hold!(self, is_read, "the calls weren't read since the press");
+        for (ask, by) in self.makers() {
+            let under = self.under.iter().find(|it| it.0 == ask).map(|it| it.1);
+            hold!(
+                self,
+                under == Some(by),
+                "{ask:?} is of {by:?}, and was approved as one of {under:?}"
+            );
+        }
         let shown = self.shown();
         hold!(self, decided.len() == shown.len(), "it isn't on every call");
         for ask in &shown {
@@ -1223,9 +1278,16 @@ impl Life {
     /// What was held back until the calls were read goes then, or the person is told that it didn't.
     fn check_kept_back(&mut self) {
         // The press took away what was said before, so this came since.
-        if self.trouble().is_some() {
+        if let Some(trouble) = self.trouble() {
+            let is_told = self.pressed.is_none() || says_it_did_not_go(trouble);
+            hold!(self, is_told, "it didn't go, and that isn't said");
             self.pressed = None;
         }
+        hold!(
+            self,
+            self.pressed.is_some() == self.state.waits_for().iter().any(is_hold),
+            "they are held without an end, or an end waits for nothing"
+        );
         // What it was told of meanwhile is read once more, after what is being read.
         let is_kept_back = self.asked.is_empty();
         hold!(
@@ -1476,7 +1538,11 @@ impl Life {
         if self.is_busy() || self.is_in_doubt() {
             return;
         }
-        let trouble = self.trouble().cloned();
+        // What came beside decisions that were kept back is said with that.
+        let trouble = match self.trouble() {
+            Some(Trouble::WithheldToo(other)) => Some((**other).clone()),
+            other => other.cloned(),
+        };
         self.takes_back(trouble.as_ref());
         if was_in_doubt
             || self
