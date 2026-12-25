@@ -485,6 +485,8 @@ fn all_chosen(window: &Shown) -> Vec<Option<bool>> {
 /// whatever they press and however late, though the service gives that the same id.
 #[test]
 fn nothing_that_was_meant_for_a_call_chooses_on_another_by_its_id() {
+    // All of them, so that one fault shows by which presses it is met.
+    let mut wrong = Vec::new();
     for (what, before, after) in changes() {
         for by in [
             By::Key(Key::Space),
@@ -519,10 +521,16 @@ fn nothing_that_was_meant_for_a_call_chooses_on_another_by_its_id() {
                 }
                 rest(&mut window);
                 let none = vec![None; after.len()];
-                assert_eq!(all_chosen(&window), none, "{case}");
+                if all_chosen(&window) != none {
+                    wrong.push(format!("{case}: chosen"));
+                    continue;
+                }
                 // The calls as a whole have the focus, on which no key chooses.
                 let decisions = Id::Region(Region::Decisions);
-                assert_eq!(window.app().focus(), Some(&decisions), "{case}");
+                if window.app().focus() != Some(&decisions) {
+                    wrong.push(format!("{case}: the focus stays"));
+                    continue;
+                }
                 for key in [Key::Space, Key::Enter, Key::Right, Key::Down] {
                     press(&mut window, key);
                 }
@@ -539,6 +547,7 @@ fn nothing_that_was_meant_for_a_call_chooses_on_another_by_its_id() {
             }
         }
     }
+    assert_eq!(wrong, Vec::<String>::new());
 }
 
 /// What sends is no call's own, so it stays, and sends no decision on a call that nobody chose on.

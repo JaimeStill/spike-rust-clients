@@ -158,11 +158,8 @@ pub fn is_gone<F: Feed>(window: &Window<Screen<F>>, id: &Id) -> bool {
 /// The name that the page declares for a region, or its texts, each on a line, or `None` where it declares none.
 pub fn declared<F: Feed>(window: &Window<Screen<F>>, region: Region) -> Option<String> {
     let found = window.app().page().find(&Id::Region(region))?;
-    if found.texts.is_empty() {
-        return Some(found.name.into());
-    }
-    let texts: Vec<_> = found.texts.iter().map(|it| it.as_str()).collect();
-    Some(texts.join("\n"))
+    let read = found.node().whole_value();
+    Some(read.unwrap_or_else(|| found.name.into()))
 }
 
 /// What an accessibility tool was told of a control or a region, or `None` where that isn't in its tree.

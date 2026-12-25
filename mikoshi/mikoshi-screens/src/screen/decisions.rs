@@ -200,14 +200,6 @@ impl<F: Feed> Measure<Id> for Card<'_, '_, '_, F> {
             _ => return self.measures.size(id, room),
         })
     }
-
-    fn words(&mut self, id: &Id, width: f32) -> Option<Rc<Laid>> {
-        // It has its own, in pieces.
-        let is_given = matches!(id, Id::Region(Region::AskedPart(.., AskedPart::Given)));
-        (!is_given)
-            .then(|| self.measures.words(id, width))
-            .flatten()
-    }
 }
 
 /// How high the note to the model is, with its name.

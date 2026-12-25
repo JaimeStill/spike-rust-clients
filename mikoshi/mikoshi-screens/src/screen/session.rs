@@ -124,14 +124,6 @@ impl<F: Feed> Measure<Id> for Measures<'_, '_, F> {
             _ => screen.size(ui, id, width),
         })
     }
-
-    fn words(&mut self, id: &Id, width: f32) -> Option<Rc<Laid>> {
-        let own = self.ui.control(id)?;
-        let is_text = matches!(own.kind, Does::Inert) && own.texts.is_empty();
-        let mut job = Job::new(&own.name, self.screen.theme.reading(self.screen.theme.ink));
-        job.width = width;
-        is_text.then(|| self.ui.backend.lay(job))
-    }
 }
 
 /// Words, and where they go.

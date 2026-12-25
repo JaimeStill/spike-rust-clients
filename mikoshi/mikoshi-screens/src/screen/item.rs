@@ -488,9 +488,10 @@ impl<F: Feed> Screen<F> {
                 .and_then(|_| self.lay_saving(ui, theme, inner));
             let offers = (save, saved);
             let bottom = say(ui, theme, (top, left, right), (says, offers), &mut own);
-            if says.is_trouble {
-                let place = Rect::new(left, top, right, bottom);
-                own.regions.push((Id::Region(Region::Failure), place));
+            let failure = Id::Region(Region::Failure);
+            if ui.control(&failure).is_some() {
+                own.regions
+                    .push((failure, Rect::new(left, top, right, bottom)));
             }
             top = bottom + space.xs;
         }

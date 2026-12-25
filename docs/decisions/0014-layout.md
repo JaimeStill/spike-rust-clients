@@ -45,8 +45,9 @@ the page, and Clippy refuses `Part::lay` in `mikoshi/`. Each of these is a fault
 A debug build, and so every test, ends with the name. **A release goes on, and loses no control:** by itself the toolkit
 lets Enter press what was drawn nowhere, or, where that scrolls, lets no key press it at all, and on this screen a
 person approves what an agent does. So a control that was given no place gets one beneath all the others, where it is
-seen, reached and pressed, and a text gets one with its words. The faults are kept in `Places`, the screen hands each on once, and the program writes them
-where it writes the rest of its own, on its standard error. It has no log of its own.
+seen, reached and pressed. A text gets a blank place there: a tool still tells it, and nobody reads it. The faults are
+kept in `Places`, the screen hands each on once, and the program writes them where it writes the rest of its own, on its
+standard error. It has no log of its own.
 
 A declaration is made, laid out by `taffy`'s own `TaffyTree` and dropped in each frame. Nothing is kept. `taffy` 0.17.0
 (MIT, with `slotmap`, `smallvec` and `rustc-hash`, all in the tree already) shows in no public signature, and

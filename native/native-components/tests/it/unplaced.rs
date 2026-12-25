@@ -164,13 +164,6 @@ impl Measure<u8> for Words<'_, '_> {
     fn size(&mut self, _: &u8, _: Room) -> Option<(f32, f32)> {
         None
     }
-
-    fn words(&mut self, id: &u8, width: f32) -> Option<Rc<Laid>> {
-        let theme = usual(false);
-        let mut job = Job::new(&self.0.control(id)?.name, theme.reading(theme.ink));
-        job.width = width;
-        Some(self.0.backend.lay(job))
-    }
 }
 
 impl App for Note {
@@ -224,12 +217,13 @@ fn note<D: Driver<Note>>(has_both: bool, is_release: bool) -> (Vec<String>, Vec<
     (texts.collect(), window.app().app.faults.clone())
 }
 
-/// What a person reads is what the page says, and in a release they read a text that the layout left out as well.
+/// What a person reads is what the page says. In a release a text that the layout left out isn't read, and is said.
 fn a_layout_has_the_texts_of_the_page<D: Driver<Note>>() {
     let both = ["Take care.", "It goes."].map(str::to_owned).to_vec();
     assert_eq!(note::<D>(true, false), (both.clone(), Vec::new()));
     let fault = "the page has 3, and the layout shows it nowhere".to_owned();
-    assert_eq!(note::<D>(false, true), (both, vec![fault]));
+    let first = both[..1].to_vec();
+    assert_eq!(note::<D>(false, true), (first, vec![fault]));
 }
 
 #[test]

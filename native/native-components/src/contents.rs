@@ -34,7 +34,11 @@ impl<I: Clone + PartialEq + Hash + Debug> Contents<I> {
     /// # Panics
     ///
     /// In a debug build, where one of these has no place that shows, or stands in another order, and naming it. A release
-    /// gives it a place beneath the others, a text with its words, and keeps the [fault](Places::faults).
+    /// gives it a place beneath the others, which is blank for a text, and keeps the [fault](Places::faults).
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "this is what all others are to call instead"
+    )]
     pub fn lay(&self, parts: Part<I>, with: &mut impl Measure<I>, width: f32) -> Places<I> {
         parts.lay(&self.0, with, width)
     }

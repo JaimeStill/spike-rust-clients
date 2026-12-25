@@ -10,7 +10,7 @@
 //!
 //! What a declaration names has to be there, and what the page has must not be left out, nor stand in another order.
 //! [`Part::lay`] is handed the page's own controls, in the page's order. A debug build ends over what is wrong; a release
-//! gives a control that was left out a place at the end, and [keeps](Places::faults) what was wrong.
+//! gives what was left out a place at the end, which is blank for a text, and [keeps](Places::faults) what was wrong.
 //!
 //! It owns places and sizes alone. Scrolling, drawing, focus and accessibility are the toolkit's. What scrolls by itself is
 //! one part here, and what is in it a layout of its own.
@@ -49,12 +49,6 @@ pub trait Measure<K> {
     /// How wide and high what has this key is, where there is this much room across, or `None` for a key that the screen
     /// knows nothing of: a [fault](Places::faults).
     fn size(&mut self, key: &K, room: Room) -> Option<(f32, f32)>;
-
-    /// The words of what has this key, laid out this wide, where it is a text of the page's. It is asked for one that the
-    /// layout left out, so that a person reads it all the same, beneath the rest: see [`Part::lay`].
-    fn words(&mut self, _key: &K, _width: f32) -> Option<Rc<Laid>> {
-        None
-    }
 }
 
 /// How wide a window is at least to be [`Breadth::Wide`]: the web client's 48rem.
