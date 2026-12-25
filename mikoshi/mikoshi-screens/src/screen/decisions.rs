@@ -29,8 +29,10 @@ use std::rc::Rc;
 
 /// What is said of a call that can't be decided yet.
 const LATER: &str = "Decidable once the answer stops.";
-/// What is said of a call that can't be decided at all, since the service gave its id to another too.
-const TWICE: &str = "Another call that waits has the same id, so this one can't be decided here.";
+/// What is said of a call that can't be decided while another that waits has the name that the model gave it, by which the
+/// service takes a decision.
+const TWICE: &str = "The model gave this call the name of another that waits, so no decision can be sent. \
+                     Sending a message ends the wait, and denies every call.";
 /// What stands where a choice opens more, before there is one.
 const UNCHOSEN: &str = "Nothing chosen yet.";
 /// How much of what a call was given is laid out in one piece, in bytes.
@@ -129,7 +131,7 @@ enum Stands {
     Open,
     /// Its agent hasn't ended yet.
     Later,
-    /// Its id is another call's as well.
+    /// Its name is another call's as well.
     Twice,
 }
 

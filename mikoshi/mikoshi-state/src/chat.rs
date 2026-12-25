@@ -245,7 +245,13 @@ impl Chat {
         named.is_some_and(|it| std::ptr::eq(it, ask))
     }
 
-    /// The same, where it is this agent's: one of its [`asks`](Self::asks), without a look at whose the others are.
+    /// Whether a person can choose on every call that waits.
+    pub fn takes_all_choices(&self) -> bool {
+        let mut asks = self.thread.shown().into_iter().flat_map(Thread::asks);
+        asks.all(|it| self.takes_choices(it))
+    }
+
+    /// One that [takes a choice](Self::takes_choices), where it is this agent's: one of its [`asks`](Self::asks), without a look at whose the others are.
     pub(crate) fn ask_of(&self, agent: Option<SubagentId>, call: CallNumber) -> Option<&Pending> {
         let thread = self.thread.shown()?;
         let ask = self.numbered(call).filter(|it| self.takes_choices(it));
