@@ -19,7 +19,8 @@ view built on the new foundation, by `Body::lay` and `Layout` alone.
   on, also by a key to the last row however high that is, and going up turns it off. A press only pauses it, until 0.3 s after the button is
   up, when no second press of a double click can come, and so does a row that is opened, until it is closed (`Painter::opened`). What pauses it
   changes nothing of the choice, so closing goes back to the end whatever came meanwhile. The rule before asked at the closing whether the view
-  was at the end, which it no longer was once an event had come. A conversation keeps its own rule, by what is selected in it.
+  was at the end, which it no longer was once an event had come. End and Home bring their row into view also where it has the focus and was
+  scrolled away: that a key moves in a list is the person's movement, wherever the program sends the focus by it (`event.rs`). A conversation keeps its own rule, by what is selected in it.
 - **Issue 221:** Send has the mark of what is under way from the press on, and after a second the line under the conversation says
   "Reading the calls again…". That is shorter than what stood there, so that Send doesn't move at 390. A tool that asks has the reason from the start.
 
