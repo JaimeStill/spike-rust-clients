@@ -431,6 +431,9 @@ impl<F: Feed> Screen<F> {
             Region::Sending => (Standing::Sending.to_string(), Role::Status),
             Region::Unlisted => (self.unlisted().unwrap_or_default(), Role::Alert),
             Region::Fact(at) => self.fact(at),
+            Region::Reading | Region::Counted | Region::File | Region::Queue | Region::Retries => {
+                self.signals_said(region)
+            }
             Region::Unheard => (self.stages_said().unwrap_or_default(), Role::Text),
             Region::Origin => (ORIGIN.to_owned(), Role::Heading),
             Region::OriginRow(row, at) => (self.origin_told(row, at), Role::Text),
@@ -529,13 +532,17 @@ impl<F: Feed> Screen<F> {
             Region::ReadOnly => (READ_ONLY.to_owned(), Role::Status),
             Region::Theme => (THEME.to_owned(), Role::Heading),
             Region::Keyboard => (KEYBOARD.to_owned(), Role::Heading),
-            // The help, the items, the stages and the calls that wait declare their own, with what is in them.
+            // The help, the items, the stages, the lanes and the calls that wait declare their own, with what is in them.
             Region::Keys
             | Region::Note
             | Region::Damaged(_)
             | Region::Stages
             | Region::Stage(_)
             | Region::StagePart(..)
+            | Region::Lanes
+            | Region::Axis
+            | Region::Lane(_)
+            | Region::LanePart(..)
             | Region::Ask(..)
             | Region::Asked(..)
             | Region::AskedPart(..) => (String::new(), Role::Text),

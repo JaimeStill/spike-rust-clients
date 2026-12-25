@@ -420,7 +420,7 @@ impl<F: Feed> Screen<F> {
         self.show_body(Which::View, ui, &theme, place, scrolled, |it, ui, top| {
             let top = top + reach;
             if over > 0.0 {
-                it.show_banners(ui, banners, inside, top);
+                it.show_banners(ui, banners, Rect { top, ..inside });
             }
             let top = top + over;
             it.show_session(ui, &theme, &placed, (inside, top));

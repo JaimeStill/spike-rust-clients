@@ -98,6 +98,7 @@ pub mod tree;
 
 pub use screen::Screen;
 
+use mikoshi_domain::time::Timestamp;
 use mikoshi_state::command::{Command, Refusal};
 use mikoshi_state::state::{Event, State};
 use native_components::tokens::Scheme;
@@ -114,6 +115,8 @@ pub trait Feed {
     fn settle(&mut self);
     /// What happened since this was last asked, oldest first, each once: the state's outbox.
     fn events(&mut self) -> Vec<Event>;
+    /// What time it is, for what grows as time goes by. The screen asks once a frame, so that all of a frame is of one moment.
+    fn now(&self) -> Timestamp;
 }
 
 impl Feed for mikoshi_state::app::App {
@@ -131,6 +134,10 @@ impl Feed for mikoshi_state::app::App {
 
     fn events(&mut self) -> Vec<Event> {
         Self::events(self)
+    }
+
+    fn now(&self) -> Timestamp {
+        Timestamp::now()
     }
 }
 

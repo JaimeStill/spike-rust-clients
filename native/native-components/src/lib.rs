@@ -28,6 +28,7 @@ mod stepper;
 mod table;
 mod transcript;
 mod tree;
+mod waterfall;
 
 pub use body::{Body, Layout, Scrolled, SizeOf};
 pub use busy::busy;
@@ -65,3 +66,4 @@ pub use transcript::{
     Command, Destination, Inside, Lead, LinkKey, Names, Over, Scroll, Sheet, Transcript,
 };
 pub use tree::{Rows, Tone, Tree, Words};
+pub use waterfall::{Axis, Lane, Track, Waterfall};

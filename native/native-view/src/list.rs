@@ -168,6 +168,8 @@ pub struct List<K, T> {
     pressed: Option<Point>,
     /// Whether they are still down on it there.
     is_down: bool,
+    /// Which end the view was at as they went down on it, which holds on to a row from then on until they let go.
+    left: Option<Anchor>,
     /// What counts as the very top: further down than that where something came over what they were down on.
     top: f64,
     /// Whether what they pressed there stays in this frame, and so isn't brought into view.
@@ -206,6 +208,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
             scrolled: None,
             pressed: None,
             is_down: false,
+            left: None,
             top: 0.0,
             stays: false,
             version: None,
@@ -619,6 +622,8 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
 
     /// Moves the view to an offset from the top of everything.
     pub fn scroll_to(&mut self, offset: f64) {
+        // The very top is where it was before anything came over it.
+        self.top = 0.0;
         if self.follows && offset >= self.length() - 1.0 {
             self.anchor = Anchor::End;
         } else if !self.follows && offset <= 0.0 {
@@ -673,21 +678,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         ui: &Ui<'_, I>,
         rect: Rect,
     ) -> (Option<Vec<Stroke>>, Seen) {
-        let strokes = ui.strokes(self.name, rect);
-        let (view, _) = divide(rect);
-        self.is_down &= strokes.is_some();
-        for stroke in strokes.iter().flatten() {
-            match *stroke {
-                Stroke::Down { at, .. } => {
-                    self.pressed = Some(at).filter(|at| view.contains(*at));
-                    self.is_down = self.pressed.is_some();
-                }
-                Stroke::Up => self.is_down = false,
-                _ => {}
-            }
-        }
-        // Rows may have come since, which have no place yet.
-        self.place();
+        let strokes = self.hear_press(ui, rect);
         let from = self.aimed();
         let down = |at: Point| f64::from(at.y - self.view.top) + from;
         let seen = Seen {
@@ -698,6 +689,50 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         (strokes, seen)
     }
 
+    /// Notes whether the pointer is down on what shows. While it is, a view that is at one of its ends holds on to the row there,
+    /// so that rows that come leave where it is what the person presses, and the click is that row's. As they let go it is at
+    /// its end again, and follows it where it did, unless something has come meanwhile.
+    ///
+    /// It comes before the rows there are now are taken over, since the row to hold on to is the one that the person saw. Asked
+    /// again in the same frame, it does nothing more.
+    fn hear_press<I: Clone + PartialEq + Hash>(
+        &mut self,
+        ui: &Ui<'_, I>,
+        rect: Rect,
+    ) -> Option<Vec<Stroke>> {
+        // Rows may have come since, which have no place yet.
+        self.place();
+        let strokes = ui.strokes(self.name, rect);
+        let (view, _) = divide(rect);
+        if strokes.is_none() {
+            self.let_go();
+        }
+        for stroke in strokes.iter().flatten() {
+            match *stroke {
+                Stroke::Down { at, .. } => {
+                    self.pressed = Some(at).filter(|at| view.contains(*at));
+                    self.is_down = self.pressed.is_some();
+                    if self.is_down && matches!(self.anchor, Anchor::Start | Anchor::End) {
+                        self.left = Some(self.anchor);
+                        self.hold_at(self.offset);
+                    }
+                }
+                Stroke::Up => self.let_go(),
+                _ => {}
+            }
+        }
+        strokes
+    }
+
+    fn let_go(&mut self) {
+        self.is_down = false;
+        match self.left.take() {
+            Some(Anchor::End) if self.is_at_end() => self.follow(),
+            Some(Anchor::Start) if self.aimed() < 0.5 => self.anchor = Anchor::Start,
+            _ => {}
+        }
+    }
+
     /// Stays with what [went](Went) as far as this, so that it is where it was on the screen. The end is followed on, and at the
     /// very top nothing is held, so that what comes there is seen. But while the pointer is down on something that stays there
     /// too, or it would lose the click. What came over it then shows with the next that comes, and nothing jumps as the press
@@ -706,7 +741,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     /// What was pressed stays also where too little is left under it, for which there is room then until the person scrolls
     /// back or more comes; and it isn't brought further into view.
     fn go_with(&mut self, went: Went) {
-        if self.anchor == Anchor::End {
+        if self.anchor == Anchor::End || self.left == Some(Anchor::End) {
             return;
         }
         let (by, offset) = (went.by, self.aimed());
@@ -912,7 +947,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         self.scrolled = (by != 0.0 || self.is_held()).then_some(by);
         if by != 0.0 {
             // From here on they read.
-            (self.pressed, self.top) = (None, 0.0);
+            self.pressed = None;
         }
     }
 
@@ -1057,6 +1092,7 @@ impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
         many: &dyn Many<K, C>,
         painter: &dyn Painter<K, Laid = T>,
     ) {
+        self.hear_press(ui, rect);
         self.follow_many(look, many, painter);
         let mut controls = Controls {
             list: self,

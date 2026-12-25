@@ -2,12 +2,16 @@
 
 use std::num::{NonZeroU16, NonZeroU64};
 
+use mikoshi_domain::signals::Job;
+
 use super::{Control, InView, path_label};
 use crate::command::{Change, Command, Refusal, Task};
-use crate::kit::controls::{Key, Kind, OwnKey};
+use crate::kit::controls::{Key, Kind, OwnKey, SelectOption};
 use crate::location::Location;
 use crate::request::Names;
 use crate::state::State;
+use crate::signals::SignalsView;
+use crate::state::Live;
 use crate::view::{ItemView, Lead, SearchView, View};
 
 impl State {
@@ -43,7 +47,7 @@ impl State {
                     .flat_map(|found| &found.matches.found);
                 controls.extend(found.map(|it| InView::Match(it.text_sha256, it.item)));
             }
-            View::Signals(_) => {}
+            View::Signals(_) => controls.extend([InView::Events, InView::Job, InView::Reload]),
             View::Unknown(_) => controls.push(InView::Home),
         }
         controls
@@ -84,11 +88,36 @@ impl State {
             (View::Unknown(_), InView::Home) => {
                 Some(self.link("Go to the root context", Location::HOME))
             }
+            (View::Signals(view), InView::Reload) => reload(*view.live() == Live::Ended),
+            (View::Signals(view), control) => self.signals_control(view, control),
             (View::Context(_), control) => self.list_control(control),
             (View::Item(view), control) => self.item_control(view, control),
             (View::Search(view), control) => self.search_control(view, control),
             _ => None,
         }
+    }
+
+    fn signals_control(&self, view: &SignalsView, control: &InView) -> Option<Control> {
+        Some(match control {
+            InView::Events => self.button("Events", Command::Begin(Task::Events)),
+            // There is nothing to choose before a job was read, which the view says in its place.
+            InView::Job => {
+                let flow = view.flow();
+                let shown = flow.shown()?.id;
+                let option = |job: Job<'_>| {
+                    let show = Command::ShowJob(job.id.clone());
+                    SelectOption::new(job.option(self.zone()), self.offer(show))
+                };
+                Control {
+                    label: "Job".to_owned(),
+                    kind: Kind::Select {
+                        chosen: flow.jobs().position(|job| job.id == shown),
+                        options: flow.jobs().map(option).collect(),
+                    },
+                }
+            }
+            _ => return None,
+        })
     }
 
     pub(super) fn list_control(&self, control: &InView) -> Option<Control> {

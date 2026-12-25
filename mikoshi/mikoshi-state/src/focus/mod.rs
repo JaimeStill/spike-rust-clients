@@ -272,6 +272,10 @@ pub enum InView {
     Save,
     /// The button that shows and hides the stages of the item's ingest.
     Stages,
+    /// The button that shows every event that the signal-flow view read.
+    Events,
+    /// Whose lanes it shows.
+    Job,
 }
 
 /// What can be done with a message that wasn't sent.
@@ -689,8 +693,11 @@ fn pane_label(task: Task) -> Option<&'static str> {
         Task::RenameContext => "Rename",
         Task::MoveContext => "Move",
         Task::DeleteContext => "Delete",
-        Task::DeleteItem | Task::FilterSearch | Task::Upload | Task::Citations | Task::Answers => {
-            return None;
-        }
+        Task::DeleteItem
+        | Task::FilterSearch
+        | Task::Upload
+        | Task::Citations
+        | Task::Answers
+        | Task::Events => return None,
     })
 }

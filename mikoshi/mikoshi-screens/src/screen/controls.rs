@@ -4,6 +4,7 @@ use super::answers::ANALYSIS_NAME;
 use super::dialog::is_row;
 use super::filter::{is_in_filter, is_operator, label_of, removes};
 use super::names::field_of;
+use super::signals::JOBS;
 use super::{Id, Screen};
 use crate::Feed;
 use mikoshi_domain::chat::Session;
@@ -48,6 +49,7 @@ pub(super) fn count(ui: &mut Ui<'_, Id>, theme: &Theme, count: usize, button: Re
 fn unchosen(id: &Id) -> &'static str {
     match id {
         Id::Dialog(InDialog::Tool) => "Choose a tool",
+        Id::View(InView::Job) => "Choose a job",
         _ => "Choose an agent",
     }
 }
@@ -99,6 +101,10 @@ impl<F: Feed> Screen<F> {
             Does::Choice { .. } => (width, choice_height(ui, theme, id, width)),
             Does::Select { .. } => {
                 let label = label_at(ui, theme, id, width);
+                if *id == Id::View(InView::Job) {
+                    let wide = theme.em(JOBS).min(width);
+                    return (wide, select_height(ui, theme, id, (wide, label)));
+                }
                 if *id == Id::View(InView::Agent) {
                     // As wide as this one's name, and how it stands beside it, or beneath.
                     return select_size(ui, theme, id, (width, label, unchosen(id)));
@@ -147,7 +153,7 @@ impl<F: Feed> Screen<F> {
     }
 
     /// Shows a control by what it is to a person.
-    pub(super) fn put(&mut self, ui: &mut Ui<'_, Id>, id: &Id, rect: Rect) {
+    pub(super) fn put(&self, ui: &mut Ui<'_, Id>, id: &Id, rect: Rect) {
         let theme = self.theme.clone();
         let Some(control) = ui.control(id) else {
             return;

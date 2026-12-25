@@ -8,11 +8,12 @@ use crate::keeping::Keeping;
 use crate::rules::Ruling;
 use crate::search::Went;
 use crate::session::{self, ANSWER, PIECE, QUESTION, Talk};
+use crate::signals::{self, Relay};
 use crate::upload::Adding;
 use mikoshi_domain::chat::answer::{Ending, Reason, Update};
 use mikoshi_domain::chat::turn::Part;
 use mikoshi_domain::content::Preview;
-use mikoshi_domain::time::Zone;
+use mikoshi_domain::time::{Timestamp, Zone};
 use mikoshi_fixture::chat::called;
 use mikoshi_screens::Feed;
 use mikoshi_screens::screen::rows;
@@ -90,6 +91,10 @@ pub(crate) enum Open {
     Gone,
     /// The dialog that makes a context a filter fills, whose place another client has deleted as it was sent.
     Kept,
+    /// The signal flow, which has read this.
+    Signals(Relay),
+    /// The events of that.
+    Events(Relay),
 }
 
 /// How the sub-agent stands whose side shows.
@@ -171,6 +176,10 @@ impl Feed for Fixture {
     fn events(&mut self) -> Vec<Happened> {
         self.state.events()
     }
+
+    fn now(&self) -> Timestamp {
+        signals::now()
+    }
 }
 
 /// The client's screen on the made-up service, with a bench where one measures it.
@@ -218,6 +227,7 @@ impl Client {
                     Open::Agent(Shown::Summer) => session::side(Some(session::SUMMER)),
                     Open::Agent(Shown::Winter) => session::side(Some(session::WINTER)),
                     Open::Agent(Shown::Nobody) => session::side(Some(session::NOBODY)),
+                    Open::Signals(_) | Open::Events(_) => Some(Location::Signals),
                     _ => None,
                 })
                 .or_else(|| {
@@ -250,6 +260,8 @@ impl Client {
             Open::Nothing | Open::Item(_) | Open::Search(_) => &[],
             Open::CutOff | Open::Unsent | Open::Gone => &[],
             Open::Chosen | Open::Doubted | Open::Side | Open::Agent(_) => &[],
+            Open::Signals(_) => &[],
+            Open::Events(_) => &[Asked::Begin(Task::Events)],
             Open::Filters(_) => &[Asked::Begin(Task::FilterSearch)],
             Open::Drawer => &[Asked::ToggleContexts],
             Open::Dialog => &[Asked::Begin(Task::CreateContext)],
@@ -323,6 +335,7 @@ impl Client {
                 client.screen.feed_mut().settle();
             }
             Open::Agent(Shown::Ended) => client.write_to_the_end(),
+            Open::Signals(relay) | Open::Events(relay) => client.read_relay(relay),
             Open::Unsent | Open::Gone => client.leave_unsent(options.open == Open::Gone),
             _ => {}
         }
@@ -392,6 +405,24 @@ impl Client {
         if let Some(post) = self.state().listens().into_iter().find(is_post) {
             let lost = ServiceError::Network("the connection was lost".to_owned());
             self.hear(&post, Heard::Refused(Trouble::Failed(lost.into())));
+        }
+    }
+
+    /// Has the signal flow read this.
+    fn read_relay(&mut self, relay: Relay) {
+        let is_relay = |it: &Listen| it.source == Source::Signals;
+        if let Some(listen) = self.state().listens().into_iter().find(is_relay) {
+            for heard in relay.told() {
+                self.hear(&listen, heard);
+            }
+        }
+        let flow = self.state().signals().map(|it| it.flow());
+        let named = flow.zip(relay.chosen()).and_then(|(flow, file)| {
+            let job = flow.jobs().find(|job| job.file == Some(file))?;
+            Some(job.id.clone())
+        });
+        if let Some(job) = named {
+            self.ask(Asked::ShowJob(job));
         }
     }
 

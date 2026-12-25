@@ -70,22 +70,27 @@ impl SignalsView {
         self.gaps
     }
 
-    /// What its line says of the read: how many events there were, or what is wrong.
-    pub fn status(&self) -> String {
+    /// How the read stands, which changes seldom, so that a tool is told of it as it does.
+    pub fn standing(&self) -> String {
+        match &self.live {
+            Live::Waiting => "Connecting\u{2026}".to_owned(),
+            Live::Connected => "Reading live".to_owned(),
+            Live::Lost(error) => {
+                let why = error.to_string();
+                let why = why.trim_end_matches('.');
+                format!("The events can't be read now, which is tried again: {why}.")
+            }
+            Live::Ended => "The reading of the events broke down.".to_owned(),
+        }
+    }
+
+    /// How many events there were, which changes with each of them, so that no tool is told of it by itself.
+    pub fn counted(&self) -> String {
         let mut counted = self.flow.counted();
         if self.gaps > 0 {
             counted += "; some between may be missing";
         }
-        match &self.live {
-            Live::Waiting => "Connecting\u{2026}".to_owned(),
-            Live::Connected => counted,
-            Live::Lost(error) => {
-                format!("The events can't be read now, which is tried again: {error}. {counted}.")
-            }
-            Live::Ended => {
-                format!("The reading of the events broke down. Reload to go on. {counted}.")
-            }
-        }
+        counted
     }
 
     pub(crate) fn hear(&mut self, heard: Told<Signal>, at: Timestamp) {

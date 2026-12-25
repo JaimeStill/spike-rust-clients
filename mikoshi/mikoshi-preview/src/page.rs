@@ -105,6 +105,7 @@ fn kind(state: &State, part: Part) -> Kind {
             Some(Dialog::Settings) => "the settings",
             Some(Dialog::Upload { .. }) => "adding files",
             Some(Dialog::Citations { .. }) => "what is cited",
+            Some(Dialog::Events) => "the events",
             Some(Dialog::Answers { .. }) => "the answers",
             Some(Dialog::CreateContext { .. }) => "a new context",
             Some(Dialog::RenameContext { .. }) => "renaming",

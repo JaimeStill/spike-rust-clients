@@ -218,7 +218,13 @@ impl Command {
             | Self::ShowPage(_)
             | Self::ShowTypedPage
             | Self::ShowPageSize(_)
-            | Self::Begin(Task::FilterSearch | Task::EditRules | Task::Upload | Task::Citations)
+            | Self::Begin(
+                Task::FilterSearch
+                | Task::EditRules
+                | Task::Upload
+                | Task::Citations
+                | Task::Events,
+            )
             | Self::Close
             | Self::HoldDraft
             | Self::Discard(_)
@@ -389,6 +395,8 @@ pub enum Task {
     Citations,
     /// Saving the answers of the session that shows.
     Answers,
+    /// Seeing every event that the signal-flow view read.
+    Events,
 }
 
 /// A change to what the service holds. It says all there is to say, so it needs no dialog.

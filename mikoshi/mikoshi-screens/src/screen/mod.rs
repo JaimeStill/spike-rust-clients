@@ -38,6 +38,7 @@ mod rules;
 mod search;
 mod session;
 mod sessions;
+mod signals;
 mod stages;
 mod unsent;
 mod uploads;
@@ -58,6 +59,8 @@ use self::search::Results;
 use crate::{Feed, follow};
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::id::{ContextId, MessageId, RuleId};
+use mikoshi_domain::signals::LaneKind;
+use mikoshi_domain::time::Timestamp;
 use mikoshi_state::command::{Command as Asked, Refusal};
 use mikoshi_state::drafts::UnsentId;
 use mikoshi_state::focus::{InDialog, InHeader, InNotices, InPane, InView, Offer};
@@ -165,6 +168,24 @@ pub enum Region {
     Stage(usize),
     /// A part of that.
     StagePart(usize, StagePart),
+    /// How the read of the signal flow stands. It is told as that changes.
+    Reading,
+    /// How many events it read, which is told where it stands and never by itself.
+    Counted,
+    /// The name of the job's file whose lanes show.
+    File,
+    /// How many jobs wait, and for how long.
+    Queue,
+    /// What was tried again.
+    Retries,
+    /// The lanes of the job.
+    Lanes,
+    /// The axis over them, which a tool isn't told of: each lane says when it was.
+    Axis,
+    /// One of the lanes. It is told as one text.
+    Lane(LaneKind),
+    /// A part of that.
+    LanePart(LaneKind, LanePart),
     /// The heading over where the analysis that shows came from.
     Origin,
     /// What is said of that, by its row there and its place in the row. The first of a row names it.
@@ -286,6 +307,17 @@ pub enum StagePart {
     Reason,
 }
 
+/// What there is to read of a lane of the signal flow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LanePart {
+    /// What it is called.
+    Name,
+    /// Its track, whose text says when what is on it was.
+    Track,
+    /// What it comes to.
+    Summary,
+}
+
 /// What there is to read of a call that waits for a decision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AskedPart {
@@ -375,6 +407,8 @@ pub struct Screen<F> {
     /// What the calls that show were given, set out and laid out once for each.
     given: RefCell<Vec<Rc<Given>>>,
     faults: Faults,
+    /// The moment that the frame is of, from its start.
+    now: Timestamp,
 }
 
 impl<F: Feed> Screen<F> {
@@ -391,6 +425,7 @@ impl<F: Feed> Screen<F> {
             let _ = feed.run(tell_of_look(told));
         }
         let here = Place::new(feed.state());
+        let now = feed.now();
         let mut client = Self {
             feed,
             theme,
@@ -419,6 +454,7 @@ impl<F: Feed> Screen<F> {
             results: RefCell::new(None),
             given: RefCell::default(),
             faults: Faults::default(),
+            now,
         };
         client.settle();
         client
@@ -535,6 +571,7 @@ impl<F: Feed> native_frame::App for Screen<F> {
         self.end_over(input);
         self.say_of_left();
         self.settle();
+        self.now = self.feed.now();
     }
 
     fn page(&self) -> Page<'_, Id, Command> {

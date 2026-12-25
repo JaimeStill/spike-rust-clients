@@ -51,6 +51,10 @@ impl State {
         }
     }
 
+    pub(super) fn check_begin_events(&self) -> Result<(), Refusal> {
+        self.signals().map(|_| ()).ok_or(Refusal::NotThere)
+    }
+
     pub(super) fn check_show_job(&self, job: &JobId) -> Result<(), Refusal> {
         let job = self.signals().and_then(|view| view.flow().job(job));
         job.map(|_| ()).ok_or(Refusal::NotThere)

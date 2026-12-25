@@ -13,7 +13,9 @@
 //! `agent-unread`, `agent-lost` and `agent-nobody`), or the answers to save (`answers`, `saving-answer`, `saved-answers`, `six-saved`,
 //! `refused-answer` and `lost-answer`), or an analysis by where it came from (`analysis`, `extraction`, `bound`, `gone-origin` and
 //! `unread-origin`), or the stages of a file's ingest (`untold`, `queued`, `processing`, `committing`, `attempt-2`, `worked`,
-//! `failed-ingest`, `cancelled`, `completed`, `retried-same`, `retried-other`, `retried-new`, `lost-stages` and `unkept`), or the upload dialog (`upload`, `dropped`, `uploads`, `stuck-files`
+//! `failed-ingest`, `cancelled`, `completed`, `retried-same`, `retried-other`, `retried-new`, `lost-stages` and `unkept`), or the signal
+//! flow (`signals`, `signals-over`, `signals-retried`, `signals-connecting`, `signals-quiet`, `signals-lost`, `signals-ended`,
+//! `signals-many`) and its events (`events` and `no-events`), or the upload dialog (`upload`, `dropped`, `uploads`, `stuck-files`
 //! and `most-files`), `LOOK_THEME` the scheme, `PREVIEW_PALETTE` the palette set, `PREVIEW_TEXT` the text
 //! size, `PREVIEW_THEMES` the folder of a person's sets, `PREVIEW_ROWS` how many contexts there are, and
 //! `PREVIEW_AT` where it opens: `talk`, the conversation, by default; `home`; or `deep`, a context three pages
@@ -65,6 +67,7 @@ mod places;
 mod rules;
 mod search;
 mod session;
+mod signals;
 mod stages;
 mod upload;
 
@@ -80,6 +83,7 @@ use native_catalog::Themes;
 use rules::Ruling;
 use search::{Texts, Went};
 use session::Talk;
+use signals::Relay;
 use stages::Ingest;
 use std::env;
 use std::process::ExitCode;
@@ -215,6 +219,16 @@ fn options() -> Result<Options, String> {
         "retried-new" => options.open = Open::Item(Held::Ingest(Ingest::RetriedNew)),
         "lost-stages" => options.open = Open::Item(Held::Ingest(Ingest::Lost)),
         "unkept" => options.open = Open::Item(Held::Ingest(Ingest::Unkept)),
+        "signals" => options.open = Open::Signals(Relay::Busy),
+        "signals-over" => options.open = Open::Signals(Relay::Over),
+        "signals-retried" => options.open = Open::Signals(Relay::Retried),
+        "signals-connecting" => options.open = Open::Signals(Relay::Unread),
+        "signals-quiet" => options.open = Open::Signals(Relay::Quiet),
+        "signals-lost" => options.open = Open::Signals(Relay::Lost),
+        "signals-ended" => options.open = Open::Signals(Relay::Ended),
+        "signals-many" => options.open = Open::Signals(Relay::Many),
+        "events" => options.open = Open::Events(Relay::Busy),
+        "no-events" => options.open = Open::Events(Relay::Quiet),
         "cut-off" => options.open = Open::CutOff,
         "unsent" => options.open = Open::Unsent,
         "gone" => options.open = Open::Gone,
