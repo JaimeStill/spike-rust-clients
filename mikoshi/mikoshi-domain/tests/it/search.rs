@@ -137,7 +137,7 @@ fn a_refusal_names_conditions_in_the_order_they_were_given() {
     let refused = service.wait(Searches::new(service.client()).run(&search("a", &params)));
     let named = Err(Error::Conditions {
         refused: vec![1, 3],
-        detail: detail.to_owned(),
+        detail: format!("T: {detail}"),
     });
     assert_eq!(refused, named);
     for (status, detail) in [

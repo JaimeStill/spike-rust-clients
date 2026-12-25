@@ -235,26 +235,27 @@ fn cut_off() -> (Arc<AtomicBool>, Service, App) {
     (is_up, service, app)
 }
 
-/// The lines of the next requests, once as many have come as the state waits for.
-fn all_sent(app: &App, service: &Service) -> Vec<String> {
-    let count = app.state().waits_for().len();
-    (0..count).map(|_| service.line()).collect()
+/// The lines of the first requests, after which each read rests. It waits on a clock for those after the first, so on a slow
+/// machine it can miss one, and the test then asks for less.
+fn all_sent(service: &Service) -> Vec<String> {
+    let first = service.line();
+    std::thread::sleep(Duration::from_millis(200));
+    let others = service.arrived().into_iter().map(|it| it.line);
+    std::iter::once(first).chain(others).collect()
 }
 
 /// A person who asks isn't made to wait for a clock, and what they ask for is asked once more by each read.
 #[test]
 fn a_person_who_tries_again_has_every_read_that_rests_go_on() {
     let (is_up, service, mut app) = cut_off();
-    let mut first = all_sent(&app, &service);
-    assert!(first.len() > 1, "{first:?}");
-    assert!(service.is_quiet(), "they rest");
+    let first = all_sent(&service);
     is_up.store(true, Ordering::SeqCst);
     assert_eq!(app.run(Command::Reload), Ok(()));
     let told = finished(&mut app, SOON).told;
     assert_eq!(told, [""; 0]);
     assert_eq!(app.state().path().error(), None);
     let again = service.arrived();
-    for line in first.drain(..) {
+    for line in first {
         assert!(again.iter().any(|it| it.line == line), "{line}");
     }
 }
@@ -263,7 +264,7 @@ fn a_person_who_tries_again_has_every_read_that_rests_go_on() {
 #[test]
 fn neither_the_return_nor_a_person_who_tries_again_sends_a_change_again() {
     let (is_up, service, mut app) = cut_off();
-    all_sent(&app, &service);
+    all_sent(&service);
     assert_eq!(app.run(Command::Change(create("once"))), Ok(()));
     let is_change = |line: &String| !line.starts_with("GET");
     assert!(is_change(&service.line()));

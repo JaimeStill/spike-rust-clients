@@ -46,7 +46,7 @@ fn the_root_is_the_one_context_with_no_parent() {
     for _ in 0..2 {
         let found = service.wait(contexts.find(ContextId::ROOT));
         assert!(
-            matches!(&found, Err(Error::Service(ServiceError::Decode { detail, .. })) if detail.contains("the root alone")),
+            matches!(&found, Err(Error::Service(ServiceError::Decode { detail, .. })) if detail.contains("The root alone")),
             "{found:?}"
         );
     }
@@ -168,7 +168,7 @@ fn a_child_that_breaks_a_promise_costs_its_own_row_and_says_why() {
         ("7".to_owned(), None, "invalid type"),
         (context(SHARE, ROOT, ""), share, "needs a name"),
         (context(SHARE, "", "a"), share, "UUID"),
-        (root().replace(ROOT, SHARE), share, "the root alone"),
+        (root().replace(ROOT, SHARE), share, "The root alone"),
         (
             context(SHARE, ROOT, "a").replace("2026-12-19T", "soon"),
             share,
@@ -399,7 +399,7 @@ fn a_delete_asks_again_when_the_count_is_another() {
     let service = Service::answering([
         problem(409, unconfirmed, r#","descendants":3"#),
         (204, String::new()),
-        problem(409, "T: the root context is fixed.", ""),
+        problem(409, "the root context is fixed", ""),
     ]);
     let contexts = Contexts::new(service.client());
     let share = context_id(SHARE);
@@ -409,7 +409,7 @@ fn a_delete_asks_again_when_the_count_is_another() {
     let fixed = service
         .wait(contexts.delete(ContextId::ROOT, 0, &once()))
         .unwrap_err();
-    assert_eq!(fixed.to_string(), "the root context is fixed");
+    assert_eq!(fixed.to_string(), "T: the root context is fixed.");
     for sent in [format!("{SHARE}?confirm=0"), format!("{SHARE}?confirm=3")] {
         assert_eq!(service.line(), format!("DELETE /api/contexts/{sent}"));
     }

@@ -1014,7 +1014,7 @@ fn what_was_not_sent_stands_over_the_message_that_is_being_written() {
         assert_eq!(left, format!("Why?\n{DISCARDED}"));
         assert_eq!(
             support::declared(&window, Region::Failure).as_deref(),
-            Some("Too long")
+            Some("T: too long.")
         );
     }
 }

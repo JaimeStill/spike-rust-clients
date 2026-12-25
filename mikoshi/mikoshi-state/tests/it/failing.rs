@@ -95,7 +95,9 @@ fn is_change(wait: &Wait) -> bool {
 
 fn told_after(state: &mut State, change: &Change, trouble: Trouble) -> String {
     assert_eq!(state.run(Command::Change(change.clone())), Ok(()));
-    let wait = state.waits_for().into_iter().find(is_change).unwrap();
+    let Some(wait) = state.waits_for().into_iter().find(is_change) else {
+        panic!("{change:?} isn't sent");
+    };
     state.answer(&wait, Answer::Change(Err(trouble)));
     let told = state.told();
     told.join(" ")

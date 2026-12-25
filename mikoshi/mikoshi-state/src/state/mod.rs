@@ -729,7 +729,7 @@ impl State {
                 let heard = match heard {
                     // What failed in a break too short to be a loss is read again, as after one.
                     Told::Connected { missed } => Told::Connected {
-                        missed: missed || self.has_unread(),
+                        missed: missed || (self.live == Live::Reconnecting && self.has_unread()),
                     },
                     heard => heard,
                 };

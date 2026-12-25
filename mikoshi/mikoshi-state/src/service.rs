@@ -357,7 +357,7 @@ impl Service {
         read: impl FnMut() -> F,
     ) -> Result<T, Error> {
         let first = self.pauses.first().copied().unwrap_or_default();
-        let rest = |_: &Error, pause: Duration| {
+        let rest = |pause: Duration| {
             // Only what got no answer is sent again, which names no wait of the service's.
             let rest = self
                 .client

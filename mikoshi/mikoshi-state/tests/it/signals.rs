@@ -136,7 +136,10 @@ fn a_failed_read_says_why_and_keeps_what_it_had() {
 
     hears(&mut state, [told(Told::Reconnecting)]);
     assert_eq!(state.signals().unwrap().live(), &Live::Reconnecting);
-    assert_eq!(status(&state), "Reconnecting\u{2026} 1 event read.");
+    assert_eq!(
+        status(&state),
+        "Reconnecting\u{2026} 1 event read; some between may be missing."
+    );
     hears(&mut state, [connected(false)]);
 
     let before = the_read(&state).unwrap();

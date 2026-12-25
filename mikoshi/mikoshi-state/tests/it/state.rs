@@ -515,7 +515,7 @@ fn a_refusal_shows_in_its_dialog_which_stays_open_with_what_was_filled_in() {
     );
     let rename = state.dialog().unwrap().command(state.zone()).unwrap();
     assert_eq!(state.run(rename.clone()), Ok(()));
-    let taken = refusal(409, "T: the name is taken.");
+    let taken = refusal(409, "the name is taken");
     state.settle_with(|request| Some(request.failed(taken.clone())));
     let reports = state.told();
     assert_eq!(reports[0].to_string(), "T: the name is taken.");

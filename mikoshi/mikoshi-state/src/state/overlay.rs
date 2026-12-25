@@ -385,8 +385,10 @@ impl State {
                 picker.is_some_and(|picker| picker.has(*target))
             }
             Command::EditFilter(edit) => {
-                let filter = dialog.filter();
-                filter.is_some_and(|filter| filter.check(edit).is_ok())
+                let filter = dialog.filter().ok_or(Refusal::NotThere)?;
+                // The filter says why.
+                filter.check(edit)?;
+                true
             }
             _ => false,
         };

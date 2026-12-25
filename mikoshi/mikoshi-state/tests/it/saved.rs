@@ -284,12 +284,12 @@ fn a_turn_that_only_refuses_is_not_offered() {
 #[test]
 fn an_answer_that_cannot_be_looked_for_is_in_doubt_no_more() {
     let too_many = "Too many items hold the same text to look through";
-    let sure = "Saving answer 1: No answer came, and what became of it can't be found out. ";
+    let sure = "Saving answer 1: No answer came, and what became of it can't be found out";
     for (error, why) in [
-        (gone(), "the session is gone."),
+        (gone(), ": the session is gone."),
         (
             Error::Invalid(too_many.to_owned()),
-            "Too many items hold the same text to look through. Trying again may do it twice.",
+            ". Too many items hold the same text to look through. Trying again may do it twice.",
         ),
     ] {
         let told = format!("{sure}{why}");

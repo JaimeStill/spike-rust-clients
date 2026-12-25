@@ -897,7 +897,7 @@ fn what_a_field_says_as_it_is_left_moves_nothing_that_is_pressed() {
     };
     window.click(support::whole(&window, &of(InFilter::Value(0))).center());
     rest(&mut window);
-    let why = "route needs a value";
+    let why = "Route needs a value.";
     let add = support::whole(&window, &of(InFilter::Add));
     let on = Point::new(add.center().x, add.top + 2.0);
     window.point(on);

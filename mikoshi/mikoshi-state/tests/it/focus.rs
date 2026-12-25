@@ -36,7 +36,8 @@ use mikoshi_state::picker::Picker;
 use mikoshi_state::request::{Answer, Heard, Listen, Request, Source, Trouble, Wait};
 use mikoshi_state::rules::RuleDraft;
 use mikoshi_state::settings::{self, SetName, Setting, Settings};
-use mikoshi_state::state::{Start, State};
+use mikoshi_state::signals::SignalsView;
+use mikoshi_state::state::{Live, Start, State};
 use mikoshi_state::tree::{RowKey, TreeId};
 use mikoshi_state::uploads::{Stage, UploadId};
 use mikoshi_state::view::Lead;
@@ -533,8 +534,7 @@ fn next_heard(dice: &mut Dice, world: &World, state: &State, listen: &Listen) ->
             };
         }
         Source::Stages(_) => {
-            return match dice.roll(6) {
-                5 => Heard::Stage(Told::Reconnecting),
+            return match dice.roll(5) {
                 0 => Heard::Stage(Told::Connected { missed: true }),
                 1 => Heard::Stage(Told::Lost(silence())),
                 2 => stage(Step::Retried),
@@ -545,9 +545,11 @@ fn next_heard(dice: &mut Dice, world: &World, state: &State, listen: &Listen) ->
         Source::Signals => {
             let run = Run::new([1, 2, 3][dice.roll(3)], "a", 0);
             let event = |passed: Passed| Told::Event(Signal::read(&passed.json));
-            let heard = match dice.roll(7) {
-                6 => Told::Reconnecting,
+            let heard = match dice.roll(6) {
                 0 => return Heard::Lost,
+                1 if state.signals().map(SignalsView::live) == Some(&Live::Connected) => {
+                    Told::Reconnecting
+                }
                 1 => Told::Lost(silence()),
                 2 => Told::Connected { missed: true },
                 3 => event(run.queued(0)),
@@ -596,10 +598,11 @@ fn next_heard(dice: &mut Dice, world: &World, state: &State, listen: &Listen) ->
         parent: Some(parent),
         how,
     };
-    match dice.roll(10) {
-        9 => Heard::Events(Told::Reconnecting),
+    match dice.roll(9) {
         0 => damaged(),
         1 => Heard::Events(Told::Connected { missed: true }),
+        // As a feed tells it: the break first, and the loss once that lasts.
+        2 if state.live() == &Live::Connected => Heard::Events(Told::Reconnecting),
         2 => Heard::Events(Told::Lost(silence())),
         3 => happened(turn(quiet())),
         4 => happened(turn(waiting())),

@@ -234,7 +234,7 @@ fn a_message_that_lies_apart_is_sent_again_alone_taken_into_the_draft_or_discard
     let edit = act(&edited, 1, Act::Edit).unwrap();
     run(&mut edited, [edit]);
     assert_eq!(edited.draft(), "b\n\ntyped");
-    assert_eq!(edited.returned().unwrap().to_string(), "no");
+    assert_eq!(edited.returned().unwrap().to_string(), "T: no.");
     assert_eq!(unsent(&edited).len(), 2);
     passes(&world, &mut edited);
     let edit = act(&edited, 1, Act::Edit).unwrap();
