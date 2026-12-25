@@ -7,7 +7,7 @@ so. How the screen shows a file that can only be downloaded is worked out with J
 
 | Kind | In the app | By | Greatest risk |
 |---|---|---|---|
-| PDF | Yes, by a trial | `hayro` 0.10, MIT or Apache-2.0, pure Rust, `unsafe` forbidden in its own crate, not beneath it | Memory on a very large page: the client bounds what it asks for |
+| PDF | Built beneath the screen, in `native-pdf` ([0016](decisions/0016-pdf.md)) | `hayro` 0.10, MIT or Apache-2.0, pure Rust, `unsafe` forbidden in its own crate, not beneath it | A file made to do harm: so each page is drawn in a process of its own |
 | MP3, FLAC, WAV, Vorbis | Decodes, by a trial; playing it is untried | `symphonia` 0.6, MPL-2.0, without its `aac` feature; to play, `cpal`, Apache-2.0 | `cpal` links ALSA into the app on Linux, which then wouldn't start without it ([0010](decisions/0010-system-libraries.md)) |
 | Opus | Decodes, by a trial; playing it is untried | `symphonia-adapter-libopus` 0.3, MIT or Apache-2.0, over C's `libopus`, BSD-3, built with the app | It needs CMake and a C compiler on every system CI builds for |
 | AAC, M4A | Download; on Linux by the system's GStreamer, a proposal | | A royalty: the licensor asks one of who ships a decoder |
@@ -28,7 +28,8 @@ up to 12 pages of each spread over it, 194 in all, each compared with poppler's 
   chooses a page's scale by a limit on its pixels, and never by the page alone. `hayro` also cuts a page's sides to
   16 bits, and its cache of a document can't yet be cleared.
 - The program is 9.6 MB, fonts and character maps included.
-- Untried: Chinese, Japanese and Korean without embedded fonts, encrypted files, and files made to do harm.
+- Untried then, and tried on 2026-12-25 ([0016](decisions/0016-pdf.md)): Chinese, Japanese and Korean without embedded
+  fonts, which are left out; encrypted files; and files made to do harm.
 
 **The audio trial** (2026-12-22, the same laptop, release, decoding only: nothing was played). The demo's two Vorbis
 files, and one of them made into MP3, FLAC, WAV and Opus, each compared with ffmpeg's samples and again after a seek.
