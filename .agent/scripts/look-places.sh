@@ -12,6 +12,7 @@
 # with 1 where it can't be judged: nothing was compared, a side ran no test, or the two hold different windows.
 # The frames are timed in a release build, three times by turns: each beside the other's, never beside another day's.
 #
+# The commit is measured by this work's places.rs, or by its own where only the imports differ.
 # The commit gets a worktree in .agent/scratch/places-base, which goes at the end; both are built in target/. What was
 # found is in a new folder in .state/places/ each time. It takes the build lock for each build, and for each side; what is timed takes both lanes.
 set -euo pipefail

@@ -28,13 +28,14 @@ The lead session also reads [`context/leading.md`](context/leading.md): how work
 - `mise run stack:up`, `stack:load`, `stack:status`, `stack:down` run this experiment's own Mikoshi.
 
 The code is two Cargo workspaces: `native/`, the platform, and `mikoshi/`, this client. Run `cargo` inside one; both
-build into `target/` at the top. The agent's tasks are in `.agent/mise-tasks/`, loaded under `MISE_ENV=agent`.
+build into `target/` at the top. A crate's page is the top of its `src/lib.rs`; its place is in `docs/layers.md`. The agent's tasks are in `.agent/mise-tasks/`, loaded under `MISE_ENV=agent`.
 
 ## Every task
 
 - **Question the brief.** Say at once when an item isn't worth its cost, another order is better, or a rule gets in the
   way, and go on with the rest meanwhile.
 - **Start with the brief's probe:** the riskiest assumption, tried in about 15 minutes and reported before building on it.
+- **Follow `STANDARDS.md`.** When a rule gets in the way, say so with the code that shows it; don't bend the code quietly.
 - **Idiom first** (C16): before designing an operation, or when one keeps failing, find the open standard or the
   established way and build from it; say what an innovation adds.
 - **Ask the owner** (C14): before adding state, a guard or a rule, find the one mechanism that owns that operation. If
@@ -52,7 +53,8 @@ build into `target/` at the top. The agent's tasks are in `.agent/mise-tasks/`, 
   On the stack, delete only by the ids that your own script wrote down as it made them, never by a name or its beginning:
   another agent may be working there.
 - **Only the lead marks a pull request ready.** An author may open a draft with `mise run pr`, never `pr ready` nor the
-  `reviewed` status. The whole check runs once, on the commit that is handed back.
+  `reviewed` status.
+- **The author runs the whole check once,** by `bounded.sh mise run check`, on the commit that it hands back.
 - **End the report with what slowed the work,** in a line or two.
 
 ## Local pieces

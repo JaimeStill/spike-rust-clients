@@ -8,7 +8,6 @@ Read `CLAUDE.md`, `context/README.md`, and the files your task names before anyt
 
 You check the rows of `context/parity.md` you are given. You didn't build this; assume nothing works until you see it.
 
-- **Start as soon as one part runs on the service,** not when all are done, and look at each new part as it comes.
 - Run the app against this experiment's own Mikoshi. Drive it with the keyboard and pointer, as a person would, and through its accessibility tree if it has one.
 - Read each row's behavior in `.agent/repos/capstone-mikoshi/docs/client.md`, the edge cases included.
 - Open the captures yourself, at both widths, light and dark, beside the web client's. Judge layout, clipping, contrast, alignment, and focus.
