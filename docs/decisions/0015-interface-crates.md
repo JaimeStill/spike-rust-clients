@@ -28,10 +28,10 @@ apart.
 | `native-surface` | 5, lowest | What a backend provides: geometry, text, paths, pictures, input and events | Nothing |
 | `native-design` | 5, on the surface | Theme, glyphs and layout. It styles parts by their ids, and alone names `taffy` | Nothing |
 | `native-interaction` | 5, on the interface, and the surface's plain data: input, events, geometry | The rules of where a person is and what an event means: focus, pointer, scrolling, the typing run, which hint is due, the open list, which lists are stops (`Ends`), what a tool is told. It draws nothing, and names no `Backend` (`rules_names.py`) | Where the person is, as its only owner; the last frame as it was shown |
-| `native-view` (a working name) | 5, on interaction and the surface | What a component shows itself with: `Ui`, the list that lays out only what shows and has every step of showing its rows, how an open list and a hint look; the budget's type | The rows of the one open list as laid out, and how far it is scrolled; the budget's measure |
+| `native-view` (a working name) | 5, on interaction and the surface | What a component shows itself with: `Ui`, the list that lays out only what shows and has every step of showing its rows, among them that what the focus goes to comes into view, how an open list and a hint look; the budget's type | The rows of the one open list as laid out, and how far it is scrolled; where the focus's control stood last in a list; the budget's measure |
 | `native-frame` | 5, on the view | The order within one window's frame: event, page, command, show, tell. A backend calls it; it has no loop | The page, while no command ran; the budget's value |
 | `native-contract` | 5, on the frame | The rules that every page and backend must pass; for tests, and for `native-headless`, the window that runs them | Nothing |
-| `native-components` | 7 | Components, made from the above | A component's own state |
+| `native-components` | 7 | Components, made from the above, and `Body`, what scrolls as one row | A component's own state |
 
 Files, picking and addresses have no clear domain yet, and travel with the surface. The budget is no part of the
 surface: nothing in `Backend` provides or reads it, and a backend's window only passes on the one it is given, by
