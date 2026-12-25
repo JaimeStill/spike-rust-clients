@@ -1,6 +1,6 @@
 //! The pointer, or a finger: where it is, what it went down on, and what it drags.
 
-use crate::places::{Part, Places};
+use crate::interaction::places::{Part, Places};
 use crate::{Control, Drag, Page, Point};
 use std::hash::Hash;
 use std::time::Duration;

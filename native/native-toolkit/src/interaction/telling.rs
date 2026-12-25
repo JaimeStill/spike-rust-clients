@@ -1,11 +1,11 @@
 //! What an accessibility tool is told, and what it asks for: the page as a tree, of which only what has changed is sent.
 
-use crate::access::content_id;
 use crate::adapter::Update;
-use crate::fields::Fields;
-use crate::focus::Focus;
-use crate::places::{Part, Places};
-use crate::select::Select;
+use crate::interaction::fields::Fields;
+use crate::interaction::focus::Focus;
+use crate::interaction::places::{Part, Places};
+use crate::interaction::select::Select;
+use crate::view::access::content_id;
 use crate::{Backend, Control, Page, ROOT, Stop, node_id};
 use native_interface::aria::{Action, Bounds, Node, NodeId, Role};
 use native_interface::{Entry, Kind, focus_node, option_id};
@@ -14,7 +14,7 @@ use std::hash::Hash;
 
 /// What the lists of one frame tell of what is in them, which the page doesn't say.
 ///
-/// It owns that, derives nothing, and is a part of the [frame as it was shown](crate::scene::Scene).
+/// It owns that, derives nothing, and is a part of the [frame as it was shown](crate::interaction::scene::Scene).
 #[derive(Default)]
 pub(crate) struct Described {
     nodes: Vec<(NodeId, Node)>,

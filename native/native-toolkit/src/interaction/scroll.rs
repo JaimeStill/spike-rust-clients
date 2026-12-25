@@ -1,6 +1,6 @@
 //! Which of the lists a turn of the wheel, a press, or a key is for.
 
-use crate::rooms::Rooms;
+use crate::interaction::rooms::Rooms;
 use crate::{Page, Point};
 use native_interface::{Entry, Key, Kind, Modifiers, Press};
 use std::hash::Hash;

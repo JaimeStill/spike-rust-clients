@@ -7,7 +7,7 @@ use std::collections::HashSet;
 /// The fields of one frame, by their nodes, since a backend shows them by those.
 ///
 /// It owns which they are, and what was written in them until that is taken to the program. It derives nothing, keeps no text
-/// of a field, which the program has, and is a part of the [frame as it was shown](crate::scene::Scene).
+/// of a field, which the program has, and is a part of the [frame as it was shown](crate::interaction::scene::Scene).
 pub(crate) struct Fields<I> {
     shown: HashSet<NodeId>,
     /// What each says now that a person changed.

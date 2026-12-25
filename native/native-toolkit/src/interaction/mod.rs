@@ -21,19 +21,32 @@
 //! in it and wasn't gone through is lost, and where that is before [`Rested`], so is what had waited for it from the frame
 //! before.
 
+pub mod ends;
 mod event;
+pub mod fields;
+pub mod focus;
+pub mod hint;
+pub mod outcome;
+pub mod places;
+pub mod pointer;
+pub mod rooms;
+pub mod scene;
+pub mod scroll;
+pub mod select;
+pub mod telling;
+pub mod typed;
 
-use crate::ends::Ends;
-use crate::focus::{Before, Effect, Focus};
-use crate::hint::Hints;
-use crate::places::Layers;
-use crate::pointer::Pointer;
-use crate::scene::Scene;
-use crate::scroll::Scroll;
-use crate::select::{self, Select};
-use crate::telling::{Shown, Telling};
-use crate::typed::Typed;
-use crate::ui::{Facts, Given};
+use crate::interaction::ends::Ends;
+use crate::interaction::focus::{Before, Effect, Focus};
+use crate::interaction::hint::Hints;
+use crate::interaction::places::Layers;
+use crate::interaction::pointer::Pointer;
+use crate::interaction::scene::Scene;
+use crate::interaction::scroll::Scroll;
+use crate::interaction::select::Select;
+use crate::interaction::telling::{Shown, Telling};
+use crate::interaction::typed::Typed;
+use crate::view::ui::{Facts, Given};
 use crate::{Backend, Budget, Control, Input, Page, Ui, Wheel};
 use event::Came;
 use native_interface::Entry;

@@ -1,15 +1,15 @@
 //! What a component is shown with.
 
-use crate::focus::Focus;
-use crate::hint::{Hint, Hints};
-use crate::places::{Drawn, Part};
-use crate::pointer::Pointer;
-use crate::rooms::Room;
-use crate::scene::Scene;
-use crate::scroll::{Scroll, Turn};
-use crate::select::{Popup, Select};
-use crate::telling::Telling;
-use crate::typed::{Typed, begins_line};
+use crate::interaction::focus::Focus;
+use crate::interaction::hint::{Hint, Hints};
+use crate::interaction::places::{Drawn, Part};
+use crate::interaction::pointer::Pointer;
+use crate::interaction::rooms::Room;
+use crate::interaction::scene::Scene;
+use crate::interaction::scroll::{Scroll, Turn};
+use crate::interaction::select::{Popup, Select};
+use crate::interaction::telling::Telling;
+use crate::interaction::typed::{Typed, begins_line};
 use crate::{
     Backend, Budget, Control, Doing, Drag, Event, Field, Input, Job, Laid, Point, Rect, Style,
     Wheel, node_id,
@@ -49,7 +49,7 @@ pub(crate) struct Facts<'a, I> {
     pub telling: &'a Telling,
     /// Which regions are stops since no other reaches their end.
     #[cfg(feature = "contract")]
-    pub ends: &'a crate::ends::Ends,
+    pub ends: &'a crate::interaction::ends::Ends,
     /// The page's controls, but for those in lists, without their commands, and whether something covers them.
     pub controls: &'a [(I, Control<()>, bool)],
     /// The frame before this one, as it was shown.

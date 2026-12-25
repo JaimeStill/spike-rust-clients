@@ -4,7 +4,7 @@ use crate::{Point, Rect};
 
 /// Where one frame's lists were shown, and what each had more than it showed.
 ///
-/// It owns that, derives nothing, and is a part of the [frame as it was shown](crate::scene::Scene): each list says it of
+/// It owns that, derives nothing, and is a part of the [frame as it was shown](crate::interaction::scene::Scene): each list says it of
 /// itself.
 #[derive(Default)]
 pub(crate) struct Rooms {

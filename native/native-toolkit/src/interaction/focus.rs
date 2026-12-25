@@ -33,7 +33,7 @@ pub enum Effect<I> {
 /// Each time it goes to another control is a [`Landing`], and that alone says so: to the program, which hears of each, to
 /// what is typed, which is for the control of one, and to what lasts as long as the focus stays. A control by the same name in
 /// a region of a new generation is another. What lasts as long as the focus stays, as the
-/// [list of a select](crate::select) does, notes the landing that it began in, and is over by itself with that: the focus
+/// [list of a select](crate::interaction::select) does, notes the landing that it began in, and is over by itself with that: the focus
 /// tells nobody.
 pub(crate) struct Focus<I> {
     on: Option<I>,

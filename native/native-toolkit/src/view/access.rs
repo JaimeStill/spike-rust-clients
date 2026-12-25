@@ -5,7 +5,7 @@
 //! parts in larger ones, so that no node has many children. Where most rows moved, a few are told of their new place in
 //! each frame.
 
-use crate::list::Row;
+use crate::view::list::Row;
 use crate::{Lines, List, Many, Ui, node_id};
 use native_interface::aria::{Bounds, Node, NodeId, Role};
 use std::collections::{BTreeSet, HashMap};

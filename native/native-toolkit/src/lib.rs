@@ -28,27 +28,11 @@
 //! turns what a tool reads into AccessKit's tree update, which every backend hands the same to the system. The names of both
 //! are let through here, until this crate has emptied into others (decision 0015).
 
-mod access;
-mod budget;
 #[cfg(feature = "contract")]
 pub mod contract;
-mod ends;
-mod fields;
-mod focus;
-mod hint;
 mod interaction;
-mod list;
-mod outcome;
-mod places;
-mod pointer;
-mod rooms;
-mod scene;
-mod scroll;
-mod select;
-mod telling;
 mod toolkit;
-mod typed;
-mod ui;
+mod view;
 
 // What has left this crate stays here by its old names until the crate is gone (decision 0015, step 5).
 pub use native_interface as controls;
@@ -60,15 +44,15 @@ pub use native_surface::{
     Weight, Wheel, caret_after, taken_back, text_place,
 };
 
-pub use access::Groups;
-pub use budget::Budget;
-pub use focus::Effect;
-pub use hint::Hint;
-pub use list::{Lines, List, Look, Painter, Row, Spot};
+pub use interaction::focus::Effect;
+pub use interaction::hint::Hint;
+pub use interaction::select::Popup;
 pub use native_interface::{Branch, Control, Fallback, Many, Stop, Write, focus_node, node_id};
-pub use select::Popup;
 pub use toolkit::{App, Toolkit};
-pub use ui::Ui;
+pub use view::access::Groups;
+pub use view::budget::Budget;
+pub use view::list::{Lines, List, Look, Painter, Row, Spot};
+pub use view::ui::Ui;
 
 /// The controls of a window: a [page](native_interface::Page) that takes [`Files`] from outside.
 pub type Page<'a, I, C> = native_interface::Page<'a, I, C, Files>;

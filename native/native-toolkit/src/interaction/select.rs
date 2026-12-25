@@ -1,7 +1,7 @@
 //! The list of a select, open over everything.
 //!
 //! [`Select`] owns which one is open, as a browser does: a program declares a [`Select`](native_interface::Kind::Select) and
-//! hears only the command of the option that a person chose. The [focus](crate::focus) stays on the select, and a list is
+//! hears only the command of the option that a person chose. The [focus](crate::interaction::focus) stays on the select, and a list is
 //! open for one landing of it, so that whatever moves the focus closes the list, and none can be opened anywhere else, in
 //! whatever order a frame's events come. An accessibility tool is told that the active option has the focus.
 //!
@@ -13,10 +13,10 @@
 //! the select itself only closes it. The list closes too where its select is gone, can't be used, is covered, or loses the
 //! focus, and where the window loses it.
 
-use crate::focus::{Focus, Landing};
-use crate::list::Look;
-use crate::outcome::Outcome;
-use crate::places::{Part, Places};
+use crate::interaction::focus::{Focus, Landing};
+use crate::interaction::outcome::Outcome;
+use crate::interaction::places::{Part, Places};
+use crate::view::list::Look;
 use crate::{Backend, Color, Control, Laid, List, Page, Painter, Point, Rect, Ui, node_id};
 use native_interface::aria::{Action, Bounds, Node, NodeId, Role};
 use native_interface::{

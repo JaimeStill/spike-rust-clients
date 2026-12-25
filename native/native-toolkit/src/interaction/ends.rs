@@ -1,8 +1,8 @@
 //! The regions that scroll and are stops of Tab, since no other stop reaches their end.
 
 use crate::Page;
-use crate::places::Layers;
-use crate::rooms::Rooms;
+use crate::interaction::places::Layers;
+use crate::interaction::rooms::Rooms;
 use std::hash::Hash;
 
 /// The lists that show a region whose end no stop reaches: it is a stop itself, for the arrows, as a browser's scroller is.

@@ -4,9 +4,9 @@
 //! that isn't measured for the present width, scale, and fonts has an estimate, which a little of each frame
 //! replaces. The view holds on to a row, so it doesn't move meanwhile.
 
-use crate::access::{Placed, Teller};
-use crate::rooms::Room;
-use crate::scroll::Turn;
+use crate::interaction::rooms::Room;
+use crate::interaction::scroll::Turn;
+use crate::view::access::{Placed, Teller};
 use crate::{Backend, Budget, Color, Event, Many, Point, Rect, Ui, node_id};
 use std::hash::Hash;
 use std::ops::Range;

@@ -1,12 +1,12 @@
 //! What an event means: the part of [`Interaction`] that asks all of its others, on the page as it is as the event comes.
 
 use super::{Acting, Interaction};
-use crate::outcome::Outcome;
-use crate::places::{Layers, Part};
-use crate::pointer::Reach;
-use crate::scroll::turn_of;
-use crate::select;
-use crate::typed::{At, begins_line};
+use crate::interaction::outcome::Outcome;
+use crate::interaction::places::{Layers, Part};
+use crate::interaction::pointer::Reach;
+use crate::interaction::scroll::turn_of;
+use crate::interaction::select;
+use crate::interaction::typed::{At, begins_line};
 use crate::{Control, Event, Page, Point};
 use native_interface::aria::{Action, NodeId};
 use native_interface::{Key, Kind, Modifiers, Press, opens};

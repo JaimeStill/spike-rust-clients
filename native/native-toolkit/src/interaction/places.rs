@@ -35,8 +35,8 @@ pub(crate) enum Part {
 /// It is neither the page's order, in which [`Page::place`](crate::Page::place) counts, nor a layout: it decides nowhere
 /// that something goes, and says only where it went.
 ///
-/// It owns that, derives nothing, and is a part of the [frame as it was shown](crate::scene::Scene): a component says each
-/// place as it draws. The list that is open over everything has places [of its own](crate::select), which go with it.
+/// It owns that, derives nothing, and is a part of the [frame as it was shown](crate::interaction::scene::Scene): a component says each
+/// place as it draws. The list that is open over everything has places [of its own](crate::interaction::select), which go with it.
 pub(crate) struct Places<I> {
     drawn: Vec<Drawn<I>>,
 }

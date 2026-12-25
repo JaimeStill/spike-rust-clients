@@ -1,12 +1,12 @@
 //! What one frame put before a person, as its components said it.
 
 use crate::Rect;
-use crate::fields::Fields;
-use crate::hint::Hint;
-use crate::places::Places;
-use crate::rooms::Rooms;
-use crate::select::Popup;
-use crate::telling::Described;
+use crate::interaction::fields::Fields;
+use crate::interaction::hint::Hint;
+use crate::interaction::places::Places;
+use crate::interaction::rooms::Rooms;
+use crate::interaction::select::Popup;
+use crate::interaction::telling::Described;
 
 /// A frame as it was shown: where its controls stand, its fields and what was written in them, the room of its lists, and
 /// what they tell an accessibility tool of themselves.

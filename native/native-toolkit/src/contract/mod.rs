@@ -28,7 +28,7 @@ pub use form::{Act, Form, keep_backend};
 pub use screen::{Area, Ink, Letters, Out};
 
 use crate::adapter::Update;
-use crate::places::{Drawn, Part};
+use crate::interaction::places::{Drawn, Part};
 use crate::{
     App, Backend, Budget, Color, Control, Doing, Edited, Effect, Field, FileList, Files, Input,
     Job, Laid, Line, Many, NoFiles, Page, Paint, Path, Picture, Point, Rect, Shape, Stop, Style,
