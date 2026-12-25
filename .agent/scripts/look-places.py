@@ -29,7 +29,7 @@ def compare(one, other):
         elif len(before) == 1:
             by = max(abs(a - b) for a, b in zip(before[0], after[0]))
             if by > far:
-                far, what = by, f"{part}: {before[0]} -> {after[0]}"
+                far, what = by, f"{part[:90]}: {[round(it) for it in before[0]]} -> {[round(it) for it in after[0]]}"
     return far, what, sorted(gone)
 
 
@@ -48,7 +48,7 @@ def places(folder):
                 found.append((far, window, what, gone))
         found.sort(key=lambda it: -it[0])
         for far, window, what, gone in found[:3]:
-            print(f"{name} {window}: {far:.0f} {what[:200]}")
+            print(f"{name} {window}: {far:.0f} {what}")
             for part in gone[:4]:
                 print(f"    {part[:160]}")
         if len(found) > 3:

@@ -440,14 +440,14 @@ impl<F: Feed> Screen<F> {
             let end = Part::row().gap(gap).shrink(0.0).grow(1.0);
             end.justify_end().with(glyphs)
         });
-        let row = Part::row().gap(gap).align_items(Align::Center);
+        let row = Part::row().gap(gap).align_items(Align::Start);
         if !is_low {
             return row.wrap().with(plain).with(end);
         }
         let start = Part::row().wrap().gap(gap).align_items(Align::Center);
         let start = start.flex_share(1.0).with(plain);
         // Beside the last of several rows, so that who reads row by row still comes to the glyphs last.
-        let at = if has_rows { Align::End } else { Align::Center };
+        let at = if has_rows { Align::End } else { Align::Start };
         row.with([start])
             .with(end.map(|it| it.grow(0.0).align_self(at)))
     }
