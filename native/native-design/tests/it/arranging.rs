@@ -288,7 +288,11 @@ impl Measure<&'static str> for One {
     }
 
     fn size(&mut self, key: &&'static str, _: Room) -> Option<(f32, f32)> {
-        (*key == "save").then_some((60.0, 30.0))
+        match *key {
+            "save" => Some((60.0, 30.0)),
+            "folded" => Some((0.0, 0.0)),
+            _ => None,
+        }
     }
 }
 
@@ -409,7 +413,7 @@ fn in_a_release_a_control_without_a_place_gets_one_beneath_all_others() {
         ("hidden", parts().with([hidden])),
         ("of no size", parts().with([nothing])),
     ] {
-        let (places, faults) = released(&["first", "save", "lost"], parts, 300.0);
+        let (places, faults) = released(&["first", "save", "lost", "folded"], parts, 300.0);
         let above = at(&places, &"first").bottom;
         let (save, lost) = (at(&places, &"save"), at(&places, &"lost"));
         assert!(save.top >= above, "{own}: {save:?}");
@@ -420,8 +424,12 @@ fn in_a_release_a_control_without_a_place_gets_one_beneath_all_others() {
             (save.bottom, 300.0, 24.0),
             "{own}"
         );
-        assert_eq!(places.height(), lost.bottom, "{own}");
-        assert_eq!(faults.len(), 2, "{own}: {faults:?}");
+        // One that says it is of no size as it stands has that too.
+        let folded = at(&places, &"folded");
+        let below = Rect::new(0.0, lost.bottom, 300.0, lost.bottom + 24.0);
+        assert_eq!(folded, below, "{own}");
+        assert_eq!(places.height(), folded.bottom, "{own}");
+        assert_eq!(faults.len(), 3, "{own}: {faults:?}");
     }
 }
 
