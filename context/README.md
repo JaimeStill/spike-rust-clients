@@ -5,17 +5,17 @@ What is in flight. Settled design is in [`docs/`](../docs/), and what happened, 
 
 **Milestone:** M3, the parity client ([milestones](milestones.md)). M2 closed on 2026-12-20 ([report](reports.md)).
 
-**Next action:** the foundation, in three checkpoints of its own ([milestones](milestones.md), A to C), by the plan in
-[0015](../docs/decisions/0015-interface-crates.md) (Jaime, 2026-12-24). A is done: what the toolkit remembers is closed
-types, and a window's frame is written over one of them. **B has begun: the crates move out, `native-surface` and
-`native-interface` first (branch `m3-surface`), and beside them the layout is proven for `native-design` (branch
-`m3-design`)** (0015, step 4). Step 5 waits on a probe of the view's cut. No feature is built while they run.
-Checkpoints 1 to 7 of M3's nine are done, the last with the select (pull request 180, merged before this page): 74 of 94
-rows pass ([parity](parity.md)). Beneath checkpoint 8 the signal flow is built without a screen (`m3-signals`); two ways
-to say "complete" of the wrong run are mended before its screens (issue 179). The media probe is done
-([0012](../docs/decisions/0012-media.md)); its open questions are A16 to A19, and playing is built in checkpoint 9,
-after Jaime has worked through how a file that can only be saved looks. Heavy jobs one at a time in each of two lanes, by
-`.agent/scripts/bounded.sh`, and one or two builders at once. Carried items are
+**Next action:** the foundation, in four checkpoints of its own ([milestones](milestones.md)), by the plan in
+[0015](../docs/decisions/0015-interface-crates.md) (Jaime, 2026-12-24). A and B are done: the toolkit is gone, and each
+of its domains is a crate with its own page and its place in [layers](../docs/layers.md); the agents' profiles follow
+what they know, not crates. **Next is the design review** (Jaime, the same evening): who built none of it looks at the
+crates, the tests, and CI with our scripts, once, within the limits in milestones. **Then C, a page said once,** which
+opens checkpoint 8. No feature is built while they run.
+Checkpoints 1 to 7 of M3's nine are done: 74 of 94 rows pass ([parity](parity.md)). Beneath checkpoint 8 the signal flow
+is built without a screen (`m3-signals`); two ways to say "complete" of the wrong run are mended before its screens
+(issue 179). The media probe is done ([0012](../docs/decisions/0012-media.md)); its open questions are A16 to A19, and
+playing is built in checkpoint 9, after Jaime has worked through how a file that can only be saved looks. Heavy jobs one
+at a time in each of two lanes, by `.agent/scripts/bounded.sh`, and one or two builders at once. Carried items are
 [issues](https://github.com/JaimeStill/spike-rust-clients/issues). What follows this project is in
 [horizons](horizons.md) and [the drone's ground station](follow-on-drone.md).
 

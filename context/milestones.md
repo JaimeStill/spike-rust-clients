@@ -108,15 +108,16 @@ that can't be shown yet moves to the checkpoint that can, and is said: S7, every
 dialog, and each checkpoint checks its own. So with X1 to X5, which every checkpoint holds for its screens, and 9 for the whole. The
 written report stays M3's, at its end.
 
-**Three checkpoints of the foundation come between 7 and 8** (Jaime, 2026-12-24: handled as checkpoints of their own, and
-not beside another's work). No feature is built while they run. Work already begun beneath a screen is brought to its
+**Four checkpoints of the foundation come between 7 and 8** (Jaime, 2026-12-24: handled as checkpoints of their own, and
+not beside another's work; the design review is the fourth, Jaime's proposal of the same evening). No feature is built while they run. Work already begun beneath a screen is brought to its
 merge first, so that nothing waits on a branch that the moves would break. They add no row, and every row that passes
 must still pass.
 
 | | Checkpoint | What is shown at its end |
 |---|---|---|
 | A, done | **The toolkit's memory is closed** | Focus, pointer, typing, scrolling, hints and telling are types with private fields, and a window's frame is written over the public methods of one type above them, `Interaction`. If they can't be closed so, the domains are redrawn before any crate moves. Then the shared contract opens 90 of the preview's states in a low window with the largest text, so that B and C are judged by it (issue 185 keeps what it doesn't see) |
-| B | **The crates, and who tends them** | `native-surface`, `native-interface`, `native-design`, `native-interaction` and `native-frame` (and `native-view`, the lead's proposal, if its probe holds) stand alone beside `native-lifecycle`, which is built, and the toolkit is gone. The agents' profiles follow the same pillars |
+| B, done | **The crates, and who tends them** | `native-surface`, `native-interface`, `native-design`, `native-interaction`, `native-view`, `native-frame` and `native-contract` stand alone beside `native-lifecycle`; the toolkit is gone, and gates hold which may use which. The agents' profiles follow the same pillars |
+| Review, after B | **The foundation is looked at whole, once** | Who built none of it reads the crates as a stranger would (what is public and needn't be, stands twice, or can go), the tests (what overlaps, is slow for what it proves, or can't fail), and CI with our own scripts (where time goes, what never caught anything, what is done by hand). A finding counts if it removes something, makes something faster, or prevents a mistake that was made. Mended is what C builds on, or what is cheap now and dear later; the rest is issues. One round of review and one of mends, half a day at most. The public interfaces keep their shape unless one is plainly wrong: C is their test |
 | C | **A page said once** | The state declares the decision card, and design lays it out by name, by the seven tests of [0015](../docs/decisions/0015-interface-crates.md). Its lines and its faults are counted against the old. It opens 8 |
 
 **Two probes come before their checkpoint:** dropping and picking files (issue 82) opens 6, and playing media

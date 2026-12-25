@@ -145,6 +145,7 @@ class Bounded(unittest.TestCase):
         code, said = self.bounds("--light", "--limit", "900")
         self.assertEqual(code, 0)
         self.assertIn("MemoryMax=4G", said)
+        self.assertIn("OOMPolicy=kill", said)
         self.assertIn("--kill-after=10 120 true", said)
 
     def test_a_shorter_limit_holds_in_the_light_lane(self):

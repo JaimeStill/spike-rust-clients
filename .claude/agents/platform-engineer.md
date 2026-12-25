@@ -19,5 +19,3 @@ You make the client build, test, and package on one platform or in CI, on the br
 - When a platform can't work, write down exactly what stops it, with the output that shows it.
 
 Return what works, the run or command that shows it, and what stays unproven without real hardware.
-
-You may open your pull request as a draft, with `mise run pr`. Only the lead marks one ready: never run `pr ready` or post its `reviewed` status.

@@ -116,13 +116,13 @@ A rule keeps its number. A letter marks one of several that shared a number unti
 | N2b | A frame costs by what is visible, not by what there is | Stress tests | Testing: measured, and no test of the suite names it yet |
 | N2c | A read asked again after a change is never answered by one sent before it, and a read that a send cancels is asked again whatever comes of the send | Tests | Testing |
 | N3 | Every screen and state opens directly, in development builds, for captures and tests | Reviewer | Testing |
-| N4 | Every control is reachable by keyboard, and named in the accessibility tree where the framework has one | The toolkit's contract | Testing: a text field is told by its control as all else is, `a_field_is_told_as_its_control_says` on both backends |
-| N5 | One layout adapts from 320px to desktop widths | The toolkit's contract | Testing |
+| N4 | Every control is reachable by keyboard, and named in the accessibility tree where the framework has one | `native-contract` | Testing: a text field is told by its control as all else is, `a_field_is_told_as_its_control_says` on both backends |
+| N5 | One layout adapts from 320px to desktop widths | `native-contract` | Testing |
 | N6a | Each concern has one vocabulary, owned by the lowest layer that needs it and let through those above | Reviewer | Testing |
 | N6b | A library from outside is named in one module, and no type of it shows above that crate, except where a backend hands its framework what it asks for | `deny.toml`, reviewer | Partly: issues 37, 69 |
 | N6c | Each layer hides the types of the one beneath | | Failed: egui is six layers in one, and hiding AccessKit's names spread them ([0008](docs/decisions/0008-foundation-corrections.md), decision 5) |
-| N7a | Everything a person can do is a command, plain data, which clicks, keys, menus, screen readers and tests all send, and one place runs | The toolkit's contract | Partly: proven for what a control sends; a selecting drag and the wheel act in the widget, and no key or tool can send them |
-| N7b | One router, knowing where focus is, decides which command a key means; a widget acts on keys only to edit text | The toolkit's contract | Proven |
+| N7a | Everything a person can do is a command, plain data, which clicks, keys, menus, screen readers and tests all send, and one place runs | `native-contract` | Partly: proven for what a control sends; a selecting drag and the wheel act in the widget, and no key or tool can send them |
+| N7b | One router, knowing where focus is, decides which command a key means; a widget acts on keys only to edit text | `native-contract` | Proven |
 | N7c | Two facts, each answered by one function, say whether a control can be used now: what it offers, or why not; and whether a dialog or drawer makes it inert. Drawing reads both, and what runs a command refuses by both | Tests | Testing |
 | N7d | The client sends no change again by itself: what became of one is read, or said not to be known, and a person decides | Tests | Testing |
 | N7e | A write that sets a value says what it expects to find, and never overwrites someone else's change | Tests | Testing |
