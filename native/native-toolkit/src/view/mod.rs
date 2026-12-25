@@ -11,7 +11,10 @@ mod ui;
 pub use access::Groups;
 pub use budget::{Budget, Left};
 pub use hint::Hint;
-pub use list::{Lines, List, Look, Painter, Row, Spot};
+pub use list::{
+    FindPart, LayRow, Laying, Lines, List, Listener, Look, Painter, Row, Rows, Spot, Wanted,
+    show_rows,
+};
 pub use popup::Popup;
 #[cfg(feature = "contract")]
 pub(crate) use ui::Given;

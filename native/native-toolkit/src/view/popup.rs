@@ -1,7 +1,7 @@
 //! How the open list of a select looks, and where it lies. Whether one is open, on which select, and what a person does in
 //! it are not decided here.
 
-use super::list::{List, Look, Painter};
+use super::list::{LayRow, Laying, List, Look, Painter, Rows, Wanted, show_rows};
 use super::ui::Ui;
 use crate::interaction::{LIST, Opened, Part};
 use crate::{Backend, Color, Laid, Point, Rect};
@@ -80,11 +80,6 @@ impl OpenList {
             self.laid = options.to_vec();
         }
         let painter = &*popup.painter;
-        let mut lay = |backend: &mut dyn Backend, index: &usize, laid: &mut _| {
-            let (own, height) = painter.lay(backend, *index);
-            *laid = Some(own);
-            height
-        };
         let (thin, edge) = popup.edge;
         let (field, gap) = (popup.field, popup.gap);
         let window = ui.window();
@@ -94,9 +89,8 @@ impl OpenList {
         // As much of it as either side has room for is measured, and no more is laid out than shows.
         // A select that is scrolled out of the window has it all.
         let most = below.max(above).max(LEAST).min(within.height());
-        let view = Rect::new(0.0, 0.0, popup.look.width, most - 2.0 * thin);
-        list.settle(ui.budget(), view, &popup.look, &mut lay);
-        let whole = list.height().min(view.height()) + 2.0 * thin;
+        let most = most - 2.0 * thin;
+        let whole = list.fit_rows(ui, most, &popup.look, &mut lay_by(painter)) + 2.0 * thin;
         let side = self.side.filter(|it| (it.0, it.1) == (field, window));
         // Which side it is on doesn't change as the options do, under a person's pointer.
         let is_above = side.map_or(whole > below && above > below, |it| it.2);
@@ -118,34 +112,63 @@ impl OpenList {
         ui.backend.edge(rect, 0.0, thin, edge);
         ui.place_in_list(id, rect, Part::List);
         let inside = rect.inset(thin, thin);
-        let (view, track) = List::<usize, ()>::divide(inside);
-        list.settle(ui.budget(), view, &popup.look, &mut lay);
-        list.scroll(ui, inside);
-        if let Some(active) = opened.active.filter(|_| opened.is_due) {
-            list.settle(ui.budget(), view, &popup.look, &mut lay);
-            list.reveal(ui.budget(), active, &mut lay, |_| None);
-        }
-        list.settle(ui.budget(), view, &popup.look, &mut lay);
-        // Where nothing scrolls, the options have the bar's room too.
-        let right = if list.has_bar() {
-            view.right
-        } else {
-            inside.right
+        let mut options = Options {
+            list,
+            id,
+            painter,
+            due: opened.active.filter(|_| opened.is_due),
         };
-        ui.within(Rect { right, ..view }, |ui| {
-            for index in list.shown() {
-                let row = &list.rows()[index];
-                let at = Point::new(view.left, list.top(index));
-                let rect = Rect::sized(at, right - view.left, row.height);
-                ui.place_in_list(id, rect, Part::Option(index));
-                if let Some(laid) = &row.laid {
-                    painter.paint(ui, index, rect, laid);
-                }
+        show_rows(&mut options, ui, inside, &popup.look);
+    }
+}
+
+/// Lays out an option by its place.
+fn lay_by<I>(painter: &dyn Painter<I, Laid = Laid>) -> impl LayRow<usize, Option<Rc<Laid>>> {
+    move |backend: &mut dyn Backend, index: &usize, laid: &mut Option<Rc<Laid>>| {
+        let (own, height) = painter.lay(backend, *index);
+        *laid = Some(own);
+        height
+    }
+}
+
+/// The options of an open list, as its rows. The select tells a tool of them.
+struct Options<'a, I> {
+    list: &'a mut List<usize, Option<Rc<Laid>>>,
+    /// The select.
+    id: &'a I,
+    painter: &'a dyn Painter<I, Laid = Laid>,
+    /// The active option, where it is to come into view.
+    due: Option<usize>,
+}
+
+impl<I: Clone + PartialEq + Hash> Rows<I> for Options<'_, I> {
+    type Key = usize;
+    type Laid = Option<Rc<Laid>>;
+
+    fn parts(
+        &mut self,
+    ) -> Laying<'_, usize, Option<Rc<Laid>>, impl LayRow<usize, Option<Rc<Laid>>>> {
+        (self.list, lay_by(self.painter))
+    }
+
+    fn wanted(&mut self, _: &mut Ui<'_, I>) -> Option<Wanted<Option<Rc<Laid>>>> {
+        self.due.map(Wanted::Row)
+    }
+
+    /// Where nothing scrolls, the options have the bar's room too.
+    fn area(&self, view: Rect, whole: Rect, has_bar: bool) -> Rect {
+        if has_bar { view } else { whole }
+    }
+
+    fn paint(&mut self, ui: &mut Ui<'_, I>, area: Rect) {
+        for index in self.list.shown() {
+            let row = &self.list.rows()[index];
+            let at = Point::new(area.left, self.list.top(index));
+            let rect = Rect::sized(at, area.width(), row.height);
+            ui.place_in_list(self.id, rect, Part::Option(index));
+            if let Some(laid) = &row.laid {
+                self.painter.paint(ui, index, rect, laid);
             }
-        });
-        list.paint_bar(ui, track);
-        if list.measure(ui.budget(), &mut lay) {
-            ui.backend.wake();
         }
     }
 }

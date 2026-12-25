@@ -16,7 +16,9 @@
 //! - A component is a function of a [`Ui`], a place, and its state. It paints, and places the
 //!   page's controls. What is typed into a field is a command too, which [`Page::write`] makes. It changes only what a person
 //!   sees of it, such as how far it is scrolled.
-//! - A [`List`] shows rows of any height, however many there are, and lays out those in view.
+//! - A [`List`] shows rows of any height, however many there are, and lays out those in view. [`show_rows`] has every step of
+//!   that, for whatever shows itself in [`Rows`]; [`List::show`] is that for controls, and [`List::show_one`] for what scrolls as
+//!   one.
 //! - A [`Budget`] is what a frame has for work that can wait. Everything in it spends from what is [`Left`] of that.
 //! - [`Files`] that a person drops or picks are a command too, which [`Page::files`] makes of them.
 //! - A [`Backend`] lays text out in the families and weights a [`Style`] names, fills and strokes boxes and vector
@@ -47,7 +49,10 @@ pub use native_surface::{
 pub use interaction::Effect;
 pub use native_interface::{Branch, Control, Fallback, Many, Stop, Write, focus_node, node_id};
 pub use toolkit::{App, Toolkit};
-pub use view::{Budget, Groups, Hint, Left, Lines, List, Look, Painter, Popup, Row, Spot, Ui};
+pub use view::{
+    Budget, FindPart, Groups, Hint, LayRow, Laying, Left, Lines, List, Listener, Look, Painter,
+    Popup, Row, Rows, Spot, Ui, Wanted, show_rows,
+};
 
 /// The controls of a window: a [page](native_interface::Page) that takes [`Files`] from outside.
 pub type Page<'a, I, C> = native_interface::Page<'a, I, C, Files>;

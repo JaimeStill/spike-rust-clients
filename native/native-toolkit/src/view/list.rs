@@ -4,6 +4,10 @@
 //! that isn't measured for the present width, scale, and fonts has an estimate, which a little of each frame
 //! replaces. The view holds on to a row, so it doesn't move meanwhile.
 
+mod rows;
+
+pub use rows::{FindPart, LayRow, Laying, Listener, Rows, Wanted, show_rows};
+
 use super::access::{Placed, Teller};
 use super::budget::Left;
 use crate::interaction::{Room, Stroke, Turn};
@@ -167,11 +171,6 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         &self.rows
     }
 
-    /// How high all of it is, as far as that is known.
-    pub(super) fn height(&self) -> f32 {
-        self.height as f32
-    }
-
     /// The rows in view.
     pub fn shown(&self) -> Range<usize> {
         self.shown.clone()
@@ -317,7 +316,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     }
 
     /// Fits everything to a view, and lays out what is in it with `lay`, which returns a row's height.
-    pub fn settle(
+    fn settle(
         &mut self,
         (mut budget, backend): (Left<'_>, &mut dyn Backend),
         view: Rect,
@@ -505,7 +504,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
 
     /// Spends a little time on measuring what is out of view. Returns whether some is left to measure, or
     /// something has moved since it was painted, so that another frame has to come.
-    pub fn measure(
+    fn measure(
         &mut self,
         (mut budget, backend): (Left<'_>, &mut dyn Backend),
         lay: &mut dyn FnMut(&mut dyn Backend, &K, &mut T) -> f32,
@@ -604,7 +603,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
 
     /// Brings a part of everything into view, by how far its top and bottom are from the top, with some space around it:
     /// one over the rows or under them.
-    pub fn reveal_part(&mut self, part: (f64, f64)) {
+    fn reveal_part(&mut self, part: (f64, f64)) {
         if let Some(offset) = self.offset_for(part, self.anchored()) {
             self.scroll_to(offset);
         }
@@ -625,7 +624,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
 
     /// Brings the rows into view, unless this much of them is there already, or as much as there is or as there is room for:
     /// their start, or where the view is past that, their end, which is nearer.
-    pub fn reveal_rows(&mut self, least: f32) {
+    fn reveal_rows(&mut self, least: f32) {
         let (top, bottom) = (f64::from(self.lead.0), self.height - f64::from(self.lead.1));
         let view = f64::from(self.view.height());
         let offset = self.anchored();
@@ -643,6 +642,28 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     /// Brings a row into view the next time that it is there to show, unless another is asked for before.
     pub fn bring(&mut self, row: K) {
         self.due = Some(row);
+    }
+
+    /// The row that is to come [into view](Self::bring), once it is there.
+    fn take_due(&mut self) -> Option<usize> {
+        let due = self.due.as_ref()?;
+        let row = self.rows.iter().position(|row| row.key == *due)?;
+        self.due = None;
+        Some(row)
+    }
+
+    /// How high a view of rows this wide has to be, up to `most`: all of them where they fit in that. No more are laid out for
+    /// it than show.
+    pub(super) fn fit_rows<I: Clone + PartialEq + Hash>(
+        &mut self,
+        ui: &mut Ui<'_, I>,
+        most: f32,
+        look: &Look,
+        lay: &mut dyn FnMut(&mut dyn Backend, &K, &mut T) -> f32,
+    ) -> f32 {
+        let view = Rect::new(0.0, 0.0, look.width, most.max(0.0));
+        self.settle(ui.budget(), view, look, lay);
+        (self.height as f32).min(view.height())
     }
 
     /// Whether the end is in view.
@@ -663,7 +684,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
 
     /// Brings a part of a row into view, from its own top, with some space around it. `None` is all of it, or
     /// as much from its start as there is room for.
-    pub fn reveal(
+    fn reveal(
         &mut self,
         (mut budget, backend): (Left<'_>, &mut dyn Backend),
         row: usize,
@@ -701,15 +722,16 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     }
 
     /// Follows the wheel, a finger on the view, a drag of the scroll bar, and the keys that scroll the region it shows
-    /// ([`Page::scrolls`](crate::Page::scrolls)). The keyboard moves the view with the focus too, or by commands.
-    pub fn scroll<I: Clone + PartialEq + Hash>(&mut self, ui: &mut Ui<'_, I>, rect: Rect) {
+    /// ([`Page::scrolls`](crate::Page::scrolls)). The keyboard moves the view with the focus too, or by commands. Says whether
+    /// it could: nothing scrolls what is covered.
+    fn scroll<I: Clone + PartialEq + Hash>(&mut self, ui: &mut Ui<'_, I>, rect: Rect) -> bool {
         let (view, track) = Self::divide(rect);
         if view.height() < 1.0 || view.width() < 1.0 {
             ui.cramp(self.name);
         }
         let Some(strokes) = ui.strokes(self.name, rect) else {
             (self.held, self.finger, self.glide) = (None, None, 0.0);
-            return;
+            return false;
         };
         for stroke in strokes {
             match stroke {
@@ -747,7 +769,12 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
                 Stroke::Up => (self.held, self.finger) = (None, None),
             }
         }
-        let offset = self.anchored();
+        true
+    }
+
+    /// Says how far it can be scrolled from where it came to be, for the next frame to know which list the wheel is for.
+    fn show_room<I: Clone + PartialEq + Hash>(&self, ui: &mut Ui<'_, I>, rect: Rect) {
+        let offset = self.offset;
         ui.show_room(Room {
             list: self.name,
             rect,
@@ -799,7 +826,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
 
     /// Paints the scroll bar, where there is something to scroll, and says how far that goes, for the toolkit to know
     /// whether the focus can reach its end.
-    pub fn paint_bar<I: Clone + PartialEq + Hash>(&self, ui: &mut Ui<'_, I>, track: Rect) {
+    fn paint_bar<I: Clone + PartialEq + Hash>(&self, ui: &mut Ui<'_, I>, track: Rect) {
         let Some((look, _)) = self.look.filter(|_| self.has_bar()) else {
             return;
         };
@@ -861,9 +888,7 @@ impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
         painter: &dyn Painter<K, Laid = T>,
     ) -> f32 {
         self.follow_many(look, many, painter);
-        let view = Rect::new(0.0, 0.0, look.width, most.max(0.0));
-        self.settle(ui.budget(), view, look, &mut lay_by(many, painter));
-        (self.height as f32).min(view.height())
+        self.fit_rows(ui, most, look, &mut lay_by(many, painter))
     }
 
     /// Shows a list whose every row is a control: scrolls, follows the focus, takes clicks, and tells
@@ -877,42 +902,59 @@ impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
         painter: &dyn Painter<K, Laid = T>,
     ) {
         self.follow_many(look, many, painter);
-        let (view, track) = Self::divide(rect);
-        let mut lay = lay_by(many, painter);
-        self.settle(ui.budget(), view, look, &mut lay);
-        self.scroll(ui, rect);
+        let mut controls = Controls {
+            list: self,
+            many,
+            painter,
+            width: look.width,
+        };
+        show_rows(&mut controls, ui, rect, look);
+    }
+}
+
+/// The rows of a list whose every row is a control.
+struct Controls<'a, K, C, T> {
+    list: &'a mut List<K, Option<Rc<T>>>,
+    many: &'a dyn Many<K, C>,
+    painter: &'a dyn Painter<K, Laid = T>,
+    width: f32,
+}
+
+impl<K: Clone + PartialEq + Hash, C, T> Rows<K> for Controls<'_, K, C, T> {
+    type Key = K;
+    type Laid = Option<Rc<T>>;
+
+    fn parts(&mut self) -> Laying<'_, K, Option<Rc<T>>, impl LayRow<K, Option<Rc<T>>>> {
+        (self.list, lay_by(self.many, self.painter))
+    }
+
+    fn wanted(&mut self, ui: &mut Ui<'_, K>) -> Option<Wanted<Option<Rc<T>>>> {
         let focus = ui.focus().filter(|_| ui.has_gone());
-        let focus = focus.and_then(|id| many.index(id));
-        let due = self.due.as_ref().and_then(|id| many.index(id));
-        if due.is_some() {
-            self.due = None;
-        }
-        let wanted = focus.or_else(|| {
-            let node = ui.wanted(self.name)?;
-            self.rows.iter().position(|row| node_id(&row.key) == node)
+        let focus = focus.and_then(|id| self.many.index(id));
+        let row = focus.or_else(|| {
+            let node = ui.wanted(self.list.name)?;
+            let mut rows = self.list.rows.iter();
+            rows.position(|row| node_id(&row.key) == node)
         });
-        if let Some(row) = wanted.or(due) {
-            self.settle(ui.budget(), view, look, &mut lay);
-            self.reveal(ui.budget(), row, &mut lay, |_| None);
-        }
-        self.settle(ui.budget(), view, look, &mut lay);
-        let inset = painter.inset();
-        ui.within(view, |ui| {
-            for index in self.shown.clone() {
-                let row = &self.rows[index];
-                let at = Point::new(view.left + inset, self.top(index));
-                let rect = Rect::sized(at, look.width - 2.0 * inset, row.height);
-                ui.place(&row.key, rect);
-                if let Some(laid) = &row.laid {
-                    painter.paint(ui, index, rect, laid);
-                }
+        row.map(Wanted::Row)
+    }
+
+    fn paint(&mut self, ui: &mut Ui<'_, K>, area: Rect) {
+        let inset = self.painter.inset();
+        for index in self.list.shown() {
+            let row = &self.list.rows[index];
+            let at = Point::new(area.left + inset, self.list.top(index));
+            let rect = Rect::sized(at, self.width - 2.0 * inset, row.height);
+            ui.place(&row.key, rect);
+            if let Some(laid) = &row.laid {
+                self.painter.paint(ui, index, rect, laid);
             }
-        });
-        self.paint_bar(ui, track);
-        self.describe_controls(ui, many, inset);
-        if self.measure(ui.budget(), &mut lay) {
-            ui.backend.wake();
         }
+    }
+
+    fn describe(&mut self, tool: Listener<'_, '_, K>) {
+        let inset = self.painter.inset();
+        self.list.describe_controls(tool, self.many, inset);
     }
 }
 
@@ -920,8 +962,8 @@ impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
 fn lay_by<'a, K, C, T>(
     many: &'a dyn Many<K, C>,
     painter: &'a dyn Painter<K, Laid = T>,
-) -> impl FnMut(&mut dyn Backend, &K, &mut Option<Rc<T>>) -> f32 + 'a {
-    move |backend, key, laid| {
+) -> impl LayRow<K, Option<Rc<T>>> + 'a {
+    move |backend: &mut dyn Backend, key: &K, laid: &mut Option<Rc<T>>| {
         let Some(index) = many.index(key) else {
             return 0.0;
         };

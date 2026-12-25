@@ -3,7 +3,7 @@
 //! A header row holds the title and Close; the body scrolls between it and the button that goes ahead. What the body
 //! holds is laid out once a frame, from its top at zero ([`Inside`]), and shown where it has scrolled to.
 
-use super::body::{BODY, Body};
+use super::body::{BODY, Body, Scrolled};
 use super::filter::is_in_filter;
 use super::help::{NOTE, table};
 use super::page::Leave;
@@ -286,22 +286,19 @@ impl<F: Feed> Screen<F> {
         let view = Rect::sized(Point::new(sheet.left, top), width, shown);
         let body = Id::Region(Region::Body);
         ui.place(&body, view);
-        self.show_inside(ui, &theme, &inside, (view, within.left, reach));
         let edges = theme.width.thin + theme.focus_reach;
-        if let Some(own) = self.body() {
-            own.frame(ui, &theme, &body, (view, edges));
-        }
+        let place = (&body, view, edges);
+        self.show_inside(ui, &theme, &inside, place, (within.left, reach));
     }
 
-    /// What scrolls of the open dialog. Each time one opens it is another, which starts at its top: the same dialog may be of
+    /// What scrolls of the open dialog, by the number of that, out of here until it is shown. Each time one opens it is another, which starts at its top: the same dialog may be of
     /// another context, and what says so stands there.
-    fn body(&mut self) -> Option<&mut Body> {
+    fn take_body(&mut self) -> Option<(u64, Body)> {
         let state = self.feed.state();
         state.dialog()?;
         let which = state.dialogs();
-        self.body.take_if(|(own, _)| *own != which);
-        let (_, body) = self.body.get_or_insert_with(|| (which, Body::new(BODY)));
-        Some(body)
+        let own = self.body.take().filter(|(own, _)| *own == which);
+        own.or_else(|| Some((which, Body::new(BODY))))
     }
 
     /// Shows a dialog's body in its view, scrolled to what has the focus.
@@ -310,8 +307,10 @@ impl<F: Feed> Screen<F> {
         ui: &mut Ui<'_, Id>,
         theme: &Theme,
         inside: &Inside,
-        (view, left, reach): (Rect, f32, f32),
+        place: (&Id, Rect, f32),
+        (left, reach): (f32, f32),
     ) {
+        let (_, view, _) = place;
         let height = inside.height + 2.0 * reach;
         // What has the focus: a choice's chosen option, or the whole control.
         let mut controls = inside.controls.iter();
@@ -335,11 +334,16 @@ impl<F: Feed> Screen<F> {
         let came = self.just_came(inside);
         // As much of it as there is room for, from its top.
         let came = came.map(|(top, bottom)| (top, (bottom + 2.0 * reach).min(top + view.height())));
-        let Some(body) = self.body() else {
+        let Some((which, mut body)) = self.take_body() else {
             return;
         };
-        let top = body.settle(ui, theme, view, height, focus, came) + reach;
-        ui.within(view, |ui| {
+        let scrolled = Scrolled {
+            height,
+            focus,
+            came,
+        };
+        body.show(ui, theme, place, scrolled, |ui, top| {
+            let top = top + reach;
             for (place, part) in &inside.parts {
                 let place = place.moved(left, top);
                 match part {
@@ -400,6 +404,7 @@ impl<F: Feed> Screen<F> {
                 ring(ui, theme, place.cut(&view.inset(reach, reach)));
             }
         });
+        self.body = Some((which, body));
     }
 
     /// Lays out what the open dialog holds, in a body this wide.

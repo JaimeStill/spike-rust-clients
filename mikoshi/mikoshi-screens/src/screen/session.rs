@@ -4,6 +4,7 @@
 //! The conversation has the room the rest leaves, and a few lines at the least. Where the window is lower than that,
 //! all of it scrolls as one, as the web client's page does.
 
+use super::body::Scrolled;
 use super::controls::count;
 use super::decisions::is_decision;
 use super::names::{is_below, is_beside};
@@ -235,12 +236,14 @@ impl<F: Feed> Screen<F> {
         let main = Id::Region(Region::View);
         ui.place(&main, shown);
         let height = over + placed.bottom + 2.0 * reach;
-        let top = self
-            .here
-            .scrolled
-            .settle(ui, &theme, shown, height, focus, None)
-            + reach;
-        ui.within(shown, |ui| {
+        let scrolled = Scrolled {
+            height,
+            focus,
+            came: None,
+        };
+        let mut body = std::mem::take(&mut self.here.scrolled);
+        body.show(ui, &theme, (&main, shown, reach), scrolled, |ui, top| {
+            let top = top + reach;
             if over > 0.0 {
                 self.show_banners(ui, banners, inside, top);
             }
@@ -260,7 +263,7 @@ impl<F: Feed> Screen<F> {
                 }
             }
         });
-        self.here.scrolled.frame(ui, &theme, &main, (shown, reach));
+        self.here.scrolled = body;
     }
 
     /// The tab of what shows: the context's items, or its sessions. An item is neither, nor a search, as in the web client.
@@ -633,7 +636,7 @@ impl<F: Feed> Screen<F> {
         let transcript = &mut self.here.transcript;
         self.here
             .held
-            .keep(ui, view, (over + under, focus), |ui, _, wanted| {
+            .keep(ui, view, (over + under, focus), |ui, wanted| {
                 let wanted = came.or(wanted);
                 let sheet = Sheet {
                     under,
@@ -699,7 +702,7 @@ impl<F: Feed> Screen<F> {
         let height = over.bottom + under.bottom;
         let transcript = &mut self.here.transcript;
         let held = &mut self.here.listed.held;
-        held.keep(ui, view, (height, focus), |ui, _, wanted| {
+        held.keep(ui, view, (height, focus), |ui, wanted| {
             let sheet = Sheet {
                 over: over.bottom,
                 under: under.bottom,
@@ -739,14 +742,16 @@ impl<F: Feed> Screen<F> {
         let focus = ui.focus().and_then(|id| listed.place(id));
         let reach = theme.focus_reach;
         let focus = focus.map(|it| (it.top - reach, it.bottom + reach));
-        let top = self
-            .here
-            .listed
-            .settle(ui, theme, view, listed.bottom, focus, None);
-        ui.within(view, |ui| {
+        let scrolled = Scrolled {
+            height: listed.bottom,
+            focus,
+            came: None,
+        };
+        let mut body = std::mem::take(&mut self.here.listed);
+        body.show(ui, theme, (&region, view, 0.0), scrolled, |ui, top| {
             self.show_session(ui, theme, listed, (view, top));
         });
-        self.here.listed.frame(ui, theme, &region, (view, 0.0));
+        self.here.listed = body;
     }
 }
 

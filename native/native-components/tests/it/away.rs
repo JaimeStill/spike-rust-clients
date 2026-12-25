@@ -12,6 +12,7 @@ on_each_backend!(
     a_press_on_what_was_scrolled_away_brings_it_into_view_and_the_next_one_presses_it,
     a_key_held_on_what_was_scrolled_away_does_nothing_until_that_is_drawn,
     a_press_that_comes_with_the_tab_before_it_acts,
+    what_tab_goes_to_shows_though_the_wheel_turns_in_that_frame,
     a_click_acts_on_what_is_under_it_wherever_the_keyboard_is,
     a_press_on_what_the_program_went_to_out_of_view_does_nothing_unseen,
 );
@@ -30,7 +31,7 @@ const LAST: u8 = 4;
 
 struct Sheet {
     theme: Theme,
-    list: List<u8, ()>,
+    list: List<(), ()>,
     ran: Vec<u8>,
     /// What it asks for at the next chance.
     asks: Vec<Effect<u8>>,
@@ -38,11 +39,9 @@ struct Sheet {
 
 impl Sheet {
     fn new() -> Self {
-        let mut list = List::new("sheet", false);
-        list.replace(0..0, vec![(0, ALL, (0.0, 0.0))], 0);
         Self {
             theme: usual(false),
-            list,
+            list: List::new("sheet", false),
             ran: Vec::new(),
             asks: Vec::new(),
         }
@@ -92,23 +91,17 @@ impl App for Sheet {
             _ => ROOM * f32::from(id),
         };
         let look = theme.look(view.width());
-        let mut lay = |_: &mut dyn Backend, _: &u8, (): &mut ()| ALL;
-        self.list.settle(ui.budget(), view, &look, &mut lay);
-        self.list.scroll(ui, view);
-        if let Some(id) = ui.focus().copied().filter(|_| ui.has_gone()) {
-            let part = (at(id), at(id) + ROOM);
-            self.list.reveal(ui.budget(), 0, &mut lay, |()| Some(part));
-        }
-        self.list.settle(ui.budget(), view, &look, &mut lay);
-        let top = self.list.top(0);
-        let place = |id| Rect::new(20.0, top + at(id), 280.0, top + at(id) + ROOM - 10.0);
-        ui.within(view, |ui| {
-            check(ui, &theme, &BOX, (place(BOX), "Always"));
-            choice(ui, &theme, &CHOICE, place(CHOICE));
-            for id in [BUTTON, LAST] {
-                button(ui, &theme, Plain, &id, |_, _| place(id).corner());
-            }
-        });
+        let focus = ui.focus().copied().filter(|_| ui.has_gone());
+        let wanted = focus.map(|id| (at(id), at(id) + ROOM));
+        self.list
+            .show_one(ui, view, &look, (ALL, wanted), |ui, top| {
+                let place = |id| Rect::new(20.0, top + at(id), 280.0, top + at(id) + ROOM - 10.0);
+                check(ui, &theme, &BOX, (place(BOX), "Always"));
+                choice(ui, &theme, &CHOICE, place(CHOICE));
+                for id in [BUTTON, LAST] {
+                    button(ui, &theme, Plain, &id, |_, _| place(id).corner());
+                }
+            });
     }
 }
 
@@ -190,6 +183,28 @@ fn a_press_that_comes_with_the_tab_before_it_acts<D: Driver<Sheet>>() {
     window.press(Key::Enter, Modifiers::NONE);
     window.rest();
     assert_eq!(window.app().app.ran, [LAST]);
+}
+
+/// It was in view before the wheel took it away, or was out of view and the wheel turns the other way.
+fn what_tab_goes_to_shows_though_the_wheel_turns_in_that_frame<D: Driver<Sheet>>() {
+    for (from, to, points) in [
+        (BOX, CHOICE, -900.0),
+        (CHOICE, BUTTON, -300.0),
+        (BUTTON, LAST, 900.0),
+        (BUTTON, LAST, -300.0),
+    ] {
+        let mut window = on::<D>(from);
+        window.point(Point::new(290.0, 150.0));
+        window.frame();
+        window.tab(false);
+        window.wheel(Wheel { points, lines: 0.0 });
+        window.frame();
+        assert_eq!(window.app().focus(), Some(&to));
+        assert!(
+            window.app().whole(&to).is_some(),
+            "a turn by {points} leaves {to} out of view"
+        );
+    }
 }
 
 fn a_click_acts_on_what_is_under_it_wherever_the_keyboard_is<D: Driver<Sheet>>() {

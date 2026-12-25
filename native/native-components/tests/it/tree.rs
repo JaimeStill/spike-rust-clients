@@ -10,12 +10,13 @@ use native_markdown::Speaker;
 use native_toolkit::contract::{Driver, Heard};
 use native_toolkit::controls::aria::{Bounds, NodeId, Role};
 use native_toolkit::controls::{Key, Modifiers};
-use native_toolkit::{Point, ROOT, Rect};
+use native_toolkit::{Point, ROOT, Rect, Wheel};
 
 on_each_backend!(
     every_block_of_two_hundred_answers_is_in_the_tree,
     what_arrives_while_much_has_moved_is_told_too,
     tab_reaches_every_link_and_back,
+    a_link_that_tab_goes_to_shows_though_the_wheel_turns_in_that_frame,
     a_link_with_the_focus_stays_in_view_while_more_arrives,
     a_link_opens_by_a_click_and_not_by_a_drag,
     a_link_opens_once_while_its_key_is_held,
@@ -276,6 +277,28 @@ fn tab_reaches_every_link_and_back<D: Driver<Window>>() {
         }
         tab(&mut reading, true);
         assert_eq!(focused(&reading).0, "Conversation");
+    }
+}
+
+/// A slow frame has both. The person who has just gone to it sees it, whichever way they turned.
+fn a_link_that_tab_goes_to_shows_though_the_wheel_turns_in_that_frame<D: Driver<Window>>() {
+    for points in [-2000.0, -200.0, 200.0, 2000.0] {
+        let mut reading = open::<D>(SIZE, written(COPIES, false));
+        reading.press(Key::Home, Modifiers::NONE);
+        for _ in 0..3 {
+            tab(&mut reading, false);
+        }
+        reading.point(Point::new(SIZE.0 / 2.0, SIZE.1 / 2.0));
+        reading.frame();
+        reading.tab(false);
+        reading.wheel(Wheel { points, lines: 0.0 });
+        reading.frame();
+        let focus = reading.app().focus().copied();
+        assert!(
+            focus.is_some_and(|it| reading.app().whole(&it).is_some()),
+            "a turn by {points}: it's on {focus:?}, out of view"
+        );
+        assert!(focused(&reading).1.unwrap().starts_with("/copy-3/"));
     }
 }
 

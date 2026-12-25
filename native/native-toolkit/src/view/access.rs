@@ -5,9 +5,9 @@
 //! parts in larger ones, so that no node has many children. Where most rows moved, a few are told of their new place in
 //! each frame.
 
-use super::list::Row;
+use super::list::{Listener, Row};
 use crate::interaction::{ToldIn, content_id};
-use crate::{Lines, List, Many, Ui, node_id};
+use crate::{Lines, List, Many, node_id};
 use native_interface::aria::{Bounds, Node, NodeId, Role};
 use std::collections::{BTreeSet, HashMap};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -228,12 +228,13 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     /// Rows start at `left`.
     pub fn describe<I: Clone + PartialEq + Hash>(
         &mut self,
-        ui: &mut Ui<'_, I>,
+        tool: Listener<'_, '_, I>,
         left: f32,
         groups: &Groups<'_>,
         id: impl Fn(&K) -> NodeId,
         mut describe: impl FnMut(&K, Option<&T>, &mut Vec<(NodeId, Node)>) -> (Node, (f32, f32)),
     ) {
+        let Listener(ui) = tool;
         let teller = &mut self.teller;
         let Some(is_anew) = ui.tells_anew(&mut teller.last) else {
             return;
@@ -708,12 +709,12 @@ impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
     /// Tells of a list whose every row is a control.
     pub(super) fn describe_controls<C>(
         &mut self,
-        ui: &mut Ui<'_, K>,
+        tool: Listener<'_, '_, K>,
         many: &dyn Many<K, C>,
         inset: f32,
     ) {
         if many.nests() {
-            self.describe_tree(ui, many);
+            self.describe_tree(tool, many);
             return;
         }
         let groups = Groups {
@@ -724,7 +725,7 @@ impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
             moving: CONTROLS,
         };
         let left = self.view.left;
-        self.describe(ui, left, &groups, node_id, |key, _, _| {
+        self.describe(tool, left, &groups, node_id, |key, _, _| {
             let index = many.index(key);
             let node = index.map(|index| many.control(index).node());
             (node.unwrap_or_default(), (inset, inset))
@@ -748,7 +749,8 @@ impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
     /// members. The whole tree is told again when its rows change, or a row in view moves, or a row out of view has
     /// moved once the list is at rest, so that no row is ever told without the group it is in; scrolling tells the
     /// content node alone.
-    fn describe_tree<C>(&mut self, ui: &mut Ui<'_, K>, many: &dyn Many<K, C>) {
+    fn describe_tree<C>(&mut self, tool: Listener<'_, '_, K>, many: &dyn Many<K, C>) {
+        let Listener(ui) = tool;
         let Some(is_anew) = ui.tells_anew(&mut self.teller.last) else {
             return;
         };

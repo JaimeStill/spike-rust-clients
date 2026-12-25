@@ -31,7 +31,7 @@ enum Id {
 /// A button above a region of lines, with a button in the region, or none.
 struct Sheet {
     theme: Theme,
-    list: List<u8, ()>,
+    list: List<(), ()>,
     lines: u8,
     /// How far down the region its button stands, in lines.
     button: Option<u8>,
@@ -135,23 +135,14 @@ impl App for Sheet {
         let view = self.view();
         ui.place(&Id::Body, view);
         let height = LINE * f32::from(self.lines);
-        if self.list.rows().is_empty() {
-            self.list.replace(0..0, vec![(0, height, (0.0, 0.0))], 0);
-        }
         let look = theme.look(view.width());
-        let mut lay = |_: &mut dyn Backend, _: &u8, (): &mut ()| height;
-        self.list.settle(ui.budget(), view, &look, &mut lay);
-        self.list.scroll(ui, view);
         let part = self.button.map(|it| {
             let top = f32::from(it) * LINE;
             (top, top + LINE)
         });
-        if ui.has_gone() && ui.focus() == Some(&Id::Inside) {
-            self.list.reveal(ui.budget(), 0, &mut lay, |()| part);
-        }
-        self.list.settle(ui.budget(), view, &look, &mut lay);
-        let top = self.list.top(0);
-        ui.within(view, |ui| {
+        let wanted = part.filter(|_| ui.has_gone() && ui.focus() == Some(&Id::Inside));
+        let Self { list, .. } = self;
+        list.show_one(ui, view, &look, (height, wanted), |ui, top| {
             for line in 0..self.lines {
                 let at = Point::new(view.left + 8.0, top + LINE * f32::from(line));
                 if self.button == Some(line) {
@@ -167,8 +158,6 @@ impl App for Sheet {
                 }
             }
         });
-        let (_, track) = List::<u8, ()>::divide(view);
-        self.list.paint_bar(ui, track);
         if ui.is_marked(&Id::Body) {
             ring(ui, &theme, view);
         }

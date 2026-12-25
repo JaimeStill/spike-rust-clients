@@ -37,6 +37,7 @@ on_each_backend!(
     a_tool_opens_it_and_chooses,
     a_long_name_gives_up_its_middle_and_how_it_stands_none_of_it,
     the_pointer_makes_active_what_it_passes_and_the_wheel_nothing,
+    a_key_shows_the_option_it_comes_to_though_the_wheel_turns_in_that_frame,
 );
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -87,7 +88,7 @@ struct Shelf {
     generation: u64,
     /// How far down its part, or the dialog, the select stands.
     down: f32,
-    part: List<u8, ()>,
+    part: List<(), ()>,
     did: Vec<Act>,
     /// What it asks for at the next chance.
     asks: Vec<Effect<Id>>,
@@ -95,8 +96,6 @@ struct Shelf {
 
 impl Shelf {
     fn new() -> Self {
-        let mut part = List::new("part", false);
-        part.replace(0..0, vec![(0, WHOLE, (0.0, 0.0))], 0);
         let names = [
             "Apple",
             "Apricot",
@@ -119,7 +118,7 @@ impl Shelf {
             dialog: 0,
             generation: 0,
             down: 60.0,
-            part,
+            part: List::new("part", false),
             did: Vec::new(),
             asks: Vec::new(),
         }
@@ -210,30 +209,24 @@ impl App for Shelf {
         let view = Rect::new(0.0, 0.0, window.right, PART.min(window.height()));
         ui.place(&Id::Part, view);
         let look = theme.look(view.width());
-        let mut lay = |_: &mut dyn Backend, _: &u8, (): &mut ()| WHOLE;
-        self.part.settle(ui.budget(), view, &look, &mut lay);
-        self.part.scroll(ui, view);
         let high = select_height(ui, &theme, &Id::Kind, (200.0, Label::Above));
-        if ui.has_gone() && ui.focus() == Some(&Id::Kind) {
-            let part = (self.down, self.down + high);
-            self.part.reveal(ui.budget(), 0, &mut lay, |()| Some(part));
-        }
-        self.part.settle(ui.budget(), view, &look, &mut lay);
-        let top = self.part.top(0);
-        let own = Rect::sized(Point::new(20.0, top + self.down), 200.0, high);
-        ui.within(view, |ui| {
-            for at in 0..UNDER {
-                let below = own.bottom + 6.0 + 34.0 * at as f32;
-                button(ui, &theme, Look::Plain, &Id::Under(at), |_, _| {
-                    Point::new(24.0, below)
-                });
-            }
-            if !self.is_hidden {
-                select(ui, &theme, &Id::Kind, (own, Label::Above, "Nothing"));
-            }
-            let beside = Rect::sized(Point::new(240.0, own.top), 140.0, high);
-            select(ui, &theme, &Id::Next, (beside, Label::Above, "Nothing"));
-        });
+        let is_wanted = ui.has_gone() && ui.focus() == Some(&Id::Kind);
+        let wanted = is_wanted.then_some((self.down, self.down + high));
+        self.part
+            .show_one(ui, view, &look, (WHOLE, wanted), |ui, top| {
+                let own = Rect::sized(Point::new(20.0, top + self.down), 200.0, high);
+                for at in 0..UNDER {
+                    let below = own.bottom + 6.0 + 34.0 * at as f32;
+                    button(ui, &theme, Look::Plain, &Id::Under(at), |_, _| {
+                        Point::new(24.0, below)
+                    });
+                }
+                if !self.is_hidden {
+                    select(ui, &theme, &Id::Kind, (own, Label::Above, "Nothing"));
+                }
+                let beside = Rect::sized(Point::new(240.0, own.top), 140.0, high);
+                select(ui, &theme, &Id::Next, (beside, Label::Above, "Nothing"));
+            });
         if self.is_open {
             ui.place(&Id::Ground, window);
             ui.backend.fill(window, 0.0, theme.bg.scrim);
@@ -1181,6 +1174,25 @@ fn painted<D: Driver<Shelf>>(window: &D, id: Id) -> String {
     let texts: Vec<String> = texts.collect();
     assert_eq!(texts.len(), 1, "{texts:?}");
     texts.concat()
+}
+
+/// The option that a key has just come to shows, whichever way the wheel turns in that frame.
+fn a_key_shows_the_option_it_comes_to_though_the_wheel_turns_in_that_frame<D: Driver<Shelf>>() {
+    for points in [-600.0, 600.0] {
+        let mut window = open_long::<D>();
+        let options = places(&window, Id::Kind);
+        window.point(options[4].center());
+        window.frame();
+        window.key(Key::Down, Modifiers::NONE, true);
+        window.wheel(Wheel { points, lines: 0.0 });
+        window.frame();
+        let active = heard(&window);
+        let (list, row) = (options[1], place_of(&window, &active));
+        assert!(
+            list.top <= row.top && row.bottom <= list.bottom,
+            "a turn by {points}: {active} is at {row:?}"
+        );
+    }
 }
 
 fn the_pointer_makes_active_what_it_passes_and_the_wheel_nothing<D: Driver<Shelf>>() {

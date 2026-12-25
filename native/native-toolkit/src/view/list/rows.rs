@@ -1,0 +1,191 @@
+//! How the rows of a list are shown: every step of it, in its one order.
+//!
+//! The idiom is the scroll view that owns its layout and asks for the rest, as `UITableView` asks its data source. What is
+//! added is that a row has no height until its text is laid out, so what comes into view is found by rows that lie where the
+//! wheel left them, and they are laid out again where that brings others.
+
+use super::{Lines, List, Look};
+use crate::{Backend, Rect, Ui};
+use std::hash::Hash;
+
+/// Lays out the row with a name, and returns how high it is.
+pub trait LayRow<K, T>: FnMut(&mut dyn Backend, &K, &mut T) -> f32 {}
+
+impl<K, T, F: FnMut(&mut dyn Backend, &K, &mut T) -> f32> LayRow<K, T> for F {}
+
+/// A list, and what lays out its rows.
+pub type Laying<'a, K, T, L> = (&'a mut List<K, T>, L);
+
+/// What shows itself in the rows of a [`List`], which [`show_rows`] asks as each comes due.
+pub trait Rows<I: Clone + PartialEq + Hash> {
+    /// What names a row.
+    type Key: Clone + PartialEq + Hash;
+    /// What a row is laid out as.
+    type Laid: Lines;
+
+    /// The list, and what lays out a row of it.
+    fn parts(&mut self) -> Laying<'_, Self::Key, Self::Laid, impl LayRow<Self::Key, Self::Laid>>;
+
+    /// Does what the pointer asks of the rows as they lay in the last frame, which is what the person saw, before the wheel or
+    /// anything else has moved them. It may scroll the list.
+    fn follow(&mut self, _: &mut Ui<'_, I>) {}
+
+    /// What is to come into view, such as what the focus has just gone to. It comes after the wheel, so that the person sees
+    /// it however they turn that in the same frame.
+    fn wanted(&mut self, _: &mut Ui<'_, I>) -> Option<Wanted<Self::Laid>> {
+        None
+    }
+
+    /// Where the rows show: in the `view`, beside the scroll bar's strip, unless this says otherwise. `whole` has both, and
+    /// `has_bar` says whether a bar shows there.
+    fn area(&self, view: Rect, _whole: Rect, _has_bar: bool) -> Rect {
+        view
+    }
+
+    /// Paints and places the rows in view, inside of `area`.
+    fn paint(&mut self, ui: &mut Ui<'_, I>, area: Rect);
+
+    /// Tells an accessibility tool of the rows, by [`List::describe`], where they aren't told by the controls in them.
+    fn describe(&mut self, _: Listener<'_, '_, I>) {}
+}
+
+/// What is to come into view, with some space around it.
+pub enum Wanted<T> {
+    /// A row, or as much from its start as there is room for.
+    Row(usize),
+    /// The part of a row that this finds in what it is laid out as, by how far its top and bottom are from the row's.
+    /// All of it where this finds none.
+    In(usize, FindPart<T>),
+    /// A part of everything, by how far its top and bottom are from the top: one over the rows or under them.
+    Part(f64, f64),
+    /// This much of the rows, where less of them shows.
+    Rows(f32),
+}
+
+/// Finds where a part of a row is in what that is laid out as.
+pub type FindPart<T> = Box<dyn FnOnce(&T) -> Option<(f32, f32)>>;
+
+/// An accessibility tool, to be told of the rows of a list as they were shown. Only [`show_rows`] has one to give, once they
+/// stand where they are painted.
+pub struct Listener<'t, 'u, I>(pub(in crate::view) &'t mut Ui<'u, I>);
+
+/// Shows a list's rows in a place, with its scroll bar at the right: follows the pointer, the wheel, a finger, the bar, and the
+/// keys that scroll the region it shows ([`Page::scrolls`](crate::Page::scrolls)), brings into view what is wanted,
+/// paints, tells a tool, and measures a little of what is out of view.
+pub fn show_rows<I: Clone + PartialEq + Hash, R: Rows<I>>(
+    rows: &mut R,
+    ui: &mut Ui<'_, I>,
+    rect: Rect,
+    look: &Look,
+) {
+    show(rows, ui, rect, look);
+    let (list, mut lay) = rows.parts();
+    if list.measure(ui.budget(), &mut lay) {
+        ui.backend.wake();
+    }
+}
+
+/// The same, for rows whose heights are all known.
+fn show<I: Clone + PartialEq + Hash, R: Rows<I>>(
+    rows: &mut R,
+    ui: &mut Ui<'_, I>,
+    rect: Rect,
+    look: &Look,
+) {
+    let (view, track) = List::<R::Key, R::Laid>::divide(rect);
+    settle(rows, ui, view, look);
+    rows.follow(ui);
+    let is_free = rows.parts().0.scroll(ui, rect);
+    let wanted = rows.wanted(ui);
+    let due = rows.parts().0.take_due();
+    if let Some(wanted) = wanted.or(due.map(Wanted::Row)) {
+        // What is in view is told by where the wheel left it.
+        settle(rows, ui, view, look);
+        let (list, mut lay) = rows.parts();
+        match wanted {
+            Wanted::Row(row) => list.reveal(ui.budget(), row, &mut lay, |_| None),
+            Wanted::In(row, find) => list.reveal(ui.budget(), row, &mut lay, find),
+            Wanted::Part(top, bottom) => list.reveal_part((top, bottom)),
+            Wanted::Rows(least) => list.reveal_rows(least),
+        }
+    }
+    settle(rows, ui, view, look);
+    let list = rows.parts().0;
+    if is_free {
+        list.show_room(ui, rect);
+    }
+    let has_bar = list.has_bar();
+    let area = rows.area(view, rect, has_bar);
+    ui.within(area, |ui| rows.paint(ui, area));
+    rows.parts().0.paint_bar(ui, track);
+    rows.describe(Listener(ui));
+}
+
+fn settle<I: Clone + PartialEq + Hash, R: Rows<I>>(
+    rows: &mut R,
+    ui: &mut Ui<'_, I>,
+    view: Rect,
+    look: &Look,
+) {
+    let (list, mut lay) = rows.parts();
+    list.settle(ui.budget(), view, look, &mut lay);
+}
+
+impl List<(), ()> {
+    /// Shows all that scrolls as one row, this high, in a place with its scroll bar at the right. `wanted` is the part that is
+    /// to come into view, from the top of it all. `paint` is given where that top is in the window; it may paint in all of the
+    /// place, the bar's strip too.
+    pub fn show_one<I: Clone + PartialEq + Hash>(
+        &mut self,
+        ui: &mut Ui<'_, I>,
+        rect: Rect,
+        look: &Look,
+        (height, wanted): (f32, Option<(f32, f32)>),
+        paint: impl FnOnce(&mut Ui<'_, I>, f32),
+    ) {
+        let is_same = |row: &super::Row<(), ()>| row.height.to_bits() == height.to_bits();
+        if !self.rows.first().is_some_and(is_same) {
+            self.replace(0..self.rows.len(), vec![((), height, (0.0, 0.0))], 0);
+        }
+        let mut one = One {
+            list: self,
+            height,
+            wanted,
+            paint: Some(paint),
+        };
+        show(&mut one, ui, rect, look);
+    }
+}
+
+/// The one row of a list that has no other.
+struct One<'a, F> {
+    list: &'a mut List<(), ()>,
+    height: f32,
+    wanted: Option<(f32, f32)>,
+    paint: Option<F>,
+}
+
+impl<I: Clone + PartialEq + Hash, F: FnOnce(&mut Ui<'_, I>, f32)> Rows<I> for One<'_, F> {
+    type Key = ();
+    type Laid = ();
+
+    fn parts(&mut self) -> Laying<'_, (), (), impl LayRow<(), ()>> {
+        let height = self.height;
+        (self.list, move |_, (), ()| height)
+    }
+
+    fn wanted(&mut self, _: &mut Ui<'_, I>) -> Option<Wanted<()>> {
+        let part = self.wanted?;
+        Some(Wanted::In(0, Box::new(move |()| Some(part))))
+    }
+
+    fn area(&self, _: Rect, whole: Rect, _: bool) -> Rect {
+        whole
+    }
+
+    fn paint(&mut self, ui: &mut Ui<'_, I>, _: Rect) {
+        if let Some(paint) = self.paint.take() {
+            paint(ui, self.list.top(0));
+        }
+    }
+}
