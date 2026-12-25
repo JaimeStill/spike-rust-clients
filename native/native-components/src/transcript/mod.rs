@@ -120,7 +120,6 @@ pub struct Names<I> {
 /// message now; [`Self::push`] is the same for text at its end. The person's place, the selection, the focus, and what
 /// is open stay through each, as [`Selection::after`] and [`Conversation::set`] say.
 pub struct Transcript<I> {
-    name: &'static str,
     /// What a tool is told it is called, and what it is.
     told: (String, Role),
     names: Names<I>,
@@ -173,7 +172,6 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
     /// An empty one. `name` tells it from other lists in the same window.
     pub fn new(name: &'static str, names: Names<I>) -> Self {
         Self {
-            name,
             told: ("Conversation".to_owned(), Role::Log),
             names,
             conversation: Conversation::default(),
@@ -451,7 +449,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         // The toolkit's own keys move it.
         self.list.declare(page);
         page.add_many(
-            self.name,
+            self.list.name(),
             Inner {
                 transcript: self,
                 wrap,
@@ -632,13 +630,13 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
 
     /// What comes into view of its rows: what an accessibility tool asks for, a link or a title before a row.
     fn wanted(&self, ui: &Ui<'_, I>) -> Option<Target<Shaped>> {
-        let wanted = ui.wanted(self.name)?;
+        let wanted = ui.wanted(self.list.name())?;
         let is_it = |it: &Held| node_id(&self.name_of(it)) == wanted;
         if let Some(held) = self.held.iter().position(is_it) {
             return Some(self.target_of(held));
         }
         let mut rows = self.list.rows().iter();
-        let is_it = |key| row_id(self.name, &self.conversation, key) == wanted;
+        let is_it = |key| row_id(self.list.name(), &self.conversation, key) == wanted;
         rows.position(|row| is_it(&row.key)).map(Target::Row)
     }
 
@@ -690,7 +688,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             },
             moving: 64,
         };
-        let (name, names) = (self.name, &self.names);
+        let (name, names) = (self.list.name(), &self.names);
         let id = |key: &(usize, usize)| row_id(name, &self.conversation, key);
         self.list
             .describe(tool, view.left, &groups, id, |key, shaped, nodes| {

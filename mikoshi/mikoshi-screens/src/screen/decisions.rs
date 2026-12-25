@@ -33,6 +33,8 @@ const LATER: &str = "Decidable once the answer stops.";
 /// service takes a decision.
 const TWICE: &str = "The model gave this call the name of another that waits, so no decision can be sent. \
                      Sending a message ends the wait, and denies every call.";
+/// What stands beside the count then, where the button would be that sends them.
+const SHARED: &str = "Two calls have one name, so nothing can be sent.";
 /// What stands where a choice opens more, before there is one.
 const UNCHOSEN: &str = "Nothing chosen yet.";
 /// How much of what a call was given is laid out in one piece, in bytes.
@@ -389,6 +391,8 @@ impl<F: Feed> Screen<F> {
                     .collect();
                 format!("{0} of {0} chosen: {1}", all.len(), each.join(", "))
             }
+            // The card that says more may be out of view, or on another agent's side.
+            Err(why) if !chat.takes_all_choices() => format!("{why}. {SHARED}"),
             Err(why) => why.to_string(),
         })
     }

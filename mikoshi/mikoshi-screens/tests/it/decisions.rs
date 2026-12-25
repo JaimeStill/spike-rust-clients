@@ -1511,7 +1511,9 @@ fn a_call_with_the_name_of_another_shows_whole_and_says_why_nothing_can_be_sent(
         assert!(says(&window, why), "{name}");
         // Nothing goes out while one can't be decided.
         let count = support::declared(&window, Region::Count).unwrap();
-        assert_eq!(count, "1 of 2 chosen", "{name}");
+        let shared = "1 of 2 chosen. Two calls have one name, so nothing can be sent.";
+        assert_eq!(count, shared, "{name}");
+        assert!(says(&window, shared), "{name}");
         let places = window.app().marks().iter();
         let choices = places.filter(|it| matches!(it, Mark::Text(it) if it.text == "Approve"));
         assert_eq!(choices.count(), usize::from(name != "c0/c1"), "{name}");

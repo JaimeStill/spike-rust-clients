@@ -50,7 +50,8 @@
 //!
 //! # To add a view
 //!
-//! In this order, each step with its test. A search is one to read beside it.
+//! In this order, each step with its test. A search is one to read beside it for the state, the page and the tests. How it is
+//! shown is the older way, each place worked out by hand: don't start from that.
 //!
 //! 1. **The state** (`mikoshi-state`) says what there is: a `Location` for the way there, a `View` for what is read, an
 //!    `InView` for each control by name, with its `Command`, its label, its place in the order and why it is refused
@@ -58,11 +59,16 @@
 //! 2. **The page** declares it: an arm in `declare_view` (`screen/view.rs`), a `Region` for each text to read, and
 //!    what those say (`screen/page.rs`). The state's order is Tab's.
 //! 3. **The view** shows it: a module of its own under `screen/`, called from `view` in `screen/view.rs`. All that the page
-//!    declares is placed; how, and what scrolls, is on `native-view`'s page.
+//!    declares is placed, by a layout that names its parts, in a [`Body`](native_components::Body) that scrolls:
+//!    [`Body::lay`](native_components::Body::lay) paints the texts, brings what has the focus into view, and ends a debug build
+//!    over what was left out. `native-components/examples/notes` is one to start from. Rows by the hundred are a list's, on
+//!    `native-view`'s page.
 //! 4. **Its tests** stand in `tests/it/`, over `support`: a service that answers, `open_at`, `go_to` and `press`, `says`. One goes
 //!    by Tab alone to what sends or deletes.
 //! 5. **The preview** gets a state for each way that it can look (`mikoshi-preview`: `Open` in `client.rs`, and a line in
-//!    `contract.rs`), by which the contract is kept and it is captured.
+//!    `contract.rs`), by which the contract is kept and it is captured. This isn't optional: that what a tool hears has a place
+//!    (N11) and that no old words stand after a command (N14) are asked of the preview's states alone, and that the page
+//!    and the frame name the same lists (N12) only of what some test shows.
 //!
 //! # What it lets through of the crates beneath (N6)
 //!
