@@ -176,6 +176,9 @@ pub struct Theme {
     pub hues: [Scale; 8],
     /// What lies behind the letters that a search found, on a control: some of the yellow over what is there.
     pub mark: Color,
+    /// Paper, as a page of a document is drawn on it elsewhere: its ground, and words on it. No set colors it, so that a page
+    /// shows in the dark as it was made.
+    pub paper: (Color, Color),
     /// The spaces.
     pub space: Spaces,
     /// The type scale.
@@ -201,6 +204,9 @@ pub struct Theme {
     /// The window's width the lengths were worked out for.
     window: f32,
 }
+
+/// White, and a gray on it at 7 to 1.
+const PAPER: (Color, Color) = (Color::new(255, 255, 255), Color::new(89, 89, 89));
 
 /// The width at which the fluid factor is 0, and the one at which it is 1.
 const FLUID: (f32, f32) = (360.0, 1280.0);
@@ -258,6 +264,7 @@ impl Theme {
             danger: role(p, Role::Danger),
             hues: Hue::ALL.map(|hue| scale(p, hue)),
             mark: mark(p),
+            paper: PAPER,
             space: zero,
             size: Sizes {
                 xs: 0.0,
