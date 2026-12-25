@@ -13,8 +13,7 @@ pub(super) struct View<'a, I> {
     pub is_marked: bool,
     /// The active option of the list that is open, with its select.
     pub active: Option<(&'a I, usize)>,
-    /// The lists whose regions are stops, and those that have more than they show.
-    pub unreached: &'a [&'static str],
+    /// The lists that have more than they show.
     pub scrolled: Vec<&'static str>,
     /// Where everything was drawn, the topmost last.
     pub drawn: Vec<&'a Drawn<I>>,
@@ -29,7 +28,6 @@ impl<'a, I: Clone + PartialEq + Hash> View<'a, I> {
             focus: lent.focus(),
             is_marked: lent.is_marked(),
             active: lent.active(),
-            unreached: lent.unreached(),
             scrolled,
             drawn,
         }

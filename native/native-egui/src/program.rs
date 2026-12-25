@@ -12,7 +12,7 @@ use std::num::NonZeroUsize;
 pub struct Program<A: App> {
     /// The program.
     pub app: A,
-    toolkit: Toolkit<A::Id>,
+    pub(crate) toolkit: Toolkit<A::Id>,
 }
 
 impl<A: App> Program<A> {

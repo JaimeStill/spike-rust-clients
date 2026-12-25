@@ -223,6 +223,10 @@ impl<A: App, const MAC: bool> Driver<A> for Window<A, MAC> {
         &self.app
     }
 
+    fn toolkit(&self) -> &Toolkit<A::Id> {
+        &self.toolkit
+    }
+
     fn app_mut(&mut self) -> &mut Watched<A> {
         &mut self.app
     }

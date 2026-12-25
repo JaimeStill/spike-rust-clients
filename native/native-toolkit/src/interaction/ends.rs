@@ -44,10 +44,4 @@ impl Ends {
     {
         page.used(&self.unreached)
     }
-
-    /// The lists that show them.
-    #[cfg(feature = "contract")]
-    pub fn unreached(&self) -> &[&'static str] {
-        &self.unreached
-    }
 }

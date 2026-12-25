@@ -151,13 +151,13 @@ pub fn words<F: Feed>(window: &Window<Screen<F>>, region: Region) -> Option<Stri
 /// than its view.
 #[track_caller]
 pub fn in_view<F: Feed>(window: &Window<Screen<F>>, id: &Id) {
-    shows_whole(window.app(), id).unwrap_or_else(|why| panic!("{id:?}: {why}"));
+    shows_whole(window, id).unwrap_or_else(|why| panic!("{id:?}: {why}"));
 }
 
 /// Panics if anything lies over something else, by the contract's rule.
 #[track_caller]
 pub fn apart<F: Feed>(window: &Window<Screen<F>>, case: &str) {
-    let found = overlaps(window.app());
+    let found = overlaps(window);
     assert!(found.is_empty(), "{case}: {found:#?}");
 }
 

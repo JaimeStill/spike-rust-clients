@@ -68,6 +68,12 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         self.interaction.focus()
     }
 
+    /// The page as a person uses it by now, for the rules to expect by.
+    #[cfg(feature = "contract")]
+    pub(crate) fn used<'p, C: Clone>(&self, page: Page<'p, I, C>) -> crate::Used<'p, I, C> {
+        self.interaction.used(page)
+    }
+
     /// Shows a frame of `app`: does what a person asked for, in order, and draws what came of it.
     pub fn frame<A: App<Id = I>>(&mut self, app: &mut A, input: Input, backend: &mut dyn Backend) {
         let mut changed = self.interaction.begin(input);

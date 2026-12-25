@@ -40,27 +40,27 @@ pub fn faults<D: Driver<A>, A: App<Id: Debug>>(
     // As a person finds it, and not after so many frames: rows go on being measured, and move what is under them.
     settle(&mut window);
     let (mut looked, mut faults) = (0, BTreeMap::new());
-    let over = |app: &Watched<A>, when: &str, faults: &mut BTreeMap<String, String>| {
-        for (fault, how) in overlaps(app) {
+    let over = |window: &D, when: &str, faults: &mut BTreeMap<String, String>| {
+        for (fault, how) in overlaps(window) {
             faults
                 .entry(fault)
                 .or_insert_with(|| format!("{when}: {how}"));
         }
     };
-    over(window.app(), "it opened", &mut faults);
+    over(&window, "it opened", &mut faults);
     for back in [false, true] {
-        let stops = window.app().used().stops();
+        let stops = window.used().stops();
         for _ in 0..stops {
             window.tab(back);
             settle(&mut window);
             let now = focus(&window, "Tab");
             looked += 1;
             let when = format!("{} to {now:?}", if back { "back" } else { "forward" });
-            if let Err(why) = shows_whole(window.app(), &now) {
+            if let Err(why) = shows_whole(&window, &now) {
                 let said = format!("{when}: {why}");
                 faults.entry(format!("{now:?} is cut")).or_insert(said);
             }
-            over(window.app(), &when, &mut faults);
+            over(&window, &when, &mut faults);
         }
     }
     (looked, faults)
@@ -101,8 +101,9 @@ fn settle<D: Driver<A>, A: App<Id: Debug>>(window: &mut D) {
 /// # Errors
 ///
 /// Where it is, if it is cut.
-pub fn shows_whole<A: App<Id: Debug>>(app: &Watched<A>, id: &A::Id) -> Result<(), String> {
-    let page = app.used();
+pub fn shows_whole<A: App<Id: Debug>>(window: &impl Driver<A>, id: &A::Id) -> Result<(), String> {
+    let app = window.app();
+    let page = window.used();
     if let Some(Kind::Choice { chosen, .. }) = page.find(id).map(|it| it.kind) {
         let own = Part::Option(chosen.unwrap_or_default());
         if let Some(it) = app.drawn.iter().find(|it| it.id == *id && it.part == own) {
@@ -236,9 +237,10 @@ fn is_over(one: &Rect, other: &Rect) -> bool {
 ///   text: only words that reach out from under it tell that it's misplaced.
 /// - What is inert and in no region, over the page, as the notices are.
 /// - What an open list or a hint lies over, which is their purpose.
-pub fn overlaps<A: App<Id: Debug>>(app: &Watched<A>) -> BTreeMap<String, String> {
+pub fn overlaps<A: App<Id: Debug>>(window: &impl Driver<A>) -> BTreeMap<String, String> {
     let mut found = BTreeMap::new();
-    let page = app.used();
+    let app = window.app();
+    let page = window.used();
     let seen = app.drawn.iter().filter(|it| it.part != Part::List);
     let seen = seen.filter(|it| !page.covers(&it.id));
     let places = seen.map(|it| {

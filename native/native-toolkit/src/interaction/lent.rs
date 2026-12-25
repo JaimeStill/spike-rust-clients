@@ -123,12 +123,6 @@ impl<'a, I: Clone + PartialEq + Hash> Lent<'a, I> {
         self.own.telling.wanted().filter(|_| !is_covered)
     }
 
-    /// The lists whose regions are stops since no other stop reaches their end.
-    #[cfg(feature = "contract")]
-    pub fn unreached(&self) -> &'a [&'static str] {
-        self.own.ends.unreached()
-    }
-
     /// A control as the page declared it for this frame, without its commands. Those in lists aren't found.
     pub fn control(&self, id: &I) -> Option<&'a Control<()>> {
         let mut all = self.own.controls.iter();

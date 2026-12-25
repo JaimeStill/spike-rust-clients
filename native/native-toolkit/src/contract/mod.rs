@@ -32,7 +32,7 @@ use crate::interaction::{Drawn, Part};
 use crate::{
     App, Backend, Budget, Color, Control, Doing, Edited, Effect, Field, FileList, Files, Input,
     Job, Laid, Line, Many, NoFiles, Page, Paint, Path, Picture, Point, Rect, Shape, Stop, Style,
-    Ui, WebAddress, Wheel, focus_node, node_id,
+    Toolkit, Ui, WebAddress, Wheel, focus_node, node_id,
 };
 use native_interface::aria::{Action, NodeId};
 use native_interface::{Entry, option_id};
@@ -87,6 +87,8 @@ pub trait Driver<A: App>: Sized {
     fn erase(&mut self, back: bool, word: bool);
     /// The program.
     fn app(&self) -> &Watched<A>;
+    /// What the window keeps of the person in it.
+    fn toolkit(&self) -> &Toolkit<A::Id>;
     /// The program, to change.
     fn app_mut(&mut self) -> &mut Watched<A>;
     /// Reads what an accessibility tool has been told, as the system gets it.
@@ -118,6 +120,14 @@ pub trait Driver<A: App>: Sized {
     fn set_budget(&mut self, budget: Budget);
     /// Whether two texts are one that was laid out once and kept.
     fn is_kept(one: &Laid, other: &Laid) -> bool;
+
+    /// The controls there are now, as a person uses them after the last frame: the toolkit knows which regions are stops.
+    fn used<'a>(&'a self) -> crate::Used<'a, A::Id, A::Command>
+    where
+        A: 'a,
+    {
+        self.toolkit().used(self.app().page())
+    }
 
     /// Whether the window asks for no frame by itself.
     fn is_resting(&self) -> bool {
@@ -466,13 +476,13 @@ fn focus<A: App<Id: Debug>>(window: &impl Driver<A>, after: &str) -> A::Id {
     let Some(focus) = &app.focus else {
         panic!("focus: nowhere after {after}");
     };
-    let is_there = app.used().place(focus).is_some();
+    let is_there = window.used().place(focus).is_some();
     assert!(
         is_there,
         "focus: on {focus:?}, which can't have it, after {after}"
     );
     let told = window.told(|heard| heard.focus);
-    let control = app.used().find(focus);
+    let control = window.used().find(focus);
     let due = match &app.active {
         // It is on the active option of an open list.
         Some((id, active)) if id == focus => option_id(id, *active),
@@ -516,13 +526,13 @@ fn tab_goes_round<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
         settle(&mut window);
     }
     let first = focus(&window, "it opened");
-    let count = window.app().used().stops();
+    let count = window.used().stops();
     for back in [true, false] {
         let mut seen = vec![first.clone()];
         loop {
             let from = focus(&window, "Tab");
             let due = {
-                let page = window.app().used();
+                let page = window.used();
                 let stops = declared(&page);
                 let place = stops.iter().position(|id| *id == from);
                 let step = if back { stops.len() - 1 } else { 1 };
@@ -555,7 +565,7 @@ fn tab_goes_round<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
 /// each stop there is.
 fn tab_shows_each_stop<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
     let mut window = start::<D, A>(open);
-    let count = window.app().used().stops();
+    let count = window.used().stops();
     for back in [true, false] {
         let mut seen = Vec::new();
         for _ in 0..count {
@@ -575,7 +585,7 @@ fn tab_shows_each_stop<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
             );
             seen.push(now);
         }
-        let stops = declared(&window.app().used());
+        let stops = declared(&window.used());
         let missed = stops.iter().find(|stop| !seen.contains(stop));
         assert!(!back || missed.is_none(), "Tab: never at {missed:?}");
     }
@@ -659,13 +669,13 @@ fn is_shown_by<I: Clone + PartialEq + Hash, C: Clone>(
 
 /// Whether Tab stops at a control.
 fn has_stop<A: App>(window: &impl Driver<A>, id: &A::Id) -> bool {
-    let control = window.app().used().find(id);
+    let control = window.used().find(id);
     control.is_some_and(|control| control.stop == Stop::Tab)
 }
 
 /// Every stop of the window as it is now.
 fn stops<A: App>(window: &impl Driver<A>) -> Vec<A::Id> {
-    declared(&window.app().used())
+    declared(&window.used())
 }
 
 /// Sends the focus to a control, and says whether it got there. That Tab does too is [`tab_goes_round`]'s to show.
@@ -710,10 +720,10 @@ fn key_sends_once<A: App<Id: Debug>>(window: &mut impl Driver<A>, key: Key) -> u
             ..key.into()
         };
         let before = window.app().ran;
-        let due = own::<A>(&window.app().used(), &now, &press);
+        let due = own::<A>(&window.used(), &now, &press);
         // A key that isn't the control's own may be heard around it. Held, it goes on only where that is declared.
         let most = {
-            let page = window.app().used();
+            let page = window.used();
             let mut around = page.keys().filter(|known| known.repeated);
             usize::from(!repeated || around.any(|known| known.key == key))
         };
@@ -737,15 +747,15 @@ fn key_sends_once<A: App<Id: Debug>>(window: &mut impl Driver<A>, key: Key) -> u
 /// long its key is held.
 fn letters_that_are_commands_type_nothing<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
     let letters = |window: &D| -> Vec<char> {
-        let page = window.app().used();
+        let page = window.used();
         page.shortcuts.iter().map(|it| it.character).collect()
     };
     let mut window = start::<D, A>(open);
     for letter in letters(&window) {
-        let stops = window.app().used().stops();
+        let stops = window.used().stops();
         for _ in 0..stops {
             let app = window.app();
-            let control = app.focus.as_ref().and_then(|id| app.used().find(id));
+            let control = app.focus.as_ref().and_then(|id| window.used().find(id));
             let is_in_field = control.is_some_and(|control| control.kind.takes_text());
             if !is_in_field {
                 break;
@@ -787,7 +797,7 @@ fn held_with_another_key_a_letter_is_no_command<D: Driver<A>, A: App<Id: Debug>>
             modifiers,
             ..key.into()
         };
-        if window.app().used().keys().any(|known| *known == press) {
+        if window.used().keys().any(|known| *known == press) {
             continue;
         }
         let app = window.app();
@@ -809,12 +819,12 @@ fn fields_take_text<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
     let first = start::<D, A>(open);
     let mut fields = stops(&first);
     fields.retain(|id| {
-        let control = first.app().used().find(id);
+        let control = first.used().find(id);
         control.is_some_and(|control| control.kind.takes_text())
     });
     for id in &fields {
         let mut window = start_at::<D, A>(open, id);
-        let control = window.app().used().find(id);
+        let control = window.used().find(id);
         let is_held = control.is_some_and(|it| it.refused.is_some());
         let meta = Modifiers {
             meta: true,
@@ -856,7 +866,7 @@ fn fields_take_text<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
             });
         }
         // What is empty may refuse to be sent, and isn't now. An Enter in lines begins one, and sends nothing.
-        let control = window.app().used().find(id);
+        let control = window.used().find(id);
         let sends = |it: &Control<_>| it.refused.is_none() && !matches!(it.kind, Kind::Lines);
         let due = usize::from(control.is_some_and(|control| sends(&control)));
         window.text("more");
@@ -905,8 +915,7 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
             window = start::<D, A>(open);
         }
         let hit = first;
-        let app = window.app();
-        let page = app.used();
+        let page = window.used();
         // `None` where what a click does is for the program around the control to say.
         let Some(control) = page.find(&hit.id) else {
             panic!("{:?} is placed, and isn't declared", hit.id);
@@ -949,7 +958,7 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
         );
         let now = focus(&window, &format!("a click on {:?}", hit.id));
         let app = window.app();
-        let page = app.used();
+        let page = window.used();
         let is_moved = app.wants != before.1
             || page.place(&hit.id).is_none()
             || !page.has_generations(&generations);
@@ -991,7 +1000,7 @@ fn everything_is_told<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> To
     let mut window = start::<D, A>(open);
     let mut missing = None;
     for _ in 0..PATIENCE {
-        missing = window.told(|heard| untold(window.app(), heard));
+        missing = window.told(|heard| untold(&window, heard));
         if missing.is_none() {
             break;
         }
@@ -1001,7 +1010,7 @@ fn everything_is_told<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> To
         panic!("accessibility: {missing}");
     }
     let app = window.app();
-    let page = app.used();
+    let page = window.used();
     // Also what was there as the window opened.
     let live = controls(&page).into_iter().filter(|(id, control)| {
         control.node().role.live().is_some() && !control.name.is_empty() && !page.covers(id)
@@ -1044,12 +1053,12 @@ fn each<I, C>(many: &dyn Many<I, C>) -> impl Iterator<Item = (I, Control<C>)> {
     (0..many.count()).map(|index| (many.id(index), many.control(index)))
 }
 
-fn untold<A: App<Id: Debug>>(app: &Watched<A>, heard: &Heard) -> Option<String> {
+fn untold<A: App<Id: Debug>>(window: &impl Driver<A>, heard: &Heard) -> Option<String> {
     let reached = match heard.reached() {
         Ok(reached) => reached,
         Err(missing) => return Some(missing),
     };
-    let page = app.used();
+    let page = window.used();
     for (id, control) in controls(&page) {
         // What a modal dialog covers is hidden from a tool, or not drawn at all, as on a phone.
         if page.covers(&id) {
@@ -1079,7 +1088,7 @@ fn everything_fits<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>, worn: Lo
         fits(&window, width, &format!("{worn:?} at {width}"));
         // Where there is less room it may be gone, or under what opens then, which the program knows.
         let now = focus(&window, "a new width");
-        let is_there = window.app().used().place(&before).is_some();
+        let is_there = window.used().place(&before).is_some();
         assert!(
             now == before || !is_there || window.app().wants > wants,
             "{worn:?} at {width}: the focus moved"
@@ -1096,7 +1105,7 @@ fn fits<A: App<Id: Debug>>(window: &impl Driver<A>, width: f32, when: &str) {
     if let Some((one, other)) = screen::crossed(app.marks()) {
         panic!("{when}: {one:?} and {other:?} are painted over each other");
     }
-    let page = app.used();
+    let page = window.used();
     for it in &app.drawn {
         assert!(
             page.find(&it.id).is_some(),
@@ -1113,7 +1122,7 @@ fn fits<A: App<Id: Debug>>(window: &impl Driver<A>, width: f32, when: &str) {
     });
     let refused: Vec<Rect> = refused.map(|it| it.rect).collect();
     drop(page);
-    if let Some(fault) = screen::apart(app) {
+    if let Some(fault) = screen::apart(window) {
         panic!("{when}: {fault}");
     }
     let texts = app.marks.iter().filter_map(|mark| match mark {
@@ -1231,7 +1240,7 @@ fn a_key_marks_the_focus<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
     let app = window.app();
     let mut places: Vec<(Point, A::Id)> = Vec::new();
     for it in &app.drawn {
-        let takes_focus = (app.used().find(&it.id)).is_some_and(|control| control.takes_focus());
+        let takes_focus = (window.used().find(&it.id)).is_some_and(|control| control.takes_focus());
         let is_seen = it.shown.width() > 1.0 && it.shown.height() > 1.0;
         if takes_focus && is_seen && places.iter().all(|(_, id)| *id != it.id) {
             places.push((it.shown.center(), it.id.clone()));
@@ -1241,7 +1250,7 @@ fn a_key_marks_the_focus<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
         window.click(at);
         window.press(Key::Left, Modifiers::NONE);
         let now = focus(&window, "a click and a key");
-        let control = window.app().used().find(&now);
+        let control = window.used().find(&now);
         let is_text = control.is_some_and(|control| control.kind.takes_text());
         assert!(
             is_text || window.app().is_marked,
@@ -1256,7 +1265,7 @@ fn frames_are_quick<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> Pace
     // Timed as a person's window has them: what can wait is counted in time, so each frame does only what fits.
     window.set_budget(Budget::default());
     let mut took = Vec::new();
-    let stops = window.app().used().stops().min(6);
+    let stops = window.used().stops().min(6);
     for _ in 0..stops {
         for key in [Key::PageDown, Key::Down, Key::End, Key::Up, Key::Home] {
             for _ in 0..12 {
@@ -1372,8 +1381,6 @@ pub struct Watched<A: App> {
     is_marked: bool,
     /// The active option of the select whose list is open.
     active: Option<(A::Id, usize)>,
-    /// The lists whose regions were stops as the last frame was shown. Only what the rules expect is told by them.
-    unreached: Vec<&'static str>,
     /// The lists that had more than they showed in the last frame, and so a scroll bar.
     scrolled: Vec<&'static str>,
     drawn: Vec<Seen<A::Id>>,
@@ -1399,7 +1406,6 @@ impl<A: App> Watched<A> {
             focus: None,
             is_marked: false,
             active: None,
-            unreached: Vec::new(),
             scrolled: Vec::new(),
             drawn: Vec::new(),
             marks: Vec::new(),
@@ -1408,11 +1414,6 @@ impl<A: App> Watched<A> {
             started: Instant::now(),
             took: Duration::ZERO,
         }
-    }
-
-    /// The controls there are now, as a person uses them: with the stops that were there as the last frame was shown.
-    fn used(&self) -> crate::Used<'_, A::Id, A::Command> {
-        self.app.page().used(&self.unreached)
     }
 
     /// How long the last frame took.
@@ -1516,7 +1517,6 @@ impl<A: App> App for Watched<A> {
         self.focus = view.focus.cloned();
         self.is_marked = view.is_marked;
         self.active = view.active.map(|(id, active)| (id.clone(), active));
-        self.unreached = view.unreached.to_vec();
         self.scrolled = view.scrolled;
         let place = |it: &&Drawn<A::Id>| Seen {
             id: it.id.clone(),

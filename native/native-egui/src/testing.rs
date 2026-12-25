@@ -22,7 +22,7 @@ use native_toolkit::contract::{self, Area, Driver, Heard, Ink, Letters, Out, Wat
 use native_toolkit::controls::aria::{Action, NodeId};
 use native_toolkit::controls::{self, Key};
 use native_toolkit::{
-    App, Ask, AskId, Budget, Color, FileList, Files, Laid, NoFiles, Point, Rect, Wheel,
+    App, Ask, AskId, Budget, Color, FileList, Files, Laid, NoFiles, Point, Rect, Toolkit, Wheel,
 };
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
@@ -425,6 +425,10 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
 
     fn app(&self) -> &Watched<A> {
         &self.window.program().app
+    }
+
+    fn toolkit(&self) -> &Toolkit<A::Id> {
+        &self.window.program().toolkit
     }
 
     fn app_mut(&mut self) -> &mut Watched<A> {

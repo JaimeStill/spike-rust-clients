@@ -20,7 +20,7 @@ const NARROW: f32 = WIDTHS[1];
 
 /// The page's selects that can be used, by Tab's order.
 fn selects<A: App>(window: &impl Driver<A>) -> Vec<(A::Id, Control<A::Command>)> {
-    let page = window.app().used();
+    let page = window.used();
     let all = stops(window).into_iter();
     let all = all.filter_map(|id| page.find(&id).map(|control| (id, control)));
     let usable = |(_, it): &(A::Id, Control<A::Command>)| {
