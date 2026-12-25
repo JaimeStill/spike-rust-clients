@@ -8,24 +8,26 @@
 //! button sends is what the state had chosen as the page was made that takes the press in, which it checks once more. Where a
 //! call went while the button was down, that is less than was drawn as the press began.
 
-use super::page::Leave;
+use super::page::{Leave, refusal};
 use super::session::{Measures, Placed};
 use super::{AskedPart, Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_domain::chat::{Decision, Pending};
 use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::legible;
+use mikoshi_state::command::Refusal;
 use mikoshi_state::focus::{Focus, InView, NOTE};
 use mikoshi_state::numbers::CallNumber;
 use mikoshi_state::view::View;
 use native_components::layout::{Length, Measure, Part, Room};
-use native_components::{Contents, Theme, check_size, named_height, said};
+use native_components::{Contents, Theme, busy, check_size, named_height, said};
 use native_interface::aria::Role;
 use native_interface::{Control, Text};
 use native_surface::{Job, Laid, Point, Rect, Style};
 use native_view::{Page, Ui, width_inside};
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::Duration;
 
 /// What is said of a call that can't be decided yet.
 const LATER: &str = "Decidable once the answer stops.";
@@ -41,6 +43,9 @@ const UNCHOSEN: &str = "Nothing chosen yet.";
 const PIECE: usize = 8 * 1024;
 /// How many lines of a note show. The rest scrolls.
 const LINES: u16 = 2;
+/// How long the calls are read again before a person is told in words that nothing has gone yet. Most reads take a small
+/// part of it, and words that come and go at once are no help.
+const CHECKS: Duration = Duration::from_secs(1);
 /// How much of the view the first call takes at least as it comes: the words before it stay beside it.
 const COMES: f32 = 0.5;
 
@@ -431,6 +436,31 @@ impl<F: Feed> Screen<F> {
             }
         }
         page.close();
+    }
+
+    /// Whether the decisions wait for the calls to be read again.
+    pub(super) fn is_checking(&self) -> bool {
+        let send = self.feed.state().control(&Focus::View(InView::Decide));
+        send.is_some_and(|it| refusal(&it.kind) == Some(&Refusal::Checking))
+    }
+
+    /// Whether that takes so long that a person is to be told why nothing goes: until then a mark on the button is enough.
+    pub(super) fn checks_long(&self) -> bool {
+        let since = self.checks_since;
+        since.is_some_and(|since| self.now.since(since) >= CHECKS)
+    }
+
+    /// Shows on the button that sends that the calls are being read again: a mark within its edge, beside its name, so that
+    /// nothing moves.
+    pub(super) fn show_checking(&self, ui: &mut Ui<'_, Id>, theme: &Theme, button: Rect) {
+        let left = button.left + theme.width.thin + theme.space.xs3;
+        let (at, time) = (Point::new(left, button.center().y), ui.time());
+        busy(ui.backend, theme, at, time);
+        let so_far = self.checks_since.map(|since| self.now.since(since));
+        if let Some(rest) = so_far.and_then(|it| CHECKS.checked_sub(it)) {
+            // The words are due then, also where nothing moves.
+            ui.backend.wake_after(rest);
+        }
     }
 
     /// Finds the place of them, from the end of the conversation down, where that is this wide.

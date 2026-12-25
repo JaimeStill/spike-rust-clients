@@ -233,8 +233,9 @@ impl<F: Feed> Screen<F> {
         let foot_of = |said: &Beside| {
             let words = said.height().max(said.least);
             match (has_confirm, has_beside || words == 0.0) {
-                (false, _) if words == 0.0 => 0.0,
-                (false, _) => words + theme.space.m,
+                // Only a log says something there that goes ahead with nothing.
+                (false, _) if is_log => words + theme.space.m,
+                (false, _) => 0.0,
                 (true, true) => button.1.max(words) + theme.space.m,
                 (true, false) => button.1 + theme.space.xs2 + words + theme.space.m,
             }
@@ -268,7 +269,11 @@ impl<F: Feed> Screen<F> {
             inside.end_with(region, words, theme.space.xs);
         }
         let height = inside.height + 2.0 * reach;
-        let shown = if is_steady || is_log { room } else { height.min(room) };
+        let shown = if is_steady || is_log {
+            room
+        } else {
+            height.min(room)
+        };
         let high = 2.0 * edge + head + theme.space.m + foot + shown - 2.0 * reach;
         let corner = window.center().moved(-width / 2.0, -high / 2.0);
         let top = kept

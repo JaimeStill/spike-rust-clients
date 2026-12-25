@@ -89,10 +89,14 @@ fn members<'a>(flow: &Flow, signal: &'a Signal) -> Vec<(&'a str, String)> {
         ("subject", subject),
         ("id", Some(signal.id.clone())),
     ];
-    let own = own.into_iter().filter_map(|(name, said)| Some((name, said?)));
+    let own = own
+        .into_iter()
+        .filter_map(|(name, said)| Some((name, said?)));
     let more = signal.extensions.iter();
     let more = more.map(|(name, said)| (name.as_str(), said.clone()));
-    own.chain(more).filter(|(_, said)| !said.is_empty()).collect()
+    own.chain(more)
+        .filter(|(_, said)| !said.is_empty())
+        .collect()
 }
 
 /// The data as it is read: JSON on lines of its own, and else as it was sent.
@@ -179,7 +183,11 @@ impl Many<Id, Command> for Rows<'_> {
             moves,
             acts: Vec::new(),
         };
-        let role = if has_data { Role::Button } else { Role::ListItem };
+        let role = if has_data {
+            Role::Button
+        } else {
+            Role::ListItem
+        };
         Control {
             about,
             role: Some(role),
@@ -284,11 +292,7 @@ impl Painter<Id> for Rows<'_> {
         if is_open {
             let text = data_text(&signal.data);
             let code = lay(&text, theme.code(theme.ink), inner - 2.0 * pad);
-            let around = Rect::sized(
-                Point::new(pad, top + gap),
-                inner,
-                code.height + 2.0 * pad,
-            );
+            let around = Rect::sized(Point::new(pad, top + gap), inner, code.height + 2.0 * pad);
             words.push((around.corner().moved(pad, pad), code));
             data = Some(around);
             top = around.bottom;

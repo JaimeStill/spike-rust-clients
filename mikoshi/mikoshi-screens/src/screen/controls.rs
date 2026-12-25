@@ -178,6 +178,9 @@ impl<F: Feed> Screen<F> {
                     return;
                 }
                 button_within(ui, &theme, kind, id, rect.width(), at);
+                if *id == Id::View(InView::Decide) && self.is_checking() {
+                    self.show_checking(ui, &theme, rect);
+                }
             }
             Does::Link(()) => drop(button_within(ui, &theme, Kind::Link, id, rect.width(), at)),
             Does::Check { .. } => {

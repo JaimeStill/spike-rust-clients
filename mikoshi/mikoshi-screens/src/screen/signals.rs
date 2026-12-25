@@ -97,7 +97,11 @@ impl<F: Feed> Screen<F> {
         let Some(shown) = self.flowing() else { return };
         // Without a job the choice of one says so.
         let has_job = shown.job.is_some();
-        let lines = [(Region::File, has_job), (Region::Queue, true), (Region::Retries, true)];
+        let lines = [
+            (Region::File, has_job),
+            (Region::Queue, true),
+            (Region::Retries, true),
+        ];
         self.declare_said(page, lines);
         let Some(chart) = &shown.chart else { return };
         let whole = Control::inert(shown.title(), Role::Group);

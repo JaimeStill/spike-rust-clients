@@ -418,6 +418,8 @@ pub struct Screen<F> {
     /// What the calls that show were given, set out and laid out once for each.
     given: RefCell<Vec<Rc<Given>>>,
     faults: Faults,
+    /// Since when the calls that wait are read again before the decisions on them go.
+    checks_since: Option<Timestamp>,
     /// The events in their dialog, or in the last one.
     events: EventLog,
     /// The moment that the frame is of, from its start.
@@ -467,6 +469,7 @@ impl<F: Feed> Screen<F> {
             results: RefCell::new(None),
             given: RefCell::default(),
             faults: Faults::default(),
+            checks_since: None,
             events: EventLog::new(0),
             now,
         };
@@ -587,6 +590,9 @@ impl<F: Feed> native_frame::App for Screen<F> {
         self.say_of_left();
         self.settle();
         self.now = self.feed.now();
+        self.checks_since = self
+            .is_checking()
+            .then(|| self.checks_since.unwrap_or(self.now));
     }
 
     fn page(&self) -> Page<'_, Id, Command> {

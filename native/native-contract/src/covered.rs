@@ -1,7 +1,7 @@
 //! The rules for a screen: that a click and a key are two ways to the same, and that something that covers others
 //! keeps everything a person does from them.
 
-use super::{Driver, Heard, LINES, Open, Seen, controls, focus, is_shown_by, settle, start};
+use super::{Driver, Heard, LINES, Mark, Open, Seen, controls, focus, is_shown_by, settle, start};
 use native_frame::App;
 use native_interaction::Part;
 use native_interface::aria::{Action, Node, NodeId, ROOT, Role};
@@ -232,7 +232,9 @@ where
     if !does_nothing && !is_covered {
         return;
     }
-    let name = hit.map_or("nothing".to_owned(), |hit| format!("{:?}", hit.id));
+    let name = hit
+        .as_ref()
+        .map_or("nothing".to_owned(), |hit| format!("{:?}", hit.id));
     window.point(Point::new(-9.0, -9.0));
     window.frame();
     window.rest();
@@ -260,8 +262,10 @@ where
         let now = window.screen();
         let mut both = now.iter().zip(&before.2);
         let other = both.find(|(now, before)| now != before);
+        // A line that is cut has all it says as its hint, which shows over the rest and changes none of it.
+        let is_hint = !is_covered && other.is_none() && is_named_last(window, hit.as_ref());
         assert!(
-            now == before.2,
+            now == before.2 || now.len() > before.2.len() && is_hint,
             "cover: {what} {name} at {at:?} changes what shows, at first {other:?}"
         );
     };
@@ -293,6 +297,16 @@ where
         });
         check(window, "two fingers over");
     }
+}
+
+/// Whether what was painted last is all that something is called.
+fn is_named_last<A: App>(window: &impl Driver<A>, hit: Option<&Seen<A::Id>>) -> bool {
+    let page = window.used();
+    let name = hit
+        .and_then(|hit| page.find(&hit.id))
+        .map(|it| it.name.clone());
+    let last = window.app().marks().last();
+    matches!((last, name), (Some(Mark::Text(last)), Some(name)) if *name == *last.text)
 }
 
 /// Whether the focus is in a dialog that keeps a tool in it.

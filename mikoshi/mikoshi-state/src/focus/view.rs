@@ -9,9 +9,9 @@ use crate::command::{Change, Command, Refusal, Task};
 use crate::kit::controls::{Key, Kind, OwnKey, SelectOption, Short};
 use crate::location::Location;
 use crate::request::Names;
-use crate::state::State;
 use crate::signals::{NO_JOB, SignalsView};
 use crate::state::Live;
+use crate::state::State;
 use crate::view::{ItemView, Lead, SearchView, View};
 
 impl State {

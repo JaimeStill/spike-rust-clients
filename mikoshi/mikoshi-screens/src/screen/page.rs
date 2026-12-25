@@ -570,9 +570,10 @@ impl<F: Feed> Screen<F> {
     pub(super) fn standing(&self) -> String {
         match self.feed.state().view() {
             View::Session(view) => match self.feed.state().shown_chat().map(|chat| chat.thread()) {
-                Some(thread) if thread.shown().is_some() => {
-                    self.feed.state().standing(view.session).to_string()
-                }
+                Some(thread) if thread.shown().is_some() => match self.checks_long() {
+                    true => Refusal::Checking.to_string(),
+                    false => self.feed.state().standing(view.session).to_string(),
+                },
                 // Why it can't be read is told as what failed.
                 Some(thread) if thread.error().is_some() => String::new(),
                 Some(_) | None => READING.to_owned(),

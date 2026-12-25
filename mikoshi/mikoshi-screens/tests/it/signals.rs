@@ -294,8 +294,14 @@ fn the_events_are_read_and_opened_by_the_keyboard_alone_and_escape_goes_back() {
         tab_to(&mut window, &EVENTS);
         press(&mut window, Key::Enter);
         let count = u64::try_from(retried().len()).unwrap();
-        assert_eq!(said(&window, Region::EventsRead), format!("{count} events read"));
-        assert!(says(&window, "bunrei.job.queued"), "{size:?}: from the oldest");
+        assert_eq!(
+            said(&window, Region::EventsRead),
+            format!("{count} events read")
+        );
+        assert!(
+            says(&window, "bunrei.job.queued"),
+            "{size:?}: from the oldest"
+        );
         support::apart(&window, "the events");
 
         support::tab_until(&mut window, |id| matches!(id, Id::Event(_)));

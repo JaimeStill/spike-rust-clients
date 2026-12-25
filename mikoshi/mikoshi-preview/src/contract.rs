@@ -306,7 +306,8 @@ fn a_long_tree_is_drawn_and_told<D: Driver<Client>>() {
 /// Speed and scale: stress tests (STANDARDS C10), run in release by `mise run stress`.
 mod stress {
     use super::{
-        Client, Driver, Headless, Open, PHONE, Relay, State, Stock, Talk, WIDE, screen, talking, tree,
+        Client, Driver, Headless, Open, PHONE, Relay, State, Stock, Talk, WIDE, screen, talking,
+        tree,
     };
     use native_contract::{FRAME, Look, Watched, keep_pace, time_limit};
     use native_surface::{Point, Wheel};

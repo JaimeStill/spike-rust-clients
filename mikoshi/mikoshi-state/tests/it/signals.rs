@@ -78,7 +78,10 @@ fn options(state: &State) -> (Vec<(String, bool)>, Option<usize>) {
         panic!("{:?}", control.kind);
     };
     let options = options.into_iter();
-    (options.map(|it| (it.name, it.sends.is_ok())).collect(), chosen)
+    (
+        options.map(|it| (it.name, it.sends.is_ok())).collect(),
+        chosen,
+    )
 }
 
 fn shown(state: &State) -> String {
@@ -126,7 +129,11 @@ fn the_relay_is_read_while_the_view_shows_and_anew_when_it_shows_again() {
     assert_eq!(standing(&state), "Connecting\u{2026}");
     assert_eq!(state.signals().unwrap().flow().log().read(), 0);
     state.hear(&first, connected(false));
-    assert_eq!(standing(&state), "Connecting\u{2026}", "a read that is over");
+    assert_eq!(
+        standing(&state),
+        "Connecting\u{2026}",
+        "a read that is over"
+    );
     run(&mut state, [Command::Back, Command::Forward]);
     assert_ne!(the_read(&state), Some(again));
 }
@@ -502,7 +509,10 @@ fn what_shows_is_of_one_moment_and_says_how_long_it_stays() {
     passes(&mut state, &Run::new(2, "two", 1_000).whole(1));
     let shown = state.signals_at(moment(20_300)).unwrap();
     let started = |name: &str, second: &str| {
-        (format!("{name} \u{b7} Dec 19, 2026, 11:03:{second} AM"), true)
+        (
+            format!("{name} \u{b7} Dec 19, 2026, 11:03:{second} AM"),
+            true,
+        )
     };
     let jobs = vec![started("two", "01"), started("one", "00")];
     assert_eq!(options(&state), (jobs, Some(0)));

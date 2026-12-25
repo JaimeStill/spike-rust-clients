@@ -706,7 +706,16 @@ fn cases() -> Vec<Case> {
                 view(InView::Job),
             ]
             .into_iter()
-            .chain([Said::Reading, Said::Counted, Said::File, Said::Queue, Said::Retries].map(said))
+            .chain(
+                [
+                    Said::Reading,
+                    Said::Counted,
+                    Said::File,
+                    Said::Queue,
+                    Said::Retries,
+                ]
+                .map(said),
+            )
             .chain([said(Said::Lanes)])
             .chain(lanes.map(|it| said(Said::Lane(it))))
             .collect(),
@@ -726,7 +735,7 @@ fn cases() -> Vec<Case> {
             ]
             .into_iter()
             .chain([Said::File, Said::Queue, Said::Retries, Said::Lanes].map(said))
-            .chain([said(Said::Lane(LaneKind::Queue))])
+            .chain(lanes.map(|it| said(Said::Lane(it))))
             .collect(),
         ),
         (
