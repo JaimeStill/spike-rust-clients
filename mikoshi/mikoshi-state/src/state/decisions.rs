@@ -11,7 +11,7 @@ use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::id::{ContextId, SessionId};
 
 use super::State;
-use super::fresh::{Live, Topic};
+use super::fresh::Topic;
 use crate::always::{Allows, Called};
 use crate::chat::Chat;
 use crate::command::{Address, Choice, Refusal};
@@ -70,6 +70,16 @@ impl State {
             Allows::Rule { rule, on, .. } => Ok(Adds { by, rule, on }),
             other => Err(Box::new(other)),
         }
+    }
+
+    /// Whether something is still being read by which it is known what a ticked "always" adds: whose call it is, which
+    /// follows the session, and the rules where that is, which are read for the session that shows.
+    fn reads_what_always_adds(&self, chat: &Chat) -> bool {
+        let is_unknown = |ask| matches!(self.adds(chat, ask), Err(why) if *why == Allows::Reading);
+        let mut ticked = chat.ticked().peekable();
+        let is_asking = chat.askers.iter().any(|(_, it)| it.is_reading());
+        ticked.peek().is_some() && is_asking
+            || self.shows(chat.id) && ticked.any(|(ask, _)| is_unknown(ask))
     }
 
     /// Whether that is still what the person was told as they ticked it.
@@ -136,13 +146,7 @@ impl State {
         if chat.to_send.is_some() {
             return Err(Refusal::Checking);
         }
-        if chat.thread.is_reading() || self.reads_later(Topic::Chat(session)) {
-            return Err(Refusal::CallsReading);
-        }
-        if chat.stale.is_some() {
-            return Err(Refusal::CallsOld);
-        }
-        for (ask, said) in chat.choices.ticked() {
+        for (ask, said) in chat.ticked() {
             match self.stands(chat, ask, said) {
                 Stands::AsSaid => {}
                 Stands::Unknown(why) => return Err(Refusal::Unfinished(why)),
@@ -152,27 +156,29 @@ impl State {
         Ok(())
     }
 
-    /// Sends them, or reads the calls again first where nothing tells the client that they have changed.
+    /// Reads the calls again, and then [sends](Self::send_checked) them: nothing may have told of a change, and an approval
+    /// can't be taken back.
     pub(super) fn decide(&mut self, session: SessionId, decisions: Vec<Decided>) {
-        let hears = self.live == Live::Connected;
         let Some(chat) = self.chat_mut(session) else {
             return;
         };
         chat.trouble = None;
-        if hears {
-            return self.post_decisions(session, decisions);
-        }
         chat.to_send = Some(decisions);
         self.read_chat_again(session);
+        self.ask_anew();
     }
 
-    /// Sends the decisions that waited for their calls to be read again, by the same check as a press on Send. Where that
-    /// refuses them they are let go, the choices stay, and the person is told, unless the read has told them already. So
-    /// they are at once where the person has sent something else since, or what waits or was chosen is no longer that.
+    /// Sends the decisions whose calls were read again since the press, where that says what the person saw. Else they are
+    /// let go, the choices stay, and the person is told. They are let go at once where the person has sent something else
+    /// since, where what waits or was chosen is no longer that, or where a word has come that nothing was sent.
     pub(super) fn send_checked(&mut self) {
         let is_waiting = |chat: &Chat, decisions: &[Decided]| {
-            let is_reading = chat.thread.is_reading() || self.reads_later(Topic::Chat(chat.id));
-            is_reading && self.check_decide(chat.id, decisions) == Err(Refusal::Checking)
+            let is_reading = chat.thread.is_reading()
+                || self.reads_later(Topic::Chat(chat.id))
+                || self.reads_what_always_adds(chat);
+            is_reading
+                && chat.trouble.is_none()
+                && self.check_decide(chat.id, decisions) == Err(Refusal::Checking)
         };
         let held = self
             .chats
@@ -185,10 +191,15 @@ impl State {
                 continue;
             };
             let decisions = chat.to_send.take().unwrap_or_default();
-            let is_told = chat.trouble.is_some() || chat.thread.error().is_some();
+            if chat.trouble.is_some() || chat.thread.error().is_some() {
+                continue;
+            }
+            let is_old = chat.stale.is_some();
             match self.check_decide(session, &decisions) {
+                Ok(()) if is_old => {
+                    self.say_of_decisions(session, Trouble::Withheld(Refusal::CallsOld));
+                }
                 Ok(()) => self.post_decisions(session, decisions),
-                Err(_) if is_told => {}
                 Err(why) => self.say_of_decisions(session, Trouble::Withheld(why)),
             }
         }
@@ -262,7 +273,7 @@ impl State {
         let Some(chat) = self.shown_chat().filter(|it| self.check_free(it).is_ok()) else {
             return;
         };
-        let ticked = chat.choices.ticked();
+        let ticked = chat.ticked();
         let lost =
             ticked.filter(|(ask, said)| matches!(self.stands(chat, ask, said), Stands::Otherwise));
         let lost: Vec<Pending> = lost.map(|(ask, _)| ask.clone()).collect();

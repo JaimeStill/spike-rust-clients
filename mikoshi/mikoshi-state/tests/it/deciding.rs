@@ -17,8 +17,7 @@
 //!   chosen on, for always only with the rule that was said before;
 //! - nothing goes again while nobody knows whether it arrived, which only a read, or the person, ends;
 //! - a choice stays until the service has it, or there is a word that says how many went and which may have arrived;
-//! - nothing is sent while the calls are known to be old, and the button says why;
-//! - while the client hears nothing, a press on Send reads the calls first, and they go only as that read shows them, or
+//! - a press on Send reads the calls first, whatever the client hears, and the decisions go only as that read shows them, or
 //!   stay with a word;
 //! - a call is said to be of the agent that made it, or of nobody known, but while the session is being read, as at the end
 //!   of an answer that doesn't say what came of another call of its name;
@@ -31,8 +30,8 @@
 //! can go alone, or change; and what another window decides is kept at once.
 //!
 //! What the client can't prevent, the walk lets go and counts: a call that came by the name of one that was decided, or
-//! took its place, after the client last read them (S12 in context/mikoshi.md). Either its event was still to come, or none
-//! comes, as where a sub-agent asks again (S18). One of a new name can't be approved so: the service refuses decisions that
+//! took its place, between that read and the decisions' arrival (S12 in context/mikoshi.md). Either its event was still to
+//! come, or none comes, as where a sub-agent asks again (S18). One of a new name can't be approved so: the service refuses decisions that
 //! leave a call out. Of what changed before that read nothing is let go, whether the client heard anything or not.
 //!
 //! What it leaves out:
@@ -512,10 +511,10 @@ impl Life {
 
     fn after(mut self, steps: &[Step]) -> Self {
         for step in steps {
+            self.does(*step);
             if *step == Step::Send {
                 self.settle();
             }
-            self.does(*step);
         }
         self
     }
@@ -1169,11 +1168,8 @@ impl Life {
         let count = posts(&self.state).len();
         assert_eq!(self.state.run(send.clone()), Ok(()));
         hold!(self, self.state.run(send).is_err(), "it is pressed twice");
-        let gone = posts(&self.state).len() - count;
-        hold!(self, gone == usize::from(self.hears()), "{gone} went");
-        if !self.hears() {
-            self.pressed = Some(self.now);
-        }
+        assert_eq!(posts(&self.state).len(), count, "the calls are read first");
+        self.pressed = Some(self.now);
     }
 
     /// The decisions that are out, with no answer to them yet or with one.
@@ -1187,17 +1183,8 @@ impl Life {
 
     /// Decisions go out.
     fn goes(&mut self, decided: &[Decided]) {
-        // Where nothing was heard, the calls were read since the person sent.
-        hold!(
-            self,
-            self.pressed.is_none_or(|at| self.read >= at),
-            "unread since"
-        );
-        hold!(
-            self,
-            self.hears() || self.pressed.is_some(),
-            "it went unchecked"
-        );
+        let is_read = self.pressed.is_some_and(|at| self.read >= at);
+        hold!(self, is_read, "the calls weren't read since the press");
         let shown = self.shown();
         hold!(self, decided.len() == shown.len(), "it isn't on every call");
         for ask in &shown {
@@ -1239,10 +1226,8 @@ impl Life {
         if self.trouble().is_some() {
             self.pressed = None;
         }
-        // One that was told of a change meanwhile reads once more.
-        let mut asked = self.asked.iter();
-        let is_asked = asked.any(|(wait, ..)| matches!(wait.request, Request::Session(..)));
-        let is_kept_back = !is_asked && self.told.is_none();
+        // What it was told of meanwhile is read once more, after what is being read.
+        let is_kept_back = self.asked.is_empty();
         hold!(
             self,
             self.pressed.is_none() || !is_kept_back,
@@ -1609,24 +1594,27 @@ impl Life {
         let is_free = !self.is_busy() && !self.is_in_doubt();
         if let Some(offer) = self.offer() {
             let chat = chat.unwrap();
-            let is_old = chat.thread().is_reading() || self.told.is_some();
-            let is_stale = chat.stale().is_some();
             let is_whole =
                 now.iter().all(|(_, chosen)| chosen.approves.is_some()) && chat.takes_all_choices();
             let is_so = match &offer {
-                Ok(_) => is_free && is_whole && !is_old && !is_stale && self.pressed.is_none(),
-                // That ends by itself, or once the person reads it again.
-                Err(Refusal::CallsReading) => {
-                    is_free && is_whole && !self.asked.is_empty() && self.pressed.is_none()
-                }
-                Err(Refusal::CallsOld) => is_free && is_whole && is_stale,
+                Ok(_) => is_free && is_whole && self.pressed.is_none(),
                 Err(Refusal::Checking) => is_free && is_whole && self.pressed.is_some(),
-                Err(Refusal::Unfinished(_)) => !is_whole,
+                // What always adds can still be being read.
+                Err(Refusal::Unfinished(_)) => {
+                    !is_whole
+                        || !self.asked.is_empty() && now.iter().any(|(_, chosen)| chosen.always)
+                }
                 Err(Refusal::Sending) => self.is_busy(),
                 Err(Refusal::Undecided) => self.is_in_doubt(),
                 Err(_) => false,
             };
-            hold!(self, is_so, "{offer:?}, told {:?}", self.told);
+            hold!(
+                self,
+                is_so,
+                "{offer:?}, {:?}, told {:?}",
+                self.trouble(),
+                self.told
+            );
         }
     }
 }
@@ -1698,7 +1686,11 @@ fn walk(life: &Life, depth: usize) -> usize {
     }
     life.steps()
         .into_iter()
-        .map(|step| walk(&life.clone().after(&[step]), depth - 1))
+        .map(|step| {
+            let mut next = life.clone();
+            next.does(step);
+            walk(&next, depth - 1)
+        })
         .sum()
 }
 
@@ -1795,8 +1787,9 @@ fn walk_long(count: u64, steps: usize) {
         "{sent} went, {sure} sure, {deaf} deaf; {blind} unknown calls, {quiet} told to nobody"
     );
     assert!(sent as u64 > count, "only {sent} were sent");
-    // Most are held to the full, and each kind of what is let go is met.
-    assert!(sure * 4 > sent * 3, "{sure} of {sent}");
+    // Nearly all had nothing to excuse as they went, and each kind of what is let go is met. The rest changed after the
+    // service had answered the read.
+    assert!(sure * 20 > sent * 19, "{sure} of {sent}");
     assert!(deaf * 10 > sent, "{deaf} of {sent}");
     assert!(blind > quiet && quiet > 0, "{quiet} of {blind}");
 }

@@ -181,6 +181,13 @@ impl Chat {
         thread.map_or(Vec::new(), |thread| thread.asks().collect())
     }
 
+    /// The calls that wait and that always is ticked on, each with what the person was told that it adds.
+    pub(crate) fn ticked(&self) -> impl Iterator<Item = (&Pending, &Adds)> {
+        let waits = self.waiting_calls();
+        let ticked = self.choices.ticked();
+        ticked.filter(move |(ask, _)| waits.contains(ask))
+    }
+
     /// Whose a call is, in words.
     pub(crate) fn whose(&self, ask: &Pending) -> String {
         let name = |agent| agents::name(self.thread.shown()?, agent);

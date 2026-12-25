@@ -532,8 +532,6 @@ pub enum Refusal {
     Undecided,
     /// The decisions aren't those that are chosen now, on the calls that wait now.
     ChoicesChanged,
-    /// The calls that wait are being read again, so what shows may not be what waits now.
-    CallsReading,
     /// The decisions go once the calls have been read again.
     Checking,
     /// The calls that wait couldn't be read again, so what shows may not be what waits now.
@@ -587,14 +585,11 @@ impl fmt::Display for Refusal {
             Self::ChoicesChanged => {
                 "What waits here, or what you chose, has just changed. Look at it again."
             }
-            Self::CallsReading => {
-                "The calls that wait are being read again, since they may have changed."
-            }
             Self::Checking => {
                 "The calls that wait are being read again. Your decisions go if none has changed."
             }
             Self::CallsOld => {
-                "The calls that wait couldn't be read again, so they may have changed. Read the session again first."
+                "The calls that wait couldn't be read again, so they may have changed."
             }
             Self::CameBack => "The message has just come back. Why is told beside it.",
             Self::JustMoved => "What stands here has just changed.",
