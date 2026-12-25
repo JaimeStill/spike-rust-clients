@@ -42,5 +42,6 @@ Each fault was planted once, and each was seen on both backends:
 | A press asks for none | `same::a_press_on_what_has_gone_is_not_for_what_nobody_was_shown` |
 | A tool's act asks for none; or not whether the node was told | `same::a_tool_acts_on_what_it_was_told_of`; the second also `decisions::a_choice_that_comes_back_as_the_other_of_its_name_goes_is_seen_before_it_can_be_sent` in `mikoshi-screens`, which asks a tool too for a Send that isn't told |
 
-The contract holds each select of a page to a double click on its options. With the first fault, eight of the client's pages
-fail there, those of the filters: a double click on an option did press what lies beneath it.
+The contract holds each select of a page to a double click on its options. With the first fault, four of the client's pages
+fail there, those of the filters (`contract::page::*` in `mikoshi-preview`): a double click on an option also added a filter, or
+turned the one beneath on or off.
