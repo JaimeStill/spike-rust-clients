@@ -394,6 +394,7 @@ fn a_letter_with_a_modifier_is_no_shortcut() {
 #[test]
 fn a_region_closed_twice_ends_nothing_more() {
     let mut page = Page::default();
+    page.hear(Key::Char('k').into(), "search");
     page.open("outer", region("Outer"), vec![]);
     page.scrolls("body");
     page.close();
@@ -406,4 +407,8 @@ fn a_region_closed_twice_ends_nothing_more() {
     assert_eq!(page.resolve(&"next"), Some("in it"));
     assert_eq!(page.reach(&"in it").0, ["next", "in it"]);
     assert!(page.is_end_unreached("body", ["in it"].iter()));
+    assert_eq!(
+        page.pressed(&"in it", &Key::Char('k').into()),
+        Some("search")
+    );
 }

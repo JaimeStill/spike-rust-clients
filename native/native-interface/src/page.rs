@@ -671,7 +671,7 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
 
     /// What a press means to the regions around a control, from the innermost out.
     fn heard(&self, id: &I, press: &Press) -> Option<C> {
-        let mut around: Vec<&[(Press, C)]> = vec![&self.keys];
+        let mut around: Vec<&[(Press, C)]> = Vec::new();
         for (_, item) in &self.items {
             let is_here = match item {
                 Item::Open(own, _, keys) => {
@@ -695,7 +695,8 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
                 // `repeated` in a declared key says that holding it goes on.
                 && (known.repeated || !press.repeated)
         };
-        let mut around = around.into_iter().rev();
+        // The page's own keys are around every region, and no close ends them.
+        let mut around = around.into_iter().rev().chain([self.keys.as_slice()]);
         let found = around.find_map(|keys| keys.iter().find(is_it));
         found.map(|(_, command)| command.clone())
     }
