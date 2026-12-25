@@ -157,7 +157,7 @@ each_state! {
     a_tree_that_is_empty: tree(Stock::Empty), |it| it.sent > 0, |it| it.controls > 0;
     a_tree_that_is_loading: tree(Stock::Silent), |it| it.sent > 0, |it| it.controls > 0;
     a_tree_that_failed: tree(Stock::Broken), |it| it.sent > 0, |it| it.controls > 0;
-    the_whole_screen: screen(WIDE, Open::Nothing), |it| it.alike > 20, |it| it.controls > 20;
+    the_whole_screen: screen(WIDE, Open::Nothing), |it| it.alike > 20 && it.opened > 0, |it| it.controls > 20;
     notices_over_it: screen(WIDE, Open::Notices), |it| it.alike > 20, |it| it.controls > 20;
     a_dialog_over_it: screen(WIDE, Open::Dialog), |it| it.alike > 1, |it| it.controls > 1;
     a_dialog_with_a_filter: screen(WIDE, Open::Query), |it| it.alike > 2, |it| it.controls > 2 && it.lists > 2;
