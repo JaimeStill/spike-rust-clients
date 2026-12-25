@@ -29,6 +29,8 @@ use std::sync::Arc;
 
 /// What is said of a call that can't be decided yet.
 const LATER: &str = "Decidable once the answer stops.";
+/// What is said of a call that can't be decided at all, since the service gave its id to another too.
+const TWICE: &str = "Another call that waits has the same id, so this one can't be decided here.";
 /// What stands where a choice opens more, before there is one.
 const UNCHOSEN: &str = "Nothing chosen yet.";
 /// How much of what a call was given is laid out in one piece, in bytes.
@@ -119,16 +121,40 @@ pub(super) struct Given {
     card: RefCell<Option<(CardLook, Rc<Placed>)>>,
 }
 
+/// Whether a call can be decided as it shows.
+#[derive(Clone, Copy, PartialEq)]
+enum Stands {
+    Open,
+    /// Its agent hasn't ended yet.
+    Later,
+    /// Its id is another call's as well.
+    Twice,
+}
+
+impl Stands {
+    /// Why it can't be decided, and whether that is a warning.
+    fn why_not(self) -> Option<(&'static str, bool)> {
+        match self {
+            Self::Open => None,
+            Self::Later => Some((LATER, false)),
+            Self::Twice => Some((TWICE, true)),
+        }
+    }
+}
+
 /// All that a card is laid out by but what the call was given, which has a card of its own. While that is the same, the card
 /// is: laying one out takes longer than all else that a call costs a frame, and any number of them may wait.
+///
+/// Two things aren't here, since the parts change with each: the choice, which is as large as its options and the tool's name
+/// make it, and which controls the page has, by which the parts are declared.
 #[derive(PartialEq)]
 struct CardLook {
     parts: Part<Of>,
-    page: Vec<Of>,
-    /// The choice, and what stands beside the box that allows always: what is asked how large it is.
-    verdict: Option<Control<()>>,
+    /// What stands beside the box that allows always. It is measured by this, and the declaration has only its key.
     always: String,
+    /// What was given is drawn in its ink, which no part has.
     theme: Theme,
+    /// What a text is laid out in may arrive late.
     fonts: u64,
     width: f32,
 }
@@ -273,6 +299,16 @@ impl<F: Feed> Screen<F> {
         (asks, true)
     }
 
+    /// How one of the [cards](Self::cards) stands, where they are open or not.
+    fn stands(&self, ask: &Pending, is_open: bool) -> Stands {
+        let chat = self.feed.state().shown_chat();
+        match is_open {
+            false => Stands::Later,
+            true if chat.is_some_and(|chat| chat.takes_choices(ask)) => Stands::Open,
+            true => Stands::Twice,
+        }
+    }
+
     /// Whether any call waits, on whichever side.
     pub(super) fn has_decisions(&self) -> bool {
         !self.cards().0.is_empty() || self.chosen_count().is_some()
@@ -322,12 +358,10 @@ impl<F: Feed> Screen<F> {
     }
 
     /// What is told of a call: all that shows of it.
-    fn card_said(&self, ask: &Pending, is_open: bool) -> String {
+    fn card_said(&self, ask: &Pending, stands: Stands) -> String {
         let mut said: Vec<String> = self.card_notes(ask).into_iter().map(|it| it.0).collect();
         said.push(self.given(ask).said.clone());
-        if !is_open {
-            said.push(LATER.to_owned());
-        }
+        said.extend(stands.why_not().map(|(why, _)| why.to_owned()));
         said.join("\n")
     }
 
@@ -384,9 +418,12 @@ impl<F: Feed> Screen<F> {
         for ask in cards {
             let own = inert(self.card_name(ask), Role::Group);
             page.open(Id::Region(Region::Ask(ask.id)), own, Vec::new());
-            let said = inert(self.card_said(ask, is_open), Role::Text);
+            let stands = self.stands(ask, is_open);
+            let said = inert(self.card_said(ask, stands), Role::Text);
             page.add(Id::Region(Region::Asked(ask.id)), said);
-            for at in own_controls(controls, ask.id) {
+            // Those of its id are the other's, where it stands twice.
+            let own = own_controls(controls, ask.id).filter(|_| stands == Stands::Open);
+            for at in own {
                 self.declare_control(page, at, leave);
             }
             page.close();
@@ -424,11 +461,13 @@ impl<F: Feed> Screen<F> {
         // What the state has here, as the page does: that is what has to have a place.
         let controls = self.ids(is_decision);
         for ask in cards {
-            let own = controls.iter().filter(|id| is_of(id, ask.id));
+            let stands = self.stands(ask, is_open);
+            let own = controls.iter();
+            let own = own.filter(|id| stands == Stands::Open && is_of(id, ask.id));
             let page: Vec<_> = own.cloned().map(Of::Id).collect();
             let [always, note] = [InView::Always(ask.id), InView::Note(ask.id)];
             let opens = [always, note].map(|it| page.contains(&Of::Id(Id::View(it))));
-            let card = self.arrange_card(ui, (ask, page), (is_open, opens), row.width());
+            let card = self.arrange_card(ui, (ask, page), (stands, opens), row.width());
             let bottom = card.bottom;
             placed.take_in(&card, (row.left, top));
             top += bottom + gap;
@@ -452,14 +491,12 @@ impl<F: Feed> Screen<F> {
         &self,
         ui: &mut Ui<'_, Id>,
         (ask, page): (&Pending, Vec<Of>),
-        (is_open, opens): (bool, [bool; 2]),
+        (stands, opens): (Stands, [bool; 2]),
         width: f32,
     ) -> Rc<Placed> {
         let given = self.given(ask);
         let look = CardLook {
-            parts: self.card(ask, is_open, opens),
-            page,
-            verdict: ui.control(&Id::View(InView::Verdict(ask.id))),
+            parts: self.card(ask, stands, opens),
             always: self.feed.state().always_label(ask),
             theme: self.theme.clone(),
             fonts: ui.backend.fonts(),
@@ -475,7 +512,7 @@ impl<F: Feed> Screen<F> {
             always: &look.always,
             given: &given,
         };
-        let places = self.laid(look.parts.clone(), &look.page, card, width);
+        let places = self.laid(look.parts.clone(), &page, card, width);
         let mut placed = Placed::default();
         for (of, place) in places.keyed() {
             match of {
@@ -505,7 +542,7 @@ impl<F: Feed> Screen<F> {
 
     /// One call: what it is and what it was given, over what can be chosen on it. `opens` says whether the choice opens the
     /// box that allows always, or the note.
-    fn card(&self, ask: &Pending, is_open: bool, opens: [bool; 2]) -> Part<Of> {
+    fn card(&self, ask: &Pending, stands: Stands, opens: [bool; 2]) -> Part<Of> {
         let theme = &self.theme;
         let (space, gap) = (theme.space, theme.space.xs2);
         let quiet = theme.small(theme.muted);
@@ -527,8 +564,10 @@ impl<F: Feed> Screen<F> {
         let card = card.padding(space.xs, space.xs).with([asked
             .key(Of::Id(Id::Region(Region::Asked(ask.id))))
             .margin_bottom(space.xs3)]);
-        if !is_open {
-            return card.with([Part::words(Job::new(LATER, quiet))]);
+        if let Some((why, is_warning)) = stands.why_not() {
+            let warning = theme.small(theme.danger.ink);
+            let style = if is_warning { warning } else { quiet };
+            return card.with([Part::words(Job::new(why, style))]);
         }
         let verdict = Part::named(Of::Id(Id::View(InView::Verdict(ask.id))));
         card.with([

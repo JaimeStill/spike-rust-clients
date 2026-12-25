@@ -23,11 +23,18 @@ fn client(width: f32) -> Client {
     Client::new(options, shipped(), "none")
 }
 
-/// Writes a line for each node that a tool is told of and each text that is drawn: the window, what it is, and where.
+/// Which state the environment really opens. A name that this preview doesn't know is one of an earlier commit's own, or of
+/// a later one's, and changes nothing: only this tells.
+fn opened() -> String {
+    let own = super::options().unwrap();
+    format!("{:?}", (own.stock, own.talk, own.open, own.location))
+}
+
+/// Writes a line for which state it is, and one for each node that a tool is told of and each text that is drawn: the window, what it is, and where.
 #[test]
 #[ignore = "it writes what look:places compares"]
 fn where_everything_stands() {
-    let mut out = String::new();
+    let mut out = format!("opened\t{}\n", opened());
     for (width, height) in WIDTHS.iter().flat_map(|w| HEIGHTS.map(|h| (*w, h))) {
         let mut window = Shown::open((width, height), Watched::new(client(width)));
         // An answer on its way never comes to rest.
@@ -62,7 +69,8 @@ fn where_everything_stands() {
     std::fs::write(std::env::var("PLACES_TO").unwrap(), out).unwrap();
 }
 
-/// Prints how long a frame takes at rest, wide and narrow, in microseconds: the median, and what 19 of 20 stay under.
+/// Prints how long a frame takes at rest, wide and narrow, in microseconds: the median, and what 19 of 20 stay under,
+/// with which state it is.
 #[test]
 #[ignore = "it is a measurement, for look:frames"]
 fn how_long_a_frame_takes() {
@@ -78,6 +86,6 @@ fn how_long_a_frame_takes() {
             .collect();
         times.sort_unstable();
         let at = |of: usize| times[times.len() * of / 20];
-        println!("FRAME {width} {} {}", at(10), at(19));
+        println!("FRAME {width} {} {}\t{}", at(10), at(19), opened());
     }
 }

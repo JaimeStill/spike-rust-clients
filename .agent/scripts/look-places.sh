@@ -7,7 +7,9 @@
 #
 # SCREEN is a name that LOOK_SCREEN takes (mikoshi/mikoshi-preview/src/lib.rs), after more of the preview's state where
 # that is wanted, as BENCH_COPIES=200,main. Without any, a session's are taken. Each is opened in 25 windows at two text
-# sizes, and what differs by more than 2 units is listed, the largest first. A screen that the commit doesn't have is said.
+# sizes, and what differs by more than 2 units is listed, the largest first. A state that the commit doesn't have is said,
+# and neither compared nor timed there. What moved is for a person to judge, and ends with 0: it may have been meant. It ends
+# with 1 where it can't be judged: nothing was compared, a side ran no test, or the two hold different windows.
 # The frames are timed in a release build, three times by turns: each beside the other's, never beside another day's.
 #
 # The commit gets a worktree in .agent/scratch/places-base, which goes at the end; both are built in target/. What was
@@ -66,20 +68,27 @@ for line in sys.stdin:
 each='set -euo pipefail
 what=$1 side=$2 out=$3 program=$4
 shift 4
-run() { env "${state[@]}" "$program" --ignored --exact "places::$1" --nocapture; }
+# One that has no such test ends well too, having run none. A state that only the base lacks is left out.
+run() {
+  local log=$2
+  if ! env "${state[@]}" "$program" --ignored --exact "places::$1" --nocapture >"$log" 2>&1; then
+    [ "$side" = base ] && grep -q "no screen " "$log" && return 1
+    tail -n 30 "$log" >&2
+    exit 1
+  fi
+  grep -q "^test result: ok. 1 passed" "$log" || { echo "look-places: $side ran no test, see $log" >&2; exit 1; }
+}
 for screen in "$@"; do
   IFS=, read -ra state <<<"$screen"
   state[-1]="LOOK_SCREEN=${state[-1]}"
   if [ "$what" = frames ]; then
-    run how_long_a_frame_takes 2>&1 | tee -a "$out/$side.log" | sed -n "s/^.*FRAME /$side $screen /p" >>"$out/all"
+    log=$(mktemp "$out/$side/$screen.XXXXXX")
+    if run how_long_a_frame_takes "$log"; then sed -n "s/^.*FRAME /$side $screen /p" "$log" >>"$out/all"; fi
     continue
   fi
   for text in Regular Largest; do
     to="$out/$side/$screen-$text.tsv"
-    PREVIEW_TEXT=$text PLACES_TO=$to run where_everything_stands >"$to.log" 2>&1 && continue
-    [ "$side" = base ] && grep -q "no screen " "$to.log" && continue
-    tail -n 30 "$to.log" >&2
-    exit 1
+    PREVIEW_TEXT=$text PLACES_TO=$to run where_everything_stands "$to.log" || true
   done
 done'
 base_program=$(build "$base")
@@ -91,5 +100,7 @@ for ((turn = 1; turn <= turns; turn++)); do
   (cd "$base/mikoshi/mikoshi-preview" && "$bounded" "${lane[@]}" bash -c "$each" each "$what" base "$out" "$base_program" "${screens[@]}")
   (cd "$root/mikoshi/mikoshi-preview" && "$bounded" "${lane[@]}" bash -c "$each" each "$what" here "$out" "$here_program" "${screens[@]}")
 done
-python3 -I .agent/scripts/look-places.py "$what" "$out"
+code=0
+python3 -I .agent/scripts/look-places.py "$what" "$out" || code=$?
 echo "look-places: ${out#"$root/"}"
+exit "$code"

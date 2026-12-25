@@ -85,13 +85,13 @@ takes them.
   contexts, the notices, the view with the message to send, and a dialog. That is about 0.3 ms of the 4 ms gate here, by
   reckoning and not by measurement. A phone's processor has less room, and none was measured.
 - **A call that waits has a layout of its own, which is kept** while all that it was laid out by is the same: the
-  declaration, the page's own controls, the choice, the theme, the fonts and the width, compared as one value. Any
+  declaration, the name of the box that allows always, the theme, the fonts and the width, compared as one value. Any
   number of calls may wait, in view or not, and each took a layout in every frame before.
 - **The limit is about 70 calls that wait at once.** A frame takes 0.7 ms with 10, 1.8 with 40 and 7.0 with 100, at
   1280, so it passes the gate of 4 ms between the last two; about where is reckoned from the three. It isn't the layout
   that grows so, but the page: for each control of a call the state looks through all that wait, several times a frame.
   Before, it asked for each control whose every one of them was, and 40 calls took 14 ms. `BENCH_CALLS=40,main` times
-  it.
+  it. Beyond the limit nothing is capped and nothing is hidden: frames only take longer. All these are frames at rest.
 - **A list's rows aren't each a layout of their own,** unless that is measured first: forty in view would take 1.6 ms.
 - **The session's own layout isn't kept.** To compare its declaration with the last one takes 1 µs. What is named has to
   be asked again all the same, since a draft or a font may have changed it, so that keeping saves the 22 to 28 µs that
@@ -157,12 +157,15 @@ A wrong layout is easier to find: the boxes show with their names.
 ## Moving the rest
 
 Checkpoint 8's screens begin with it. The others move when they are next changed, and at the latest in M5, each a pull
-request of its own that moves no pixel but by rounding. **Each passes both of these against the commit before it:**
+request of its own that moves no pixel but by rounding. **Each is held to the commit before it by both of these.** A
+person judges what they list, since a part may be meant to move: they fail only where nothing was compared, a side ran
+no test, or the two sides hold different windows.
 
 - `mise run look:places -- COMMIT` opens the screens of a session, or those named, in 25 windows at two text sizes, and
-  lists what a tool is told of or a person reads that stands elsewhere. A text that stands more than once in a window is
-  only counted.
-- `mise run look:frames -- COMMIT` times a frame of three of them, by turns.
+  lists what a tool is told of or a person reads that stands elsewhere, came or went. A text that stands more than
+  once in a window is only counted.
+- `mise run look:frames -- COMMIT` times a frame of three of them, by turns, and says which state each side
+  opened. One that the commit doesn't know isn't timed there.
 
 **Not in any `lay` yet, even on the two screens that are:** how many calls are chosen on, with the button that sends the
 choices (`arrange_count`), and the messages over the one to send, with what can be done on each (`arrange_beside`). A

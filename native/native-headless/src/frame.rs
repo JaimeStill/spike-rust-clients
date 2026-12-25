@@ -133,8 +133,7 @@ impl Backend for Frame<'_> {
     }
 
     fn fonts(&self) -> u64 {
-        // They are there from the start, and never change.
-        1
+        self.kit.fonts.version
     }
 
     fn clip(&mut self, rect: Rect) {

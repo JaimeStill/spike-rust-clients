@@ -236,14 +236,15 @@ impl Client {
         if options.open == Open::Agent(Shown::Lost) {
             feed.service.lose_side();
         }
+        let screen = mikoshi_screens::Screen::new(feed, themes, options.system);
         let mut client = Self {
-            screen: mikoshi_screens::Screen::new(feed, themes, options.system),
+            screen: match options.shows_boxes {
+                true => screen.with_boxes(),
+                false => screen,
+            },
             bench: options.measure.map(|measure| Bench::new(measure, adapter)),
             answer: Vec::new().into_iter(),
         };
-        if options.shows_boxes {
-            client.screen.show_boxes();
-        }
         let opening: &[Asked] = match options.open {
             Open::Nothing | Open::Item(_) | Open::Search(_) => &[],
             Open::CutOff | Open::Unsent | Open::Gone => &[],

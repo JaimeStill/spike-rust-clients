@@ -390,8 +390,11 @@ impl<F: Feed> Screen<F> {
     }
 
     /// Shows the boxes of its layouts over them, each with its name, as a browser's inspector does: for whoever works on it.
-    pub fn show_boxes(&mut self) {
+    /// It is so from the first frame on or never, since what is laid out is kept.
+    #[must_use]
+    pub fn with_boxes(mut self) -> Self {
         self.shows_boxes = true;
+        self
     }
 
     /// What went wrong in the program itself as it drew, each once, for its owner to record: a control that a layout had

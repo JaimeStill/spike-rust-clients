@@ -158,7 +158,8 @@ impl State {
             // Each answer is saved from the dialog of answers, which leads to what it was saved as, and each citation is a
             // link in the text and in the dialog of citations.
             controls.extend([InView::Citations, InView::Answers, InView::Keep]);
-            for ask in chat.asks(view.agent) {
+            let asks = chat.asks(view.agent).into_iter();
+            for ask in asks.filter(|ask| chat.takes_choices(ask)) {
                 controls.extend([
                     InView::Verdict(ask.id),
                     InView::Always(ask.id),

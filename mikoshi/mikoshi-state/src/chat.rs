@@ -205,6 +205,13 @@ impl Chat {
         asks.find(|it| it.id == call)
     }
 
+    /// Whether a person can choose on it. A choice names a call by its id, and where the service has given that to two, it is
+    /// the first's.
+    pub fn takes_choices(&self, ask: &Pending) -> bool {
+        let named = self.waits_with(ask.id);
+        named.is_some_and(|it| std::ptr::eq(it, ask))
+    }
+
     /// The same, where it is this agent's: one of its [`asks`](Self::asks), without a look at whose the others are.
     pub(crate) fn ask_of(
         &self,
