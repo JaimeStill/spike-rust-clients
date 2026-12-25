@@ -150,7 +150,7 @@ impl State {
     }
 
     /// Reads the calls again, and then [sends](Self::send_checked) them: nothing may have told of a change, and an approval
-    /// can't be taken back.
+    /// can't be taken back. A [slow read](Chat::slow_read) does for this: it was asked for after an earlier press.
     pub(super) fn decide(&mut self, session: SessionId, decisions: Vec<Decided>) {
         let turn = self.next_turn();
         let Some(chat) = self.chat_mut(session) else {
@@ -162,25 +162,40 @@ impl State {
             makers: chat.makers(),
             turn,
         });
-        self.read_chat_again(session);
-        self.ask_anew();
+        if chat.slow_read.is_none() {
+            self.read_chat_again(session);
+            self.ask_anew();
+        }
     }
 
-    /// The time that decisions are held for, for each session where some are.
+    fn is_read_now(&self, chat: &Chat) -> bool {
+        chat.thread.is_reading() || self.reads_later(Topic::Chat(chat.id))
+    }
+
+    /// The time that decisions are held for, for each session where some are, and that a slow read counts for once it came.
     pub(super) fn held_decisions(&self) -> impl Iterator<Item = Wait> {
-        let held = self.chats.iter().filter_map(|it| it.to_send.as_ref());
-        held.map(|held| Wait {
-            turn: held.turn,
+        let turns = self.chats.iter().flat_map(|chat| {
+            let read = chat.slow_read.filter(|_| !self.is_read_now(chat));
+            read.into_iter()
+                .chain(chat.to_send.as_ref().map(|it| it.turn))
+        });
+        turns.map(|turn| Wait {
+            turn,
             request: Request::Pause(HELD),
             pace: Pace::Now,
         })
     }
 
-    /// Lets go of the decisions whose time is over: the person stays the one who sends.
+    /// Lets go of the decisions whose time is over: the person stays the one who sends. The read goes on.
     pub(super) fn let_decisions_go(&mut self, turn: u64) {
+        let next = self.next_turn();
+        for chat in &mut self.chats {
+            chat.slow_read = chat.slow_read.filter(|it| *it != turn);
+        }
         let is_its = |chat: &&mut Chat| chat.to_send.as_ref().is_some_and(|it| it.turn == turn);
         if let Some(chat) = self.chats.iter_mut().find(is_its) {
             chat.to_send = None;
+            chat.slow_read = Some(next);
             let session = chat.id;
             self.say_of_decisions(session, Trouble::Withheld(Refusal::SlowRead));
         }
@@ -192,8 +207,7 @@ impl State {
     /// choices.
     pub(super) fn send_checked(&mut self) {
         let is_waiting = |chat: &Chat, held: &ToSend| {
-            let is_reading = chat.thread.is_reading() || self.reads_later(Topic::Chat(chat.id));
-            is_reading
+            self.is_read_now(chat)
                 && chat.trouble.is_none()
                 && self.check_decide(chat.id, &held.decided) == Err(Refusal::Checking)
         };
@@ -229,6 +243,18 @@ impl State {
                 Some(trouble) => self.say_of_decisions(session, trouble),
                 None => self.post_decisions(session, held.decided),
             }
+        }
+    }
+
+    /// Tells the person that a slow read came, or failed, where they were last told that it goes on.
+    pub(super) fn tell_of_slow_reads(&mut self) {
+        let slow = Some(Trouble::Withheld(Refusal::SlowRead));
+        let over = self.chats.iter().filter(|chat| chat.trouble == slow);
+        let over = over.filter(|chat| !self.is_read_now(chat));
+        let over: Vec<_> = over.map(|chat| (chat.id, chat.slow_read)).collect();
+        for (session, read) in over {
+            let why = read.map_or(Refusal::CallsOld, |_| Refusal::ReadSince);
+            self.say_of_decisions(session, Trouble::Withheld(why));
         }
     }
 

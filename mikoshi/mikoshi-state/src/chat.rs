@@ -47,6 +47,9 @@ pub struct Chat {
     pub(crate) trouble: Option<Trouble>,
     /// The decisions that go once the calls were read again, where they still are what the person sent.
     pub(crate) to_send: Option<ToSend>,
+    /// While a read goes on that decisions were let go before, and for a while after it came: the turn of the wait that then
+    /// begins. The next press goes by that read, or none would ever go where reading takes long.
+    pub(crate) slow_read: Option<u64>,
     pub(crate) ending: Option<Ending>,
     pub(crate) looks: u8,
     /// The calls that its notice last told of, which a read may give in another order.
@@ -110,6 +113,7 @@ impl Chat {
             numbers: Numbers::default(),
             trouble: None,
             to_send: None,
+            slow_read: None,
             ending: None,
             looks: 0,
             told: BTreeSet::new(),

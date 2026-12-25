@@ -383,7 +383,7 @@ impl State {
         let read = &detail.item.ingest;
         // What ran and doesn't any more has to be read, though a retry agrees with a read of one that waits.
         let is_as_read =
-            shown.stages.agree(read) && shown.ingest(read) == shown.stages.ingest(read);
+            shown.stages.agree(read) && shown.ingest(read) == shown.stages.lifted(read);
         if std::mem::take(&mut shown.is_told) && !is_as_read {
             self.touch(&[Topic::View]);
         }
