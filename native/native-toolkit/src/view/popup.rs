@@ -1,0 +1,151 @@
+//! How the open list of a select looks, and where it lies. Whether one is open, on which select, and what a person does in
+//! it are not decided here.
+
+use super::list::{List, Look, Painter};
+use super::ui::Ui;
+use crate::interaction::{LIST, Opened, Part};
+use crate::{Backend, Color, Laid, Point, Rect};
+use native_interface::SelectOption;
+use std::hash::Hash;
+use std::rc::Rc;
+
+/// The least height of the list, in points, where neither side of the select has room for more.
+const LEAST: f32 = 40.0;
+
+/// How the open list of a select looks.
+pub struct Popup<I> {
+    /// Where the select stands, which the list lies over or under.
+    pub field: Rect,
+    /// How wide the list is.
+    pub width: f32,
+    /// How far it stands from the select, and from the window's edges.
+    pub gap: f32,
+    /// What its options depend on. How wide those are is in it.
+    pub look: Look,
+    /// What it stands on.
+    pub ground: Color,
+    /// How wide its edge is, and in which color.
+    pub edge: (f32, Color),
+    /// Lays out and paints the options.
+    pub painter: Box<dyn Painter<I, Laid = Laid>>,
+}
+
+impl<I> Popup<I> {
+    /// How wide an option's words may be in a list as wide as this, with an edge like this: what its look has to say. The
+    /// room of a scroll bar is kept free, so that no line breaks otherwise as one comes or goes.
+    pub fn option_width(width: f32, edge: f32) -> f32 {
+        let inside = Rect::new(0.0, 0.0, width, LEAST).inset(edge, edge);
+        List::<usize, ()>::divide(inside).0.width()
+    }
+}
+
+/// The open list of a select as it was laid out, which holds from one frame to the next.
+///
+/// It owns how the list is scrolled and on which side of its select it lies. It keeps the options as they were laid out, to
+/// tell when they are others.
+pub(super) struct OpenList {
+    opening: u64,
+    laid: Vec<SelectOption<()>>,
+    list: List<usize, Option<Rc<Laid>>>,
+    /// Whether the list lies over its select, which holds while that and the window stay as they are.
+    side: Option<(Rect, Rect, bool)>,
+}
+
+impl OpenList {
+    /// This one, where it is of the same opening, and else a new one.
+    pub fn of(own: Option<Self>, opening: u64) -> Self {
+        own.filter(|it| it.opening == opening)
+            .unwrap_or_else(|| Self {
+                opening,
+                laid: Vec::new(),
+                list: List::new(LIST, false),
+                side: None,
+            })
+    }
+}
+
+impl OpenList {
+    /// Shows the list that is open, looking so, over all that was shown.
+    pub fn show<I: Clone + PartialEq + Hash>(
+        &mut self,
+        opened: &Opened<'_, I>,
+        popup: &Popup<I>,
+        ui: &mut Ui<'_, I>,
+    ) {
+        let (id, options) = (opened.id, opened.options);
+        let list = &mut self.list;
+        if self.laid != options {
+            let estimate = popup.look.scale * 30.0;
+            list.sync(options.len(), |index| index, estimate, |_| (0.0, 0.0));
+            self.laid = options.to_vec();
+        }
+        let painter = &*popup.painter;
+        let mut lay = |backend: &mut dyn Backend, index: &usize, laid: &mut _| {
+            let (own, height) = painter.lay(backend, *index);
+            *laid = Some(own);
+            height
+        };
+        let (thin, edge) = popup.edge;
+        let (field, gap) = (popup.field, popup.gap);
+        let window = ui.window();
+        let within = window.inset(gap, gap);
+        let below = within.bottom - field.bottom - gap;
+        let above = field.top - gap - within.top;
+        // As much of it as either side has room for is measured, and no more is laid out than shows.
+        // A select that is scrolled out of the window has it all.
+        let most = below.max(above).max(LEAST).min(within.height());
+        let view = Rect::new(0.0, 0.0, popup.look.width, most - 2.0 * thin);
+        list.settle(ui.budget(), view, &popup.look, &mut lay);
+        let whole = list.height().min(view.height()) + 2.0 * thin;
+        let side = self.side.filter(|it| (it.0, it.1) == (field, window));
+        // Which side it is on doesn't change as the options do, under a person's pointer.
+        let is_above = side.map_or(whole > below && above > below, |it| it.2);
+        self.side = Some((field, window, is_above));
+        let room = if is_above { above } else { below };
+        let high = whole.min(room.max(LEAST)).min(within.height());
+        let top = if is_above {
+            field.top - gap - high
+        } else {
+            field.bottom + gap
+        };
+        let held = |at: f32, from: f32, to: f32| at.min(to).max(from).round();
+        let place = Point::new(
+            held(field.left, within.left, within.right - popup.width),
+            held(top, within.top, within.bottom - high),
+        );
+        let rect = Rect::sized(place, popup.width, high.ceil());
+        ui.backend.fill(rect, 0.0, popup.ground);
+        ui.backend.edge(rect, 0.0, thin, edge);
+        ui.place_in_list(id, rect, Part::List);
+        let inside = rect.inset(thin, thin);
+        let (view, track) = List::<usize, ()>::divide(inside);
+        list.settle(ui.budget(), view, &popup.look, &mut lay);
+        list.scroll(ui, inside);
+        if let Some(active) = opened.active.filter(|_| opened.is_due) {
+            list.settle(ui.budget(), view, &popup.look, &mut lay);
+            list.reveal(ui.budget(), active, &mut lay, |_| None);
+        }
+        list.settle(ui.budget(), view, &popup.look, &mut lay);
+        // Where nothing scrolls, the options have the bar's room too.
+        let right = if list.has_bar() {
+            view.right
+        } else {
+            inside.right
+        };
+        ui.within(Rect { right, ..view }, |ui| {
+            for index in list.shown() {
+                let row = &list.rows()[index];
+                let at = Point::new(view.left, list.top(index));
+                let rect = Rect::sized(at, right - view.left, row.height);
+                ui.place_in_list(id, rect, Part::Option(index));
+                if let Some(laid) = &row.laid {
+                    painter.paint(ui, index, rect, laid);
+                }
+            }
+        });
+        list.paint_bar(ui, track);
+        if list.measure(ui.budget(), &mut lay) {
+            ui.backend.wake();
+        }
+    }
+}

@@ -5,81 +5,49 @@
 //! open for one landing of it, so that whatever moves the focus closes the list, and none can be opened anywhere else, in
 //! whatever order a frame's events come. An accessibility tool is told that the active option has the focus.
 //!
-//! A component says in each frame how the list of its select looks, as it says which hint a control has, and the frame's
-//! end paints it over all that was shown: from inside a part that scrolls, and from inside a dialog, as well as from the
-//! page. So nothing that is around the select cuts it off, and what lies under it gets neither a press nor the wheel.
+//! It lies over all that was shown, wherever its select is: in a part that scrolls, in a dialog, or on the page. So what
+//! lies under it gets neither a press nor the wheel. How it looks, how far it is scrolled and where it lies are for whoever
+//! shows it, who hands back where it and its options came to stand.
 //!
 //! A press elsewhere closes the list and does what it does without one, since each press acts on what is under it. One on
 //! the select itself only closes it. The list closes too where its select is gone, can't be used, is covered, or loses the
 //! focus, and where the window loses it.
 
-use crate::interaction::focus::{Focus, Landing};
-use crate::interaction::outcome::Outcome;
-use crate::interaction::places::{Part, Places};
-use crate::view::list::Look;
-use crate::{Backend, Color, Control, Laid, List, Page, Painter, Point, Rect, Ui, node_id};
+use super::focus::{Focus, Landing};
+use super::lent::Opened;
+use super::outcome::Outcome;
+use super::places::{Part, Places};
+use crate::{Control, Point, Used, node_id};
 use native_interface::aria::{Action, Bounds, Node, NodeId, Role};
-use native_interface::{
-    Kind, Press, SelectOption, Selected, Selecting, opens, option_id, place_of,
-};
+use native_interface::{Kind, Press, Selected, Selecting, opens, option_id, place_of};
 use std::hash::Hash;
-use std::rc::Rc;
 
 /// The name of the list, of which one is open at most.
 pub(crate) const LIST: &str = "options of a select";
-/// The least height of the list, in points, where neither side of the select has room for more.
-const LEAST: f32 = 40.0;
-
-/// How the open list of a select looks.
-pub struct Popup<I> {
-    /// Where the select stands, which the list lies over or under.
-    pub field: Rect,
-    /// How wide the list is.
-    pub width: f32,
-    /// How far it stands from the select, and from the window's edges.
-    pub gap: f32,
-    /// What its options depend on. How wide those are is in it.
-    pub look: Look,
-    /// What it stands on.
-    pub ground: Color,
-    /// How wide its edge is, and in which color.
-    pub edge: (f32, Color),
-    /// Lays out and paints the options.
-    pub painter: Box<dyn Painter<I, Laid = Laid>>,
-}
-
-impl<I> Popup<I> {
-    /// How wide an option's words may be in a list as wide as this, with an edge like this: what its look has to say. The
-    /// room of a scroll bar is kept free, so that no line breaks otherwise as one comes or goes.
-    pub fn option_width(width: f32, edge: f32) -> f32 {
-        let inside = Rect::new(0.0, 0.0, width, LEAST).inset(edge, edge);
-        List::<usize, ()>::divide(inside).0.width()
-    }
-}
 
 /// The list of a select, of which one is open at most.
 ///
 /// It owns whether a list is open, where a person has come to in it, and where it was shown last. It derives which select the
 /// list is of, and whether it is open still, from the [`Focus`], which it asks and never moves: what an event means for that
-/// it [says](Outcome). It derives the options from the [`Page`]. It keeps them as they were laid out, and how the list is
-/// scrolled.
+/// it [says](Outcome). It derives the options from the [page](Used). It keeps their names as they were shown.
 pub(crate) struct Select<I> {
     list: Option<Open<I>>,
+    /// How many were opened.
+    opened: u64,
 }
 
 /// A list that was opened, and is open for as long as the focus stays.
 struct Open<I> {
     landing: Landing,
+    /// Which opening this is, for whoever shows it to tell it from the one before.
+    opening: u64,
     selecting: Selecting,
-    /// The options as they were laid out last.
-    laid: Vec<SelectOption<()>>,
-    list: List<usize, Option<Rc<Laid>>>,
-    /// Where the frame has shown it, and its options, if it has.
+    /// The names of the options as they were shown last.
+    names: Vec<String>,
+    /// Where the last frame has shown it, and its options, if it has.
     places: Places<I>,
     /// The name of the option that the pointer went down on. Where another stands there as it goes up, none is chosen.
     pressed: Option<String>,
-    /// Whether the list lies over its select, which holds while that and the window stay as they are.
-    side: Option<(Rect, Rect, bool)>,
     /// Whether the active option is to come into view: a person moved to it by a key.
     is_due: bool,
 }
@@ -88,13 +56,16 @@ impl<I> Open<I> {
     /// Where the option is now that was at a place as the list was shown last, by its name: a person's press and a tool's
     /// ask mean the one they were shown and told of, and none where that is gone.
     fn now(&self, index: usize, names: &[&str]) -> Option<usize> {
-        place_of(&self.laid.get(index)?.name, index, names)
+        place_of(self.names.get(index)?, index, names)
     }
 }
 
 impl<I> Default for Select<I> {
     fn default() -> Self {
-        Self { list: None }
+        Self {
+            list: None,
+            opened: 0,
+        }
     }
 }
 
@@ -148,22 +119,46 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
         self.open(focus).map(|(_, open)| &open.places)
     }
 
-    /// Forgets where the list was shown, as another frame shows it.
-    pub fn start_showing(&mut self) {
-        if let Some(open) = &mut self.list {
-            open.places.clear();
-        }
+    /// The list that is open, as it is to be shown, with the options that its `control` has.
+    pub fn opened<'a>(
+        &'a self,
+        focus: &'a Focus<I>,
+        control: impl FnOnce(&I) -> Option<&'a Control<()>>,
+    ) -> Option<Opened<'a, I>> {
+        let (id, open) = self.open(focus)?;
+        let Kind::Select { options, .. } = &control(id)?.kind else {
+            return None;
+        };
+        Some(Opened {
+            id,
+            opening: open.opening,
+            options,
+            active: open.selecting.active(),
+            is_due: open.is_due,
+        })
     }
 
-    /// Closes the list where the frame had no place for its select: nobody would see what the keys do. Says whether it did.
-    pub fn close_unseen(&mut self, focus: &Focus<I>) -> bool {
-        let is_unseen = self
-            .open(focus)
-            .is_some_and(|(_, open)| open.places.is_empty());
-        if is_unseen {
+    /// Takes in where a frame has shown the list, by its select as that was then. Closes it where the frame had no place for
+    /// it: nobody would see what the keys do. Says whether it did.
+    pub fn shown(
+        &mut self,
+        focus: &Focus<I>,
+        places: Places<I>,
+        control: Option<&Control<()>>,
+    ) -> bool {
+        let Some(open) = self.open_mut(focus) else {
+            return false;
+        };
+        if places.is_empty() {
             self.close();
+            return true;
         }
-        is_unseen
+        let names = control.and_then(names).unwrap_or_default();
+        if open.names != names {
+            open.names = names.into_iter().map(str::to_owned).collect();
+        }
+        (open.places, open.is_due) = (places, false);
+        false
     }
 
     /// Closes the list. What is left of the frame's events finds what was under it.
@@ -172,7 +167,7 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
     }
 
     /// Opens the list of the select that has the focus now, for a tool.
-    pub fn open_here<C: Clone>(&mut self, focus: &Focus<I>, page: &Page<'_, I, C>) {
+    pub fn open_here<C: Clone>(&mut self, focus: &Focus<I>, page: &Used<'_, I, C>) {
         if let Some(control) = focus.id().and_then(|id| page.find(id)) {
             self.begin(focus, &control, None);
         }
@@ -187,14 +182,14 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
             return;
         };
         let (press, now) = by.unzip();
+        self.opened += 1;
         self.list = Some(Open {
             landing: focus.landing(),
+            opening: self.opened,
             selecting: Selecting::open(press, now.unwrap_or_default(), &names, chosen),
-            laid: Vec::new(),
-            list: List::new(LIST, false),
+            names: Vec::new(),
             places: Places::default(),
             pressed: None,
-            side: None,
             is_due: true,
         });
     }
@@ -209,7 +204,7 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
     pub fn choose_active<C: Clone>(
         &mut self,
         focus: &Focus<I>,
-        page: &Page<'_, I, C>,
+        page: &Used<'_, I, C>,
     ) -> Option<C> {
         let (id, open) = self.open(focus)?;
         let active = open.selecting.active();
@@ -219,19 +214,19 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
 
     /// Keeps the list to its select as the page is now: closes it where that can't have one any more, and else follows the
     /// options.
-    pub fn follow<C: Clone>(&mut self, focus: &Focus<I>, page: &Page<'_, I, C>) {
+    pub fn follow<C: Clone>(&mut self, focus: &Focus<I>, page: &Used<'_, I, C>) {
         self.follow_by(focus, page, Selecting::follow);
     }
 
     /// Has one option active before the list is shown, where the active one has gone.
-    pub fn settle<C: Clone>(&mut self, focus: &Focus<I>, page: &Page<'_, I, C>) {
+    pub fn settle<C: Clone>(&mut self, focus: &Focus<I>, page: &Used<'_, I, C>) {
         self.follow_by(focus, page, Selecting::settle);
     }
 
     fn follow_by<C: Clone>(
         &mut self,
         focus: &Focus<I>,
-        page: &Page<'_, I, C>,
+        page: &Used<'_, I, C>,
         follow: impl Fn(&mut Selecting, &[&str]),
     ) {
         let Some((id, _)) = self.open(focus) else {
@@ -255,7 +250,7 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
         focus: &Focus<I>,
         press: &Press,
         now: f64,
-        page: &Page<'_, I, C>,
+        page: &Used<'_, I, C>,
     ) -> Option<Outcome<I, C>> {
         let control = page.find(focus.id()?)?;
         let names = names(&control)?;
@@ -293,7 +288,7 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
         let own = own.map(|(_, part)| part);
         match (self.open_mut(focus), own) {
             (Some(open), Some(Part::Option(index))) => {
-                open.pressed = open.laid.get(index).map(|it| it.name.clone());
+                open.pressed = open.names.get(index).cloned();
             }
             (Some(open), Some(Part::List)) => open.pressed = None,
             _ => self.close(),
@@ -320,7 +315,7 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
                 let open = self.open_mut(focus)?;
                 let pressed = open.pressed.take()?;
                 // Another may have come to stand there since.
-                let is_there = open.laid.get(index).is_some_and(|it| it.name == pressed);
+                let is_there = open.names.get(index) == Some(&pressed);
                 let now = open.now(index, &names(control)?).filter(|_| is_there)?;
                 self.choose(control, Some(now))
             }
@@ -329,7 +324,7 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
     }
 
     /// Makes the option at a place active, as the pointer passes over it.
-    pub fn point_at<C: Clone>(&mut self, focus: &Focus<I>, at: Point, page: &Page<'_, I, C>) {
+    pub fn point_at<C: Clone>(&mut self, focus: &Focus<I>, at: Point, page: &Used<'_, I, C>) {
         let Some(Part::Option(index)) = self.places(focus).and_then(|it| Some(it.hit(at)?.part))
         else {
             return;
@@ -349,7 +344,7 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
         focus: &Focus<I>,
         action: Action,
         node: NodeId,
-        page: &Page<'_, I, C>,
+        page: &Used<'_, I, C>,
     ) -> Option<Outcome<I, C>> {
         let id = page.named(node).filter(|id| !page.covers(id))?;
         let control = page.find(&id)?;
@@ -426,104 +421,4 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
 /// The accessibility node of a select's list.
 fn list_id(id: &impl Hash) -> NodeId {
     node_id(&("options", node_id(id).0))
-}
-
-impl<I: Clone + PartialEq + Hash> Select<I> {
-    /// Shows the list that is open, looking so, over all that was shown.
-    pub fn show(&mut self, focus: &Focus<I>, popup: &Popup<I>, ui: &mut Ui<'_, I>) {
-        let Some(id) = focus.id().filter(|_| self.is_open(focus)) else {
-            return;
-        };
-        let options = ui.control(id).map(|it| it.kind);
-        if let (Some(open), Some(Kind::Select { options, .. })) = (&mut self.list, options) {
-            open.show(id, popup, options, ui);
-        }
-    }
-}
-
-impl<I: Clone + PartialEq + Hash> Open<I> {
-    fn show(
-        &mut self,
-        id: &I,
-        popup: &Popup<I>,
-        options: Vec<SelectOption<()>>,
-        ui: &mut Ui<'_, I>,
-    ) {
-        let list = &mut self.list;
-        if self.laid != options {
-            let estimate = popup.look.scale * 30.0;
-            list.sync(options.len(), |index| index, estimate, |_| (0.0, 0.0));
-            self.laid = options;
-        }
-        let painter = &*popup.painter;
-        let mut lay = |backend: &mut dyn Backend, index: &usize, laid: &mut _| {
-            let (own, height) = painter.lay(backend, *index);
-            *laid = Some(own);
-            height
-        };
-        let (thin, edge) = popup.edge;
-        let (field, gap) = (popup.field, popup.gap);
-        let window = ui.window();
-        let within = window.inset(gap, gap);
-        let below = within.bottom - field.bottom - gap;
-        let above = field.top - gap - within.top;
-        // As much of it as either side has room for is measured, and no more is laid out than shows.
-        // A select that is scrolled out of the window has it all.
-        let most = below.max(above).max(LEAST).min(within.height());
-        let view = Rect::new(0.0, 0.0, popup.look.width, most - 2.0 * thin);
-        list.settle(ui.budget(), view, &popup.look, &mut lay);
-        let whole = list.height().min(view.height()) + 2.0 * thin;
-        let side = self.side.filter(|it| (it.0, it.1) == (field, window));
-        // Which side it is on doesn't change as the options do, under a person's pointer.
-        let is_above = side.map_or(whole > below && above > below, |it| it.2);
-        self.side = Some((field, window, is_above));
-        let room = if is_above { above } else { below };
-        let high = whole.min(room.max(LEAST)).min(within.height());
-        let top = if is_above {
-            field.top - gap - high
-        } else {
-            field.bottom + gap
-        };
-        let held = |at: f32, from: f32, to: f32| at.min(to).max(from).round();
-        let place = Point::new(
-            held(field.left, within.left, within.right - popup.width),
-            held(top, within.top, within.bottom - high),
-        );
-        let rect = Rect::sized(place, popup.width, high.ceil());
-        ui.backend.fill(rect, 0.0, popup.ground);
-        ui.backend.edge(rect, 0.0, thin, edge);
-        self.places.add(ui.drawn_at(id, rect, Part::List));
-        let inside = rect.inset(thin, thin);
-        let (view, track) = List::<usize, ()>::divide(inside);
-        list.settle(ui.budget(), view, &popup.look, &mut lay);
-        list.scroll(ui, inside);
-        if std::mem::take(&mut self.is_due)
-            && let Some(active) = self.selecting.active()
-        {
-            list.settle(ui.budget(), view, &popup.look, &mut lay);
-            list.reveal(ui.budget(), active, &mut lay, |_| None);
-        }
-        list.settle(ui.budget(), view, &popup.look, &mut lay);
-        // Where nothing scrolls, the options have the bar's room too.
-        let right = if list.has_bar() {
-            view.right
-        } else {
-            inside.right
-        };
-        ui.within(Rect { right, ..view }, |ui| {
-            for index in list.shown() {
-                let row = &list.rows()[index];
-                let at = Point::new(view.left, list.top(index));
-                let rect = Rect::sized(at, right - view.left, row.height);
-                self.places.add(ui.drawn_at(id, rect, Part::Option(index)));
-                if let Some(laid) = &row.laid {
-                    painter.paint(ui, index, rect, laid);
-                }
-            }
-        });
-        list.paint_bar(ui, track);
-        if list.measure(ui.budget(), &mut lay) {
-            ui.backend.wake();
-        }
-    }
 }

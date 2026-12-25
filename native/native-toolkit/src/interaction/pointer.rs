@@ -1,7 +1,7 @@
 //! The pointer, or a finger: where it is, what it went down on, and what it drags.
 
-use crate::interaction::places::{Part, Places};
-use crate::{Control, Drag, Page, Point};
+use super::places::{Part, Places};
+use crate::{Control, Drag, Point, Used};
 use std::hash::Hash;
 use std::time::Duration;
 
@@ -251,7 +251,7 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
     }
 
     /// Ends the drag of a control that something covers on the page as it is now.
-    pub fn follow<C: Clone>(&mut self, page: &Page<'_, I, C>) {
+    pub fn follow<C: Clone>(&mut self, page: &Used<'_, I, C>) {
         if self.held.as_ref().is_some_and(|held| page.covers(&held.id)) {
             self.let_go(None);
         }

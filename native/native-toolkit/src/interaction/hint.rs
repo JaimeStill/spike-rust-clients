@@ -1,38 +1,23 @@
-//! The hint of a control, shown over everything while a person rests on it, as the web's `interestfor` shows a
+//! When the hint of a control shows, over everything, while a person rests on it, as the web's `interestfor` shows a
 //! `popover="hint"`.
 //!
-//! A component says in each frame which hint its control has, and that is all it does: the frame's end picks the one to
-//! show and paints it, so that none is forgotten, shows beneath something, or outlives its control.
+//! A component says in each frame which hint its control has, and that is all it does: the one to show is
+//! [decided](Hints::due) once all are there, so that none is forgotten, shows beneath something, or outlives its control.
 //!
 //! Escape hides it, as a browser's does, and does what it does with no hint there, such as closing a dialog. Pressing the
 //! control hides it too, since whoever presses it knows what it is. Either way it stays hidden until both the pointer and
 //! the focus have left the control, wherever the press led meanwhile, and one of them has come back. The focus counts where
 //! it is marked, as it does for showing a hint: a page opens with it on its first control, where nobody sees it.
 
-use crate::{Color, Laid, Point, Rect, Ui};
+use super::focus::Focus;
+use super::pointer::Pointer;
+use crate::Rect;
 use std::hash::Hash;
-use std::rc::Rc;
 use std::time::Duration;
 
 /// How long the pointer or the keyboard rests on a control before a hint that waits shows, in seconds: a browser's own
 /// `interest-delay`.
 const DELAY: f64 = 0.5;
-
-/// What a hint says, and how it looks.
-#[derive(Clone, Debug)]
-pub struct Hint {
-    /// Its words, laid out.
-    pub words: Rc<Laid>,
-    /// What it stands on.
-    pub ground: Color,
-    /// The space at each side of its words, and above and below them.
-    pub pad: (f32, f32),
-    /// How far it stands from its control.
-    pub gap: f32,
-    /// Whether it waits until a person has rested on its control for half a second, as a control's name does. What a
-    /// person has to see before they use the control doesn't wait, such as where a link leads.
-    pub waits: bool,
-}
 
 /// The hints of a window, of which one shows at most.
 ///
@@ -90,93 +75,73 @@ impl<I: PartialEq> Hints<I> {
 }
 
 impl<I: Clone + PartialEq + Hash> Hints<I> {
-    /// Shows the hint that is due of those that the frame's controls have, each given with where its control stands, over all
-    /// that was shown.
-    pub fn show(&mut self, given: &[(I, Rect, Hint)], ui: &mut Ui<'_, I>) {
+    /// Takes in where the person is as a frame is about to be shown with no list open: a control that they have left has
+    /// its hint again.
+    pub fn follow(&mut self, pointer: &Pointer<I>, focus: &Focus<I>) {
         self.hushed.retain(|it| {
-            let is_there = ui.pointer().is_some_and(|at| it.place.contains(at));
-            is_there || ui.pointer_on(&it.id).is_some() || ui.is_marked(&it.id)
+            let is_there = pointer.at().is_some_and(|at| it.place.contains(at));
+            is_there || pointer.on(&it.id).is_some() || is_marked(focus, &it.id)
         });
-        let Some((id, around, hint)) = self.due(given, ui) else {
-            return;
-        };
-        let (across, down) = hint.pad;
-        let words = &hint.words;
-        let (wide, high) = (words.width + 2.0 * across, words.height + 2.0 * down);
-        let at = stand(ui, id, *around, hint.gap, (wide, high));
-        ui.backend
-            .fill(Rect::sized(at, wide, high), 0.0, hint.ground);
-        ui.backend.text(at.moved(across, down), words, None);
     }
 
-    /// The hint that shows now. One that waits asks for the frame that it is due in.
-    fn due<'g>(
-        &mut self,
-        given: &'g [(I, Rect, Hint)],
-        ui: &mut Ui<'_, I>,
-    ) -> Option<&'g (I, Rect, Hint)> {
-        let pointed = given.iter().find(|(id, ..)| ui.pointer_on(id).is_some());
-        let found = pointed.or_else(|| given.iter().find(|(id, ..)| ui.is_marked(id)))?;
-        let (id, _, hint) = found;
+    /// The hint that is due of these, each given with whether it waits, at a time in a frame.
+    pub fn due<'g>(
+        &self,
+        given: impl Iterator<Item = (&'g I, bool)> + Clone,
+        pointer: &Pointer<I>,
+        focus: &Focus<I>,
+        (now, frame): (f64, u64),
+    ) -> Option<Due<I>>
+    where
+        I: 'g,
+    {
+        let mut all = given.enumerate();
+        let pointed = all.clone().find(|(_, (id, _))| pointer.on(id).is_some());
+        let found = pointed.or_else(|| all.find(|(_, (id, _))| is_marked(focus, id)));
+        let (place, (id, waits)) = found?;
         if self.hushed.iter().any(|it| it.id == *id) {
             return None;
         }
-        let (now, frame) = (ui.time(), ui.frame());
-        let rested = self.rested.take();
+        let rested = self.rested.as_ref();
         let rested = rested.filter(|it| it.id == *id && it.frame + 1 >= frame);
         let since = rested.map_or(now, |it| it.since);
-        let left = DELAY - (now - since);
-        let is_early = hint.waits && left > 0.0;
-        self.rested = Some(Rested {
+        let left = Some(DELAY - (now - since)).filter(|left| waits && *left > 0.0);
+        let rested = Rested {
             id: id.clone(),
             since,
             frame,
-            shows: !is_early,
-        });
-        if is_early {
-            ui.backend.wake_after(Duration::from_secs_f64(left));
-            return None;
-        }
-        Some(found)
+            shows: left.is_none(),
+        };
+        Some(Due {
+            place,
+            left,
+            rested,
+        })
+    }
+
+    /// Takes in the one that was due in the frame that was shown. Says how long it takes until it shows, where it waits.
+    pub fn shown(&mut self, due: Due<I>) -> Option<Duration> {
+        self.rested = Some(due.rested);
+        due.left.map(Duration::from_secs_f64)
     }
 }
 
-/// Where a hint stands: below its control, above it, or at its right or left, the first place that the window has the
-/// height for and that covers no other control. Where each covers one, the one that covers least. Where the window
-/// holds none, its start shows whatever it covers: a link's address starts with its host.
-fn stand<I: Clone + PartialEq + Hash>(
-    ui: &Ui<'_, I>,
-    id: &I,
-    around: Rect,
-    gap: f32,
-    (wide, high): (f32, f32),
-) -> Point {
-    let window = ui.window();
-    let most = (window.right - wide).max(window.left);
-    let held = |x: f32| x.clamp(window.left, most).round();
-    // Under its control's middle, or from one of its sides.
-    let middle = held(around.center().x - wide / 2.0);
-    let along = [middle, held(around.left), held(around.right - wide)];
-    let down = around.center().y - high / 2.0;
-    let above = around.top - gap - high;
-    let below = along.map(|x| Point::new(x, around.bottom + gap));
-    let over = along.map(|x| Point::new(x, above));
-    // Beside it, only where that is in the window.
-    let sides = [around.right + gap, around.left - gap - wide];
-    let sides = sides
-        .into_iter()
-        .filter(|x| *x >= window.left && x + wide <= window.right);
-    let sides = sides.map(|x| Point::new(x, down));
-    let mut best: Option<(f32, Point)> = None;
-    for at in below.into_iter().chain(over).chain(sides) {
-        let at = Point::new(at.x.round(), at.y.round());
-        let place = Rect::sized(at, wide, high);
-        let covers = ui.covers(id, place);
-        let is_held = place.top >= window.top && place.bottom <= window.bottom;
-        if is_held && best.is_none_or(|(least, _)| covers < least) {
-            best = Some((covers, at));
-        }
+/// The hint of the control that a person rests on.
+pub(crate) struct Due<I> {
+    /// Its place among those that were given.
+    place: usize,
+    /// How many seconds it still waits, if it does.
+    left: Option<f64>,
+    rested: Rested<I>,
+}
+
+impl<I> Due<I> {
+    /// Its place among those that were given, if it shows now.
+    pub fn place(&self) -> Option<usize> {
+        self.left.is_none().then_some(self.place)
     }
-    let otherwise = Point::new(middle, above.max(window.top).round());
-    best.map_or(otherwise, |(_, at)| at)
+}
+
+fn is_marked<I: PartialEq>(focus: &Focus<I>, id: &I) -> bool {
+    focus.is_marked() && focus.id() == Some(id)
 }

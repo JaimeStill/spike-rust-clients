@@ -1,13 +1,13 @@
 //! What an event means: the part of [`Interaction`] that asks all of its others, on the page as it is as the event comes.
 
+use super::outcome::Outcome;
+use super::places::{Layers, Part};
+use super::pointer::Reach;
+use super::scroll::turn_of;
+use super::select::LIST;
+use super::typed::{At, begins_line};
 use super::{Acting, Interaction};
-use crate::interaction::outcome::Outcome;
-use crate::interaction::places::{Layers, Part};
-use crate::interaction::pointer::Reach;
-use crate::interaction::scroll::turn_of;
-use crate::interaction::select;
-use crate::interaction::typed::{At, begins_line};
-use crate::{Control, Event, Page, Point};
+use crate::{Control, Event, Point, Used};
 use native_interface::aria::{Action, NodeId};
 use native_interface::{Key, Kind, Modifiers, Press, opens};
 use std::hash::Hash;
@@ -27,7 +27,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         &mut self,
         events: &[Event],
         acting: &mut Acting,
-        page: &Page<'_, I, C>,
+        page: &Used<'_, I, C>,
     ) -> Option<Came<C>> {
         self.end_event(acting);
         while let Some(event) = events.get(acting.next) {
@@ -102,7 +102,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
     }
 
     /// Whether there is room on the screen for a control. What is only scrolled out of view has some.
-    fn has_room<C: Clone>(&self, page: &Page<'_, I, C>, id: &I) -> bool {
+    fn has_room<C: Clone>(&self, page: &Used<'_, I, C>, id: &I) -> bool {
         let (_, lists) = page.reach(id);
         if lists.is_empty() {
             !self.drawn().is_hidden(id)
@@ -115,7 +115,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
     /// A browser does it all the same. It holds until a frame has drawn the control, for a key held down as well. Not where
     /// the focus came in this very frame, as by the Tab before the press, which the person meant to go together;
     /// not in a field, which what is typed brings; and not for a control that has no room to show at all.
-    fn is_unseen<C: Clone>(&self, page: &Page<'_, I, C>, id: &I, press: &Press) -> bool {
+    fn is_unseen<C: Clone>(&self, page: &Used<'_, I, C>, id: &I, press: &Press) -> bool {
         let Some(control) = page.find(id).filter(|it| !it.kind.takes_text()) else {
             return false;
         };
@@ -137,7 +137,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
     }
 
     /// Where Tab goes from a control: to the next for which there is room.
-    fn next<C: Clone>(&self, page: &Page<'_, I, C>, from: &I, back: bool) -> Option<I> {
+    fn next<C: Clone>(&self, page: &Used<'_, I, C>, from: &I, back: bool) -> Option<I> {
         let mut next = page.next(from, back)?;
         for _ in 0..page.stops() {
             if self.has_room(page, &next) {
@@ -149,15 +149,15 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
     }
 
     /// What the pointer reaches of what was drawn last.
-    pub(super) fn reach<C: Clone>(&self, page: &Page<'_, I, C>) -> Option<Reach<I>> {
+    pub(super) fn reach<C: Clone>(&self, page: &Used<'_, I, C>) -> Option<Reach<I>> {
         self.reach_at(self.pointer.at()?, page)
     }
 
-    fn reach_at<C: Clone>(&self, at: Point, page: &Page<'_, I, C>) -> Option<Reach<I>> {
+    fn reach_at<C: Clone>(&self, at: Point, page: &Used<'_, I, C>) -> Option<Reach<I>> {
         let drawn = self.drawn();
         if drawn.is_list(at) {
             return Some(Reach {
-                lists: vec![select::LIST],
+                lists: vec![LIST],
                 ..Reach::default()
             });
         }
@@ -173,7 +173,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
     }
 
     /// What an event finds that has the focus.
-    fn at<C: Clone>(&self, event: &Event, page: &Page<'_, I, C>) -> At {
+    fn at<C: Clone>(&self, event: &Event, page: &Used<'_, I, C>) -> At {
         let control = self.focus.id().and_then(|id| page.find(id));
         control.map_or_else(At::default, |control| At {
             is_field: control.kind.takes_text(),
@@ -182,7 +182,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
     }
 
     /// What an event means, on this page.
-    fn take<C: Clone>(&mut self, event: &Event, page: &Page<'_, I, C>) -> Outcome<I, C> {
+    fn take<C: Clone>(&mut self, event: &Event, page: &Used<'_, I, C>) -> Outcome<I, C> {
         let now = self.input.time;
         let found = match *event {
             Event::Key(press) => {
@@ -273,7 +273,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         &mut self,
         at: Point,
         (is_finger, shift): (bool, bool),
-        page: &Page<'_, I, C>,
+        page: &Used<'_, I, C>,
     ) -> Option<Outcome<I, C>> {
         let down = self.pointer.down(at, (is_finger, shift), self.input.time);
         let (around, lists) = self.reach(page).map(|it| (it.around, it.lists)).unzip();
@@ -304,7 +304,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         &mut self,
         action: Action,
         node: NodeId,
-        page: &Page<'_, I, C>,
+        page: &Used<'_, I, C>,
     ) -> Option<Outcome<I, C>> {
         if let Some(own) = self.select.ask(&self.focus, action, node, page) {
             return Some(own);

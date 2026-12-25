@@ -5,7 +5,8 @@
 //! parts in larger ones, so that no node has many children. Where most rows moved, a few are told of their new place in
 //! each frame.
 
-use crate::view::list::Row;
+use super::list::Row;
+use crate::interaction::content_id;
 use crate::{Lines, List, Many, Ui, node_id};
 use native_interface::aria::{Bounds, Node, NodeId, Role};
 use std::collections::{BTreeSet, HashMap};
@@ -29,7 +30,7 @@ const MORE: &str = "More of it follows in a moment.";
 
 /// Where a row was when a tool was last told of it.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Placed {
+pub(super) struct Placed {
     top: f64,
     height: f32,
     width: f32,
@@ -58,7 +59,7 @@ pub struct Groups<'a> {
 
 /// What has been told of a list.
 #[derive(Default)]
-pub(crate) struct Teller {
+pub(super) struct Teller {
     /// The frame it was last told in.
     last: Option<u64>,
     /// The parts of each group, and those of the rows that are joined to one, by its number.
@@ -200,11 +201,6 @@ fn children(of: NodeId, slots: &[Slot], nodes: &mut Vec<(NodeId, Node)>) -> Vec<
         }
     }
     all
-}
-
-/// The node that a list's rows are in.
-pub(crate) fn content_id(list: &str) -> NodeId {
-    node_id(&(list, "content"))
 }
 
 /// The part of a run, which is told in the node of its first row.
@@ -712,7 +708,7 @@ fn part_of(groups: &Groups<'_>, row: usize) -> (usize, usize, usize) {
 
 impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
     /// Tells of a list whose every row is a control.
-    pub(crate) fn describe_controls<C>(
+    pub(super) fn describe_controls<C>(
         &mut self,
         ui: &mut Ui<'_, K>,
         many: &dyn Many<K, C>,

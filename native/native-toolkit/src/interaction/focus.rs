@@ -1,6 +1,6 @@
 //! The focus, as the DOM's is on the web: where it is, and where it goes as controls and layers come and go.
 
-use crate::{Event, Page};
+use crate::{Event, Used};
 use native_interface::{Key, Press};
 use std::hash::Hash;
 
@@ -197,7 +197,7 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
     /// Keeps the focus on what can have it, as the page is now: goes where a layer that opens or closes, or the program,
     /// sends it, and from a control that is gone or covered to its fallback. Says where it is if it has landed there since
     /// this was last asked, which the program is to hear of.
-    pub fn follow<C: Clone>(&mut self, page: &Page<'_, I, C>, asked: Vec<Effect<I>>) -> Option<&I> {
+    pub fn follow<C: Clone>(&mut self, page: &Used<'_, I, C>, asked: Vec<Effect<I>>) -> Option<&I> {
         self.follow_layers(page);
         for effect in asked {
             self.follow_effect(page, effect);
@@ -207,7 +207,7 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
         self.on.as_ref().filter(|_| has_landed)
     }
 
-    fn follow_effect<C: Clone>(&mut self, page: &Page<'_, I, C>, effect: Effect<I>) {
+    fn follow_effect<C: Clone>(&mut self, page: &Used<'_, I, C>, effect: Effect<I>) {
         let (id, is_back) = match effect {
             Effect::Focus(id) => (id, false),
             Effect::Restore(id) => (id, true),
@@ -256,7 +256,7 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
 
     /// Gives the focus back to the very control that had it, and leaves everything where it is scrolled: nobody moved it.
     /// Where that control is gone, [`fall_back`](Self::fall_back) finds where it goes, as from any that is gone.
-    fn give_back<C: Clone>(&mut self, page: &Page<'_, I, C>, left: Left<I>) {
+    fn give_back<C: Clone>(&mut self, page: &Used<'_, I, C>, left: Left<I>) {
         let is_there = |id: &I| page.place(id).is_some() && page.has_generations(&left.keys);
         if let Some(id) = left.id.filter(is_there) {
             self.send(id, true);
@@ -268,7 +268,7 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
     }
 
     /// Gives the focus back from the control that has it to what had it before, or else has it go `to` another.
-    fn go_back<C: Clone>(&mut self, page: &Page<'_, I, C>, from: &I, to: I) {
+    fn go_back<C: Clone>(&mut self, page: &Used<'_, I, C>, from: &I, to: I) {
         let came = self.came.take().filter(|(own, _)| own == from);
         let mut left = came.map_or_else(|| self.left(), |(_, left)| left);
         // Not to where it is, which it was asked to leave.
@@ -290,7 +290,7 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
     }
 
     /// Takes the focus into each layer that has opened, and back out of each that has closed.
-    fn follow_layers<C: Clone>(&mut self, page: &Page<'_, I, C>) {
+    fn follow_layers<C: Clone>(&mut self, page: &Used<'_, I, C>) {
         let kept = self.layers.iter().zip(page.layers());
         let kept = kept
             .take_while(|(layer, now)| layer.id == now.id && layer.key == now.key)
@@ -320,7 +320,7 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
 
     /// Moves the focus from a control that is gone or covered to its fallback, else to the first control of the
     /// top layer, else to the one that now stands where it did; and notes where it would fall back to from here.
-    fn fall_back<C: Clone>(&mut self, page: &Page<'_, I, C>) {
+    fn fall_back<C: Clone>(&mut self, page: &Used<'_, I, C>) {
         let is_kept = |id: &I| page.place(id).is_some() && page.has_generations(&self.keys);
         if !self.id().is_some_and(is_kept) {
             let fallbacks = self.fallbacks.iter().find_map(|id| page.resolve(id));

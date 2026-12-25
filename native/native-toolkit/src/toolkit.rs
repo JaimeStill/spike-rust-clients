@@ -1,6 +1,8 @@
 //! A window's frame: what a person did, what the program makes of it, and what it shows.
 
+use crate::adapter::Update;
 use crate::interaction::{Changed, Followed, Interaction, Next, Round, Wrote};
+use crate::view::View;
 use crate::{Backend, Budget, Effect, Input, Page, Ui};
 use std::hash::Hash;
 
@@ -32,22 +34,23 @@ pub trait App {
     }
 }
 
-/// What outlives the frames of a window: where a person is in it, and the time that a frame has. Between them it knows the
-/// order of a frame, and nothing of what anything in it means.
+/// What outlives the frames of a window: where a person is in it, and what shows it to them. Between them it knows the
+/// order of a frame, and nothing of what anything in it means. It alone hands on what the interaction gives back: what a tool
+/// is told, and when another frame is wanted.
 ///
 /// The interaction is the one owner of the focus, as the DOM is on the web. A program asks for it by [`Effect::Focus`],
 /// and hears of it only by the command its page declares for a control as the focus lands there ([`Page::on_focus`]); a press
 /// is routed from where it is. Nothing else keeps where it is.
 pub struct Toolkit<I> {
     interaction: Interaction<I>,
-    budget: Budget,
+    view: View,
 }
 
 impl<I> Default for Toolkit<I> {
     fn default() -> Self {
         Self {
             interaction: Interaction::default(),
-            budget: Budget::default(),
+            view: View::default(),
         }
     }
 }
@@ -55,7 +58,7 @@ impl<I> Default for Toolkit<I> {
 impl<I> Toolkit<I> {
     /// Counts what each frame has for work that can wait by `budget`, from the next frame on.
     pub fn set_budget(&mut self, budget: Budget) {
-        self.budget = budget;
+        self.view.set_budget(budget);
     }
 }
 
@@ -67,7 +70,6 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
 
     /// Shows a frame of `app`: does what a person asked for, in order, and draws what came of it.
     pub fn frame<A: App<Id = I>>(&mut self, app: &mut A, input: Input, backend: &mut dyn Backend) {
-        self.budget.start_frame();
         let mut changed = self.interaction.begin(input);
         app.begin(changed.input(), backend);
         // Each thing that a person did finds the program as the one before left it.
@@ -81,8 +83,13 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 Next::Rest(round) => break round,
             }
         };
-        let seen = rested.show(&mut self.budget, backend, |ui| app.show(ui));
-        let told = match seen.tell(app.page(), backend) {
+        let show = |ui: &mut Ui<'_, I>| app.show(ui);
+        let scene = self.view.show(rested.lend(), backend, show);
+        let (tree, wrote) = rested.shown(scene).tell(app.page());
+        if let Some(tree) = tree {
+            backend.update(Update::new(tree.nodes, tree.focus));
+        }
+        let told = match wrote {
             Wrote::Fields(fields, changed) => {
                 for (id, text) in fields {
                     let command = app.page().write.and_then(|write| write(&id, text));
@@ -97,7 +104,9 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             }
             Wrote::Nothing(told) => told,
         };
-        told.end(app.page(), backend);
+        if let Some(time) = told.end(app.page()) {
+            backend.wake_after(time);
+        }
     }
 }
 

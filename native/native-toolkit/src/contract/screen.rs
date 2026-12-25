@@ -2,7 +2,7 @@
 
 use super::cover::{self, STRAY};
 use super::{Mark, Painted, Seen, Watched, behind, contrast, over};
-use crate::interaction::places::Part;
+use crate::interaction::Part;
 use crate::{App, Color, Family, Generic, Path, Point, Rect, Style};
 use native_interface::Kind;
 use std::collections::HashMap;
@@ -381,7 +381,7 @@ fn is_in(inner: &Rect, outer: &Rect) -> bool {
 /// A control that a person uses somewhere else than where they see it. Its name, or what of it is painted, has to
 /// lie in its place, and a field has its edge there. A glyph of a button is seen, whatever words stand beside it.
 pub(super) fn apart<A: App<Id: Debug>>(app: &Watched<A>) -> Option<String> {
-    let page = app.page();
+    let page = app.used();
     let is_framed = |it: &Seen<A::Id>| {
         let mut marks = app.marks.iter();
         marks.any(|mark| matches!(mark, Mark::Edge(edge, ..) if is_in(edge, &it.rect) && is_in(&it.rect, edge)))

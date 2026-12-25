@@ -2,7 +2,7 @@
 //! keeps everything a person does from them.
 
 use super::{Driver, Heard, LINES, Open, Seen, controls, focus, is_shown_by, settle, start};
-use crate::interaction::places::Part;
+use crate::interaction::Part;
 use crate::{App, List, Point, ROOT, Stop, Wheel, node_id};
 use native_interface::aria::{Action, Node, NodeId, Role};
 use native_interface::{Key, Kind, Modifiers};
@@ -27,7 +27,7 @@ where
 {
     let window = start::<D, A>(open);
     let app = window.app();
-    let page = app.page();
+    let page = app.used();
     let mut pairs: Vec<(Point, Seen<A::Id>, Key)> = Vec::new();
     for it in &app.drawn {
         let at = it.shown.center();
@@ -93,7 +93,7 @@ where
 
 /// Whether a control that sent nothing had a reason for it.
 fn page_refuses<A: App>(window: &impl Driver<A>, id: &A::Id) -> bool {
-    let control = window.app().page().find(id);
+    let control = window.app().used().find(id);
     window.app().sent.is_empty() && control.is_some_and(|control| control.refused.is_some())
 }
 
@@ -108,7 +108,7 @@ where
 {
     let mut window = start::<D, A>(open);
     let app = window.app();
-    let page = app.page();
+    let page = app.used();
     let is_covered = |it: &Seen<A::Id>| page.covers(&it.id);
     for (place, it) in app.drawn.iter().enumerate() {
         let over = app.drawn[place + 1..].iter().find(|over| {
@@ -211,7 +211,7 @@ where
     let (does_nothing, is_covered) = match &hit {
         None => (true, false),
         Some(hit) => {
-            let page = window.app().page();
+            let page = window.app().used();
             if !page.covers(&hit.id)
                 && is_shown_by(&page, &hit.id, &window.app().scrolled)
                 && List::<u8, ()>::divide(hit.shown).1.contains(at)

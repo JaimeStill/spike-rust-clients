@@ -1,7 +1,7 @@
 //! What the rules read of the toolkit that nobody else does: a frame as it was shown, and nothing to change it by.
 
-use crate::interaction::places::{Drawn, Layers};
-use crate::view::ui::Given;
+use crate::interaction::Drawn;
+use crate::view::Given;
 use std::hash::Hash;
 
 /// What the toolkit knows of the frame that is shown, before anything comes of it.
@@ -22,22 +22,16 @@ pub(super) struct View<'a, I> {
 
 impl<'a, I: Clone + PartialEq + Hash> View<'a, I> {
     pub(super) fn of(given: &'a Given<'_, I>) -> Self {
-        let Given {
-            facts,
-            scene,
-            select,
-            ..
-        } = given;
+        let Given { lent, scene, .. } = given;
+        let (edits, scrolled, drawn) = scene.seen();
         Self {
-            edits: scene.fields.count_edits(),
-            focus: facts.focus.id(),
-            is_marked: facts.focus.is_marked(),
-            active: select.active(facts.focus),
-            unreached: facts.ends.unreached(),
-            scrolled: scene.rooms.ends().iter().map(|(list, _)| *list).collect(),
-            drawn: Layers::new(&scene.places, select.places(facts.focus))
-                .all()
-                .collect(),
+            edits,
+            focus: lent.focus(),
+            is_marked: lent.is_marked(),
+            active: lent.active(),
+            unreached: lent.unreached(),
+            scrolled,
+            drawn,
         }
     }
 }

@@ -18,9 +18,13 @@ pub(crate) struct Rooms {
 /// Where a list was, and how much there is above and below what it showed.
 #[derive(Debug)]
 pub(crate) struct Room {
+    /// The list's name.
     pub list: &'static str,
+    /// Where it was.
     pub rect: Rect,
+    /// How much there was over what it showed.
     pub above: f64,
+    /// How much there was under it.
     pub below: f64,
 }
 

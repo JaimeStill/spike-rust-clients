@@ -1,14 +1,14 @@
 //! The regions that scroll and are stops of Tab, since no other stop reaches their end.
 
-use crate::Page;
-use crate::interaction::places::Layers;
-use crate::interaction::rooms::Rooms;
+use super::places::Layers;
+use super::rooms::Rooms;
+use crate::{Page, Used};
 use std::hash::Hash;
 
 /// The lists that show a region whose end no stop reaches: it is a stop itself, for the arrows, as a browser's scroller is.
 ///
 /// It owns which they are, derives that from a frame as it was shown and the [`Page`] that was, and keeps it for the frames
-/// after. The page of each is [made so](Self::add_to) before anything asks where the focus can go.
+/// after. Whatever asks where the focus can go takes the page [as it is used](Used), which this alone makes.
 #[derive(Default)]
 pub(crate) struct Ends {
     unreached: Vec<&'static str>,
@@ -33,9 +33,13 @@ impl Ends {
         is_other
     }
 
-    /// Has the page stop at each.
-    pub fn add_to<I: Clone + PartialEq + Hash, C: Clone>(&self, page: &mut Page<'_, I, C>) {
-        page.stop_at(&self.unreached);
+    /// The page as a person uses it, with a stop at each.
+    pub fn used<'p, I, C>(&self, page: Page<'p, I, C>) -> Used<'p, I, C>
+    where
+        I: Clone + PartialEq + Hash,
+        C: Clone,
+    {
+        page.used(&self.unreached)
     }
 
     /// The lists that show them.

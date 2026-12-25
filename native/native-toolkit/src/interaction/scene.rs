@@ -1,29 +1,31 @@
-//! What one frame put before a person, as its components said it.
+//! What one frame put before a person, as whoever showed it said it.
 
-use crate::Rect;
-use crate::interaction::fields::Fields;
-use crate::interaction::hint::Hint;
-use crate::interaction::places::Places;
-use crate::interaction::rooms::Rooms;
-use crate::interaction::select::Popup;
-use crate::interaction::telling::Described;
+use super::fields::Fields;
+use super::hint::Due;
+use super::places::{Drawn, Places};
+use super::rooms::{Room, Rooms};
+use super::telling::Described;
+use crate::{Edited, Rect, node_id};
+use native_interface::aria::{Node, NodeId};
+use std::hash::Hash;
 
-/// A frame as it was shown: where its controls stand, its fields and what was written in them, the room of its lists, and
-/// what they tell an accessibility tool of themselves.
+/// A frame as it was shown: where its controls stand, its fields and what was written in them, the room of its lists, what
+/// they tell an accessibility tool of themselves, and what lay over all of it.
 ///
-/// It is no graph of what to paint, which the backend is told as it comes. Components fill one as they show themselves, and
-/// whole it takes the place of the last frame's. So whoever asks what a person sees gets one frame or the other, and never a
-/// part of each; nothing in it is forgotten by hand.
+/// It is no graph of what to paint, which the backend is told as it comes. Only what a frame [is shown by](super::Lent)
+/// begins one, and whole it takes the place of the last frame's. So whoever asks what a person sees gets one frame or the
+/// other, and never a part of each; nothing in it is forgotten by hand.
+#[must_use = "it is what the frame's next step takes"]
 pub(crate) struct Scene<I> {
     /// Where the page's controls stand.
-    pub places: Places<I>,
-    pub fields: Fields<I>,
-    pub rooms: Rooms,
-    pub described: Described,
-    /// The hint of each control that has one, and where that control stands.
-    pub hints: Vec<(I, Rect, Hint)>,
-    /// How the list of the select that is open looks.
-    pub popup: Option<Popup<I>>,
+    pub(super) places: Places<I>,
+    pub(super) fields: Fields<I>,
+    pub(super) rooms: Rooms,
+    pub(super) described: Described,
+    /// Where the open list of a select and its options stand, over the page.
+    pub(super) list: Places<I>,
+    /// The hint that was due.
+    pub(super) due: Option<Due<I>>,
 }
 
 impl<I> Default for Scene<I> {
@@ -33,8 +35,70 @@ impl<I> Default for Scene<I> {
             fields: Fields::default(),
             rooms: Rooms::default(),
             described: Described::default(),
-            hints: Vec::new(),
-            popup: None,
+            list: Places::default(),
+            due: None,
         }
+    }
+}
+
+impl<I> Scene<I> {
+    /// Says where a control of the page is drawn.
+    pub fn place(&mut self, drawn: Drawn<I>) {
+        self.places.add(drawn);
+    }
+
+    /// Says where a part of the open list of a select is drawn, over all of the page.
+    pub fn place_in_list(&mut self, drawn: Drawn<I>) {
+        self.list.add(drawn);
+    }
+
+    /// Says where a list is shown, and how far it can be scrolled from there.
+    pub fn show_room(&mut self, room: Room) {
+        self.rooms.add(room);
+    }
+
+    /// Says that a list is shown where it has no room.
+    pub fn cramp(&mut self, list: &'static str) {
+        self.rooms.cramp(list);
+    }
+
+    /// Says that a list has more than it shows, and how low a stop has to end for its reveal to show the list's end.
+    pub fn show_end(&mut self, list: &'static str, least: f32) {
+        self.rooms.add_end(list, least);
+    }
+
+    /// Says what a list tells an accessibility tool of what is in it.
+    pub fn add_nodes(&mut self, list: &'static str, nodes: Vec<(NodeId, Node)>) {
+        self.described.add(list, nodes);
+    }
+
+    /// Says that a field was shown, and what became of it, which says this now.
+    pub fn show_field(&mut self, id: &I, edited: Edited, text: &str)
+    where
+        I: Clone + Hash,
+    {
+        self.fields.show(node_id(id));
+        self.fields.write(id, edited, text);
+    }
+
+    /// How much shows of each field that was shown so far.
+    pub fn fields(&self) -> Vec<Rect>
+    where
+        I: Hash,
+    {
+        self.places.shown_of(|own| self.fields.has(node_id(own)))
+    }
+
+    /// What the rules for every page read of it: how many fields were written in, the lists that have more than they show,
+    /// and where everything was drawn, the topmost last.
+    #[cfg(feature = "contract")]
+    pub fn seen(&self) -> (usize, Vec<&'static str>, Vec<&Drawn<I>>) {
+        let scrolled = self.rooms.ends().iter().map(|(list, _)| *list);
+        let drawn = super::places::Layers::new(&self.places, Some(&self.list)).all();
+        (
+            self.fields.count_edits(),
+            scrolled.collect(),
+            drawn.collect(),
+        )
     }
 }

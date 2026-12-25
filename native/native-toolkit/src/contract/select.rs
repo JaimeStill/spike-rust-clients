@@ -4,7 +4,7 @@
 use super::{
     Driver, HEIGHT, Look, Open, Seen, WIDTHS, Watched, fits, focus, settle, start_at, stops,
 };
-use crate::interaction::places::Part;
+use crate::interaction::Part;
 use crate::{App, Point, node_id};
 use native_interface::aria::Action;
 use native_interface::{Control, Key, Kind, Modifiers};
@@ -20,7 +20,7 @@ const NARROW: f32 = WIDTHS[1];
 
 /// The page's selects that can be used, by Tab's order.
 fn selects<A: App>(window: &impl Driver<A>) -> Vec<(A::Id, Control<A::Command>)> {
-    let page = window.app().page();
+    let page = window.app().used();
     let all = stops(window).into_iter();
     let all = all.filter_map(|id| page.find(&id).map(|control| (id, control)));
     let usable = |(_, it): &(A::Id, Control<A::Command>)| {

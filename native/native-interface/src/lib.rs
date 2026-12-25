@@ -33,10 +33,9 @@
 //! - **Commands** put a page together: [`Page::add`], [`Page::open`] and [`Page::close`], [`Page::add_many`],
 //!   [`Page::layer`], [`Page::cover`], [`Page::generation`], [`Page::detour`], [`Page::hear`], [`Page::hear_last`],
 //!   [`Page::scrolls`], and its public fields.
-//! - **A command for what drives the window alone:** [`Page::stop_at`] makes stops of the regions whose end no stop reaches. It
-//!   changes the document after the program declared it, so a tool that asks [`Page::next`] or [`Page::stops`] of a page as
-//!   declared may get another order than a person does. Which regions those are should have one owner, the interaction, and
-//!   the page only be asked with them (decision 0015, step 5).
+//! - **For what drives the window alone:** [`Page::used`] gives the page as a person uses it, with a stop at each region
+//!   whose end no stop reaches. Which those are has one owner, who saw where all was drawn. That is another type, [`Used`],
+//!   so what needs a person's order can say so, and a page as the program declares it stays so.
 //! - **Queries** that anyone may have a use for, a test and a tool among them: [`Page::entries`] tells all that was declared,
 //!   in order; [`Page::find`], [`Page::covers`], [`Page::layers`], [`Page::ids`] and [`Page::keys`] what there is;
 //!   [`Page::stops`], [`Page::stop`], [`Page::place`], [`Page::next`] and [`Page::detour_from`] where Tab goes;
@@ -77,6 +76,6 @@ pub use control::{Branch, Control, Stop};
 pub use key::{Key, Modifiers, Press};
 pub use kind::{Kind, OwnKey};
 pub use many::Many;
-pub use page::{Entry, Fallback, Layer, Page, Take, Write, focus_node, node_id, option_id};
+pub use page::{Entry, Fallback, Layer, Page, Take, Used, Write, focus_node, node_id, option_id};
 pub use route::{Place, Shortcut, route};
 pub use select::{SelectOption, Selected, Selecting, Short, opens, place_of};

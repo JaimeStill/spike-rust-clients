@@ -1,6 +1,63 @@
-//! What a component shows itself with.
+//! What a component shows itself with, and how what lies over everything looks. What anything a person does means is not
+//! decided here: it is [asked](crate::interaction::Lent).
 
-pub mod access;
-pub mod budget;
-pub mod list;
-pub mod ui;
+mod access;
+mod budget;
+mod hint;
+mod list;
+mod popup;
+mod ui;
+
+pub use access::Groups;
+pub use budget::{Budget, Left};
+pub use hint::Hint;
+pub use list::{Lines, List, Look, Painter, Row, Spot};
+pub use popup::Popup;
+#[cfg(feature = "contract")]
+pub(crate) use ui::Given;
+pub use ui::Ui;
+
+use crate::Backend;
+use crate::interaction::{Lent, Scene};
+use popup::OpenList;
+use std::hash::Hash;
+
+/// What shows the frames of a window.
+///
+/// It owns what each frame may spend on what can wait, and how the open list of a select was laid out. That one is open at
+/// all it asks in each frame.
+#[derive(Default)]
+pub(crate) struct View {
+    budget: Budget,
+    open: Option<OpenList>,
+}
+
+impl View {
+    /// Counts what each frame has for work that can wait by `budget`, from the next frame on.
+    pub fn set_budget(&mut self, budget: Budget) {
+        self.budget = budget;
+    }
+
+    /// Has a frame shown by `show`, and what lies over all of it after that. The budget of a frame begins and ends here, so
+    /// that nothing fills it.
+    pub fn show<I: Clone + PartialEq + Hash>(
+        &mut self,
+        lent: Lent<'_, I>,
+        backend: &mut dyn Backend,
+        show: impl FnOnce(&mut Ui<'_, I>),
+    ) -> Scene<I> {
+        let mut scene = lent.scene();
+        let mut spending = self.budget.whole();
+        let given = ui::Given {
+            lent,
+            scene: &mut scene,
+            above: &mut ui::Above::default(),
+            open: &mut self.open,
+            spending: &mut spending,
+        };
+        let mut ui = Ui::new(given, backend);
+        show(&mut ui);
+        ui.show_over();
+        scene
+    }
+}

@@ -4,10 +4,10 @@
 //! that isn't measured for the present width, scale, and fonts has an estimate, which a little of each frame
 //! replaces. The view holds on to a row, so it doesn't move meanwhile.
 
-use crate::interaction::rooms::Room;
-use crate::interaction::scroll::Turn;
-use crate::view::access::{Placed, Teller};
-use crate::{Backend, Budget, Color, Event, Many, Point, Rect, Ui, node_id};
+use super::access::{Placed, Teller};
+use super::budget::Left;
+use crate::interaction::{Room, Turn};
+use crate::{Backend, Color, Event, Many, Point, Rect, Ui, node_id};
 use std::hash::Hash;
 use std::ops::Range;
 use std::rc::Rc;
@@ -81,14 +81,14 @@ pub struct Row<K, T> {
     /// The space above and below that belongs to it, before it's scaled.
     around: (f32, f32),
     /// How many rows above it is the first that a tool reads as one with it, and of that one, how many follow.
-    pub(crate) back: u32,
-    pub(crate) more: u32,
+    pub(super) back: u32,
+    pub(super) more: u32,
     /// The looks it was measured and laid out in, counted from 1.
     measured: u64,
     drawn: u64,
     /// Whether it came in the place of another, and wasn't measured since.
     is_new: bool,
-    pub(crate) placed: Option<Placed>,
+    pub(super) placed: Option<Placed>,
 }
 
 /// What the view holds on to.
@@ -104,22 +104,22 @@ enum Anchor {
 
 /// The rows, what is known of each, and which are in view. `K` names a row, and `T` is what it's laid out as.
 pub struct List<K, T> {
-    pub(crate) name: &'static str,
-    pub(crate) rows: Vec<Row<K, T>>,
+    pub(super) name: &'static str,
+    pub(super) rows: Vec<Row<K, T>>,
     anchor: Anchor,
     /// Whether it goes back to the end when it's scrolled there.
     follows: bool,
     look: Option<(Look, u64)>,
     measure: u64,
-    pub(crate) draw: u64,
+    pub(super) draw: u64,
     /// Whether a top is out of date, and whether a height may be.
-    pub(crate) moved: bool,
-    pub(crate) unmeasured: bool,
+    pub(super) moved: bool,
+    pub(super) unmeasured: bool,
     /// From the top of everything to the bottom, and to the top of the view.
     height: f64,
     offset: f64,
-    pub(crate) view: Rect,
-    pub(crate) shown: Range<usize>,
+    pub(super) view: Rect,
+    pub(super) shown: Range<usize>,
     /// How far down the scroll bar's handle the pointer holds it.
     held: Option<f32>,
     /// Where a finger that scrolls was.
@@ -131,7 +131,7 @@ pub struct List<K, T> {
     due: Option<K>,
     /// How high what scrolls with the rows is, over them and under them.
     lead: (f32, f32),
-    pub(crate) teller: Teller,
+    pub(super) teller: Teller,
 }
 
 impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
@@ -168,7 +168,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     }
 
     /// How high all of it is, as far as that is known.
-    pub(crate) fn height(&self) -> f32 {
+    pub(super) fn height(&self) -> f32 {
         self.height as f32
     }
 
@@ -281,7 +281,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
 
     /// Takes over the rows there are now, and keeps what it knows of those that stay. Rows that come or go in
     /// several places at once cost those between them too.
-    pub(crate) fn sync(
+    pub(super) fn sync(
         &mut self,
         count: usize,
         key: impl Fn(usize) -> K,
@@ -319,7 +319,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     /// Fits everything to a view, and lays out what is in it with `lay`, which returns a row's height.
     pub fn settle(
         &mut self,
-        (budget, backend): (&mut Budget, &mut dyn Backend),
+        (mut budget, backend): (Left<'_>, &mut dyn Backend),
         view: Rect,
         look: &Look,
         lay: &mut dyn FnMut(&mut dyn Backend, &K, &mut T) -> f32,
@@ -427,7 +427,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     }
 
     /// Whether there is more than the view has room for, and so a scroll bar.
-    pub(crate) fn has_bar(&self) -> bool {
+    pub(super) fn has_bar(&self) -> bool {
         self.length() > 0.0
     }
 
@@ -507,7 +507,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     /// something has moved since it was painted, so that another frame has to come.
     pub fn measure(
         &mut self,
-        (budget, backend): (&mut Budget, &mut dyn Backend),
+        (mut budget, backend): (Left<'_>, &mut dyn Backend),
         lay: &mut dyn FnMut(&mut dyn Backend, &K, &mut T) -> f32,
     ) -> bool {
         if !self.unmeasured {
@@ -665,7 +665,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     /// as much from its start as there is room for.
     pub fn reveal(
         &mut self,
-        (budget, backend): (&mut Budget, &mut dyn Backend),
+        (mut budget, backend): (Left<'_>, &mut dyn Backend),
         row: usize,
         lay: &mut dyn FnMut(&mut dyn Backend, &K, &mut T) -> f32,
         part: impl FnOnce(&T) -> Option<(f32, f32)>,

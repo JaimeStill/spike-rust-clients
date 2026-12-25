@@ -1,12 +1,10 @@
 //! What an accessibility tool is told, and what it asks for: the page as a tree, of which only what has changed is sent.
 
-use crate::adapter::Update;
-use crate::interaction::fields::Fields;
-use crate::interaction::focus::Focus;
-use crate::interaction::places::{Part, Places};
-use crate::interaction::select::Select;
-use crate::view::access::content_id;
-use crate::{Backend, Control, Page, ROOT, Stop, node_id};
+use super::fields::Fields;
+use super::focus::Focus;
+use super::places::{Part, Places};
+use super::select::Select;
+use crate::{Control, ROOT, Stop, Used, node_id};
 use native_interface::aria::{Action, Bounds, Node, NodeId, Role};
 use native_interface::{Entry, Kind, focus_node, option_id};
 use std::collections::{HashMap, HashSet};
@@ -51,6 +49,18 @@ pub(crate) struct Shown<'a, I> {
     pub fields: &'a Fields<I>,
 }
 
+/// What a tool is to be told: the nodes that have changed since it was told last, and the one with the focus. It counts as
+/// told once it is made.
+#[must_use = "a tool that isn't told of it is never told of what is in it"]
+pub(crate) struct Tree {
+    /// The nodes that are new or others than before.
+    pub nodes: Vec<(NodeId, Node)>,
+    /// The one that has the focus.
+    pub focus: NodeId,
+    /// Whether there is more to tell in the next frame.
+    pub has_more: bool,
+}
+
 impl Telling {
     /// Forgets what the tool asked for by the last frame.
     pub fn start_frame(&mut self) {
@@ -74,19 +84,18 @@ impl Telling {
         listener.map(|_| listener != self.listener)
     }
 
-    /// Sends an accessibility tool the tree update: every control, drawn or not, and the nodes the components
-    /// described, where they have changed since it was last sent them.
+    /// What an accessibility tool is to be told, where one listens: every control, drawn or not, and the nodes the components
+    /// described, where they have changed since it was last told.
     ///
     /// A tool tells of a live region as that comes or changes, and of nothing that is in the first tree it is given. So, as
     /// ARIA has a page do it, the first tree has each live region empty, and the frame after it what is said there.
     pub fn tell<I: Clone + PartialEq + Hash, C: Clone>(
         &mut self,
-        page: &Page<'_, I, C>,
+        page: &Used<'_, I, C>,
         described: Described,
         shown: &Shown<'_, I>,
         listener: Option<u64>,
-        backend: &mut dyn Backend,
-    ) {
+    ) -> Option<Tree> {
         let &Shown {
             focus,
             select,
@@ -96,9 +105,7 @@ impl Telling {
         let is_new = self.is_new(listener);
         self.listener = listener;
         let Described { mut nodes, lists } = described;
-        let Some(is_new) = is_new else {
-            return;
-        };
+        let is_new = is_new?;
         if is_new {
             self.sent.clear();
         }
@@ -209,9 +216,6 @@ impl Telling {
         while !open.is_empty() {
             shut(&mut open, &mut add);
         }
-        if has_more {
-            backend.wake();
-        }
         // What is gone is told anew if it comes back, since a tool has forgotten it.
         self.sent.retain(|id, _| there.contains(id));
         let focused = focus.id();
@@ -219,8 +223,17 @@ impl Telling {
         let active = select.active(focus);
         let focused = active.map_or(focused, |(id, active)| Some(option_id(id, active)));
         let told = root.or(focused).unwrap_or(ROOT);
-        backend.update(Update::new(nodes, told));
+        Some(Tree {
+            nodes,
+            focus: told,
+            has_more,
+        })
     }
+}
+
+/// The node that a list's rows are in.
+pub(crate) fn content_id(list: &str) -> NodeId {
+    node_id(&(list, "content"))
 }
 
 /// Hides from a tool what a modal dialog or drawer covers, as HTML's `inert` does beneath a modal dialog, so that a tool
@@ -228,7 +241,7 @@ impl Telling {
 /// it, so only the outermost is marked, whatever is around it: a node marked anew is told anew, and a dialog that opens
 /// tells of the few regions it covers, and not of everything in them.
 fn beneath<I: Clone + PartialEq + Hash, C: Clone>(
-    page: &Page<'_, I, C>,
+    page: &Used<'_, I, C>,
     id: &I,
     node: &mut Node,
     is_around_hidden: bool,

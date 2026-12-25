@@ -44,17 +44,14 @@ pub use native_surface::{
     Weight, Wheel, caret_after, taken_back, text_place,
 };
 
-pub use interaction::focus::Effect;
-pub use interaction::hint::Hint;
-pub use interaction::select::Popup;
+pub use interaction::Effect;
 pub use native_interface::{Branch, Control, Fallback, Many, Stop, Write, focus_node, node_id};
 pub use toolkit::{App, Toolkit};
-pub use view::access::Groups;
-pub use view::budget::Budget;
-pub use view::list::{Lines, List, Look, Painter, Row, Spot};
-pub use view::ui::Ui;
+pub use view::{Budget, Groups, Hint, Left, Lines, List, Look, Painter, Popup, Row, Spot, Ui};
 
 /// The controls of a window: a [page](native_interface::Page) that takes [`Files`] from outside.
 pub type Page<'a, I, C> = native_interface::Page<'a, I, C, Files>;
+/// The same as a person uses it: see [`native_interface::Used`].
+pub type Used<'a, I, C> = native_interface::Used<'a, I, C, Files>;
 /// Makes the command for [`Files`] from outside, or none where they mean nothing now: see [`native_interface::Take`].
 pub type Take<I, C> = native_interface::Take<I, C, Files>;

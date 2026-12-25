@@ -5,9 +5,11 @@ use native_interface::Key;
 
 /// Where a control was drawn, and what a click there does.
 pub(crate) struct Drawn<I> {
+    /// The control.
     pub id: I,
-    /// Where it is, and how much of that shows.
+    /// Where it is.
     pub rect: Rect,
+    /// How much of that shows.
     pub shown: Rect,
     /// What of it this is.
     pub part: Part,
@@ -55,11 +57,6 @@ impl<I> Drawn<I> {
 }
 
 impl<I> Places<I> {
-    /// Forgets all of them.
-    pub fn clear(&mut self) {
-        self.drawn.clear();
-    }
-
     /// Adds one, over those that are there.
     pub fn add(&mut self, drawn: Drawn<I>) {
         self.drawn.push(drawn);

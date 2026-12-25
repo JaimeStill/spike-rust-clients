@@ -2,8 +2,8 @@
 //!
 //! [`Interaction`] is where a person is: what has the focus, where the pointer is, what they are typing, and what they have
 //! seen. It does nothing by itself, as a protocol's state machine that does no input or output: whoever drives it hands it
-//! what happened and the page there is, and does what it says. It never calls the program, and gets the backend only to
-//! show, to tell a tool, and to ask for another frame.
+//! what happened and the page there is, and does what it says. It calls neither the program nor the backend, shows nothing,
+//! and reads no clock: the time is told to it, with what happened.
 //!
 //! One frame is a [`Round`] of it, and the types keep its order: each step takes the one before and gives the next, so none
 //! can be left out, done twice, or done too early.
@@ -13,44 +13,55 @@
 //! | | [`Interaction::begin`], with what happened | `Changed<Acting>` |
 //! | [`Changed`], whatever is after it | [`Round::follow`], with the page | The same again, with a command for the program, or what is after it |
 //! | [`Acting`] | [`Round::next`], with the page | `Changed<Acting>`, with a command or without, or [`Rested`] |
-//! | [`Rested`] | [`Round::show`], with the backend | [`Seen`] |
-//! | [`Seen`] | [`Round::tell`], with the page | [`Told`], or `Changed<Told>` with what was written in the fields |
-//! | [`Told`] | [`Round::end`], with the page | The frame is over |
+//! | [`Rested`] | [`Round::shown`], with the [`Scene`] of what was shown by what it [lends](Round::lend) | [`Seen`] |
+//! | [`Seen`] | [`Round::tell`], with the page | What a tool is told, and [`Told`], or `Changed<Told>` with what was written in the fields |
+//! | [`Told`] | [`Round::end`], with the page | When another frame is wanted |
 //!
 //! A round that is dropped halfway leaves everything as it was by then, and the next begins as any does. What a person did
 //! in it and wasn't gone through is lost, and where that is before [`Rested`], so is what had waited for it from the frame
 //! before.
 
-pub mod ends;
+mod again;
+mod ends;
 mod event;
-pub mod fields;
-pub mod focus;
-pub mod hint;
-pub mod outcome;
-pub mod places;
-pub mod pointer;
-pub mod rooms;
-pub mod scene;
-pub mod scroll;
-pub mod select;
-pub mod telling;
-pub mod typed;
+mod fields;
+mod focus;
+mod hint;
+mod lent;
+mod outcome;
+mod places;
+mod pointer;
+mod rooms;
+mod scene;
+mod scroll;
+mod select;
+mod telling;
+mod typed;
 
-use crate::interaction::ends::Ends;
-use crate::interaction::focus::{Before, Effect, Focus};
-use crate::interaction::hint::Hints;
-use crate::interaction::places::Layers;
-use crate::interaction::pointer::Pointer;
-use crate::interaction::scene::Scene;
-use crate::interaction::scroll::Scroll;
-use crate::interaction::select::Select;
-use crate::interaction::telling::{Shown, Telling};
-use crate::interaction::typed::Typed;
-use crate::view::ui::{Facts, Given};
-use crate::{Backend, Budget, Control, Input, Page, Ui, Wheel};
+pub use focus::Effect;
+pub(crate) use lent::{Lent, Opened, Over};
+pub(crate) use places::{Drawn, Part};
+pub(crate) use rooms::Room;
+pub(crate) use scene::Scene;
+pub(crate) use scroll::Turn;
+pub(crate) use select::LIST;
+pub(crate) use telling::{Tree, content_id};
+
+use crate::{Control, Input, Page, Used, Wheel};
+use again::Again;
+use ends::Ends;
 use event::Came;
+use focus::{Before, Focus};
+use hint::Hints;
 use native_interface::Entry;
+use places::Layers;
+use pointer::Pointer;
+use scroll::Scroll;
+use select::Select;
 use std::hash::Hash;
+use std::time::Duration;
+use telling::{Shown, Telling};
+use typed::Typed;
 
 /// Where a person is in a window, and what they saw there last.
 ///
@@ -119,13 +130,13 @@ pub(crate) struct Acting {
 }
 
 /// All of that is done, and where the person is by it is settled.
-pub(crate) struct Rested;
+pub(crate) struct Rested(Again);
 
 /// It is shown.
-pub(crate) struct Seen;
+pub(crate) struct Seen(Again);
 
-/// A tool was told of it.
-pub(crate) struct Told;
+/// What a tool is to be told of it is said.
+pub(crate) struct Told(Again);
 
 /// What came of the focus following the page.
 pub(crate) enum Followed<'a, I, C, Then> {
@@ -193,13 +204,12 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
 
     /// The page as it is used: as the program declares it, and with a stop at each region that scrolls and whose end no
     /// other stop reaches.
-    fn used<'p, C: Clone>(&self, mut page: Page<'p, I, C>) -> Page<'p, I, C> {
-        self.ends.add_to(&mut page);
-        page
+    fn used<'p, C: Clone>(&self, page: Page<'p, I, C>) -> Used<'p, I, C> {
+        self.ends.used(page)
     }
 
-    /// Settles where a person is on the page that came of what they did.
-    fn settle<C: Clone>(&mut self, page: &Page<'_, I, C>) {
+    /// Settles where a person is on the page that came of what they did. Says when another frame is wanted for it.
+    fn settle<C: Clone>(&mut self, page: &Used<'_, I, C>) -> Again {
         if !self.input.held && !self.typed.is_kept() {
             // It ended where we weren't told.
             self.pointer.let_go(None);
@@ -216,6 +226,17 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
             _ => None,
         });
         self.controls = singles.collect();
+        if !self.select.is_open(&self.focus) {
+            self.hints.follow(&self.pointer, &self.focus);
+        }
+        let mut again = Again::default();
+        if self.typed.is_kept() {
+            again.now();
+        }
+        if let Some(left) = self.pointer.hold(self.input.time) {
+            again.after(left);
+        }
+        again
     }
 
     /// Has the wheel turn what the pointer rests on.
@@ -227,7 +248,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         self.scroll.aim(lists, self.pointer.at(), &self.last.rooms);
         if self.select.is_open(&self.focus) {
             // As in a browser, the page keeps still beneath an open list, wherever the pointer is.
-            self.scroll.keep_to(select::LIST);
+            self.scroll.keep_to(LIST);
         }
     }
 }
@@ -297,8 +318,8 @@ impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Acting> {
             None => {
                 let later = own.input.events.split_off(self.step.next);
                 own.typed.keep(later);
-                own.settle(&page);
-                Next::Rest(self.on(Rested))
+                let again = own.settle(&page);
+                Next::Rest(self.on(Rested(again)))
             }
         }
     }
@@ -311,63 +332,47 @@ impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Acting> {
 }
 
 impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Rested> {
-    /// Has the frame shown by `show`, and what lies over all of it after that, and takes in what a person sees now.
-    pub fn show(
-        self,
-        budget: &mut Budget,
-        backend: &mut dyn Backend,
-        show: impl FnOnce(&mut Ui<'_, I>),
-    ) -> Round<'a, I, Seen> {
-        let own = &mut *self.own;
-        if own.typed.is_kept() {
-            backend.wake();
+    /// What the frame is shown by.
+    pub fn lend(&self) -> Lent<'_, I> {
+        Lent::new(self.own)
+    }
+
+    /// Takes in what was shown, which is what a person sees now.
+    pub fn shown(self, mut scene: Scene<I>) -> Round<'a, I, Seen> {
+        let Self { own, step } = self;
+        let Rested(mut again) = step;
+        if let Some(due) = scene.due.take()
+            && let Some(left) = own.hints.shown(due)
+        {
+            again.after(left);
         }
-        if let Some(left) = own.pointer.hold(own.input.time) {
-            backend.wake_after(left);
+        let list = std::mem::take(&mut scene.list);
+        let mut controls = own.controls.iter();
+        let select = controls.find(|(id, ..)| own.focus.id() == Some(id));
+        let select = select.map(|(_, control, _)| control);
+        if own.select.shown(&own.focus, list, select) {
+            again.now();
         }
-        own.select.start_showing();
-        let mut scene = Scene::default();
-        let given = Given {
-            input: &own.input,
-            budget,
-            facts: Facts {
-                focus: &own.focus,
-                pointer: &own.pointer,
-                typed: &own.typed,
-                scroll: &own.scroll,
-                telling: &own.telling,
-                #[cfg(feature = "contract")]
-                ends: &own.ends,
-                controls: &own.controls,
-                last: &own.last,
-                frame: own.frame,
-            },
-            scene: &mut scene,
-            select: &mut own.select,
-            hints: &mut own.hints,
-        };
-        let mut ui = Ui::new(given, backend);
-        show(&mut ui);
-        ui.show_over();
-        own.last = scene;
         own.focus.shown();
-        if own.select.close_unseen(&own.focus) {
-            backend.wake();
-        }
-        self.on(Seen)
+        own.last = scene;
+        let step = Seen(again);
+        Round { own, step }
     }
 }
 
 impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Seen> {
-    /// Tells an accessibility tool of the page that was shown, and hands out what was written in its fields, for the program.
+    /// What an accessibility tool is to be told of the page that was shown, if one listens, and what was written in its
+    /// fields, for the program.
     ///
-    /// The tool is told first, for what was written may bring another page: a dialog that an answer closes there has its
-    /// field drawn already, and nothing that the field would be in. What comes of it is drawn and told in the next frame.
-    pub fn tell<C: Clone>(self, page: Page<'_, I, C>, backend: &mut dyn Backend) -> Wrote<'a, I> {
-        let own = &mut *self.own;
+    /// The tool is told of the page before that: what was written may bring another, and a dialog that an answer closes
+    /// there has its field drawn already, and nothing that the field would be in. What comes of it is drawn and told in the
+    /// next frame.
+    pub fn tell<C: Clone>(self, page: Page<'_, I, C>) -> (Option<Tree>, Wrote<'a, I>) {
+        let Self { own, step } = self;
+        let Seen(mut again) = step;
         let drawn = Layers::new(&own.last.places, own.select.places(&own.focus));
         if own.ends.find(&page, &own.last.rooms, &drawn) {
-            backend.wake();
+            again.now();
         }
         let page = own.used(page);
         let described = std::mem::take(&mut own.last.described);
@@ -378,30 +383,43 @@ impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Seen> {
             fields: &own.last.fields,
         };
         let listener = own.input.listener;
-        own.telling
-            .tell(&page, described, &shown, listener, backend);
-        let edits = own.last.fields.take_edits();
-        if edits.is_empty() {
-            Wrote::Nothing(self.on(Told))
-        } else {
-            Wrote::Fields(edits, self.on(changed(Told)))
+        let tree = own.telling.tell(&page, described, &shown, listener);
+        if tree.as_ref().is_some_and(|it| it.has_more) {
+            again.now();
         }
+        let edits = own.last.fields.take_edits();
+        let round = Round {
+            own,
+            step: Told(again),
+        };
+        let wrote = if edits.is_empty() {
+            Wrote::Nothing(round)
+        } else {
+            let Round { own, step } = round;
+            let step = changed(step);
+            Wrote::Fields(edits, Round { own, step })
+        };
+        (tree, wrote)
     }
 }
 
 impl<I: Clone + PartialEq + Hash> Round<'_, I, Told> {
-    /// Ends the frame, on the page as it is now. Asks for another where a person has to see something that this didn't show.
-    pub fn end<C: Clone>(self, page: Page<'_, I, C>, backend: &mut dyn Backend) {
-        let own = self.own;
+    /// Ends the frame, on the page as it is now. Says in what time another is wanted, if one is: where a person has to see
+    /// something that this didn't show.
+    #[must_use = "nothing else asks for another frame"]
+    pub fn end<C: Clone>(self, page: Page<'_, I, C>) -> Option<Duration> {
+        let Self { own, step } = self;
+        let Told(mut again) = step;
         if own.last.fields.is_used() {
             // The field that is written in, or whose caret a key moves, comes into view in the next frame, as in a
             // browser, wherever it was scrolled to.
             own.focus.bring();
-            backend.wake();
+            again.now();
         }
         if !own.pointer.rests_on(own.reach(&own.used(page)).as_ref()) {
             // Something else has come under the pointer, and shows it in the next frame.
-            backend.wake();
+            again.now();
         }
+        again.time()
     }
 }

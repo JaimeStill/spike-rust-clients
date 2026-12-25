@@ -5,7 +5,7 @@
 //! It is one corner, a phone's width with its keyboard up, and no matrix: a fault of room shows there first.
 
 use super::{Driver, Look, Mark, Open, PATIENCE, Seen, Watched, focus, is_shown_by};
-use crate::interaction::places::Part;
+use crate::interaction::Part;
 use crate::{App, Page, Rect};
 use native_interface::Kind;
 use std::collections::BTreeMap;
@@ -49,7 +49,7 @@ pub fn faults<D: Driver<A>, A: App<Id: Debug>>(
     };
     over(window.app(), "it opened", &mut faults);
     for back in [false, true] {
-        let stops = window.app().page().stops();
+        let stops = window.app().used().stops();
         for _ in 0..stops {
             window.tab(back);
             settle(&mut window);
@@ -102,7 +102,7 @@ fn settle<D: Driver<A>, A: App<Id: Debug>>(window: &mut D) {
 ///
 /// Where it is, if it is cut.
 pub fn shows_whole<A: App<Id: Debug>>(app: &Watched<A>, id: &A::Id) -> Result<(), String> {
-    let page = app.page();
+    let page = app.used();
     if let Some(Kind::Choice { chosen, .. }) = page.find(id).map(|it| it.kind) {
         let own = Part::Option(chosen.unwrap_or_default());
         if let Some(it) = app.drawn.iter().find(|it| it.id == *id && it.part == own) {
@@ -238,7 +238,7 @@ fn is_over(one: &Rect, other: &Rect) -> bool {
 /// - What an open list or a hint lies over, which is their purpose.
 pub fn overlaps<A: App<Id: Debug>>(app: &Watched<A>) -> BTreeMap<String, String> {
     let mut found = BTreeMap::new();
-    let page = app.page();
+    let page = app.used();
     let seen = app.drawn.iter().filter(|it| it.part != Part::List);
     let seen = seen.filter(|it| !page.covers(&it.id));
     let places = seen.map(|it| {

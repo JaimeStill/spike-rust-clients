@@ -1,14 +1,14 @@
 //! Which of the lists a turn of the wheel, a press, or a key is for.
 
-use crate::interaction::rooms::Rooms;
-use crate::{Page, Point};
+use super::rooms::Rooms;
+use crate::{Point, Used};
 use native_interface::{Entry, Key, Kind, Modifiers, Press};
 use std::hash::Hash;
 
 /// What a window's lists are to each other as they scroll, each by its name.
 ///
 /// It owns which lists a turn of the wheel or a press is for, and how far the frame's keys turn each. How far a list is
-/// scrolled is [its own](crate::List). It derives which of them is meant from the [room](Rooms) that the last frame had for
+/// scrolled is its own. It derives which of them is meant from the [room](Rooms) that the last frame had for
 /// each. It keeps which lists the page says are covered, for the frame that is shown.
 #[derive(Default)]
 pub(crate) struct Scroll {
@@ -67,7 +67,7 @@ impl Scroll {
     }
 
     /// Takes in which lists are covered on this page.
-    pub fn follow<I: Clone + PartialEq + Hash, C: Clone>(&mut self, page: &Page<'_, I, C>) {
+    pub fn follow<I: Clone + PartialEq + Hash, C: Clone>(&mut self, page: &Used<'_, I, C>) {
         let covered = page.entries().filter(|(_, cover)| cover.is_some());
         let lists = covered.filter_map(|(entry, _)| match entry {
             Entry::List(list, _) | Entry::Scrolls(list) => Some(list),
@@ -101,7 +101,7 @@ impl Scroll {
 /// How a press that nothing hears turns the innermost scrolling region around the control with the focus, as in a
 /// browser: the arrows by lines, the page keys and Space by pages, Home and End all the way.
 pub(crate) fn turn_of<I, C>(
-    page: &Page<'_, I, C>,
+    page: &Used<'_, I, C>,
     id: &I,
     press: &Press,
 ) -> Option<(&'static str, Turn)>
