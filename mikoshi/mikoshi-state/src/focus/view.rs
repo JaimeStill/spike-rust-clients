@@ -62,7 +62,7 @@ impl State {
         };
         // The way down failing is every view's trouble too, and says why, as a tree's failed row does.
         let reload = |has_failed: bool| match self.path().error() {
-            Some(error) => Some(self.button(format!("Try again: {error}"), Command::Reload)),
+            Some(error) => Some(self.button(format!("Try again. {error}"), Command::Reload)),
             None => has_failed.then(|| self.button("Try again", Command::Reload)),
         };
         match (self.view(), control) {

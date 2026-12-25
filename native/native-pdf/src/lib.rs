@@ -132,7 +132,8 @@ pub enum Error {
     TooSlow,
     /// The process ended by itself: mostly since it needed more than [`HEAVIEST`].
     TooHeavy,
-    /// The process couldn't be started, or what it said made no sense, for this reason.
+    /// The process couldn't be started, or what it said made no sense, for this reason, which is the system's or for whoever
+    /// works on this, and which [`fmt::Display`] leaves out.
     Failed(String),
     /// It wasn't wanted any more before it was done.
     Unwanted,
@@ -159,33 +160,34 @@ impl Error {
     }
 }
 
+/// Whole sentences for a person, of the file or of the page: whoever shows one says first which.
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::TooLong(_) => {
                 let most = LONGEST >> 20;
-                write!(f, "it is larger than the {most} MB that are shown")
+                write!(f, "It is larger than the {most} MB that are shown.")
             }
             Self::TooMany(count) => {
                 write!(
                     f,
-                    "it has {count} pages, more than the {MOST_PAGES} that are shown"
+                    "It has {count} pages, more than the {MOST_PAGES} that are shown."
                 )
             }
-            Self::Damaged => f.write_str("it is damaged, or no PDF"),
-            Self::Locked => f.write_str("it is locked, as by a password"),
-            Self::NoPage(index) => write!(f, "it has no page {}", index.saturating_add(1)),
-            Self::Shapeless => f.write_str("the page is far too long or too wide"),
+            Self::Damaged => f.write_str("It is damaged, or isn't a PDF."),
+            Self::Locked => f.write_str("It is locked, as by a password."),
+            Self::NoPage(index) => write!(f, "It has no page {}.", index.saturating_add(1)),
+            Self::Shapeless => f.write_str("It is far too long or too wide."),
             Self::TooSlow => {
                 let most = SLOWEST.as_secs();
-                write!(f, "it takes longer to draw than {most} seconds")
+                write!(f, "It takes longer to draw than {most} seconds.")
             }
             Self::TooHeavy => {
                 let most = HEAVIEST >> 20;
-                write!(f, "it can't be drawn within {most} MB of memory")
+                write!(f, "It can't be drawn within {most} MB of memory.")
             }
-            Self::Failed(why) => write!(f, "it can't be drawn: {why}"),
-            Self::Unwanted => f.write_str("it wasn't wanted any more"),
+            Self::Failed(_) => f.write_str("The program that draws it failed."),
+            Self::Unwanted => f.write_str("It wasn't wanted any more."),
         }
     }
 }

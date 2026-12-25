@@ -477,7 +477,7 @@ mod tests {
     #[test]
     fn what_the_system_says_comes_without_its_number() {
         let path = Path::new("/a");
-        let says = |error: &io::Error| failed("read", path, error).to_string();
+        let says = |error: &io::Error| failed("read", path, error).in_log().to_string();
         let missing = io::Error::from_raw_os_error(2);
         assert!(missing.to_string().contains("os error 2"));
         assert!(!says(&missing).contains("os error"), "{}", says(&missing));

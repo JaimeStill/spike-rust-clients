@@ -175,7 +175,7 @@ impl Items {
         });
         match drawn.await {
             Ok(what) => page.came(what),
-            Err(error) => failed(error.to_string()),
+            Err(error) => failed(error.in_log().to_string()),
         }
     }
 }

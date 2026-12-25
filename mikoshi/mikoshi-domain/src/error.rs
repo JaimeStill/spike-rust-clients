@@ -1,5 +1,11 @@
-//! Everything that can go wrong in an operation.
+//! Everything that can go wrong in an operation, and the one place that says it to a person.
+//!
+//! What an [`Error`] shows is one or more whole sentences, each with a capital and a stop, so whoever says more puts its own
+//! sentence before or after. They say what happened. What a person can do is for the place that knows what they were at:
+//! beside a read that failed stands Try again, and a write that got no answer says that it may have been done. The
+//! libraries' own words are in [`Error::technical`] alone, for the one place where someone looks for them.
 
+use std::borrow::Cow;
 use std::fmt;
 
 use native_core::error::Error as ServiceError;
@@ -63,11 +69,13 @@ impl Error {
 
     /// This, or that conditions were refused, where the detail of a refusal has any `named_in` it.
     pub(crate) fn or_conditions(self, named_in: impl Fn(&str) -> Vec<usize>) -> Self {
-        let Self::Service(ServiceError::Refused(Problem {
-            status: 400,
-            detail: Some(detail),
-            ..
-        })) = &self
+        let Self::Service(ServiceError::Refused(
+            problem @ Problem {
+                status: 400,
+                detail: Some(detail),
+                ..
+            },
+        )) = &self
         else {
             return self;
         };
@@ -79,9 +87,80 @@ impl Error {
         }
         Self::Conditions {
             refused,
-            detail: detail.clone(),
+            detail: problem.to_string(),
         }
     }
+
+    /// What the library says of it, or the numbers, where the sentence leaves that out.
+    pub fn technical(&self) -> Option<String> {
+        let Self::Service(error) = self else {
+            return None;
+        };
+        match error {
+            ServiceError::Network(_)
+            | ServiceError::Setup(_)
+            | ServiceError::Request(_)
+            | ServiceError::Corrupt(_)
+            | ServiceError::TooLarge { .. }
+            | ServiceError::Decode { .. } => Some(error.in_log().to_string()),
+            ServiceError::ReadOnly
+            | ServiceError::Refused(_)
+            | ServiceError::UnknownCursor(_)
+            | ServiceError::UnknownUpload
+            | ServiceError::File(_)
+            | ServiceError::FileChanged
+            | ServiceError::Timeout
+            | ServiceError::Ended => None,
+        }
+    }
+}
+
+/// `text` as a sentence that stands by itself: with a capital, but for a word that is a name with a `_` in it, and with a
+/// stop where it ends in none. One that is a sentence already stays as it is.
+pub fn sentence(text: &str) -> String {
+    let text = text.trim();
+    let first = text.split_whitespace().next().unwrap_or_default();
+    let mut said = String::with_capacity(text.len() + 1);
+    let mut letters = text.chars();
+    if !first.contains('_') {
+        said.extend(letters.next().into_iter().flat_map(char::to_uppercase));
+    }
+    said.push_str(letters.as_str());
+    let ends = said.trim_end_matches(['"', '\u{201d}', ')']);
+    if !said.is_empty() && !ends.ends_with(['.', '!', '?', '\u{2026}']) {
+        said.push('.');
+    }
+    said
+}
+
+/// What a person is told of what went wrong between a call and its answer.
+fn told(error: &ServiceError) -> Cow<'static, str> {
+    match error {
+        ServiceError::Network(_) => "The connection to the service failed.",
+        ServiceError::Timeout => "The service took too long to answer.",
+        ServiceError::Ended => "The work for it ended early.",
+        ServiceError::Refused(problem) if problem.is_bare() => {
+            let status = format!("HTTP {}", problem.status);
+            let named = Some(&problem.title).filter(|title| **title != status);
+            let named = named.map(|title| format!(", {title}")).unwrap_or_default();
+            return format!("The service answered with an error: {status}{named}.").into();
+        }
+        ServiceError::Refused(problem) => return sentence(&problem.to_string()).into(),
+        // In our own words, but for the system's reason.
+        ServiceError::File(detail) => return sentence(detail).into(),
+        ServiceError::FileChanged => "The file changed while it was being sent.",
+        ServiceError::Corrupt(_) => "What arrived isn't what was sent, so it wasn't kept.",
+        ServiceError::TooLarge { .. } => "The service sent more than this client reads at once.",
+        ServiceError::Decode { .. } => "This client can't read what the service answered.",
+        ServiceError::UnknownUpload => "The service no longer holds the upload.",
+        ServiceError::UnknownCursor(_) => "The service no longer knows how far this was read.",
+        ServiceError::ReadOnly => {
+            "This client only reads at this service, and changes nothing there."
+        }
+        ServiceError::Setup(_) => "The client couldn't be set up.",
+        ServiceError::Request(_) => "The request couldn't be made.",
+    }
+    .into()
 }
 
 /// The conditions a refusal names by their numbers.
@@ -101,24 +180,19 @@ impl From<ServiceError> for Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Invalid(detail) | Self::Conditions { detail, .. } => f.write_str(detail),
-            Self::Unconfirmed { descendants: 1 } => f.write_str("the context has 1 descendant"),
+            Self::Invalid(detail) | Self::Conditions { detail, .. } => {
+                f.write_str(&sentence(detail))
+            }
+            Self::Unconfirmed { descendants: 1 } => f.write_str("The context has 1 descendant."),
             Self::Unconfirmed { descendants } => {
-                write!(f, "the context has {descendants} descendants")
+                write!(f, "The context has {descendants} descendants.")
             }
             Self::NotRetryable { state } => {
-                write!(f, "an ingest that is {} can't be retried", state.as_str())
+                write!(f, "An ingest that is {} can't be retried.", state.as_str())
             }
-            Self::Service(error) => error.fmt(f),
+            Self::Service(error) => f.write_str(&told(error)),
         }
     }
 }
 
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Service(error) => Some(error),
-            _ => None,
-        }
-    }
-}
+impl std::error::Error for Error {}

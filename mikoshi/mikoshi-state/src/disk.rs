@@ -96,7 +96,11 @@ impl Disk {
                     left.news.push(told.to_owned());
                 }
             }
-            Err(error) => left.news.push(format!("No settings: {error}.")),
+            Err(error) => {
+                let why = Error::from(error);
+                left.news
+                    .push(format!("Your settings couldn't be read. {why}"));
+            }
         }
         let place = place_in(folders, &client.service());
         match place.read_now() {
@@ -108,9 +112,11 @@ impl Disk {
                     left.news.push(told.to_owned());
                 }
             }
-            Err(error) => left
-                .news
-                .push(format!("Where you leave off won't be kept: {error}.")),
+            Err(error) => {
+                let why = Error::from(error);
+                let told = format!("Where you leave off won't be kept. {why}");
+                left.news.push(told);
+            }
         }
         let records = match Records::open(&folders.state.join("uploads").join(client.service())) {
             Ok((records, uploads)) => {
@@ -118,7 +124,8 @@ impl Disk {
                 Some(records)
             }
             Err(error) => {
-                let told = format!("Uploads won't go on after a restart: {error}.");
+                let why = Error::from(error);
+                let told = format!("Uploads won't go on after a restart. {why}");
                 left.news.push(told);
                 None
             }

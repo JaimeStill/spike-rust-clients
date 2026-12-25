@@ -83,7 +83,8 @@ impl Records {
 
     /// Notes `value` as the number `id`, in the place of what was noted before.
     pub async fn put(&self, id: u64, value: &impl Serialize) -> Result<(), Error> {
-        let detail = |error: serde_json::Error| Error::File(error.to_string());
+        let detail =
+            |error: serde_json::Error| Error::File(format!("the note can't be written: {error}"));
         let text = serde_json::to_vec(value).map_err(detail)?;
         let path = self.path(id);
         self.holding(move || write_whole(&path, &text)).await

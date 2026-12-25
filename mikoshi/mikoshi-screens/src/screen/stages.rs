@@ -22,6 +22,8 @@ pub(super) const STAGES: &str = "Stages";
 const UNKEPT: &str =
     "Nothing is known of its stages: the service keeps what happened for a week only.";
 const READING: &str = "Reading the stages\u{2026}";
+/// What is said while the stream of them is opened again.
+const REAWAITED: &str = "Reconnecting\u{2026}";
 /// What is said once nothing more is heard of it.
 const UNHEARD: &str = "What happens from here on isn't heard. Open the file again to go on.";
 
@@ -102,11 +104,8 @@ impl<F: Feed> Screen<F> {
         let has_steps = self.steps().is_some();
         let stages = self.item()?.stages()?;
         match stages.live() {
-            Live::Lost(error) => {
-                let why = error.to_string();
-                let why = why.trim_end_matches('.');
-                Some(format!("What happens isn't heard now: {why}."))
-            }
+            Live::Lost(error) => Some(format!("What happens isn't heard now. {error}")),
+            Live::Reconnecting => Some(REAWAITED.to_owned()),
             Live::Ended => Some(UNHEARD.to_owned()),
             Live::Waiting | Live::Connected if has_steps => None,
             Live::Connected if stages.knows_history() => Some(UNKEPT.to_owned()),

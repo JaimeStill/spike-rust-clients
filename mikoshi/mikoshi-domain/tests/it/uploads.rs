@@ -233,7 +233,7 @@ fn a_file_that_is_gone_or_changed_since_is_refused() {
     assert!(changed.contains("changed"), "{changed}");
     std::fs::remove_file(&order.path).unwrap();
     let gone = case.send(&order).0.unwrap_err().to_string();
-    assert!(gone.contains("can't read"), "{gone}");
+    assert!(gone.contains("an't read"), "{gone}");
     assert!(case.store.items().is_empty());
 }
 

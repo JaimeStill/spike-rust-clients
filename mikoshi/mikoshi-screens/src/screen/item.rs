@@ -9,6 +9,7 @@ use crate::Feed;
 use mikoshi_domain::content::json::Unlaid;
 use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::{Part, Preview, Text, WHOLE_AT_MOST};
+use mikoshi_domain::error::sentence;
 use mikoshi_domain::items::{ItemDetail, ItemType, size_in_words};
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::state::Saving;
@@ -303,8 +304,8 @@ impl<F: Feed> Screen<F> {
             Some(Preview::Unshown(why)) => {
                 let more = match why {
                     Some(why) => {
-                        let why = why.trim_end_matches('.');
-                        format!("{} can't be shown: {why}.", item.media_type)
+                        let why = sentence(why);
+                        format!("{} can't be shown. {why}", item.media_type)
                     }
                     None => format!("{} isn't text.", item.media_type),
                 };
@@ -336,11 +337,7 @@ impl<F: Feed> Screen<F> {
                         "The file has {all}. All of it showed before, and was let go of to free memory."
                     ),
                 ),
-                Remainder::Failed(error) => {
-                    let why = error.to_string();
-                    let why = format!("{}.", why.trim_end_matches('.'));
-                    ("Couldn't read all of it.", why)
-                }
+                Remainder::Failed(error) => ("Couldn't read all of it.", error.to_string()),
                 Remainder::Reading if content.read() >= size => (
                     "Reading all of it.",
                     format!("All {all} are here, and are made ready to show."),

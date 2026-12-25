@@ -94,7 +94,7 @@ impl<F: Feed> Screen<F> {
     pub(super) fn page_note(&self) -> Option<(String, bool)> {
         let (pdf, page) = (self.pdf()?, self.here.leaves.read()?);
         if let Some(why) = pdf.failed(page) {
-            return Some((format!("Page {} can't be shown: {why}.", page + 1), true));
+            return Some((format!("Page {} can't be shown. {why}", page + 1), true));
         }
         let drawn = pdf.drawn(page)?;
         drawn.lacks_letters().then(|| (LACKS.to_owned(), false))

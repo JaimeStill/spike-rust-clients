@@ -273,7 +273,7 @@ fn a_name_is_claimed_beside_what_is_there_and_let_go_unless_it_is_kept() {
         let made = Claim::of(folder.join("no").join("a.txt")).await.unwrap();
         assert!(made.keep().exists());
         let nowhere = folder.join("none").join("such").join("a.txt");
-        let error = Claim::of(nowhere).await.unwrap_err().to_string();
+        let error = Claim::of(nowhere).await.unwrap_err().in_log().to_string();
         assert!(error.contains("can't make the folder"), "{error}");
         assert!(!folder.join("none").exists());
     });

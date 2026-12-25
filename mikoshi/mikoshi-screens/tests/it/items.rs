@@ -152,7 +152,7 @@ fn each_item_says_how_it_stands_its_size_its_type_with_where_it_is_and_its_date(
     ] {
         assert_eq!(color(stands), Some(tone), "{stands}");
     }
-    let unread = "can't read an entry: no size";
+    let unread = "Can't read an entry: no size.";
     assert_eq!(
         support::declared(&window, Region::Damaged(6)).as_deref(),
         Some(unread)
@@ -314,7 +314,7 @@ fn each_item_of_uneven_ones_comes_whole_into_view_and_tab_passes_what_cant_be_re
 #[test]
 fn a_line_of_text_at_the_end_of_the_items_is_reached_by_the_keyboard() {
     let mut window = list(uneven, (390.0, 844.0));
-    let last = "can't read an entry: no size, in place 39";
+    let last = "Can't read an entry: no size, in place 39.";
     assert_eq!(painted(&window, last), None);
     let list = Id::Region(Region::Listed);
     tab_to(&mut window, &list);

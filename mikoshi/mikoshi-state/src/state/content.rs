@@ -414,10 +414,7 @@ impl State {
             }
             Heard::Preview(preview) => Ok(preview),
             Heard::Failed(error) => Err(error),
-            Heard::Lost => {
-                let detail = "the work for it ended early".to_owned();
-                Err(ServiceError::Network(detail).into())
-            }
+            Heard::Lost => Err(ServiceError::Ended.into()),
             _ => return,
         };
         let is_rest = content.rest() == Some(&Remainder::Reading);
@@ -491,6 +488,7 @@ impl State {
             }
             // The stages go on without it, and the item itself is read again for each such event.
             Heard::Stage(Told::Event(Err(_))) => {}
+            Heard::Stage(Told::Reconnecting) => shown.live = Live::Reconnecting,
             Heard::Stage(Told::Lost(error)) => shown.live = Live::Lost(error),
             Heard::Lost => shown.live = Live::Ended,
             _ => {}
@@ -531,8 +529,7 @@ impl State {
             }
             Heard::Failed(error) => self.save_failed(index, &error),
             Heard::Lost => {
-                let detail = "the work for it ended early".to_owned();
-                self.save_failed(index, &ServiceError::Network(detail).into());
+                self.save_failed(index, &ServiceError::Ended.into());
             }
             _ => {}
         }
@@ -540,8 +537,7 @@ impl State {
 
     fn save_failed(&mut self, index: usize, error: &Error) {
         self.save_ended(index, How::Failed { is_seen: false }, |name| {
-            let text = format!("{name} wasn't saved: {error}");
-            format!("{}.", text.trim_end_matches('.'))
+            format!("{name} wasn't saved. {error}")
         });
     }
 }

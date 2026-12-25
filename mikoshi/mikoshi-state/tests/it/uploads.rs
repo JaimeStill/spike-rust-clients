@@ -105,7 +105,7 @@ fn an_upload_holds_back_neither_a_change_nor_a_dialog_and_outlives_both() {
     uploads(&mut state);
     let told = [
         "there is already in this context.",
-        "failed wasn't uploaded: gone.",
+        "failed wasn't uploaded. T: gone.",
     ];
     assert_eq!(state.told(), told);
     let sent = upload(&state, "sent").unwrap();
@@ -449,13 +449,13 @@ fn a_lost_last_answer_is_told_as_a_doubt() {
     let ticket = serde_json::json!({ "id": "u1", "length": 100, "digest": vec![0; 32] });
     let ticket: Ticket = serde_json::from_value(ticket).unwrap();
     let silent = silence().to_string();
-    let doubted = format!("It may have arrived: {silent}");
-    let told = format!("No answer came to all of a, so it may have arrived: {silent}.");
+    let doubted = format!("It may have arrived. {silent}");
+    let told = format!("No answer came to all of a, so it may have arrived. {silent}");
     let unplaced = "arrived, but may not be in the context yet";
-    let unsure = format!("It {unplaced}: {silent}. Try again places it");
-    let unsure_told = format!("a {unplaced}: {silent}. Trying again places it.");
-    let missing = format!("Not uploaded: {silent}");
-    let not_there = format!("a wasn't uploaded: {silent}.");
+    let unsure = format!("It {unplaced}. {silent} Try again places it.");
+    let unsure_told = format!("a {unplaced}. {silent} Trying again places it.");
+    let missing = format!("Not uploaded. {silent}");
+    let not_there = format!("a wasn't uploaded. {silent}");
     for (reached, stands, says) in [
         (Reached::Sent(ticket.clone()), &doubted, &told),
         (Reached::Arrived(item(7)), &unsure, &unsure_told),
@@ -500,9 +500,9 @@ fn a_lost_last_answer_is_told_as_a_doubt() {
     let unplaced = "arrived, but isn't in the context yet";
     assert_eq!(
         named(&state, "a").to_string(),
-        format!("It {unplaced}: {gone}. Try again places it")
+        format!("It {unplaced}. {gone} Try again places it.")
     );
-    let told = format!("a {unplaced}: {gone}. Trying again places it.");
+    let told = format!("a {unplaced}. {gone} Trying again places it.");
     assert_eq!(state.told(), [told]);
     let id = named(&state, "a").id();
     run(&mut state, [Command::GoOn(id)]);
@@ -610,7 +610,7 @@ fn a_failure_with_the_dialog_open_is_a_notice_once_that_goes() {
         let id = named(&state, "a").id();
         let key = NoticeKey::Upload(id);
         let notice = state.notices().get(&key).unwrap().clone();
-        assert_eq!(notice.text, format!("a wasn't uploaded: {}.", silence()));
+        assert_eq!(notice.text, format!("a wasn't uploaded. {}", silence()));
         assert_eq!(notice.to, Location::Context(context(SHARE)));
         run(&mut state, [open.clone()]);
         assert_eq!(state.notices().len(), 1, "it stays wherever they go");

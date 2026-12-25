@@ -212,11 +212,11 @@ impl Upload {
             _ => return None,
         };
         Some(if let Some(unplaced) = self.unplaced() {
-            format!("{name} {unplaced}: {why}. Trying again places it.")
+            format!("{name} {unplaced}. {why} Trying again places it.")
         } else if self.may_be_there() {
-            format!("No answer came to all of {name}, so it may have arrived: {why}.")
+            format!("No answer came to all of {name}, so it may have arrived. {why}")
         } else {
-            format!("{name} wasn't uploaded: {why}.")
+            format!("{name} wasn't uploaded. {why}")
         })
     }
 
@@ -310,9 +310,9 @@ impl fmt::Display for Upload {
             Stage::Paused => f.write_str("Paused"),
             Stage::Cancelling => f.write_str("Cancelling\u{2026}"),
             Stage::Failed(error) => match self.unplaced() {
-                Some(unplaced) => write!(f, "It {unplaced}: {error}. Try again places it"),
-                None if self.may_be_there() => write!(f, "It may have arrived: {error}"),
-                None => write!(f, "Not uploaded: {error}"),
+                Some(unplaced) => write!(f, "It {unplaced}. {error} Try again places it."),
+                None if self.may_be_there() => write!(f, "It may have arrived. {error}"),
+                None => write!(f, "Not uploaded. {error}"),
             },
             Stage::Done {
                 was_there: true, ..
@@ -332,7 +332,7 @@ impl fmt::Display for Upload {
                     write!(f, "Sending, {}%", part(*sent, length))
                 }
                 Some((Doing::Finishing | Doing::Placing, _)) => f.write_str("Finishing\u{2026}"),
-                Some((Doing::Waiting(error), _)) => write!(f, "Trying again: {error}"),
+                Some((Doing::Waiting(error), _)) => write!(f, "Trying again. {error}"),
             },
         }
     }

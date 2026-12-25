@@ -293,7 +293,7 @@ fn a_page_that_cant_be_shown_says_why_and_the_others_stay() {
     for size in SIZES {
         let mut window = open(9, size, TORN);
         assert!(says(&window, "This page can't be shown."));
-        let why = "Page 1 can't be shown: the page is far too long or too wide.";
+        let why = "Page 1 can't be shown. It is far too long or too wide.";
         assert_eq!(support::declared(&window, Region::PageNote).unwrap(), why);
         assert!(says(&window, why));
         assert!(support::is_gone(&window, &TRY), "trying again can't help");
@@ -311,7 +311,7 @@ fn a_page_that_cant_be_shown_says_why_and_the_others_stay() {
 fn a_page_that_took_too_long_is_tried_again_where_a_person_asks_and_the_focus_stays_with_the_pages()
 {
     let mut window = open(9, SIZES[1], SLOW);
-    assert!(says(&window, "Page 1 can't be shown: it takes longer"));
+    assert!(says(&window, "Page 1 can't be shown. It takes longer"));
     assert_eq!(listen(&window, |it| matches!(it, Source::Page(_))), None);
     let save = support::whole(&window, &SAVE);
     go_to(&mut window, &TRY);
@@ -401,7 +401,10 @@ fn there_is_one_download_whether_pages_show_or_not() {
                 "Download the bill of lading of the harbor's warehouse.pdf"
             );
             if at == 1 {
-                assert!(says(&window, "it is locked, as by a password"));
+                assert!(says(
+                    &window,
+                    "application/pdf can't be shown. It is locked, as by a password."
+                ));
             }
         }
     }

@@ -374,15 +374,15 @@ pub struct Base(String);
 impl Base {
     /// Checks `url`. Without `allow_plain_http`, only this machine is reached without TLS.
     pub fn new(url: &str, allow_plain_http: bool) -> Result<Self, Error> {
-        let refuse = |why: &str| Error::Setup(format!("{url:?} isn't a base URL: {why}"));
+        // Not the URL itself, which may hold what is secret wherever a mistake in it put that.
+        let refuse =
+            |why: &str| Error::Setup(format!("the service's address isn't a base URL: {why}"));
         let uri: http::Uri = url.parse().map_err(|_| refuse("it can't be parsed"))?;
         if !matches!(uri.scheme_str(), Some("http" | "https")) {
             return Err(refuse("it needs http:// or https://"));
         }
         if uri.authority().is_some_and(|it| it.as_str().contains('@')) {
-            return Err(Error::Setup(
-                "a base URL can't carry credentials".to_owned(),
-            ));
+            return Err(refuse("it can't carry credentials"));
         }
         if uri.query().is_some() || url.contains('#') {
             return Err(refuse("it can't have a query or a fragment"));

@@ -14,6 +14,7 @@ use mikoshi_state::request::{Heard as Listened, Request, Source};
 use mikoshi_state::state::Start;
 use native_contract::{Driver, Heard};
 use native_core::error::Error as ServiceError;
+use native_core::problem::Problem;
 use native_frame::App as _;
 use native_interface::aria::{Live, Role};
 use native_interface::{Key, Modifiers};
@@ -268,11 +269,15 @@ fn what_is_wrong_with_the_look_leads_to_the_settings() {
 
 /// The listening loses the service, for want of an answer that says `detail`.
 pub fn lose(window: &mut Shown, detail: &str) {
+    lose_by(window, ServiceError::Network(detail.to_owned()));
+}
+
+fn lose_by(window: &mut Shown, error: ServiceError) {
     let state = &mut window.app_mut().app.feed_mut().state;
     let mut listens = state.listens().into_iter();
     let events = listens.find(|it| it.source == Source::Events);
     let events = events.unwrap_or_else(|| panic!("nothing listens"));
-    let error = Error::Service(ServiceError::Network(detail.to_owned()));
+    let error = Error::Service(error);
     state.hear(&events, Listened::Events(Told::Lost(error)));
     rest(window);
 }
@@ -329,6 +334,26 @@ fn a_service_out_of_reach_is_told_at_once_in_the_main_pane_at_every_width() {
         assert_eq!(told, told_before, "at {width}");
         assert_ne!(about, about_before, "at {width}: the reason didn't change");
     }
+}
+
+/// As where it serves as many streams as it can.
+#[test]
+fn a_service_that_answers_and_tells_of_no_changes_is_not_said_to_be_out_of_reach() {
+    let mut window = open(Start::in_zone(Zone::UTC), silent, 1280.0);
+    let body = br#"{"title":"Service Unavailable","detail":"it serves 8 streams already"}"#;
+    let kind = "application/problem+json";
+    let full = Problem::from_answer(503, "Service Unavailable", kind, body);
+    lose_by(&mut window, ServiceError::Refused(full));
+    let alerts = told_of(&window, Role::Alert);
+    let [(said, _, about)] = &alerts[..] else {
+        panic!("alerts: {alerts:?}");
+    };
+    assert!(
+        said.starts_with("Changes by others aren't heard now."),
+        "{said}"
+    );
+    let about = about.as_deref().unwrap_or_default();
+    assert!(about.contains("it serves 8 streams already"), "{about}");
 }
 
 #[test]

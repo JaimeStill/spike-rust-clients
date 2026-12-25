@@ -33,6 +33,8 @@ pub(super) type Leave<'l> = Option<&'l Command>;
 /// once; why is its description.
 const UNREACHABLE: &str =
     "Can't reach the service. The client tries again by itself; what shows may be out of date.";
+/// What it says where the service answers, and doesn't tell of what others change.
+const UNTOLD: &str = "Changes by others aren't heard now. The client tries again by itself; what shows may be out of date.";
 /// What a banner says while the client only reads.
 const READ_ONLY: &str = "Read only: this client looks at this service, and changes nothing there.";
 /// What reads again what failed.
@@ -347,7 +349,7 @@ impl<F: Feed> Screen<F> {
         let meaning = click.and_then(|it| self.feed.state().meaning(at, it.as_ref().ok()?));
         let is_stop = matches!(click, Some(Ok(command)) if command.stops());
         // A button's label is one line: a reason given with Try again is said beside it, and is its description.
-        let (label, about) = match own.label.split_once(": ") {
+        let (label, about) = match own.label.split_once(". ") {
             Some((again, why)) if again == TRY_AGAIN => {
                 (TRY_AGAIN.to_owned(), Some(why.to_owned()))
             }
@@ -535,10 +537,14 @@ impl<F: Feed> Screen<F> {
             | Region::ReadingRules
             | Region::Unruled => return self.region_of_rules(region),
             Region::Unreachable => {
-                let why = self.feed.state().unreachable().map(ToString::to_string);
+                // The one place that shows what the library said of it. A tool finds it here, and isn't told it by itself.
+                let why = self.feed.state().unreachable();
+                let why = why.map(|it| it.technical().unwrap_or_else(|| it.to_string()));
+                let is_answered = self.feed.state().is_answered();
+                let said = if is_answered { UNTOLD } else { UNREACHABLE };
                 return Control {
                     about: why.map(|why| format!("Why: {why}")),
-                    ..Control::inert(UNREACHABLE, Role::Alert)
+                    ..Control::inert(said, Role::Alert)
                 };
             }
             Region::ReadOnly => (READ_ONLY.to_owned(), Role::Status),

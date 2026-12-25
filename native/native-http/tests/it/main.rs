@@ -8,6 +8,7 @@ mod files;
 mod gather;
 mod leftovers;
 mod pages;
+mod presence;
 mod read_only;
 mod records;
 mod settings;

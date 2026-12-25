@@ -286,10 +286,7 @@ impl Request {
     pub fn died(&self) -> Answer {
         match self {
             Self::Change(..) => Answer::Change(Err(Trouble::Died)),
-            _ => {
-                let detail = "the work ended before its answer".to_owned();
-                self.failed(Error::Service(ServiceError::Network(detail)))
-            }
+            _ => self.failed(Error::Service(ServiceError::Ended)),
         }
     }
 }
@@ -703,23 +700,19 @@ impl fmt::Display for OfMessage<'_> {
 }
 
 impl Trouble {
-    /// The same of a message, which may have arrived where a change may have been done. It stands by itself, so it begins
-    /// with a capital, which the service's own words may not.
+    /// The same of a message, which may have arrived where a change may have been done.
     pub fn of_message(&self) -> String {
-        let said = OfMessage(self).to_string();
-        let mut letters = said.chars();
-        let first = letters.next().into_iter().flat_map(char::to_uppercase);
-        first.chain(letters).collect()
+        OfMessage(self).to_string()
     }
 
     /// The same of decisions on calls.
     pub fn of_decisions(&self) -> String {
         match self {
             Self::Failed(error) if is_unanswered(error) => {
-                format!("No answer came to your decisions, so they may have arrived: {error}.")
+                format!("No answer came to your decisions, so they may have arrived. {error}")
             }
             Self::Failed(error) if self.may_be_done() => {
-                format!("Your decisions may have arrived: {error}.")
+                format!("Your decisions may have arrived. {error}")
             }
             Self::Died => {
                 "Your decisions may have arrived: what was sending them ended early.".to_owned()
@@ -749,26 +742,27 @@ impl Trouble {
     fn tell(&self, happened: &str, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Failed(error) if is_unanswered(error) => {
-                write!(f, "No answer came, so it may have {happened}: {error}.")
+                write!(f, "No answer came, so it may have {happened}. {error}")
             }
             Self::Failed(error) if self.may_be_done() => {
-                write!(f, "It may have {happened}: {error}.")
+                write!(f, "It may have {happened}. {error}")
             }
             Self::Failed(error) => fmt::Display::fmt(error, f),
             Self::Unsure(error) => {
+                // The error is the second try's. Of the first it is known only that it may have been done.
                 write!(
                     f,
-                    "No answer came, so it may have {happened}. Trying again failed: {error}."
+                    "It may have {happened}. Trying again failed. {error}"
                 )
             }
-            Self::NotSent(error) => write!(f, "Nothing was changed: {error}."),
+            Self::NotSent(error) => write!(f, "Nothing was changed. {error}"),
             Self::NotMade(error) if !is_unanswered(error) => write!(
                 f,
-                "Your message wasn't sent, but an empty session may have been made: {error}."
+                "Your message wasn't sent, but an empty session may have been made. {error}"
             ),
             Self::NotMade(error) => write!(
                 f,
-                "Your message wasn't sent. No answer came, so an empty session may have been made: {error}."
+                "Your message wasn't sent. No answer came, so an empty session may have been made. {error}"
             ),
             Self::Changed { now } => {
                 write!(
@@ -813,14 +807,14 @@ impl Trouble {
             ),
             Self::NotLooked(error) => write!(
                 f,
-                "No answer came, so it may have {happened}. Finding out failed: {error}. That is tried again once the connection comes back, or when you reload."
+                "No answer came, so it may have {happened}. Finding out failed. {error} That is tried again once the connection comes back, or when you reload."
             ),
             Self::CannotTell(error) if error.is_gone() => f.write_str(
                 "No answer came, and what became of it can't be found out: the session is gone.",
             ),
             Self::CannotTell(error) => write!(
                 f,
-                "No answer came, and what became of it can't be found out: {error}. Trying again may do it twice."
+                "No answer came, and what became of it can't be found out. {error} Trying again may do it twice."
             ),
             Self::MaybeMade { name } => write!(
                 f,
@@ -948,7 +942,7 @@ fn says_why(problem: &Problem) -> bool {
 pub(crate) fn is_unanswered(error: &Error) -> bool {
     matches!(
         error,
-        Error::Service(ServiceError::Network(_) | ServiceError::Timeout)
+        Error::Service(ServiceError::Network(_) | ServiceError::Timeout | ServiceError::Ended)
     )
 }
 

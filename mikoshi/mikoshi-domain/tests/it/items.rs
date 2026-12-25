@@ -240,7 +240,7 @@ fn a_placement_is_asked_for_made_and_undone() {
         .unwrap_err();
     assert_eq!(
         (refused.to_string(), refused.is_transient()),
-        (query.into(), false)
+        (format!("T: {query}."), false)
     );
     for verb in ["GET", "GET", "GET", "PUT", "DELETE", "PUT"] {
         assert_eq!(

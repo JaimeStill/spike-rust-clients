@@ -79,8 +79,9 @@ impl SignalsView {
         match &self.live {
             Live::Waiting => "Connecting\u{2026}".to_owned(),
             Live::Connected => counted,
+            Live::Reconnecting => format!("Reconnecting\u{2026} {counted}."),
             Live::Lost(error) => {
-                format!("The events can't be read now, which is tried again: {error}. {counted}.")
+                format!("The events can't be read now, which is tried again. {error} {counted}.")
             }
             Live::Ended => {
                 format!("The reading of the events broke down. Reload to go on. {counted}.")
@@ -102,6 +103,10 @@ impl SignalsView {
                 self.lost_at = None;
             }
             Told::Event(event) => self.flow.take(event, at),
+            Told::Reconnecting => {
+                self.live = Live::Reconnecting;
+                self.lost_at.get_or_insert(at);
+            }
             Told::Lost(error) => {
                 self.live = Live::Lost(error);
                 self.lost_at.get_or_insert(at);

@@ -130,6 +130,8 @@ fn alter_became(
         {
             Err(Trouble::Unsure(error))
         }
+        // It is the read before this try that failed, which says nothing of the first.
+        (_, Err(Trouble::NotSent(error))) if follows_doubt => Err(Trouble::Unsure(error)),
         (_, result) => result,
     }
 }

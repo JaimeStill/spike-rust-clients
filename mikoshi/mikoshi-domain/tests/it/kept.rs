@@ -101,18 +101,18 @@ fn an_answer_that_was_saved_is_found_by_its_text_and_its_turn() {
 #[test]
 fn what_cannot_be_told_is_no_answer() {
     let failed = |held, size| found(held, size).0.unwrap_err().to_string();
-    let unreadable = "an analysis of the same text can't be read";
+    let unreadable = "An analysis of the same text can't be read.";
     assert_eq!(failed(vec![(1, analysis(1, 30, "7"))], 2), unreadable);
     let odd = of_turn(SESSION, 2).replace(r#""system_prompt":"s","#, "");
     assert_eq!(failed(vec![(1, analysis(1, 30, &odd))], 2), unreadable);
     let broken = analysis(1, 30, &of_turn(SESSION, 2)).replace(r#""size":745752,"#, "");
-    assert!(failed(vec![(1, broken)], 2).contains("can't read"));
+    assert!(failed(vec![(1, broken)], 2).starts_with("Can't read "));
     let many = |count| {
         (1..=count)
             .map(|it| (it, analysis(it, 30, &of_turn(OTHER, 1))))
             .collect()
     };
-    let too_many = "too many items hold the same text to look through";
+    let too_many = "Too many items hold the same text to look through.";
     assert_eq!(failed(many(11), 1), too_many, "more pages than are read");
     assert_eq!(failed(many(51), 60), too_many, "more than are read");
     assert_eq!(found(many(50), 60).0.unwrap(), []);
@@ -129,7 +129,7 @@ fn a_turn_that_is_not_there_is_no_answer() {
     let missing = service
         .wait(sessions.saved_as(share(), id(), 2))
         .unwrap_err();
-    assert_eq!(missing.to_string(), "the session has no turn 2");
+    assert_eq!(missing.to_string(), "The session has no turn 2.");
 }
 
 /// What the client can't read may be a part of what was saved, so the digest of the rest would say that nothing was.
@@ -145,7 +145,7 @@ fn a_turn_that_cannot_be_read_whole_is_no_answer() {
         let sessions = Sessions::new(service.client());
         let read = service.wait(sessions.saved_as(share(), id(), 2));
         let said = read.unwrap_err().to_string();
-        assert_eq!(said, "this client can't read turn 2");
+        assert_eq!(said, "This client can't read turn 2.");
     }
 }
 
