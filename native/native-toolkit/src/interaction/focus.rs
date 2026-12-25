@@ -120,11 +120,6 @@ impl<I> Focus<I> {
         self.landing
     }
 
-    /// Whether a control is to be marked as the one with the keyboard.
-    pub fn marks(&self, id: &I) -> bool {
-        self.is_marked && self.id() == Some(id)
-    }
-
     /// Whether its control is to come into view.
     pub fn is_due(&self) -> bool {
         self.is_due
@@ -176,6 +171,11 @@ impl<I> Focus<I> {
 }
 
 impl<I: Clone + PartialEq + Hash> Focus<I> {
+    /// Whether a control is to be marked as the one with the keyboard.
+    pub fn marks(&self, id: &I) -> bool {
+        self.is_marked && self.id() == Some(id)
+    }
+
     /// Goes where a person takes it, by the keyboard or not.
     pub fn go(&mut self, id: I, by_keyboard: bool) {
         self.leave_for(&id);
