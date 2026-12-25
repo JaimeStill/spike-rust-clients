@@ -4,7 +4,7 @@ use super::budget::{Left, Spending};
 use super::hint::Hint;
 use super::popup::{OpenList, Popup};
 use crate::{Backend, Control, Drag, Field, Job, Laid, Point, Rect, Style, node_id};
-use native_interaction::{Drawn, Lent, Over, Part, Room, Scene, Stroke, ToldIn};
+use native_interaction::{Drawn, Landing, Lent, Over, Part, Room, Scene, Stroke, ToldIn};
 use native_interface::Key;
 use native_interface::aria::{Node, NodeId};
 use std::hash::Hash;
@@ -239,6 +239,11 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
     /// Where the focus is.
     pub fn focus(&self) -> Option<&I> {
         self.given.lent.focus()
+    }
+
+    /// The stay of the focus where it is.
+    pub(super) fn landing(&self) -> Landing {
+        self.given.lent.landing()
     }
 
     /// Whether a control is to be marked as the one with the keyboard.

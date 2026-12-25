@@ -1,8 +1,10 @@
 //! What a frame is shown by: what whoever shows it may ask, before anything of it is known.
 
 use super::Interaction;
+use super::focus::Landing;
 use super::scene::Scene;
 use super::scroll::Stroke;
+use super::select::Due;
 use super::telling::ToldIn;
 use super::typed::begins_line;
 use native_interface::aria::{Node, NodeId, Role};
@@ -45,8 +47,8 @@ pub struct Opened<'a, I> {
     pub options: &'a [SelectOption<()>],
     /// The option that a person has come to, by its place.
     pub active: Option<usize>,
-    /// Whether the active option is to come into view.
-    pub is_due: bool,
+    /// Why the active option is to come into view, where it is.
+    pub due: Option<Due>,
 }
 
 /// What a person did in a field, for the backend that shows it.
@@ -105,6 +107,11 @@ impl<'a, I: Clone + PartialEq + Hash> Lent<'a, I> {
     /// Where the focus is.
     pub fn focus(&self) -> Option<&'a I> {
         self.own.focus.id()
+    }
+
+    /// The stay of the focus where it is, for what lasts no longer than that.
+    pub fn landing(&self) -> Landing {
+        self.own.focus.landing()
     }
 
     /// Whether a control is to be marked as the one with the keyboard.

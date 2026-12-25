@@ -15,6 +15,8 @@ on_each_backend!(
     what_tab_goes_to_shows_though_the_wheel_turns_in_that_frame,
     a_click_acts_on_what_is_under_it_wherever_the_keyboard_is,
     a_press_on_what_the_program_went_to_out_of_view_does_nothing_unseen,
+    what_comes_waits_for_who_scrolls_and_is_brought_once,
+    what_comes_gives_way_to_where_a_person_goes_as_it_waits,
 );
 
 const HEIGHT: f32 = 300.0;
@@ -35,6 +37,8 @@ struct Sheet {
     ran: Vec<u8>,
     /// What it asks for at the next chance.
     asks: Vec<Effect<u8>>,
+    /// How far down stands what has come last.
+    came: Option<f32>,
 }
 
 impl Sheet {
@@ -44,7 +48,18 @@ impl Sheet {
             list: List::new("sheet", false),
             ran: Vec::new(),
             asks: Vec::new(),
+            came: None,
         }
+    }
+
+    fn brings(&mut self, down: f32) {
+        self.came = Some(down);
+        self.list.bring_part();
+    }
+
+    /// Whether what is so far down is in view.
+    fn shows(&self, down: f32) -> bool {
+        (0.0..HEIGHT - ROOM + 1.0).contains(&(self.list.top(0) + down))
     }
 }
 
@@ -93,8 +108,9 @@ impl App for Sheet {
         let look = native_components::look(&theme, view.width());
         let focus = ui.focus().copied().filter(|_| ui.has_gone());
         let wanted = focus.map(|id| Wanted::Asked((at(id), at(id) + ROOM)));
+        let came = self.came.map(|down| (down, down + ROOM));
         self.list
-            .show_one(ui, view, &look, (ALL, wanted), |ui, top| {
+            .show_one(ui, view, &look, (ALL, wanted), came, |ui, top| {
                 let place = |id| Rect::new(20.0, top + at(id), 280.0, top + at(id) + ROOM - 10.0);
                 check(ui, &theme, &BOX, (place(BOX), "Always"));
                 choice(ui, &theme, &CHOICE, place(CHOICE));
@@ -230,4 +246,79 @@ fn a_press_on_what_the_program_went_to_out_of_view_does_nothing_unseen<D: Driver
     let top = app.list.top(0) + ALL - ROOM;
     assert!((0.0..HEIGHT - ROOM + 1.0).contains(&top), "it is at {top}");
     assert_eq!(window.app().focus(), Some(&LAST));
+}
+
+/// Where nothing is to press.
+const BARE: Point = Point { x: 290.0, y: 150.0 };
+
+fn what_comes_waits_for_who_scrolls_and_is_brought_once<D: Driver<Sheet>>() {
+    let mut window = on::<D>(BOX);
+    window.app_mut().app.brings(600.0);
+    window.frame();
+    window.rest();
+    assert!(window.app().app.shows(600.0), "nobody scrolls");
+    window.finger(BARE, true);
+    window.frame();
+    window.app_mut().app.brings(1200.0);
+    for _ in 0..5 {
+        window.frame();
+    }
+    assert!(!window.app().app.shows(1200.0), "under a finger");
+    // What is over it changes meanwhile.
+    window.app_mut().app.came = Some(900.0);
+    window.frame();
+    window.finger(BARE, false);
+    window.frame();
+    window.rest();
+    assert!(window.app().app.shows(900.0), "where it is by now");
+    scroll(&mut window, 3000.0);
+    for _ in 0..5 {
+        window.frame();
+    }
+    assert!(window.app().app.shows(0.0), "it is brought once");
+}
+
+/// The wheel glides on after its turn, for a tenth of a second and more.
+fn what_comes_gives_way_to_where_a_person_goes_as_it_waits<D: Driver<Sheet>>() {
+    type Act<D> = fn(&mut D);
+    let acts: [(&str, Act<D>, f32); 4] = [
+        ("nothing", |_| {}, 1200.0),
+        ("Tab", |window| window.tab(false), ROOM * 2.0),
+        (
+            "a click",
+            |window| {
+                let top = window.app().app.list.top(0) + ROOM * f32::from(BUTTON);
+                window.click(Point::new(30.0, top + 10.0));
+            },
+            ROOM * f32::from(BUTTON),
+        ),
+        (
+            "another that comes",
+            |window| window.app_mut().app.brings(700.0),
+            700.0,
+        ),
+    ];
+    for (what, act, shows) in acts {
+        let mut window = on::<D>(BOX);
+        window.point(BARE);
+        window.wheel(Wheel {
+            points: 0.0,
+            lines: -1.0,
+        });
+        window.frame();
+        window.app_mut().app.brings(1200.0);
+        window.frame();
+        assert!(!window.app().app.shows(1200.0), "{what}: it waits");
+        act(&mut window);
+        window.frame();
+        window.rest();
+        for down in [1200.0, shows] {
+            let is_shown = window.app().app.shows(down);
+            assert_eq!(
+                is_shown,
+                down.to_bits() == shows.to_bits(),
+                "{what}: {down}"
+            );
+        }
+    }
 }

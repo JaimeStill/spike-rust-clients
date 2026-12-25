@@ -44,8 +44,10 @@ const COMES: f32 = 0.5;
 #[derive(Default)]
 pub(super) struct Cards {
     first: Option<InteractionId>,
-    /// How much of the view the first is to take, where it is to be brought into view.
-    due: Option<f32>,
+    /// How much of the view the first takes as it comes into view, where it has come so that it does.
+    share: Option<f32>,
+    /// Whether that is said in the next frame, in which it has its place.
+    is_due: bool,
     /// Whether a person has just come here by a link, as a notice is.
     has_arrived: bool,
 }
@@ -57,29 +59,35 @@ impl Cards {
         self.has_arrived = true;
     }
 
-    /// Takes in the first call that waits now, where the conversation `was_at_end`. Says how much of the view the first is
-    /// to take in this frame, where it is to come into view, and whether the conversation goes on without them, which is
+    /// Takes in the first call that waits now, where the conversation `was_at_end`. Says whether the first is to
+    /// be brought into view, once, and whether the conversation goes on without them, which is
     /// followed as before.
     pub(super) fn turn_to(
         &mut self,
         first: Option<InteractionId>,
         was_at_end: bool,
-    ) -> (Option<f32>, bool) {
+    ) -> (bool, bool) {
         let is_new = self.first != first;
         self.first = first;
         let has_arrived = std::mem::take(&mut self.has_arrived);
         if is_new || has_arrived {
             // Whoever is led to it has it from the top of the view, of which a low window may show no more than a strip.
             let share = if has_arrived { 1.0 } else { COMES };
-            self.due = first.filter(|_| was_at_end || has_arrived).map(|_| share);
-            return (None, is_new && was_at_end && first.is_none());
+            self.share = first.filter(|_| was_at_end || has_arrived).map(|_| share);
+            self.is_due = self.share.is_some();
+            return (false, is_new && was_at_end && first.is_none());
         }
-        (self.due.take(), false)
+        (std::mem::take(&mut self.is_due), false)
+    }
+
+    /// How much of the view the first takes, where it was brought into it, or is still to be.
+    pub(super) fn share(&self) -> Option<f32> {
+        self.share
     }
 
     /// Whether another frame has to come.
     pub(super) fn is_due(&self) -> bool {
-        self.due.is_some()
+        self.is_due
     }
 }
 

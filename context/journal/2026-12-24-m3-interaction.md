@@ -243,10 +243,15 @@ Built after it, a commit for each.
   lists of controls and the open list were right.
 - **What nobody asked for yields to the person who scrolls** (the second review). A conversation that grows moves a card with the focus,
   which wants to be back in each frame, and with the wheel first it would win every time. So what is wanted says by its type whether
-  the person asked for it in that frame (`Wanted::Asked`) or it came or moved without them (`Wanted::Came`). A slow hand leaves out frames, and
+  the person asked for it in that frame (`Wanted::Asked`) or it moved without them (`Wanted::Moved`). A slow hand leaves out frames, and
   what moved would be back in those, so `Held` also lets go of what the person scrolls nearer to an edge, until they go to it, type in it or
-  scroll it further in. Two things count as asked for though no act in that very frame caused them: where the program sends the
-  focus, and an open list whose options changed under its active one. Each is once, and the next turn of the wheel has its way.
+  scroll it further in. The active one of an open list whose options change yields too, and stays away once it was scrolled away.
+  One thing counts as asked for though no act in that very frame caused it: where the program sends the focus.
+- **What came waits for the person who scrolls** (the third review). It comes once, so to yield would lose it, and a finger that only
+  rests is enough. The list owns what is due (`Coming`, over `List::bring` and `bring_part`): it brings that once, as they have
+  stopped, to where it is by then. A later thing that came takes its place, and so does an act that goes elsewhere: another stay of the
+  focus, or something asked for in that list. The screens' files, trouble, unsent messages and first call only say what came last and
+  where it is.
 - **One owner says which control is marked,** `Focus::marks`.
 
 | Fault | Seen by |
@@ -255,6 +260,9 @@ Built after it, a commit for each.
 | The wheel comes after what is wanted | The three tests of a frame with both, `though_the_wheel_turns_in_that_frame` in `tree`, `away` and `select` |
 | The rows don't settle between the two | The one in `away` |
 | What moved is wanted as if it was asked for; what is scrolled away from isn't let go of | `decisions::a_person_reads_on_away_from_a_call_while_the_conversation_grows` |
+| What came doesn't wait; it is brought again; a turn that ends wakes no frame; the focus going elsewhere doesn't take its place | `away::what_comes_waits_for_who_scrolls_and_is_brought_once`, `away::what_comes_gives_way_to_where_a_person_goes_as_it_waits` |
+| An option that moved is wanted as if asked for; it is wanted once scrolled away | `select::options_that_come_leave_a_person_where_they_scrolled_and_else_the_active_one_in_view` |
+| A body, or the conversation, isn't told where what came is | `uploads::what_a_drop_brought_under_a_finger_comes_into_view_as_it_lifts`, `session::an_unsent_message_comes_into_view_once_a_finger_lifts`, `decisions::the_first_call_comes_into_view_once_a_finger_lifts` |
 | The person's going there doesn't take it up again; what moved is never wanted | `decisions::a_call_with_the_focus_stays_in_view_while_the_conversation_grows` |
 | A body leaves out what the focus went to | The one in the screens' `low` |
 | A list doesn't say that its end is out of view | `scroller::a_region_that_is_a_stop_keeps_the_contract` |

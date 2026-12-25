@@ -4,7 +4,7 @@
 use super::list::{LayRow, Laying, List, Listener, Look, Painter, Rows, Target, Wanted, show_rows};
 use super::ui::Ui;
 use crate::{Backend, Color, Laid, Point, Rect};
-use native_interaction::{LIST, Opened, Part};
+use native_interaction::{Due, LIST, Opened, Part};
 use native_interface::SelectOption;
 use std::hash::Hash;
 use std::rc::Rc;
@@ -49,6 +49,8 @@ pub(super) struct OpenList {
     list: List<usize, Option<Rc<Laid>>>,
     /// Whether the list lies over its select, which holds while that and the window stay as they are.
     side: Option<(Rect, Rect, bool)>,
+    /// Whether the active option was in view.
+    shows_active: bool,
 }
 
 impl OpenList {
@@ -60,6 +62,7 @@ impl OpenList {
                 laid: Vec::new(),
                 list: List::new(LIST, false),
                 side: None,
+                shows_active: false,
             })
     }
 }
@@ -112,13 +115,17 @@ impl OpenList {
         ui.backend.edge(rect, 0.0, thin, edge);
         ui.place_in_list(id, rect, Part::List);
         let inside = rect.inset(thin, thin);
+        // What the person has scrolled away from stays away, however the options change.
+        let is_brought = |due: &(usize, Due)| due.1 == Due::Asked || self.shows_active;
         let mut options = Options {
             list,
             id,
             painter,
-            due: opened.active.filter(|_| opened.is_due),
+            due: opened.active.zip(opened.due).filter(is_brought),
         };
         show_rows(&mut options, ui, inside, &popup.look);
+        let shown = self.list.shown();
+        self.shows_active = opened.active.is_some_and(|at| shown.contains(&at));
     }
 }
 
@@ -137,8 +144,8 @@ struct Options<'a, I> {
     /// The select.
     id: &'a I,
     painter: &'a dyn Painter<I, Laid = Laid>,
-    /// The active option, where it is to come into view.
-    due: Option<usize>,
+    /// The active option, where it is to come into view, and why.
+    due: Option<(usize, Due)>,
 }
 
 impl<I: Clone + PartialEq + Hash> Rows<I> for Options<'_, I> {
@@ -152,7 +159,10 @@ impl<I: Clone + PartialEq + Hash> Rows<I> for Options<'_, I> {
     }
 
     fn wanted(&mut self, _: &mut Ui<'_, I>) -> Option<Wanted<Target<Option<Rc<Laid>>>>> {
-        self.due.map(|row| Wanted::Asked(Target::Row(row)))
+        self.due.map(|(row, due)| match due {
+            Due::Asked => Wanted::Asked(Target::Row(row)),
+            Due::Moved => Wanted::Moved(Target::Row(row)),
+        })
     }
 
     /// Where nothing scrolls, the options have the bar's room too.

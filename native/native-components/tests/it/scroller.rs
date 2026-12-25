@@ -143,7 +143,7 @@ impl App for Sheet {
         let wanted = part.filter(|_| ui.has_gone() && ui.focus() == Some(&Id::Inside));
         let wanted = wanted.map(Wanted::Asked);
         let Self { list, .. } = self;
-        list.show_one(ui, view, &look, (height, wanted), |ui, top| {
+        list.show_one(ui, view, &look, (height, wanted), None, |ui, top| {
             for line in 0..self.lines {
                 let at = Point::new(view.left + 8.0, top + LINE * f32::from(line));
                 if self.button == Some(line) {

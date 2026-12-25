@@ -155,6 +155,8 @@ pub struct Sheet {
     pub inset: f32,
     /// What comes into view, such as what the keyboard has gone to.
     pub wanted: Option<Wanted<OfSheet>>,
+    /// The part that was [brought](Transcript::bring_part) last, by its top and bottom from the top of all.
+    pub came: Option<(f32, f32)>,
 }
 
 /// What comes into view of a document and of what stands over it and under it.
@@ -523,6 +525,11 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
     /// didn't.
     pub fn scrolled(&self) -> Option<f64> {
         self.list.scrolled()
+    }
+
+    /// Has the part that the [sheet](Sheet::came) says come into view, once the person doesn't scroll: see [`List::bring_part`].
+    pub fn bring_part(&mut self) {
+        self.list.bring_part();
     }
 
     /// Whether its end, with what scrolls under it, was in view as it was last shown.
@@ -955,6 +962,11 @@ impl<I: Clone + PartialEq + Hash> Rows<I> for Showing<'_, I> {
             })
         });
         self.transcript.wanted(ui).map(Wanted::Asked).or(sheet)
+    }
+
+    fn came(&self) -> Option<Target<Shaped>> {
+        let (top, bottom) = self.sheet.came?;
+        Some(Target::Part(top.into(), bottom.into()))
     }
 
     fn paint(&mut self, ui: &mut Ui<'_, I>, _: Rect) {

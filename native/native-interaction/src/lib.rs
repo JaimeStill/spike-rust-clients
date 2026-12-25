@@ -40,13 +40,13 @@ mod telling;
 mod tests;
 mod typed;
 
-pub use focus::Effect;
+pub use focus::{Effect, Landing};
 pub use lent::{InField, Lent, Opened, Over};
 pub use places::{Drawn, Part};
 pub use rooms::Room;
 pub use scene::Scene;
 pub use scroll::{Stroke, Turn};
-pub use select::LIST;
+pub use select::{Due, LIST};
 pub use telling::{ToldIn, content_id};
 
 use again::Again;

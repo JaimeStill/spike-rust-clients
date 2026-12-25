@@ -4,6 +4,7 @@
 //! that isn't measured for the present width, scale, and fonts has an estimate, which a little of each frame
 //! replaces. The view holds on to a row, so it doesn't move meanwhile.
 
+mod coming;
 mod rows;
 
 pub use rows::{FindPart, LayRow, Laying, Listener, Rows, Target, Wanted, show_rows};
@@ -11,6 +12,7 @@ pub use rows::{FindPart, LayRow, Laying, Listener, Rows, Target, Wanted, show_ro
 use super::access::{Placed, Teller};
 use super::budget::Left;
 use crate::{Backend, Color, Many, Point, Rect, Ui, Wheel, node_id};
+use coming::{Coming, What};
 use native_interaction::{Room, Stroke, Turn};
 use std::hash::Hash;
 use std::ops::Range;
@@ -133,8 +135,7 @@ pub struct List<K, T> {
     /// By how much the person scrolled it in this frame, while they do.
     scrolled: Option<f64>,
     version: Option<u64>,
-    /// The row to bring into view once it is there.
-    due: Option<K>,
+    coming: Coming<K>,
     /// How high what scrolls with the rows is, over them and under them.
     lead: (f32, f32),
     pub(super) teller: Teller,
@@ -163,7 +164,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
             glide: 0.0,
             scrolled: None,
             version: None,
-            due: None,
+            coming: Coming::default(),
             lead: (0.0, 0.0),
             teller: Teller::default(),
         }
@@ -642,17 +643,26 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         });
     }
 
-    /// Brings a row into view the next time that it is there to show, unless another is asked for before.
+    /// Brings a row into view once it is there, and once the person doesn't scroll. Whatever is brought after it takes its
+    /// place, and so does what they go to while it waits for them.
     pub fn bring(&mut self, row: K) {
-        self.due = Some(row);
+        self.coming.bring(What::Row(row));
     }
 
-    /// The row that is to come [into view](Self::bring), once it is there.
-    fn take_due(&mut self) -> Option<usize> {
-        let due = self.due.as_ref()?;
-        let row = self.rows.iter().position(|row| row.key == *due)?;
-        self.due = None;
-        Some(row)
+    /// The same of a part of everything, which whoever shows the list places in each frame, by [`Rows::came`].
+    pub fn bring_part(&mut self) {
+        self.coming.bring(What::Part);
+    }
+
+    /// Where what is still to be brought is now, where that is a row; `part` is where it is else.
+    fn place_of_coming(&self, part: Option<Target<T>>) -> Option<Target<T>> {
+        match self.coming.what()? {
+            What::Row(key) => {
+                let row = self.rows.iter().position(|row| row.key == *key);
+                row.map(Target::Row)
+            }
+            What::Part => part,
+        }
     }
 
     /// How high a view of rows this wide has to be, up to `most`: all of them where they fit in that. No more are laid out for
@@ -779,8 +789,13 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     /// while they hold the bar or a finger there, though it goes nowhere.
     fn note_scrolled(&mut self, before: f64) {
         let by = self.anchored() - before;
-        let is_held = self.glide != 0.0 || self.held.is_some() || self.finger.is_some();
-        self.scrolled = (by != 0.0 || is_held).then_some(by);
+        self.scrolled = (by != 0.0 || self.is_held()).then_some(by);
+    }
+
+    /// Whether the wheel glides on, or a person holds the bar, or a finger there. The next frame comes by itself then, or as
+    /// they let go.
+    fn is_held(&self) -> bool {
+        self.glide != 0.0 || self.held.is_some() || self.finger.is_some()
     }
 
     /// By how much the person scrolled it in the frame that was shown last, down where that is more than 0: `None` where they

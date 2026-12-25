@@ -292,6 +292,34 @@ fn a_drop_brings_what_came_into_view_and_leaves_the_focus() {
     }
 }
 
+/// A finger that only rests on the dialog holds it still, and they are seen once it lifts, and not again.
+#[test]
+fn what_a_drop_brought_under_a_finger_comes_into_view_as_it_lifts() {
+    let largest = *TextSize::ALL.last().unwrap();
+    let mut window = opened(PSYOPS, (390.0, 500.0), largest, false);
+    let first = ["1", "2", "3", "4", "5", "6"].map(|it| format!("recording {it}.wav"));
+    drop_on(&mut window, Ok(list(&first.each_ref().map(String::as_str))));
+    let body = support::whole(&window, &Id::Region(Region::Body));
+    // Beside all that a tap would press.
+    let bare = Point::new(body.left + 2.0, body.center().y);
+    window.finger(bare, true);
+    window.frame();
+    drop_on(&mut window, Ok(list(&["seven.pdf"])));
+    let seven = state(&window).files_listed().unwrap().files()[6].id();
+    let seven = Id::Region(Region::Waiting(seven));
+    assert!(window.app().whole(&seven).is_none(), "it is held");
+    window.finger(bare, false);
+    rest(&mut window);
+    assert!(window.app().whole(&seven).is_some(), "it lifts");
+    window.point(body.center());
+    window.wheel(Wheel {
+        points: 4000.0,
+        ..Wheel::default()
+    });
+    rest(&mut window);
+    assert!(window.app().whole(&seven).is_none(), "scrolled away");
+}
+
 /// While files are over the window it says what a drop does with them, and why where nothing takes them. A system can end a
 /// drag without a word, so the person's next key or move of the pointer ends that too.
 #[test]

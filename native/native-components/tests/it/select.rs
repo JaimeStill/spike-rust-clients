@@ -38,6 +38,7 @@ on_each_backend!(
     a_long_name_gives_up_its_middle_and_how_it_stands_none_of_it,
     the_pointer_makes_active_what_it_passes_and_the_wheel_nothing,
     a_key_shows_the_option_it_comes_to_though_the_wheel_turns_in_that_frame,
+    options_that_come_leave_a_person_where_they_scrolled_and_else_the_active_one_in_view,
 );
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -213,7 +214,7 @@ impl App for Shelf {
         let is_wanted = ui.has_gone() && ui.focus() == Some(&Id::Kind);
         let wanted = is_wanted.then_some(Wanted::Asked((self.down, self.down + high)));
         self.part
-            .show_one(ui, view, &look, (WHOLE, wanted), |ui, top| {
+            .show_one(ui, view, &look, (WHOLE, wanted), None, |ui, top| {
                 let own = Rect::sized(Point::new(20.0, top + self.down), 200.0, high);
                 for at in 0..UNDER {
                     let below = own.bottom + 6.0 + 34.0 * at as f32;
@@ -1192,6 +1193,37 @@ fn a_key_shows_the_option_it_comes_to_though_the_wheel_turns_in_that_frame<D: Dr
             list.top <= row.top && row.bottom <= list.bottom,
             "a turn by {points}: {active} is at {row:?}"
         );
+    }
+}
+
+/// Each one that comes above the active option moves that among the others.
+fn options_that_come_leave_a_person_where_they_scrolled_and_else_the_active_one_in_view<
+    D: Driver<Shelf>,
+>() {
+    // A turn in each frame, a turn before the first comes, and none.
+    for (every, before) in [(true, 0.0), (false, -600.0), (false, 0.0)] {
+        let mut window = open_long::<D>();
+        window.point(places(&window, Id::Kind)[1].center());
+        let turn = |window: &mut D, points: f32| {
+            window.wheel(Wheel { points, lines: 0.0 });
+            window.frame();
+        };
+        turn(&mut window, before);
+        let active = heard(&window);
+        for at in 0..5 {
+            let own = SelectOption::new(format!("new {at}"), ());
+            window.app_mut().app.options.insert(0, own);
+            turn(&mut window, if every { -200.0 } else { 0.0 });
+        }
+        window.rest();
+        assert_eq!(heard(&window), active);
+        let mut marks = window.app().marks().iter();
+        let list = places(&window, Id::Kind)[1];
+        let shows = marks.any(|mark| {
+            matches!(mark, Mark::Text(own) if own.text == active && list.contains(own.rect.center()))
+        });
+        let is_scrolled = every || before != 0.0;
+        assert_eq!(shows, !is_scrolled, "each frame: {every}, before: {before}");
     }
 }
 

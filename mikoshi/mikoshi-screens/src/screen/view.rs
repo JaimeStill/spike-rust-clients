@@ -171,11 +171,7 @@ impl<F: Feed> Screen<F> {
         let main = Id::Region(Region::View);
         ui.place(&main, shown);
         let left = inside.left;
-        let scrolled = Scrolled {
-            height,
-            focus,
-            came: None,
-        };
+        let scrolled = Scrolled::still(height, focus);
         let place = (&main, shown, theme.focus_reach);
         self.show_body(Which::View, ui, &theme, place, scrolled, |it, ui, top| {
             let top = top + reach;

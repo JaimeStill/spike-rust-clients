@@ -1153,6 +1153,29 @@ fn refuse(window: &mut Shown, count: usize) {
     }
 }
 
+/// They scroll by themselves, and a finger rests on them as another comes.
+#[test]
+fn an_unsent_message_comes_into_view_once_a_finger_lifts() {
+    keeps(&Held::default());
+    let mut window = at(1280.0);
+    refuse(&mut window, 4);
+    window.rest();
+    let place = support::shows(&window, &Id::Region(Region::Beside));
+    window.finger(place.center(), true);
+    window.frame();
+    refuse(&mut window, 1);
+    for _ in 0..5 {
+        window.frame();
+    }
+    let ids = window.app().app.state().unsent().map(|it| it.id());
+    let last = Id::View(InView::Unsent(ids.last().unwrap(), Act::Discard));
+    assert!(window.app().whole(&last).is_none(), "it is held");
+    window.finger(place.center(), false);
+    window.frame();
+    window.rest();
+    assert!(window.app().whole(&last).is_some(), "it lifts");
+}
+
 /// The second Enter of a double press does nothing: the focus isn't on what else can be done, and after Edit, where it is
 /// in the draft, what is there isn't sent.
 #[test]

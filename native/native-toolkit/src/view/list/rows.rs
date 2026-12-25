@@ -36,6 +36,11 @@ pub trait Rows<I: Clone + PartialEq + Hash> {
         None
     }
 
+    /// Where the part is that was [brought](List::bring_part) last, whether it has come into view or not.
+    fn came(&self) -> Option<Target<Self::Laid>> {
+        None
+    }
+
     /// Where the rows show: in the `view`, beside the scroll bar's strip, unless this says otherwise. `whole` has both, and
     /// `has_bar` says whether a bar shows there.
     fn area(&self, view: Rect, _whole: Rect, _has_bar: bool) -> Rect {
@@ -51,13 +56,14 @@ pub trait Rows<I: Clone + PartialEq + Hash> {
 }
 
 /// What is wanted in view, by whether the person asked for it in this frame. What they asked for shows however they scroll in
-/// the same frame, and whatever else yields to them.
+/// the same frame, and whatever else yields to them. What has come and is to be seen once is no such: a list is told to
+/// [bring](List::bring) it, and keeps it until it has.
 #[derive(Clone, Copy, Debug)]
 pub enum Wanted<W> {
     /// They did: they went there, typed there, or a tool of theirs asks for it.
     Asked(W),
-    /// It moved, or came, without them.
-    Came(W),
+    /// It stood in view, and moved without them.
+    Moved(W),
 }
 
 impl<W> Wanted<W> {
@@ -65,15 +71,15 @@ impl<W> Wanted<W> {
     pub fn map<O>(self, make: impl FnOnce(W) -> O) -> Wanted<O> {
         match self {
             Self::Asked(it) => Wanted::Asked(make(it)),
-            Self::Came(it) => Wanted::Came(make(it)),
+            Self::Moved(it) => Wanted::Moved(make(it)),
         }
     }
 
     /// What comes into view, where the person scrolls or doesn't.
-    fn unless_scrolled(self, is_scrolled: bool) -> Option<W> {
+    pub(super) fn unless_scrolled(self, is_scrolled: bool) -> Option<W> {
         match self {
             Self::Asked(it) => Some(it),
-            Self::Came(it) => (!is_scrolled).then_some(it),
+            Self::Moved(it) => (!is_scrolled).then_some(it),
         }
     }
 }
@@ -130,9 +136,17 @@ fn show<I: Clone + PartialEq + Hash, R: Rows<I>>(
     list.note_scrolled(before);
     let is_scrolled = list.scrolled().is_some();
     let wanted = rows.wanted(ui);
-    let due = rows.parts().0.take_due();
-    let wanted = wanted.or(due.map(|row| Wanted::Came(Target::Row(row))));
-    if let Some(wanted) = wanted.and_then(|it| it.unless_scrolled(is_scrolled)) {
+    let part = rows.came();
+    let list = rows.parts().0;
+    let place = list.place_of_coming(part);
+    let wanted = list
+        .coming
+        .choose(place, wanted, (ui.landing(), is_scrolled));
+    if list.coming.waits() && !list.is_held() {
+        // They have just stopped.
+        ui.backend.wake();
+    }
+    if let Some(wanted) = wanted {
         // What is in view is told by where the wheel left it.
         settle(rows, ui, view, look);
         let (list, mut lay) = rows.parts();
@@ -167,7 +181,8 @@ fn settle<I: Clone + PartialEq + Hash, R: Rows<I>>(
 
 impl List<(), ()> {
     /// Shows all that scrolls as one row, this high, in a place with its scroll bar at the right. `wanted` is the part that is
-    /// to come into view, from the top of it all. `paint` is given where that top is in the window; it may paint in all of the
+    /// to come into view, from the top of it all. `came` is
+    /// the part that was [brought](List::bring_part) last. `paint` is given where that top is in the window; it may paint in all of the
     /// place, the bar's strip too.
     pub fn show_one<I: Clone + PartialEq + Hash>(
         &mut self,
@@ -175,6 +190,7 @@ impl List<(), ()> {
         rect: Rect,
         look: &Look,
         (height, wanted): (f32, Option<Wanted<(f32, f32)>>),
+        came: Option<(f32, f32)>,
         paint: impl FnOnce(&mut Ui<'_, I>, f32),
     ) {
         let is_same = |row: &super::Row<(), ()>| row.height.to_bits() == height.to_bits();
@@ -185,6 +201,7 @@ impl List<(), ()> {
             list: self,
             height,
             wanted,
+            came,
             paint: Some(paint),
         };
         show(&mut one, ui, rect, look);
@@ -196,6 +213,7 @@ struct One<'a, F> {
     list: &'a mut List<(), ()>,
     height: f32,
     wanted: Option<Wanted<(f32, f32)>>,
+    came: Option<(f32, f32)>,
     paint: Option<F>,
 }
 
@@ -209,8 +227,11 @@ impl<I: Clone + PartialEq + Hash, F: FnOnce(&mut Ui<'_, I>, f32)> Rows<I> for On
     }
 
     fn wanted(&mut self, _: &mut Ui<'_, I>) -> Option<Wanted<Target<()>>> {
-        let part = |(top, bottom): (f32, f32)| Target::Part(top.into(), bottom.into());
         self.wanted.map(|it| it.map(part))
+    }
+
+    fn came(&self) -> Option<Target<()>> {
+        self.came.map(part)
     }
 
     fn area(&self, _: Rect, whole: Rect, _: bool) -> Rect {
@@ -225,4 +246,9 @@ impl<I: Clone + PartialEq + Hash, F: FnOnce(&mut Ui<'_, I>, f32)> Rows<I> for On
 
     /// The controls that are painted in it are told of by the page.
     fn describe(&mut self, _: Listener<'_, '_, I>) {}
+}
+
+/// A part of all that scrolls as one row.
+fn part((top, bottom): (f32, f32)) -> Target<()> {
+    Target::Part(top.into(), bottom.into())
 }

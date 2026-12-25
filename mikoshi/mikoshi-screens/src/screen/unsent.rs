@@ -376,12 +376,17 @@ impl<F: Feed> Screen<F> {
         let focus = focus.map(|it| (it.top - reach, it.bottom + reach));
         let is_new = |(id, _): &(Id, Rect)| self.here.last_beside.as_ref() != Some(id);
         let came = last.as_ref().filter(|last| focus.is_none() && is_new(last));
-        let came = came.map(|(_, place)| (place.top, place.bottom));
+        let came = came.map(|(id, _)| vec![id.clone()]);
         self.here.last_beside = last.map(|(id, _)| id);
         let scrolled = Scrolled {
             height: beside.bottom,
             focus,
             came,
+            find: &|id| {
+                let mut regions = beside.regions.iter();
+                let (_, place) = regions.find(|(own, _)| own == id)?;
+                Some((place.top, place.bottom))
+            },
         };
         let place = (&region, view, 0.0);
         self.show_body(Which::Beside, ui, theme, place, scrolled, |it, ui, top| {

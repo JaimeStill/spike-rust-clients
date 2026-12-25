@@ -94,6 +94,13 @@ impl Beside {
 }
 
 impl Inside {
+    /// Where the words of a region are.
+    pub(super) fn words(&self, region: Region) -> Option<Rect> {
+        let mut parts = self.parts.iter();
+        let found = parts.find(|(_, it)| matches!(it, Part::Words(own, _) if *own == region));
+        found.map(|(place, _)| *place)
+    }
+
     /// Where what comes under what is there begins, this far below it.
     pub(super) fn next(&self, gap: f32) -> f32 {
         self.height + if self.height > 0.0 { gap } else { 0.0 }
@@ -322,8 +329,13 @@ impl<F: Feed> Screen<F> {
         let is_warnings = |id: &Id| *id == Id::Dialog(InDialog::Warnings);
         let warnings = inside.controls.iter().find(|(id, _)| is_warnings(id));
         let came = self.just_came(inside);
-        // As much of it as there is room for, from its top.
-        let came = came.map(|(top, bottom)| (top, (bottom + 2.0 * reach).min(top + view.height())));
+        let find = |id: &Id| {
+            let Id::Region(region) = id else { return None };
+            // As much of it as there is room for, from its top.
+            let place = inside.words(*region)?;
+            let bottom = place.bottom + 2.0 * reach;
+            Some((place.top, bottom.min(place.top + view.height())))
+        };
         // Each time one opens it is another, which starts at its top: the same dialog may be of another context, and what says so
         // stands there.
         let which = self.feed.state().dialogs();
@@ -334,6 +346,7 @@ impl<F: Feed> Screen<F> {
             height,
             focus,
             came,
+            find: &find,
         };
         self.show_body(Which::Dialog, ui, theme, place, scrolled, |it, ui, top| {
             let top = top + reach;

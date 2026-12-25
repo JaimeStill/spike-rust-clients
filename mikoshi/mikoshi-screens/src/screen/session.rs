@@ -340,11 +340,7 @@ impl<F: Feed> Screen<F> {
         let main = Id::Region(Region::View);
         ui.place(&main, shown);
         let height = over + placed.bottom + 2.0 * reach;
-        let scrolled = Scrolled {
-            height,
-            focus,
-            came: None,
-        };
+        let scrolled = Scrolled::still(height, focus);
         let place = (&main, shown, reach);
         self.show_body(Which::View, ui, &theme, place, scrolled, |it, ui, top| {
             let top = top + reach;
@@ -714,9 +710,9 @@ impl<F: Feed> Screen<F> {
         // Until the session is read nobody knows which calls wait.
         let chat = self.feed.state().shown_chat();
         let is_read = chat.is_some_and(|chat| chat.thread().shown().is_some());
-        let (due, goes_on) = match is_read {
+        let (has_come, goes_on) = match is_read {
             true => self.here.cards.turn_to(first, was_at_end),
-            false => (None, false),
+            false => (false, false),
         };
         if goes_on {
             self.here.transcript.follow();
@@ -743,14 +739,19 @@ impl<F: Feed> Screen<F> {
             Some(place)
         });
         let focus = focus.map(|it| (over + it.top - reach, over + it.bottom + reach));
-        let came = due.map(|share| (over, over + under.min(view.height() * share)));
+        let share = self.here.cards.share();
+        let came = share.map(|share| (over, over + under.min(view.height() * share)));
         let transcript = &mut self.here.transcript;
+        if has_come {
+            transcript.bring_part();
+        }
         self.here
             .held
-            .keep(ui, view, (over + under, focus, came), |ui, wanted| {
+            .keep(ui, view, (over + under, focus), |ui, wanted| {
                 let sheet = Sheet {
                     under,
                     wanted: wanted.map(|it| it.map(|(top, bottom)| OfSheet::Part(top, bottom))),
+                    came,
                     ..Sheet::default()
                 };
                 let (top, _) = transcript.show_in(ui, theme, view, sheet);
@@ -813,7 +814,7 @@ impl<F: Feed> Screen<F> {
         let height = over.bottom + under.bottom;
         let transcript = &mut self.here.transcript;
         let held = &mut self.here.listed.held;
-        held.keep(ui, view, (height, focus, None), |ui, wanted| {
+        held.keep(ui, view, (height, focus), |ui, wanted| {
             let sheet = Sheet {
                 over: over.bottom,
                 under: under.bottom,
@@ -824,6 +825,7 @@ impl<F: Feed> Screen<F> {
                         false => OfSheet::Part(top, bottom),
                     })
                 }),
+                came: None,
             };
             let (top, _) = transcript.show_in(ui, theme, view, sheet);
             (top - over.bottom, transcript.scrolled())
@@ -856,11 +858,7 @@ impl<F: Feed> Screen<F> {
         let focus = ui.focus().and_then(|id| listed.place(id));
         let reach = theme.focus_reach;
         let focus = focus.map(|it| (it.top - reach, it.bottom + reach));
-        let scrolled = Scrolled {
-            height: listed.bottom,
-            focus,
-            came: None,
-        };
+        let scrolled = Scrolled::still(listed.bottom, focus);
         let place = (&region, view, 0.0);
         self.show_body(Which::Listed, ui, theme, place, scrolled, |it, ui, top| {
             it.show_session(ui, theme, listed, (view, top));

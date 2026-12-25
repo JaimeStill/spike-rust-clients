@@ -612,6 +612,41 @@ fn the_first_call_comes_into_view_from_its_top_where_a_person_reads_on() {
     }
 }
 
+/// A finger rests on the conversation as the first call comes.
+#[test]
+fn the_first_call_comes_into_view_once_a_finger_lifts() {
+    let turns: Vec<_> = (1..20)
+        .map(|seq| fixture::turn(seq, &[asked("And?"), answered("So.")]))
+        .collect();
+    keeps(&Held {
+        turns: turns.clone(),
+        ..Held::default()
+    });
+    let mut window = at(1280.0);
+    window.rest();
+    let view = view(&window);
+    // Higher than the card, whose end is what a conversation goes on to.
+    window.resize((1280.0, 420.0));
+    frame(&mut window);
+    window.rest();
+    let within = self::view(&window);
+    assert!(within.height() < view.height());
+    window.finger(within.center(), true);
+    window.frame();
+    keeps(&Held { turns, ..two() });
+    reload(&mut window);
+    for _ in 0..5 {
+        window.frame();
+    }
+    let top = |window: &Shown| support::extent(window, &Id::Region(Region::Ask(ask(31)))).top;
+    let is_in = |top: f32| (within.top..within.bottom).contains(&top);
+    assert!(!is_in(top(&window)), "it is held");
+    window.finger(within.center(), false);
+    window.frame();
+    window.rest();
+    assert!(is_in(top(&window)), "{} in {within:?}", top(&window));
+}
+
 /// On the smallest window and at the largest text every control comes whole into view as Tab goes to it, and the message
 /// to send stays there wherever it was.
 #[test]

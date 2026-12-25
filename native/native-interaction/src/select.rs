@@ -51,8 +51,17 @@ struct Open<I> {
     places: Places<I>,
     /// The name of the option that the pointer went down on. Where another stands there as it goes up, none is chosen.
     pressed: Option<String>,
-    /// Whether the active option is to come into view: a person moved to it by a key.
-    is_due: bool,
+    /// Why the active option is to come into view, where it is.
+    due: Option<Due>,
+}
+
+/// Why the active option of an open list is to come into view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Due {
+    /// The person opened the list, or moved in it.
+    Asked,
+    /// The options changed around it, and it stands elsewhere among them.
+    Moved,
 }
 
 impl<I> Open<I> {
@@ -137,7 +146,7 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
             opening: open.opening,
             options,
             active: open.selecting.active(),
-            is_due: open.is_due,
+            due: open.due,
         })
     }
 
@@ -160,7 +169,7 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
         if open.names != names {
             open.names = names.into_iter().map(str::to_owned).collect();
         }
-        (open.places, open.is_due) = (places, false);
+        (open.places, open.due) = (places, None);
         false
     }
 
@@ -193,7 +202,7 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
             names: Vec::new(),
             places: Places::default(),
             pressed: None,
-            is_due: true,
+            due: Some(Due::Asked),
         });
     }
 
@@ -240,7 +249,9 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
         if let (Some(names), Some(open)) = (names, self.open_mut(focus)) {
             let before = open.selecting.active();
             follow(&mut open.selecting, &names);
-            open.is_due |= open.selecting.active() != before;
+            if open.selecting.active() != before {
+                open.due = open.due.or(Some(Due::Moved));
+            }
         } else {
             self.close();
         }
@@ -271,7 +282,7 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
             return opens(&first).then_some(Outcome::Nothing);
         };
         let done = open.selecting.press(press, now, &names);
-        open.is_due = true;
+        open.due = Some(Due::Asked);
         let active = open.selecting.active();
         let command = match done {
             Selected::Stays => None,
@@ -369,7 +380,7 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
             (Action::Focus, Some(_)) if is_open => {
                 if let (Some(open), Some(now)) = (self.open_mut(focus), now) {
                     open.selecting.go(now, &names);
-                    open.is_due = true;
+                    open.due = Some(Due::Asked);
                 }
             }
             (Action::Click, _) if is_open => self.close(),

@@ -8,6 +8,10 @@ use native_toolkit::{List, Rect, Ui, Wanted};
 pub(super) struct Body {
     pub(super) list: List<(), ()>,
     pub(super) held: Held,
+    /// What came to it last, which the list has brought into view, or keeps until it can.
+    came: Vec<Id>,
+    /// Whether this only stands in the place of the one that is shown now.
+    is_out: bool,
 }
 
 /// Which place of what scrolls is kept in view: that of what has the focus. What moves, by a choice or by the text growing,
@@ -46,11 +50,13 @@ impl Body {
         Self {
             list: List::new(name, false),
             held: Held::default(),
+            came: Vec::new(),
+            is_out: false,
         }
     }
 
     /// Shows the body in its view, scrolled to a control that the focus has just gone to in it, or, before that, to what has
-    /// just come there, which a person is to see wherever the focus is. `paint` is given where its top is. While the body
+    /// just come there, which a person is to see wherever the focus is, and which waits while they scroll. `paint` is given where its top is. While the body
     /// itself has the keyboard, as `id`, a ring stands around it, inside the `edges` at its left and right.
     fn show(
         &mut self,
@@ -61,13 +67,20 @@ impl Body {
             height,
             focus,
             came,
-        }: Scrolled,
+            find,
+        }: Scrolled<'_>,
         paint: impl FnOnce(&mut Ui<'_, Id>, f32),
     ) {
-        let Self { list, held } = self;
-        held.keep(ui, view, (height, focus, came), |ui, wanted| {
+        if let Some(came) = came {
+            self.came = came;
+            self.list.bring_part();
+        }
+        let both = |one: Edges, other: Edges| (one.0.min(other.0), one.1.max(other.1));
+        let came = self.came.iter().filter_map(find).reduce(both);
+        let Self { list, held, .. } = self;
+        held.keep(ui, view, (height, focus), |ui, wanted| {
             let look = look(theme, view.width());
-            list.show_one(ui, view, &look, (height, wanted), paint);
+            list.show_one(ui, view, &look, (height, wanted), came, paint);
             (list.top(0), list.scrolled())
         });
         if ui.is_marked(id) {
@@ -98,10 +111,15 @@ impl<F: Feed> Screen<F> {
         ui: &mut Ui<'_, Id>,
         theme: &Theme,
         place: (&Id, Rect, f32),
-        scrolled: Scrolled,
+        scrolled: Scrolled<'_>,
         paint: impl FnOnce(&mut Self, &mut Ui<'_, Id>, f32),
     ) {
-        let mut body = std::mem::replace(self.body_of(which), Body::new(""));
+        let out = Body {
+            is_out: true,
+            ..Body::new("")
+        };
+        let mut body = std::mem::replace(self.body_of(which), out);
+        debug_assert!(!body.is_out, "a body is shown from inside its own paint");
         body.show(ui, theme, place, scrolled, |ui, top| paint(self, ui, top));
         *self.body_of(which) = body;
     }
@@ -117,23 +135,37 @@ impl<F: Feed> Screen<F> {
 }
 
 /// How high all that scrolls in a body is, and what of it, from its top, may come into view.
-pub(super) struct Scrolled {
+pub(super) struct Scrolled<'a> {
     pub(super) height: f32,
     /// The place of what has the focus, where that is in it.
-    pub(super) focus: Option<(f32, f32)>,
-    /// What has just come.
-    pub(super) came: Option<(f32, f32)>,
+    pub(super) focus: Option<Edges>,
+    /// What has just come, said once: whatever of this is there is seen together.
+    pub(super) came: Option<Vec<Id>>,
+    /// Where what comes to it is.
+    pub(super) find: &'a dyn Fn(&Id) -> Option<Edges>,
+}
+
+impl Scrolled<'_> {
+    /// Of a body that nothing comes to.
+    pub(super) fn still(height: f32, focus: Option<Edges>) -> Self {
+        Self {
+            height,
+            focus,
+            came: None,
+            find: &|_| None,
+        }
+    }
 }
 
 impl Held {
-    /// Shows what scrolls, this high now, by `show`: it takes the part that comes into view, of what has the focus or, before
-    /// that, of what has just come, and returns where the top of it all came to be on the screen, and by how much the person
+    /// Shows what scrolls, this high now, by `show`: it takes the part of what has the focus that is to come into view, and
+    /// returns where the top of it all came to be on the screen, and by how much the person
     /// scrolled it.
     pub(super) fn keep(
         &mut self,
         ui: &mut Ui<'_, Id>,
         view: Rect,
-        (height, focus, came): (f32, Option<Edges>, Option<Edges>),
+        (height, focus): (f32, Option<Edges>),
         show: impl FnOnce(&mut Ui<'_, Id>, Option<Wanted<Edges>>) -> (f32, Option<f64>),
     ) {
         let has_grown = self.height.to_bits() != height.to_bits();
@@ -147,12 +179,11 @@ impl Held {
             }
             _ => (false, has_grown),
         };
-        let wanted = came.or(focus.filter(|_| has_gone || has_moved));
-        // What comes as the person goes somewhere, comes with them.
+        let wanted = focus.filter(|_| has_gone || has_moved);
         let wanted = wanted.map(if has_gone {
             Wanted::Asked
         } else {
-            Wanted::Came
+            Wanted::Moved
         });
         let (top, scrolled) = show(ui, wanted);
         // How far what has the focus is from the nearer edge, inside of it.
@@ -173,7 +204,7 @@ impl Held {
 }
 
 /// How far the top and the bottom of something are from the top of all that scrolls.
-type Edges = (f32, f32);
+pub(super) type Edges = (f32, f32);
 
 /// A place's edges as bits, to tell whether it moved.
 fn bits((top, bottom): (f32, f32)) -> (u32, u32) {
