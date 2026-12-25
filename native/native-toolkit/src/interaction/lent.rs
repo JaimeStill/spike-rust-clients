@@ -107,9 +107,9 @@ impl<'a, I: Clone + PartialEq + Hash> Lent<'a, I> {
         self.own.focus.id()
     }
 
-    /// Whether what has the focus is to be marked.
-    pub fn is_marked(&self) -> bool {
-        self.own.focus.is_marked()
+    /// Whether a control is to be marked as the one with the keyboard.
+    pub fn is_marked(&self, id: &I) -> bool {
+        self.own.focus.marks(id)
     }
 
     /// Whether what has the focus is to come into view.

@@ -26,7 +26,7 @@ impl<'a, I: Clone + PartialEq + Hash> View<'a, I> {
         Self {
             edits,
             focus: lent.focus(),
-            is_marked: lent.is_marked(),
+            is_marked: lent.focus().is_some_and(|id| lent.is_marked(id)),
             active: lent.active(),
             scrolled,
             drawn,

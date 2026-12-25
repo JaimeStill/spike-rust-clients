@@ -120,9 +120,9 @@ impl<I> Focus<I> {
         self.landing
     }
 
-    /// Whether its control is to be marked as the one with the keyboard.
-    pub fn is_marked(&self) -> bool {
-        self.is_marked
+    /// Whether a control is to be marked as the one with the keyboard.
+    pub fn marks(&self, id: &I) -> bool {
+        self.is_marked && self.id() == Some(id)
     }
 
     /// Whether its control is to come into view.

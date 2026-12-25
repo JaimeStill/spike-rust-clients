@@ -80,7 +80,7 @@ impl<I: Clone + PartialEq + Hash> Hints<I> {
     pub fn follow(&mut self, pointer: &Pointer<I>, focus: &Focus<I>) {
         self.hushed.retain(|it| {
             let is_there = pointer.at().is_some_and(|at| it.place.contains(at));
-            is_there || pointer.on(&it.id).is_some() || is_marked(focus, &it.id)
+            is_there || pointer.on(&it.id).is_some() || focus.marks(&it.id)
         });
     }
 
@@ -97,7 +97,7 @@ impl<I: Clone + PartialEq + Hash> Hints<I> {
     {
         let mut all = given.enumerate();
         let pointed = all.clone().find(|(_, (id, _))| pointer.on(id).is_some());
-        let found = pointed.or_else(|| all.find(|(_, (id, _))| is_marked(focus, id)));
+        let found = pointed.or_else(|| all.find(|(_, (id, _))| focus.marks(id)));
         let (place, (id, waits)) = found?;
         if self.hushed.iter().any(|it| it.id == *id) {
             return None;
@@ -140,8 +140,4 @@ impl<I> Due<I> {
     pub fn place(&self) -> Option<usize> {
         self.left.is_none().then_some(self.place)
     }
-}
-
-fn is_marked<I: PartialEq>(focus: &Focus<I>, id: &I) -> bool {
-    focus.is_marked() && focus.id() == Some(id)
 }

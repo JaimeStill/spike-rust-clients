@@ -243,7 +243,7 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
 
     /// Whether a control is to be marked as the one with the keyboard.
     pub fn is_marked(&self, id: &I) -> bool {
-        self.given.lent.is_marked() && self.focus() == Some(id)
+        self.given.lent.is_marked(id)
     }
 
     /// Whether the focus has just gone somewhere that may be out of view, or was typed in there: it comes into view then.
