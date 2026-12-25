@@ -1,5 +1,5 @@
-//! The open list of a select lays each of its options out once, though how high it is, and on which side of the select it
-//! lies, depend on that.
+//! The open list of a select as it is laid out: each option once, though how high the list is and on which side of its
+//! select it lies depend on that; and anew for each opening.
 
 use crate::reading::usual;
 use native_components::Theme;
@@ -10,7 +10,10 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-on_each_backend!(an_open_list_lays_each_option_out_once,);
+on_each_backend!(
+    an_open_list_lays_each_option_out_once,
+    a_list_that_is_closed_and_opened_in_one_frame_is_another,
+);
 
 /// The options that were laid out, by their places, each time one was.
 type Laying = Rc<RefCell<Vec<usize>>>;
@@ -81,15 +84,26 @@ impl App for Shelf {
     }
 }
 
-fn an_open_list_lays_each_option_out_once<D: Driver<Shelf>>() {
-    let laid = Laying::default();
+fn open<D: Driver<Shelf>>(laid: &Laying) -> D {
     let shelf = Shelf {
         theme: usual(false),
         names: (0..MANY).map(|at| format!("Option {at}")).collect(),
-        laid: Rc::clone(&laid),
+        laid: Rc::clone(laid),
     };
     let mut window = D::open((400.0, 300.0), Watched::new(shelf));
     window.rest();
+    window
+}
+
+/// Presses a key and lets go of it, both in the frame that comes next.
+fn tap<D: Driver<Shelf>>(window: &mut D, key: Key) {
+    window.key(key, Modifiers::NONE, true);
+    window.key(key, Modifiers::NONE, false);
+}
+
+fn an_open_list_lays_each_option_out_once<D: Driver<Shelf>>() {
+    let laid = Laying::default();
+    let mut window = open::<D>(&laid);
     assert_eq!(*laid.borrow(), [], "it is closed");
     let each_once = |what: &str| {
         let laid = laid.take();
@@ -98,8 +112,7 @@ fn an_open_list_lays_each_option_out_once<D: Driver<Shelf>>() {
         laid.len()
     };
     // In one frame it is measured, placed on a side, scrolled to the active option, and painted.
-    window.key(Key::Enter, Modifiers::NONE, true);
-    window.key(Key::Enter, Modifiers::NONE, false);
+    tap(&mut window, Key::Enter);
     window.frame();
     let opened = each_once("as it opens");
     assert!(opened > 0, "it opened");
@@ -111,4 +124,23 @@ fn an_open_list_lays_each_option_out_once<D: Driver<Shelf>>() {
     window.app_mut().app.names[MANY - 5] = "Another".to_owned();
     window.frame();
     assert!(each_once("as its options change") > 0);
+}
+
+fn a_list_that_is_closed_and_opened_in_one_frame_is_another<D: Driver<Shelf>>() {
+    let mut window = open::<D>(&Laying::default());
+    let places = |window: &D| -> Vec<Rect> { window.app().places().map(|it| it.1).collect() };
+    tap(&mut window, Key::Enter);
+    window.frame();
+    window.rest();
+    let first = places(&window);
+    tap(&mut window, Key::End);
+    window.frame();
+    window.rest();
+    assert_ne!(places(&window), first, "it is scrolled to its end");
+    // No frame shows it closed. The chosen option shows at the end too, so nothing else would scroll the list back.
+    tap(&mut window, Key::Escape);
+    tap(&mut window, Key::Enter);
+    window.frame();
+    window.rest();
+    assert_eq!(places(&window), first);
 }

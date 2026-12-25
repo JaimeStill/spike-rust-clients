@@ -36,6 +36,8 @@ mod scene;
 mod scroll;
 mod select;
 mod telling;
+#[cfg(test)]
+mod tests;
 mod typed;
 
 pub use focus::Effect;
