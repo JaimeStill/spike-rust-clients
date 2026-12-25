@@ -10,8 +10,8 @@
 #   native-design on anything but the surface, the tokens, and taffy, which works the layouts out;
 # - native-surface naming more of native-interface than a press and ARIA's words (surface_names.py);
 # - the rules of a window, native-interaction, naming a backend or what shows them (rules_names.py);
-# - a crate of either workspace, other than native-contract and the two it goes through, turning on the feature `contract`
-#   of the interaction, the view or the frame;
+# - a crate of either workspace, other than native-contract, turning on the feature `contract` of the interaction, the
+#   view or the frame, but for the view and the frame by that feature of their own; and an app shipped with it on;
 # - a crate depending on an app, which cargo-deny can't ban, since it refuses a banned crate with no parent;
 # - a platform crate reaching a crate of this repository outside native/, by a path a manifest writes;
 # - a file in native/ naming mikoshi/ by a path, include!, #[path], or a link;
@@ -74,18 +74,34 @@ import json, sys
 doors = {"native-frame", "native-interaction", "native-view"}
 failed = False
 for package in json.load(sys.stdin)["packages"]:
-    if package["name"] in ("native-contract", "native-frame", "native-view"):
+    if package["name"] == "native-contract":
         continue
     behind = [d for d in package["dependencies"] if d["name"] in doors]
     opened = {d["name"] for d in behind if "contract" in d["features"]}
     # A feature of its own can ask too, by what the dependency is called there.
     keys = {(d["rename"] or d["name"]) + mark for d in behind for mark in ("/contract", "?/contract")}
-    opened |= {it for its in package["features"].values() for it in its if it in keys}
+    # The view and the frame pass on their own feature `contract`, and by no other.
+    passes = {"contract"} if package["name"] in ("native-frame", "native-view") else set()
+    opened |= {it for name, its in package["features"].items() if name not in passes for it in its if it in keys}
     if opened:
         print("deps:", package["name"], "opens what is for the contract alone:", sorted(opened), file=sys.stderr)
         failed = True
 sys.exit(1 if failed else 0)
 '
+done
+
+# What is declared may be right and what is shipped still be open, by a crate that a program needs for its tests alone.
+echo "== mikoshi: no program is shipped with those doors open" >&2
+for app in mikoshi-app mikoshi-preview; do
+  for door in native-frame native-interaction native-view; do
+    # A door that isn't in the program's graph fails too, as cargo's own error: then this list is to be mended.
+    found=$(cd mikoshi && cargo tree --locked --package "$app" --target all --edges normal,build \
+      --invert "$door" --depth 0 --prefix none --format '{f}')
+    if [[ ",$found," == *,contract,* ]]; then
+      echo "deps: $app is built with $door's feature contract, which is for tests alone" >&2
+      exit 1
+    fi
+  done
 done
 
 echo "== native: the surface knows no page" >&2
