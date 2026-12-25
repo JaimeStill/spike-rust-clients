@@ -106,8 +106,8 @@ more. Edges are rounded to whole units now. The 27 have two causes:
   within that line now. It scrolls on in both. By flexbox's rules the half can't be had back without a sum over
   everything else in the page.
 
-After its review the row over a conversation has the page's order in every width. That moved nothing in the 1,150 windows
-but where nothing had shown the order before: @moved
+After its review the row over a conversation has the page's order in every width. All 1,150 windows stand as they did, since no
+state of the trial had the choice of agent beside "Read the session again". The preview's `agent-lost` has both now.
 
 ## Which faults it ends
 
