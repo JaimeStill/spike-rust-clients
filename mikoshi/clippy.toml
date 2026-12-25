@@ -1,0 +1,8 @@
+# See STANDARDS.md
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+
+[[disallowed-methods]]
+path = "native_design::layout::Part::lay"
+reason = "it takes a list of ids that was written by hand, which forgets what the page has now"
+replacement = "native_components::Contents::lay"

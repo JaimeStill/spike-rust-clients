@@ -2,13 +2,16 @@
 //! an accessibility tool reads of it.
 
 use crate::aria::{Action, Node, Role};
-use crate::{Kind, SelectOption};
+use crate::{Kind, SelectOption, Text};
 
 /// A control as it is now.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Control<C> {
     /// Its name, for an accessibility tool, and for its text where it has no other.
-    pub name: String,
+    pub name: Text,
+    /// The texts that it is made of, where it is a text of [several parts](crate::Page::text), which are told instead of its
+    /// name.
+    pub texts: Vec<Text>,
     /// What it is, and the command each way of using it sends.
     pub kind: Kind<C>,
     /// Why it can't be used now, which a tool is told as its being disabled. Of a field that is why nothing can be typed
@@ -61,9 +64,10 @@ pub struct Branch {
 
 impl<C> Control<C> {
     /// A control where Tab stops.
-    pub fn new(name: impl Into<String>, kind: Kind<C>) -> Self {
+    pub fn new(name: impl Into<Text>, kind: Kind<C>) -> Self {
         Self {
             name: name.into(),
+            texts: Vec::new(),
             kind,
             refused: None,
             stop: Stop::Tab,
@@ -77,12 +81,12 @@ impl<C> Control<C> {
     }
 
     /// A button.
-    pub fn button(name: impl Into<String>, command: C) -> Self {
+    pub fn button(name: impl Into<Text>, command: C) -> Self {
         Self::new(name, Kind::Button(command))
     }
 
     /// Something to read, or a region around others, which Tab passes by.
-    pub fn inert(name: impl Into<String>, role: Role) -> Self {
+    pub fn inert(name: impl Into<Text>, role: Role) -> Self {
         Self {
             stop: Stop::Never,
             role: Some(role),
@@ -113,7 +117,9 @@ impl<C> Control<C> {
     pub fn node(&self) -> Node {
         let role = self.aria_role();
         let mut node = Node::new(role);
-        if role == Role::Text {
+        if !self.texts.is_empty() {
+            node.texts.clone_from(&self.texts);
+        } else if role == Role::Text {
             node.value = Some(self.name.clone());
         } else if !self.name.is_empty() {
             node.label = Some(self.name.clone());
@@ -127,7 +133,7 @@ impl<C> Control<C> {
         }
         if let Kind::Select { chosen, options } = &self.kind {
             let chosen = chosen.and_then(|chosen| options.get(chosen));
-            node.value = chosen.map(SelectOption::value);
+            node.value = chosen.map(SelectOption::value).map(Text::from);
             // Whether its list is open is for what drives the window to say.
             node.expanded = Some(false);
             if self.refused.is_none() {
@@ -173,6 +179,7 @@ impl<C: Clone> Control<C> {
     pub fn plain(&self) -> Control<()> {
         Control {
             name: self.name.clone(),
+            texts: self.texts.clone(),
             kind: self.kind.clone().map(|_| ()),
             refused: self.refused.clone(),
             stop: self.stop,

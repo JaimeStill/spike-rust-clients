@@ -396,7 +396,8 @@ fn waits(window: &Shown) -> Vec<String> {
             Id::Region(Region::Queued(_) | Region::UnreadQueued(_) | Region::Queueing)
         )
     });
-    ids.map(|(_, id)| page.find(&id).unwrap().name).collect()
+    ids.map(|(_, id)| page.find(&id).unwrap().name.into())
+        .collect()
 }
 
 #[test]
@@ -557,7 +558,8 @@ fn a_message_that_waits_and_can_t_be_read_says_so() {
 fn focused(window: &Shown) -> Option<String> {
     let watched = window.app();
     let page = watched.page();
-    page.find(watched.focus()?).map(|control| control.name)
+    page.find(watched.focus()?)
+        .map(|control| control.name.into())
 }
 
 /// Which steps are open, by their titles.
@@ -672,6 +674,7 @@ fn why_something_failed_is_shown_in_the_service_s_words_and_what_was_said_stays(
         matches!(mark, native_contract::Mark::Text(text) if text.text == "The model is away.")
     });
     assert!(words, "{failure:?} is painted");
+    support::shows(&window, &failure);
 }
 
 #[test]

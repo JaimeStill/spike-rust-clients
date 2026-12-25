@@ -205,7 +205,7 @@ pub fn glyph_button<I: Clone + PartialEq + Hash>(
         let about = control.about.as_ref().filter(|_| key.is_none());
         let said = match about {
             Some(about) => format!("{} ({about})", control.name),
-            None => control.name.clone(),
+            None => control.name.clone().to_string(),
         };
         hint(ui, theme, id, (&said, rect));
     }

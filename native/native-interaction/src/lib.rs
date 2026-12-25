@@ -90,9 +90,8 @@ pub struct Interaction<I> {
     /// The last frame, as it was shown.
     last: Scene<I>,
     input: Input,
-    /// The page's controls in this frame, but for those in lists, without their commands, and whether something
-    /// covers them.
-    controls: Vec<(I, Control<()>, bool)>,
+    /// The page's controls in this frame, but for those in lists, in its order.
+    controls: Vec<Declared<I>>,
     /// The frame's number.
     frame: u64,
 }
@@ -114,6 +113,16 @@ impl<I> Default for Interaction<I> {
             frame: 0,
         }
     }
+}
+
+/// A control as the page declared it, or a part of a text.
+struct Declared<I> {
+    id: I,
+    /// Without its commands.
+    control: Control<()>,
+    is_covered: bool,
+    /// How many of those after it are in it, where it is a region.
+    inside: usize,
 }
 
 /// One frame of an [`Interaction`], as far as it has come. The [module](self) says what follows what.
@@ -180,6 +189,38 @@ pub enum Wrote<'a, I> {
 /// which [`Effect::Focus`] says none does.
 const HEARD: usize = 4;
 
+/// What a page declares but for what is in lists, in its order.
+fn declared<I: Clone + PartialEq + Hash, C: Clone>(page: &Used<'_, I, C>) -> Vec<Declared<I>> {
+    let mut all: Vec<Declared<I>> = Vec::new();
+    let mut open = Vec::new();
+    for (entry, cover) in page.entries() {
+        match entry {
+            Entry::Open(id, control) | Entry::One(id, control) | Entry::Part(id, control) => {
+                if matches!(entry, Entry::Open(..)) {
+                    open.push(all.len());
+                }
+                all.push(Declared {
+                    id: id.clone(),
+                    control: control.plain(),
+                    is_covered: cover.is_some(),
+                    inside: 0,
+                });
+            }
+            Entry::Close => {
+                if let Some(at) = open.pop() {
+                    all[at].inside = all.len() - at - 1;
+                }
+            }
+            Entry::List(..) | Entry::Scrolls(_) => {}
+        }
+    }
+    // One that nothing closes goes on to the end.
+    for at in open {
+        all[at].inside = all.len() - at - 1;
+    }
+    all
+}
+
 /// The page may have changed, and this is next once the focus has followed it.
 fn changed<Then>(then: Then) -> Changed<Then> {
     Changed { left: HEARD, then }
@@ -229,13 +270,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         self.aim_wheel();
         self.scroll.follow(page);
         self.select.settle(&self.focus, page);
-        let singles = page.entries().filter_map(|(entry, cover)| match entry {
-            Entry::Open(id, control) | Entry::One(id, control) => {
-                Some((id.clone(), control.plain(), cover.is_some()))
-            }
-            _ => None,
-        });
-        self.controls = singles.collect();
+        self.controls = declared(page);
         if !self.select.is_open(&self.focus) {
             self.hints.follow(&self.pointer, &self.focus);
         }
@@ -356,8 +391,8 @@ impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Rested> {
         }
         let list = std::mem::take(&mut scene.list);
         let mut controls = own.controls.iter();
-        let select = controls.find(|(id, ..)| own.focus.id() == Some(id));
-        let select = select.map(|(_, control, _)| control);
+        let select = controls.find(|it| own.focus.id() == Some(&it.id));
+        let select = select.map(|it| &it.control);
         if own.select.shown(&own.focus, list, select) {
             again.now();
         }

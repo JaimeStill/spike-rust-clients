@@ -212,7 +212,7 @@ fn a_select_sends_only_an_option_that_isn_t_chosen_already() {
 #[test]
 fn a_tool_is_told_what_a_control_is_and_what_it_can_do() {
     let said = Control::<C>::inert("Saved", Role::Text).node();
-    assert_eq!((said.label, said.value), (None, Some("Saved".to_owned())));
+    assert_eq!((said.label, said.value), (None, Some("Saved".into())));
     assert_eq!(Role::Status.live(), Some(Live::Polite));
     assert_eq!(Role::Alert.live(), Some(Live::Assertive));
     assert_eq!(Role::Text.live(), None);

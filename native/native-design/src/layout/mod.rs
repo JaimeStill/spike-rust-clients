@@ -10,7 +10,7 @@
 //!
 //! What a declaration names has to be there, and what the page has must not be left out, nor stand in another order.
 //! [`Part::lay`] is handed the page's own controls, in the page's order. A debug build ends over what is wrong; a release
-//! gives a control that was left out a place at the end, and [keeps](Places::faults) what was wrong.
+//! gives what was left out a place at the end, which is blank for a text, and [keeps](Places::faults) what was wrong.
 //!
 //! It owns places and sizes alone. Scrolling, drawing, focus and accessibility are the toolkit's. What scrolls by itself is
 //! one part here, and what is in it a layout of its own.

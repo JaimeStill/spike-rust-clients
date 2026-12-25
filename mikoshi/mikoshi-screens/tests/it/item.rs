@@ -569,6 +569,7 @@ fn all_of_a_text_is_asked_for_stopped_and_asked_for_again_over_its_beginning() {
         hear(&mut window, Heard::Failed(lost));
         let said = support::declared(&window, Region::Failure).unwrap();
         assert!(said.starts_with("Couldn't read all of it. "), "{said}");
+        support::shows(&window, &Id::Region(Region::Failure));
         assert!(says(&window, "line 0"));
         press(&mut window, Key::Enter);
 
@@ -653,7 +654,7 @@ fn a_picture_shows_no_larger_than_it_is_and_no_wider_than_there_is_room() {
         let id = Id::Region(Region::Picture);
         let own = window.app().page().find(&id).unwrap();
         assert_eq!(
-            (own.name.as_str(), own.role),
+            (own.name.as_ref(), own.role),
             ("dot.gif", Some(Role::Image))
         );
         let at = support::whole(&window, &id);

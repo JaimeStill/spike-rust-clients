@@ -126,7 +126,7 @@ impl<K: PartialEq + Debug> Places<K> {
         }
     }
 
-    /// Gives a control a place beneath all there is.
+    /// Gives what was left out a place beneath all there is. A text's is blank: the layout has its key alone.
     fn mend(&mut self, key: &K, with: &mut impl Measure<K>, width: f32)
     where
         K: Clone,

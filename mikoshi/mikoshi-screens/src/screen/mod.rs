@@ -57,12 +57,13 @@ use self::places::Place;
 use self::search::Results;
 use crate::{Feed, follow};
 use mikoshi_domain::content::Preview;
-use mikoshi_domain::id::{ContextId, InteractionId, MessageId, RuleId};
+use mikoshi_domain::id::{ContextId, MessageId, RuleId};
 use mikoshi_state::command::{Command as Asked, Refusal};
 use mikoshi_state::drafts::UnsentId;
 use mikoshi_state::focus::{InDialog, InHeader, InPane, InView, Offer};
 use mikoshi_state::handed::{Came, ListedId};
 use mikoshi_state::location::Location;
+use mikoshi_state::numbers::CallNumber;
 use mikoshi_state::state::State;
 use mikoshi_state::uploads::UploadId;
 use mikoshi_state::view::View;
@@ -188,9 +189,11 @@ pub enum Region {
     /// The calls that wait for a person's decision, at the end of the conversation.
     Decisions,
     /// One of these, with what can be chosen on it.
-    Ask(InteractionId),
-    /// What one would do: its arguments, whole.
-    Asked(InteractionId),
+    Ask(CallNumber),
+    /// What one would do: its arguments, whole. It is told as one text.
+    Asked(CallNumber),
+    /// A part of that.
+    AskedPart(CallNumber, AskedPart),
     /// How many of them are chosen on.
     Count,
     /// The list of notices, when it is open.
@@ -265,6 +268,21 @@ pub enum Region {
     Keys,
     /// What the help says of screen readers.
     Note,
+}
+
+/// What there is to read of a call that waits for a decision.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AskedPart {
+    /// What there is to know before its arguments, by its place among that.
+    Note(usize),
+    /// The same, where that is a warning.
+    Warning(usize),
+    /// Its arguments.
+    Given,
+    /// Why it can't be decided yet.
+    Later,
+    /// Why it can't be decided at all.
+    Twice,
 }
 
 /// What a person can do here.

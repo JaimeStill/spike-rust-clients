@@ -20,6 +20,7 @@ use mikoshi_fixture::sessions::{Kept, Sessions};
 use mikoshi_state::command::{Address, Command, Field, Refusal};
 use mikoshi_state::drafts::UnsentId;
 use mikoshi_state::focus::{Act, Focus, InView};
+use mikoshi_state::numbers::CallNumber;
 use mikoshi_state::request::{Heard, Listen, Source, Trouble};
 use mikoshi_state::state::State;
 
@@ -74,6 +75,12 @@ fn asks() -> [String; 2] {
 /// The main agent's call that waits, and the sub-agent's.
 pub fn calls() -> [InteractionId; 2] {
     [31, 32].map(|number| numbered(number).parse().unwrap())
+}
+
+/// Which call one that waits is of all that the state has seen.
+pub fn number(state: &State, call: InteractionId) -> CallNumber {
+    let chat = state.shown_chat().unwrap();
+    chat.number(chat.waits_with(call).unwrap()).unwrap()
 }
 
 pub fn message(text: &str) -> NewMessage {

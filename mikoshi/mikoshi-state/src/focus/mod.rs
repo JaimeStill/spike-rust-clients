@@ -13,7 +13,7 @@ mod view;
 
 use mikoshi_domain::contexts::Path;
 use mikoshi_domain::digest::Sha256;
-use mikoshi_domain::id::{ContextId, InteractionId, ItemId, RuleId, SessionId};
+use mikoshi_domain::id::{ContextId, ItemId, RuleId, SessionId};
 use mikoshi_domain::occurrence::Occurrence;
 
 use crate::command::{Command, Field, NoticeKey, Refusal, Task};
@@ -21,6 +21,7 @@ use crate::drafts::UnsentId;
 use crate::handed::ListedId;
 use crate::kit::controls::{Kind, Place, Shortcut};
 use crate::location::{Location, Terms};
+use crate::numbers::CallNumber;
 use crate::state::State;
 use crate::tree::{RowKey, Tree, TreeId};
 use crate::uploads::UploadId;
@@ -240,11 +241,11 @@ pub enum InView {
     /// Whether the session is kept.
     Keep,
     /// Whether a call that waits may run.
-    Verdict(InteractionId),
+    Verdict(CallNumber),
     /// Whether its approval is for always.
-    Always(InteractionId),
+    Always(CallNumber),
     /// What the agent is told when it may not.
-    Note(InteractionId),
+    Note(CallNumber),
     /// The button that sends the decisions.
     Decide,
     /// The link to another side of the session with a call that nothing was chosen on yet.

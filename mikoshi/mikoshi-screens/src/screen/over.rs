@@ -77,7 +77,7 @@ impl<F: Feed> Screen<F> {
         };
         let theme = self.theme.clone();
         let (edge, most) = (theme.space.xs, window.width() - 24.0);
-        let mut job = Job::new(&why.name, theme.words(theme.danger.ink));
+        let mut job = Job::new(&*why.name, theme.words(theme.danger.ink));
         job.width = most - 2.0 * edge;
         let words = ui.backend.lay(job);
         let (wide, high) = (words.width + 2.0 * edge, words.height + 2.0 * edge);

@@ -117,7 +117,7 @@ impl Telling {
         let mut seen = HashSet::from([ROOT]);
         let mut window = Node::new(Role::Window);
         if !page.title.is_empty() {
-            window.label = Some(page.title.clone());
+            window.label = Some(page.title.as_str().into());
         }
         let mut open = vec![(ROOT, window, Vec::new(), true)];
         // Whether each open node, or one around it, is hidden: only the outermost is marked.
@@ -208,7 +208,7 @@ impl Telling {
                         root = Some(ROOT);
                     }
                 }
-                Entry::Scrolls(_) => {}
+                Entry::Scrolls(_) | Entry::Part(..) => {}
                 Entry::Close => {
                     if open.len() > 1 {
                         hiding.pop();
@@ -267,7 +267,7 @@ fn options<I: PartialEq + Hash, C>(
     };
     let options = options.iter().enumerate().map(|(index, (name, _))| {
         let mut node = Node::new(Role::Radio);
-        node.label = Some(name.clone());
+        node.label = Some(name.as_str().into());
         node.checked = Some(*chosen == Some(index));
         // Counted from 1, as ARIA counts. The size is the group's.
         node.position = Some(index + 1);

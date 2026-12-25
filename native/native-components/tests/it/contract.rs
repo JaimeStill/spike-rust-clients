@@ -8,7 +8,7 @@ use native_components::{
     Kind, Theme, button, field, field_height, glyph, glyph_button, glyph_button_size, kbd,
 };
 use native_contract::{
-    Driver, Form, Look, Mark, WIDTH, Watched, keep, keep_backend, keep_drawn, keep_pace,
+    Driver, Form, Look, Mark, WIDTH, Watched, keep, keep_backend, keep_drawn, keep_pace, keep_page,
 };
 use native_frame::App;
 use native_interface::{Control, Kind as Does};
@@ -230,6 +230,48 @@ fn a_page_whose_glyph_or_words_can_t_be_seen_is_refused_and_one_without_the_faul
                 assert!(is_it, "{fault:?}: {told:?}");
             }
         }
+    }
+}
+
+/// The buttons, and a text whose parts have these names.
+struct Named(Buttons, [u8; 2]);
+
+impl App for Named {
+    type Id = u8;
+    type Command = u8;
+
+    fn page(&self) -> Page<'_, u8, u8> {
+        let mut page = self.0.page();
+        let [one, other] = self.1;
+        page.text(9, [(one, "Take care.".into()), (other, "It goes.".into())]);
+        page
+    }
+
+    fn run(&mut self, command: u8, backend: &mut dyn Backend) {
+        self.0.run(command, backend);
+    }
+
+    fn show(&mut self, ui: &mut Ui<'_, u8>) {
+        self.0.show(ui);
+    }
+}
+
+#[test]
+fn a_page_with_two_by_one_name_is_refused_and_one_without_is_not() {
+    for (names, said) in [
+        ([7, 8], None),
+        ([7, 7], Some("names: 7 stands twice")),
+        ([7, 2], Some("names: 2 stands twice")),
+    ] {
+        let kept = std::panic::catch_unwind(|| {
+            let page = |look| Named(Buttons(worn(look)), names);
+            keep_page::<native_headless::Window<_>, _>(WIDTH, page);
+        });
+        let told = kept.err().map(|panic| {
+            let told = panic.downcast_ref::<String>().cloned();
+            told.unwrap_or_else(|| format!("{panic:?}"))
+        });
+        assert_eq!(told.as_deref(), said, "{names:?}");
     }
 }
 

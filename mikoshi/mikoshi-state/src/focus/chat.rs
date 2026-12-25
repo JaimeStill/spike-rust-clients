@@ -159,11 +159,12 @@ impl State {
             // link in the text and in the dialog of citations.
             controls.extend([InView::Citations, InView::Answers, InView::Keep]);
             let asks = chat.asks(view.agent).into_iter();
-            for ask in asks.filter(|ask| chat.takes_choices(ask)) {
+            let asks = asks.filter(|ask| chat.takes_choices(ask));
+            for call in asks.filter_map(|ask| chat.number(ask)) {
                 controls.extend([
-                    InView::Verdict(ask.id),
-                    InView::Always(ask.id),
-                    InView::Note(ask.id),
+                    InView::Verdict(call),
+                    InView::Always(call),
+                    InView::Note(call),
                 ]);
             }
         }
@@ -217,8 +218,8 @@ impl State {
                 let (context, item) = (worker.target, worker.item?);
                 self.link("Saved analysis", Location::Item { context, item })
             }
-            InView::Verdict(id) | InView::Always(id) | InView::Note(id) => {
-                let ask = chat.ask_of(view.agent, *id)?;
+            InView::Verdict(call) | InView::Always(call) | InView::Note(call) => {
+                let ask = chat.ask_of(view.agent, *call)?;
                 self.decision_control(chat, ask, control)?
             }
             InView::Undecided => {
@@ -295,7 +296,7 @@ impl State {
     }
 
     fn decision_control(&self, chat: &Chat, ask: &Pending, control: &InView) -> Option<Control> {
-        let chosen = chat.chosen(ask.id);
+        let chosen = chat.chosen(chat.number(ask)?);
         let choose = |choice| self.offer(Command::Choose(chat.id(), ask.clone(), choice));
         let name = marked_strictly(&ask.call.name);
         Some(match control {

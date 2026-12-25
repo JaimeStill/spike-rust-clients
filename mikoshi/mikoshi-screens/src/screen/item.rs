@@ -487,7 +487,13 @@ impl<F: Feed> Screen<F> {
                 .as_ref()
                 .and_then(|_| self.lay_saving(ui, theme, inner));
             let offers = (save, saved);
-            top = say(ui, theme, (top, left, right), (says, offers), &mut own) + space.xs;
+            let bottom = say(ui, theme, (top, left, right), (says, offers), &mut own);
+            let failure = Id::Region(Region::Failure);
+            if ui.control(&failure).is_some() {
+                own.regions
+                    .push((failure, Rect::new(left, top, right, bottom)));
+            }
+            top = bottom + space.xs;
         }
         // Beneath why it is there, as over a list.
         if let Some(reload) = has(InView::Reload) {

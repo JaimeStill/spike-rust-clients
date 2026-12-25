@@ -667,7 +667,7 @@ fn the_pane_s_head_has_the_selected_path_over_one_row_of_what_can_be_done() {
         let window = open(start, answer, 1280.0);
         let path_said = Id::Region(Region::Selected);
         let told = window.app().page().find(&path_said).map(|it| it.name);
-        assert_eq!(told, Some(format!("Selected: {path}")));
+        assert_eq!(told, Some(format!("Selected: {path}").into()));
         let head = support::whole(&window, &path_said);
         let actions = window.app().places();
         let actions: Vec<Rect> = actions

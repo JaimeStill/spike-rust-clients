@@ -406,7 +406,7 @@ fn what_there_is_to_say_of_the_list_is_said_over_it() {
             assert!(why.starts_with(start) && why.len() > start.len(), "{why}");
             let page = window.app().page();
             let again = page.find(&Id::View(InView::Reload)).unwrap();
-            assert_eq!((again.name.as_str(), again.refused), ("Try again", None));
+            assert_eq!((again.name.as_ref(), again.refused), ("Try again", None));
         }
         if let Some(words) = standing {
             assert!(painted(&window, words).is_some(), "{words}");

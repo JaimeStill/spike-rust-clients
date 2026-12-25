@@ -231,6 +231,15 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         self.given.lent.control(id)
     }
 
+    /// What the page declared in a region for this frame, in its order, but for what is in lists: what a layout of that region
+    /// is held to, and what it takes its texts from.
+    pub fn inside(
+        &self,
+        region: &I,
+    ) -> impl Iterator<Item = (&'a I, &'a Control<()>)> + use<'a, I> {
+        self.given.lent.inside(region)
+    }
+
     /// Where the focus is.
     pub fn focus(&self) -> Option<&I> {
         self.given.lent.focus()

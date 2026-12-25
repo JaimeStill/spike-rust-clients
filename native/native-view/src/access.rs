@@ -191,7 +191,7 @@ fn children(of: NodeId, slots: &[Slot], nodes: &mut Vec<(NodeId, Node)>) -> Vec<
             Slot::Untold if before != Slot::Untold => {
                 let id = node_id(&(of.0, "more", index));
                 let mut node = Node::new(Role::Text);
-                node.value = Some(MORE.to_owned());
+                node.value = Some(MORE.to_owned().into());
                 nodes.push((id, node));
                 all.push(id);
             }

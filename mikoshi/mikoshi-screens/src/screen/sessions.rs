@@ -105,9 +105,10 @@ impl<F: Feed> Screen<F> {
             placed.sending = Some(Rect::new(0.0, top, width, top + line));
         }
         if let Some(words) = failed(ui, theme, Region::Failure, width) {
-            let height = words.height;
-            placed.said.push((Point::new(0.0, top), words));
-            top += height;
+            let place = Rect::sized(Point::new(0.0, top), words.width.ceil(), words.height);
+            placed.regions.push((Id::Region(Region::Failure), place));
+            placed.said.push((place.corner(), words));
+            top = place.bottom;
         }
         top += space.m;
         let words = title(ui, &Id::Region(Region::Sessions));

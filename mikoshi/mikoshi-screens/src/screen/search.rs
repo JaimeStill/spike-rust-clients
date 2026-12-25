@@ -413,7 +413,7 @@ impl<F: Feed> Screen<F> {
         let (words, style) = match (id, self.searched()) {
             (Id::Region(Region::Standing), Some(view)) => (Self::found_said(view), theme.notes()),
             _ => {
-                let said = ui.control(id).map(|it| it.name.clone());
+                let said = ui.control(id).map(|it| it.name.to_string());
                 (said.unwrap_or_default(), theme.small(theme.muted))
             }
         };

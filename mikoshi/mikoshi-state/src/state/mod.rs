@@ -728,6 +728,7 @@ impl State {
     }
 
     fn settled(&mut self) {
+        self.number_calls();
         self.follow_subject();
         self.follow_unsent();
         self.follow_made();

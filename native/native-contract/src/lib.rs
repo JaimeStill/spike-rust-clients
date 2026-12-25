@@ -3,8 +3,8 @@
 //! Each opens a program again and again, uses it as a person would, and panics at the first rule that is broken. A
 //! backend takes part by being a [`Driver`]. The rules are of four kinds, by what can break them:
 //!
-//! - [`keep_page`]: what the page and the toolkit decide, whatever draws it: Tab's order, what a key or a click sends,
-//!   what is covered. A screen keeps these once for each state of it, on one backend.
+//! - [`keep_page`]: what the page and the toolkit decide, whatever draws it: that no two things have one name, Tab's order,
+//!   what a key or a click sends, what is covered. A screen keeps these once for each state of it, on one backend.
 //! - [`keep_drawn`]: what comes of it on a backend: what fits, contrast, what shows the focus, what a tool is told, and
 //!   rest. A screen keeps these on each backend.
 //! - [`keep_low`]: what a person finds in a low window with the largest text. A screen keeps it on each backend, and names
@@ -517,10 +517,33 @@ fn declared<I: Clone + PartialEq + Hash, C: Clone>(page: &Page<'_, I, C>) -> Vec
     stops
 }
 
+/// Holds a page to one thing by each name, the regions, the parts of texts and the rows of lists among them, or panics.
+/// All that asks by a name has the first by it, so of the second a person would see the first one's words, and a tool
+/// hear nothing.
+///
+/// # Panics
+///
+/// Where a page declares two by one name.
+pub fn names_are_one<I: Clone + PartialEq + Hash + Debug, C: Clone>(page: &Page<'_, I, C>) {
+    let mut names = HashSet::new();
+    let mut hold = |id: &I| {
+        assert!(names.insert(node_id(id)), "names: {id:?} stands twice");
+    };
+    for (entry, _) in page.entries() {
+        match entry {
+            Entry::Open(id, _) | Entry::One(id, _) | Entry::Part(id, _) => hold(id),
+            Entry::List(_, many) => (0..many.count()).for_each(|index| hold(&many.id(index))),
+            Entry::Close | Entry::Scrolls(_) => {}
+        }
+    }
+}
+
 /// Back, Tab stops once at each stop, against the order they are declared in, and comes round. Forward, it goes
 /// to the next, or where the page sends it, and comes round too.
 fn tab_goes_round<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
     let mut window = start::<D, A>(open);
+    // The stops are found by their names, so those are held first, in the window that is open anyway.
+    names_are_one(&window.app().page());
     if !has_stop(&window, &focus(&window, "it opened")) {
         // The program may start on a heading, which Tab passes by.
         window.tab(true);
@@ -664,7 +687,7 @@ fn is_shown_by<I: Clone + PartialEq + Hash, C: Clone>(
         Entry::Scrolls(list) | Entry::List(list, _) => {
             lists.contains(&list) && open.last() == Some(&id)
         }
-        Entry::One(..) => false,
+        Entry::One(..) | Entry::Part(..) => false,
     })
 }
 
@@ -1034,7 +1057,7 @@ fn everything_is_told<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> To
         control.node().role.live().is_some() && !control.name.is_empty() && !page.covers(id)
     });
     for (id, Control { name, .. }) in live {
-        let is_announced = window.told(|heard| heard.announced().contains(&name));
+        let is_announced = window.told(|heard| heard.announced().contains(&name.to_string()));
         assert!(
             is_announced,
             "accessibility: {id:?} is live, and {name:?} wasn't announced"
@@ -1060,7 +1083,7 @@ fn controls<I: Clone + PartialEq + Hash, C: Clone>(page: &Page<'_, I, C>) -> Vec
                 all.push((id.clone(), control.clone()))
             }
             Entry::List(_, many) => all.extend(each(many)),
-            Entry::Close | Entry::Scrolls(_) => {}
+            Entry::Close | Entry::Scrolls(_) | Entry::Part(..) => {}
         }
     }
     all.retain(|(_, control)| control.stop != Stop::Never || !matches!(control.kind, Kind::Inert));

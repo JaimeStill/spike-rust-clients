@@ -133,8 +133,19 @@ impl<'a, I: Clone + PartialEq + Hash> Lent<'a, I> {
     /// A control as the page declared it for this frame, without its commands. Those in lists aren't found.
     pub fn control(&self, id: &I) -> Option<&'a Control<()>> {
         let mut all = self.own.controls.iter();
-        all.find(|(own, ..)| own == id)
-            .map(|(_, control, _)| control)
+        all.find(|it| it.id == *id).map(|it| &it.control)
+    }
+
+    /// What the page declared in a region for this frame, in its order: the controls, the regions among them, and the parts
+    /// of [texts](native_interface::Page::text). What is in lists isn't among them. Nothing where there is no such region.
+    pub fn inside(
+        &self,
+        region: &I,
+    ) -> impl Iterator<Item = (&'a I, &'a Control<()>)> + use<'a, I> {
+        let all = &self.own.controls;
+        let at = all.iter().position(|it| it.id == *region);
+        let inside = at.map_or(&[][..], |at| &all[at + 1..][..all[at].inside]);
+        inside.iter().map(|it| (&it.id, &it.control))
     }
 
     /// Where the pointer is, if a control is under it, or a region around that.
@@ -184,7 +195,7 @@ impl<'a, I: Clone + PartialEq + Hash> Lent<'a, I> {
         let typed = has_focus.then(|| own.typed.of_focus());
         let is_there = own.pointer.at().is_some_and(|at| shown.contains(at));
         let mut controls = own.controls.iter();
-        let is_covered = controls.any(|(own, _, is_covered)| own == id && *is_covered);
+        let is_covered = controls.any(|it| it.id == *id && it.is_covered);
         let control = self.control(id);
         let sends_nothing = control.is_some_and(|it| matches!(it.kind, Kind::Lines));
         // A backend's field leaves Enter alone to the program, which here has the line that it begins as text.
@@ -213,8 +224,8 @@ impl<'a, I: Clone + PartialEq + Hash> Lent<'a, I> {
     /// link in a text has a line of the text above it and below.
     pub fn covers(&self, scene: &Scene<I>, id: &I, place: Rect) -> f32 {
         let others = self.own.controls.iter();
-        let others = others.filter(|(own, control, _)| own != id && control.takes_focus());
-        let is_other = |it: &I| others.clone().any(|(own, ..)| own == it);
+        let others = others.filter(|it| it.id != *id && it.control.takes_focus());
+        let is_other = |it: &I| others.clone().any(|own| own.id == *it);
         scene.places.covered_by(place, is_other)
     }
 

@@ -37,7 +37,7 @@ impl Describing<'_> {
             Kind::Heading(level, text) => {
                 let mut node = Node::new(Role::Heading);
                 node.level = Some(usize::from(*level));
-                node.label = Some(text.as_str().to_owned());
+                node.label = Some(text.as_str().to_owned().into());
                 node.children = self.links(marked, text);
                 node
             }
@@ -46,7 +46,7 @@ impl Describing<'_> {
             Kind::Title(title) => {
                 if let Some(id) = self.fold {
                     let mut own = Node::new(Role::Button);
-                    own.label = Some(title.words());
+                    own.label = Some(title.words().into());
                     own.expanded = Some(self.is_open);
                     own.actions = vec![Action::Click, Action::Focus];
                     if let Some(shaped) = self.shaped {
@@ -64,7 +64,7 @@ impl Describing<'_> {
             }
             Kind::Image { words, .. } => {
                 let mut node = Node::new(Role::Image);
-                node.label = Some(words.as_str().to_owned());
+                node.label = Some(words.as_str().to_owned().into());
                 node.children = self.links(marked, words);
                 node
             }
@@ -101,7 +101,7 @@ impl Describing<'_> {
     fn text(&mut self, number: usize, text: &str) -> NodeId {
         let id = node_id(&(self.id.0, "part", number));
         let mut node = Node::new(Role::Text);
-        node.value = Some(text.to_owned());
+        node.value = Some(text.to_owned().into());
         self.nodes.push((id, node));
         id
     }
@@ -149,7 +149,7 @@ impl Describing<'_> {
         } = link;
         let id = (self.link)(source);
         let mut node = Node::new(Role::Link);
-        node.label = Some(words);
+        node.label = Some(words.into());
         node.description = lead.about().map(str::to_owned);
         node.url = Some(lead.url().to_owned());
         node.actions = vec![Action::Click, Action::Focus];
@@ -186,7 +186,7 @@ impl Describing<'_> {
                 } else {
                     Role::Cell
                 });
-                cell.label = Some(text.as_str().to_owned());
+                cell.label = Some(text.as_str().to_owned().into());
                 cell.row = Some(above + index + 1);
                 cell.column = Some(column + 1);
                 cell.children = self.links(number, text);

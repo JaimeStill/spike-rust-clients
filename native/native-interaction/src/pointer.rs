@@ -32,7 +32,7 @@ pub struct Pointer<I> {
     /// When and where it last went down, and how often in a row.
     last: Option<(f64, Point, u32)>,
     /// What that was on, by its name then.
-    named: Option<(I, String)>,
+    named: Option<(I, native_interface::Text)>,
     /// What the frame's drags did, to which control.
     drags: Vec<(I, Drag)>,
 }

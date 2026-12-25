@@ -11,6 +11,8 @@
 //!   can be used now. [`Control::node`] is what a tool reads of it.
 //! - A [`Page`] holds controls in the order that Tab, a reader and a tool all take, in regions that nest, with layers that
 //!   lie over the rest. [`Many`] are the controls of a long list, asked for one by one.
+//! - A [`Text`] is what a page says, shared and never copied, since a page is asked for several times in a frame. One that a
+//!   person sees in parts and a tool hears whole is a [`Page::text`], as HTML's paragraph with a `span` around each part.
 //! - [`route`] is the one place that decides what a key means. It sees a [`Press`], the [`Place`] the focus is in, and the
 //!   page's [`Shortcut`]s, and gives at most one command.
 //! - [`Selecting`] is a select's list while it is open, and what the keys mean there.
@@ -30,7 +32,7 @@
 //!
 //! # Queries, commands, events, reactors
 //!
-//! - **Commands** put a page together: [`Page::add`], [`Page::open`] and [`Page::close`], [`Page::add_many`],
+//! - **Commands** put a page together: [`Page::add`], [`Page::text`], [`Page::open`] and [`Page::close`], [`Page::add_many`],
 //!   [`Page::layer`], [`Page::cover`], [`Page::generation`], [`Page::detour`], [`Page::hear`], [`Page::hear_last`],
 //!   [`Page::scrolls`], and its public fields.
 //! - **For what drives the window alone:** [`Page::used`] gives the page as a person uses it, with a stop at each region
@@ -56,10 +58,12 @@
 //! - It names no rectangle, no color and no width of a window, and reads no clock. The one measure in it is
 //!   [`aria::Bounds`], in logical pixels, for whoever tells a tool where a node was drawn. Nothing here sets one.
 //! - A page holds four functions of the program's yet, which say what no control does by itself: [`Page::write`],
-//!   [`Page::files`], [`Page::on_focus`] and [`Page::fallback`]. They are to become data (decision 0015, step 6).
+//!   [`Page::files`], [`Page::on_focus`] and [`Page::fallback`]. They become data once one makes a mistake that data
+//!   would prevent (decision 0015, step 6).
 //! - That each [`Page::open`] has its [`Page::close`] isn't checked. A close too many ends nothing, and a region that is
 //!   never closed holds all that follows.
-//! - Names are compared, never checked: of two controls by one name the first is found, and the other is no stop.
+//! - Names are compared, never checked: of two controls by one name the first is found, and the other is no stop. The
+//!   contract refuses a page that has two.
 //! - What a page is asked walks its entries, and a list is asked for the places of its controls: [`Page::named`] and the
 //!   count of its stops go through every row of a list that Tab stops at each of.
 
@@ -71,6 +75,7 @@ mod many;
 mod page;
 mod route;
 mod select;
+mod text;
 
 pub use control::{Branch, Control, Stop};
 pub use key::{Key, Modifiers, Press};
@@ -79,3 +84,4 @@ pub use many::Many;
 pub use page::{Entry, Fallback, Layer, Page, Take, Used, Write, focus_node, node_id, option_id};
 pub use route::{Place, Shortcut, route};
 pub use select::{SelectOption, Selected, Selecting, Short, opens, place_of};
+pub use text::Text;

@@ -19,8 +19,8 @@ use mikoshi_state::view::View;
 use native_components::glyph::octicons;
 use native_components::layout::{Align, Measure, Outline, Part, Places, Room, outline};
 use native_components::{
-    OfSheet, Sheet, Theme, area_height, busy, field_height, glyph_button, glyph_button_size, link,
-    mark_button, ring,
+    Contents, OfSheet, Sheet, Theme, area_height, busy, field_height, glyph_button,
+    glyph_button_size, link, mark_button, ring, said,
 };
 use native_interface::Kind as Does;
 use native_surface::{Job, Laid, Picture, Point, Rect, Segment};
@@ -37,6 +37,10 @@ const HIGH: f32 = 24.0;
 
 /// What a conversation, or the text in an item, is called.
 const TALK: Id = Id::Region(Region::Conversation);
+/// The main view, with all that is in it.
+const VIEW: Id = Id::Region(Region::View);
+/// Why the last message wasn't sent, or the last answer ended before its time.
+const FAILURE: Id = Id::Region(Region::Failure);
 /// The messages over the one to send.
 const BESIDE: Id = Id::Region(Region::Beside);
 /// The message to send.
@@ -54,6 +58,11 @@ fn icon(id: &Id, is_on: bool) -> Option<&'static [Segment]> {
         Id::View(InView::Keep) => octicons::BOOKMARK,
         _ => return None,
     })
+}
+
+/// Whether it is of the message to send.
+fn is_composer(id: &Id) -> bool {
+    is_below(id) && !is_beside(id)
 }
 
 /// Whether a control is one of the tabs between a context's items and its sessions.
@@ -401,10 +410,11 @@ impl<F: Feed> Screen<F> {
         tools: Vec<Id>,
     ) -> (Placed, Vec<Id>) {
         let (tabs, rest): (Vec<_>, _) = tools.into_iter().partition(is_tab);
-        let mast = self.mast(path_of(ui), tabs.clone());
+        let mast = self.mast(path_of(ui), tabs);
+        let page = Contents::of(ui, &VIEW).only(is_tab);
         let places = self.laid(
             mast,
-            &tabs,
+            &page,
             &mut self.measures(ui, (width, f32::INFINITY)),
             width,
         );
@@ -414,15 +424,15 @@ impl<F: Feed> Screen<F> {
         (placed, rest)
     }
 
-    /// Lays out what has to give each of the `page`'s controls a place, and keeps what is wrong in it.
-    pub(super) fn laid<K: Clone + PartialEq + Debug>(
+    /// Lays out what has to give each of these of the page's a place, and keeps what is wrong in it.
+    pub(super) fn laid(
         &self,
-        parts: Part<K>,
-        page: &[K],
-        with: &mut impl Measure<K>,
+        parts: Piece,
+        page: &Contents<Id>,
+        with: &mut impl Measure<Id>,
         width: f32,
-    ) -> Places<K> {
-        let places = parts.lay(page, with, width);
+    ) -> Places<Id> {
+        let places = page.lay(parts, with, width);
         self.faults.take_from(&places);
         places
     }
@@ -472,7 +482,7 @@ impl<F: Feed> Screen<F> {
     fn declare_places(
         &self,
         (path, tools): (Option<String>, Vec<Id>),
-        (beside, failure): (Option<f32>, Option<&str>),
+        (beside, failure): (Option<f32>, Option<Piece>),
         high: f32,
     ) -> Piece {
         let theme = &self.theme;
@@ -493,9 +503,7 @@ impl<F: Feed> Screen<F> {
             let part = part.flex_share(1.0).max_height(whole);
             part.min_height(whole.min(line * unsent::LEAST))
         });
-        let failure = failure.map(|it| {
-            Part::words(Job::new(it, theme.reading(theme.danger.ink))).margin_bottom(gap)
-        });
+        let failure = failure.map(|it| it.margin_bottom(gap));
         let page = Part::column().min_height(high).with([
             self.mast(path, tabs).margin_bottom(theme.space.xs),
             self.tools(tools, high < theme.em(HIGH)).margin_bottom(gap),
@@ -512,11 +520,10 @@ impl<F: Feed> Screen<F> {
         let (width, high) = (inside.width(), inside.height());
         let beside = self.arrange_beside(ui, theme, width);
         let whole = beside.as_ref().map(|it| it.bottom);
-        let failure = ui
-            .control(&Id::Region(Region::Failure))
-            .map(|it| it.name.as_str());
-        let mut page = tools.clone();
-        page.extend(self.composer_ids());
+        let page = Contents::of(ui, &VIEW);
+        let page = page.only(|id| *id == FAILURE || tools.contains(id) || is_composer(id));
+        let failure = page.ids().contains(&FAILURE);
+        let failure = failure.then(|| said(ui, &FAILURE, theme.reading(theme.danger.ink)));
         let parts = self.declare_places((path_of(ui), tools), (whole, failure), high);
         let most = high - 2.0 * theme.focus_reach;
         let places = self.laid(parts, &page, &mut self.measures(ui, (width, most)), width);
@@ -540,7 +547,7 @@ impl<F: Feed> Screen<F> {
 
     /// The message to send and its buttons, where a person can write one.
     fn composer_ids(&self) -> Vec<Id> {
-        self.ids(|id| is_below(id) && !is_beside(id))
+        self.ids(is_composer)
     }
 
     /// The message to send, with its button beside it at the bottom, and room for the ring around what has the keyboard, as
@@ -568,8 +575,8 @@ impl<F: Feed> Screen<F> {
         (width, most): (f32, f32),
     ) -> (Vec<(Id, Rect)>, f32) {
         let most = most - 2.0 * self.theme.focus_reach;
-        let page = self.composer_ids();
-        let composer = self.compose(page.clone());
+        let page = Contents::of(ui, &VIEW).only(is_composer);
+        let composer = self.compose(page.ids().to_vec());
         let places = self.laid(
             composer,
             &page,
@@ -689,7 +696,7 @@ impl<F: Feed> Screen<F> {
         ui.backend
             .edge(talk, theme.radius.s, theme.width.thin, theme.rule);
         if let Some(empty) = ui.control(&Id::Region(Region::Empty)) {
-            let mut job = Job::new(&empty.name, theme.reading(theme.muted));
+            let mut job = Job::new(&*empty.name, theme.reading(theme.muted));
             job.width = (talk.width() - 2.0 * theme.space.s).max(1.0);
             let words = ui.backend.lay(job);
             let corner = talk.corner().moved(theme.space.s, theme.space.xs);
@@ -905,7 +912,7 @@ fn say(ui: &mut Ui<'_, Id>, theme: &Theme, line: Rect, (said, is_busy): (&str, b
 fn path_of(ui: &Ui<'_, Id>) -> Option<String> {
     let path = ui.control(&Id::Region(Region::Path));
     let path = path.or_else(|| ui.control(&Id::View(InView::Top)));
-    path.map(|it| it.name.clone())
+    path.map(|it| it.name.to_string())
 }
 
 /// Why something failed, laid out this wide.
@@ -916,7 +923,7 @@ pub(super) fn failed(
     width: f32,
 ) -> Option<Rc<Laid>> {
     let failure = ui.control(&Id::Region(region))?;
-    let mut job = Job::new(&failure.name, theme.reading(theme.danger.ink));
+    let mut job = Job::new(&*failure.name, theme.reading(theme.danger.ink));
     job.width = width;
     Some(ui.backend.lay(job))
 }
