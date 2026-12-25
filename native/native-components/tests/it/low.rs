@@ -44,6 +44,16 @@ enum Fault {
     Above,
     /// Its region scrolls it, and it reaches over the window's right side.
     Beyond,
+    /// A region that nothing places.
+    Nowhere,
+    /// The same, which says that it is only told. That is none.
+    OnlyTold,
+    /// Two more things to read, in one place, with another's text partly over both. That is none.
+    Twins,
+    /// The same, the second a little lower.
+    TwinsApart,
+    /// The same in one place, each with a text of its own.
+    TwinTexts,
 }
 
 /// Two buttons, and words between them, in one region.
@@ -54,6 +64,7 @@ const FIRST: u8 = 1;
 const WORDS: u8 = 2;
 const SECOND: u8 = 3;
 const BENEATH: u8 = 4;
+const TWINS: [u8; 2] = [5, 6];
 
 impl Fault {
     fn is_scrolled(self) -> bool {
@@ -67,6 +78,10 @@ impl Fault {
     /// Whether one list shows two regions.
     fn is_shared(self) -> bool {
         matches!(self, Self::Shared | Self::InStrip)
+    }
+
+    fn is_twins(self) -> bool {
+        matches!(self, Self::Twins | Self::TwinsApart | Self::TwinTexts)
     }
 }
 
@@ -90,7 +105,18 @@ impl App for Room {
         page.add(FIRST, Control::button("First", FIRST));
         page.add(WORDS, Control::inert("Some words", Role::Paragraph));
         page.add(SECOND, Control::button("Second", SECOND));
+        for id in TWINS.into_iter().filter(|_| self.1.is_twins()) {
+            page.add(id, Control::inert("It", Role::Paragraph));
+        }
         page.close();
+        if matches!(self.1, Fault::Nowhere | Fault::OnlyTold) {
+            let beneath = Control {
+                is_only_told: self.1 == Fault::OnlyTold,
+                ..Control::inert("Beneath", Role::Region)
+            };
+            page.open(BENEATH, beneath, Vec::new());
+            page.close();
+        }
         if self.1.is_shared() {
             page.open(BENEATH, Control::inert("Beneath", Role::Region), Vec::new());
             page.scrolls("room");
@@ -161,6 +187,27 @@ impl App for Room {
             let words = ui.words("It", theme.words(theme.ink));
             ui.backend.text(Point::new(40.0, 312.0), &words, None);
         }
+        if fault.is_twins() {
+            for (id, down) in TWINS.into_iter().zip([0.0, 6.0]) {
+                let down = if *fault == Fault::TwinsApart {
+                    down
+                } else {
+                    0.0
+                };
+                let place = Rect::new(12.0, 110.0 + down, 300.0, 180.0 + down);
+                ui.place(&id, place);
+                let own = match fault {
+                    // A text of something else's, such as a notice, lies partly over both.
+                    Fault::Twins => -10.0,
+                    _ => 0.0,
+                };
+                if id == TWINS[0] || *fault == Fault::TwinTexts {
+                    let words = ui.words("It", theme.words(theme.ink));
+                    let at = Point::new(place.left, place.top + own);
+                    ui.backend.text(at, &words, None);
+                }
+            }
+        }
         let top = match fault {
             Fault::Cut => window.bottom - 20.0,
             Fault::Over => 20.0,
@@ -198,6 +245,11 @@ fn a_low_window_s_faults_are_refused_and_a_known_one_is_struck_once_it_is_mended
         (Fault::Squeezed, None, Some(cut)),
         (Fault::Above, None, Some(cut)),
         (Fault::Beyond, None, Some(cut)),
+        (Fault::Nowhere, None, Some("4, a Region has no place")),
+        (Fault::OnlyTold, None, None),
+        (Fault::Twins, None, None),
+        (Fault::TwinsApart, None, Some("6 is over 5")),
+        (Fault::TwinTexts, None, Some("6 is over 5")),
     ] {
         let kept = std::panic::catch_unwind(|| {
             keep_low::<D, _>(|look| Room(worn(look), fault), known.as_slice())

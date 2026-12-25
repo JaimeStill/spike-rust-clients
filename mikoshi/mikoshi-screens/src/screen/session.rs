@@ -225,7 +225,7 @@ impl Placed {
             .map(|(_, place)| *place)
     }
 
-    /// Takes in what `other` has of controls, words and its line, moved down by `down`.
+    /// Takes in what `other` has of controls, words, regions and its line, moved down by `down`.
     pub(super) fn append(&mut self, other: Self, down: f32) {
         let moved = |(id, place): (Id, Rect)| (id, place.moved(0.0, down));
         self.controls.extend(other.controls.into_iter().map(moved));
@@ -235,6 +235,9 @@ impl Placed {
         let said = other.said.into_iter();
         self.said
             .extend(said.map(|(at, words)| (at.moved(0.0, down), words)));
+        let regions = other.regions.into_iter();
+        self.regions
+            .extend(regions.map(|(id, place)| (id, place.moved(0.0, down))));
         self.line = other.line.map(|line| line + down).or(self.line);
     }
 

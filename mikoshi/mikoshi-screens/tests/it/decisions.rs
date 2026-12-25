@@ -484,8 +484,10 @@ fn all_chosen(window: &Shown) -> Vec<Option<bool>> {
 /// An approval acts for the person, so what they began on a call that they saw chooses nothing on one that they didn't, by
 /// whatever they press and however late, though the service gives that the same id.
 ///
-/// "Always" and the note have no cases here, since neither can come to the other call: both are on the page only while their
-/// call is chosen on, and that choice is forgotten as the other is read, and is looked for by the whole call besides.
+/// "Always" and the note have no cases here, since neither can come to the other call: both go by the number of their call,
+/// which no other has, a choice carries the whole call that was seen and is refused where another waits, and what was chosen
+/// is looked for by the whole call. The choice itself may stay a while after the other call is read, as while a message is on
+/// its way.
 #[test]
 fn nothing_that_was_meant_for_a_call_chooses_on_another_by_its_id() {
     // All of them, so that one fault shows by which presses it is met.
@@ -1455,17 +1457,18 @@ fn a_card_that_is_kept_shows_as_one_that_is_laid_out_anew() {
     }
 }
 
-/// The service names each call by an id of its own. Where it gave one to two calls all the same, a choice is on the first, and
-/// the other says that it can't be decided: on another agent's side, or beside it.
+/// A decision goes by the name that the model gave the call. Where two that wait have one, or one id of the service's, a
+/// choice is on the first, and the other says that it can't be decided: on another agent's side, or beside it.
 #[test]
 fn a_call_with_the_id_of_another_shows_whole_and_says_that_it_can_t_be_decided() {
     let why = "Another call that waits has the same id, so this one can't be decided here.";
-    let said = |window: &Shown| support::declared(window, Region::Asked(call(window, 31))).unwrap();
-    for name in ["c0/c1", "c2"] {
+    for (other, name) in [(31, "c0/c1"), (31, "c2"), (32, "c1")] {
+        let said =
+            |window: &Shown| support::declared(window, Region::Asked(call(window, other))).unwrap();
         keeps(&Held {
             pending: vec![
                 pending(&numbered(31), "c1", "search", r#"{"query":"ghost"}"#),
-                pending(&numbered(31), name, "list", r#"{"of":"the other"}"#),
+                pending(&numbered(other), name, "list", r#"{"of":"the other"}"#),
             ],
             children: vec![child(&numbered(20), "c0", SHARE, "paused")],
             ..Held::default()
@@ -1478,7 +1481,8 @@ fn a_call_with_the_id_of_another_shows_whole_and_says_that_it_can_t_be_decided()
             "{name}: the first's"
         );
         native_contract::names_are_one(&window.app().page());
-        assert!(!said(&window).contains(why), "{name}: {}", said(&window));
+        let first = support::declared(&window, Region::Asked(call(&window, 31))).unwrap();
+        assert!(!first.contains(why), "{name}: {first}");
         let ids = window.app().page().ids().into_iter();
         let own = ids.filter(|(_, id)| *id == verdict(&window, 31));
         assert_eq!(own.count(), 1, "{name}: there is one to choose on");
@@ -1505,7 +1509,7 @@ fn a_call_with_the_id_of_another_shows_whole_and_says_that_it_can_t_be_decided()
         assert_eq!(count, "1 of 2 chosen", "{name}");
         let places = window.app().marks().iter();
         let choices = places.filter(|it| matches!(it, Mark::Text(it) if it.text == "Approve"));
-        assert_eq!(choices.count(), usize::from(name == "c2"), "{name}");
+        assert_eq!(choices.count(), usize::from(name != "c0/c1"), "{name}");
     }
 }
 

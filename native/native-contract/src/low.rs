@@ -203,6 +203,12 @@ impl<I: PartialEq> Place<'_, I> {
         if own == its || self.around.contains(its) || under.around.contains(own) {
             return false;
         }
+        let is_beside = self.around.last().is_some() && self.around.last() == under.around.last();
+        let is_one = is(&self.it.rect, &under.it.rect);
+        if is_one && !self.is_pressed && !under.is_pressed {
+            // One place with two names, as a heading and the path that it says, or two texts laid into it.
+            return is_beside && two_lie_in(&self.it.shown, texts);
+        }
         // Within it, and with no words of it partly under this, which what it says itself never reaches out of.
         let own = &self.it.shown;
         let crosses = |text: &Rect| {
@@ -217,11 +223,16 @@ impl<I: PartialEq> Place<'_, I> {
         let is_in_it = !under.is_pressed && is_within;
         // What is in no region, such as the notices, floats over the page, but for what can be pressed there.
         let is_apart = self.around.is_empty() && !self.is_pressed;
-        let is_beside = self.around.last().is_some() && self.around.last() == under.around.last();
-        // One place with two names, as a heading and the path that it says: what lies partly over that is another's.
-        let is_one = !self.is_pressed && !under.is_pressed && is(&self.it.rect, &under.it.rect);
-        (under.is_pressed && !is_apart) || (is_beside && !is_in_it && !is_one)
+        (under.is_pressed && !is_apart) || (is_beside && !is_in_it)
     }
+}
+
+/// Whether two of these texts lie in a place, one over the other.
+fn two_lie_in(place: &Rect, texts: &[Rect]) -> bool {
+    let own: Vec<_> = texts.iter().filter(|it| place.cut(it) == **it).collect();
+    own.iter()
+        .enumerate()
+        .any(|(at, one)| own[..at].iter().any(|other| is_over(one, other)))
 }
 
 /// Whether two places share more than an edge.
@@ -244,7 +255,7 @@ fn is_over(one: &Rect, other: &Rect) -> bool {
 /// - What stands within something inert that is declared beside it, as a box's own buttons, or a heading that scrolls with a
 ///   text: only words that reach out from under it tell that it's misplaced.
 /// - What is inert and in no region, over the page, as the notices are.
-/// - Two things in one region that can't be pressed, each in exactly the other's place.
+/// - Two things in one region that can't be pressed, each in exactly the other's place, with no two texts there that lie over each other whole within it.
 /// - What an open list or a hint lies over, which is their purpose.
 pub fn overlaps<A: App<Id: Debug>>(window: &impl Driver<A>) -> BTreeMap<String, String> {
     let mut found = BTreeMap::new();
