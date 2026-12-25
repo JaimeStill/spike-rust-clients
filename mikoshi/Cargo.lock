@@ -2301,6 +2301,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "native-contract"
+version = "0.1.0"
+dependencies = [
+ "native-frame",
+ "native-interaction",
+ "native-interface",
+ "native-surface",
+ "native-view",
+]
+
+[[package]]
 name = "native-core"
 version = "0.1.0"
 dependencies = [
@@ -2349,6 +2360,15 @@ dependencies = [
  "native-core",
  "native-http",
  "serde_json",
+]
+
+[[package]]
+name = "native-frame"
+version = "0.1.0"
+dependencies = [
+ "native-interaction",
+ "native-surface",
+ "native-view",
 ]
 
 [[package]]
@@ -2435,7 +2455,8 @@ dependencies = [
 name = "native-toolkit"
 version = "0.1.0"
 dependencies = [
- "native-interaction",
+ "native-contract",
+ "native-frame",
  "native-interface",
  "native-surface",
  "native-view",

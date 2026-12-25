@@ -1,10 +1,13 @@
 //! A window's frame: what a person did, what the program makes of it, and what it shows.
 
-use crate::adapter::Update;
-use crate::{Backend, Budget, Effect, Input, Page, Ui};
 use native_interaction::{Changed, Followed, Interaction, Next, Round, Wrote};
-use native_view::View;
+use native_surface::adapter::Update;
+use native_surface::{Backend, Input};
+use native_view::{Budget, Page, Ui, View};
 use std::hash::Hash;
+
+/// What a program asks of its window, by [`App::events`].
+pub use native_interaction::Effect;
 
 /// A program in a window.
 pub trait App {
@@ -70,7 +73,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
 
     /// The page as a person uses it by now, for the rules to expect by.
     #[cfg(feature = "contract")]
-    pub(crate) fn used<'p, C: Clone>(&self, page: Page<'p, I, C>) -> crate::Used<'p, I, C> {
+    pub fn used<'p, C: Clone>(&self, page: Page<'p, I, C>) -> native_view::Used<'p, I, C> {
         self.interaction.used(page)
     }
 

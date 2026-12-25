@@ -2,9 +2,10 @@
 
 use super::cover::{self, STRAY};
 use super::{Driver, Mark, Painted, Seen, behind, contrast, over};
-use crate::{App, Color, Family, Generic, Path, Point, Rect, Style};
+use native_frame::App;
 use native_interaction::Part;
 use native_interface::Kind;
+use native_surface::{Color, Family, Generic, Path, Point, Rect, Style};
 use std::collections::HashMap;
 use std::fmt::Debug;
 
@@ -505,8 +506,8 @@ pub(super) fn crossed(marks: &[Mark]) -> Option<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::{Area, Ink, Out, placed};
-    use crate::contract::Mark;
-    use crate::{Color, FillRule, Paint, Path, Point, Rect};
+    use crate::Mark;
+    use native_surface::{Color, FillRule, Paint, Path, Point, Rect};
 
     /// Two shapes scrolled away but for a sliver, and one of them left out, which a backend may do. What is drawn between
     /// them is found still.

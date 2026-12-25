@@ -2,7 +2,7 @@
 //! each row of pixels is crossed by a few lines, and what of each line is inside is added up.
 
 use super::screen::Area;
-use crate::{Color, FillRule, Outline, Paint, Path, Point, Rect};
+use native_surface::{Color, FillRule, Outline, Paint, Path, Point, Rect};
 
 /// How far a curve's lines may be from it.
 const TOLERANCE: f32 = 0.05;
@@ -228,7 +228,7 @@ fn united(mut spans: Vec<Span>) -> Vec<Span> {
 #[cfg(test)]
 mod tests {
     use super::parts;
-    use crate::{Color, FillRule, Paint, Path, Point, Rect};
+    use native_surface::{Color, FillRule, Paint, Path, Point, Rect};
     use std::f32::consts::PI;
 
     fn circle(radius: f32, path: Path) -> Path {

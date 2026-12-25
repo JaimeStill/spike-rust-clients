@@ -23,20 +23,23 @@ mod screen;
 mod select;
 mod view;
 
-pub use crate::adapter::Heard;
 pub use form::{Act, Form, keep_backend};
+pub use native_surface::adapter::Heard;
 pub use screen::{Area, Ink, Letters, Out};
 
-use crate::adapter::Update;
-use crate::{
-    App, Backend, Budget, Color, Control, Doing, Edited, Effect, Field, FileList, Files, Input,
-    Job, Laid, Line, Many, NoFiles, Page, Paint, Path, Picture, Point, Rect, Shape, Stop, Style,
-    Toolkit, Ui, WebAddress, Wheel, focus_node, node_id,
-};
+use native_frame::{App, Effect, Toolkit};
 use native_interaction::{Drawn, Part};
 use native_interface::aria::{Action, NodeId};
-use native_interface::{Entry, option_id};
-use native_interface::{Key, Kind, Modifiers, Place, Press, route};
+use native_interface::{
+    Control, Entry, Key, Kind, Many, Modifiers, Place, Press, Stop, focus_node, node_id, option_id,
+    route,
+};
+use native_surface::adapter::Update;
+use native_surface::{
+    Backend, Color, Doing, Edited, Field, FileList, Files, Input, Job, Laid, Line, NoFiles, Paint,
+    Path, Picture, Point, Rect, Shape, Style, WebAddress, Wheel,
+};
+use native_view::{Budget, Page, Ui};
 use std::collections::HashSet;
 use std::fmt::Debug;
 use std::hash::Hash;
@@ -122,7 +125,7 @@ pub trait Driver<A: App>: Sized {
     fn is_kept(one: &Laid, other: &Laid) -> bool;
 
     /// The controls there are now, as a person uses them after the last frame: the toolkit knows which regions are stops.
-    fn used<'a>(&'a self) -> crate::Used<'a, A::Id, A::Command>
+    fn used<'a>(&'a self) -> native_view::Used<'a, A::Id, A::Command>
     where
         A: 'a,
     {

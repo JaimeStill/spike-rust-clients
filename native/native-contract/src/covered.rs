@@ -2,10 +2,12 @@
 //! keeps everything a person does from them.
 
 use super::{Driver, Heard, LINES, Open, Seen, controls, focus, is_shown_by, settle, start};
-use crate::{App, List, Point, ROOT, Stop, Wheel, node_id};
+use native_frame::App;
 use native_interaction::Part;
-use native_interface::aria::{Action, Node, NodeId, Role};
-use native_interface::{Key, Kind, Modifiers};
+use native_interface::aria::{Action, Node, NodeId, ROOT, Role};
+use native_interface::{Key, Kind, Modifiers, Stop, node_id};
+use native_surface::{Point, Wheel};
+use native_view::List;
 use std::collections::HashSet;
 use std::fmt::Debug;
 

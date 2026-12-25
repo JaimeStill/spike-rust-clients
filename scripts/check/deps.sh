@@ -38,7 +38,9 @@ alone = {
     "native-design": {"native-surface", "native-tokens", "taffy"},
     "native-interaction": {"native-interface", "native-surface"},
     "native-view": {"native-interaction", "native-interface", "native-surface"},
-    "native-toolkit": {"native-interaction", "native-interface", "native-surface", "native-view"},
+    "native-frame": {"native-interaction", "native-surface", "native-view"},
+    "native-contract": {"native-frame", "native-interaction", "native-interface", "native-surface", "native-view"},
+    "native-toolkit": {"native-contract", "native-frame", "native-interface", "native-surface", "native-view"},
 }
 failed = False
 for package in graph["packages"]:

@@ -145,6 +145,8 @@ deny = [
     "native-surface",
     "native-interaction",
     "native-view",
+    "native-frame",
+    "native-contract",
     "native-toolkit",
     "native-egui",
     "native-headless",
@@ -240,6 +242,8 @@ deny = [
     "native-design",
     "native-interaction",
     "native-view",
+    "native-frame",
+    "native-contract",
     "native-toolkit",
     "native-egui",
     "native-headless",
@@ -251,13 +255,26 @@ deny = [
   # native-interaction: layer 5, on the interface and the surface. What stands on it lets through what others may name.
   { crate = "native-interaction", wrappers = [
     "native-view",
+    "native-frame",
+    "native-contract",
     "native-toolkit",
   ] },
   # native-view: layer 5, on the interaction.
   { crate = "native-view", wrappers = [
+    "native-frame",
+    "native-contract",
     "native-toolkit",
   ] },
-  # native-toolkit: layer 5, on the view.
+  # native-frame: layer 5, on the view.
+  { crate = "native-frame", wrappers = [
+    "native-contract",
+    "native-toolkit",
+  ] },
+  # native-contract: layer 5, on the frame, for tests and for the backend that runs them.
+  { crate = "native-contract", wrappers = [
+    "native-toolkit",
+  ] },
+  # native-toolkit: layer 5, on the frame.
   { crate = "native-toolkit", wrappers = [
     "native-egui",
     "native-headless",

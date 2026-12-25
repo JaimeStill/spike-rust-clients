@@ -4,10 +4,11 @@
 use super::{
     Driver, HEIGHT, Look, Open, Seen, WIDTHS, Watched, fits, focus, settle, start_at, stops,
 };
-use crate::{App, Point, node_id};
+use native_frame::App;
 use native_interaction::Part;
 use native_interface::aria::Action;
-use native_interface::{Control, Key, Kind, Modifiers};
+use native_interface::{Control, Key, Kind, Modifiers, node_id};
+use native_surface::Point;
 use std::fmt::Debug;
 
 /// How many options of a select a rule chooses, from the first, and how many of its page's selects are looked at.

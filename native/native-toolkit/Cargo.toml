@@ -10,10 +10,11 @@ publish.workspace = true
 
 [features]
 # The tests that every component runs, for use in tests alone.
-contract = ["native-view/contract", "native-surface/heard"]
+contract = ["dep:native-contract"]
 
 [dependencies]
-native-interaction.workspace = true
+native-contract = { workspace = true, optional = true }
+native-frame.workspace = true
 native-interface.workspace = true
 native-surface.workspace = true
 native-view.workspace = true
