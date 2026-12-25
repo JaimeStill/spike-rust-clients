@@ -8,9 +8,11 @@ use crate::keeping::{Keeping, Made};
 use crate::rules::Ruling;
 use crate::search::{Texts, Went};
 use crate::session::{self, Talk};
+use crate::signals::Relay;
 use crate::upload::Adding;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::MessageId;
+use mikoshi_domain::signals::LaneKind;
 use mikoshi_fixture::chat::{numbered, session as listed};
 use mikoshi_state::command::{Command as Asked, Task};
 use mikoshi_state::dialog::Dialog;
@@ -603,6 +605,11 @@ fn cases() -> Vec<Case> {
         origin(10, 4),
     ];
 
+    let lanes = {
+        use LaneKind::{BatchCommit, Docinfer, Docproc, ModelCalls, Queue, Relay};
+        [Queue, Docproc, Docinfer, ModelCalls, BatchCommit, Relay]
+    };
+
     vec![
         (
             "answers to save",
@@ -687,6 +694,63 @@ fn cases() -> Vec<Case> {
             open(Open::Rules(Ruling::Failed)),
             Part::Dialog,
             ruling(vec![said(Said::Unruled), dialog(InDialog::Reload)]),
+        ),
+        (
+            "the signals, while they come",
+            open(Open::Signals(Relay::Retried)),
+            Part::View,
+            [
+                said(Said::View),
+                view(Top),
+                view(InView::Events),
+                view(InView::Job),
+            ]
+            .into_iter()
+            .chain([Said::Reading, Said::Counted, Said::File, Said::Queue, Said::Retries].map(said))
+            .chain([said(Said::Lanes)])
+            .chain(lanes.map(|it| said(Said::Lane(it))))
+            .collect(),
+        ),
+        (
+            "signals whose read broke down",
+            open(Open::Signals(Relay::Ended)),
+            Part::View,
+            [
+                said(Said::View),
+                view(Top),
+                view(InView::Events),
+                view(InView::Job),
+                said(Said::Reading),
+                said(Said::Counted),
+                view(Reload),
+            ]
+            .into_iter()
+            .chain([Said::File, Said::Queue, Said::Retries, Said::Lanes].map(said))
+            .chain([said(Said::Lane(LaneKind::Queue))])
+            .collect(),
+        ),
+        (
+            "the events",
+            open(Open::Events(Relay::Retried)),
+            Part::Dialog,
+            vec![
+                said(Said::Dialog),
+                dialog(InDialog::Close),
+                said(Said::Body),
+                said(Said::EventsRead),
+            ],
+        ),
+        (
+            "no events",
+            open(Open::Events(Relay::Quiet)),
+            Part::Dialog,
+            vec![
+                said(Said::Dialog),
+                dialog(InDialog::Close),
+                said(Said::Body),
+                said(Said::NoEvents),
+                said(Said::EventsRead),
+            ],
         ),
         (
             "a session whose answer failed",

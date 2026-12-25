@@ -96,10 +96,7 @@ impl Waterfall {
         let lane = |lane: &Lane<I>| {
             let own = said(ui, &lane.name, name.clone());
             let track = Part::sized(lane.track.clone(), (0.0, theme.em(TRACK).round()));
-            let sum = lane
-                .summary
-                .as_ref()
-                .map(|it| said(ui, it, quiet.clone()));
+            let sum = lane.summary.as_ref().map(|it| said(ui, it, quiet.clone()));
             let whole = if is_wide {
                 let sum = Part::column().width(digits).shrink(0.0).with(sum);
                 let own = Part::column().width(widest).shrink(0.0).with([own]);
@@ -108,9 +105,7 @@ impl Waterfall {
             } else {
                 Part::column().with([own, track]).with(sum)
             };
-            whole
-                .padding(0.0, theme.space.xs3)
-                .key(lane.whole.clone())
+            whole.padding(0.0, theme.space.xs3).key(lane.whole.clone())
         };
         let lanes: Vec<_> = lanes.iter().map(lane).collect();
         Part::column().with([line]).with(lanes)

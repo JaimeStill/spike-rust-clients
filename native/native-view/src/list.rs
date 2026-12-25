@@ -357,6 +357,19 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         estimate: f32,
         around: impl Fn(usize) -> (f32, f32),
     ) {
+        if let Some(first) = self.rows.first().filter(|_| count > 0)
+            && first.key != key(0)
+        {
+            // Some went from the start, or came there, and as many may have at the end: what the view holds on to is among
+            // those between.
+            let new = key(0);
+            if let Some(gone) = self.rows.iter().position(|row| row.key == new) {
+                self.replace(0..gone, Vec::new(), 0);
+            } else if let Some(come) = (1..count).find(|index| key(*index) == first.key) {
+                let new = (0..come).map(|index| (key(index), estimate, around(index)));
+                self.replace(0..0, new.collect(), 0);
+            }
+        }
         let old = self.rows.len();
         let both = old.min(count);
         let same = |index: &usize| self.rows[*index].key == key(*index);
@@ -685,7 +698,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         ui: &Ui<'_, I>,
         rect: Rect,
     ) -> (Option<Vec<Stroke>>, Seen) {
-        let strokes = self.hear_press(ui, rect);
+        let strokes = self.hear_press(ui, rect, None);
         let from = self.aimed();
         let down = |at: Point| f64::from(at.y - self.view.top) + from;
         let seen = Seen {
@@ -698,7 +711,10 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
 
     /// Notes whether the pointer is down on what shows. While it is, a view that is at one of its ends holds on to the row there,
     /// so that rows that come leave where it is what the person presses, and the click is that row's. As they let go it is at
-    /// its end again, and follows it where it did, unless something has come meanwhile.
+    /// its end again, unless something has come meanwhile.
+    ///
+    /// The end is followed again only where nothing that shows has the focus, which would go out of view: `has_focus` says so.
+    /// `None` leaves the end to whoever shows the rows, as a conversation, where a selection holds it too.
     ///
     /// It comes before the rows there are now are taken over, since the row to hold on to is the one that the person saw. Asked
     /// again in the same frame, it does nothing more.
@@ -706,35 +722,41 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         &mut self,
         ui: &Ui<'_, I>,
         rect: Rect,
+        has_focus: Option<bool>,
     ) -> Option<Vec<Stroke>> {
         // Rows may have come since, which have no place yet.
         self.place();
         let strokes = ui.strokes(self.name, rect);
         let (view, _) = divide(rect);
         if strokes.is_none() {
-            self.let_go();
+            self.let_go(has_focus);
         }
         for stroke in strokes.iter().flatten() {
             match *stroke {
                 Stroke::Down { at, .. } => {
                     self.pressed = Some(at).filter(|at| view.contains(*at));
                     self.is_down = self.pressed.is_some();
-                    if self.is_down && matches!(self.anchor, Anchor::Start | Anchor::End) {
+                    let is_its = match self.anchor {
+                        Anchor::Start => true,
+                        Anchor::End => has_focus.is_some(),
+                        _ => false,
+                    };
+                    if self.is_down && is_its {
                         self.left = Some(self.anchor);
                         self.hold_at(self.offset);
                     }
                 }
-                Stroke::Up => self.let_go(),
+                Stroke::Up => self.let_go(has_focus),
                 _ => {}
             }
         }
         strokes
     }
 
-    fn let_go(&mut self) {
+    fn let_go(&mut self, has_focus: Option<bool>) {
         self.is_down = false;
         match self.left.take() {
-            Some(Anchor::End) if self.is_at_end() => self.follow(),
+            Some(Anchor::End) if has_focus != Some(true) && self.is_at_end() => self.follow(),
             Some(Anchor::Start) if self.aimed() < 0.5 => self.anchor = Anchor::Start,
             _ => {}
         }
@@ -748,7 +770,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     /// What was pressed stays also where too little is left under it, for which there is room then until the person scrolls
     /// back or more comes; and it isn't brought further into view.
     fn go_with(&mut self, went: Went) {
-        if self.anchor == Anchor::End || self.left == Some(Anchor::End) {
+        if self.anchor == Anchor::End {
             return;
         }
         let (by, offset) = (went.by, self.aimed());
@@ -1099,7 +1121,10 @@ impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
         many: &dyn Many<K, C>,
         painter: &dyn Painter<K, Laid = T>,
     ) {
-        self.hear_press(ui, rect);
+        let shown = self.rows.get(self.shown.clone()).unwrap_or_default();
+        let has_focus = ui.focus();
+        let has_focus = has_focus.is_some_and(|id| shown.iter().any(|row| row.key == *id));
+        self.hear_press(ui, rect, Some(has_focus));
         self.follow_many(look, many, painter);
         let mut controls = Controls {
             list: self,
