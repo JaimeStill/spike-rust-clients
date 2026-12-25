@@ -18,14 +18,14 @@ use crate::chat::{Chat, ToSend};
 use crate::command::{Address, Choice, Refusal};
 use crate::decisions::{Adds, Went};
 use crate::doubt::{Aim, Doubt};
-use crate::kit::load::Load;
 use crate::kit::notices::Notice;
 use crate::location::Location;
 use crate::numbers::CallNumber;
 use crate::request::{Calls, Pace, Request, Source, Trouble, Wait};
 use crate::view::View;
 
-/// How long decisions wait for the calls to be read again: as long as a person may still look at what they sent.
+/// How long decisions wait for the calls to be read again. A read may take 90 s with its tries, and by then a
+/// person no longer expects an approval of theirs to go.
 const HELD: Duration = Duration::from_secs(10);
 
 /// What became of what a person was told that an approval for always adds.
@@ -176,7 +176,7 @@ impl State {
         })
     }
 
-    /// Lets go of the decisions whose time is over: the person stays the one who sends, and has long looked elsewhere.
+    /// Lets go of the decisions whose time is over: the person stays the one who sends.
     pub(super) fn let_decisions_go(&mut self, turn: u64) {
         let is_its = |chat: &&mut Chat| chat.to_send.as_ref().is_some_and(|it| it.turn == turn);
         if let Some(chat) = self.chats.iter_mut().find(is_its) {
@@ -192,9 +192,7 @@ impl State {
     /// choices.
     pub(super) fn send_checked(&mut self) {
         let is_waiting = |chat: &Chat, held: &ToSend| {
-            let is_reading = chat.thread.is_reading()
-                || chat.askers.values().any(Load::is_reading)
-                || self.reads_later(Topic::Chat(chat.id));
+            let is_reading = chat.thread.is_reading() || self.reads_later(Topic::Chat(chat.id));
             is_reading
                 && chat.trouble.is_none()
                 && self.check_decide(chat.id, &held.decided) == Err(Refusal::Checking)

@@ -1534,10 +1534,12 @@ fn decisions_that_go_no_more_beside_another_word_are_said_not_to_have_gone() {
 fn decisions_for_a_session_that_is_gone_are_said_not_to_have_gone() {
     let world = World::new();
     let (mut state, _) = pressed(&world, |world| world.open(&chat_path(waiting())));
-    run(
-        &mut state,
-        [Command::Open(Location::read(&chat_path(plain())))],
-    );
+    // Far enough that the session isn't kept for coming back to.
+    for number in 0..8 {
+        let to = if number % 2 == 0 { PSYOPS } else { TOUR };
+        let to = Location::Context(context(to));
+        run(&mut state, [Command::Open(to)]);
+    }
     state.settle_with(|it| match it {
         Request::Session(..) => Some(it.failed(refusal(404, "not found"))),
         _ => world.answer(it),
