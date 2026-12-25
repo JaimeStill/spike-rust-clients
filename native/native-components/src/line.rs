@@ -21,30 +21,25 @@ pub fn line<I: Clone + PartialEq + Hash>(
     let is_whole = ui.words(words, style.clone()).width <= rect.width();
     let has_more = ui.control(id).is_some_and(|it| it.about.is_some());
     if !is_whole || has_more {
-        hint_all(ui, theme, id, (rect, style));
+        hint_all(ui, theme, id, rect);
     }
 }
 
-/// Gives what shows in a place all that is [said of its control](native_interface::Control::said) as its hint, in this style,
-/// no wider than the place is, nor than is easy to read.
+/// Gives what shows in a place all that is [said of its control](native_interface::Control::said) as its hint, no
+/// wider than the place is, nor than is easy to read.
 pub fn hint_all<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
     id: &I,
-    (rect, style): (Rect, Style),
+    rect: Rect,
 ) {
     let Some(control) = ui.control(id) else {
         return;
     };
     let words = control.said();
+    let style = theme.small(theme.bg.base);
     let width = hint_width(&style, rect.width());
-    let mut job = Job::new(
-        words,
-        Style {
-            color: theme.bg.base,
-            ..style
-        },
-    );
+    let mut job = Job::new(words, style);
     job.width = width;
     let hint = Hint {
         words: ui.backend.lay(job),

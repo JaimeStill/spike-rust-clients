@@ -156,7 +156,7 @@ impl<F: Feed> Screen<F> {
                 let track = lane(kind).unwrap_or_default();
                 Waterfall::track(ui.backend, &theme, place, &axis, &track);
                 if track != Track::default() {
-                    hint_all(ui, &theme, id, (place, theme.small(theme.ink)));
+                    hint_all(ui, &theme, id, place);
                 }
             }
             Id::Region(region) if let Some(style) = own.line_style(*region) => {
