@@ -11,7 +11,8 @@ use crate::Feed;
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::view::View;
 use native_components::{Theme, flow, link_size};
-use native_toolkit::{Color, Job, Laid, Page, Point, Rect, Ui};
+use native_surface::{Color, Job, Laid, Point, Rect};
+use native_view::{Page, Ui};
 use std::rc::Rc;
 
 /// What holds atop the main view, laid out.

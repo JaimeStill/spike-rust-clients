@@ -55,8 +55,7 @@ use self::outbox::{Ask, InPlace, Refused, Told};
 use self::picker::Choosing;
 use self::places::Place;
 use self::search::Results;
-use crate::Feed;
-use crate::follow;
+use crate::{Feed, follow};
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::id::{ContextId, InteractionId, MessageId, RuleId};
 use mikoshi_state::command::{Command as Asked, Refusal};
@@ -71,7 +70,9 @@ use native_catalog::{Event, Themes};
 use native_components::layout::Breadth;
 use native_components::tokens::Scheme;
 use native_components::{Command as Reading, Destination, Grip, Lead, LinkKey, Theme, Tree};
-use native_toolkit::{Backend, Effect, Files, Input, Page, Point, Rect, Ui};
+use native_frame::Effect;
+use native_surface::{Backend, Files, Input, Point, Rect};
+use native_view::{Page, Ui};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -487,7 +488,7 @@ impl<F: Feed> Screen<F> {
     }
 }
 
-impl<F: Feed> native_toolkit::App for Screen<F> {
+impl<F: Feed> native_frame::App for Screen<F> {
     type Id = Id;
     type Command = Command;
 

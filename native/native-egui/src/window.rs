@@ -8,7 +8,7 @@ use crate::{Program, bridge, files};
 use eframe::egui::{Context, Id, ViewportBuilder};
 use eframe::{CreationContext, EframeWinitApplication, NativeOptions, UserEvent};
 use native_catalog::Resolving;
-use native_toolkit::App;
+use native_frame::App;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;

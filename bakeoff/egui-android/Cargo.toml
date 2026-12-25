@@ -31,7 +31,9 @@ native-catalog = { path = "../../native/native-catalog" }
 native-components = { path = "../../native/native-components" }
 native-egui = { path = "../../native/native-egui" }
 native-markdown = { path = "../../native/native-markdown" }
-native-toolkit = { path = "../../native/native-toolkit" }
+native-frame = { path = "../../native/native-frame" }
+native-surface = { path = "../../native/native-surface" }
+native-view = { path = "../../native/native-view" }
 winit = { version = "0.30.13", default-features = false }
 
 [lints.rust]

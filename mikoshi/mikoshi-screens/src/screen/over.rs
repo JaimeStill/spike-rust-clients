@@ -3,7 +3,8 @@
 use super::{Id, InNotice, PANE, Region, Screen};
 use crate::Feed;
 use native_components::button_size;
-use native_toolkit::{Job, Point, Rect, Style, Ui};
+use native_surface::{Job, Point, Rect, Style};
+use native_view::Ui;
 
 impl<F: Feed> Screen<F> {
     /// The list of notices, under the bell: each says what it is about as a link to it, with a button that takes

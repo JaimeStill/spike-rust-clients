@@ -8,7 +8,7 @@
 use super::uri_list;
 use crate::activation;
 use crate::window::Handles;
-use native_toolkit::{FileList, NoFiles};
+use native_surface::{FileList, NoFiles};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;

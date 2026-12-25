@@ -22,13 +22,12 @@ use mikoshi_state::settings::{Setting, Settings, TextSize};
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::uploads::{Stage, UploadId};
 use native_components::tokens::Scheme;
+use native_contract::{Driver, Mark, Watched};
 use native_core::error::Error as ServiceError;
 use native_headless::Window;
-use native_toolkit::contract::{Driver, Mark, Watched};
-use native_toolkit::controls::aria::Action;
-use native_toolkit::controls::{Key, Modifiers};
-use native_toolkit::node_id;
-use native_toolkit::{FileList, Files, NoFiles, Point, Refused, Unfit, Wheel};
+use native_interface::aria::Action;
+use native_interface::{Key, Modifiers, node_id};
+use native_surface::{FileList, Files, NoFiles, Point, Refused, Unfit, Wheel};
 use std::path::PathBuf;
 
 type Shown = Window<Screen<Bare>>;

@@ -2,8 +2,10 @@
 
 use eframe::egui::Context;
 use native_components::{Command, Grip, Inside, LinkKey, Names, Scroll, Theme, Transcript};
+use native_frame::App;
 use native_markdown::Speaker;
-use native_toolkit::{App, Backend, Input, Page, Rect, Ui};
+use native_surface::{Backend, Input, Rect};
+use native_view::{Page, Ui};
 
 /// The answer every sample shows.
 const ANSWER: &str = include_str!("../../fixture/answer.md");

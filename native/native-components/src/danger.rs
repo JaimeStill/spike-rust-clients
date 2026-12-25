@@ -4,7 +4,8 @@
 //! alone (WCAG 1.4.1).
 
 use crate::{Theme, glyph, ring};
-use native_toolkit::{Job, Laid, Point, Rect, Segment, Ui};
+use native_surface::{Job, Laid, Point, Rect, Segment};
+use native_view::Ui;
 use std::hash::Hash;
 use std::rc::Rc;
 

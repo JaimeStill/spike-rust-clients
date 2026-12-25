@@ -14,13 +14,14 @@ use mikoshi_state::focus::{Focus, InDialog, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Names, Request, Source, Trouble};
 use mikoshi_state::state::Start;
+use native_contract::{Driver, Mark};
 use native_core::error::Error as ServiceError;
 use native_core::page::{At, Page};
+use native_frame::App;
 use native_headless::Window;
-use native_toolkit::contract::{Driver, Mark};
-use native_toolkit::controls::aria::Role;
-use native_toolkit::controls::{Key, Modifiers};
-use native_toolkit::{App, Rect, Wheel, node_id};
+use native_interface::aria::Role;
+use native_interface::{Key, Modifiers, node_id};
+use native_surface::{Rect, Wheel};
 
 type Shown = Window<Screen<Bare>>;
 

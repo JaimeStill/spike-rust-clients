@@ -12,7 +12,8 @@ use mikoshi_state::focus::{Focus, InDialog};
 use mikoshi_state::handed::{Handed, Listed, ListedFile, ListedId, NotTaken};
 use mikoshi_state::uploads::{Stage, Upload, UploadId};
 use native_components::{flow, glyph_button_size, label_size, link_size, progress_height};
-use native_toolkit::{Event, FileList, Files, Input, NoFiles, Page, Point, Rect, Style, Ui, Wheel};
+use native_surface::{Event, FileList, Files, Input, NoFiles, Point, Rect, Style, Wheel};
+use native_view::{Page, Ui};
 
 /// What the place to drop files says, before the button that asks for some.
 pub(super) const DROP: &str = "Drop files here, or";

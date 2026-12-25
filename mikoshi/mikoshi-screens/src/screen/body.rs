@@ -2,7 +2,8 @@
 
 use super::{Feed, Id, Screen};
 use native_components::{Theme, look, ring};
-use native_toolkit::{List, Rect, Ui, Wanted};
+use native_surface::Rect;
+use native_view::{List, Ui, Wanted};
 
 /// What scrolls as one row, such as the open dialog's body.
 pub(super) struct Body {

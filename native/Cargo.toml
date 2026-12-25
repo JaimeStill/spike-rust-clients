@@ -28,7 +28,6 @@ native-interaction = { path = "native-interaction" }
 native-interface = { path = "native-interface" }
 native-headless = { path = "native-headless" }
 native-http = { path = "native-http" }
-native-toolkit = { path = "native-toolkit" }
 native-view = { path = "native-view" }
 native-tokens = { path = "native-tokens" }
 accesskit = "0.25.2"
@@ -47,7 +46,7 @@ vello_cpu = { version = "0.4.0", default-features = false, features = ["std", "u
 fontique = { version = "0.12.0", features = ["fontconfig-dlopen"] }
 # Where a line of text may break (UAX #14), for egui, with its tables built in. In the tree through parley.
 icu_segmenter = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
-# Which letters Unicode counts as format characters, for the toolkit. In the tree through url.
+# Which letters Unicode counts as format characters, for the surface. In the tree through url.
 icu_properties = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
 # PNG, GIF and WebP, whose decoders forbid unsafe code; JPEG goes to zune-jpeg by itself, so that its own is turned off.
 # See docs/decisions/0011-pictures.md
@@ -73,7 +72,7 @@ toml = { version = "1.2.3", default-features = false, features = ["std", "parse"
 taffy = { version = "0.17.0", default-features = false, features = ["taffy_tree", "std", "flexbox", "grid"] }
 unicode-segmentation = "1.14.0"
 zune-jpeg = { version = "0.5.17", default-features = false, features = ["std"] }
-# The WHATWG's URL standard, by which the toolkit reads a web address as a browser does. In the tree through webbrowser.
+# The WHATWG's URL standard, by which the surface reads a web address as a browser does. In the tree through webbrowser.
 url = { version = "2.5.9", default-features = false, features = ["std"] }
 # xdg-activation, on winit's own Wayland connection: see native-egui's `activation.rs`. Each is in the tree through
 # winit already.

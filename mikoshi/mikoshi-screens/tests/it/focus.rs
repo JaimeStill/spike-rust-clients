@@ -11,9 +11,9 @@ use mikoshi_state::command::Command;
 use mikoshi_state::focus::{Focus, InDialog, InHeader, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::state::Start;
+use native_contract::Driver;
 use native_headless::Window;
-use native_toolkit::contract::Driver;
-use native_toolkit::controls::{Key, Modifiers};
+use native_interface::{Key, Modifiers};
 
 fn press(window: &mut Window<Screen<Bare>>, key: Key) {
     window.press(key, Modifiers::NONE);
@@ -113,8 +113,8 @@ fn a_dialog_opens_on_its_first_control_and_gives_the_focus_back_to_what_had_it()
     press(&mut window, Key::Char('?'));
     assert_eq!(window.app().focus(), Some(&Id::Dialog(InDialog::Top)));
     // What it covers can't have the focus, whoever asks: a tool, here.
-    let search = native_toolkit::node_id(&Id::Header(InHeader::Search));
-    window.ask(native_toolkit::controls::aria::Action::Focus, search);
+    let search = native_interface::node_id(&Id::Header(InHeader::Search));
+    window.ask(native_interface::aria::Action::Focus, search);
     window.frame();
     window.rest();
     assert_eq!(window.app().focus(), Some(&Id::Dialog(InDialog::Top)));
@@ -163,8 +163,8 @@ fn a_new_view_has_new_controls_and_the_focus_in_the_old_one_goes_to_its_heading(
     let mut window = open(start, silent, 1280.0);
     let composer = Id::View(InView::Message);
     window.ask(
-        native_toolkit::controls::aria::Action::Focus,
-        native_toolkit::node_id(&composer),
+        native_interface::aria::Action::Focus,
+        native_interface::node_id(&composer),
     );
     window.frame();
     window.rest();

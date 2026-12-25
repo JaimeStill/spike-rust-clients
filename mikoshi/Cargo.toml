@@ -20,13 +20,16 @@ native-components = { path = "../native/native-components" }
 native-egui = { path = "../native/native-egui" }
 native-fixture = { path = "../native/native-fixture" }
 native-markdown = { path = "../native/native-markdown" }
+native-contract = { path = "../native/native-contract" }
+native-frame = { path = "../native/native-frame" }
 native-interface = { path = "../native/native-interface" }
 native-core = { path = "../native/native-core" }
 native-headless = { path = "../native/native-headless" }
 native-http = { path = "../native/native-http" }
 native-lifecycle = { path = "../native/native-lifecycle" }
 native-picture = { path = "../native/native-picture" }
-native-toolkit = { path = "../native/native-toolkit" }
+native-surface = { path = "../native/native-surface" }
+native-view = { path = "../native/native-view" }
 # Which characters Unicode counts as those that show nothing, with its tables built in. In the tree through url.
 icu_properties = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
 # Windows has no time zone database of its own, so jiff builds `jiff-tzdb` in and its rules are fixed

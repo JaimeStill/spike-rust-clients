@@ -22,8 +22,9 @@ use native_components::{
     OfSheet, Sheet, Theme, area_height, busy, field_height, glyph_button, glyph_button_size, link,
     mark_button, ring,
 };
-use native_toolkit::controls::Kind as Does;
-use native_toolkit::{Job, Laid, List, Page, Picture, Point, Rect, Segment, Ui};
+use native_interface::Kind as Does;
+use native_surface::{Job, Laid, Picture, Point, Rect, Segment};
+use native_view::{List, Page, Ui};
 use std::fmt::Debug;
 use std::rc::Rc;
 

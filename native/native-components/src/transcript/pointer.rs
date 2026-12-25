@@ -3,7 +3,8 @@
 use super::{Held, Transcript, View};
 use crate::Grip;
 use native_markdown::{At, Grain, Selection};
-use native_toolkit::{Drag, Point, Ui};
+use native_surface::{Drag, Point};
+use native_view::Ui;
 use std::hash::Hash;
 use std::ops::Range;
 

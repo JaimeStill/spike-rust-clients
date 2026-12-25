@@ -5,11 +5,11 @@
 
 use crate::reading::{self, ANSWER, Id, Transcript, Window, change, frames, open, painted, shown};
 use native_components::{Command, LinkKey, Scroll};
+use native_contract::{Driver, Ink, Mark};
+use native_interface::aria::{Action, Role};
+use native_interface::{Key, Modifiers, node_id};
 use native_markdown::{Citations, Content, Form, Speaker, Title, Tone};
-use native_toolkit::contract::{Driver, Ink, Mark};
-use native_toolkit::controls::aria::{Action, Role};
-use native_toolkit::controls::{Key, Modifiers};
-use native_toolkit::{Point, node_id};
+use native_surface::Point;
 
 on_each_backend!(
     a_reader_s_place_stays_through_each_change,
@@ -433,7 +433,7 @@ fn a_message_keeps_what_a_person_did_with_it_wherever_it_comes_to_stand<D: Drive
                     message: message.key,
                     source: link.source,
                 });
-                let control = native_toolkit::App::page(reading.app()).find(&id);
+                let control = native_frame::App::page(reading.app()).find(&id);
                 assert_eq!(control.map(|it| it.name), Some(link.words), "{name}");
             }
         }
@@ -772,7 +772,7 @@ fn messages_that_go_take_their_selection_and_controls_along<D: Driver<Window>>()
     );
     let has = |id: Id| reading.told(|heard| heard.nodes.contains_key(&node_id(&id)));
     assert!(has(Id::Fold(6)) && !reading.app().places().any(|(id, ..)| *id == Id::Fold(9)));
-    let gone = native_toolkit::App::page(reading.app()).find(&Id::Fold(9));
+    let gone = native_frame::App::page(reading.app()).find(&Id::Fold(9));
     assert!(gone.is_none(), "Tab would come to it");
     // Messages that come after are new ones, and not selected.
     session(&mut change(&mut reading).transcript);
@@ -783,7 +783,7 @@ fn messages_that_go_take_their_selection_and_controls_along<D: Driver<Window>>()
 /// The fill behind a code span is a little wider than its letters, and no wider than the text's own room, wherever the
 /// lines break (issue 101).
 fn what_stands_behind_code_stays_in_its_line<D: Driver<Window>>() {
-    use native_toolkit::contract::Mark;
+    use native_contract::Mark;
     let text =
         "`one` then `several words of code that break over a line or two or three` and `last`";
     let mut tried = 0;
@@ -835,7 +835,7 @@ fn where_a_link_leads_is_told_before_it_is_followed<D: Driver<Window>>() {
     let tells = |reading: &D| {
         let marks = reading.app().marks().iter();
         let mut texts = marks.filter_map(|mark| match mark {
-            native_toolkit::contract::Mark::Text(text) => Some(text.text.clone()),
+            native_contract::Mark::Text(text) => Some(text.text.clone()),
             _ => None,
         });
         texts.any(|text| text == "https://example.com/page")
@@ -853,9 +853,8 @@ fn where_a_link_leads_is_told_before_it_is_followed<D: Driver<Window>>() {
 /// How long a word takes that streams into a long session: a stress test (STANDARDS C10), run in release.
 mod stress {
     use super::{ANSWER, Citations, Speaker, Window, change, open, say, session};
-    use native_toolkit::Budget;
-    use native_toolkit::contract::Driver;
-    use native_toolkit::contract::time_limit;
+    use native_contract::{Driver, time_limit};
+    use native_view::Budget;
     use std::time::{Duration, Instant};
 
     #[test]

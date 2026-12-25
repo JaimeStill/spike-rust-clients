@@ -9,10 +9,10 @@ use eframe::egui::{
     self, Color32, Context, FontId, FullOutput, Galley, Id, ImeEvent, Key as Pressed, Modifiers,
     MouseWheelUnit, Plugin, PointerButton, Pos2, RawInput, TouchPhase,
 };
-use native_toolkit::adapter::{Update, accesskit_id, aria_action, aria_id, describe};
-use native_toolkit::controls::aria::Node as Told;
-use native_toolkit::controls::{self, Key, Press};
-use native_toolkit::{Event, Own, Point, Wheel};
+use native_interface::aria::Node as Told;
+use native_interface::{Key, Press};
+use native_surface::adapter::{Update, accesskit_id, aria_action, aria_id, describe};
+use native_surface::{Event, Own, Point, Wheel};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -21,7 +21,7 @@ const PAGE: f32 = 12.0;
 
 /// The window's node, as AccessKit names it.
 fn root() -> NodeId {
-    accesskit_id(native_toolkit::ROOT)
+    accesskit_id(native_interface::aria::ROOT)
 }
 
 /// Both directions, and what is kept between frames for them.
@@ -281,7 +281,7 @@ impl Bridge {
         let (modifiers, meta, repeated) = self.last;
         self.events.push(Event::Key(Press {
             key,
-            modifiers: controls::Modifiers {
+            modifiers: native_interface::Modifiers {
                 shift: modifiers.shift,
                 control: modifiers.ctrl || modifiers.command,
                 alt: modifiers.alt,

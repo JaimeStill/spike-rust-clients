@@ -5,12 +5,12 @@
 use crate::reading;
 use crate::reading::{Window, change, fingers, frames, open, painted, shown};
 use native_components::{Command, Scroll};
+use native_contract::{Driver, Heard};
 use native_headless::Window as Headless;
+use native_interface::aria::{Action, Node, NodeId, ROOT, Role};
 use native_markdown::{Citations, Content, Document, Form, Speaker, Title, Tone};
-use native_toolkit::adapter::HeardNode;
-use native_toolkit::contract::{Driver, Heard};
-use native_toolkit::controls::aria::{Action, Node, NodeId, Role};
-use native_toolkit::{Point, ROOT};
+use native_surface::Point;
+use native_surface::adapter::HeardNode;
 use std::sync::Arc;
 
 on_each_backend!(

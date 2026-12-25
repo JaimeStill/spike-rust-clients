@@ -513,8 +513,10 @@ dependencies = [
  "native-catalog",
  "native-components",
  "native-egui",
+ "native-frame",
  "native-markdown",
- "native-toolkit",
+ "native-surface",
+ "native-view",
  "winit",
 ]
 
@@ -527,9 +529,11 @@ dependencies = [
  "native-catalog",
  "native-components",
  "native-egui",
+ "native-frame",
  "native-interface",
  "native-markdown",
- "native-toolkit",
+ "native-surface",
+ "native-view",
 ]
 
 [[package]]
@@ -2388,12 +2392,16 @@ name = "native-components"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "native-contract",
  "native-design",
  "native-egui",
+ "native-frame",
  "native-headless",
+ "native-interface",
  "native-markdown",
+ "native-surface",
  "native-tokens",
- "native-toolkit",
+ "native-view",
  "unicode-segmentation",
 ]
 
@@ -2437,7 +2445,11 @@ dependencies = [
  "getrandom 0.4.4",
  "icu_segmenter",
  "native-catalog",
- "native-toolkit",
+ "native-contract",
+ "native-frame",
+ "native-interface",
+ "native-surface",
+ "native-view",
  "raw-window-handle",
  "rfd",
  "smithay-clipboard",
@@ -2476,7 +2488,11 @@ dependencies = [
  "accesskit",
  "fontique 0.12.0",
  "native-catalog",
- "native-toolkit",
+ "native-contract",
+ "native-frame",
+ "native-interface",
+ "native-surface",
+ "native-view",
  "parley",
  "skrifa 0.44.0",
  "unicode-segmentation",
@@ -2549,17 +2565,6 @@ name = "native-tokens"
 version = "0.1.0"
 dependencies = [
  "toml",
-]
-
-[[package]]
-name = "native-toolkit"
-version = "0.1.0"
-dependencies = [
- "native-contract",
- "native-frame",
- "native-interface",
- "native-surface",
- "native-view",
 ]
 
 [[package]]

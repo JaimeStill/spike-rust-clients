@@ -33,7 +33,7 @@ impl Faults {
 mod tests {
     use super::{Faults, KEPT};
     use native_components::layout::{Measure, Part, Room};
-    use native_toolkit::{Job, Laid};
+    use native_surface::{Job, Laid};
     use std::rc::Rc;
 
     /// Knows no size, and lays out no text.

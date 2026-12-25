@@ -7,9 +7,11 @@ use native_components::{
     choice, choice_height, field, field_height, glyph, glyph_button, glyph_button_size, preview,
     preview_height, select, select_height, select_width, stepper, stepper_height,
 };
-use native_toolkit::controls::aria::Role;
-use native_toolkit::controls::{Key, Kind, OwnKey, SelectOption, Shortcut};
-use native_toolkit::{App, Backend, Branch, Control, Effect, Many, Page, Point, Rect, Ui};
+use native_frame::{App, Effect};
+use native_interface::aria::Role;
+use native_interface::{Branch, Control, Key, Kind, Many, OwnKey, SelectOption, Shortcut};
+use native_surface::{Backend, Point, Rect};
+use native_view::{Page, Ui};
 
 /// The name of its check.
 const LOUD: &str = "Loud";

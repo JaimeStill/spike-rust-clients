@@ -8,8 +8,9 @@ use mikoshi_state::command::Field;
 use mikoshi_state::filter::Purpose;
 use mikoshi_state::focus::{InDialog, InFilter};
 use native_components::glyph_button_size;
-use native_toolkit::controls::Kind as Does;
-use native_toolkit::{Point, Rect, Ui};
+use native_interface::Kind as Does;
+use native_surface::{Point, Rect};
+use native_view::Ui;
 
 /// What stands over the conditions, as the web client's legend.
 fn legend(purpose: Purpose) -> &'static str {

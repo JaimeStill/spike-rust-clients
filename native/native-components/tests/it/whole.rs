@@ -3,11 +3,13 @@
 
 use crate::reading::usual;
 use native_components::{Command, Names, Rows, Tone, Transcript, Tree, Words, field};
+use native_contract::{Driver, Watched};
+use native_frame::App;
+use native_interface::aria::Role;
+use native_interface::{Branch, Control, Key, Kind, Many, Modifiers};
 use native_markdown::Speaker;
-use native_toolkit::contract::{Driver, Watched};
-use native_toolkit::controls::aria::Role;
-use native_toolkit::controls::{Key, Kind, Modifiers};
-use native_toolkit::{App, Backend, Branch, Control, Input, Many, Page, Rect, Ui};
+use native_surface::{Backend, Input, Rect};
+use native_view::{Page, Ui};
 
 on_each_backend!(what_goes_as_a_person_types_leaves_a_whole_tree);
 

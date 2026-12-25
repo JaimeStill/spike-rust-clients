@@ -5,12 +5,12 @@ use crate::reading::usual;
 use native_components::{
     Kind as Look, Label, Theme, button, field, field_height, select, select_height,
 };
-use native_toolkit::contract::{Driver, Mark, Watched};
-use native_toolkit::controls::aria::{Action, NodeId, Role};
-use native_toolkit::controls::{Key, Kind, Modifiers, SelectOption, Short, Shortcut};
-use native_toolkit::{
-    App, Backend, Control, Effect, List, Page, Point, ROOT, Rect, Ui, Wanted, Wheel, node_id,
-};
+use native_contract::{Driver, Mark, Watched};
+use native_frame::{App, Effect};
+use native_interface::aria::{Action, NodeId, ROOT, Role};
+use native_interface::{Control, Key, Kind, Modifiers, SelectOption, Short, Shortcut, node_id};
+use native_surface::{Backend, Point, Rect, Wheel};
+use native_view::{List, Page, Ui, Wanted};
 
 on_each_backend!(
     it_opens_whole_from_a_part_that_scrolls_and_keeps_that_still,

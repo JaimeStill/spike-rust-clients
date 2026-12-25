@@ -2,7 +2,7 @@
 [package]
 name = "native-egui"
 version = "0.1.0"
-description = "egui beneath the toolkit: its window, text, painting, and text fields"
+description = "egui as a backend: its window, text, painting, and text fields"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -10,7 +10,7 @@ publish.workspace = true
 
 [features]
 # A window without a screen, for use in tests alone.
-testing = ["dep:egui_kittest", "native-toolkit/contract"]
+testing = ["dep:egui_kittest", "dep:native-contract"]
 
 [dependencies]
 accesskit_winit.workspace = true
@@ -18,7 +18,11 @@ eframe.workspace = true
 icu_segmenter.workspace = true
 native-catalog.workspace = true
 egui_kittest = { workspace = true, optional = true }
-native-toolkit.workspace = true
+native-contract = { workspace = true, optional = true }
+native-frame.workspace = true
+native-interface.workspace = true
+native-surface.workspace = true
+native-view.workspace = true
 raw-window-handle.workspace = true
 unicode-segmentation.workspace = true
 vello_cpu.workspace = true

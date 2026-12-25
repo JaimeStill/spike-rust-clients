@@ -2,8 +2,11 @@
 
 use crate::reading::usual;
 use native_components::{Kind, button};
-use native_toolkit::contract::{Driver, Watched};
-use native_toolkit::{App, Backend, Control, Page, Point, Ui, node_id};
+use native_contract::{Driver, Watched};
+use native_frame::App;
+use native_interface::{Control, node_id};
+use native_surface::{Backend, Point};
+use native_view::{Page, Ui};
 
 on_each_backend!(
     a_name_that_comes_twice_is_told_of_once,

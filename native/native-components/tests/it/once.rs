@@ -3,9 +3,11 @@
 
 use crate::reading::usual;
 use native_components::Theme;
-use native_toolkit::contract::{Driver, Watched};
-use native_toolkit::controls::{Key, Kind, Modifiers, SelectOption};
-use native_toolkit::{App, Backend, Control, Job, Laid, Page, Painter, Popup, Rect, Ui};
+use native_contract::{Driver, Watched};
+use native_frame::App;
+use native_interface::{Control, Key, Kind, Modifiers, SelectOption};
+use native_surface::{Backend, Job, Laid, Rect};
+use native_view::{Page, Painter, Popup, Ui};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;

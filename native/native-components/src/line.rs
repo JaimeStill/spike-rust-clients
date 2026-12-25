@@ -3,7 +3,8 @@
 use crate::Theme;
 use crate::button::hint_width;
 use crate::field::cut;
-use native_toolkit::{Hint, Job, Rect, Style, Ui};
+use native_surface::{Job, Rect, Style};
+use native_view::{Hint, Ui};
 use std::hash::Hash;
 
 /// Shows what stands for a control on one line, `words`, ended by an ellipsis where it has no room. All of it is its hint then, no wider

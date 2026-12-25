@@ -9,11 +9,11 @@ use mikoshi_state::focus::{BINDINGS, InDialog, InHeader};
 use mikoshi_state::location::Location;
 use mikoshi_state::settings::{Command as Settle, Setting};
 use mikoshi_state::state::Start;
+use native_contract::{Driver, Mark};
 use native_headless::Window;
-use native_toolkit::Wheel;
-use native_toolkit::contract::{Driver, Mark};
-use native_toolkit::controls::aria::Role;
-use native_toolkit::controls::{Key, Modifiers};
+use native_interface::aria::Role;
+use native_interface::{Key, Modifiers};
+use native_surface::Wheel;
 
 fn press(window: &mut Window<Screen<Bare>>, key: Key) {
     window.press(key, Modifiers::NONE);
@@ -51,8 +51,8 @@ fn found(window: &Window<Screen<Bare>>) -> Found {
 /// Gives the focus to a control as a tool does.
 fn focus(window: &mut Window<Screen<Bare>>, id: &Id) {
     window.ask(
-        native_toolkit::controls::aria::Action::Focus,
-        native_toolkit::node_id(id),
+        native_interface::aria::Action::Focus,
+        native_interface::node_id(id),
     );
     window.frame();
     window.rest();
@@ -187,7 +187,7 @@ fn back_and_forward_are_seen_and_used() {
             [InHeader::Contexts, InHeader::Back, InHeader::Forward].map(Id::Header);
         let at = |window: &Window<Screen<Bare>>, id: &Id| support::whole(window, id);
         let refused = |window: &Window<Screen<Bare>>, id: &Id| {
-            window.told(|heard| heard.nodes[&native_toolkit::node_id(id)].disabled)
+            window.told(|heard| heard.nodes[&native_interface::node_id(id)].disabled)
         };
         // In the header's first row, in order.
         let row = [&contexts, &back, &forward].map(|id| at(&window, id));

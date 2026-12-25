@@ -3,10 +3,12 @@
 use crate::reading::usual;
 use native_components::Kind::Plain;
 use native_components::{Theme, button, check, choice};
-use native_toolkit::contract::{Driver, WIDTH, Watched};
-use native_toolkit::controls::aria::Role;
-use native_toolkit::controls::{Key, Kind, Modifiers};
-use native_toolkit::{App, Backend, Control, Effect, List, Page, Point, Rect, Ui, Wanted, Wheel};
+use native_contract::{Driver, WIDTH, Watched};
+use native_frame::{App, Effect};
+use native_interface::aria::Role;
+use native_interface::{Control, Key, Kind, Modifiers};
+use native_surface::{Backend, Point, Rect, Wheel};
+use native_view::{List, Page, Ui, Wanted};
 
 on_each_backend!(
     a_press_on_what_was_scrolled_away_brings_it_into_view_and_the_next_one_presses_it,

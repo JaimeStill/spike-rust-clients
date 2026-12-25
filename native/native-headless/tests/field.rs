@@ -2,9 +2,9 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
+use native_contract::{Driver as _, Form, Ink, Keys, Out, Watched};
 use native_headless::Window;
-use native_toolkit::contract::{Driver as _, Form, Ink, Keys, Out, Watched};
-use native_toolkit::{Point, Rect};
+use native_surface::{Point, Rect};
 
 /// Where the form has its field.
 const FIELD: Rect = Rect::new(10.0, 60.0, 300.0, 160.0);

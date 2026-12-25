@@ -1,7 +1,7 @@
 //! The pictures that are on the graphics card.
 
 use eframe::egui::{ColorImage, Context, TextureHandle, TextureId, TextureOptions};
-use native_toolkit::Level;
+use native_surface::Level;
 use std::sync::Arc;
 
 /// Each picture that was painted in the last frame or this one, by its pixels, and whether this one has. It is sent to

@@ -2,9 +2,11 @@
 
 use crate::reading::usual;
 use native_components::{Kind, Prompt, Theme, button, field, field_height};
-use native_toolkit::contract::{Driver, Mark, Watched};
-use native_toolkit::controls;
-use native_toolkit::{App, Backend, Control, Page, Point, Rect, Ui};
+use native_contract::{Driver, Mark, Watched};
+use native_frame::App;
+use native_interface::Control;
+use native_surface::{Backend, Point, Rect};
+use native_view::{Page, Ui};
 
 on_each_backend!(
     a_prompt_with_no_room_ends_in_an_ellipsis_before_the_key_that_goes_to_its_field,
@@ -31,7 +33,7 @@ impl App for Search {
         let mut page = Page::default();
         page.add(0, Control::button("Contexts", String::new()));
         let submit = String::new();
-        let kind = controls::Kind::Field { submit };
+        let kind = native_interface::Kind::Field { submit };
         page.add(1, Control::new("Search", kind));
         page.write = Some(|_, text| Some(text));
         page
@@ -145,7 +147,7 @@ impl App for Named {
 
     fn page(&self) -> Page<'_, u8, ()> {
         let mut page = Page::default();
-        let kind = controls::Kind::Field { submit: () };
+        let kind = native_interface::Kind::Field { submit: () };
         page.add(0, Control::new("Analysis name for answer 1", kind));
         page
     }

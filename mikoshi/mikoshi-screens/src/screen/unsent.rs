@@ -19,7 +19,8 @@ use mikoshi_domain::id::SubagentId;
 use mikoshi_state::drafts::{Unsent, UnsentId};
 use mikoshi_state::focus::{Focus, InView};
 use native_components::{Theme, flow, label_size_within};
-use native_toolkit::{Color, Job, List, Page, Point, Rect, Ui};
+use native_surface::{Color, Job, Point, Rect};
+use native_view::{List, Page, Ui};
 
 /// How many lines of a message show, and how many letters: enough to know it by. All of it is on the clipboard once the
 /// person copies it, and in the draft once they take it there.

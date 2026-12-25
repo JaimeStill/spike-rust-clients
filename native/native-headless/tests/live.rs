@@ -1,9 +1,12 @@
 //! What a tool hears of a live region that is there as the window opens.
 
+use native_contract::{Driver as _, Watched};
+use native_frame::App;
 use native_headless::Window;
-use native_toolkit::contract::{Driver as _, Watched};
-use native_toolkit::controls::aria::Role;
-use native_toolkit::{App, Backend, Control, Input, Page, Rect, Ui};
+use native_interface::Control;
+use native_interface::aria::Role;
+use native_surface::{Backend, Input, Rect};
+use native_view::{Page, Ui};
 
 const SAID: [(&str, Role); 3] = [
     ("Going on with one file.", Role::Status),

@@ -3,10 +3,10 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::reading::{self, Id, Window, frames, open, painted, shown};
+use native_contract::{Driver, Ink, Mark, Painted};
+use native_interface::aria::Role;
 use native_markdown::{Citations, Cited, Content, Form, Speaker};
-use native_toolkit::Rect;
-use native_toolkit::contract::{Driver, Ink, Mark, Painted};
-use native_toolkit::controls::aria::Role;
+use native_surface::Rect;
 
 on_each_backend!(
     a_link_that_can_t_be_followed_is_its_words_as_text,

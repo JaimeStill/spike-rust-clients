@@ -1,5 +1,14 @@
 //! What a component shows itself with, and how what lies over everything looks. What anything a person does means is not
 //! decided here: it is [asked](native_interaction::Lent).
+//!
+//! - A component is a function of a [`Ui`], a place, and its state. It paints, and places the page's controls. It changes only
+//!   what a person sees of it, such as how far it is scrolled.
+//! - A [`List`] shows rows of any height, however many there are, and lays out those in view. [`show_rows`] has every step of
+//!   that, for whatever shows itself in [`Rows`]; [`List::show`] is that for controls, and [`List::show_one`] for what scrolls as
+//!   one. What comes to one is [brought into view](List::bring) by it, once the person doesn't scroll.
+//! - A [`Budget`] is what a frame has for work that can wait. Everything in it spends from what is [`Left`] of that.
+//! - A [`Backend`] lays text out, paints it, and reaches the system. It is the only thing beneath, and no type of a backend comes
+//!   through.
 
 mod access;
 mod budget;

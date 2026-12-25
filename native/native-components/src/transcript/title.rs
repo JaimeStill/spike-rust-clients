@@ -2,7 +2,7 @@
 
 use crate::{Theme, busy};
 use native_markdown::{Title, Tone};
-use native_toolkit::{Backend, Job, Laid, Point, Style};
+use native_surface::{Backend, Job, Laid, Point, Style};
 
 /// What stands before a title that folds, open or folded, as a tree's row has it.
 const OPEN: &str = "\u{2304} ";

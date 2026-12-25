@@ -10,20 +10,19 @@ mod rows;
 mod shaped;
 mod title;
 
-use crate::look;
-use crate::{Grip, Theme, declare_grips, ring, show_grips};
+use crate::{Grip, Theme, declare_grips, look, ring, show_grips};
 pub use command::{Command, Scroll};
 use describe::Describing;
 use lead::lead;
 pub use lead::{Destination, Lead};
+use native_interface::aria::{Node, NodeId, Role};
+use native_interface::{Control, Key, Kind, Many, Modifiers, Press, Stop, node_id};
 use native_markdown::{
     At, Block, Change, Content, Conversation, Document, Piece, Reference, Selection, Speaker, Title,
 };
-use native_toolkit::controls::aria::{Node, NodeId, Role};
-use native_toolkit::controls::{Key, Kind, Modifiers, Press};
-use native_toolkit::{
-    Backend, Control, Groups, Hint, Job, LayRow, Laying, List, Listener, Many, Page, Point, Rect,
-    Rows, Shape, Stop, Style, Target, Ui, Wanted, node_id, show_rows,
+use native_surface::{Backend, Job, Point, Rect, Shape, Style};
+use native_view::{
+    Groups, Hint, LayRow, Laying, List, Listener, Page, Rows, Target, Ui, Wanted, show_rows,
 };
 use pointer::Pointer;
 use rows::{around, beside, boxed, estimate, is_title, joins, room};

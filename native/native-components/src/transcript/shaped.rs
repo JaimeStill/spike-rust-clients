@@ -4,7 +4,8 @@ use super::lead::leads;
 use super::title;
 use crate::Theme;
 use native_markdown::{Align, Block, Kind, Longest, Look, Piece, Speaker, Text};
-use native_toolkit::{Backend, Job, Laid, Line, Lines, Point, Rect, Spot, Style};
+use native_surface::{Backend, Job, Laid, Line, Point, Rect, Style};
+use native_view::{Lines, Spot};
 use std::ops::Range;
 use std::rc::Rc;
 

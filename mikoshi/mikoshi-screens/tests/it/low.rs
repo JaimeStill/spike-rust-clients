@@ -16,11 +16,11 @@ use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Covered, Heard as Listened, Names, Outcome, Request, Source};
 use mikoshi_state::settings::{Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
+use native_contract::{Driver, Ink};
 use native_core::page::Page;
 use native_headless::Window;
-use native_toolkit::Wheel;
-use native_toolkit::contract::{Driver, Ink};
-use native_toolkit::controls::{Key, Modifiers};
+use native_interface::{Key, Modifiers};
+use native_surface::Wheel;
 
 type Shown = Window<Screen<Bare>>;
 

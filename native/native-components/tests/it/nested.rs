@@ -3,9 +3,12 @@
 
 use crate::reading::usual;
 use native_components::Theme;
-use native_toolkit::contract::{Driver, WIDTH, Watched};
-use native_toolkit::controls::aria::Role;
-use native_toolkit::{App, Backend, Control, List, Page, Point, Rect, Ui, Wheel};
+use native_contract::{Driver, WIDTH, Watched};
+use native_frame::App;
+use native_interface::Control;
+use native_interface::aria::Role;
+use native_surface::{Backend, Point, Rect, Wheel};
+use native_view::{List, Page, Ui};
 
 on_each_backend!(
     a_turn_of_the_wheel_moves_the_innermost_that_has_room_and_no_other,

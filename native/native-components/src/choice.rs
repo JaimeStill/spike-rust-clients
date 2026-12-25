@@ -2,8 +2,9 @@
 
 use crate::field::name_above;
 use crate::{Theme, flow, ring};
-use native_toolkit::controls::Kind;
-use native_toolkit::{Job, Laid, Point, Rect, Ui};
+use native_interface::Kind;
+use native_surface::{Job, Laid, Point, Rect};
+use native_view::Ui;
 use std::hash::Hash;
 use std::rc::Rc;
 

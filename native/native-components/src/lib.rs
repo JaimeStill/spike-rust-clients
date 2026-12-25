@@ -1,6 +1,6 @@
 //! The components native clients are built from.
 //!
-//! Each is shown with a [`native_toolkit::Ui`], and neither knows what lies beneath that.
+//! Each is shown with a [`native_view::Ui`], and neither knows what lies beneath that.
 //! [`native_markdown`] holds what a [`Transcript`] shows and what is selected in it.
 
 mod busy;

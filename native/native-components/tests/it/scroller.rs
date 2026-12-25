@@ -3,10 +3,12 @@
 
 use crate::reading::usual;
 use native_components::{Kind, Theme, button, ring};
-use native_toolkit::contract::{Driver, WIDTH, Watched, keep, keep_page};
-use native_toolkit::controls::aria::Role;
-use native_toolkit::controls::{self, Key, Modifiers};
-use native_toolkit::{App, Backend, Control, List, Many, Page, Point, Rect, Ui, Wanted};
+use native_contract::{Driver, WIDTH, Watched, keep, keep_page};
+use native_frame::App;
+use native_interface::aria::Role;
+use native_interface::{Control, Key, Many, Modifiers};
+use native_surface::{Backend, Point, Rect};
+use native_view::{List, Page, Ui, Wanted};
 
 on_each_backend!(
     a_region_that_scrolls_is_a_stop_only_while_no_other_stop_reaches_its_end,
@@ -60,7 +62,7 @@ impl Many<Id, ()> for One {
     }
 
     fn control(&self, _: usize) -> Control<()> {
-        Control::new("More", controls::Kind::Link(()))
+        Control::new("More", native_interface::Kind::Link(()))
     }
 
     fn version(&self) -> u64 {

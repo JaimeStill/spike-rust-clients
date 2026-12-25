@@ -3,9 +3,9 @@
 use crate::editor::{Editor, Step};
 use crate::text::Fonts;
 use accesskit::{Node, NodeId, Role, TextPosition, TextSelection as Selected};
-use native_toolkit::adapter::{accesskit_id, describe};
-use native_toolkit::controls::{Key, Press, aria};
-use native_toolkit::{Drag, Edited, Event, Field, Line, Point, Rect, Style, node_id, text_place};
+use native_interface::{Key, Press, aria, node_id};
+use native_surface::adapter::{accesskit_id, describe};
+use native_surface::{Drag, Edited, Event, Field, Line, Point, Rect, Style, text_place};
 
 /// AccessKit's box for a rectangle.
 fn bounds(rect: Rect) -> accesskit::Rect {

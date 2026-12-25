@@ -11,10 +11,12 @@ use mikoshi_state::settings;
 use mikoshi_state::state::{Event, Start, State};
 use native_catalog::Themes;
 use native_components::tokens::Scheme;
+use native_contract::{Driver, Watched, overlaps, shows_whole};
+use native_frame::App as _;
 use native_headless::Window;
-use native_toolkit::contract::{Driver, Watched, overlaps, shows_whole};
-use native_toolkit::controls::aria::{Action, Node, NodeId};
-use native_toolkit::{App as _, Rect, node_id};
+use native_interface::aria::{Action, Node, NodeId};
+use native_interface::node_id;
+use native_surface::Rect;
 
 /// What an accessibility tool says by itself, heard after each frame: a live node's name, as that comes or changes.
 #[derive(Default)]

@@ -20,7 +20,7 @@
 use crate::shaped::color;
 use eframe::egui::epaint::Mesh;
 use eframe::egui::{Painter, Rect, Shape, pos2};
-use native_toolkit::{Color, FillRule, Paint, Path, Segment};
+use native_surface::{Color, FillRule, Paint, Path, Segment};
 use vello_cpu::color::palette::css::WHITE;
 use vello_cpu::kurbo::{self, Affine, BezPath, Cap, Join, ParamCurve, PathEl, PathSeg, StrokeOpts};
 use vello_cpu::peniko::Fill;
@@ -270,7 +270,7 @@ fn mesh(boxes: &[(Rect, u8)], ink: Color, scale: f32) -> Shape {
 /// The path as the rasterizer takes it: one that goes on after a close begins again where the closed outline started,
 /// as SVG's does.
 fn curves(path: &Path) -> BezPath {
-    let place = |at: native_toolkit::Point| (f64::from(at.x), f64::from(at.y));
+    let place = |at: native_surface::Point| (f64::from(at.x), f64::from(at.y));
     let mut curves = BezPath::new();
     let (mut start, mut is_closed) = ((0.0, 0.0), false);
     for segment in path.segments() {

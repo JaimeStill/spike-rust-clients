@@ -2,7 +2,9 @@
 
 use eframe::egui::{DroppedFile, HoveredFile};
 use native_egui::testing::{Shown as _, Window, open};
-use native_toolkit::{App, Backend, Files, Page, Ui, Unfit};
+use native_frame::App;
+use native_surface::{Backend, Files, Unfit};
+use native_view::{Page, Ui};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

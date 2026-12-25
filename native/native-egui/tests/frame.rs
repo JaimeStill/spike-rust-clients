@@ -2,13 +2,15 @@
 
 use egui::Modifiers as Held;
 use egui::{Color32, Mesh, Shape, Theme, ViewportId};
+use native_contract::{Driver, Watched};
 use native_egui::testing::{Contract, Shown as _, Window, open};
-use native_toolkit::contract::{Driver, Watched};
-use native_toolkit::controls::{Key, Modifiers, Shortcut};
-use native_toolkit::{
-    App, Backend, Color, Control, Family, FillRule, Generic, Hint, Level, Page, Paint, Path,
-    Picture, Point, Rect, Stroke, Style, Ui, Weight,
+use native_frame::App;
+use native_interface::{Control, Key, Modifiers, Shortcut};
+use native_surface::{
+    Backend, Color, Family, FillRule, Generic, Level, Paint, Path, Picture, Point, Rect, Stroke,
+    Style, Weight,
 };
+use native_view::{Hint, Page, Ui};
 use std::cell::Cell;
 use std::f32::consts::{PI, SQRT_2};
 use std::rc::Rc;
@@ -466,7 +468,7 @@ fn a_path_of_any_size_is_drawn_as_far_as_it_shows() {
 mod stress {
     use super::{Color, FillRule, INK, Paint, Path, Paths, Point, Rect, Stroke, circle, open};
     use native_egui::testing::Shown as _;
-    use native_toolkit::Segment;
+    use native_surface::Segment;
     use std::time::{Duration, Instant};
     use vello_cpu::kurbo::{self, Affine, BezPath, PathEl};
     use vello_cpu::peniko::Fill;
@@ -618,17 +620,17 @@ mod stress {
         took: Vec<Duration>,
     }
 
-    impl native_toolkit::App for Growing {
+    impl native_frame::App for Growing {
         type Id = u8;
         type Command = ();
 
-        fn page(&self) -> native_toolkit::Page<'_, u8, ()> {
-            native_toolkit::Page::default()
+        fn page(&self) -> native_view::Page<'_, u8, ()> {
+            native_view::Page::default()
         }
 
-        fn run(&mut self, (): (), _backend: &mut dyn native_toolkit::Backend) {}
+        fn run(&mut self, (): (), _backend: &mut dyn native_surface::Backend) {}
 
-        fn show(&mut self, ui: &mut native_toolkit::Ui<'_, u8>) {
+        fn show(&mut self, ui: &mut native_view::Ui<'_, u8>) {
             const WORDS: [&str; 7] = [
                 "the",
                 "carrier",
@@ -646,7 +648,7 @@ mod stress {
                 text.push_str(WORDS[word % WORDS.len()]);
                 text.push(' ');
             }
-            let mut job = native_toolkit::Job::new(text, native_toolkit::Style::new(16.0, INK));
+            let mut job = native_surface::Job::new(text, native_surface::Style::new(16.0, INK));
             job.width = 700.0;
             let from = Instant::now();
             std::hint::black_box(ui.backend.lay(job));
@@ -675,7 +677,7 @@ mod stress {
             println!(
                 "paragraphs of {paragraph} words, the last 1,000 frames: median {median:?}, worst {worst:?}"
             );
-            let limit = native_toolkit::contract::time_limit(Duration::from_millis(4));
+            let limit = native_contract::time_limit(Duration::from_millis(4));
             assert!(median < limit, "{median:?}");
         }
     }

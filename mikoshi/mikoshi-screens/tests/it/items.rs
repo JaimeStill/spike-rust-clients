@@ -16,12 +16,13 @@ use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Covered, Request};
 use mikoshi_state::state::Start;
 use mikoshi_state::view::View;
+use native_contract::{Driver, Mark};
 use native_core::error::Error as ServiceError;
 use native_core::page::{At, Page};
+use native_frame::App;
 use native_headless::Window;
-use native_toolkit::contract::{Driver, Mark};
-use native_toolkit::controls::{Key, Kind, Modifiers};
-use native_toolkit::{App, Rect, Wheel};
+use native_interface::{Key, Kind, Modifiers};
+use native_surface::{Rect, Wheel};
 
 type Shown = Window<Screen<Bare>>;
 type Service = fn(&Request) -> Option<Answer>;
@@ -453,12 +454,12 @@ fn what_there_is_to_say_of_the_list_is_said_over_it() {
             let order = window.told(|heard| {
                 let view = heard
                     .nodes
-                    .get(&native_toolkit::node_id(&Id::Region(Region::View)))
+                    .get(&native_interface::node_id(&Id::Region(Region::View)))
                     .unwrap();
                 let at = |id: Id| {
                     view.children
                         .iter()
-                        .position(|it| *it == native_toolkit::node_id(&id))
+                        .position(|it| *it == native_interface::node_id(&id))
                 };
                 (
                     at(Id::Region(Region::Standing)),
@@ -792,7 +793,7 @@ mod stress {
             eprintln!(
                 "100 items at {width}: first {first:?}; scrolling median {middle:?}, worst {worst:?}"
             );
-            let limit = native_toolkit::contract::time_limit(Duration::from_millis(4));
+            let limit = native_contract::time_limit(Duration::from_millis(4));
             assert!(first < limit, "first: {first:?}");
             assert!(worst < limit, "scrolling: {worst:?}");
         }

@@ -23,14 +23,13 @@ use mikoshi_state::settings::{Setting, Settings, TextSize};
 use mikoshi_state::state::{Event, Start, State};
 use mikoshi_state::tree::RowKey;
 use native_components::tokens::Scheme;
+use native_contract::{Driver, Mark, Watched};
 use native_core::error::Error as ServiceError;
 use native_core::page::Page;
 use native_headless::Window;
-use native_toolkit::contract::{Driver, Mark, Watched};
-use native_toolkit::controls::aria::{Action, Role};
-use native_toolkit::controls::{Key, Modifiers};
-use native_toolkit::node_id;
-use native_toolkit::{Point, Wheel};
+use native_interface::aria::{Action, Role};
+use native_interface::{Key, Modifiers, node_id};
+use native_surface::{Point, Wheel};
 use serde::de::DeserializeOwned;
 
 pub fn numbered(number: usize) -> String {

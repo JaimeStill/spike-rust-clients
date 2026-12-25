@@ -1,7 +1,7 @@
 //! Text laid out by parley, in the catalog's shipped faces alone, each style's family stack resolved by parley's own
 //! font matching. A backend for tests: it draws the same on every machine, whatever faces the machine has.
 
-use native_toolkit::{Color, Job, Laid, Line, Shaped, Style};
+use native_surface::{Color, Job, Laid, Line, Shaped, Style};
 use parley::fontique::{Blob, Collection, CollectionOptions, FamilyId, SourceCache};
 use parley::{
     Cluster, FontContext, FontData, FontFamily, FontFamilyName, FontFeatures, FontStyle,

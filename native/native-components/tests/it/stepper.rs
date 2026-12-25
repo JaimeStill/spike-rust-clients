@@ -3,8 +3,8 @@
 
 use crate::desk::{Desk, Id};
 use crate::reading::usual;
-use native_toolkit::contract::{Driver, Mark, Watched};
-use native_toolkit::controls::{Key, Modifiers};
+use native_contract::{Driver, Mark, Watched};
+use native_interface::{Key, Modifiers};
 
 on_each_backend!(the_arrows_beside_a_value_go_back_and_on_as_a_letter_that_stands_for_one_does);
 

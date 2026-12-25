@@ -8,11 +8,10 @@ use mikoshi_domain::time::Zone;
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::state::Start;
+use native_contract::Driver;
 use native_headless::Window;
-use native_toolkit::contract::Driver;
-use native_toolkit::controls::aria::Role;
-use native_toolkit::controls::{Key, Modifiers};
-use native_toolkit::{ROOT, node_id};
+use native_interface::aria::{ROOT, Role};
+use native_interface::{Key, Modifiers, node_id};
 
 fn reading(window: &Window<Screen<Bare>>, id: &Id) -> Reading {
     let reading = window.told(|heard| read(heard, node_id(id)));

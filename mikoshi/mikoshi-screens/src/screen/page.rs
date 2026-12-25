@@ -21,9 +21,9 @@ use mikoshi_state::focus::{
 use mikoshi_state::kit::list::Rest;
 use mikoshi_state::request::Covered;
 use mikoshi_state::view::{ContextView, View};
-use native_toolkit::controls::aria::Role;
-use native_toolkit::controls::{Key, Kind, Modifiers, Press, Shortcut};
-use native_toolkit::{Control, Page, Stop};
+use native_interface::aria::Role;
+use native_interface::{Control, Key, Kind, Modifiers, Press, Shortcut, Stop};
+use native_view::Page;
 use std::num::NonZeroU64;
 
 /// What Escape does wherever the focus is. A control says it for itself only where it does something else.

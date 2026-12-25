@@ -1,4 +1,17 @@
 //! A window's frame: what a person did, what the program makes of it, and what it shows.
+//!
+//! An [`App`] declares its controls as a [`Page`], runs commands, and shows itself. Nothing else is asked of it. A [`Toolkit`]
+//! outlives the frames, and a backend calls it for each: it has no loop. It turns Tab, keys, clicks, and what an accessibility
+//! tool asks for into the commands that the page's controls declare. An app asks for the focus by its outbox, [`App::events`],
+//! and hears of it only by the command a control declares for when the focus lands there; the page declares the rest: its
+//! layers, fallbacks, and generations.
+//!
+//! This crate knows the order of a frame, and nothing of what anything means: so it names no key, kind, role or rectangle. What
+//! an event means is decided by [`native_interaction`], whose steps can only be taken in their order, and what shows a frame is
+//! [`native_view`]'s. What is typed into a field is a command too, which [`Page::write`] makes, and so are the files that a person
+//! drops or picks, by [`Page::files`].
+//!
+//! Components and an app's state never name this crate: they show themselves, and hold what is so.
 
 use native_interaction::{Changed, Followed, Interaction, Next, Round, Wrote};
 use native_surface::adapter::Update;

@@ -1,12 +1,9 @@
 //! A window without a screen, for tests.
 
-use crate::Program;
-use crate::bridge;
-use crate::files;
 use crate::fonts::{self, Families};
-use crate::lines;
 use crate::shaped::Text;
 use crate::window::note_meta;
+use crate::{Program, bridge, files, lines};
 use eframe::egui::accesskit::{ActionRequest, TreeId};
 use eframe::egui::os::OperatingSystem;
 use eframe::egui::{
@@ -17,13 +14,13 @@ use eframe::egui::{
 };
 use egui_kittest::Harness;
 use native_catalog::{Feed, Fonts};
-use native_toolkit::adapter::{Update, accesskit_action, accesskit_id};
-use native_toolkit::contract::{self, Area, Driver, Heard, Ink, Letters, Out, Watched};
-use native_toolkit::controls::aria::{Action, NodeId};
-use native_toolkit::controls::{self, Key};
-use native_toolkit::{
-    App, Ask, AskId, Budget, Color, FileList, Files, Laid, NoFiles, Point, Rect, Toolkit, Wheel,
-};
+use native_contract::{Area, Driver, Heard, Ink, Letters, Out, Watched};
+use native_frame::{App, Toolkit};
+use native_interface::Key;
+use native_interface::aria::{Action, NodeId};
+use native_surface::adapter::{Update, accesskit_action, accesskit_id};
+use native_surface::{Ask, AskId, Color, FileList, Files, Laid, NoFiles, Point, Rect, Wheel};
+use native_view::Budget;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 use winit::event::WindowEvent;
@@ -44,7 +41,7 @@ pub fn open<A: App + 'static>(size: (f32, f32), app: A) -> Window<A> {
     let show = move |ui: &mut Ui, program: &mut Option<Program<A>>| {
         if let Some(app) = app.take() {
             let mut shown = Program::new(ui.ctx(), app, true, &shipped());
-            shown.set_budget(contract::budget());
+            shown.set_budget(native_contract::budget());
             *program = Some(shown);
             ui.ctx().add_plugin(Ears::default());
             // The fonts are there from the next frame on.
@@ -217,7 +214,7 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
         self.window.set_size(size.into());
     }
 
-    fn key(&mut self, key: Key, held: controls::Modifiers, is_down: bool) {
+    fn key(&mut self, key: Key, held: native_interface::Modifiers, is_down: bool) {
         // As egui-winit says it.
         let is_command = if MAC { held.meta } else { held.control };
         let modifiers = Modifiers {
@@ -332,7 +329,7 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
         }
         self.event(Event::Ime(ImeEvent::Commit(text.to_owned())));
         for is_down in [true, false] {
-            self.key(Key::Enter, controls::Modifiers::NONE, is_down);
+            self.key(Key::Enter, native_interface::Modifiers::NONE, is_down);
         }
     }
 
@@ -473,10 +470,10 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
         delay.filter(|delay| *delay < Duration::MAX)
     }
 
-    fn shape(&self) -> Option<native_toolkit::Shape> {
+    fn shape(&self) -> Option<native_surface::Shape> {
         match self.window.output().platform_output.cursor_icon {
-            CursorIcon::PointingHand => Some(native_toolkit::Shape::Hand),
-            CursorIcon::Text => Some(native_toolkit::Shape::Text),
+            CursorIcon::PointingHand => Some(native_surface::Shape::Hand),
+            CursorIcon::Text => Some(native_surface::Shape::Text),
             _ => None,
         }
     }

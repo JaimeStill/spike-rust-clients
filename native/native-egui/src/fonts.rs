@@ -8,7 +8,7 @@
 use eframe::egui::epaint::text::VariationCoords;
 use eframe::egui::{Context, FontData, FontDefinitions, FontFamily, Id};
 use native_catalog::{Face, Feed};
-use native_toolkit::Style;
+use native_surface::Style;
 use std::collections::HashMap;
 use std::sync::Arc;
 

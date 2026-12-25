@@ -5,9 +5,12 @@
 
 use crate::reading::usual;
 use native_components::{Kind, button};
-use native_toolkit::contract::{Driver, Watched};
-use native_toolkit::controls::aria::Role;
-use native_toolkit::{App, Backend, Control, Page, Point, ROOT, Rect, Ui, node_id};
+use native_contract::{Driver, Watched};
+use native_frame::App;
+use native_interface::aria::{ROOT, Role};
+use native_interface::{Control, node_id};
+use native_surface::{Backend, Point, Rect};
+use native_view::{Page, Ui};
 
 on_each_backend!(
     regions_told_one_after_another_are_beside_each_other,

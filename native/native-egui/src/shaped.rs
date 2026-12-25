@@ -4,7 +4,7 @@ use crate::fonts::{self, Families};
 use crate::lines;
 use eframe::egui::epaint::text::{LayoutJob, TextFormat};
 use eframe::egui::{Color32, Context, FontId, Galley, Stroke};
-use native_toolkit::{Color, Job, Laid, Line, Shaped, Style};
+use native_surface::{Color, Job, Laid, Line, Shaped, Style};
 use std::any::Any;
 use std::sync::Arc;
 use unicode_segmentation::UnicodeSegmentation;

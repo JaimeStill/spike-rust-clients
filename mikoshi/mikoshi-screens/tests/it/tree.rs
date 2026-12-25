@@ -16,13 +16,13 @@ use mikoshi_state::request::{Answer, Covered, Request};
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::tree::{RowKey, TreeId};
 use native_components::tokens::Scheme;
+use native_contract::{Driver, Mark, Watched};
 use native_core::page::{At, Page};
+use native_frame::App;
 use native_headless::Window;
-use native_toolkit::contract::{Driver, Mark, Watched};
-use native_toolkit::controls::aria::{Action, Role};
-use native_toolkit::controls::{Key, Modifiers};
-use native_toolkit::node_id;
-use native_toolkit::{App, Point, Rect, Wheel};
+use native_interface::aria::{Action, Role};
+use native_interface::{Key, Modifiers, node_id};
+use native_surface::{Point, Rect, Wheel};
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 
@@ -549,7 +549,7 @@ mod stress {
         let five: Vec<_> = (0..5).map(|_| open()).collect();
         let worst = five.iter().map(|it| it.0).min().unwrap();
         let moving = five.iter().map(|it| it.1).min().unwrap();
-        let limit = native_toolkit::contract::time_limit(Duration::from_micros(16_700));
+        let limit = native_contract::time_limit(Duration::from_micros(16_700));
         assert!(
             worst <= limit && moving <= limit,
             "{worst:?} opening, {moving:?} scrolling"
@@ -562,8 +562,8 @@ mod stress {
 #[test]
 fn the_chosen_row_is_on_the_palettes_cyan_from_its_groups_inset_to_the_panes_edge() {
     use native_components::tokens::{Choice, DEFAULT, Hue, Scheme, Step};
-    use native_toolkit::Color;
-    use native_toolkit::contract::Ink;
+    use native_contract::Ink;
+    use native_surface::Color;
     let window = on_psyops();
     let theme = window.app().app.theme().clone();
     let scheme = if theme.dark {

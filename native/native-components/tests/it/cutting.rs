@@ -4,10 +4,10 @@
 use crate::reading;
 use crate::reading::{Window, change, copied, frames, open, painted, shown};
 use native_components::{Command, Scroll};
+use native_contract::{Driver, Heard, Ink};
+use native_interface::aria::{Node, NodeId, ROOT, Role};
 use native_markdown::{Citations, Content, Form, Speaker};
-use native_toolkit::contract::{Driver, Heard, Ink};
-use native_toolkit::controls::aria::{Node, NodeId, Role};
-use native_toolkit::{Point, ROOT, Rect};
+use native_surface::{Point, Rect};
 
 on_each_backend!(
     what_is_cut_is_highlighted_and_copied_as_it_is,

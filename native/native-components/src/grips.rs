@@ -5,8 +5,10 @@
 //! selects a word.
 
 use crate::{Kind, Theme, button};
-use native_toolkit::controls::{self, aria::Role};
-use native_toolkit::{Control, Page, Point, Rect, Stop, Ui};
+use native_interface::aria::Role;
+use native_interface::{Control, Stop};
+use native_surface::{Point, Rect};
+use native_view::{Page, Ui};
 use std::hash::Hash;
 
 /// A part of them, to name.
@@ -39,7 +41,7 @@ pub fn declare_grips<'a, I: Clone + PartialEq + Hash + 'a, C: Clone + 'a>(
     // otherwise go on to the next control and bring that into view.
     let copy = Control {
         stop: Stop::Never,
-        ..Control::new("Copy", controls::Kind::Button(copy))
+        ..Control::new("Copy", native_interface::Kind::Button(copy))
     };
     page.add(name(Grip::Copy), copy);
 }

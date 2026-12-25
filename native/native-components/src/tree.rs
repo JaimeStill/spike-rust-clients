@@ -1,12 +1,10 @@
 //! A tree of named things, such as contexts.
 
-use crate::Theme;
-use crate::look;
-use native_toolkit::controls::Key;
-use native_toolkit::controls::aria::Role;
-use native_toolkit::{
-    Backend, Branch, Control, Job, Laid, List, Many, Page, Painter, Point, Rect, Style, Ui,
-};
+use crate::{Theme, look};
+use native_interface::aria::Role;
+use native_interface::{Branch, Control, Key, Many};
+use native_surface::{Backend, Job, Laid, Point, Rect, Style};
+use native_view::{List, Page, Painter, Ui};
 use std::borrow::Cow;
 use std::hash::Hash;
 use std::rc::Rc;

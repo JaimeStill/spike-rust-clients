@@ -1,11 +1,10 @@
 //! One entry of a list of things: its name and how it stands, over a quiet line of what else there is to say of it, as a
 //! button that opens it.
 
-use crate::look;
-use crate::{Marked, Theme, ring};
-use native_toolkit::{
-    Backend, Color, Job, Laid, List, Look, Many, Page, Painter, Point, Rect, Style, Ui,
-};
+use crate::{Marked, Theme, look, ring};
+use native_interface::Many;
+use native_surface::{Backend, Color, Job, Laid, Point, Rect, Style};
+use native_view::{List, Look, Page, Painter, Ui};
 use std::hash::Hash;
 use std::marker::PhantomData;
 use std::rc::Rc;

@@ -23,11 +23,12 @@ use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Listen, Request, Source};
 use mikoshi_state::settings::{Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
+use native_contract::{Driver, Mark};
+use native_frame::App;
 use native_headless::Window;
-use native_toolkit::contract::{Driver, Mark};
-use native_toolkit::controls::aria::Action;
-use native_toolkit::controls::{Key, Modifiers};
-use native_toolkit::{App, Rect, Wheel, node_id};
+use native_interface::aria::Action;
+use native_interface::{Key, Modifiers, node_id};
+use native_surface::{Rect, Wheel};
 use std::cell::{Cell, RefCell};
 
 type Shown = Window<Screen<Bare>>;
@@ -274,7 +275,7 @@ fn turn_over(window: &mut Shown, title: &str) {
     let message = titles.iter().position(|it| it.starts_with(title)).unwrap();
     let transcript = window.app().app.transcript();
     let key = transcript.conversation().messages()[message].key;
-    window.ask(Action::Click, native_toolkit::node_id(&Id::Fold(key)));
+    window.ask(Action::Click, native_interface::node_id(&Id::Fold(key)));
     rest(window);
 }
 

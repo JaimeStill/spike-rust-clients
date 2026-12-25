@@ -18,7 +18,8 @@ use native_components::{
     Table, TableLaid, Theme, chosen_place, flow, glyph, glyph_button, glyph_button_size, link,
     link_size, preview, preview_height, progress, ring,
 };
-use native_toolkit::{Job, Laid, Page, Point, Rect, Style, Ui};
+use native_surface::{Job, Laid, Point, Rect, Style};
+use native_view::{Page, Ui};
 use std::rc::Rc;
 
 /// How wide the body is at least, in em, for the settings' preview to stand beside their rows.

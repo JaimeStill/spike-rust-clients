@@ -2,8 +2,8 @@
 //! painter would be told. It smooths nothing: they are the path's own shape, and how much of a pixel that covers is
 //! the painter's to say.
 
-use native_toolkit::contract::{Area, Ink};
-use native_toolkit::{Color, FillRule, Outline, Paint, Path, Point, Rect};
+use native_contract::{Area, Ink};
+use native_surface::{Color, FillRule, Outline, Paint, Path, Point, Rect};
 use std::f32::consts::TAU;
 
 /// How far a curve's lines may be from it.

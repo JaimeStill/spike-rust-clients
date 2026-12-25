@@ -7,7 +7,8 @@ use mikoshi_state::focus::{BINDINGS, Binding, InHeader};
 use native_components::glyph::octicons;
 use native_components::layout::Breadth;
 use native_components::{Theme, field_height, glyph_button, glyph_button_size};
-use native_toolkit::{Point, Rect, Segment, Ui};
+use native_surface::{Point, Rect, Segment};
+use native_view::Ui;
 
 /// The icon of each control that has one.
 fn icon(control: InHeader) -> Option<&'static [Segment]> {

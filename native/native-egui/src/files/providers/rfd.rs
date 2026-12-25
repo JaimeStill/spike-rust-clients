@@ -1,7 +1,7 @@
 //! The system's own dialog on Windows and macOS, by `rfd`, which can't close it.
 
 use crate::window::Handles;
-use native_toolkit::{FileList, NoFiles};
+use native_surface::{FileList, NoFiles};
 use raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle,
 };

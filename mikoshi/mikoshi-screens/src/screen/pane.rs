@@ -9,7 +9,8 @@ use mikoshi_state::focus::{Focus, InPane};
 use mikoshi_state::tree::RowKey;
 use native_components::glyph::octicons;
 use native_components::{Theme, glyph_button, glyph_button_size};
-use native_toolkit::{Job, Page, Point, Rect, Segment, Ui};
+use native_surface::{Job, Point, Rect, Segment};
+use native_view::{Page, Ui};
 
 /// The icon of an action on the selected context.
 fn icon(task: &Task) -> Option<&'static [Segment]> {

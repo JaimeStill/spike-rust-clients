@@ -71,7 +71,7 @@ fn the_lint_sees_each_way_of_naming_a_color() {
         "const SHADE: Color = Color(0, 0, 0, 110);",
         "let ink = \"#16181d\";",
         "let shade = Color::rgba(0, 0, 0, 110);",
-        "use native_toolkit::{Color as Paint};",
+        "use native_surface::{Color as Paint};",
     ] {
         assert_eq!(colors_named(named).len(), 1, "{named}");
     }

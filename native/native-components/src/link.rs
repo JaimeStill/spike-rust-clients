@@ -1,7 +1,8 @@
 //! A link in running text: its words underlined, as the web's anchor is, and as wide as they are.
 
 use crate::{Theme, ring};
-use native_toolkit::{Job, Laid, Rect, Style, Ui};
+use native_surface::{Job, Laid, Rect, Style};
+use native_view::Ui;
 use std::hash::Hash;
 use std::rc::Rc;
 

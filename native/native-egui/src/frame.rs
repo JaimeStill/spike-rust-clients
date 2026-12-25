@@ -1,11 +1,10 @@
 //! One frame of egui, as the toolkit uses it.
 
 use crate::bridge::{self, theirs};
-use crate::fonts;
 use crate::letters::by_letters;
-use crate::lines;
 use crate::path::Raster;
 use crate::shaped::{self, Text, color};
+use crate::{fonts, lines};
 use eframe::egui::containers::scroll_area::{ScrollBarVisibility, ScrollSource};
 use eframe::egui::style::ScrollAnimation;
 use eframe::egui::text::{CCursor, CCursorRange, LayoutJob};
@@ -15,9 +14,9 @@ use eframe::egui::{
     KeyboardShortcut, Margin, Modifiers, OpenUrl, Painter, Pos2, Rect as Box2, ScrollArea, Sense,
     Stroke, StrokeKind, TextBuffer, TextEdit, Theme, Ui, UiBuilder, ViewportCommand, pos2,
 };
-use native_toolkit::adapter::{Update, accesskit_id};
-use native_toolkit::controls::aria::NodeId;
-use native_toolkit::{
+use native_interface::aria::NodeId;
+use native_surface::adapter::{Update, accesskit_id};
+use native_surface::{
     Backend, Color, Doing, Edited, Field, Job, Laid, Paint, Path, Picture, Point, Rect, Shape,
     WebAddress, caret_after, text_place,
 };
@@ -267,8 +266,8 @@ impl Backend for Frame<'_> {
         }
         let is_typed = typed.is_some();
         let has_keys = typed.is_some_and(|typed| {
-            let is_key = |it: &native_toolkit::Event| {
-                use native_toolkit::Event::{Key, Own, Text};
+            let is_key = |it: &native_surface::Event| {
+                use native_surface::Event::{Key, Own, Text};
                 matches!(it, Key(_) | Own(_) | Text(_))
             };
             typed.iter().any(is_key)

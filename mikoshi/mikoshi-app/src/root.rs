@@ -34,8 +34,7 @@ use mikoshi_state::app::App;
 use mikoshi_state::disk::{Disk, Left};
 use mikoshi_state::location::Location;
 use mikoshi_state::state::Start as Opening;
-use native_catalog::Source;
-use native_catalog::Themes;
+use native_catalog::{Source, Themes};
 
 /// The client's own screen, over the state's app on the service.
 type Screen = mikoshi_screens::Screen<App>;
@@ -43,10 +42,12 @@ use native_catalog::Resolving;
 use native_components::tokens::Scheme;
 use native_core::request::Access;
 use native_egui::Waker;
+use native_frame::Effect;
 use native_http::client::Client;
 use native_http::folders::Folders;
 use native_http::runtime::Runtime;
-use native_toolkit::{Backend, Effect, Input, Page, Ui};
+use native_surface::{Backend, Input};
+use native_view::{Page, Ui};
 
 use crate::claim;
 use crate::reactors::{CatalogWatcher, Order, SchemeWatcher};
@@ -525,9 +526,9 @@ impl Drop for Shell {
     }
 }
 
-impl native_toolkit::App for Shell {
-    type Id = <Screen as native_toolkit::App>::Id;
-    type Command = <Screen as native_toolkit::App>::Command;
+impl native_frame::App for Shell {
+    type Id = <Screen as native_frame::App>::Id;
+    type Command = <Screen as native_frame::App>::Command;
 
     fn begin(&mut self, input: &Input, backend: &mut dyn Backend) {
         // An order is run as a key or a click is, through `run`.

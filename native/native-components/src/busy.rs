@@ -1,7 +1,7 @@
 //! The mark of what is under way: a dot in the accent that fades and comes back, as the web client's `.status` has it.
 
 use crate::Theme;
-use native_toolkit::{Backend, Color, Point, Rect};
+use native_surface::{Backend, Color, Point, Rect};
 use std::time::Duration;
 
 /// How much of a small letter's size the dot is wide.

@@ -6,9 +6,10 @@ use mikoshi_state::command::{Field, Task};
 use mikoshi_state::focus::{InDialog, InHeader, InPane, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::settings::{Setting, Settings, TextSize};
-use native_toolkit::contract::{Driver, Mark, Watched};
-use native_toolkit::controls::{Key, Modifiers};
-use native_toolkit::{App as _, Files, NoFiles, Point, Rect, Wheel};
+use native_contract::{Driver, Mark, Watched};
+use native_frame::App as _;
+use native_interface::{Key, Modifiers};
+use native_surface::{Files, NoFiles, Point, Rect, Wheel};
 
 on_each_backend!(
     a_context_is_made_by_keys_and_by_clicks,

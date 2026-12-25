@@ -5,7 +5,8 @@
 #   without the wrappers marked `# test edge:`;
 # - native-interface depending on anything; native-surface on anything but it, AccessKit with its consumer for what a
 #   test hears, and url with Unicode's letter kinds, by which it reads a web address; native-interaction on anything but
-#   the two, nor the toolkit on more than it and them;
+#   the two; the view, the frame and the contract on anything but these and each other, upwards, and the frame on
+#   native-interface, whose keys and kinds it has no say in;
 #   native-design on anything but the surface, the tokens, and taffy, which works the layouts out;
 # - native-surface naming more of native-interface than a press and ARIA's words (surface_names.py);
 # - the rules of a window, native-interaction, naming a backend or what shows them (rules_names.py);
@@ -27,7 +28,7 @@ echo "== mikoshi: the bans, on normal dependencies alone" >&2
 sed '/# test edge:/d' mikoshi/deny.toml >.state/deny/mikoshi.toml
 (cd mikoshi && cargo deny --locked --exclude-dev --config ../.state/deny/mikoshi.toml check -A unused-wrapper bans)
 
-echo "== native: the interface's, the surface's, the interaction's, the design's and the toolkit's own dependencies, and nothing from outside native/" >&2
+echo "== native: the interface's, the surface's, the interaction's, the design's, the view's, the frame's and the contract's own dependencies, and nothing from outside native/" >&2
 (cd native && cargo metadata --locked --format-version 1) | python3 -I -c '
 import json, os, sys
 graph = json.load(sys.stdin)
@@ -40,7 +41,6 @@ alone = {
     "native-view": {"native-interaction", "native-interface", "native-surface"},
     "native-frame": {"native-interaction", "native-surface", "native-view"},
     "native-contract": {"native-frame", "native-interaction", "native-interface", "native-surface", "native-view"},
-    "native-toolkit": {"native-contract", "native-frame", "native-interface", "native-surface", "native-view"},
 }
 failed = False
 for package in graph["packages"]:

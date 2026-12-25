@@ -5,10 +5,13 @@
 use crate::reading;
 use crate::reading::{Transcript, Window, fingers, open, painted, shown, usual};
 use native_components::{Command, Kind, LinkKey, button};
+use native_contract::{Driver, Watched};
+use native_frame::App;
+use native_interface::Control;
+use native_interface::aria::Role;
 use native_markdown::Speaker;
-use native_toolkit::contract::{Driver, Watched};
-use native_toolkit::controls::aria::Role;
-use native_toolkit::{App, Backend, Control, Page, Point, Rect, Ui};
+use native_surface::{Backend, Point, Rect};
+use native_view::{Page, Ui};
 
 on_each_backend!(
     a_tap_opens_a_link_and_a_finger_that_moves_scrolls,

@@ -21,12 +21,11 @@ use mikoshi_state::settings::{Setting, Settings, TextSize};
 use mikoshi_state::state::{Event, Start, State};
 use mikoshi_state::tree::TreeId;
 use native_components::tokens::Scheme;
+use native_contract::{Driver, Mark, Watched};
 use native_headless::Window;
-use native_toolkit::contract::{Driver, Mark, Watched};
-use native_toolkit::controls::aria::Action;
-use native_toolkit::controls::{Key, Modifiers};
-use native_toolkit::node_id;
-use native_toolkit::{Point, Wheel};
+use native_interface::aria::Action;
+use native_interface::{Key, Modifiers, node_id};
+use native_surface::{Point, Wheel};
 
 type Shown = Window<Screen<Service>>;
 

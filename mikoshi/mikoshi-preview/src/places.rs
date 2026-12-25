@@ -5,7 +5,7 @@
 #![allow(clippy::unwrap_used, reason = "a measurement that can't be made ends")]
 
 use crate::client::{Client, shipped};
-use native_toolkit::contract::{Driver, Ink, Watched};
+use native_contract::{Driver, Ink, Watched};
 use std::fmt::Write as _;
 use std::time::Instant;
 

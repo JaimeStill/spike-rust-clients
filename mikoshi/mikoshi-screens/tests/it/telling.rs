@@ -11,13 +11,13 @@ use mikoshi_state::command::{Command, Refusal};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard as Listened, Request, Source};
 use mikoshi_state::state::Start;
+use native_contract::{Driver, Heard};
 use native_core::error::Error as ServiceError;
+use native_frame::App as _;
 use native_headless::Window;
-use native_toolkit::App as _;
-use native_toolkit::adapter::HeardNode;
-use native_toolkit::contract::{Driver, Heard};
-use native_toolkit::controls::aria::{Live, Role};
-use native_toolkit::controls::{Key, Modifiers};
+use native_interface::aria::{Live, Role};
+use native_interface::{Key, Modifiers};
+use native_surface::adapter::HeardNode;
 
 /// The nodes an accessibility tool knows, of a role, now in the tree.
 fn of_role(heard: &Heard, role: Role) -> Vec<HeardNode> {

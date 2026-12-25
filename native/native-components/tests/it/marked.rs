@@ -4,9 +4,12 @@
 
 use crate::reading::usual;
 use native_components::{Entries, Entry, EntryList, Marked};
-use native_toolkit::contract::{Driver, Mark, Watched};
-use native_toolkit::controls::aria::Role;
-use native_toolkit::{App, Backend, Control, Many, Page, Rect, Ui};
+use native_contract::{Driver, Mark, Watched};
+use native_frame::App;
+use native_interface::aria::Role;
+use native_interface::{Control, Many};
+use native_surface::{Backend, Rect};
+use native_view::{Page, Ui};
 use std::ops::Range;
 
 on_each_backend!(

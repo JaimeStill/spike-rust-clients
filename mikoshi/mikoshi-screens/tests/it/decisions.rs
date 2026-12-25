@@ -25,11 +25,12 @@ use mikoshi_state::request::{Answer, Heard, Listen, Request, Source, Trouble};
 use mikoshi_state::rules::Ruled;
 use mikoshi_state::settings::{self, SetName, Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
+use native_contract::{Driver, Mark};
+use native_frame::App;
 use native_headless::Window;
-use native_toolkit::contract::{Driver, Mark};
-use native_toolkit::controls::aria::NodeId;
-use native_toolkit::controls::{Key, Modifiers};
-use native_toolkit::{App, Point, Rect};
+use native_interface::aria::NodeId;
+use native_interface::{Key, Modifiers};
+use native_surface::{Point, Rect};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
@@ -773,7 +774,7 @@ fn a_person_reads_on_away_from_a_call_while_the_conversation_grows() {
             }
             match by {
                 Some(points) if at % every == every - 1 => {
-                    window.wheel(native_toolkit::Wheel { points, lines: 0.0 });
+                    window.wheel(native_surface::Wheel { points, lines: 0.0 });
                 }
                 Some(_) => {}
                 None => window.point(from.moved(0.0, 3.0 * f32::from(at))),
@@ -810,14 +811,14 @@ fn a_call_with_the_focus_stays_in_view_while_the_conversation_grows() {
     window.frame();
     in_view(&window, &verdict(31));
     // What the person goes to shows, however they turn the wheel in that frame.
-    window.wheel(native_toolkit::Wheel {
+    window.wheel(native_surface::Wheel {
         points: 3000.0,
         lines: 0.0,
     });
     window.frame();
     grow(&mut window);
     window.tab(false);
-    window.wheel(native_toolkit::Wheel {
+    window.wheel(native_surface::Wheel {
         points: 300.0,
         lines: 0.0,
     });
@@ -845,7 +846,7 @@ fn a_key_changes_no_decision_that_was_scrolled_out_of_view() {
         let middle = view(&window).center();
         window.point(middle);
         window.frame();
-        window.wheel(native_toolkit::Wheel {
+        window.wheel(native_surface::Wheel {
             points: 3000.0,
             lines: 0.0,
         });

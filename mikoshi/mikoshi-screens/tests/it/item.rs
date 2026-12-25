@@ -20,12 +20,13 @@ use mikoshi_state::settings::{Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
 use mikoshi_state::tree::RowKey;
 use mikoshi_state::view::Lead;
+use native_contract::{Driver, Mark};
 use native_core::error::Error as ServiceError;
+use native_frame::App;
 use native_headless::Window;
-use native_toolkit::contract::{Driver, Mark};
-use native_toolkit::controls::aria::{Action, Role};
-use native_toolkit::controls::{Key, Modifiers};
-use native_toolkit::{App, Rect, Wheel, node_id};
+use native_interface::aria::{Action, Role};
+use native_interface::{Key, Modifiers, node_id};
+use native_surface::{Rect, Wheel};
 
 type Shown = Window<Screen<Bare>>;
 

@@ -20,10 +20,10 @@ use mikoshi_state::focus::InView;
 use mikoshi_state::state::Start;
 use native_catalog::Themes;
 use native_components::tokens::Scheme;
+use native_contract::{Driver, Watched};
+use native_frame::App as _;
 use native_headless::Window;
 use native_http::folders::Folders;
-use native_toolkit::App as _;
-use native_toolkit::contract::{Driver, Watched};
 
 /// Ten times what the answers take on a loaded machine.
 const LIMIT: Duration = Duration::from_secs(10);

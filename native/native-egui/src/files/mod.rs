@@ -10,7 +10,7 @@ use self::providers::Picker;
 use crate::bridge;
 use crate::window::Handles;
 use eframe::egui::Context;
-use native_toolkit::{Ask, AskId, Event, FileList, Files, NoFiles, Picking, Point, Unfit};
+use native_surface::{Ask, AskId, Event, FileList, Files, NoFiles, Picking, Point, Unfit};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
@@ -64,7 +64,7 @@ impl Door {
     }
 
     /// Asks for files to be picked, or takes that back with no title: see
-    /// [`Backend::pick`](native_toolkit::Backend::pick).
+    /// [`Backend::pick`](native_surface::Backend::pick).
     pub fn pick(&mut self, title: Option<&str>) {
         self.picking.ask(title);
         if !self.has_picker
