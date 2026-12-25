@@ -12,7 +12,7 @@ use native_view::Page;
 
 /// Where the focus goes from a control once it is gone or covered, in order. A row goes to its tree's current
 /// one, and from the pane that is closed to the button that closed it; what acts on an answer to the message
-/// being written, which comes next; what decides on a call to the calls, else to the conversation they were in; what reads all of a text to the text; what starts an ingest again to its stages; what is
+/// being written, which comes next; what decides on a call to the calls, else to the conversation they were in; what reads all of a text to the text; what starts an ingest again to its stages, and those to the button that opens them; what is
 /// done with a message that wasn't sent to that message, else to all of them; a notice to the list, else to the bell; and everything else to the heading of the
 /// dialog or the view it was in.
 fn fallbacks(id: &Id) -> Vec<Id> {
@@ -62,6 +62,8 @@ fn fallbacks(id: &Id) -> Vec<Id> {
         Id::View(InView::Fetch | InView::FetchBelow) => vec![Id::Region(Region::Conversation)],
         // As the ingest starts again, how it goes opens there. A second press on the same key is to do nothing: not to hide it.
         Id::View(InView::Retry) => vec![Id::Region(Region::Stages), Id::View(InView::Stages)],
+        // They close by themselves as it completes, and the button that opens them stays.
+        Id::Region(Region::Stages) => vec![Id::View(InView::Stages)],
         // To itself first, which is another once it does the other of the two.
         Id::View(InView::Stages) => vec![id.clone()],
         // To itself first, which is another once what it takes away says something else.

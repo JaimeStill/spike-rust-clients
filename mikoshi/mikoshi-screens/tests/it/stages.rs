@@ -339,6 +339,18 @@ fn as_they_close_the_focus_and_what_a_person_reads_stay_where_they_are() {
         assert_eq!(window.app().focus(), Some(&TOGGLE));
         support::in_view(&window, &TOGGLE);
 
+        // From the stages themselves, where Retry leaves it.
+        let done = Ok(Outcome::Retried(IngestState::Pending));
+        let mut window = answering(IngestState::Failed, size, Some(done));
+        tab_to(&mut window, &RETRY);
+        press(&mut window, Key::Enter);
+        let whole = Id::Region(Region::Stages);
+        assert_eq!(window.app().focus(), Some(&whole));
+        stands(&mut window, IngestState::Completed);
+        assert!(!is_open(&window));
+        assert_eq!(window.app().focus(), Some(&TOGGLE), "{size:?}");
+        support::in_view(&window, &TOGGLE);
+
         let mut window = running(size);
         let listens = state(&window).listens().into_iter();
         let mut listens = listens.filter(|it| matches!(it.source, Source::Content(..)));

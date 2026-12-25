@@ -102,12 +102,15 @@ fn what_happened_is_told_politely_and_the_same_told_again_is_heard_again() {
 fn what_happened_is_told_for_ten_seconds_and_goes_by_itself() {
     let mut window = open(quiet(), silent, 1280.0);
     let said = |window: &Shown| window.told(|heard| labels(&of_role(heard, Role::Status)));
-    window
-        .app_mut()
-        .app
-        .feed_mut()
-        .tell_of_look(Some("a.toml: not TOML".to_owned()));
-    rest(&mut window);
+    let tell = |window: &mut Shown| {
+        let feed = window.app_mut().app.feed_mut();
+        feed.tell_of_look(None);
+        feed.tell_of_look(Some("a.toml: not TOML".to_owned()));
+        rest(window);
+        let ids = window.app().page().ids().into_iter();
+        ids.map(|(_, id)| id).find(|id| matches!(id, Id::Said(_)))
+    };
+    let first = tell(&mut window);
     assert_eq!(said(&window), ["a.toml: not TOML"]);
     // A frame is 16 ms here.
     let mut frames = 0;
@@ -120,6 +123,11 @@ fn what_happened_is_told_for_ten_seconds_and_goes_by_itself() {
     assert!((615..=635).contains(&frames), "{frames}");
     assert_eq!(said(&window), [""; 0]);
     assert!(window.wakes().is_none(), "it rests");
+    // The same again is another, though none is told between them.
+    let second = tell(&mut window);
+    assert_eq!(said(&window), ["a.toml: not TOML"]);
+    assert!(first.is_some() && second.is_some());
+    assert_ne!(first, second);
 }
 
 /// A window with one notice of the look's, its list open.

@@ -35,11 +35,13 @@ pub(super) enum Ask {
 /// What a view says of what failed, and of how it stands.
 pub(super) type InPlace = (Option<String>, String);
 
-/// The last of something told, and how many were told before it: each is another node, since a tool tells a
+/// The last of something told, and which it is of all that were told: each is another node, since a tool tells a
 /// live node when it comes or its name changes, and the same told again would change nothing.
 #[derive(Default)]
 pub(super) struct Told {
     pub(super) last: Option<(u64, String)>,
+    /// How many were told, also of those that have ended.
+    count: u64,
     /// Since when, in the window's seconds, a frame's tree has held the last: it does once that frame is drawn. Until
     /// then, more is joined onto it, so that two told within one frame are both heard.
     since: Option<f64>,
@@ -48,8 +50,8 @@ pub(super) struct Told {
 impl Told {
     /// Tells `text` anew.
     pub(super) fn tell(&mut self, text: String) {
-        let count = self.last.as_ref().map_or(0, |(count, _)| count + 1);
-        self.last = Some((count, text));
+        self.count += 1;
+        self.last = Some((self.count, text));
         self.since = None;
     }
 
