@@ -6,6 +6,7 @@
 # - native-interface depending on anything; native-surface on anything but it, AccessKit with its consumer for what a
 #   test hears, and url with Unicode's letter kinds, by which it reads a web address; the toolkit on anything but the two;
 # - native-surface naming more of native-interface than a press and ARIA's words (surface_names.py);
+# - the rules of a window, native-toolkit's interaction, naming a backend or what shows them (rules_names.py);
 # - a crate depending on an app, which cargo-deny can't ban, since it refuses a banned crate with no parent;
 # - a platform crate reaching a crate of this repository outside native/, by a path a manifest writes;
 # - a file in native/ naming mikoshi/ by a path, include!, #[path], or a link;
@@ -58,6 +59,9 @@ sys.exit(1 if failed else 0)
 
 echo "== native: the surface knows no page" >&2
 python3 -I scripts/check/surface_names.py native/native-surface/src
+
+echo "== native: the rules of a window name no backend and nothing that shows them" >&2
+python3 -I scripts/check/rules_names.py native/native-toolkit/src/interaction
 
 echo "== mikoshi: nothing depends on an app" >&2
 (cd mikoshi && cargo metadata --locked --format-version 1) | python3 -I -c '

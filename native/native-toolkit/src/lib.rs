@@ -38,7 +38,8 @@ mod view;
 
 // What has left this crate stays here by its old names until the crate is gone (decision 0015, step 5).
 pub use native_interface as controls;
-pub use native_surface::adapter::{self, ROOT};
+pub use native_interface::aria::ROOT;
+pub use native_surface::adapter;
 pub use native_surface::{
     Ask, AskId, Backend, Color, Doing, Drag, Edited, Event, Family, Field, FileList, Files,
     FillRule, Generic, Input, Job, Laid, Level, Line, NoFiles, Outline, Own, Paint, Path, Picking,

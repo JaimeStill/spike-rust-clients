@@ -1,9 +1,9 @@
 //! What an accessibility tool hears of a window, for a test to read: every update applied one over the other, as
 //! AccessKit's own adapters do it.
 
-use super::{HeardNode, ROOT, Update, accesskit_id, aria_role};
+use super::{HeardNode, Update, accesskit_id, aria_role};
 use accesskit as ak;
-use native_interface::aria::{NodeId, Role};
+use native_interface::aria::{NodeId, ROOT, Role};
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
