@@ -25,7 +25,7 @@ use native_core::error::Error as ServiceError;
 use native_core::page::{Page, PageRequest};
 use native_core::problem::Problem;
 
-use crate::command::{Address, Change};
+use crate::command::{Address, Change, Refusal};
 use crate::disk::Noted;
 use crate::location::Location;
 use crate::removal::{Target, deleted, was_gone};
@@ -593,9 +593,15 @@ pub enum Trouble {
     AlwaysOtherwise {
         /// The tools of these calls.
         tools: String,
+        /// What was said of the choices before, which is so still, as when one read tells both.
+        before: Option<Box<Trouble>>,
     },
     /// A call that a person had chosen on has become another.
     AskChanged,
+    /// The calls were read again before the decisions went, and this kept them back.
+    Withheld(Refusal),
+    /// The same, where that read brought another word, which is of something earlier and doesn't say it.
+    WithheldToo(Box<Trouble>),
 }
 
 impl Trouble {
@@ -659,6 +665,8 @@ impl Trouble {
             | Self::DecidedUnclear { .. }
             | Self::AlwaysOtherwise { .. }
             | Self::AskChanged
+            | Self::Withheld(_)
+            | Self::WithheldToo(_)
             | Self::Arrived => false,
         }
     }
@@ -707,7 +715,24 @@ impl Trouble {
             Self::Died => {
                 "Your decisions may have arrived: what was sending them ended early.".to_owned()
             }
+            Self::NoSession => "The session is gone, so your decisions weren't sent.".to_owned(),
             _ => self.of_message(),
+        }
+    }
+
+    /// Whether it says that decisions which a person has just sent didn't go.
+    pub(crate) fn says_withheld(&self) -> bool {
+        match self {
+            Self::WaitNoMore
+            | Self::AskChanged
+            | Self::Withheld(_)
+            | Self::WithheldToo(_)
+            | Self::AlwaysOtherwise { before: None, .. } => true,
+            Self::AlwaysOtherwise {
+                before: Some(before),
+                ..
+            } => before.says_withheld(),
+            _ => false,
         }
     }
 
@@ -826,13 +851,27 @@ impl Trouble {
                     count => write!(f, " What you chose on {count} more, of {tools}, wasn't sent."),
                 }
             }
-            Self::AlwaysOtherwise { tools } => write!(
-                f,
-                "What \u{201c}Always allow {tools}\u{201d} would add isn't what it was as you ticked it, so that was taken back. Nothing was sent. Look at it again."
-            ),
+            Self::AlwaysOtherwise { tools, before } => {
+                if let Some(before) = before {
+                    write!(f, "{before} ")?;
+                }
+                write!(
+                    f,
+                    "What \u{201c}Always allow {tools}\u{201d} would add isn't what it was as you ticked it, so that was taken back."
+                )?;
+                // What was said before may be of something that was.
+                if before.is_none() {
+                    f.write_str(" Nothing was sent.")?;
+                }
+                f.write_str(" Look at it again.")
+            }
             Self::AskChanged => f.write_str(
                 "A call you had chosen on has changed since. Nothing was sent. Look at it again.",
             ),
+            Self::Withheld(why) => write!(f, "Your decisions weren't sent. {why}"),
+            Self::WithheldToo(other) => {
+                write!(f, "{} What you sent just now didn't go.", other.of_decisions())
+            }
             Self::Died => write!(f, "The work for it ended early, so it may have {happened}."),
         }
     }

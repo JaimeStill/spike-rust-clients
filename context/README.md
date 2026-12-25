@@ -14,8 +14,8 @@ hand must still say where its focus is. A screen begins at "To add a view", the 
 issue 179's two cases, 170, and decisions in every order (205),** since an approval can't be taken back; and 204, what a
 transition leaves behind. After the second new screen its lines and faults are counted against the older ones.
 Checkpoints 1 to 7 of M3's nine are done: 74 of 94 rows pass ([parity](parity.md)). Beneath checkpoint 8 the signal flow
-is built without a screen (`m3-signals`); two ways to say "complete" of the wrong run are mended before its screens
-(issue 179). The media probe is done ([0012](../docs/decisions/0012-media.md)); its open questions are A16 to A19, and
+is built without a screen (`m3-signals`), and what a decision and a retried ingest can come to is walked in every order
+(`m3-orders`; issues 205 and 179). The media probe is done ([0012](../docs/decisions/0012-media.md)); its open questions are A16 to A19, and
 playing is built in checkpoint 9, after Jaime has worked through how a file that can only be saved looks. Heavy jobs one
 at a time in each of two lanes, by `.agent/scripts/bounded.sh`, and one or two builders at once. Carried items are
 [issues](https://github.com/JaimeStill/spike-rust-clients/issues). What follows this project is in

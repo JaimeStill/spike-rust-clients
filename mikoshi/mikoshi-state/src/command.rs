@@ -538,6 +538,16 @@ pub enum Refusal {
     Undecided,
     /// The decisions aren't those that are chosen now, on the calls that wait now.
     ChoicesChanged,
+    /// The decisions go once the calls have been read again.
+    Checking,
+    /// The calls that wait couldn't be read again, so what shows may not be what waits now.
+    CallsOld,
+    /// Another agent than the person was shown made one of the calls that wait, or nobody knows any more which did.
+    OtherAgent,
+    /// The calls weren't read again in time, and what is sent long after the press may surprise the person. The read goes on.
+    SlowRead,
+    /// That read came since.
+    ReadSince,
     /// The message has only just come back, so whoever sends it again can't have seen that yet.
     CameBack,
     /// What stood where the person presses has just moved, or gone into the draft, so a second press isn't for what is there
@@ -587,6 +597,19 @@ impl fmt::Display for Refusal {
             Self::ChoicesChanged => {
                 "What waits here, or what you chose, has just changed. Look at it again."
             }
+            Self::Checking => {
+                "The calls that wait are being read again. Your decisions go if none has changed."
+            }
+            Self::CallsOld => {
+                "The calls that wait couldn't be read again, so they may have changed."
+            }
+            Self::OtherAgent => {
+                "Another agent may have made one of the calls than the one that showed. Look at them again."
+            }
+            Self::SlowRead => {
+                "Reading the calls again takes long, and goes on. You are told once they are read."
+            }
+            Self::ReadSince => "The calls are read now, so you can send your choices.",
             Self::CameBack => "The message has just come back. Why is told beside it.",
             Self::JustMoved => "What stands here has just changed.",
             Self::JustChanged => "What this deletes has only just shown. Read it first.",

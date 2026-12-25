@@ -138,6 +138,7 @@ impl State {
             || self.is_busy_in(chat.id)
             || thread.is_some_and(|thread| thread.asks().next().is_some())
             || chat.trouble.is_some()
+            || chat.to_send.is_some()
             || self.doubts.of(&Aim::Decide(chat.id)).is_some()
             || self.drafts.has_returned(chat.id)
     }
@@ -209,6 +210,7 @@ impl State {
         let Some(chat) = self.chat_mut(session) else {
             return;
         };
+        chat.slow_read = chat.slow_read.filter(|_| read.is_ok());
         // What was written to a sub-agent is to say so once nothing else does.
         let names = chat.names();
         match (read, &mut chat.thread) {

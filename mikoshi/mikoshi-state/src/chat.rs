@@ -45,6 +45,11 @@ pub struct Chat {
     /// Which call is which, of those that wait and those that a sub-agent will wait with.
     numbers: Numbers,
     pub(crate) trouble: Option<Trouble>,
+    /// The decisions that go once the calls were read again, where they still are what the person sent.
+    pub(crate) to_send: Option<ToSend>,
+    /// While a read goes on that decisions were let go before, and for a while after it came: the turn of the wait that then
+    /// begins. The next press goes by that read, or none would ever go where reading takes long.
+    pub(crate) slow_read: Option<u64>,
     pub(crate) ending: Option<Ending>,
     pub(crate) looks: u8,
     /// The calls that its notice last told of, which a read may give in another order.
@@ -52,6 +57,20 @@ pub struct Chat {
     /// The status of each sub-agent as that was last looked at.
     pub(crate) stood: Option<Vec<(SubagentId, String)>>,
 }
+
+/// Decisions that a person sent, which wait for the calls to be read again.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ToSend {
+    pub decided: Vec<Decided>,
+    /// Whose each call was as they pressed.
+    pub makers: Makers,
+    /// The turn of the wait after which they don't go any more.
+    pub turn: u64,
+}
+
+/// Which agent each call that waits was made by: a sub-agent, `Some(None)` for the main agent, or `None` where that isn't
+/// known.
+pub(crate) type Makers = BTreeMap<InteractionId, Option<Option<SubagentId>>>;
 
 /// How a session stands, as its status line says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -93,6 +112,8 @@ impl Chat {
             choices: Choices::default(),
             numbers: Numbers::default(),
             trouble: None,
+            to_send: None,
+            slow_read: None,
             ending: None,
             looks: 0,
             told: BTreeSet::new(),
@@ -178,6 +199,13 @@ impl Chat {
         thread.map_or(Vec::new(), |thread| thread.asks().collect())
     }
 
+    /// The calls that wait and that always is ticked on, each with what the person was told that it adds.
+    pub(crate) fn ticked(&self) -> impl Iterator<Item = (&Pending, &Adds)> {
+        let waits = self.waiting_calls();
+        let ticked = self.choices.ticked();
+        ticked.filter(move |(ask, _)| waits.contains(ask))
+    }
+
     /// Whose a call is, in words.
     pub(crate) fn whose(&self, ask: &Pending) -> String {
         let name = |agent| agents::name(self.thread.shown()?, agent);
@@ -186,6 +214,14 @@ impl Chat {
             Some(None) => "The main agent".to_owned(),
             None => UNTOLD.to_owned(),
         }
+    }
+
+    /// Whose each call that waits is, as it shows now.
+    pub(crate) fn makers(&self) -> Makers {
+        let waiting = self.waiting_calls().into_iter();
+        waiting
+            .map(|ask| (ask.id, self.asker(ask).map(|it| it.agent)))
+            .collect()
     }
 
     /// [Whose](Thread::asker) a call is.

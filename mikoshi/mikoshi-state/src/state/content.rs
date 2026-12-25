@@ -12,6 +12,7 @@ use native_core::error::Error as ServiceError;
 use native_http::file::safe_name;
 
 use super::ended::How;
+use super::fresh::Topic;
 use super::{Live, State};
 use crate::command::{Command, Pick, Refusal};
 use crate::kit::load::Load;
@@ -93,6 +94,8 @@ impl State {
                 turn,
                 stages: Stages::default(),
                 live: Live::Waiting,
+                is_told: false,
+                runs: false,
             });
         }
     }
@@ -353,13 +356,36 @@ impl State {
             }
             Heard::Stage(Told::Event(Ok(progress))) => {
                 let progress: Progress = progress;
+                shown.is_told |= progress.step.ends_or_retries();
                 shown.stages.take(progress);
+                if let Some(detail) = view.detail.shown() {
+                    shown.note_run(&detail.item.ingest);
+                }
             }
             // The stages go on without it, and the item itself is read again for each such event.
             Heard::Stage(Told::Event(Err(_))) => {}
             Heard::Stage(Told::Lost(error)) => shown.live = Live::Lost(error),
             Heard::Lost => shown.live = Live::Ended,
             _ => {}
+        }
+    }
+
+    /// Reads the item again where its own events tell of an end or a retry that the read doesn't show, whether the client
+    /// hears the [feed](super::fresh) or not. They tell of all the runs before too, at once as they begin, so it isn't asked
+    /// for each: only what they say last counts, and only once the read that is under way has ended.
+    pub(super) fn follow_stages(&mut self) {
+        let View::Item(view) = &mut self.view else {
+            return;
+        };
+        let (Load::Ready(detail), Some(shown)) = (&view.detail, &mut view.stages) else {
+            return;
+        };
+        let read = &detail.item.ingest;
+        // What ran and doesn't any more has to be read, though a retry agrees with a read of one that waits.
+        let is_as_read =
+            shown.stages.agree(read) && shown.ingest(read) == shown.stages.lifted(read);
+        if std::mem::take(&mut shown.is_told) && !is_as_read {
+            self.touch(&[Topic::View]);
         }
     }
 

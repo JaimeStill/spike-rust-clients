@@ -397,6 +397,7 @@ impl State {
         let writes = writes.chain(self.uploads.writes());
         let sends = self.sends().into_iter().chain(writes);
         let unseen = self.drafts.waits().chain(self.unseen_removal());
+        let unseen = unseen.chain(self.held_decisions());
         sends.chain(reads).chain(unseen).collect()
     }
 
@@ -735,6 +736,9 @@ impl State {
         self.follow_unsent();
         self.follow_made();
         self.follow_always();
+        self.send_checked();
+        self.tell_of_slow_reads();
+        self.follow_stages();
         self.drop_pins();
         self.uploads.settle(self.is_read_only, &mut self.turns);
         self.keep_place();
@@ -797,6 +801,7 @@ impl State {
             (Request::Pause(_), Answer::Paused) => {
                 self.drafts.seen(wait.turn);
                 self.end_unseen_removal(wait.turn);
+                self.let_decisions_go(wait.turn);
             }
             (Request::Rules(on), Answer::Rules(ruled)) => self.take_rules(*on, *ruled),
             (Request::Change(..), Answer::Change(result)) => return self.take_result(result),
@@ -807,7 +812,8 @@ impl State {
 
     /// Answers what the state waits for with what `answer` makes of each request, and what it then waits for,
     /// until nothing is left or `answer` gives nothing more. What it leaves stays under way, so a test or a
-    /// capture can show that too. What happened meanwhile is in [`events`](Self::events).
+    /// capture can show that too. What happened meanwhile is in [`events`](Self::events). A [pause](Request::Pause) is over
+    /// only once nothing else is answered, since time goes by more slowly than any answer comes here.
     ///
     /// # Panics
     ///
@@ -815,8 +821,18 @@ impl State {
     pub fn settle_with(&mut self, mut answer: impl FnMut(&Request) -> Option<Answer>) {
         for _ in 0..ROUNDS {
             let waits = self.waits_for().into_iter();
-            let answers = waits.filter_map(|wait| Some((answer(&wait.request)?, wait)));
-            let answers: Vec<(Answer, Wait)> = answers.collect();
+            let (pauses, waits): (Vec<Wait>, Vec<Wait>) =
+                waits.partition(|wait| matches!(wait.request, Request::Pause(_)));
+            let mut answers_of = |waits: Vec<Wait>| -> Vec<(Answer, Wait)> {
+                let waits = waits.into_iter();
+                waits
+                    .filter_map(|wait| Some((answer(&wait.request)?, wait)))
+                    .collect()
+            };
+            let mut answers = answers_of(waits);
+            if answers.is_empty() {
+                answers = answers_of(pauses);
+            }
             let before = self.waits_for();
             for (answer, wait) in answers {
                 self.answer(&wait, answer);

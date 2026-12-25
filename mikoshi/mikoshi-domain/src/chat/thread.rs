@@ -160,14 +160,20 @@ impl Lane {
         kept.flatten().chain(&self.arriving)
     }
 
-    /// Whether it made a call by this name that has no output yet.
+    /// Whether it made a call by this name that has no output yet. What was cut off says nothing of that, since the service
+    /// keeps none of it.
     fn waits_with(&self, call: &str) -> bool {
-        let of_it = self.parts().filter_map(|part| match part {
-            Part::Called(own) if own.id.as_str() == call => Some(true),
-            Part::Returned { call: own, .. } if own.as_str() == call => Some(false),
-            _ => None,
-        });
-        of_it.last() == Some(true)
+        let kept = self.turns.iter().flatten().flat_map(|turn| &turn.parts);
+        let arriving = self.arriving.iter().filter(|_| !self.is_cut);
+        let mut of_it = kept
+            .flatten()
+            .chain(arriving)
+            .filter_map(|part| match part {
+                Part::Called(own) if own.id.as_str() == call => Some(true),
+                Part::Returned { call: own, .. } if own.as_str() == call => Some(false),
+                _ => None,
+            });
+        of_it.next_back() == Some(true)
     }
 
     /// Whether every part of it was read.

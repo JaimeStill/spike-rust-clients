@@ -15,7 +15,7 @@ use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::{Asked, MEMORY_LIMIT, Part, Preview, Text};
 use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::items::{IngestState, Item, ItemDetail};
-use mikoshi_domain::stages::{Standing, Step};
+use mikoshi_domain::stages::{Progress, Standing, Step};
 use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::SHARE as SHARED;
 use mikoshi_fixture::server::SOON;
@@ -271,6 +271,142 @@ fn what_is_not_shown_yet_cannot_be_asked_for_and_can_be_saved() {
     assert!(save.kind.click().unwrap().is_ok(), "{save:?}");
 }
 
+/// Its events tell that it runs, which the read didn't, and then that it is over or begins again. What it is then the next
+/// read says, and until that has come it doesn't wait again.
+#[test]
+fn an_ingest_that_ran_never_waits_again_before_it_is_read() {
+    let end = || {
+        step(Step::Ended {
+            outcome: IngestState::Completed,
+            reason: None,
+        })
+    };
+    let missed = || Heard::Stage(Told::Connected { missed: true });
+    let cases = [
+        ("it ends", vec![end()], IngestState::Completed),
+        (
+            "it ends and is retried",
+            vec![end(), step(Step::Retried)],
+            IngestState::Pending,
+        ),
+        (
+            "it is retried",
+            vec![step(Step::Retried)],
+            IngestState::Pending,
+        ),
+        (
+            "all comes again",
+            vec![missed(), end()],
+            IngestState::Failed,
+        ),
+    ];
+    for (what, told, then) in cases {
+        let world = World::new();
+        let mut state = world.open(&of_item(FAILED));
+        world.run(
+            &mut state,
+            Command::Change(Change::RetryIngest(item(FAILED))),
+        );
+        let listen = stages(&state).unwrap();
+        let started = Step::Started {
+            attempt: Some(1),
+            replica: None,
+        };
+        let runs = [Step::Queued, started].map(|step| {
+            Heard::Stage(Told::Event(Ok(Progress {
+                time: None,
+                job: Some("job-1".to_owned()),
+                step,
+            })))
+        });
+        for (heard, says) in runs
+            .into_iter()
+            .zip([IngestState::Pending, IngestState::Running])
+        {
+            hear(&mut state, &listen, [heard]);
+            assert_eq!(shown(&state).ingest(), Some(says), "{what}");
+        }
+        for heard in told {
+            hear(&mut state, &listen, [heard]);
+            let says = shown(&state).ingest();
+            assert_eq!(says, Some(IngestState::Running), "{what}");
+        }
+        state.settle_with(|it| {
+            let mut answer = world.answer(it);
+            if let Some(Answer::Item(read)) = &mut answer {
+                read.as_mut().as_mut().unwrap().item.ingest = then.clone();
+            }
+            answer
+        });
+        assert_eq!(shown(&state).ingest(), Some(then), "{what}");
+    }
+}
+
+/// Where the client hears nothing else, an ingest would stand as running for good beside stages that show its end. The
+/// events of the runs before are told as the item opens too, and cost one read, not one for each.
+#[test]
+fn an_end_that_only_the_item_s_own_events_tell_has_it_read_again_once() {
+    let reads = |state: &State| {
+        let waits = state.waits_for().into_iter().map(|it| it.request);
+        waits.filter(|it| matches!(it, Request::Item(_))).count()
+    };
+    let over = |outcome| {
+        step(Step::Ended {
+            outcome,
+            reason: None,
+        })
+    };
+    let failed = || over(IngestState::Failed);
+    let again = [failed(), step(Step::Retried), failed(), step(Step::Retried)];
+    let goes_on = || step(Step::Retried);
+    let cases = [
+        ("one end", vec![failed()], IngestState::Failed, 1),
+        (
+            "old runs",
+            [&again[..], &[failed()]].concat(),
+            IngestState::Failed,
+            1,
+        ),
+        (
+            "it goes on",
+            vec![failed(), goes_on()],
+            IngestState::Pending,
+            1,
+        ),
+        ("nothing new", vec![goes_on()], IngestState::Pending, 0),
+    ];
+    for (what, told, now, count) in cases {
+        let world = World::new();
+        let mut state = world.open(&of_item(FAILED));
+        world.run(
+            &mut state,
+            Command::Change(Change::RetryIngest(item(FAILED))),
+        );
+        let events = the_events(&state);
+        hear(&mut state, &events, [Heard::Lost]);
+        let listen = stages(&state).unwrap();
+        let mut before = 0;
+        let mut asked = 0;
+        for heard in told {
+            hear(&mut state, &listen, [heard]);
+            let under_way = reads(&state);
+            asked += usize::from(under_way > before);
+            before = under_way;
+        }
+        let mut answered = 0;
+        state.settle_with(|it| {
+            let mut answer = world.answer(it);
+            if let Some(Answer::Item(read)) = &mut answer {
+                answered += 1;
+                read.as_mut().as_mut().unwrap().item.ingest = now.clone();
+            }
+            answer
+        });
+        assert_eq!(shown(&state).ingest(), Some(now), "{what}");
+        assert_eq!((asked, answered), (count, count), "{what}");
+    }
+}
+
 #[test]
 fn the_stages_open_while_the_ingest_goes_on_and_a_person_says_otherwise() {
     let world = World::new();
@@ -281,7 +417,13 @@ fn the_stages_open_while_the_ingest_goes_on_and_a_person_says_otherwise() {
     );
     assert_eq!(shown(&state).steps(), None, "no event tells of it");
     let listen = stages(&state).unwrap();
-    hear(&mut state, &listen, ingest());
+    for heard in ingest() {
+        hear(&mut state, &listen, [heard]);
+        // They tell of what is long over.
+        let stands = shown(&state).ingest();
+        assert_eq!(stands, Some(IngestState::Failed));
+        assert!(!shown(&state).shows_stages());
+    }
     let told = shown(&state).steps().unwrap();
     assert_eq!(told[4].standing, Standing::Failed);
     assert_eq!(told[4].reason.as_deref(), Some("no model"));
