@@ -37,7 +37,8 @@ apart.
 Files, picking and addresses have no clear domain yet, and travel with the surface. The budget is no part of the
 surface: nothing in `Backend` provides or reads it, and a backend's window only passes on the one it is given, by
 `set_budget` (checkpoint B's first probe, 2026-12-24, whose journal comes with its slice). The frame owns its value and
-alone begins it. Its type lives with what spends it, the view, since `Ui` lends it to components and `List` counts by
+alone begins it. Nothing holds that across a crate's boundary yet: there the filling is public, and a component could
+fill its own; step 5 says what holds it. Its type lives with what spends it, the view, since `Ui` lends it to components and `List` counts by
 it. The interaction must stop naming it, since it asks a clock (C21): `show` takes it today.
 
 **What checkpoint A drew otherwise** (2026-12-24; journals of [the types](../../context/journal/2026-12-24-m3-closed.md)

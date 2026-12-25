@@ -15,13 +15,14 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+native-surface = { path = "native-surface" }
 native-core = { path = "native-core" }
 native-catalog = { path = "native-catalog" }
 native-egui = { path = "native-egui" }
 native-fixture = { path = "native-fixture" }
 native-markdown = { path = "native-markdown" }
 native-own = { path = "native-own" }
-native-controls = { path = "native-controls" }
+native-interface = { path = "native-interface" }
 native-http = { path = "native-http" }
 native-toolkit = { path = "native-toolkit" }
 native-tokens = { path = "native-tokens" }

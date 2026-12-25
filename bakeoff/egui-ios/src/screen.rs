@@ -4,7 +4,7 @@ use eframe::egui::Context;
 use eframe::egui_wgpu::WgpuSetup;
 use eframe::wgpu::DeviceDescriptor;
 use native_components::{Command, Grip, Inside, LinkKey, Names, Theme, Transcript};
-use native_controls::Kind;
+use native_interface::Kind;
 use native_markdown::Speaker;
 use native_toolkit::{App, Backend, Control, Effect, Field, Page, Rect, Style, Ui};
 use std::sync::Arc;

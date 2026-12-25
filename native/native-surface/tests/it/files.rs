@@ -1,7 +1,7 @@
 //! The list of files from outside, whichever system gave it: what it takes, what it refuses, and what costs the whole
 //! list.
 
-use native_toolkit::{FileList, NoFiles, Refused, Unfit};
+use native_surface::{FileList, Files, NoFiles, Point, Refused, Unfit};
 use std::path::PathBuf;
 
 /// The path of a file by this name, at the top of this system's disk.
@@ -90,4 +90,18 @@ fn what_the_disk_says_refuses_one_by_one() {
         why: Unfit::Folder,
     };
     assert_eq!(list.refused(), [refused("web"), folder]);
+}
+
+#[test]
+fn files_say_where_they_are_only_where_the_system_told_it() {
+    let at = Some(Point::new(3.0, 4.0));
+    let files = Err(NoFiles::Empty);
+    assert_eq!(Files::Over(at).at(), at);
+    let dropped = Files::Dropped {
+        files: files.clone(),
+        at,
+    };
+    assert_eq!(dropped.at(), at);
+    assert_eq!(Files::Picked(files).at(), None);
+    assert_eq!(Files::Over(None).at(), None);
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The check's step for scripts and workflows: shellcheck, that each Python script parses, actionlint, and the plan's
-# table, scripts/check/test_plan.py, whose fixtures go under .state/plan, unless PLAN_TABLE=skip.
+# table, scripts/check/test_plan.py, with the tests beside it, whose fixtures go under .state/plan, unless PLAN_TABLE=skip.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 shellcheck scripts/*.sh scripts/check/*.sh scripts/hooks/* .agent/scripts/*.sh

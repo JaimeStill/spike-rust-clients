@@ -1,11 +1,11 @@
 //! The rules for a screen: that a click and a key are two ways to the same, and that something that covers others
 //! keeps everything a person does from them.
 
-use super::{Driver, Heard, LINES, Open, Seen, controls, focus, settle, start};
+use super::{Driver, Heard, LINES, Open, Seen, controls, focus, is_shown_by, settle, start};
 use crate::places::Part;
 use crate::{App, List, Point, ROOT, Stop, Wheel, node_id};
-use native_controls::aria::{Action, Node, NodeId, Role};
-use native_controls::{Key, Kind, Modifiers};
+use native_interface::aria::{Action, Node, NodeId, Role};
+use native_interface::{Key, Kind, Modifiers};
 use std::collections::HashSet;
 use std::fmt::Debug;
 
@@ -213,7 +213,7 @@ where
         Some(hit) => {
             let page = window.app().page();
             if !page.covers(&hit.id)
-                && page.is_shown_by(&hit.id, &window.app().scrolled)
+                && is_shown_by(&page, &hit.id, &window.app().scrolled)
                 && List::<u8, ()>::divide(hit.shown).1.contains(at)
             {
                 // The scroll bar of a list that has more than it shows is there, which a person drags, and which says so

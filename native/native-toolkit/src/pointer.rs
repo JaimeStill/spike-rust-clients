@@ -1,7 +1,7 @@
 //! The pointer, or a finger: where it is, what it went down on, and what it drags.
 
 use crate::places::{Part, Places};
-use crate::{Control, Page, Point};
+use crate::{Control, Drag, Page, Point};
 use std::hash::Hash;
 use std::time::Duration;
 
@@ -12,28 +12,6 @@ const STRAY: (f32, f32) = (8.0, 4.0);
 const AGAIN: (f64, f32) = (0.3, 6.0);
 /// How long a finger stays still on what can be dragged for a long press, in seconds.
 const LONG: f64 = 0.5;
-
-/// What the pointer does to a control that is shown with [`Ui::place_drag`](crate::Ui::place_drag), while its button is
-/// down.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Drag {
-    /// The button went down.
-    Began {
-        /// Where.
-        at: Point,
-        /// Whether Shift is held.
-        shift: bool,
-        /// How many times it did in a row here, up to 3. A finger held still is a second time, which
-        /// selects a word.
-        count: u32,
-        /// Whether it's a finger's.
-        finger: bool,
-    },
-    /// The pointer moved.
-    Moved(Point),
-    /// The button went up.
-    Ended(Point),
-}
 
 /// The pointer of a window.
 ///

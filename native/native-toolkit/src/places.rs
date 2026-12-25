@@ -1,7 +1,7 @@
 //! Where the controls of a frame were drawn: what a press, a pointer that rests, and an accessibility tool find there.
 
 use crate::{Point, Rect};
-use native_controls::Key;
+use native_interface::Key;
 
 /// Where a control was drawn, and what a click there does.
 pub(crate) struct Drawn<I> {

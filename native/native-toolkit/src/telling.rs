@@ -2,19 +2,15 @@
 
 use crate::access::content_id;
 use crate::adapter::Update;
-use crate::control::{Entry, focus_node, option_id};
 use crate::fields::Fields;
 use crate::focus::Focus;
 use crate::places::{Part, Places};
 use crate::select::Select;
-use crate::{Backend, Control, Page, Stop, node_id};
-use native_controls::Kind;
-use native_controls::aria::{Action, Bounds, Node, NodeId, Role};
+use crate::{Backend, Control, Page, ROOT, Stop, node_id};
+use native_interface::aria::{Action, Bounds, Node, NodeId, Role};
+use native_interface::{Entry, Kind, focus_node, option_id};
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
-
-/// The node that all others are in.
-pub const ROOT: NodeId = NodeId(0);
 
 /// What the lists of one frame tell of what is in them, which the page doesn't say.
 ///
@@ -143,7 +139,7 @@ impl Telling {
             }
         };
         let mut root = None;
-        for entry in page.entries() {
+        for (entry, _) in page.entries() {
             let Some((_, _, around, _)) = open.last_mut() else {
                 break;
             };
@@ -201,6 +197,7 @@ impl Telling {
                         root = Some(ROOT);
                     }
                 }
+                Entry::Scrolls(_) => {}
                 Entry::Close => {
                     if open.len() > 1 {
                         hiding.pop();

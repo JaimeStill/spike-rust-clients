@@ -83,11 +83,10 @@ impl Part {
 
     /// Whether what covers a pixel in part is this color, let through: the fainter, the less is left of what it was.
     fn is_like(&self, ink: Color) -> bool {
-        let part = |one: u8, other: u8| f32::from(one.abs_diff(other)) * f32::from(ink.3) / 255.0;
-        let own = self.color;
-        [(own.0, ink.0), (own.1, ink.1), (own.2, ink.2)]
-            .into_iter()
-            .all(|(one, other)| part(one, other) <= 2.0)
+        let part =
+            |one: u8, other: u8| f32::from(one.abs_diff(other)) * f32::from(ink.parts()[3]) / 255.0;
+        let mut both = self.color.parts().into_iter().zip(ink.parts()).take(3);
+        both.all(|(one, other)| part(one, other) <= 2.0)
     }
 }
 
@@ -98,11 +97,11 @@ pub(super) fn stray(area: &Area, shown: &Rect) -> f32 {
 }
 
 fn covered(area: &Area, ink: Color, place: &Rect, shown: &Rect) -> Vec<f32> {
-    let whole = f32::from(ink.3.max(1));
+    let whole = f32::from(ink.parts()[3].max(1));
     pixels(place, shown, |y| {
         let spans = area.triangles.iter().filter_map(|(corners, color)| {
             let (left, right) = across(corners, y)?;
-            Some((left, right, f32::from(color.3) / whole))
+            Some((left, right, f32::from(color.parts()[3]) / whole))
         });
         united(spans.collect())
     })

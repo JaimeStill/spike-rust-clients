@@ -1,5 +1,7 @@
 //! Places and colors, in logical units from the window's top left corner.
 
+use native_interface::aria::Bounds;
+
 /// A place.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Point {
@@ -118,7 +120,7 @@ impl Rect {
 ///
 /// Its parts are read through [`Color::parts`] and it is made only by [`Color::new`] or
 /// [`Color::rgba`], so that a search for those finds every color a crate names.
-pub struct Color(pub(crate) u8, pub(crate) u8, pub(crate) u8, pub(crate) u8);
+pub struct Color(u8, u8, u8, u8);
 
 impl Color {
     /// One that covers all that is behind it.
@@ -141,5 +143,16 @@ impl Color {
     /// Red, green, blue, and how much it covers.
     pub const fn parts(self) -> [u8; 4] {
         [self.0, self.1, self.2, self.3]
+    }
+}
+
+impl From<Rect> for Bounds {
+    fn from(rect: Rect) -> Self {
+        Self {
+            left: f64::from(rect.left),
+            top: f64::from(rect.top),
+            right: f64::from(rect.right),
+            bottom: f64::from(rect.bottom),
+        }
     }
 }

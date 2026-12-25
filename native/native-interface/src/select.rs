@@ -9,7 +9,7 @@
 //! Open, one option is active. The arrows, Home, End, the page keys, and letters move it, and choose nothing. Enter, Space,
 //! Tab, and Alt with Up choose it and close the list, and Escape closes it alone.
 //!
-//! Which list is open, and that it takes every key meanwhile, is the toolkit's to say, as it is a browser's.
+//! Which list is open, and that it takes every key meanwhile, is for what drives the window to say, as it is a browser's.
 
 use std::fmt;
 

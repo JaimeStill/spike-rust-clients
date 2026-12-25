@@ -1,7 +1,7 @@
 //! The fields of text that a frame shows, and what a person has written in them.
 
 use crate::Edited;
-use native_controls::aria::NodeId;
+use native_interface::aria::NodeId;
 use std::collections::HashSet;
 
 /// The fields of one frame, by their nodes, since a backend shows them by those.

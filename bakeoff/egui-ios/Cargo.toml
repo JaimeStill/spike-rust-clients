@@ -15,7 +15,7 @@ native-catalog = { path = "../../native/native-catalog" }
 native-components = { path = "../../native/native-components" }
 native-egui = { path = "../../native/native-egui" }
 native-markdown = { path = "../../native/native-markdown" }
-native-controls = { path = "../../native/native-controls" }
+native-interface = { path = "../../native/native-interface" }
 native-toolkit = { path = "../../native/native-toolkit" }
 
 [lints.rust]

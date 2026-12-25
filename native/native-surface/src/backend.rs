@@ -1,13 +1,9 @@
-//! What lies beneath the toolkit: the one interface that a backend has to fill.
+//! The one interface that a backend has to fill, and the field that it lets a person edit.
 
 use crate::adapter::Update;
-use crate::{Color, Drag, Files, Job, Laid, Paint, Path, Picture, Point, Rect, Style, WebAddress};
-use native_controls::Press;
-use native_controls::aria::{Action, Node, NodeId};
-use std::any::Any;
-use std::fmt;
+use crate::{Color, Drag, Event, Job, Laid, Paint, Path, Picture, Point, Rect, Style, WebAddress};
+use native_interface::aria::{Node, NodeId};
 use std::rc::Rc;
-use std::sync::Arc;
 use std::time::Duration;
 
 /// Lays text out, paints, edits text, and reaches the system. It is there for one frame.
@@ -48,7 +44,7 @@ pub trait Backend {
     /// they were shown. The system does it, and says nothing of how it went.
     fn visit(&mut self, page: &WebAddress);
     /// Asks the person to pick files, several at once, in the system's own dialog, which this title names. The answer
-    /// comes as an [`Event::Files`] that says that they were [picked](Files::Picked), or why none were. Frames go on
+    /// comes as an [`Event::Files`] that says that they were [picked](crate::Files::Picked), or why none were. Frames go on
     /// meanwhile. With no title, the ask is taken back, and the dialog closes where the system can close it. A second ask
     /// while one is open does nothing, and so does taking back none.
     fn pick(&mut self, title: Option<&str>);
@@ -87,7 +83,7 @@ pub struct Field<'a> {
     /// Behind selected letters, and the caret.
     pub marks: (Color, Color),
     /// Whether it takes several lines, and Shift with Enter starts one. Enter alone is the program's; where that sends
-    /// nothing by it, the toolkit hands the field a line break as text.
+    /// nothing by it, the field is handed a line break as text.
     pub lines: bool,
     /// Whether its text stands in the middle, as a short number's does, where it takes one line that has room.
     pub is_centered: bool,
@@ -124,105 +120,7 @@ pub struct Doing<'a> {
     /// and a cut copies. What would change it leaves the text, the caret and the selection as they are, and is told as
     /// [a change](Edited::is_changed) all the same.
     pub is_held: bool,
-    /// What a tool is told of the field, as [its control](crate::Control::node) says it. The backend adds the text in it
+    /// What a tool is told of the field, as its control says it. The backend adds the text in it
     /// alone, over a node that [`adapter::describe`](crate::adapter::describe) began.
     pub node: &'a Node,
-}
-
-/// What happened since the last frame, and how things stand.
-#[derive(Clone, Debug, Default)]
-pub struct Input {
-    /// What happened, in order.
-    pub events: Vec<Event>,
-    /// How far the wheel turned, or two fingers moved.
-    pub wheel: Wheel,
-    /// Whether the pointer's main button is down.
-    pub held: bool,
-    /// The time, in seconds.
-    pub time: f64,
-    /// What a frame takes, in seconds.
-    pub step: f32,
-    /// How wide and high the window is.
-    pub size: (f32, f32),
-    /// How often an accessibility tool has asked for the whole tree, where one is listening.
-    pub listener: Option<u64>,
-}
-
-/// How far what is under the pointer is asked to move since the last frame, as the system says it and not
-/// smoothed. Down the page is less than 0.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Wheel {
-    /// In the lines that a wheel's notches stand for. A list glides over them.
-    pub lines: f32,
-    /// In logical units, where fingers move it. A list moves with them at once.
-    pub points: f32,
-}
-
-/// One thing that happened.
-#[derive(Clone, Debug)]
-pub enum Event {
-    /// A key went down, or goes on being held. One that types a letter is followed by its [`Event::Text`].
-    Key(Press),
-    /// Text was typed, or pasted.
-    Text(String),
-    /// Something for a field that only its backend understands.
-    Own(Own),
-    /// Tab, or with Shift.
-    Tab {
-        /// Whether it goes back.
-        back: bool,
-    },
-    /// The system's own way to go back or forward among the places a person has been, as a browser has it: Alt with an
-    /// arrow, a key or a mouse's button made for that, or a gesture.
-    Travel {
-        /// Whether it goes back.
-        back: bool,
-        /// Whether a key asked for it.
-        by_key: bool,
-    },
-    /// The pointer moved.
-    Moved(Point),
-    /// The pointer's main button went down, or a finger.
-    Down {
-        /// Where.
-        at: Point,
-        /// Whether Shift is held.
-        shift: bool,
-        /// Whether it's a finger.
-        touch: bool,
-    },
-    /// It went up.
-    Up(Point),
-    /// The pointer left the window.
-    Left,
-    /// Whether the button is still down can't be known any more, such as since another window is in front. What
-    /// it did ends without a click.
-    Lost,
-    /// Files come from outside, by a drop or as the answer to [`Backend::pick`].
-    Files(Files),
-    /// An accessibility tool acts on a node.
-    Asked(Action, NodeId),
-}
-
-/// Something that a backend keeps for its own field, such as Backspace, or text that is being composed. It comes
-/// back to it in [`Backend::edit`], in its place among what was typed.
-#[derive(Clone)]
-pub struct Own(Arc<dyn Any + Send + Sync>);
-
-impl Own {
-    /// Wraps it.
-    pub fn new(what: impl Any + Send + Sync) -> Self {
-        Self(Arc::new(what))
-    }
-
-    /// What it is, for the backend that made it.
-    pub fn get<T: Any>(&self) -> Option<&T> {
-        self.0.downcast_ref()
-    }
-}
-
-impl fmt::Debug for Own {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Own")
-    }
 }

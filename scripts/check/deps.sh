@@ -3,8 +3,9 @@
 # crossing between layers, in each workspace's deny.toml. Then the refusals cargo-deny can't make alone:
 # - a normal dependency that crosses where only a test edge may: the app's bans again, without dev-dependencies and
 #   without the wrappers marked `# test edge:`;
-# - the toolkit depending on anything but accesskit, its consumer for the contract's reader, native-controls, and
-#   url with Unicode's letter kinds, by which it reads a web address;
+# - native-interface depending on anything; native-surface on anything but it, AccessKit with its consumer for what a
+#   test hears, and url with Unicode's letter kinds, by which it reads a web address; the toolkit on anything but the two;
+# - native-surface naming more of native-interface than a press and ARIA's words (surface_names.py);
 # - a crate depending on an app, which cargo-deny can't ban, since it refuses a banned crate with no parent;
 # - a platform crate reaching a crate of this repository outside native/, by a path a manifest writes;
 # - a file in native/ naming mikoshi/ by a path, include!, #[path], or a link;
@@ -23,11 +24,16 @@ echo "== mikoshi: the bans, on normal dependencies alone" >&2
 sed '/# test edge:/d' mikoshi/deny.toml >.state/deny/mikoshi.toml
 (cd mikoshi && cargo deny --locked --exclude-dev --config ../.state/deny/mikoshi.toml check -A unused-wrapper bans)
 
-echo "== native: the toolkit's own dependencies, and nothing from outside native/" >&2
+echo "== native: the interface's, the surface's and the toolkit's own dependencies, and nothing from outside native/" >&2
 (cd native && cargo metadata --locked --format-version 1) | python3 -I -c '
 import json, os, sys
 graph = json.load(sys.stdin)
 root = os.path.join(graph["workspace_root"], "")
+alone = {
+    "native-interface": set(),
+    "native-surface": {"accesskit", "accesskit_consumer", "icu_properties", "native-interface", "url"},
+    "native-toolkit": {"native-interface", "native-surface"},
+}
 failed = False
 for package in graph["packages"]:
     # The phone samples are in the graph too, as members outside native/, which nothing in it may name.
@@ -36,14 +42,22 @@ for package in graph["packages"]:
             if not os.path.join(path, "").startswith(root):
                 print("deps:", package["name"], "depends on", path, "outside native/", file=sys.stderr)
                 failed = True
-    if package["name"] == "native-toolkit":
-        allowed = {"accesskit", "accesskit_consumer", "icu_properties", "native-controls", "url"}
+    if package["name"] in alone:
+        allowed = alone[package["name"]]
         extra = sorted({d["name"] for d in package["dependencies"]} - allowed)
         if extra:
-            print(f"deps: native-toolkit may depend on {sorted(allowed)} alone, not {extra}", file=sys.stderr)
+            name = package["name"]
+            print(f"deps: {name} may depend on {sorted(allowed)} alone, not {extra}", file=sys.stderr)
+            failed = True
+    if package["name"] == "native-surface":
+        for renamed in [d["rename"] for d in package["dependencies"] if d["name"] == "native-interface" and d["rename"]]:
+            print(f"deps: native-surface calls native-interface {renamed}, which its names are not read by", file=sys.stderr)
             failed = True
 sys.exit(1 if failed else 0)
 '
+
+echo "== native: the surface knows no page" >&2
+python3 -I scripts/check/surface_names.py native/native-surface/src
 
 echo "== mikoshi: nothing depends on an app" >&2
 (cd mikoshi && cargo metadata --locked --format-version 1) | python3 -I -c '
