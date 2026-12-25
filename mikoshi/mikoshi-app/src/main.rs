@@ -45,9 +45,7 @@ fn take_token() -> Option<String> {
 }
 
 fn main() -> ExitCode {
-    if let Some(ended) = native_pdf::answer() {
-        return ended;
-    }
+    native_pdf::answer();
     let token = take_token();
     let Some(folders) = Folders::of(NAME) else {
         eprintln!("mikoshi: this system doesn't say where a person's files are");

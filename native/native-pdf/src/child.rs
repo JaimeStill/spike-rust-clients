@@ -5,7 +5,7 @@
 
 use std::io::{self, Read as _, Write as _};
 use std::panic::catch_unwind;
-use std::process::{ExitCode, exit};
+use std::process::exit;
 use std::thread;
 
 use crate::words::{self, Work};
@@ -23,14 +23,16 @@ const ALONE: i32 = 5;
 /// The stack to draw on, the same on every system. The deepest nesting that the decoder allows takes less than 2 MB.
 const STACK: usize = 16 << 20;
 
-/// Does the work that this process was started for, if it was started for a PDF, and gives what it is to end with. A
-/// program calls it before all else. Where it gives `None`, the process is a person's own.
-pub fn answer() -> Option<ExitCode> {
+/// Where this process was started for a PDF, does its work and ends the process. It returns where it wasn't, and the
+/// process is a person's own. A program calls it before all else.
+pub fn answer() {
     // An argument that is no text is none of ours.
     let arguments = std::env::args_os()
         .skip(1)
         .map_while(|it| it.into_string().ok());
-    let work = Work::of(arguments)?;
+    let Some(work) = Work::of(arguments) else {
+        return;
+    };
     if !Memory::limit(HEAVIEST) {
         exit(UNLIMITED);
     }

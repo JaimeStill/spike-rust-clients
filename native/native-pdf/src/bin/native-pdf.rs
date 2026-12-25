@@ -12,9 +12,7 @@ use native_pdf::{Error, Memory, Program, answer};
 static MEMORY: Memory = Memory;
 
 fn main() -> ExitCode {
-    if let Some(ended) = answer() {
-        return ended;
-    }
+    answer();
     let mut words = std::env::args_os().skip(1);
     let Some(path) = words.next() else {
         eprintln!("usage: native-pdf FILE [WIDTH]");
