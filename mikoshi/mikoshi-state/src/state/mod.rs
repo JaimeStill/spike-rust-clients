@@ -77,9 +77,10 @@ pub use fresh::Live;
 const NO_ZONE: &str =
     "Times are shown and typed in UTC, since this machine's time zone can't be read.";
 
-/// How many rounds of answers [`State::settle_with`] gives: each is for what the one before had the state ask, and no way
-/// there is that long.
-pub const ROUNDS: usize = 100;
+/// How many rounds of answers [`State::settle_with`] gives: each is for what the one before had the state ask. The
+/// longest that the state goes on by itself is the way down a tree, [`REVEALED`](crate::tree::REVEALED) pages, and this is twice
+/// that.
+pub const ROUNDS: usize = 2 * crate::tree::REVEALED;
 
 /// How a client opens.
 #[derive(Debug, Clone, PartialEq)]
