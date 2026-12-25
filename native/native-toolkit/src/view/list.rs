@@ -6,8 +6,8 @@
 
 use super::access::{Placed, Teller};
 use super::budget::Left;
-use crate::interaction::{Room, Turn};
-use crate::{Backend, Color, Event, Many, Point, Rect, Ui, node_id};
+use crate::interaction::{Room, Stroke, Turn};
+use crate::{Backend, Color, Many, Point, Rect, Ui, Wheel, node_id};
 use std::hash::Hash;
 use std::ops::Range;
 use std::rc::Rc;
@@ -707,24 +707,23 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         if view.height() < 1.0 || view.width() < 1.0 {
             ui.cramp(self.name);
         }
-        if ui.is_covered(self.name) {
+        let Some(strokes) = ui.strokes(self.name, rect) else {
             (self.held, self.finger, self.glide) = (None, None, 0.0);
             return;
-        }
-        self.turn(ui, rect);
-        let name = self.name;
-        for turn in ui.turns(name) {
-            self.glide = 0.0;
-            match turn {
-                Turn::Lines(count) => self.scroll_lines(count),
-                Turn::Pages(count) => self.scroll_pages(count),
-                Turn::Start => self.scroll_to(0.0),
-                Turn::End => self.scroll_to(f64::MAX),
-            }
-        }
-        for event in ui.events() {
-            match *event {
-                Event::Down { at, touch, .. } if rect.contains(at) && ui.reaches(self.name) => {
+        };
+        for stroke in strokes {
+            match stroke {
+                Stroke::Wheel(wheel) => self.turn(ui, wheel),
+                Stroke::Turn(turn) => {
+                    self.glide = 0.0;
+                    match turn {
+                        Turn::Lines(count) => self.scroll_lines(count),
+                        Turn::Pages(count) => self.scroll_pages(count),
+                        Turn::Start => self.scroll_to(0.0),
+                        Turn::End => self.scroll_to(f64::MAX),
+                    }
+                }
+                Stroke::Down { at, scrolls } => {
                     if track.contains(at) && self.length() > 0.0 {
                         let (handle, _) = self.handle(track);
                         // A press beside the handle brings it there.
@@ -732,25 +731,21 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
                         let is_on = (0.0..=handle.height()).contains(&into);
                         self.held = Some(if is_on { into } else { handle.height() / 2.0 });
                         self.drag_bar(track, at);
-                    } else if touch && view.contains(at) && !ui.is_dragged() {
+                    } else if scrolls && view.contains(at) {
                         self.finger = Some(at);
                     }
                 }
-                Event::Moved(at) => {
+                Stroke::Moved { at, may } => {
                     self.drag_bar(track, at);
                     if let Some(finger) = &mut self.finger {
                         let from = std::mem::replace(finger, at);
-                        if ui.moves(self.name, at.y < from.y) {
+                        if if at.y < from.y { may.0 } else { may.1 } {
                             self.scroll_by(f64::from(from.y - at.y));
                         }
                     }
                 }
-                Event::Up(_) | Event::Left | Event::Lost => (self.held, self.finger) = (None, None),
-                _ => {}
+                Stroke::Up => (self.held, self.finger) = (None, None),
             }
-        }
-        if !ui.is_held() {
-            (self.held, self.finger) = (None, None);
         }
         let offset = self.anchored();
         ui.show_room(Room {
@@ -762,17 +757,9 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     }
 
     /// Follows the wheel: fingers at once, and notches over a few frames.
-    fn turn<I: Clone + PartialEq + Hash>(&mut self, ui: &mut Ui<'_, I>, rect: Rect) {
-        let mut by = 0.0;
-        if ui.pointer_in(rect).is_some() && ui.reaches(self.name) {
-            let wheel = ui.wheel();
-            if ui.moves(self.name, wheel.points < 0.0) {
-                by = -f64::from(wheel.points);
-            }
-            if ui.moves(self.name, wheel.lines < 0.0) {
-                self.glide -= f64::from(wheel.lines) * LINE;
-            }
-        }
+    fn turn<I: Clone + PartialEq + Hash>(&mut self, ui: &mut Ui<'_, I>, wheel: Wheel) {
+        let mut by = -f64::from(wheel.points);
+        self.glide -= f64::from(wheel.lines) * LINE;
         let left = GLIDE.0.powf(f64::from(ui.step()) / GLIDE.1);
         let part = if self.glide.abs() < 1.0 {
             self.glide
@@ -819,8 +806,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         // A stop is revealed with some space around it, which may show the end as well.
         let least = self.on_screen(self.height) - self.space() - 1.0;
         ui.show_end(self.name, least);
-        let is_hot =
-            self.held.is_some() || ui.pointer_in(track).is_some() && ui.points_at(self.name);
+        let is_hot = self.held.is_some() || ui.hovers(self.name, track);
         let color = if is_hot { look.bar.1 } else { look.bar.0 };
         ui.backend.fill(self.handle(track).0, 4.0, color);
     }

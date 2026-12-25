@@ -1,7 +1,7 @@
 //! Which of the lists a turn of the wheel, a press, or a key is for.
 
 use super::rooms::Rooms;
-use crate::{Point, Used};
+use crate::{Event, Input, Point, Rect, Used, Wheel};
 use native_interface::{Entry, Key, Kind, Modifiers, Press};
 use std::hash::Hash;
 
@@ -34,6 +34,31 @@ pub(crate) enum Turn {
     End,
 }
 
+/// What a person does to one list in a frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Stroke {
+    /// The wheel turned by this much, which is nothing where it is for another.
+    Wheel(Wheel),
+    /// A key turns it.
+    Turn(Turn),
+    /// The button, or a finger, went down on it. A finger that drags something in it doesn't scroll as well.
+    Down {
+        /// Where that is.
+        at: Point,
+        /// Whether it scrolls by being drawn over the view.
+        scrolls: bool,
+    },
+    /// The pointer, or the finger, went there, wherever that is.
+    Moved {
+        /// Where that is.
+        at: Point,
+        /// Whether a finger there scrolls it down, and up: another list may have room that way before it.
+        may: (bool, bool),
+    },
+    /// The button, or the finger, is up.
+    Up,
+}
+
 impl Scroll {
     /// Forgets what the keys of the last frame did.
     pub fn start_frame(&mut self) {
@@ -60,8 +85,51 @@ impl Scroll {
         self.turns.push((list, turn));
     }
 
+    /// What a person did to a list in this frame, in order, the wheel first: `rect` is where it stands and `shown` what
+    /// shows of that. `is_dragged` says whether a drag of something else goes on. Nothing where the list is covered.
+    pub fn strokes(
+        &self,
+        list: &str,
+        (rect, shown): (Rect, Rect),
+        input: &Input,
+        (pointer, is_dragged): (Option<Point>, bool),
+        last: &Rooms,
+    ) -> Option<Vec<Stroke>> {
+        if self.is_covered(list) {
+            return None;
+        }
+        let reaches = self.reaches(list);
+        let may = (self.moves(list, true, last), self.moves(list, false, last));
+        // Less than 0 is down, as systems have it.
+        let part = |by: f32| {
+            let is_its_own = if by < 0.0 { may.0 } else { may.1 };
+            if is_its_own { by } else { 0.0 }
+        };
+        let is_over = reaches && pointer.is_some_and(|at| shown.contains(at));
+        let wheel = is_over.then_some(input.wheel).unwrap_or_default();
+        let mut strokes = vec![Stroke::Wheel(Wheel {
+            lines: part(wheel.lines),
+            points: part(wheel.points),
+        })];
+        strokes.extend(self.turns(list).map(Stroke::Turn));
+        strokes.extend(input.events.iter().filter_map(|event| match *event {
+            Event::Down { at, touch, .. } => {
+                let scrolls = touch && !is_dragged;
+                (reaches && rect.contains(at)).then_some(Stroke::Down { at, scrolls })
+            }
+            Event::Moved(at) => Some(Stroke::Moved { at, may }),
+            Event::Up(_) | Event::Left | Event::Lost => Some(Stroke::Up),
+            _ => None,
+        }));
+        if !input.held {
+            // It may have ended where we weren't told.
+            strokes.push(Stroke::Up);
+        }
+        Some(strokes)
+    }
+
     /// How the frame's keys turn a list, in order.
-    pub fn turns(&self, list: &str) -> impl Iterator<Item = Turn> {
+    fn turns(&self, list: &str) -> impl Iterator<Item = Turn> {
         let own = self.turns.iter().filter(move |(own, _)| *own == list);
         own.map(|(_, turn)| *turn)
     }
@@ -82,14 +150,14 @@ impl Scroll {
     }
 
     /// Whether a press or a turn of the wheel is for a list, and not for what lies over it.
-    pub fn reaches(&self, list: &str) -> bool {
+    fn reaches(&self, list: &str) -> bool {
         let reached = self.reached.as_ref();
         reached.is_none_or(|lists| lists.contains(&list))
     }
 
     /// Whether what scrolls down or up there moves this list. Where one list is in another, it's the innermost
     /// that has room that way, as in a browser, so that one turn of the wheel never moves two.
-    pub fn moves(&self, list: &str, is_down: bool, last: &Rooms) -> bool {
+    fn moves(&self, list: &str, is_down: bool, last: &Rooms) -> bool {
         let Some(lists) = &self.reached else {
             return true;
         };

@@ -3,8 +3,8 @@
 use super::budget::{Left, Spending};
 use super::hint::Hint;
 use super::popup::{OpenList, Popup};
-use crate::interaction::{Drawn, Lent, Over, Part, Room, Scene, Turn};
-use crate::{Backend, Control, Drag, Event, Field, Job, Laid, Point, Rect, Style, Wheel, node_id};
+use crate::interaction::{Drawn, Lent, Over, Part, Room, Scene, Stroke};
+use crate::{Backend, Control, Drag, Field, Job, Laid, Point, Rect, Style, node_id};
 use native_interface::Key;
 use native_interface::aria::{Node, NodeId};
 use std::hash::Hash;
@@ -21,6 +21,7 @@ pub struct Ui<'a, I> {
 /// What a frame is shown with, besides the backend: what can be asked, what is said of the frame, and what shows itself
 /// over all of it.
 pub(crate) struct Given<'a, I> {
+    /// What can be asked.
     pub lent: Lent<'a, I>,
     /// The frame as it is shown so far.
     pub scene: &'a mut Scene<I>,
@@ -61,6 +62,7 @@ impl<I> Given<'_, I> {
 }
 
 impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
+    /// Begins to show a frame, or a part of one, on this backend.
     pub(crate) fn new(given: Given<'a, I>, backend: &'a mut dyn Backend) -> Self {
         Self {
             backend,
@@ -142,26 +144,6 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         self.given.lent.drags(id)
     }
 
-    /// Whether a press or a turn of the wheel at the pointer is for a list, and not for what lies over it.
-    pub(crate) fn reaches(&self, list: &str) -> bool {
-        self.given.lent.reaches(list)
-    }
-
-    /// Whether what scrolls down or up at the pointer moves this list. Where one list is in another, it's the innermost
-    /// that has room that way, as in a browser, so that one turn of the wheel never moves two.
-    pub(crate) fn moves(&self, list: &str, is_down: bool) -> bool {
-        self.given.lent.moves(list, is_down)
-    }
-
-    /// The same for the pointer that only hovers.
-    pub(crate) fn points_at(&self, list: &str) -> bool {
-        self.given.lent.points_at(list)
-    }
-
-    pub(crate) fn is_covered(&self, list: &str) -> bool {
-        self.given.lent.is_covered(list)
-    }
-
     /// Says where a part of a control is drawn that does what one of its keys does.
     pub fn place_key(&mut self, id: &I, rect: Rect, key: Key) {
         self.draw(id, rect, Part::Key(key), false);
@@ -172,43 +154,28 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         self.draw(id, rect, Part::Option(index), false);
     }
 
-    /// How the keys turn a list in this frame, in order.
-    pub(crate) fn turns(&self, list: &str) -> impl Iterator<Item = Turn> {
-        self.given.lent.turns(list)
+    /// What a person did to a list that stands here, in order, or `None` where something covers it.
+    pub(super) fn strokes(&self, list: &str, rect: Rect) -> Option<Vec<Stroke>> {
+        self.given.lent.strokes(list, rect, rect.cut(&self.clip))
     }
 
-    /// Whether a drag goes on, so that a finger doesn't scroll as well.
-    pub(crate) fn is_dragged(&self) -> bool {
-        self.given.lent.is_dragged()
-    }
-
-    /// What happened, for a list to follow the pointer by.
-    pub(crate) fn events(&self) -> &'a [Event] {
-        self.given.lent.events()
-    }
-
-    /// Whether the pointer's button is down.
-    pub(crate) fn is_held(&self) -> bool {
-        self.given.lent.is_held()
-    }
-
-    /// How far the wheel turned.
-    pub(crate) fn wheel(&self) -> Wheel {
-        self.given.lent.wheel()
+    /// Whether the pointer rests here, on a part of a list, and is for that.
+    pub(super) fn hovers(&self, list: &str, rect: Rect) -> bool {
+        self.given.lent.hovers(list, rect.cut(&self.clip))
     }
 
     /// Says where a list is shown, and how far it can be scrolled from there.
-    pub(crate) fn show_room(&mut self, room: Room) {
+    pub(super) fn show_room(&mut self, room: Room) {
         self.given.scene.show_room(room);
     }
 
     /// Says that a list is shown where it has no room.
-    pub(crate) fn cramp(&mut self, list: &'static str) {
+    pub(super) fn cramp(&mut self, list: &'static str) {
         self.given.scene.cramp(list);
     }
 
     /// Says that a list has more than it shows, and how low a stop has to end for its reveal to show the list's end.
-    pub(crate) fn show_end(&mut self, list: &'static str, least: f32) {
+    pub(super) fn show_end(&mut self, list: &'static str, least: f32) {
         self.given.scene.show_end(list, least);
     }
 
@@ -288,17 +255,6 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
     /// keeps the pointer from it.
     pub fn pointer_on(&self, id: &I) -> Option<Point> {
         self.given.lent.pointer_on(id)
-    }
-
-    /// Where the pointer is.
-    pub(crate) fn pointer(&self) -> Option<Point> {
-        self.given.lent.pointer()
-    }
-
-    /// Where the pointer is, if it's in a box, whatever lies over that.
-    pub(crate) fn pointer_in(&self, rect: Rect) -> Option<Point> {
-        let shown = rect.cut(&self.clip);
-        self.pointer().filter(|at| shown.contains(*at))
     }
 
     /// What is left of the frame's time.
@@ -390,17 +346,17 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
 
     /// How much of the page's other controls a place would cover. Those in lists don't count: a link in a text has a
     /// line of the text above it and below.
-    pub(crate) fn covers(&self, id: &I, place: Rect) -> f32 {
+    pub(super) fn covers(&self, id: &I, place: Rect) -> f32 {
         self.given.lent.covers(self.given.scene, id, place)
     }
 
     /// The frame's number, and whether a tool is listening and knows nothing yet.
-    pub(crate) fn listener(&self) -> (u64, Option<bool>) {
+    pub(super) fn listener(&self) -> (u64, Option<bool>) {
         self.given.lent.listener()
     }
 
     /// Adds a list's nodes to this frame's accessibility tree update.
-    pub(crate) fn add_nodes(&mut self, list: &'static str, nodes: Vec<(NodeId, Node)>) {
+    pub(super) fn add_nodes(&mut self, list: &'static str, nodes: Vec<(NodeId, Node)>) {
         self.given.scene.add_nodes(list, nodes);
     }
 }

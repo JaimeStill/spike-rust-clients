@@ -43,7 +43,7 @@ pub(crate) use lent::{Lent, Opened, Over};
 pub(crate) use places::{Drawn, Part};
 pub(crate) use rooms::Room;
 pub(crate) use scene::Scene;
-pub(crate) use scroll::Turn;
+pub(crate) use scroll::{Stroke, Turn};
 pub(crate) use select::LIST;
 pub(crate) use telling::{Tree, content_id};
 

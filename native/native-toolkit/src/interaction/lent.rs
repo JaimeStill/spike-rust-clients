@@ -2,9 +2,9 @@
 
 use super::Interaction;
 use super::scene::Scene;
-use super::scroll::Turn;
+use super::scroll::Stroke;
 use super::typed::begins_line;
-use crate::{Control, Doing, Drag, Event, Point, Rect, Wheel, node_id};
+use crate::{Control, Doing, Drag, Event, Point, Rect, node_id};
 use native_interface::aria::{Node, NodeId, Role};
 use native_interface::{Kind, SelectOption};
 use std::borrow::Cow;
@@ -121,58 +121,10 @@ impl<'a, I: Clone + PartialEq + Hash> Lent<'a, I> {
         self.own.focus.is_due()
     }
 
-    /// Where the pointer is.
-    pub fn pointer(&self) -> Option<Point> {
-        self.own.pointer.at()
-    }
-
-    /// Whether a drag goes on, so that a finger doesn't scroll as well.
-    pub fn is_dragged(&self) -> bool {
-        self.own.pointer.is_dragged()
-    }
-
-    /// Whether the pointer's button is down.
-    pub fn is_held(&self) -> bool {
-        self.own.input.held
-    }
-
-    /// What happened, for a list to follow the pointer by.
-    pub fn events(&self) -> &'a [Event] {
-        &self.own.input.events
-    }
-
-    /// How far the wheel turned.
-    pub fn wheel(&self) -> Wheel {
-        self.own.input.wheel
-    }
-
-    /// Whether something covers a list, which then doesn't scroll.
-    pub fn is_covered(&self, list: &str) -> bool {
-        self.own.scroll.is_covered(list)
-    }
-
-    /// Whether a press or a turn of the wheel at the pointer is for a list, and not for what lies over it.
-    pub fn reaches(&self, list: &str) -> bool {
-        self.own.scroll.reaches(list)
-    }
-
-    /// Whether what scrolls down or up at the pointer moves this list. Where one list is in another, it's the innermost
-    /// that has room that way, as in a browser, so that one turn of the wheel never moves two.
-    pub fn moves(&self, list: &str, is_down: bool) -> bool {
-        self.own.scroll.moves(list, is_down, &self.own.last.rooms)
-    }
-
-    /// How the keys turn a list in this frame, in order.
-    pub fn turns(&self, list: &str) -> impl Iterator<Item = Turn> {
-        self.own.scroll.turns(list)
-    }
-
     /// The node that an accessibility tool asks a list to have in view.
     pub fn wanted(&self, list: &str) -> Option<NodeId> {
-        if self.is_covered(list) {
-            return None;
-        }
-        self.own.telling.wanted()
+        let is_covered = self.own.scroll.is_covered(list);
+        self.own.telling.wanted().filter(|_| !is_covered)
     }
 
     /// The lists whose regions are stops since no other stop reaches their end.
@@ -193,10 +145,24 @@ impl<'a, I: Clone + PartialEq + Hash> Lent<'a, I> {
         self.own.pointer.on(id)
     }
 
-    /// Whether the pointer that only hovers is for a list.
-    pub fn points_at(&self, list: &str) -> bool {
-        let under = self.own.pointer.lists();
-        !self.is_covered(list) && under.is_none_or(|lists| lists.contains(&list))
+    /// Whether the pointer rests on a part of a list of which this much shows, and is for the list.
+    pub fn hovers(&self, list: &str, shown: Rect) -> bool {
+        let Interaction {
+            pointer, scroll, ..
+        } = self.own;
+        let is_there = pointer.at().is_some_and(|at| shown.contains(at));
+        let under = pointer.lists();
+        is_there && !scroll.is_covered(list) && under.is_none_or(|lists| lists.contains(&list))
+    }
+
+    /// What a person did to a list in this frame, in order, the wheel first, which is always there: `rect` is where the
+    /// list stands, and `shown` what shows of that. `None` where something covers it, so that whatever went on there ends.
+    pub fn strokes(&self, list: &str, rect: Rect, shown: Rect) -> Option<Vec<Stroke>> {
+        let own = self.own;
+        let pointer = (own.pointer.at(), own.pointer.is_dragged());
+        let last = &own.last.rooms;
+        own.scroll
+            .strokes(list, (rect, shown), &own.input, pointer, last)
     }
 
     /// What was dragged on a control since the last frame, in order.
