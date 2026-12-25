@@ -106,3 +106,41 @@ Worse:
 | `replace`, then `join`, before `describe` | the transcript's | a sentence in the documentation |
 | What is placed later lies on top; `clear_of_fields` knows the fields shown so far | every component's | nothing: it is what drawing in order means |
 | `open` and `close`, `cover` and its end | every page's | nothing |
+
+## What was the same
+
+The recorder of the frame's slice, under the tests of the toolkit, both backends, the components, the preview and the screens:
+1,041 tests, 554,338 frames. It notes now the soonest time that another frame is asked for in, and no more who asks and when,
+since that is what changed.
+
+- **Against the commit that this stands on, 115 tests differ.** In the frame that was looked at whole, a region becomes a stop
+  one frame sooner: `Watched` had handed the toolkit a page with the stops of the frame before.
+- **So the same change to `Watched` alone was made in a copy of that commit, and against it every frame is alike** in all but
+  `live::what_the_service_answers_reaches_the_screen_by_the_frames_alone`, which goes by the clock. That holds for the first
+  form and for the one with `strokes`. The tests that came after it, a lint and the documentation's links weren't recorded.
+
+A program outside of a test never had `Watched` around it, so nothing changed for a person.
+
+**That it is two crates was tried,** in a copy: a script moved the two folders into `native-interaction` and `native-view`, the
+first without a dependency on the second, and the toolkit, the contract, both backends and the components with their tests
+compile over them. Nothing had to be made public but what is listed above. The copy is thrown away.
+
+**The faults,** each by the tests that should see it:
+
+| Fault | Seen by |
+|---|---|
+| The list is measured by another look, and so laid out twice | `once::an_open_list_lays_each_option_out_once` |
+| Each opening has the same number | `once::a_list_that_is_closed_and_opened_in_one_frame_is_another`, written since no other test saw it |
+| `Ends` changes and asks for no frame | `scroller::a_region_that_scrolls_is_a_stop_only_while_no_other_stop_reaches_its_end` |
+| `used` makes no stop | the page's own test |
+| One step more than the budget has | the budget's own test |
+| A finger that drags something scrolls as well; a covered list is told of strokes; a hint that waits asks for no frame | the three tests of `interaction/tests.rs`, written since none of the components' saw them. They drive a round by values alone |
+
+## What the moves need
+
+- `ROOT` goes from the adapter to `aria`.
+- The rules depend on the surface, which has `Backend` in it, so `deny.toml` can't hold that they don't name it. A list of what
+  they may name can, as `surface_names.py` is for the surface.
+- 0015's table: the view keeps the open list's layout and the budget's measure, the interaction names the surface's plain data
+  and not only its geometry, and `Ends` with `Page::used` is the owner of the stops.
+- `App`, `Update` and the loop over a round's steps are all that the frame has: 93 lines.
