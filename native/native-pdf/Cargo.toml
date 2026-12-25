@@ -1,0 +1,21 @@
+# See STANDARDS.md
+[package]
+name = "native-pdf"
+version = "0.1.0"
+description = "A PDF's pages as pictures, drawn in a process of their own within a stated time and memory"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+hayro.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix.workspace = true
+
+[dev-dependencies]
+native-http.workspace = true
+
+[lints]
+workspace = true
