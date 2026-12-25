@@ -3,6 +3,7 @@
 //! [what an approval for always adds](crate::always).
 
 use std::collections::BTreeSet;
+use std::time::Duration;
 
 use mikoshi_domain::chat::answer::{Ending, Update};
 use mikoshi_domain::chat::thread::Thread;
@@ -11,16 +12,21 @@ use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::id::{ContextId, SessionId};
 
 use super::State;
+use super::fresh::Topic;
 use crate::always::{Allows, Called};
-use crate::chat::Chat;
+use crate::chat::{Chat, ToSend};
 use crate::command::{Address, Choice, Refusal};
 use crate::decisions::{Adds, Went};
 use crate::doubt::{Aim, Doubt};
 use crate::kit::notices::Notice;
 use crate::location::Location;
 use crate::numbers::CallNumber;
-use crate::request::{Calls, Source, Trouble};
+use crate::request::{Calls, Pace, Request, Source, Trouble, Wait};
 use crate::view::View;
+
+/// How long decisions wait for the calls to be read again. A read may take 90 s with its tries, and by then a
+/// person no longer expects an approval of theirs to go.
+const HELD: Duration = Duration::from_secs(10);
 
 /// What became of what a person was told that an approval for always adds.
 enum Stands {
@@ -114,6 +120,8 @@ impl State {
     /// The decisions have to be those that are chosen now, on exactly the calls that wait now. What was made of another
     /// moment, such as a press that was on its way as a call came, went or changed, goes nowhere. So does an approval for
     /// always, unless it adds what the person was told as they ticked it, since a rule stays.
+    ///
+    /// While decisions wait for the calls to be read again, no others are taken, nor the same once more.
     pub(super) fn check_decide(
         &self,
         session: SessionId,
@@ -128,7 +136,10 @@ impl State {
         if !is_so {
             return Err(Refusal::ChoicesChanged);
         }
-        for (ask, said) in chat.choices.ticked() {
+        if chat.to_send.is_some() {
+            return Err(Refusal::Checking);
+        }
+        for (ask, said) in chat.ticked() {
             match self.stands(chat, ask, said) {
                 Stands::AsSaid => {}
                 Stands::Unknown(why) => return Err(Refusal::Unfinished(why)),
@@ -138,11 +149,119 @@ impl State {
         Ok(())
     }
 
+    /// Reads the calls again, and then [sends](Self::send_checked) them: nothing may have told of a change, and an approval
+    /// can't be taken back. A [slow read](Chat::slow_read) does for this: it was asked for after an earlier press.
     pub(super) fn decide(&mut self, session: SessionId, decisions: Vec<Decided>) {
+        let turn = self.next_turn();
         let Some(chat) = self.chat_mut(session) else {
             return;
         };
         chat.trouble = None;
+        chat.to_send = Some(ToSend {
+            decided: decisions,
+            makers: chat.makers(),
+            turn,
+        });
+        if chat.slow_read.is_none() {
+            self.read_chat_again(session);
+            self.ask_anew();
+        }
+    }
+
+    fn is_read_now(&self, chat: &Chat) -> bool {
+        chat.thread.is_reading() || self.reads_later(Topic::Chat(chat.id))
+    }
+
+    /// The time that decisions are held for, for each session where some are, and that a slow read counts for once it came.
+    pub(super) fn held_decisions(&self) -> impl Iterator<Item = Wait> {
+        let turns = self.chats.iter().flat_map(|chat| {
+            let read = chat.slow_read.filter(|_| !self.is_read_now(chat));
+            read.into_iter()
+                .chain(chat.to_send.as_ref().map(|it| it.turn))
+        });
+        turns.map(|turn| Wait {
+            turn,
+            request: Request::Pause(HELD),
+            pace: Pace::Now,
+        })
+    }
+
+    /// Lets go of the decisions whose time is over: the person stays the one who sends. The read goes on.
+    pub(super) fn let_decisions_go(&mut self, turn: u64) {
+        let next = self.next_turn();
+        for chat in &mut self.chats {
+            chat.slow_read = chat.slow_read.filter(|it| *it != turn);
+        }
+        let is_its = |chat: &&mut Chat| chat.to_send.as_ref().is_some_and(|it| it.turn == turn);
+        if let Some(chat) = self.chats.iter_mut().find(is_its) {
+            chat.to_send = None;
+            chat.slow_read = Some(next);
+            let session = chat.id;
+            self.say_of_decisions(session, Trouble::Withheld(Refusal::SlowRead));
+        }
+    }
+
+    /// Sends the decisions whose calls were read again since the press, where that says what the person saw, whose each call
+    /// is included. Else they are let go, the choices stay, and the person is told. They are let go at once where the person
+    /// has sent something else since, where what waits or was chosen is no longer that, or where a word has come of the
+    /// choices.
+    pub(super) fn send_checked(&mut self) {
+        let is_waiting = |chat: &Chat, held: &ToSend| {
+            self.is_read_now(chat)
+                && chat.trouble.is_none()
+                && self.check_decide(chat.id, &held.decided) == Err(Refusal::Checking)
+        };
+        let held = self
+            .chats
+            .iter()
+            .filter_map(|it| Some((it, it.to_send.as_ref()?)));
+        let ready = held.filter(|(chat, held)| !is_waiting(chat, held));
+        let ready: Vec<SessionId> = ready.map(|(chat, _)| chat.id).collect();
+        for session in ready {
+            let Some(chat) = self.chat_mut(session) else {
+                continue;
+            };
+            let Some(held) = chat.to_send.take() else {
+                continue;
+            };
+            let kept_back = match (&chat.trouble, chat.thread.error()) {
+                (Some(trouble), _) if trouble.says_withheld() => continue,
+                (Some(trouble), _) => Some(Trouble::WithheldToo(Box::new(trouble.clone()))),
+                (None, Some(error)) if error.is_gone() => Some(Trouble::NoSession),
+                (None, Some(_)) => Some(Trouble::Withheld(Refusal::CallsOld)),
+                (None, None) => None,
+            };
+            let is_old = chat.stale.is_some();
+            let is_its = chat.makers() == held.makers;
+            let kept_back = kept_back.or_else(|| match self.check_decide(session, &held.decided) {
+                Err(why) => Some(Trouble::Withheld(why)),
+                Ok(()) if is_old => Some(Trouble::Withheld(Refusal::CallsOld)),
+                Ok(()) if !is_its => Some(Trouble::Withheld(Refusal::OtherAgent)),
+                Ok(()) => None,
+            });
+            match kept_back {
+                Some(trouble) => self.say_of_decisions(session, trouble),
+                None => self.post_decisions(session, held.decided),
+            }
+        }
+    }
+
+    /// Tells the person that a slow read came, or failed, where they were last told that it goes on.
+    pub(super) fn tell_of_slow_reads(&mut self) {
+        let slow = Some(Trouble::Withheld(Refusal::SlowRead));
+        let over = self.chats.iter().filter(|chat| chat.trouble == slow);
+        let over = over.filter(|chat| !self.is_read_now(chat));
+        let over: Vec<_> = over.map(|chat| (chat.id, chat.slow_read)).collect();
+        for (session, read) in over {
+            let why = read.map_or(Refusal::CallsOld, |_| Refusal::ReadSince);
+            self.say_of_decisions(session, Trouble::Withheld(why));
+        }
+    }
+
+    fn post_decisions(&mut self, session: SessionId, decisions: Vec<Decided>) {
+        let Some(chat) = self.chat(session) else {
+            return;
+        };
         let context = chat.context;
         let source = Source::Decisions(context, session, decisions);
         self.post(Address::Session(context, session), source, None);
@@ -207,7 +326,7 @@ impl State {
         let Some(chat) = self.shown_chat().filter(|it| self.check_free(it).is_ok()) else {
             return;
         };
-        let ticked = chat.choices.ticked();
+        let ticked = chat.ticked();
         let lost =
             ticked.filter(|(ask, said)| matches!(self.stands(chat, ask, said), Stands::Otherwise));
         let lost: Vec<Pending> = lost.map(|(ask, _)| ask.clone()).collect();
@@ -219,7 +338,12 @@ impl State {
         for ask in &lost {
             self.choose(session, ask, Choice::Always(false));
         }
-        self.say_of_decisions(session, Trouble::AlwaysOtherwise { tools });
+        let said = self.chat_mut(session).and_then(|chat| chat.trouble.take());
+        let before = match said {
+            Some(Trouble::AlwaysOtherwise { before, .. }) => before,
+            said => said.map(Box::new),
+        };
+        self.say_of_decisions(session, Trouble::AlwaysOtherwise { tools, before });
     }
 }
 

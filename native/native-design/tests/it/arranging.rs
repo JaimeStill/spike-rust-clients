@@ -145,6 +145,17 @@ fn a_row_goes_on_beneath_where_there_is_no_room_and_a_text_in_it_breaks() {
     assert_eq!((text.width(), text.height()), (120.0, 40.0));
 }
 
+#[test]
+fn the_lines_that_a_row_wraps_into_stand_as_far_apart_as_its_row_gap_says() {
+    let row = |width| {
+        let row = Part::row().wrap().gap(8.0).row_gap(2.0);
+        let row = row.with(["one", "two"].map(|key| Part::sized(key, (100.0, 20.0))));
+        at(&lay(row, width), &"two").corner()
+    };
+    assert_eq!((row(300.0).x, row(300.0).y), (108.0, 0.0));
+    assert_eq!((row(120.0).x, row(120.0).y), (0.0, 22.0));
+}
+
 /// CSS's own surprise: in a row nothing is narrower than its longest word, unless it is told that it may be.
 #[test]
 fn a_part_of_a_row_is_as_wide_as_its_longest_word_at_the_least() {

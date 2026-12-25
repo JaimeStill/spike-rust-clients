@@ -12,7 +12,8 @@
 //! `eight-agents-summer` and `eight-agents-winter` with those of two called alike but for a word, `agent-ended`,
 //! `agent-unread`, `agent-lost` and `agent-nobody`), or the answers to save (`answers`, `saving-answer`, `saved-answers`, `six-saved`,
 //! `refused-answer` and `lost-answer`), or an analysis by where it came from (`analysis`, `extraction`, `bound`, `gone-origin` and
-//! `unread-origin`), or the upload dialog (`upload`, `dropped`, `uploads`, `stuck-files`
+//! `unread-origin`), or the stages of a file's ingest (`untold`, `queued`, `processing`, `committing`, `attempt-2`, `worked`,
+//! `failed-ingest`, `cancelled`, `completed`, `retried-same`, `retried-other`, `retried-new`, `lost-stages` and `unkept`), or the upload dialog (`upload`, `dropped`, `uploads`, `stuck-files`
 //! and `most-files`), `LOOK_THEME` the scheme, `PREVIEW_PALETTE` the palette set, `PREVIEW_TEXT` the text
 //! size, `PREVIEW_THEMES` the folder of a person's sets, `PREVIEW_ROWS` how many contexts there are, and
 //! `PREVIEW_AT` where it opens: `talk`, the conversation, by default; `home`; or `deep`, a context three pages
@@ -64,6 +65,7 @@ mod places;
 mod rules;
 mod search;
 mod session;
+mod stages;
 #[cfg(test)]
 mod told;
 mod upload;
@@ -80,6 +82,7 @@ use native_catalog::Themes;
 use rules::Ruling;
 use search::{Texts, Went};
 use session::Talk;
+use stages::Ingest;
 use std::env;
 use std::process::ExitCode;
 use upload::Adding;
@@ -200,6 +203,20 @@ fn options() -> Result<Options, String> {
         "bound" => options.open = Open::Item(Held::Analysis(Made::Bound)),
         "gone-origin" => options.open = Open::Item(Held::Analysis(Made::Gone)),
         "unread-origin" => options.open = Open::Item(Held::Analysis(Made::Unreadable)),
+        "untold" => options.open = Open::Item(Held::Ingest(Ingest::Untold)),
+        "queued" => options.open = Open::Item(Held::Ingest(Ingest::Queued)),
+        "processing" => options.open = Open::Item(Held::Ingest(Ingest::Processing)),
+        "committing" => options.open = Open::Item(Held::Ingest(Ingest::Committing)),
+        "attempt-2" => options.open = Open::Item(Held::Ingest(Ingest::Again)),
+        "worked" => options.open = Open::Item(Held::Ingest(Ingest::Worked)),
+        "failed-ingest" => options.open = Open::Item(Held::Ingest(Ingest::Failed)),
+        "cancelled" => options.open = Open::Item(Held::Ingest(Ingest::Cancelled)),
+        "completed" => options.open = Open::Item(Held::Ingest(Ingest::Completed)),
+        "retried-same" => options.open = Open::Item(Held::Ingest(Ingest::RetriedSame)),
+        "retried-other" => options.open = Open::Item(Held::Ingest(Ingest::RetriedOther)),
+        "retried-new" => options.open = Open::Item(Held::Ingest(Ingest::RetriedNew)),
+        "lost-stages" => options.open = Open::Item(Held::Ingest(Ingest::Lost)),
+        "unkept" => options.open = Open::Item(Held::Ingest(Ingest::Unkept)),
         "cut-off" => options.open = Open::CutOff,
         "unsent" => options.open = Open::Unsent,
         "gone" => options.open = Open::Gone,

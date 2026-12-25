@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use mikoshi_domain::contexts::{Contents, Context, ContextParts, Name, Path};
 use mikoshi_domain::error::Error;
+use mikoshi_domain::events;
 use mikoshi_domain::filter::Condition;
 use mikoshi_domain::id::{ContextId, ItemId, SessionId};
 use mikoshi_domain::items::{IngestState, ItemDetail};
@@ -29,7 +30,7 @@ use mikoshi_state::command::{Change, Command, Pick, Refusal};
 use mikoshi_state::disk::Disk;
 use mikoshi_state::focus::Focus;
 use mikoshi_state::location::{Location, Terms};
-use mikoshi_state::request::{Answer, Outcome, Request, Wait};
+use mikoshi_state::request::{Answer, Heard, Outcome, Request, Source, Wait};
 use mikoshi_state::rules::Ruled;
 use mikoshi_state::service::{Options, Service};
 use mikoshi_state::settings::{self, Offered};
@@ -383,10 +384,15 @@ impl World {
         self.open_telling(start).0
     }
 
-    /// The same, with what the opening told.
+    /// The same, with what the opening told. It hears what happens from then on, where it is meant to.
     pub fn open_telling(&self, start: Start) -> (State, Vec<String>) {
         let mut state = State::new(start);
         self.settle(&mut state);
+        let listens = state.listens().into_iter();
+        for listen in listens.filter(|it| it.source == Source::Events) {
+            let connected = events::Heard::Connected { missed: false };
+            state.hear(&listen, Heard::Events(connected));
+        }
         let told = state.take().told;
         (state, told)
     }

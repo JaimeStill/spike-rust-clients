@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::time::Zone;
+use mikoshi_fixture::own::own;
 use mikoshi_fixture::server::runtime;
 use mikoshi_state::app::App;
 use mikoshi_state::disk::Disk;
@@ -15,14 +16,11 @@ use mikoshi_state::tree::{Rest, Shows, TreeId};
 use native_core::request::Access;
 use native_http::client::Client;
 
-/// Its address is fixed, so that no test can reach another.
-const OWN: &str = "http://127.0.0.1:18080/api";
-
 #[test]
 #[ignore = "mise run live runs it, on this experiment's own Mikoshi"]
 fn the_app_lists_the_contexts_of_the_running_service() {
     let client = Client::new(
-        OWN,
+        &format!("http://{}/api", own()),
         Access::ReadOnly,
         native_http::client::Options::default(),
     )

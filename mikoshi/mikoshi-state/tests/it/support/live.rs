@@ -13,6 +13,7 @@ use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, ItemId};
 use mikoshi_domain::items::Items;
 use mikoshi_domain::time::Zone;
+use mikoshi_fixture::own::own;
 use mikoshi_fixture::server::{Received, Service, runtime, write};
 use mikoshi_state::app::App;
 use mikoshi_state::command::Command;
@@ -25,13 +26,15 @@ use native_http::client::Client;
 use native_http::folders::Folders;
 use native_http::runtime::Runtime;
 
-/// Its address is fixed, so that no test can write to another.
-const OWN: &str = "http://127.0.0.1:18080/api";
-const OWN_ADDRESS: &str = "127.0.0.1:18080";
 const LONG: Duration = Duration::from_secs(30);
 
 pub fn client(access: Access) -> Client {
-    Client::new(OWN, access, native_http::client::Options::default()).unwrap()
+    Client::new(
+        &format!("http://{}/api", own()),
+        access,
+        native_http::client::Options::default(),
+    )
+    .unwrap()
 }
 
 pub fn app(access: Access) -> App {
@@ -85,7 +88,7 @@ pub fn run(app: &mut App, command: Command) -> Vec<String> {
 /// has [`LONG`] for all of it.
 fn passed_on(request: &Received) -> Vec<u8> {
     let until = Instant::now() + LONG;
-    let address = OWN_ADDRESS.parse().unwrap();
+    let address = own().parse().unwrap();
     let mut upstream = TcpStream::connect_timeout(&address, LONG).unwrap();
     upstream.set_write_timeout(Some(LONG)).unwrap();
     let mut head = format!("{} HTTP/1.1\r\n", request.line);

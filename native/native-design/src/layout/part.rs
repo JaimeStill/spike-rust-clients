@@ -206,6 +206,13 @@ impl<K> Part<K> {
         self
     }
 
+    /// The room between its rows alone, or between the lines that a row [wraps](Self::wrap) into: `row-gap`. It stands
+    /// after [`gap`](Self::gap), which sets both.
+    pub fn row_gap(mut self, gap: f32) -> Self {
+        self.style.gap.height = length(gap);
+        self
+    }
+
     /// The room around what is in it: at its sides, and over and under it.
     pub fn padding(mut self, across: f32, down: f32) -> Self {
         let (across, down) = (length(across), length(down));

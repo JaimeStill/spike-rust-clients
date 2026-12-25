@@ -3,7 +3,8 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::support::{
-    self, Answers, Shown, go_to, open_at, press, rest, says, start, tab_to, text_with, to_the_path,
+    self, Answers, Service, Shown, go_to, open_at, press, rest, says, start, tab_to, text_with,
+    to_the_path,
 };
 use mikoshi_domain::content::json::Unlaid;
 use mikoshi_domain::content::kind::Kind;
@@ -83,7 +84,7 @@ fn hear(window: &mut Shown, it: Heard) {
     rest(window);
 }
 
-fn text(kind: Kind, text: &str, part: Part, note: Option<Unlaid>) -> Heard {
+pub(crate) fn text(kind: Kind, text: &str, part: Part, note: Option<Unlaid>) -> Heard {
     let text = Text::read(kind, text.to_owned(), part, note, || true);
     Heard::Preview(Preview::Text(text.unwrap()))
 }
@@ -93,10 +94,10 @@ fn picture() -> Heard {
 }
 
 /// A line of a text that has a number in angle brackets: the text, the offset that the line starts at, and its top.
-type Numbered = (String, usize, f32);
+pub(crate) type Numbered = (String, usize, f32);
 
 /// The first of those that ends beneath this height, or the last where none does.
-fn line_at(window: &Shown, y: f32) -> Option<Numbered> {
+pub(crate) fn line_at<S: Service>(window: &Shown<S>, y: f32) -> Option<Numbered> {
     let mut found: Option<((bool, f32), Numbered)> = None;
     for mark in window.app().marks() {
         let Mark::Text(text) = mark else {
@@ -118,7 +119,7 @@ fn line_at(window: &Shown, y: f32) -> Option<Numbered> {
 }
 
 /// Where the line has its top now that has the same letter, of the same text or of one that goes on from it.
-fn top_of(window: &Shown, (text, offset, _): &Numbered) -> Option<f32> {
+pub(crate) fn top_of<S: Service>(window: &Shown<S>, (text, offset, _): &Numbered) -> Option<f32> {
     window.app().marks().iter().find_map(|mark| match mark {
         Mark::Text(now) if now.text.starts_with(text.trim_end()) => {
             let mut lines = now.lines.iter().rev();
@@ -163,29 +164,6 @@ fn an_item_says_its_name_type_size_date_and_how_its_ingest_stands() {
         let head = page.find(&Id::View(InView::Top)).unwrap();
         assert_eq!(head.name, "notes.md");
         assert!(says(&window, "notes.md"));
-    }
-}
-
-#[test]
-fn an_ingest_that_failed_offers_to_run_again_beside_what_it_says() {
-    for size in SIZES {
-        let window = at(answer::<4>, size);
-        let mut marks = window.app().marks().iter();
-        // Its name begins with the word too.
-        let said = marks.find_map(|mark| match mark {
-            Mark::Text(text) if text.text == "failed" => Some(text.rect),
-            _ => None,
-        });
-        let said = said.unwrap();
-        let retry = support::whole(&window, &Id::View(InView::Retry));
-        assert!(retry.left > said.right - 1.0 || size.0 < 700.0, "{size:?}");
-        assert_eq!(window.app().whole(&Id::View(InView::Retry)), Some(retry));
-        let beside = retry.top < said.bottom && said.top < retry.bottom;
-        let under = retry.top >= said.bottom - 1.0 && retry.top < said.bottom + 40.0;
-        assert!(
-            beside && retry.left > said.right - 1.0 || under,
-            "{size:?}: {said:?} {retry:?}"
-        );
     }
 }
 

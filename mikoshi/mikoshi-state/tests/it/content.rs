@@ -15,7 +15,7 @@ use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::{Asked, MEMORY_LIMIT, Part, Preview, Text};
 use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::items::{IngestState, Item, ItemDetail};
-use mikoshi_domain::stages::{Standing, Step};
+use mikoshi_domain::stages::{Progress, Standing, Step};
 use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::SHARE as SHARED;
 use mikoshi_fixture::server::SOON;
@@ -23,7 +23,7 @@ use mikoshi_fixture::store::Store;
 use mikoshi_state::command::{Change, Command, NoticeKey, Pick, Refusal};
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Answer, Heard, Request, Source};
+use mikoshi_state::request::{Answer, Heard, Outcome, Request, Source, Wait};
 use mikoshi_state::state::{Live, Saving, Start, State};
 use mikoshi_state::view::{ItemView, Remainder, View};
 
@@ -271,42 +271,198 @@ fn what_is_not_shown_yet_cannot_be_asked_for_and_can_be_saved() {
     assert!(save.kind.click().unwrap().is_ok(), "{save:?}");
 }
 
+/// Its events tell that it runs, which the read didn't, and then that it is over or begins again. What it is then the next
+/// read says, and until that has come it doesn't wait again.
 #[test]
-fn the_stages_open_while_the_ingest_goes_on_and_a_person_says_otherwise() {
+fn an_ingest_that_ran_never_waits_again_before_it_is_read() {
+    let end = || {
+        step(Step::Ended {
+            outcome: IngestState::Completed,
+            reason: None,
+        })
+    };
+    let missed = || Heard::Stage(Told::Connected { missed: true });
+    let cases = [
+        ("it ends", vec![end()], IngestState::Completed),
+        (
+            "it ends and is retried",
+            vec![end(), step(Step::Retried)],
+            IngestState::Pending,
+        ),
+        (
+            "it is retried",
+            vec![step(Step::Retried)],
+            IngestState::Pending,
+        ),
+        (
+            "all comes again",
+            vec![missed(), end()],
+            IngestState::Failed,
+        ),
+    ];
+    for (what, told, then) in cases {
+        let world = World::new();
+        let mut state = world.open(&of_item(FAILED));
+        world.run(
+            &mut state,
+            Command::Change(Change::RetryIngest(item(FAILED))),
+        );
+        let listen = stages(&state).unwrap();
+        let started = Step::Started {
+            attempt: Some(1),
+            replica: None,
+        };
+        let runs = [Step::Queued, started].map(|step| {
+            Heard::Stage(Told::Event(Ok(Progress {
+                time: None,
+                job: Some("job-1".to_owned()),
+                step,
+            })))
+        });
+        for (heard, says) in runs
+            .into_iter()
+            .zip([IngestState::Pending, IngestState::Running])
+        {
+            hear(&mut state, &listen, [heard]);
+            assert_eq!(shown(&state).ingest(), Some(says), "{what}");
+        }
+        for heard in told {
+            hear(&mut state, &listen, [heard]);
+            let says = shown(&state).ingest();
+            assert_eq!(says, Some(IngestState::Running), "{what}");
+        }
+        state.settle_with(|it| {
+            let mut answer = world.answer(it);
+            if let Some(Answer::Item(read)) = &mut answer {
+                read.as_mut().as_mut().unwrap().item.ingest = then.clone();
+            }
+            answer
+        });
+        assert_eq!(shown(&state).ingest(), Some(then), "{what}");
+    }
+}
+
+/// Where the client hears nothing else, an ingest would stand as running for good beside stages that show its end. The
+/// events of the runs before are told as the item opens too, and cost one read, not one for each.
+#[test]
+fn an_end_that_only_the_item_s_own_events_tell_has_it_read_again_once() {
+    let reads = |state: &State| {
+        let waits = state.waits_for().into_iter().map(|it| it.request);
+        waits.filter(|it| matches!(it, Request::Item(_))).count()
+    };
+    let over = |outcome| {
+        step(Step::Ended {
+            outcome,
+            reason: None,
+        })
+    };
+    let failed = || over(IngestState::Failed);
+    let again = [failed(), step(Step::Retried), failed(), step(Step::Retried)];
+    let goes_on = || step(Step::Retried);
+    let cases = [
+        ("one end", vec![failed()], IngestState::Failed, 1),
+        (
+            "old runs",
+            [&again[..], &[failed()]].concat(),
+            IngestState::Failed,
+            1,
+        ),
+        (
+            "it goes on",
+            vec![failed(), goes_on()],
+            IngestState::Pending,
+            1,
+        ),
+        ("nothing new", vec![goes_on()], IngestState::Pending, 0),
+    ];
+    for (what, told, now, count) in cases {
+        let world = World::new();
+        let mut state = world.open(&of_item(FAILED));
+        world.run(
+            &mut state,
+            Command::Change(Change::RetryIngest(item(FAILED))),
+        );
+        let events = the_events(&state);
+        hear(&mut state, &events, [Heard::Lost]);
+        let listen = stages(&state).unwrap();
+        let mut before = 0;
+        let mut asked = 0;
+        for heard in told {
+            hear(&mut state, &listen, [heard]);
+            let under_way = reads(&state);
+            asked += usize::from(under_way > before);
+            before = under_way;
+        }
+        let mut answered = 0;
+        state.settle_with(|it| {
+            let mut answer = world.answer(it);
+            if let Some(Answer::Item(read)) = &mut answer {
+                answered += 1;
+                read.as_mut().as_mut().unwrap().item.ingest = now.clone();
+            }
+            answer
+        });
+        assert_eq!(shown(&state).ingest(), Some(now), "{what}");
+        assert_eq!((asked, answered), (count, count), "{what}");
+    }
+}
+
+/// The pauses that end the telling of what happened before, by their turns.
+fn pauses(state: &State) -> Vec<Wait> {
+    let waits = state.waits_for().into_iter();
+    waits
+        .filter(|it| matches!(it.request, Request::Pause(_)))
+        .collect()
+}
+
+#[test]
+fn the_stages_open_while_the_ingest_goes_on_or_can_be_retried_and_a_person_says_otherwise() {
     let world = World::new();
     let mut state = world.open(&of_item(FAILED));
-    assert!(
-        !shown(&state).shows_stages(),
-        "it was over when it was read"
-    );
+    assert!(shown(&state).shows_stages(), "it can be retried");
     assert_eq!(shown(&state).steps(), None, "no event tells of it");
     let listen = stages(&state).unwrap();
-    hear(&mut state, &listen, ingest());
+    for heard in ingest() {
+        hear(&mut state, &listen, [heard]);
+        // They tell of what is long over.
+        let stands = shown(&state).ingest();
+        assert_eq!(stands, Some(IngestState::Failed));
+    }
     let told = shown(&state).steps().unwrap();
     assert_eq!(told[4].standing, Standing::Failed);
     assert_eq!(told[4].reason.as_deref(), Some("no model"));
 
-    world.run(
-        &mut state,
-        Command::Change(Change::RetryIngest(item(FAILED))),
+    // Closing them was for the run before.
+    run(&mut state, [Command::ShowStages(false)]);
+    assert!(!shown(&state).shows_stages());
+    let retry = Command::Change(Change::RetryIngest(item(FAILED)));
+    world.run(&mut state, retry.clone());
+    let named = shown(&state).detail().shown().unwrap().item.name.clone();
+    let pending = format!("The ingest of {named} is pending.");
+    assert_eq!(state.told(), [pending.as_str()]);
+    assert!(shown(&state).shows_stages());
+    // That run is over, though no event says yet that another began.
+    let told = shown(&state).steps().unwrap();
+    assert!(
+        told[1..]
+            .iter()
+            .all(|it| it.standing == Standing::Pending && it.reason.is_none()),
+        "{told:?}"
     );
-    assert_eq!(state.told(), ["The ingest is pending."]);
     hear(
         &mut state,
         &listen,
         [step(Step::Retried), step(Step::Queued)],
     );
-    assert!(shown(&state).shows_stages());
-    let retry = Command::Change(Change::RetryIngest(item(FAILED)));
     assert_eq!(state.check(&retry), Err(Refusal::NotRetryable));
-    run(&mut state, [Command::ToggleStages]);
+    run(&mut state, [Command::ShowStages(false)]);
     assert!(!shown(&state).shows_stages());
     let outcome = IngestState::Completed;
     let over = Step::Ended {
         outcome,
         reason: None,
     };
-    run(&mut state, [Command::ToggleStages]);
+    run(&mut state, [Command::ShowStages(true)]);
     hear(&mut state, &listen, [step(over)]);
     assert!(shown(&state).shows_stages(), "the person opened them");
 
@@ -319,6 +475,103 @@ fn the_stages_open_while_the_ingest_goes_on_and_a_person_says_otherwise() {
     assert_eq!(stages(&state), None);
     world.run(&mut state, Command::Reload);
     assert!(stages(&state).is_some());
+}
+
+/// The answer to the retry and the events of the new run come by two connections, in either order.
+#[test]
+fn a_retry_that_is_answered_late_keeps_what_its_run_did_meanwhile() {
+    let world = World::new();
+    let mut state = world.open(&of_item(FAILED));
+    let listen = stages(&state).unwrap();
+    hear(&mut state, &listen, ingest());
+    let retry = Command::Change(Change::RetryIngest(item(FAILED)));
+    run(&mut state, [retry]);
+    let job = |step| {
+        Heard::Stage(Told::Event(Ok(Progress {
+            time: None,
+            job: Some("job-1".to_owned()),
+            step,
+        })))
+    };
+    let started = Step::Started {
+        attempt: Some(1),
+        replica: None,
+    };
+    let goes = [step(Step::Retried), job(Step::Queued), job(started)];
+    hear(&mut state, &listen, goes);
+    let before = shown(&state).steps();
+    let retried = state.waits_for().into_iter();
+    let mut retried = retried.filter(|it| matches!(it.request, Request::Change(..)));
+    let wait = retried.next().unwrap();
+    state.answer(
+        &wait,
+        Answer::Change(Ok(Outcome::Retried(IngestState::Pending))),
+    );
+    assert_eq!(shown(&state).ingest(), Some(IngestState::Running));
+    assert_eq!(shown(&state).steps(), before);
+}
+
+/// Nothing marks where the history ends, so it is told once nothing more has come for a moment, or at the latest some time
+/// after the connection.
+#[test]
+fn the_history_counts_as_told_after_a_pause_that_each_event_begins_anew() {
+    let world = World::new();
+    let knows = |state: &State| shown(state).stages().unwrap().knows_history();
+    let end = |state: &mut State, wait: &Wait| state.answer(wait, Answer::Paused);
+    let begin = || {
+        let mut state = world.open(&of_item(FAILED));
+        assert_eq!((knows(&state), pauses(&state)), (false, Vec::new()));
+        let listen = stages(&state).unwrap();
+        hear(&mut state, &listen, ingest());
+        (state, listen)
+    };
+    let (mut state, listen) = begin();
+    let first = pauses(&state);
+    assert_eq!(first.len(), 2);
+    hear(&mut state, &listen, [step(Step::Retried)]);
+    let second = pauses(&state);
+    end(&mut state, &first[0]);
+    assert!(!knows(&state), "more came since");
+    end(&mut state, &second[0]);
+    assert!(knows(&state));
+    assert!(pauses(&state).is_empty());
+
+    // One that never pauses.
+    let (mut state, listen) = begin();
+    let last = pauses(&state).pop().unwrap();
+    for batch in 1..9 {
+        hear(&mut state, &listen, [step(Step::Committed(batch))]);
+    }
+    end(&mut state, &last);
+    assert!(knows(&state));
+
+    // While the connection is lost, silence says nothing. After the next what was told so far isn't told again.
+    let (mut state, listen) = begin();
+    let lost = || Heard::Stage(Told::Lost(silence()));
+    let again = |missed| Heard::Stage(Told::Connected { missed });
+    hear(&mut state, &listen, [lost()]);
+    assert!(pauses(&state).is_empty());
+    hear(&mut state, &listen, [again(false)]);
+    let quiet = pauses(&state).remove(0);
+    end(&mut state, &quiet);
+    assert!(knows(&state));
+    hear(&mut state, &listen, [lost(), again(false)]);
+    assert!(knows(&state), "what comes now is news");
+    hear(&mut state, &listen, [lost(), again(true)]);
+    assert!(!knows(&state), "all of it comes again");
+}
+
+/// Else it comes under the pointer a moment later, and pushes down what stood there.
+#[test]
+fn the_button_for_the_stages_is_there_as_a_person_comes_back_before_anything_is_read() {
+    let world = World::new();
+    let mut state = world.open(&of_item(PLAIN));
+    let before = stages(&state).unwrap();
+    world.run(&mut state, Command::Open(Location::read(&of_item(FAILED))));
+    run(&mut state, [Command::Back]);
+    assert!(shown(&state).detail().is_reading());
+    assert!(state.control(&Focus::View(InView::Stages)).is_some());
+    assert_ne!(stages(&state), Some(before), "it is told all of it again");
 }
 
 #[test]

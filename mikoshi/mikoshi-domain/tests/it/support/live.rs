@@ -8,26 +8,26 @@ use mikoshi_domain::contexts::Contexts;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, ItemId};
 use mikoshi_domain::items::Items;
+use mikoshi_fixture::own::own;
 use native_core::request::Access;
 use native_http::client::{Client, Options};
 use native_http::runtime::Runtime;
-
-const OWN: &str = "127.0.0.1:18080";
 
 /// The name of the record a test makes, which another test running beside it passes over.
 pub const RECORD: &str = "mikoshi-domain-test.json";
 
 pub fn client(access: Access) -> Client {
-    Client::new(&format!("http://{OWN}/api"), access, Options::default()).unwrap()
+    Client::new(&format!("http://{}/api", own()), access, Options::default()).unwrap()
 }
 
 /// Makes a small record by hand, since no operation makes items yet.
 pub fn create_record(name: &str) -> ItemId {
     let body = format!(r#"{{"made by":"{name}"}}"#);
     let length = body.len();
-    let mut stream = TcpStream::connect(OWN).unwrap();
+    let mut stream = TcpStream::connect(own()).unwrap();
     let request = format!(
-        "POST /api/items HTTP/1.1\r\nhost: {OWN}\r\nconnection: close\r\ncontent-type: application/json\r\ncontent-disposition: attachment; filename=\"{RECORD}\"\r\ncontent-length: {length}\r\n\r\n{body}"
+        "POST /api/items HTTP/1.1\r\nhost: {}\r\nconnection: close\r\ncontent-type: application/json\r\ncontent-disposition: attachment; filename=\"{RECORD}\"\r\ncontent-length: {length}\r\n\r\n{body}",
+        own()
     );
     stream.write_all(request.as_bytes()).unwrap();
     let mut answer = String::new();

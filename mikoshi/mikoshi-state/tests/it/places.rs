@@ -659,7 +659,7 @@ fn whether_a_person_opened_the_stages_comes_back_with_the_item() {
             other => panic!("{other:?}"),
         };
         let was_open = shows(&state);
-        world.run(&mut state, Command::ToggleStages);
+        world.run(&mut state, Command::ShowStages(!was_open));
         for place in 0..steps {
             go(&world, &mut state, &format!("/nowhere/{place}"));
         }

@@ -27,6 +27,9 @@ impl State {
         }
         if let View::Item(view) = &mut self.view {
             view.names.again();
+            if let (Ok(_), Some(stages)) = (&detail, &mut view.stages) {
+                stages.runs = false;
+            }
             view.detail.settle(detail);
             let item = view.detail.shown().map(|detail| &detail.item);
             if let Some((id, places)) = item.map(|item| (item.id, item.placements.clone())) {
@@ -80,6 +83,11 @@ impl State {
             && let Load::Ready(detail) | Load::Reading(Some(detail)) = &mut view.detail
         {
             detail.item.ingest = state.clone();
+            if let Some(stages) = &mut view.stages {
+                stages.stages.start_over();
+            }
+            // What they closed was the run before.
+            view.opens_stages.take_if(|opens| !*opens);
         }
     }
 }
