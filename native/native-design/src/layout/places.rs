@@ -126,7 +126,7 @@ impl<K: PartialEq + Debug> Places<K> {
         }
     }
 
-    /// Gives a control a place beneath all there is.
+    /// Gives what was left out a place beneath all there is. A text's is blank: the layout has its key alone.
     fn mend(&mut self, key: &K, with: &mut impl Measure<K>, width: f32)
     where
         K: Clone,
@@ -138,11 +138,7 @@ impl<K: PartialEq + Debug> Places<K> {
         {
             own.key = None;
         }
-        let words = with.words(key, width);
-        let size = match &words {
-            Some(words) => Some((words.width.ceil(), words.height)),
-            None => with.size(key, Room::Px(width)),
-        };
+        let size = with.size(key, Room::Px(width));
         // A width of nothing is said of what is as wide as its room.
         let (wide, high) = size.map_or((width, LEAST), |(wide, high)| {
             (
@@ -157,7 +153,7 @@ impl<K: PartialEq + Debug> Places<K> {
         self.all.push(Place {
             key: Some(key.clone()),
             rect,
-            words,
+            words: None,
             is_hidden: false,
             what: "mended",
             depth: 1,

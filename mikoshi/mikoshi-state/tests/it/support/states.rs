@@ -17,7 +17,8 @@ use mikoshi_state::state::{Start, State};
 use mikoshi_state::tree::TreeId;
 
 use super::chat::{
-    agent, ask_of, calls, chat_path, hear, here, paused, posts, quiet, say, text, took, waiting,
+    agent, ask_of, calls, chat_path, hear, here, number, paused, posts, quiet, say, text, took,
+    waiting,
 };
 use super::files::{content, ingest, stages, uploads};
 use super::{
@@ -69,12 +70,13 @@ fn chats(world: &World) -> Vec<(&'static str, State)> {
     let mut half = world.open(&chat_path(waiting()));
     run(&mut half, [choose(main, Choice::Approve)]);
     let mut decided = world.open(&side(waiting(), paused()));
+    let noted = number(&decided, other);
     run(
         &mut decided,
         [
             choose(main, Choice::Approve),
             choose(other, Choice::Deny),
-            Command::Write(Field::Note(other), "no".into()),
+            Command::Write(Field::Note(noted), "no".into()),
         ],
     );
     let begin = |path: &str, task| {

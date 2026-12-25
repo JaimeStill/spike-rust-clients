@@ -14,9 +14,9 @@ use super::{AskedPart, Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_domain::chat::{Decision, Pending};
 use mikoshi_domain::hidden::marked_strictly;
-use mikoshi_domain::id::InteractionId;
 use mikoshi_domain::legible;
 use mikoshi_state::focus::{Focus, InView, NOTE};
+use mikoshi_state::numbers::CallNumber;
 use mikoshi_state::view::View;
 use native_components::layout::{Length, Measure, Part, Room};
 use native_components::{Contents, Theme, check_size, named_height, said};
@@ -26,7 +26,6 @@ use native_surface::{Job, Laid, Point, Rect, Style};
 use native_view::{List, Page, Ui};
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::Arc;
 
 /// What is said of a call that can't be decided yet.
 const LATER: &str = "Decidable once the answer stops.";
@@ -44,7 +43,7 @@ const COMES: f32 = 0.5;
 /// What of the calls that wait showed in the last frame.
 #[derive(Default)]
 pub(super) struct Cards {
-    first: Option<InteractionId>,
+    first: Option<CallNumber>,
     /// How much of the view the first takes as it comes into view, where it has come so that it does.
     share: Option<f32>,
     /// Whether that is said in the next frame, in which it has its place.
@@ -63,11 +62,7 @@ impl Cards {
     /// Takes in the first call that waits now, where the conversation `was_at_end`. Says whether the first is to
     /// be brought into view, once, and whether the conversation goes on without them, which is
     /// followed as before.
-    pub(super) fn turn_to(
-        &mut self,
-        first: Option<InteractionId>,
-        was_at_end: bool,
-    ) -> (bool, bool) {
+    pub(super) fn turn_to(&mut self, first: Option<CallNumber>, was_at_end: bool) -> (bool, bool) {
         let is_new = self.first != first;
         self.first = first;
         let has_arrived = std::mem::take(&mut self.has_arrived);
@@ -106,22 +101,20 @@ pub(super) fn is_decision(id: &Id) -> bool {
     )
 }
 
-fn is_of(id: &Id, ask: InteractionId) -> bool {
-    matches!(id, Id::View(InView::Verdict(it) | InView::Always(it) | InView::Note(it)) if *it == ask)
+fn is_of(id: &Id, call: CallNumber) -> bool {
+    matches!(id, Id::View(InView::Verdict(it) | InView::Always(it) | InView::Note(it)) if *it == call)
 }
 
 /// Which controls of the state's are a call's own, in its order.
-fn own_controls(controls: &[Focus], ask: InteractionId) -> impl Iterator<Item = &Focus> {
+fn own_controls(controls: &[Focus], call: CallNumber) -> impl Iterator<Item = &Focus> {
     let is_own =
-        move |at: &&Focus| matches!(at, Focus::View(it) if is_of(&Id::View(it.clone()), ask));
+        move |at: &&Focus| matches!(at, Focus::View(it) if is_of(&Id::View(it.clone()), call));
     controls.iter().filter(is_own)
 }
 
 /// What a call was given, as it shows. It is kept, since a frame may not cost by how long that is.
 pub(super) struct Given {
-    id: InteractionId,
-    /// As the model wrote it.
-    given: Arc<str>,
+    call: CallNumber,
     is_json: bool,
     /// All of it, set out, which the page has too.
     said: Text,
@@ -207,14 +200,6 @@ impl<F: Feed> Measure<Id> for Card<'_, '_, '_, F> {
             _ => return self.measures.size(id, room),
         })
     }
-
-    fn words(&mut self, id: &Id, width: f32) -> Option<Rc<Laid>> {
-        // It has its own, in pieces.
-        let is_given = matches!(id, Id::Region(Region::AskedPart(.., AskedPart::Given)));
-        (!is_given)
-            .then(|| self.measures.words(id, width))
-            .flatten()
-    }
 }
 
 /// How high the note to the model is, with its name.
@@ -223,19 +208,18 @@ pub(super) fn note_height(ui: &mut Ui<'_, Id>, theme: &Theme, width: f32) -> f32
 }
 
 impl Given {
-    fn of(ask: &Pending) -> Self {
-        let given = Arc::clone(&ask.call.arguments);
-        let json = legible::json(&given);
+    fn of(call: CallNumber, ask: &Pending) -> Self {
+        let given = &ask.call.arguments;
+        let json = legible::json(given);
         let is_empty = given.trim().is_empty();
         Self {
-            id: ask.id,
+            call,
             is_json: json.is_some() || is_empty,
             said: match json {
                 Some(json) => json.into(),
                 None if is_empty => "No arguments.".into(),
-                None => legible::plain(&given).into_owned().into(),
+                None => legible::plain(given).into_owned().into(),
             },
-            given,
             laid: RefCell::default(),
             card: RefCell::default(),
         }
@@ -279,42 +263,35 @@ impl Given {
     }
 }
 
-/// Each call with which it is of those with its id, from 0.
-fn numbered<'a>(calls: &[&'a Pending]) -> impl Iterator<Item = (usize, &'a Pending)> {
-    calls.iter().enumerate().map(|(at, call)| {
-        let before = calls[..at].iter().filter(|it| it.id == call.id);
-        (before.count(), *call)
-    })
-}
-
 impl<F: Feed> Screen<F> {
-    /// What a call was given, made once for as long as the call shows.
-    fn given(&self, ask: &Pending) -> Rc<Given> {
+    /// What a call was given, made once for as long as the call shows. Another call by its id has another number.
+    fn given(&self, (call, ask): (CallNumber, &Pending)) -> Rc<Given> {
         let mut kept = self.given.borrow_mut();
-        let known = kept.iter().position(|it| it.id == ask.id);
-        if let Some(own) = known.map(|at| &kept[at])
-            && own.given == ask.call.arguments
-        {
+        if let Some(own) = kept.iter().find(|it| it.call == call) {
             return Rc::clone(own);
         }
         let shown = self.cards().0;
-        kept.retain(|it| it.id != ask.id && shown.iter().any(|own| own.id == it.id));
-        let made = Rc::new(Given::of(ask));
+        kept.retain(|it| shown.iter().any(|(own, _)| *own == it.call));
+        let made = Rc::new(Given::of(call, ask));
         kept.push(Rc::clone(&made));
         made
     }
 
     /// The calls of the agent that shows: those to decide, or while an answer goes on those it will wait with.
-    fn cards(&self) -> (Vec<&Pending>, bool) {
+    fn cards(&self) -> (Vec<(CallNumber, &Pending)>, bool) {
         let state = self.feed.state();
         let (View::Session(view), Some(chat)) = (state.view(), state.shown_chat()) else {
             return (Vec::new(), true);
         };
         let asks = chat.asks(view.agent);
-        if asks.is_empty() {
-            return (chat.asks_later(view.agent), false);
-        }
-        (asks, true)
+        let is_open = !asks.is_empty();
+        let shown = match is_open {
+            true => asks,
+            false => chat.asks_later(view.agent),
+        };
+        let shown = shown.into_iter();
+        let numbered = shown.filter_map(|ask| Some((chat.number(ask)?, ask)));
+        (numbered.collect(), is_open)
     }
 
     /// How one of the [cards](Self::cards) stands, where they are open or not.
@@ -333,8 +310,8 @@ impl<F: Feed> Screen<F> {
     }
 
     /// The first call that shows.
-    pub(super) fn first_card(&self) -> Option<InteractionId> {
-        self.cards().0.first().map(|it| it.id)
+    pub(super) fn first_card(&self) -> Option<CallNumber> {
+        self.cards().0.first().map(|it| it.0)
     }
 
     /// What a call is of, and whose it is.
@@ -349,9 +326,13 @@ impl<F: Feed> Screen<F> {
     }
 
     /// What there is to read of a call, in order.
-    fn card_said(&self, ask: &Pending, stands: Stands) -> Vec<(AskedPart, Text)> {
+    fn card_said(
+        &self,
+        (call, ask): (CallNumber, &Pending),
+        stands: Stands,
+    ) -> Vec<(AskedPart, Text)> {
         let state = self.feed.state();
-        let given = self.given(ask);
+        let given = self.given((call, ask));
         let mut said = Vec::new();
         if state.lists_tool(ask) == Some(false) {
             let tool = marked_strictly(&ask.call.name);
@@ -424,17 +405,15 @@ impl<F: Feed> Screen<F> {
         page.open(Id::Region(all), self.region(all), Vec::new());
         page.scrolls(super::places::TALK);
         let (cards, is_open) = self.cards();
-        for (nth, ask) in numbered(&cards) {
+        for (call, ask) in cards {
             let own = Control::inert(self.card_name(ask), Role::Group);
-            page.open(Id::Region(Region::Ask(ask.id, nth)), own, Vec::new());
+            page.open(Id::Region(Region::Ask(call)), own, Vec::new());
             let stands = self.stands(ask, is_open);
-            let said = self.card_said(ask, stands).into_iter();
-            let part = |part| Id::Region(Region::AskedPart(ask.id, nth, part));
+            let said = self.card_said((call, ask), stands).into_iter();
+            let part = |part| Id::Region(Region::AskedPart(call, part));
             let said = said.map(|(of, text)| (part(of), text));
-            page.text(Id::Region(Region::Asked(ask.id, nth)), said);
-            // Those of its id are the other's, where it stands twice.
-            let own = own_controls(controls, ask.id).filter(|_| stands == Stands::Open);
-            for at in own {
+            page.text(Id::Region(Region::Asked(call)), said);
+            for at in own_controls(controls, call) {
                 self.declare_control(page, at, leave);
             }
             page.close();
@@ -468,8 +447,8 @@ impl<F: Feed> Screen<F> {
             0.0,
         );
         let mut top = gap;
-        for (nth, ask) in numbered(&self.cards().0) {
-            let card = self.arrange_card(ui, (nth, ask), row.width());
+        for own in self.cards().0 {
+            let card = self.arrange_card(ui, own, row.width());
             let bottom = card.bottom;
             placed.take_in(&card, (row.left, top));
             top += bottom + gap;
@@ -492,14 +471,14 @@ impl<F: Feed> Screen<F> {
     fn arrange_card(
         &self,
         ui: &mut Ui<'_, Id>,
-        (nth, ask): (usize, &Pending),
+        (call, ask): (CallNumber, &Pending),
         width: f32,
     ) -> Rc<Placed> {
-        let whole = Id::Region(Region::Ask(ask.id, nth));
+        let whole = Id::Region(Region::Ask(call));
         let page = Contents::of(ui, &whole);
-        let given = self.given(ask);
+        let given = self.given((call, ask));
         let look = CardLook {
-            parts: self.card(ui, (whole, ask), page.ids()),
+            parts: self.card(ui, (whole, call, ask), page.ids()),
             always: self.feed.state().always_label(ask),
             theme: self.theme.clone(),
             fonts: ui.backend.fonts(),
@@ -522,7 +501,7 @@ impl<F: Feed> Screen<F> {
         placed
             .boxes
             .push(Rect::new(0.0, 0.0, width, places.height()));
-        let part = Id::Region(Region::AskedPart(ask.id, nth, AskedPart::Given));
+        let part = Id::Region(Region::AskedPart(call, AskedPart::Given));
         if let Some(place) = places.get(&part) {
             let mut at = place.corner();
             for piece in given.lay(ui, &self.theme, place.width()).iter() {
@@ -537,7 +516,12 @@ impl<F: Feed> Screen<F> {
     }
 
     /// One call: what it is and what it was given, over what can be chosen on it, where `page` has that.
-    fn card(&self, ui: &Ui<'_, Id>, (whole, ask): (Id, &Pending), page: &[Id]) -> Part<Id> {
+    fn card(
+        &self,
+        ui: &Ui<'_, Id>,
+        (whole, call, ask): (Id, CallNumber, &Pending),
+        page: &[Id],
+    ) -> Part<Id> {
         let theme = &self.theme;
         let (space, gap) = (theme.space, theme.space.xs2);
         let (tool, whose) = self.card_title(ask);
@@ -561,24 +545,24 @@ impl<F: Feed> Screen<F> {
         let asked = page.first().map(|id| asked.key(id.clone()));
         let card = Part::column().key(whole).padding(space.xs, space.xs);
         let card = card.with(asked);
-        let verdict = Id::View(InView::Verdict(ask.id));
+        let verdict = Id::View(InView::Verdict(call));
         if !page.contains(&verdict) {
             return card;
         }
         let verdict = Part::named(verdict).width(Length::Share(1.0));
         card.with([
             verdict.margin_top(space.xs3 + gap),
-            self.more(ask, page).margin_top(gap),
+            self.more(call, page).margin_top(gap),
         ])
     }
 
     /// What a choice opens: the box that allows always, or the note. All that it may be is there, one over the other, and what
     /// isn't chosen is hidden: so it has the room of the highest, and what follows stays where it is.
-    fn more(&self, ask: &Pending, page: &[Id]) -> Part<Id> {
+    fn more(&self, call: CallNumber, page: &[Id]) -> Part<Id> {
         let quiet = self.theme.small(self.theme.muted);
-        let adds = self.feed.state().allows(ask.id);
+        let adds = self.feed.state().allows(call);
         let adds = adds.map(|it| it.to_string()).unwrap_or_default();
-        let [always, note] = [InView::Always(ask.id), InView::Note(ask.id)].map(Id::View);
+        let [always, note] = [InView::Always(call), InView::Note(call)].map(Id::View);
         let [is_always, is_noted] = [&always, &note].map(|it| page.contains(it));
         // What it adds stands before the box, so that whoever comes down to the box has passed it.
         let adds = Part::words(Job::new(adds, quiet.clone()));

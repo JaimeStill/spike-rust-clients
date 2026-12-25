@@ -8,7 +8,7 @@ use mikoshi_domain::chat::answer::{Ending, Update};
 use mikoshi_domain::chat::thread::Thread;
 use mikoshi_domain::chat::{Decided, Pending};
 use mikoshi_domain::hidden::marked_strictly;
-use mikoshi_domain::id::{ContextId, InteractionId, SessionId};
+use mikoshi_domain::id::{ContextId, SessionId};
 
 use super::State;
 use crate::always::{Allows, Called};
@@ -18,6 +18,7 @@ use crate::decisions::{Adds, Went};
 use crate::doubt::{Aim, Doubt};
 use crate::kit::notices::Notice;
 use crate::location::Location;
+use crate::numbers::CallNumber;
 use crate::request::{Calls, Source, Trouble};
 use crate::view::View;
 
@@ -94,13 +95,14 @@ impl State {
         }
     }
 
-    pub(super) fn check_note(&self, call: InteractionId) -> Result<(), Refusal> {
+    pub(super) fn check_note(&self, call: CallNumber) -> Result<(), Refusal> {
         let chat = self.shown_chat().ok_or(Refusal::NotThere)?;
-        chat.waits_with(call).ok_or(Refusal::NotThere)?;
+        let ask = chat.numbered(call).filter(|it| chat.takes_choices(it));
+        ask.ok_or(Refusal::NotThere)?;
         self.check_free(chat)
     }
 
-    pub(super) fn write_note(&mut self, call: InteractionId, note: String) {
+    pub(super) fn write_note(&mut self, call: CallNumber, note: String) {
         if let View::Session(view) = &self.view {
             let session = view.session;
             if let Some(chat) = self.chat_mut(session) {
@@ -150,9 +152,9 @@ impl State {
 /// What there is to say.
 impl State {
     /// What approving a call of the session that shows for always would add. `None` where it doesn't wait.
-    pub fn allows(&self, call: InteractionId) -> Option<Allows> {
+    pub fn allows(&self, call: CallNumber) -> Option<Allows> {
         let chat = self.shown_chat()?;
-        Some(self.allows_of(chat, chat.waits_with(call)?))
+        Some(self.allows_of(chat, chat.numbered(call)?))
     }
 
     pub(crate) fn allows_of(&self, chat: &Chat, ask: &Pending) -> Allows {

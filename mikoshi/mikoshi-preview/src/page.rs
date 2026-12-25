@@ -10,7 +10,7 @@ use crate::search::{Texts, Went};
 use crate::session::{self, Talk};
 use crate::upload::Adding;
 use mikoshi_domain::error::Error;
-use mikoshi_domain::id::{InteractionId, MessageId};
+use mikoshi_domain::id::MessageId;
 use mikoshi_fixture::chat::{numbered, session as listed};
 use mikoshi_screens::screen::InNotice;
 use mikoshi_state::command::{Command as Asked, Task};
@@ -18,6 +18,7 @@ use mikoshi_state::dialog::Dialog;
 use mikoshi_state::drafts::UnsentId;
 use mikoshi_state::focus::{Act, Focus, InDialog, InNotices, InPane, InView, Part};
 use mikoshi_state::location::Location;
+use mikoshi_state::numbers::CallNumber;
 use mikoshi_state::request::{Answer, Covered, Request};
 use mikoshi_state::state::State;
 use mikoshi_state::view::{Lead, View};
@@ -439,11 +440,14 @@ fn cases() -> Vec<Case> {
         };
         ids.iter().flat_map(of).collect()
     };
-    let call = |at: usize, then: fn(InteractionId) -> InView| {
-        let ask: InteractionId = session::ASKS[at]
-            .parse()
-            .unwrap_or_else(|_| panic!("an id"));
-        let begins = [Said::Ask(ask, 0), Said::Asked(ask, 0)].map(said);
+    let asking = [Open::Chosen, Open::Side].map(|it| open_talking(it, Talk::Asking));
+    let call = |at: usize, then: fn(CallNumber) -> InView| {
+        // The last is the sub-agent's.
+        let chat = asking[at / 2].state().shown_chat();
+        let id = session::ASKS[at].parse().ok();
+        let ask = chat.and_then(|chat| chat.number(chat.waits_with(id?)?));
+        let ask = ask.unwrap_or_else(|| panic!("it waits"));
+        let begins = [Said::Ask(ask), Said::Asked(ask)].map(said);
         let mut ids: Vec<Id> = begins.into_iter().collect();
         ids.push(view(InView::Verdict(ask)));
         ids.extend(Some(view(then(ask))).filter(|it| !ids.contains(it)));

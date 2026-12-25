@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use mikoshi_domain::chat::{Decided, NewMessage, Pending};
 use mikoshi_domain::contexts::{Move, Name, NewContext};
 use mikoshi_domain::filter::Op;
-use mikoshi_domain::id::{ContextId, InteractionId, ItemId, RuleId, SessionId, SubagentId};
+use mikoshi_domain::id::{ContextId, ItemId, RuleId, SessionId, SubagentId};
 use mikoshi_domain::items::Item;
 use mikoshi_domain::rules::{Effect, NewRule};
 use mikoshi_domain::signals::JobId;
@@ -16,6 +16,7 @@ use crate::drafts::UnsentId;
 use crate::focus::InDialog;
 use crate::handed::{Handed, ListedId};
 use crate::location::Location;
+use crate::numbers::CallNumber;
 use crate::settings;
 use crate::tree::{RowKey, TreeId};
 use crate::uploads::UploadId;
@@ -442,7 +443,7 @@ pub enum Field {
     /// list of sessions keeps its own.
     Message,
     /// What an agent is told about a call that is denied.
-    Note(InteractionId),
+    Note(CallNumber),
 }
 
 /// What decides which items a new context holds.

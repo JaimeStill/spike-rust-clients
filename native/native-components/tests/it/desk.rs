@@ -266,6 +266,7 @@ impl App for Desk {
         let theme = self.theme.clone();
         let window = ui.window();
         ui.backend.fill(window, 0.0, theme.bg.base);
+        ui.place(&Id::Main, window);
         let (left, width) = (12.0, window.width() - 24.0);
         let gap = theme.space.s;
         let row = |top: f32, height: f32| Rect::new(left, top, left + width, top + height);
@@ -305,7 +306,9 @@ impl App for Desk {
         select(ui, &theme, &Id::Place, (place, Label::Beside, ""));
         top = place.bottom + gap;
         let things = Things(self.row);
-        self.tree.show(ui, &theme, row(top, 160.0), &things);
+        let rows = row(top, 160.0);
+        ui.place(&Id::Tree, rows);
+        self.tree.show(ui, &theme, rows, &things);
 
         if self.is_open {
             ui.place(&Id::Ground, window);

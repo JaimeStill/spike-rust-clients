@@ -5,7 +5,9 @@ use std::num::{NonZeroU16, NonZeroU64};
 use std::path::PathBuf;
 
 use crate::support::Frame;
-use crate::support::chat::{an_unsent, ask_of, calls, here, parse, quiet, say, the_events};
+use crate::support::chat::{
+    an_unsent, ask_of, calls, chat_path, here, number, parse, quiet, say, the_events, waiting,
+};
 use crate::support::{
     FAILED, TOUR, VIEWS, World, a_job, context, detail, item, name, refusal, silence,
 };
@@ -75,6 +77,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         call: parse("\"call-9\""),
         decision: Decision::Approve { always: false },
     };
+    let call = number(&World::new().open(&chat_path(waiting())), calls()[0]);
     let table = vec![
         (Command::Open(Location::HOME), false),
         (Command::Back, false),
@@ -129,10 +132,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (Command::Write(Field::Search, "x".to_owned()), false),
         (Command::Write(Field::Condition(0), "x".to_owned()), false),
         (Command::Write(Field::Message, "x".to_owned()), true),
-        (
-            Command::Write(Field::Note(calls()[0]), "x".to_owned()),
-            true,
-        ),
+        (Command::Write(Field::Note(call), "x".to_owned()), true),
         (Command::Write(Field::Name, "x".to_owned()), true),
         (Command::Write(Field::AnswerName(1), "x".to_owned()), true),
         (Command::ChooseKind(Kind::Query), true),

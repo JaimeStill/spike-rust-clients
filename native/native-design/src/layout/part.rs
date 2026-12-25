@@ -311,10 +311,10 @@ impl<K: Clone + PartialEq + Debug> Part<K> {
     ///
     /// `page` is what has to have a place, in the page's order: what the page has here, controls and texts, by whoever owns
     /// which there are. One that was given no place, or none that shows, gets one beneath all the others, as wide as the layout:
-    /// a person sees it, reaches it and presses it there, and reads a text whose [words](Measure::words) `with` has. That is a fault of the program's all the same, and
-    /// [kept](Places::faults) with the others: a part whose key another has, or that the page has in another order, one
-    /// that is [named](Self::named) and that `with` knows nothing of, a part put in what holds none, and a width that is
-    /// no number of units.
+    /// a person sees a control, reaches it and presses it there. A text's place is blank, since its words are the part's and not
+    /// the page's to give. That is a fault of the program's all the same, and [kept](Places::faults) with the others: a part
+    /// whose key another has, or that the page has in another order, one that is [named](Self::named) and that `with` knows
+    /// nothing of, a part put in what holds none, and a width that is no number of units.
     ///
     /// # Panics
     ///

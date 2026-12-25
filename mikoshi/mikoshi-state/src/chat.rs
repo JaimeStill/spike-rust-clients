@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use mikoshi_domain::chat::answer::Ending;
-use mikoshi_domain::chat::thread::{Asker, Thread};
+use mikoshi_domain::chat::thread::{Asker, Thread, Worker};
 use mikoshi_domain::chat::{Decided, Pending};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::hidden::marked_strictly;
@@ -15,6 +15,8 @@ use crate::command::{Choice, Refusal};
 use crate::decisions::{Adds, Choices, Chosen};
 use crate::handed::shown;
 use crate::kit::load::Load;
+use crate::kit::turns::Turns;
+use crate::numbers::{CallNumber, Numbers};
 use crate::request::Trouble;
 
 /// How often a session is read again to find what became of a message.
@@ -40,11 +42,13 @@ pub struct Chat {
     /// The sub-agents whose turns are read to know whose the calls are that wait, or couldn't be.
     pub(crate) askers: BTreeMap<SubagentId, Load<(), Error>>,
     pub(crate) choices: Choices,
+    /// Which call is which, of those that wait and those that a sub-agent will wait with.
+    numbers: Numbers,
     pub(crate) trouble: Option<Trouble>,
     pub(crate) ending: Option<Ending>,
     pub(crate) looks: u8,
     /// The calls that its notice last told of, which a read may give in another order.
-    pub(crate) told: BTreeSet<InteractionId>,
+    pub(crate) told: BTreeSet<CallNumber>,
     /// The status of each sub-agent as that was last looked at.
     pub(crate) stood: Option<Vec<(SubagentId, String)>>,
 }
@@ -87,6 +91,7 @@ impl Chat {
             side: None,
             askers: BTreeMap::new(),
             choices: Choices::default(),
+            numbers: Numbers::default(),
             trouble: None,
             ending: None,
             looks: 0,
@@ -194,9 +199,32 @@ impl Chat {
     }
 
     /// What was chosen on a call so far.
-    pub fn chosen(&self, call: InteractionId) -> Chosen {
-        let ask = self.waits_with(call);
+    pub fn chosen(&self, call: CallNumber) -> Chosen {
+        let ask = self.numbered(call);
         ask.map(|ask| self.choices.of(ask)).unwrap_or_default()
+    }
+
+    /// Which call it is of all that the state has seen. Each that shows has a number.
+    pub fn number(&self, ask: &Pending) -> Option<CallNumber> {
+        self.numbers.of(ask)
+    }
+
+    /// The call with this number, where it waits for a decision.
+    pub fn numbered(&self, call: CallNumber) -> Option<&Pending> {
+        let mut asks = self.thread.shown()?.asks();
+        asks.find(|it| self.number(it) == Some(call))
+    }
+
+    /// Gives a number to each call that is new. What was sent and may come back as it was keeps its own.
+    pub(crate) fn number_calls(&mut self, turns: &mut Turns) {
+        let thread = self.thread.shown();
+        let calls = thread.into_iter().flat_map(|thread| {
+            let later = thread.workers().iter().flat_map(Worker::waits_with);
+            thread.asks().chain(later)
+        });
+        let calls: Vec<&Pending> = calls.collect();
+        let is_kept = |ask: &Pending| self.choices.asks().any(|own| own == ask);
+        self.numbers.follow(&calls, is_kept, turns);
     }
 
     /// The call with this id, where it waits for a decision.
@@ -205,21 +233,18 @@ impl Chat {
         asks.find(|it| it.id == call)
     }
 
-    /// Whether a person can choose on it. A choice names a call by its id, and where the service has given that to two, it is
-    /// the first's.
+    /// Whether a person can choose on it. A decision names a call to the service by its id, and where that is on two, it is the
+    /// first's.
     pub fn takes_choices(&self, ask: &Pending) -> bool {
         let named = self.waits_with(ask.id);
         named.is_some_and(|it| std::ptr::eq(it, ask))
     }
 
     /// The same, where it is this agent's: one of its [`asks`](Self::asks), without a look at whose the others are.
-    pub(crate) fn ask_of(
-        &self,
-        agent: Option<SubagentId>,
-        call: InteractionId,
-    ) -> Option<&Pending> {
+    pub(crate) fn ask_of(&self, agent: Option<SubagentId>, call: CallNumber) -> Option<&Pending> {
         let thread = self.thread.shown()?;
-        self.waits_with(call).filter(|it| side(thread, it) == agent)
+        let ask = self.numbered(call).filter(|it| self.takes_choices(it));
+        ask.filter(|it| side(thread, it) == agent)
     }
 
     pub(crate) fn choose(&mut self, ask: &Pending, choice: Choice, adds: Option<Adds>) {
@@ -228,8 +253,8 @@ impl Chat {
         }
     }
 
-    pub(crate) fn note(&mut self, call: InteractionId, note: String) {
-        if let Some(ask) = self.waits_with(call).cloned() {
+    pub(crate) fn note(&mut self, call: CallNumber, note: String) {
+        if let Some(ask) = self.numbered(call).cloned() {
             self.choices.note(&ask, note);
         }
     }

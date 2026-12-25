@@ -488,12 +488,10 @@ impl<F: Feed> Screen<F> {
                 .and_then(|_| self.lay_saving(ui, theme, inner));
             let offers = (save, saved);
             let bottom = say(ui, theme, (top, left, right), (says, offers), &mut own);
-            let region = if says.is_trouble {
-                Region::Failure
-            } else {
-                Region::Standing
-            };
-            own.stands(ui, region, Rect::new(left, top, right, bottom));
+            // The page has the one or the other.
+            for region in [Region::Failure, Region::Standing] {
+                own.stands(ui, region, Rect::new(left, top, right, bottom));
+            }
             top = bottom + space.xs;
         }
         // Beneath why it is there, as over a list.

@@ -218,7 +218,9 @@ impl<I: PartialEq> Place<'_, I> {
         // What is in no region, such as the notices, floats over the page, but for what can be pressed there.
         let is_apart = self.around.is_empty() && !self.is_pressed;
         let is_beside = self.around.last().is_some() && self.around.last() == under.around.last();
-        (under.is_pressed && !is_apart) || (is_beside && !is_in_it)
+        // One place with two names, as a heading and the path that it says: what lies partly over that is another's.
+        let is_one = !self.is_pressed && !under.is_pressed && is(&self.it.rect, &under.it.rect);
+        (under.is_pressed && !is_apart) || (is_beside && !is_in_it && !is_one)
     }
 }
 
@@ -242,6 +244,7 @@ fn is_over(one: &Rect, other: &Rect) -> bool {
 /// - What stands within something inert that is declared beside it, as a box's own buttons, or a heading that scrolls with a
 ///   text: only words that reach out from under it tell that it's misplaced.
 /// - What is inert and in no region, over the page, as the notices are.
+/// - Two things in one region that can't be pressed, each in exactly the other's place.
 /// - What an open list or a hint lies over, which is their purpose.
 pub fn overlaps<A: App<Id: Debug>>(window: &impl Driver<A>) -> BTreeMap<String, String> {
     let mut found = BTreeMap::new();
