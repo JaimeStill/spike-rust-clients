@@ -674,6 +674,7 @@ fn why_something_failed_is_shown_in_the_service_s_words_and_what_was_said_stays(
         matches!(mark, native_contract::Mark::Text(text) if text.text == "The model is away.")
     });
     assert!(words, "{failure:?} is painted");
+    support::shows(&window, &failure);
 }
 
 #[test]

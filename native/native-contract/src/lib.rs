@@ -518,8 +518,9 @@ fn declared<I: Clone + PartialEq + Hash, C: Clone>(page: &Page<'_, I, C>) -> Vec
     stops
 }
 
-/// Holds a page to one thing by each name, the regions, the parts of texts and the rows of lists among them, or panics. All that
-/// asks by a name has the first by it, so of the second a person would see the first one's words, and a tool hear nothing.
+/// Holds a page to one thing by each name, the regions, the parts of texts and the rows of lists among them, or panics.
+/// All that asks by a name has the first by it, so of the second a person would see the first one's words, and a tool
+/// hear nothing.
 ///
 /// # Panics
 ///

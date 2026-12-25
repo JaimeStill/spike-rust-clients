@@ -406,8 +406,8 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
         })
     }
 
-    /// Every control and region, the rows of its lists among them, but not the parts of a [text](Self::text), in the order they were declared in, each with how many
-    /// regions it is in.
+    /// Every control and region, the rows of its lists among them, but not the parts of a [text](Self::text), in the order
+    /// they were declared in, each with how many regions it is in.
     pub fn ids(&self) -> Vec<(usize, I)> {
         let mut deep: usize = 0;
         let mut ids = Vec::new();

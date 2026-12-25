@@ -167,6 +167,7 @@ fn a_first_message_that_is_refused_comes_back_with_the_reason() {
     let title = painted(&window, "Chat").unwrap();
     let heading = painted(&window, "Sessions").unwrap();
     assert!(title.bottom <= place.top && place.bottom <= heading.top);
+    support::shows(&window, &Id::Region(Region::Failure));
     assert_eq!(window.app().focus(), Some(&message));
 }
 
