@@ -301,16 +301,12 @@ impl<F: Feed> Screen<F> {
                 "This is large, and isn't read until you ask for it.",
                 size_in_words(item.size),
             ),
-            Some(Preview::Unshown(why)) => {
-                let more = match why {
-                    Some(why) => {
-                        let why = sentence(why);
-                        format!("{} can't be shown. {why}", item.media_type)
-                    }
-                    None => format!("{} isn't text.", item.media_type),
-                };
-                says("This content type can't be shown.", more)
-            }
+            // Its type can be, where there is a reason why this one can't.
+            Some(Preview::Unshown(Some(why))) => says("This file can't be shown.", sentence(why)),
+            Some(Preview::Unshown(None)) => says(
+                "This content type can't be shown.",
+                format!("{} isn't text.", item.media_type),
+            ),
         })
     }
 

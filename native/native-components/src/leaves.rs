@@ -10,6 +10,9 @@
 //!   the few in view, each has its place before it is drawn, and another width leaves a person as far down the same leaf. What
 //!   stands over them and under them is a [`Sheet`]'s and an [`Over`]'s, held in place by what holds a
 //!   [`Transcript`](crate::Transcript)'s.
+//!
+//! Rows that lay out and paint their own words, which hold controls or that a person goes through one by one, are none of
+//! these: such a list is still built on `List` by whoever has it.
 
 use crate::pieces::Pieces;
 use crate::{Over, Sheet, Theme, look, ring};

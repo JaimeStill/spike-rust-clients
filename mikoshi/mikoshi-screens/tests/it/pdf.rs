@@ -403,7 +403,7 @@ fn there_is_one_download_whether_pages_show_or_not() {
             if at == 1 {
                 assert!(says(
                     &window,
-                    "application/pdf can't be shown. It is locked, as by a password."
+                    "This file can't be shown. It is locked, as by a password."
                 ));
             }
         }
