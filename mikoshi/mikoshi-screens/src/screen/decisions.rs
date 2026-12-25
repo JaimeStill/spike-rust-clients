@@ -23,7 +23,7 @@ use native_components::{Contents, Theme, check_size, named_height, said};
 use native_interface::aria::Role;
 use native_interface::{Control, Text};
 use native_surface::{Job, Laid, Point, Rect, Style};
-use native_view::{List, Page, Ui};
+use native_view::{Page, Ui, width_inside};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -439,11 +439,10 @@ impl<F: Feed> Screen<F> {
         }
         let mut placed = Placed::default();
         let (space, gap) = (theme.space, theme.space.xs2);
-        let (across, _) = List::<u8, ()>::divide(Rect::new(0.0, 0.0, width, 0.0));
         let row = Rect::new(
             space.s,
             0.0,
-            (across.width() - space.s).max(space.s + 1.0),
+            (width_inside(width) - space.s).max(space.s + 1.0),
             0.0,
         );
         let mut top = gap;

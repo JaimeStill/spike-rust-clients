@@ -1,7 +1,9 @@
 //! How the open list of a select looks, and where it lies. Whether one is open, on which select, and what a person does in
 //! it are not decided here.
 
-use super::list::{LayRow, Laying, List, Listener, Look, Painter, Rows, Target, Wanted, show_rows};
+use super::list::{
+    LayRow, Laying, List, Listener, Look, Painter, Rows, Target, Wanted, show_rows, width_inside,
+};
 use super::ui::Ui;
 use native_interaction::{Due, LIST, Opened, Part};
 use native_interface::SelectOption;
@@ -34,8 +36,7 @@ impl<I> Popup<I> {
     /// How wide an option's words may be in a list as wide as this, with an edge like this: what its look has to say. The
     /// room of a scroll bar is kept free, so that no line breaks otherwise as one comes or goes.
     pub fn option_width(width: f32, edge: f32) -> f32 {
-        let inside = Rect::new(0.0, 0.0, width, LEAST).inset(edge, edge);
-        List::<usize, ()>::divide(inside).0.width()
+        width_inside(width - 2.0 * edge)
     }
 }
 

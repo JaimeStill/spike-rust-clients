@@ -165,7 +165,7 @@ impl App for Sheet {
         }
         let hot = self.hot.map(|id| {
             let frame = self.frame.filter(|_| id == Id::Frame);
-            (id, List::<u8, ()>::divide(frame.unwrap_or(view)).1)
+            (id, native_view::divide(frame.unwrap_or(view)).1)
         });
         if let Some((id, strip)) = hot
             && ui.pointer_on(&id).is_some_and(|at| strip.contains(at))

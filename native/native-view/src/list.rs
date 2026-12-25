@@ -738,26 +738,11 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         self.shown = self.shown.start.min(row)..self.shown.end.max(row + 1);
     }
 
-    /// Divides a place into the view and the scroll bar beside it.
-    pub fn divide(rect: Rect) -> (Rect, Rect) {
-        let split = (rect.right - BAR).max(rect.left + 1.0);
-        (
-            Rect {
-                right: split,
-                ..rect
-            },
-            Rect {
-                left: split,
-                ..rect
-            },
-        )
-    }
-
     /// Follows the wheel, a finger on the view, a drag of the scroll bar, and the keys that scroll the region it shows
     /// ([`Page::scrolls`](crate::Page::scrolls)). The keyboard moves the view with the focus too, or by commands. Says whether
     /// it could: nothing scrolls what is covered.
     fn scroll<I: Clone + PartialEq + Hash>(&mut self, ui: &mut Ui<'_, I>, rect: Rect) -> bool {
-        let (view, track) = Self::divide(rect);
+        let (view, track) = divide(rect);
         if view.height() < 1.0 || view.width() < 1.0 {
             ui.cramp(self.name);
         }
@@ -1026,6 +1011,25 @@ fn lay_by<'a, K, C, T>(
         *laid = Some(own);
         height
     }
+}
+
+/// Divides the place of any list into the view and the strip of the scroll bar beside it, which is kept free where none shows.
+pub fn divide(rect: Rect) -> (Rect, Rect) {
+    let split = (rect.right - BAR).max(rect.left + 1.0);
+    let view = Rect {
+        right: split,
+        ..rect
+    };
+    let strip = Rect {
+        left: split,
+        ..rect
+    };
+    (view, strip)
+}
+
+/// How wide the view is in a place this wide, beside the scroll bar: how wide what scrolls there is laid out.
+pub fn width_inside(width: f32) -> f32 {
+    divide(Rect::new(0.0, 0.0, width, 0.0)).0.width()
 }
 
 fn bar_in(track: Rect) -> Rect {

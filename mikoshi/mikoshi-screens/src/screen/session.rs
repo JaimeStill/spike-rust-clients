@@ -24,7 +24,7 @@ use native_components::{
 };
 use native_interface::Kind as Does;
 use native_surface::{Job, Laid, Picture, Point, Rect, Segment};
-use native_view::{Around, Focused, List, Page, Ui};
+use native_view::{Around, Focused, Page, Ui, divide};
 use std::fmt::Debug;
 use std::rc::Rc;
 
@@ -861,7 +861,7 @@ impl<F: Feed> Screen<F> {
             came: None,
         };
         let (top, bottom) = self.here.transcript.show_in(ui, theme, view, sheet);
-        let (within, _) = List::<u8, ()>::divide(view);
+        let (within, _) = divide(view);
         ui.within(view, |ui| {
             let place = Rect::new(view.left + reach, top, within.right - reach, bottom);
             let (round, thin) = (theme.radius.s, theme.width.thin);

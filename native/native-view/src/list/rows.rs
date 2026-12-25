@@ -4,7 +4,7 @@
 //! added is that a row has no height until its text is laid out, so what comes into view is found by rows that lie where the
 //! wheel left them, and they are laid out again where that brings others.
 
-use super::{Lines, List, Look};
+use super::{Lines, List, Look, divide};
 use crate::Ui;
 use native_interface::node_id;
 use native_surface::{Backend, Rect};
@@ -172,7 +172,7 @@ fn show<I: Clone + PartialEq + Hash, R: Rows<I>>(
     rect: Rect,
     look: &Look,
 ) {
-    let (view, track) = List::<R::Key, R::Laid>::divide(rect);
+    let (view, track) = divide(rect);
     settle(rows, ui, view, look);
     let before = rows.parts().0.anchored();
     rows.follow(ui);

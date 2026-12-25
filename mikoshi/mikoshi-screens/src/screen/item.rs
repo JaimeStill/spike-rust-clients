@@ -16,7 +16,7 @@ use mikoshi_state::view::{ItemView, Remainder, View};
 use native_components::{Theme, flow, glyph_button_size, link_size};
 use native_interface::aria::Role;
 use native_surface::{Job, Laid, Level, Picture, Point, Rect};
-use native_view::{List, Page, Ui};
+use native_view::{Page, Ui, width_inside};
 use std::rc::Rc;
 
 /// The place of how the ingest stands among what is said of an item, which is told when it changes.
@@ -429,8 +429,7 @@ impl<F: Feed> Screen<F> {
     ) -> (Placed, Placed) {
         let (space, reach) = (theme.space, theme.focus_reach);
         let has = |id: InView| Some(Id::View(id)).filter(|id| tools.contains(id));
-        let (within, _) = List::<u8, ()>::divide(Rect::new(0.0, 0.0, width, 0.0));
-        let (left, right) = (reach, (within.width() - reach).max(reach + 1.0));
+        let (left, right) = (reach, (width_inside(width) - reach).max(reach + 1.0));
         let across = right - left;
         let mut own = Placed::default();
         // The name, and Delete at the row's end.

@@ -20,7 +20,7 @@ use mikoshi_state::drafts::{Unsent, UnsentId};
 use mikoshi_state::focus::{Focus, InView};
 use native_components::{Scrolled, Theme, flow, label_size_within};
 use native_surface::{Color, Job, Point, Rect};
-use native_view::{List, Page, Ui};
+use native_view::{Page, Ui, width_inside};
 
 /// How many lines of a message show, and how many letters: enough to know it by. All of it is on the clipboard once the
 /// person copies it, and in the draft once they take it there.
@@ -279,8 +279,7 @@ impl<F: Feed> Screen<F> {
         let mut placed = Placed::default();
         let (space, gap) = (theme.space, theme.space.xs2);
         // Beside the scroll bar.
-        let (within, _) = List::<u8, ()>::divide(Rect::new(0.0, 0.0, width, 0.0));
-        let across = within.width();
+        let across = width_inside(width);
         let within = (across - 2.0 * space.xs).max(1.0);
         let mut top = 0.0;
         for beside in self.beside() {

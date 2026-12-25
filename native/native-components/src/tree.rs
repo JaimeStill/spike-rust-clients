@@ -4,7 +4,7 @@ use crate::{Theme, look};
 use native_interface::aria::Role;
 use native_interface::{Branch, Control, Key, Many};
 use native_surface::{Backend, Job, Laid, Point, Rect, Style};
-use native_view::{List, Page, Painter, Ui};
+use native_view::{List, Page, Painter, Ui, width_inside};
 use std::borrow::Cow;
 use std::hash::Hash;
 use std::rc::Rc;
@@ -82,8 +82,7 @@ impl<I: Clone + PartialEq + Hash> Tree<I> {
         rect: Rect,
         rows: &impl Rows<I, C>,
     ) {
-        let (view, _) = List::<I, Option<Rc<Laid>>>::divide(rect);
-        let look = look(theme, view.width());
+        let look = look(theme, width_inside(rect.width()));
         let drawer = Drawer {
             rows,
             theme,

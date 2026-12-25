@@ -84,7 +84,7 @@ impl App for Card {
         };
         let parts = Part::row().with([Part::named(Id::Approve)]);
         let places: Places<Id> = parts.lay_as_released(page, &mut Sizes(ui), 300.0);
-        self.faults = places.faults();
+        self.faults = places.faults().to_vec();
         for (id, place) in places.keyed() {
             button(ui, &theme, Kind::Plain, id, |_, _| place.corner());
         }
@@ -201,7 +201,7 @@ impl App for Note {
             true => parts.lay_as_released(page.ids(), &mut Words(ui), 300.0),
             false => page.lay(parts, &mut Words(ui), 300.0),
         };
-        self.faults = places.faults();
+        self.faults = places.faults().to_vec();
         for (at, words) in places.words() {
             ui.backend.text(at, &words, None);
         }

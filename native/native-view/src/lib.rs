@@ -31,7 +31,7 @@
 //!   from the same state, by one function. A list looks at its rows again when [`Many::version`](native_interface::Many::version)
 //!   has changed, and at no other time: a change that doesn't move it leaves the old rows standing, with their old words.
 //! - **A [`Look`]** is what rows are laid out by besides themselves. `native_components::look` makes it of the theme and a width:
-//!   that of the view, which [`List::divide`] gives without the scroll bar's strip.
+//!   that of the view, which [`width_inside`] gives without the scroll bar's strip.
 //! - **What scrolls as one,** such as an open thing beside its list, is a `List<(), ()>` shown by [`List::show_one`]. It is told
 //!   the height, so that is laid out first, and it gives back where the top is, to paint from. Its controls are the page's own,
 //!   so whoever shows it says where the one with the focus is, from the top of it all, in each frame. The list brings that into
@@ -82,7 +82,7 @@ pub use budget::{Budget, Left};
 pub use hint::Hint;
 pub use list::{
     Around, FindPart, Focused, LayRow, Laying, Lines, List, Listener, Look, Painter, Row, Rows,
-    Spot, Target, Wanted, show_rows,
+    Spot, Target, Wanted, divide, show_rows, width_inside,
 };
 /// What a component declares its controls in: the names that [`native_interaction`] gives them, let through here, so that nothing
 /// above this crate reaches the rest of that.

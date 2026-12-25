@@ -4,7 +4,7 @@ use crate::layout::{Measure, Part, Room};
 use crate::{Contents, Theme, look, ring};
 use native_interface::Kind;
 use native_surface::{Job, Laid, Rect};
-use native_view::{List, Page, Ui};
+use native_view::{List, Page, Ui, width_inside};
 use std::fmt::Debug;
 use std::hash::Hash;
 use std::rc::Rc;
@@ -125,7 +125,7 @@ impl<I: Clone + PartialEq + Hash> Body<I> {
     ) where
         I: Debug,
     {
-        let width = List::<(), ()>::divide(view).0.width();
+        let width = width_inside(view.width());
         let places = Contents::of(ui, id).lay(parts, &mut Sizes(ui, size), width);
         let reach = theme.focus_reach;
         let focused = ui

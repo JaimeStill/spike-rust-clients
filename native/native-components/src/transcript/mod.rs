@@ -22,7 +22,8 @@ use native_markdown::{
 };
 use native_surface::{Backend, Job, Point, Rect, Shape, Style};
 use native_view::{
-    Around, Groups, Hint, LayRow, Laying, List, Listener, Page, Rows, Target, Ui, Wanted, show_rows,
+    Around, Groups, Hint, LayRow, Laying, List, Listener, Page, Rows, Target, Ui, Wanted, divide,
+    show_rows,
 };
 use pointer::Pointer;
 use rows::{around, beside, boxed, estimate, is_title, joins, room};
@@ -545,7 +546,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         outer: Rect,
         sheet: Sheet,
     ) -> (f32, f32) {
-        let (rect, _) = List::<(usize, usize), Shaped>::divide(outer);
+        let (rect, _) = divide(outer);
         let margin = theme.space.s;
         let width = (rect.width() - 2.0 * (margin + sheet.inset)).max(1.0);
         let view = View {
