@@ -29,7 +29,7 @@ impl Described {
 
 /// What an accessibility tool knows.
 ///
-/// It owns what the tool was last sent of each node, and what it asked of nodes that aren't
+/// It owns what the tool was last sent of each node, which controls it knows of by that, and what it asked of nodes that aren't
 /// controls. It derives the tree from the [page](Used) as each frame was shown, with [where things stand](Shown).
 #[derive(Default)]
 pub struct Telling {
@@ -39,6 +39,9 @@ pub struct Telling {
     is_new: Option<bool>,
     /// What the tool was last sent of each node.
     sent: HashMap<NodeId, Node>,
+    /// The page's controls that it was last told of, but for those in lists: a field among them, of which a backend tells
+    /// it.
+    controls: HashSet<NodeId>,
     /// What the tool asked of nodes that aren't controls.
     asked: Vec<(Action, NodeId)>,
 }
@@ -68,6 +71,12 @@ impl Telling {
     /// Takes in what the tool asks of a node that isn't a control.
     pub fn ask(&mut self, action: Action, node: NodeId) {
         self.asked.push((action, node));
+    }
+
+    /// Whether the tool was told of a node, by the last frame that told it anything: of a control, or of an option of one. Not
+    /// of a list's row, nor of what else a component describes.
+    pub fn knows(&self, node: NodeId) -> bool {
+        self.controls.contains(&node) || self.sent.contains_key(&node)
     }
 
     /// The node that the tool asks to have in view.
@@ -222,6 +231,7 @@ impl Telling {
         }
         // What is gone is told anew if it comes back, since a tool has forgotten it.
         self.sent.retain(|id, _| there.contains(id));
+        self.controls = seen;
         let focused = focus.id();
         let focused = focused.map(|id| focus_node(id, page.find(id).as_ref()));
         let active = select.active(focus);

@@ -12,6 +12,7 @@ on_each_backend!(
     a_name_that_comes_twice_is_told_of_once,
     each_of_many_fast_clicks_takes_a_row_away,
     a_double_click_that_starts_something_does_not_stop_it,
+    the_press_after_the_third_in_a_row_is_guarded_as_any_is,
 );
 
 /// A row for each letter, and a click takes away those that have its letter.
@@ -136,4 +137,24 @@ fn a_double_click_that_starts_something_does_not_stop_it<D: Driver<Starts>>() {
             assert!(!clicks(true), "a click after that stops it");
         }
     }
+}
+
+/// What ended by itself twice, as what fails at once does, was started for the third time by the third press in a row.
+fn the_press_after_the_third_in_a_row_is_guarded_as_any_is<D: Driver<Starts>>() {
+    let app = Starts {
+        is_on: false,
+        is_stop: true,
+    };
+    let mut window = D::open((300.0, 200.0), Watched::new(app));
+    window.frame();
+    for _ in 0..3 {
+        window.app_mut().app.is_on = false;
+        window.frame();
+        window.click(Point::new(30.0, 30.0));
+        assert!(window.app().app.is_on);
+    }
+    window.click(Point::new(30.0, 30.0));
+    assert!(window.app().app.is_on, "a fourth is the second of a double");
+    window.click(Point::new(30.0, 30.0));
+    assert!(!window.app().app.is_on);
 }

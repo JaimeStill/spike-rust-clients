@@ -27,6 +27,7 @@ mod prompt;
 mod regions;
 mod replacing;
 mod rows;
+mod same;
 mod scroller;
 mod select;
 mod stepper;

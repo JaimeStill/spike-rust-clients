@@ -4,12 +4,12 @@ use super::outcome::Outcome;
 use super::places::{Layers, Part};
 use super::pointer::Reach;
 use super::scroll::turn_of;
-use super::select::LIST;
+use super::select::{LIST, Released};
 use super::typed::{At, begins_line};
 use super::{Acting, Interaction};
 use crate::Used;
 use native_interface::aria::{Action, NodeId};
-use native_interface::{Control, Key, Kind, Modifiers, Press, opens};
+use native_interface::{Control, Entry, Key, Kind, Modifiers, Press, opens};
 use native_surface::{Event, Point};
 use std::hash::Hash;
 
@@ -233,12 +233,17 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
             Event::Up(at) => {
                 let drawn = Layers::new(&self.last.places, self.select.places(&self.focus));
                 let hit = drawn.hit(at).map(|it| (&it.id, it.part));
-                let pressed = self.pointer.up(at, hit);
+                let pressed = self.pointer.up(at, hit, page);
                 let on = pressed.as_ref().and_then(|(id, _)| page.find(id));
                 if let (Some((id, part)), Some(control)) = (&pressed, &on)
                     && matches!(control.kind, Kind::Select { .. })
                 {
-                    let command = self.select.release_on(&self.focus, (id, *part), control);
+                    let Released::Chose(command) =
+                        self.select.release_on(&self.focus, (id, *part), control)
+                    else {
+                        return Outcome::Nothing;
+                    };
+                    self.pointer.choose();
                     return command.map_or(Outcome::Nothing, Outcome::Command);
                 }
                 pressed
@@ -279,14 +284,17 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         let down = self.pointer.down(at, (is_finger, shift), self.input.time);
         let (around, lists) = self.reach(page).map(|it| (it.around, it.lists)).unzip();
         self.scroll.aim(lists, Some(at), &self.last.rooms);
-        let hit = self.drawn().hit(at).filter(|hit| !page.covers(&hit.id));
+        // The list beneath scrolls by the finger all the same.
+        let down = down?;
+        let is_there = |id: &I| !page.covers(id) && self.is_as_shown(page, id);
+        let hit = self.drawn().hit(at).filter(|hit| is_there(&hit.id));
         let hit = hit.map(|hit| (hit.id.clone(), hit.part));
         let own = hit.as_ref().map(|(id, part)| (id, *part));
         if self.select.press_on(&self.focus, own) {
             let (id, part) = hit?;
             // On the select itself, it has closed the list, and doesn't open it again.
             if matches!(part, Part::Option(_)) {
-                self.pointer.press_part(&down, id.clone(), part);
+                self.pointer.press_part(&down, (id.clone(), part), page);
             }
             return Some(Outcome::Focus(id, false));
         }
@@ -296,8 +304,27 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         let takes_focus = control.as_ref().is_some_and(Control::takes_focus);
         let around = (&self.last.places, &*around.unwrap_or_default());
         self.pointer
-            .press(&down, (id.clone(), part), control, around);
+            .press(&down, (id.clone(), part), (control, page), around);
         takes_focus.then(|| Outcome::Focus(id, false))
+    }
+
+    /// Whether a control is the one that stood there as the page was last shown and told, and not another of its name, in a
+    /// region that is of a new generation since. Nobody has seen or heard of that one yet.
+    fn is_as_shown<C: Clone>(&self, page: &Used<'_, I, C>, id: &I) -> bool {
+        let now = page.generations_of(id);
+        now.iter().all(|it| self.generations.contains(it))
+    }
+
+    /// Whether a node is of a control that the tool wasn't told of, though the page has it now: one that went and came back,
+    /// or another of its name. What a tool asks of it was meant for the one before. Of a list's row only its region's
+    /// generation says so, since the list alone knows which rows it has told of.
+    fn is_untold<C: Clone>(&self, node: NodeId, page: &Used<'_, I, C>) -> bool {
+        let Some(id) = page.named(node) else {
+            return false;
+        };
+        let is_row = |entry: Entry<'_, I, C>| matches!(entry, Entry::List(_, many) if many.index(&id).is_some());
+        !self.is_as_shown(page, &id)
+            || !self.telling.knows(node) && !page.entries().any(|(entry, _)| is_row(entry))
     }
 
     /// What an accessibility tool asks for by this, of a node of this page.
@@ -307,6 +334,9 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         node: NodeId,
         page: &Used<'_, I, C>,
     ) -> Option<Outcome<I, C>> {
+        if self.is_untold(node, page) {
+            return None;
+        }
         if let Some(own) = self.select.ask(&self.focus, action, node, page) {
             return Some(own);
         }

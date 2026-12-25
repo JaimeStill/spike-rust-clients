@@ -92,6 +92,9 @@ pub struct Interaction<I> {
     input: Input,
     /// The page's controls in this frame, but for those in lists, in its order.
     controls: Vec<Declared<I>>,
+    /// The generations of the page's regions as it was last shown and told: a control in one of another is one that nobody
+    /// has seen, whatever its name.
+    generations: Vec<(I, u64)>,
     /// The frame's number.
     frame: u64,
 }
@@ -110,6 +113,7 @@ impl<I> Default for Interaction<I> {
             last: Scene::new(),
             input: Input::default(),
             controls: Vec::new(),
+            generations: Vec::new(),
             frame: 0,
         }
     }
@@ -433,6 +437,8 @@ impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Seen> {
         if own.telling.tell(&page, described, &shown, listener, hand) {
             again.now();
         }
+        own.generations.clear();
+        own.generations.extend_from_slice(page.generations());
         let edits = own.last.fields.take_edits();
         let round = Round {
             own,
