@@ -477,9 +477,9 @@ mod stress {
     use vello_cpu::peniko::Fill;
     use vello_cpu::{Pixmap, RenderContext, RenderSettings, Resources};
 
-    /// The most that [`share`] may be: once is 1.08 to 1.16, on a performance and on an efficiency
-    /// core and beside 14 processes that copy memory. Drawing all of it twice is 2.2 and 2.3, and only rasterizing it twice
-    /// 1.9 for icons and 1.4 for a path as large as a window (2026-12-25, the development laptop, in release).
+    /// The most that [`share`] may be: once is 1.08 to 1.16, on a performance and on an efficiency core and beside 14
+    /// processes that copy memory. Drawing all of it twice is 2.2 and 2.3, and only rasterizing it twice 1.9 for icons
+    /// and 1.4 for a path as large as a window (2026-12-25, the development laptop, in release).
     const MOST: f64 = 1.35;
 
     /// A window that shows some paths, settled.
@@ -498,9 +498,9 @@ mod stress {
         std::hint::black_box(window.ctx.tessellate(shapes, scale));
     }
 
-    /// What the paths take done once and by the shortest way: each path is counted by the rasterizer, into memory that is
-    /// new in each frame, and each run of pixels that it covers alike is a box of a mesh. It takes memory as a frame does,
-    /// so what else the machine does slows both alike.
+    /// What the paths take done once and by the shortest way: each path is counted by the rasterizer, into memory that
+    /// is new in each frame, and each run of pixels that it covers alike is a box of a mesh. It takes memory as a frame
+    /// does, so what else the machine does slows both alike.
     fn once(ctx: &egui::Context, scale: f32, paths: &[(BezPath, Paint)]) {
         let settings = RenderSettings {
             num_threads: 0,
@@ -579,9 +579,9 @@ mod stress {
         elements.collect()
     }
 
-    /// How many times what the paths take done [`once`] they take in a frame, which is a frame that shows them without one
-    /// that shows none. The three are timed by turns, and each is the least of 200, so that a machine that is slow for a
-    /// while is slow for all three, and what else it does falls out.
+    /// How many times what the paths take done [`once`] they take in a frame, which is a frame that shows them without
+    /// one that shows none. The three are timed by turns, and each is the least of 200, so that a machine that is slow
+    /// for a while is slow for all three, and what else it does falls out.
     fn share(name: &str, size: (f32, f32), scale: f32, paths: &[(Path, Paint)]) -> f64 {
         let (mut full, mut bare) = (showing(size, scale, paths), showing(size, scale, &[]));
         let placed =
@@ -683,8 +683,9 @@ mod stress {
     }
 
     /// Laying out an answer of 2,000 words that grows by one in each frame, against the 4 ms that a whole frame may
-    /// take. In paragraphs of 80 words, 0.07 ms in the median and 0.35 at worst; in a single one, 1.8 and 4.0. With lines
-    /// as egui breaks them it was 0.05 and 0.19, and 1.7 and 3.6 (2026-12-22, the development laptop, in release).
+    /// take. In paragraphs of 80 words, 0.07 ms in the median and 0.35 at worst; in a single one, 1.8 and 4.0. With
+    /// lines as egui breaks them it was 0.05 and 0.19, and 1.7 and 3.6 (2026-12-22, the development laptop, in
+    /// release).
     #[test]
     #[ignore = "a measure, in release"]
     fn an_answer_that_grows_by_a_word_a_frame_is_laid_out_within_a_frame() {
