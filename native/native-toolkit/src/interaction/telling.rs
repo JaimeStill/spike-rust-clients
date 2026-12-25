@@ -29,12 +29,11 @@ impl Described {
 
 /// What an accessibility tool knows.
 ///
-/// It owns what the tool was last sent of each node, whether that came to it, and what it asked of nodes that aren't
+/// It owns what the tool was last sent of each node, and what it asked of nodes that aren't
 /// controls. It derives the tree from the [page](Used) as each frame was shown, with [where things stand](Shown).
 #[derive(Default)]
 pub(crate) struct Telling {
-    /// How often a tool had asked for everything by the last frame, where a [receipt](Receipt) says that it was told all of
-    /// that frame.
+    /// How often a tool had asked for everything by the last frame, where it was told of that.
     knows: Option<u64>,
     /// Whether a tool listens in this frame and knows nothing, or `None` where none listens.
     is_new: Option<bool>,
@@ -52,56 +51,18 @@ pub(crate) struct Shown<'a, I> {
     pub fields: &'a Fields<I>,
 }
 
-/// What a tool is to be told: the nodes that have changed since it was told last, and the one with the focus.
-#[must_use = "a tool that isn't told of it is told everything again in the next frame"]
-pub(crate) struct Tree {
-    /// The nodes that are new or others than before.
-    nodes: Vec<(NodeId, Node)>,
-    /// The one that has the focus.
-    focus: NodeId,
-    /// Whether there is more to tell in the next frame.
-    pub(super) has_more: bool,
-    /// The frame that it tells of.
-    pub(super) frame: u64,
-}
-
-impl Tree {
-    /// Has `hand` hand it to the tool, the nodes and the one with the focus, and gives the receipt for that.
-    pub fn hand(self, hand: impl FnOnce(Vec<(NodeId, Node)>, NodeId)) -> Receipt {
-        hand(self.nodes, self.focus);
-        Receipt(self.frame)
-    }
-}
-
-/// Says that the [`Tree`] of a frame was handed on, as an acknowledgment does. The frame's [end](crate::interaction::Round::end)
-/// takes it, and without it the tool counts as one that knows nothing.
-#[must_use = "without it a tool is told everything again in the next frame"]
-pub(crate) struct Receipt(u64);
-
-impl Receipt {
-    /// Whether it is for the tree of this frame.
-    pub(super) fn is_for(&self, frame: u64) -> bool {
-        self.0 == frame
-    }
-}
-
 /// The frame in which a list last told of its rows, which the list keeps and only hands back.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ToldIn(u64);
 
 impl Telling {
     /// Forgets what the tool asked for by the last frame, and finds whether one listens now, by how often one has asked for
-    /// everything. Until this frame [ends](Self::end) nothing counts as known, so that one that is dropped on its way costs
-    /// no more than telling everything again.
+    /// everything. Until it is [told](Self::tell) of this frame it counts as one that knows nothing, so that a frame dropped before
+    /// that costs no more than telling everything again.
     pub fn start_frame(&mut self, listener: Option<u64>) {
         self.asked.clear();
         let known = self.knows.take();
         self.is_new = listener.map(|_| listener != known);
-    }
-
-    /// Takes in that the tool was told all of this frame.
-    pub fn end(&mut self, listener: Option<u64>) {
-        self.knows = listener;
     }
 
     /// Takes in what the tool asks of a node that isn't a control.
@@ -125,8 +86,9 @@ impl Telling {
         Some(is_new || before.is_none_or(|it| it.0 + 1 != frame))
     }
 
-    /// What an accessibility tool is to be told, where one listens: every control, drawn or not, and the nodes the components
-    /// described, where they have changed since it was last told.
+    /// Has `hand` tell an accessibility tool, where one listens, of every control, drawn or not, and of the nodes the components
+    /// described, where they have changed since it was last told: these nodes, and which of them has the focus. Then it
+    /// knows them, whoever listens by this number. Says whether there is more to tell in the next frame.
     ///
     /// A tool tells of a live region as that comes or changes, and of nothing that is in the first tree it is given. So, as
     /// ARIA has a page do it, the first tree has each live region empty, and the frame after it what is said there.
@@ -135,8 +97,9 @@ impl Telling {
         page: &Used<'_, I, C>,
         described: Described,
         shown: &Shown<'_, I>,
-        frame: u64,
-    ) -> Option<Tree> {
+        listener: Option<u64>,
+        hand: impl FnOnce(Vec<(NodeId, Node)>, NodeId),
+    ) -> bool {
         let &Shown {
             focus,
             select,
@@ -144,7 +107,9 @@ impl Telling {
             fields,
         } = shown;
         let Described { mut nodes, lists } = described;
-        let is_new = self.is_new?;
+        let Some(is_new) = self.is_new else {
+            return false;
+        };
         if is_new {
             self.sent.clear();
         }
@@ -262,12 +227,9 @@ impl Telling {
         let active = select.active(focus);
         let focused = active.map_or(focused, |(id, active)| Some(option_id(id, active)));
         let told = root.or(focused).unwrap_or(ROOT);
-        Some(Tree {
-            nodes,
-            focus: told,
-            has_more,
-            frame,
-        })
+        hand(nodes, told);
+        self.knows = listener;
+        has_more
     }
 }
 

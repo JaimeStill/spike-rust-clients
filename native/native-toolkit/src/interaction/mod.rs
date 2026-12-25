@@ -14,8 +14,8 @@
 //! | [`Changed`], whatever is after it | [`Round::follow`], with the page | The same again, with a command for the program, or what is after it |
 //! | [`Acting`] | [`Round::next`], with the page | `Changed<Acting>`, with a command or without, or [`Rested`] |
 //! | [`Rested`] | [`Round::show`], with what shows it by what it [lends](Lent) and says it to the [`Scene`] | [`Seen`] |
-//! | [`Seen`] | [`Round::tell`], with the page | What a tool is told, and [`Told`], or `Changed<Told>` with what was written in the fields |
-//! | [`Told`] | [`Round::end`], with the page and the [`Receipt`] for what a tool was told | When another frame is wanted |
+//! | [`Seen`] | [`Round::tell`], with the page and what hands a tool what it is told | [`Told`], or `Changed<Told>` with what was written in the fields |
+//! | [`Told`] | [`Round::end`], with the page | When another frame is wanted |
 //!
 //! A round that is dropped halfway leaves everything as it was by then, and the next begins as any does. What a person did
 //! in it and wasn't gone through is lost, and where that is before [`Rested`], so is what had waited for it from the frame
@@ -47,7 +47,7 @@ pub(crate) use rooms::Room;
 pub(crate) use scene::Scene;
 pub(crate) use scroll::{Stroke, Turn};
 pub(crate) use select::LIST;
-pub(crate) use telling::{Receipt, ToldIn, Tree, content_id};
+pub(crate) use telling::{ToldIn, content_id};
 
 use crate::{Control, Input, Page, Used, Wheel};
 use again::Again;
@@ -56,6 +56,7 @@ use event::Came;
 use focus::{Before, Focus};
 use hint::Hints;
 use native_interface::Entry;
+use native_interface::aria::{Node, NodeId};
 use places::Layers;
 use pointer::Pointer;
 use scroll::Scroll;
@@ -361,13 +362,17 @@ impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Rested> {
 }
 
 impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Seen> {
-    /// What an accessibility tool is to be told of the page that was shown, if one listens, and what was written in its
-    /// fields, for the program.
+    /// Has `hand` tell an accessibility tool of the page that was shown, if one listens: of the nodes that have changed since it
+    /// was told last, and the one with the focus. Gives what was written in the page's fields, for the program.
     ///
     /// The tool is told of the page before that: what was written may bring another, and a dialog that an answer closes
     /// there has its field drawn already, and nothing that the field would be in. What comes of it is drawn and told in the
     /// next frame.
-    pub fn tell<C: Clone>(self, page: Page<'_, I, C>) -> (Option<Tree>, Wrote<'a, I>) {
+    pub fn tell<C: Clone>(
+        self,
+        page: Page<'_, I, C>,
+        hand: impl FnOnce(Vec<(NodeId, Node)>, NodeId),
+    ) -> Wrote<'a, I> {
         let Self { own, step } = self;
         let Seen(mut again) = step;
         let drawn = Layers::new(&own.last.places, own.select.places(&own.focus));
@@ -382,8 +387,8 @@ impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Seen> {
             places: &own.last.places,
             fields: &own.last.fields,
         };
-        let tree = own.telling.tell(&page, described, &shown, own.frame);
-        if tree.as_ref().is_some_and(|it| it.has_more) {
+        let listener = own.input.listener;
+        if own.telling.tell(&page, described, &shown, listener, hand) {
             again.now();
         }
         let edits = own.last.fields.take_edits();
@@ -391,30 +396,23 @@ impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Seen> {
             own,
             step: Told(again),
         };
-        let wrote = if edits.is_empty() {
+        if edits.is_empty() {
             Wrote::Nothing(round)
         } else {
             let Round { own, step } = round;
             let step = changed(step);
             Wrote::Fields(edits, Round { own, step })
-        };
-        (tree, wrote)
+        }
     }
 }
 
 impl<I: Clone + PartialEq + Hash> Round<'_, I, Told> {
     /// Ends the frame, on the page as it is now. Says in what time another is wanted, if one is: where a person has to see
     /// something that this didn't show.
-    ///
-    /// `receipt` is what [handing on](Tree::hand) the frame's tree gave. Without it a tool is told everything in the next
-    /// frame, so that a tree that never came to it leaves no hole in what it knows. No frame is asked for by that alone.
     #[must_use = "nothing else asks for another frame"]
-    pub fn end<C: Clone>(self, page: Page<'_, I, C>, receipt: Option<Receipt>) -> Option<Duration> {
+    pub fn end<C: Clone>(self, page: Page<'_, I, C>) -> Option<Duration> {
         let Self { own, step } = self;
         let Told(mut again) = step;
-        if receipt.is_some_and(|it| it.is_for(own.frame)) {
-            own.telling.end(own.input.listener);
-        }
         if own.last.fields.is_used() {
             // The field that is written in, or whose caret a key moves, comes into view in the next frame, as in a
             // browser, wherever it was scrolled to.

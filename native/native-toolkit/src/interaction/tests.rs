@@ -3,9 +3,7 @@
 use super::places::{Drawn, Part};
 use super::rooms::Room;
 use super::scroll::Stroke;
-use super::{
-    Acting, Changed, Followed, Interaction, Next, Over, Receipt, Rested, Round, ToldIn, Wrote,
-};
+use super::{Acting, Changed, Followed, Interaction, Next, Over, Rested, Round, ToldIn, Wrote};
 use crate::{Control, Event, Input, Page, Point, Rect};
 use native_interface::aria::Role;
 use std::time::Duration;
@@ -84,12 +82,11 @@ fn frame(
         let over = lent.over(scene, [(&"button", true)].into_iter());
         assert!(!matches!(over, Over::List(_)));
     });
-    let (tree, wrote) = seen.tell(page(is_covered));
-    assert!(tree.is_none(), "no tool listens");
+    let wrote = seen.tell(page(is_covered), |_, _| panic!("no tool listens"));
     let Wrote::Nothing(told) = wrote else {
         panic!("nothing was written");
     };
-    (strokes, told.end(page(is_covered), None))
+    (strokes, told.end(page(is_covered)))
 }
 
 fn down() -> Event {
@@ -135,74 +132,39 @@ fn a_list_that_is_covered_is_told_of_no_stroke() {
     assert_eq!(strokes, None);
 }
 
-/// How far whoever drives a frame brings it, and what it does with the tree.
-#[derive(Clone, Copy, PartialEq)]
-enum Drives {
-    /// To its end, and hands the tree on.
-    Whole,
-    /// To its end, and drops the tree.
-    DropsTree,
-    /// To its end, with the receipt of an earlier frame for a tree that it drops.
-    ShowsOldReceipt,
-    /// Until it was shown.
-    UntilShown,
-}
-
 /// A frame in which a tool listens and one list tells of itself, `last` being when it did. Gives whether the list was to tell
-/// anew, and how many nodes the tool was told of.
+/// anew, and how many nodes the tool was told of: none where the frame is dropped once it was shown.
 fn told(
     own: &mut Interaction<&'static str>,
     last: &mut Option<ToldIn>,
-    kept: &mut Option<Receipt>,
-    drives: Drives,
+    is_dropped: bool,
 ) -> (Option<bool>, usize) {
     let input = Input {
         size: (100.0, 100.0),
         listener: Some(1),
         ..Input::default()
     };
-    let mut is_anew = None;
+    let (mut is_anew, mut count) = (None, 0);
     let seen = rest(own.begin(input), false).show(|lent, _| is_anew = lent.tells_anew(last));
-    if drives == Drives::UntilShown {
-        return (is_anew, 0);
+    if !is_dropped {
+        let Wrote::Nothing(end) = seen.tell(page(false), |nodes, _| count = nodes.len()) else {
+            panic!("nothing was written");
+        };
+        assert_eq!(end.end(page(false)), None, "nothing asks for another frame");
     }
-    let (tree, wrote) = seen.tell(page(false));
-    let Wrote::Nothing(end) = wrote else {
-        panic!("nothing was written");
-    };
-    let mut count = 0;
-    let receipt = tree.map(|tree| tree.hand(|nodes, _| count = nodes.len()));
-    let receipt = match drives {
-        Drives::Whole => receipt,
-        Drives::ShowsOldReceipt => kept.take(),
-        Drives::DropsTree | Drives::UntilShown => {
-            *kept = receipt;
-            None
-        }
-    };
-    let wanted = end.end(page(false), receipt);
-    assert_eq!(wanted, None, "nothing asks for another frame");
     (is_anew, count)
 }
 
 #[test]
-fn a_tree_that_never_came_to_a_tool_is_told_whole_again_with_the_lists_rows() {
-    for drives in [
-        Drives::DropsTree,
-        Drives::ShowsOldReceipt,
-        Drives::UntilShown,
-    ] {
-        let (mut own, mut last, mut kept) = (Interaction::default(), None, None);
-        let mut frame = |drives| told(&mut own, &mut last, &mut kept, drives);
-        // One whose tree is dropped, for its receipt to be there in a later one.
-        let (_, whole) = frame(Drives::DropsTree);
-        assert!(whole > 0, "the first tree has every node");
-        assert_eq!(frame(Drives::Whole), (Some(true), whole));
-        assert_eq!(frame(Drives::Whole), (Some(false), 0), "nothing changed");
-        assert_eq!(frame(drives).0, Some(false));
-        assert_eq!(frame(Drives::Whole), (Some(true), whole));
-        assert_eq!(frame(Drives::Whole), (Some(false), 0));
-    }
+fn a_tool_that_a_frame_never_came_to_is_told_all_again_with_the_lists_rows() {
+    let (mut own, mut last) = (Interaction::default(), None);
+    let mut frame = |is_dropped| told(&mut own, &mut last, is_dropped);
+    let (is_anew, whole) = frame(false);
+    assert!(is_anew == Some(true) && whole > 0, "the first tells all");
+    assert_eq!(frame(false), (Some(false), 0), "nothing changed");
+    assert_eq!(frame(true), (Some(false), 0));
+    assert_eq!(frame(false), (Some(true), whole));
+    assert_eq!(frame(false), (Some(false), 0));
 }
 
 #[test]
@@ -211,11 +173,10 @@ fn a_region_that_became_a_stop_stays_one_and_the_window_rests() {
     let mut wanted = || {
         let input = Input::default();
         let seen = rest(own.begin(input), false).show(|_, scene| scene.show_end("list", 50.0));
-        let (_, wrote) = seen.tell(page(false));
-        let Wrote::Nothing(end) = wrote else {
+        let Wrote::Nothing(end) = seen.tell(page(false), |_, _| {}) else {
             panic!("nothing was written");
         };
-        end.end(page(false), None)
+        end.end(page(false))
     };
     assert_eq!(
         wanted(),

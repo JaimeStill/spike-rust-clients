@@ -91,9 +91,9 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         };
         let view = &mut self.view;
         let seen = rested.show(|lent, scene| view.show((lent, scene), backend, |ui| app.show(ui)));
-        let (tree, wrote) = seen.tell(app.page());
-        let receipt =
-            tree.map(|tree| tree.hand(|nodes, focus| backend.update(Update::new(nodes, focus))));
+        let wrote = seen.tell(app.page(), |nodes, focus| {
+            backend.update(Update::new(nodes, focus));
+        });
         let told = match wrote {
             Wrote::Fields(fields, changed) => {
                 for (id, text) in fields {
@@ -109,7 +109,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             }
             Wrote::Nothing(told) => told,
         };
-        if let Some(time) = told.end(app.page(), receipt) {
+        if let Some(time) = told.end(app.page()) {
             backend.wake_after(time);
         }
     }

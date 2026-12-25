@@ -14,10 +14,9 @@ shows, and takes back what was shown.
 ```rust
 let show = |ui: &mut Ui<'_, I>| app.show(ui);
 let seen = rested.show(|lent, scene| self.view.show((lent, scene), backend, show));
-let (told, tree, wrote) = seen.tell(app.page());
-let receipt = tree.map(|it| it.hand(|nodes, focus| backend.update(Update::new(nodes, focus))));
+let wrote = seen.tell(app.page(), |nodes, focus| backend.update(Update::new(nodes, focus)));
 // What was written goes to the program, as before.
-if let Some(time) = told.end(app.page(), receipt) {
+if let Some(time) = told.end(app.page()) {
     backend.wake_after(time);
 }
 ```
@@ -28,7 +27,7 @@ if let Some(time) = told.end(app.page(), receipt) {
 |---|---|
 | 1. `show` leaves the interaction | `Round<Rested>::show` takes a function, which it hands a `Lent` and the `Scene` that it has made. It takes that in itself, so no other can come back (after the review; it was lent and handed back by two calls) |
 | 2. `Select` and `Hints` part | The rules say in one answer what lies over the page, the open list or the hint that is due (`Over`). `view/popup.rs` and `view/hint.rs` paint it. The rules never ask how high a list is, so nothing is laid out twice: `once::an_open_list_lays_each_option_out_once` counts it |
-| 3. `tell` and `end` give values | `Tree`, and the time until the next frame. Each step that wants a frame adds to a value that goes with the round (`Again`), and the frame asks the window once |
+| 3. `tell` and `end` call no backend | `tell` takes what hands a tool its tree, and `end` gives the time until the next frame. Each step that wants a frame adds to a value that goes with the round (`Again`), and the frame asks the window once |
 | 4. One owner for the stops | `Ends`. `Page::stop_at` and `stopped_at` are gone. `Page::used(self, lists)` makes another type, `Used`, that nothing can change, and every rule that asks for a person's order takes that type. `Ends::find` takes the page as declared, by value, and gives the `Used` |
 | 5. The budget | Nothing fills one, so there is nothing to hold. `Budget` is a measure, plain data that the view keeps. `View::show` makes what is left of one frame's, and a component is handed `Left`, which can only become less |
 
@@ -63,7 +62,7 @@ is asked for in time:
 question, `fields`.
 
 **With them** go `Drawn`, `Part`, `Room`, `Stroke`, `Turn`, `Opened`, `Over`, `InField`, `LIST` and `content_id`. **The frame**
-has `Interaction` (`begin`, `focus`), `Round` with its steps, `Followed`, `Next`, `Wrote`, `Tree` and `Effect`. **The contract**
+has `Interaction` (`begin`, `focus`), `Round` with its steps, `Followed`, `Next`, `Wrote` and `Effect`. **The contract**
 has three doors behind its feature: `Toolkit::used`, by which it reads the stops from their owner after the frame, `Scene::seen`, and in
 the view `Ui::split` with what it needs.
 
@@ -97,7 +96,7 @@ Worse:
 | Order | Whose | Held by |
 |---|---|---|
 | A command is done before the next step, on the page that comes of it | the frame's | nothing: it is what a driver is for |
-| The tree is handed on, and the time | the frame's | for the tree a receipt: without it the next frame tells everything. For the time `#[must_use]` |
+| The time until the next frame is handed on | the frame's | `#[must_use]` |
 | All is shown, and then what lies over it | the view's, in `View::show`; and the contract's `Watched` once more | a private step; in `Watched` nothing |
 | `replace`, then `join`, before `describe` | the transcript's | a sentence in the documentation |
 | What is placed later lies on top; `clear_of_fields` knows the fields shown so far | every component's | nothing: it is what drawing in order means |
@@ -141,15 +140,10 @@ list its item builder. So:
 
 ## Could a dropped `Tree` be made impossible?
 
-**Impossible, no; harmless, yes, and that is better.** If `end` asked for a receipt, the types could show that the tree was
-opened, not that it reached the backend: whatever is handed out can be dropped, also in two parts. Only a rule that calls the
-backend itself would rule it out, and that is what this cut ended.
-
-What makes it a hole is that `Telling` notes the tree as told when it is made, and the lists' own tellers do so before that.
-If the round took back a receipt before `end`, and only that noted the listener as one that knows the page, then without it the
-next frame would find a tool that knows nothing, as when one first comes, and tell it everything again, the lists' rows too: they
-already ask the same question. That is the idiom of an acknowledgment. It is built so after the review: `Tree::hand` gives the
-receipt, and `Round::end` takes it.
+**Yes, by handing it out as `show` hands out the scene.** First the answer here was no: whatever is handed out can be dropped, so
+the round took a receipt, and without one told everything again. The second review's shape is better. `Round::tell` takes what hands
+the tool its nodes and calls it itself, so nothing can be dropped, kept or be another window's, and no backend is named. The tool counts
+as knowing by that call. A frame that is dropped before it costs telling all again, as a tool that has just come does.
 
 ## What was the same
 
@@ -234,8 +228,7 @@ can't tell two builds apart. The mean, or the share of slow frames over many sho
 Built after it, a commit for each.
 
 - **The round makes the `Scene` and takes it in.** A wrong one doesn't compile.
-- **A dropped `Tree` costs telling all anew.** The two tellers of lists ask one question, `tells_anew`. Without a receipt no frame is
-  asked for: the tool has the whole tree by the next one that there is.
+- **A tool's tree can't be dropped:** `tell` hands it on itself. The two tellers of lists ask one question, `tells_anew`.
 - **The stops are found on the page as declared.** `Page::used` is public for a frame outside of this crate, and only what finds the
   lists that are stops may call it: by its documentation, not by a type.
 - **The contract keeps no copy of the stops.** It asks the toolkit after the frame.
@@ -243,17 +236,26 @@ Built after it, a commit for each.
   `List::show_one` is that for one row of a known height: `screen/body.rs` and four tests. The single steps are private, and
   `List::describe` takes a `Listener`, which only the operation makes. Three things are otherwise than sketched. `follow` scrolls the
   list itself. How far a list can still go is said after the last `settle`, for the next turn of the wheel goes by where the list was
-  shown. And a body is taken out of the screen while it is shown, since what paints it needs all else there.
+  shown. And a body is taken out of the screen while it is shown, since what paints it needs all else there: `Screen::show_body` does
+  that, and puts it back.
 - **The wheel comes first, then what is wanted.** On the code before, a frame with both hid what Tab had just gone to: a link of the
   transcript by its order, and a control in a body or a single row since nothing settled in between, so the possible fault was one. The
   lists of controls and the open list were right.
+- **What nobody asked for yields to the person who scrolls** (the second review). A conversation that grows moves a card with the focus,
+  which wants to be back in each frame, and with the wheel first it would win every time. So what is wanted says by its type whether
+  the person asked for it in that frame (`Wanted::Asked`) or it came or moved without them (`Wanted::Came`). A slow hand leaves out frames, and
+  what moved would be back in those, so `Held` also lets go of what the person scrolls nearer to an edge, until they go to it, type in it or
+  scroll it further in. Two things count as asked for though no act in that very frame caused them: where the program sends the
+  focus, and an open list whose options changed under its active one. Each is once, and the next turn of the wheel has its way.
 - **One owner says which control is marked,** `Focus::marks`.
 
 | Fault | Seen by |
 |---|---|
-| The receipt is given without the tree, for any frame, or never asked for | `interaction::tests::a_tree_that_never_came_to_a_tool_is_told_whole_again_with_the_lists_rows` |
+| A tool counts as knowing once a frame begins | `interaction::tests::a_tool_that_a_frame_never_came_to_is_told_all_again_with_the_lists_rows` |
 | The wheel comes after what is wanted | The three tests of a frame with both, `though_the_wheel_turns_in_that_frame` in `tree`, `away` and `select` |
 | The rows don't settle between the two | The one in `away` |
+| What moved is wanted as if it was asked for; what is scrolled away from isn't let go of | `decisions::a_person_reads_on_away_from_a_call_while_the_conversation_grows` |
+| The person's going there doesn't take it up again; what moved is never wanted | `decisions::a_call_with_the_focus_stays_in_view_while_the_conversation_grows` |
 | A body leaves out what the focus went to | The one in the screens' `low` |
 | A list doesn't say that its end is out of view | `scroller::a_region_that_is_a_stop_keeps_the_contract` |
 | The stops are found on the page with the stops of before | `interaction::tests::a_region_that_became_a_stop_stays_one_and_the_window_rests` |
@@ -273,7 +275,7 @@ ring now, not after. The eighth is `live::what_the_service_answers_reaches_the_s
 and the focus in one frame, so for that there are the new tests alone. By reading, one more order changed: the drag past an edge comes before the
 wheel, and both add to where the list is. Only End or Home in the frame of such a drag comes out otherwise, and at the end itself.
 
-**Still a caller's:** `replace`, then `join`, before a list is shown; and that a body goes back to where it was taken from. A turn of
+**Still a caller's:** `replace`, then `join`, before a list is shown. A turn of
 the wheel that glides on in the frames after can still carry away what came into view, as before.
 
 ## What slowed it
