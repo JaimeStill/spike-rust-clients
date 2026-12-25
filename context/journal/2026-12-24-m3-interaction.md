@@ -236,6 +236,8 @@ in each frame of one leg on the base (16 µs in 470 of 485, whatever the frame t
 be nothing either: in the one later pair it went the other way, 1.73 before and 1.64 after. For the bench: a median of live
 can't tell two builds apart. The mean, or the share of slow frames over many short legs, can.
 
+**The whole check** passes, once, on the branch as it stands but for this line: `mise run check`, 775 and 1,288 tests, 410 seconds.
+
 ## Where the next one starts
 
 The review's five, none begun: a `Scene` that the round makes and takes in itself; the receipt for a `Tree`; `Ends::find` taking the
