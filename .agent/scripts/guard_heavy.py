@@ -13,8 +13,8 @@ import sys
 
 LIGHT_CARGO = {"add", "clean", "deny", "fetch", "fmt", "generate-lockfile", "help", "info", "locate-project", "login",
                "metadata", "new", "pkgid", "remove", "search", "tree", "update", "vendor", "verify-project", "version"}
-HEAVY_TASKS = {"check", "stress"}
-HEAVY_STEPS = {"docs.sh", "layered.sh", "lint.sh", "stress.sh", "targets.sh", "test.sh"}
+HEAVY_TASKS = {"check", "live", "stress"}
+HEAVY_STEPS = {"docs.sh", "layered.sh", "lint.sh", "live.sh", "stress.sh", "targets.sh", "test.sh"}
 SHELLS = {"bash", "sh", "zsh"}
 WRAPPERS = {"command", "env", "exec", "flock", "ionice", "nice", "nohup", "setsid", "stdbuf", "sudo", "systemd-run",
             "taskset", "time", "timeout", "xargs"}

@@ -27,6 +27,10 @@ run = "scripts/check/stress.sh"
 # More release builds at a time than two take the memory that bounded.sh allows, and are killed.
 env = { CARGO_BUILD_JOBS = "2" }
 
+[tasks.live]
+description = "Run the client's tests against this experiment's own Mikoshi, one at a time: live [--agent] [NEXTEST-ARGS...]; --agent runs those that ask its agent too"
+run = "scripts/live.sh"
+
 [tasks."stack:up"]
 description = "Start the experiment's own Mikoshi stack and service from the clone in .agent/repos"
 run = "scripts/stack.sh up"

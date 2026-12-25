@@ -19,7 +19,7 @@ use native_http::client::Client;
 const OWN: &str = "http://127.0.0.1:18080/api";
 
 #[test]
-#[ignore = "it needs this experiment's own Mikoshi running"]
+#[ignore = "mise run live runs it, on this experiment's own Mikoshi"]
 fn the_app_lists_the_contexts_of_the_running_service() {
     let client = Client::new(
         OWN,

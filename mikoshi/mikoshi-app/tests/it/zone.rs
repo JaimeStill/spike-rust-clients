@@ -65,7 +65,7 @@ fn without_a_zone_to_read_it_is_utc_and_a_notice_says_so() {
 
 /// Prints what [`opened_with`] reads, in the zone that this process was given.
 #[test]
-#[ignore = "the tests above run it in a process with a zone of its own"]
+#[ignore = "`opened_with` runs it, in a process with a zone of its own"]
 fn one_process_opens_in_its_zone() {
     let zone = std::env::var("TZ").unwrap();
     let server = Server::routed(|_| (404, String::new()));

@@ -1,12 +1,11 @@
 //! The whole client, by commands alone, against this experiment's own Mikoshi and no other:
 //!
 //! ```sh
-//! mise run stack:status
-//! cargo nextest run -p mikoshi-state --test it --run-ignored only -E "test(/^live::/)"
+//! mise run live
 //! ```
 //!
-//! It changes only the contexts it makes, which it removes again. It needs the demo tree. One test sends one short
-//! message, and only one, since the agent behind it may cost money.
+//! It changes only the contexts it makes, which it removes again. It needs the demo tree. None asks
+//! the agent, which may cost money: what does is in `live_ask` and `live_agents`.
 
 use std::fs;
 use std::path::Path;
@@ -16,9 +15,10 @@ use std::time::Duration;
 
 use crate::support::files::send;
 use crate::support::live::{
-    Cleanup, HalfSent, ItemCleanup, app, app_in, app_on, breaking, client, finish, in_pieces, run,
+    Cleanup, HalfSent, ItemCleanup, app, app_in, app_on, breaking, client, finish, in_pieces,
+    new_context, run,
 };
-use mikoshi_domain::chat::{NewMessage, Sessions};
+use mikoshi_domain::chat::Sessions;
 use mikoshi_domain::content::{Part, Preview};
 use mikoshi_domain::contexts::{Move, Name, NewContext};
 use mikoshi_domain::id::ContextId;
@@ -27,9 +27,9 @@ use mikoshi_domain::stages::{Stage, Standing};
 use mikoshi_domain::uploads::Doing;
 use mikoshi_fixture::server::{SOON, runtime};
 use mikoshi_state::app::App;
-use mikoshi_state::command::{Address, Change, Command, Field, Refusal, RuleEdit, Task};
+use mikoshi_state::command::{Change, Command, Field, RuleEdit, Task};
 use mikoshi_state::dialog::Dialog;
-use mikoshi_state::focus::{Focus, InDialog, InHeader, InView};
+use mikoshi_state::focus::{Focus, InDialog, InHeader};
 use mikoshi_state::kit::controls::{Key, Press};
 use mikoshi_state::location::Location;
 use mikoshi_state::state::{Live, State};
@@ -44,7 +44,7 @@ use native_markdown::Block;
 const INGEST: Duration = Duration::from_secs(120);
 
 #[test]
-#[ignore = "it needs this experiment's own Mikoshi running"]
+#[ignore = "mise run live runs it, on this experiment's own Mikoshi"]
 fn the_demo_tree_is_walked_listed_and_searched() {
     let mut app = app(Access::ReadOnly);
     let mut seen = 0;
@@ -87,7 +87,7 @@ fn the_demo_tree_is_walked_listed_and_searched() {
 
 /// What is here of text, of other kinds, and of events the service no longer keeps is the demo tree's.
 #[test]
-#[ignore = "it needs this experiment's own Mikoshi running"]
+#[ignore = "mise run live runs it, on this experiment's own Mikoshi"]
 fn the_first_items_show_what_is_in_them_and_how_their_ingest_went() {
     let mut app = app(Access::ReadOnly);
     let View::Context(view) = app.state().view() else {
@@ -137,7 +137,7 @@ fn the_first_items_show_what_is_in_them_and_how_their_ingest_went() {
 }
 
 #[test]
-#[ignore = "it needs this experiment's own Mikoshi running"]
+#[ignore = "mise run live runs it, on this experiment's own Mikoshi"]
 fn a_context_is_made_renamed_moved_taken_back_and_deleted() {
     let mut app = app(Access::ReadWrite);
     let made = format!("mikoshi-state-test-{}", std::process::id());
@@ -189,7 +189,7 @@ fn a_context_is_made_renamed_moved_taken_back_and_deleted() {
 }
 
 #[test]
-#[ignore = "it needs this experiment's own Mikoshi running"]
+#[ignore = "mise run live runs it, on this experiment's own Mikoshi"]
 fn what_one_client_changes_shows_in_another() {
     let mut ours = app(Access::ReadWrite);
     let mut theirs = app(Access::ReadWrite);
@@ -266,7 +266,7 @@ fn what_one_client_changes_shows_in_another() {
 /// A write whose answer is lost after it reached the service is never sent again, and the person is told that it
 /// may have been done: the service holds it once.
 #[test]
-#[ignore = "it needs this experiment's own Mikoshi running"]
+#[ignore = "mise run live runs it, on this experiment's own Mikoshi"]
 fn a_context_made_over_a_connection_that_breaks_is_sent_once_and_held_once() {
     let way = breaking("POST /api/contexts");
     let mut app = app_on(way.client());
@@ -293,73 +293,10 @@ fn a_context_made_over_a_connection_that_breaks_is_sent_once_and_held_once() {
     assert_eq!(held.len(), 1, "the service holds it once");
 }
 
-/// A question's answer, saved by the dialog's own controls over a connection that loses the first save's answer: the client
-/// finds out that it was done, and by which item, and nothing is saved twice. The session is saved and unsaved before.
-#[test]
-#[ignore = "it needs this experiment's own Mikoshi running, and has its agent answer once"]
-fn an_answer_whose_save_is_not_heard_of_is_found_and_saved_once() {
-    let made = format!("mikoshi-state-kept-{}", std::process::id());
-    let on = new_context(&made);
-    println!("context {on}");
-    let _cleanup = Cleanup(on);
-    let sessions = Sessions::new(client(Access::ReadWrite));
-    let session = runtime().block_on(sessions.create(on, &once())).unwrap().id;
-    println!("session {session}");
-    let way = breaking(format!(
-        "POST /api/contexts/{on}/sessions/{session}/analyses"
-    ));
-    let mut app = app_on(way.client());
-    let at = Location::Session {
-        context: on,
-        session,
-        agent: None,
-    };
-    run(&mut app, Command::Open(at));
-    let ask = NewMessage::new("Reply with the one word yes.").unwrap();
-    run(&mut app, Command::Say(Address::Session(on, session), ask));
-    let has_answer = |state: &State| !state.answers().is_empty();
-    app.wait_until(INGEST, has_answer);
-    assert!(has_answer(app.state()), "no answer came");
-    finish(&mut app);
-
-    let is_saved = || {
-        let read = runtime().block_on(sessions.find(on, session)).unwrap();
-        read.session.is_saved
-    };
-    let keep = Focus::View(InView::Keep);
-    for wanted in [true, false] {
-        assert_eq!(app.click(&keep), Some(Ok(())));
-        finish(&mut app);
-        assert_eq!(is_saved(), wanted);
-    }
-
-    run(&mut app, Command::Begin(Task::Answers));
-    let named = Command::Write(Field::AnswerName(1), format!("{made}.md"));
-    run(&mut app, named);
-    let save = Focus::Dialog(InDialog::Answer(1));
-    assert_eq!(app.click(&save), Some(Ok(())));
-    let is_found = |state: &State| state.saved_answer(1).is_some();
-    // The event that tells of the new item has it looked for.
-    app.wait_until(SOON, is_found);
-    finish(&mut app);
-    let kept = runtime()
-        .block_on(sessions.saved_as(on, session, 1))
-        .unwrap();
-    let _items: Vec<ItemCleanup> = kept.iter().map(|it| ItemCleanup(it.id)).collect();
-    println!("items {kept:?}");
-    assert!(is_found(app.state()));
-    let names: Vec<&str> = kept.iter().map(|it| it.name.as_str()).collect();
-    assert_eq!(names, [format!("{made}.md")]);
-    assert_eq!(app.click(&save), Some(Err(Refusal::IsSaved)));
-    let writes = way.arrived().into_iter();
-    let writes = writes.filter(|it| it.line.ends_with("/analyses"));
-    assert_eq!(writes.count(), 1, "sent once");
-}
-
 /// A real file, by the service itself: half of it is sent when the client ends, the next client sends what is missing
 /// and no more, it is placed, and its ingest reads it. It goes in pieces of 1 KB, so that a small file has a middle.
 #[test]
-#[ignore = "it needs this experiment's own Mikoshi running"]
+#[ignore = "mise run live runs it, on this experiment's own Mikoshi"]
 fn a_file_that_was_half_sent_goes_on_after_a_restart_is_placed_and_is_read() {
     const PIECE: usize = 1024;
     let made = format!("mikoshi-state-upload-{}", std::process::id());
@@ -449,22 +386,10 @@ fn a_file_that_was_half_sent_goes_on_after_a_restart_is_placed_and_is_read() {
     assert_eq!(held, [item], "it is there once");
 }
 
-/// Makes a context in the root, which its test deletes by its id.
-fn new_context(name: &str) -> ContextId {
-    let contexts = mikoshi_domain::contexts::Contexts::new(client(Access::ReadWrite));
-    let new = NewContext {
-        parent: ContextId::ROOT,
-        name: Name::new(name).unwrap_or_else(|error| panic!("{error:?}")),
-        filter: None,
-    };
-    let made = runtime().block_on(contexts.create(&new, &once()));
-    made.unwrap_or_else(|error| panic!("{error:?}")).id()
-}
-
 /// The service takes a file whose context is deleted half-way, and makes an item of it in no context. The client says so, and
 /// the same file chosen for another context is put there, as that one item.
 #[test]
-#[ignore = "it needs this experiment's own Mikoshi running"]
+#[ignore = "mise run live runs it, on this experiment's own Mikoshi"]
 fn a_file_whose_context_goes_half_way_is_said_to_be_in_none_and_can_be_put_elsewhere() {
     const PIECE: usize = 1024;
     let made = format!("mikoshi-state-homeless-{}", std::process::id());
@@ -515,7 +440,7 @@ fn a_file_whose_context_goes_half_way_is_said_to_be_in_none_and_can_be_put_elsew
 /// the service answers to a rule that is there already, a tool it doesn't know, a target that is gone, and a rule removed
 /// twice, on which the dialog's own rules rest.
 #[test]
-#[ignore = "it needs this experiment's own Mikoshi running"]
+#[ignore = "mise run live runs it, on this experiment's own Mikoshi"]
 fn a_rule_is_added_and_removed_by_the_dialog_and_the_service_takes_what_it_is_sent() {
     let made = format!("mikoshi-state-rules-{}", std::process::id());
     let on = new_context(&made);

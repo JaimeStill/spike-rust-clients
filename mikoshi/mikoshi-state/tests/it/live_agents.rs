@@ -3,8 +3,7 @@
 //! `NoticeKey::PassedOn` rest.
 //!
 //! ```sh
-//! mise run stack:status
-//! cargo nextest run -p mikoshi-state --test it --run-ignored only -E "test(/^live_agents::/)"
+//! mise run live --agent
 //! ```
 //!
 //! It puts two small questions to the agent, one after the other, in a context it makes, and removes that again, with the
@@ -67,7 +66,7 @@ fn shown(thread: &Thread) -> Vec<Part> {
 }
 
 #[test]
-#[ignore = "it needs this experiment's own Mikoshi running, and asks its agent"]
+#[ignore = "mise run live runs it, on this experiment's own Mikoshi, with --agent, whose agent it asks"]
 fn a_sub_agent_s_answer_is_the_same_live_and_after_a_read() {
     let contexts = Contexts::new(client(Access::ReadWrite));
     let rules = Rules::new(client(Access::ReadWrite));

@@ -3,24 +3,27 @@
 //! (`mikoshi_state::decisions`, `mikoshi_state::always`).
 //!
 //! ```sh
-//! mise run stack:status
-//! cargo nextest run -p mikoshi-state --test it --run-ignored only -E "test(/^live_ask::/)"
+//! mise run live --agent
 //! ```
 //!
-//! It puts two small questions to the agent, one after the other, in a context it makes, which it removes again.
+//! It puts three small questions to the agent, one after the other, in the contexts it makes, which it removes again. The
+//! third's answer is saved over a connection that breaks.
 
 use std::time::Duration;
 
-use crate::support::live::{Cleanup, app, client, finish, run};
+use crate::support::live::{
+    Cleanup, ItemCleanup, app, app_on, breaking, client, finish, new_context, run,
+};
 use mikoshi_domain::chat::{Decided, Decision, NewMessage, Sessions};
 use mikoshi_domain::contexts::{Contexts, Name, NewContext};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::rules::{Effect, NewRule, Rules};
-use mikoshi_fixture::server::runtime;
+use mikoshi_fixture::server::{SOON, runtime};
 use mikoshi_state::app::App;
 use mikoshi_state::chat::Standing;
-use mikoshi_state::command::{Address, Choice, Command};
+use mikoshi_state::command::{Address, Choice, Command, Field, Refusal, Task};
+use mikoshi_state::focus::{Focus, InDialog, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::state::State;
 use native_core::error::Error as ServiceError;
@@ -47,7 +50,7 @@ fn ends(app: &mut App) -> Standing {
 }
 
 #[test]
-#[ignore = "it needs this experiment's own Mikoshi running, and asks its agent"]
+#[ignore = "mise run live runs it, on this experiment's own Mikoshi, with --agent, whose agent it asks"]
 fn what_the_service_answers_to_decisions() {
     let contexts = Contexts::new(client(Access::ReadWrite));
     let rules = Rules::new(client(Access::ReadWrite));
@@ -157,4 +160,67 @@ fn what_the_service_answers_to_decisions() {
         Standing::Waits,
         "as the client said, it asks again"
     );
+}
+
+/// A question's answer, saved by the dialog's own controls over a connection that loses the first save's answer: the client
+/// finds out that it was done, and by which item, and nothing is saved twice. The session is saved and unsaved before.
+#[test]
+#[ignore = "mise run live runs it, on this experiment's own Mikoshi, with --agent, whose agent it asks"]
+fn an_answer_whose_save_is_not_heard_of_is_found_and_saved_once() {
+    let made = format!("mikoshi-state-kept-{}", std::process::id());
+    let on = new_context(&made);
+    println!("context {on}");
+    let _cleanup = Cleanup(on);
+    let sessions = Sessions::new(client(Access::ReadWrite));
+    let session = runtime().block_on(sessions.create(on, &once())).unwrap().id;
+    println!("session {session}");
+    let way = breaking(format!(
+        "POST /api/contexts/{on}/sessions/{session}/analyses"
+    ));
+    let mut app = app_on(way.client());
+    let at = Location::Session {
+        context: on,
+        session,
+        agent: None,
+    };
+    run(&mut app, Command::Open(at));
+    let ask = NewMessage::new("Reply with the one word yes.").unwrap();
+    run(&mut app, Command::Say(Address::Session(on, session), ask));
+    let has_answer = |state: &State| !state.answers().is_empty();
+    app.wait_until(ANSWER, has_answer);
+    assert!(has_answer(app.state()), "no answer came");
+    finish(&mut app);
+
+    let is_saved = || {
+        let read = runtime().block_on(sessions.find(on, session)).unwrap();
+        read.session.is_saved
+    };
+    let keep = Focus::View(InView::Keep);
+    for wanted in [true, false] {
+        assert_eq!(app.click(&keep), Some(Ok(())));
+        finish(&mut app);
+        assert_eq!(is_saved(), wanted);
+    }
+
+    run(&mut app, Command::Begin(Task::Answers));
+    let named = Command::Write(Field::AnswerName(1), format!("{made}.md"));
+    run(&mut app, named);
+    let save = Focus::Dialog(InDialog::Answer(1));
+    assert_eq!(app.click(&save), Some(Ok(())));
+    let is_found = |state: &State| state.saved_answer(1).is_some();
+    // The event that tells of the new item has it looked for.
+    app.wait_until(SOON, is_found);
+    finish(&mut app);
+    let kept = runtime()
+        .block_on(sessions.saved_as(on, session, 1))
+        .unwrap();
+    let _items: Vec<ItemCleanup> = kept.iter().map(|it| ItemCleanup(it.id)).collect();
+    println!("items {kept:?}");
+    assert!(is_found(app.state()));
+    let names: Vec<&str> = kept.iter().map(|it| it.name.as_str()).collect();
+    assert_eq!(names, [format!("{made}.md")]);
+    assert_eq!(app.click(&save), Some(Err(Refusal::IsSaved)));
+    let writes = way.arrived().into_iter();
+    let writes = writes.filter(|it| it.line.ends_with("/analyses"));
+    assert_eq!(writes.count(), 1, "sent once");
 }
