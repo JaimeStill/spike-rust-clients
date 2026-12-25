@@ -218,7 +218,7 @@ impl<F: Feed> Screen<F> {
             placed.controls.push((id, place));
             top = place.bottom + space.xs2;
             if let Some(why) = ui.control(&Id::Region(Region::Empty)) {
-                let mut job = Job::new(&why.name, theme.reading(theme.ink));
+                let mut job = Job::new(&*why.name, theme.reading(theme.ink));
                 job.width = width - 2.0 * reach;
                 let words = ui.backend.lay(job);
                 let bottom = top + words.height;
@@ -243,7 +243,7 @@ impl<F: Feed> Screen<F> {
                 continue;
             };
             let inner = width - 2.0 * edge - theme.width.thick;
-            let mut job = Job::new(&control.name, theme.words(theme.ink));
+            let mut job = Job::new(&*control.name, theme.words(theme.ink));
             job.width = inner;
             let mut words = vec![ui.backend.lay(job)];
             if let Some(about) = &control.about {

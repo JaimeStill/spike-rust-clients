@@ -155,6 +155,16 @@ impl Pending {
         self.given.value(TARGET)?.parse().ok()
     }
 
+    /// Its arguments as a person reads them.
+    pub fn legible(&self) -> Arc<str> {
+        Arc::clone(&self.given.legible)
+    }
+
+    /// Whether they are JSON, or there are none.
+    pub fn is_json(&self) -> bool {
+        self.given.is_json
+    }
+
     /// A key that stands twice in one object of its arguments.
     pub fn twice(&self) -> Option<&str> {
         self.given.twice.as_deref()

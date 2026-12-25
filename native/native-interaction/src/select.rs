@@ -414,7 +414,7 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
                 continue;
             }
             let mut node = Node::new(Role::Option);
-            node.label = Some(option.said());
+            node.label = Some(option.said().into());
             node.selected = Some(is_chosen);
             // Counted from 1, as ARIA counts. The size is the list's.
             node.position = Some(index + 1);

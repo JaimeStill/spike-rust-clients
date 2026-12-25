@@ -279,10 +279,10 @@ impl<F: Feed> Screen<F> {
         leave: Leave<'_>,
     ) {
         let (tools, rest) = self.before(controls, |id| is_decision(id) || is_below(id));
-        let (decisions, composer) = self.before(rest, is_below);
+        let (_, composer) = self.before(rest, is_below);
         self.declare_controls(page, tools, leave);
         self.here.transcript.declare(page, Command::Conversation);
-        self.declare_decisions(page, decisions, leave);
+        self.declare_decisions(page);
         let chat = self.feed.state().shown_chat();
         let is_read = chat.is_some_and(|chat| chat.thread().shown().is_some());
         // Of a side that isn't read yet nobody knows whether it is empty.
@@ -689,7 +689,7 @@ impl<F: Feed> Screen<F> {
         ui.backend
             .edge(talk, theme.radius.s, theme.width.thin, theme.rule);
         if let Some(empty) = ui.control(&Id::Region(Region::Empty)) {
-            let mut job = Job::new(&empty.name, theme.reading(theme.muted));
+            let mut job = Job::new(&*empty.name, theme.reading(theme.muted));
             job.width = (talk.width() - 2.0 * theme.space.s).max(1.0);
             let words = ui.backend.lay(job);
             let corner = talk.corner().moved(theme.space.s, theme.space.xs);
@@ -905,7 +905,7 @@ fn say(ui: &mut Ui<'_, Id>, theme: &Theme, line: Rect, (said, is_busy): (&str, b
 fn path_of(ui: &Ui<'_, Id>) -> Option<String> {
     let path = ui.control(&Id::Region(Region::Path));
     let path = path.or_else(|| ui.control(&Id::View(InView::Top)));
-    path.map(|it| it.name.clone())
+    path.map(|it| it.name.to_string())
 }
 
 /// Why something failed, laid out this wide.
@@ -916,7 +916,7 @@ pub(super) fn failed(
     width: f32,
 ) -> Option<Rc<Laid>> {
     let failure = ui.control(&Id::Region(region))?;
-    let mut job = Job::new(&failure.name, theme.reading(theme.danger.ink));
+    let mut job = Job::new(&*failure.name, theme.reading(theme.danger.ink));
     job.width = width;
     Some(ui.backend.lay(job))
 }

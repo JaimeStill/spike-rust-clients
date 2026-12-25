@@ -459,7 +459,7 @@ fn a_view_that_failed_says_why_beside_a_try_again_that_fits_at_every_width() {
         let again = again.map(|it| (it.name, it.about));
         assert_eq!(
             again,
-            Some(("Try again".to_owned(), Some(error.to_string()))),
+            Some(("Try again".into(), Some(error.to_string()))),
             "at {width}"
         );
         let place = window.app().whole(&Id::View(InView::Reload));

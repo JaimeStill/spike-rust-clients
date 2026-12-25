@@ -653,7 +653,7 @@ fn a_picture_shows_no_larger_than_it_is_and_no_wider_than_there_is_room() {
         let id = Id::Region(Region::Picture);
         let own = window.app().page().find(&id).unwrap();
         assert_eq!(
-            (own.name.as_str(), own.role),
+            (own.name.as_ref(), own.role),
             ("dot.gif", Some(Role::Image))
         );
         let at = support::whole(&window, &id);

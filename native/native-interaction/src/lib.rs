@@ -93,6 +93,8 @@ pub struct Interaction<I> {
     /// The page's controls in this frame, but for those in lists, without their commands, and whether something
     /// covers them.
     controls: Vec<(I, Control<()>, bool)>,
+    /// PROBE: how many regions each of them is in.
+    depths: Vec<usize>,
     /// The frame's number.
     frame: u64,
 }
@@ -111,6 +113,7 @@ impl<I> Default for Interaction<I> {
             last: Scene::new(),
             input: Input::default(),
             controls: Vec::new(),
+            depths: Vec::new(),
             frame: 0,
         }
     }
@@ -236,6 +239,19 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
             _ => None,
         });
         self.controls = singles.collect();
+        self.depths.clear();
+        let mut depth: usize = 0;
+        for (entry, _) in page.entries() {
+            match entry {
+                Entry::Open(..) => {
+                    self.depths.push(depth);
+                    depth += 1;
+                }
+                Entry::One(..) => self.depths.push(depth),
+                Entry::Close => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+        }
         if !self.select.is_open(&self.focus) {
             self.hints.follow(&self.pointer, &self.focus);
         }

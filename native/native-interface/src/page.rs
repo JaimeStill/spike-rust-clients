@@ -391,14 +391,18 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
     pub fn ids(&self) -> Vec<(usize, I)> {
         let mut deep: usize = 0;
         let mut ids = Vec::new();
+        // PROBE: what is told as one text is one thing, whatever a person sees it made of.
+        let mut is_one = false;
         for (entry, _) in self.entries() {
             match entry {
                 Entry::Scrolls(_) => {}
-                Entry::Open(id, _) => {
+                Entry::One(_, own) if is_one || own.is_only_seen() => {}
+                Entry::Open(id, own) => {
+                    is_one = own.role == Some(crate::aria::Role::Text);
                     ids.push((deep, id.clone()));
                     deep += 1;
                 }
-                Entry::Close => deep = deep.saturating_sub(1),
+                Entry::Close => (deep, is_one) = (deep.saturating_sub(1), false),
                 Entry::One(id, _) => ids.push((deep, id.clone())),
                 Entry::List(_, many) => {
                     ids.extend((0..many.count()).map(|index| (deep, many.id(index))));
@@ -436,6 +440,17 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
     pub fn find(&self, id: &I) -> Option<Control<C>> {
         let single = self.singles().find(|(own, ..)| *own == id);
         let single = single.map(|(_, control, cover)| (control.clone(), cover));
+        // PROBE: whoever asks for a text that others make up has it whole. No frame does.
+        let single = single.map(|(control, cover)| {
+            let texts = self.texts_in(id);
+            let whole: Vec<&str> = texts.iter().map(crate::Text::as_str).collect();
+            let name = if whole.is_empty() {
+                control.name
+            } else {
+                whole.join("\n").into()
+            };
+            (Control { name, ..control }, cover)
+        });
         let (control, cover) = single.or_else(|| {
             self.lists()
                 .find_map(|(many, cover)| Some((many.control(many.index(id)?), cover)))
@@ -448,6 +463,27 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
             },
             None => control,
         })
+    }
+
+    /// The texts that a group which is one text is made of, where this is one.
+    pub fn texts_in(&self, id: &I) -> Vec<crate::Text> {
+        let is_it = |(_, item): &(Cover, Item<'_, I, C>)| {
+            matches!(item, Item::Open(own, control, _)
+                if own == id && control.role == Some(crate::aria::Role::Text))
+        };
+        let Some(at) = self.items.iter().position(is_it) else {
+            return Vec::new();
+        };
+        let inside = self.items[at + 1..]
+            .iter()
+            .map_while(|(_, item)| match item {
+                Item::One(_, control) => Some(control),
+                _ => None,
+            });
+        inside
+            .filter(|it| !it.is_only_seen())
+            .map(|it| it.name.clone())
+            .collect()
     }
 
     /// Whether something covers a control.

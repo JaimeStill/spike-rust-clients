@@ -51,8 +51,6 @@ const READING_SESSIONS: &str = "Reading the sessions\u{2026}";
 const NOWHERE: &str = "Nothing in the app lives at this address.";
 /// What is said of a message that can't be sent any more, since its context is gone, after why.
 const KEPT: &str = "What you wrote stays, to copy.";
-/// What a tool is told the calls that wait for a person are.
-const DECISIONS: &str = "Decisions";
 /// What a tool is told the items are called, as the web client has it, and what is said while they are read, where there
 /// are none, and where they can't be read.
 const ITEMS: &str = "Documents";
@@ -454,8 +452,6 @@ impl<F: Feed> Screen<F> {
             Region::Queued(_) | Region::UnreadQueued(_) | Region::Queueing => {
                 (self.queued_said(region), Role::Text)
             }
-            Region::Decisions => (DECISIONS.to_owned(), Role::Group),
-            Region::Count => (self.chosen_count().unwrap_or_default(), Role::Text),
             // What takes the focus has a name, which a plain text has not.
             Region::Unsent(id) => (self.unsent_said(id), Role::Group),
             Region::Failure => (self.failure().unwrap_or_default(), Role::Alert),
@@ -536,7 +532,10 @@ impl<F: Feed> Screen<F> {
             Region::Theme => (THEME.to_owned(), Role::Heading),
             Region::Keyboard => (KEYBOARD.to_owned(), Role::Heading),
             // The help, the items and the calls that wait declare their own, with what is in them.
-            Region::Keys
+            Region::Part(_)
+            | Region::Count
+            | Region::Decisions
+            | Region::Keys
             | Region::Note
             | Region::Damaged(_)
             | Region::Ask(_)

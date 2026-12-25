@@ -137,6 +137,23 @@ impl<'a, I: Clone + PartialEq + Hash> Lent<'a, I> {
             .map(|(_, control, _)| control)
     }
 
+    /// PROBE: what the page declared in a region, but for lists, in its order: how deep each is in it, from 0, its name and what
+    /// it is.
+    pub fn inside(
+        &self,
+        id: &I,
+    ) -> impl Iterator<Item = (usize, &'a I, &'a Control<()>)> + use<'a, I> {
+        let own = self.own;
+        let at = own.controls.iter().position(|(own, ..)| own == id);
+        let from = at.map_or(own.controls.len(), |at| at + 1);
+        let around = at.map_or(0, |at| own.depths[at]);
+        let depths = own.depths[from..]
+            .iter()
+            .take_while(move |it| **it > around);
+        let inside = depths.zip(&own.controls[from..]);
+        inside.map(move |(depth, (id, control, _))| (depth - around - 1, id, control))
+    }
+
     /// Where the pointer is, if a control is under it, or a region around that.
     pub fn pointer_on(&self, id: &I) -> Option<Point> {
         self.own.pointer.on(id)

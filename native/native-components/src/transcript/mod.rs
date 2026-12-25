@@ -681,7 +681,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
                     Speaker::Nobody => "",
                 };
                 let title = messages[message].title();
-                node.label = Some(title.map_or_else(|| label.to_owned(), Title::words));
+                node.label = Some(title.map_or_else(|| label.to_owned(), Title::words).into());
                 node
             },
             part: Role::Section,

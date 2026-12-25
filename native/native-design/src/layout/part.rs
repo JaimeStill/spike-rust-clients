@@ -111,6 +111,11 @@ pub struct Part<K> {
 }
 
 impl<K> Part<K> {
+    /// Its key.
+    pub fn name(&self) -> Option<&K> {
+        self.key.as_ref()
+    }
+
     fn new(what: &'static str, style: Style, inside: Inside<K>) -> Self {
         Self {
             key: None,
@@ -303,6 +308,30 @@ impl<K> Part<K> {
         self.style.justify_content = AlignContent::END;
         self
     }
+}
+
+/// PROBE: makes the parts of a document, given as each thing in it with how deep it is, in its order. `look` makes the part of
+/// one from the parts that are in it, which are in their order too: what it says nothing of is laid out as it comes.
+pub fn parts_of<K, T>(
+    document: impl IntoIterator<Item = (usize, K, T)>,
+    mut look: impl FnMut(&K, &T, Vec<Part<K>>) -> Part<K>,
+) -> Vec<Part<K>> {
+    let mut open: Vec<(K, T, Vec<Part<K>>)> = Vec::new();
+    let mut all = Vec::new();
+    let mut shut = |open: &mut Vec<(K, T, Vec<Part<K>>)>, depth: usize| {
+        while open.len() > depth {
+            if let Some((key, own, inside)) = open.pop() {
+                let part = look(&key, &own, inside);
+                open.last_mut().map_or(&mut all, |it| &mut it.2).push(part);
+            }
+        }
+    };
+    for (depth, key, own) in document {
+        shut(&mut open, depth);
+        open.push((key, own, Vec::new()));
+    }
+    shut(&mut open, 0);
+    all
 }
 
 impl<K: Clone + PartialEq + Debug> Part<K> {

@@ -98,9 +98,75 @@ impl State {
     }
 
     fn low<D: Driver<Client>>(self) {
+        self.dump();
         let looked = keep_low::<D, _>(|look| self.client(look), &[]);
         println!("{self:?} {looked}");
         assert!(looked > 0);
+    }
+
+    /// PROBE: every node a tool is told of, and where Tab goes, as text, for one commit to be held to another.
+    fn dump(self) {
+        use native_contract::Watched;
+        use std::fmt::Write as _;
+        let Ok(to) = std::env::var("TREE_TO") else {
+            return;
+        };
+        let mut out = String::new();
+        for (size, large) in [((self.width, 720.0), false), ((390.0, 500.0), true)] {
+            let look = Look {
+                large,
+                ..Look::default()
+            };
+            let mut window =
+                <Headless as Driver<Client>>::open(size, Watched::new(self.client(look)));
+            for _ in 0..40 {
+                window.frame();
+            }
+            window.told(|heard| {
+                let mut nodes: Vec<_> = heard.nodes.iter().map(|(id, it)| (*id, &**it)).collect();
+                nodes.sort_unstable_by_key(|it| it.0);
+                for (id, node) in nodes {
+                    let mut said = format!("{node:?}");
+                    if said.len() > 4000 {
+                        let whole = native_interface::node_id(&said).0;
+                        said.truncate(said.floor_char_boundary(400));
+                        write!(said, " and {whole}").unwrap();
+                    }
+                    let lost = if node.bounds.is_none() {
+                        "UNPLACED "
+                    } else {
+                        ""
+                    };
+                    writeln!(out, "{size:?} {id:?} {lost}{said}").unwrap();
+                }
+            });
+            for (entry, _) in native_frame::App::page(window.app()).entries() {
+                if let native_interface::Entry::Open(id, own)
+                | native_interface::Entry::One(id, own) = entry
+                    && window.app().extent(id).is_none()
+                {
+                    writeln!(
+                        out,
+                        "{size:?} LOST {id:?} {:?} {:?}",
+                        own.aria_role(),
+                        own.stop
+                    )
+                    .unwrap();
+                }
+            }
+            for mark in window.app().marks() {
+                if let native_contract::Mark::Text(it) = mark {
+                    writeln!(out, "{size:?} DRAWN {:?} {:?}", it.rect, it.text).unwrap();
+                }
+            }
+            for at in 0..80 {
+                window.tab(false);
+                window.frame();
+                writeln!(out, "{size:?} tab {at} {:?}", window.memory().focus()).unwrap();
+            }
+        }
+        let name = native_interface::node_id(&format!("{self:?}")).0;
+        std::fs::write(format!("{to}/{name:x}.txt"), format!("{self:?}\n{out}")).unwrap();
     }
 
     fn drawn<D: Driver<Client>>(self) -> Told {
@@ -344,6 +410,63 @@ mod stress {
         for state in COSTLY {
             let pace = keep_pace::<D, _>(state.width, |look| state.client(look));
             eprintln!("{state:?} {pace:?}");
+        }
+    }
+}
+
+/// PROBE: what a frame beside a huge call copies.
+mod copied {
+    use super::{Client, Driver, Headless, Open, Talk, WIDE, talking};
+    use native_contract::{Look, Watched};
+    use native_surface::{Point, Wheel};
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
+
+    struct Counted;
+    thread_local! {
+        static TOOK: Cell<(usize, usize)> = const { Cell::new((0, 0)) };
+    }
+
+    #[expect(unsafe_code, reason = "a probe counts what is allocated")]
+    // SAFETY: it hands all on to the system's.
+    unsafe impl GlobalAlloc for Counted {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            let _ = TOOK.try_with(|it| {
+                let (all, most) = it.get();
+                it.set((all + layout.size(), most.max(layout.size())));
+            });
+            // SAFETY: as asked.
+            unsafe { System.alloc(layout) }
+        }
+        unsafe fn dealloc(&self, at: *mut u8, layout: Layout) {
+            // SAFETY: as asked.
+            unsafe { System.dealloc(at, layout) }
+        }
+    }
+
+    #[global_allocator]
+    static ALL: Counted = Counted;
+
+    #[test]
+    fn a_frame_beside_a_huge_call_copies_none_of_it() {
+        for talk in [Talk::Asking, Talk::Huge] {
+            let client = talking(WIDE, Open::Nothing, talk).client(Look::default());
+            let mut window =
+                <Headless as Driver<Client>>::open((WIDE, 720.0), Watched::new(client));
+            for _ in 0..40 {
+                window.frame();
+            }
+            window.point(Point::new(800.0, 400.0));
+            for points in [0.0, -40.0] {
+                window.wheel(Wheel {
+                    points,
+                    ..Wheel::default()
+                });
+                TOOK.set((0, 0));
+                window.frame();
+                let (all, most) = TOOK.get();
+                eprintln!("{talk:?} wheel {points}: {all} bytes in a frame, {most} at once");
+            }
         }
     }
 }

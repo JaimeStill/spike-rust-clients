@@ -1167,3 +1167,58 @@ fn what_a_newly_started_sub_agent_does_is_no_sign_that_the_decisions_are_kept() 
         assert_eq!(trouble.is_some(), !is_taken, "{heard:?}");
     }
 }
+
+/// PROBE: the card is declared by the state alone, in its order, with what is said; and what a call was given is lent.
+#[test]
+fn a_call_is_declared_without_a_window() {
+    use mikoshi_state::focus::InCalls;
+    use native_interface::{Entry, Page};
+    let world = World::new();
+    let mut state = world.open(&chat_path(waiting()));
+    let main = calls()[0];
+    let choice = Command::Choose(waiting(), ask_of(main), Choice::Approve);
+    run(&mut state, [choice]);
+    let page = || {
+        let mut page: Page<'_, Result<InView, InCalls>, (), ()> = Page::default();
+        state.declare_calls(&mut page, "talk", &|it| it, |_| ());
+        page
+    };
+    let given = |page: &Page<'_, _, (), ()>| {
+        let given = page.find(&Err(InCalls::Given((main, 0)))).unwrap();
+        given.name.as_str().as_ptr()
+    };
+    assert_eq!(
+        given(&page()),
+        given(&page()),
+        "one text, however often it is said"
+    );
+    let page = page();
+    let mut depth = 0;
+    let mut said = Vec::new();
+    for (entry, _) in page.entries() {
+        match entry {
+            Entry::Open(_, own) => {
+                said.push(format!(
+                    "{}{:?} {}",
+                    " ".repeat(depth),
+                    own.aria_role(),
+                    own.name
+                ));
+                depth += 1;
+            }
+            Entry::One(_, own) => {
+                said.push(format!(
+                    "{}{:?} {}",
+                    " ".repeat(depth),
+                    own.aria_role(),
+                    own.name
+                ));
+            }
+            Entry::Close => depth -= 1,
+            _ => {}
+        }
+    }
+    println!("{}", said.join("\n"));
+    assert_eq!(said[0], "Group Decisions");
+    assert_eq!(depth, 0);
+}

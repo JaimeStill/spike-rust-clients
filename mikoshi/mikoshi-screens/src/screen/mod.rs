@@ -265,6 +265,8 @@ pub enum Region {
     Keys,
     /// What the help says of screen readers.
     Note,
+    /// PROBE: a part of a call that waits.
+    Part(mikoshi_state::focus::InCalls),
 }
 
 /// What a person can do here.

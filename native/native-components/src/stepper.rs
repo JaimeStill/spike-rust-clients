@@ -71,7 +71,7 @@ fn lay<I: Clone + PartialEq + Hash>(
     // A little over, so that a value laid out at its own width isn't broken by rounding.
     value.width = place + 0.5;
     let value = ui.backend.lay(value);
-    let mut name = Job::new(&control.name, ink);
+    let mut name = Job::new(&*control.name, ink);
     name.width = if is_beside {
         inner - around - gap - place
     } else {

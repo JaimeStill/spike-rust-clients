@@ -307,7 +307,7 @@ fn heard<D: Driver<Shelf>>(window: &D) -> String {
         let node = heard.focus.and_then(|focus| heard.nodes.get(&focus));
         node.and_then(|node| node.label.clone())
     });
-    focused.unwrap_or_default()
+    focused.unwrap_or_default().into()
 }
 
 /// How far the part is scrolled.
@@ -984,7 +984,7 @@ fn options<D: Driver<Shelf>>(window: &D) -> Vec<(String, Option<usize>, Option<b
         let options = options.map(|it| {
             assert_eq!(it.role, Role::Option);
             (
-                it.label.clone().unwrap_or_default(),
+                it.label.clone().unwrap_or_default().into(),
                 it.position,
                 it.selected,
             )

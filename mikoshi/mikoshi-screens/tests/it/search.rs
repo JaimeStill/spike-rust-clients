@@ -542,7 +542,7 @@ fn a_word_to_check_is_that_word_alone_to_the_eye_and_has_its_condition_for_a_too
         (node.checked, node.label.clone())
     });
     let name = "file, condition 1".to_owned();
-    assert_eq!(heard, (Some(true), Some(name.clone())));
+    assert_eq!(heard, (Some(true), Some(name.as_str().into())));
     assert!(painted(&window, "file").is_some() && painted(&window, &name).is_none());
 }
 

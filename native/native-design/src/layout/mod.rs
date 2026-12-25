@@ -35,7 +35,7 @@ mod places;
 mod solve;
 
 pub use inspect::outline;
-pub use part::{Align, Length, Part, Room};
+pub use part::{Align, Length, Part, Room, parts_of};
 pub use places::{Outline, Places};
 
 use native_surface::{Job, Laid};

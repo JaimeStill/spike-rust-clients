@@ -2,13 +2,13 @@
 //! an accessibility tool reads of it.
 
 use crate::aria::{Action, Node, Role};
-use crate::{Kind, SelectOption};
+use crate::{Kind, SelectOption, Text};
 
 /// A control as it is now.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Control<C> {
     /// Its name, for an accessibility tool, and for its text where it has no other.
-    pub name: String,
+    pub name: Text,
     /// What it is, and the command each way of using it sends.
     pub kind: Kind<C>,
     /// Why it can't be used now, which a tool is told as its being disabled. Of a field that is why nothing can be typed
@@ -61,7 +61,7 @@ pub struct Branch {
 
 impl<C> Control<C> {
     /// A control where Tab stops.
-    pub fn new(name: impl Into<String>, kind: Kind<C>) -> Self {
+    pub fn new(name: impl Into<Text>, kind: Kind<C>) -> Self {
         Self {
             name: name.into(),
             kind,
@@ -77,17 +77,27 @@ impl<C> Control<C> {
     }
 
     /// A button.
-    pub fn button(name: impl Into<String>, command: C) -> Self {
+    pub fn button(name: impl Into<Text>, command: C) -> Self {
         Self::new(name, Kind::Button(command))
     }
 
     /// Something to read, or a region around others, which Tab passes by.
-    pub fn inert(name: impl Into<String>, role: Role) -> Self {
+    pub fn inert(name: impl Into<Text>, role: Role) -> Self {
         Self {
             stop: Stop::Never,
             role: Some(role),
             ..Self::new(name, Kind::Inert)
         }
+    }
+
+    /// PROBE: a text that a person sees and a tool isn't told, since something else tells it: `aria-hidden`.
+    pub fn seen(name: impl Into<Text>) -> Self {
+        Self::inert(name, Role::Unknown)
+    }
+
+    /// Whether a tool isn't told of it.
+    pub fn is_only_seen(&self) -> bool {
+        self.role == Some(Role::Unknown)
     }
 
     /// Whether a click gives it the focus.
@@ -127,7 +137,7 @@ impl<C> Control<C> {
         }
         if let Kind::Select { chosen, options } = &self.kind {
             let chosen = chosen.and_then(|chosen| options.get(chosen));
-            node.value = chosen.map(SelectOption::value);
+            node.value = chosen.map(SelectOption::value).map(Text::from);
             // Whether its list is open is for what drives the window to say.
             node.expanded = Some(false);
             if self.refused.is_none() {

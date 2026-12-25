@@ -417,7 +417,9 @@ fn rows(window: &Shown) -> Vec<String> {
     });
     let heard = own.map(|id| support::heard(window, &id).unwrap());
     // A row of words has them as its value.
-    heard.map(|it| it.label.or(it.value).unwrap()).collect()
+    heard
+        .map(|it| it.label.or(it.value).unwrap().into())
+        .collect()
 }
 
 const PLACE: &str = "extraction, sha256:";

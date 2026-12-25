@@ -6,7 +6,7 @@ use super::places::{Part, Places};
 use super::select::Select;
 use crate::Used;
 use native_interface::aria::{Action, Bounds, Node, NodeId, ROOT, Role};
-use native_interface::{Control, Entry, Kind, Stop, focus_node, node_id, option_id};
+use native_interface::{Control, Entry, Kind, Stop, Text, focus_node, node_id, option_id};
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
@@ -39,6 +39,9 @@ pub struct Telling {
     is_new: Option<bool>,
     /// What the tool was last sent of each node.
     sent: HashMap<NodeId, Node>,
+    /// PROBE: of each group that is one text, the texts in it, and them all as one, which is put together as one of them
+    /// changes and in no other frame.
+    joined: HashMap<NodeId, (Vec<Text>, Text)>,
     /// What the tool asked of nodes that aren't controls.
     asked: Vec<(Action, NodeId)>,
 }
@@ -117,7 +120,7 @@ impl Telling {
         let mut seen = HashSet::from([ROOT]);
         let mut window = Node::new(Role::Window);
         if !page.title.is_empty() {
-            window.label = Some(page.title.clone());
+            window.label = Some(page.title.as_str().into());
         }
         let mut open = vec![(ROOT, window, Vec::new(), true)];
         // Whether each open node, or one around it, is hidden: only the outermost is marked.
@@ -150,10 +153,12 @@ impl Telling {
             }
         };
         let mut root = None;
+        let mut texts: Vec<Text> = Vec::new();
         for (entry, _) in page.entries() {
-            let Some((_, _, around, _)) = open.last_mut() else {
+            let Some((_, own, around, _)) = open.last_mut() else {
                 break;
             };
+            let is_one = own.role == Role::Text;
             let is_hidden = hiding.last().copied().unwrap_or_default();
             match entry {
                 Entry::Open(id, control) => {
@@ -166,6 +171,8 @@ impl Telling {
                     hiding.push(is_hidden || node.hidden);
                     open.push((node_id(id), node, Vec::new(), is_first));
                 }
+                Entry::One(_, control) if control.is_only_seen() => {}
+                Entry::One(_, control) if is_one => texts.push(control.name.clone()),
                 Entry::One(id, _) if !seen.insert(node_id(id)) => {}
                 Entry::One(id, control) => {
                     around.push(node_id(id));
@@ -212,6 +219,26 @@ impl Telling {
                 Entry::Close => {
                     if open.len() > 1 {
                         hiding.pop();
+                        let texts = std::mem::take(&mut texts);
+                        if let Some((id, node, ..)) = open.last_mut()
+                            && node.role == Role::Text
+                            && !texts.is_empty()
+                        {
+                            let known = self.joined.get(id).filter(|it| it.0 == texts);
+                            let whole = known.map_or_else(
+                                || {
+                                    texts
+                                        .iter()
+                                        .map(Text::as_str)
+                                        .collect::<Vec<_>>()
+                                        .join("\n")
+                                        .into()
+                                },
+                                |it| it.1.clone(),
+                            );
+                            node.value = Some(whole.clone());
+                            self.joined.insert(*id, (texts, whole));
+                        }
                         shut(&mut open, &mut add);
                     }
                 }
@@ -222,6 +249,7 @@ impl Telling {
         }
         // What is gone is told anew if it comes back, since a tool has forgotten it.
         self.sent.retain(|id, _| there.contains(id));
+        self.joined.retain(|id, _| there.contains(id));
         let focused = focus.id();
         let focused = focused.map(|id| focus_node(id, page.find(id).as_ref()));
         let active = select.active(focus);
@@ -267,7 +295,7 @@ fn options<I: PartialEq + Hash, C>(
     };
     let options = options.iter().enumerate().map(|(index, (name, _))| {
         let mut node = Node::new(Role::Radio);
-        node.label = Some(name.clone());
+        node.label = Some(name.as_str().into());
         node.checked = Some(*chosen == Some(index));
         // Counted from 1, as ARIA counts. The size is the group's.
         node.position = Some(index + 1);

@@ -4,7 +4,8 @@ use std::collections::BTreeMap;
 
 use serde_json::value::RawValue;
 
-use crate::legible::{compact, twice};
+use crate::legible::{self, compact, twice};
+use std::sync::Arc;
 
 /// The arguments of a call that waits, read once.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -13,6 +14,9 @@ pub(super) struct Given {
     pub(super) twice: Option<String>,
     /// Each value by its key: a word's text, and anything else as it was written, without the space between.
     values: BTreeMap<String, String>,
+    /// PROBE: all of it as a person reads it, and whether that is JSON.
+    pub(super) legible: Arc<str>,
+    pub(super) is_json: bool,
 }
 
 impl Given {
@@ -25,7 +29,15 @@ impl Given {
             word.unwrap_or_else(|_| compact(value.get()))
         };
         let values = values.into_iter().map(|(key, value)| (key, text(&value)));
+        let json = legible::json(arguments);
+        let is_empty = arguments.trim().is_empty();
         Self {
+            is_json: json.is_some() || is_empty,
+            legible: match json {
+                Some(json) => json.into(),
+                None if is_empty => "No arguments.".into(),
+                None => legible::plain(arguments).into(),
+            },
             twice,
             values: values.collect(),
         }

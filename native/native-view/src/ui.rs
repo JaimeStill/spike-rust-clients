@@ -231,6 +231,14 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         self.given.lent.control(id)
     }
 
+    /// PROBE: what the page declared in a region, but for lists, in its order, with how deep each is in it.
+    pub fn inside(
+        &self,
+        id: &I,
+    ) -> impl Iterator<Item = (usize, &'a I, &'a Control<()>)> + use<'a, I> {
+        self.given.lent.inside(id)
+    }
+
     /// Where the focus is.
     pub fn focus(&self) -> Option<&I> {
         self.given.lent.focus()

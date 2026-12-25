@@ -399,9 +399,9 @@ pub(super) fn apart<A: App<Id: Debug>>(window: &impl Driver<A>) -> Option<String
                 return false;
             }
             (Part::Whole, Kind::Inert) | (Part::Key(_) | Part::List, _) => return false,
-            (Part::Option(index), Kind::Choice { options, .. }) => &options[*index].0,
-            (Part::Option(index), Kind::Select { options, .. }) => &options[*index].name,
-            _ => &control.name,
+            (Part::Option(index), Kind::Choice { options, .. }) => options[*index].0.as_str(),
+            (Part::Option(index), Kind::Select { options, .. }) => options[*index].name.as_str(),
+            _ => &*control.name,
         };
         let mut texts = app.marks.iter().filter_map(|mark| match mark {
             Mark::Text(text) => Some(text),

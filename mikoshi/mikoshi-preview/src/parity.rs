@@ -80,6 +80,7 @@ impl<D: Driver<Client>> Tree<D> {
         rows.zip(focus)
             .and_then(|(rows, id)| Some(rows.control(rows.index(id)?).name))
             .unwrap_or_default()
+            .to_string()
     }
 
     /// Clicks the middle of a row, or the mark that opens it.

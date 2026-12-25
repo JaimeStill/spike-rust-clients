@@ -1034,7 +1034,7 @@ fn everything_is_told<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> To
         control.node().role.live().is_some() && !control.name.is_empty() && !page.covers(id)
     });
     for (id, Control { name, .. }) in live {
-        let is_announced = window.told(|heard| heard.announced().contains(&name));
+        let is_announced = window.told(|heard| heard.announced().contains(&name.to_string()));
         assert!(
             is_announced,
             "accessibility: {id:?} is live, and {name:?} wasn't announced"
