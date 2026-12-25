@@ -6,7 +6,7 @@ use native_components::{Theme, button, check, choice};
 use native_toolkit::contract::{Driver, WIDTH, Watched};
 use native_toolkit::controls::aria::Role;
 use native_toolkit::controls::{Key, Kind, Modifiers};
-use native_toolkit::{App, Backend, Control, Effect, List, Page, Point, Rect, Ui, Wheel};
+use native_toolkit::{App, Backend, Control, Effect, List, Page, Point, Rect, Ui, Wanted, Wheel};
 
 on_each_backend!(
     a_press_on_what_was_scrolled_away_brings_it_into_view_and_the_next_one_presses_it,
@@ -92,7 +92,7 @@ impl App for Sheet {
         };
         let look = native_components::look(&theme, view.width());
         let focus = ui.focus().copied().filter(|_| ui.has_gone());
-        let wanted = focus.map(|id| (at(id), at(id) + ROOM));
+        let wanted = focus.map(|id| Wanted::Asked((at(id), at(id) + ROOM)));
         self.list
             .show_one(ui, view, &look, (ALL, wanted), |ui, top| {
                 let place = |id| Rect::new(20.0, top + at(id), 280.0, top + at(id) + ROOM - 10.0);

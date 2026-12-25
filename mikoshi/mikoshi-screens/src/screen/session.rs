@@ -19,7 +19,7 @@ use mikoshi_state::view::View;
 use native_components::glyph::octicons;
 use native_components::layout::{Align, Measure, Outline, Part, Places, Room, outline};
 use native_components::{
-    Sheet, Theme, Wanted, area_height, busy, field_height, glyph_button, glyph_button_size, link,
+    OfSheet, Sheet, Theme, area_height, busy, field_height, glyph_button, glyph_button_size, link,
     mark_button, ring,
 };
 use native_toolkit::controls::Kind as Does;
@@ -748,14 +748,14 @@ impl<F: Feed> Screen<F> {
         let transcript = &mut self.here.transcript;
         self.here
             .held
-            .keep(ui, view, (over + under, focus), |ui, wanted| {
-                let wanted = came.or(wanted);
+            .keep(ui, view, (over + under, focus, came), |ui, wanted| {
                 let sheet = Sheet {
                     under,
-                    wanted: wanted.map(|(top, bottom)| Wanted::Part(top, bottom)),
+                    wanted: wanted.map(|it| it.map(|(top, bottom)| OfSheet::Part(top, bottom))),
                     ..Sheet::default()
                 };
-                transcript.show_in(ui, theme, view, sheet).0
+                let (top, _) = transcript.show_in(ui, theme, view, sheet);
+                (top, transcript.scrolled())
             });
         let (_, bottom) = self.here.transcript.span();
         ui.within(view, |ui| {
@@ -814,17 +814,20 @@ impl<F: Feed> Screen<F> {
         let height = over.bottom + under.bottom;
         let transcript = &mut self.here.transcript;
         let held = &mut self.here.listed.held;
-        held.keep(ui, view, (height, focus), |ui, wanted| {
+        held.keep(ui, view, (height, focus, None), |ui, wanted| {
             let sheet = Sheet {
                 over: over.bottom,
                 under: under.bottom,
                 inset: reach,
-                wanted: wanted.map(|(top, bottom)| match is_itself {
-                    true => Wanted::Itself(FIRST),
-                    false => Wanted::Part(top, bottom),
+                wanted: wanted.map(|it| {
+                    it.map(|(top, bottom)| match is_itself {
+                        true => OfSheet::Itself(FIRST),
+                        false => OfSheet::Part(top, bottom),
+                    })
                 }),
             };
-            transcript.show_in(ui, theme, view, sheet).0 - over.bottom
+            let (top, _) = transcript.show_in(ui, theme, view, sheet);
+            (top - over.bottom, transcript.scrolled())
         });
         let (top, bottom) = self.here.transcript.span();
         let (within, _) = List::<u8, ()>::divide(view);

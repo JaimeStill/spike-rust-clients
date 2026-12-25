@@ -6,7 +6,7 @@ use native_components::{Kind, Theme, button, ring};
 use native_toolkit::contract::{Driver, WIDTH, Watched, keep, keep_page};
 use native_toolkit::controls::aria::Role;
 use native_toolkit::controls::{self, Key, Modifiers};
-use native_toolkit::{App, Backend, Control, List, Many, Page, Point, Rect, Ui};
+use native_toolkit::{App, Backend, Control, List, Many, Page, Point, Rect, Ui, Wanted};
 
 on_each_backend!(
     a_region_that_scrolls_is_a_stop_only_while_no_other_stop_reaches_its_end,
@@ -141,6 +141,7 @@ impl App for Sheet {
             (top, top + LINE)
         });
         let wanted = part.filter(|_| ui.has_gone() && ui.focus() == Some(&Id::Inside));
+        let wanted = wanted.map(Wanted::Asked);
         let Self { list, .. } = self;
         list.show_one(ui, view, &look, (height, wanted), |ui, top| {
             for line in 0..self.lines {

@@ -694,6 +694,99 @@ fn the_box_that_allows_always_names_its_rule_from_the_start_however_long_that_is
 }
 
 /// What decides for the person isn't pressed unseen: Space and the arrows first bring back what was scrolled away.
+/// A call with the focus, under a conversation that another agent goes on with.
+fn growing() -> (Shown, impl FnMut(&mut Shown)) {
+    let waits = pending(&numbered(31), "c1", "search", r#"{"query":"ghost"}"#);
+    let mut turns: Vec<_> = (1..20)
+        .map(|seq| fixture::turn(seq, &[asked("And?"), answered("So.")]))
+        .collect();
+    let held = move |turns: &Vec<String>| Held {
+        turns: turns.clone(),
+        pending: vec![waits.clone()],
+        ..Held::default()
+    };
+    keeps(&held(&turns));
+    let mut window = at(1280.0);
+    go_to(&mut window, &verdict(31));
+    window.rest();
+    in_view(&window, &verdict(31));
+    let middle = view(&window).center();
+    window.point(middle);
+    window.frame();
+    let grow = move |window: &mut Shown| {
+        let seq = u32::try_from(turns.len()).unwrap() + 1;
+        turns.push(fixture::turn(seq, &[answered("It goes on.")]));
+        keeps(&held(&turns));
+        let feed = window.app_mut().app.feed_mut();
+        feed.state.run(Command::Reload).unwrap();
+    };
+    (window, grow)
+}
+
+#[test]
+fn a_person_reads_on_away_from_a_call_while_the_conversation_grows() {
+    // A wheel's turn, a slow hand on a touchpad, whose turns leave frames out, and a finger.
+    for (by, every) in [(Some(400.0), 60), (Some(8.0), 2), (None, 1)] {
+        let (mut window, mut grow) = growing();
+        let from = view(&window).center();
+        if by.is_none() {
+            window.finger(from, true);
+        }
+        for at in 0..60_u16 {
+            grow(&mut window);
+            match by {
+                Some(points) if at % every == 0 => {
+                    window.wheel(native_toolkit::Wheel { points, lines: 0.0 });
+                }
+                Some(_) => {}
+                None => window.point(from.moved(0.0, 3.0 * f32::from(at))),
+            }
+            window.frame();
+        }
+        if by.is_none() {
+            window.finger(from.moved(0.0, 180.0), false);
+        }
+        for _ in 0..5 {
+            grow(&mut window);
+            window.frame();
+        }
+        window.rest();
+        assert!(
+            support::is_away(&window, &verdict(31)),
+            "{by:?}: it is back"
+        );
+    }
+}
+
+#[test]
+fn a_call_with_the_focus_stays_in_view_while_the_conversation_grows() {
+    let (mut window, mut grow) = growing();
+    for _ in 0..20 {
+        grow(&mut window);
+        window.frame();
+    }
+    // Its place is known by the frame before, so it comes back a frame after what moved it.
+    window.frame();
+    in_view(&window, &verdict(31));
+    // What the person goes to shows, however they turn the wheel in that frame.
+    window.wheel(native_toolkit::Wheel {
+        points: 3000.0,
+        lines: 0.0,
+    });
+    window.frame();
+    grow(&mut window);
+    window.tab(false);
+    window.wheel(native_toolkit::Wheel {
+        points: 300.0,
+        lines: 0.0,
+    });
+    window.frame();
+    window.frame();
+    let now = window.app().focus().cloned().unwrap();
+    assert_ne!(now, verdict(31));
+    in_view(&window, &now);
+}
+
 #[test]
 fn a_key_changes_no_decision_that_was_scrolled_out_of_view() {
     let always = Id::View(InView::Always(ask(31)));

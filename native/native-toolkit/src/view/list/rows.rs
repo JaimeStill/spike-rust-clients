@@ -30,9 +30,9 @@ pub trait Rows<I: Clone + PartialEq + Hash> {
     /// anything else has moved them. It may scroll the list.
     fn follow(&mut self, _: &mut Ui<'_, I>) {}
 
-    /// What is to come into view, such as what the focus has just gone to. It comes after the wheel, so that the person sees
-    /// it however they turn that in the same frame.
-    fn wanted(&mut self, _: &mut Ui<'_, I>) -> Option<Wanted<Self::Laid>> {
+    /// What is to come into view, such as what the focus has just gone to, and [whether the person asked for it](Wanted). It
+    /// comes after the wheel.
+    fn wanted(&mut self, _: &mut Ui<'_, I>) -> Option<Wanted<Target<Self::Laid>>> {
         None
     }
 
@@ -49,8 +49,36 @@ pub trait Rows<I: Clone + PartialEq + Hash> {
     fn describe(&mut self, _: Listener<'_, '_, I>) {}
 }
 
+/// What is wanted in view, by whether the person asked for it in this frame. What they asked for shows however they scroll in
+/// the same frame, and whatever else yields to them.
+#[derive(Clone, Copy, Debug)]
+pub enum Wanted<W> {
+    /// They did: they went there, typed there, or a tool of theirs asks for it.
+    Asked(W),
+    /// It moved, or came, without them.
+    Came(W),
+}
+
+impl<W> Wanted<W> {
+    /// The same, of what this makes of it.
+    pub fn map<O>(self, make: impl FnOnce(W) -> O) -> Wanted<O> {
+        match self {
+            Self::Asked(it) => Wanted::Asked(make(it)),
+            Self::Came(it) => Wanted::Came(make(it)),
+        }
+    }
+
+    /// What comes into view, where the person scrolls or doesn't.
+    fn unless_scrolled(self, is_scrolled: bool) -> Option<W> {
+        match self {
+            Self::Asked(it) => Some(it),
+            Self::Came(it) => (!is_scrolled).then_some(it),
+        }
+    }
+}
+
 /// What is to come into view, with some space around it.
-pub enum Wanted<T> {
+pub enum Target<T> {
     /// A row, or as much from its start as there is room for.
     Row(usize),
     /// The part of a row that this finds in what it is laid out as, by how far its top and bottom are from the row's.
@@ -94,19 +122,24 @@ fn show<I: Clone + PartialEq + Hash, R: Rows<I>>(
 ) {
     let (view, track) = List::<R::Key, R::Laid>::divide(rect);
     settle(rows, ui, view, look);
+    let before = rows.parts().0.anchored();
     rows.follow(ui);
-    let is_free = rows.parts().0.scroll(ui, rect);
+    let list = rows.parts().0;
+    let is_free = list.scroll(ui, rect);
+    list.note_scrolled(before);
+    let is_scrolled = list.scrolled().is_some();
     let wanted = rows.wanted(ui);
     let due = rows.parts().0.take_due();
-    if let Some(wanted) = wanted.or(due.map(Wanted::Row)) {
+    let wanted = wanted.or(due.map(|row| Wanted::Came(Target::Row(row))));
+    if let Some(wanted) = wanted.and_then(|it| it.unless_scrolled(is_scrolled)) {
         // What is in view is told by where the wheel left it.
         settle(rows, ui, view, look);
         let (list, mut lay) = rows.parts();
         match wanted {
-            Wanted::Row(row) => list.reveal(ui.budget(), row, &mut lay, |_| None),
-            Wanted::In(row, find) => list.reveal(ui.budget(), row, &mut lay, find),
-            Wanted::Part(top, bottom) => list.reveal_part((top, bottom)),
-            Wanted::Rows(least) => list.reveal_rows(least),
+            Target::Row(row) => list.reveal(ui.budget(), row, &mut lay, |_| None),
+            Target::In(row, find) => list.reveal(ui.budget(), row, &mut lay, find),
+            Target::Part(top, bottom) => list.reveal_part((top, bottom)),
+            Target::Rows(least) => list.reveal_rows(least),
         }
     }
     settle(rows, ui, view, look);
@@ -140,7 +173,7 @@ impl List<(), ()> {
         ui: &mut Ui<'_, I>,
         rect: Rect,
         look: &Look,
-        (height, wanted): (f32, Option<(f32, f32)>),
+        (height, wanted): (f32, Option<Wanted<(f32, f32)>>),
         paint: impl FnOnce(&mut Ui<'_, I>, f32),
     ) {
         let is_same = |row: &super::Row<(), ()>| row.height.to_bits() == height.to_bits();
@@ -161,7 +194,7 @@ impl List<(), ()> {
 struct One<'a, F> {
     list: &'a mut List<(), ()>,
     height: f32,
-    wanted: Option<(f32, f32)>,
+    wanted: Option<Wanted<(f32, f32)>>,
     paint: Option<F>,
 }
 
@@ -174,9 +207,9 @@ impl<I: Clone + PartialEq + Hash, F: FnOnce(&mut Ui<'_, I>, f32)> Rows<I> for On
         (self.list, move |_, (), ()| height)
     }
 
-    fn wanted(&mut self, _: &mut Ui<'_, I>) -> Option<Wanted<()>> {
-        let part = self.wanted?;
-        Some(Wanted::In(0, Box::new(move |()| Some(part))))
+    fn wanted(&mut self, _: &mut Ui<'_, I>) -> Option<Wanted<Target<()>>> {
+        let part = |(top, bottom): (f32, f32)| Target::Part(top.into(), bottom.into());
+        self.wanted.map(|it| it.map(part))
     }
 
     fn area(&self, _: Rect, whole: Rect, _: bool) -> Rect {

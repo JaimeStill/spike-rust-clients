@@ -52,7 +52,7 @@ pub use native_interface::{Branch, Control, Fallback, Many, Stop, Write, focus_n
 pub use toolkit::{App, Toolkit};
 pub use view::{
     Budget, FindPart, Groups, Hint, LayRow, Laying, Left, Lines, List, Listener, Look, Painter,
-    Popup, Row, Rows, Spot, Ui, Wanted, show_rows,
+    Popup, Row, Rows, Spot, Target, Ui, Wanted, show_rows,
 };
 
 /// The controls of a window: a [page](native_interface::Page) that takes [`Files`] from outside.

@@ -6,7 +6,7 @@
 
 mod rows;
 
-pub use rows::{FindPart, LayRow, Laying, Listener, Rows, Wanted, show_rows};
+pub use rows::{FindPart, LayRow, Laying, Listener, Rows, Target, Wanted, show_rows};
 
 use super::access::{Placed, Teller};
 use super::budget::Left;
@@ -130,6 +130,8 @@ pub struct List<K, T> {
     finger: Option<Point>,
     /// How far the wheel has still to take it.
     glide: f64,
+    /// By how much the person scrolled it in this frame, while they do.
+    scrolled: Option<f64>,
     version: Option<u64>,
     /// The row to bring into view once it is there.
     due: Option<K>,
@@ -159,6 +161,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
             held: None,
             finger: None,
             glide: 0.0,
+            scrolled: None,
             version: None,
             due: None,
             lead: (0.0, 0.0),
@@ -772,6 +775,20 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         true
     }
 
+    /// Notes by how much the person has scrolled it in this frame, from an offset. They scroll it while the wheel glides on, and
+    /// while they hold the bar or a finger there, though it goes nowhere.
+    fn note_scrolled(&mut self, before: f64) {
+        let by = self.anchored() - before;
+        let is_held = self.glide != 0.0 || self.held.is_some() || self.finger.is_some();
+        self.scrolled = (by != 0.0 || is_held).then_some(by);
+    }
+
+    /// By how much the person scrolled it in the frame that was shown last, down where that is more than 0: `None` where they
+    /// didn't scroll it.
+    pub fn scrolled(&self) -> Option<f64> {
+        self.scrolled
+    }
+
     /// Says how far it can be scrolled from where it came to be, for the next frame to know which list the wheel is for.
     fn show_room<I: Clone + PartialEq + Hash>(&self, ui: &mut Ui<'_, I>, rect: Rect) {
         let offset = self.offset;
@@ -928,7 +945,7 @@ impl<K: Clone + PartialEq + Hash, C, T> Rows<K> for Controls<'_, K, C, T> {
         (self.list, lay_by(self.many, self.painter))
     }
 
-    fn wanted(&mut self, ui: &mut Ui<'_, K>) -> Option<Wanted<Option<Rc<T>>>> {
+    fn wanted(&mut self, ui: &mut Ui<'_, K>) -> Option<Wanted<Target<Option<Rc<T>>>>> {
         let focus = ui.focus().filter(|_| ui.has_gone());
         let focus = focus.and_then(|id| self.many.index(id));
         let row = focus.or_else(|| {
@@ -936,7 +953,7 @@ impl<K: Clone + PartialEq + Hash, C, T> Rows<K> for Controls<'_, K, C, T> {
             let mut rows = self.list.rows.iter();
             rows.position(|row| node_id(&row.key) == node)
         });
-        row.map(Wanted::Row)
+        row.map(|row| Wanted::Asked(Target::Row(row)))
     }
 
     fn paint(&mut self, ui: &mut Ui<'_, K>, area: Rect) {

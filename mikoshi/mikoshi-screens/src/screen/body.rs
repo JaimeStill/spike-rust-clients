@@ -2,7 +2,7 @@
 
 use super::Id;
 use native_components::{Theme, look, ring};
-use native_toolkit::{List, Rect, Ui};
+use native_toolkit::{List, Rect, Ui, Wanted};
 
 /// What scrolls as one row, such as the open dialog's body.
 pub(super) struct Body {
@@ -12,7 +12,9 @@ pub(super) struct Body {
 
 /// Which place of what scrolls is kept in view: that of what has the focus. What moves, by a choice or by the text growing,
 /// or what is in a body that changed its height, is brought into view as the focus going to it is, where it showed before.
-/// What a person has scrolled away from stays away, until they go to it or type in it. What they have just pressed isn't
+/// What a person has scrolled away from stays away, until they go to it, type in it, or scroll back towards it: from the first
+/// turn that leaves it nearer an edge, though it still shows, or what grows would bring it back between the turns of a slow
+/// hand. What they have just pressed isn't
 /// brought, as in a browser: it would leave the pointer before they let go. A place that is new grows from nothing, so its
 /// focus is brought; so is a focus just given back, where what is around it changed its height in that same frame, which is
 /// meant: what a person had there has moved anyway.
@@ -22,6 +24,8 @@ pub(super) struct Held {
     /// What had the focus in the last frame, where it was from the top of all that scrolls, and whether it showed as that
     /// frame ended.
     focus: Option<(Id, (f32, f32), bool)>,
+    /// Whether the person is scrolling away from that.
+    is_left: bool,
 }
 
 pub(super) const BODY: &str = "dialog";
@@ -63,10 +67,10 @@ impl Body {
         paint: impl FnOnce(&mut Ui<'_, Id>, f32),
     ) {
         let Self { list, held } = self;
-        held.keep(ui, view, (height, focus), |ui, wanted| {
+        held.keep(ui, view, (height, focus, came), |ui, wanted| {
             let look = look(theme, view.width());
-            list.show_one(ui, view, &look, (height, came.or(wanted)), paint);
-            list.top(0)
+            list.show_one(ui, view, &look, (height, wanted), paint);
+            (list.top(0), list.scrolled())
         });
         if ui.is_marked(id) {
             ring(ui, theme, view.inset(edges, 0.0));
@@ -91,35 +95,54 @@ pub(super) struct Scrolled {
 }
 
 impl Held {
-    /// Shows what scrolls, this high now, by `show`: it takes the part that comes into view, and returns where the top of it all
-    /// came to be on the screen, as this does.
+    /// Shows what scrolls, this high now, by `show`: it takes the part that comes into view, of what has the focus or, before
+    /// that, of what has just come, and returns where the top of it all came to be on the screen, and by how much the person
+    /// scrolled it.
     pub(super) fn keep(
         &mut self,
         ui: &mut Ui<'_, Id>,
         view: Rect,
-        (height, focus): (f32, Option<(f32, f32)>),
-        show: impl FnOnce(&mut Ui<'_, Id>, Option<(f32, f32)>) -> f32,
-    ) -> f32 {
+        (height, focus, came): (f32, Option<Edges>, Option<Edges>),
+        show: impl FnOnce(&mut Ui<'_, Id>, Option<Wanted<Edges>>) -> (f32, Option<f64>),
+    ) {
         let has_grown = self.height.to_bits() != height.to_bits();
         self.height = height;
+        let has_gone = ui.has_gone();
         let now = ui.focus().cloned().zip(focus);
-        let has_moved = match (&self.focus, &now) {
+        let (is_same, has_moved) = match (&self.focus, &now) {
             (Some((old, before, was_shown)), Some((own, now))) if old == own => {
-                *was_shown && (has_grown || bits(*before) != bits(*now))
+                let has_moved = has_grown || bits(*before) != bits(*now);
+                (true, *was_shown && !self.is_left && has_moved)
             }
-            _ => has_grown,
+            _ => (false, has_grown),
         };
-        let wanted = focus.filter(|_| ui.has_gone() || has_moved);
-        let top = show(ui, wanted);
+        let wanted = came.or(focus.filter(|_| has_gone || has_moved));
+        // What comes as the person goes somewhere, comes with them.
+        let wanted = wanted.map(if has_gone {
+            Wanted::Asked
+        } else {
+            Wanted::Came
+        });
+        let (top, scrolled) = show(ui, wanted);
+        // How far what has the focus is from the nearer edge, inside of it.
+        let inside =
+            |(first, last): Edges, top: f32| (top + first - view.top).min(view.bottom - top - last);
+        let by = scrolled.unwrap_or_default() as f32;
+        self.is_left = match focus {
+            Some(place) if by != 0.0 => inside(place, top) < inside(place, top + by),
+            _ => self.is_left && is_same,
+        } && !has_gone;
         self.focus = now.map(|(id, (first, last))| {
             let shows = (top + last).min(view.bottom) - (top + first).max(view.top);
             // One higher than the view never shows whole.
             let is_whole = shows > last - first - 1.0 || last - first > view.height();
             (id, (first, last), shows > 0.0 && is_whole)
         });
-        top
     }
 }
+
+/// How far the top and the bottom of something are from the top of all that scrolls.
+type Edges = (f32, f32);
 
 /// A place's edges as bits, to tell whether it moved.
 fn bits((top, bottom): (f32, f32)) -> (u32, u32) {

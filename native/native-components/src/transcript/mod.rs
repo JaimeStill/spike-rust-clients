@@ -23,7 +23,7 @@ use native_toolkit::controls::aria::{Node, NodeId, Role};
 use native_toolkit::controls::{Key, Kind, Modifiers, Press};
 use native_toolkit::{
     Backend, Control, Groups, Hint, Job, LayRow, Laying, List, Listener, Many, Page, Point, Rect,
-    Rows, Shape, Stop, Style, Ui, Wanted as InView, node_id, show_rows,
+    Rows, Shape, Stop, Style, Target, Ui, Wanted, node_id, show_rows,
 };
 use pointer::Pointer;
 use rows::{around, beside, boxed, estimate, is_title, joins, room};
@@ -154,12 +154,12 @@ pub struct Sheet {
     /// How far it is set in at each side.
     pub inset: f32,
     /// What comes into view, such as what the keyboard has gone to.
-    pub wanted: Option<Wanted>,
+    pub wanted: Option<Wanted<OfSheet>>,
 }
 
 /// What comes into view of a document and of what stands over it and under it.
 #[derive(Clone, Copy, Debug)]
-pub enum Wanted {
+pub enum OfSheet {
     /// A part of what stands over or under it, by its top and bottom from the top of all.
     Part(f32, f32),
     /// The document itself, unless this much of it is in view.
@@ -519,6 +519,12 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         self.list.span()
     }
 
+    /// By how much the person scrolled it in the frame that was shown last, down where that is more than 0: `None` where they
+    /// didn't.
+    pub fn scrolled(&self) -> Option<f64> {
+        self.list.scrolled()
+    }
+
     /// Whether its end, with what scrolls under it, was in view as it was last shown.
     pub fn is_at_end(&self) -> bool {
         self.list.is_at_end()
@@ -623,7 +629,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
 
     /// What comes into view of its rows: the link or the title that the keyboard has just reached, or else what an
     /// accessibility tool asks for.
-    fn wanted(&self, ui: &Ui<'_, I>) -> Option<InView<Shaped>> {
+    fn wanted(&self, ui: &Ui<'_, I>) -> Option<Target<Shaped>> {
         let wanted = ui.wanted(self.name);
         let focus = ui.focus().filter(|_| ui.has_gone());
         let held = focus.and_then(|id| self.held(id)).or_else(|| {
@@ -637,19 +643,19 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             let at = held.at();
             let row = self.starts[at.message] + at.block;
             let Held::Link(link, _) = held else {
-                return Some(InView::Row(row));
+                return Some(Target::Row(row));
             };
             let (text, range) = (at.text, at.offset..link.end);
             let find = move |shaped: &Shaped| {
                 let rects = shaped.rects(text, &range).into_iter();
                 rects.reduce(Rect::join).map(|it| (it.top, it.bottom))
             };
-            return Some(InView::In(row, Box::new(find)));
+            return Some(Target::In(row, Box::new(find)));
         }
         let mut rows = self.list.rows().iter();
         let is_it = |key| Some(row_id(self.name, &self.conversation, key)) == wanted;
         let row = wanted.and_then(|_| rows.position(|row| is_it(&row.key)));
-        row.map(InView::Row)
+        row.map(Target::Row)
     }
 
     fn describe(&mut self, tool: Listener<'_, '_, I>, theme: &Theme, view: View) {
@@ -941,12 +947,14 @@ impl<I: Clone + PartialEq + Hash> Rows<I> for Showing<'_, I> {
         self.transcript.drag(ui, self.view);
     }
 
-    fn wanted(&mut self, ui: &mut Ui<'_, I>) -> Option<InView<Shaped>> {
-        let sheet = self.sheet.wanted.map(|it| match it {
-            Wanted::Part(top, bottom) => InView::Part(top.into(), bottom.into()),
-            Wanted::Itself(least) => InView::Rows(least),
+    fn wanted(&mut self, ui: &mut Ui<'_, I>) -> Option<Wanted<Target<Shaped>>> {
+        let sheet = self.sheet.wanted.map(|it| {
+            it.map(|part| match part {
+                OfSheet::Part(top, bottom) => Target::Part(top.into(), bottom.into()),
+                OfSheet::Itself(least) => Target::Rows(least),
+            })
         });
-        self.transcript.wanted(ui).or(sheet)
+        self.transcript.wanted(ui).map(Wanted::Asked).or(sheet)
     }
 
     fn paint(&mut self, ui: &mut Ui<'_, I>, _: Rect) {

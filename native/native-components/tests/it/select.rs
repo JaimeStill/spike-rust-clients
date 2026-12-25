@@ -9,7 +9,7 @@ use native_toolkit::contract::{Driver, Mark, Watched};
 use native_toolkit::controls::aria::{Action, NodeId, Role};
 use native_toolkit::controls::{Key, Kind, Modifiers, SelectOption, Short, Shortcut};
 use native_toolkit::{
-    App, Backend, Control, Effect, List, Page, Point, ROOT, Rect, Ui, Wheel, node_id,
+    App, Backend, Control, Effect, List, Page, Point, ROOT, Rect, Ui, Wanted, Wheel, node_id,
 };
 
 on_each_backend!(
@@ -211,7 +211,7 @@ impl App for Shelf {
         let look = native_components::look(&theme, view.width());
         let high = select_height(ui, &theme, &Id::Kind, (200.0, Label::Above));
         let is_wanted = ui.has_gone() && ui.focus() == Some(&Id::Kind);
-        let wanted = is_wanted.then_some((self.down, self.down + high));
+        let wanted = is_wanted.then_some(Wanted::Asked((self.down, self.down + high)));
         self.part
             .show_one(ui, view, &look, (WHOLE, wanted), |ui, top| {
                 let own = Rect::sized(Point::new(20.0, top + self.down), 200.0, high);

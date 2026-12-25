@@ -12,8 +12,8 @@ pub use access::Groups;
 pub use budget::{Budget, Left};
 pub use hint::Hint;
 pub use list::{
-    FindPart, LayRow, Laying, Lines, List, Listener, Look, Painter, Row, Rows, Spot, Wanted,
-    show_rows,
+    FindPart, LayRow, Laying, Lines, List, Listener, Look, Painter, Row, Rows, Spot, Target,
+    Wanted, show_rows,
 };
 pub use popup::Popup;
 #[cfg(feature = "contract")]

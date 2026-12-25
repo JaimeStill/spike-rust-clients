@@ -1,7 +1,7 @@
 //! How the open list of a select looks, and where it lies. Whether one is open, on which select, and what a person does in
 //! it are not decided here.
 
-use super::list::{LayRow, Laying, List, Look, Painter, Rows, Wanted, show_rows};
+use super::list::{LayRow, Laying, List, Look, Painter, Rows, Target, Wanted, show_rows};
 use super::ui::Ui;
 use crate::interaction::{LIST, Opened, Part};
 use crate::{Backend, Color, Laid, Point, Rect};
@@ -151,8 +151,8 @@ impl<I: Clone + PartialEq + Hash> Rows<I> for Options<'_, I> {
         (self.list, lay_by(self.painter))
     }
 
-    fn wanted(&mut self, _: &mut Ui<'_, I>) -> Option<Wanted<Option<Rc<Laid>>>> {
-        self.due.map(Wanted::Row)
+    fn wanted(&mut self, _: &mut Ui<'_, I>) -> Option<Wanted<Target<Option<Rc<Laid>>>>> {
+        self.due.map(|row| Wanted::Asked(Target::Row(row)))
     }
 
     /// Where nothing scrolls, the options have the bar's room too.
