@@ -2392,6 +2392,7 @@ name = "native-components"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "native-catalog",
  "native-contract",
  "native-design",
  "native-egui",

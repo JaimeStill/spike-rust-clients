@@ -19,6 +19,7 @@ unicode-segmentation.workspace = true
 
 [dev-dependencies]
 egui.workspace = true
+native-catalog.workspace = true
 native-contract.workspace = true
 native-egui = { workspace = true, features = ["testing"] }
 native-frame.workspace = true
