@@ -84,9 +84,9 @@ fn say(work: Work, file: Vec<u8>) -> io::Result<()> {
             Err(why) => out.write_all(&words::refused(&why))?,
         },
         Work::Draw(index, wide) => match decoder::draw(file, index, wide) {
-            Ok((size, pixels)) => {
-                out.write_all(&words::drawn(size))?;
-                out.write_all(&pixels)?;
+            Ok(page) => {
+                out.write_all(&words::drawn(page.size, page.lacks_letters))?;
+                out.write_all(&page.pixels)?;
             }
             Err(why) => out.write_all(&words::refused(&why))?,
         },

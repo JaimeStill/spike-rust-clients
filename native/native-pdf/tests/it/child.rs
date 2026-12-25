@@ -2,7 +2,6 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use std::cell::Cell;
 use std::time::{Duration, Instant};
 
 use native_pdf::{Error, Program};
@@ -110,7 +109,7 @@ fn one_that_never_reads_holds_up_nobody() {
 fn it_is_gone_once_nobody_waits_for_it() {
     let own = std::process::id();
     let file = endless();
-    let asked = Cell::new(0);
+    let asked = std::cell::Cell::new(0);
     let came = program().draw(file.open(), 0, 200, || {
         asked.set(asked.get() + 1);
         if asked.get() == 2 {
@@ -127,7 +126,7 @@ fn it_is_gone_once_nobody_waits_for_it() {
 #[test]
 fn it_is_gone_though_who_waited_panicked() {
     let file = endless();
-    let asked = Cell::new(0);
+    let asked = std::cell::Cell::new(0);
     let came = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         program().draw(file.open(), 0, 200, || {
             asked.set(asked.get() + 1);

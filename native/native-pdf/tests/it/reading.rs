@@ -179,3 +179,33 @@ fn bytes_that_are_damaged_end_in_an_answer() {
     }
     assert!((20..280).contains(&failed), "{failed} of 300 failed");
 }
+
+/// The same letters in the font of each script, which the file names and doesn't bring.
+#[test]
+fn a_page_whose_letters_have_no_font_says_so() {
+    let page = |fonts: &str| {
+        let says = format!("{SMALL}/Resources<</Font<</F {fonts}>>>>");
+        let content = stream("", b"BT /F 40 Tf 10 30 Td <6E2F> Tj ET");
+        draw(&one(&says, content, vec![]), 0, 200).unwrap()
+    };
+    for (letters, code) in [
+        ("Japan1", "UniJIS"),
+        ("GB1", "UniGB"),
+        ("CNS1", "UniCNS"),
+        ("Korea1", "UniKS"),
+    ] {
+        let set = format!("<</Registry(Adobe)/Ordering({letters})/Supplement 0>>");
+        let font = format!("<</Type/Font/Subtype/CIDFontType0/BaseFont/Any/CIDSystemInfo{set}>>");
+        let page = page(&format!(
+            "<</Type/Font/Subtype/Type0/BaseFont/Any/Encoding/{code}-UTF16-H/DescendantFonts[{font}]>>"
+        ));
+        assert!(page.lacks_letters(), "{letters}");
+        assert!(
+            page.pixels().iter().all(|it| *it == 255),
+            "{letters}: nothing shows it"
+        );
+    }
+    let latin = page("<</Type/Font/Subtype/Type1/BaseFont/Any>>");
+    assert!(!latin.lacks_letters());
+    assert!(latin.pixels().iter().any(|it| *it != 255));
+}

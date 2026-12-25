@@ -36,7 +36,8 @@
 //! | Time of the process | [`SLOWEST`], 10 seconds | The same |
 //! | Pages held by a view | [`HELD`] bytes, 256 MiB, and [`NEAR`] on either side of those in view | One further off is drawn again |
 //!
-//! It has no links, search, or text to select, and reads no text aloud. A file that asks for a password isn't shown.
+//! Letters of Chinese, Japanese and Korean show where the file brings their font, and else are left out:
+//! [`Drawn::lacks_letters`]. It has no links, search, or text to select, and reads no text aloud. A file that asks for a password isn't shown.
 
 mod child;
 mod decoder;
@@ -69,6 +70,7 @@ pub const SLOWEST: Duration = Duration::from_secs(10);
 #[derive(Clone, PartialEq, Eq)]
 pub struct Drawn {
     size: (u32, u32),
+    lacks_letters: bool,
     pixels: Arc<[u8]>,
 }
 
@@ -76,6 +78,12 @@ impl Drawn {
     /// How many pixels it is wide and high.
     pub fn size(&self) -> (u32, u32) {
         self.size
+    }
+
+    /// Whether letters may be missing from it: Chinese, Japanese or Korean ones, where the file names a font for them
+    /// and doesn't bring it. Nothing in the page shows that, so whoever shows it says so.
+    pub fn lacks_letters(&self) -> bool {
+        self.lacks_letters
     }
 
     /// Its pixels, each row from the left and the top one first: red, green, blue, each multiplied by how opaque the

@@ -67,8 +67,8 @@ pub(crate) fn sizes(sizes: &[(f32, f32)]) -> Vec<u8> {
 }
 
 /// What stands before a page's pixels.
-pub(crate) fn drawn((wide, high): (u32, u32)) -> Vec<u8> {
-    let mut bytes = vec![DRAWN];
+pub(crate) fn drawn((wide, high): (u32, u32), lacks_letters: bool) -> Vec<u8> {
+    let mut bytes = vec![DRAWN, lacks_letters.into()];
     bytes.extend([wide, high].into_iter().flat_map(u32::to_le_bytes));
     bytes
 }
@@ -140,13 +140,17 @@ pub(crate) fn read_drawn(answer: &[u8]) -> Option<Result<Drawn, Error>> {
     let (DRAWN, rest) = split(answer)? else {
         return None;
     };
+    let (lacks_letters, rest) = rest.split_first()?;
     let (wide, rest) = rest.split_first_chunk()?;
     let (high, pixels) = rest.split_first_chunk()?;
     let size = (u32::from_le_bytes(*wide), u32::from_le_bytes(*high));
     let count = u64::from(size.0) * u64::from(size.1);
     let is_whole = (1..=KEPT).contains(&count) && 4 * count == pixels.len() as u64;
     is_whole.then(|| {
-        let pixels = pixels.into();
-        Ok(Drawn { size, pixels })
+        Ok(Drawn {
+            size,
+            lacks_letters: *lacks_letters != 0,
+            pixels: pixels.into(),
+        })
     })
 }
