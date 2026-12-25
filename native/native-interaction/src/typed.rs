@@ -1,7 +1,7 @@
 //! What a person types, and which of it is for the field that has the focus.
 
-use crate::Event;
 use native_interface::{Key, Modifiers, Press};
+use native_surface::Event;
 
 /// How long a pause may be, in seconds, in the letters of one run of typing: longer than between the letters of a slow
 /// typist. A person who waits for longer has a shortcut's key back.
@@ -17,7 +17,7 @@ const ADRIFT: f64 = 3.0;
 /// before. It derives that from the events alone, and from being told, with each, whether a field has the focus, and when
 /// that has gone elsewhere. It keeps the run of typing that goes on, and what waits for the next frame.
 #[derive(Default)]
-pub(crate) struct Typed {
+pub struct Typed {
     /// The letter of the key that is down, where that was a command.
     spent: Option<char>,
     /// The run of typing that a person began in a field and hasn't ended.
@@ -32,7 +32,7 @@ pub(crate) struct Typed {
 
 /// What an event finds that has the focus.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct At {
+pub struct At {
     /// Whether it is a field.
     pub is_field: bool,
     /// Whether the event is text to that, whatever it is elsewhere: an Enter that begins a line.
@@ -156,7 +156,7 @@ impl Typed {
 
 /// Whether an event is the Enter that begins a line where [nothing is sent](native_interface::Kind::Lines): alone, and not the one that an
 /// input method used.
-pub(crate) fn begins_line(event: &Event) -> bool {
+pub fn begins_line(event: &Event) -> bool {
     let is_it =
         |it: &Press| it.key == Key::Enter && it.modifiers == Modifiers::NONE && !it.composed;
     matches!(event, Event::Key(press) if is_it(press))

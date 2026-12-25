@@ -10,8 +10,8 @@ pub use rows::{FindPart, LayRow, Laying, Listener, Rows, Target, Wanted, show_ro
 
 use super::access::{Placed, Teller};
 use super::budget::Left;
-use crate::interaction::{Room, Stroke, Turn};
 use crate::{Backend, Color, Many, Point, Rect, Ui, Wheel, node_id};
+use native_interaction::{Room, Stroke, Turn};
 use std::hash::Hash;
 use std::ops::Range;
 use std::rc::Rc;

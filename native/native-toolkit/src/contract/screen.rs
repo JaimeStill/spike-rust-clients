@@ -2,8 +2,8 @@
 
 use super::cover::{self, STRAY};
 use super::{Driver, Mark, Painted, Seen, behind, contrast, over};
-use crate::interaction::Part;
 use crate::{App, Color, Family, Generic, Path, Point, Rect, Style};
+use native_interaction::Part;
 use native_interface::Kind;
 use std::collections::HashMap;
 use std::fmt::Debug;

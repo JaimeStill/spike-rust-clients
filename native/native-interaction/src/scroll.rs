@@ -1,8 +1,9 @@
 //! Which of the lists a turn of the wheel, a press, or a key is for.
 
 use super::rooms::Rooms;
-use crate::{Event, Input, Point, Rect, Used, Wheel};
+use crate::Used;
 use native_interface::{Entry, Key, Kind, Modifiers, Press};
+use native_surface::{Event, Input, Point, Rect, Wheel};
 use std::hash::Hash;
 
 /// What a window's lists are to each other as they scroll, each by its name.
@@ -11,7 +12,7 @@ use std::hash::Hash;
 /// scrolled is its own. It derives which of them is meant from the [room](Rooms) that the last frame had for
 /// each. It keeps which lists the page says are covered, for the frame that is shown.
 #[derive(Default)]
-pub(crate) struct Scroll {
+pub struct Scroll {
     /// The lists that a press or a turn of the wheel at the pointer is for, from the innermost out, or `None` where
     /// nothing is drawn.
     reached: Option<Vec<&'static str>>,
@@ -23,7 +24,7 @@ pub(crate) struct Scroll {
 
 /// How a key moves what scrolls, as a browser's does.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Turn {
+pub enum Turn {
     /// By lines, up where it is less than 0.
     Lines(f64),
     /// By nearly a view.
@@ -36,7 +37,7 @@ pub(crate) enum Turn {
 
 /// What a person does to one list in a frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Stroke {
+pub enum Stroke {
     /// The wheel turned by this much, which is nothing where it is for another.
     Wheel(Wheel),
     /// A key turns it.
@@ -172,11 +173,7 @@ impl Scroll {
 
 /// How a press that nothing hears turns the innermost scrolling region around the control with the focus, as in a
 /// browser: the arrows by lines, the page keys and Space by pages, Home and End all the way.
-pub(crate) fn turn_of<I, C>(
-    page: &Used<'_, I, C>,
-    id: &I,
-    press: &Press,
-) -> Option<(&'static str, Turn)>
+pub fn turn_of<I, C>(page: &Used<'_, I, C>, id: &I, press: &Press) -> Option<(&'static str, Turn)>
 where
     I: Clone + PartialEq + Hash,
     C: Clone,

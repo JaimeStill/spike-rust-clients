@@ -12,7 +12,7 @@ use std::hash::Hash;
 /// by value, so that none is asked that has their stops already: by those their ends are reached, and which they are would be
 /// another in every frame.
 #[derive(Default)]
-pub(crate) struct Ends {
+pub struct Ends {
     unreached: Vec<&'static str>,
 }
 

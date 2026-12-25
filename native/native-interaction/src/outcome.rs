@@ -1,7 +1,7 @@
 //! What comes of an event.
 
 /// What an event means, which is decided before anything comes of it.
-pub(crate) enum Outcome<I, C> {
+pub enum Outcome<I, C> {
     Nothing,
     /// The program is asked for this.
     Command(C),

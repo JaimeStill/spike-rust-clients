@@ -1,7 +1,7 @@
 //! What the rules read of the toolkit that nobody else does: a frame as it was shown, and nothing to change it by.
 
-use crate::interaction::Drawn;
 use crate::view::Given;
+use native_interaction::Drawn;
 use std::hash::Hash;
 
 /// What the toolkit knows of the frame that is shown, before anything comes of it.

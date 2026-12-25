@@ -1,7 +1,9 @@
 //! The pointer, or a finger: where it is, what it went down on, and what it drags.
 
 use super::places::{Part, Places};
-use crate::{Control, Drag, Point, Used};
+use crate::Used;
+use native_interface::Control;
+use native_surface::{Drag, Point};
 use std::hash::Hash;
 use std::time::Duration;
 
@@ -20,7 +22,7 @@ const LONG: f64 = 0.5;
 /// said to rest on, for the frame that is shown, and what the frame's drags did.
 ///
 /// It doesn't know what a press means: it says what a button that goes up was a click on, and a program's page the rest.
-pub(crate) struct Pointer<I> {
+pub struct Pointer<I> {
     at: Option<Point>,
     under: Option<Reach<I>>,
     pressed: Option<Pressed<I>>,
@@ -38,7 +40,7 @@ pub(crate) struct Pointer<I> {
 /// What the pointer reaches at a place, where something is drawn. Something that is covered is nothing that a person can
 /// reach, so then there is neither.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Reach<I> {
+pub struct Reach<I> {
     /// The control there, and the regions around it.
     pub around: Vec<I>,
     /// The lists that it's in, from the innermost out.
@@ -46,7 +48,7 @@ pub(crate) struct Reach<I> {
 }
 
 /// A press that has begun, for what it is on to be [said](Pointer::press).
-pub(crate) struct Down {
+pub struct Down {
     at: Point,
     now: f64,
     is_finger: bool,

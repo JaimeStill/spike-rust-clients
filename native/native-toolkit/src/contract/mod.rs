@@ -28,12 +28,12 @@ pub use form::{Act, Form, keep_backend};
 pub use screen::{Area, Ink, Letters, Out};
 
 use crate::adapter::Update;
-use crate::interaction::{Drawn, Part};
 use crate::{
     App, Backend, Budget, Color, Control, Doing, Edited, Effect, Field, FileList, Files, Input,
     Job, Laid, Line, Many, NoFiles, Page, Paint, Path, Picture, Point, Rect, Shape, Stop, Style,
     Toolkit, Ui, WebAddress, Wheel, focus_node, node_id,
 };
+use native_interaction::{Drawn, Part};
 use native_interface::aria::{Action, NodeId};
 use native_interface::{Entry, option_id};
 use native_interface::{Key, Kind, Modifiers, Place, Press, route};

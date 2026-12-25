@@ -2,8 +2,8 @@
 //! keeps everything a person does from them.
 
 use super::{Driver, Heard, LINES, Open, Seen, controls, focus, is_shown_by, settle, start};
-use crate::interaction::Part;
 use crate::{App, List, Point, ROOT, Stop, Wheel, node_id};
+use native_interaction::Part;
 use native_interface::aria::{Action, Node, NodeId, Role};
 use native_interface::{Key, Kind, Modifiers};
 use std::collections::HashSet;

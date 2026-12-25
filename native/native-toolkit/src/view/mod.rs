@@ -1,5 +1,5 @@
 //! What a component shows itself with, and how what lies over everything looks. What anything a person does means is not
-//! decided here: it is [asked](crate::interaction::Lent).
+//! decided here: it is [asked](native_interaction::Lent).
 
 mod access;
 mod budget;
@@ -21,7 +21,7 @@ pub(crate) use ui::Given;
 pub use ui::Ui;
 
 use crate::Backend;
-use crate::interaction::{Lent, Scene};
+use native_interaction::{Lent, Scene};
 use popup::OpenList;
 use std::hash::Hash;
 

@@ -5,8 +5,9 @@ use super::hint::Due;
 use super::places::{Drawn, Places};
 use super::rooms::{Room, Rooms};
 use super::telling::Described;
-use crate::{Edited, Rect, node_id};
 use native_interface::aria::{Node, NodeId};
+use native_interface::node_id;
+use native_surface::{Edited, Rect};
 use std::hash::Hash;
 
 /// A frame as it was shown: where its controls stand, its fields and what was written in them, the room of its lists, what
@@ -16,21 +17,21 @@ use std::hash::Hash;
 /// [shows](super::Round::show) the frame to say it to, and takes it in itself, so none is handed back that another frame began.
 /// Whole it takes the place of the last frame's. So whoever asks what a person sees gets one frame or the
 /// other, and never a part of each; nothing in it is forgotten by hand.
-pub(crate) struct Scene<I> {
+pub struct Scene<I> {
     /// Where the page's controls stand.
-    pub(super) places: Places<I>,
-    pub(super) fields: Fields<I>,
-    pub(super) rooms: Rooms,
-    pub(super) described: Described,
+    pub(crate) places: Places<I>,
+    pub(crate) fields: Fields<I>,
+    pub(crate) rooms: Rooms,
+    pub(crate) described: Described,
     /// Where the open list of a select and its options stand, over the page.
-    pub(super) list: Places<I>,
+    pub(crate) list: Places<I>,
     /// The hint that was due.
-    pub(super) due: Option<Due<I>>,
+    pub(crate) due: Option<Due<I>>,
 }
 
 impl<I> Scene<I> {
     /// Begins to note what is shown.
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             places: Places::default(),
             fields: Fields::default(),

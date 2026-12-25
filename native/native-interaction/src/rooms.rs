@@ -1,13 +1,13 @@
 //! How much room the lists of a frame had, and how much more there was in each.
 
-use crate::{Point, Rect};
+use native_surface::{Point, Rect};
 
 /// Where one frame's lists were shown, and what each had more than it showed.
 ///
-/// It owns that, derives nothing, and is a part of the [frame as it was shown](crate::interaction::scene::Scene): each list says it of
+/// It owns that, derives nothing, and is a part of the [frame as it was shown](crate::scene::Scene): each list says it of
 /// itself.
 #[derive(Default)]
-pub(crate) struct Rooms {
+pub struct Rooms {
     rooms: Vec<Room>,
     /// The lists that there was no room for.
     cramped: Vec<&'static str>,
@@ -17,7 +17,7 @@ pub(crate) struct Rooms {
 
 /// Where a list was, and how much there is above and below what it showed.
 #[derive(Debug)]
-pub(crate) struct Room {
+pub struct Room {
     /// The list's name.
     pub list: &'static str,
     /// Where it was.

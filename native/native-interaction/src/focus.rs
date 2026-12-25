@@ -1,7 +1,8 @@
 //! The focus, as the DOM's is on the web: where it is, and where it goes as controls and layers come and go.
 
-use crate::{Event, Used};
+use crate::Used;
 use native_interface::{Key, Press};
+use native_surface::Event;
 use std::hash::Hash;
 
 /// What a program asks of the toolkit.
@@ -33,9 +34,9 @@ pub enum Effect<I> {
 /// Each time it goes to another control is a [`Landing`], and that alone says so: to the program, which hears of each, to
 /// what is typed, which is for the control of one, and to what lasts as long as the focus stays. A control by the same name in
 /// a region of a new generation is another. What lasts as long as the focus stays, as the
-/// [list of a select](crate::interaction::select) does, notes the landing that it began in, and is over by itself with that: the focus
+/// [list of a select](crate::select) does, notes the landing that it began in, and is over by itself with that: the focus
 /// tells nobody.
-pub(crate) struct Focus<I> {
+pub struct Focus<I> {
     on: Option<I>,
     landing: Landing,
     /// The keyed regions around it, as the page said when it was last followed.
@@ -63,11 +64,11 @@ pub(crate) struct Focus<I> {
 
 /// One stay of the focus on a control, from its coming to its going.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Landing(u64);
+pub struct Landing(u64);
 
 /// How the focus was as an event came, for telling whether it landed elsewhere by that. Whoever goes through a frame's
 /// events holds it, and no longer than they do.
-pub(crate) struct Before {
+pub struct Before {
     landing: Landing,
     is_tab: bool,
 }

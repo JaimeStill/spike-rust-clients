@@ -11,7 +11,7 @@
 
 use super::focus::Focus;
 use super::pointer::Pointer;
-use crate::Rect;
+use native_surface::Rect;
 use std::hash::Hash;
 use std::time::Duration;
 
@@ -23,7 +23,7 @@ const DELAY: f64 = 0.5;
 ///
 /// It owns which control a person rests on, since when, and whose hint they have hidden. It derives which hint is due from
 /// the pointer and the focus, as each frame ends, and from the hints that the frame's components gave.
-pub(crate) struct Hints<I> {
+pub struct Hints<I> {
     rested: Option<Rested<I>>,
     /// The controls whose hints Escape or a press has hidden, until the person leaves them.
     hushed: Vec<Hushed<I>>,
@@ -127,7 +127,7 @@ impl<I: Clone + PartialEq + Hash> Hints<I> {
 }
 
 /// The hint of the control that a person rests on.
-pub(crate) struct Due<I> {
+pub struct Due<I> {
     /// Its place among those that were given.
     place: usize,
     /// How many seconds it still waits, if it does.

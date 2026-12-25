@@ -4,8 +4,8 @@
 use super::{
     Driver, HEIGHT, Look, Open, Seen, WIDTHS, Watched, fits, focus, settle, start_at, stops,
 };
-use crate::interaction::Part;
 use crate::{App, Point, node_id};
+use native_interaction::Part;
 use native_interface::aria::Action;
 use native_interface::{Control, Key, Kind, Modifiers};
 use std::fmt::Debug;

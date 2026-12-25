@@ -1,0 +1,20 @@
+# See STANDARDS.md
+[package]
+name = "native-interaction"
+version = "0.1.0"
+description = "The rules of where a person is in a window and what an event means, by values alone: no backend, no clock"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# What a frame was shown as, for the contract's rules to expect by.
+contract = []
+
+[dependencies]
+native-interface.workspace = true
+native-surface.workspace = true
+
+[lints]
+workspace = true

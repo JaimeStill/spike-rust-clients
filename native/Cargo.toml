@@ -22,6 +22,7 @@ native-design = { path = "native-design" }
 native-egui = { path = "native-egui" }
 native-fixture = { path = "native-fixture" }
 native-markdown = { path = "native-markdown" }
+native-interaction = { path = "native-interaction" }
 native-interface = { path = "native-interface" }
 native-headless = { path = "native-headless" }
 native-http = { path = "native-http" }

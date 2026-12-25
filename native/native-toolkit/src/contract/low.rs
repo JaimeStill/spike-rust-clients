@@ -5,8 +5,8 @@
 //! It is one corner, a phone's width with its keyboard up, and no matrix: a fault of room shows there first.
 
 use super::{Driver, Look, Mark, Open, PATIENCE, Seen, Watched, focus, is_shown_by};
-use crate::interaction::Part;
 use crate::{App, Page, Rect};
+use native_interaction::Part;
 use native_interface::Kind;
 use std::collections::BTreeMap;
 use std::fmt::Debug;

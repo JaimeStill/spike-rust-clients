@@ -143,6 +143,7 @@ deny = [
     "native-http",
     "native-fixture",
     "native-surface",
+    "native-interaction",
     "native-toolkit",
     "native-egui",
     "native-headless",
@@ -236,6 +237,7 @@ deny = [
   # native-surface: layer 5, the lowest of it.
   { crate = "native-surface", wrappers = [
     "native-design",
+    "native-interaction",
     "native-toolkit",
     "native-egui",
     "native-headless",
@@ -244,7 +246,11 @@ deny = [
     "mikoshi-app",
     "mikoshi-preview",
   ] },
-  # native-toolkit: layer 5, on the surface.
+  # native-interaction: layer 5, on the interface and the surface. What stands on it lets through what others may name.
+  { crate = "native-interaction", wrappers = [
+    "native-toolkit",
+  ] },
+  # native-toolkit: layer 5, on the interaction.
   { crate = "native-toolkit", wrappers = [
     "native-egui",
     "native-headless",

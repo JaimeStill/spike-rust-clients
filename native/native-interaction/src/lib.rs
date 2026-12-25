@@ -1,4 +1,4 @@
-//! What happens between a person and a page.
+//! What happens between a person and a page: the rules of where they are, and of what an event means.
 //!
 //! [`Interaction`] is where a person is: what has the focus, where the pointer is, what they are typing, and what they have
 //! seen. It does nothing by itself, as a protocol's state machine that does no input or output: whoever drives it hands it
@@ -41,22 +41,22 @@ mod tests;
 mod typed;
 
 pub use focus::Effect;
-pub(crate) use lent::{Lent, Opened, Over};
-pub(crate) use places::{Drawn, Part};
-pub(crate) use rooms::Room;
-pub(crate) use scene::Scene;
-pub(crate) use scroll::{Stroke, Turn};
-pub(crate) use select::LIST;
-pub(crate) use telling::{ToldIn, content_id};
+pub use lent::{InField, Lent, Opened, Over};
+pub use places::{Drawn, Part};
+pub use rooms::Room;
+pub use scene::Scene;
+pub use scroll::{Stroke, Turn};
+pub use select::LIST;
+pub use telling::{ToldIn, content_id};
 
-use crate::{Control, Input, Page, Used, Wheel};
 use again::Again;
 use ends::Ends;
 use event::Came;
 use focus::{Before, Focus};
 use hint::Hints;
-use native_interface::Entry;
 use native_interface::aria::{Node, NodeId};
+use native_interface::{Control, Entry};
+use native_surface::{Files, Input, Wheel};
 use places::Layers;
 use pointer::Pointer;
 use scroll::Scroll;
@@ -66,12 +66,19 @@ use std::time::Duration;
 use telling::{Shown, Telling};
 use typed::Typed;
 
+/// The controls of a window: a [page](native_interface::Page) that takes [`Files`] from outside.
+pub type Page<'a, I, C> = native_interface::Page<'a, I, C, Files>;
+/// The same as a person uses it: see [`native_interface::Used`].
+pub type Used<'a, I, C> = native_interface::Used<'a, I, C, Files>;
+/// Makes the command for [`Files`] from outside, or none where they mean nothing now: see [`native_interface::Take`].
+pub type Take<I, C> = native_interface::Take<I, C, Files>;
+
 /// Where a person is in a window, and what they saw there last.
 ///
-/// It owns what an [event means](event) and the order in which its parts hear of a frame. All else its parts own, each one
+/// It owns what an event means and the order in which its parts hear of a frame. All else its parts own, each one
 /// matter; and none of them asks one that asks it. Of its own it keeps what is a frame's and no part's: what happened, the
 /// page's controls, and the number of the frame.
-pub(crate) struct Interaction<I> {
+pub struct Interaction<I> {
     focus: Focus<I>,
     select: Select<I>,
     pointer: Pointer<I>,
@@ -111,20 +118,20 @@ impl<I> Default for Interaction<I> {
 
 /// One frame of an [`Interaction`], as far as it has come. The [module](self) says what follows what.
 #[must_use = "a frame goes on from here"]
-pub(crate) struct Round<'a, I, Step> {
+pub struct Round<'a, I, Step> {
     own: &'a mut Interaction<I>,
     step: Step,
 }
 
 /// The program may have changed the page, so the focus [follows](Round::follow) it before anything else.
-pub(crate) struct Changed<Then> {
+pub struct Changed<Then> {
     /// How often the program may still be told where the focus landed.
     left: usize,
     then: Then,
 }
 
 /// What a person did is gone through.
-pub(crate) struct Acting {
+pub struct Acting {
     /// Which of the events is next.
     next: usize,
     /// How the focus was as the last of them came, until all that came of that is over. It goes with the step: once the
@@ -133,16 +140,16 @@ pub(crate) struct Acting {
 }
 
 /// All of that is done, and where the person is by it is settled.
-pub(crate) struct Rested(Again);
+pub struct Rested(Again);
 
 /// It is shown.
-pub(crate) struct Seen(Again);
+pub struct Seen(Again);
 
 /// What a tool is to be told of it is said.
-pub(crate) struct Told(Again);
+pub struct Told(Again);
 
 /// What came of the focus following the page.
-pub(crate) enum Followed<'a, I, C, Then> {
+pub enum Followed<'a, I, C, Then> {
     /// It landed on a control that declares this for it, which the program is told.
     Landed(C, Round<'a, I, Changed<Then>>),
     /// It stays where it is.
@@ -150,7 +157,7 @@ pub(crate) enum Followed<'a, I, C, Then> {
 }
 
 /// What comes of what a person did.
-pub(crate) enum Next<'a, I, C> {
+pub enum Next<'a, I, C> {
     /// The program is asked for this.
     Command(C, Round<'a, I, Changed<Acting>>),
     /// The focus went elsewhere.
@@ -160,7 +167,7 @@ pub(crate) enum Next<'a, I, C> {
 }
 
 /// What a person wrote in the frame that was shown.
-pub(crate) enum Wrote<'a, I> {
+pub enum Wrote<'a, I> {
     /// Each field that they changed, with what it says now.
     Fields(Vec<(I, String)>, Round<'a, I, Changed<Told>>),
     /// Nothing.
@@ -275,7 +282,7 @@ impl<I: Clone + PartialEq + Hash> Round<'_, I, Changed<Acting>> {
 impl<'a, I: Clone + PartialEq + Hash, Then> Round<'a, I, Changed<Then>> {
     /// Keeps the focus on what can have it, as the page is now: goes where a layer that opens or closes, or the program by
     /// what it `asked`, sends it, and from a control that is gone or covered to its fallback. Says what the control where it
-    /// landed declares for that, once for each landing. The program may send it on by that, [`HEARD`] times at most.
+    /// landed declares for that, once for each landing. The program may send it on by that, `HEARD` times at most.
     pub fn follow<C: Clone>(
         self,
         page: Page<'_, I, C>,

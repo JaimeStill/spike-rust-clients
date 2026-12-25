@@ -7,13 +7,14 @@ use super::scroll::turn_of;
 use super::select::LIST;
 use super::typed::{At, begins_line};
 use super::{Acting, Interaction};
-use crate::{Control, Event, Point, Used};
+use crate::Used;
 use native_interface::aria::{Action, NodeId};
-use native_interface::{Key, Kind, Modifiers, Press, opens};
+use native_interface::{Control, Key, Kind, Modifiers, Press, opens};
+use native_surface::{Event, Point};
 use std::hash::Hash;
 
 /// What came of the events so far.
-pub(super) enum Came<C> {
+pub(crate) enum Came<C> {
     /// The program is asked for this.
     Command(C),
     /// The focus went elsewhere.
@@ -23,7 +24,7 @@ pub(super) enum Came<C> {
 impl<I: Clone + PartialEq + Hash> Interaction<I> {
     /// Goes through these events from the next one on, until the program is asked for something, the focus goes elsewhere,
     /// or one has to wait for the next frame.
-    pub(super) fn go_through<C: Clone>(
+    pub(crate) fn go_through<C: Clone>(
         &mut self,
         events: &[Event],
         acting: &mut Acting,
@@ -149,7 +150,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
     }
 
     /// What the pointer reaches of what was drawn last.
-    pub(super) fn reach<C: Clone>(&self, page: &Used<'_, I, C>) -> Option<Reach<I>> {
+    pub(crate) fn reach<C: Clone>(&self, page: &Used<'_, I, C>) -> Option<Reach<I>> {
         self.reach_at(self.pointer.at()?, page)
     }
 

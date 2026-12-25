@@ -1,7 +1,7 @@
 //! The list of a select, open over everything.
 //!
 //! [`Select`] owns which one is open, as a browser does: a program declares a [`Select`](native_interface::Kind::Select) and
-//! hears only the command of the option that a person chose. The [focus](crate::interaction::focus) stays on the select, and a list is
+//! hears only the command of the option that a person chose. The [focus](crate::focus) stays on the select, and a list is
 //! open for one landing of it, so that whatever moves the focus closes the list, and none can be opened anywhere else, in
 //! whatever order a frame's events come. An accessibility tool is told that the active option has the focus.
 //!
@@ -17,20 +17,23 @@ use super::focus::{Focus, Landing};
 use super::lent::Opened;
 use super::outcome::Outcome;
 use super::places::{Part, Places};
-use crate::{Control, Point, Used, node_id};
+use crate::Used;
 use native_interface::aria::{Action, Bounds, Node, NodeId, Role};
-use native_interface::{Kind, Press, Selected, Selecting, opens, option_id, place_of};
+use native_interface::{
+    Control, Kind, Press, Selected, Selecting, node_id, opens, option_id, place_of,
+};
+use native_surface::Point;
 use std::hash::Hash;
 
 /// The name of the list, of which one is open at most.
-pub(crate) const LIST: &str = "options of a select";
+pub const LIST: &str = "options of a select";
 
 /// The list of a select, of which one is open at most.
 ///
 /// It owns whether a list is open, where a person has come to in it, and where it was shown last. It derives which select the
 /// list is of, and whether it is open still, from the [`Focus`], which it asks and never moves: what an event means for that
 /// it [says](Outcome). It derives the options from the [page](Used). It keeps their names as they were shown.
-pub(crate) struct Select<I> {
+pub struct Select<I> {
     list: Option<Open<I>>,
     /// How many were opened.
     opened: u64,

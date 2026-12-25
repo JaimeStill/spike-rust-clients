@@ -32,7 +32,6 @@
 
 #[cfg(feature = "contract")]
 pub mod contract;
-mod interaction;
 mod toolkit;
 mod view;
 
@@ -47,17 +46,10 @@ pub use native_surface::{
     Weight, Wheel, caret_after, taken_back, text_place,
 };
 
-pub use interaction::Effect;
+pub use native_interaction::{Effect, Page, Take, Used};
 pub use native_interface::{Branch, Control, Fallback, Many, Stop, Write, focus_node, node_id};
 pub use toolkit::{App, Toolkit};
 pub use view::{
     Budget, FindPart, Groups, Hint, LayRow, Laying, Left, Lines, List, Listener, Look, Painter,
     Popup, Row, Rows, Spot, Target, Ui, Wanted, show_rows,
 };
-
-/// The controls of a window: a [page](native_interface::Page) that takes [`Files`] from outside.
-pub type Page<'a, I, C> = native_interface::Page<'a, I, C, Files>;
-/// The same as a person uses it: see [`native_interface::Used`].
-pub type Used<'a, I, C> = native_interface::Used<'a, I, C, Files>;
-/// Makes the command for [`Files`] from outside, or none where they mean nothing now: see [`native_interface::Take`].
-pub type Take<I, C> = native_interface::Take<I, C, Files>;

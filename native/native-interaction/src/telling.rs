@@ -4,17 +4,17 @@ use super::fields::Fields;
 use super::focus::Focus;
 use super::places::{Part, Places};
 use super::select::Select;
-use crate::{Control, Stop, Used, node_id};
+use crate::Used;
 use native_interface::aria::{Action, Bounds, Node, NodeId, ROOT, Role};
-use native_interface::{Entry, Kind, focus_node, option_id};
+use native_interface::{Control, Entry, Kind, Stop, focus_node, node_id, option_id};
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
 /// What the lists of one frame tell of what is in them, which the page doesn't say.
 ///
-/// It owns that, derives nothing, and is a part of the [frame as it was shown](crate::interaction::scene::Scene).
+/// It owns that, derives nothing, and is a part of the [frame as it was shown](crate::scene::Scene).
 #[derive(Default)]
-pub(crate) struct Described {
+pub struct Described {
     nodes: Vec<(NodeId, Node)>,
     lists: HashSet<&'static str>,
 }
@@ -32,7 +32,7 @@ impl Described {
 /// It owns what the tool was last sent of each node, and what it asked of nodes that aren't
 /// controls. It derives the tree from the [page](Used) as each frame was shown, with [where things stand](Shown).
 #[derive(Default)]
-pub(crate) struct Telling {
+pub struct Telling {
     /// How often a tool had asked for everything by the last frame, where it was told of that.
     knows: Option<u64>,
     /// Whether a tool listens in this frame and knows nothing, or `None` where none listens.
@@ -44,7 +44,7 @@ pub(crate) struct Telling {
 }
 
 /// How a frame was shown, which the page doesn't say: where the focus is, what is open, and where all of it stands.
-pub(crate) struct Shown<'a, I> {
+pub struct Shown<'a, I> {
     pub focus: &'a Focus<I>,
     pub select: &'a Select<I>,
     pub places: &'a Places<I>,
@@ -53,7 +53,7 @@ pub(crate) struct Shown<'a, I> {
 
 /// The frame in which a list last told of its rows, which the list keeps and only hands back.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct ToldIn(u64);
+pub struct ToldIn(u64);
 
 impl Telling {
     /// Forgets what the tool asked for by the last frame, and finds whether one listens now, by how often one has asked for
@@ -234,7 +234,7 @@ impl Telling {
 }
 
 /// The node that a list's rows are in.
-pub(crate) fn content_id(list: &str) -> NodeId {
+pub fn content_id(list: &str) -> NodeId {
     node_id(&(list, "content"))
 }
 

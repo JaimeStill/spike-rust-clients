@@ -6,8 +6,8 @@
 //! each frame.
 
 use super::list::{Listener, Row};
-use crate::interaction::{ToldIn, content_id};
 use crate::{Lines, List, Many, node_id};
+use native_interaction::{ToldIn, content_id};
 use native_interface::aria::{Bounds, Node, NodeId, Role};
 use std::collections::{BTreeSet, HashMap};
 use std::hash::{DefaultHasher, Hash, Hasher};

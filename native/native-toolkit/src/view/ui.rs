@@ -3,8 +3,8 @@
 use super::budget::{Left, Spending};
 use super::hint::Hint;
 use super::popup::{OpenList, Popup};
-use crate::interaction::{Drawn, Lent, Over, Part, Room, Scene, Stroke, ToldIn};
 use crate::{Backend, Control, Drag, Field, Job, Laid, Point, Rect, Style, node_id};
+use native_interaction::{Drawn, Lent, Over, Part, Room, Scene, Stroke, ToldIn};
 use native_interface::Key;
 use native_interface::aria::{Node, NodeId};
 use std::hash::Hash;

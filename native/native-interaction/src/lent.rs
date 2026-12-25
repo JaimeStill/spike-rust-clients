@@ -5,15 +5,15 @@ use super::scene::Scene;
 use super::scroll::Stroke;
 use super::telling::ToldIn;
 use super::typed::begins_line;
-use crate::{Control, Doing, Drag, Event, Point, Rect, node_id};
 use native_interface::aria::{Node, NodeId, Role};
-use native_interface::{Kind, SelectOption};
+use native_interface::{Control, Kind, SelectOption, node_id};
+use native_surface::{Doing, Drag, Event, Point, Rect};
 use std::borrow::Cow;
 use std::hash::Hash;
 
 /// An [`Interaction`] at rest, for a frame to be shown by. It answers and changes nothing of that: what is shown is said to
 /// the [`Scene`] that is lent with it, and what is [due](Self::over) it notes there itself.
-pub(crate) struct Lent<'a, I> {
+pub struct Lent<'a, I> {
     own: &'a Interaction<I>,
 }
 
@@ -26,7 +26,7 @@ impl<I> Clone for Lent<'_, I> {
 impl<I> Copy for Lent<'_, I> {}
 
 /// The one thing that lies over all else in a frame.
-pub(crate) enum Over<'a, I> {
+pub enum Over<'a, I> {
     /// The open list of a select.
     List(Opened<'a, I>),
     /// A hint, by its place among those that the frame's controls have.
@@ -36,7 +36,7 @@ pub(crate) enum Over<'a, I> {
 }
 
 /// The open list of a select, as it is to be shown.
-pub(crate) struct Opened<'a, I> {
+pub struct Opened<'a, I> {
     /// The select.
     pub id: &'a I,
     /// Which opening this is: another has another number, on the same select too.
@@ -50,7 +50,7 @@ pub(crate) struct Opened<'a, I> {
 }
 
 /// What a person did in a field, for the backend that shows it.
-pub(crate) struct InField<'a> {
+pub struct InField<'a> {
     node: Node,
     typed: Option<Cow<'a, [Event]>>,
     drags: Vec<Drag>,
@@ -76,7 +76,7 @@ impl InField<'_> {
 }
 
 impl<'a, I: Clone + PartialEq + Hash> Lent<'a, I> {
-    pub(super) fn new(own: &'a Interaction<I>) -> Self {
+    pub(crate) fn new(own: &'a Interaction<I>) -> Self {
         Self { own }
     }
 

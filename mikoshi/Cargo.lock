@@ -2382,6 +2382,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "native-interaction"
+version = "0.1.0"
+dependencies = [
+ "native-interface",
+ "native-surface",
+]
+
+[[package]]
 name = "native-interface"
 version = "0.1.0"
 
@@ -2427,6 +2435,7 @@ dependencies = [
 name = "native-toolkit"
 version = "0.1.0"
 dependencies = [
+ "native-interaction",
  "native-interface",
  "native-surface",
 ]

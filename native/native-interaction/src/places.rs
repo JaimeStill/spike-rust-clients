@@ -1,10 +1,10 @@
 //! Where the controls of a frame were drawn: what a press, a pointer that rests, and an accessibility tool find there.
 
-use crate::{Point, Rect};
 use native_interface::Key;
+use native_surface::{Point, Rect};
 
 /// Where a control was drawn, and what a click there does.
-pub(crate) struct Drawn<I> {
+pub struct Drawn<I> {
     /// The control.
     pub id: I,
     /// Where it is.
@@ -21,7 +21,7 @@ pub(crate) struct Drawn<I> {
 
 /// What of a control is drawn somewhere.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Part {
+pub enum Part {
     /// All of it.
     Whole,
     /// What does as one of its keys.
@@ -37,9 +37,9 @@ pub(crate) enum Part {
 /// It is neither the page's order, in which [`Page::place`](crate::Page::place) counts, nor a layout: it decides nowhere
 /// that something goes, and says only where it went.
 ///
-/// It owns that, derives nothing, and is a part of the [frame as it was shown](crate::interaction::scene::Scene): a component says each
-/// place as it draws. The list that is open over everything has places [of its own](crate::interaction::select), which go with it.
-pub(crate) struct Places<I> {
+/// It owns that, derives nothing, and is a part of the [frame as it was shown](crate::scene::Scene): a component says each
+/// place as it draws. The list that is open over everything has places [of its own](crate::select), which go with it.
+pub struct Places<I> {
     drawn: Vec<Drawn<I>>,
 }
 
@@ -111,7 +111,7 @@ impl<I: PartialEq> Places<I> {
 /// All that a person sees of a frame: the page, and the open list of a select over all of it.
 ///
 /// It owns nothing: it is the one place that says which of the two is on top.
-pub(crate) struct Layers<'a, I> {
+pub struct Layers<'a, I> {
     page: &'a Places<I>,
     list: Option<&'a Places<I>>,
 }

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 /// The soonest of what was asked for so far in a frame, for whoever drives it to ask the window for, once.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(super) struct Again(Option<Duration>);
+pub(crate) struct Again(Option<Duration>);
 
 impl Again {
     /// Asks for one at once.

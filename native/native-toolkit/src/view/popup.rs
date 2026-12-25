@@ -3,8 +3,8 @@
 
 use super::list::{LayRow, Laying, List, Listener, Look, Painter, Rows, Target, Wanted, show_rows};
 use super::ui::Ui;
-use crate::interaction::{LIST, Opened, Part};
 use crate::{Backend, Color, Laid, Point, Rect};
+use native_interaction::{LIST, Opened, Part};
 use native_interface::SelectOption;
 use std::hash::Hash;
 use std::rc::Rc;

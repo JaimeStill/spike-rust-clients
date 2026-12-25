@@ -4,8 +4,10 @@ use super::places::{Drawn, Part};
 use super::rooms::Room;
 use super::scroll::Stroke;
 use super::{Acting, Changed, Followed, Interaction, Next, Over, Rested, Round, ToldIn, Wrote};
-use crate::{Control, Event, Input, Page, Point, Rect};
+use crate::Page;
+use native_interface::Control;
 use native_interface::aria::Role;
+use native_surface::{Event, Input, Point, Rect};
 use std::time::Duration;
 
 const PLACE: Rect = Rect {
