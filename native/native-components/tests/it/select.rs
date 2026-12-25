@@ -23,6 +23,7 @@ on_each_backend!(
     the_second_press_of_a_double_click_on_an_option_does_nothing,
     a_click_after_a_choice_acts_unless_it_is_the_second_of_a_double_click,
     a_double_click_on_an_option_over_a_field_leaves_that_alone,
+    a_finger_that_goes_on_after_a_choice_scrolls_what_is_beneath,
     a_press_elsewhere_closes_it_and_does_what_it_does,
     a_click_on_the_select_opens_it_and_another_closes_it,
     each_key_does_there_what_it_does_in_a_browser,
@@ -660,6 +661,27 @@ fn a_click_after_a_choice_acts_unless_it_is_the_second_of_a_double_click<D: Driv
     let name = window.app().app.options[option].name.clone();
     let due = [choose(&name), Act::Under(under)];
     assert_eq!(did(&mut window), due, "a key's choice");
+}
+
+/// The second press of a double tap presses nothing, and a finger that moves on from there scrolls as any does.
+fn a_finger_that_goes_on_after_a_choice_scrolls_what_is_beneath<D: Driver<Shelf>>() {
+    let mut window = open::<D>();
+    let (.., at) = over_a_button(&mut window);
+    strike(&mut window, at, true);
+    window.frame();
+    assert_eq!(did(&mut window).len(), 1);
+    assert_eq!(scrolled(&window), 0.0);
+    window.finger(at, true);
+    window.frame();
+    for step in 1..=5 {
+        window.point(Point::new(at.x, at.y - 10.0 * step as f32));
+        window.frame();
+    }
+    window.finger(Point::new(at.x, at.y - 50.0), false);
+    window.frame();
+    let by = scrolled(&window);
+    assert!(by.abs() > 30.0, "it scrolled by {by}");
+    assert_eq!(did(&mut window), []);
 }
 
 /// It neither has the focus after it, nor a word selected, which the next letter would write over.

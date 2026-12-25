@@ -11,7 +11,8 @@ however soon it follows the one before" (N15); the first is a control that stops
   default, Windows 500 ms, egui 300 ms and 6 points. Ours are egui's, for the selecting of words too. Whether they should be
   longer is A22 in [questions](../questions.md).
 - **"Nothing" is the whole press:** no command, no focus, no drag, and no word selected in a field beneath. A finger that goes on to
-  move scrolls all the same. The third press is a first one again. An option that was chosen already sends nothing, and guards alike.
+  move scrolls all the same
+  (`select::a_finger_that_goes_on_after_a_choice_scrolls_what_is_beneath`). The third press is a first one again. An option that was chosen already sends nothing, and guards alike.
 - **A fault beside it:** the count goes 1, 2, 3, 1, so where the third press in a row started something, the fourth stopped it, as if
   it were no second press. The first exception asks now whether a press follows another, and not the count.
 
@@ -27,6 +28,14 @@ the tool was told of. Both ask one thing: the generations of the page as it was 
 - **What stays open:** a request that was under way while a frame told of another control by the same name, in no region with a
   generation. And a list's row that went and came back, since only the list knows which rows it told of.
 
+**A click on a notice can be lost by this:** the notices are named by their places, and so are all new ones whenever any of them
+comes, goes or changes its words. A click during which that happens does nothing, though its own notice stays. Before, it could
+dismiss the one that had come into its place. This ends once each notice is named by itself, which is the next slice.
+The press itself changes no notice, or every such click would be lost. That was tried: with a check around all that the screen does
+as the focus lands somewhere, that no notice changed by it, the 766 tests of the screens and the preview passed, which press
+each control of each state. A field that is left while the button is down says nothing until it is up (`Filling`). The one that acts at
+once is the page's number: `items::the_click_that_leaves_a_typed_page_dismisses_the_notice_it_is_on`.
+
 **Limits:** the time is the frame's. Two presses that a slow frame holds up come at one time and count as a double click; and a second
 press that comes in the frame after a slow one may count as too late.
 
@@ -41,6 +50,7 @@ Each fault was planted once, and each was seen on both backends:
 | A release asks for no generation | `same::a_click_ends_on_the_control_that_it_began_on` |
 | A press asks for none | `same::a_press_on_what_has_gone_is_not_for_what_nobody_was_shown` |
 | A tool's act asks for none; or not whether the node was told | `same::a_tool_acts_on_what_it_was_told_of`; the second also `decisions::a_choice_that_comes_back_as_the_other_of_its_name_goes_is_seen_before_it_can_be_sent` in `mikoshi-screens`, which asks a tool too for a Send that isn't told |
+| The swallowed press isn't aimed at what scrolls beneath | `select::a_finger_that_goes_on_after_a_choice_scrolls_what_is_beneath` |
 
 The contract holds each select of a page to a double click on its options. With the first fault, four of the client's pages
 fail there, those of the filters (`contract::page::*` in `mikoshi-preview`): a double click on an option also added a filter, or
