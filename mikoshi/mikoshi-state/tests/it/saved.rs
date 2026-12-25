@@ -283,13 +283,13 @@ fn a_turn_that_only_refuses_is_not_offered() {
 /// Another look would say the same, so the person decides.
 #[test]
 fn an_answer_that_cannot_be_looked_for_is_in_doubt_no_more() {
-    let too_many = "too many items hold the same text to look through";
-    let sure = "Saving answer 1: No answer came, and what became of it can't be found out: ";
+    let too_many = "Too many items hold the same text to look through";
+    let sure = "Saving answer 1: No answer came, and what became of it can't be found out";
     for (error, why) in [
-        (gone(), "the session is gone."),
+        (gone(), ": the session is gone."),
         (
             Error::Invalid(too_many.to_owned()),
-            "too many items hold the same text to look through. Trying again may do it twice.",
+            ". Too many items hold the same text to look through. Trying again may do it twice.",
         ),
     ] {
         let told = format!("{sure}{why}");
@@ -332,7 +332,7 @@ fn an_answer_whose_save_got_no_answer_is_looked_for_before_it_is_saved_again() {
         state.settle_with(|request| Some(request.failed(silence())));
         held_back(&state);
         let said = state.trouble().unwrap();
-        assert!(said.contains("Finding out failed: "), "{said}");
+        assert!(said.contains("Finding out failed. "), "{said}");
         assert!(said.ends_with("once the connection comes back, or when you reload."));
         assert_eq!(notices(&state), [said]);
         assert_eq!(state.waits_for(), [], "it is asked once");
@@ -417,7 +417,7 @@ fn a_refused_save_says_which_answer_and_keeps_its_name() {
             .failed(refusal(400, "the turn has no answer text")),
     );
     let said = state.trouble().unwrap();
-    assert_eq!(said, "Saving answer 2: the turn has no answer text");
+    assert_eq!(said, "Saving answer 2: T: the turn has no answer text.");
     assert_eq!(
         state.told(),
         [said],
@@ -525,7 +525,7 @@ fn a_session_whose_save_got_no_answer_shows_as_the_service_has_it() {
         state.take();
         state.settle_with(|request| Some(request.failed(silence())));
         let said = notices(&state).remove(0);
-        assert!(said.contains("Finding out failed: "), "{said}");
+        assert!(said.contains("Finding out failed. "), "{said}");
         state.take();
         let events = the_events(&state);
         let back = events::Heard::Connected { missed: true };
@@ -557,7 +557,7 @@ fn a_session_that_cannot_be_saved_says_why() {
     run(&mut state, [save.clone()]);
     let own = sent(&state);
     state.answer(&own, own.request.failed(refusal(403, "no")));
-    assert_eq!(notices(&state), ["Saving the session: no"]);
+    assert_eq!(notices(&state), ["Saving the session: T: no."]);
     assert!(!is_saved(&state, plain()));
     // It is gone by the time that it is looked for.
     run(&mut state, [save, Command::Open(Location::HOME)]);

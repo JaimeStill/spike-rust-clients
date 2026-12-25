@@ -83,10 +83,9 @@ impl SignalsView {
         match &self.live {
             Live::Waiting => "Connecting\u{2026}".to_owned(),
             Live::Connected => "Reading live".to_owned(),
+            Live::Reconnecting => "Reconnecting\u{2026}".to_owned(),
             Live::Lost(error) => {
-                let why = error.to_string();
-                let why = why.trim_end_matches('.');
-                format!("The events can't be read now, which is tried again: {why}.")
+                format!("The events can't be read now, which is tried again. {error}")
             }
             Live::Ended => "The reading of the events broke down.".to_owned(),
         }
@@ -116,6 +115,13 @@ impl SignalsView {
                 self.lost_at = None;
             }
             Told::Event(event) => self.flow.take(event, at),
+            // It isn't told between two losses, and wouldn't be news then.
+            Told::Reconnecting => {
+                if !matches!(self.live, Live::Lost(_)) {
+                    self.live = Live::Reconnecting;
+                }
+                self.lost_at.get_or_insert(at);
+            }
             Told::Lost(error) => {
                 // Each try may fail in other words, and a person was told that it is tried again.
                 if !matches!(self.live, Live::Lost(_)) {

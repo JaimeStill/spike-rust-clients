@@ -9,12 +9,13 @@ use crate::support::chat::{
     an_unsent, ask_of, calls, chat_path, here, number, parse, quiet, say, the_events, waiting,
 };
 use crate::support::{
-    FAILED, TOUR, VIEWS, World, a_job, context, detail, item, name, refusal, silence,
+    FAILED, SHARE, TOUR, VIEWS, World, a_job, context, detail, item, name, refusal, silence,
 };
 use mikoshi_domain::chat::{Decided, Decision};
+use mikoshi_domain::error::Error;
 use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::id::ContextId;
-use mikoshi_domain::time::Zone;
+use mikoshi_domain::time::{Timestamp, Zone};
 use mikoshi_domain::uploads::{Order, Reached};
 use mikoshi_state::command::{
     Change, Choice, Command, Field, FilterEdit, Kind, NoticeKey, Pick, Refusal, RuleEdit, Task,
@@ -25,8 +26,11 @@ use mikoshi_state::handed::{Handed, ListedId};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Request};
 use mikoshi_state::settings::{self, Offered, SetName, Setting};
-use mikoshi_state::state::{Event, Start, State};
+
+use mikoshi_state::state::{Event, Live, Start, State};
 use mikoshi_state::tree::{RowKey, TreeId};
+use native_core::error::Error as ServiceError;
+use native_core::problem::Problem;
 
 /// An unfinished upload, as the client before noted it.
 fn left_an_upload() -> Left {
@@ -438,6 +442,107 @@ fn the_service_is_out_of_reach_while_the_listening_has_lost_it() {
     assert_eq!(state.unreachable(), None);
 }
 
+/// The two are never said at once: that nothing answers, and that something does.
+#[test]
+fn a_listening_that_is_lost_where_the_service_answers_is_told_apart() {
+    let world = World::new();
+    let mut state = listening(&world);
+    assert!(state.is_answered());
+    let events = the_events(&state);
+    let bare = Problem::from_answer(503, "Service Unavailable", "", b"");
+    let bare = Error::Service(ServiceError::Refused(bare));
+    for (error, is_answered) in [
+        (silence(), false),
+        (bare, false),
+        (refusal(503, "it serves as many streams as it can"), true),
+    ] {
+        state.hear(&events, Heard::Events(Told::Lost(error.clone())));
+        assert_eq!(state.unreachable(), Some(&error));
+        assert_eq!(state.is_answered(), is_answered, "{error}");
+    }
+
+    let mut state = world.open("/signals");
+    let listens = state.listens();
+    let events = the_events(&state);
+    let signals = listens.iter().find(|it| **it != events).unwrap();
+    state.hear(&events, Heard::Events(Told::Lost(silence())));
+    assert!(!state.is_answered());
+    let open = Told::Connected { missed: true };
+    let now = "2026-12-25T00:00:00Z".parse::<Timestamp>().unwrap();
+    state.hear(signals, Heard::Signal(open, now));
+    assert!(state.is_answered());
+    state.hear(signals, Heard::Signal(Told::Reconnecting, now));
+    assert!(!state.is_answered());
+}
+
+/// A break that nobody told of leaves the listening as it was, and a read may have failed in it all the same.
+#[test]
+fn what_failed_in_a_break_that_was_not_told_of_is_read_again() {
+    let world = World::new();
+    let mut state = listening(&world);
+    let events = the_events(&state);
+    assert_eq!(state.run(Command::Reload), Ok(()));
+    state.settle_with(path_fails(&world));
+    assert!(state.path().error().is_some());
+    state.hear(&events, Heard::Events(Told::Connected { missed: false }));
+    world.settle(&mut state);
+    assert_eq!(state.path().error(), None);
+}
+
+/// A stream that a proxy ends is soon open again. Only a loss that lasts is told of.
+#[test]
+fn a_short_break_is_told_to_nobody_and_costs_no_read() {
+    let world = World::new();
+    let mut state = listening(&world);
+    let events = the_events(&state);
+    state.hear(&events, Heard::Events(Told::Reconnecting));
+    assert_eq!(state.live(), &Live::Reconnecting);
+    assert_eq!(state.unreachable(), None);
+    assert_eq!(state.told(), [""; 0]);
+    state.hear(&events, Heard::Events(Told::Connected { missed: false }));
+    assert_eq!(state.live(), &Live::Connected);
+    assert_eq!(state.waits_for(), []);
+}
+
+/// The way down, or the view alone.
+#[test]
+fn what_failed_in_a_short_break_is_read_again_once_it_is_over() {
+    let is_read = |state: &State| {
+        let waits = state.waits_for();
+        waits.iter().any(|it| {
+            matches!(
+                it.request,
+                Request::Path(_) | Request::Children(..) | Request::Covered(..)
+            )
+        })
+    };
+    for is_path in [true, false] {
+        let world = World::new();
+        let mut state = listening(&world);
+        let events = the_events(&state);
+        state.hear(&events, Heard::Events(Told::Reconnecting));
+        assert_eq!(state.run(Command::Reload), Ok(()));
+        let has_failed = std::cell::Cell::new(false);
+        state.settle_with(|request| {
+            let fails = matches!(request, Request::Path(_)) == is_path;
+            if !fails {
+                return world.answer(request);
+            }
+            has_failed.set(true);
+            Some(request.failed(silence()))
+        });
+        assert!(has_failed.get());
+        assert_eq!(state.unreachable().is_some(), is_path);
+        assert!(!is_read(&state), "it waits for a connection or a person");
+        state.hear(&events, Heard::Events(Told::Connected { missed: false }));
+        assert!(is_read(&state), "of the path: {is_path}");
+        world.settle(&mut state);
+        assert_eq!(state.unreachable(), None);
+        let again = state.control(&Focus::View(InView::Reload));
+        assert_eq!(again, None);
+    }
+}
+
 #[test]
 fn a_read_that_failed_in_an_outage_is_read_again_when_the_listening_is_back() {
     let world = World::new();
@@ -456,7 +561,6 @@ fn a_read_that_failed_in_an_outage_is_read_again_when_the_listening_is_back() {
 
 #[test]
 fn a_path_that_fails_while_the_listening_holds_shows_why_and_try_again() {
-    use mikoshi_state::focus::{Focus, InView};
     let world = World::new();
     let mut state = listening(&world);
     assert_eq!(state.run(Command::Reload), Ok(()));
@@ -469,7 +573,7 @@ fn a_path_that_fails_while_the_listening_holds_shows_why_and_try_again() {
     assert_eq!(state.path().error(), Some(&silence()));
     let again = state.control(&Focus::View(InView::Reload));
     let again = again.map(|it| (it.label, it.kind.click().cloned()));
-    let said = format!("Try again: {}", silence());
+    let said = format!("Try again. {}", silence());
     assert_eq!(again, Some((said, Some(Ok(Command::Reload)))));
     let waits = state.waits_for();
     let is_asked = waits
@@ -489,6 +593,26 @@ fn a_launch_that_never_connects_says_the_service_is_out_of_reach_at_once() {
     state.hear(&events, Heard::Events(Told::Connected { missed: true }));
     world.settle(&mut state);
     assert_eq!(state.unreachable(), None);
+}
+
+/// The root is what every client begins at, so its name needs no read. Another context is known by its id alone.
+#[test]
+fn the_root_has_its_name_before_anything_was_read_and_after_that_failed() {
+    let mut state = State::new(Start::in_zone(Zone::UTC));
+    assert_eq!(state.path_said().as_deref(), Some("root"));
+    let world = World::new();
+    state.settle_with(path_fails(&world));
+    assert!(state.path().error().is_some());
+    assert_eq!(state.path_said().as_deref(), Some("root"));
+
+    let place = Location::Context(context(SHARE));
+    let mut state = State::new(Start {
+        location: place,
+        ..Start::in_zone(Zone::UTC)
+    });
+    assert_eq!(state.path_said(), None, "it may have a name");
+    state.settle_with(path_fails(&world));
+    assert_eq!(state.path_said(), Some(context(SHARE).to_string()));
 }
 
 /// What is said of a thing again is said in its notice's place, whether it failed or nobody knows: the list names each by what it

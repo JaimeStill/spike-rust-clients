@@ -420,7 +420,7 @@ fn calls_that_another_client_decided_stop_asking_and_take_their_choices_along() 
     );
     assert_eq!(
         state.trouble_of_decisions(waiting()).unwrap().to_string(),
-        "the session holds no call awaiting a decision"
+        "T: the session holds no call awaiting a decision."
     );
     world.keeps(waiting(), |held| drop(held.pending.remove(0)));
     world.settle(&mut state);
@@ -780,7 +780,7 @@ fn decisions_with_no_answer_are_in_doubt_until_the_session_says_and_are_not_sent
             [Heard::Refused(Trouble::Failed(silence()))],
         );
         let key = NoticeKey::Decided(waiting());
-        let doubt = "No answer came to your decisions, so they may have arrived: ";
+        let doubt = "No answer came to your decisions, so they may have arrived. ";
         let told = state.told();
         assert!(told.len() == 1 && told[0].starts_with(doubt), "{told:?}");
         assert_eq!(state.notices().get(&key).unwrap().text, told[0]);

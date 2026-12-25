@@ -746,7 +746,7 @@ fn a_download_says_how_far_it_is_and_how_it_ended_where_it_was_asked_for() {
                 ),
                 (
                     Heard::Failed(Error::Service(ServiceError::Timeout)),
-                    "notes.md wasn't saved: ",
+                    "notes.md wasn't saved. ",
                 ),
             ] {
                 let save = Id::View(InView::Save);

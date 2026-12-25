@@ -204,7 +204,9 @@ impl SettingsFile {
         };
         let mut kept = values.held.clone();
         kept.insert(FORMAT_KEY.to_owned(), format);
-        let detail = |error: serde_json::Error| Error::File(error.to_string());
+        let detail = |error: serde_json::Error| {
+            Error::File(format!("the choices can't be written: {error}"))
+        };
         let mut text = serde_json::to_vec_pretty(&kept).map_err(detail)?;
         text.push(b'\n');
         let mut partial = Partial::create(&self.path)?;

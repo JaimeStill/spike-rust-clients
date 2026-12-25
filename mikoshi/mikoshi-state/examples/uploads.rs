@@ -162,8 +162,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "http://127.0.0.1:9/api",
         Access::ReadWrite,
         client::Options::default(),
-    )?;
-    let runtime = Arc::new(Runtime::new()?);
+    )
+    .map_err(|it| it.in_log().to_string())?;
+    let runtime = Arc::new(Runtime::new().map_err(|it| it.in_log().to_string())?);
     let (start, options) = (Start::in_zone(Zone::UTC), Options::default());
     let mut app = App::new(Disk::none(client), runtime, start, options, || {});
     let begun = Instant::now();

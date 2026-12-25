@@ -133,8 +133,8 @@ fn a_rule_is_removed_by_the_context_it_is_on() {
         Request::Change(..) => Some(request.failed(refusal(403, "no"))),
         _ => world.answer(request),
     });
-    assert_eq!(state.trouble().unwrap(), "no");
-    assert_eq!(state.told(), ["no"]);
+    assert_eq!(state.trouble().unwrap(), "T: no.");
+    assert_eq!(state.told(), ["T: no."]);
     assert_eq!(own(&state), ["ask extract"]);
     world.run(&mut state, offer);
     assert_eq!(state.told(), ["Removed the rule ask extract."]);

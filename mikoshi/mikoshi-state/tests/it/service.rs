@@ -104,7 +104,7 @@ fn only_a_refusal_shows_that_a_change_was_not_done() {
             let failed = failed.unwrap_err();
             assert!(matches!(failed, Trouble::Failed(_)), "{failed:?}");
             assert_eq!(failed.may_be_done(), may_be_done, "{status} {body}");
-            let says_so = failed.to_string().starts_with("It may have been done: ");
+            let says_so = failed.to_string().starts_with("It may have been done. ");
             assert_eq!(says_so, may_be_done, "{failed}");
         }
     }

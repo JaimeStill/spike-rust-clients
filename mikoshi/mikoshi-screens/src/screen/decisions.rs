@@ -13,6 +13,7 @@ use super::session::{Measures, Placed};
 use super::{AskedPart, Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_domain::chat::{Decision, Pending};
+use mikoshi_domain::error::sentence;
 use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::legible;
 use mikoshi_state::command::Refusal;
@@ -397,7 +398,9 @@ impl<F: Feed> Screen<F> {
                 format!("{0} of {0} chosen: {1}", all.len(), each.join(", "))
             }
             // The card that says more may be out of view, or on another agent's side.
-            Err(why) if !chat.takes_all_choices() => format!("{why}. {SHARED}"),
+            Err(why) if !chat.takes_all_choices() => {
+                format!("{} {SHARED}", sentence(&why.to_string()))
+            }
             Err(why) => why.to_string(),
         })
     }

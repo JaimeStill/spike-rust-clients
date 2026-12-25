@@ -1,7 +1,7 @@
 //! What is open on top of the page, and what that covers.
 
 use mikoshi_domain::contexts::Name;
-use mikoshi_domain::error::Error;
+use mikoshi_domain::error::{Error, sentence};
 
 use super::State;
 use super::changes::Origin;
@@ -22,6 +22,7 @@ fn told_in_dialog(trouble: &Trouble) -> String {
             let refused = refused.iter();
             let refused = refused.map(|at| format!("condition {} (filter[{at}])", at + 1));
             let refused: Vec<String> = refused.collect();
+            let detail = sentence(detail);
             format!("The server refused {}. {detail}", refused.join(", "))
         }
         trouble => trouble.to_string(),
@@ -384,8 +385,10 @@ impl State {
                 picker.is_some_and(|picker| picker.has(*target))
             }
             Command::EditFilter(edit) => {
-                let filter = dialog.filter();
-                filter.is_some_and(|filter| filter.check(edit).is_ok())
+                let filter = dialog.filter().ok_or(Refusal::NotThere)?;
+                // The filter says why.
+                filter.check(edit)?;
+                true
             }
             _ => false,
         };

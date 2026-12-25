@@ -463,9 +463,12 @@ fn where_nothing_is_known_of_them_or_no_more_is_heard_that_is_said() {
         tell(&mut window, [Heard::Stage(Told::Event(Err(odd)))]);
         assert_eq!(stages(&window), before);
         assert_eq!(support::declared(&window, Region::Unheard), None);
+        tell(&mut window, [Heard::Stage(Told::Reconnecting)]);
+        assert_eq!(said(&window), "Reconnecting\u{2026}");
+        assert_eq!(stages(&window), before, "what was heard stays");
         let lost = ServiceError::Network("the connection was lost".to_owned());
         tell(&mut window, [Heard::Stage(Told::Lost(lost.into()))]);
-        assert!(said(&window).starts_with("What happens isn't heard now: "));
+        assert!(said(&window).starts_with("What happens isn't heard now. "));
         assert_eq!(stages(&window), before, "what was heard stays");
         tell(&mut window, [Heard::Lost]);
         assert!(said(&window).starts_with("What happens from here on isn't heard"));

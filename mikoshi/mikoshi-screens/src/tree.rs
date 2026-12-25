@@ -145,7 +145,7 @@ impl<I, C> Rows<I, C> for Contexts<'_, I, C> {
             },
             Shows::More(Rest::Reading(_)) => quiet("Reading more", Tone::Note),
             Shows::More(Rest::Failed(_, error)) => Words {
-                name: Cow::Owned(format!("Try again: {error}")),
+                name: Cow::Owned(format!("Try again. {error}")),
                 note: "",
                 tone: Tone::Trouble,
             },

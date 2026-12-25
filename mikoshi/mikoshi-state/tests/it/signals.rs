@@ -28,7 +28,7 @@ use crate::support::chat::hear;
 use crate::support::files::{self, named, placed, sending, upload};
 use crate::support::states::{at as at_context, of_item, run};
 use crate::support::stream::{Desk, Line, Say, go};
-use crate::support::{PLAIN, SHARE, World, silence};
+use crate::support::{PLAIN, SHARE, World, gone, silence};
 
 const SIGNALS: &str = "/signals";
 
@@ -146,7 +146,7 @@ fn a_failed_read_says_why_and_keeps_what_it_had() {
     let error = silence();
     assert_eq!(
         standing(&state),
-        format!("The events can't be read now, which is tried again: {error}.")
+        format!("The events can't be read now, which is tried again. {error}")
     );
     hears(&mut state, [connected(true)]);
     assert_eq!(standing(&state), "Reading live");
@@ -157,6 +157,20 @@ fn a_failed_read_says_why_and_keeps_what_it_had() {
     hears(&mut state, [told(Told::Lost(silence())), connected(true)]);
     assert_eq!(counted(&state), "1 event read; some between may be missing");
     assert_eq!(shown(&state), "a");
+
+    hears(&mut state, [told(Told::Reconnecting)]);
+    assert_eq!(state.signals().unwrap().live(), &Live::Reconnecting);
+    assert_eq!(standing(&state), "Reconnecting\u{2026}");
+    assert_eq!(counted(&state), "1 event read; some between may be missing");
+    // A loss stands as it was told first, however the tries after it fail.
+    hears(&mut state, [told(Told::Lost(silence()))]);
+    let lost = standing(&state);
+    hears(
+        &mut state,
+        [told(Told::Reconnecting), told(Told::Lost(gone()))],
+    );
+    assert_eq!(standing(&state), lost);
+    hears(&mut state, [connected(false)]);
 
     let before = the_read(&state).unwrap();
     hears(&mut state, [Heard::Lost]);

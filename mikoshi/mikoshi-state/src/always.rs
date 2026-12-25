@@ -52,7 +52,7 @@ impl fmt::Display for Allows {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Reading => f.write_str("Reading which rule that adds\u{2026}"),
-            Self::Unread(error) => write!(f, "Which rule that adds can't be read: {error}."),
+            Self::Unread(error) => write!(f, "Which rule that adds can't be read. {error}"),
             Self::NoTool(tool) => write!(
                 f,
                 "The service lists no tool called {tool}, so what a rule would allow isn't known."

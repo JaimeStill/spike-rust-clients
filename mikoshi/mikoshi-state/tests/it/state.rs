@@ -518,8 +518,8 @@ fn a_refusal_shows_in_its_dialog_which_stays_open_with_what_was_filled_in() {
     let taken = refusal(409, "the name is taken");
     state.settle_with(|request| Some(request.failed(taken.clone())));
     let reports = state.told();
-    assert_eq!(reports[0].to_string(), "the name is taken");
-    assert_eq!(state.trouble().as_deref(), Some("the name is taken"));
+    assert_eq!(reports[0].to_string(), "T: the name is taken.");
+    assert_eq!(state.trouble().as_deref(), Some("T: the name is taken."));
     assert_eq!(state.dialog().unwrap().text(Field::Name), Some("tour"));
     assert!(state.notices().is_empty());
     assert_eq!(state.run(rename), Ok(()));
@@ -563,7 +563,7 @@ fn a_delete_asks_with_the_count_and_is_sent_again_with_it() {
     let late = held(context(50), context(PSYOPS), "late");
     world.store.contexts.put(late);
     world.run(&mut state, second);
-    assert_eq!(state.told(), ["the context has 3 descendants"]);
+    assert_eq!(state.told(), ["The context has 3 descendants."]);
     assert_eq!(confirm(&state).0, "Delete it and its 3 descendants");
     let (_, third) = confirm(&state);
     world.run(&mut state, third);
@@ -941,7 +941,7 @@ fn a_change_whose_work_died_may_have_been_done_and_can_still_be_taken_back() {
     let Answer::Path(Err(error)) = read else {
         panic!("{read:?}");
     };
-    assert_eq!(error.to_string(), "the work ended before its answer");
+    assert_eq!(error.to_string(), "The work for it ended early.");
 }
 
 #[test]

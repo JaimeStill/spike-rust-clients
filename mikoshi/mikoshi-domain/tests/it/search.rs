@@ -127,7 +127,7 @@ fn a_refusal_names_conditions_in_the_order_they_were_given() {
             refused,
             Err(Error::Conditions {
                 refused: expected,
-                detail
+                detail: format!("T: {detail}")
             })
         );
     }
@@ -137,7 +137,7 @@ fn a_refusal_names_conditions_in_the_order_they_were_given() {
     let refused = service.wait(Searches::new(service.client()).run(&search("a", &params)));
     let named = Err(Error::Conditions {
         refused: vec![1, 3],
-        detail: detail.to_owned(),
+        detail: format!("T: {detail}"),
     });
     assert_eq!(refused, named);
     for (status, detail) in [
@@ -277,7 +277,7 @@ fn an_unknown_context_is_the_services_own_refusal() {
     let refused = service
         .wait(Searches::new(service.client()).run(&search))
         .unwrap_err();
-    assert_eq!(refused.to_string(), "the context does not exist");
+    assert_eq!(refused.to_string(), "T: the context does not exist.");
 }
 
 #[allow(dead_code, reason = "it compiles only while a search can be spawned")]

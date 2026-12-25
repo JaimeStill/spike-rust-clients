@@ -88,7 +88,7 @@ fn what_is_unfinished_is_marked_and_cannot_be_applied() {
     };
     assert_eq!(problems(&state), [1, 2]);
     assert!(
-        matches!(confirm(&state), Err(Refusal::Unfinished(text)) if text == "kind needs a value")
+        matches!(confirm(&state), Err(Refusal::Unfinished(text)) if text == "Kind needs a value.")
     );
     edit(&mut state, FilterEdit::Field(2, "kind".into()));
     edit(&mut state, FilterEdit::Op(2, Op::Eq));
@@ -212,7 +212,7 @@ fn the_conditions_the_service_refused_are_marked_until_they_change() {
     assert_eq!(marks(&state), [false, true]);
     assert_eq!(
         state.trouble().as_deref(),
-        Some("The server refused condition 2 (filter[1]). no such kind")
+        Some("The server refused condition 2 (filter[1]). No such kind.")
     );
     // The next one has its place then, and a press on its button means that.
     let remove = Command::EditFilter(FilterEdit::Remove(0));
@@ -222,7 +222,14 @@ fn the_conditions_the_service_refused_are_marked_until_they_change() {
     assert_ne!(state.meaning(&at, &remove), before);
     assert_eq!(marks(&state), [true]);
     let last = Command::EditFilter(FilterEdit::Remove(0));
-    assert_eq!(state.run(last), Err(Refusal::NotThere));
+    assert_eq!(state.run(last), Err(Refusal::OnlyCondition));
+    let gone = Command::EditFilter(FilterEdit::Remove(1));
+    assert_eq!(state.run(gone), Err(Refusal::NotThere));
+    let why = Refusal::OnlyCondition.to_string();
+    assert!(why.contains("this is the only one"), "{why}");
+    let control = state.control(&at).unwrap();
+    let offer = control.kind.click().cloned().unwrap();
+    assert_eq!(offer, Err(Refusal::OnlyCondition), "its button says so too");
     let Some(Dialog::CreateContext { name, .. }) = state.dialog() else {
         panic!("{:?}", state.dialog());
     };

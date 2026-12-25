@@ -77,6 +77,6 @@ impl Notes {
         }
         let error = written.err()?;
         let is_news = !std::mem::replace(&mut self.has_told, true);
-        is_news.then(|| format!("Uploads won't go on after a restart: {error}."))
+        is_news.then(|| format!("Uploads won't go on after a restart. {error}"))
     }
 }

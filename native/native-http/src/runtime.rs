@@ -12,7 +12,7 @@ use std::task::Poll;
 use std::time::Duration;
 
 use tokio::runtime::{Builder, Handle};
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, watch};
 use tokio::task::JoinHandle;
 
 use native_core::error::Error;
@@ -184,6 +184,44 @@ pub(crate) async fn within<T>(
     tokio::time::timeout(limit, work)
         .await
         .unwrap_or(Err(Error::Timeout))
+}
+
+/// A value that several futures wait on to change.
+#[derive(Debug)]
+pub(crate) struct Watched<T>(watch::Sender<T>);
+
+impl<T: Default> Default for Watched<T> {
+    fn default() -> Self {
+        Self(watch::Sender::default())
+    }
+}
+
+impl<T: Copy> Watched<T> {
+    pub(crate) fn get(&self) -> T {
+        *self.0.borrow()
+    }
+
+    /// Changes it. `change` says whether that is anything to those who wait.
+    pub(crate) fn change(&self, change: impl FnOnce(&mut T) -> bool) {
+        self.0.send_if_modified(change);
+    }
+
+    /// Waits until `is_so` holds of it, or `end` is over, and says whether it was the first.
+    pub(crate) async fn until(
+        &self,
+        is_so: impl Fn(&T) -> bool,
+        end: impl Future<Output = ()>,
+    ) -> bool {
+        let mut values = self.0.subscribe();
+        // The sender is borrowed here, so it isn't dropped meanwhile.
+        let mut held = pin!(values.wait_for(|value| is_so(value)));
+        let mut end = pin!(end);
+        poll_fn(|context| match held.as_mut().poll(context) {
+            Poll::Ready(_) => Poll::Ready(true),
+            Poll::Pending => end.as_mut().poll(context).map(|()| false),
+        })
+        .await
+    }
 }
 
 /// Waits for `length`, such as before sending something again. It panics outside a [`Runtime`].
