@@ -1511,7 +1511,9 @@ fn a_call_with_the_name_of_another_shows_whole_and_says_why_nothing_can_be_sent(
         assert!(says(&window, why), "{name}");
         // Nothing goes out while one can't be decided.
         let count = support::declared(&window, Region::Count).unwrap();
-        assert_eq!(count, "1 of 2 chosen", "{name}");
+        let shared = "1 of 2 chosen. Two calls have one name, so nothing can be sent.";
+        assert_eq!(count, shared, "{name}");
+        assert!(says(&window, shared), "{name}");
         let places = window.app().marks().iter();
         let choices = places.filter(|it| matches!(it, Mark::Text(it) if it.text == "Approve"));
         assert_eq!(choices.count(), usize::from(name != "c0/c1"), "{name}");
@@ -1561,7 +1563,8 @@ fn a_choice_that_comes_back_as_the_other_of_its_name_goes_is_seen_before_it_can_
                 };
                 let was_seen = is_seen(&window);
                 assert_eq!(was_seen, frames > 0, "{case}: the choice is seen");
-                // A tool presses what it has been told of.
+                // A tool presses what it has been told of. That a press on what it hasn't goes nowhere is for the platform's
+                // adapter to hold, and isn't shown here.
                 let is_told = window.told(|heard| heard.nodes.contains_key(&node_id(&SEND)));
                 assert_eq!(is_told, was_seen, "{case}: a tool hears both at once");
                 match by {
