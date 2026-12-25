@@ -20,9 +20,9 @@ native-components = { path = "../native/native-components" }
 native-egui = { path = "../native/native-egui" }
 native-fixture = { path = "../native/native-fixture" }
 native-markdown = { path = "../native/native-markdown" }
-native-own = { path = "../native/native-own" }
 native-interface = { path = "../native/native-interface" }
 native-core = { path = "../native/native-core" }
+native-headless = { path = "../native/native-headless" }
 native-http = { path = "../native/native-http" }
 native-lifecycle = { path = "../native/native-lifecycle" }
 native-picture = { path = "../native/native-picture" }

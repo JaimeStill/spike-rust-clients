@@ -12,7 +12,7 @@ use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard as Listened, Request, Source};
 use mikoshi_state::state::Start;
 use native_core::error::Error as ServiceError;
-use native_own::Window;
+use native_headless::Window;
 use native_toolkit::App as _;
 use native_toolkit::adapter::HeardNode;
 use native_toolkit::contract::{Driver, Heard};

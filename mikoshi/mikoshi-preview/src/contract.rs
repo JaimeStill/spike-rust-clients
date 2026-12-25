@@ -1,7 +1,7 @@
 //! The toolkit's rules, kept by the client's own screen in each of its states: its tree of contexts on each stock, the
 //! whole screen, and what opens over it.
 //!
-//! What the page decides is the same whatever draws it, so each state keeps those rules once, on our own backend, whose
+//! What the page decides is the same whatever draws it, so each state keeps those rules once, on the headless backend, whose
 //! frames cost the least. What is drawn is kept on each. That a backend hands on what a person does is kept by
 //! `native-components`' program with every kind of control, on each; and by each state here on egui, which people use,
 //! among the stress tests, since a fault may need both that backend and one screen.
@@ -20,7 +20,7 @@ use native_components::tokens::Scheme;
 use native_toolkit::contract::{Driver, Look, Told, Used, WIDTH, keep_drawn, keep_low, keep_page};
 
 /// The backend that the page's rules are kept on.
-type Own = native_own::Window<Client>;
+type Headless = native_headless::Window<Client>;
 
 const WIDE: f32 = 1280.0;
 const PHONE: f32 = 390.0;
@@ -120,7 +120,7 @@ macro_rules! each_state {
             $(#[test]
             fn $name() {
                 let is_enough: fn(Used) -> bool = $used;
-                let used = $state.page::<Own>();
+                let used = $state.page::<Headless>();
                 assert!(is_enough(used), "{used:?}");
             })*
             mod stress {
@@ -279,7 +279,7 @@ fn a_long_tree_is_drawn_and_told<D: Driver<Client>>() {
 /// Speed and scale: stress tests (STANDARDS C10), run in release by `mise run stress`.
 mod stress {
     use super::{
-        Client, Driver, Open, Own, PHONE, State, Stock, Talk, WIDE, screen, talking, tree,
+        Client, Driver, Headless, Open, PHONE, State, Stock, Talk, WIDE, screen, talking, tree,
     };
     use native_toolkit::contract::{FRAME, Look, Watched, keep_pace, time_limit};
     use native_toolkit::{Point, Wheel};
@@ -293,7 +293,7 @@ mod stress {
 
     #[test]
     fn a_tree_of_five_thousand_keeps_the_page_s_rules() {
-        LONG.page::<Own>();
+        LONG.page::<Headless>();
     }
 
     on_each_backend!(

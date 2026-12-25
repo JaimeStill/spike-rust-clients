@@ -8,7 +8,7 @@
 //! off before that, they are the person's again as they were.
 //!
 //! It owns the choices, and which of them may have arrived once. What waits is the session's thread to say, and that nobody
-//! knows now whether they arrived is [`Doubts`](crate::doubt::Doubts)' alone: while that stands nothing can be chosen.
+//! knows now whether they arrived is `Doubts`' alone: while that stands nothing can be chosen.
 
 use mikoshi_domain::chat::thread::Asker;
 use mikoshi_domain::chat::{Decided, Decision, Pending};

@@ -80,8 +80,8 @@ fn the_backend_keeps_the_contract<D: Driver<Form>>() {
 /// Each backend takes the system as a value, so that its keys for a Mac can be tested on any.
 #[test]
 fn each_backend_keeps_the_contract_with_the_keys_of_each_system() {
-    keep_backend::<native_own::Window<Form, true>>();
-    keep_backend::<native_own::Window<Form, false>>();
+    keep_backend::<native_headless::Window<Form, true>>();
+    keep_backend::<native_headless::Window<Form, false>>();
     keep_backend::<native_egui::testing::Contract<Form, true>>();
     keep_backend::<native_egui::testing::Contract<Form, false>>();
 }
@@ -215,7 +215,7 @@ fn a_page_whose_glyph_or_words_can_t_be_seen_is_refused_and_one_without_the_faul
     ] {
         let kept = std::panic::catch_unwind(|| {
             let page = |look| Faulty(worn(look), fault);
-            keep_drawn::<native_own::Window<_>, _>(WIDTH, page);
+            keep_drawn::<native_headless::Window<_>, _>(WIDTH, page);
         });
         let told = kept.err().map(|panic| {
             let told = panic.downcast_ref::<String>().cloned();
@@ -288,8 +288,8 @@ mod stress {
 
     #[test]
     #[ignore = "a measure, in release"]
-    fn a_transcript_keeps_its_pace_on_own() {
-        a_transcript_keeps_its_pace::<native_own::Window<_>>();
+    fn a_transcript_keeps_its_pace_on_headless() {
+        a_transcript_keeps_its_pace::<native_headless::Window<_>>();
     }
 
     fn a_transcript_keeps_its_pace<D: Driver<Window>>() {

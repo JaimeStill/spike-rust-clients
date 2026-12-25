@@ -13,11 +13,11 @@
 //!
 //! # Its interface (C15)
 //!
-//! - **Queries:** [`Model::all`] and [`Model::get`].
+//! - **Queries:** `Model::all` and `Model::get`.
 //! - **Commands:** `add`, `pause`, `go_on`, `cancel`, and `clear`, where the last four have a check each, which is
-//!   asked first. [`Model::settle`] comes after any of them and after what is heard: it begins what there is room for.
-//! - **Requests:** what [`Model::listens`] and [`Model::writes`] give, whose answers go to [`Model::hear`] and
-//!   [`Model::note_written`].
+//!   asked first. `Model::settle` comes after any of them and after what is heard: it begins what there is room for.
+//! - **Requests:** what `Model::listens` and `Model::writes` give, whose answers go to `Model::hear` and
+//!   `Model::note_written`.
 //! - **Events:** each operation returns what the state that holds it has to do.
 
 mod notes;

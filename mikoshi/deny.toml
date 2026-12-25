@@ -84,7 +84,7 @@ deny = [
     "kittest",
     "native-surface",
     "native-egui",
-    "native-own",
+    "native-headless",
   ] },
   { crate = "accesskit_consumer", wrappers = [
     "accesskit_atspi_common",
@@ -114,7 +114,7 @@ deny = [
     "native-catalog",
     "native-fixture",
     "native-egui",
-    "native-own",
+    "native-headless",
     "native-design",
     "native-components",
     "mikoshi-domain",
@@ -129,7 +129,7 @@ deny = [
     "native-http",
     "native-fixture",
     "native-egui",
-    "native-own",
+    "native-headless",
     "native-components",
     "mikoshi-domain",
     "mikoshi-fixture",
@@ -145,7 +145,7 @@ deny = [
     "native-surface",
     "native-toolkit",
     "native-egui",
-    "native-own",
+    "native-headless",
     "native-components",
     "mikoshi-domain",
     "mikoshi-fixture",
@@ -160,7 +160,7 @@ deny = [
     "native-fixture",
     "native-toolkit",
     "native-egui",
-    "native-own",
+    "native-headless",
     "native-components",
     "mikoshi-domain",
     "mikoshi-fixture",
@@ -174,7 +174,7 @@ deny = [
     "native-http",
     "native-fixture",
     "native-egui",
-    "native-own",
+    "native-headless",
     "native-components",
     "mikoshi-domain",
     "mikoshi-fixture",
@@ -187,7 +187,7 @@ deny = [
   { crate = "native-http", wrappers = [
     "native-fixture",
     "native-egui",
-    "native-own",
+    "native-headless",
     "native-components",
     "mikoshi-domain",
     "mikoshi-fixture",
@@ -199,7 +199,7 @@ deny = [
   # native-lifecycle: layer 2.
   { crate = "native-lifecycle", wrappers = [
     "native-egui",
-    "native-own",
+    "native-headless",
     "native-components",
     "mikoshi-domain",
     "mikoshi-fixture",
@@ -211,7 +211,7 @@ deny = [
   # native-catalog: layer 2.
   { crate = "native-catalog", wrappers = [
     "native-egui",
-    "native-own",
+    "native-headless",
     "native-components",
     "mikoshi-domain",
     "mikoshi-fixture",
@@ -224,7 +224,7 @@ deny = [
   { crate = "native-fixture", wrappers = [
     "native-http",  # test edge: its tests run against it
     "native-egui",
-    "native-own",
+    "native-headless",
     "native-components",
     "mikoshi-domain",
     "mikoshi-fixture",
@@ -238,7 +238,7 @@ deny = [
     "native-design",
     "native-toolkit",
     "native-egui",
-    "native-own",
+    "native-headless",
     "native-components",
     "mikoshi-screens",
     "mikoshi-app",
@@ -247,7 +247,7 @@ deny = [
   # native-toolkit: layer 5, on the surface.
   { crate = "native-toolkit", wrappers = [
     "native-egui",
-    "native-own",
+    "native-headless",
     "native-components",
     "mikoshi-screens",
     "mikoshi-app",
@@ -263,8 +263,8 @@ deny = [
     "mikoshi-app",
     "mikoshi-preview",
   ] },
-  # native-own: layer 6, beneath the apps alone.
-  { crate = "native-own", wrappers = [
+  # native-headless: layer 6, beneath the apps alone.
+  { crate = "native-headless", wrappers = [
     "native-components",  # test edge: step 5's conformance crate takes the tests that run on every backend
     "mikoshi-screens",  # test edge: step 5's conformance crate takes the tests that run on every backend
     "mikoshi-app",

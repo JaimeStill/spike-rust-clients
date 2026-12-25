@@ -79,7 +79,7 @@ socket.
 | The graphics card, from RGBA that the helper made | 24% | 56% |
 | Software, from either | 200% | 45 to 60% |
 
-By software 588 of 600 frames were still shown. The app's other window, `native-own`, draws no picture yet.
+By software 588 of 600 frames were still shown. The app's other window, `native-headless`, draws no picture yet.
 
 **It is confined by the kernel** before it loads GStreamer: Landlock (`landlock` 0.4.8, MIT or Apache-2.0) and a
 filter of system calls (`seccompiler` 0.5.0, Apache-2.0 or BSD-3). It reads `/usr` and the one file. From within it,

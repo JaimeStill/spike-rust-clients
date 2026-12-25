@@ -24,7 +24,7 @@ use mikoshi_state::settings::{Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
 use native_core::error::Error as ServiceError;
 use native_core::problem::Problem;
-use native_own::Window;
+use native_headless::Window;
 use native_toolkit::App;
 use native_toolkit::contract::Driver;
 use native_toolkit::controls::{Key, Modifiers};

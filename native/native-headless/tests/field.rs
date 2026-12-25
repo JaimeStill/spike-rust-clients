@@ -1,8 +1,8 @@
-//! What our own field does with what a program changes, and where it scrolls.
+//! What the headless backend's field does with what a program changes, and where it scrolls.
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use native_own::Window;
+use native_headless::Window;
 use native_toolkit::contract::{Driver as _, Form, Ink, Keys, Out, Watched};
 use native_toolkit::{Point, Rect};
 

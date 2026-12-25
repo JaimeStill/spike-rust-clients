@@ -2158,8 +2158,8 @@ dependencies = [
  "native-components",
  "native-core",
  "native-egui",
+ "native-headless",
  "native-http",
- "native-own",
  "native-picture",
  "native-toolkit",
  "rustix 1.1.6",
@@ -2177,9 +2177,9 @@ dependencies = [
  "native-catalog",
  "native-components",
  "native-core",
+ "native-headless",
  "native-http",
  "native-markdown",
- "native-own",
  "native-picture",
  "native-toolkit",
  "serde",
@@ -2352,6 +2352,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "native-headless"
+version = "0.1.0"
+dependencies = [
+ "accesskit",
+ "fontique 0.12.0",
+ "native-catalog",
+ "native-toolkit",
+ "parley",
+ "skrifa 0.44.0",
+ "unicode-segmentation",
+]
+
+[[package]]
 name = "native-http"
 version = "0.1.0"
 dependencies = [
@@ -2381,19 +2394,6 @@ name = "native-markdown"
 version = "0.1.0"
 dependencies = [
  "pulldown-cmark",
- "unicode-segmentation",
-]
-
-[[package]]
-name = "native-own"
-version = "0.1.0"
-dependencies = [
- "accesskit",
- "fontique 0.12.0",
- "native-catalog",
- "native-toolkit",
- "parley",
- "skrifa 0.44.0",
  "unicode-segmentation",
 ]
 
