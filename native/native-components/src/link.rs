@@ -13,7 +13,7 @@ fn words<I: Clone + PartialEq + Hash>(
     id: &I,
     width: f32,
 ) -> Rc<Laid> {
-    let name = ui.control(id).map(|it| it.name).unwrap_or_default();
+    let name = ui.control(id).map_or("", |it| it.name.as_str());
     let style = Style {
         underline: true,
         ..theme.reading(theme.primary.ink)

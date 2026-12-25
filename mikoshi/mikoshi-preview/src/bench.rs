@@ -41,22 +41,9 @@ pub enum Measure {
     Connect,
 }
 
-/// An app that can be measured.
-pub trait Subject {
-    /// Called each frame until the run begins.
-    fn wait(&mut self, measure: Measure);
+impl Client {
     /// Called in each frame of a run, to do what is measured. Returns whether there is more to come, which is
-    /// never so for what the app hasn't.
-    fn step(&mut self, bench: &mut Bench, is_resized: bool, backend: &mut dyn Backend) -> bool;
-    /// How many rows its tree has.
-    fn rows(&self) -> usize;
-    /// Does what a key means on the tree's row with the focus.
-    fn press(&mut self, key: Key, backend: &mut dyn Backend);
-}
-
-impl Subject for Client {
-    fn wait(&mut self, _measure: Measure) {}
-
+    /// never so for what the client hasn't.
     fn step(&mut self, bench: &mut Bench, is_resized: bool, backend: &mut dyn Backend) -> bool {
         match bench.measure {
             Measure::Live => self.answer_on(),
@@ -69,14 +56,6 @@ impl Subject for Client {
             Measure::Changes => bench.change(self, is_resized),
             Measure::Connect => bench.lacks(),
         }
-    }
-
-    fn rows(&self) -> usize {
-        self.rows_in_tree()
-    }
-
-    fn press(&mut self, key: Key, backend: &mut dyn Backend) {
-        self.press_in_tree(key, backend);
     }
 }
 
@@ -139,7 +118,7 @@ impl Bench {
     }
 
     /// Called as each frame starts.
-    pub fn frame(&mut self, app: &mut impl Subject, input: &Input, backend: &mut dyn Backend) {
+    pub fn frame(&mut self, app: &mut Client, input: &Input, backend: &mut dyn Backend) {
         let now = used();
         let took = (now - self.before).as_secs_f64() * 1000.0;
         self.before = now;
@@ -157,8 +136,6 @@ impl Bench {
                     self.phase = Phase::Running;
                     self.started = Instant::now();
                     self.ticks = ticks();
-                } else {
-                    app.wait(self.measure);
                 }
                 backend.wake();
             }
@@ -266,21 +243,21 @@ impl Bench {
         elapsed < Duration::from_millis(7500)
     }
 
-    fn walk(&mut self, app: &mut impl Subject, backend: &mut dyn Backend) -> bool {
+    fn walk(&mut self, app: &mut Client, backend: &mut dyn Backend) -> bool {
         let elapsed = self.started.elapsed();
         let frame = self.frames.len();
         if elapsed < Duration::from_secs(5) {
-            app.press(Key::Down, backend);
+            app.press_in_tree(Key::Down, backend);
         } else {
             if !self.paging {
                 println!("closing and opening from frame {frame}");
-                app.press(Key::Home, backend);
+                app.press_in_tree(Key::Home, backend);
                 self.paging = true;
             }
             match frame % 60 {
-                0 => app.press(Key::Left, backend),
+                0 => app.press_in_tree(Key::Left, backend),
                 // Where it's still open, this would go on to the first row in it.
-                30 if app.rows() == 1 => app.press(Key::Right, backend),
+                30 if app.rows_in_tree() == 1 => app.press_in_tree(Key::Right, backend),
                 _ => {}
             }
         }

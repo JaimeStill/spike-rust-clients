@@ -99,8 +99,8 @@ impl<F: Feed> Measure<Id> for Measures<'_, '_, F> {
                 (0.0, area_height(ui, theme, draft, width, lines))
             }
             _ if is_tab(id) => {
-                let name = ui.control(id).map(|it| it.name).unwrap_or_default();
-                let words = ui.words(&name, theme.reading(theme.ink));
+                let name = ui.control(id).map_or("", |it| it.name.as_str());
+                let words = ui.words(name, theme.reading(theme.ink));
                 let under = 2.0 * theme.space.xs3 + theme.width.thick;
                 (words.width.ceil(), (words.height + under).ceil())
             }
@@ -472,7 +472,7 @@ impl<F: Feed> Screen<F> {
     fn declare_places(
         &self,
         (path, tools): (Option<String>, Vec<Id>),
-        (beside, failure): (Option<f32>, Option<String>),
+        (beside, failure): (Option<f32>, Option<&str>),
         high: f32,
     ) -> Piece {
         let theme = &self.theme;
@@ -512,7 +512,9 @@ impl<F: Feed> Screen<F> {
         let (width, high) = (inside.width(), inside.height());
         let beside = self.arrange_beside(ui, theme, width);
         let whole = beside.as_ref().map(|it| it.bottom);
-        let failure = ui.control(&Id::Region(Region::Failure)).map(|it| it.name);
+        let failure = ui
+            .control(&Id::Region(Region::Failure))
+            .map(|it| it.name.as_str());
         let mut page = tools.clone();
         page.extend(self.composer_ids());
         let parts = self.declare_places((path_of(ui), tools), (whole, failure), high);
@@ -667,7 +669,7 @@ impl<F: Feed> Screen<F> {
             }
         }
         for (id, place) in &placed.glyphs {
-            let kind = ui.control(id).map(|it| it.kind);
+            let kind = ui.control(id).map(|it| &it.kind);
             let is_on = matches!(kind, Some(Does::Check { checked: true, .. }));
             if let Some(icon) = icon(id, is_on) {
                 glyph_button(ui, theme, id, (icon, None), at(place));
@@ -675,8 +677,8 @@ impl<F: Feed> Screen<F> {
         }
         if let Some(line) = &placed.sending {
             let said = ui.control(&Id::Region(Region::Sending));
-            let said = said.map(|it| it.name).unwrap_or_default();
-            say(ui, theme, at(line), (&said, true));
+            let said = said.map_or("", |it| it.name.as_str());
+            say(ui, theme, at(line), (said, true));
         }
         outline(ui.backend, theme, &placed.outlines, Point::new(left, top));
         let Some((talk, status)) = &placed.talk else {
@@ -785,7 +787,7 @@ impl<F: Feed> Screen<F> {
             Region::ReadingSide,
             Region::EndedSide,
         ];
-        let said = regions.map(|it| ui.control(&Id::Region(it)).map(|it| it.name));
+        let said = regions.map(|it| ui.control(&Id::Region(it)).map(|it| it.name.as_str()));
         let said = said.into_iter().flatten().filter(|it| !it.is_empty());
         said.collect::<Vec<_>>().join(" ")
     }
@@ -903,7 +905,7 @@ fn say(ui: &mut Ui<'_, Id>, theme: &Theme, line: Rect, (said, is_busy): (&str, b
 fn path_of(ui: &Ui<'_, Id>) -> Option<String> {
     let path = ui.control(&Id::Region(Region::Path));
     let path = path.or_else(|| ui.control(&Id::View(InView::Top)));
-    path.map(|it| it.name)
+    path.map(|it| it.name.clone())
 }
 
 /// Why something failed, laid out this wide.

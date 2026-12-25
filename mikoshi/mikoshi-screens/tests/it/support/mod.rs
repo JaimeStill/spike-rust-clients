@@ -2,21 +2,26 @@
 
 pub mod reader;
 
+use mikoshi_domain::time::Zone;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_screens::{Feed, Screen};
 use mikoshi_state::command::{Command, Refusal};
 use mikoshi_state::focus::InView;
-use mikoshi_state::request::{Answer, Request};
-use mikoshi_state::settings;
+use mikoshi_state::location::Location;
+use mikoshi_state::request::{Answer, Request, Source};
+use mikoshi_state::settings::{self, Setting, Settings, TextSize};
 use mikoshi_state::state::{Event, Start, State};
 use native_catalog::Themes;
 use native_components::tokens::Scheme;
-use native_contract::{Driver, Watched, overlaps, shows_whole};
+use native_contract::{Driver, Mark, Painted, Watched, overlaps, shows_whole};
 use native_frame::App as _;
 use native_headless::Window;
 use native_interface::aria::{Action, Node, NodeId};
-use native_interface::node_id;
+use native_interface::{Key, Modifiers, node_id};
 use native_surface::Rect;
+
+/// A window over the state alone, with its service.
+pub type Shown<S = Answers> = Window<Screen<Bare<S>>>;
 
 /// What an accessibility tool says by itself, heard after each frame: a live node's name, as that comes or changes.
 #[derive(Default)]
@@ -43,20 +48,37 @@ impl Announced {
     }
 }
 
+/// A service of a test's own, which answers what the state asks for, or leaves it waiting.
+pub trait Service {
+    fn answer(&mut self, request: &Request) -> Option<Answer>;
+    /// Called as a command is about to run.
+    fn hear(&mut self) {}
+}
+
+/// One that keeps nothing.
+pub type Answers = fn(&Request) -> Option<Answer>;
+
+impl Service for Answers {
+    fn answer(&mut self, request: &Request) -> Option<Answer> {
+        self(request)
+    }
+}
+
 /// The state, answered by `answer` at once.
-pub struct Bare {
+pub struct Bare<S = Answers> {
     pub state: State,
-    pub answer: fn(&Request) -> Option<Answer>,
+    pub answer: S,
     /// Whether each command run tells something too.
     pub is_chatty: bool,
 }
 
-impl Feed for Bare {
+impl<S: Service> Feed for Bare<S> {
     fn state(&self) -> &State {
         &self.state
     }
 
     fn run(&mut self, command: Command) -> Result<(), Refusal> {
+        self.answer.hear();
         let is_the_windows = matches!(command, Command::SetWide(_) | Command::Settings(_));
         if self.is_chatty && !is_the_windows {
             // A person's command that tells something as it runs.
@@ -69,7 +91,8 @@ impl Feed for Bare {
     }
 
     fn settle(&mut self) {
-        self.state.settle_with(self.answer);
+        self.state
+            .settle_with(|request| self.answer.answer(request));
     }
 
     fn events(&mut self) -> Vec<Event> {
@@ -77,7 +100,7 @@ impl Feed for Bare {
     }
 }
 
-impl Bare {
+impl<S: Service> Bare<S> {
     /// Tells the state what is wrong with the look, as the catalog does.
     pub fn tell_of_look(&mut self, told: Option<String>) {
         let look = Command::Settings(settings::Command::TellOfLook(told));
@@ -172,56 +195,57 @@ pub fn themes() -> Themes {
     Themes::read(Vec::new()).unwrap_or_else(|it| panic!("the shipped sets: {it}"))
 }
 
-pub fn open(
-    start: Start,
-    answer: fn(&Request) -> Option<Answer>,
-    width: f32,
-) -> Window<Screen<Bare>> {
-    open_with(start, answer, width, themes())
+/// A start at a place, with letters of this size. How wide the window is the screen tells the state itself.
+pub fn start(location: Location, text: TextSize) -> Start {
+    let mut start = Start {
+        location,
+        ..Start::in_zone(Zone::UTC)
+    };
+    start.left.settings = Settings::default().with(Setting::TextSize(text));
+    start
+}
+
+/// A window of this size at rest, over what this service answers.
+pub fn open_at<S: Service>(start: Start, answer: S, size: (f32, f32)) -> Shown<S> {
+    let mut window = opening_at(start, answer, size, (themes(), Scheme::Light));
+    window.rest();
+    window
+}
+
+pub fn open(start: Start, answer: Answers, width: f32) -> Shown {
+    open_at(start, answer, (width, HEIGHT))
 }
 
 /// The same, with these sets.
-pub fn open_with(
-    start: Start,
-    answer: fn(&Request) -> Option<Answer>,
-    width: f32,
-    themes: Themes,
-) -> Window<Screen<Bare>> {
+pub fn open_with(start: Start, answer: Answers, width: f32, themes: Themes) -> Shown {
     let mut window = opening(start, answer, width, themes);
     window.rest();
     window
 }
 
 /// The same, after its first frame, before it settles.
-pub fn opening(
-    start: Start,
-    answer: fn(&Request) -> Option<Answer>,
-    width: f32,
-    themes: Themes,
-) -> Window<Screen<Bare>> {
-    opening_in(start, answer, width, themes, Scheme::Light)
+pub fn opening(start: Start, answer: Answers, width: f32, themes: Themes) -> Shown {
+    opening_at(start, answer, (width, HEIGHT), (themes, Scheme::Light))
 }
 
-/// The same, where the system prefers this scheme.
-pub fn opening_in(
+/// The same, over what this service answers, in a window of this size, where the system prefers this scheme.
+pub fn opening_at<S: Service>(
     start: Start,
-    answer: fn(&Request) -> Option<Answer>,
-    width: f32,
-    themes: Themes,
-    scheme: Scheme,
-) -> Window<Screen<Bare>> {
+    answer: S,
+    size: (f32, f32),
+    (themes, scheme): (Themes, Scheme),
+) -> Shown<S> {
     let feed = Bare {
         state: State::new(start),
         answer,
         is_chatty: false,
     };
-    let mut window: Window<_> = Window::open(
-        (width, 720.0),
-        Watched::new(Screen::new(feed, themes, scheme)),
-    );
+    let mut window: Window<_> = Window::open(size, Watched::new(Screen::new(feed, themes, scheme)));
     window.frame();
     window
 }
+
+const HEIGHT: f32 = 720.0;
 
 /// A folder of a person's sets for one test, empty, under the build's own folder.
 pub fn folder(test: &str) -> std::path::PathBuf {
@@ -239,10 +263,102 @@ pub fn themes_in(folder: std::path::PathBuf) -> Themes {
     Themes::read(vec![(Source::Person, folder)]).unwrap_or_else(|it| panic!("the sets: {it}"))
 }
 
-/// Has the focus on the way to what shows, where a person arrives.
-pub fn to_the_path(window: &mut Window<Screen<Bare>>) {
-    let path = Id::View(InView::Top);
-    window.ask(Action::Focus, node_id(&path));
+/// What the screen shows.
+pub fn state<F: Feed>(window: &Window<Screen<F>>) -> &State {
+    window.app().app.state()
+}
+
+/// Shows a frame, and those that the window asks for after it, until it rests.
+#[track_caller]
+pub fn rest<F: Feed>(window: &mut Window<Screen<F>>) {
     window.frame();
-    assert_eq!(window.app().focus(), Some(&path));
+    asked(window);
+}
+
+/// Shows the frames that the window asks for, until it rests. It gives none that wasn't asked for: what is right only a
+/// frame later is wrong for a person, who sees no such frame.
+///
+/// While a message is sent or answered a window never rests, for its indicator moves. It is given one frame then, if it asks.
+#[track_caller]
+fn asked<F: Feed>(window: &mut Window<Screen<F>>) {
+    let mut listens = state(window).listens().into_iter();
+    if !listens.any(|it| matches!(it.source, Source::Message(..) | Source::Decisions(..))) {
+        window.rest();
+    } else if !window.is_resting() {
+        window.frame();
+    }
+}
+
+/// Presses a key, which takes a frame for each of its two ways, and shows what comes of it.
+#[track_caller]
+pub fn press<F: Feed>(window: &mut Window<Screen<F>>, key: Key) {
+    window.press(key, Modifiers::NONE);
+    asked(window);
+}
+
+/// Has the focus at a control that Tab stops at, whatever the way there: see [`native_contract::go_to`].
+#[track_caller]
+pub fn go_to<F: Feed>(window: &mut Window<Screen<F>>, id: &Id) {
+    native_contract::go_to(window, id);
+    asked(window);
+}
+
+/// Gives the focus to a control as an accessibility tool does, whether or not Tab stops at it.
+#[track_caller]
+pub fn focus_on<F: Feed>(window: &mut Window<Screen<F>>, id: &Id) {
+    window.ask(Action::Focus, node_id(id));
+    rest(window);
+    assert_eq!(window.app().focus(), Some(id));
+}
+
+/// Goes to a control by Tab alone, for a test that is about the way there.
+///
+/// # Panics
+///
+/// If more than a hundred don't come to it.
+#[track_caller]
+pub fn tab_to<F: Feed>(window: &mut Window<Screen<F>>, id: &Id) {
+    tab_until(window, |at| at == id);
+}
+
+/// The same, to the first control that is meant. It stays where it is if that is.
+#[track_caller]
+pub fn tab_until<F: Feed>(window: &mut Window<Screen<F>>, is_it: impl Fn(&Id) -> bool) {
+    for _ in 0..100 {
+        if window.app().focus().is_some_and(&is_it) {
+            return;
+        }
+        window.tab(false);
+        rest(window);
+    }
+    let focus = window.app().focus();
+    panic!("Tab doesn't come there, and is at {focus:?}");
+}
+
+/// The texts that the last frame painted, in order, but for those in fields.
+pub fn texts<F: Feed>(window: &Window<Screen<F>>) -> impl Iterator<Item = &Painted> {
+    window.app().marks().iter().filter_map(|mark| match mark {
+        Mark::Text(text) => Some(text),
+        _ => None,
+    })
+}
+
+/// Where a text is painted that is these words, and no more.
+pub fn painted<F: Feed>(window: &Window<Screen<F>>, words: &str) -> Option<Rect> {
+    texts(window).find(|it| it.text == words).map(|it| it.rect)
+}
+
+/// The first text painted that has these words in it.
+pub fn text_with<'a, F: Feed>(window: &'a Window<Screen<F>>, words: &str) -> Option<&'a Painted> {
+    texts(window).find(|it| it.text.contains(words))
+}
+
+/// Whether a text that has these words in it is painted.
+pub fn says<F: Feed>(window: &Window<Screen<F>>, words: &str) -> bool {
+    text_with(window, words).is_some()
+}
+
+/// Has the focus on the way to what shows, where a person arrives.
+pub fn to_the_path(window: &mut Shown) {
+    focus_on(window, &Id::View(InView::Top));
 }

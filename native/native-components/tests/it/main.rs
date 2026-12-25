@@ -9,6 +9,7 @@ mod contract;
 mod copying;
 mod cutting;
 mod desk;
+mod example;
 mod focus;
 mod growing;
 mod hint;

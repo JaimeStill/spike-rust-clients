@@ -71,7 +71,7 @@ impl<F: Feed> Screen<F> {
         let (width, space) = (inside.width(), theme.space);
         let (mut placed, tools) = self.masthead(ui, width, tools);
         let title = |ui: &mut Ui<'_, Id>, id: &Id| {
-            let name = ui.control(id).map(|it| it.name).unwrap_or_default();
+            let name = ui.control(id).map_or("", |it| it.name.as_str());
             let mut job = Job::new(name, theme.title(theme.size.xl2));
             job.width = width;
             ui.backend.lay(job)
@@ -119,7 +119,7 @@ impl<F: Feed> Screen<F> {
         let line = quiet.line;
         let words = failed(ui, theme, Region::Unlisted, width).unwrap_or_else(|| {
             let standing = ui.control(&Id::Region(Region::Standing));
-            let mut job = Job::new(standing.map(|it| it.name).unwrap_or_default(), quiet);
+            let mut job = Job::new(standing.map_or("", |it| it.name.as_str()), quiet);
             job.width = width;
             ui.backend.lay(job)
         });

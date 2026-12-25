@@ -44,11 +44,11 @@ fn lay<I: Clone + PartialEq + Hash>(
     let control = ui.control(id)?;
     let Kind::Choice {
         chosen, options, ..
-    } = control.kind
+    } = &control.kind
     else {
         return None;
     };
-    let chosen = chosen?;
+    let chosen = (*chosen)?;
     let (thin, gap) = (theme.width.thin, theme.space.xs2);
     let pad = (theme.space.xs2 + thin, theme.space.xs3 + thin);
     let inner = (width - 2.0 * pad.0).max(1.0);
@@ -115,14 +115,14 @@ fn lay_inline<I: Clone + PartialEq + Hash>(
     let control = ui.control(id)?;
     let Kind::Choice {
         chosen, options, ..
-    } = control.kind
+    } = &control.kind
     else {
         return None;
     };
-    let chosen = chosen?;
+    let chosen = (*chosen)?;
     let ink = theme.control(theme.ink);
     let mut widest = 0.0_f32;
-    for (text, ()) in &options {
+    for (text, ()) in options {
         widest = widest.max(ui.words(text, ink.clone()).width.ceil());
     }
     let name = ui.words(&control.name, theme.small(theme.muted));

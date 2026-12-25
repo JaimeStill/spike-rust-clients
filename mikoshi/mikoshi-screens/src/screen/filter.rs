@@ -140,7 +140,7 @@ impl<F: Feed> Screen<F> {
         let top = inside.next(theme.space.xs2);
         let room = (width - first).max(1.0);
         let is_field = |ui: &Ui<'_, Id>, id: &Id| {
-            let kind = ui.control(id).map(|it| it.kind);
+            let kind = ui.control(id).map(|it| &it.kind);
             matches!(kind, Some(Does::Field { .. }))
         };
         let mut sizes: Vec<(f32, f32)> = Vec::new();

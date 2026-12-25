@@ -5,7 +5,7 @@ use native_interface::{Key, Press};
 use native_surface::Event;
 use std::hash::Hash;
 
-/// What a program asks of the toolkit.
+/// What a program asks of its window.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Effect<I> {
     /// Moves the focus to a control, as the DOM's `focus()` does: at once where it can have it, and otherwise

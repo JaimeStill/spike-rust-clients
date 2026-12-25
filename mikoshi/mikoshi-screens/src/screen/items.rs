@@ -241,8 +241,8 @@ impl<F: Feed> Screen<F> {
         // The heading that a person comes to is this one, and not the path.
         let head = Id::View(InView::Top);
         placed.controls.retain(|(id, _)| *id != head);
-        let name = ui.control(&head).map(|it| it.name).unwrap_or_default();
-        let words = ui.words(&name, theme.title(theme.size.xl2));
+        let name = ui.control(&head).map_or("", |it| it.name.as_str());
+        let words = ui.words(name, theme.title(theme.size.xl2));
         let place = Rect::sized(Point::new(0.0, top), words.width.ceil(), words.height);
         placed.controls.push((head, place));
         placed.said.push((place.corner(), words));
@@ -306,7 +306,7 @@ impl<F: Feed> Screen<F> {
                 job.push(why, quiet);
                 job
             }
-            (None, standing) => Job::new(standing.map(|it| it.name).unwrap_or_default(), quiet),
+            (None, standing) => Job::new(standing.map_or("", |it| it.name.as_str()), quiet),
         };
         job.width = width - 2.0 * reach;
         let words = ui.backend.lay(job);

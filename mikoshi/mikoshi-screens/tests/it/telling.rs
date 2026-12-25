@@ -1,12 +1,12 @@
 //! What the screen tells a person, and where an accessibility tool hears it: what happened, as a polite status
 //! that each Event makes anew; the notices, followed and dismissed in the window; and what holds, as a banner.
 
-use crate::support::{self, Bare, open, silent};
+use crate::support::{self, Shown, open, rest, silent};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::time::Zone;
+use mikoshi_screens::Feed;
 use mikoshi_screens::screen::{Id, InNotice, Region};
-use mikoshi_screens::{Feed, Screen};
 use mikoshi_state::command::{Command, Refusal};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard as Listened, Request, Source};
@@ -14,7 +14,6 @@ use mikoshi_state::state::Start;
 use native_contract::{Driver, Heard};
 use native_core::error::Error as ServiceError;
 use native_frame::App as _;
-use native_headless::Window;
 use native_interface::aria::{Live, Role};
 use native_interface::{Key, Modifiers};
 use native_surface::adapter::HeardNode;
@@ -49,7 +48,7 @@ fn quiet() -> Start {
 #[test]
 fn what_happened_is_told_politely_and_the_same_told_again_is_heard_again() {
     let mut window = open(quiet(), silent, 1280.0);
-    let statuses = |window: &Window<Screen<Bare>>| {
+    let statuses = |window: &Shown| {
         window.told(|heard| {
             let nodes = of_role(heard, Role::Status);
             let ids: Vec<_> = heard
@@ -76,8 +75,7 @@ fn what_happened_is_told_politely_and_the_same_told_again_is_heard_again() {
         .app
         .feed_mut()
         .tell_of_look(Some("a.toml: not TOML".to_owned()));
-    window.frame();
-    window.rest();
+    rest(&mut window);
     let (said, live, first) = statuses(&window);
     assert_eq!(said, ["a.toml: not TOML"]);
     assert_eq!(live, [Some(Live::Polite)]);
@@ -89,8 +87,7 @@ fn what_happened_is_told_politely_and_the_same_told_again_is_heard_again() {
         .app
         .feed_mut()
         .tell_of_look(Some("a.toml: not TOML".to_owned()));
-    window.frame();
-    window.rest();
+    rest(&mut window);
     let (said, _, again) = statuses(&window);
     assert_eq!(said, ["a.toml: not TOML"]);
     assert_ne!(
@@ -100,20 +97,19 @@ fn what_happened_is_told_politely_and_the_same_told_again_is_heard_again() {
 }
 
 /// A window with one notice of the look's, its list open.
-fn with_a_notice(width: f32) -> Window<Screen<Bare>> {
+fn with_a_notice(width: f32) -> Shown {
     let mut window = open(Start::in_zone(Zone::UTC), silent, width);
     let feed = window.app_mut().app.feed_mut();
     feed.tell_of_look(Some(
         "a.toml: not TOML; the default set stands in".to_owned(),
     ));
     assert_eq!(feed.run(Command::ToggleNotices), Ok(()));
-    window.frame();
-    window.rest();
+    rest(&mut window);
     window
 }
 
 /// The notices' region as a tool reads it: its name, and its children's roles and names.
-fn notices_heard(window: &Window<Screen<Bare>>) -> Option<(String, Vec<(Role, String)>)> {
+fn notices_heard(window: &Shown) -> Option<(String, Vec<(Role, String)>)> {
     window.told(|heard| {
         let (_, region) = heard
             .nodes
@@ -163,8 +159,7 @@ fn a_notice_is_dismissed_by_keyboard_and_stays_dismissed() {
         .app
         .feed_mut()
         .tell_of_look(Some(SAID.to_owned()));
-    window.frame();
-    window.rest();
+    rest(&mut window);
     let before = window
         .app()
         .focus()
@@ -203,8 +198,7 @@ fn a_notice_is_dismissed_by_keyboard_and_stays_dismissed() {
         .app
         .feed_mut()
         .tell_of_look(Some(SAID.to_owned()));
-    window.frame();
-    window.rest();
+    rest(&mut window);
     assert!(
         window.app().app.state().notices().is_empty(),
         "a dismissed notice came back"
@@ -236,22 +230,18 @@ fn what_is_wrong_with_the_look_leads_to_the_settings() {
 }
 
 /// The listening loses the service, for want of an answer that says `detail`.
-pub fn lose(window: &mut Window<Screen<Bare>>, detail: &str) {
+pub fn lose(window: &mut Shown, detail: &str) {
     let state = &mut window.app_mut().app.feed_mut().state;
     let mut listens = state.listens().into_iter();
     let events = listens.find(|it| it.source == Source::Events);
     let events = events.unwrap_or_else(|| panic!("nothing listens"));
     let error = Error::Service(ServiceError::Network(detail.to_owned()));
     state.hear(&events, Listened::Events(Told::Lost(error)));
-    window.frame();
-    window.rest();
+    rest(window);
 }
 
 /// The nodes of a role with their name, politeness, and description.
-fn told_of(
-    window: &Window<Screen<Bare>>,
-    role: Role,
-) -> Vec<(String, Option<Live>, Option<String>)> {
+fn told_of(window: &Shown, role: Role) -> Vec<(String, Option<Live>, Option<String>)> {
     window.told(|heard| {
         let nodes = of_role(heard, role);
         let told = nodes.iter().map(|node| {
@@ -284,7 +274,7 @@ fn a_service_out_of_reach_is_told_at_once_in_the_main_pane_at_every_width() {
         assert!(banner.is_some(), "it is cut at {width}");
 
         // Trying again, and failing for another reason, tells the reason and doesn't say it all again.
-        let ids = |window: &Window<Screen<Bare>>| {
+        let ids = |window: &Shown| {
             window.told(|heard| {
                 let alerts = heard.nodes.iter().filter(|(_, it)| it.role == Role::Alert);
                 let alerts = alerts.map(|(id, node)| {
@@ -363,8 +353,7 @@ fn two_things_told_within_one_frame_are_both_heard() {
     screen.feed_mut().tell_of_look(None);
     screen.feed_mut().tell_of_look(Some("second".to_owned()));
     screen.ask(Command::Reload);
-    window.frame();
-    window.rest();
+    rest(&mut window);
     let said: Vec<_> = told_of(&window, Role::Status)
         .into_iter()
         .map(|it| it.0)
@@ -379,7 +368,7 @@ fn the_same_refusal_twice_is_heard_twice() {
         ..Start::in_zone(Zone::UTC)
     };
     let mut window = open(start, silent, 1280.0);
-    let refusals = |window: &Window<Screen<Bare>>| {
+    let refusals = |window: &Shown| {
         window.told(|heard| {
             let alerts = heard.nodes.iter().filter(|(_, it)| it.role == Role::Alert);
             let alerts =
@@ -393,8 +382,7 @@ fn the_same_refusal_twice_is_heard_twice() {
             .app_mut()
             .app
             .ask(Command::Begin(mikoshi_state::command::Task::CreateContext));
-        window.frame();
-        window.rest();
+        rest(&mut window);
         let why = Refusal::ReadOnly.to_string();
         let told = refusals(&window);
         let [(id, said, live)] = &told[..] else {
@@ -466,8 +454,7 @@ fn a_view_that_failed_says_why_beside_a_try_again_that_fits_at_every_width() {
             Request::Path(_) => Some(request.failed(error.clone())),
             _ => None,
         });
-        window.frame();
-        window.rest();
+        rest(&mut window);
         let again = window.app().page().find(&Id::View(InView::Reload));
         let again = again.map(|it| (it.name, it.about));
         assert_eq!(

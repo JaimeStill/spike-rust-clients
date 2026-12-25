@@ -1,14 +1,70 @@
-//! What a component shows itself with, and how what lies over everything looks. What anything a person does means is not
-//! decided here: it is [asked](native_interaction::Lent).
+//! What a component shows itself with: a place to paint and place controls in, lists of any length, open lists, hints, and
+//! what a frame may spend.
 //!
-//! - A component is a function of a [`Ui`], a place, and its state. It paints, and places the page's controls. It changes only
-//!   what a person sees of it, such as how far it is scrolled.
-//! - A [`List`] shows rows of any height, however many there are, and lays out those in view. [`show_rows`] has every step of
-//!   that, for whatever shows itself in [`Rows`]; [`List::show`] is that for controls, and [`List::show_one`] for what scrolls as
-//!   one. What comes to one is [brought into view](List::bring) by it, once the person doesn't scroll.
+//! # Purpose
+//!
+//! It is to a native window what the viewport is to a page of the web: it scrolls, clips, and says what stands where. It
+//! stands in layer 5 (`docs/layers.md`), over the document ([`native_interface`]), the surface that paints
+//! ([`native_surface`]) and the rules of a window ([`native_interaction`]), which decide what anything a person does means. A
+//! component is a function of a [`Ui`], a place, and its state. It paints, places the page's controls, and changes only what a
+//! person sees of it, such as how far it is scrolled.
+//!
+//! - A [`Ui`] is one frame for whoever shows a part of it: it paints by its [`Backend`], places controls, and answers what a
+//!   component may ask, such as where the pointer is.
+//! - A [`List`] shows rows of any height, however many there are, and lays out those in view. It outlives the frame.
 //! - A [`Budget`] is what a frame has for work that can wait. Everything in it spends from what is [`Left`] of that.
-//! - A [`Backend`] lays text out, paints it, and reaches the system. It is the only thing beneath, and no type of a backend comes
-//!   through.
+//!
+//! # To build a screen
+//!
+//! `native-components/examples/notes/app.rs` is one, whole and small: a list, what is open of it beside it, and a button.
+//! The program declares its controls in `App::page`, and shows them in `App::show`. What the two have to agree on:
+//!
+//! - **What is declared is placed.** Each control that `page()` adds has to be placed in `show()`, in every frame, in view or
+//!   not: by the component that shows it, or by [`Ui::place`]. Nothing makes sure of it here. Tab still stops at one that was
+//!   left out: Enter presses what nobody sees, or, in what scrolls, does nothing. The contract's rules end over such a button,
+//!   and a debug build of `native_components::layout` over any control that it is told the page has. Neither sees a
+//!   [text to read](native_interface::Control::inert) that was placed nowhere: a tool is told of it without its place.
+//! - **A list has one name,** given to [`List::new`] and to the page: to [`Page::add_many`], and to [`Page::scrolls`] in the
+//!   region that it shows. By it the keys that scroll find the list, and a tool its rows. Nothing says so where two names
+//!   differ, and the contract doesn't either. The lists of `native-components` hold their name, and give it by `declare`.
+//! - **A list's controls are given twice,** as [`Many`](native_interface::Many): to the page, and to [`List::show`]. Make both
+//!   from the same state, by one function. A list looks at its rows again when [`Many::version`](native_interface::Many::version)
+//!   has changed, and at no other time: a change that doesn't move it leaves the old rows standing, with their old words.
+//! - **A [`Look`]** is what rows are laid out by besides themselves. `native_components::look` makes it of the theme and a width:
+//!   that of the view, which [`List::divide`] gives without the scroll bar's strip.
+//! - **What scrolls as one,** such as an open thing beside its list, is a `List<(), ()>` shown by [`List::show_one`]. It is told
+//!   the height, so that is laid out first, and it gives back where the top is, to paint from. Its controls are the page's own,
+//!   so whoever shows it says what is to come into view: the place of the one with the focus, from the top of it all, as
+//!   [`Wanted::Asked`] in the frame in which [`Ui::has_gone`]. Without that Tab goes to what stays out of view. To start another
+//!   thing at its top is [`List::scroll_to`].
+//!
+//! # Owns, derives, keeps
+//!
+//! It owns how what scrolls moves and what of it is laid out, how the list of a select and a hint lie over everything, and what
+//! a frame spends. A [`List`] keeps, between frames, its rows with their heights, how far it is scrolled, and what a tool was told
+//! of them; what it shows them by is given anew each time. A [`View`] keeps the budget and how an open list was laid out. Where
+//! the focus is, what is pressed and which select is open it asks in each frame, and keeps nowhere.
+//!
+//! # Queries, commands, events, reactors
+//!
+//! - **Commands** of a frame: [`Ui::place`] with its kin for a drag, a handle, a key and an option, [`Ui::within`], which clips,
+//!   [`Ui::edit`], [`Ui::hint`] and [`Ui::options`]. Of a list: [`List::show`] for controls, [`List::show_one`],
+//!   [`show_rows`] for whatever shows itself in [`Rows`]; [`List::bring`], which waits while the person scrolls; and those that
+//!   move it.
+//! - **Queries** of a frame: [`Ui::window`], [`Ui::control`], [`Ui::focus`], [`Ui::is_marked`], [`Ui::has_gone`],
+//!   [`Ui::pointer_on`], [`Ui::shows`] and [`Ui::is_open`]. Of a list: [`List::fit`], which lays out what it must for that,
+//!   [`List::shown`], [`List::top`] and [`List::scrolled`].
+//! - **Events and reactors:** none. What a person did is a command of the page's, which the program is given.
+//!
+//! # Lets through
+//!
+//! [`Page`], [`Take`] and [`Used`] by the names that [`native_interaction`] gives them, so that nothing above names that crate. The
+//! [`Backend`] is the surface's trait, and no type of a backend comes through.
+//!
+//! # Limits
+//!
+//! - A name for each row and its height are kept, in view or not, so a list's memory goes with its length.
+//! - [`Ui::control`] walks the page's controls, and finds none that is in a list.
 
 mod access;
 mod budget;

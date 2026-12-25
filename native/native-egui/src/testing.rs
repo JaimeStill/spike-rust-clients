@@ -15,7 +15,7 @@ use eframe::egui::{
 use egui_kittest::Harness;
 use native_catalog::{Feed, Fonts};
 use native_contract::{Area, Driver, Heard, Ink, Letters, Out, Watched};
-use native_frame::{App, Toolkit};
+use native_frame::{App, Memory};
 use native_interface::Key;
 use native_interface::aria::{Action, NodeId};
 use native_surface::adapter::{Update, accesskit_action, accesskit_id};
@@ -424,8 +424,8 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
         &self.window.program().app
     }
 
-    fn toolkit(&self) -> &Toolkit<A::Id> {
-        &self.window.program().toolkit
+    fn memory(&self) -> &Memory<A::Id> {
+        &self.window.program().memory
     }
 
     fn app_mut(&mut self) -> &mut Watched<A> {
