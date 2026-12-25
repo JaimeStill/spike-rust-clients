@@ -321,7 +321,6 @@ impl Events {
             reconnect,
             seen: VecDeque::new(),
             resting: None,
-            is_lost: false,
         })
     }
 }
@@ -374,7 +373,6 @@ pub struct Feed<T = Event> {
     follow: Follow,
     seen: VecDeque<String>,
     resting: Option<Rest>,
-    is_lost: bool,
 }
 
 impl<T> Feed<T> {
@@ -391,7 +389,6 @@ impl<T> Feed<T> {
             }
             match self.follow.step().await {
                 Ok(Step::Opened) => {
-                    self.is_lost = false;
                     let missed = self.follow.cursor().is_none();
                     if missed {
                         // What comes now may have come before, and is wanted again.
@@ -399,8 +396,6 @@ impl<T> Feed<T> {
                     }
                     return Heard::Connected { missed };
                 }
-                // One that was lost is still lost while it tries.
-                Ok(Step::Reconnecting) if self.is_lost => {}
                 Ok(Step::Reconnecting) => return Heard::Reconnecting,
                 Ok(Step::Event(sent)) => {
                     if let Some(event) = self.hear(&sent) {
@@ -430,7 +425,6 @@ impl<T> Feed<T> {
                     } = self.reconnect;
                     let wait = self.reconnect.wait(attempts);
                     self.resting = Some(self.client.rest(&error, wait, delay));
-                    self.is_lost = true;
                     return Heard::Lost(error.into());
                 }
             }

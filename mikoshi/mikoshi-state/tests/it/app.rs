@@ -18,7 +18,7 @@ use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::{SHARE, TOUR, problem};
 use mikoshi_fixture::chat::{SESSION, numbered};
 use mikoshi_fixture::contexts::Context;
-use mikoshi_fixture::server::{SOON, Service, respond, runtime, wait_for_close};
+use mikoshi_fixture::server::{SOON, Service, open_events, respond, runtime, wait_for_close};
 use mikoshi_fixture::store::Store;
 use mikoshi_state::app::{App, hear};
 use mikoshi_state::command::{Change, Command, Field, NoticeKey, Refusal, Task};
@@ -30,8 +30,9 @@ use mikoshi_state::kit::streams::{Sink, Streams};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::Heard;
 use mikoshi_state::service::Options;
-use mikoshi_state::state::{Start, State};
+use mikoshi_state::state::{Live, Start, State};
 use mikoshi_state::view::View;
+use native_core::events::Reconnect;
 
 #[test]
 fn an_app_reads_what_its_place_needs() {
@@ -216,18 +217,32 @@ fn a_change_that_got_no_answer_is_not_sent_again_and_is_not_known_to_be_done() {
     }
 }
 
-/// Whether each request is answered, and a client whose reads rest for longer than any test runs before they try again.
+/// Whether each request is answered, and a client that rests for longer than any test runs before it tries a read or its
+/// listening again.
 fn cut_off() -> (Arc<AtomicBool>, Service, App) {
     let is_up = Arc::new(AtomicBool::new(false));
     let answers = Arc::clone(&is_up);
-    let service = service(move |_| (!answers.load(Ordering::SeqCst)).then_some(None));
+    let service = Store::usual().serve(move |request, stream| {
+        let is_up = answers.load(Ordering::SeqCst);
+        if is_up && request.line.contains("/events") {
+            open_events(stream);
+            wait_for_close(stream);
+            return true;
+        }
+        !is_up
+    });
     let start = Start {
         location: Location::read(&format!("/contexts/{SHARE}")),
-        is_live: false,
         ..Start::in_zone(Zone::UTC)
     };
+    let long = Duration::from_secs(3600);
     let options = Options {
-        pauses: vec![Duration::from_secs(3600)],
+        pauses: vec![long],
+        reconnect: Reconnect {
+            delay: long,
+            longest_delay: long,
+            ..Reconnect::default()
+        },
         ..Options::default()
     };
     let disk = Disk::none(service.client());
@@ -246,7 +261,7 @@ fn all_sent(service: &Service) -> Vec<String> {
 
 /// A person who asks isn't made to wait for a clock, and what they ask for is asked once more by each read.
 #[test]
-fn a_person_who_tries_again_has_every_read_that_rests_go_on() {
+fn a_person_who_tries_again_has_the_listening_and_every_read_that_rests_go_on() {
     let (is_up, service, mut app) = cut_off();
     let first = all_sent(&service);
     is_up.store(true, Ordering::SeqCst);
@@ -254,6 +269,11 @@ fn a_person_who_tries_again_has_every_read_that_rests_go_on() {
     let told = finished(&mut app, SOON).told;
     assert_eq!(told, [""; 0]);
     assert_eq!(app.state().path().error(), None);
+    let deadline = Instant::now() + SOON;
+    while app.state().live() != &Live::Connected {
+        assert!(Instant::now() < deadline, "{:?}", app.state().live());
+        app.settle();
+    }
     let again = service.arrived();
     for line in first {
         assert!(again.iter().any(|it| it.line == line), "{line}");

@@ -87,7 +87,8 @@ pub struct Follow {
     reconnect: Reconnect,
     stream: Option<(Instant, EventStream)>,
     failures: u32,
-    /// Whether it was told since the stream was open last that it is opened again.
+    /// Whether it was told since the stream was open last that it is opened again. One that was given up on is still not
+    /// open, so trying it again is nothing new to tell.
     is_told: bool,
     waiting: Option<Rest>,
 }
