@@ -1,6 +1,6 @@
-//! Where the parts of a layout go: the rules of CSS that a screen counts on, and a whole view as one would declare it.
+//! Where the parts of a layout go, by the rules of CSS that a screen counts on, and what is made of a faulty declaration.
 
-use native_design::layout::{Align, Breadth, Justify, Length, Measure, Part, Places, Room, Track};
+use native_design::layout::{Align, Breadth, Measure, Part, Places, Room};
 use native_surface::{Color, Job, Laid, Line, Rect, Shaped, Style};
 use std::any::Any;
 use std::fmt::Debug;
@@ -148,13 +148,17 @@ fn a_row_goes_on_beneath_where_there_is_no_room_and_a_text_in_it_breaks() {
 /// CSS's own surprise: in a row nothing is narrower than its longest word, unless it is told that it may be.
 #[test]
 fn a_part_of_a_row_is_as_wide_as_its_longest_word_at_the_least() {
-    let row = |least: Length| {
-        let text = words("extraordinarily long").key("text").min_width(least);
+    let row = |least: Option<f32>| {
+        let text = words("extraordinarily long").key("text");
+        let text = match least {
+            Some(least) => text.min_width(least),
+            None => text,
+        };
         let row = Part::row().with([text, Part::sized("end", (60.0, 20.0)).shrink(0.0)]);
         at(&lay(row, 100.0), &"text").width()
     };
-    assert_eq!(row(Length::Auto), 120.0);
-    assert_eq!(row(Length::Px(0.0)), 40.0);
+    assert_eq!(row(None), 120.0);
+    assert_eq!(row(Some(0.0)), 40.0);
 }
 
 #[test]
@@ -171,7 +175,7 @@ fn parts_that_share_a_row_are_as_wide_whatever_is_in_them() {
 fn what_shares_a_place_has_room_for_the_largest_whichever_shows() {
     for shown in 0..3 {
         let parts = [20.0, 70.0, 40.0].into_iter().enumerate();
-        let stack = Part::stack(parts.map(|(index, high)| {
+        let stack = Part::stack().with(parts.map(|(index, high)| {
             Part::sized(index, (0.0, high))
                 .align_self(Align::Start)
                 .hidden(index != shown)
@@ -215,150 +219,38 @@ fn what_is_measured_is_asked_once_for_each_width_however_deep_it_lies() {
     }
 }
 
-/// The signal-flow view: seven lanes, each with a label, a track and a summary, in columns that all share.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Signals {
-    Heading,
-    Events,
-    Job,
-    Status,
-    File,
-    Queue,
-    Retries,
-    Waterfall,
-    Axis,
-    Label(usize),
-    Track(usize),
-    Summary(usize),
-}
-
-const LANES: [(&str, &str); 7] = [
-    ("upload", "1.2 s"),
-    ("queue", "0.4 s"),
-    ("docproc", "12.8 s"),
-    ("docinfer", "48.1 s"),
-    ("model calls", "31 calls, 44.0 s"),
-    ("batch commit", "avg 18 ms"),
-    ("relay to browser", "p50 12 ms, p95 40 ms"),
-];
-
-/// The view as a screen would declare it, this high. The waterfall scrolls, so what is in it is a layout of its own.
-fn signals(height: f32) -> Part<Signals> {
-    use Signals::*;
-    let (gap, close) = (8.0, 4.0);
-    let head = Part::row().gap(gap).align_items(Align::Center);
-    let head = head.justify_content(Justify::SpaceBetween).with([
-        words("Signals").key(Heading),
-        Part::sized(Events, (80.0, 32.0)).shrink(0.0),
-    ]);
-    let job = Part::row()
-        .wrap()
-        .gap(gap)
-        .align_items(Align::Center)
-        .with([
-            Part::sized(Job, (48.0 * LETTER.0, 32.0)).min_width(0.0),
-            words("212 events read").key(Status),
-            words("vlf-channel-notes.pdf")
-                .key(File)
-                .width(Length::Share(1.0)),
-        ]);
-    let pressure = Part::column().gap(close).with([
-        words("Queue: no job waiting").key(Queue),
-        words("Retries: none").key(Retries),
-    ]);
-    Part::column().height(height).gap(gap).with([
-        head.shrink(0.0),
-        job.shrink(0.0),
-        pressure.shrink(0.0),
-        Part::open(Waterfall).flex_share(1.0),
-    ])
-}
-
-/// Its lanes: three columns, or where it is narrow each lane's label and summary over its track.
-fn waterfall(breadth: Breadth) -> Part<Signals> {
-    use Signals::*;
-    let track = |lane| Part::sized(Track(lane), (0.0, 12.0));
-    let label = |lane: usize| words(LANES[lane].0).key(Label(lane));
-    let summary = |lane: usize| words(LANES[lane].1).key(Summary(lane));
-    if breadth == Breadth::Narrow {
-        let lanes = (0..LANES.len()).map(|lane| {
-            let said = Part::row().justify_content(Justify::SpaceBetween).gap(8.0);
-            Part::column().with([said.with([label(lane), summary(lane)]), track(lane)])
-        });
-        return Part::column()
-            .gap(8.0)
-            .with([Part::sized(Axis, (0.0, 20.0))])
-            .with(lanes);
-    }
-    let columns = [
-        self::Track::FitContent(0.33),
-        self::Track::Fr(1.0),
-        self::Track::Px(192.0),
-    ];
-    let axis = [words(""), Part::sized(Axis, (0.0, 20.0)), words("")];
-    let lanes = (0..LANES.len()).flat_map(|lane| {
-        [
-            label(lane),
-            track(lane).align_self(Align::Center),
-            summary(lane),
-        ]
-    });
-    Part::grid(columns).gap(8.0).with(axis).with(lanes)
-}
-
+/// Parts that are put in a stack one after the other are in its one place, as those are that come at once.
 #[test]
-fn a_waterfall_of_seven_lanes_has_its_labels_tracks_and_summaries_in_columns() {
-    use Signals::*;
-    let places = lay(waterfall(Breadth::of(1000.0)), 1000.0);
-    let own = |key| at(&places, &key);
-    let axis = own(Axis);
-    // The first column is as wide as the longest label.
+fn a_part_added_to_a_stack_shares_its_place() {
+    let stack = Part::stack().with([Part::sized("one", (0.0, 20.0))]);
+    let places = lay(stack.with([Part::sized("two", (0.0, 40.0))]), 100.0);
     assert_eq!(
-        (axis.left, axis.right),
-        (16.0 * 8.0 + 8.0, 1000.0 - 192.0 - 8.0)
+        (at(&places, &"one").top, at(&places, &"two").top),
+        (0.0, 0.0)
     );
-    for lane in 0..LANES.len() {
-        let (label, track, summary) = (own(Label(lane)), own(Track(lane)), own(Summary(lane)));
-        assert_eq!((track.left, track.right), (axis.left, axis.right), "{lane}");
-        assert_eq!(
-            (label.left, summary.left),
-            (0.0, axis.right + 8.0),
-            "{lane}"
-        );
-        assert_eq!(track.center().y, label.center().y, "{lane}");
-        assert!(
-            lane == 0 || label.top >= own(Label(lane - 1)).bottom,
-            "{lane}"
-        );
-    }
+    assert_eq!(places.height(), 40.0);
 }
 
-/// The rows over the waterfall keep their heights, and it has the rest.
+/// What grows has its own width first, so it goes to another line where it has no room, and there it fills the line.
 #[test]
-fn the_rows_of_the_view_wrap_and_the_waterfall_has_what_they_leave() {
-    use Signals::*;
-    for (width, status) in [(1000.0, 48.0 * 8.0 + 8.0), (358.0, 0.0)] {
-        let places = lay(signals(600.0), width);
-        let own = |key| at(&places, &key);
-        assert_eq!((own(Events).right, own(Status).left), (width, status));
-        assert!(own(File).top >= own(Status).bottom, "{width}");
-        assert_eq!(own(Queue).bottom + 4.0, own(Retries).top, "{width}");
-        assert_eq!(own(Waterfall).top, own(Retries).bottom + 8.0, "{width}");
-        assert_eq!(own(Waterfall).bottom, 600.0, "{width}");
-    }
+fn what_grows_fills_the_line_that_it_comes_to_stand_in() {
+    let row = |width| {
+        let row = Part::row().wrap().with([
+            Part::sized("name", (100.0, 20.0)),
+            Part::sized("end", (60.0, 20.0)).grow(1.0),
+        ]);
+        let places = lay(row, width);
+        let end = at(&places, &"end");
+        (end.left, end.top, end.right)
+    };
+    assert_eq!(row(200.0), (100.0, 0.0, 200.0));
+    assert_eq!(row(150.0), (0.0, 20.0, 150.0));
 }
 
 #[test]
-fn where_it_is_narrow_each_lane_has_its_words_over_its_track() {
-    use Signals::*;
-    let places = lay(waterfall(Breadth::of(358.0)), 358.0);
-    let own = |key| at(&places, &key);
-    for lane in 0..LANES.len() {
-        let (label, track, summary) = (own(Label(lane)), own(Track(lane)), own(Summary(lane)));
-        assert_eq!((track.left, track.right), (0.0, 358.0), "{lane}");
-        assert_eq!((label.left, summary.right), (0.0, 358.0), "{lane}");
-        assert_eq!(track.top, label.bottom, "{lane}");
-    }
+fn a_width_is_wide_from_the_web_client_s_break_on() {
+    let of = [767.9, 768.0].map(Breadth::of);
+    assert_eq!(of, [Breadth::Narrow, Breadth::Wide]);
 }
 
 /// What an inspector writes of the boxes, each in the one around it.
@@ -475,27 +367,75 @@ fn a_part_put_in_what_holds_none_is_said() {
     let _ = lay_for(&[], words("a text").with([Part::named("save")]));
 }
 
-/// A text goes on in another line, unless it is told to stay on one: it ends in an ellipsis then, and gives way in a row.
 #[test]
-fn a_text_wraps_unless_it_is_told_to_stay_on_one_line() {
-    let said = |text: Part<&'static str>, width| {
-        let row = Part::row().with([
-            text.key("text"),
-            Part::sized("end", (60.0, 20.0)).shrink(0.0),
-        ]);
-        let places = lay(row, width);
-        let shown: Vec<_> = places.words().map(|it| it.1.job.text.clone()).collect();
-        (at(&places, &"text"), shown)
-    };
-    let long = || words("one two three");
-    let (place, shown) = said(long(), 124.0);
-    assert_eq!((place.width(), place.height()), (64.0, 40.0));
-    assert_eq!(shown, ["one two three"]);
-    let (place, shown) = said(long().nowrap(), 136.0);
-    // A letter more would fit without the ellipsis.
-    assert_eq!((place.width(), place.height()), (76.0, 20.0));
-    assert_eq!(shown, ["one two\u{2026}"]);
-    let (place, shown) = said(long().nowrap(), 400.0);
-    assert_eq!((place.width(), place.height()), (104.0, 20.0));
-    assert_eq!(shown, ["one two three"]);
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "the layout has \"send\" before \"save\", and the page after it")
+)]
+fn an_order_that_isn_t_the_page_s_is_said() {
+    let parts = ["send", "save"].map(|key| Part::sized(key, (10.0, 10.0)));
+    let _ = lay_for(&["save", "send"], Part::row().with(parts));
+}
+
+#[test]
+#[cfg_attr(debug_assertions, should_panic(expected = "it was to be NaN wide"))]
+fn a_width_that_is_no_number_is_said() {
+    let _ = Part::column().with([Part::named("save")]).lay(
+        &["save"],
+        &mut One(Letters::default()),
+        f32::NAN,
+    );
+}
+
+/// What is laid out where nothing panics, and what was wrong in it.
+fn released(
+    page: &[&'static str],
+    parts: Part<&'static str>,
+    width: f32,
+) -> (Places<&'static str>, Vec<String>) {
+    let places = parts.lay_as_released(page, &mut One(Letters::default()), width);
+    let faults = places.faults();
+    (places, faults)
+}
+
+/// A person has to see it, reach it and press it, whatever the program did wrong.
+#[test]
+fn in_a_release_a_control_without_a_place_gets_one_beneath_all_others() {
+    let parts = || Part::column().with([Part::sized("first", (0.0, 50.0))]);
+    let hidden = Part::row().hidden(true).with([Part::named("save")]);
+    let nothing = Part::sized("save", (0.0, 0.0));
+    for (own, parts) in [
+        ("left out", parts()),
+        ("hidden", parts().with([hidden])),
+        ("of no size", parts().with([nothing])),
+    ] {
+        let (places, faults) = released(&["first", "save", "lost"], parts, 300.0);
+        let above = at(&places, &"first").bottom;
+        let (save, lost) = (at(&places, &"save"), at(&places, &"lost"));
+        assert!(save.top >= above, "{own}: {save:?}");
+        assert_eq!((save.width(), save.height()), (60.0, 30.0), "{own}");
+        // Nobody knows how large this one is: it has the width, and the height that a finger hits.
+        assert_eq!(
+            (lost.top, lost.width(), lost.height()),
+            (save.bottom, 300.0, 24.0),
+            "{own}"
+        );
+        assert_eq!(places.height(), lost.bottom, "{own}");
+        assert_eq!(faults.len(), 2, "{own}: {faults:?}");
+    }
+}
+
+#[test]
+fn a_release_keeps_each_fault_and_goes_on() {
+    let two = || [Part::named("save"), Part::named("save")];
+    let (places, faults) = released(&["save"], Part::column().with(two()), 300.0);
+    assert_eq!(faults, ["two parts are called \"save\""]);
+    assert!(places.get(&"save").is_some());
+    for width in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        let (places, faults) = released(&[], Part::column().with([Part::named("save")]), width);
+        assert_eq!(faults, [format!("it was to be {width} wide")]);
+        assert!(at(&places, &"save").height().is_finite());
+    }
+    let (_, faults) = released(&["save"], Part::column().with([Part::named("save")]), 300.0);
+    assert_eq!(faults, [""; 0]);
 }

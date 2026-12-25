@@ -97,6 +97,13 @@ fn is_of(id: &Id, ask: InteractionId) -> bool {
     matches!(id, Id::View(InView::Verdict(it) | InView::Always(it) | InView::Note(it)) if *it == ask)
 }
 
+/// Which controls of the state's are a call's own, in its order.
+fn own_controls(controls: &[Focus], ask: InteractionId) -> impl Iterator<Item = &Focus> {
+    let is_own =
+        move |at: &&Focus| matches!(at, Focus::View(it) if is_of(&Id::View(it.clone()), ask));
+    controls.iter().filter(is_own)
+}
+
 /// What a call was given, as it shows. It is kept, since a frame may not cost by how long that is.
 pub(super) struct Given {
     id: InteractionId,
@@ -117,24 +124,44 @@ type Pieces = (Look, Rc<[Rc<Laid>]>);
 #[derive(Clone, Debug, PartialEq)]
 enum Of {
     Id(Id),
-    Given(InteractionId),
+    Given,
 }
 
-impl<F: Feed> Measure<Of> for Measures<'_, '_, F> {
+/// Says how large what one call's card is made of is, as it is laid out.
+struct Card<'m, 'a, 'u, F> {
+    measures: &'m mut Measures<'a, 'u, F>,
+    ask: &'a Pending,
+    given: &'m Given,
+}
+
+impl<F: Feed> Measure<Of> for Card<'_, '_, '_, F> {
     fn lay(&mut self, job: Job) -> Rc<Laid> {
-        self.ui.backend.lay(job)
+        self.measures.ui.backend.lay(job)
     }
 
+    /// Known are the page's own controls, and what a choice may open, whether it is open or not. The width of what is as wide
+    /// as its room is nothing here, and no room is wider than the card: a text of any length is laid out for no other.
     fn size(&mut self, key: &Of, room: Room) -> Option<(f32, f32)> {
-        match key {
-            Of::Id(id) => self.size(id, room),
-            Of::Given(ask) => {
-                let given = self.screen.given_to(*ask)?;
-                let style = self.screen.theme.code(self.screen.theme.ink);
-                let pieces = given.lay(self.ui, &style, room.width());
-                Some((0.0, pieces.iter().map(|it| it.height.ceil()).sum()))
+        let Measures {
+            screen, ui, width, ..
+        } = &mut *self.measures;
+        let width = match room {
+            Room::Px(room) => room.min(*width),
+            Room::MinContent | Room::MaxContent => *width,
+        };
+        let theme = &screen.theme;
+        Some(match key {
+            Of::Id(Id::View(InView::Always(_))) => {
+                let label = screen.feed.state().always_label(self.ask);
+                check_size(ui, theme, &label, width)
             }
-        }
+            Of::Id(Id::View(InView::Note(_))) => (0.0, note_height(ui, theme, width)),
+            Of::Id(id) => return self.measures.size(id, room),
+            Of::Given => {
+                let pieces = self.given.lay(ui, theme, width);
+                (0.0, pieces.iter().map(|it| it.height.ceil()).sum())
+            }
+        })
     }
 }
 
@@ -161,14 +188,9 @@ impl Given {
         }
     }
 
-    /// The pieces as they were last laid out.
-    fn pieces(&self) -> Rc<[Rc<Laid>]> {
-        let laid = self.laid.borrow();
-        laid.as_ref().map(|it| Rc::clone(&it.1)).unwrap_or_default()
-    }
-
     /// Lays it out in pieces, one under the other, so that a frame draws those that show and no more.
-    fn lay(&self, ui: &mut Ui<'_, Id>, style: &Style, width: f32) -> Rc<[Rc<Laid>]> {
+    fn lay(&self, ui: &mut Ui<'_, Id>, theme: &Theme, width: f32) -> Rc<[Rc<Laid>]> {
+        let style = theme.code(theme.ink);
         let look = (style.clone(), width, ui.backend.fonts());
         let mut kept = self.laid.borrow_mut();
         if let Some((_, laid)) = kept.as_ref().filter(|it| it.0 == look) {
@@ -219,24 +241,6 @@ impl<F: Feed> Screen<F> {
         let made = Rc::new(Given::of(ask));
         kept.push(Rc::clone(&made));
         made
-    }
-
-    /// What the call with this id was given, if it shows.
-    fn given_to(&self, ask: InteractionId) -> Option<Rc<Given>> {
-        self.card_of(ask).map(|it| self.given(it))
-    }
-
-    /// How large the box is that allows always, with its name.
-    pub(super) fn always_size(
-        &self,
-        ui: &mut Ui<'_, Id>,
-        ask: InteractionId,
-        width: f32,
-    ) -> (f32, f32) {
-        let label = self
-            .card_of(ask)
-            .map(|it| self.feed.state().always_label(it));
-        check_size(ui, &self.theme, &label.unwrap_or_default(), width)
     }
 
     /// The calls of the agent that shows: those to decide, or while an answer goes on those it will wait with.
@@ -368,11 +372,8 @@ impl<F: Feed> Screen<F> {
             let own = Region::Ask(ask.id);
             page.open(Id::Region(own), self.region(own), Vec::new());
             self.declare_said(page, [(Region::Asked(ask.id), true)]);
-            for at in controls {
-                let is_own = matches!(at, Focus::View(it) if is_of(&Id::View(it.clone()), ask.id));
-                if is_own {
-                    self.declare_control(page, at, leave);
-                }
+            for at in own_controls(controls, ask.id) {
+                self.declare_control(page, at, leave);
             }
             page.close();
         }
@@ -406,25 +407,27 @@ impl<F: Feed> Screen<F> {
         );
         let (cards, is_open) = self.cards();
         let mut top = gap;
+        // What the state has here, as the page does: that is what has to have a place.
+        let controls = self.ids(is_decision);
         for ask in cards {
-            let [always, note] = [InView::Always(ask.id), InView::Note(ask.id)].map(Id::View);
-            let opens = [&always, &note].map(|id| ui.control(id).is_some());
-            let card = self.card(ask, is_open, opens);
-            let verdict = Id::View(InView::Verdict(ask.id));
-            let page = [verdict, always, note].into_iter();
-            let page: Vec<_> = page
-                .filter(|id| ui.control(id).is_some())
-                .map(Of::Id)
-                .collect();
-            let measures = &mut self.measures(ui, (row.width(), f32::INFINITY));
-            let places = card.lay(&page, measures, row.width());
+            let own = controls.iter().filter(|id| is_of(id, ask.id));
+            let page: Vec<_> = own.cloned().map(Of::Id).collect();
+            let [always, note] = [InView::Always(ask.id), InView::Note(ask.id)];
+            let opens = [always, note].map(|it| page.contains(&Of::Id(Id::View(it))));
+            let given = self.given(ask);
+            let card = &mut Card {
+                measures: &mut self.measures(ui, (row.width(), f32::INFINITY)),
+                ask,
+                given: &given,
+            };
+            let places = self.laid(self.card(ask, is_open, opens), &page, card, row.width());
             let moved = |place: Rect| place.moved(row.left, top);
             for (of, place) in places.keyed() {
                 let place = moved(place);
                 match of {
-                    Of::Given(_) => {
+                    Of::Given => {
                         let mut at = place.corner();
-                        for piece in self.given(ask).pieces().iter() {
+                        for piece in given.lay(ui, theme, place.width()).iter() {
                             placed.pieces.push((at, Rc::clone(piece)));
                             at = at.moved(0.0, piece.height.ceil());
                         }
@@ -481,7 +484,7 @@ impl<F: Feed> Screen<F> {
             Part::words(Job::new(tool, theme.code(theme.success.ink))),
             Part::words(Job::new(whose, quiet.clone())),
         ]);
-        let asked = asked.with(notes).with([Part::named(Of::Given(ask.id))]);
+        let asked = asked.with(notes).with([Part::named(Of::Given)]);
         let card = Part::column().key(Of::Id(Id::Region(Region::Ask(ask.id))));
         let card = card.padding(space.xs, space.xs).with([asked
             .key(Of::Id(Id::Region(Region::Asked(ask.id))))
@@ -506,7 +509,7 @@ impl<F: Feed> Screen<F> {
         let [always, note] = [always, note].map(|it| Part::named(Of::Id(Id::View(it))));
         // What it adds stands before the box, so that whoever comes down to the box has passed it.
         let adds = Part::words(Job::new(adds, quiet.clone()));
-        Part::stack([
+        Part::stack().with([
             Part::column().with([adds, always]).hidden(!is_always),
             Part::column().with([note]).hidden(!is_noted),
             Part::words(Job::new(UNCHOSEN, quiet)).hidden(is_always || is_noted),

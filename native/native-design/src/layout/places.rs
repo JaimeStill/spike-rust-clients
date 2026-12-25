@@ -1,9 +1,13 @@
 //! What a layout comes to.
 
-use super::fault;
+use super::{Measure, Room};
 use native_surface::{Laid, Point, Rect};
+use std::cell::RefCell;
 use std::fmt::{Debug, Write};
 use std::rc::Rc;
+
+/// How high a control is that got its place here, where nobody knows how high it is: what a finger hits.
+const LEAST: f32 = 24.0;
 
 /// One part as it came to stand.
 pub(super) struct Place<K> {
@@ -31,9 +35,28 @@ pub struct Outline {
 /// they were declared in, which is no order of drawing.
 pub struct Places<K> {
     pub(super) all: Vec<Place<K>>,
+    /// What is wrong in it. A place that nobody declared is asked for by whoever only reads this.
+    faults: RefCell<Vec<String>>,
 }
 
 impl<K> Places<K> {
+    pub(super) fn new() -> Self {
+        Self {
+            all: Vec::new(),
+            faults: RefCell::default(),
+        }
+    }
+
+    pub(super) fn fault(&self, said: String) {
+        self.faults.borrow_mut().push(said);
+    }
+
+    /// What was wrong in the declaration, and in what was [asked](Self::get) of it since: the program's own faults, and none
+    /// of a person's doing. A release goes on, and whoever lays out keeps these where the program keeps its others.
+    pub fn faults(&self) -> Vec<String> {
+        self.faults.borrow().clone()
+    }
+
     /// How high all of it is.
     pub fn height(&self) -> f32 {
         self.all.first().map_or(0.0, |it| it.rect.height())
@@ -53,32 +76,88 @@ impl<K> Places<K> {
 }
 
 impl<K: PartialEq + Debug> Places<K> {
-    /// Where one is, or `None` where it is [hidden](super::Part::hidden).
+    /// Where one is, or `None` where it is [hidden](super::Part::hidden). That no part has this key is a
+    /// [fault](Self::faults).
     ///
     /// # Panics
     ///
-    /// In a debug build, if no part has this key.
+    /// In a debug build, over that fault.
     pub fn get(&self, key: &K) -> Option<Rect> {
         let own = self.all.iter().find(|it| it.key.as_ref() == Some(key));
         if own.is_none() {
-            fault(|| format!("no part is called {key:?}"));
+            let said = format!("no part is called {key:?}");
+            assert!(!cfg!(debug_assertions), "layout: {said}");
+            self.fault(said);
         }
         own.filter(|it| !it.is_hidden).map(|it| it.rect)
     }
 
-    /// Says whether a key stands twice, and what of the page has no place.
-    pub(super) fn hold(&self, page: &[K]) {
+    /// Holds the layout to the page: notes a key that stands twice and an order that isn't the page's, and gives what of the
+    /// page has no place one beneath all the others.
+    pub(super) fn hold(&mut self, page: &[K], with: &mut impl Measure<K>, width: f32)
+    where
+        K: Clone,
+    {
         let keys: Vec<&K> = self.all.iter().filter_map(|it| it.key.as_ref()).collect();
         for (at, key) in keys.iter().enumerate() {
             if keys[..at].contains(key) {
-                fault(|| format!("two parts are called {key:?}"));
+                self.fault(format!("two parts are called {key:?}"));
             }
+        }
+        // Parts are drawn in the order they are declared in, row by row and from the top down.
+        let order = self.keyed();
+        let order: Vec<_> = order
+            .filter_map(|(own, _)| page.iter().position(|key| key == own))
+            .collect();
+        for pair in order.windows(2).filter(|pair| pair[0] > pair[1]) {
+            let (first, then) = (&page[pair[0]], &page[pair[1]]);
+            self.fault(format!(
+                "the layout has {first:?} before {then:?}, and the page after it"
+            ));
         }
         for key in page {
-            if !self.keyed().any(|(own, _)| own == key) {
-                fault(|| format!("the page has {key:?}, and the layout shows it nowhere"));
+            let is_seen = |rect: Rect| rect.width() >= 1.0 && rect.height() >= 1.0;
+            if !self.keyed().any(|(own, rect)| own == key && is_seen(rect)) {
+                self.fault(format!(
+                    "the page has {key:?}, and the layout shows it nowhere"
+                ));
+                self.mend(key, with, width);
             }
         }
+    }
+
+    /// Gives a control a place beneath all there is.
+    fn mend(&mut self, key: &K, with: &mut impl Measure<K>, width: f32)
+    where
+        K: Clone,
+    {
+        for own in self
+            .all
+            .iter_mut()
+            .filter(|it| it.key.as_ref() == Some(key))
+        {
+            own.key = None;
+        }
+        let size = with.size(key, Room::Px(width));
+        // A width of nothing is said of what is as wide as its room.
+        let (wide, high) = size.map_or((width, LEAST), |(wide, high)| {
+            (
+                if wide < 1.0 { width } else { wide.min(width) },
+                high.max(LEAST),
+            )
+        });
+        let rect = Rect::sized(Point::new(0.0, self.height()), wide.max(1.0), high.ceil());
+        if let Some(around) = self.all.first_mut() {
+            around.rect.bottom = rect.bottom;
+        }
+        self.all.push(Place {
+            key: Some(key.clone()),
+            rect,
+            words: None,
+            is_hidden: false,
+            what: "mended",
+            depth: 1,
+        });
     }
 }
 

@@ -17,6 +17,7 @@ mod body;
 mod controls;
 mod decisions;
 mod dialog;
+mod faults;
 mod filter;
 mod focus;
 mod header;
@@ -44,6 +45,7 @@ mod view;
 pub use names::rows;
 
 use self::body::Body;
+use self::faults::Faults;
 use self::focus::Filling;
 
 use self::decisions::Given;
@@ -337,6 +339,7 @@ pub struct Screen<F> {
     results: RefCell<Option<Rc<Results>>>,
     /// What the calls that show were given, set out and laid out once for each.
     given: RefCell<Vec<Rc<Given>>>,
+    faults: Faults,
 }
 
 impl<F: Feed> Screen<F> {
@@ -380,6 +383,7 @@ impl<F: Feed> Screen<F> {
             listing: RefCell::new(None),
             results: RefCell::new(None),
             given: RefCell::default(),
+            faults: Faults::default(),
         };
         client.settle();
         client
@@ -388,6 +392,12 @@ impl<F: Feed> Screen<F> {
     /// Shows the boxes of its layouts over them, each with its name, as a browser's inspector does: for whoever works on it.
     pub fn show_boxes(&mut self) {
         self.shows_boxes = true;
+    }
+
+    /// What went wrong in the program itself as it drew, each once, for its owner to record: a control that a layout had
+    /// left out, and was given a place at its end. A debug build panics instead.
+    pub fn take_faults(&mut self) -> Vec<String> {
+        self.faults.take()
     }
 
     /// Everything the screen shows.

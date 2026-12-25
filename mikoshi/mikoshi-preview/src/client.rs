@@ -104,6 +104,8 @@ pub(crate) enum Shown {
     Summer,
     /// The next one.
     Winter,
+    /// Its side couldn't be read, and it has a long name.
+    Lost,
     /// The session has none like it.
     Nobody,
 }
@@ -205,7 +207,9 @@ impl Client {
                 .or_else(|| went?.location())
                 .or_else(|| match options.open {
                     Open::Agent(Shown::Unread) => session::side(Some(session::UNREAD)),
-                    Open::Agent(Shown::Failed) => session::side(Some(session::FAILED)),
+                    Open::Agent(Shown::Failed | Shown::Lost) => {
+                        session::side(Some(session::FAILED))
+                    }
                     Open::Agent(Shown::Summer) => session::side(Some(session::SUMMER)),
                     Open::Agent(Shown::Winter) => session::side(Some(session::WINTER)),
                     Open::Agent(Shown::Nobody) => session::side(Some(session::NOBODY)),
@@ -225,6 +229,9 @@ impl Client {
             state: State::new(start),
             service: Service::talking(options.stock, options.talk, (held, went), (ruling, keeping)),
         };
+        if options.open == Open::Agent(Shown::Lost) {
+            feed.service.lose_side();
+        }
         let mut client = Self {
             screen: mikoshi_screens::Screen::new(feed, themes, options.system),
             bench: options.measure.map(|measure| Bench::new(measure, adapter)),

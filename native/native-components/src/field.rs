@@ -74,8 +74,15 @@ pub(crate) fn cut<I: Clone + PartialEq + Hash>(
     style: Style,
     width: f32,
 ) -> Rc<Laid> {
-    let job = Job::new(text, style);
-    native_design::layout::cut(&mut |job| ui.backend.lay(job), &job, width)
+    let whole = ui.words(text, style.clone());
+    if whole.width <= width {
+        return whole;
+    }
+    let dots = ui.words("\u{2026}", style.clone()).width;
+    let stops = whole.lines().first().map_or(&[][..], |line| &line.stops);
+    let fits = stops.iter().rfind(|(_, x)| x + dots + 1.0 <= width);
+    let end = fits.map_or(0, |(offset, _)| *offset);
+    ui.words(&format!("{}\u{2026}", text[..end].trim_end()), style)
 }
 
 /// Lays out what a closed select shows on one line this wide. Where that has no room the name gives up its middle, so that two

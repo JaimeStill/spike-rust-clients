@@ -9,7 +9,8 @@
 //! `refused-search`, `filters` and `refused-filters`), or `cut-off`, a message whose context is gone, or `kept`, a
 //! new context whose place is, or calls that wait for a decision (`asking`, `chosen`, `doubted`, `asking-side`,
 //! `strange` and `huge`), or sub-agents (`agents`, `eight-agents`, `eight-agents-long` with a long name's side,
-//! `eight-agents-summer` and `eight-agents-winter` with those of two called alike but for a word, `agent-ended`, `agent-unread` and `agent-nobody`), or the answers to save (`answers`, `saving-answer`, `saved-answers`, `six-saved`,
+//! `eight-agents-summer` and `eight-agents-winter` with those of two called alike but for a word, `agent-ended`,
+//! `agent-unread`, `agent-lost` and `agent-nobody`), or the answers to save (`answers`, `saving-answer`, `saved-answers`, `six-saved`,
 //! `refused-answer` and `lost-answer`), or an analysis by where it came from (`analysis`, `extraction`, `bound`, `gone-origin` and
 //! `unread-origin`), or the upload dialog (`upload`, `dropped`, `uploads`, `stuck-files`
 //! and `most-files`), `LOOK_THEME` the scheme, `PREVIEW_PALETTE` the palette set, `PREVIEW_TEXT` the text
@@ -216,6 +217,7 @@ fn options() -> Result<Options, String> {
         }
         "agent-ended" => (options.talk, options.open) = (Talk::Agents, Open::Agent(Shown::Ended)),
         "agent-unread" => (options.talk, options.open) = (Talk::Agents, Open::Agent(Shown::Unread)),
+        "agent-lost" => (options.talk, options.open) = (Talk::Agents, Open::Agent(Shown::Lost)),
         "agent-nobody" => (options.talk, options.open) = (Talk::Agents, Open::Agent(Shown::Nobody)),
         "strange" => options.talk = Talk::Strange,
         "huge" => options.talk = Talk::Huge,

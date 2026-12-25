@@ -5,7 +5,7 @@
 //! all of it scrolls as one, as the web client's page does.
 
 use super::controls::count;
-use super::decisions::{is_decision, note_height};
+use super::decisions::is_decision;
 use super::names::{is_below, is_beside};
 use super::page::Leave;
 use super::page::is_row;
@@ -16,7 +16,7 @@ use mikoshi_state::chat::Standing;
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::view::View;
 use native_components::glyph::octicons;
-use native_components::layout::{Align, Justify, Measure, Outline, Part, Places, Room, outline};
+use native_components::layout::{Align, Measure, Outline, Part, Places, Room, outline};
 use native_components::{
     Sheet, Theme, Wanted, area_height, busy, field_height, glyph_button, glyph_button_size, link,
     mark_button, ring,
@@ -37,8 +37,6 @@ const HIGH: f32 = 24.0;
 const TALK: Id = Id::Region(Region::Conversation);
 /// The messages over the one to send.
 const BESIDE: Id = Id::Region(Region::Beside);
-/// The choice of agent.
-const AGENT: Id = Id::View(InView::Agent);
 /// The message to send.
 const MESSAGE: Id = Id::View(InView::Message);
 /// How much of it is brought into view as the keyboard goes to it.
@@ -81,7 +79,7 @@ impl<F: Feed> Measure<Id> for Measures<'_, '_, F> {
     }
 
     /// Of what is as wide as the room it gets, the width is nothing here, and the declaration has it. Known are the page's own
-    /// controls, how the session stands, which has its line with nothing to say, and what a choice on a call may open.
+    /// controls, and how the session stands, which has its line with nothing to say.
     fn size(&mut self, id: &Id, room: Room) -> Option<(f32, f32)> {
         let (screen, ui, width) = (self.screen, &mut *self.ui, room.width().min(self.width));
         let theme = &screen.theme;
@@ -91,8 +89,6 @@ impl<F: Feed> Measure<Id> for Measures<'_, '_, F> {
                 let words = stands(ui, theme, &screen.stands_on_its_line(ui), width);
                 (0.0, words.height.ceil().max(theme.small(theme.muted).line))
             }
-            Id::View(InView::Always(ask)) => screen.always_size(ui, *ask, width),
-            Id::View(InView::Note(_)) => (0.0, note_height(ui, theme, width)),
             _ if ui.control(id).is_none() => return None,
             Id::View(InView::Message) => {
                 let fits = |lines: &u16| field_height(theme, *lines, false) <= self.most;
@@ -168,7 +164,8 @@ pub(super) struct Placed {
 }
 
 impl Placed {
-    /// Takes in where the parts of a layout came to stand, each control by the way it shows.
+    /// Takes in where the parts of a layout came to stand, each control by the way it shows, and a region as one whose words
+    /// are among what is said.
     pub(super) fn of(places: &Places<Id>) -> Self {
         let mut placed = Self {
             said: places.words().collect(),
@@ -177,7 +174,11 @@ impl Placed {
         };
         for (id, place) in places.keyed() {
             let all = match id {
-                Id::Region(_) => continue,
+                // Each of these shows in a way of its own, which asks for its place.
+                Id::Region(
+                    Region::Conversation | Region::Beside | Region::Standing | Region::Sending,
+                ) => continue,
+                Id::Region(_) => &mut placed.regions,
                 id if is_tab(id) => &mut placed.tabs,
                 id if icon(id, false).is_some() => &mut placed.glyphs,
                 _ => &mut placed.controls,
@@ -386,11 +387,29 @@ impl<F: Feed> Screen<F> {
     ) -> (Placed, Vec<Id>) {
         let (tabs, rest): (Vec<_>, _) = tools.into_iter().partition(is_tab);
         let mast = self.mast(path_of(ui), tabs.clone());
-        let places = mast.lay(&tabs, &mut self.measures(ui, (width, f32::INFINITY)), width);
+        let places = self.laid(
+            mast,
+            &tabs,
+            &mut self.measures(ui, (width, f32::INFINITY)),
+            width,
+        );
         let mut placed = Placed::of(&places);
         placed.rule = places.height();
         placed.bottom = placed.rule;
         (placed, rest)
+    }
+
+    /// Lays out what has to give each of the `page`'s controls a place, and keeps what is wrong in it.
+    pub(super) fn laid<K: Clone + PartialEq + Debug>(
+        &self,
+        parts: Part<K>,
+        page: &[K],
+        with: &mut impl Measure<K>,
+        width: f32,
+    ) -> Places<K> {
+        let places = parts.lay(page, with, width);
+        self.faults.take_from(&places);
+        places
     }
 
     /// What says how large everything is, where the message to send may be this high.
@@ -407,29 +426,30 @@ impl<F: Feed> Screen<F> {
         }
     }
 
-    /// The session's own row: what is chosen at its start, and what is a glyph at its end. Where the choice of agent takes
-    /// more room than the glyphs leave, it has a row of its own over them, unless the view is `low`: that row is the
-    /// conversation's then, and the name of an agent ends the earlier.
+    /// The session's own row, in the page's order in every width: what has words, then what is a glyph, at the row's end.
+    /// What has no room beside the others goes on in another row, and the glyphs with it. In a `low` view the glyphs stay
+    /// beside the rest, and the name of an agent ends the earlier: a row of its own is the conversation's then.
     fn tools(&self, ids: Vec<Id>, is_low: bool) -> Piece {
         let gap = self.theme.space.xs2;
         let ids = ids.into_iter().filter(|id| *id != Id::View(InView::Top));
         let (glyphs, plain): (Vec<_>, Vec<_>) = ids.partition(|id| icon(id, false).is_some());
-        let (agent, plain): (Vec<_>, Vec<_>) = plain
-            .into_iter()
-            .partition(|id| *id == AGENT && !glyphs.is_empty());
-        let named = |id| Part::named(id).min_width(0.0);
-        let start = (!plain.is_empty()).then(|| {
-            let start = Part::row().wrap().gap(gap).align_items(Align::Center);
-            start.flex_share(1.0).with(plain.into_iter().map(named))
-        });
+        let has_rows = plain.len() > 1;
+        let plain = plain.into_iter().map(|id| Part::named(id).min_width(0.0));
         let glyphs = glyphs.into_iter().map(|id| Part::named(id).shrink(0.0));
-        let end = (glyphs.len() > 0).then(|| Part::row().gap(gap).shrink(0.0).with(glyphs));
-        // As wide as the glyphs at the least, so that this is what decides whether the choice is beside them.
-        let rest = Part::row().gap(gap).justify_content(Justify::End);
-        let rest = rest.flex_share(1.0).with(start).with(end);
-        let row = Part::row().gap(gap).align_items(Align::Start);
-        let row = if is_low { row } else { row.wrap() };
-        row.with(agent.into_iter().map(named)).with([rest])
+        let end = (glyphs.len() > 0).then(|| {
+            let end = Part::row().gap(gap).shrink(0.0).grow(1.0);
+            end.justify_end().with(glyphs)
+        });
+        let row = Part::row().gap(gap).align_items(Align::Center);
+        if !is_low {
+            return row.wrap().with(plain).with(end);
+        }
+        let start = Part::row().wrap().gap(gap).align_items(Align::Center);
+        let start = start.flex_share(1.0).with(plain);
+        // Beside the last of several rows, so that who reads row by row still comes to the glyphs last.
+        let at = if has_rows { Align::End } else { Align::Center };
+        row.with([start])
+            .with(end.map(|it| it.grow(0.0).align_self(at)))
     }
 
     /// A session, as high as the view at the least. The conversation and the messages over the one to send share what the
@@ -478,11 +498,11 @@ impl<F: Feed> Screen<F> {
         let beside = self.arrange_beside(ui, theme, width);
         let whole = beside.as_ref().map(|it| it.bottom);
         let failure = ui.control(&Id::Region(Region::Failure)).map(|it| it.name);
-        let mut page = self.composer_ids();
-        page.extend(tools.iter().cloned());
+        let mut page = tools.clone();
+        page.extend(self.composer_ids());
         let parts = self.declare_places((path_of(ui), tools), (whole, failure), high);
         let most = high - 2.0 * theme.focus_reach;
-        let places = parts.lay(&page, &mut self.measures(ui, (width, most)), width);
+        let places = self.laid(parts, &page, &mut self.measures(ui, (width, most)), width);
 
         let mut placed = Placed::of(&places);
         placed.outlines = self.outlines(&places).collect();
@@ -491,6 +511,7 @@ impl<F: Feed> Screen<F> {
         placed.talk = places.get(&TALK).zip(places.get(&status));
         placed.beside = beside.and_then(|it| Some((places.get(&BESIDE)?, Rc::new(it))));
         placed.decisions = self.arrange_decisions(ui, theme, width).map(Rc::new);
+        self.faults.take_from(&places);
         placed
     }
 
@@ -519,7 +540,7 @@ impl<F: Feed> Screen<F> {
         let row = Part::row()
             .padding(around, around)
             .gap(self.theme.space.xs2);
-        let row = row.align_items(Align::End).justify_content(Justify::End);
+        let row = row.align_items(Align::End).justify_end();
         row.with(parts)
     }
 
@@ -532,7 +553,12 @@ impl<F: Feed> Screen<F> {
         let most = most - 2.0 * self.theme.focus_reach;
         let page = self.composer_ids();
         let composer = self.compose(page.clone());
-        let places = composer.lay(&page, &mut self.measures(ui, (width, most)), width);
+        let places = self.laid(
+            composer,
+            &page,
+            &mut self.measures(ui, (width, most)),
+            width,
+        );
         let keyed = places.keyed().map(|(id, place)| (id.clone(), place));
         (keyed.collect(), places.height())
     }

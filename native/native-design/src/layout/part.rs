@@ -1,19 +1,17 @@
 //! A part of a layout, as it is declared.
 
-use super::{Measure, Places, fault, solve};
+use super::{Measure, Places, solve};
 use native_surface::Job;
 use std::fmt::Debug;
-use taffy::prelude::{TaffyFitContent, fr, length, line, minmax, percent};
+use taffy::prelude::{fr, length, minmax};
 use taffy::{
     AlignContent, AlignItems, Dimension, Display, FlexDirection, FlexWrap, GridTemplateComponent,
-    LengthPercentageAuto, Style, TrackSizingFunction,
+    LengthPercentageAuto, Style,
 };
 
 /// The size of a part along one side.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Length {
-    /// What the rules make of it.
-    Auto,
     /// This much.
     Px(f32),
     /// This share of the part around it, where 1 is all.
@@ -29,7 +27,6 @@ impl From<f32> for Length {
 impl Length {
     fn size(self) -> Dimension {
         match self {
-            Self::Auto => Dimension::auto(),
             Self::Px(length) => Dimension::length(length),
             Self::Share(share) => Dimension::percent(share),
         }
@@ -37,31 +34,8 @@ impl Length {
 
     fn limit(self) -> LengthPercentageAuto {
         match self {
-            Self::Auto => LengthPercentageAuto::auto(),
             Self::Px(length) => LengthPercentageAuto::length(length),
             Self::Share(share) => LengthPercentageAuto::percent(share),
-        }
-    }
-}
-
-/// How wide a column of a grid is.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Track {
-    /// This wide.
-    Px(f32),
-    /// As wide as what is in it, but no wider than this share of the grid: `fit-content(33%)`.
-    FitContent(f32),
-    /// This many shares of what the others leave: `minmax(0, 1fr)`. What is in it can't make it wider, as it could with
-    /// CSS's plain `1fr`.
-    Fr(f32),
-}
-
-impl Track {
-    fn sizing(self) -> TrackSizingFunction {
-        match self {
-            Self::Px(width) => length(width),
-            Self::FitContent(share) => TrackSizingFunction::fit_content(percent(share)),
-            Self::Fr(shares) => minmax(length(0.0_f32), fr(shares)),
         }
     }
 }
@@ -90,15 +64,6 @@ impl Align {
     }
 }
 
-/// Where parts stand along the way they follow each other: `justify-content`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Justify {
-    /// At the end.
-    End,
-    /// The first at the start, the last at the end, and the room shared between them.
-    SpaceBetween,
-}
-
 /// The width that a part is asked its size for.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Room {
@@ -125,8 +90,7 @@ impl Room {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Inside<K> {
     Parts(Vec<Part<K>>),
-    /// A text, and whether it stays on one line.
-    Words(Job, bool),
+    Words(Job),
     /// Its size is asked for by its key as it is laid out.
     Named,
     Sized(f32, f32),
@@ -140,6 +104,8 @@ pub struct Part<K> {
     pub(super) style: Style,
     pub(super) inside: Inside<K>,
     pub(super) is_hidden: bool,
+    /// What was asked of it that it can't do, which is [said](Self::lay) as it is laid out.
+    pub(super) fault: Option<String>,
     /// What it is, for whoever looks at the boxes.
     pub(super) what: &'static str,
 }
@@ -151,6 +117,7 @@ impl<K> Part<K> {
             style,
             inside,
             is_hidden: false,
+            fault: None,
             what,
         }
     }
@@ -174,44 +141,23 @@ impl<K> Part<K> {
         Self::flex("column", FlexDirection::Column)
     }
 
-    /// Parts in rows of these columns, which every row shares. They fill it row by row.
-    pub fn grid(columns: impl IntoIterator<Item = Track>) -> Self {
-        let columns = columns.into_iter().map(Track::sizing);
+    /// Parts in one and the same place, which has room for the largest of them: as in CSS a grid whose parts are all told
+    /// to be in its first cell.
+    pub fn stack() -> Self {
         let style = Style {
             display: Display::Grid,
-            grid_template_columns: columns.map(GridTemplateComponent::Single).collect(),
+            grid_template_columns: vec![GridTemplateComponent::Single(minmax(
+                length(0.0_f32),
+                fr(1.0),
+            ))],
             ..Style::default()
         };
-        Self::new("grid", style, Inside::Parts(Vec::new()))
-    }
-
-    /// Parts in one and the same place, which has room for the largest of them: a grid with each in its first cell.
-    pub fn stack(parts: impl IntoIterator<Item = Self>) -> Self {
-        let parts = parts.into_iter().map(|mut part| {
-            part.style.grid_row.start = line(1);
-            part.style.grid_column.start = line(1);
-            part
-        });
-        let mut stack = Self::grid([Track::Fr(1.0)]).with(parts);
-        stack.what = "stack";
-        stack
+        Self::new("stack", style, Inside::Parts(Vec::new()))
     }
 
     /// A text, its lines broken to fit.
     pub fn words(job: Job) -> Self {
-        Self::new("words", Style::default(), Inside::Words(job, false))
-    }
-
-    /// Keeps a [text](Self::words) on one line, which ends in an ellipsis where it has no room: `white-space: nowrap` with
-    /// `text-overflow: ellipsis`. All of it is still to be had somewhere, which is the screen's to see to.
-    pub fn nowrap(mut self) -> Self {
-        if let Inside::Words(_, is_one_line) = &mut self.inside {
-            *is_one_line = true;
-            self.style.min_size.width = LengthPercentageAuto::length(0.0);
-        } else {
-            fault(|| format!("{} is no text, and was told to stay on one line", self.what));
-        }
-        self
+        Self::new("words", Style::default(), Inside::Words(job))
     }
 
     /// Something that is asked how large it is as it is laid out, once for each room that the rules try it in
@@ -230,12 +176,12 @@ impl<K> Part<K> {
         Self::sized(key, (0.0, 0.0))
     }
 
-    /// Adds parts, or one where there is one. Only a row, a column, a grid or a stack holds any.
+    /// Adds parts, or one where there is one. Only a row, a column or a stack holds any.
     pub fn with(mut self, parts: impl IntoIterator<Item = Self>) -> Self {
         if let Inside::Parts(own) = &mut self.inside {
             own.extend(parts);
         } else {
-            fault(|| format!("{} holds no parts, and was given some", self.what));
+            self.fault = Some(format!("{} holds no parts, and was given some", self.what));
         }
         self
     }
@@ -246,7 +192,8 @@ impl<K> Part<K> {
         self
     }
 
-    /// Keeps its room, and shows nothing there: `visibility: hidden`.
+    /// Keeps its room, and shows nothing there: `visibility: hidden`. Nothing in it shows either, whatever that says, where
+    /// CSS lets a part of it be visible again.
     pub fn hidden(mut self, is_hidden: bool) -> Self {
         self.is_hidden = is_hidden;
         self
@@ -271,16 +218,15 @@ impl<K> Part<K> {
         self
     }
 
-    /// The room over it. An [`f32::INFINITY`] is `auto`, which takes all there is. None is less than nothing, as it could be
-    /// in CSS, so no part is drawn over what stands before it.
+    /// The room over it. None is less than nothing, as it could be in CSS, so no part is drawn over what stands before it.
     pub fn margin_top(mut self, margin: f32) -> Self {
-        self.style.margin.top = margin_of(margin);
+        self.style.margin.top = length(margin.max(0.0));
         self
     }
 
     /// The room under it.
     pub fn margin_bottom(mut self, margin: f32) -> Self {
-        self.style.margin.bottom = margin_of(margin);
+        self.style.margin.bottom = length(margin.max(0.0));
         self
     }
 
@@ -295,6 +241,12 @@ impl<K> Part<K> {
         self.style.flex_basis = Dimension::length(0.0);
         self.style.flex_grow = shares;
         self.style.flex_shrink = 1.0;
+        self
+    }
+
+    /// `flex-grow`: how many shares it takes of the room that is left where all have theirs, none unless this is said.
+    pub fn grow(mut self, shares: f32) -> Self {
+        self.style.flex_grow = shares;
         self
     }
 
@@ -346,12 +298,9 @@ impl<K> Part<K> {
         self
     }
 
-    /// Where the parts in it stand along the way they follow each other.
-    pub fn justify_content(mut self, justify: Justify) -> Self {
-        self.style.justify_content = match justify {
-            Justify::End => AlignContent::END,
-            Justify::SpaceBetween => AlignContent::SPACE_BETWEEN,
-        };
+    /// Has the parts in it stand at the end of the way they follow each other: `justify-content: end`.
+    pub fn justify_end(mut self) -> Self {
+        self.style.justify_content = AlignContent::END;
         self
     }
 }
@@ -360,26 +309,36 @@ impl<K: Clone + PartialEq + Debug> Part<K> {
     /// Finds the place of each part, from the top left corner down, where all of it is this wide. It is as high as it
     /// comes to be.
     ///
-    /// `page` is what has to have a place: the controls that the page has here, by whoever owns which there are. This says
-    /// which was left out, and adds none.
+    /// `page` is what has to have a place, in the page's order: the controls that the page has here, by whoever owns which
+    /// there are. One that was given no place, or none that shows, gets one beneath all the others, as wide as the layout:
+    /// a person sees it, reaches it and presses it there. That is a fault of the program's all the same, and
+    /// [kept](Places::faults) with the others: a part whose key another has, or that the page has in another order, one
+    /// that is [named](Self::named) and that `with` knows nothing of, a part put in what holds none, and a width that is
+    /// no number of units.
     ///
     /// # Panics
     ///
-    /// In a debug build, if one of `page` has no place or doesn't show, if two parts have one key, or if `with` knows
-    /// nothing of a part that is [named](Self::named).
+    /// In a debug build, over the first of these faults, and so in every test that comes by.
     pub fn lay(self, page: &[K], with: &mut impl Measure<K>, width: f32) -> Places<K> {
-        let places = solve::lay(self.width(width.max(0.0)), with);
-        if cfg!(debug_assertions) {
-            places.hold(page);
+        let places = self.lay_as_released(page, with, width);
+        if cfg!(debug_assertions)
+            && let Some(first) = places.faults().first()
+        {
+            panic!("layout: {first}");
         }
         places
     }
-}
 
-fn margin_of(margin: f32) -> LengthPercentageAuto {
-    if margin.is_finite() {
-        LengthPercentageAuto::length(margin.max(0.0))
-    } else {
-        LengthPercentageAuto::auto()
+    /// What [`Self::lay`] does in a release, where nothing panics: for the tests of that.
+    #[doc(hidden)]
+    pub fn lay_as_released(self, page: &[K], with: &mut impl Measure<K>, width: f32) -> Places<K> {
+        let is_fine = width.is_finite();
+        let across = if is_fine { width.max(0.0) } else { 0.0 };
+        let mut places = solve::lay(self.width(across), with);
+        if !is_fine {
+            places.fault(format!("it was to be {width} wide"));
+        }
+        places.hold(page, with, across);
+        places
     }
 }

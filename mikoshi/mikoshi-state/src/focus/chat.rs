@@ -153,10 +153,11 @@ impl State {
             return controls;
         };
         if shown(chat, view).is_some() {
-            controls.extend([InView::Citations, InView::Answers, InView::Keep]);
+            // What a sub-agent saved is a link, which stands with the choice of agent, before the glyphs at the row's end.
+            controls.push(InView::Analysis);
             // Each answer is saved from the dialog of answers, which leads to what it was saved as, and each citation is a
             // link in the text and in the dialog of citations.
-            controls.push(InView::Analysis);
+            controls.extend([InView::Citations, InView::Answers, InView::Keep]);
             for ask in chat.asks(view.agent) {
                 controls.extend([
                     InView::Verdict(ask.id),

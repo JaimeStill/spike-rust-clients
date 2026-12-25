@@ -1,13 +1,13 @@
 //! The one place that asks `taffy`: a layout's parts as the tree it reads, which goes as this returns.
 
-use super::cut::cut;
+use super::Measure;
 use super::part::{Inside, Part, Room};
 use super::places::{Place, Places};
-use super::{Measure, fault};
 use native_surface::{Laid, Rect};
 use std::fmt::Debug;
 use std::rc::Rc;
-use taffy::{AvailableSpace, NodeId, Size, TaffyTree, compute_leaf_layout};
+use taffy::prelude::line;
+use taffy::{AvailableSpace, Display, NodeId, Size, TaffyTree, compute_leaf_layout};
 
 /// How far a text's place may be narrower than the text before its lines are broken anew: what rounding takes.
 const SLACK: f32 = 1.0;
@@ -17,6 +17,8 @@ struct Held<K> {
     key: Option<K>,
     what: &'static str,
     is_hidden: bool,
+    /// Whether it was asked how large it is, and nobody knew.
+    is_unknown: bool,
     inside: Inside<K>,
     /// How large it said that it is, for each room it was asked for. The rules ask for the same again and again.
     sizes: Vec<(Room, (f32, f32))>,
@@ -28,13 +30,13 @@ type Tree<K> = TaffyTree<Held<K>>;
 
 /// Finds the place of every part.
 pub(super) fn lay<K: Clone + Debug>(root: Part<K>, with: &mut impl Measure<K>) -> Places<K> {
-    let mut places = Places { all: Vec::new() };
+    let mut places = Places::new();
     let mut tree = TaffyTree::new();
     let room = Size {
         width: AvailableSpace::MaxContent,
         height: AvailableSpace::MaxContent,
     };
-    let laid = grow(&mut tree, root, false).and_then(|root| {
+    let laid = grow(&mut tree, root, &mut places).and_then(|root| {
         tree.compute_layout_with_measure(root, room, |inputs, _, held, style| {
             compute_leaf_layout(
                 inputs,
@@ -45,17 +47,22 @@ pub(super) fn lay<K: Clone + Debug>(root: Part<K>, with: &mut impl Measure<K>) -
         })?;
         gather(&tree, root, (0.0, 0.0, 0), with, &mut places)
     });
-    debug_assert!(laid.is_ok(), "each node asked for is in the tree: {laid:?}");
+    if let Err(why) = laid {
+        places.fault(format!("each node asked for is in the tree, and yet {why}"));
+    }
     places
 }
 
 /// Puts a part in the tree, and all that is in it.
-fn grow<K: Clone>(
+fn grow<K>(
     tree: &mut Tree<K>,
     part: Part<K>,
-    is_hidden: bool,
+    places: &mut Places<K>,
 ) -> taffy::TaffyResult<NodeId> {
-    let is_hidden = part.is_hidden || is_hidden;
+    if let Some(fault) = part.fault {
+        places.fault(fault);
+    }
+    let (is_hidden, is_stack) = (part.is_hidden, part.style.display == Display::Grid);
     let (within, inside) = match part.inside {
         Inside::Parts(parts) => (parts, Inside::Parts(Vec::new())),
         inside => (Vec::new(), inside),
@@ -66,13 +73,19 @@ fn grow<K: Clone>(
             key: part.key,
             what: part.what,
             is_hidden,
+            is_unknown: false,
             inside,
             sizes: Vec::new(),
             laid: Vec::new(),
         },
     )?;
-    for part in within {
-        let child = grow(tree, part, is_hidden)?;
+    for mut part in within {
+        part.is_hidden |= is_hidden;
+        if is_stack {
+            part.style.grid_row.start = line(1);
+            part.style.grid_column.start = line(1);
+        }
+        let child = grow(tree, part, places)?;
         tree.add_child(node, child)?;
     }
     Ok(node)
@@ -89,6 +102,11 @@ fn gather<K: Clone + Debug>(
     let layout = tree.layout(node)?;
     let (left, top) = (left + layout.location.x, top + layout.location.y);
     if let Some(held) = tree.get_node_context(node) {
+        if let (true, Some(key)) = (held.is_unknown, &held.key) {
+            places.fault(format!(
+                "{key:?} is laid out, and the screen knows nothing of it"
+            ));
+        }
         places.all.push(Place {
             key: held.key.clone(),
             rect: Rect::new(
@@ -140,15 +158,14 @@ impl<K: Debug> Held<K> {
             Inside::Sized(width, height) => (*width, *height),
             Inside::Named => match &self.key {
                 Some(key) => with.size(key, room).unwrap_or_else(|| {
-                    fault(|| format!("{key:?} is laid out, and the screen knows nothing of it"));
+                    self.is_unknown = true;
                     (0.0, 0.0)
                 }),
                 None => (0.0, 0.0),
             },
-            Inside::Words(job, is_one_line) => {
+            Inside::Words(job) => {
                 let mut job = job.clone();
                 job.width = match room {
-                    _ if *is_one_line => f32::INFINITY,
                     Room::MinContent => with.lay(job.clone()).longest_word().ceil(),
                     _ => room.width(),
                 };
@@ -163,10 +180,7 @@ impl<K: Debug> Held<K> {
     /// Its text, laid out for the width that it got.
     fn words(&self, with: &mut impl Measure<K>, width: f32) -> Option<Rc<Laid>> {
         let job = match &self.inside {
-            Inside::Words(job, true) if !self.is_hidden => {
-                return Some(cut(&mut |job| with.lay(job), job, width + SLACK));
-            }
-            Inside::Words(job, _) if !self.is_hidden => job,
+            Inside::Words(job) if !self.is_hidden => job,
             _ => return None,
         };
         let fits = |it: &&Rc<Laid>| it.job.width + SLACK >= width && it.width <= width + SLACK;

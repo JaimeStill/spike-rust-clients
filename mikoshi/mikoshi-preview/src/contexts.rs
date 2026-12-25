@@ -124,6 +124,8 @@ pub struct Service {
     is_gone: Cell<bool>,
     /// Whether the session has been deleted.
     is_session_gone: Cell<bool>,
+    /// Whether no sub-agent's side can be read.
+    is_side_lost: Cell<bool>,
     /// Whether the sub-agent that worked has ended.
     has_agent_ended: Cell<bool>,
     /// The contexts that were made since.
@@ -149,6 +151,7 @@ impl Service {
             has_failed: Cell::new(false),
             is_gone: Cell::new(false),
             is_session_gone: Cell::new(false),
+            is_side_lost: Cell::new(false),
             has_agent_ended: Cell::new(false),
             made: RefCell::default(),
         }
@@ -171,6 +174,11 @@ impl Service {
     /// Deletes the session that shows, as the service does with one that lies idle.
     pub fn lose_session(&self) {
         self.is_session_gone.set(true);
+    }
+
+    /// Fails to read each sub-agent's side.
+    pub fn lose_side(&self) {
+        self.is_side_lost.set(true);
     }
 
     /// Deletes the context that shows, as another client would.
@@ -210,6 +218,10 @@ impl Service {
             Request::Session(..) if self.is_session_gone.get() => {
                 let gone = session::refused(404, "there is no such session");
                 Some(Answer::Session(Box::new(Err(gone))))
+            }
+            Request::Subagent(..) if self.is_side_lost.get() => {
+                let lost = session::refused(500, "the sub-agent's side couldn't be read");
+                Some(Answer::Subagent(Box::new(Err(lost))))
             }
             Request::Subagent(_, _, agent) => {
                 let read = session::read_agent(self.talk(), *agent)?;
