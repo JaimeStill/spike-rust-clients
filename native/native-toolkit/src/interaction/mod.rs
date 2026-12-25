@@ -206,7 +206,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
 
     /// The page as it is used: as the program declares it, and with a stop at each region that scrolls and whose end no
     /// other stop reaches.
-    fn used<'p, C: Clone>(&self, page: Page<'p, I, C>) -> Used<'p, I, C> {
+    pub fn used<'p, C: Clone>(&self, page: Page<'p, I, C>) -> Used<'p, I, C> {
         self.ends.used(page)
     }
 
@@ -371,10 +371,10 @@ impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Seen> {
         let Self { own, step } = self;
         let Seen(mut again) = step;
         let drawn = Layers::new(&own.last.places, own.select.places(&own.focus));
-        if own.ends.find(&page, &own.last.rooms, &drawn) {
+        let (page, is_other) = own.ends.find(page, &own.last.rooms, &drawn);
+        if is_other {
             again.now();
         }
-        let page = own.used(page);
         let described = std::mem::take(&mut own.last.described);
         let shown = Shown {
             focus: &own.focus,

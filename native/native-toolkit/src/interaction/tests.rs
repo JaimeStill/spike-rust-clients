@@ -204,3 +204,23 @@ fn a_tree_that_never_came_to_a_tool_is_told_whole_again_with_the_lists_rows() {
         assert_eq!(frame(Drives::Whole), (Some(false), 0));
     }
 }
+
+#[test]
+fn a_region_that_became_a_stop_stays_one_and_the_window_rests() {
+    let mut own = Interaction::default();
+    let mut wanted = || {
+        let input = Input::default();
+        let seen = rest(own.begin(input), false).show(|_, scene| scene.show_end("list", 50.0));
+        let (_, wrote) = seen.tell(page(false));
+        let Wrote::Nothing(end) = wrote else {
+            panic!("nothing was written");
+        };
+        end.end(page(false), None)
+    };
+    assert_eq!(
+        wanted(),
+        Some(Duration::ZERO),
+        "it is shown as a stop in the next frame"
+    );
+    assert_eq!((wanted(), wanted()), (None, None));
+}

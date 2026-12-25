@@ -179,8 +179,9 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
     }
 
     /// The page as a person uses it, with a stop at each of the regions that these lists show, those whose [end no stop
-    /// reaches](Self::is_end_unreached). It is for what drives the window, which has seen where the last frame was drawn; a
-    /// program says [`Self::scrolls`].
+    /// reaches](Self::is_end_unreached). It is for the one place in what drives a window that finds those lists, by where the last
+    /// frame was drawn, and hands every other the page that comes of it. Nobody else calls it: a program says
+    /// [`Self::scrolls`], and a component is shown a page and makes none.
     #[must_use]
     pub fn used(mut self, unreached: &[&str]) -> Used<'a, I, C, F> {
         for list in unreached {
@@ -209,6 +210,9 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
 
     /// Whether no stop reaches the end of what a list shows, so that Tab alone never brings a person there. `low` are the
     /// controls that were drawn so low that the list's end shows with them, which is for what drives the window to say.
+    ///
+    /// It is asked of the page as it was declared. On a [`Used`] one the answer is no for each region that has its stop by a yes
+    /// before, so whoever keeps the answers takes the page by value, which a `Used` can't be handed for.
     pub fn is_end_unreached<'d>(&self, list: &str, mut low: impl Iterator<Item = &'d I>) -> bool
     where
         I: 'd,
