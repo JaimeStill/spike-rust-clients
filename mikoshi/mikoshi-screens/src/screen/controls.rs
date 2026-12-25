@@ -49,7 +49,6 @@ pub(super) fn count(ui: &mut Ui<'_, Id>, theme: &Theme, count: usize, button: Re
 fn unchosen(id: &Id) -> &'static str {
     match id {
         Id::Dialog(InDialog::Tool) => "Choose a tool",
-        Id::View(InView::Job) => "Choose a job",
         _ => "Choose an agent",
     }
 }

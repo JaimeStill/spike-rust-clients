@@ -183,6 +183,10 @@ fn files(world: &World) -> Vec<(&'static str, State)> {
             "answers",
             begin(&chat_path(quiet()), Command::Begin(Task::Answers)),
         ),
+        (
+            "events",
+            begin("/signals", Command::Begin(Task::Events)),
+        ),
     ]
 }
 

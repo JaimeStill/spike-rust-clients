@@ -3,6 +3,7 @@
 
 use super::answers::SAVED_AS;
 use super::dialog::{KEYBOARD, THEME};
+use super::events::NONE;
 use super::names::{asked, field_of, name, offered};
 use super::origin::ORIGIN;
 use super::search::MATCHES;
@@ -434,6 +435,8 @@ impl<F: Feed> Screen<F> {
             Region::Reading | Region::Counted | Region::File | Region::Queue | Region::Retries => {
                 self.signals_said(region)
             }
+            Region::NoEvents => (NONE.to_owned(), Role::Text),
+            Region::EventsRead => (self.events_read().unwrap_or_default(), Role::Text),
             Region::Unheard => (self.stages_said().unwrap_or_default(), Role::Text),
             Region::Origin => (ORIGIN.to_owned(), Role::Heading),
             Region::OriginRow(row, at) => (self.origin_told(row, at), Role::Text),

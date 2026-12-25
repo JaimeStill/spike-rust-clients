@@ -567,6 +567,8 @@ pub enum Refusal {
     Ended,
     /// The session has no such sub-agent.
     NoAgent,
+    /// The signal flow has read no job yet.
+    NoJob,
     /// The sub-agent can't be read, so nobody knows whether it takes messages.
     UnreadAgent,
     /// The context is gone, and with it whatever took messages there.
@@ -634,6 +636,7 @@ impl fmt::Display for Refusal {
                 "This sub-agent has ended, so it takes no more messages: switch to the main agent to send one."
             }
             Self::NoAgent => "This session has no such sub-agent. Choose the main agent to go on.",
+            Self::NoJob => "There is no job to choose from yet.",
             Self::UnreadAgent => {
                 "This sub-agent can't be read. Choose the main agent to go on."
             }

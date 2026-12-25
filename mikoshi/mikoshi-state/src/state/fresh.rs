@@ -148,8 +148,9 @@ impl State {
     fn awaited(&self, topic: Topic) -> Option<Request> {
         match topic {
             Topic::Path => {
-                let is_reading = self.path.is_reading();
-                is_reading.then_some(Request::Path(self.selected))
+                // Whoever asked for it: an answer that was on its way before is as old for this one.
+                let path = Request::Path(self.selected);
+                self.reads().contains(&path).then_some(path)
             }
             Topic::Branch(tree, context) => {
                 let page = self.tree(tree)?.awaited(context)?;

@@ -119,10 +119,9 @@ fn kind(state: &State, part: Part) -> Kind {
 }
 
 /// The kinds that no case of the table of what is heard has, each with why.
-const UNHEARD: [(Kind, &str); 6] = [
+const UNHEARD: [(Kind, &str); 5] = [
     ((Part::Header, ""), "carried: issue 155"),
     ((Part::Notices, ""), "carried: issue 155"),
-    ((Part::View, "the signals"), "nothing is in it yet"),
     ((Part::Dialog, "renaming"), "carried: issue 155"),
     ((Part::Dialog, "a search's filters"), "carried: issue 155"),
     ((Part::Dialog, "what is cited"), "carried: issue 155"),
@@ -141,6 +140,7 @@ fn overlays() -> Vec<Asked> {
         Task::EditRules,
         Task::Citations,
         Task::Answers,
+        Task::Events,
     ];
     let mut overlays = vec![
         Asked::ToggleNotices,

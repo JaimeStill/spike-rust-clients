@@ -16,9 +16,8 @@ const ROW: f32 = 36.0;
 const NAMES: f32 = 1.0 / 3.0;
 /// How wide the summaries' column is, in digits.
 const SUMMARY: f32 = 24.0;
-/// How high a track is, in em, and a bar in it.
+/// How high a track is, in em, and with it what stands on it.
 const TRACK: f32 = 1.5;
-const BAR: f32 = 0.75;
 /// How much of its color a bar has that goes on.
 const OPEN: f32 = 0.6;
 
@@ -150,18 +149,18 @@ impl Waterfall {
     /// Paints a track in its place, with the axis' lines behind what stands on it. It costs at the most by how many pixels wide
     /// it is, however much stands on it.
     pub fn track(backend: &mut dyn Backend, theme: &Theme, rect: Rect, axis: &Axis, track: &Track) {
-        backend.fill(rect, 0.0, theme.bg.raised);
+        backend.fill(rect, theme.radius.s, theme.bg.raised);
         let thick = theme.width.thick;
         let at = |share: f32| rect.left + rect.width() * share.clamp(0.0, 1.0);
-        let mut line = |x: f32, wide: f32, high: f32, color: Color| {
+        let mut stand = |x: f32, wide: f32, radius: f32, color: Color| {
             let left = x.round().min(rect.right - wide).max(rect.left);
-            let top = (rect.center().y - high / 2.0).round();
-            backend.fill(Rect::sized(Point::new(left, top), wide, high), 0.0, color);
+            let place = Rect::sized(Point::new(left, rect.top), wide, rect.height());
+            // Corners larger than the half of it would meet.
+            backend.fill(place, radius.min(wide / 2.0), color);
         };
         for (share, _) in axis {
-            line(at(*share), theme.width.thin, rect.height(), theme.rule);
+            stand(at(*share), theme.width.thin, 0.0, theme.rule);
         }
-        let high = theme.em(BAR).round();
         let mut painted: Option<(f32, f32)> = None;
         for (from, to, is_open) in &track.bars {
             let left = at(*from).round();
@@ -172,7 +171,7 @@ impl Waterfall {
             }
             let color = theme.primary.solid;
             let color = if *is_open { color.faded(OPEN) } else { color };
-            line(left, wide, high, color);
+            stand(left, wide, theme.radius.s, color);
             let before = painted.filter(|(_, to)| *to >= left);
             let (first, last) = before.unwrap_or((left, left));
             painted = Some((first, last.max(left + wide)));
@@ -181,7 +180,7 @@ impl Waterfall {
         for share in &track.ticks {
             let x = at(*share).round();
             if last.replace(x) != Some(x) {
-                line(x, thick, high, theme.muted);
+                stand(x, thick, 0.0, theme.muted);
             }
         }
     }

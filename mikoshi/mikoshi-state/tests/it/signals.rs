@@ -16,6 +16,8 @@ use mikoshi_fixture::store::Store;
 use mikoshi_state::app::App;
 use mikoshi_state::command::{Command, Refusal};
 use mikoshi_state::disk::Disk;
+use mikoshi_state::focus::{Focus, InView};
+use mikoshi_state::kit::controls::Kind;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Listen, Request, Source};
 use mikoshi_state::service::Options;
@@ -61,8 +63,22 @@ fn passes(state: &mut State, events: &[Passed]) {
     hears(state, each.collect::<Vec<_>>());
 }
 
-fn status(state: &State) -> String {
-    state.signals().unwrap().status()
+fn standing(state: &State) -> String {
+    state.signals().unwrap().standing()
+}
+
+fn counted(state: &State) -> String {
+    state.signals().unwrap().counted()
+}
+
+/// What the choice of a job has, each with whether it can be chosen, and which is chosen.
+fn options(state: &State) -> (Vec<(String, bool)>, Option<usize>) {
+    let control = state.control(&Focus::View(InView::Job)).unwrap();
+    let Kind::Select { chosen, options } = control.kind else {
+        panic!("{:?}", control.kind);
+    };
+    let options = options.into_iter();
+    (options.map(|it| (it.name, it.sends.is_ok())).collect(), chosen)
 }
 
 fn shown(state: &State) -> String {
@@ -90,16 +106,16 @@ fn the_relay_is_read_while_the_view_shows_and_anew_when_it_shows_again() {
     assert_eq!((the_read(&state), state.signals()), (None, None));
     run(&mut state, [Command::Open(Location::Signals)]);
     let first = the_read(&state).unwrap();
-    assert_eq!(status(&state), "Connecting\u{2026}");
+    assert_eq!(standing(&state), "Connecting\u{2026}");
     hears(&mut state, [connected(true)]);
-    assert_eq!(status(&state), "0 events read");
+    assert_eq!(counted(&state), "0 events read");
     passes(&mut state, &retried());
     let count = retried().len();
-    assert_eq!(status(&state), format!("{count} events read"));
+    assert_eq!(counted(&state), format!("{count} events read"));
 
     run(&mut state, [Command::Open(Location::Signals)]);
     assert_eq!(the_read(&state).as_ref(), Some(&first), "it goes on");
-    assert_eq!(status(&state), format!("{count} events read"));
+    assert_eq!(counted(&state), format!("{count} events read"));
 
     world.run(&mut state, Command::Open(Location::read(&of_item(PLAIN))));
     assert_eq!(the_read(&state), None);
@@ -107,10 +123,10 @@ fn the_relay_is_read_while_the_view_shows_and_anew_when_it_shows_again() {
     run(&mut state, [Command::Back]);
     let again = the_read(&state).unwrap();
     assert_ne!(again, first);
-    assert_eq!(status(&state), "Connecting\u{2026}");
+    assert_eq!(standing(&state), "Connecting\u{2026}");
     assert_eq!(state.signals().unwrap().flow().log().read(), 0);
     state.hear(&first, connected(false));
-    assert_eq!(status(&state), "Connecting\u{2026}", "a read that is over");
+    assert_eq!(standing(&state), "Connecting\u{2026}", "a read that is over");
     run(&mut state, [Command::Back, Command::Forward]);
     assert_ne!(the_read(&state), Some(again));
 }
@@ -122,29 +138,28 @@ fn a_failed_read_says_why_and_keeps_what_it_had() {
     hears(&mut state, [told(Told::Lost(silence()))]);
     let error = silence();
     assert_eq!(
-        status(&state),
-        format!("The events can't be read now, which is tried again: {error}. 0 events read.")
+        standing(&state),
+        format!("The events can't be read now, which is tried again: {error}.")
     );
     hears(&mut state, [connected(true)]);
+    assert_eq!(standing(&state), "Reading live");
     assert_eq!(state.signals().unwrap().gaps(), 0, "it had begun nowhere");
     passes(&mut state, &[Run::new(1, "a", 0).queued(0)]);
     hears(&mut state, [told(Told::Lost(silence())), connected(false)]);
-    assert_eq!(status(&state), "1 event read");
+    assert_eq!(counted(&state), "1 event read");
     hears(&mut state, [told(Told::Lost(silence())), connected(true)]);
-    assert_eq!(status(&state), "1 event read; some between may be missing");
+    assert_eq!(counted(&state), "1 event read; some between may be missing");
     assert_eq!(shown(&state), "a");
 
     let before = the_read(&state).unwrap();
     hears(&mut state, [Heard::Lost]);
     assert_eq!(the_read(&state), None);
     assert_eq!(state.signals().unwrap().live(), &Live::Ended);
-    assert_eq!(
-        status(&state),
-        "The reading of the events broke down. Reload to go on. 1 event read; some between may be missing."
-    );
+    assert_eq!(standing(&state), "The reading of the events broke down.");
+    assert_eq!(counted(&state), "1 event read; some between may be missing");
     world.run(&mut state, Command::Reload);
     assert_ne!(the_read(&state).unwrap(), before);
-    assert_eq!(status(&state), "Connecting\u{2026}");
+    assert_eq!(standing(&state), "Connecting\u{2026}");
     hears(&mut state, [connected(true)]);
     assert_eq!(
         (shown(&state).as_str(), state.signals().unwrap().gaps()),
@@ -342,7 +357,7 @@ fn an_app_reads_the_relay_beside_the_events_it_lives_by_and_goes_on_where_it_was
     let count = |state: &State| state.signals().map_or(0, |it| it.flow().log().read());
     let all = u64::try_from(events.len()).unwrap();
     app.wait_until(SOON, |state| count(state) == all);
-    assert_eq!(status(app.state()), format!("{all} events read"));
+    assert_eq!(counted(app.state()), format!("{all} events read"));
     let arrival = app
         .state()
         .signals()
@@ -362,7 +377,7 @@ fn an_app_reads_the_relay_beside_the_events_it_lives_by_and_goes_on_where_it_was
     read.at("2:1:1:0", Run::new(77, "late", 0).queued(0).json);
     app.wait_until(SOON, |state| count(state) > all);
     assert_eq!(
-        status(app.state()),
+        counted(app.state()),
         format!("{} events read", all + 1),
         "once each"
     );
@@ -398,9 +413,9 @@ fn a_service_that_refuses_the_read_is_asked_again_and_the_view_says_so() {
     let mut app = live_app(&service);
     let live = |state: &State| state.signals().unwrap().live().clone();
     app.wait_until(SOON, |state| matches!(live(state), Live::Lost(_)));
-    let told = status(app.state());
+    let told = standing(app.state());
     assert!(
-        told.contains("serves as many reads as it may") && told.ends_with(". 0 events read."),
+        told.contains("serves as many reads as it may") && told.ends_with('.'),
         "{told}"
     );
     is_full.store(false, Ordering::SeqCst);
@@ -408,7 +423,7 @@ fn a_service_that_refuses_the_read_is_asked_again_and_the_view_says_so() {
     app.wait_until(SOON, |state| {
         state.signals().unwrap().flow().log().read() == count
     });
-    assert_eq!(status(app.state()), format!("{count} events read"));
+    assert_eq!(counted(app.state()), format!("{count} events read"));
 }
 
 fn queue(state: &State, at: i64) -> String {
@@ -465,7 +480,10 @@ fn what_shows_is_of_one_moment_and_says_how_long_it_stays() {
         ..Start::in_zone(Zone::named("America/New_York").unwrap())
     });
     let shown = state.signals_at(moment(0)).unwrap();
-    assert_eq!((shown.stays, shown.options().count()), (None, 0));
+    assert_eq!(shown.stays, None);
+    let none = vec![("No job read yet".to_owned(), false)];
+    assert_eq!(options(&state), (none, Some(0)), "it stands there");
+    let shown = state.signals_at(moment(0)).unwrap();
     assert_eq!((shown.job, shown.title().as_str()), (None, "Latency"));
 
     let waits = Run::new(1, "one", 0);
@@ -483,10 +501,11 @@ fn what_shows_is_of_one_moment_and_says_how_long_it_stays() {
 
     passes(&mut state, &Run::new(2, "two", 1_000).whole(1));
     let shown = state.signals_at(moment(20_300)).unwrap();
-    let texts: Vec<String> = shown.options().map(|it| it.text).collect();
-    let started =
-        |name: &str, second: &str| format!("{name} \u{b7} Dec 19, 2026, 11:03:{second} AM");
-    assert_eq!(texts, [started("two", "01"), started("one", "00")]);
+    let started = |name: &str, second: &str| {
+        (format!("{name} \u{b7} Dec 19, 2026, 11:03:{second} AM"), true)
+    };
+    let jobs = vec![started("two", "01"), started("one", "00")];
+    assert_eq!(options(&state), (jobs, Some(0)));
     assert_eq!(
         shown.stays,
         Some(Duration::from_millis(700)),

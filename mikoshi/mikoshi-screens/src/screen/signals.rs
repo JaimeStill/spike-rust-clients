@@ -11,16 +11,21 @@ use super::{Command, Id, LanePart, Region, Screen};
 use crate::Feed;
 use mikoshi_domain::signals::{Lane, LaneKind, duration_text};
 use mikoshi_state::focus::{Focus, InView};
-use mikoshi_state::signals::{Chart, NO_JOB, Shown};
+use mikoshi_state::signals::{Chart, Shown};
 use native_components::layout::{Align, Part, Room};
-use native_components::{Body, Contents, Layout, Theme, Track, Waterfall, said};
+use native_components::{Body, Contents, Layout, Theme, Track, Waterfall, line, said};
 use native_interface::aria::Role;
 use native_interface::{Control, Text};
-use native_surface::Rect;
+use native_surface::{Rect, Style};
 use native_view::{Page, Ui, width_inside};
 
 /// How wide the choice of a job is, in em: whatever its jobs are called, as the web client's.
 pub(super) const JOBS: f32 = 30.0;
+
+/// How wide what is said of the read is at least, in em, beside that choice or else under it.
+const STANDING: f32 = 24.0;
+/// How much of that the count of the events has at least, so that it goes under what is long.
+const COUNTED: f32 = 8.0;
 
 /// What is said of a lane, in order.
 fn parts_of(lane: &Lane<'_>, chart: &Chart<'_>) -> Vec<(LanePart, String)> {
@@ -69,7 +74,7 @@ impl<F: Feed> Screen<F> {
             }
             Region::File => {
                 let name = shown.job.map(|job| job.name().into_owned());
-                name.unwrap_or_else(|| format!("{NO_JOB}."))
+                name.unwrap_or_default()
             }
             Region::Queue => shown.pressure.queue_text(),
             Region::Retries => shown.pressure.retries_text(),
@@ -89,9 +94,11 @@ impl<F: Feed> Screen<F> {
         self.declare_controls(page, tools, leave);
         self.declare_said(page, [(Region::Reading, true), (Region::Counted, true)]);
         self.declare_controls(page, again, leave);
-        let lines = [Region::File, Region::Queue, Region::Retries];
-        self.declare_said(page, lines.map(|it| (it, true)));
         let Some(shown) = self.flowing() else { return };
+        // Without a job the choice of one says so.
+        let has_job = shown.job.is_some();
+        let lines = [(Region::File, has_job), (Region::Queue, true), (Region::Retries, true)];
+        self.declare_said(page, lines);
         let Some(chart) = &shown.chart else { return };
         let whole = Control::inert(shown.title(), Role::Group);
         page.open(Id::Region(Region::Lanes), whole, Vec::new());
@@ -140,6 +147,10 @@ impl<F: Feed> Screen<F> {
                 let track = lane(kind).unwrap_or_default();
                 Waterfall::track(ui.backend, &theme, place, &axis, &track);
             }
+            Id::Region(region) if let Some(style) = own.line_style(*region) => {
+                let said = own.signals_said(*region).0;
+                line(ui, &theme, (id, &said), (place, style));
+            }
             Id::Region(region @ (Region::Unreachable | Region::ReadOnly)) => {
                 let banner = banners.iter().find(|it| it.is_of(*region));
                 own.show_banners(ui, banner, place);
@@ -160,6 +171,17 @@ impl<F: Feed> Screen<F> {
         self.here.scrolled = body;
     }
 
+    /// How a line looks that is one line whatever it says, so that nothing under it moves as events come and seconds pass. All
+    /// of it is its hint where it is cut.
+    fn line_style(&self, region: Region) -> Option<Style> {
+        let theme = &self.theme;
+        match region {
+            Region::Counted | Region::Queue | Region::Retries => Some(theme.small(theme.muted)),
+            Region::File => Some(theme.reading(theme.ink).weighing(theme.strong)),
+            _ => None,
+        }
+    }
+
     fn signals_parts(
         &self,
         ui: &mut Ui<'_, Id>,
@@ -175,7 +197,13 @@ impl<F: Feed> Screen<F> {
         };
         let quiet = theme.small(theme.muted);
         let space = theme.space;
-        let line = |region, style| said(ui, &Id::Region(region), style);
+        // One line high, whether the page has it now or not.
+        let line = |region: Region| {
+            let id = Id::Region(region);
+            let high = self.line_style(region).map_or(0.0, |it| it.line.ceil());
+            let own = has(&id).then(|| Part::sized(id, (0.0, high)));
+            Part::column().height(high).with(own)
+        };
         let banners = banners.iter().map(|it| it.part(width));
         let head = Part::row().gap(space.xs).align_items(Align::Center);
         let head = head.with([
@@ -186,16 +214,21 @@ impl<F: Feed> Screen<F> {
         let choice = choice
             .align_items(Align::Center)
             .with(one(InView::Job))
-            .with([
-                line(Region::Reading, quiet.clone()),
-                line(Region::Counted, quiet.clone()),
-            ])
+            .with([Part::row()
+                .wrap()
+                .gap(space.s)
+                .row_gap(0.0)
+                .grow(1.0)
+                .width(theme.em(STANDING).min(width))
+                .with([
+                    said(ui, &Id::Region(Region::Reading), quiet),
+                    line(Region::Counted)
+                        .flex_share(1.0)
+                        .min_width(theme.em(COUNTED)),
+                ])])
             .with(one(InView::Reload));
-        let file = line(Region::File, theme.reading(theme.ink).weighing(theme.strong));
-        let pressure = Part::column().with([
-            line(Region::Queue, quiet.clone()),
-            line(Region::Retries, quiet),
-        ]);
+        let file = line(Region::File);
+        let pressure = Part::column().with([line(Region::Queue), line(Region::Retries)]);
         let rows = [head, choice, file, pressure];
         let lanes = Id::Region(Region::Lanes);
         let lanes = has(&lanes).then(|| self.lanes(ui, theme, width).key(lanes));

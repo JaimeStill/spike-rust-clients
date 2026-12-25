@@ -219,6 +219,13 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         }
     }
 
+    /// The same, which shows its first row as it opens, whether or not it follows: from the end on, once a person has gone
+    /// there.
+    pub fn from_the_top(mut self) -> Self {
+        self.anchor = Anchor::Part(0.0);
+        self
+    }
+
     /// What tells it from others in the window.
     pub fn name(&self) -> &'static str {
         self.name

@@ -24,7 +24,7 @@ impl State {
     /// What the signal-flow view shows at `now`, while it shows, with this client's own uploads.
     pub fn signals_at(&self, now: Timestamp) -> Option<Shown<'_>> {
         let own = self.uploads.all().iter().filter_map(Upload::became);
-        Some(Shown::at(self.signals()?, now, &self.zone, own))
+        Some(Shown::at(self.signals()?, now, own))
     }
 
     fn signals_mut(&mut self) -> Option<&mut SignalsView> {

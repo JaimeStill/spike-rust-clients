@@ -17,6 +17,7 @@ mod body;
 mod controls;
 mod decisions;
 mod dialog;
+mod events;
 mod faults;
 mod filter;
 mod focus;
@@ -44,8 +45,10 @@ mod unsent;
 mod uploads;
 mod view;
 
+pub use events::Act;
 pub use names::rows;
 
+use self::events::EventLog;
 use self::faults::Faults;
 use self::focus::Filling;
 
@@ -107,6 +110,8 @@ pub enum Id {
     Fold(u64),
     /// A row of the help's table of keys, by its place there, or one of its cells, by its column.
     Key(usize, Option<usize>),
+    /// An event of the signal flow, by its number among all that were read.
+    Event(u64),
     /// What selects by touch.
     Grip(Grip),
     /// What happened last, told to an accessibility tool and drawn nowhere; each is another, so that the same
@@ -224,6 +229,10 @@ pub enum Region {
     ReadOnly,
     /// The open dialog.
     Dialog,
+    /// That the signal flow read no event yet.
+    NoEvents,
+    /// How many it read, under the list of them.
+    EventsRead,
     /// The part of the open dialog between its header and its foot, which scrolls.
     Body,
     /// What the open dialog is about, and why it couldn't go ahead.
@@ -340,6 +349,8 @@ pub enum Command {
     Mikoshi(Box<Offer>),
     /// Something in the conversation.
     Conversation(Reading),
+    /// Something among the events.
+    Event(Act),
     /// Files that came from outside: dropped, or picked in the system's dialog.
     Files(Files),
     /// Closes the window.
@@ -407,6 +418,8 @@ pub struct Screen<F> {
     /// What the calls that show were given, set out and laid out once for each.
     given: RefCell<Vec<Rc<Given>>>,
     faults: Faults,
+    /// The events in their dialog, or in the last one.
+    events: EventLog,
     /// The moment that the frame is of, from its start.
     now: Timestamp,
 }
@@ -454,6 +467,7 @@ impl<F: Feed> Screen<F> {
             results: RefCell::new(None),
             given: RefCell::default(),
             faults: Faults::default(),
+            events: EventLog::new(0),
             now,
         };
         client.settle();
@@ -539,6 +553,7 @@ impl<F: Feed> Screen<F> {
     fn follow(&mut self) {
         self.follow_step();
         self.follow_picker();
+        self.follow_events();
         let here = &mut self.here;
         let state = self.feed.state();
         if let View::Item(view) = state.view() {
@@ -593,6 +608,7 @@ impl<F: Feed> native_frame::App for Screen<F> {
                     self.open(&lead, backend);
                 }
             }
+            Command::Event(act) => self.act_on_events(act),
             Command::Files(files) => self.take_files(files),
             Command::Quit => backend.close(),
             Command::ReadSets => self.read_sets(),

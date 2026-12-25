@@ -6,11 +6,11 @@ use mikoshi_domain::signals::Job;
 
 use super::{Control, InView, path_label};
 use crate::command::{Change, Command, Refusal, Task};
-use crate::kit::controls::{Key, Kind, OwnKey, SelectOption};
+use crate::kit::controls::{Key, Kind, OwnKey, SelectOption, Short};
 use crate::location::Location;
 use crate::request::Names;
 use crate::state::State;
-use crate::signals::SignalsView;
+use crate::signals::{NO_JOB, SignalsView};
 use crate::state::Live;
 use crate::view::{ItemView, Lead, SearchView, View};
 
@@ -100,13 +100,31 @@ impl State {
     fn signals_control(&self, view: &SignalsView, control: &InView) -> Option<Control> {
         Some(match control {
             InView::Events => self.button("Events", Command::Begin(Task::Events)),
-            // There is nothing to choose before a job was read, which the view says in its place.
             InView::Job => {
                 let flow = view.flow();
-                let shown = flow.shown()?.id;
+                let Some(shown) = flow.shown().map(|job| job.id) else {
+                    // It stands there all the same, so that the first job moves nothing.
+                    let none = SelectOption::new(NO_JOB, Err(Refusal::NoJob));
+                    return Some(Control {
+                        label: "Job".to_owned(),
+                        kind: Kind::Select {
+                            chosen: Some(0),
+                            options: vec![none],
+                        },
+                    });
+                };
                 let option = |job: Job<'_>| {
                     let show = Command::ShowJob(job.id.clone());
-                    SelectOption::new(job.option(self.zone()), self.offer(show))
+                    // Where there is little room the name gives way, and then the day, before the time does.
+                    let short = Short {
+                        name: job.name().into_owned(),
+                        after: format!(" \u{b7} {}", job.started_text(self.zone())),
+                        ..Short::default()
+                    };
+                    SelectOption {
+                        short: Some(short),
+                        ..SelectOption::new(job.option(self.zone()), self.offer(show))
+                    }
                 };
                 Control {
                     label: "Job".to_owned(),
