@@ -32,7 +32,7 @@ helper, so ALSA has left this table; video and AAC alone depend on a library tha
 |---|---|---|
 | GStreamer, LGPL, with plugins under several licenses | Video, and AAC, on Linux | Yes, with a GPL plugin where the system has one: we ship none, and only the helper loads it (Jaime, 2026-12-23) |
 
-PDFs need none that we know of, and pictures none: crates in the app draw them ([0011](0011-pictures.md)).
+PDFs need none that we know of, and pictures none: crates in the app draw them ([0011](0011-pictures.md), [0016](0016-pdf.md)).
 
 **`cpal` as it is breaks the first rule.** On Linux its 0.18.2 always depends on `alsa`, whose `alsa-sys` 0.4.0 links the
 system's `libasound` when the app is built, even where `cpal` plays through PulseAudio. So audio needs a helper that

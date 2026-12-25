@@ -4,6 +4,7 @@ mod access;
 mod claim;
 mod keep;
 mod live;
+mod pdf;
 mod reactors;
 mod shutdown;
 mod zone;

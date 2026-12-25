@@ -21,8 +21,9 @@ decoders were in our lockfile already. Three more small crates come in: `gif`, `
 
 | System | The routines | Kept from use by |
 |---|---|---|
-| Linux, Windows, Android, iOS | Not built | Both |
-| macOS | Built, NEON's on Apple's processors | The call alone |
+| Every system, since 2026-12-25 ([0016](0016-pdf.md)): `hayro` asks for them, to draw PDFs in a process of their own | Built | The call alone |
+| Before: Linux, Windows, Android, iOS | Not built | Both |
+| Before: macOS | Built, NEON's on Apple's processors | The call alone |
 | `native-picture`'s own tests, everywhere | Built, by the encoder that writes their JPEGs | The call alone, which they so test |
 
 On macOS `arboard`, beneath the clipboard, asks for `image` with TIFF, whose decoder asks for `zune-jpeg` with all it has.

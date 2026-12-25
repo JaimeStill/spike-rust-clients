@@ -1,6 +1,9 @@
 //! The desktop entrypoint: it owns the process, reads the facts that are the process's own, hands them to the
 //! composition root, and exits with the code its run returns.
 //!
+//! Before all of that it asks whether it was started for a PDF, by a copy of itself that shows one: then it draws one page
+//! and ends, with no window and none of these facts (`docs/decisions/0016-pdf.md`).
+//!
 //! `MIKOSHI_URL` names the service, by default this experiment's own at `http://127.0.0.1:18080/api`, a development
 //! address that a shipped program must not fall back on. The access travels with the address: write at this
 //! experiment's own alone, and read-only anywhere else. `MIKOSHI_READ_ONLY`, set to anything, makes it read-only
@@ -22,8 +25,12 @@ use native_http::folders::{Folders, downloads, system_data};
 
 const NAME: &str = "mikoshi";
 
-/// Takes the launcher's activation token out of the environment, as the specification asks. Called first, while no
-/// other thread runs.
+/// The system's allocator, with a limit in the process that draws a PDF's page alone.
+#[global_allocator]
+static MEMORY: native_pdf::Memory = native_pdf::Memory;
+
+/// Takes the launcher's activation token out of the environment, as the specification asks. Called before anything
+/// here starts a thread.
 #[expect(
     unsafe_code,
     reason = "the entrypoint clears what only it may read, before any thread reads it"
@@ -38,6 +45,7 @@ fn take_token() -> Option<String> {
 }
 
 fn main() -> ExitCode {
+    native_pdf::answer();
     let token = take_token();
     let Some(folders) = Folders::of(NAME) else {
         eprintln!("mikoshi: this system doesn't say where a person's files are");

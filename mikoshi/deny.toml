@@ -210,6 +210,19 @@ deny = [
     "mikoshi-app",
     "mikoshi-preview",
   ] },
+  # native-pdf: layer 2. What it draws with is named there alone.
+  { crate = "hayro", wrappers = ["native-pdf"] },
+  { crate = "native-pdf", wrappers = [
+    "native-egui",
+    "native-headless",
+    "native-components",
+    "mikoshi-domain",
+    "mikoshi-fixture",
+    "mikoshi-state",
+    "mikoshi-screens",
+    "mikoshi-app",
+    "mikoshi-preview",
+  ] },
   # native-catalog: layer 2.
   { crate = "native-catalog", wrappers = [
     "native-egui",
