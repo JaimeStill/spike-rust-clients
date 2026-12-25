@@ -701,8 +701,8 @@ impl State {
         if let Some(report) = self.take(wait, answer) {
             self.outbox.push(Event::Reported(Box::new(report)));
         }
-        if let Some(topic) = again {
-            self.touch(&[topic]);
+        if !again.is_empty() {
+            self.touch(&again);
         }
         self.settled();
     }

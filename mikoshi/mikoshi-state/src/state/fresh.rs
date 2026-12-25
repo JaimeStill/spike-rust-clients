@@ -45,8 +45,9 @@ pub(super) enum Topic {
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Pin {
     wait: Wait,
-    /// What to read again once it has been answered, since something happened while it was under way.
-    again: Option<Topic>,
+    /// What to read again once it has been answered, since something happened while it was under way. One read may be for
+    /// several. Where it is given up, they are read by themselves.
+    again: Vec<Topic>,
 }
 
 /// How the client hears of what others change.
@@ -85,7 +86,8 @@ impl State {
     /// has just happened.
     pub(super) fn ask_anew(&mut self) {
         self.asked_in = self.next_turn();
-        self.pins.clear();
+        let pins = std::mem::take(&mut self.pins);
+        self.mark_owed(pins);
     }
 
     /// Reads `topics` again, each after a rest. One that is being read already is let go on and is read once more
@@ -94,18 +96,20 @@ impl State {
         self.drop_pins();
         for request in self.reads() {
             if !self.pins.iter().any(|pin| pin.wait.request == request) {
-                let wait = self.wait(request);
-                self.pins.push(Pin { wait, again: None });
+                let (wait, again) = (self.wait(request), Vec::new());
+                self.pins.push(Pin { wait, again });
             }
         }
         self.asked_in = self.next_turn();
-        for &topic in topics {
-            match self.awaited(topic) {
+        // Before any of them is read anew, since one read may be for several.
+        let topics: Vec<_> = topics.iter().map(|it| (*it, self.awaited(*it))).collect();
+        for (topic, awaited) in topics {
+            match awaited {
                 Some(request) => {
                     let mut pins = self.pins.iter_mut();
                     let pin = pins.find(|pin| pin.wait.request == request);
-                    if let Some(pin) = pin {
-                        pin.again = Some(topic);
+                    if let Some(pin) = pin.filter(|pin| !pin.again.contains(&topic)) {
+                        pin.again.push(topic);
                     }
                 }
                 None => self.read_anew(topic),
@@ -115,6 +119,22 @@ impl State {
     }
 
     fn read_anew(&mut self, topic: Topic) {
+        self.mark(topic);
+        if let Some(request) = self.awaited(topic)
+            && !self.pins.iter().any(|pin| pin.wait.request == request)
+        {
+            let wait = Wait {
+                turn: self.asked_in,
+                request,
+                pace: Pace::Calm,
+            };
+            let again = Vec::new();
+            self.pins.push(Pin { wait, again });
+        }
+    }
+
+    /// Has whatever shows `topic` wait for it to be read again.
+    fn mark(&mut self, topic: Topic) {
         match topic {
             Topic::Path => self.path.again(),
             Topic::Branch(tree, context) => {
@@ -134,64 +154,57 @@ impl State {
                 }
             }
         }
-        if let Some(request) = self.awaited(topic) {
-            let wait = Wait {
-                turn: self.asked_in,
-                request,
-                pace: Pace::Calm,
-            };
-            self.pins.push(Pin { wait, again: None });
+    }
+
+    /// Has what was to be read again after a read that is given up be read by itself.
+    fn mark_owed(&mut self, given_up: Vec<Pin>) {
+        for topic in given_up.into_iter().flat_map(|pin| pin.again) {
+            self.mark(topic);
         }
     }
 
-    /// The read of `topic` that is under way.
+    /// The read of `topic` that is under way, whoever asked for it: an answer that was on its way before is as old for all.
     fn awaited(&self, topic: Topic) -> Option<Request> {
+        let under_way = |request: Request| self.reads().contains(&request).then_some(request);
         match topic {
-            Topic::Path => {
-                // Whoever asked for it: an answer that was on its way before is as old for this one.
-                let path = Request::Path(self.selected);
-                self.reads().contains(&path).then_some(path)
-            }
+            Topic::Path => under_way(Request::Path(self.selected)),
             Topic::Branch(tree, context) => {
                 let page = self.tree(tree)?.awaited(context)?;
                 Some(Request::Children(tree, context, page.clone()))
             }
             Topic::View => self.view.waits_for(self.selected),
-            Topic::Chat(session) => self.awaited_chat(session),
-            Topic::Rules(context) => {
-                let own = self.dialog().and_then(Dialog::waits_for);
-                let rules = Request::Rules(context);
-                let is_awaited = own.as_ref() == Some(&rules)
-                    || self.doubts.rule_looks().any(|it| it == context)
-                    || self.always.rule_reads().any(|it| it == context);
-                is_awaited.then_some(rules)
+            Topic::Chat(session) => {
+                let context = self.chat(session)?.context;
+                let whole = under_way(Request::Session(context, session));
+                whole.or_else(|| self.awaited_chat(session))
             }
-            Topic::Kept(keep) => {
-                let is_awaited = self.doubts.looks_at_kept().any(|it| it == keep);
-                is_awaited.then(|| keep.request())
-            }
+            Topic::Rules(context) => under_way(Request::Rules(context)),
+            Topic::Kept(keep) => under_way(keep.request()),
             Topic::Losers => self.removal()?.waits_for(),
         }
     }
 
     /// Whether `topic` is old, and is read once another read of it has ended.
     pub(super) fn reads_later(&self, topic: Topic) -> bool {
-        self.pins.iter().any(|pin| pin.again == Some(topic))
+        self.pins.iter().any(|pin| pin.again.contains(&topic))
     }
 
     /// Lets go of the pin on a read that was answered, and says what to read again when something happened
     /// meanwhile.
-    pub(super) fn unpin(&mut self, wait: &Wait) -> Option<Topic> {
-        let place = self.pins.iter().position(|pin| pin.wait == *wait)?;
-        self.pins.remove(place).again
+    pub(super) fn unpin(&mut self, wait: &Wait) -> Vec<Topic> {
+        let place = self.pins.iter().position(|pin| pin.wait == *wait);
+        place.map_or(Vec::new(), |place| self.pins.remove(place).again)
     }
 
     pub(super) fn drop_pins(&mut self) {
         if self.pins.is_empty() {
             return;
         }
-        let reads = self.reads();
-        self.pins.retain(|pin| reads.contains(&pin.wait.request));
+        let (reads, pins) = (self.reads(), std::mem::take(&mut self.pins));
+        let is_wanted = |pin: &Pin| reads.contains(&pin.wait.request);
+        let (kept, given_up) = pins.into_iter().partition(is_wanted);
+        self.pins = kept;
+        self.mark_owed(given_up);
     }
 }
 
