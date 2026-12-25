@@ -88,7 +88,8 @@ Simpler:
 
 Worse:
 
-- 377 lines more of code, 4,331 to 4,708, without the contract: `Lent` is 181 of them, and 43 are the budget's tests, which
+- 383 lines more of code, 4,331 to 4,714, without the contract and the 114 of the new tests by values: `Lent` is 181 of
+  them, and about 40 are the budget's tests, which
   moved in.
 - The names of an open list's options are noted twice: as a person was shown them, by which a press is understood, and as the
   rows were laid out.
