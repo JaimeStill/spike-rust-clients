@@ -176,6 +176,26 @@ fn after_a_retry_the_old_jobs_events_count_once_it_is_known_to_go_on() {
     }
 }
 
+/// Where the ingest had no job before the retry, there is none that could go on, so the first that is told of is the new
+/// one. So is one after a submission that was refused twice.
+#[test]
+fn after_a_retry_with_no_job_before_it_the_new_job_counts_at_once() {
+    use Told::{Completed, Created, Ended, Queued, Retried, Started};
+    let refused = [Created, Ended(None, "failed", Some("too large")), Retried];
+    for before in [refused.to_vec(), [&refused[..], &refused[1..]].concat()] {
+        let cases: [(&[Told], &str); 4] = [
+            (&[], "cpppp"),
+            (&[Queued(J2)], "ccppp"),
+            (&[Queued(J2), Started(J2, 1)], "ccaap"),
+            (&[Queued(J2), Started(J2, 1), Completed(J2)], "cccap"),
+        ];
+        for (events, expected) in cases {
+            let stages = after(&[&before[..], events].concat());
+            assert_eq!(letters(&stages), expected, "{events:?}");
+        }
+    }
+}
+
 /// While nobody knows which job goes on, an item that was read since the retry does.
 #[test]
 fn after_a_retry_the_item_says_whether_the_ingest_runs() {

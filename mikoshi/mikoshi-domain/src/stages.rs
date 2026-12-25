@@ -9,7 +9,11 @@
 //! another job is queued. Its own events come in order after the retry, and each names its job. Bunrei's come by a
 //! stream of their own, by another clock, so one of the old job can come after the retry and yet be of the run before.
 //! What Bunrei says of that job is held back until an event of the service's own, or another job's `queued`, tells
-//! which job goes on.
+//! which job goes on. Where no job was known before the retry, as after a submission that was refused, the first `queued`
+//! tells.
+//!
+//! A `completed` of before the retry that comes late looks the same as one that came in its order. Where the same job goes
+//! on, it counts, with the time that it bears: the job has done its part either way.
 
 use std::collections::BTreeSet;
 
@@ -216,6 +220,7 @@ impl Stages {
 
     /// The run that a step of `job` counts for, if any does.
     fn run_of(&mut self, job: String, step: &Step) -> Option<&mut Run> {
+        let is_first = self.job.is_none() && *step == Step::Queued;
         let is_its = self.job.as_ref().is_none_or(|own| *own == job);
         let is_ours = matches!(
             step,
@@ -226,12 +231,12 @@ impl Stages {
                 let held = self.held.take().filter(|_| is_its);
                 self.run = held.unwrap_or_default();
             }
-            Some(_) if is_its => {
+            Some(_) if is_its && !is_first => {
                 self.job = Some(job);
                 return self.held.as_mut();
             }
             // Another job takes the place of the one before.
-            _ if !is_its && *step == Step::Queued => {
+            _ if is_first || !is_its && *step == Step::Queued => {
                 self.held = None;
                 self.run = Run::default();
             }
