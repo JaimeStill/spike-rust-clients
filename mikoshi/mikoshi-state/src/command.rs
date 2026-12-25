@@ -683,6 +683,8 @@ pub enum Refusal {
     IsSaved,
     /// The rule isn't on the context any more, though its row still says what it was.
     RuleGone,
+    /// The condition is the only one of a query context, which holds what its conditions select.
+    OnlyCondition,
     /// The client may only read at this service: it isn't one it may change.
     ReadOnly,
 }
@@ -729,6 +731,9 @@ impl fmt::Display for Refusal {
             Self::Unreadable => "The context couldn't be read, so no file is uploaded into it.",
             Self::Saving => "It is being saved already.",
             Self::ReadOnly => "This client only reads at this service, and changes nothing there.",
+            Self::OnlyCondition => {
+                "A query context needs a condition, and this is the only one. Change it, or add another first."
+            }
             Self::IsSaved => "This answer is saved already.",
             Self::RuleGone => "This rule is removed already.",
             Self::CutOff => "This context is gone, so nothing can be sent here.",

@@ -324,11 +324,7 @@ impl<F: Feed> Screen<F> {
                         "The file has {all}. All of it showed before, and was let go of to free memory."
                     ),
                 ),
-                Remainder::Failed(error) => {
-                    let why = error.to_string();
-                    let why = format!("{}.", why.trim_end_matches('.'));
-                    ("Couldn't read all of it.", why)
-                }
+                Remainder::Failed(error) => ("Couldn't read all of it.", error.to_string()),
                 Remainder::Reading if content.read() >= size => (
                     "Reading all of it.",
                     format!("All {all} are here, and are made ready to show."),

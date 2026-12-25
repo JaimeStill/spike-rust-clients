@@ -415,6 +415,7 @@ fn sent(answers: &[Result<u8, Word>], pauses: usize) -> (Result<u8, Word>, usize
     let answer = runtime().block_on(resend(
         &pauses,
         |error| *error == "lost",
+        |_, length| pause(length),
         || {
             let answer = answers[count.get()];
             count.set(count.get() + 1);

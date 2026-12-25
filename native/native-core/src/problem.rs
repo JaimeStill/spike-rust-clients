@@ -1,6 +1,7 @@
 //! The problem document a service refuses a request with, RFC 9457's `application/problem+json`.
 
 use std::fmt;
+use std::time::Duration;
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -19,6 +20,9 @@ pub struct Problem {
     /// What went wrong this time, when the service says.
     #[serde(default)]
     pub detail: Option<String>,
+    /// How long the service asks to be left alone, by the answer's `Retry-After` and not by the document.
+    #[serde(skip)]
+    pub retry_after: Option<Duration>,
     #[serde(flatten)]
     members: Map<String, Value>,
 }
@@ -58,15 +62,26 @@ impl Problem {
             status,
             title,
             detail: None,
+            retry_after: None,
             members: Map::new(),
         }
     }
 }
 
-impl fmt::Display for Problem {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.detail.as_deref().unwrap_or(&self.title))
+impl Problem {
+    /// Whether nothing but the status says what is wrong: no problem document came, as from what stands before a service.
+    pub fn is_bare(&self) -> bool {
+        self.kind == blank() && self.detail.is_none() && self.members.is_empty()
     }
 }
 
-impl std::error::Error for Problem {}
+/// As the web client says it: the kind of problem, and then what went wrong this time, where the service says.
+impl fmt::Display for Problem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.title)?;
+        match self.detail.as_deref().filter(|it| !it.is_empty()) {
+            Some(detail) => write!(f, ": {detail}"),
+            None => Ok(()),
+        }
+    }
+}

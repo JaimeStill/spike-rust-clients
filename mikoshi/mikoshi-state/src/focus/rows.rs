@@ -95,7 +95,7 @@ impl State {
                 format!("{name}, {kind}")
             }
             Shows::More(Rest::Reading(_)) => "Reading more".to_owned(),
-            Shows::More(Rest::Failed(_, error)) => format!("Try again: {error}"),
+            Shows::More(Rest::Failed(_, error)) => format!("Try again. {error}"),
             Shows::More(_) => "More".to_owned(),
             Shows::Unreadable(unreadable) => unreadable.to_string(),
         };

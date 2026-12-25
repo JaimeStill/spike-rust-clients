@@ -4,13 +4,12 @@
 //! makes one that comes twice, late, or out of order harmless.
 
 use std::collections::VecDeque;
-use std::time::{Duration, Instant};
 
 use native_core::error::Error as ServiceError;
 use native_core::events::{Event as Told, Reconnect, Step};
 use native_http::client::Client;
 use native_http::events::Follow;
-use native_http::runtime::pause;
+use native_http::presence::Rest;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::value::RawValue;
@@ -322,6 +321,7 @@ impl Events {
             reconnect,
             seen: VecDeque::new(),
             resting: None,
+            is_lost: false,
         })
     }
 }
@@ -356,7 +356,11 @@ pub enum Heard<T = Event> {
     },
     /// Something happened. One that can't be read still says that something did.
     Event(Entry<T, String>),
-    /// It can't connect, and goes on trying at longer intervals.
+    /// It isn't connected any more, or not yet, and has begun to try again. It is told once until it is connected or
+    /// lost: a break that is mended soon is nothing to alarm a person with.
+    Reconnecting,
+    /// It still can't connect after all its tries, or the service said it is away for long, and it goes on trying at longer
+    /// intervals.
     Lost(Error),
 }
 
@@ -369,23 +373,25 @@ pub struct Feed<T = Event> {
     reconnect: Reconnect,
     follow: Follow,
     seen: VecDeque<String>,
-    resting: Option<(Instant, Duration)>,
+    resting: Option<Rest>,
+    is_lost: bool,
 }
 
 impl<T> Feed<T> {
     /// What it hears next. Cancelling this loses nothing.
     ///
-    /// An event that comes again is left out. After [`Heard::Lost`] it waits for the longest delay before it
-    /// tries again, from where it was when it can, and from now when the service doesn't know that place any
+    /// An event that comes again is left out. After [`Heard::Lost`] it rests for the longest delay before it
+    /// tries again, or until the service answers another request of this client's ([`Client::rest`]), from where it was when it can, and from now when the service doesn't know that place any
     /// more or can't get past it.
     pub async fn next(&mut self) -> Heard<T> {
         loop {
-            if let Some((since, rest)) = self.resting {
-                pause(rest.saturating_sub(since.elapsed())).await;
+            if let Some(rest) = &mut self.resting {
+                self.client.is_over(rest).await;
                 self.resting = None;
             }
             match self.follow.step().await {
                 Ok(Step::Opened) => {
+                    self.is_lost = false;
                     let missed = self.follow.cursor().is_none();
                     if missed {
                         // What comes now may have come before, and is wanted again.
@@ -393,6 +399,9 @@ impl<T> Feed<T> {
                     }
                     return Heard::Connected { missed };
                 }
+                // One that was lost is still lost while it tries.
+                Ok(Step::Reconnecting) if self.is_lost => {}
+                Ok(Step::Reconnecting) => return Heard::Reconnecting,
                 Ok(Step::Event(sent)) => {
                     if let Some(event) = self.hear(&sent) {
                         return Heard::Event(event);
@@ -415,7 +424,13 @@ impl<T> Feed<T> {
                     if matches!(error, ServiceError::UnknownCursor(_)) {
                         continue;
                     }
-                    self.resting = Some((Instant::now(), self.reconnect.longest_delay));
+                    let Reconnect {
+                        delay,
+                        longest_delay,
+                        ..
+                    } = self.reconnect;
+                    self.resting = Some(self.client.rest(&error, longest_delay, delay));
+                    self.is_lost = true;
                     return Heard::Lost(error.into());
                 }
             }

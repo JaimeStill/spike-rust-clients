@@ -1,4 +1,8 @@
 //! Everything that can go wrong between a call and its answer.
+//!
+//! [`Error`] has no `Display` and is no `std::error::Error`, by design: what the libraries say of a failure isn't for a
+//! person, and without it no message can take it in by habit. Whoever writes a log asks for it, by
+//! [`Error::in_log`]; an app says it to a person in its own words, in one place.
 
 use std::fmt;
 
@@ -32,6 +36,8 @@ pub enum Error {
     Network(String),
     /// The service took too long to answer, or a stream went silent.
     Timeout,
+    /// The work for the call ended before there was an answer, as where it broke down. It may have been sent by then.
+    Ended,
     /// The service sent more than the client reads at once, so the rest was not read.
     TooLarge {
         /// The most bytes it reads.
@@ -58,34 +64,44 @@ impl Error {
     /// may have happened.
     pub fn is_transient(&self) -> bool {
         match self {
-            Self::Network(_) | Self::Timeout => true,
+            Self::Network(_) | Self::Timeout | Self::Ended => true,
             Self::Refused(problem) => problem.status == 429 || problem.status >= 500,
             _ => false,
         }
     }
 }
 
-impl fmt::Display for Error {
+impl Error {
+    /// It as a log has it, with the library's own words.
+    pub fn in_log(&self) -> InLog<'_> {
+        InLog(self)
+    }
+}
+
+/// An [`Error`] as a log has it.
+#[derive(Debug, Clone, Copy)]
+pub struct InLog<'a>(&'a Error);
+
+impl fmt::Display for InLog<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Setup(detail) => write!(f, "can't set up the client: {detail}"),
-            Self::Request(detail) => write!(f, "can't send the request: {detail}"),
-            Self::ReadOnly => f.write_str("the client is read-only"),
-            Self::Refused(problem) => problem.fmt(f),
-            Self::UnknownCursor(_) => f.write_str("the service no longer knows where to resume"),
-            Self::UnknownUpload => f.write_str("the service no longer holds the upload"),
-            Self::File(detail) | Self::Network(detail) => f.write_str(detail),
-            Self::FileChanged => f.write_str("the file changed while it was being sent"),
-            Self::Corrupt(detail) => write!(f, "what arrived isn't what was sent: {detail}"),
-            Self::Timeout => f.write_str("the service took too long"),
-            Self::TooLarge { limit } => {
+        match self.0 {
+            Error::Setup(detail) => write!(f, "can't set up the client: {detail}"),
+            Error::Request(detail) => write!(f, "can't send the request: {detail}"),
+            Error::ReadOnly => f.write_str("the client is read-only"),
+            Error::Refused(problem) => write!(f, "{} {problem}", problem.status),
+            Error::UnknownCursor(_) => f.write_str("the service no longer knows where to resume"),
+            Error::UnknownUpload => f.write_str("the service no longer holds the upload"),
+            Error::File(detail) | Error::Network(detail) => f.write_str(detail),
+            Error::FileChanged => f.write_str("the file changed while it was being sent"),
+            Error::Corrupt(detail) => write!(f, "what arrived isn't what was sent: {detail}"),
+            Error::Timeout => f.write_str("the service took too long"),
+            Error::Ended => f.write_str("the work for it ended before its answer"),
+            Error::TooLarge { limit } => {
                 write!(f, "the service sent more than {limit} bytes at once")
             }
-            Self::Decode { status, detail } => {
+            Error::Decode { status, detail } => {
                 write!(f, "can't read the service's answer ({status}): {detail}")
             }
         }
     }
 }
-
-impl std::error::Error for Error {}

@@ -102,7 +102,7 @@ impl State {
             InView::Older if !list.entries().is_empty() => match list.rest() {
                 Rest::More(_) => self.button(MORE, Command::ReadOlder),
                 Rest::Failed(_, error) => {
-                    self.button(format!("Try again: {error}"), Command::ReadOlder)
+                    self.button(format!("Try again. {error}"), Command::ReadOlder)
                 }
                 // It stays while the next page is read, and so does the focus on it.
                 Rest::Reading(page) if page.at != At::First => Control {

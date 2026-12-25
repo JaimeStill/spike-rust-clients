@@ -35,6 +35,7 @@ mod uploads_held;
 
 use mikoshi_domain::contexts::Path;
 use mikoshi_domain::error::Error;
+use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::id::{ContextId, SessionId};
 use mikoshi_domain::time::Zone;
 use std::collections::BTreeSet;
@@ -362,14 +363,16 @@ impl State {
         self.is_read_only
     }
 
-    /// Why the service can't be reached now, when it can't: the listening has lost it, or it has never connected
-    /// and the way down failed for want of an answer, which a launch at a closed port says at once. It holds until
-    /// the listening is back, which it tries by itself, and then what shows is read again. A read that fails while
-    /// the listening holds, such as a 503, is that read's own trouble, shown with why and Try again.
+    /// Why the service can't be reached now, when it can't: the listening has lost it, or isn't connected and the way down
+    /// failed for want of an answer, which a launch at a closed port says at once. It holds until the listening is back,
+    /// which it tries by itself, and then what shows is read again. A read that fails while the listening holds, such as
+    /// a 503, is that read's own trouble, shown with why and Try again.
     pub fn unreachable(&self) -> Option<&Error> {
         match &self.live {
             Live::Lost(error) => Some(error),
-            Live::Waiting => self.path.error().filter(|error| error.is_transient()),
+            Live::Waiting | Live::Reconnecting => {
+                self.path.error().filter(|error| error.is_transient())
+            }
             Live::Connected | Live::Ended => None,
         }
     }
@@ -715,7 +718,16 @@ impl State {
     /// changes nothing. It never closes or covers anything, whatever is open.
     pub fn hear(&mut self, listen: &Listen, heard: Heard) {
         match (&listen.source, heard) {
-            (Source::Events, Heard::Events(heard)) if self.is_live => self.hear_event(heard),
+            (Source::Events, Heard::Events(heard)) if self.is_live => {
+                let heard = match heard {
+                    // A person was told that what shows may be old, so it is read again, as after a longer loss.
+                    Told::Connected { missed } => Told::Connected {
+                        missed: missed || self.unreachable().is_some(),
+                    },
+                    heard => heard,
+                };
+                self.hear_event(heard);
+            }
             (Source::Events, Heard::Lost) if self.is_live => self.live = Live::Ended,
             (Source::Events, _) => return,
             (Source::Message(..) | Source::Decisions(..), heard) => self.hear_post(listen, heard),

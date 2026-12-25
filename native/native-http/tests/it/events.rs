@@ -205,7 +205,7 @@ fn waits_out_a_busy_service_and_gives_up_after_its_attempts() {
     runtime().block_on(async {
         assert_eq!(events.next().await.unwrap().data, "a");
         let failure = refused(events.next().await.unwrap_err());
-        assert_eq!(failure.to_string(), "busy");
+        assert_eq!(failure.to_string(), "Service Unavailable: busy");
     });
     let sent = std::iter::repeat_with(|| service.received()).take(5);
     assert_eq!(sent.last().unwrap().header("last-event-id"), Some("1"));
@@ -616,12 +616,13 @@ fn a_follower_is_told_each_time_the_stream_opens_and_where_from() {
     ]);
     let mut follow = follow(&service, None);
     runtime().block_on(async {
-        for cursor in [None, None] {
-            assert_eq!(follow.step().await, Ok(Step::Opened));
-            assert_eq!(follow.cursor(), cursor);
+        for step in [Step::Opened, Step::Reconnecting, Step::Opened] {
+            assert_eq!(follow.step().await, Ok(step));
+            assert_eq!(follow.cursor(), None);
         }
         let first = Step::Event(event("message", "a", Some("1")));
         assert_eq!(follow.step().await, Ok(first));
+        assert_eq!(follow.step().await, Ok(Step::Reconnecting));
         assert_eq!(follow.step().await, Ok(Step::Opened));
         assert_eq!(follow.cursor(), Some("1"));
     });

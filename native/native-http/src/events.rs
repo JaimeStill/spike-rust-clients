@@ -12,7 +12,8 @@ use native_core::events::{Event, Reconnect, Step};
 use native_core::events::{FASTEST_RETRY, Parser, SLOWEST_RETRY};
 
 use crate::client::Client;
-use crate::runtime::{pause, within};
+use crate::presence::{Rest, asked_wait};
+use crate::runtime::within;
 use crate::transport::Answer;
 
 const UNKNOWN_CURSOR: &str = "urn:standards-lab:problem:unknown-cursor";
@@ -74,7 +75,8 @@ impl EventStream {
 /// An event stream read across reconnects, with no gap and no event twice.
 ///
 /// It resumes after the last event's id when the network fails, when the stream goes silent, when the
-/// service ends it, and when the service answers 429 or 5xx. Until the first event there is no id to
+/// service ends it, and when the service answers 429 or 5xx, after a [rest](Client::rest) that grows with each failure.
+/// A service that asks by `Retry-After` for more than the longest of these ends the read at once. Until the first event there is no id to
 /// resume after, so a stream that starts at its end can miss what happens while it reconnects.
 /// [`step`](Self::step) says each time it opens, so that a reader can tell.
 #[derive(Debug)]
@@ -85,7 +87,9 @@ pub struct Follow {
     reconnect: Reconnect,
     stream: Option<(Instant, EventStream)>,
     failures: u32,
-    waiting: Option<(Instant, Duration)>,
+    /// Whether it was told since the stream was open last that it is opened again.
+    is_told: bool,
+    waiting: Option<Rest>,
 }
 
 impl Follow {
@@ -102,6 +106,7 @@ impl Follow {
             reconnect,
             stream: None,
             failures: 0,
+            is_told: false,
             waiting: None,
         }
     }
@@ -128,8 +133,8 @@ impl Follow {
     /// The next event, or that the stream opened, with [`next`](Self::next)'s promises.
     pub async fn step(&mut self) -> Result<Step, Error> {
         loop {
-            if let Some((since, wait)) = self.waiting {
-                pause(wait.saturating_sub(since.elapsed())).await;
+            if let Some(rest) = &mut self.waiting {
+                self.client.is_over(rest).await;
                 self.waiting = None;
             }
             let failure = match self.advance().await {
@@ -141,11 +146,18 @@ impl Follow {
                 self.failures = 0;
             }
             self.failures += 1;
-            if !failure.is_transient() || self.failures >= self.reconnect.attempts {
+            let asked = asked_wait(&failure).unwrap_or_default();
+            let is_long = asked > self.reconnect.longest_delay;
+            if !failure.is_transient() || self.failures >= self.reconnect.attempts || is_long {
                 self.failures = 0;
                 return Err(failure);
             }
-            self.waiting = Some((Instant::now(), self.reconnect.wait(self.failures)));
+            let Reconnect { delay, .. } = self.reconnect;
+            let wait = self.reconnect.wait(self.failures);
+            self.waiting = Some(self.client.rest(&failure, wait, delay));
+            if !std::mem::replace(&mut self.is_told, true) {
+                return Ok(Step::Reconnecting);
+            }
         }
     }
 
@@ -158,6 +170,7 @@ impl Follow {
                 .await;
             let stream = opened.map_err(|error| self.refused(error))?;
             self.stream = Some((Instant::now(), stream));
+            self.is_told = false;
             return Ok(Step::Opened);
         };
         let read = stream.next().await;

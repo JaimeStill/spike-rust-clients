@@ -57,6 +57,8 @@ pub enum Live {
     Waiting,
     /// It hears everything.
     Connected,
+    /// It isn't connected now, and has begun to try again. A loss that lasts is [`Lost`](Self::Lost).
+    Reconnecting,
     /// It has lost the service, and tries again by itself. What shows may be old.
     Lost(Error),
     /// The work that listens broke down. Reading again by hand starts it anew.
@@ -215,6 +217,10 @@ impl State {
                 } else {
                     Vec::new()
                 }
+            }
+            Heard::Reconnecting => {
+                self.live = Live::Reconnecting;
+                Vec::new()
             }
             Heard::Lost(error) => {
                 self.live = Live::Lost(error);

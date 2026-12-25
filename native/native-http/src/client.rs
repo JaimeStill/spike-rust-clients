@@ -20,6 +20,7 @@ use native_core::events::Reconnect;
 
 use crate::events::{EventStream, Follow};
 use crate::page::Pages;
+use crate::presence::{Presence, Rest};
 use crate::runtime::within;
 use crate::transport::{Answer, Taken, Transport};
 
@@ -114,6 +115,7 @@ struct Shared {
     origin: u128,
     /// How many writes it has made keys for.
     writes: AtomicU64,
+    presence: Presence,
 }
 
 impl Client {
@@ -132,6 +134,7 @@ impl Client {
                 options,
                 origin: u128::from_ne_bytes(origin),
                 writes: AtomicU64::new(0),
+                presence: Presence::default(),
             }),
         })
     }
@@ -152,6 +155,24 @@ impl Client {
     /// way of writing its address, and it doesn't show that. Two addresses of one service are two.
     pub fn service(&self) -> String {
         Digest::of(self.shared.base.address().as_bytes()).hex()
+    }
+
+    /// A rest before a read is sent again that failed with `error`: `wait`, or what the service asks for by
+    /// `Retry-After` where that is longer, and a little by chance. It ends sooner once the service was away and answers
+    /// a request again, any of this client's or its clones', but not before `least` is over, nor where the service asked
+    /// for fewer requests. A write isn't sent again by any of this.
+    pub fn rest(&self, error: &Error, wait: Duration, least: Duration) -> Rest {
+        self.shared.presence.rest(error, wait, least)
+    }
+
+    /// Waits until `rest` is over. Cancelling this loses nothing: another call waits for what is left.
+    pub async fn is_over(&self, rest: &mut Rest) {
+        self.shared.presence.is_over(rest).await;
+    }
+
+    /// Ends every rest now, since a person asked to try again.
+    pub fn try_again(&self) {
+        self.shared.presence.ask();
     }
 
     /// Reads the resource at `path`.
@@ -234,14 +255,15 @@ impl Client {
         write: &Write,
     ) -> Result<Reply<T>, Error> {
         let request = Request::post_for_events(self.target(path, &[])?, body, write)?;
-        within(self.shared.options.request_timeout, async {
+        let limit = self.shared.options.request_timeout;
+        let answer = within(limit, async {
             let answer = self.open(request).await?;
             if answer.media_type == EVENT_STREAM {
                 return Ok(Reply::Events(self.events(answer)));
             }
             self.decode(answer).await.map(|it| Reply::Answer(it.value))
-        })
-        .await
+        });
+        self.noting(answer.await)
     }
 
     /// Follows the event stream at `path`, after the event whose cursor is `after` when there is one,
@@ -264,7 +286,8 @@ impl Client {
         after: Option<&str>,
     ) -> Result<EventStream, Error> {
         let request = Request::events(target.to_owned(), after);
-        let answer = within(self.shared.options.request_timeout, self.open(request)).await?;
+        let answer = within(self.shared.options.request_timeout, self.open(request)).await;
+        let answer = self.noting(answer)?;
         if answer.media_type != EVENT_STREAM {
             return Err(Error::Decode {
                 status: answer.status,
@@ -284,10 +307,15 @@ impl Client {
     }
 
     async fn call<T: DeserializeOwned>(&self, request: Request) -> Result<Tagged<T>, Error> {
-        within(self.shared.options.request_timeout, async {
+        let answer = within(self.shared.options.request_timeout, async {
             self.decode(self.open(request).await?).await
-        })
-        .await
+        });
+        self.noting(answer.await)
+    }
+
+    /// Notes where no answer came, or not all of it.
+    fn noting<T>(&self, answer: Result<T, Error>) -> Result<T, Error> {
+        answer.inspect_err(|error| self.shared.presence.failed(error))
     }
 
     /// Every request goes through here, so this is where a read-only client stops the ones that could
@@ -298,7 +326,9 @@ impl Client {
         taken: Option<Taken>,
     ) -> Result<Answer, Error> {
         self.shared.access.allows(request.verb())?;
-        self.shared.transport.send(request, taken).await
+        let answer = self.noting(self.shared.transport.send(request, taken).await)?;
+        self.shared.presence.answered(answer.status);
+        Ok(answer)
     }
 
     /// Sends a request, and takes any answer but a success as an error.
@@ -312,12 +342,11 @@ impl Client {
 
     pub(crate) async fn refusal(&self, answer: &mut Answer) -> Error {
         let body = answer.start(self.shared.options.refusal_limit).await;
-        Error::Refused(Problem::from_answer(
-            answer.status,
-            &answer.reason,
-            &answer.media_type,
-            &body,
-        ))
+        let retry_after = answer.header("retry-after").and_then(seconds);
+        let mut problem =
+            Problem::from_answer(answer.status, &answer.reason, &answer.media_type, &body);
+        problem.retry_after = retry_after;
+        Error::Refused(problem)
     }
 
     pub(crate) fn options(&self) -> &Options {
@@ -341,4 +370,13 @@ impl Client {
     pub(crate) fn target(&self, path: &[&str], query: &[(&str, &str)]) -> Result<String, Error> {
         self.shared.base.target(path, query)
     }
+}
+
+/// The delay of a `Retry-After` in seconds (RFC 9110, 10.2.3). Its other form, a date, is left aside, as the clocks of two
+/// machines may differ by more than the wait: then the read waits as it does without one.
+fn seconds(text: &str) -> Option<Duration> {
+    let digits = text.trim();
+    let is_number = !digits.is_empty() && digits.bytes().all(|it| it.is_ascii_digit());
+    // More than a number can hold is for ever, which whoever waits cuts.
+    is_number.then(|| Duration::from_secs(digits.parse().unwrap_or(u32::MAX.into())))
 }

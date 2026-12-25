@@ -34,7 +34,7 @@ pub struct Reconnect {
     /// The wait after the first failure, which doubles with each one after it. The stream can set its
     /// own with `retry`, which is taken as no less than 250 milliseconds and no more than 30 seconds.
     pub delay: Duration,
-    /// The longest wait.
+    /// The longest wait, but for what chance adds to it.
     pub longest_delay: Duration,
 }
 
@@ -71,6 +71,9 @@ pub enum Step {
     /// The stream is open, for the first time or again. It goes on after the last event's cursor. With none it
     /// starts where a new read does, so what happened before this may be missing.
     Opened,
+    /// The stream broke, or couldn't be opened, and is opened again after a wait: the standard's `CONNECTING`. It is told
+    /// once until it is open.
+    Reconnecting,
     /// An event.
     Event(Event),
 }

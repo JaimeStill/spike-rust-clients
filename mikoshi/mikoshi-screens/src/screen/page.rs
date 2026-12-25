@@ -523,7 +523,9 @@ impl<F: Feed> Screen<F> {
             | Region::ReadingRules
             | Region::Unruled => return self.region_of_rules(region),
             Region::Unreachable => {
-                let why = self.feed.state().unreachable().map(ToString::to_string);
+                // The one place that shows what the library said of it. A tool finds it here, and isn't told it by itself.
+                let why = self.feed.state().unreachable();
+                let why = why.map(|it| it.technical().unwrap_or_else(|| it.to_string()));
                 return Control {
                     about: why.map(|why| format!("Why: {why}")),
                     ..Control::inert(UNREACHABLE, Role::Alert)

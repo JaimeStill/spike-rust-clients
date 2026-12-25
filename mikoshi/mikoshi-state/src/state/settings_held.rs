@@ -55,7 +55,7 @@ impl State {
                 }
                 settings::Event::LookRight => self.notices.clear(&NoticeKey::Look),
                 settings::Event::NotKept(error) => self.outbox.push(Event::Told(format!(
-                    "What you chose holds, and couldn't be kept: {error}."
+                    "What you chose holds, and couldn't be kept. {error}"
                 ))),
             }
         }

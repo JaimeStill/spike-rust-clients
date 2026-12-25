@@ -226,7 +226,10 @@ pub fn read_agent(talk: Talk, agent: SubagentId) -> Option<Result<SubagentTransc
     };
     let json = child_transcript(&own, &[turn(1, &parts)]);
     Some(serde_json::from_str(&json).map_err(|error| {
-        let trouble = ServiceError::Network(error.to_string());
+        let trouble = ServiceError::Decode {
+            status: 200,
+            detail: error.to_string(),
+        };
         Error::Service(trouble)
     }))
 }
@@ -410,7 +413,10 @@ pub fn read(talk: Talk) -> Option<Result<Read, Error>> {
     let json = transcript(SESSION, &held);
     let json = json.replace(SHARE, &name_of(IN)?.to_string());
     Some(serde_json::from_str(&json).map_err(|error| {
-        let trouble = ServiceError::Network(error.to_string());
+        let trouble = ServiceError::Decode {
+            status: 200,
+            detail: error.to_string(),
+        };
         Error::Service(trouble)
     }))
 }
@@ -420,7 +426,10 @@ pub fn refused(status: u16, detail: &str) -> Error {
     let (_, body) = problem(status, detail, "");
     Error::Service(match serde_json::from_str(&body) {
         Ok(problem) => ServiceError::Refused(problem),
-        Err(error) => ServiceError::Network(error.to_string()),
+        Err(error) => ServiceError::Decode {
+            status: 200,
+            detail: error.to_string(),
+        },
     })
 }
 

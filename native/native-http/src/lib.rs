@@ -14,13 +14,14 @@
 //! # Owns, derives, keeps
 //!
 //! A client owns its connections and the random origin of its run, which every [`client::Client::write`] it makes
-//! carries in its key. It keeps what [`settings`], [`records`] and [`cache`] write, in the folders [`folders`] names.
+//! carries in its key, and whether the service is there ([`presence`]). It keeps what [`settings`], [`records`] and [`cache`] write, in the folders [`folders`] names.
 //!
 //! # Queries, commands, events, reactors
 //!
 //! A read is a query, and a request that writes is a command that carries its [`native_core::request::Write`].
 //! An event stream hands out its `Event`s as they arrive; a [`events::Follow`] takes a broken one up
-//! again by itself.
+//! again by itself, and what reads otherwise waits to try again by [`client::Client::rest`]: [`presence`] says when
+//! that is, and never to a write.
 //!
 //! # Lets through
 //!
@@ -43,6 +44,7 @@ pub mod folders;
 pub mod gather;
 pub mod leftovers;
 pub mod page;
+pub mod presence;
 pub mod records;
 pub mod runtime;
 pub mod settings;

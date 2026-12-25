@@ -123,7 +123,7 @@ fn a_refusal_carries_its_problem_and_the_members_it_adds() {
     assert_eq!(problem.member("descendants"), Some(4));
     assert_eq!(problem.member::<String>("descendants"), None);
     assert_eq!(problem.member::<u32>("absent"), None);
-    assert_eq!(error.to_string(), "4 below");
+    assert_eq!(error.in_log().to_string(), "409 Conflict: 4 below");
 }
 
 #[test]
@@ -210,7 +210,7 @@ fn nobody_listening_is_a_network_error() {
     .unwrap();
     match runtime().block_on(client.get::<()>(&["x"], &[])) {
         Err(error @ Error::Network(_)) => {
-            let said = error.to_string();
+            let said = error.in_log().to_string();
             assert!(said.starts_with("can't connect to the service ("), "{said}");
             assert!(
                 said.contains("refused") && !said.contains("client error"),
@@ -236,7 +236,7 @@ fn a_connection_that_breaks_is_told_in_plain_words() {
     for _ in 0..2 {
         match runtime().block_on(client.get::<u32>(&["x"], &[])) {
             Err(error @ Error::Network(_)) => {
-                let said = error.to_string();
+                let said = error.in_log().to_string();
                 assert!(
                     said.starts_with("the connection to the service broke ("),
                     "{said}"
@@ -470,7 +470,7 @@ fn a_base_url_is_checked_when_the_client_is_made() {
         assert!(matches!(made, Err(Error::Setup(_))), "{url:?}");
     }
     match Client::new("http://me:secret@h", Access::ReadWrite, Options::default()) {
-        Err(error) => assert!(!error.to_string().contains("secret"), "{error}"),
+        Err(error) => assert!(!error.in_log().to_string().contains("secret"), "{error:?}"),
         Ok(_) => panic!("a URL with credentials was taken"),
     }
 }
