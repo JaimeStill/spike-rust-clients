@@ -2,8 +2,8 @@
 //! an accessibility tool: the words beside it say how the step stands.
 
 use crate::glyph::octicons;
-use crate::{Theme, glyph};
-use native_surface::{Point, Rect};
+use crate::{Scale, Theme, glyph};
+use native_surface::{Color, Point, Rect};
 use native_view::Ui;
 use std::hash::Hash;
 
@@ -23,6 +23,23 @@ pub enum StepMark {
     Done,
     /// It failed: a cross.
     Failed,
+}
+
+impl StepMark {
+    /// Its color, where a step has begun.
+    fn scale(self, theme: &Theme) -> Option<&Scale> {
+        match self {
+            Self::Waiting(_) => None,
+            Self::Active => Some(&theme.accent),
+            Self::Done => Some(&theme.success),
+            Self::Failed => Some(&theme.danger),
+        }
+    }
+
+    /// The ink of the words that say how the step stands, in the mark's own color.
+    pub fn ink(self, theme: &Theme) -> Color {
+        self.scale(theme).map_or(theme.muted, |scale| scale.ink)
+    }
 }
 
 /// How wide and high the mark is: as high as the line of the step's name, which stands beside it.
@@ -50,8 +67,9 @@ pub fn step<I: Clone + PartialEq + Hash>(
     }
     let sign = (size * SIGN).round();
     let corner = middle.moved(-sign / 2.0, -sign / 2.0);
-    match mark {
-        StepMark::Waiting(number) => {
+    let scale = mark.scale(theme);
+    match (mark, scale) {
+        (StepMark::Waiting(number), _) => {
             ui.backend.edge(place, round, thick, theme.outline);
             let mut style = theme.small(theme.muted);
             style.size = theme.size.xs;
@@ -59,19 +77,20 @@ pub fn step<I: Clone + PartialEq + Hash>(
             let at = middle.moved(-words.width / 2.0, -words.height / 2.0);
             ui.backend.text(at, &words, None);
         }
-        StepMark::Active => {
-            ui.backend.edge(place, round, thick, theme.accent.stroke);
+        (StepMark::Active, Some(scale)) => {
+            ui.backend.edge(place, round, thick, scale.stroke);
             let half = (size * DOT / 2.0).round();
             let dot = Rect::sized(middle.moved(-half, -half), half * 2.0, half * 2.0);
-            ui.backend.fill(dot, half, theme.accent.solid);
+            ui.backend.fill(dot, half, scale.solid);
         }
-        StepMark::Done | StepMark::Failed => {
-            let (icon, scale) = match mark {
-                StepMark::Failed => (octicons::X, theme.danger),
-                _ => (octicons::CHECK, theme.success),
+        (_, Some(scale)) => {
+            let icon = match mark {
+                StepMark::Failed => octicons::X,
+                _ => octicons::CHECK,
             };
             ui.backend.fill(place, round, scale.solid);
             glyph(ui.backend, icon, corner, sign, scale.on);
         }
+        (_, None) => {}
     }
 }

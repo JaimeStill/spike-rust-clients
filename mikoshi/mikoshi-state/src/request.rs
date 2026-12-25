@@ -456,7 +456,11 @@ impl fmt::Display for Report {
                 let told = Target::of(&self.change).map(|it| deleted(it, name, descendants));
                 f.write_str(&told.unwrap_or_default())
             }
-            Ok(Outcome::Retried(state)) => write!(f, "The ingest is {}.", state.as_str()),
+            Ok(Outcome::Retried(state)) => {
+                let of = self.name.iter().map(|name| format!(" of {name}"));
+                let of: String = of.collect();
+                write!(f, "The ingest{of} is {}.", state.as_str())
+            }
             Ok(Outcome::SessionSaved(is_saved)) => f.write_str(&session_saved(*is_saved)),
             Ok(Outcome::AnswerSaved(item)) => match &self.change {
                 Change::SaveAnswer { seq, .. } => f.write_str(&answer_saved(*seq, &item.name)),

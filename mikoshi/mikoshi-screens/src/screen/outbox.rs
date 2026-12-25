@@ -11,11 +11,15 @@ use mikoshi_state::state::{Event as Happened, State};
 use native_frame::Effect;
 use native_surface::Backend;
 use std::cell::Cell;
+use std::time::Duration;
 
 /// What the system's dialog for files is titled.
 const PICK: &str = "Choose files to upload";
 /// What is said where that dialog is open already.
 const IS_OPEN: &str = "The system's dialog for files is open already.";
+
+/// How long what happened stays told, in seconds: a tool has long heard it by then, as it comes.
+const TOLD: f64 = 10.0;
 
 /// What the system is asked: its dialog for files, and its clipboard.
 #[derive(Clone, PartialEq, Eq)]
@@ -36,9 +40,9 @@ pub(super) type InPlace = (Option<String>, String);
 #[derive(Default)]
 pub(super) struct Told {
     pub(super) last: Option<(u64, String)>,
-    /// Whether a frame's tree has held the last: it does once that frame is drawn. Until then, more is
-    /// joined onto it, so that two told within one frame are both heard.
-    is_told: bool,
+    /// Since when, in the window's seconds, a frame's tree has held the last: it does once that frame is drawn. Until
+    /// then, more is joined onto it, so that two told within one frame are both heard.
+    since: Option<f64>,
 }
 
 impl Told {
@@ -46,13 +50,13 @@ impl Told {
     pub(super) fn tell(&mut self, text: String) {
         let count = self.last.as_ref().map_or(0, |(count, _)| count + 1);
         self.last = Some((count, text));
-        self.is_told = false;
+        self.since = None;
     }
 
     /// Tells `text` with what no frame's tree has held yet.
     pub(super) fn add(&mut self, text: &str) {
         match &mut self.last {
-            Some((_, last)) if !self.is_told => {
+            Some((_, last)) if self.since.is_none() => {
                 last.push(' ');
                 last.push_str(text);
             }
@@ -65,9 +69,17 @@ impl Told {
         self.last = None;
     }
 
-    /// Notes that the tree of the frame that was drawn holds what is told now.
-    pub(super) fn was_told(&mut self) {
-        self.is_told = true;
+    /// Notes that the tree of the frame drawn at `now` holds what is told now, and ends that after [`TOLD`]: it is what
+    /// happened, which needn't be so any more, and a tool that a person reads the page with would find it there for good.
+    /// Returns how long it is told still.
+    pub(super) fn was_told(&mut self, now: f64) -> Option<Duration> {
+        self.last.as_ref()?;
+        let left = *self.since.get_or_insert(now) + TOLD - now;
+        if left <= 0.0 {
+            self.clear();
+            return None;
+        }
+        Some(Duration::from_secs_f64(left))
     }
 
     /// What is told now, by its id.

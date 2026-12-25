@@ -348,12 +348,13 @@ impl State {
             }
             InView::Stages => {
                 view.stages()?;
-                let label = if view.shows_stages() {
+                let is_open = view.shows_stages();
+                let label = if is_open {
                     "Hide the stages"
                 } else {
                     "Show the stages"
                 };
-                self.button(label, Command::ToggleStages)
+                self.button(label, Command::ShowStages(!is_open))
             }
             InView::Fetch | InView::FetchBelow if let Some(rest) = view.content()?.rest() => {
                 match rest {

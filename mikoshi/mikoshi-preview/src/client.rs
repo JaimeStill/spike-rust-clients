@@ -337,7 +337,7 @@ impl Client {
                 }
             }
             if ingest.is_opened() {
-                client.ask(Asked::ToggleStages);
+                client.ask(Asked::ShowStages(true));
             }
         }
         if let Some(Held::Long(shows @ (Shows::Reading | Shows::Failed))) = held {

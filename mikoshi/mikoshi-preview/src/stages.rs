@@ -156,11 +156,8 @@ impl Ingest {
         told
     }
 
-    /// Whether a person has opened its stages, since they close as it ends.
+    /// Whether a person has opened its stages, since they close as it completes.
     pub fn is_opened(self) -> bool {
-        matches!(
-            self,
-            Self::Failed | Self::Cancelled | Self::Completed | Self::Unkept
-        )
+        matches!(self, Self::Completed | Self::Unkept)
     }
 }

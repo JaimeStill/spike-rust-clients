@@ -612,7 +612,9 @@ impl<F: Feed> native_frame::App for Screen<F> {
         self.refusal(ui, window);
         self.over(ui, window);
         // The tree is told of what was drawn; what comes from here on, as of a letter that was typed, is the next frame's.
-        self.said.was_told();
+        if let Some(left) = self.said.was_told(ui.time()) {
+            ui.backend.wake_after(left);
+        }
         self.was_in_place = self.in_place();
     }
 }

@@ -13,7 +13,7 @@ use mikoshi_state::state::Live;
 use native_components::layout::Part;
 use native_components::{Contents, StepMark, Theme, said, step_size};
 use native_interface::aria::Role;
-use native_interface::{Control, Text};
+use native_interface::{Control, Stop, Text};
 use native_view::{Page, Ui};
 
 /// What a tool is told they are.
@@ -38,6 +38,16 @@ fn standing(stage: &Stage) -> &'static str {
 /// The number of an attempt that isn't the first.
 fn again(stage: &Stage) -> Option<u32> {
     stage.attempt.filter(|attempt| *attempt > 1)
+}
+
+/// The mark of the stage in this place.
+fn mark(at: usize, stage: &Stage) -> StepMark {
+    match stage.standing {
+        Standing::Pending => StepMark::Waiting(at + 1),
+        Standing::Active => StepMark::Active,
+        Standing::Complete => StepMark::Done,
+        Standing::Failed => StepMark::Failed,
+    }
 }
 
 impl<F: Feed> Screen<F> {
@@ -90,27 +100,31 @@ impl<F: Feed> Screen<F> {
     /// more is heard.
     pub(super) fn stages_said(&self) -> Option<String> {
         let has_steps = self.steps().is_some();
-        match self.item()?.stages()?.live() {
-            Live::Waiting if !has_steps => Some(READING.to_owned()),
+        let stages = self.item()?.stages()?;
+        match stages.live() {
             Live::Lost(error) => {
                 let why = error.to_string();
                 let why = why.trim_end_matches('.');
                 Some(format!("What happens isn't heard now: {why}."))
             }
             Live::Ended => Some(UNHEARD.to_owned()),
-            Live::Waiting | Live::Connected => (!has_steps).then(|| UNKEPT.to_owned()),
+            Live::Waiting | Live::Connected if has_steps => None,
+            Live::Connected if stages.knows_history() => Some(UNKEPT.to_owned()),
+            Live::Waiting | Live::Connected => Some(READING.to_owned()),
         }
     }
 
     /// How far the ingest is, for the one status that tells how it stands, so that a tool is told of each stage once, and of
-    /// no batch: those come many in a second. All that happened is told again as an item opens, which is no news of an
-    /// ingest that is over: of that it says why it failed.
+    /// no batch: those come many in a second. Nothing of it until all that happened before has been told, which is no news.
+    /// Of one that is over it says why, where that isn't said by how it ended.
     pub(super) fn stage_told(&self) -> Option<String> {
-        let [_, queued, processing, _, ingested] = self.steps()?;
+        let stages = self.item()?.stages().filter(|it| it.knows_history())?;
         let ingest = self.item()?.ingest()?;
         if ingest.is_ended() {
-            return ingested.reason.filter(|_| ingest.is_retryable());
+            let reason = stages.stages().reason().filter(|_| ingest.is_retryable());
+            return reason.map(str::to_owned);
         }
+        let [_, queued, processing, ..] = self.steps()?;
         let attempt = again(&processing).map(|attempt| format!(", attempt {attempt}"));
         let attempt = attempt.unwrap_or_default();
         Some(match (processing.standing, queued.standing) {
@@ -127,7 +141,11 @@ impl<F: Feed> Screen<F> {
         if !self.shows_stages() {
             return;
         }
-        let whole = Control::inert(STAGES, Role::Group);
+        // The focus goes there from Retry.
+        let whole = Control {
+            stop: Stop::Program,
+            ..Control::inert(STAGES, Role::Group)
+        };
         page.open(Id::Region(Region::Stages), whole, Vec::new());
         self.declare_said(page, [(Region::Unheard, self.stages_said().is_some())]);
         for (at, stage) in self.steps().iter().flatten().enumerate() {
@@ -175,15 +193,8 @@ impl<F: Feed> Screen<F> {
             .collect();
         for (at, stage) in steps.iter().flatten().enumerate() {
             let Some(place) = tops.get(at) else { break };
-            let mark = match stage.standing {
-                Standing::Pending => StepMark::Waiting(at + 1),
-                Standing::Active => StepMark::Active,
-                Standing::Complete => StepMark::Done,
-                Standing::Failed => StepMark::Failed,
-            };
-            placed
-                .steps
-                .push((*place, mark, tops.get(at + 1).map(|it| it.top)));
+            let next = tops.get(at + 1).map(|it| it.top);
+            placed.steps.push((*place, mark(at, stage), next));
         }
         Some(placed)
     }
@@ -196,16 +207,11 @@ impl<F: Feed> Screen<F> {
         stage: &Stage,
         (id, page): (&Id, &[Id]),
     ) -> Piece {
-        let ink = match stage.standing {
-            Standing::Pending => theme.muted,
-            Standing::Active => theme.accent.ink,
-            Standing::Complete => theme.success.ink,
-            Standing::Failed => theme.danger.ink,
-        };
         let quiet = theme.small(theme.muted);
         let Id::Region(Region::Stage(own)) = id else {
             return Part::column();
         };
+        let ink = mark(*own, stage).ink(theme);
         // A line of its own for the name, one for how it stands, and one for each thing more.
         let mut lines = [const { Vec::new() }; 3];
         for id in page {

@@ -6,12 +6,13 @@ use crate::Feed;
 use mikoshi_state::command::{Command as Asked, Field};
 use mikoshi_state::focus::{Focus, InDialog, InFilter, InHeader, InNotices, InPane, InView};
 use mikoshi_state::tree::TreeId;
+use mikoshi_state::view::View;
 use native_interface::node_id;
 use native_view::Page;
 
 /// Where the focus goes from a control once it is gone or covered, in order. A row goes to its tree's current
 /// one, and from the pane that is closed to the button that closed it; what acts on an answer to the message
-/// being written, which comes next; what decides on a call to the calls, else to the conversation they were in; what reads all of a text to the text; what is
+/// being written, which comes next; what decides on a call to the calls, else to the conversation they were in; what reads all of a text to the text; what starts an ingest again to its stages; what is
 /// done with a message that wasn't sent to that message, else to all of them; a notice to the list, else to the bell; and everything else to the heading of the
 /// dialog or the view it was in.
 fn fallbacks(id: &Id) -> Vec<Id> {
@@ -59,6 +60,10 @@ fn fallbacks(id: &Id) -> Vec<Id> {
         Id::Dialog(InDialog::SavedAs(seq)) => vec![Id::Dialog(InDialog::AnswerName(*seq))],
         // Once all of the text is there, which was asked for by it.
         Id::View(InView::Fetch | InView::FetchBelow) => vec![Id::Region(Region::Conversation)],
+        // As the ingest starts again, how it goes opens there. A second press on the same key is to do nothing: not to hide it.
+        Id::View(InView::Retry) => vec![Id::Region(Region::Stages), Id::View(InView::Stages)],
+        // To itself first, which is another once it does the other of the two.
+        Id::View(InView::Stages) => vec![id.clone()],
         // To itself first, which is another once what it takes away says something else.
         Id::Notice(_) => vec![
             id.clone(),
@@ -126,12 +131,16 @@ impl<F: Feed> Screen<F> {
 
     /// Declares what the toolkit, which owns the focus, needs to keep it: the layers that open over the page and
     /// what each focuses first; that the view's controls are new ones at each visit, a dialog's in each dialog, and
-    /// what takes a notice away once that says something else;
+    /// what takes a notice away once that says something else, as what opens and closes the stages;
     /// where the focus goes from a control that is gone; and what a control does as the focus lands on it.
     pub(super) fn declare_focus<'a>(&'a self, page: &mut Page<'a, Id, Command>) {
         let state = self.feed.state();
         page.generation(Id::Region(Region::View), state.visits());
         page.generation(Id::Region(Region::Dialog), state.dialogs());
+        if let View::Item(view) = state.view() {
+            // They open and close by themselves too, and a press on Hide isn't for the Show that took its place.
+            page.generation(Id::View(InView::Stages), view.shows_stages().into());
+        }
         if state.shows_notices() {
             for (key, notice) in state.notices().iter() {
                 // What a notice says now isn't taken away by a press for what it said before, which nobody has read. Its

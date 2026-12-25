@@ -190,6 +190,7 @@ impl State {
         let is_in_one = view.location(context).context().is_some();
         self.go(is_in_one.then_some(context), view);
         self.step = number;
+        self.begin_stages();
         self.view.ask_again();
         self.unasked = unasked;
         // What is known of it here was read later.

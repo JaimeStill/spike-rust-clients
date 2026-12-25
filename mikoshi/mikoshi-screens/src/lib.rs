@@ -28,7 +28,8 @@
 //!
 //! - **What happened** is an Event of the state's, which [`Feed::events`] hands on: a change done, an upload
 //!   ended. It is told to an accessibility tool by a polite status that nothing draws, each in a node of its own,
-//!   and what is told before a page holds it is joined onto it, so two in one frame are both heard. What of it
+//!   and what is told before a page holds it is joined onto it, so two in one frame are both heard. It ends after ten seconds,
+//!   since it needn't be so any more, and a page that is read still held it. What of it
 //!   lasts is a notice, counted on the bell and listed under it, where each is followed or dismissed.
 //! - **What holds** is a Query of the state's, asked each frame: the service can't be reached (the listening
 //!   has lost it, or never connected and the first reads failed for want of an answer), or this client may only
@@ -41,10 +42,6 @@
 //!   refusal of something asked for is an alert at the bottom, until something else is asked for, a node of its
 //!   own each time, so the same refusal twice is heard twice. What is told is marked as heard when the next frame
 //!   begins, never by a page, which is a Query the toolkit asks for before each key.
-//!
-//! Known, for later (review of m3-telling):
-//!
-//! - L7: the last thing told stays in the tree, so a tool that attaches later is told it again as it comes.
 //!
 //! # To add a view
 //!

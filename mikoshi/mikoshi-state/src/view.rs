@@ -162,9 +162,32 @@ pub struct StagesView {
     /// Whether they told that it runs since it was last read as one that waits. What becomes of that the next read says, so
     /// it doesn't seem to wait again meanwhile.
     pub(crate) runs: bool,
+    pub(crate) history: History,
+}
+
+/// How far the service has told what happened before it was asked: all of that comes again at each connection, and nothing
+/// marks its end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum History {
+    /// There is no connection yet to tell it.
+    Awaited,
+    /// It is being told, until nothing more has come for a moment. Each is the turn of a pause.
+    Coming {
+        /// Since the last of it came.
+        quiet: u64,
+        /// Since the first could come, so that an ingest which never pauses is known too.
+        whole: u64,
+    },
+    /// What comes now is news.
+    Told,
 }
 
 impl StagesView {
+    /// Whether what happened before has been told. Until then the stages are being read, and what comes isn't news.
+    pub fn knows_history(&self) -> bool {
+        self.history == History::Told
+    }
+
     /// How the ingest goes that was read as `read`.
     pub(crate) fn ingest(&self, read: &IngestState) -> IngestState {
         match read {
@@ -356,10 +379,12 @@ impl ItemView {
         Some(stages.map_or_else(|| read.clone(), |it| it.ingest(read)))
     }
 
-    /// Whether the stages are open: while there is something to wait for, unless the person says otherwise.
+    /// Whether the stages are open: unless the person says otherwise, while there is something to wait for, and wherever a
+    /// retry is offered, since a person needs to know what went wrong first.
     pub fn shows_stages(&self) -> bool {
-        let is_over = self.ingest().is_none_or(|ingest| ingest.is_ended());
-        self.stages.is_some() && self.opens_stages.unwrap_or(!is_over)
+        let ingest = self.ingest();
+        let opens = ingest.is_some_and(|ingest| !ingest.is_ended() || ingest.is_retryable());
+        self.stages.is_some() && self.opens_stages.unwrap_or(opens)
     }
 
     /// Where an analysis came from.

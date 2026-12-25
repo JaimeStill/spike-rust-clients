@@ -145,8 +145,8 @@ pub enum Command {
     Fetch,
     /// Stop reading all of a text. Its beginning stays.
     StopFetching,
-    /// Show or hide the stages of the item's ingest.
-    ToggleStages,
+    /// Show the stages of the item's ingest, or hide them.
+    ShowStages(bool),
     /// Show this job of the signal flow from now on, in place of the latest.
     ShowJob(JobId),
     /// Shows the system prompt that the analysis was made with, or hides it.
@@ -239,7 +239,7 @@ impl Command {
             | Self::Clear(_)
             | Self::Fetch
             | Self::StopFetching
-            | Self::ToggleStages
+            | Self::ShowStages(_)
             | Self::ShowJob(_)
             | Self::TogglePrompt
             | Self::Save(..)
@@ -308,7 +308,7 @@ impl Command {
             | Self::Cancel(_)
             | Self::Clear(_)
             | Self::Fetch
-            | Self::ToggleStages
+            | Self::ShowStages(_)
             | Self::ShowJob(_)
             | Self::TogglePrompt
             | Self::Save(..) => false,
