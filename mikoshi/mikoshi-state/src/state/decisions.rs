@@ -43,7 +43,7 @@ impl State {
         let chat = self.chat(session).ok_or(Refusal::NotThere)?;
         let ask = chat.waits_with(shown.id).ok_or(Refusal::NotThere)?;
         self.check_free(chat)?;
-        if ask != shown {
+        if ask != shown || !chat.takes_choices(ask) {
             return Err(Refusal::ChoicesChanged);
         }
         // A rule is added by nobody who can't know which.

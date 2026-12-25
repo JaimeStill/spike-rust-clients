@@ -650,6 +650,59 @@ fn a_call_that_differs_in_anything_has_a_number_that_none_had() {
     assert_eq!(read(&[&own[1]]), [both[1]]);
 }
 
+/// The service goes by the name that the model gave a call. Where two that wait have one, it refuses two decisions of that
+/// name, and takes a single one for both.
+#[test]
+fn nothing_is_sent_while_two_calls_that_wait_have_one_name() {
+    let of = |id: u32, name: &str, tool: &str| pending(&numbered(id), name, tool, "{}");
+    let [first, second] = [of(31, "call-6", "list"), of(32, "call-6", "extract")];
+    let ids = [31, 32].map(|id| numbered(id).parse::<InteractionId>().unwrap());
+    // Whichever a person chose on while it waited alone.
+    for alone in [&first, &second] {
+        let world = World::new();
+        let keeps = |calls: &[&String]| {
+            world.keeps(waiting(), |held| {
+                held.pending = calls.iter().map(|it| (*it).clone()).collect();
+            });
+        };
+        keeps(&[alone]);
+        let mut state = world.open(&chat_path(waiting()));
+        let its = ids[usize::from(alone == &second)];
+        let ask = now(&state, its);
+        run(
+            &mut state,
+            [Command::Choose(waiting(), ask, Choice::Approve)],
+        );
+        let single = state.shown_chat().unwrap().decisions().unwrap();
+        keeps(&[&first, &second]);
+        world.run(&mut state, Command::Reload);
+        let [first, second] = ids.map(|id| now(&state, id));
+        let on = |ask: &Pending| Command::Choose(waiting(), ask.clone(), Choice::Approve);
+        assert_eq!(state.check(&on(&second)), Err(Refusal::ChoicesChanged));
+        run(&mut state, [on(&first)]);
+        let one = Decided {
+            ask: first.id,
+            call: first.call.id.clone(),
+            decision: Decision::Approve { always: false },
+        };
+        let other = Decided {
+            ask: second.id,
+            ..one.clone()
+        };
+        let why = Refusal::Unfinished("1 of 2 chosen".to_owned());
+        for sent in [
+            single,
+            vec![one.clone()],
+            vec![other.clone()],
+            vec![one, other],
+        ] {
+            let decide = Command::Decide(waiting(), sent);
+            assert_eq!(state.check(&decide), Err(why.clone()), "{decide:?}");
+        }
+        assert!(posts(&state).is_empty());
+    }
+}
+
 /// What couldn't be read again shows on, so its calls are the ones that they were, before the next good read and after it.
 #[test]
 fn a_read_that_fails_makes_no_call_another_and_brings_no_notice_back() {

@@ -117,21 +117,18 @@ impl<F: Feed> Screen<F> {
         // As high with nothing to say, so that the list stays where it is while it is read again.
         let quiet = theme.reading(theme.muted);
         let line = quiet.line;
-        let words = failed(ui, theme, Region::Unlisted, width).unwrap_or_else(|| {
-            let standing = ui.control(&Id::Region(Region::Standing));
-            let mut job = Job::new(standing.map_or("", |it| it.name.as_str()), quiet);
-            job.width = width;
-            ui.backend.lay(job)
-        });
-        let height = words.height.max(line);
         // Why they can't be listed shows instead of how that stands.
-        let at = Point::new(0.0, top);
-        let is_trouble = ui.control(&Id::Region(Region::Unlisted)).is_some();
-        let region = if is_trouble {
-            Region::Unlisted
-        } else {
-            Region::Standing
+        let (region, words) = match failed(ui, theme, Region::Unlisted, width) {
+            Some(why) => (Region::Unlisted, why),
+            None => {
+                let standing = ui.control(&Id::Region(Region::Standing));
+                let mut job = Job::new(standing.map_or("", |it| it.name.as_str()), quiet);
+                job.width = width;
+                (Region::Standing, ui.backend.lay(job))
+            }
         };
+        let height = words.height.max(line);
+        let at = Point::new(0.0, top);
         placed.says(ui, region, at, words);
         top += height + space.xs2;
         let (rows, tools): (Vec<_>, Vec<_>) = tools.into_iter().partition(is_row);

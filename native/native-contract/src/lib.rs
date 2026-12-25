@@ -1081,7 +1081,7 @@ fn everything_is_told<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> To
 }
 
 /// What a tool is told of without where it stands, though it doesn't say that it is [only
-/// told](Control::is_only_told): a person who is led to it, by a screen reader's cursor or a magnifier, is led nowhere. A
+/// told](Control::is_only_told), which only what does nothing can be: a person who is led to it, by a screen reader's cursor or a magnifier, is led nowhere. A
 /// row of a list is let be, for those out of view are told too, and what a node of a component's own is in says where.
 fn unplaced<A: App<Id: Debug>>(window: &impl Driver<A>) -> Vec<String> {
     let page = window.used();
@@ -1090,7 +1090,7 @@ fn unplaced<A: App<Id: Debug>>(window: &impl Driver<A>) -> Vec<String> {
         let mut lost = Vec::new();
         for (entry, _) in page.entries() {
             if let Entry::Open(id, control) | Entry::One(id, control) = entry
-                && !control.is_only_told
+                && !(control.is_only_told && matches!(control.kind, Kind::Inert))
                 && is_lost(&node_id(id))
             {
                 lost.push(format!("{id:?}, a {:?}", control.aria_role()));
