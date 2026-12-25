@@ -19,7 +19,7 @@ use mikoshi_fixture::chat::{
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, InNotice, Region};
 use mikoshi_state::command::{Command, Field};
-use mikoshi_state::focus::InView;
+use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Listen, Request, Source, Trouble};
 use mikoshi_state::rules::Ruled;
@@ -965,6 +965,8 @@ fn a_call_that_changed_shows_what_it_is_given_now_in_the_width_there_is_now() {
 #[derive(Clone, Copy, Debug)]
 struct Under {
     width: f32,
+    /// Whether the contexts are beside the view, which has less room then.
+    has_contexts: bool,
     size: TextSize,
     chosen: Option<bool>,
     /// A person's palette, whose ink alone is another.
@@ -1011,7 +1013,11 @@ fn a_card_that_is_kept_shows_as_one_that_is_laid_out_anew() {
         let palette = under
             .palette
             .map_or_else(SetName::default_set, SetName::new);
-        [Setting::TextSize(under.size), Setting::Palette(palette)]
+        [
+            Setting::TextSize(under.size),
+            Setting::Palette(palette),
+            Setting::Contexts(under.has_contexts),
+        ]
     };
     let anew = |under: Under| {
         let mut start = start(under.width, under.size);
@@ -1038,6 +1044,7 @@ fn a_card_that_is_kept_shows_as_one_that_is_laid_out_anew() {
     keeps(&two());
     let first = Under {
         width: 1280.0,
+        has_contexts: true,
         size: TextSize::default(),
         chosen: None,
         palette: None,
@@ -1049,9 +1056,11 @@ fn a_card_that_is_kept_shows_as_one_that_is_laid_out_anew() {
     let mut last = cards(&kept);
     let mut under = first;
     // Each step changes one thing more. The spaces grow no more from 1280 on, so that nothing of the declaration changes with
-    // the first, nor with the last three.
-    let steps: [fn(&mut Under); 8] = [
+    // the first two, nor with the last three.
+    // The theme knows the window's width, and the second changes the card's alone.
+    let steps: [fn(&mut Under); 9] = [
         |it| it.width = 1600.0,
+        |it| it.has_contexts = false,
         |it| it.width = 390.0,
         |it| it.size = TextSize::Largest,
         |it| it.chosen = Some(false),
@@ -1118,6 +1127,17 @@ fn a_call_with_the_id_of_another_shows_whole_and_says_that_it_can_t_be_decided()
         frame(&mut window);
         assert!(is_there(&window, &verdict(31)), "{name}: the first's");
         assert!(!said(&window).contains(why), "{name}: {}", said(&window));
+        let ids = window.app().page().ids().into_iter();
+        let own = ids.filter(|(_, id)| *id == verdict(31));
+        assert_eq!(own.count(), 1, "{name}: there is one to choose on");
+        let order = window.app().app.state().controls();
+        let own = order
+            .iter()
+            .filter(|it| **it == Focus::View(InView::Verdict(ask(31))));
+        assert_eq!(own.count(), 1, "{name}: and one in the state's order");
+        // A tool hears the one that can be decided, and never another's words beside its choice.
+        let node = support::heard(&window, &Id::Region(Region::Asked(ask(31)))).unwrap();
+        assert!(node.value.unwrap().contains("ghost"), "{name}");
         choose(&mut window, 31, true);
         assert_eq!(chosen(&window, 31), Some(true));
         if name == "c0/c1" {
