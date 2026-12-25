@@ -22,7 +22,7 @@ use mikoshi_state::focus::InView;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Listen, Request, Source, Trouble};
 use mikoshi_state::rules::Ruled;
-use mikoshi_state::settings::{Setting, Settings, TextSize};
+use mikoshi_state::settings::{self, Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
 use native_headless::Window;
 use native_toolkit::contract::{Driver, Mark};
@@ -952,6 +952,56 @@ fn a_call_that_changed_shows_what_it_is_given_now_in_the_width_there_is_now() {
         narrow.width() < 390.0 && narrow.height() > wide.height(),
         "{narrow:?} after {wide:?}"
     );
+}
+
+/// A card is kept from frame to frame as it was laid out. Whatever it was laid out by may change under it: the width, the size
+/// of the text, and what is chosen.
+#[test]
+fn a_card_that_is_kept_stands_as_one_that_is_laid_out_anew() {
+    let ids = [31, 32].map(|number| {
+        let views =
+            [InView::Verdict, InView::Always, InView::Note].map(|it| Id::View(it(ask(number))));
+        let regions = [Region::Ask, Region::Asked].map(|it| Id::Region(it(ask(number))));
+        views.into_iter().chain(regions)
+    });
+    let ids: Vec<Id> = ids.into_iter().flatten().collect();
+    let cards = |window: &Shown| -> Vec<Option<Rect>> {
+        let all = support::extent(window, &Id::Region(Region::Decisions));
+        let own = ids.iter().map(|id| window.app().extent(id));
+        own.map(|it| it.map(|it| it.moved(-all.left, -all.top)))
+            .collect()
+    };
+    let settle = |window: &mut Shown| {
+        for _ in 0..4 {
+            frame(window);
+        }
+    };
+    keeps(&two());
+    let mut kept = at(1280.0);
+    let mut last = cards(&kept);
+    for (width, size, choice) in [
+        (390.0, TextSize::default(), None),
+        (390.0, TextSize::Largest, None),
+        (390.0, TextSize::Largest, Some(true)),
+        (390.0, TextSize::Largest, Some(false)),
+    ] {
+        let of = format!("{width}, {size:?}, {choice:?}");
+        let look = Command::Settings(settings::Command::Set(Setting::TextSize(size)));
+        kept.app_mut().app.ask(look);
+        kept.resize((width, 720.0));
+        let mut anew = open(start(width, size), service, width);
+        anew.resize((width, 720.0));
+        for window in [&mut kept, &mut anew] {
+            if let Some(is_approved) = choice {
+                choose(window, 31, is_approved);
+            }
+            settle(window);
+        }
+        let now = cards(&kept);
+        assert_eq!(now, cards(&anew), "{of}");
+        assert_ne!(now, last, "{of}: nothing moved, so this tells nothing");
+        last = now;
+    }
 }
 
 /// A person who follows the notice of a call comes to the call from its top, wherever they had left the session, in a window

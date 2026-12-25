@@ -5,7 +5,8 @@
 //! The second of the interface's pillars, in layer 5 (`docs/layers.md`). What a page is, and in what order, others say;
 //! what happens on it, others decide. A screen names the parts that the page has, and this says how large they are, where
 //! they go, and in what colors and letters. It never makes a control, and it decides no order: it is told of the
-//! controls ([`layout::Part::lay`]), and says at once which it was given no place for.
+//! controls ([`layout::Part::lay`]), and one that it was given no place for ends a debug build, and in a release gets one at the
+//! end, and is said.
 //!
 //! ```
 //! use native_design::layout::{Measure, Part, Room};
@@ -63,7 +64,8 @@
 //! # Limits
 //!
 //! - A fault in a declaration, such as a part that is named and isn't there, panics in a debug build, and so in every
-//!   test. A release leaves that part out and goes on, since a person's work would go with the program.
+//!   test. A release goes on, since a person's work would go with the program: a control of the page without a place gets
+//!   one at the end, and what was wrong is in [`layout::Places::faults`], which the program has to take from there.
 //! - A layout is as deep as its declaration, which is walked by recursion.
 
 pub mod glyph;

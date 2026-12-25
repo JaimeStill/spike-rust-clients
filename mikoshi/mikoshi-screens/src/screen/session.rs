@@ -212,6 +212,22 @@ impl Placed {
         self.line = other.line.map(|line| line + down).or(self.line);
     }
 
+    /// Takes in what a part of it has, found from that part's own corner, which goes here.
+    pub(super) fn take_in(&mut self, part: &Self, (left, top): (f32, f32)) {
+        let moved = |(id, place): &(Id, Rect)| (id.clone(), place.moved(left, top));
+        self.controls.extend(part.controls.iter().map(moved));
+        self.regions.extend(part.regions.iter().map(moved));
+        let boxes = part.boxes.iter().map(|it| it.moved(left, top));
+        self.boxes.extend(boxes);
+        let pieces = part.pieces.iter();
+        let pieces = pieces.map(|(at, words)| (at.moved(left, top), Rc::clone(words)));
+        self.pieces.extend(pieces);
+        self.outlines.extend(part.outlines.iter().map(|it| Outline {
+            rect: it.rect.moved(left, top),
+            ..it.clone()
+        }));
+    }
+
     /// Where the part of the view is that has to be in it for a control to be: what scrolls by itself, as a whole. With the
     /// path over a conversation, where a person arrives, that comes too.
     fn part(&self, id: &Id) -> Option<Rect> {

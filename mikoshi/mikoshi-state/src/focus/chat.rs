@@ -217,8 +217,7 @@ impl State {
                 self.link("Saved analysis", Location::Item { context, item })
             }
             InView::Verdict(id) | InView::Always(id) | InView::Note(id) => {
-                let asks = chat.asks(view.agent);
-                let ask = asks.into_iter().find(|ask| ask.id == *id)?;
+                let ask = chat.ask_of(view.agent, *id)?;
                 self.decision_control(chat, ask, control)?
             }
             InView::Undecided => {

@@ -205,6 +205,16 @@ impl Chat {
         asks.find(|it| it.id == call)
     }
 
+    /// The same, where it is this agent's: one of its [`asks`](Self::asks), without a look at whose the others are.
+    pub(crate) fn ask_of(
+        &self,
+        agent: Option<SubagentId>,
+        call: InteractionId,
+    ) -> Option<&Pending> {
+        let thread = self.thread.shown()?;
+        self.waits_with(call).filter(|it| side(thread, it) == agent)
+    }
+
     pub(crate) fn choose(&mut self, ask: &Pending, choice: Choice, adds: Option<Adds>) {
         if self.waits_with(ask.id) == Some(ask) {
             self.choices.choose(ask, choice, adds);

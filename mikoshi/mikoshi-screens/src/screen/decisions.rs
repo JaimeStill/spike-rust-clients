@@ -18,9 +18,11 @@ use mikoshi_domain::id::InteractionId;
 use mikoshi_domain::legible;
 use mikoshi_state::focus::{Focus, InView, NOTE};
 use mikoshi_state::view::View;
-use native_components::layout::{Length, Measure, Outline, Part, Room};
+use native_components::layout::{Length, Measure, Part, Room};
 use native_components::{Theme, check_size, named_height};
-use native_toolkit::{Job, Laid, List, Page, Point, Rect, Style, Ui};
+use native_toolkit::controls::Stop;
+use native_toolkit::controls::aria::Role;
+use native_toolkit::{Control, Job, Laid, List, Page, Point, Rect, Style, Ui};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -113,6 +115,22 @@ pub(super) struct Given {
     /// All of it, set out.
     said: String,
     laid: RefCell<Option<Pieces>>,
+    /// The call's card as it was last laid out, from its own corner, and by what.
+    card: RefCell<Option<(CardLook, Rc<Placed>)>>,
+}
+
+/// All that a card is laid out by but what the call was given, which has a card of its own. While that is the same, the card
+/// is: laying one out takes longer than all else that a call costs a frame, and any number of them may wait.
+#[derive(PartialEq)]
+struct CardLook {
+    parts: Part<Of>,
+    page: Vec<Of>,
+    /// The choice, and what stands beside the box that allows always: what is asked how large it is.
+    verdict: Option<Control<()>>,
+    always: String,
+    theme: Theme,
+    fonts: u64,
+    width: f32,
 }
 
 /// What a text is laid out by: its style, its width, and the fonts there are.
@@ -130,7 +148,8 @@ enum Of {
 /// Says how large what one call's card is made of is, as it is laid out.
 struct Card<'m, 'a, 'u, F> {
     measures: &'m mut Measures<'a, 'u, F>,
-    ask: &'a Pending,
+    /// What stands beside the box that allows always.
+    always: &'m str,
     given: &'m Given,
 }
 
@@ -151,10 +170,7 @@ impl<F: Feed> Measure<Of> for Card<'_, '_, '_, F> {
         };
         let theme = &screen.theme;
         Some(match key {
-            Of::Id(Id::View(InView::Always(_))) => {
-                let label = screen.feed.state().always_label(self.ask);
-                check_size(ui, theme, &label, width)
-            }
+            Of::Id(Id::View(InView::Always(_))) => check_size(ui, theme, self.always, width),
             Of::Id(Id::View(InView::Note(_))) => (0.0, note_height(ui, theme, width)),
             Of::Id(id) => return self.measures.size(id, room),
             Of::Given => {
@@ -185,6 +201,7 @@ impl Given {
             },
             given,
             laid: RefCell::default(),
+            card: RefCell::default(),
         }
     }
 
@@ -256,10 +273,6 @@ impl<F: Feed> Screen<F> {
         (asks, true)
     }
 
-    fn card_of(&self, id: InteractionId) -> Option<&Pending> {
-        self.cards().0.into_iter().find(|it| it.id == id)
-    }
-
     /// Whether any call waits, on whichever side.
     pub(super) fn has_decisions(&self) -> bool {
         !self.cards().0.is_empty() || self.chosen_count().is_some()
@@ -276,11 +289,9 @@ impl<F: Feed> Screen<F> {
         (marked_strictly(&ask.call.name), whose)
     }
 
-    pub(super) fn card_name(&self, id: InteractionId) -> String {
-        self.card_of(id).map_or(String::new(), |ask| {
-            let (tool, whose) = self.card_title(ask);
-            format!("{tool}, {whose}")
-        })
+    fn card_name(&self, ask: &Pending) -> String {
+        let (tool, whose) = self.card_title(ask);
+        format!("{tool}, {whose}")
     }
 
     /// What there is to know of a call before its arguments, and whether that is a warning.
@@ -311,13 +322,10 @@ impl<F: Feed> Screen<F> {
     }
 
     /// What is told of a call: all that shows of it.
-    pub(super) fn card_said(&self, id: InteractionId) -> String {
-        let Some(ask) = self.card_of(id) else {
-            return String::new();
-        };
+    fn card_said(&self, ask: &Pending, is_open: bool) -> String {
         let mut said: Vec<String> = self.card_notes(ask).into_iter().map(|it| it.0).collect();
         said.push(self.given(ask).said.clone());
-        if !self.cards().1 {
+        if !is_open {
             said.push(LATER.to_owned());
         }
         said.join("\n")
@@ -368,10 +376,16 @@ impl<F: Feed> Screen<F> {
         let all = Region::Decisions;
         page.open(Id::Region(all), self.region(all), Vec::new());
         page.scrolls(super::places::TALK);
-        for ask in self.cards().0 {
-            let own = Region::Ask(ask.id);
-            page.open(Id::Region(own), self.region(own), Vec::new());
-            self.declare_said(page, [(Region::Asked(ask.id), true)]);
+        let (cards, is_open) = self.cards();
+        let inert = |said: String, role| Control {
+            stop: Stop::Never,
+            ..Control::inert(said, role)
+        };
+        for ask in cards {
+            let own = inert(self.card_name(ask), Role::Group);
+            page.open(Id::Region(Region::Ask(ask.id)), own, Vec::new());
+            let said = inert(self.card_said(ask, is_open), Role::Text);
+            page.add(Id::Region(Region::Asked(ask.id)), said);
             for at in own_controls(controls, ask.id) {
                 self.declare_control(page, at, leave);
             }
@@ -414,42 +428,10 @@ impl<F: Feed> Screen<F> {
             let page: Vec<_> = own.cloned().map(Of::Id).collect();
             let [always, note] = [InView::Always(ask.id), InView::Note(ask.id)];
             let opens = [always, note].map(|it| page.contains(&Of::Id(Id::View(it))));
-            let given = self.given(ask);
-            let card = &mut Card {
-                measures: &mut self.measures(ui, (row.width(), f32::INFINITY)),
-                ask,
-                given: &given,
-            };
-            let places = self.laid(self.card(ask, is_open, opens), &page, card, row.width());
-            let moved = |place: Rect| place.moved(row.left, top);
-            for (of, place) in places.keyed() {
-                let place = moved(place);
-                match of {
-                    Of::Given => {
-                        let mut at = place.corner();
-                        for piece in given.lay(ui, theme, place.width()).iter() {
-                            placed.pieces.push((at, Rc::clone(piece)));
-                            at = at.moved(0.0, piece.height.ceil());
-                        }
-                    }
-                    Of::Id(id @ Id::Region(region)) => {
-                        if matches!(region, Region::Ask(_)) {
-                            placed.boxes.push(place);
-                        }
-                        placed.regions.push((id.clone(), place));
-                    }
-                    Of::Id(id) => placed.controls.push((id.clone(), place)),
-                }
-            }
-            let words = places.words();
-            let words = words.map(|(at, words)| (at.moved(row.left, top), words));
-            placed.pieces.extend(words);
-            let outlines = self.outlines(&places).map(|it| Outline {
-                rect: moved(it.rect),
-                ..it
-            });
-            placed.outlines.extend(outlines);
-            top += places.height() + gap;
+            let card = self.arrange_card(ui, (ask, page), (is_open, opens), row.width());
+            let bottom = card.bottom;
+            placed.take_in(&card, (row.left, top));
+            top += bottom + gap;
         }
         if let Some(count) = self.chosen_count() {
             top = self.arrange_count(ui, theme, &mut placed, &count, (row, top)) + gap;
@@ -463,6 +445,62 @@ impl<F: Feed> Screen<F> {
         );
         placed.bottom = top.ceil();
         Some(placed)
+    }
+
+    /// Finds the place of one card's parts, from its own corner, or knows it from the last frame.
+    fn arrange_card(
+        &self,
+        ui: &mut Ui<'_, Id>,
+        (ask, page): (&Pending, Vec<Of>),
+        (is_open, opens): (bool, [bool; 2]),
+        width: f32,
+    ) -> Rc<Placed> {
+        let given = self.given(ask);
+        let look = CardLook {
+            parts: self.card(ask, is_open, opens),
+            page,
+            verdict: ui.control(&Id::View(InView::Verdict(ask.id))),
+            always: self.feed.state().always_label(ask),
+            theme: self.theme.clone(),
+            fonts: ui.backend.fonts(),
+            width,
+        };
+        if let Some((own, placed)) = &*given.card.borrow()
+            && *own == look
+        {
+            return Rc::clone(placed);
+        }
+        let card = &mut Card {
+            measures: &mut self.measures(ui, (width, f32::INFINITY)),
+            always: &look.always,
+            given: &given,
+        };
+        let places = self.laid(look.parts.clone(), &look.page, card, width);
+        let mut placed = Placed::default();
+        for (of, place) in places.keyed() {
+            match of {
+                Of::Given => {
+                    let mut at = place.corner();
+                    for piece in given.lay(ui, &self.theme, place.width()).iter() {
+                        placed.pieces.push((at, Rc::clone(piece)));
+                        at = at.moved(0.0, piece.height.ceil());
+                    }
+                }
+                Of::Id(id @ Id::Region(region)) => {
+                    if matches!(region, Region::Ask(_)) {
+                        placed.boxes.push(place);
+                    }
+                    placed.regions.push((id.clone(), place));
+                }
+                Of::Id(id) => placed.controls.push((id.clone(), place)),
+            }
+        }
+        placed.pieces.extend(places.words());
+        placed.outlines = self.outlines(&places).collect();
+        placed.bottom = places.height();
+        let placed = Rc::new(placed);
+        *given.card.borrow_mut() = Some((look, Rc::clone(&placed)));
+        placed
     }
 
     /// One call: what it is and what it was given, over what can be chosen on it. `opens` says whether the choice opens the
