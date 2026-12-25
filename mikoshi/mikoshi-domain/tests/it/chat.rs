@@ -572,6 +572,30 @@ fn a_call_that_waits_is_of_the_agent_whose_turns_hold_it() {
     assert_eq!(whose(&twice), None);
 }
 
+/// What an answer said before it was cut off isn't kept, so a result in it is none: the call waits as before.
+#[test]
+fn a_result_that_was_cut_off_answers_no_call() {
+    let held = Held {
+        turns: vec![turn(1, &[called("call-6", "list", "{}")])],
+        pending: vec![pending(&numbered(31), "call-6", "list", "{}")],
+        ..Held::default()
+    };
+    let read = || serde_json::from_str(&transcript(SESSION, &held)).unwrap();
+    let mut thread = Thread::new(read());
+    thread.goes_on();
+    thread.take(Update::Returned {
+        agent: None,
+        call: serde_json::from_str("\"call-6\"").unwrap(),
+        output: "{}".to_owned(),
+    });
+    thread.cut();
+    thread.renew(read());
+    let ask = thread.asks().next().unwrap();
+    let asker = thread.asker(ask).map(|it| it.agent);
+    assert_eq!(asker, Some(None));
+    assert!(thread.lane(None).unwrap().is_cut(), "its words still show");
+}
+
 /// The value of a tool's key is what the service would read, whose rule goes by it.
 #[test]
 fn a_call_s_values_are_read_as_the_service_reads_them() {
