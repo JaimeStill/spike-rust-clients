@@ -72,7 +72,7 @@ A rule keeps its number. A letter marks one of several that shared a number unti
 | C3c | In a list, an entry that can't be read costs its own row, named by its id; a single read fails whole | Tests | Testing: one crate so far |
 | C3d | An optional part that can't be read is marked unreadable, and its owner still reads | Tests | Testing |
 | C4 | A domain service is one struct for each domain | Reviewer | Testing |
-| C5 | A trait exists only where two implementations do, tests' included, and the crate that consumes it declares it | Reviewer | Partly: `Rows`, `Subject` and `Shown` have one each |
+| C5 | A trait exists only where two implementations do, tests' included, and the crate that consumes it declares it | Reviewer | Kept but for one: `native-egui`'s `Shown`, for tests, has one, since a method on a type of `egui_kittest`'s needs a trait |
 | C6 | A constructor takes at most four required inputs, then one options struct with `Default`; no builders | Reviewer | Partly: `shaped.rs` in `native-components` takes six |
 | C7a | No `unwrap` or `expect` outside tests and their support modules | Clippy | Proven |
 | C7b | A library's errors are typed, one enum for each boundary, with no catch-all | Reviewer | Testing |
