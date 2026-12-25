@@ -13,13 +13,11 @@ shows, and takes back what was shown.
 
 ```rust
 let show = |ui: &mut Ui<'_, I>| app.show(ui);
-let scene = self.view.show(rested.lend(), backend, show);
-let (tree, wrote) = rested.shown(scene).tell(app.page());
-if let Some(tree) = tree {
-    backend.update(Update::new(tree.nodes, tree.focus));
-}
+let seen = rested.show(|lent, scene| self.view.show((lent, scene), backend, show));
+let (told, tree, wrote) = seen.tell(app.page());
+let receipt = tree.map(|it| it.hand(|nodes, focus| backend.update(Update::new(nodes, focus))));
 // What was written goes to the program, as before.
-if let Some(time) = told.end(app.page()) {
+if let Some(time) = told.end(app.page(), receipt) {
     backend.wake_after(time);
 }
 ```
@@ -28,10 +26,10 @@ if let Some(time) = told.end(app.page()) {
 
 | | Answer |
 |---|---|
-| 1. `show` leaves the interaction | `Round<Rested>` has `lend(&self) -> Lent` and `shown(self, Scene)`. Without a `Scene` there is no next step, it is moved, and only a `Lent` begins one |
+| 1. `show` leaves the interaction | `Round<Rested>::show` takes a function, which it hands a `Lent` and the `Scene` that it has made. It takes that in itself, so no other can come back (after the review; it was lent and handed back by two calls) |
 | 2. `Select` and `Hints` part | The rules say in one answer what lies over the page, the open list or the hint that is due (`Over`). `view/popup.rs` and `view/hint.rs` paint it. The rules never ask how high a list is, so nothing is laid out twice: `once::an_open_list_lays_each_option_out_once` counts it |
 | 3. `tell` and `end` give values | `Tree`, and the time until the next frame. Each step that wants a frame adds to a value that goes with the round (`Again`), and the frame asks the window once |
-| 4. One owner for the stops | `Ends`. `Page::stop_at` and `stopped_at` are gone. `Page::used(self, lists)` makes another type, `Used`, that nothing can change, and every rule that asks for a person's order takes that type |
+| 4. One owner for the stops | `Ends`. `Page::stop_at` and `stopped_at` are gone. `Page::used(self, lists)` makes another type, `Used`, that nothing can change, and every rule that asks for a person's order takes that type. `Ends::find` takes the page as declared, by value, and gives the `Used` |
 | 5. The budget | Nothing fills one, so there is nothing to hold. `Budget` is a measure, plain data that the view keeps. `View::show` makes what is left of one frame's, and a component is handed `Left`, which can only become less |
 
 ## The two objections
@@ -48,7 +46,8 @@ list, and the budget's measure.
 
 ## The interface
 
-**What the rules lend, `Lent`,** changes nothing and is asked:
+**What the rules lend, `Lent`,** changes nothing of where a person is, and is asked. `Lent::over` does note there which hint is due, so that a frame
+is asked for in time:
 
 | Of | Questions |
 |---|---|
@@ -58,22 +57,22 @@ list, and the budget's measure.
 | A list | `strokes`: what a person did to it, in order; `hovers`, `wanted` |
 | A select | `is_open`, `active` |
 | What lies over all | `over`, `covers` |
-| A tool | `listener` |
-| | `scene`, which begins what is handed back |
+| A tool | `tells_anew`: whether a list is told whole again |
 
 **What is said to the `Scene`:** `place`, `place_in_list`, `show_room`, `cramp`, `show_end`, `add_nodes`, `show_field`, and one
 question, `fields`.
 
 **With them** go `Drawn`, `Part`, `Room`, `Stroke`, `Turn`, `Opened`, `Over`, `InField`, `LIST` and `content_id`. **The frame**
 has `Interaction` (`begin`, `focus`), `Round` with its steps, `Followed`, `Next`, `Wrote`, `Tree` and `Effect`. **The contract**
-has three doors behind its feature: `Lent::unreached`, `Scene::seen`, and in the view `Ui::split` with what it needs.
+has three doors behind its feature: `Toolkit::used`, by which it reads the stops from their owner after the frame, `Scene::seen`, and in
+the view `Ui::split` with what it needs.
 
 It was wider: a list asked 11 questions about the wheel, the keys and the finger, and put the answers together itself. What a
 turn or a finger means for one list is a rule, and `Scroll::strokes` answers it whole.
 
 **What the rules name of the surface** is plain data, and more than geometry: `Input`, `Event`, `Wheel`, `Drag`, `Doing`,
-`Edited`, `Point`, `Rect`, `Files`, and `ROOT`. `ROOT` is a number of ours that stands in the adapter, which names AccessKit. It
-belongs with `aria` in `native-interface`.
+`Edited`, `Point` and `Rect`. `scripts/check/rules_names.py` holds that they name no more of it. `ROOT` stands with `aria` in
+`native-interface` now.
 
 ## Simpler, and worse
 
@@ -83,34 +82,30 @@ Simpler:
   the budget was filled first; the tool had to be told before the program heard what was written, and now its tree is made by
   then.
 - The rules are tested by values: no backend is needed to ask when a hint is due.
-- `Watched`, the contract's program with eyes, fed its copy of the stops back to the toolkit, a frame late. It only expects by
-  it now.
+- `Watched`, the contract's program with eyes, fed its copy of the stops back to the toolkit, a frame late. It keeps none now.
 
 Worse:
 
-- 383 lines more of code, 4,331 to 4,714, without the contract and the 114 of the new tests by values: `Lent` is 181 of
+- 383 lines more of code, 4,331 to 4,714 (counted as under [the review](#what-the-review-asked-for)), without the contract and the 114 of the new tests by values: `Lent` is 181 of
   them, and about 40 are the budget's tests, which
   moved in.
 - The names of an open list's options are noted twice: as a person was shown them, by which a press is understood, and as the
   rows were laid out.
-- A `Tree` counts as told once it is made. Whoever drops one leaves a tool with a hole. It is `#[must_use]`, and no more.
-- Nothing in the types ties a `Scene` to the frame that it was begun in.
 
 ## The orders that still live in a caller
 
 | Order | Whose | Held by |
 |---|---|---|
 | A command is done before the next step, on the page that comes of it | the frame's | nothing: it is what a driver is for |
-| The tree is handed on, and the time | the frame's | `#[must_use]` |
+| The tree is handed on, and the time | the frame's | for the tree a receipt: without it the next frame tells everything. For the time `#[must_use]` |
 | All is shown, and then what lies over it | the view's, in `View::show`; and the contract's `Watched` once more | a private step; in `Watched` nothing |
-| `settle`, `scroll`, `reveal`, `settle`, paint, `paint_bar`, `describe`, `measure` | everyone's who shows a `List` that isn't of controls: the transcript, `screen/body.rs`, four tests | nothing, and it is the longest |
 | `replace`, then `join`, before `describe` | the transcript's | a sentence in the documentation |
 | What is placed later lies on top; `clear_of_fields` knows the fields shown so far | every component's | nothing: it is what drawing in order means |
 | `open` and `close`, `cover` and its end | every page's | nothing |
 
 ## The longest order, as one operation (after the moves)
 
-By reading; nothing of it is built. `List::show`, for a list of controls, is already the operation: `settle`, `scroll`, `reveal`,
+Written before it was built, by reading; [what came of it](#what-the-review-asked-for) is below. `List::show`, for a list of controls, is already the operation: `settle`, `scroll`, `reveal`,
 `settle`, paint, bar, `describe`, `measure`, all inside. `OpenList::show` writes the same out a second time, and six callers
 a third to an eighth. What they do differently:
 
@@ -153,9 +148,8 @@ backend itself would rule it out, and that is what this cut ended.
 What makes it a hole is that `Telling` notes the tree as told when it is made, and the lists' own tellers do so before that.
 If the round took back a receipt before `end`, and only that noted the listener as one that knows the page, then without it the
 next frame would find a tool that knows nothing, as when one first comes, and tell it everything again, the lists' rows too: they
-already ask the same `listener`. That is the idiom of an acknowledgment. It is one more step in the round (`Told` only by the
-receipt), some ten lines, and one test that drops the tree and finds the next one whole. Not built: it changes the interface
-that is being reviewed.
+already ask the same question. That is the idiom of an acknowledgment. It is built so after the review: `Tree::hand` gives the
+receipt, and `Round::end` takes it.
 
 ## What was the same
 
@@ -191,11 +185,8 @@ compile over them. Nothing had to be made public but what is listed above. The c
 
 ## What the moves need
 
-- `ROOT` goes from the adapter to `aria`.
-- The rules depend on the surface, which has `Backend` in it, so `deny.toml` can't hold that they don't name it. A list of what
-  they may name can, as `surface_names.py` is for the surface.
-- 0015's table: the view keeps the open list's layout and the budget's measure, the interaction names the surface's plain data
-  and not only its geometry, and `Ends` with `Page::used` is the owner of the stops.
+- The rules depend on the surface, which has `Backend` in it, so `deny.toml` can't hold that they don't name it.
+  `rules_names.py` does, and needs the crate's new name when they move.
 - `App`, `Update` and the loop over a round's steps are all that the frame has: 93 lines.
 
 ## Frame time
@@ -238,11 +229,52 @@ can't tell two builds apart. The mean, or the share of slow frames over many sho
 
 **The whole check** passes, once, on the branch as it stands but for this line: `mise run check`, 775 and 1,288 tests, 410 seconds.
 
-## Where the next one starts
+## What the review asked for
 
-The review's five, none begun: a `Scene` that the round makes and takes in itself; the receipt for a `Tree`; `Ends::find` taking the
-page by value; the contract's copy of the stops; the list's order as one operation. The second and the last are sketched above. The
-recorder says whether a frame changed, against a copy of the base with the change to `Watched` alone.
+Built after it, a commit for each.
+
+- **The round makes the `Scene` and takes it in.** A wrong one doesn't compile.
+- **A dropped `Tree` costs telling all anew.** The two tellers of lists ask one question, `tells_anew`. Without a receipt no frame is
+  asked for: the tool has the whole tree by the next one that there is.
+- **The stops are found on the page as declared.** `Page::used` is public for a frame outside of this crate, and only what finds the
+  lists that are stops may call it: by its documentation, not by a type.
+- **The contract keeps no copy of the stops.** It asks the toolkit after the frame.
+- **Showing a list's rows is one operation,** `show_rows`, over the trait `Rows`: the lists of controls, the open list and the transcript.
+  `List::show_one` is that for one row of a known height: `screen/body.rs` and four tests. The single steps are private, and
+  `List::describe` takes a `Listener`, which only the operation makes. Three things are otherwise than sketched. `follow` scrolls the
+  list itself. How far a list can still go is said after the last `settle`, for the next turn of the wheel goes by where the list was
+  shown. And a body is taken out of the screen while it is shown, since what paints it needs all else there.
+- **The wheel comes first, then what is wanted.** On the code before, a frame with both hid what Tab had just gone to: a link of the
+  transcript by its order, and a control in a body or a single row since nothing settled in between, so the possible fault was one. The
+  lists of controls and the open list were right.
+- **One owner says which control is marked,** `Focus::marks`.
+
+| Fault | Seen by |
+|---|---|
+| The receipt is given without the tree, for any frame, or never asked for | `interaction::tests::a_tree_that_never_came_to_a_tool_is_told_whole_again_with_the_lists_rows` |
+| The wheel comes after what is wanted | The three tests of a frame with both, `though_the_wheel_turns_in_that_frame` in `tree`, `away` and `select` |
+| The rows don't settle between the two | The one in `away` |
+| A body leaves out what the focus went to | The one in the screens' `low` |
+| A list doesn't say that its end is out of view | `scroller::a_region_that_is_a_stop_keeps_the_contract` |
+| The stops are found on the page with the stops of before | `interaction::tests::a_region_that_became_a_stop_stays_one_and_the_window_rests` |
+| The contract is told of no stop | `scroller::a_region_that_scrolls_is_a_stop_only_while_no_other_stop_reaches_its_end` |
+| A rule names `Backend` | `test_rules_names.py`, by 16 ways to write such a thing |
+
+**Lines of code** in `native-toolkit` without its contract and tests: 4,331 before the cut, 4,714 with it, 4,896 now. For a commit `C`:
+`git ls-tree -r --name-only C native/native-toolkit/src | grep -vE '/contract/|/tests\.rs$' | while read f; do git show C:$f; done |
+grep -cvE '^\s*(//|$)'`.
+
+**The recorder,** against the frames of the base with the change to `Watched` alone: 1,041 tests in both, 554,338 frames of the base.
+Outside of three groups of tests whose programs changed, eight tests differ. Seven were looked at whole, 141 frames against the commit
+that the review saw: each says the same and draws the same in the same order, and only what `measure` lays out of view comes before the
+ring now, not after. The eighth is `live::what_the_service_answers_reaches_the_screen_by_the_frames_alone`, which differs from itself. The programs of
+`away`, `select` and `nested` never painted their scroll bar, and so never said that their end was out of view. They do both now by
+`show_one`: a bar more in each frame, and a region that is a stop, with the focus on it as the window opens. None of these runs has the wheel
+and the focus in one frame, so for that there are the new tests alone. By reading, one more order changed: the drag past an edge comes before the
+wheel, and both add to where the list is. Only End or Home in the frame of such a drag comes out otherwise, and at the end itself.
+
+**Still a caller's:** `replace`, then `join`, before a list is shown; and that a body goes back to where it was taken from. A turn of
+the wheel that glides on in the frames after can still carry away what came into view, as before.
 
 ## What slowed it
 

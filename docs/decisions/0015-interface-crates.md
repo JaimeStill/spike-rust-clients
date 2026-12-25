@@ -2,9 +2,8 @@
 
 **Status:** the direction and the order of steps 1 to 4 are Jaime's (2026-12-24); what steps 5 and 6 gained after
 checkpoint A is the lead's. Both probes below held the same day, for the types and for the frame over `Interaction`. The
-cut between `native-interaction` and `native-view` is the lead's proposal, and no probe has tried it: today the
-interaction's own step `show` builds the `Ui`, and `Select` and `Hints` both decide and paint. It is probed before step
-5's moves.
+cut between `native-interaction` and `native-view` is the lead's proposal, and its probe held too: they stand as two folders of
+`native-toolkit` ([journal](../../context/journal/2026-12-24-m3-interaction.md)). No crate of step 5 has moved.
 
 ## Decided
 
@@ -28,8 +27,8 @@ apart.
 | `native-lifecycle` | 2 | Starting in layers, stopping in reverse, the single instance, the inbox for orders. Built (pull request 182) | The claim, for the process's life |
 | `native-surface` | 5, lowest | What a backend provides: geometry, text, paths, pictures, input and events | Nothing |
 | `native-design` | 5, on the surface | Theme, glyphs and layout. It styles parts by their ids, and alone names `taffy` | Nothing |
-| `native-interaction` | 5, on the interface, and the surface's plain geometry | The rules of where a person is and what an event means: focus, pointer, scrolling, the typing run, which hint is due, the open list, what a tool is told. It draws nothing | Where the person is, as its only owner; the last frame as it was shown |
-| `native-view` (proposed, and a working name) | 5, on interaction and the surface | What a component shows itself with: `Ui`, the list that lays out only what shows, how an open list and a hint look; the budget's type | Nothing |
+| `native-interaction` | 5, on the interface, and the surface's plain data: input, events, geometry | The rules of where a person is and what an event means: focus, pointer, scrolling, the typing run, which hint is due, the open list, which lists are stops (`Ends`), what a tool is told. It draws nothing, and names no `Backend` (`rules_names.py`) | Where the person is, as its only owner; the last frame as it was shown |
+| `native-view` (proposed, and a working name) | 5, on interaction and the surface | What a component shows itself with: `Ui`, the list that lays out only what shows and has every step of showing its rows, how an open list and a hint look; the budget's type | The rows of the one open list as laid out, and how far it is scrolled; the budget's measure |
 | `native-frame` | 5, on the view | The order within one window's frame: event, page, command, show, tell. A backend calls it; it has no loop | The page, while no command ran; the budget's value |
 | The contract (no name yet) | 5, on the frame | The rules that every page and backend must pass; for tests, and for `native-headless`, the window that runs them | Nothing |
 | `native-components` | 7 | Components, made from the above | A component's own state |
@@ -37,9 +36,8 @@ apart.
 Files, picking and addresses have no clear domain yet, and travel with the surface. The budget is no part of the
 surface: nothing in `Backend` provides or reads it, and a backend's window only passes on the one it is given, by
 `set_budget` (checkpoint B's first probe, 2026-12-24, whose journal comes with its slice). The frame owns its value and
-alone begins it. Nothing holds that across a crate's boundary yet: there the filling is public, and a component could
-fill its own; step 5 says what holds it. Its type lives with what spends it, the view, since `Ui` lends it to components and `List` counts by
-it. The interaction must stop naming it, since it asks a clock (C21): `show` takes it today.
+alone begins it. Its type lives with what spends it, the view, since `Ui` lends it to components and `List` counts by it: a
+component is handed `Left`, which can only become less. The interaction doesn't name it, since it asks a clock (C21).
 
 **What checkpoint A drew otherwise** (2026-12-24; journals of [the types](../../context/journal/2026-12-24-m3-closed.md)
 and [the frame](../../context/journal/2026-12-24-m3-frame.md)). The open list is no part of the focus: it is open only
@@ -53,8 +51,8 @@ lines. The frame's journal holds the case against: each needs the other's inside
 - The state is the one owner of order and of which controls there are. Design never makes a control.
 - The document holds no pixels, no closures and no window widths, so that a tool, a test or another host can read it.
 - An exception to one order for eye and ear has a name: a group that is one node, a detour.
-- Interaction never calls the app, and is to hand back what a tool is told and whether another frame is wanted, for the
-  frame to do. The one exception to C21 is to be the view: it is handed the surface to show a page with, since to paint
+- Interaction never calls the app, and hands back what a tool is told and whether another frame is wanted, for the
+  frame to do. The one exception to C21 is the view: it is handed the surface to show a page with, since to paint
   needs the text's measures at once, and 0002 refuses a protocol for measuring.
 - `native-frame` drives and `native-interaction` decides (C21). So the frame imports no key, kind, role or rectangle,
   and never asks what an event means. Components and state may not depend on it directly, which `deny.toml` holds.
@@ -77,7 +75,7 @@ Main works after each step, and a move is apart from a change.
 3. **Second probe, held:** a window's frame is a function over one type's public methods, `Interaction`, and the order
    of its steps is in the types.
 4. `native-surface`, `native-interface` and `native-design` move out, the last with the layout.
-5. **A probe first:** `show` leaves the interaction, and `Select` and `Hints` part into what decides and what paints,
+5. **A probe first, held:** `show` leaves the interaction, and `Select` and `Hints` part into what decides and what paints,
    without laying a list out twice. If it fails, the two stay one crate. What a tool is told and the wish for another
    frame are given back as values. Then `native-interaction`, `native-view`, `native-frame` and the contract's crate
    move out, and the toolkit is gone.
