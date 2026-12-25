@@ -45,7 +45,7 @@ pub struct Notes {
     pub notes: Vec<Note>,
     pub open: usize,
     /// Goes up with each change to what the list says, by which the list knows to look at its rows again. One that is
-    /// forgotten leaves the old words standing.
+    /// forgotten leaves the old words standing, and the contract refuses that.
     version: u64,
     list: EntryList<Id>,
     detail: Body<Id>,

@@ -20,6 +20,7 @@ on_each_backend!(
     what_comes_waits_for_who_scrolls_and_is_brought_once,
     what_comes_gives_way_to_where_a_person_goes_as_it_waits,
     a_part_that_comes_as_the_focus_goes_elsewhere_is_seen,
+    what_has_the_focus_stays_in_view_as_it_moves_and_away_where_a_person_left_it,
 );
 
 const HEIGHT: f32 = 300.0;
@@ -42,6 +43,8 @@ struct Sheet {
     asks: Vec<Effect<u8>>,
     /// How far down stands what has come last.
     came: Option<f32>,
+    /// How high what has grown over them all is.
+    over: f32,
 }
 
 impl Sheet {
@@ -52,6 +55,7 @@ impl Sheet {
             ran: Vec::new(),
             asks: Vec::new(),
             came: None,
+            over: 0.0,
         }
     }
 
@@ -104,15 +108,16 @@ impl App for Sheet {
         let theme = self.theme.clone();
         let view = ui.window();
         ui.place(&AROUND, view);
+        let over = self.over;
         let at = |id: u8| match id {
-            LAST => ALL - ROOM,
-            _ => ROOM * f32::from(id),
+            LAST => over + ALL - ROOM,
+            _ => over + ROOM * f32::from(id),
         };
         let look = native_components::look(&theme, view.width());
         let focus = ui.focus().map(|id| (at(*id), at(*id) + ROOM));
         let came = self.came.map(|down| (down, down + ROOM));
         self.list
-            .show_one(ui, view, &look, (ALL, focus), came, |ui, top| {
+            .show_one(ui, view, &look, (over + ALL, focus), came, |ui, top| {
                 let place = |id| Rect::new(20.0, top + at(id), 280.0, top + at(id) + ROOM - 10.0);
                 check(ui, &theme, &BOX, (place(BOX), "Always"));
                 choice(ui, &theme, &CHOICE, place(CHOICE));
@@ -144,6 +149,26 @@ fn scroll<D: Driver<Sheet>>(window: &mut D, points: f32) {
     window.wheel(Wheel { points, lines: 0.0 });
     window.frame();
     window.rest();
+}
+
+/// As where a text over it grows. A person who has scrolled away is reading something else.
+fn what_has_the_focus_stays_in_view_as_it_moves_and_away_where_a_person_left_it<
+    D: Driver<Sheet>,
+>() {
+    for is_left in [false, true] {
+        let mut window = on::<D>(BUTTON);
+        if is_left {
+            scroll(&mut window, -900.0);
+        }
+        for over in [200.0, 700.0] {
+            window.app_mut().app.over = over;
+            window.frame();
+            window.rest();
+            let app = &window.app().app;
+            let down = over + ROOM * f32::from(BUTTON);
+            assert_eq!(app.shows(down), !is_left, "{over} over it, left: {is_left}");
+        }
+    }
 }
 
 fn a_press_on_what_was_scrolled_away_brings_it_into_view_and_the_next_one_presses_it<

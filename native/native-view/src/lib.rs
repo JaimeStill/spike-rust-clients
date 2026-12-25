@@ -29,7 +29,8 @@
 //!   [declares itself](List::declare), and says its name once. The contract refuses a frame in which the two differ.
 //! - **A list's controls are given twice,** as [`Many`](native_interface::Many): to the page, and to [`List::show`]. Make both
 //!   from the same state, by one function. A list looks at its rows again when [`Many::version`](native_interface::Many::version)
-//!   has changed, and at no other time: a change that doesn't move it leaves the old rows standing, with their old words.
+//!   has changed, and at no other time: a change that doesn't move it leaves the old rows standing, with their old words, which
+//!   the contract sees where a command brought it.
 //! - **A [`Look`]** is what rows are laid out by besides themselves. `native_components::look` makes it of the theme and a width:
 //!   that of the view, which [`width_inside`] gives without the scroll bar's strip.
 //! - **What scrolls as one,** such as an open thing beside its list, is a `List<(), ()>` shown by [`List::show_one`]. It is told
