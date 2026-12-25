@@ -713,6 +713,51 @@ fn an_axis_has_a_few_labels_in_whole_steps() {
     assert_eq!(days, ["0s", "5d", "10d", "15d", "20d"]);
 }
 
+/// When what is in each lane of the job that shows was, in words, at a time.
+fn whens(flow: &Flow, now: i64) -> Vec<String> {
+    let shown = flow.waterfall(flow.shown().unwrap().id, []).unwrap();
+    let axis = shown.axis(moment(now));
+    shown.lanes.iter().map(|it| axis.when_text(it)).collect()
+}
+
+#[test]
+fn when_what_is_in_a_lane_was_is_said_from_the_axis_beginning() {
+    let ended = [
+        "from 100ms to 400ms",
+        "from 500ms to 600ms",
+        "from 800ms to 1.5s",
+        "from 650ms to 1.3s",
+        // The tick of a batch that wasn't committed is after its bars.
+        "from 900ms to 1.5s",
+        "from 0s to 1.7s",
+    ];
+    let flow = after(&ran());
+    assert_eq!(whens(&flow, 5_000), ended);
+    let run = tape();
+    let waits = after(&[run.queued(300)]);
+    let said = whens(&waits, 400);
+    assert_eq!(said[..2], ["from 0s, goes on", "nothing"]);
+    assert_eq!(
+        whens(&waits, 90_000),
+        said,
+        "a second that passes is no news"
+    );
+    // A batch that wasn't committed is a moment.
+    let ticked = after(&[run.started(100, 1), run.batch(300, 4)]);
+    assert_eq!(whens(&ticked, 400)[4], "at 200ms");
+}
+
+#[test]
+fn a_job_is_told_from_another_of_its_name_by_the_time_it_started() {
+    let flow = after(&ran());
+    let job = flow.shown().unwrap();
+    let short = job.started_text(&Zone::UTC);
+    let whole = job.option(&Zone::UTC);
+    assert!(whole.starts_with(TAPE) && whole.ends_with(&short));
+    let start = "2026-12-22T23:12:05Z".parse::<Timestamp>().unwrap();
+    assert_eq!(start.local(&Zone::UTC).clock_in_words(), "11:12:05 PM");
+}
+
 #[test]
 fn a_time_is_said_in_few_letters() {
     for (micros, said) in [
