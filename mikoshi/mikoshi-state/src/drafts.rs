@@ -36,7 +36,7 @@
 //!
 //! What an agent can have been told is counted the other way, at each send, as the most it can be: what it was seen to
 //! be told, every message that waits for nobody known, and every one sent to it from here before, seen or not and given
-//! up or not ([`Said`]). So whichever of them shows later, or is taken later, was counted, and is no sign of this one.
+//! up or not (`Said`). So whichever of them shows later, or is taken later, was counted, and is no sign of this one.
 //! And the same words sent after it, while it is still in doubt, are counted against it: which of the two an agent then
 //! has, nobody can tell.
 //!
@@ -49,7 +49,7 @@
 //! # A press that was meant for the send before
 //!
 //! A connection can break at once, and then the words are back before the second press of a double click, which would send
-//! them again unread. So for [`SEEN`] after they came back the state refuses to send them, whoever asks. Words that the
+//! them again unread. So for `SEEN` after they came back the state refuses to send them, whoever asks. Words that the
 //! person has changed since are theirs, and go.
 //!
 //! The buttons of a message that lies apart are [held](Hold) as well: once one of them took it away, others stand in its
@@ -65,12 +65,12 @@
 //!
 //! # Its interface (C15)
 //!
-//! - **Queries:** [`Model::text`], [`Model::returned`], [`Model::apart`], what a session has of them, and `check_seen`,
+//! - **Queries:** `Model::text`, `Model::returned`, `Model::apart`, what a session has of them, and `check_seen`,
 //!   `check_act`, `check_again`, `check_anew`, `check_edit` and `check_put_back`, which alone say whether one can go now.
 //! - **Commands:** `write`; `take`, which a message goes with, and `note_sent`, which says how it can be recognised;
 //!   `come_back`, for one that didn't arrive; `take_apart`, `edit`, `discard` and `put_back` for one that lies apart; `dismiss`, for
 //!   what is told of a doubt elsewhere; `strand`, once a session is gone; and `go_along`, for what was written before a session was made.
-//! - **Requests:** the time in which a person can have seen what came back, by [`Model::waits`] and [`Model::seen`].
+//! - **Requests:** the time in which a person can have seen what came back, by `Model::waits` and `Model::seen`.
 //! - **Events:** each operation that ends a doubt returns what the state that holds it has to do.
 
 use std::time::Duration;
