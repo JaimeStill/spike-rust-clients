@@ -317,7 +317,9 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         (is_finger, shift): (bool, bool),
         page: &Used<'_, I, C>,
     ) -> Option<Outcome<I, C>> {
-        let down = self.pointer.down(at, (is_finger, shift), self.input.time);
+        let on = self.drawn().hit(at).map(|hit| hit.id.clone());
+        let time = self.input.time;
+        let down = self.pointer.down(at, on, (is_finger, shift), time);
         let (around, lists) = self.reach(page).map(|it| (it.around, it.lists)).unzip();
         self.scroll.aim(lists, Some(at), &self.last.rooms);
         // The list beneath scrolls by the finger all the same.

@@ -17,7 +17,7 @@ on_each_backend!(
     a_key_is_for_what_it_meant_as_a_frame_showed_it,
     the_press_after_one_for_nothing_is_a_first_one,
     a_press_as_another_takes_its_place_is_for_nothing,
-    a_double_click_does_not_stop_what_its_first_press_started,
+    a_double_click_is_never_for_both_that_take_turns,
 );
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -307,22 +307,52 @@ fn a_press_as_another_takes_its_place_is_for_nothing<D: Driver<Views>>() {
     }
 }
 
-/// The one that takes the place of what a press started would stop it, and by the second press of a double click it doesn't,
-/// however long the first has shown by then. The third is for it.
-fn a_double_click_does_not_stop_what_its_first_press_started<D: Driver<Views>>() {
+/// By the second press of a double click on one of two that take turns the other does nothing, whichever it is, and however long
+/// it has shown by then: also where the first press was for nothing, since they had turned and no frame showed that. The third
+/// is for it, and so is a second that comes later than a double click's.
+fn a_double_click_is_never_for_both_that_take_turns<D: Driver<Views>>() {
     let (_, at) = PLACES[0];
-    let mut window: D = open();
-    let app = &mut window.app_mut().app;
-    (app.takes_turns, app.starts) = (true, true);
-    window.frame();
-    for (frames, done) in [(0, 1), (12, 1), (1, 2)] {
-        for _ in 0..frames {
-            window.frame();
+    for from in [0, 1] {
+        for is_unseen in [false, true] {
+            for (frames, is_double) in [(12, true), (20, false)] {
+                let mut window: D = open();
+                let app = &mut window.app_mut().app;
+                (app.takes_turns, app.meaning) = (true, from);
+                stay(&mut window, 20);
+                let mut done = Vec::new();
+                if is_unseen {
+                    window.app_mut().app.meaning = 1 - from;
+                } else {
+                    done.push(window.app().app.one());
+                }
+                click_once(&mut window, at);
+                window.app_mut().app.meaning = 1 - from;
+                stay(&mut window, frames);
+                let case = format!("from {from}, unseen: {is_unseen}, {frames} frames");
+                let other = window.app().app.one();
+                click_once(&mut window, at);
+                done.extend((!is_double).then_some(other));
+                assert_eq!(did(&window), done, "{case}");
+                click_once(&mut window, at);
+                done.push(other);
+                assert_eq!(did(&window), done, "{case}, the third");
+            }
         }
-        half(&mut window, at, false, true);
-        half(&mut window, at, false, false);
-        window.frame();
-        assert_eq!(window.app().app.did.len(), done);
     }
-    assert_eq!(window.app().app.did[1].0, Id::Then);
+}
+
+fn stay<D: Driver<Views>>(window: &mut D, frames: usize) {
+    for _ in 0..frames {
+        window.frame();
+    }
+}
+
+fn click_once<D: Driver<Views>>(window: &mut D, at: Point) {
+    half(window, at, false, true);
+    half(window, at, false, false);
+    window.frame();
+}
+
+fn did<D: Driver<Views>>(window: &D) -> Vec<Id> {
+    window.app().app.did.iter().map(|it| it.0).collect()
 }

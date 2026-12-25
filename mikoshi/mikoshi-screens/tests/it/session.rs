@@ -1590,3 +1590,42 @@ fn what_sends_a_message_does_as_the_answer_before_begins_or_ends() {
         }
     }
 }
+
+/// A person who double-clicks Stop has what they wrote stay, though Send is there by the second press, and though the answer
+/// ended before the first. The click after that sends it.
+#[test]
+fn a_double_click_on_stop_sends_no_draft() {
+    for has_ended in [false, true] {
+        keeps(&Held::default());
+        let mut window = at(1280.0);
+        let post = send(&mut window, "Before?");
+        hear(&mut window, &post, [Heard::Started, takes("Before?")]);
+        go_to(&mut window, &Id::View(InView::Message));
+        window.text("Later");
+        for _ in 0..20 {
+            window.frame();
+        }
+        let place = support::whole(&window, &Id::View(InView::Stop)).center();
+        if has_ended {
+            let ended = Heard::Update(Update::Ended(Ending::Done));
+            for heard in [says("So."), commits(), ended] {
+                window.app_mut().app.feed_mut().state.hear(&post, heard);
+            }
+        }
+        for (frames, is_sent) in [(0, false), (12, false), (1, true)] {
+            for _ in 0..frames {
+                window.frame();
+            }
+            if frames > 0 {
+                let on = support::whole(&window, &Id::View(InView::Send));
+                assert!(on.contains(place), "{on:?} isn't where Stop was");
+            }
+            window.point(place);
+            window.button(place, false, true);
+            window.button(place, false, false);
+            window.frame();
+            let later = sending(&window).iter().any(|it| it.0 == "Later");
+            assert_eq!(later, is_sent, "ended: {has_ended}, after {frames} frames");
+        }
+    }
+}

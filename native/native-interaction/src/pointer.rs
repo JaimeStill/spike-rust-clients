@@ -20,8 +20,8 @@ const LONG: f64 = 0.5;
 /// The pointer of a window.
 ///
 /// It owns where the pointer is, what its button is down on, the drag that goes on, how often in a row it was pressed, and
-/// which presses of a double click are for nothing: the second on what stops what the first started, and the second where
-/// the first chose from a list that closed by it, which would else land on what stood beneath (Jaime, 2026-12-25). Every other
+/// which presses of a double click are for nothing: the second on what stops what the first started, or on what takes
+/// turns with what the first was on, and the second where the first chose from a list that closed by it, which would else land on what stood beneath (Jaime, 2026-12-25). Every other
 /// press is for what is under it, however soon it follows the one before.
 /// It derives from the [`Places`] of the last frame what follows a drag, when a press asks for it. It keeps what it was last
 /// said to rest on, for the frame that is shown, and what the frame's drags did.
@@ -38,6 +38,8 @@ pub struct Pointer<I> {
     last: Option<(f64, Point, u32)>,
     /// Whether that chose from a list, which is closed since.
     has_chosen: bool,
+    /// What was drawn there then, whether or not that press was for it.
+    on: Option<I>,
     /// What that was on, by its name then.
     named: Option<(I, native_interface::Text)>,
     /// What the frame's drags did, to which control.
@@ -62,6 +64,8 @@ pub struct Down<I> {
     shift: bool,
     /// Where it follows another so soon, and so near, that it is one more of the same: what that other was on, by its name then.
     was: Option<(I, native_interface::Text)>,
+    /// What was drawn where that other went down.
+    was_on: Option<I>,
     count: u32,
 }
 
@@ -94,6 +98,7 @@ impl<I> Default for Pointer<I> {
             long: None,
             last: None,
             has_chosen: false,
+            on: None,
             named: None,
             drags: Vec::new(),
         }
@@ -178,12 +183,13 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
         self.pressed = None;
     }
 
-    /// Takes in that its button went down, which ends what the press before did. `None` where it is for nothing: the one
+    /// Takes in that its button went down, on what is drawn there, which ends what the press before did. `None` where it is for nothing: the one
     /// before chose from a list, and this is the second of a double click there. The next after that is a first one again,
     /// since who presses on has seen what is there.
     pub fn down(
         &mut self,
         at: Point,
+        on: Option<I>,
         (is_finger, shift): (bool, bool),
         now: f64,
     ) -> Option<Down<I>> {
@@ -195,6 +201,7 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
             .filter(|(then, before, _)| now - then <= AGAIN && away(at, *before) <= NEAR);
         let is_again = last.is_some();
         let was = self.named.take().filter(|_| is_again);
+        let was_on = std::mem::replace(&mut self.on, on).filter(|_| is_again);
         if std::mem::take(&mut self.has_chosen) && is_again {
             self.last = None;
             return None;
@@ -207,6 +214,7 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
             is_finger,
             shift,
             was,
+            was_on,
             count,
         })
     }
@@ -257,8 +265,9 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
         // With Shift, and the second time in a row, it's a drag's alone.
         let mut is_click = drags.is_none() || !shift && count == 1;
         let is_in_turn = |it: &I| page.alternates.contains(it) && page.alternates.contains(&id);
-        let was = down.was.as_ref();
-        let was = was.filter(|(it, _)| *it == id || is_in_turn(it));
+        // Nobody means both of two that take turns by one double click, whichever way they turned.
+        is_click &= !(down.was_on.as_ref()).is_some_and(|it| *it != id && is_in_turn(it));
+        let was = down.was.as_ref().filter(|(it, _)| *it == id);
         if let (Some((_, was)), Some(control)) = (was, &control) {
             // The press before this one started that. Every other click is for what is under it then, the next one too: who
             // presses on has seen it.
