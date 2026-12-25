@@ -76,13 +76,22 @@ impl Pages {
         self.seen = seen.start.min(count)..seen.end.min(count);
         let (latest, since) = self.coming.unwrap_or((self.wide, now));
         if self.wide == 0 {
-            (self.wide, self.coming) = (wide, None);
+            self.settle(wide);
         } else if wide != latest {
             self.coming = Some((wide, now));
         } else if now.saturating_duration_since(since) >= SETTLED {
-            (self.wide, self.coming) = (wide, None);
+            self.settle(wide);
         }
         self.let_go();
+    }
+
+    /// Takes a width that stands. A page that was too much at another may do at this one, so what didn't fail by itself is
+    /// tried as if it never was.
+    fn settle(&mut self, wide: u32) {
+        if self.wide != wide {
+            self.failed.retain(|_, (why, _)| why.is_the_files());
+        }
+        (self.wide, self.coming) = (wide, None);
     }
 
     /// When the view is to be shown again though nothing else changes, since its width will have settled then.
@@ -141,10 +150,7 @@ impl Pages {
 
     fn is_given_up(&self, index: usize) -> bool {
         let failed = self.failed.get(&index);
-        failed.is_some_and(|(why, tried)| {
-            let may_pass = matches!(why, Error::TooSlow | Error::Failed(_));
-            !may_pass || *tried >= TRIES
-        })
+        failed.is_some_and(|(why, tried)| !why.may_pass() || *tried >= TRIES)
     }
 
     /// The pages that are drawn and held, the most wanted first: those in view from the first on, then those after them

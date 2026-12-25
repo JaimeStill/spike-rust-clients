@@ -23,6 +23,11 @@ pub struct Size {
 }
 
 impl Size {
+    /// One that a page can have. `None` where no paper has that shape.
+    pub fn new(wide: f32, high: f32) -> Option<Self> {
+        Some(Self::stated(wide, high)).filter(Self::is_known)
+    }
+
     /// One that a file states. Where that is no shape for a page, it has an A4 page's, and [`is_known`](Self::is_known)
     /// says so.
     pub(crate) fn stated(wide: f32, high: f32) -> Self {

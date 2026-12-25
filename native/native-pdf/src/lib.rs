@@ -35,7 +35,7 @@
 //! | A drawn page | [`KEPT`], 16 million pixels, 64 MB, and 16,384 to a side | It is less sharp than the display could show |
 //! | Memory of the process | [`HEAVIEST`], 1 GiB | The page isn't shown, or the file isn't where opening it takes that |
 //! | Time of the process | [`SLOWEST`], 10 seconds | The same |
-//! | Tries of a page | [`TRIES`], 2, where another try may do better | It isn't shown, until [`Pages::try_again`] |
+//! | Tries of a page | [`TRIES`], 2, where another try may do better | It isn't shown, until [`Pages::try_again`] or another width |
 //! | Pages held by a view | [`HELD`] bytes, 256 MiB, and [`NEAR`] on either side of those in view | One further off is drawn again |
 //!
 //! Letters of Chinese, Japanese and Korean show where the file brings their font, and else are left out:
@@ -77,6 +77,18 @@ pub struct Drawn {
 }
 
 impl Drawn {
+    /// One that wasn't drawn from a file, for a view that is shown without any: these [`pixels`](Self::pixels), of a page
+    /// this many wide and high. `None` where they are more or fewer.
+    pub fn new(size: (u32, u32), pixels: Arc<[u8]>, lacks_letters: bool) -> Option<Self> {
+        let count = u64::from(size.0) * u64::from(size.1);
+        let is_whole = count > 0 && count.checked_mul(4) == u64::try_from(pixels.len()).ok();
+        is_whole.then_some(Self {
+            size,
+            lacks_letters,
+            pixels,
+        })
+    }
+
     /// How many pixels it is wide and high.
     pub fn size(&self) -> (u32, u32) {
         self.size
@@ -124,6 +136,27 @@ pub enum Error {
     Failed(String),
     /// It wasn't wanted any more before it was done.
     Unwanted,
+}
+
+impl Error {
+    /// Whether another try may do better, since it may have been the moment's: the system was busy, or the process
+    /// couldn't be started.
+    pub fn may_pass(&self) -> bool {
+        matches!(self, Self::TooSlow | Self::Failed(_))
+    }
+
+    /// Whether it is so of the file or the page itself, however large that is drawn.
+    pub(crate) fn is_the_files(&self) -> bool {
+        match self {
+            Self::TooLong(_)
+            | Self::TooMany(_)
+            | Self::Damaged
+            | Self::Locked
+            | Self::NoPage(_)
+            | Self::Shapeless => true,
+            Self::TooSlow | Self::TooHeavy | Self::Failed(_) | Self::Unwanted => false,
+        }
+    }
 }
 
 impl fmt::Display for Error {

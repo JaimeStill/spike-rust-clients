@@ -172,6 +172,51 @@ fn a_failure_at_a_width_that_is_not_wanted_any_more_marks_nothing() {
     assert_eq!(pages.wanted(), Some(ask(&pages, 0, 10)));
 }
 
+/// What was too much at a width is tried again at another, and what is wrong with the page itself isn't.
+#[test]
+fn another_width_forgets_what_failed_by_the_one_before() {
+    let of_the_width = [
+        Error::TooHeavy,
+        Error::TooSlow,
+        Error::Failed("no".to_owned()),
+    ];
+    for why in of_the_width {
+        let mut pages = Pages::new(sized(1, 100, 100));
+        show(&mut pages, 0..1, 4000);
+        for _ in 0..TRIES {
+            if let Some(ask) = pages.wanted() {
+                pages.take(ask, Err(why.clone()));
+            }
+        }
+        assert_eq!((pages.failed(0), pages.wanted()), (Some(&why), None));
+        show(&mut pages, 0..1, 4000);
+        assert_eq!(pages.failed(0), Some(&why), "the width is the same");
+        pages.show(0..1, 10, Instant::now());
+        assert_eq!(pages.failed(0), Some(&why), "it hasn't settled");
+        show(&mut pages, 0..1, 10);
+        assert_eq!(pages.wanted(), Some(ask(&pages, 0, 10)), "{why}");
+        assert_eq!(pages.failed(0), None);
+    }
+    let mut pages = Pages::new(sized(1, 100, 100));
+    show(&mut pages, 0..1, 4000);
+    pages.take(pages.wanted().unwrap(), Err(Error::Shapeless));
+    show(&mut pages, 0..1, 10);
+    assert_eq!(pages.failed(0), Some(&Error::Shapeless));
+}
+
+/// What a view shows that has no file is held to the same as what is drawn from one.
+#[test]
+fn a_page_made_without_a_file_has_all_its_pixels_and_a_shape_of_paper() {
+    let made = |count: usize| Drawn::new((2, 3), vec![255; count].into(), true);
+    let page = made(24).unwrap();
+    assert_eq!((page.size(), page.lacks_letters()), ((2, 3), true));
+    assert_eq!((made(23), made(28)), (None, None));
+    assert_eq!(Drawn::new((0, 3), [].into(), false), None);
+    let size = Size::new(595.0, 842.0).unwrap();
+    assert_eq!((size.wide(), size.high()), (595.0, 842.0));
+    assert_eq!(Size::new(1.0, 300.0), None);
+}
+
 /// Sixty frames of a window that is dragged, each with a width of its own, and those of its end, where it stands.
 #[test]
 fn a_window_that_is_dragged_wants_no_page_until_its_width_has_settled() {
