@@ -9,7 +9,7 @@ use mikoshi_state::command::{Command as Asked, Pick, Refusal};
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::state::{Event as Happened, State};
 use native_frame::Effect;
-use native_surface::Backend;
+use native_surface::{Backend, Event, Input};
 use std::cell::Cell;
 
 /// What the system's dialog for files is titled.
@@ -31,11 +31,13 @@ pub(super) enum Ask {
 /// What a view says of what failed, and of how it stands.
 pub(super) type InPlace = (Option<String>, String);
 
-/// The last of something told, and how many were told before it: each is another node, since a tool tells a
+/// The last of something told, and how many were told with it: each is another node, since a tool tells a
 /// live node when it comes or its name changes, and the same told again would change nothing.
 #[derive(Default)]
 pub(super) struct Told {
-    pub(super) last: Option<(u64, String)>,
+    last: Option<String>,
+    /// How many were told so far, also of those that nothing says any more.
+    count: u64,
     /// Whether a frame's tree has held the last: it does once that frame is drawn. Until then, more is
     /// joined onto it, so that two told within one frame are both heard.
     is_told: bool,
@@ -44,15 +46,15 @@ pub(super) struct Told {
 impl Told {
     /// Tells `text` anew.
     pub(super) fn tell(&mut self, text: String) {
-        let count = self.last.as_ref().map_or(0, |(count, _)| count + 1);
-        self.last = Some((count, text));
+        self.count += 1;
+        self.last = Some(text);
         self.is_told = false;
     }
 
     /// Tells `text` with what no frame's tree has held yet.
     pub(super) fn add(&mut self, text: &str) {
         match &mut self.last {
-            Some((_, last)) if !self.is_told => {
+            Some(last) if !self.is_told => {
                 last.push(' ');
                 last.push_str(text);
             }
@@ -72,9 +74,7 @@ impl Told {
 
     /// What is told now, by its id.
     pub(super) fn paged(&self) -> Option<(u64, &str)> {
-        self.last
-            .as_ref()
-            .map(|(count, text)| (*count, text.as_str()))
+        Some((self.count, self.last.as_deref()?))
     }
 }
 
@@ -124,6 +124,18 @@ impl<F: Feed> Screen<F> {
         let refused = Refused { why, command };
         // What only this attempt could show has no end to wait for.
         self.refused = Some(refused).filter(|it| it.holds(self.feed.state()));
+    }
+
+    /// Ends showing it once the pointer or a finger goes down anywhere: a person has seen it, and goes on. What it was goes on
+    /// being known, so that a letter that asks for the same doesn't tell it again.
+    pub(super) fn press_on(&mut self, input: &Input) {
+        if input
+            .events
+            .iter()
+            .any(|it| matches!(it, Event::Down { .. }))
+        {
+            self.refusal.clear();
+        }
     }
 
     /// Ends telling it once it holds no more, as when the message before has been sent.
@@ -221,6 +233,6 @@ impl<F: Feed> Screen<F> {
     /// What happened last that a person is to hear of, for tests.
     #[cfg(feature = "testing")]
     pub fn said(&self) -> Option<&str> {
-        self.said.last.as_ref().map(|(_, said)| said.as_str())
+        self.said.paged().map(|(_, said)| said)
     }
 }

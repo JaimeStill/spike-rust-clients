@@ -2,6 +2,7 @@
 
 use super::Interaction;
 use super::focus::Landing;
+use super::places::Part;
 use super::scene::Scene;
 use super::scroll::Stroke;
 use super::select::Due;
@@ -26,6 +27,19 @@ impl<I> Clone for Lent<'_, I> {
 }
 
 impl<I> Copy for Lent<'_, I> {}
+
+/// What a person can use at a place, the one that matters most first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InUse {
+    /// What they write in.
+    Field,
+    /// What they press.
+    Control,
+    /// What they press in a list, which they can scroll to another place.
+    Row,
+    /// A region in which they scroll to such a thing.
+    Around,
+}
 
 /// The one thing that lies over all else in a frame.
 pub enum Over<'a, I> {
@@ -227,6 +241,33 @@ impl<'a, I: Clone + PartialEq + Hash> Lent<'a, I> {
         let others = others.filter(|it| it.id != *id && it.control.takes_focus());
         let is_other = |it: &I| others.clone().any(|own| own.id == *it);
         scene.places.covered_by(place, is_other)
+    }
+
+    /// Where a person can press something of what was shown so far, or write in it, each with how much it matters that nothing
+    /// lies over it. `these` matter as a field does.
+    pub fn in_use(&self, scene: &Scene<I>, these: impl Fn(&I) -> bool) -> Vec<(Rect, InUse)> {
+        let own = self.own;
+        let is_modal = own.controls.iter().any(|it| it.is_covered);
+        let layer = own.focus.layer().filter(|_| is_modal);
+        scene.places.shown_since(layer, |drawn| {
+            let id = &drawn.id;
+            let Some(it) = own.controls.iter().find(|it| it.id == *id) else {
+                // What follows a drag there is a text to select.
+                return (!drawn.drags).then_some(InUse::Row);
+            };
+            match &it.control.kind {
+                _ if it.is_covered => None,
+                Kind::Inert => these(id).then_some(InUse::Around),
+                _ if these(id) => Some(InUse::Field),
+                kind if kind.takes_text() => Some(InUse::Field),
+                _ => Some(InUse::Control),
+            }
+        })
+    }
+
+    /// Where the last frame showed a control.
+    pub fn stood(&self, id: &I) -> Option<Rect> {
+        self.own.last.places.of(id, Part::Whole)
     }
 
     /// Decides what lies over all that was shown: the open list of a select, or else the hint that is due of those that the

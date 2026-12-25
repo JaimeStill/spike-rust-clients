@@ -132,6 +132,11 @@ impl<I> Focus<I> {
         self.landing
     }
 
+    /// The innermost of the layers that are open.
+    pub fn layer(&self) -> Option<&I> {
+        self.layers.last().map(|it| &it.id)
+    }
+
     /// Whether its control is to come into view.
     pub fn is_due(&self) -> bool {
         self.is_due

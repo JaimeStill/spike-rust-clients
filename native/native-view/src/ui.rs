@@ -313,47 +313,52 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         self.given.scene.show_field(id, edited, text);
     }
 
-    /// The nearest place at or above a box where it covers no field that was shown so far, nor any of `these`, with this
-    /// much space between them: what is told a person must not hide what they type, nor what they press next. Where the
-    /// window has no room above, it is under the lowest that it would cover. Where there is none either, it is clear of the
-    /// fields alone, in the same way, and where even that can't be, it stays.
-    pub fn clear_of_fields(&self, these: impl Fn(&I) -> bool, rect: Rect, gap: f32) -> Rect {
-        let scene = &self.given.scene;
-        let clear = |of: Vec<Rect>| self.clear_of(&of, rect, gap);
-        clear(scene.fields_and(these))
-            .or_else(|| clear(scene.fields_and(|_| false)))
-            .unwrap_or(rect)
-    }
-
-    /// The nearest place at or above a box, or else below it, where it covers none of these and is within the window.
-    fn clear_of(&self, these: &[Rect], rect: Rect, gap: f32) -> Option<Rect> {
-        let covers = |own: &Rect| {
-            let mut these = these.iter();
-            let cut = |it: &&Rect| {
+    /// The nearest place to a box where what is told in it covers nothing that a person can press or write in, of what was
+    /// shown so far, with this much space between them where there is room: it must take no click that was meant for something
+    /// else. It is moved up or down, and to a side of the window. Where there is no such place, it is the one that covers least:
+    /// of the fields and the controls of `these` before all, then of the other controls, of the rows of lists, which a person
+    /// can scroll from there, and of the regions of `these`. Where the last frame showed it, it stays for as long as no
+    /// place is better.
+    pub fn clear_of_controls(
+        &self,
+        id: &I,
+        these: impl Fn(&I) -> bool,
+        rect: Rect,
+        gap: f32,
+    ) -> Rect {
+        let in_use = self.given.lent.in_use(self.given.scene, these);
+        let (window, wide, high) = (self.window(), rect.width(), rect.height());
+        let is_as_large =
+            |it: &Rect| (it.width() - wide).abs() < 0.5 && (it.height() - high).abs() < 0.5;
+        let is_within = |it: &Rect| it.right <= window.right && it.bottom <= window.bottom;
+        let stood = self.given.lent.stood(id).filter(is_as_large);
+        let rect = stood.filter(is_within).unwrap_or(rect);
+        let beside = in_use.iter();
+        let beside = beside.flat_map(|(it, _)| {
+            // Where there is no room for the space, no more than keeps their edges apart.
+            [gap, 1.0].map(|gap| [it.top - gap - high, it.bottom + gap])
+        });
+        let is_held = |top: &f32| *top >= window.top && top + high <= window.bottom;
+        let tops = beside.flatten().filter(is_held).chain([rect.top]);
+        let lefts = [rect.left, window.left + gap, window.right - gap - wide];
+        let places = tops.flat_map(|top| {
+            lefts.map(|left| Rect::sized(Point::new(left.max(window.left), top), wide, high))
+        });
+        let cost = |own: &Rect| {
+            let mut covers = [0.0; 4];
+            for (it, what) in &in_use {
                 let both = it.cut(own);
-                both.width() > 0.0 && both.height() > 0.0
-            };
-            these.find(cut).copied()
-        };
-        let (window, high) = (self.window(), rect.height());
-        let clear = |mut own: Rect, step: fn(&Rect, f32, f32) -> f32| {
-            // Each step passes one of them, and comes back to none.
-            for _ in 0..=these.len() {
-                let Some(it) = covers(&own) else {
-                    let is_held = own.top >= window.top && own.bottom <= window.bottom;
-                    return is_held.then_some(own);
-                };
-                let top = step(&it, gap, high);
-                own = Rect {
-                    top,
-                    bottom: top + high,
-                    ..own
-                };
+                covers[*what as usize] += both.width().max(0.0) * both.height().max(0.0);
             }
-            None
+            (
+                covers,
+                (own.left - rect.left).abs() + (own.top - rect.top).abs(),
+            )
         };
-        let above = clear(rect, |it, gap, high| it.top - gap - high);
-        above.or_else(|| clear(rect, |it, gap, _| it.bottom + gap))
+        let places = places.map(|own| (cost(&own), own));
+        let least = places
+            .min_by(|(one, _), (two, _)| one.partial_cmp(two).unwrap_or(std::cmp::Ordering::Equal));
+        least.map_or(rect, |(_, own)| own)
     }
 
     /// The node that an accessibility tool asks a list to have in view.

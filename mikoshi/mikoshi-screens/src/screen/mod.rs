@@ -508,6 +508,7 @@ impl<F: Feed> native_frame::App for Screen<F> {
         }
         self.filling.press(input.held);
         self.end_over(input);
+        self.press_on(input);
         self.say_of_left();
         self.settle();
     }
@@ -584,7 +585,7 @@ impl<F: Feed> native_frame::App for Screen<F> {
         if self.feed.state().dialog().is_some() {
             self.dialog(ui, window);
         }
-        self.refusal(ui, window);
+        self.refusal(ui, window, view);
         self.over(ui, window);
         // The tree is told of what was drawn; what comes from here on, as of a letter that was typed, is the next frame's.
         self.said.was_told();

@@ -1382,14 +1382,16 @@ fn told_why(window: &Shown) -> Option<Rect> {
 }
 
 /// Clicks a control as why the last key did nothing is told, and has turned the wheel to it where it was out of view.
-/// What is told goes only as something is done, so the click has come to the control.
+/// The control is on top as the button goes down, and that ends what is told.
 fn click_as_told(window: &mut Shown, on: &Id, case: &str) {
     let case = format!("{on:?} at {case}");
     let told = told_why(window).unwrap();
     for (id, place, _) in window.app().places() {
         let both = place.cut(&told);
-        let is_next = matches!(id, Id::View(InView::Message | InView::Send | InView::Stop))
-            || *id == Id::Region(Region::Beside);
+        let is_next = matches!(
+            id,
+            Id::View(InView::Message | InView::Send | InView::Stop | InView::Unsent(..))
+        );
         let is_clear = !is_next || both.width() <= 0.0 || both.height() <= 0.0;
         assert!(is_clear, "{told:?} is over {id:?} at {place:?}, {case}");
     }
@@ -1406,8 +1408,11 @@ fn click_as_told(window: &mut Shown, on: &Id, case: &str) {
             }
         }
     }
-    let place = support::whole(window, on);
-    window.click(place.center());
+    let at = support::whole(window, on).center();
+    let under = window.app().places().filter(|it| it.1.contains(at));
+    let is_on_top = under.last().is_some_and(|it| it.0 == on);
+    assert!(is_on_top, "something is over {case}");
+    window.click(at);
     rest(window);
     assert_eq!(told_why(window), None, "{case}");
 }

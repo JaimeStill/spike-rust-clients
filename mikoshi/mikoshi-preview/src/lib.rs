@@ -64,6 +64,8 @@ mod places;
 mod rules;
 mod search;
 mod session;
+#[cfg(test)]
+mod told;
 mod upload;
 
 use bench::Measure;
