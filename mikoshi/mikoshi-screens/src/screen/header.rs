@@ -1,7 +1,7 @@
 //! The header, across the top: the web client's controls in its order, each a glyph with its key, around the search.
 
 use super::controls::count;
-use super::{Id, Screen, TITLE};
+use super::{Id, Region, Screen, TITLE};
 use crate::Feed;
 use mikoshi_state::focus::{BINDINGS, Binding, InHeader};
 use native_components::glyph::octicons;
@@ -93,26 +93,27 @@ impl<F: Feed> Screen<F> {
             left: inside.left,
             height: if is_wide { search } else { high }.max(title.height),
         };
+        // What shows is drawn once the header's own height is known, for the header lies beneath all of it.
+        let mut buttons = Vec::with_capacity(all.len());
         for (index, each) in ways.iter().enumerate() {
             let is_last = index + 1 == ways.len();
             let place = row.next(each.size, if is_last { gap } else { theme.space.xs3 });
-            self.glyph(ui, &theme, each, place);
+            buttons.push((each, place));
         }
         if row.left + title.width.ceil() > inside.right {
             row.top += row.height + close;
             row.left = inside.left;
         }
         let name = row.next((title.width.ceil(), title.height), gap);
-        ui.backend.text(name.corner(), &title, None);
         let least = theme.em(10.0);
         let is_one_row = is_wide && inside.right - row.left - wide - gap >= least;
+        let mut search_place = None;
         if is_one_row {
-            let place = Rect::sized(
+            search_place = Some(Rect::sized(
                 Point::new(row.left, row.top + ((row.height - search) / 2.0).round()),
                 inside.right - wide - gap - row.left,
                 search,
-            );
-            self.put(ui, &search_id, place);
+            ));
         }
         if inside.right - wide >= row.left {
             row.left = inside.right - wide;
@@ -128,18 +129,27 @@ impl<F: Feed> Screen<F> {
                 row.top += high + close;
                 row.left = inside.left;
             }
-            let place = row.next(each.size, close);
-            self.glyph(ui, &theme, each, place);
+            buttons.push((each, row.next(each.size, close)));
         }
         let mut bottom = row.top + row.height;
-        if !is_one_row {
+        let search_place = search_place.unwrap_or_else(|| {
             let at = Point::new(inside.left, bottom + close);
             let place = Rect::sized(at, inside.width(), search);
-            self.put(ui, &search_id, place);
             bottom = place.bottom;
-        }
+            place
+        });
         let line = (bottom + theme.space.xs2 + theme.width.thin).round();
         let line = Rect::new(window.left, line - theme.width.thin, window.right, line);
+        let own = Rect {
+            bottom: line.bottom,
+            ..window
+        };
+        ui.place(&Id::Region(Region::Header), own);
+        for (each, place) in buttons {
+            self.glyph(ui, &theme, each, place);
+        }
+        ui.backend.text(name.corner(), &title, None);
+        self.put(ui, &search_id, search_place);
         ui.backend.fill(line, 0.0, theme.rule);
         line.bottom
     }

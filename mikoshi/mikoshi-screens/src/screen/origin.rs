@@ -268,7 +268,7 @@ impl<F: Feed> Screen<F> {
         let head = ui.words(ORIGIN, theme.title(theme.size.xl2));
         let mut top = top + space.xs;
         let next = top + head.height + space.xs2;
-        own.said.push((Point::new(left, top), head));
+        own.says(ui, Region::Origin, Point::new(left, top), head);
         top = next;
         let rows = self.rows_of_origin();
         if rows.is_empty() {
@@ -276,7 +276,7 @@ impl<F: Feed> Screen<F> {
             job.width = right - left;
             let words = ui.backend.lay(job);
             let bottom = top + words.height;
-            own.said.push((Point::new(left, top), words));
+            own.says(ui, Region::OriginRow(0, 0), Point::new(left, top), words);
             return bottom;
         }
         let name = theme.reading(theme.muted).weighing(theme.strong);
@@ -289,20 +289,31 @@ impl<F: Feed> Screen<F> {
         } else {
             left
         };
-        for (row, name) in rows.into_iter().zip(names) {
+        for (number, (row, name)) in rows.into_iter().zip(names).enumerate() {
             let bottom = top + name.height;
-            own.said.push((Point::new(left, top), name));
+            let named = Rect::sized(Point::new(left, top), name.width.ceil(), name.height);
+            own.said.push((named.corner(), name));
             let start = if is_beside { top } else { bottom };
             let mut at = start;
-            for said in row.parts {
-                at = self.lay_said(ui, theme, (at, from, right), said, own);
+            for (part, said) in row.parts.into_iter().enumerate() {
+                let from = Point::new(from, at);
+                let is_control = matches!(said, Said::Lead(_) | Said::Prompt);
+                let words;
+                (at, words) = self.lay_said(ui, theme, (from.y, from.x, right), said, own);
+                // The first is told with the row's name, and a control says itself.
+                let place = match (part, is_control) {
+                    (0, true) => named,
+                    (0, false) => named.join(words),
+                    _ => words,
+                };
+                own.stands(ui, Region::OriginRow(number, part), place);
             }
             top = at.max(bottom) + space.xs2;
         }
         top
     }
 
-    /// Finds the place of one part of a row, and returns its bottom.
+    /// Finds the place of one part of a row, and returns its bottom, and where what is said in it stands.
     fn lay_said(
         &self,
         ui: &mut Ui<'_, Id>,
@@ -310,17 +321,24 @@ impl<F: Feed> Screen<F> {
         (top, left, right): (f32, f32, f32),
         said: Said,
         own: &mut Placed,
-    ) -> f32 {
+    ) -> (f32, Rect) {
         let across = (right - left).max(1.0);
         let corner = Point::new(left, top);
         match said {
-            Said::Text(text) => say(ui, own, (corner, across), text, theme.reading(theme.ink)),
-            Said::Code(text) => say(ui, own, (corner, across), text, theme.code(theme.ink)),
+            Said::Text(text) => {
+                let place = say(ui, own, (corner, across), text, theme.reading(theme.ink));
+                (place.bottom, place)
+            }
+            Said::Code(text) => {
+                let place = say(ui, own, (corner, across), text, theme.code(theme.ink));
+                (place.bottom, place)
+            }
             Said::Lead(lead) => {
                 let id = Id::View(InView::Origin(lead));
                 let (wide, high) = link_size(ui, theme, &id, across);
-                own.links.push((id, Rect::sized(corner, wide, high)));
-                top + high
+                let place = Rect::sized(corner, wide, high);
+                own.links.push((id, place));
+                (top + high, place)
             }
             Said::Cited(lead, place) => {
                 let id = Id::View(InView::Origin(lead));
@@ -330,31 +348,32 @@ impl<F: Feed> Screen<F> {
                 let (wide, high) = link_size(ui, theme, &id, across);
                 own.links.push((id, Rect::sized(corner, wide, high)));
                 let under = corner.moved(0.0, high);
-                let bottom = say(ui, own, (under, across), place, theme.small(theme.muted));
-                bottom + theme.space.xs3
+                let place = say(ui, own, (under, across), place, theme.small(theme.muted));
+                (place.bottom + theme.space.xs3, place)
             }
             Said::Prompt => {
                 let id = Id::View(InView::Prompt);
                 let (wide, high) = self.size(ui, &id, across);
-                own.controls.push((id, Rect::sized(corner, wide, high)));
-                top + high + theme.space.xs3
+                let place = Rect::sized(corner, wide, high);
+                own.controls.push((id, place));
+                (top + high + theme.space.xs3, place)
             }
         }
     }
 }
 
-/// Finds the place of words, from this corner and this wide, and returns their bottom.
+/// Finds the place of words, from this corner and this wide, and returns it.
 fn say(
     ui: &mut Ui<'_, Id>,
     own: &mut Placed,
     (at, width): (Point, f32),
     text: String,
     style: Style,
-) -> f32 {
+) -> Rect {
     let mut job = Job::new(text, style);
     job.width = width;
     let words = ui.backend.lay(job);
-    let bottom = at.y + words.height;
+    let place = Rect::sized(at, words.width.ceil(), words.height);
     own.said.push((at, words));
-    bottom
+    place
 }

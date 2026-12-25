@@ -105,15 +105,14 @@ impl<F: Feed> Screen<F> {
             placed.sending = Some(Rect::new(0.0, top, width, top + line));
         }
         if let Some(words) = failed(ui, theme, Region::Failure, width) {
-            let place = Rect::sized(Point::new(0.0, top), words.width.ceil(), words.height);
-            placed.regions.push((Id::Region(Region::Failure), place));
-            placed.said.push((place.corner(), words));
-            top = place.bottom;
+            let at = Point::new(0.0, top);
+            top += words.height;
+            placed.says(ui, Region::Failure, at, words);
         }
         top += space.m;
         let words = title(ui, &Id::Region(Region::Sessions));
         let height = words.height;
-        placed.said.push((Point::new(0.0, top), words));
+        placed.says(ui, Region::Sessions, Point::new(0.0, top), words);
         top += height + space.xs;
         // As high with nothing to say, so that the list stays where it is while it is read again.
         let quiet = theme.reading(theme.muted);
@@ -125,7 +124,15 @@ impl<F: Feed> Screen<F> {
             ui.backend.lay(job)
         });
         let height = words.height.max(line);
-        placed.said.push((Point::new(0.0, top), words));
+        // Why they can't be listed shows instead of how that stands.
+        let at = Point::new(0.0, top);
+        let is_trouble = ui.control(&Id::Region(Region::Unlisted)).is_some();
+        let region = if is_trouble {
+            Region::Unlisted
+        } else {
+            Region::Standing
+        };
+        placed.says(ui, region, at, words);
         top += height + space.xs2;
         let (rows, tools): (Vec<_>, Vec<_>) = tools.into_iter().partition(is_row);
         for id in tools.into_iter().filter(|id| *id != Id::View(InView::Top)) {

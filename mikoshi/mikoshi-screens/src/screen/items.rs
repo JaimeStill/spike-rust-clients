@@ -311,7 +311,12 @@ impl<F: Feed> Screen<F> {
         job.width = width - 2.0 * reach;
         let words = ui.backend.lay(job);
         let bottom = top + words.height;
-        placed.said.push((Point::new(reach, top), words));
+        let region = if trouble.is_some() {
+            Region::Unlisted
+        } else {
+            Region::Standing
+        };
+        placed.says(ui, region, Point::new(reach, top), words);
         bottom
     }
 

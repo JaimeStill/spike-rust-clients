@@ -207,6 +207,21 @@ impl Placed {
         placed
     }
 
+    /// Takes in where a region's words stand, among what is said, where the page has that region now.
+    pub(super) fn stands(&mut self, ui: &Ui<'_, Id>, region: Region, place: Rect) {
+        let id = Id::Region(region);
+        if ui.control(&id).is_some() {
+            self.regions.push((id, place));
+        }
+    }
+
+    /// Adds a region's words, where they go.
+    pub(super) fn says(&mut self, ui: &Ui<'_, Id>, region: Region, at: Point, words: Rc<Laid>) {
+        let place = Rect::sized(at, words.width.ceil(), words.height);
+        self.stands(ui, region, place);
+        self.said.push((at, words));
+    }
+
     /// Where a control goes that the focus can be on.
     pub(super) fn place(&self, id: &Id) -> Option<Rect> {
         let all = self.controls.iter().chain(&self.tabs);
@@ -429,6 +444,7 @@ impl<F: Feed> Screen<F> {
         let mut placed = Placed::of(&places);
         placed.rule = places.height();
         placed.bottom = placed.rule;
+        place_path(ui, &places, &mut placed);
         (placed, rest)
     }
 
@@ -539,6 +555,7 @@ impl<F: Feed> Screen<F> {
         let mut placed = Placed::of(&places);
         placed.outlines = self.outlines(&places).collect();
         placed.rule = placed.tabs.last().map_or(0.0, |(_, tab)| tab.bottom);
+        place_path(ui, &places, &mut placed);
         let status = Id::Region(self.standing_region());
         placed.talk = places.get(&TALK).zip(places.get(&status));
         placed.beside = beside.and_then(|it| Some((places.get(&BESIDE)?, Rc::new(it))));
@@ -708,6 +725,8 @@ impl<F: Feed> Screen<F> {
             job.width = (talk.width() - 2.0 * theme.space.s).max(1.0);
             let words = ui.backend.lay(job);
             let corner = talk.corner().moved(theme.space.s, theme.space.xs);
+            let place = Rect::sized(corner, words.width.ceil(), words.height);
+            ui.place(&Id::Region(Region::Empty), place);
             ui.within(talk, |ui| ui.backend.text(corner, &words, None));
         }
         self.show_standing(ui, theme, at(status));
@@ -791,20 +810,32 @@ impl<F: Feed> Screen<F> {
             ),
             _ => false,
         };
+        // They are one text on the line, so each stands on all of it.
+        for region in self.on_the_line().map(Id::Region) {
+            if ui.control(&region).is_some() {
+                ui.place(&region, line);
+            }
+        }
         let said = self.stands_on_its_line(ui);
         say(ui, theme, line, (&said, is_busy));
     }
 
     /// How the session stands, and what is said of the sub-agent whose side shows, one after the other.
     fn stands_on_its_line(&self, ui: &Ui<'_, Id>) -> String {
-        let regions = [
+        let said = self
+            .on_the_line()
+            .map(|it| ui.control(&Id::Region(it)).map(|it| it.name.as_str()));
+        let said = said.into_iter().flatten().filter(|it| !it.is_empty());
+        said.collect::<Vec<_>>().join(" ")
+    }
+
+    /// What may be told of on the line that says how the session stands, in order.
+    fn on_the_line(&self) -> [Region; 3] {
+        [
             self.standing_region(),
             Region::ReadingSide,
             Region::EndedSide,
-        ];
-        let said = regions.map(|it| ui.control(&Id::Region(it)).map(|it| it.name.as_str()));
-        let said = said.into_iter().flatten().filter(|it| !it.is_empty());
-        said.collect::<Vec<_>>().join(" ")
+        ]
     }
 
     /// Shows the text of an item in its box, with the rest of the item over it and under it.
@@ -921,6 +952,13 @@ fn path_of(ui: &Ui<'_, Id>) -> Option<String> {
     let path = ui.control(&Id::Region(Region::Path));
     let path = path.or_else(|| ui.control(&Id::View(InView::Top)));
     path.map(|it| it.name.to_string())
+}
+
+/// The path is said where the heading has its place.
+fn place_path(ui: &Ui<'_, Id>, places: &Places<Id>, placed: &mut Placed) {
+    if let Some(place) = places.get(&Id::View(InView::Top)) {
+        placed.stands(ui, Region::Path, place);
+    }
 }
 
 /// Why something failed, laid out this wide.

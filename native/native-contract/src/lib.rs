@@ -396,7 +396,7 @@ pub use low::{overlaps, shows_whole};
 
 /// Keeps the rules of a window of 390 by 500 with the largest text, or panics: whatever Tab comes to shows whole, but for
 /// what is higher than its view ([`shows_whole`]), and nothing lies over what can be pressed or stands beside it
-/// ([`overlaps`], which says what it can't see). Returns how many stops it looked at.
+/// ([`overlaps`], which says what it can't see). A tool is told where each thing stands. Returns how many stops it looked at.
 ///
 /// `known` names the faults that the page is known to have, each as the panic names it, so that a new one fails, and one
 /// that is mended has to be struck from the list.
@@ -1050,6 +1050,12 @@ fn everything_is_told<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> To
     if let Some(missing) = missing {
         panic!("accessibility: {missing}");
     }
+    let lost = unplaced(&window);
+    assert!(
+        lost.is_empty(),
+        "accessibility: told of, and not where: {}",
+        lost.join("; ")
+    );
     let app = window.app();
     let page = window.used();
     // Also what was there as the window opened.
@@ -1072,6 +1078,26 @@ fn everything_is_told<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> To
         undrawn,
         lists: 0,
     }
+}
+
+/// What a tool is told of without where it stands, though it doesn't say that it is [only
+/// told](Control::is_only_told): a person who is led to it, by a screen reader's cursor or a magnifier, is led nowhere. A
+/// row of a list is let be, for those out of view are told too, and what a node of a component's own is in says where.
+fn unplaced<A: App<Id: Debug>>(window: &impl Driver<A>) -> Vec<String> {
+    let page = window.used();
+    window.told(|heard| {
+        let is_lost = |id: &NodeId| heard.nodes.get(id).is_some_and(|it| it.bounds.is_none());
+        let mut lost = Vec::new();
+        for (entry, _) in page.entries() {
+            if let Entry::Open(id, control) | Entry::One(id, control) = entry
+                && !control.is_only_told
+                && is_lost(&node_id(id))
+            {
+                lost.push(format!("{id:?}, a {:?}", control.aria_role()));
+            }
+        }
+        lost
+    })
 }
 
 /// Every control that does something.

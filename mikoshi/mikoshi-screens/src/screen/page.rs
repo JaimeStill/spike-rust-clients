@@ -172,7 +172,11 @@ impl<F: Feed> Screen<F> {
             page.add(Id::Refused(count), Control::inert(why, Role::Alert));
         }
         if let Some((count, said)) = self.said.paged() {
-            page.add(Id::Said(count), Control::inert(said, Role::Status));
+            let said = Control {
+                is_only_told: true,
+                ..Control::inert(said, Role::Status)
+            };
+            page.add(Id::Said(count), said);
         }
         self.declare_said(&mut page, [(Region::Over, self.is_over)]);
         self.declare_focus(&mut page);

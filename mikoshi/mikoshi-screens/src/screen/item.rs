@@ -488,10 +488,12 @@ impl<F: Feed> Screen<F> {
                 .and_then(|_| self.lay_saving(ui, theme, inner));
             let offers = (save, saved);
             let bottom = say(ui, theme, (top, left, right), (says, offers), &mut own);
-            if says.is_trouble {
-                let place = Rect::new(left, top, right, bottom);
-                own.regions.push((Id::Region(Region::Failure), place));
-            }
+            let region = if says.is_trouble {
+                Region::Failure
+            } else {
+                Region::Standing
+            };
+            own.stands(ui, region, Rect::new(left, top, right, bottom));
             top = bottom + space.xs;
         }
         // Beneath why it is there, as over a list.
@@ -518,7 +520,9 @@ impl<F: Feed> Screen<F> {
             top = space.s;
             if let Some(says) = says.filter(|_| self.is_cut()) {
                 let place = (top, left, right);
-                top = say(ui, theme, place, (&says, (None, None)), &mut under) + space.xs;
+                let bottom = say(ui, theme, place, (&says, (None, None)), &mut under);
+                under.stands(ui, Region::Below, Rect::new(left, top, right, bottom));
+                top = bottom + space.xs;
             }
             if let Some(fetch) = has(InView::FetchBelow) {
                 top = put(&mut under, ui, fetch, top);
@@ -593,6 +597,7 @@ impl<F: Feed> Screen<F> {
             .zip(tops)
             .map(|(place, top)| place.moved(0.0, top - place.top));
         for (at, (place, (name, said))) in places.zip(laid).enumerate() {
+            own.stands(ui, Region::Fact(at), place);
             let under = place.corner().moved(0.0, name.height);
             own.said.push((place.corner(), name));
             if at == INGEST

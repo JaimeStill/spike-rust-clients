@@ -4,7 +4,7 @@
 //!
 //! It is one corner, a phone's width with its keyboard up, and no matrix: a fault of room shows there first.
 
-use super::{Driver, Look, Mark, Open, PATIENCE, Seen, Watched, focus, is_shown_by};
+use super::{Driver, Look, Mark, Open, PATIENCE, Seen, Watched, focus, is_shown_by, unplaced};
 use native_frame::App;
 use native_interaction::Part;
 use native_interface::Kind;
@@ -50,6 +50,10 @@ pub fn faults<D: Driver<A>, A: App<Id: Debug>>(
         }
     };
     over(&window, "it opened", &mut faults);
+    for lost in unplaced(&window) {
+        let how = "it opened: a tool is told of it, and not where".to_owned();
+        faults.insert(format!("{lost} has no place"), how);
+    }
     for back in [false, true] {
         let stops = window.used().stops();
         for _ in 0..stops {

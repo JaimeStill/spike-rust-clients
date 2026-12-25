@@ -33,6 +33,9 @@ pub struct Control<C> {
     /// Whether it stops what the same control started, under another name. The second press of a double click that started it
     /// is no wish to stop it.
     pub is_stop: bool,
+    /// Whether it is told to an accessibility tool and drawn nowhere, as what is said of something that has just happened.
+    /// Of all else that a tool is told, it is told where that stands, and the contract holds a page to it.
+    pub is_only_told: bool,
 }
 
 /// What can take the focus to a control.
@@ -77,6 +80,7 @@ impl<C> Control<C> {
             is_invalid: false,
             is_current: false,
             is_stop: false,
+            is_only_told: false,
         }
     }
 
@@ -189,6 +193,7 @@ impl<C: Clone> Control<C> {
             is_invalid: self.is_invalid,
             is_current: self.is_current,
             is_stop: self.is_stop,
+            is_only_told: self.is_only_told,
         }
     }
 }

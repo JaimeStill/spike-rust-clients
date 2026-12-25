@@ -222,7 +222,7 @@ impl<F: Feed> Screen<F> {
                 job.width = width - 2.0 * reach;
                 let words = ui.backend.lay(job);
                 let bottom = top + words.height;
-                placed.said.push((Point::new(reach, top), words));
+                placed.says(ui, Region::Empty, Point::new(reach, top), words);
                 top = bottom + space.s;
             }
         }
