@@ -35,7 +35,7 @@ back with its first user; the signals view wants the grid.
 
 **What is wrong in it is said** (C22). `Part::lay` is handed the controls that the page has there, in the page's order,
 by whoever owns which there are. A screen can't write that list by hand: `Contents` in `native-components` takes it from
-the page, and Clippy refuses `Part::lay` in `mikoshi/`. Each of these is a fault:
+the page, and Clippy refuses `Part::lay` in `mikoshi/` and in `native-components`. Each of these is a fault:
 
 - One of them has no place, or none that shows. Two of them stand in another order than the page's: a part is drawn, and
   read, in the order it is declared in, so that the eye meets another order than the keyboard and the ear.

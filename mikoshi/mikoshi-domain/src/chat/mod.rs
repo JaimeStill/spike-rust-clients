@@ -101,7 +101,8 @@ impl Listed for Queued {
     type Id = MessageId;
 }
 
-/// A call that waits for a person's decision.
+/// A call that waits for a person's decision. It is only read: nobody changes a field of one in place, since what was read of
+/// its arguments goes with it, and [a copy](Pending::is_copy_of) is known by that alone.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(from = "Written")]
 pub struct Pending {
@@ -151,7 +152,7 @@ pub enum NoRule {
 
 impl Pending {
     /// Whether it is this very one as it was read, or a copy of it, which costs the same however long it is. One that was
-    /// read again is none, though it be equal.
+    /// read again is none, though it be equal. It rests on nobody changing a field of either.
     pub fn is_copy_of(&self, other: &Self) -> bool {
         self.id == other.id && Arc::ptr_eq(&self.given, &other.given)
     }

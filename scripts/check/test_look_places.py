@@ -40,6 +40,20 @@ class LookPlaces(unittest.TestCase):
             self.assertIn("1 with other parts", out)
             self.assertIn(said, out)
 
+    def test_a_new_id_hides_no_move_and_is_none(self):
+        def node(number, left):
+            return f'w\tNodeId({number}) Group Some("card")\t{left}\t0\t9\t9'
+
+        for base, here, said in [
+            ([node(1, 0)], [node(2, 0)], "1 same"),
+            ([node(1, 0)], [node(2, 20)], "1 more"),
+            ([node(1, 0), node(2, 5)], [node(3, 5), node(4, 0)], "1 same"),
+            ([node(1, 0), node(2, 5)], [node(3, 5), node(4, 6)], "1 within 8"),
+            ([node(1, 0)], [node(2, 0), node(3, 0)], "1 with other parts"),
+        ]:
+            code, out = self.places(base, here)
+            self.assertEqual((code, said in out), (0, True), out)
+
     def test_sides_with_other_windows_fail(self):
         one, two = "w\tbutton\t0\t0\t9\t9", "v\tbutton\t0\t0\t9\t9"
         for base, here in [([one], [one, two]), ([one, two], [one])]:

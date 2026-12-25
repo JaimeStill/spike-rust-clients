@@ -8,6 +8,7 @@ windows.
 
 import collections
 import pathlib
+import re
 import statistics
 import sys
 
@@ -15,8 +16,7 @@ KINDS = ["same", "within 2", "within 8", "more", "with other parts"]
 
 
 def read(path):
-    """Which state it is, and the parts of each window by what they are, each with its places. Of what is there twice
-    nobody can tell which is which, so that is only counted."""
+    """Which state it is, and the parts of each window by what they are, each with its places."""
     first, *lines = path.read_text().splitlines()
     windows = collections.defaultdict(lambda: collections.defaultdict(list))
     for line in lines:
@@ -25,17 +25,31 @@ def read(path):
     return first, windows
 
 
+def by_name(own, beside):
+    """The parts of a window, those by their role and name alone whose id the one beside it doesn't have as often."""
+    parts = collections.defaultdict(list)
+    for part, places in own.items():
+        is_known = len(beside.get(part, [])) == len(places)
+        parts[part if is_known else re.sub(r"^NodeId\(\d+\) ", "", part)].extend(places)
+    return parts
+
+
 def compare(one, other):
-    """The most that a part has moved by between two windows, which that is, and what is there oftener or less often."""
+    """The most that a part has moved by between two windows, which that is, and what is there oftener or less often.
+
+    A part that only one of them has by its id is looked for by its role and name, so that a new id hides no move. Several
+    by one name are taken in the order of their places: nobody can tell which is which."""
     far, what, gone = 0.0, "", []
+    one, other = by_name(one, other), by_name(other, one)
     for part in one.keys() | other.keys():
         before, after = one.get(part, []), other.get(part, [])
         if len(before) != len(after):
             gone.append(f"{len(after) - len(before):+} {part}")
-        elif len(before) == 1:
-            by = max(abs(a - b) for a, b in zip(before[0], after[0]))
-            if by > far:
-                far, what = by, f"{part[:90]}: {[round(it) for it in before[0]]} -> {[round(it) for it in after[0]]}"
+        else:
+            for was, now in zip(sorted(before), sorted(after)):
+                by = max(abs(a - b) for a, b in zip(was, now))
+                if by > far:
+                    far, what = by, f"{part[:90]}: {[round(it) for it in was]} -> {[round(it) for it in now]}"
     return far, what, sorted(gone)
 
 

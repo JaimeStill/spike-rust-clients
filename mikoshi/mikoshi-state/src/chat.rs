@@ -216,6 +216,9 @@ impl Chat {
     }
 
     /// Gives a number to each call that is new. What was sent and may come back as it was keeps its own.
+    ///
+    /// A thread that couldn't be read again still shows, as [stale](Self::stale), and its calls with it. There is none here
+    /// where it was never read or is gone, and then its calls are.
     pub(crate) fn number_calls(&mut self, turns: &mut Turns) {
         let thread = self.thread.shown();
         let calls = thread.into_iter().flat_map(|thread| {
@@ -233,10 +236,12 @@ impl Chat {
         asks.find(|it| it.id == call)
     }
 
-    /// Whether a person can choose on it. A decision names a call to the service by its id, and where that is on two, it is the
-    /// first's.
+    /// Whether a person can choose on it. A decision names a call to the service by the [name that the model gave
+    /// it](mikoshi_domain::chat::Decided), which can be on two that wait, whoever's they are. Then only the first takes a
+    /// choice, and [nothing is sent](Self::decisions) while both wait: the service would take a single decision for both.
     pub fn takes_choices(&self, ask: &Pending) -> bool {
-        let named = self.waits_with(ask.id);
+        let mut asks = self.thread.shown().into_iter().flat_map(Thread::asks);
+        let named = asks.find(|it| it.id == ask.id || it.call.id == ask.call.id);
         named.is_some_and(|it| std::ptr::eq(it, ask))
     }
 
@@ -248,7 +253,8 @@ impl Chat {
     }
 
     pub(crate) fn choose(&mut self, ask: &Pending, choice: Choice, adds: Option<Adds>) {
-        if self.waits_with(ask.id) == Some(ask) {
+        let own = self.waits_with(ask.id).filter(|it| *it == ask);
+        if own.is_some_and(|it| self.takes_choices(it)) {
             self.choices.choose(ask, choice, adds);
         }
     }
@@ -259,14 +265,17 @@ impl Chat {
         }
     }
 
-    /// The decisions on every call that waits, or how many are still to be made.
+    /// The decisions on every call that waits, or how many are still to be made. One that [takes no
+    /// choice](Self::takes_choices) has none, also where a person chose on it before the other of its name came.
     pub fn decisions(&self) -> Result<Vec<Decided>, Refusal> {
         let thread = self.thread.shown().ok_or(Refusal::NotRead)?;
         if let Some(unreadable) = thread.unreadable_asks().next() {
             return Err(Refusal::Unfinished(unreadable.to_string()));
         }
         let total = thread.asks().count();
-        let decided = self.choices.decided(thread.asks());
+        let decided = self
+            .choices
+            .decided(thread.asks().filter(|it| self.takes_choices(it)));
         match (decided.len(), total) {
             (_, 0) => Err(Refusal::NotThere),
             (chosen, total) if chosen < total => {
@@ -281,7 +290,7 @@ impl Chat {
         let thread = self.thread.shown()?;
         let open = thread
             .asks()
-            .filter(|it| self.choices.of(it).approves.is_none());
+            .filter(|it| self.choices.of(it).approves.is_none() || !self.takes_choices(it));
         let mut agents = open.map(|it| side(thread, it));
         agents.find(|it| *it != agent)
     }

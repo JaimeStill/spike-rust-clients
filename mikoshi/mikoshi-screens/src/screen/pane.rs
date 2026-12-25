@@ -77,6 +77,7 @@ impl<F: Feed> Screen<F> {
             self.tree.bring(row);
         }
         if let Some(contexts) = self::rows(self.feed.state()) {
+            ui.place(&Id::Region(Region::Contexts), rows);
             self.tree.show(ui, &theme, rows, &contexts);
         }
     }
