@@ -63,12 +63,14 @@ be read against this table.
 
 | | A, the toolkit's memory is closed | B, the crates |
 |---|---|---|
-| From the first brief to the last acceptance | 12:24 to 17:20, about 5 hours | 17:18 to @END@ |
-| Tokens written: builders, reviewers | 427k, 121k | @B@, @R@ |
+| From the first brief to the last acceptance | 12:24 to 17:20, about 5 hours | 17:18 to 23:51, about 6.5 hours |
+| Tokens written: builders, reviewers | 427k, 121k | 826k, 217k |
 | Builders at once | 1, then 2 | 2, then 1 |
-| Rounds of review | 3 and 4, for its two branches | 3 for the layout, @N@ for the interaction |
+| Rounds of review | 3 and 4, for its two branches | 3 for the layout, 5 for the interaction |
 | Faults that a review found and no test did | 2: a regression by which Enter could press what nobody had seen, and a key that reached a field that came after it | 4 that a person could meet: a control that a layout forgot would vanish without a word in a release; Tab's order and the drawn one differed in a narrow window; a focused card pulled back who scrolled away while the conversation grew, a regression of the same evening; what came while a person scrolled was never shown. And three ways to use a crate wrongly in silence, now refused by types |
 | What a person would notice | Lists and a panel that Tab came to out of view, a name that lay over text; a key that reached a field that came after it | 40 waiting calls take 2 ms a frame and took 14; a wheel and Tab in one frame no longer hide where Tab went |
+
+**The moves moved nothing on the screen:** `mise run look:places -- ef46ec9`, at a66db42, found all 1,200 windows the same.
 
 **The light lane, on trial through B.** Before it, two engineers waited about 71 of 100 and 100 of 115 minutes. In B's
 last task, 50 minutes long with one builder at work, 26 heavy runs waited 50 s in all and 55 light ones 4 s. With two

@@ -44,8 +44,13 @@ trap leave EXIT
 git worktree add --quiet --force --detach "$base" "$commit"
 for settings in mise.toml mise.agent.toml; do mise trust --quiet "$base/$settings"; done
 own=mikoshi/mikoshi-preview/src
-# This work's own in both, so that both are looked at alike.
-cp "$own/places.rs" "$base/$own/places.rs"
+# This work's own in both, so that both are looked at alike. Where only the imports differ, a crate has moved since, and
+# the commit keeps its own.
+without_imports() { grep -v '^use ' "$1"; }
+if ! [ -f "$base/$own/places.rs" ] ||
+  ! cmp -s <(without_imports "$own/places.rs") <(without_imports "$base/$own/places.rs"); then
+  cp "$own/places.rs" "$base/$own/places.rs"
+fi
 grep -q '^mod places;' "$base/$own/lib.rs" || printf '\n#[cfg(test)]\nmod places;\n' >>"$base/$own/lib.rs"
 
 export CARGO_TARGET_DIR="$root/target" TMPDIR="$root/.agent/tmp"
@@ -91,8 +96,9 @@ for screen in "$@"; do
     PREVIEW_TEXT=$text PLACES_TO=$to run where_everything_stands "$to.log" || true
   done
 done'
-base_program=$(build "$base")
-here_program=$(build "$root")
+program_of() { build "$1" || { echo "look-places: $1 doesn't build" >&2; tail -n 30 "$out/build.log" >&2; return 1; }; }
+base_program=$(program_of "$base")
+here_program=$(program_of "$root")
 [ -n "$base_program" ] && [ -n "$here_program" ] || { tail -n 30 "$out/build.log" >&2; exit 1; }
 turns=1
 [ "$what" = places ] || turns=3
