@@ -1232,3 +1232,123 @@ fn the_message_being_written_stays_in_view_whatever_was_not_sent() {
         }
     }
 }
+
+/// How the focus came to the message, as an answer ends with a draft written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Came {
+    /// It was on Stop, which goes with the answer.
+    Fell,
+    /// So it was, and the person changes the draft since.
+    FellAndTyped,
+    /// It was there already.
+    WasThere,
+    /// The person took it there from Stop.
+    Went,
+}
+
+/// The time goes by in which nothing is sent that a person can't have seen yet.
+fn pause(window: &mut Shown) -> usize {
+    let state = &mut window.app_mut().app.feed_mut().state;
+    let waits = state.waits_for().into_iter();
+    let pauses: Vec<_> = waits
+        .filter(|it| matches!(it.request, Request::Pause(_)))
+        .collect();
+    for wait in &pauses {
+        state.answer(wait, Answer::Paused);
+    }
+    rest(window);
+    pauses.len()
+}
+
+/// The answer ends as a person goes to stop it, and the message being written has the focus then. An Enter for Stop isn't to
+/// send that, whether a frame has shown it or not. Whoever writes on, or went there, sends at once.
+#[test]
+fn a_key_for_stop_never_sends_the_draft_as_the_answer_ends() {
+    for came in [Came::Fell, Came::FellAndTyped, Came::WasThere, Came::Went] {
+        for key in [ENTER, URGENT] {
+            for frames in [0, 1, 3] {
+                let case = format!("{came:?}, {key:?}, {frames} frames");
+                keeps(&Held::default());
+                let mut window = at(1280.0);
+                let post = send(&mut window, "Before?");
+                hear(&mut window, &post, [Heard::Started, takes("Before?")]);
+                go_to(&mut window, &Id::View(InView::Message));
+                window.text("Later");
+                rest(&mut window);
+                if came != Came::WasThere {
+                    window.tab(false);
+                    rest(&mut window);
+                    assert_eq!(window.app().focus(), Some(&Id::View(InView::Stop)));
+                }
+                if came == Came::Went {
+                    window.tab(true);
+                    rest(&mut window);
+                }
+                let state = &mut window.app_mut().app.feed_mut().state;
+                for heard in [
+                    says("So."),
+                    commits(),
+                    Heard::Update(Update::Ended(Ending::Done)),
+                ] {
+                    state.hear(&post, heard);
+                }
+                for _ in 0..frames {
+                    window.frame();
+                }
+                if came == Came::FellAndTyped {
+                    window.text("!");
+                    window.frame();
+                }
+                window.press(key.0, key.1);
+                rest(&mut window);
+                assert_eq!(window.app().focus(), Some(&Id::View(InView::Message)));
+                let words = match came {
+                    Came::FellAndTyped => "Later!",
+                    _ => "Later",
+                };
+                if came == Came::Fell {
+                    assert_eq!(sending(&window), [], "{case}");
+                    assert_eq!(window.app().app.state().draft(), words, "{case}");
+                    assert_eq!(pause(&mut window), 1, "{case}");
+                    window.press(key.0, key.1);
+                    rest(&mut window);
+                }
+                assert_eq!(sending(&window), [(words.to_owned(), false)], "{case}");
+            }
+        }
+    }
+}
+
+/// It holds the message's own keys alone: a click on what sends, or on what is done with another message, is for that.
+#[test]
+fn a_click_within_the_time_that_the_keys_are_held_does_what_it_is_on() {
+    for by_send in [true, false] {
+        keeps(&Held::default());
+        let mut window = at(1280.0);
+        refuse(&mut window, 1);
+        pause(&mut window);
+        let post = send(&mut window, "Before?");
+        hear(&mut window, &post, [Heard::Started, takes("Before?")]);
+        go_to(&mut window, &Id::View(InView::Message));
+        window.text("Later");
+        rest(&mut window);
+        window.tab(false);
+        rest(&mut window);
+        let ended = Heard::Update(Update::Ended(Ending::Done));
+        hear(&mut window, &post, [says("So."), commits(), ended]);
+        let unsent = state(&window).unsent().next().unwrap().id();
+        let on = match by_send {
+            true => InView::Send,
+            false => InView::Unsent(unsent, Act::Discard),
+        };
+        let place = support::whole(&window, &Id::View(on));
+        window.click(place.center());
+        rest(&mut window);
+        if by_send {
+            assert_eq!(sending(&window), [("Later".to_owned(), false)]);
+        } else {
+            assert!(state(&window).unsent().next().unwrap().is_discarded());
+        }
+        assert_eq!(pause(&mut window), 1, "the time goes on");
+    }
+}

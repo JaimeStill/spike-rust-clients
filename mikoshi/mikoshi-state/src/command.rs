@@ -100,6 +100,9 @@ pub enum Command {
     SendAnew(UnsentId),
     /// Put its text on the clipboard.
     CopyUnsent(UnsentId),
+    /// Have the keys of the draft send nothing for a moment: the focus fell there from what had it, and a key may be on its way
+    /// that was for that. What the person changes since is sent.
+    HoldDraft,
     /// Give it up, until it is put back or the person goes on.
     Discard(UnsentId),
     /// Take a [`Discard`](Self::Discard) back.
@@ -217,6 +220,7 @@ impl Command {
             | Self::ShowPageSize(_)
             | Self::Begin(Task::FilterSearch | Task::EditRules | Task::Upload | Task::Citations)
             | Self::Close
+            | Self::HoldDraft
             | Self::Discard(_)
             | Self::PutBack(_)
             | Self::CopyUnsent(_)
@@ -253,6 +257,7 @@ impl Command {
             | Self::Say(..)
             | Self::SendAgain(_)
             | Self::EditUnsent(_)
+            | Self::HoldDraft
             | Self::Discard(_)
             | Self::PutBack(_)
             | Self::SendAnew(_)

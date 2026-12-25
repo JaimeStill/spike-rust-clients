@@ -4,7 +4,7 @@ use super::names::{field_of, name};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::command::{Command as Asked, Field};
-use mikoshi_state::focus::{InDialog, InFilter, InHeader, InPane, InView};
+use mikoshi_state::focus::{Focus, InDialog, InFilter, InHeader, InPane, InView};
 use mikoshi_state::tree::TreeId;
 use native_view::Page;
 
@@ -148,6 +148,19 @@ impl<F: Feed> Screen<F> {
             // What was typed there holds once it is left, as in the web client. Where there is nothing to show, nothing
             // is told: the person asked for something else.
             let _ = self.feed.run(Asked::ShowTypedPage);
+            self.settle();
+        }
+        let [stop, message] = [InView::Stop, InView::Message].map(Id::View);
+        if self.here.focus.as_ref() == Some(&stop)
+            && *id == message
+            && self
+                .feed
+                .state()
+                .control(&Focus::View(InView::Stop))
+                .is_none()
+        {
+            // It fell there as the answer ended, and an Enter that is on its way was for Stop: it isn't to send the draft.
+            let _ = self.feed.run(Asked::HoldDraft);
             self.settle();
         }
         let has_left = self.filling.go_to(filled_in(id));

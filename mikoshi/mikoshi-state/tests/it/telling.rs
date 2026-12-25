@@ -148,6 +148,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (Command::CopyUnsent(unsent), false),
         (Command::Discard(unsent), false),
         (Command::PutBack(unsent), false),
+        (Command::HoldDraft, false),
         (Command::Stop(quiet()), true),
         (
             Command::Choose(quiet(), ask_of(calls()[0]), Choice::Approve),
@@ -224,6 +225,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             | Command::EditUnsent(_)
             | Command::Discard(_)
             | Command::PutBack(_)
+            | Command::HoldDraft
             | Command::SendAnew(_)
             | Command::CopyUnsent(_)
             | Command::Stop(_)
@@ -439,9 +441,19 @@ fn a_launch_that_never_connects_says_the_service_is_out_of_reach_at_once() {
 fn two_failures_of_one_thing_are_one_notice() {
     let world = World::new();
     let mut state = world.open("/");
-    let errors = [refusal(403, "no"), silence(), silence(), refusal(403, "no")];
-    for (at, error) in errors.into_iter().enumerate() {
-        let to = if at % 3 == 2 { "b" } else { "a" };
+    let no = || refusal(403, "no");
+    // Refused and then in doubt, and the other way around, each by the same name and by another.
+    let tries = [
+        ("a", no()),
+        ("a", silence()),
+        ("a", no()),
+        ("b", silence()),
+        ("a", no()),
+        ("b", no()),
+        ("b", silence()),
+        ("a", silence()),
+    ];
+    for (at, (to, error)) in tries.into_iter().enumerate() {
         let change = Change::RenameContext(context(TOUR), name(to));
         assert_eq!(state.run(Command::Change(change.clone())), Ok(()));
         state.settle_with(|request| {
