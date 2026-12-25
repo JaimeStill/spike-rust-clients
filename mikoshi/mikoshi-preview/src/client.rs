@@ -670,6 +670,10 @@ impl native_toolkit::App for Client {
 
     fn show(&mut self, ui: &mut Ui<'_, Id>) {
         self.screen.show(ui);
+        // A release doesn't end over what a debug build does.
+        for fault in self.screen.take_faults() {
+            eprintln!("mikoshi-preview: {fault}");
+        }
     }
 
     fn events(&mut self) -> Vec<Effect<Id>> {

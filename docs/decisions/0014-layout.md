@@ -13,7 +13,7 @@ rectangle is reckoned by hand only where data gives the place, as a bar by its t
 inside one component's own drawing.*
 
 **It is chosen for faults and for a known standard. It is neither shorter nor faster:** the two screens took 319 lines
-and take 347, and a frame of them takes 15 to 27% longer, 3% of the 4 ms gate at the most.
+took 347 after the trial, and a frame of them takes 9 to 18% longer, 60 µs of the 4 ms gate at the most.
 
 ## What it is
 
@@ -62,32 +62,39 @@ A declaration is made, laid out by `taffy`'s own `TaffyTree` and dropped in each
 
 ## What it costs
 
-On the development laptop, 2026-12-24, in release, egui's backend without a window, medians of 2,000 frames in µs. By hand
-is the middle of seven runs, and declared of three, each under the build lock.
+On the development laptop, 2026-12-24, in release, egui's backend without a window: the middle of three runs by turns, with
+nothing else running, each the median of 2,000 frames in µs. By hand is 0b90b27. `mise run look:frames -- 0b90b27` takes them.
 
 | | By hand | Declared | More |
 |---|--:|--:|--:|
-| 200 answers, 1280 | 446 | 518 | 72 (16%) |
-| 200 answers, 390 | 335 | 398 | 63 (19%) |
-| A call to decide, 1280 | 570 | 691 | 121 (21%) |
-| A call to decide, 390 | 453 | 575 | 122 (27%) |
-| Sub-agents, 1280 | 496 | 568 | 72 (15%) |
-| Sub-agents, 390 | 376 | 444 | 68 (18%) |
+| 200 answers, 1280 | 440 | 495 | 13% |
+| 200 answers, 390 | 327 | 386 | 18% |
+| Two calls to decide, 1280 | 550 | 598 | 9% |
+| Two calls to decide, 390 | 444 | 489 | 10% |
+| Sub-agents, 1280 | 489 | 546 | 12% |
+| Sub-agents, 390 | 370 | 429 | 16% |
 
 - One layout takes 38 to 53 µs: 15 to 25 in its 12 to 20 asks for a size, and the rest in `taffy` and its tree.
-- **A frame has one layout for a session, and one more for each call that waits,** in view or not. The list of sessions has
-  two, for what stands over it and the message to send, and an item, the items and a search have one. With every page
-  converted it would be about six: the header, the contexts, the notices, the view with the message to send, and a dialog.
-  That is about 0.3 ms of the 4 ms gate here, by reckoning and not by measurement. A phone's processor has less room, and none was measured.
+- **A frame has one layout for a session.** The list of sessions has two, for what stands over it and the message to send, and
+  an item, the items and a search have one. With every page converted it would be about six: the header, the contexts, the
+  notices, the view with the message to send, and a dialog. That is about 0.3 ms of the 4 ms gate here, by reckoning and not by
+  measurement. A phone's processor has less room, and none was measured.
+- **A call that waits has a layout of its own, which is kept** while all that it was laid out by is the same: the
+  declaration, the page's own controls, the choice, the theme, the fonts and the width, compared as one value. Any number of
+  calls may wait, in view or not, and each took a layout in every frame before.
+- **The limit is about 70 calls that wait at once.** A frame takes 0.7 ms with 10, 1.8 with 40 and 7.0 with 100, at 1280, so it
+  passes the gate of 4 ms between the last two; about where is reckoned from the three. It isn't the layout that grows so,
+  but the page: for each control of a call the state looks through all that wait, several times a frame. Before, it asked
+  for each control whose every one of them was, and 40 calls took 14 ms. `BENCH_CALLS=40,main` times it.
 - **A list's rows aren't each a layout of their own,** unless that is measured first: forty in view would take 1.6 ms.
-- **Keeping a layout was measured and isn't built.** To compare a declaration with the last one takes 1 µs. What is
-  named has to be asked again all the same, since a draft or a font may have changed it, so that keeping saves the 22 to 28 µs
-  that are `taffy`'s, 0.7% of the gate, in frames that nobody waits for. It would be a second owner of where things are (C14).
+- **The session's own layout isn't kept.** To compare its declaration with the last one takes 1 µs. What is named has to be
+  asked again all the same, since a draft or a font may have changed it, so that keeping saves the 22 to 28 µs that are
+  `taffy`'s, once a frame, in frames that nobody waits for.
 
 ## What moved
 
-1,150 windows (23 states, five widths from 320 to 2560, five heights from 400 to 1200, two text sizes), each node that a
-tool is told of and each text that stands once: 190 are the same, 691 differ by 2 units at most, 242 by 8, and 27 by
+By the trial's count, against 0b90b27: 1,150 windows (23 states, five widths from 320 to 2560, five heights from 400 to 1200,
+two text sizes), each node that a tool is told of and each text that stands once: 190 are the same, 691 differ by 2 units at most, 242 by 8, and 27 by
 more. Edges are rounded to whole units now. The 27 have two causes:
 
 - **The choice of agent** is up to 39 wider in a low window at the largest text (14 windows). Harmless: beside it are only the
@@ -98,6 +105,9 @@ more. Edges are rounded to whole units now. The 27 have two causes:
   768 by 844: what scrolls there ended just under the first line of "Send again, though it may have arrived", and ends
   within that line now. It scrolls on in both. By flexbox's rules the half can't be had back without a sum over
   everything else in the page.
+
+After its review the row over a conversation has the page's order in every width. That moved nothing in the 1,150 windows
+but where nothing had shown the order before: @moved
 
 ## Which faults it ends
 
@@ -110,7 +120,8 @@ more. Edges are rounded to whole units now. The 27 have two causes:
 | 331eee4, m3-keep: a status, or why a save failed, under the fold | Yes. It is about scrolling and the order of things | Stays |
 | m3-rules: "Add rule" pushed out of a low dialog | Harder: a foot that doesn't shrink, under a body that does. Nothing forces it | Stays |
 | 6fb10e3, 2430943: the name over a choice or a note on one line | Yes, inside a component | Stays |
-| A control that the page has and a screen gave no place | Not unseen: `lay` says its name in every test that shows it | New |
+| A control that the page has and a screen gave no place | Not unseen: `lay` says its name in every test that shows it, and a release gives it a place | New |
+| The choice of agent before "Read the session again" for the eye, and after it for the keyboard and the ear | Not in one declaration: `lay` holds its order to the page's | New |
 
 So it ends one kind of fault, a sum forgotten or done in the wrong order, and makes no test of today's needless by itself.
 
@@ -136,7 +147,15 @@ A wrong layout is easier to find: the boxes show with their names.
 ## Moving the rest
 
 Checkpoint 8's screens begin with it. The others move when they are next changed, and at the latest in M5, each a pull
-request of its own that moves no pixel but by rounding, held to the one before by comparing every place as here:
+request of its own that moves no pixel but by rounding. **Each passes both of these against the commit before it:**
+
+- `mise run look:places -- COMMIT` opens the screens of a session, or those named, in 25 windows at two text sizes, and
+  lists what a tool is told of or a person reads that stands elsewhere. A text that stands more than once in a window is only counted.
+- `mise run look:frames -- COMMIT` times a frame of three of them, by turns.
+
+**Not in any `lay` yet, even on the two screens that are:** how many calls are chosen on, with the button that sends the
+choices (`arrange_count`), and the messages over the one to send, with what can be done on each (`arrange_beside`). A control
+that is forgotten there is found by nothing but the page's contract, and has no place in a release.
 
 | Views | Lines that lay out, sums in them (the trial's count) |
 |---|---|

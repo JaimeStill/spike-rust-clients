@@ -965,10 +965,12 @@ fn a_card_that_is_kept_stands_as_one_that_is_laid_out_anew() {
         views.into_iter().chain(regions)
     });
     let ids: Vec<Id> = ids.into_iter().flatten().collect();
-    let cards = |window: &Shown| -> Vec<Option<Rect>> {
+    // Scrolling leaves parts of a unit.
+    let whole = |it: Rect| [it.left, it.top, it.right, it.bottom].map(f32::round);
+    let cards = |window: &Shown| -> Vec<Option<[f32; 4]>> {
         let all = support::extent(window, &Id::Region(Region::Decisions));
         let own = ids.iter().map(|id| window.app().extent(id));
-        own.map(|it| it.map(|it| it.moved(-all.left, -all.top)))
+        own.map(|it| it.map(|it| whole(it.moved(-all.left, -all.top))))
             .collect()
     };
     let settle = |window: &mut Shown| {
