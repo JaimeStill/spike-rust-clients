@@ -283,9 +283,11 @@ fn a_row_with_no_glyphs_leaves_its_width_to_what_is_in_it<D: Driver<Client>>() {
         window.told(|heard| {
             let mut all = heard.nodes.values();
             let again = all.find(|it| it.label.as_deref() == Some("Read the session again"));
-            again.and_then(|it| it.bounds).map(|it| it.bottom - it.top)
+            let bounds = again.and_then(|it| it.bounds);
+            bounds.map_or(f64::NAN, |it| it.bottom - it.top)
         })
     };
-    assert!(high(1280.0).is_some());
-    assert_eq!(high(390.0), high(1280.0));
+    // Each edge is rounded by itself, and a second line is 35 higher.
+    let (narrow, wide) = (high(390.0), high(1280.0));
+    assert!(narrow <= wide + 1.0, "{narrow} beside {wide}");
 }

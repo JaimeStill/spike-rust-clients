@@ -13,7 +13,7 @@ rectangle is reckoned by hand only where data gives the place, as a bar by its t
 inside one component's own drawing.*
 
 **It is chosen for faults and for a known standard. It is neither shorter nor faster:** the two screens took 319 lines
-and take 339, and a frame of them takes 15 to 27% longer, 3% of the 4 ms gate at the most.
+and take 347, and a frame of them takes 15 to 27% longer, 3% of the 4 ms gate at the most.
 
 ## What it is
 
