@@ -32,15 +32,22 @@ edge, so that the first and the last page are each read somewhere. Read at the t
 - By the contract, on egui: a page of more than 2,048 pixels was painted nowhere, silently, since the card of the test's window takes no more. A
   picture with no level that the card takes shows its smallest now, sent coarser (`native-surface`, `native-egui`). Any picture could have met this.
 - By the contract: `SeePages` had no meaning of its own.
-- By eye: Download stood too close to the rule over it.
+- By eye: Download stood too close to the rule over it; the ring around the pages lay on white paper, where that of the dark theme hardly
+  shows, and stands beside it now; and a locked PDF said "This content type can't be shown", which is untrue of its type. Where there is a
+  reason it is "This file can't be shown." and the reason, for pictures and texts as well.
 - By the compiler, on merging: an error's own words, which a person isn't to read, went into a page's. `native-pdf`'s `Failed` keeps them, and shows "The
   program that draws it failed."
-- By Clippy and in use: COUNTS
+- By the planted faults: the test of what grows over the pages saw nothing of `Pieces`, for the list holds a page that is in view by itself. It
+  has a case now that only `Pieces` holds. And a test that waited for rest had no end.
+- In use, on the real files: nothing that the tests hadn't. What the compiler stopped wasn't counted one by one: mostly a new `Source`,
+  `Command` and `Id` that some `match` had no answer for, which is what those are exhaustive for.
 
 **What was done by hand that a crate should do:** the screen divides its height for the line beneath the pages itself (`arrange_page_read`,
 `screen/pdf.rs`), as the composer's does. And the pages' names stand twice, for the page (`Leaves::declare`) and for the drawing (`Sheaf::whole`).
 
-**Lines:** LINES
+**Lines** added, code and then tests: `native-components` 337 and 354 (`Leaves`), the other platform crates 152 and 62, with tests of
+their own within; `mikoshi-domain` 235 and 29; `mikoshi-state` 124 and 127; `mikoshi-screens` 374 and 436, of which `screen/pdf.rs` 233; the
+app 7 and 37; the preview 197.
 
 **The preview starts no process.** Its pages are made up (`paper.rs`), so that its captures hang on no decoder's speed, and it needs neither `answer()`
 nor `Memory`. The app's own test draws a page through the whole way.
@@ -53,9 +60,15 @@ stages. So where that says it is running, or can be retried, their five rows can
 read". Then only what a stage adds (an attempt, batches, why it failed) moves the pages, by a line, and once a person has
 scrolled it moves nothing already.
 
-**Evidence.** EVIDENCE
+**Evidence.** `pdf::*` in `mikoshi-screens` (13 tests), `leaves::*` in `native-components` on both backends, `pages::*` in `native-pdf`,
+`content::*pdf*` and `content::a_page_that_failed_*` in the domain and the state, `pdf::a_pdf_of_the_services_*` in the app, the preview's contract on
+seven states. Each new test failed over a planted fault, 26 in three rounds. Ten thousand pages open, scroll and are resized with no frame over 5.1 ms, in a
+release build held to 16.7 (`item::stress::*::ten_thousand_pages_open_and_scroll_in_time`). On the experiment's own Mikoshi, read only, four of the
+demo's files, one of 412 pages: `.state/shots/app/pdf-{decision,fm,sailing,scans}/`. The states: `.state/shots/preview/pdf*/`. FRAMES
 
 **What stays open:**
 
 - A page is drawn after the one before it. One that takes its ten seconds holds up the next, though none that is drawn.
+- **At 390 wide a page of A4 can't be read:** its letters are about 4 points high. Without a zoom, a phone has Download alone.
+- The wheel over the line beneath the pages scrolls nothing. In a low window that line is a good part of the view.
 - A tool is told of no page's text; what it would take is in 0016, "Left out".
