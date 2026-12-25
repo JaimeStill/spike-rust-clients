@@ -11,7 +11,7 @@ use crate::support::states::run;
 use crate::support::{PSYOPS, SHARE, TOUR, World, context, refusal, silence};
 use mikoshi_domain::chat::answer::{Ending, Update};
 use mikoshi_domain::chat::{Decided, Decision, Pending};
-use mikoshi_domain::events::{Happening, Put};
+use mikoshi_domain::events::{self, Happening, Put};
 use mikoshi_domain::id::InteractionId;
 use mikoshi_domain::rules::{Effect, NewRule, TARGET};
 use mikoshi_domain::time::Zone;
@@ -1350,4 +1350,153 @@ fn a_word_beside_a_doubt_does_not_say_that_nothing_was_sent() {
         assert!(said.contains("was taken back."), "{said}");
         assert!(!said.contains("Nothing was sent"), "{said}");
     }
+}
+
+/// Both calls are approved while the client hears nothing, and Send is pressed.
+fn sent_unheard(world: &World, deafen: impl Fn(&World) -> State) -> (State, Command) {
+    let mut state = deafen(world);
+    run(&mut state, calls().map(approve));
+    let decided = state.shown_chat().unwrap().decisions().unwrap();
+    let send = Command::Decide(waiting(), decided);
+    state.told();
+    run(&mut state, [send.clone()]);
+    assert_eq!(posts(&state), [], "it goes on calls that may have changed");
+    assert_eq!(state.check(&send), Err(Refusal::Checking));
+    (state, send)
+}
+
+fn lost(world: &World) -> State {
+    let mut state = world.open(&chat_path(waiting()));
+    let events = the_events(&state);
+    let gone = Heard::Events(events::Heard::Lost(silence()));
+    hear(&mut state, &events, [gone]);
+    state
+}
+
+#[test]
+fn decisions_that_are_sent_while_nothing_is_heard_go_once_the_calls_were_read_again() {
+    type Way = fn(&World) -> State;
+    let ways: [(&str, Way); 3] = [
+        ("the connection is lost", lost),
+        ("what listens broke down", |world| {
+            let mut state = world.open(&chat_path(waiting()));
+            let events = the_events(&state);
+            hear(&mut state, &events, [Heard::Lost]);
+            state
+        }),
+        ("it never connected", |world| {
+            let mut state = State::new(Start {
+                location: Location::read(&chat_path(waiting())),
+                ..Start::in_zone(Zone::UTC)
+            });
+            world.settle(&mut state);
+            state
+        }),
+    ];
+    for (what, way) in ways {
+        let world = World::new();
+        let (mut state, send) = sent_unheard(&world, way);
+        world.settle(&mut state);
+        let Command::Decide(_, decided) = send else {
+            panic!("{send:?}")
+        };
+        let gone: Vec<Source> = posts(&state).into_iter().map(|it| it.source).collect();
+        let [Source::Decisions(.., went)] = &gone[..] else {
+            panic!("{what}: {gone:?}")
+        };
+        assert_eq!(*went, decided, "{what}");
+        assert_eq!(state.told(), Vec::<String>::new(), "{what}");
+    }
+}
+
+/// Whatever keeps them back, they don't go later either, the person is told, and what they chose stays where it can.
+#[test]
+fn decisions_that_are_kept_back_never_go_and_the_person_is_told() {
+    type Between = fn(&World, &mut State);
+    let kept_back = "Your decisions weren't sent.";
+    let cases: [(&str, Between, &str, [Option<bool>; 2]); 5] = [
+        (
+            "one is another call",
+            |world, _| {
+                world.keeps(waiting(), |held| {
+                    held.pending.remove(1);
+                    let id = calls()[1].to_string();
+                    held.pending
+                        .push(pending(&id, "call-5/c1", "extract", "{}"));
+                });
+            },
+            "A call you had chosen on has changed since. Nothing was sent.",
+            [Some(true), None],
+        ),
+        (
+            "one more waits",
+            |world, _| {
+                let other = pending(&numbered(33), "call-9", "extract", "{}");
+                world.keeps(waiting(), |held| held.pending.push(other));
+            },
+            kept_back,
+            [Some(true); 2],
+        ),
+        (
+            "the person chooses otherwise",
+            |_, state| {
+                let deny = Command::Choose(waiting(), ask_of(calls()[0]), Choice::Deny);
+                run(state, [deny]);
+            },
+            kept_back,
+            [Some(false), Some(true)],
+        ),
+        (
+            "a message goes first",
+            |_, state| run(state, [Command::Say(here(waiting()), message("wait"))]),
+            kept_back,
+            [Some(true); 2],
+        ),
+        (
+            "they can't be read",
+            |world, state| {
+                state.settle_with(|it| match it {
+                    Request::Session(..) => Some(it.failed(silence())),
+                    _ => world.answer(it),
+                });
+            },
+            kept_back,
+            [Some(true); 2],
+        ),
+    ];
+    for (what, between, said, chosen) in cases {
+        let world = World::new();
+        let (mut state, _) = sent_unheard(&world, lost);
+        between(&world, &mut state);
+        world.settle(&mut state);
+        let told = state.told();
+        assert!(
+            told.iter().any(|it| it.starts_with(said)),
+            "{what}: {told:?}"
+        );
+        world.run(&mut state, Command::Reload);
+        let gone = posts(&state).into_iter();
+        let gone = gone.filter(|it| matches!(it.source, Source::Decisions(..)));
+        assert_eq!(gone.count(), 0, "{what}");
+        assert_eq!(approved(&state), chosen, "{what}");
+    }
+}
+
+/// What was said of the decisions before stays beside the word that an "always" was taken back.
+#[test]
+fn a_refusal_is_still_told_where_an_always_is_taken_back_after_it() {
+    let world = World::new();
+    let (mut state, send) = ticked(&world);
+    run(&mut state, [send]);
+    let post = posts(&state).remove(0);
+    let refused = Trouble::Failed(refusal(422, "no such thing"));
+    let word = refused.of_decisions();
+    hear(&mut state, &post, [Heard::Refused(refused)]);
+    let same = pending(&numbered(33), "call-5/c1", "list", "{}");
+    world.keeps(waiting(), |held| held.pending.push(same));
+    world.run(&mut state, Command::Reload);
+    let said = state.trouble_of_decisions(waiting());
+    let said = said.unwrap().of_decisions();
+    assert!(said.starts_with(&word), "{said}");
+    assert!(said.contains("was taken back"), "{said}");
 }

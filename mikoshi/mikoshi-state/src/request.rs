@@ -25,7 +25,7 @@ use native_core::error::Error as ServiceError;
 use native_core::page::{Page, PageRequest};
 use native_core::problem::Problem;
 
-use crate::command::{Address, Change};
+use crate::command::{Address, Change, Refusal};
 use crate::disk::Noted;
 use crate::location::Location;
 use crate::removal::{Target, deleted, was_gone};
@@ -598,6 +598,8 @@ pub enum Trouble {
     },
     /// A call that a person had chosen on has become another.
     AskChanged,
+    /// The calls were read again before the decisions went, and this kept them back.
+    Withheld(Refusal),
 }
 
 impl Trouble {
@@ -661,6 +663,7 @@ impl Trouble {
             | Self::DecidedUnclear { .. }
             | Self::AlwaysOtherwise { .. }
             | Self::AskChanged
+            | Self::Withheld(_)
             | Self::Arrived => false,
         }
     }
@@ -845,6 +848,7 @@ impl Trouble {
             Self::AskChanged => f.write_str(
                 "A call you had chosen on has changed since. Nothing was sent. Look at it again.",
             ),
+            Self::Withheld(why) => write!(f, "Your decisions weren't sent. {why}"),
             Self::Died => write!(f, "The work for it ended early, so it may have {happened}."),
         }
     }

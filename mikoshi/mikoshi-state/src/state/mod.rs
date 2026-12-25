@@ -733,6 +733,7 @@ impl State {
         self.follow_unsent();
         self.follow_made();
         self.follow_always();
+        self.send_checked();
         self.drop_pins();
         self.uploads.settle(self.is_read_only, &mut self.turns);
         self.keep_place();

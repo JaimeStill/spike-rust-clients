@@ -281,7 +281,13 @@ fn the_stages_open_while_the_ingest_goes_on_and_a_person_says_otherwise() {
     );
     assert_eq!(shown(&state).steps(), None, "no event tells of it");
     let listen = stages(&state).unwrap();
-    hear(&mut state, &listen, ingest());
+    for heard in ingest() {
+        hear(&mut state, &listen, [heard]);
+        // They tell of what is long over.
+        let stands = shown(&state).ingest();
+        assert_eq!(stands, Some(IngestState::Failed));
+        assert!(!shown(&state).shows_stages());
+    }
     let told = shown(&state).steps().unwrap();
     assert_eq!(told[4].standing, Standing::Failed);
     assert_eq!(told[4].reason.as_deref(), Some("no model"));

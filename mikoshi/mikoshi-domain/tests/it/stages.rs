@@ -71,9 +71,9 @@ fn the_stages_follow_the_ingest() {
         Ended(Some(J1), "failed", Some("no model")),
     ];
     let cases: [(&[Told], &str, IngestState); 15] = [
-        (&[], "ppppp", IngestState::Incomplete),
-        (&[Created], "cpppp", IngestState::Incomplete),
-        (&[Queued(J1)], "ccppp", IngestState::Incomplete),
+        (&[], "ppppp", IngestState::Pending),
+        (&[Created], "cpppp", IngestState::Pending),
+        (&[Queued(J1)], "ccppp", IngestState::Pending),
         (
             &[Created, Queued(J1), Started(J1, 1)],
             "ccaap",
@@ -87,7 +87,7 @@ fn the_stages_follow_the_ingest() {
         (
             &[Queued(J1), Started(J1, 1), Queued(J2)],
             "ccppp",
-            IngestState::Incomplete,
+            IngestState::Pending,
         ),
         (
             &[Started(J1, 1), Completed(J1)],
@@ -97,11 +97,15 @@ fn the_stages_follow_the_ingest() {
         (
             &[Started(J1, 1), Completed(J1), Ingested(J1)],
             "ccccc",
-            IngestState::Completed,
+            IngestState::Pending,
         ),
-        (&[Ingested(J1)], "ccccc", IngestState::Completed),
-        (&failed, "ccfcf", IngestState::Failed),
-        (&[Ended(None, "failed", None)], "ccfcf", IngestState::Failed),
+        (&[Ingested(J1)], "ccccc", IngestState::Pending),
+        (&failed, "ccfcf", IngestState::Pending),
+        (
+            &[Ended(None, "failed", None)],
+            "ccfcf",
+            IngestState::Pending,
+        ),
         (
             &[&failed[..], &[Retried]].concat(),
             "cpppp",
@@ -130,7 +134,7 @@ fn the_stages_follow_the_ingest() {
     for (events, expected, state) in cases {
         let stages = after(events);
         assert_eq!(letters(&stages), expected, "{events:?}");
-        assert_eq!(stages.ingest(&IngestState::Incomplete), state, "{events:?}");
+        assert_eq!(stages.ingest(&IngestState::Pending), state, "{events:?}");
         assert_eq!(stages.is_over(), !expected.ends_with('p'), "{events:?}");
     }
 }
@@ -196,19 +200,27 @@ fn after_a_retry_with_no_job_before_it_the_new_job_counts_at_once() {
     }
 }
 
-/// While nobody knows which job goes on, an item that was read since the retry does.
+/// The events come from the oldest on each time a file opens, so while they come they tell of a run that is long over, or
+/// that another followed. Only the read says how it ended.
 #[test]
-fn after_a_retry_the_item_says_whether_the_ingest_runs() {
-    use Told::{Completed, Ended, Queued, Retried};
-    let failed = Ended(Some(J1), "failed", None);
-    let stages = after(&[Queued(J1), failed, Retried, Completed(J1)]);
-    for (read, expected) in [
-        (IngestState::Failed, IngestState::Pending),
-        (IngestState::Pending, IngestState::Pending),
-        (IngestState::Running, IngestState::Running),
-        (IngestState::Completed, IngestState::Completed),
-    ] {
-        assert_eq!(stages.ingest(&read), expected, "{read:?}");
+fn what_happened_before_the_item_was_read_does_not_change_how_it_stands() {
+    use Told::{Batch, Ended, Queued, Retried, Started};
+    let run = [Queued(J1), Started(J1, 1), Batch(J1, 1)];
+    let failed = [&run[..], &[Ended(Some(J1), "failed", None), Retried]].concat();
+    let again = [Queued(J2), Started(J2, 1), Ended(Some(J2), "failed", None)];
+    let all = [&failed[..], &again].concat();
+    for count in 0..=all.len() {
+        let stages = after(&all[..count]);
+        for read in [
+            IngestState::Completed,
+            IngestState::Failed,
+            IngestState::Incomplete,
+            IngestState::Cancelled,
+            IngestState::Running,
+        ] {
+            let now = stages.ingest(&read);
+            assert_eq!(now, read, "after {:?}", &all[..count]);
+        }
     }
 }
 

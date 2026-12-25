@@ -14,6 +14,11 @@
 //!
 //! A `completed` of before the retry that comes late looks the same as one that came in its order. Where the same job goes
 //! on, it counts, with the time that it bears: the job has done its part either way.
+//!
+//! The events are told from the oldest each time, and nothing says where those from before the item was read end. So they
+//! tell what happened, and when, and the item as read tells how it stands now. A client reads it again at each retry and
+//! end that the [feed](crate::events::Events::feed) tells of, which starts at the end. What is left: where an ingest was
+//! retried and waits, the events of its first run say for a moment that it runs.
 
 use std::collections::BTreeSet;
 
@@ -134,7 +139,6 @@ fn step(sent: &Sent<'_>) -> serde_json::Result<Progress> {
 pub struct Stages {
     uploaded: Option<Moment>,
     job: Option<String>,
-    was_retried: bool,
     run: Run,
     /// What Bunrei said of the job since a retry, while nobody knows whether that job goes on.
     held: Option<Run>,
@@ -202,7 +206,6 @@ impl Stages {
         match step {
             Step::Uploaded => self.uploaded = Some(time),
             Step::Retried => {
-                self.was_retried = true;
                 self.run = Run::default();
                 self.held = Some(Run::default());
             }
@@ -252,16 +255,15 @@ impl Stages {
         self.run.ended.is_some()
     }
 
-    /// The ingest's state, which the events may tell sooner than `read`, the one the item was read with.
+    /// The state of an ingest that was read as `read`. The events add one thing that no read is asked for: that one which
+    /// waited runs. Its end is the read's to say, since these events may be from before it.
     pub fn ingest(&self, read: &IngestState) -> IngestState {
-        match &self.run.ended {
-            Some((_, outcome, _)) => outcome.clone(),
-            None if self.run.attempt.is_some() || !self.run.committed.is_empty() => {
-                IngestState::Running
-            }
-            // It was read before the retry.
-            None if self.was_retried && read.is_retryable() => IngestState::Pending,
-            None => read.clone(),
+        let run = &self.run;
+        let is_running =
+            run.ended.is_none() && (run.attempt.is_some() || !run.committed.is_empty());
+        match read {
+            IngestState::Pending if is_running => IngestState::Running,
+            _ => read.clone(),
         }
     }
 
