@@ -228,7 +228,7 @@ fn a_feed_that_was_lost_rests_for_as_long_as_the_stream_itself_said() {
     for last in ["", "data: it has no cursor\n\n"] {
         let service = Service::handled(move |_, stream| {
             open_events(stream);
-            send(stream, &format!("retry: 10000\n\n{last}"));
+            send(stream, format!("retry: 10000\n\n{last}"));
             end(stream);
         });
         let (runtime, client) = (runtime(), service.client());
