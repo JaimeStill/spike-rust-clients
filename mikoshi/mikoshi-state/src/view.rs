@@ -192,7 +192,7 @@ impl StagesView {
     pub(crate) fn ingest(&self, read: &IngestState) -> IngestState {
         match read {
             IngestState::Pending if self.runs => IngestState::Running,
-            _ => self.stages.ingest(read),
+            _ => self.stages.lifted(read),
         }
     }
 

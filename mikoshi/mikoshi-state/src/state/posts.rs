@@ -125,11 +125,13 @@ impl State {
     pub(super) fn post(&mut self, address: Address, source: Source, known: Option<usize>) {
         if let Address::Session(_, session) = address
             && let Some(chat) = self.chat_mut(session)
-            && let Load::Reading(Some(thread)) = &chat.thread
         {
+            chat.slow_read = None;
             // A read that is under way is cancelled. It is asked for again when the answer ends, or once the
             // message waits.
-            chat.thread = Load::Ready(thread.clone());
+            if let Load::Reading(Some(thread)) = &chat.thread {
+                chat.thread = Load::Ready(thread.clone());
+            }
         }
         let turn = self.next_turn();
         self.posts.push(Post {

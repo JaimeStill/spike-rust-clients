@@ -18,7 +18,8 @@
 //! - nothing goes again while nobody knows whether it arrived, which only a read, or the person, ends;
 //! - a choice stays until the service has it, or there is a word that says how many went and which may have arrived;
 //! - a press on Send reads the calls first, whatever the client hears, and the decisions go only as that read shows them, or
-//!   stay with a word, as they do where that read takes longer than ten seconds;
+//!   stay with a word, as they do where that read takes longer than ten seconds. The next press then goes by that same
+//!   read, so a person who goes on pressing gets there, however long each read takes;
 //! - none goes under another agent than its call showed as the person pressed Send;
 //! - a call is said to be of the agent that made it, or of nobody known, but while the session is being read, as at the end
 //!   of an answer that doesn't say what came of another call of its name;
@@ -313,6 +314,8 @@ struct Life {
     ears: Ears,
     /// When they sent while it heard nothing, until that went, or was kept back.
     pressed: Option<u32>,
+    /// When the first of the presses came that a read goes on for, or came just now, which took longer than they are held.
+    slow: Option<u32>,
     /// Whose each call showed to be as they did.
     under: Vec<(Pending, Option<Agent>)>,
     /// When something last changed that no event tells of.
@@ -511,6 +514,7 @@ impl Life {
             news: Vec::new(),
             ears: Ears::Waiting,
             pressed: None,
+            slow: None,
             under: Vec::new(),
             quiet: 0,
             gone: None,
@@ -932,6 +936,23 @@ impl Life {
             return;
         }
         self.does(Step::Send);
+        // Where the way is slow, every read takes longer than the decisions wait for it.
+        if self.seed % 4 > 1 && self.on_its_way().is_none() {
+            for _ in 0..2 {
+                self.does(Step::Late);
+                self.does(Step::Send);
+            }
+            self.does(Step::Late);
+            while !self.asked.is_empty() {
+                self.does(Step::Read);
+            }
+            // The calls can have turned out to be others.
+            if !matches!(self.offer(), Some(Ok(_))) {
+                return;
+            }
+            self.does(Step::Send);
+            hold!(self, self.on_its_way().is_some(), "it goes on being held");
+        }
         while !self.asked.is_empty() && self.on_its_way().is_none() {
             self.does(Step::Read);
         }
@@ -944,8 +965,13 @@ impl Life {
             Step::Late => {
                 let wait = self.state.waits_for().into_iter().find(is_hold).unwrap();
                 self.state.answer(&wait, Answer::Paused);
-                let said = Trouble::Withheld(Refusal::SlowRead);
-                hold!(self, self.trouble() == Some(&said), "nobody is told");
+                if let Some(at) = self.pressed {
+                    self.slow = self.slow.or(Some(at));
+                    let said = Trouble::Withheld(Refusal::SlowRead);
+                    hold!(self, self.trouble() == Some(&said), "nobody is told");
+                } else {
+                    hold!(self, self.slow.take().is_some(), "it waits for nothing");
+                }
             }
             Step::Arrive => self.arrives(),
             Step::Refuse => {
@@ -1063,6 +1089,7 @@ impl Life {
                 self.news.clear();
                 self.made.clear();
                 (self.ears, self.told, self.pressed) = (Ears::Waiting, None, None);
+                self.slow = None;
             }
             Step::Tell => {
                 let events = the_events(&self.state);
@@ -1214,7 +1241,16 @@ impl Life {
         let under = self.makers();
         assert_eq!(self.state.run(send.clone()), Ok(()));
         hold!(self, self.state.run(send).is_err(), "it is pressed twice");
-        assert_eq!(posts(&self.state).len(), count, "the calls are read first");
+        let went = posts(&self.state).len() > count;
+        let is_session = |it: &(Wait, u32, Rc<Home>)| matches!(it.0.request, Request::Session(..));
+        let is_reading = self.asked.iter().any(is_session);
+        hold!(
+            self,
+            !went || self.slow.is_some() && !is_reading,
+            "the calls are read first, but for a read that came just now"
+        );
+        let has_come = self.slow.is_some() && self.asked.is_empty();
+        hold!(self, went || !has_come, "a read that came doesn't count");
         self.pressed = Some(self.now);
         self.under = under;
     }
@@ -1230,7 +1266,7 @@ impl Life {
 
     /// Decisions go out.
     fn goes(&mut self, decided: &[Decided]) {
-        let is_read = self.pressed.is_some_and(|at| self.read >= at);
+        let is_read = self.slow.or(self.pressed).is_some_and(|at| self.read >= at);
         hold!(self, is_read, "the calls weren't read since the press");
         for (ask, by) in self.makers() {
             let under = self.under.iter().find(|it| it.0 == ask).map(|it| it.1);
@@ -1283,10 +1319,27 @@ impl Life {
             hold!(self, is_told, "it didn't go, and that isn't said");
             self.pressed = None;
         }
+        if self.is_busy() {
+            self.slow = None;
+        }
+        let goes_on = Trouble::Withheld(Refusal::SlowRead);
         hold!(
             self,
-            self.pressed.is_some() == self.state.waits_for().iter().any(is_hold),
-            "they are held without an end, or an end waits for nothing"
+            self.trouble() != Some(&goes_on) || !self.asked.is_empty(),
+            "nobody is told that the read is over"
+        );
+        // What is read last is the sub-agents, which the time doesn't wait for.
+        let has_end = self.state.waits_for().iter().any(is_hold);
+        let has_come = self.slow.is_some() && self.asked.is_empty();
+        hold!(
+            self,
+            has_end || self.pressed.is_none() && !has_come,
+            "they are held, or a read counts, without an end"
+        );
+        hold!(
+            self,
+            !has_end || self.pressed.is_some() || self.slow.is_some(),
+            "an end waits for nothing"
         );
         // What it was told of meanwhile is read once more, after what is being read.
         let is_kept_back = self.asked.is_empty();
@@ -1508,6 +1561,9 @@ impl Life {
             _ => wait.request.failed(silence()),
         };
         self.state.answer(&wait, answer);
+        if matches!(wait.request, Request::Session(..)) && step == Step::Miss {
+            self.slow = None;
+        }
         if matches!(wait.request, Request::Session(..)) && step != Step::Miss {
             self.read = if step == Step::Read { self.now } else { at };
         } else if step != Step::Miss {

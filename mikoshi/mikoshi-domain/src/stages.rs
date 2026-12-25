@@ -289,7 +289,7 @@ impl Stages {
 
     /// The state of an ingest that was read as `read`. The events add one thing that no read is asked for: that one which
     /// waited runs. Its end is the read's to say, since these events may be from before it.
-    pub fn ingest(&self, read: &IngestState) -> IngestState {
+    pub fn lifted(&self, read: &IngestState) -> IngestState {
         let run = &self.run;
         let is_running =
             run.ended.is_none() && (run.attempt.is_some() || !run.committed.is_empty());

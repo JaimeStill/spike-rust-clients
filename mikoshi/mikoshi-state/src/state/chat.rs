@@ -210,6 +210,7 @@ impl State {
         let Some(chat) = self.chat_mut(session) else {
             return;
         };
+        chat.slow_read = chat.slow_read.filter(|_| read.is_ok());
         // What was written to a sub-agent is to say so once nothing else does.
         let names = chat.names();
         match (read, &mut chat.thread) {

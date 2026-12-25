@@ -1454,7 +1454,7 @@ fn decisions_that_are_kept_back_never_go_and_the_person_is_told() {
                 let send = Command::Decide(waiting(), decided);
                 assert_eq!(state.check(&send), Ok(()), "Send is there again");
             },
-            "Your decisions weren't sent. Reading the calls again took too long.",
+            "Your decisions weren't sent. Reading the calls again takes long, and goes on.",
             [Some(true); 2],
         ),
         (
@@ -1527,6 +1527,63 @@ fn decisions_that_go_no_more_beside_another_word_are_said_not_to_have_gone() {
     let shown = state.trouble_of_decisions(waiting()).unwrap();
     let said = format!("{UNCLEAR}. What you sent just now didn't go.");
     assert_eq!(shown.of_decisions(), said);
+}
+
+/// Where each read takes longer than decisions wait for it, each press would begin another, and none would ever go.
+#[test]
+fn a_press_goes_by_the_read_that_an_earlier_one_did_not_wait_for() {
+    let ends = |state: &mut State| {
+        let waits = state.waits_for().into_iter();
+        let mut ends = waits.filter(|it| matches!(it.request, Request::Pause(_)));
+        let end = ends.next().unwrap();
+        state.answer(&end, Answer::Paused);
+    };
+    let read = |state: &State| {
+        let mut waits = state.waits_for().into_iter();
+        waits.find(|it| matches!(it.request, Request::Session(..)))
+    };
+    let cases = [
+        ("it comes as they wait again", true, true, 1),
+        ("they press as it has come", false, true, 1),
+        ("they press long after", false, false, 0),
+        ("it fails", false, true, 0),
+    ];
+    for (what, joins, is_soon, count) in cases {
+        let world = World::new();
+        let (mut state, send) = pressed(&world, |world| world.open(&chat_path(waiting())));
+        let first = read(&state).unwrap();
+        ends(&mut state);
+        state.told();
+        assert_eq!(read(&state), Some(first.clone()), "{what}: it goes on");
+        if joins {
+            run(&mut state, [send.clone()]);
+            assert_eq!(
+                read(&state),
+                Some(first.clone()),
+                "{what}: it does for both"
+            );
+        }
+        let answer = if what == "it fails" {
+            first.request.failed(silence())
+        } else {
+            world.answer(&first.request).unwrap()
+        };
+        state.answer(&first, answer);
+        if !joins {
+            let said = match what {
+                "it fails" => "couldn't be read again",
+                _ => "The calls are read now, so you can send your choices",
+            };
+            let told = state.told().join(" ");
+            assert!(told.contains(said), "{what}: {told}");
+            if !is_soon {
+                ends(&mut state);
+            }
+            run(&mut state, [send]);
+            assert_eq!(read(&state).is_none(), count == 1, "{what}");
+        }
+        assert_eq!(posts(&state).len(), count, "{what}");
+    }
 }
 
 /// A person who went elsewhere after the press sees nothing of the session, so they are told.

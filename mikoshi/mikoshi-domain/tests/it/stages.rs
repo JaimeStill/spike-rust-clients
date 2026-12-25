@@ -134,7 +134,7 @@ fn the_stages_follow_the_ingest() {
     for (events, expected, state) in cases {
         let stages = after(events);
         assert_eq!(letters(&stages), expected, "{events:?}");
-        assert_eq!(stages.ingest(&IngestState::Pending), state, "{events:?}");
+        assert_eq!(stages.lifted(&IngestState::Pending), state, "{events:?}");
         assert_eq!(stages.is_over(), !expected.ends_with('p'), "{events:?}");
     }
 }
@@ -218,7 +218,7 @@ fn what_happened_before_the_item_was_read_does_not_change_how_it_stands() {
             IngestState::Cancelled,
             IngestState::Running,
         ] {
-            let now = stages.ingest(&read);
+            let now = stages.lifted(&read);
             assert_eq!(now, read, "after {:?}", &all[..count]);
         }
     }
