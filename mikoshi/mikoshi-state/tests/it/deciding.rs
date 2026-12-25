@@ -2,7 +2,7 @@
 //! what became of one is never said without being known, whatever comes when.
 //!
 //! A made-up service holds a session with two calls that wait, one of them a sub-agent's. Every order of three steps from
-//! each of eight beginnings is walked, and 1,500 walks of 60 steps go on from those at random, each of which ends with the
+//! each of ten beginnings is walked, and 1,500 walks of 60 steps go on from those at random, each of which ends with the
 //! person deciding once more. The stress tests go a step deeper, and walk 20,000 of 90. A walk that fails names its seed and
 //! its steps.
 //!
@@ -23,9 +23,9 @@
 //!
 //! The service decides as Mikoshi's `matchDecisions` and `Resume` do (domain/chat/interactions.go at ce3a365): by the name
 //! that the model gave a call, one decision for all that wait by it, and none at all unless every one is decided. It is
-//! simpler where that shows nothing else: a lease is held or not, and has no time; an answer keeps all it decided in one
-//! turn, where Mikoshi keeps a sub-agent's as that goes on; a sub-agent that ended may ask again; and what another window
-//! decides is kept at once.
+//! simpler where that shows nothing else, and goes further where the client must hold all the same: a lease is held or not, and has no time; an answer keeps all it decided in one
+//! turn, where Mikoshi keeps a sub-agent's as that goes on; a sub-agent that ended may ask again; one call
+//! can go alone, or change; and what another window decides is kept at once.
 //!
 //! One thing the client can't prevent, and the walk lets go and counts: a call that another of its name replaced, of which
 //! nobody had told the client as it sent (S12 in context/mikoshi.md).
@@ -243,6 +243,8 @@ struct Made {
     chosen: Chosen,
     /// What they were told that always adds, as they ticked it.
     adds: Option<[String; 2]>,
+    /// How old the reading was that they ticked it on.
+    ticked: u32,
     /// Whether it was sent, and nobody has said since that the service refused it.
     may_have_arrived: bool,
     /// The same of an earlier time that it was sent.
@@ -268,6 +270,8 @@ struct Life {
     /// When it was last told that what waits may have changed, until a read that was asked for since says what does.
     told: Option<u32>,
     now: u32,
+    /// When what shows of the calls was so at the service.
+    read: u32,
     /// When what waits last changed, and when the last decisions were sent.
     changed: u32,
     sent: u32,
@@ -411,6 +415,15 @@ impl Home {
         }
     }
 
+    /// One call gets its result alone.
+    fn returns(&mut self, call: &Call) {
+        let name = call.ask.call.id.as_str();
+        match call.by {
+            None => self.main.push(vec![returned(name, "{}")]),
+            Some(_) => self.side.push(vec![returned(own_name(name), "[]")]),
+        }
+    }
+
     fn ask(&mut self, call: Call) {
         let own = &call.ask.call;
         match call.by {
@@ -446,6 +459,7 @@ impl Life {
             gone: None,
             told: None,
             now: 1,
+            read: 0,
             changed: 0,
             sent: 0,
             was_untold: false,
@@ -987,10 +1001,15 @@ impl Life {
                 let twin = call(id, &name, "extract", "{}", None);
                 Rc::make_mut(&mut self.home).ask(twin);
             }
-            Theirs::Drop => self.gone = Rc::make_mut(&mut self.home).calls.pop(),
+            Theirs::Drop => {
+                let home = Rc::make_mut(&mut self.home);
+                let gone = home.calls.pop().unwrap();
+                home.returns(&gone);
+                self.gone = Some(gone);
+            }
             Theirs::Back => {
                 let back = self.gone.take().unwrap();
-                Rc::make_mut(&mut self.home).calls.push(back);
+                Rc::make_mut(&mut self.home).ask(back);
             }
             Theirs::Move => {
                 let home = Rc::make_mut(&mut self.home);
@@ -1023,6 +1042,7 @@ impl Life {
                 ask,
                 chosen: Chosen::default(),
                 adds: None,
+                ticked: 0,
                 may_have_arrived: false,
                 may_have_before: false,
                 is_cleared: false,
@@ -1037,6 +1057,7 @@ impl Life {
                 made.adds = None;
             }
             Press::Always => {
+                made.ticked = self.read;
                 made.adds = if made.adds.is_some() {
                     None
                 } else {
@@ -1295,6 +1316,9 @@ impl Life {
             _ => wait.request.failed(silence()),
         };
         self.state.answer(&wait, answer);
+        if matches!(wait.request, Request::Session(..)) && step != Step::Miss {
+            self.read = if step == Step::Read { self.now } else { at };
+        }
         let is_session = matches!(wait.request, Request::Session(..));
         if is_session && step != Step::Miss && self.told.is_none_or(|told| told <= at) {
             self.told = None;
@@ -1390,6 +1414,12 @@ impl Life {
                 self,
                 is_told && now != self.made[own].adds,
                 "always is taken back: {now:?}, {trouble:?}"
+            );
+            let ticked = self.made[own].ticked;
+            hold!(
+                self,
+                self.changed > ticked,
+                "always is taken back, and nothing has changed"
             );
             self.made[own].adds = None;
             self.made[own].chosen.always = false;
@@ -1544,12 +1574,35 @@ fn beginnings() -> Vec<Life> {
         one.clone().after(&[press(0, Approve)]),
         one.clone()
             .after(&[press(0, Approve), press(0, Always), Step::Send]),
-        one.after(&[press(0, Approve), Step::Send, lost]),
+        one.clone().after(&[press(0, Approve), Step::Send, lost]),
+        // For always, and cut off after the call gave something.
+        one.after(&[
+            press(0, Approve),
+            press(0, Always),
+            Step::Send,
+            Step::Arrive,
+            Step::Run,
+            Step::Fail,
+            Step::Read,
+            Step::Read,
+        ]),
         Life::new().after(&main),
         Life::new().after(&both),
         Life::new().after(&always),
         Life::new().after(&[&both[..], &[Step::Send, Step::Arrive]].concat()),
         Life::new().after(&[&both[..], &[Step::Send, lost]].concat()),
+        // Given up, where another call has come by the id of one that may be decided.
+        Life::new().after(&[
+            press(0, Approve),
+            Step::Go(Place::Side),
+            press(0, Approve),
+            Step::Go(Place::Main),
+            Step::Send,
+            Step::Theirs(Theirs::Swap),
+            lost,
+            Step::Read,
+            Step::Dismiss,
+        ]),
     ]
 }
 
