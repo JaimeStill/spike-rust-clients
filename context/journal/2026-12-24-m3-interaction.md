@@ -108,6 +108,55 @@ Worse:
 | What is placed later lies on top; `clear_of_fields` knows the fields shown so far | every component's | nothing: it is what drawing in order means |
 | `open` and `close`, `cover` and its end | every page's | nothing |
 
+## The longest order, as one operation (after the moves)
+
+By reading; nothing of it is built. `List::show`, for a list of controls, is already the operation: `settle`, `scroll`, `reveal`,
+`settle`, paint, bar, `describe`, `measure`, all inside. `OpenList::show` writes the same out a second time, and six callers
+a third to an eighth. What they do differently:
+
+| Caller | Rows | What comes into view, and when | Between | After painting |
+|---|---|---|---|---|
+| The transcript | Many, laid out as text | A link, a title or what a tool asks for, by the letters laid out; or what a sheet wants (`reveal_part`, `reveal_rows`). **Before** the wheel | What the pointer selects, by the rows as they lie, before the wheel; the drag past an edge after it, which scrolls too; `follow` after a fold at the end | Bar, grips, ring, `describe` in groups, `measure` |
+| `screen/body.rs`, for five views and dialogs | One, of a height known before | The control with the focus as it goes there, moves, or the body grows; what has just come. **After** the wheel | It replaces its row as the height changes | The bar by another function, `frame`, which its caller has to call. No `measure`: nothing is unknown |
+| `scroller.rs` | One | The control as the focus goes there, after the wheel | Nothing | The bar |
+| `away.rs`, `select.rs` | One | The same | Nothing | No bar |
+| `nested.rs` | One in each of two, the inner placed by the outer's top | Nothing | Nothing | No bar |
+
+Two differences are no caller's wish, only what each happened to write:
+
+- **Whether the wheel or the focus goes first.** In a frame with both, the transcript scrolls from what was revealed, and the
+  others reveal from where the wheel went.
+- **Whether there is a `settle` between the wheel and `reveal`.** `reveal` compares with the offset of the last `settle`.
+  `List::show` and `OpenList` settle in between. `body.rs` and three tests don't, so by the code they judge what is in view by
+  where the view was before the wheel. No test has both in one frame, and it wasn't tried.
+
+**The idiom** is the scroll view that owns its layout and asks for the rest, as `UITableView` asks its data source, or a lazy
+list its item builder. So:
+
+- **`List::show_rows(ui, rect, look, rows)`** has the whole order, and `settle`, `scroll`, `reveal`, `paint_bar`, `describe` and
+  `measure` are private. `rows` is a trait: `lay` and `paint`, which all have; and with a default that does nothing, `wanted`
+  (a row and its part, or a part of everything, or the rows themselves), `follow` (the pointer, with the rows as they lie; it may say how far to scroll), and
+  `describe`. The lists of controls and the open list become two implementations of it.
+- **`List::show_one(ui, rect, look, height, wanted, paint)`** is that for one row of a known height: `body.rs` and the four
+  tests. It paints the bar, so `Body::frame` keeps the ring alone, and no caller can leave out `show_end`, which the stops
+  go by.
+- **What has to be decided:** one order for the wheel and the focus. That changes behavior in a frame with both, so it takes a
+  test of its own first, on both backends, for each of the kinds above. All else should leave the recorder's frames alike.
+- **What stays outside:** `replace` then `join`, and what a caller paints over the rows after them (grips, a ring).
+
+## Could a dropped `Tree` be made impossible?
+
+**Impossible, no; harmless, yes, and that is better.** If `end` asked for a receipt, the types could show that the tree was
+opened, not that it reached the backend: whatever is handed out can be dropped, also in two parts. Only a rule that calls the
+backend itself would rule it out, and that is what this cut ended.
+
+What makes it a hole is that `Telling` notes the tree as told when it is made, and the lists' own tellers do so before that.
+If the round took back a receipt before `end`, and only that noted the listener as one that knows the page, then without it the
+next frame would find a tool that knows nothing, as when one first comes, and tell it everything again, the lists' rows too: they
+already ask the same `listener`. That is the idiom of an acknowledgment. It is one more step in the round (`Told` only by the
+receipt), some ten lines, and one test that drops the tree and finds the next one whole. Not built: it changes the interface
+that is being reviewed.
+
 ## What was the same
 
 The recorder of the frame's slice, under the tests of the toolkit, both backends, the components, the preview and the screens:
