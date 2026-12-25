@@ -1,0 +1,178 @@
+"""bounded.sh's two lanes: neither waits for the other, one run at a time in each, and --alone waits for both.
+
+systemd is a stand-in here, since CI's machines have none for a user: what it bounds is not tested.
+"""
+
+import os
+import select
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ASKED = Path(__file__).resolve().parents[2] / ".agent/scripts/bounded.sh"
+GIB = 1 << 30
+# A scope that takes a moment to stand, and is noted for as long as it does.
+RUN = """#!/usr/bin/env bash
+echo "$*" >>"$SAID"
+while [ "$1" != env ]; do
+  case "$1" in --unit=*) unit=${1#--unit=} ;; MemoryMax=*) most=${1#MemoryMax=} ;; esac
+  shift
+done
+sleep 0.3
+printf 'ActiveState=active\\nMemoryCurrent=0\\nMemoryMax=%s\\n' $((${most%G} << 30)) >"$UNITS/$unit"
+"$@"
+code=$?
+echo ActiveState=inactive >"$UNITS/$unit"
+exit $code
+"""
+SYSTEMCTL = """#!/usr/bin/env bash
+case "$2" in
+  show) if [ -s "$SHOWN" ]; then cat "$SHOWN"; else cat "$UNITS/$3" 2>/dev/null || echo ActiveState=inactive; fi ;;
+  is-active) grep -q =active "$UNITS/$4" 2>/dev/null ;;
+esac
+"""
+
+
+@unittest.skipUnless(sys.platform == "linux", "bounded.sh is for Linux")
+class Bounded(unittest.TestCase):
+    def setUp(self):
+        kept = tempfile.TemporaryDirectory()
+        self.addCleanup(kept.cleanup)
+        self.top = Path(kept.name).resolve()
+        self.runs = []
+        self.addCleanup(self.end_all)
+        self.said, self.shown = self.top / "said", self.top / "shown"
+        self.said.touch()
+        self.shown.touch()
+        (self.top / "units").mkdir()
+        self.meminfo = self.top / "meminfo"
+        self.has_free(100)
+        for name, text in (("systemd-run", RUN), ("systemctl", SYSTEMCTL)):
+            (self.top / name).write_text(text)
+            (self.top / name).chmod(0o755)
+        self.env = {name: value for name, value in os.environ.items()
+                    if not name.startswith("GIT_") and name != "BOUNDED"}
+        self.env |= {"PATH": f"{self.top}:{os.environ['PATH']}", "SAID": str(self.said), "SHOWN": str(self.shown),
+                     "BOUNDED_MEMORY": "1", "BOUNDED_MEMINFO": str(self.meminfo), "BOUNDED_TRIES": "0",
+                     "UNITS": str(self.top / "units")}
+        subprocess.run(["git", "init", "-q", str(self.top)], check=True, env=self.env, timeout=20)
+
+    def has_free(self, gib):
+        self.meminfo.write_text(f"MemTotal: 1 kB\nMemAvailable: {gib << 20} kB\n")
+
+    def start(self, *words):
+        """A run that says `on` once it has its lane, and goes on until its input ends."""
+        run = subprocess.Popen([str(ASKED), *words, "bash", "-c", "echo on; read -r _ || true"], cwd=self.top,
+                               env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.runs.append(run)
+        return run
+
+    def end_all(self):
+        """Ends every run before it waits for any, since one may wait for another."""
+        for run in self.runs:
+            run.stdin.close()
+            run.terminate()
+        for run in self.runs:
+            run.wait(10)
+            run.stdout.close()
+
+    def has_begun(self, run, seconds):
+        """Whether it has its lane within the time: every wait here has an end."""
+        said, _, _ = select.select([run.stdout], [], [], seconds)
+        return bool(said) and run.stdout.readline() == b"on\n"
+
+    def test_the_lanes_dont_wait_for_each_other(self):
+        self.assertTrue(self.has_begun(self.start(), 10))
+        self.assertTrue(self.has_begun(self.start("--light"), 10))
+
+    def test_each_lane_runs_one_at_a_time(self):
+        for lane in ([], ["--light"]):
+            with self.subTest(lane=lane):
+                first = self.start(*lane)
+                self.assertTrue(self.has_begun(first, 10))
+                second = self.start(*lane)
+                self.assertFalse(self.has_begun(second, 0.4))
+                first.communicate(None, 10)
+                self.assertTrue(self.has_begun(second, 10))
+                second.communicate(None, 10)
+
+    def test_alone_waits_for_both(self):
+        for lane in ([], ["--light"]):
+            with self.subTest(lane=lane):
+                first = self.start(*lane)
+                self.assertTrue(self.has_begun(first, 10))
+                alone = self.start("--alone")
+                self.assertFalse(self.has_begun(alone, 0.4))
+                first.communicate(None, 10)
+                self.assertTrue(self.has_begun(alone, 10))
+                alone.communicate(None, 10)
+
+    def test_alone_keeps_both(self):
+        self.assertTrue(self.has_begun(self.start("--alone"), 10))
+        for lane in ([], ["--light"]):
+            with self.subTest(lane=lane):
+                self.assertFalse(self.has_begun(self.start(*lane), 0.6))
+
+    def test_of_two_that_start_together_the_later_counts_the_earlier(self):
+        # Enough for each, and not for both.
+        self.has_free(7)
+        self.env["BOUNDED_TRIES"] = "20"
+        runs = [self.start(), self.start("--light")]
+        begun, _, _ = select.select([run.stdout for run in runs], [], [], 10)
+        self.assertEqual(len(begun), 1)
+        first = next(run for run in runs if run.stdout in begun)
+        second = next(run for run in runs if run is not first)
+        self.assertTrue(self.has_begun(first, 10))
+        self.assertFalse(self.has_begun(second, 1.5))
+        first.communicate(None, 10)
+        self.assertTrue(self.has_begun(second, 10), "it waited for the memory, and wasn't refused")
+
+    def test_one_that_is_killed_as_it_waits_for_the_second_lane_lets_the_first_go(self):
+        self.assertTrue(self.has_begun(self.start("--light"), 10))
+        alone = self.start("--alone")
+        self.assertFalse(self.has_begun(alone, 0.6))
+        alone.terminate()
+        alone.wait(10)
+        self.assertTrue(self.has_begun(self.start(), 10))
+
+    def bounds(self, *words):
+        run = subprocess.run([str(ASKED), *words, "true"], cwd=self.top, env=self.env, capture_output=True, timeout=20)
+        return run.returncode, self.said.read_text()
+
+    def test_the_light_lane_is_small_whatever_it_is_asked(self):
+        code, said = self.bounds("--light", "--limit", "900")
+        self.assertEqual(code, 0)
+        self.assertIn("MemoryMax=4G", said)
+        self.assertIn("--kill-after=10 120 true", said)
+
+    def test_a_shorter_limit_holds_in_the_light_lane(self):
+        self.assertIn("--kill-after=10 30 true", self.bounds("--light", "--limit", "30")[1])
+
+    def test_what_the_other_lane_may_still_take_is_no_free_memory(self):
+        # The run asks for 1 with 2 to spare, and the other's 4 may take 3 more: 6 at the least, with a rounding up.
+        for state in ("active", "deactivating"):
+            self.shown.write_text(f"ActiveState={state}\nMemoryCurrent={GIB}\nMemoryMax={4 * GIB}\n")
+            self.has_free(6)
+            self.assertEqual(self.bounds(), (75, ""), state)
+        self.has_free(7)
+        self.assertEqual(self.bounds()[0], 0)
+
+    def test_what_the_other_lane_has_taken_isnt_counted_twice(self):
+        self.shown.write_text(f"ActiveState=active\nMemoryCurrent={4 * GIB}\nMemoryMax={4 * GIB}\n")
+        self.has_free(3)
+        self.assertEqual(self.bounds()[0], 0)
+
+    def test_one_that_ended_owes_nothing(self):
+        self.shown.write_text(f"ActiveState=inactive\nMemoryCurrent=[not set]\nMemoryMax={4 * GIB}\n")
+        self.has_free(3)
+        self.assertEqual(self.bounds()[0], 0)
+
+    def test_no_answer_from_systemd_lets_nothing_in(self):
+        self.shown.write_text("\n")
+        self.assertEqual(self.bounds(), (75, ""))
+
+
+if __name__ == "__main__":
+    unittest.main()

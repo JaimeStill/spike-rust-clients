@@ -99,7 +99,8 @@ def main():
     if found:
         runner = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bounded.sh")
         reason = (f"`{found}` is heavy, and may take all of this machine's memory. Run it by {runner} "
-                  "[--limit SECONDS] COMMAND, which runs one such job at a time, bounded in time and memory. "
+                  "[--light] [--limit SECONDS] COMMAND, which runs one such job at a time, bounded in time and memory; "
+                  "--light is a lane of its own for what ends within two minutes and 4 GiB, as one crate's tests do. "
                   "Don't go around it.")
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                                  "permissionDecisionReason": reason}}))
