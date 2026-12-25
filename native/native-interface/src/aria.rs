@@ -1,7 +1,7 @@
 //! What an accessibility tool reads, in WAI-ARIA's names: a node's role, and its states and properties.
 //!
 //! A node is plain data. Places in a set, levels, rows and columns are counted from 1, as ARIA counts them; the
-//! toolkit's adapter turns a node into what the system's accessibility interface takes, and is the one place that
+//! window's side turns a node into what the system's accessibility interface takes, and is the one place that
 //! knows how that counts.
 
 /// A node's name in the accessibility tree, unique in its window.
@@ -103,7 +103,7 @@ pub enum Live {
 
 impl Role {
     /// The `aria-live` that this role implies, by ARIA: a status when a person is free, an alert at once. The
-    /// toolkit's adapter applies it to every node, so nothing that builds one does. ARIA gives [`Role::Log`] one too,
+    /// window's side applies it to every node, so nothing that builds one does. ARIA gives [`Role::Log`] one too,
     /// which isn't implied here. A tool tells one when it comes and when its name changes, so a lasting one is told once.
     #[must_use]
     pub fn live(self) -> Option<Live> {
@@ -195,7 +195,7 @@ pub struct Node {
     pub url: Option<String>,
     /// What a tool may ask of it.
     pub actions: Vec<Action>,
-    /// The nodes in it, in order: `aria-owns`, as the toolkit tells the tree.
+    /// The nodes in it, in order: `aria-owns`, as the page has them.
     pub children: Vec<NodeId>,
     /// Where it stands.
     pub bounds: Option<Bounds>,

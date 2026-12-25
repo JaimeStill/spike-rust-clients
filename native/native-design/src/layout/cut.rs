@@ -1,6 +1,6 @@
 //! A text on one line that ends early.
 
-use native_toolkit::{Job, Laid};
+use native_surface::{Job, Laid};
 use std::rc::Rc;
 
 /// Lays a text out on one line this wide, and ends it early with an ellipsis where it has no room. `lay` is a backend's, or

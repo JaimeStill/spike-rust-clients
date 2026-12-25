@@ -6,7 +6,7 @@ use crate::{
     Level, NoFiles, Page, Paint, Path, Picture, Point, Rect, Segment, Shape, Stroke, Style, Ui,
     WebAddress, Weight, node_id,
 };
-use native_controls::{Key, Kind, Modifiers};
+use native_interface::{Key, Kind, Modifiers};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::Duration;

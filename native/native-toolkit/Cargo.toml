@@ -10,14 +10,11 @@ publish.workspace = true
 
 [features]
 # The tests that every component runs, for use in tests alone.
-contract = ["dep:accesskit_consumer"]
+contract = ["native-surface/heard"]
 
 [dependencies]
-accesskit.workspace = true
-accesskit_consumer = { workspace = true, optional = true }
-icu_properties.workspace = true
-native-controls.workspace = true
-url.workspace = true
+native-interface.workspace = true
+native-surface.workspace = true
 
 [lints]
 workspace = true

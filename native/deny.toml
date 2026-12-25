@@ -74,7 +74,7 @@ deny = [
     "wasm-bindgen-futures",
     "native-http",
   ] },
-  # The accessibility tree's library is beneath the toolkit and the backends alone.
+  # The accessibility tree's library is beneath the surface, which makes its update, and the backends alone.
   { crate = "accesskit", wrappers = [
     "accesskit_atspi_common",
     "accesskit_consumer",
@@ -85,7 +85,7 @@ deny = [
     "accesskit_winit",
     "egui",
     "kittest",
-    "native-toolkit",
+    "native-surface",
     "native-egui",
     "native-own",
   ] },
@@ -95,7 +95,7 @@ deny = [
     "accesskit_macos",
     "accesskit_windows",
     "kittest",
-    "native-toolkit",  # its contract's reader, which reads the tree as AccessKit's adapters do
+    "native-surface",  # what a test hears, by which it reads the tree as AccessKit's adapters do
   ] },
   { crate = "accesskit_winit", wrappers = [
     "egui-winit",
@@ -129,10 +129,11 @@ deny = [
     "native-own",
     "native-components",
   ] },
-  # native-controls: layer 1.
-  { crate = "native-controls", wrappers = [
+  # native-interface: layer 1.
+  { crate = "native-interface", wrappers = [
     "native-http",
     "native-fixture",
+    "native-surface",
     "native-toolkit",
     "native-egui",
     "native-own",
@@ -175,14 +176,21 @@ deny = [
     "native-own",
     "native-components",
   ] },
-  # native-toolkit: layer 5.
+  # native-surface: layer 5, the lowest of it.
+  { crate = "native-surface", wrappers = [
+    "native-design",
+    "native-toolkit",
+    "native-egui",
+    "native-own",
+    "native-components",
+  ] },
+  # native-toolkit: layer 5, on the surface.
   { crate = "native-toolkit", wrappers = [
     "native-egui",
     "native-own",
-    "native-design",
     "native-components",
   ] },
-  # native-design: layer 5, on the toolkit.
+  # native-design: layer 5, on the surface.
   { crate = "native-design", wrappers = [
     "native-components",
   ] },

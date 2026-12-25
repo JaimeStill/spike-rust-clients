@@ -5,7 +5,7 @@
 
 pub mod octicons;
 
-use native_toolkit::{Backend, Color, FillRule, Paint, Path, Point, Segment};
+use native_surface::{Backend, Color, FillRule, Paint, Path, Point, Segment};
 
 /// The box an icon's segments are stated in.
 const BOX: f32 = 16.0;

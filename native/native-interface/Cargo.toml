@@ -1,8 +1,8 @@
 # See STANDARDS.md
 [package]
-name = "native-controls"
+name = "native-interface"
 version = "0.1.0"
-description = "What a control is to a person, and what a key means where the focus is, without a UI"
+description = "What a window has for a person to use, as plain data: controls, their order, what they mean to a tool, and what a key means"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

@@ -1,7 +1,7 @@
 //! What a layout comes to.
 
 use super::fault;
-use native_toolkit::{Laid, Point, Rect};
+use native_surface::{Laid, Point, Rect};
 use std::fmt::{Debug, Write};
 use std::rc::Rc;
 

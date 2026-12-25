@@ -22,12 +22,12 @@ impl Ends {
         rooms: &Rooms,
         drawn: &Layers<'_, I>,
     ) -> bool {
-        let unreached = if rooms.ends().is_empty() {
-            Vec::new()
-        } else {
-            let drawn = drawn.all().map(|it| (&it.id, it.rect.bottom));
-            page.unreached(rooms.ends(), drawn)
+        let is_unreached = |(list, least): &&(&'static str, f32)| {
+            let low = drawn.all().filter(|it| it.rect.bottom >= *least);
+            page.is_end_unreached(list, low.map(|it| &it.id))
         };
+        let unreached = rooms.ends().iter().filter(is_unreached);
+        let unreached: Vec<_> = unreached.map(|(list, _)| *list).collect();
         let is_other = unreached != self.unreached;
         self.unreached = unreached;
         is_other

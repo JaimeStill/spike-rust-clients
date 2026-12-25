@@ -12,8 +12,8 @@
 //! size; `tests/literals.rs` holds them to it. A measure of layout, such as how wide a pane is,
 //! is no token (§1): it is stated in em and read through [`Theme::em`].
 
+use native_surface::{Color, Family, Style, Weight};
 use native_tokens::{Hue, Neutral, Palette, Resolved, Role, Scheme, Step};
-use native_toolkit::{Color, Family, Style, Weight};
 
 /// One hue's scale, or a role's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

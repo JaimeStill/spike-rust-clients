@@ -1,7 +1,10 @@
 # 0015: The interface's crates
 
-**Status:** the direction and the order are Jaime's (2026-12-24). The domains are a proposal until the two probes below
-have held, and this page is set right by what they show.
+**Status:** the direction and the order of steps 1 to 4 are Jaime's (2026-12-24); what steps 5 and 6 gained after
+checkpoint A is the lead's. Both probes below held the same day, for the types and for the frame over `Interaction`. The
+cut between `native-interaction` and `native-view` is the lead's proposal, and no probe has tried it: today the
+interaction's own step `show` builds the `Ui`, and `Select` and `Hints` both decide and paint. It is probed before step
+5's moves.
 
 ## Decided
 
@@ -14,7 +17,8 @@ have held, and this page is set right by what they show.
   closed loop systems with public interfaces that define integration points" (Jaime).
 
 A study compared the web's specifications with our code, and its review broke the study's first form: one value for what
-a part is and how it looks would have been a second owner of the order, which the state owns (C14). So the two are apart.
+a part is and how it looks would have been a second owner of the order, which the state owns (C14). So the two are
+apart.
 
 ## The crates
 
@@ -24,23 +28,40 @@ a part is and how it looks would have been a second owner of the order, which th
 | `native-lifecycle` | 2 | Starting in layers, stopping in reverse, the single instance, the inbox for orders. Built (pull request 182) | The claim, for the process's life |
 | `native-surface` | 5, lowest | What a backend provides: geometry, text, paths, pictures, input and events | Nothing |
 | `native-design` | 5, on the surface | Theme, glyphs and layout. It styles parts by their ids, and alone names `taffy` | Nothing |
-| `native-interaction` | 5, on the interface and the surface | Focus, pointer, scrolling, the typing run, hints, open layers | Where the person is, as its only owner |
-| `native-frame` | 5, on interaction | The order within one window's frame: event, page, command, show, tell. A backend calls it; it has no loop. | The page, while no command ran |
+| `native-interaction` | 5, on the interface, and the surface's plain geometry | The rules of where a person is and what an event means: focus, pointer, scrolling, the typing run, which hint is due, the open list, what a tool is told. It draws nothing | Where the person is, as its only owner; the last frame as it was shown |
+| `native-view` (proposed, and a working name) | 5, on interaction and the surface | What a component shows itself with: `Ui`, the list that lays out only what shows, how an open list and a hint look; the budget's type | Nothing |
+| `native-frame` | 5, on the view | The order within one window's frame: event, page, command, show, tell. A backend calls it; it has no loop | The page, while no command ran; the budget's value |
+| The contract (no name yet) | 5, on the frame | The rules that every page and backend must pass; for tests, and for `native-own`, the window that runs them | Nothing |
 | `native-components` | 7 | Components, made from the above | A component's own state |
 
-Telling an accessibility tool and windowed lists are domains of their own. They travel with `native-interaction` in B, as
-closed types, and may graduate later. Files, picking, addresses and the budget have no clear domain yet, and travel with the surface.
+Files, picking and addresses have no clear domain yet, and travel with the surface. The budget is no part of the
+surface: nothing in `Backend` provides or reads it, and a backend's window only passes on the one it is given, by
+`set_budget` (checkpoint B's first probe, 2026-12-24, whose journal comes with its slice). The frame owns its value and
+alone begins it. Nothing holds that across a crate's boundary yet: there the filling is public, and a component could
+fill its own; step 5 says what holds it. Its type lives with what spends it, the view, since `Ui` lends it to components and `List` counts by
+it. The interaction must stop naming it, since it asks a clock (C21): `show` takes it today.
+
+**What checkpoint A drew otherwise** (2026-12-24; journals of [the types](../../context/journal/2026-12-24-m3-closed.md)
+and [the frame](../../context/journal/2026-12-24-m3-frame.md)). The open list is no part of the focus: it is open only
+while the stay it began in goes on. Where things were shown, which fields showed and how much room a list had are one
+value, a frame as it was shown, and the next one takes its place whole. The lead proposes, from the frame's last review,
+that the interaction and what draws for it part: together they are a state machine with a drawing kit, of about 5,400
+lines. The frame's journal holds the case against: each needs the other's inside, and a list could be laid out twice.
 
 ## Rules
 
 - The state is the one owner of order and of which controls there are. Design never makes a control.
 - The document holds no pixels, no closures and no window widths, so that a tool, a test or another host can read it.
 - An exception to one order for eye and ear has a name: a group that is one node, a detour.
-- Interaction never calls the app, and uses the surface only when it is handed it to show.
-- `native-frame` imports no key, kind, role or rectangle, and never asks what an event means. Components and state may
-  not depend on it, which `deny.toml` holds.
-- A thread is a property that a subsystem states. Windows take turns on the main thread, since winit wants its loop there
-  on every system. A window's values aren't `Send`, on purpose.
+- Interaction never calls the app, and is to hand back what a tool is told and whether another frame is wanted, for the
+  frame to do. The one exception to C21 is to be the view: it is handed the surface to show a page with, since to paint
+  needs the text's measures at once, and 0002 refuses a protocol for measuring.
+- `native-frame` drives and `native-interaction` decides (C21). So the frame imports no key, kind, role or rectangle,
+  and never asks what an event means. Components and state may not depend on it directly, which `deny.toml` holds.
+- A thread is a property that a subsystem states. Windows take turns on the main thread, since winit wants its loop
+  there on every system. A window's values aren't `Send`, on purpose.
+- What must be done in an order is in the types, or is one operation (C22): a crate's public steps can't be taken
+  wrongly.
 - Starting and stopping is one contract, and commands and events another. No trait holds both.
 - A second window, a surface that a program draws itself, a browser and a device are doors kept open, and no work (C12).
 
@@ -50,12 +71,18 @@ Main works after each step, and a move is apart from a change.
 
 1. What is under way lands: the select (pull request 180). The layout trial waits on the branch `m3-layout-rules` for
    step 4.
-2. **First probe:** the 47 fields of `Toolkit` in `native-toolkit/src/toolkit.rs` (counted at d727726) become closed types
-   where they stand, with private fields. The toolkit's contract passes unedited.
-3. **Second probe:** a window's frame is a function over those types' public methods alone.
+2. **First probe, held:** the 47 fields of `Toolkit` in `native-toolkit/src/toolkit.rs` (counted at d727726) become
+   closed types where they stand, with private fields. The toolkit's contract keeps every rule and assertion; what it
+   read by field it reads through a view of its own.
+3. **Second probe, held:** a window's frame is a function over one type's public methods, `Interaction`, and the order
+   of its steps is in the types.
 4. `native-surface`, `native-interface` and `native-design` move out, the last with the layout.
-5. `native-interaction` and `native-frame` move out, and the toolkit is gone.
-6. The state declares groups and what is said; the decision card comes first, by the tests below.
+5. **A probe first:** `show` leaves the interaction, and `Select` and `Hints` part into what decides and what paints,
+   without laying a list out twice. If it fails, the two stay one crate. What a tool is told and the wish for another
+   frame are given back as values. Then `native-interaction`, `native-view`, `native-frame` and the contract's crate
+   move out, and the toolkit is gone.
+6. `Page` holds four functions (`write`, `on_focus`, `fallback`, `files`): each becomes data, or the rule against
+   closures says why not. The state declares groups and what is said; the decision card comes first, by the tests below.
 
 Steps 2 and 3 are checkpoint A, 4 and 5 are B, and 6 is C.
 
@@ -77,16 +104,18 @@ The decision card, written so, must pass each of these:
 
 - **[0002](0002-foundation.md)** puts focus, the order of Tab, scrolling and the tree in `native-toolkit`; they go to
   the crates above. Its contract names keys, roles and rectangles, and the components' tests run it, so by the rules
-  above it can't live in `native-frame`. It moves with `native-interaction`, behind its `contract` feature, as a test's
-  dependency; the second probe says whether it needs a crate of its own. `native-own` stays frozen until M3's end, as
+  above it can't live in `native-frame`. Nor can it go with `native-interaction`, since it drives whole frames (the
+  second probe, 2026-12-24). It becomes a crate of its own above `native-frame`, for tests and for `native-own`, which
+  runs them, and reads the interaction by one read-only view behind a feature. `native-own` stays frozen until M3's end, as
   0002 has it: a move changes what it imports, and nothing more.
-- **0002** also refuses a measuring protocol and a styling system. Layout by `taffy` revises that in a decision of its own,
-  0014, a draft on the branch `m3-layout-rules`, which also has the licence. `taffy` enters `deny.toml` with step 4.
+- **0002** also refuses a measuring protocol and a styling system. Layout by `taffy` revises that in a decision of its
+  own, 0014, a draft on the branch `m3-layout-rules`, which also has the licence. `taffy` enters `deny.toml` with step
+  4.
 - **[Layers](../layers.md)** is written anew as each crate moves. It keeps the tree's updates in layer 5 until a second
   backend ships, and that stands: checkpoint A closes telling into a type, and B doesn't move it out by itself.
 
 ## Known limits
 
-- By reading eframe 0.38.1, a second window gets no accessibility tree: only the first is given an adapter. It would fail
-  N4. A window of our own beside eframe's is untried, and matters once a program needs two.
+- By reading eframe 0.38.1, a second window gets no accessibility tree: only the first is given an adapter. It would
+  fail N4. A window of our own beside eframe's is untried, and matters once a program needs two.
 - A part that ignores the deadline it is handed still holds up a program's end.

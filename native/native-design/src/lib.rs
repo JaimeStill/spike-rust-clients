@@ -9,8 +9,8 @@
 //!
 //! ```
 //! use native_design::layout::{Measure, Part, Room};
-//! use native_toolkit::{Color, Job, Laid, Style};
-//! # use native_toolkit::{Line, Shaped};
+//! use native_surface::{Color, Job, Laid, Style};
+//! # use native_surface::{Line, Shaped};
 //! # use std::rc::Rc;
 //! # struct Drawn;
 //! # impl Shaped for Drawn {
@@ -56,7 +56,7 @@
 //!
 //! # Lets through
 //!
-//! - `native-toolkit`'s geometry, colors, texts and paths, and its `Backend`: the surface, which this stands on.
+//! - `native-surface`'s geometry, colors, texts and paths, and its `Backend`, which this stands on.
 //! - `native-tokens`' `Resolved` and `Hue`, which a theme is made from and read by.
 //! - Of `taffy`, which works the layouts out, nothing: only `layout` names it.
 //!

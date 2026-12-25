@@ -4,10 +4,10 @@
 //!
 //! It is one corner, a phone's width with its keyboard up, and no matrix: a fault of room shows there first.
 
-use super::{Driver, Look, Mark, Open, PATIENCE, Seen, Watched, focus};
+use super::{Driver, Look, Mark, Open, PATIENCE, Seen, Watched, focus, is_shown_by};
 use crate::places::Part;
 use crate::{App, Page, Rect};
-use native_controls::Kind;
+use native_interface::Kind;
 use std::collections::BTreeMap;
 use std::fmt::Debug;
 
@@ -157,15 +157,15 @@ fn view_of<A: App>(
     const UNSCROLLED: &str = "nothing scrolls it";
     let (around, lists) = page.reach(id);
     let mut regions = around.iter().rev().filter(|it| *it != id);
-    let Some(region) = regions.find(|it| page.is_shown_by(it, &lists)) else {
+    let Some(region) = regions.find(|it| is_shown_by(page, it, &lists)) else {
         return Err(UNSCROLLED);
     };
     let list = lists
         .iter()
-        .find(|it| page.is_shown_by(region, &[**it]))
+        .find(|it| is_shown_by(page, region, &[**it]))
         .ok_or(UNSCROLLED)?;
     let ids = page.ids().into_iter().map(|(_, id)| id);
-    let shown_by_it: Vec<_> = ids.filter(|id| page.is_shown_by(id, &[*list])).collect();
+    let shown_by_it: Vec<_> = ids.filter(|id| is_shown_by(page, id, &[*list])).collect();
     let drawn: Vec<_> = shown_by_it.iter().flat_map(|id| app.wholes(id)).collect();
     let is_whole = |it: &&Seen<A::Id>| {
         it.rect.height() - it.shown.height() < LEAST.0
@@ -298,7 +298,7 @@ fn open_marks<A: App>(app: &Watched<A>) -> &[Mark] {
 /// What the fill of a control here was painted over.
 fn hidden<A: App>(app: &Watched<A>, own: &Rect) -> Vec<String> {
     let marks = open_marks(app);
-    let is_it = |mark: &Mark| matches!(mark, Mark::Fill(rect, color) if color.3 == u8::MAX && is(rect, own));
+    let is_it = |mark: &Mark| matches!(mark, Mark::Fill(rect, color) if color.parts()[3] == u8::MAX && is(rect, own));
     let filled = marks.iter().rposition(is_it).unwrap_or_default();
     let marks = marks.iter().take(filled);
     let under = marks.filter_map(|mark| {

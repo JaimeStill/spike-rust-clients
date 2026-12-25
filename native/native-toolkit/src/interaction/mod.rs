@@ -36,6 +36,7 @@ use crate::typed::Typed;
 use crate::ui::{Facts, Given};
 use crate::{Backend, Budget, Control, Input, Page, Ui, Wheel};
 use event::Came;
+use native_interface::Entry;
 use std::hash::Hash;
 
 /// Where a person is in a window, and what they saw there last.
@@ -195,7 +196,13 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         self.aim_wheel();
         self.scroll.follow(page);
         self.select.settle(&self.focus, page);
-        self.controls = page.plain();
+        let singles = page.entries().filter_map(|(entry, cover)| match entry {
+            Entry::Open(id, control) | Entry::One(id, control) => {
+                Some((id.clone(), control.plain(), cover.is_some()))
+            }
+            _ => None,
+        });
+        self.controls = singles.collect();
     }
 
     /// Has the wheel turn what the pointer rests on.

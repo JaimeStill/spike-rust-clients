@@ -6,8 +6,8 @@ use super::{
 };
 use crate::places::Part;
 use crate::{App, Point, node_id};
-use native_controls::aria::Action;
-use native_controls::{Control, Key, Kind, Modifiers};
+use native_interface::aria::Action;
+use native_interface::{Control, Key, Kind, Modifiers};
 use std::fmt::Debug;
 
 /// How many options of a select a rule chooses, from the first, and how many of its page's selects are looked at.

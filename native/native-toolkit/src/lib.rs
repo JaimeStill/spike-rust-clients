@@ -23,30 +23,22 @@
 //!   [`Path`]s, and reaches the system. It is the only thing beneath, and no type
 //!   of a backend comes through.
 //!
-//! One crate is let through: [`controls`], beneath the toolkit, which says what a control is, what keys mean, and what
-//! an accessibility tool reads, in WAI-ARIA's names. [`adapter`] alone turns that into AccessKit's tree update, which
-//! every backend hands the same to the system.
+//! Two crates stand beneath it. [`native_interface`] is the document: what a page and a control are, what keys mean, and what
+//! an accessibility tool reads, in WAI-ARIA's names. [`native_surface`] is what a backend provides, with the [`adapter`] that
+//! turns what a tool reads into AccessKit's tree update, which every backend hands the same to the system. The names of both
+//! are let through here, until this crate has emptied into others (decision 0015).
 
 mod access;
-pub mod adapter;
-mod address;
-mod backend;
 mod budget;
 #[cfg(feature = "contract")]
 pub mod contract;
-mod control;
 mod ends;
 mod fields;
-mod files;
 mod focus;
-mod geometry;
 mod hint;
 mod interaction;
 mod list;
 mod outcome;
-mod path;
-mod picking;
-mod picture;
 mod places;
 mod pointer;
 mod rooms;
@@ -54,32 +46,31 @@ mod scene;
 mod scroll;
 mod select;
 mod telling;
-mod text;
 mod toolkit;
 mod typed;
-mod typing;
 mod ui;
 
-pub use native_controls as controls;
+// What has left this crate stays here by its old names until the crate is gone (decision 0015, step 5).
+pub use native_interface as controls;
+pub use native_surface::adapter::{self, ROOT};
+pub use native_surface::{
+    Ask, AskId, Backend, Color, Doing, Drag, Edited, Event, Family, Field, FileList, Files,
+    FillRule, Generic, Input, Job, Laid, Level, Line, NoFiles, Outline, Own, Paint, Path, Picking,
+    Picture, Point, Rect, Refused, Segment, Shape, Shaped, Stroke, Style, Unfit, WebAddress,
+    Weight, Wheel, caret_after, taken_back, text_place,
+};
 
 pub use access::Groups;
-pub use address::WebAddress;
-pub use backend::{Backend, Doing, Edited, Event, Field, Input, Own, Shape, Wheel};
 pub use budget::Budget;
-pub use control::{Fallback, Many, Page, Take, Write, focus_node, node_id};
-pub use files::{FileList, Files, NoFiles, Refused, Unfit};
 pub use focus::Effect;
-pub use geometry::{Color, Point, Rect};
 pub use hint::Hint;
 pub use list::{Lines, List, Look, Painter, Row, Spot};
-pub use native_controls::{Branch, Control, Stop};
-pub use path::{FillRule, Outline, Paint, Path, Segment, Stroke};
-pub use picking::{Ask, AskId, Picking};
-pub use picture::{Level, Picture};
-pub use pointer::Drag;
+pub use native_interface::{Branch, Control, Fallback, Many, Stop, Write, focus_node, node_id};
 pub use select::Popup;
-pub use telling::ROOT;
-pub use text::{Family, Generic, Job, Laid, Line, Shaped, Style, Weight};
 pub use toolkit::{App, Toolkit};
-pub use typing::{caret_after, taken_back, text_place};
 pub use ui::Ui;
+
+/// The controls of a window: a [page](native_interface::Page) that takes [`Files`] from outside.
+pub type Page<'a, I, C> = native_interface::Page<'a, I, C, Files>;
+/// Makes the command for [`Files`] from outside, or none where they mean nothing now: see [`native_interface::Take`].
+pub type Take<I, C> = native_interface::Take<I, C, Files>;

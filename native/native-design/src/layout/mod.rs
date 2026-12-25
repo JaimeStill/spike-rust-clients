@@ -36,7 +36,7 @@ pub use inspect::outline;
 pub use part::{Align, Justify, Length, Part, Room, Track};
 pub use places::{Outline, Places};
 
-use native_toolkit::{Job, Laid};
+use native_surface::{Job, Laid};
 use std::rc::Rc;
 
 /// What a layout asks as it is laid out: a screen, by what it shows.

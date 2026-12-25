@@ -3,8 +3,8 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use native_design::{Scale, Theme};
+use native_surface::Color;
 use native_tokens::{Choice, Hue, Neutral, Role, Scheme, Sets, Step};
-use native_toolkit::Color;
 
 fn color(c: native_tokens::Color) -> Color {
     let [r, g, b] = c.channels();

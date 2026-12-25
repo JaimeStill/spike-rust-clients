@@ -1,13 +1,20 @@
-//! The toolkit's one module that names AccessKit: it turns the toolkit's WAI-ARIA vocabulary
-//! ([`aria`](crate::controls::aria)) into the accessibility tree update that every backend hands to the system, and
-//! reads one back.
+//! The one module that names AccessKit: it turns nodes in WAI-ARIA's words ([`aria`](native_interface::aria)) into the
+//! accessibility tree update that every backend hands to the system, and reads one back.
 //!
 //! AccessKit counts places in a set, rows, and columns from 0, where ARIA counts them from 1; its adapters add the
 //! 1 again. This module alone knows that.
 
-use crate::controls::aria::{Action, Bounds, Live, Node, NodeId, Role};
 use accesskit as ak;
+use native_interface::aria::{Action, Bounds, Live, Node, NodeId, Role};
 use std::ops::Deref;
+
+#[cfg(feature = "heard")]
+mod heard;
+#[cfg(feature = "heard")]
+pub use heard::{Heard, Reading, read};
+
+/// The node that all others are in.
+pub const ROOT: NodeId = NodeId(0);
 
 /// An accessibility tree update: the nodes that have changed, and the one with the focus. A backend hands it to the
 /// system as AccessKit's.
@@ -28,7 +35,7 @@ impl Update {
                 .map(|(id, node)| (accesskit_id(id), accesskit_node(node)))
                 .collect(),
             focus: accesskit_id(focus),
-            root: accesskit_id(crate::ROOT),
+            root: accesskit_id(ROOT),
         }
     }
 
@@ -38,9 +45,9 @@ impl Update {
         (self.nodes, self.focus)
     }
 
-    /// What a backend's framework hands to the system, which may hold its own nodes beside the toolkit's, for a test
-    /// to read. The `root` is the node that all others are in, which is the framework's own until the toolkit has said
-    /// anything.
+    /// What a backend's framework hands to the system, which may hold its own nodes beside ours, for a test
+    /// to read. The `root` is the node that all others are in, which is the framework's own until anything of ours was
+    /// told.
     #[must_use]
     pub fn from_accesskit(
         nodes: Vec<(ak::NodeId, ak::Node)>,
@@ -61,9 +68,15 @@ impl Update {
     pub fn focus(&self) -> NodeId {
         NodeId(self.focus.0)
     }
+
+    /// The node that all others are in.
+    #[must_use]
+    pub fn root(&self) -> NodeId {
+        NodeId(self.root.0)
+    }
 }
 
-/// A node as a backend handed it over. It is AccessKit's own, untranslated, for [`read`] to give to AccessKit's
+/// A node as a backend handed it over. It is AccessKit's own, untranslated, for `read` to give to AccessKit's
 /// consumer, and derefs to what ARIA's terms say of it, which is derived from it once and can't be changed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HeardNode {
@@ -100,7 +113,7 @@ pub fn aria_id(id: ak::NodeId) -> NodeId {
     NodeId(id.0)
 }
 
-/// What a tool asks, from AccessKit's action, where the toolkit answers it.
+/// What a tool asks, from AccessKit's action, where it is one that we answer.
 #[must_use]
 pub fn aria_action(action: ak::Action) -> Option<Action> {
     Some(match action {
@@ -369,184 +382,6 @@ fn aria_node(node: &ak::Node) -> Node {
     }
 }
 
-/// What a tool hears of a node, read as AccessKit's own adapters read what they are told: a place in a set counted
-/// from 1, a set's size taken from its container, and a node left out where the adapters leave it out.
-#[cfg(feature = "contract")]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Reading {
-    /// What it is.
-    pub role: Role,
-    /// Its name.
-    pub name: String,
-    /// Its place in its set and the set's size, as AT-SPI's `posinset` and `setsize` say them, where it has both.
-    pub place: Option<(usize, usize)>,
-    /// How deep it is in a tree, from 1. UI Automation and macOS read it; AccessKit's AT-SPI adapter doesn't yet
-    /// (AccessKit issue 824).
-    pub level: Option<usize>,
-    /// Whether it is open, where it opens. UI Automation and macOS read it; AccessKit's AT-SPI adapter doesn't yet
-    /// (AccessKit issue 824, pull request 665).
-    pub expanded: Option<bool>,
-    /// Whether it is the selected one, where it can be.
-    pub selected: Option<bool>,
-    /// Whether a tool is shown it at all: not where it, or what it is in, is hidden.
-    pub is_shown: bool,
-    /// Whether it says it is modal, as a dialog does that hides the rest.
-    pub is_modal: bool,
-}
-
-/// What a tool hears of node `id`, of all it has been told, read through AccessKit's consumer as its adapters read
-/// it, from the nodes the backend handed over and not from a translation of them, or `None` where the node isn't in the tree.
-#[cfg(feature = "contract")]
-#[must_use]
-pub fn read(heard: &crate::contract::Heard, id: NodeId) -> Option<Reading> {
-    use accesskit_consumer::{FilterResult, Tree, common_filter};
-    let nodes = heard.nodes.iter();
-    let update = ak::TreeUpdate {
-        nodes: nodes
-            .map(|(id, node)| (accesskit_id(*id), node.theirs.clone()))
-            .collect(),
-        tree: Some(ak::TreeInfo::new(accesskit_id(crate::ROOT))),
-        tree_id: ak::TreeId::ROOT,
-        focus: accesskit_id(
-            heard
-                .focus
-                .filter(|it| heard.nodes.contains_key(it))
-                .unwrap_or(crate::ROOT),
-        ),
-    };
-    let tree = Tree::new(update, true);
-    let node = tree
-        .state()
-        .node_by_tree_local_id(accesskit_id(id), ak::TreeId::ROOT)?;
-    let position = node.position_in_set().map(|it| it + 1);
-    let size = node.size_of_set_from_container(&common_filter);
-    let data = node.data();
-    Some(Reading {
-        role: aria_role(node.role()),
-        name: data.label().unwrap_or_default().to_owned(),
-        place: position.zip(size),
-        level: node.level(),
-        expanded: data.is_expanded(),
-        selected: node.is_selected(),
-        is_shown: common_filter(&node) != FilterResult::ExcludeSubtree,
-        is_modal: node.is_modal(),
-    })
-}
-
-/// What the system's adapter keeps of the updates that a window sends it: AccessKit's own tree, which each is applied to over
-/// the one before, as in the program that a person uses.
-#[cfg(feature = "contract")]
-#[derive(Debug, Default)]
-pub struct Listener {
-    tree: Option<accesskit_consumer::Tree>,
-    /// What it has announced, in order: each live node's name as it came or changed.
-    announced: Vec<String>,
-}
-
-#[cfg(feature = "contract")]
-impl Listener {
-    /// What it has announced, in order, as AccessKit's adapters do: of the first tree nothing.
-    #[must_use]
-    pub fn announced(&self) -> &[String] {
-        &self.announced
-    }
-
-    /// Applies an update, and reads what changed as the adapters do.
-    ///
-    /// # Panics
-    ///
-    /// Where AccessKit does, or where a node that another one names now is still in the one that had it, which AccessKit
-    /// lets pass until one of the two goes.
-    pub fn hear(&mut self, update: &Update) {
-        use accesskit_consumer::{Tree, TreeState};
-        use ak::TreeId;
-        let theirs = ak::TreeUpdate {
-            nodes: update.nodes.clone(),
-            tree: Some(ak::TreeInfo::new(update.root)),
-            tree_id: TreeId::ROOT,
-            focus: update.focus,
-        };
-        let Some(tree) = &mut self.tree else {
-            self.tree = Some(Tree::new(theirs, true));
-            return;
-        };
-        fn find(state: &TreeState, id: ak::NodeId) -> Option<accesskit_consumer::NodeRef<'_>> {
-            state.node_by_tree_local_id(id, TreeId::ROOT)
-        }
-        let mut moved = Vec::new();
-        for (parent, node) in &update.nodes {
-            for child in node.children() {
-                let former = find(tree.state(), *child).and_then(|it| it.parent_id());
-                let former = former.and_then(|it| tree.state().locate_node(it));
-                moved.extend(former.filter(|it| it.0 != *parent).map(|it| (*child, it.0)));
-            }
-        }
-        tree.update_and_process_changes(theirs, &mut Reads(&mut self.announced));
-        for (child, former) in moved {
-            let former = find(tree.state(), former);
-            let is_in_two = former.is_some_and(|it| it.data().children().contains(&child));
-            assert!(!is_in_two, "accessibility: {child:?} is in two places");
-        }
-    }
-}
-
-/// Reads of each node that changed what the adapters read: what it is in, and a text and what is selected in it. It keeps what
-/// they announce.
-#[cfg(feature = "contract")]
-struct Reads<'a>(&'a mut Vec<String>);
-
-#[cfg(feature = "contract")]
-impl Reads<'_> {
-    /// Announces a live node by its name, where that isn't what it was `before`.
-    fn announce(&mut self, node: &accesskit_consumer::NodeRef<'_>, before: Option<String>) {
-        let name = node.label().filter(|name| !name.is_empty());
-        let is_live = node.live() != ak::Live::Off;
-        self.0
-            .extend(name.filter(|name| is_live && before.as_ref() != Some(name)));
-    }
-
-    fn read(node: &accesskit_consumer::NodeRef<'_>) {
-        let mut around = node.parent();
-        while let Some(it) = around {
-            around = it.parent();
-        }
-        if node.supports_text_ranges() {
-            node.document_range().text();
-            node.text_selection();
-        }
-    }
-}
-
-#[cfg(feature = "contract")]
-impl accesskit_consumer::TreeChangeHandler for Reads<'_> {
-    fn node_added(&mut self, node: &accesskit_consumer::NodeRef<'_>) {
-        Self::read(node);
-        self.announce(node, None);
-    }
-
-    fn node_updated(
-        &mut self,
-        old: &accesskit_consumer::NodeRef<'_>,
-        new: &accesskit_consumer::NodeRef<'_>,
-    ) {
-        Self::read(old);
-        Self::read(new);
-        self.announce(new, old.label());
-    }
-
-    fn focus_moved(
-        &mut self,
-        old: Option<&accesskit_consumer::NodeRef<'_>>,
-        new: Option<&accesskit_consumer::NodeRef<'_>>,
-    ) {
-        old.into_iter().chain(new).for_each(Self::read);
-    }
-
-    fn node_removed(&mut self, node: &accesskit_consumer::NodeRef<'_>) {
-        Self::read(node);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -662,7 +497,7 @@ mod tests {
 
     /// The reader gives AccessKit's consumer the nodes as they were handed over, with what ARIA's terms don't hold: a
     /// parent that clips what is in it, outside which nothing is shown.
-    #[cfg(feature = "contract")]
+    #[cfg(feature = "heard")]
     #[test]
     fn a_tool_reads_the_nodes_as_they_were_handed_over() {
         let at = |role, top: f64| {
@@ -677,16 +512,16 @@ mod tests {
                 window.set_clips_children();
             }
             let nodes = vec![
-                (accesskit_id(crate::ROOT), window),
+                (accesskit_id(ROOT), window),
                 (ak::NodeId(1), at(ak::Role::Button, 0.0)),
                 (ak::NodeId(2), at(ak::Role::Button, 100.0)),
                 (ak::NodeId(3), at(ak::Role::Button, 200.0)),
             ];
-            let mut heard = crate::contract::Heard::default();
+            let mut heard = Heard::default();
             heard.hear(&Update::from_accesskit(
                 nodes,
                 ak::NodeId(1),
-                accesskit_id(crate::ROOT),
+                accesskit_id(ROOT),
             ));
             let is_shown = |id| read(&heard, NodeId(id)).map(|it| it.is_shown);
             assert_eq!(is_shown(1), Some(true));
@@ -697,14 +532,14 @@ mod tests {
     /// What a test's window hears is refused where it doesn't make a whole tree over what was heard before: a field told of as
     /// the dialog around it goes, wherever in the update it stands, and a node that two others name, also where the update
     /// says nothing of the first. Where the dialog's goes with it, it is taken.
-    #[cfg(feature = "contract")]
+    #[cfg(feature = "heard")]
     #[test]
     fn an_update_that_leaves_no_whole_tree_is_refused() {
         let node = |role, inside: &[u64]| Node {
             children: inside.iter().copied().map(NodeId).collect(),
             ..Node::new(role)
         };
-        let window = |inside: &[u64]| (crate::ROOT, node(Role::Window, inside));
+        let window = |inside: &[u64]| (ROOT, node(Role::Window, inside));
         let field = |value: &str| {
             let value = Some(value.to_owned());
             let field = Node::new(Role::Textbox);
@@ -727,9 +562,9 @@ mod tests {
         ];
         for (nodes, due) in cases {
             let case = format!("{nodes:?}");
-            let mut heard = crate::contract::Heard::default();
-            heard.hear(&Update::new(whole.to_vec(), crate::ROOT));
-            let hears = || heard.hear(&Update::new(nodes, crate::ROOT));
+            let mut heard = Heard::default();
+            heard.hear(&Update::new(whole.to_vec(), ROOT));
+            let hears = || heard.hear(&Update::new(nodes, ROOT));
             let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(hears));
             let said = refused.err().map(|it| it.downcast_ref::<String>().cloned());
             let said = said.map(Option::unwrap_or_default);
@@ -738,7 +573,7 @@ mod tests {
         }
     }
 
-    /// Each action a tool may ask goes to AccessKit's and comes back the same; one the toolkit doesn't answer is none.
+    /// Each action a tool may ask goes to AccessKit's and comes back the same; one that we don't answer is none.
     #[test]
     fn each_action_is_told_and_read_back_as_itself() {
         let all = [
@@ -770,7 +605,7 @@ mod tests {
     }
 
     /// A tool reads a row's place from 1 and its set's size from the group it is in, and doesn't read what is hidden.
-    #[cfg(feature = "contract")]
+    #[cfg(feature = "heard")]
     #[test]
     fn a_tool_reads_a_row_s_place_from_its_group_and_skips_what_is_hidden() {
         let row = |position| Node {
@@ -794,13 +629,13 @@ mod tests {
             ..Node::new(Role::Dialog)
         };
         let nodes = vec![
-            (crate::ROOT, window),
+            (ROOT, window),
             (NodeId(1), tree),
             (NodeId(2), row(1)),
             (NodeId(3), row(2)),
             (NodeId(4), hidden),
         ];
-        let mut heard = crate::contract::Heard::default();
+        let mut heard = Heard::default();
         heard.hear(&Update::new(nodes, NodeId(3)));
         let second = read(&heard, NodeId(3)).unwrap_or_else(|| panic!("the row isn't read"));
         assert_eq!(second.role, Role::TreeItem);

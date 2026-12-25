@@ -129,8 +129,8 @@ def segments(d):
 def main(dist):
     print("//! The web client's icons as paths in a 16-unit box: GitHub's Octicons, MIT. Written by `tools/glyphs.py`.\n")
     print('#![allow(clippy::approx_constant, reason = "a coordinate that comes near a constant is not that")]\n')
-    print("use native_toolkit::Segment::{self, Close, Cubic, Line, Move};")
-    print("use native_toolkit::Point;\n")
+    print("use native_surface::Segment::{self, Close, Cubic, Line, Move};")
+    print("use native_surface::Point;\n")
     print("const fn p(x: f32, y: f32) -> Point {\n    Point { x, y }\n}\n")
     for name, icon, about in ICONS:
         source = open(f"{dist}/octicon/{icon}-16.js", encoding="utf-8").read()

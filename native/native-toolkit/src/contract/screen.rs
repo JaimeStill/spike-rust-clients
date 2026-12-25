@@ -4,7 +4,7 @@ use super::cover::{self, STRAY};
 use super::{Mark, Painted, Seen, Watched, behind, contrast, over};
 use crate::places::Part;
 use crate::{App, Color, Family, Generic, Path, Point, Rect, Style};
-use native_controls::Kind;
+use native_interface::Kind;
 use std::collections::HashMap;
 use std::fmt::Debug;
 
@@ -337,8 +337,7 @@ fn is_same(one: &Rect, other: &Rect) -> bool {
 
 /// Colors that are kept multiplied by how much they cover come back a little off.
 fn is_like(one: Color, other: Color) -> bool {
-    let parts = |it: Color| [it.0, it.1, it.2, it.3];
-    let mut both = parts(one).into_iter().zip(parts(other));
+    let mut both = one.parts().into_iter().zip(other.parts());
     both.all(|(one, other)| one.abs_diff(other) <= 2)
 }
 
@@ -475,7 +474,7 @@ pub(super) fn crossed(marks: &[Mark]) -> Option<(String, String)> {
     let mut fills: Vec<(usize, &Rect)> = Vec::new();
     for (place, mark) in marks.iter().enumerate() {
         match mark {
-            Mark::Fill(rect, color) if color.3 == 255 => fills.push((place, rect)),
+            Mark::Fill(rect, color) if color.parts()[3] == 255 => fills.push((place, rect)),
             Mark::Text(text) => {
                 let own = text.rect.cut(&text.clip);
                 let crosses = |(before, other, rect): &&(usize, &Painted, Rect)| {

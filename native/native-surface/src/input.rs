@@ -1,0 +1,127 @@
+//! What a person did, as a backend tells it: one frame's input, and the events in it.
+
+use crate::{Files, Point};
+use native_interface::Press;
+use native_interface::aria::{Action, NodeId};
+use std::any::Any;
+use std::fmt;
+use std::sync::Arc;
+
+/// What happened since the last frame, and how things stand.
+#[derive(Clone, Debug, Default)]
+pub struct Input {
+    /// What happened, in order.
+    pub events: Vec<Event>,
+    /// How far the wheel turned, or two fingers moved.
+    pub wheel: Wheel,
+    /// Whether the pointer's main button is down.
+    pub held: bool,
+    /// The time, in seconds.
+    pub time: f64,
+    /// What a frame takes, in seconds.
+    pub step: f32,
+    /// How wide and high the window is.
+    pub size: (f32, f32),
+    /// How often an accessibility tool has asked for the whole tree, where one is listening.
+    pub listener: Option<u64>,
+}
+
+/// How far what is under the pointer is asked to move since the last frame, as the system says it and not
+/// smoothed. Down the page is less than 0.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Wheel {
+    /// In the lines that a wheel's notches stand for. A list glides over them.
+    pub lines: f32,
+    /// In logical units, where fingers move it. A list moves with them at once.
+    pub points: f32,
+}
+
+/// One thing that happened.
+#[derive(Clone, Debug)]
+pub enum Event {
+    /// A key went down, or goes on being held. One that types a letter is followed by its [`Event::Text`].
+    Key(Press),
+    /// Text was typed, or pasted.
+    Text(String),
+    /// Something for a field that only its backend understands.
+    Own(Own),
+    /// Tab, or with Shift.
+    Tab {
+        /// Whether it goes back.
+        back: bool,
+    },
+    /// The system's own way to go back or forward among the places a person has been, as a browser has it: Alt with an
+    /// arrow, a key or a mouse's button made for that, or a gesture.
+    Travel {
+        /// Whether it goes back.
+        back: bool,
+        /// Whether a key asked for it.
+        by_key: bool,
+    },
+    /// The pointer moved.
+    Moved(Point),
+    /// The pointer's main button went down, or a finger.
+    Down {
+        /// Where.
+        at: Point,
+        /// Whether Shift is held.
+        shift: bool,
+        /// Whether it's a finger.
+        touch: bool,
+    },
+    /// It went up.
+    Up(Point),
+    /// The pointer left the window.
+    Left,
+    /// Whether the button is still down can't be known any more, such as since another window is in front. What
+    /// it did ends without a click.
+    Lost,
+    /// Files come from outside, by a drop or as the answer to [`Backend::pick`](crate::Backend::pick).
+    Files(Files),
+    /// An accessibility tool acts on a node.
+    Asked(Action, NodeId),
+}
+
+/// Something that a backend keeps for its own field, such as Backspace, or text that is being composed. It comes
+/// back to it in [`Backend::edit`](crate::Backend::edit), in its place among what was typed.
+#[derive(Clone)]
+pub struct Own(Arc<dyn Any + Send + Sync>);
+
+impl Own {
+    /// Wraps it.
+    pub fn new(what: impl Any + Send + Sync) -> Self {
+        Self(Arc::new(what))
+    }
+
+    /// What it is, for the backend that made it.
+    pub fn get<T: Any>(&self) -> Option<&T> {
+        self.0.downcast_ref()
+    }
+}
+
+impl fmt::Debug for Own {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Own")
+    }
+}
+
+/// What the pointer does to a control that is shown as one that is dragged, while its button is down.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Drag {
+    /// The button went down.
+    Began {
+        /// Where.
+        at: Point,
+        /// Whether Shift is held.
+        shift: bool,
+        /// How many times it did in a row here, up to 3. A finger held still is a second time, which
+        /// selects a word.
+        count: u32,
+        /// Whether it's a finger's.
+        finger: bool,
+    },
+    /// The pointer moved.
+    Moved(Point),
+    /// The button went up.
+    Ended(Point),
+}

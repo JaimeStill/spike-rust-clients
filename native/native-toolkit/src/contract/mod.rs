@@ -23,20 +23,21 @@ mod screen;
 mod select;
 mod view;
 
+pub use crate::adapter::Heard;
 pub use form::{Act, Form, keep_backend};
 pub use screen::{Area, Ink, Letters, Out};
 
-use crate::adapter::{HeardNode, Listener, Update};
-use crate::control::{Entry, option_id};
+use crate::adapter::Update;
 use crate::places::{Drawn, Part};
 use crate::{
     App, Backend, Budget, Color, Control, Doing, Edited, Effect, Field, FileList, Files, Input,
-    Job, Laid, Line, Many, NoFiles, Page, Paint, Path, Picture, Point, ROOT, Rect, Shape, Stop,
-    Style, Ui, WebAddress, Wheel, focus_node, node_id,
+    Job, Laid, Line, Many, NoFiles, Page, Paint, Path, Picture, Point, Rect, Shape, Stop, Style,
+    Ui, WebAddress, Wheel, focus_node, node_id,
 };
-use native_controls::aria::{Action, NodeId};
-use native_controls::{Key, Kind, Modifiers, Place, Press, route};
-use std::collections::{HashMap, HashSet};
+use native_interface::aria::{Action, NodeId};
+use native_interface::{Entry, option_id};
+use native_interface::{Key, Kind, Modifiers, Place, Press, route};
+use std::collections::HashSet;
 use std::fmt::Debug;
 use std::hash::Hash;
 use std::ops::Range;
@@ -213,131 +214,6 @@ impl Keys {
                 line: (Key::Home, NONE),
             }
         }
-    }
-}
-
-/// What an accessibility tool knows.
-#[derive(Debug)]
-pub struct Heard {
-    /// The same, as the system's own library has it, unless a test measures memory.
-    listener: Option<Listener>,
-    /// Every node it was ever told of, as the backend handed it over last.
-    pub nodes: HashMap<NodeId, HeardNode>,
-    /// What has the focus.
-    pub focus: Option<NodeId>,
-    /// How many nodes it has been sent, over every update: what the system's adapter has had to read.
-    pub sent: usize,
-    /// How long taking all that over, and checking it, took: a test's own time, and no part of a frame that is measured.
-    pub spent: Duration,
-}
-
-impl Default for Heard {
-    fn default() -> Self {
-        Self {
-            listener: Some(Listener::default()),
-            nodes: HashMap::new(),
-            focus: None,
-            sent: 0,
-            spent: Duration::ZERO,
-        }
-    }
-}
-
-impl Heard {
-    /// Keeps no tree of AccessKit's from here on, which takes more than what a test of memory measures.
-    pub fn keep_no_tree(&mut self) {
-        self.listener = None;
-    }
-
-    /// What the system's adapter has announced, in order: each live node's name as it came or changed, and nothing of the
-    /// first tree it was given.
-    pub fn announced(&self) -> &[String] {
-        self.listener.as_ref().map_or(&[], Listener::announced)
-    }
-
-    /// Takes over what it's told, and forgets what is in the tree no more, as the system does.
-    ///
-    /// # Panics
-    ///
-    /// If it's told of a node that isn't in the tree, or not of one that is. The system ends the program for it.
-    pub fn hear(&mut self, update: &Update) {
-        let began = Instant::now();
-        // What is wrong is said by name here, before AccessKit panics over it.
-        self.take_over(update);
-        if let Some(listener) = &mut self.listener {
-            listener.hear(update);
-        }
-        self.spent += began.elapsed();
-    }
-
-    fn take_over(&mut self, update: &Update) {
-        self.focus = Some(update.focus());
-        if !self.nodes.contains_key(&ROOT) {
-            // What was there before the toolkit had said anything is the backend's own.
-            self.nodes.clear();
-        }
-        let mut told = Vec::new();
-        let mut named = HashSet::new();
-        let mut is_less = false;
-        for (id, node) in update.nodes() {
-            self.sent += 1;
-            let old = self.nodes.get(&id);
-            is_less |= old.is_some_and(|old| {
-                let now: HashSet<_> = node.children.iter().collect();
-                old.children.iter().any(|child| !now.contains(child))
-            });
-            named.extend(node.children.iter().copied());
-            told.push((id, old.is_some()));
-            self.nodes.insert(id, node);
-        }
-        if !self.nodes.contains_key(&ROOT) {
-            return;
-        }
-        for &(id, was_there) in &told {
-            let is_there = was_there || id == ROOT || named.contains(&id);
-            assert!(
-                is_there,
-                "accessibility: {id:?} is told of, and isn't in the tree"
-            );
-        }
-        for id in named {
-            let is_there = self.nodes.contains_key(&id);
-            assert!(
-                is_there,
-                "accessibility: {id:?} is in the tree, and isn't told of"
-            );
-        }
-        // Looking through all of it takes long, and is needed only where something was taken out.
-        if is_less {
-            let reached = self.reached();
-            let reached = reached.unwrap_or_else(|fault| panic!("accessibility: {fault}"));
-            for (id, _) in told {
-                // AccessKit forgets it with what it was in, or not, by the order of the update's nodes, and ends the program
-                // over it then or at the next update.
-                assert!(
-                    reached.contains(&id),
-                    "accessibility: {id:?}, a {:?}, is told of as what it was in goes",
-                    self.nodes[&id].role
-                );
-            }
-            self.nodes.retain(|id, _| reached.contains(id));
-        }
-    }
-
-    /// Every node that can be reached from the window, or the name of one that can't be, or twice.
-    fn reached(&self) -> Result<HashSet<NodeId>, String> {
-        let mut reached = HashSet::new();
-        let mut left = vec![ROOT];
-        while let Some(id) = left.pop() {
-            if !reached.insert(id) {
-                return Err(format!("{id:?} is in two places"));
-            }
-            match self.nodes.get(&id) {
-                Some(node) => left.extend(node.children.iter().copied()),
-                None => return Err(format!("{id:?} is named as a child, and isn't told of")),
-            }
-        }
-        Ok(reached)
     }
 }
 
@@ -612,7 +488,7 @@ fn focus<A: App<Id: Debug>>(window: &impl Driver<A>, after: &str) -> A::Id {
 /// Every stop, in the order they are declared in.
 fn declared<I: Clone + PartialEq + Hash, C: Clone>(page: &Page<'_, I, C>) -> Vec<I> {
     let mut stops = Vec::new();
-    for entry in page.entries() {
+    for (entry, _) in page.entries() {
         match entry {
             Entry::Open(id, control) | Entry::One(id, control)
                 if control.stop == Stop::Tab && !page.covers(id) =>
@@ -651,9 +527,8 @@ fn tab_goes_round<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
                 let place = stops.iter().position(|id| *id == from);
                 let step = if back { stops.len() - 1 } else { 1 };
                 let next = place.map(|place| stops[(place + step) % stops.len()].clone());
-                let mut detours = page.detours.iter().filter(|_| !back);
-                let detour = detours.find(|(own, _)| *own == from);
-                detour.map(|(_, to)| to.clone()).or(next)
+                let detour = page.detour_from(&from).filter(|_| !back);
+                detour.cloned().or(next)
             };
             window.tab(back);
             settle(&mut window);
@@ -720,7 +595,7 @@ fn has_ring<A: App>(app: &Watched<A>, id: &A::Id) -> bool {
         let shown = edge.cut(clip);
         let is_there = shown.width() > 1.0 && shown.height() > 1.0;
         let hides = |over: &Mark| match over {
-            Mark::Fill(rect, color) => color.3 == 255 && rect.cut(&shown) == shown,
+            Mark::Fill(rect, color) => color.parts()[3] == 255 && rect.cut(&shown) == shown,
             _ => false,
         };
         let is_around = |it: &Seen<A::Id>| {
@@ -733,7 +608,7 @@ fn has_ring<A: App>(app: &Watched<A>, id: &A::Id) -> bool {
             it.id == *id && sides.into_iter().all(|(one, other)| near(one, other))
         };
         *width >= RING.0
-            && color.3 == 255
+            && color.parts()[3] == 255
             && is_there
             && !app.marks[place + 1..].iter().any(hides)
             && app.drawn.iter().any(is_around)
@@ -756,6 +631,30 @@ fn own<A: App>(page: &Page<'_, A::Id, A::Command>, focus: &A::Id, press: &Press)
     route(&first, &place, &[])?;
     let is_sent = !is_refused && route(press, &place, &[]).is_some();
     Some(usize::from(is_sent))
+}
+
+/// Whether one of these lists shows this region itself, or its rows as the region's own, and so has its scroll bar at
+/// the region's right. A region around that one has none.
+fn is_shown_by<I: Clone + PartialEq + Hash, C: Clone>(
+    page: &Page<'_, I, C>,
+    id: &I,
+    lists: &[&'static str],
+) -> bool {
+    let mut open = Vec::new();
+    page.entries().any(|(entry, _)| match entry {
+        Entry::Open(region, _) => {
+            open.push(region);
+            false
+        }
+        Entry::Close => {
+            open.pop();
+            false
+        }
+        Entry::Scrolls(list) | Entry::List(list, _) => {
+            lists.contains(&list) && open.last() == Some(&id)
+        }
+        Entry::One(..) => false,
+    })
 }
 
 /// Whether Tab stops at a control.
@@ -815,7 +714,7 @@ fn key_sends_once<A: App<Id: Debug>>(window: &mut impl Driver<A>, key: Key) -> u
         // A key that isn't the control's own may be heard around it. Held, it goes on only where that is declared.
         let most = {
             let page = window.app().page();
-            let mut around = page.around().filter(|known| known.repeated);
+            let mut around = page.keys().filter(|known| known.repeated);
             usize::from(!repeated || around.any(|known| known.key == key))
         };
         window.key(key, Modifiers::NONE, true);
@@ -888,7 +787,7 @@ fn held_with_another_key_a_letter_is_no_command<D: Driver<A>, A: App<Id: Debug>>
             modifiers,
             ..key.into()
         };
-        if window.app().page().around().any(|known| *known == press) {
+        if window.app().page().keys().any(|known| *known == press) {
             continue;
         }
         let app = window.app();
@@ -1020,7 +919,7 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
             Part::List => Some(0),
         };
         // What the click made anew, as a view that opens, has the focus no more.
-        let generations = page.keys_of(&hit.id);
+        let generations = page.generations_of(&hit.id);
         drop(page);
         let takes_focus = control.takes_focus();
         if control.is_stop {
@@ -1051,8 +950,9 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
         let now = focus(&window, &format!("a click on {:?}", hit.id));
         let app = window.app();
         let page = app.page();
-        let is_moved =
-            app.wants != before.1 || page.place(&hit.id).is_none() || !page.has_keys(&generations);
+        let is_moved = app.wants != before.1
+            || page.place(&hit.id).is_none()
+            || !page.has_generations(&generations);
         drop(page);
         let due = if takes_focus { &hit.id } else { &before.2 };
         assert!(
@@ -1127,13 +1027,13 @@ fn everything_is_told<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> To
 /// Every control that does something.
 fn controls<I: Clone + PartialEq + Hash, C: Clone>(page: &Page<'_, I, C>) -> Vec<(I, Control<C>)> {
     let mut all = Vec::new();
-    for entry in page.entries() {
+    for (entry, _) in page.entries() {
         match entry {
             Entry::Open(id, control) | Entry::One(id, control) => {
                 all.push((id.clone(), control.clone()))
             }
             Entry::List(_, many) => all.extend(each(many)),
-            Entry::Close => {}
+            Entry::Close | Entry::Scrolls(_) => {}
         }
     }
     all.retain(|(_, control)| control.stop != Stop::Never || !matches!(control.kind, Kind::Inert));
@@ -1397,7 +1297,8 @@ fn contrast(one: Color, other: Color) -> f32 {
                 ((part + 0.055) / 1.055).powf(2.4)
             }
         };
-        0.2126 * part(color.0) + 0.7152 * part(color.1) + 0.0722 * part(color.2) + 0.05
+        let [red, green, blue, _] = color.parts();
+        0.2126 * part(red) + 0.7152 * part(green) + 0.0722 * part(blue) + 0.05
     };
     let (one, other) = (light(one), light(other));
     one.max(other) / one.min(other)
@@ -1668,16 +1569,17 @@ fn behind(marks: &[Mark], at: Point) -> Option<Color> {
 /// A color as it looks with another behind it.
 fn over(color: Color, behind: Color) -> Color {
     let part = |color_part: u8, behind: u8| {
-        let alpha = u32::from(color.3);
+        let alpha = u32::from(color.parts()[3]);
         let mixed = u32::from(color_part) * alpha + u32::from(behind) * (255 - alpha);
         u8::try_from(mixed / 255).unwrap_or(u8::MAX)
     };
-    let Color(red, green, blue, _) = color;
-    Color(
-        part(red, behind.0),
-        part(green, behind.1),
-        part(blue, behind.2),
-        behind.3,
+    let [red, green, blue, _] = color.parts();
+    let [under_red, under_green, under_blue, alpha] = behind.parts();
+    Color::rgba(
+        part(red, under_red),
+        part(green, under_green),
+        part(blue, under_blue),
+        alpha,
     )
 }
 

@@ -2,7 +2,7 @@
 
 use super::Outline;
 use crate::Theme;
-use native_toolkit::{Backend, Job, Point, Rect};
+use native_surface::{Backend, Job, Point, Rect};
 
 /// Shows each box's edge, in a color by how deep it lies, with its name in its corner. `at` is the corner that they are from.
 pub fn outline(backend: &mut dyn Backend, theme: &Theme, outlines: &[Outline], at: Point) {

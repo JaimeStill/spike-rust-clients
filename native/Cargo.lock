@@ -526,8 +526,8 @@ dependencies = [
  "env_logger",
  "native-catalog",
  "native-components",
- "native-controls",
  "native-egui",
+ "native-interface",
  "native-markdown",
  "native-toolkit",
 ]
@@ -2398,10 +2398,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "native-controls"
-version = "0.1.0"
-
-[[package]]
 name = "native-core"
 version = "0.1.0"
 dependencies = [
@@ -2414,8 +2410,8 @@ dependencies = [
 name = "native-design"
 version = "0.1.0"
 dependencies = [
+ "native-surface",
  "native-tokens",
- "native-toolkit",
  "taffy",
 ]
 
@@ -2473,6 +2469,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "native-interface"
+version = "0.1.0"
+
+[[package]]
 name = "native-lifecycle"
 version = "0.1.0"
 
@@ -2506,6 +2506,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "native-surface"
+version = "0.1.0"
+dependencies = [
+ "accesskit",
+ "accesskit_consumer",
+ "icu_properties",
+ "native-interface",
+ "url",
+]
+
+[[package]]
 name = "native-tokens"
 version = "0.1.0"
 dependencies = [
@@ -2516,11 +2527,8 @@ dependencies = [
 name = "native-toolkit"
 version = "0.1.0"
 dependencies = [
- "accesskit",
- "accesskit_consumer",
- "icu_properties",
- "native-controls",
- "url",
+ "native-interface",
+ "native-surface",
 ]
 
 [[package]]
