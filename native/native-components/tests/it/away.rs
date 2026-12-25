@@ -19,6 +19,7 @@ on_each_backend!(
     a_press_on_what_the_program_went_to_out_of_view_does_nothing_unseen,
     what_comes_waits_for_who_scrolls_and_is_brought_once,
     what_comes_gives_way_to_where_a_person_goes_as_it_waits,
+    a_part_that_comes_as_the_focus_goes_elsewhere_is_seen,
 );
 
 const HEIGHT: f32 = 300.0;
@@ -323,4 +324,15 @@ fn what_comes_gives_way_to_where_a_person_goes_as_it_waits<D: Driver<Sheet>>() {
             );
         }
     }
+}
+
+/// Such as why something failed, which the same answer brings that moves the focus.
+fn a_part_that_comes_as_the_focus_goes_elsewhere_is_seen<D: Driver<Sheet>>() {
+    let mut window = on::<D>(BOX);
+    window.app_mut().app.brings(1200.0);
+    window.tab(false);
+    window.frame();
+    window.rest();
+    assert_eq!(window.app().focus(), Some(&CHOICE));
+    assert!(window.app().app.shows(1200.0));
 }

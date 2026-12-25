@@ -5,9 +5,12 @@ use native_interaction::Landing;
 
 /// What names what comes to a list.
 pub(crate) enum What<K> {
-    /// A row.
+    /// A row, such as the one that is chosen now. It gives way to the row that a person goes to in the very frame it comes in,
+    /// which has the keyboard and would be out of view; and it isn't brought while it has the focus itself, for who is there
+    /// has it where they saw it.
     Row(K),
-    /// The part that whoever shows the list [places](super::Rows::came).
+    /// The part that whoever shows the list [places](super::Rows::came), such as why something failed. A person is to see it
+    /// though the focus lands in that frame, which is often what the same answer brought about.
     Part,
 }
 
@@ -15,7 +18,7 @@ pub(crate) enum What<K> {
 ///
 /// It owns that. While the person scrolls it waits, and it comes once when they have stopped. Whatever comes later takes its
 /// place, and so does an act of theirs that goes elsewhere: the focus lands on another control, or they ask for something else
-/// in this list. What isn't there yet waits for that first, whatever they do meanwhile. Where it stands is asked for in each
+/// in this list. In the frame that it comes in, what they ask for goes before a row and after a part, by [`What`]. What isn't there yet waits for that first, whatever they do meanwhile. Where it stands is asked for in each
 /// frame, since what is around it may move as it waits.
 pub(crate) struct Coming<K>(Option<Came<K>>);
 
@@ -31,7 +34,7 @@ impl<K> Default for Coming<K> {
     }
 }
 
-impl<K> Coming<K> {
+impl<K: PartialEq> Coming<K> {
     /// Takes in what comes.
     pub fn bring(&mut self, what: What<K>) {
         self.0 = Some(Came { what, since: None });
@@ -47,19 +50,24 @@ impl<K> Coming<K> {
         self.0.as_ref().is_some_and(|came| came.since.is_some())
     }
 
-    /// What comes into view in a frame: what came, which stands at `place`, or else what is wanted. What came is the latest
-    /// in its first frame, and goes before all that was wanted by then.
+    /// What comes into view in a frame: what came, which stands at `place`, or else what is wanted. `focused` is
+    /// the row that has the focus.
     pub fn choose<P>(
         &mut self,
         place: Option<P>,
         wanted: Option<Wanted<P>>,
+        focused: Option<&K>,
         (landing, is_scrolled): (Landing, bool),
     ) -> Option<P> {
         let wanted_now = |it: Wanted<P>| it.unless_scrolled(is_scrolled);
         let since = self.0.as_ref().and_then(|came| came.since);
-        let is_over = since.is_some_and(|since| {
-            place.is_none() || since != landing || matches!(wanted, Some(Wanted::Asked(_)))
-        });
+        let has_asked = matches!(wanted, Some(Wanted::Asked(_)));
+        let is_passed = match self.what() {
+            Some(What::Row(row)) => (has_asked && place.is_some()) || focused == Some(row),
+            Some(What::Part) | None => false,
+        };
+        let is_over = is_passed
+            || since.is_some_and(|since| place.is_none() || since != landing || has_asked);
         if is_over {
             self.0 = None;
         }

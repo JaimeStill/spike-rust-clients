@@ -49,7 +49,9 @@ lines. The frame's journal holds the case against: each needs the other's inside
 **What the moves settled** (2026-12-24). `Page`, `Used` and `Take` are names for the document's with `Files` in them. They
 stand in `native-interaction`, the lowest crate that has both, and the view lets them through, as the frame does `Effect`: so a component, a
 screen and a backend never name the interaction, which `deny.toml` holds. Three doors in the interaction, the view and the frame
-are open to the contract alone, by the feature `contract`.
+are for the contract alone, behind the feature `contract`: only `native-contract` may turn it on, through `native-frame` and
+`native-view`, which `deps.sh` holds. Features unify, so a build that includes the contract, as a test's does, has the doors open for
+every crate in it: there only review keeps others out.
 
 ## Rules
 

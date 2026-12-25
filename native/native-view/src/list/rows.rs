@@ -37,6 +37,11 @@ pub trait Rows<I: Clone + PartialEq + Hash> {
         None
     }
 
+    /// The row that has the focus, where rows can have it.
+    fn focused(&self, _: &Ui<'_, I>) -> Option<Self::Key> {
+        None
+    }
+
     /// Where the part is that was [brought](List::bring_part) last, whether it has come into view or not.
     fn came(&self) -> Option<Target<Self::Laid>> {
         None
@@ -137,12 +142,12 @@ fn show<I: Clone + PartialEq + Hash, R: Rows<I>>(
     list.note_scrolled(before);
     let is_scrolled = list.scrolled().is_some();
     let wanted = rows.wanted(ui);
-    let part = rows.came();
+    let (part, focused) = (rows.came(), rows.focused(ui));
     let list = rows.parts().0;
     let place = list.place_of_coming(part);
     let wanted = list
         .coming
-        .choose(place, wanted, (ui.landing(), is_scrolled));
+        .choose(place, wanted, focused.as_ref(), (ui.landing(), is_scrolled));
     if list.coming.waits() && !list.is_held() {
         // They have just stopped.
         ui.backend.wake();
