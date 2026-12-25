@@ -16,10 +16,6 @@ use native_surface::{Backend, Input, Job, Laid, Rect};
 use native_view::{List, Page, Ui, Wanted};
 use std::rc::Rc;
 
-/// What the open note scrolls under. The page and the [`List`] that shows it are both given this name, and nothing says so
-/// where the two differ: the keys that scroll do nothing then.
-const DETAIL: &str = "detail";
-
 /// A name for each thing that there is to use, or to read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Id {
@@ -63,9 +59,8 @@ impl Notes {
             notes,
             open: 0,
             version: 0,
-            // `declare` gives this name to the page as well.
             list: EntryList::new("notes"),
-            detail: List::new(DETAIL, false),
+            detail: List::new("detail", false),
         }
     }
 }
@@ -151,7 +146,7 @@ impl App for Notes {
             Control::inert("Open note", Role::Main),
             Vec::new(),
         );
-        page.scrolls(DETAIL);
+        self.detail.declare(&mut page);
         if let Some(note) = self.notes.get(self.open) {
             page.add(
                 Id::Title,

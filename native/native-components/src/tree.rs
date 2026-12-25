@@ -46,7 +46,6 @@ pub trait Rows<I, C>: Many<I, C> {
 
 /// Shows the rows of a tree that are in view, however many there are.
 pub struct Tree<I> {
-    name: &'static str,
     list: List<I, Option<Rc<Laid>>>,
 }
 
@@ -54,7 +53,6 @@ impl<I: Clone + PartialEq + Hash> Tree<I> {
     /// One at its top. `name` tells it from other lists in the same window.
     pub fn new(name: &'static str) -> Self {
         Self {
-            name,
             list: List::new(name, false),
         }
     }
@@ -67,7 +65,7 @@ impl<I: Clone + PartialEq + Hash> Tree<I> {
         rows: impl Rows<I, C> + 'a,
     ) {
         page.open(id, Control::inert(label, Role::Tree), Vec::new());
-        page.add_many(self.name, rows);
+        page.add_many(self.list.name(), rows);
         page.close();
     }
 

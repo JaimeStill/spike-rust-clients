@@ -2,7 +2,6 @@
 //! scrolls beneath the context's path and tabs. A text scrolls it all, since only what is in view of a long one is laid
 //! out.
 
-use super::body::{LISTED, TEXT};
 use super::page::Leave;
 use super::session::{Placed, fit};
 use super::{Command, Id, Region, Screen};
@@ -141,7 +140,11 @@ impl<F: Feed> Screen<F> {
         self.declare_controls(page, tabs, leave);
         let listed = Region::Listed;
         page.open(Id::Region(listed), self.region(listed), Vec::new());
-        page.scrolls(if self.has_text() { TEXT } else { LISTED });
+        if self.has_text() {
+            self.here.transcript.declare_around(page);
+        } else {
+            self.here.listed.list.declare(page);
+        }
         self.declare_controls(page, delete, leave);
         self.facts_said(page);
         self.declare_controls(page, tools, leave);

@@ -630,7 +630,7 @@ impl<F: Feed> Screen<F> {
         self.declare_controls(page, head, leave);
         let around = Region::Body;
         page.open(Id::Region(around), self.region(around), Vec::new());
-        page.scrolls(BODY);
+        self.body.1.list.declare(page);
         if self.has_rules() {
             self.declare_rules(page, body, leave);
             page.close();

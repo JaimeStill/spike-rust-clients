@@ -11,7 +11,7 @@ pub use rows::{FindPart, LayRow, Laying, Listener, Rows, Target, Wanted, show_ro
 
 use super::access::{Placed, Teller};
 use super::budget::Left;
-use crate::Ui;
+use crate::{Page, Ui};
 use coming::{Coming, What};
 use native_interaction::{Room, Stroke, Turn};
 use native_interface::{Many, node_id};
@@ -170,6 +170,16 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
             lead: (0.0, 0.0),
             teller: Teller::default(),
         }
+    }
+
+    /// What tells it from others in the window.
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+
+    /// Declares that it shows the region that is open, by its own name: see [`Page::scrolls`](crate::Page::scrolls).
+    pub fn declare<I: Clone + PartialEq + Hash, C: Clone>(&self, page: &mut Page<'_, I, C>) {
+        page.scrolls(self.name);
     }
 
     /// Every row.

@@ -1459,6 +1459,48 @@ pub struct Watched<A: App> {
     took: Duration,
 }
 
+/// The lists that a page names.
+struct Named {
+    /// Those that show a region which nothing covers.
+    scroll: Vec<&'static str>,
+    /// All of them.
+    all: Vec<&'static str>,
+}
+
+impl Named {
+    fn of<I: Clone + PartialEq + Hash, C: Clone>(page: &Page<'_, I, C>) -> Self {
+        let (mut scroll, mut all) = (Vec::new(), Vec::new());
+        for (entry, cover) in page.entries() {
+            match entry {
+                Entry::Scrolls(name) => {
+                    all.push(name);
+                    scroll.extend(cover.is_none().then_some(name));
+                }
+                Entry::List(name, _) => all.push(name),
+                _ => {}
+            }
+        }
+        Self { scroll, all }
+    }
+
+    /// Holds that the page and the frame have the same lists, by name. Where they differ no key scrolls what is there, and no
+    /// other rule sees it. A program is held to it in each frame that is watched, whatever a test asks of it.
+    fn are_shown(&self, lists: &[&'static str]) {
+        let unshown = self.scroll.iter().find(|name| !lists.contains(name));
+        if let Some(name) = unshown {
+            panic!(
+                "the page says that {name:?} scrolls a region, and no list of that name is shown"
+            );
+        }
+        let unnamed = lists.iter().find(|name| !self.all.contains(name));
+        if let Some(name) = unnamed {
+            panic!(
+                "a list called {name:?} is shown, and the page doesn't say what region it scrolls"
+            );
+        }
+    }
+}
+
 impl<A: App> Watched<A> {
     /// Puts eyes on one.
     pub fn new(app: A) -> Self {
@@ -1569,8 +1611,10 @@ impl<A: App> App for Watched<A> {
 
     fn show(&mut self, ui: &mut Ui<'_, A::Id>) {
         let window = ui.window();
+        let named = Named::of(&self.app.page());
         let app = &mut self.app;
         let (eyes, view) = ui.show_through(|own| Eyes::new(own, window), |ui| app.show(ui));
+        named.are_shown(&view.lists);
         self.marks = eyes.marks;
         self.window = window;
         self.shape = eyes.shape;

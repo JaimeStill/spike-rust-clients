@@ -1,7 +1,7 @@
 //! The main view: what holds atop it, and its controls. One with a conversation is in
 //! `session`, and a context's lists are in `sessions` and `items`.
 
-use super::body::{Scrolled, VIEW, Which};
+use super::body::{Scrolled, Which};
 use super::decisions::is_decision;
 use super::names::is_below;
 use super::page::Leave;
@@ -35,7 +35,7 @@ impl<F: Feed> Screen<F> {
         leave: Leave<'_>,
     ) {
         let state = self.feed.state();
-        page.scrolls(VIEW);
+        self.here.scrolled.list.declare(page);
         self.declare_said(
             page,
             [

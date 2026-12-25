@@ -435,6 +435,11 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         self.starts[message]..end.unwrap_or(self.list.rows().len())
     }
 
+    /// Declares that the region that is open scrolls with it, for what stands in a [sheet](Sheet) over it or under it.
+    pub fn declare_around<C: Clone>(&self, page: &mut Page<'_, I, C>) {
+        self.list.declare(page);
+    }
+
     /// Declares its controls: itself, with the keys that are heard in it, and each link.
     pub fn declare<'a, C: Clone + 'a>(&'a self, page: &mut Page<'a, I, C>, wrap: fn(Command) -> C) {
         let control = Modifiers {
@@ -452,7 +457,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         };
         page.open(self.names.whole.clone(), whole, keys);
         // The toolkit's own keys move it.
-        page.scrolls(self.name);
+        self.list.declare(page);
         page.add_many(
             self.name,
             Inner {

@@ -1,7 +1,6 @@
 //! The sessions of a context as they show: the message that starts one, and those there are, newest first, in the web
 //! client's order.
 
-use super::body::LISTED;
 use super::names::{is_below, is_beside};
 use super::page::Leave;
 use super::page::is_row;
@@ -54,7 +53,7 @@ impl<F: Feed> Screen<F> {
         if !rows.is_empty() {
             let listed = Region::Listed;
             page.open(Id::Region(listed), self.region(listed), Vec::new());
-            page.scrolls(LISTED);
+            self.here.listed.list.declare(page);
             self.declare_controls(page, rows, leave);
             page.close();
         }

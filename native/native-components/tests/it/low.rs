@@ -1,13 +1,13 @@
 //! What the contract asks of a low window with the largest text, and that it refuses what breaks it.
 
 use crate::reading::usual;
-use native_components::{Kind, Theme, button};
+use native_components::{Kind, Theme, button, look};
 use native_contract::{Driver, Look, keep_low};
 use native_frame::App;
 use native_interface::Control;
 use native_interface::aria::Role;
 use native_surface::{Backend, Point, Rect};
-use native_view::{Page, Ui};
+use native_view::{List, Page, Ui};
 
 on_each_backend!(a_low_window_s_faults_are_refused_and_a_known_one_is_struck_once_it_is_mended,);
 
@@ -115,6 +115,12 @@ impl App for Room {
             ..window
         };
         ui.place(&AROUND, around);
+        if fault.is_scrolled() {
+            // There is a list, as the page says. What stands in it is placed beneath, as a program with the fault would.
+            let list = &mut List::new("room", false);
+            let look = look(theme, around.width());
+            list.show_one(ui, around, &look, (around.height(), None), None, |_, _| {});
+        }
         if fault.is_shared() {
             ui.place(
                 &BENEATH,

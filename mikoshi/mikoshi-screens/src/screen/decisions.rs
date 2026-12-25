@@ -403,7 +403,7 @@ impl<F: Feed> Screen<F> {
         }
         let all = Region::Decisions;
         page.open(Id::Region(all), self.region(all), Vec::new());
-        page.scrolls(super::places::TALK);
+        self.here.transcript.declare_around(page);
         let (cards, is_open) = self.cards();
         for (call, ask) in cards {
             let own = Control::inert(self.card_name(ask), Role::Group);

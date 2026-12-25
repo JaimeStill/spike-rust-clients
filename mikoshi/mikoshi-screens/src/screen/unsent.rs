@@ -8,7 +8,7 @@
 //! One that was discarded keeps its place and its height until the person goes on, so that a second press on the same spot
 //! finds nothing there.
 
-use super::body::{BESIDE, Scrolled, Which};
+use super::body::{Scrolled, Which};
 use super::names::is_beside;
 use super::page::Leave;
 use super::session::Placed;
@@ -233,7 +233,7 @@ impl<F: Feed> Screen<F> {
         }
         let all = Region::Beside;
         page.open(Id::Region(all), self.region(all), Vec::new());
-        page.scrolls(BESIDE);
+        self.here.beside.list.declare(page);
         self.declare_said(page, queued.iter().map(|it| (it.region, true)));
         let mut last = None;
         for at in controls {

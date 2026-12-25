@@ -18,7 +18,7 @@ use std::num::NonZeroU64;
 use std::sync::Arc;
 
 /// The conversation, which scrolls under this name.
-pub(super) const TALK: &str = "conversation";
+const TALK: &str = "conversation";
 /// What is told of a session that opened while a person types on.
 const OPENED: &str = "The new session is open.";
 

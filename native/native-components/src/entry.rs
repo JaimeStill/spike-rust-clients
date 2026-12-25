@@ -35,7 +35,6 @@ pub trait Entries<I, C>: Many<I, C> {
 
 /// Shows the entries of a list that are in view, however many there are, each as a button that opens it.
 pub struct EntryList<I> {
-    name: &'static str,
     list: List<I, Option<Rc<Lines>>>,
 }
 
@@ -43,7 +42,6 @@ impl<I: Clone + PartialEq + Hash> EntryList<I> {
     /// One at its top. `name` tells it from other lists in the same window.
     pub fn new(name: &'static str) -> Self {
         Self {
-            name,
             list: List::new(name, false),
         }
     }
@@ -54,8 +52,8 @@ impl<I: Clone + PartialEq + Hash> EntryList<I> {
         page: &mut Page<'a, I, C>,
         entries: impl Entries<I, C> + 'a,
     ) {
-        page.scrolls(self.name);
-        page.add_many(self.name, entries);
+        self.list.declare(page);
+        page.add_many(self.list.name(), entries);
     }
 
     /// How high it is in a place this wide, up to `most`.
