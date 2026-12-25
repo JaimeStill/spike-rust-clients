@@ -20,6 +20,10 @@ on_each_backend!(
     a_finger_scrolls_a_long_list_and_chooses_nothing,
     the_active_option_fills_its_row_up_to_the_bar_where_there_is_one,
     a_click_on_an_option_chooses_it_and_nothing_under_it,
+    the_second_press_of_a_double_click_on_an_option_does_nothing,
+    a_click_after_a_choice_acts_unless_it_is_the_second_of_a_double_click,
+    a_double_click_on_an_option_over_a_field_leaves_that_alone,
+    a_finger_that_goes_on_after_a_choice_scrolls_what_is_beneath,
     a_press_elsewhere_closes_it_and_does_what_it_does,
     a_click_on_the_select_opens_it_and_another_closes_it,
     each_key_does_there_what_it_does_in_a_browser,
@@ -540,6 +544,170 @@ fn a_click_on_an_option_chooses_it_and_nothing_under_it<D: Driver<Shelf>>() {
     window.button(options[5].center(), false, false);
     window.frame();
     assert_eq!(did(&mut window), []);
+}
+
+/// Opens the list, and finds an option that wasn't chosen and lies over a button: its place among them, the button's, and a
+/// point on both.
+fn over_a_button<D: Driver<Shelf>>(window: &mut D) -> (usize, usize, Point) {
+    press(window, Key::Enter);
+    let options = places(window, Id::Kind);
+    let shown = window.app().app.chosen.clone();
+    let names = &window.app().app.options;
+    let mut found = None;
+    for (at, option) in options[2..].iter().enumerate() {
+        for under in 0..UNDER {
+            let both = places(window, Id::Under(under))[0].cut(option);
+            if both.width() > 4.0 && both.height() > 4.0 && shown.as_ref() != Some(&names[at].name)
+            {
+                found = Some((at, under, both.center()));
+            }
+        }
+    }
+    found.unwrap_or_else(|| panic!("no option lies over a button"))
+}
+
+/// Goes down and up, or a finger does, in the frame that comes next.
+fn strike<D: Driver<Shelf>>(window: &mut D, at: Point, is_finger: bool) {
+    if !is_finger {
+        window.point(at);
+    }
+    for is_down in [true, false] {
+        if is_finger {
+            window.finger(at, is_down);
+        } else {
+            window.button(at, false, is_down);
+        }
+    }
+}
+
+/// What stands beneath may send or delete, and the person meant the option (Jaime, 2026-12-25). Whoever presses on has seen
+/// what is there.
+fn the_second_press_of_a_double_click_on_an_option_does_nothing<D: Driver<Shelf>>() {
+    for is_finger in [false, true] {
+        for has_frames in [false, true] {
+            // One that was chosen before sends nothing, and closes the list all the same.
+            for is_chosen in [false, true] {
+                let case = format!("finger: {is_finger}, {has_frames}, chosen: {is_chosen}");
+                let mut window = open::<D>();
+                let (option, under, at) = over_a_button(&mut window);
+                let name = window.app().app.options[option].name.clone();
+                let mut due = vec![choose(&name)];
+                if is_chosen {
+                    window.app_mut().app.chosen = Some(name);
+                    window.frame();
+                    due.clear();
+                }
+                for _ in 0..2 {
+                    strike(&mut window, at, is_finger);
+                    if has_frames {
+                        window.frame();
+                    }
+                }
+                window.frame();
+                assert!(!is_open(&window, Id::Kind), "{case}");
+                assert_eq!(did(&mut window), due, "{case}");
+                assert_eq!(window.app().focus(), Some(&Id::Kind), "{case}");
+                strike(&mut window, at, is_finger);
+                window.frame();
+                assert_eq!(did(&mut window), [Act::Under(under)], "{case}: a third");
+                assert_eq!(window.app().focus(), Some(&Id::Under(under)), "{case}");
+            }
+        }
+    }
+}
+
+fn a_click_after_a_choice_acts_unless_it_is_the_second_of_a_double_click<D: Driver<Shelf>>() {
+    // Slower than a double click.
+    let mut window = open::<D>();
+    let (_, under, at) = over_a_button(&mut window);
+    strike(&mut window, at, false);
+    for _ in 0..30 {
+        window.frame();
+    }
+    did(&mut window);
+    strike(&mut window, at, false);
+    window.frame();
+    assert_eq!(did(&mut window), [Act::Under(under)], "a slower one");
+
+    // At once, and on another button.
+    let mut window = open::<D>();
+    let (_, under, at) = over_a_button(&mut window);
+    let other = if under == 0 { 1 } else { under - 1 };
+    let beside = places(&window, Id::Under(other))[0].center();
+    strike(&mut window, at, false);
+    strike(&mut window, beside, false);
+    window.frame();
+    let last = did(&mut window).pop();
+    assert_eq!(last, Some(Act::Under(other)), "one elsewhere");
+
+    // Chosen by a key, with a click at the same place just before all that.
+    let mut window = open::<D>();
+    let (option, under, at) = over_a_button(&mut window);
+    press(&mut window, Key::Escape);
+    strike(&mut window, at, false);
+    window.frame();
+    assert_eq!(did(&mut window), [Act::Under(under)]);
+    window.app_mut().app.asks.push(Effect::Focus(Id::Kind));
+    window.frame();
+    tap(&mut window, Key::Enter);
+    window.frame();
+    tap(&mut window, Key::Home);
+    for _ in 0..option {
+        tap(&mut window, Key::Down);
+    }
+    tap(&mut window, Key::Enter);
+    strike(&mut window, at, false);
+    window.frame();
+    let name = window.app().app.options[option].name.clone();
+    let due = [choose(&name), Act::Under(under)];
+    assert_eq!(did(&mut window), due, "a key's choice");
+}
+
+/// The second press of a double tap presses nothing, and a finger that moves on from there scrolls as any does.
+fn a_finger_that_goes_on_after_a_choice_scrolls_what_is_beneath<D: Driver<Shelf>>() {
+    let mut window = open::<D>();
+    let (.., at) = over_a_button(&mut window);
+    strike(&mut window, at, true);
+    window.frame();
+    assert_eq!(did(&mut window).len(), 1);
+    assert_eq!(scrolled(&window), 0.0);
+    window.finger(at, true);
+    window.frame();
+    for step in 1..=5 {
+        window.point(Point::new(at.x, at.y - 10.0 * step as f32));
+        window.frame();
+    }
+    window.finger(Point::new(at.x, at.y - 50.0), false);
+    window.frame();
+    let by = scrolled(&window);
+    assert!(by.abs() > 30.0, "it scrolled by {by}");
+    assert_eq!(did(&mut window), []);
+}
+
+/// It neither has the focus after it, nor a word selected, which the next letter would write over.
+fn a_double_click_on_an_option_over_a_field_leaves_that_alone<D: Driver<Shelf>>() {
+    let mut window = open_with::<D>(|shelf| shelf.is_open = true);
+    press(&mut window, Key::Enter);
+    let name = places(&window, Id::Name)[0];
+    let mut options = places(&window, Id::Within).into_iter().skip(2);
+    let at = options.find_map(|option| {
+        let both = option.cut(&name);
+        (both.height() > 4.0).then(|| both.center())
+    });
+    let at = at.unwrap_or_else(|| panic!("no option lies over the field"));
+    strike(&mut window, at, false);
+    window.frame();
+    strike(&mut window, at, false);
+    window.frame();
+    window.rest();
+    assert_eq!(window.app().focus(), Some(&Id::Within));
+    did(&mut window);
+    window.text("x");
+    window.frame();
+    window.rest();
+    let written = did(&mut window);
+    let is_written = written.iter().any(|it| matches!(it, Act::Write(_)));
+    assert!(!is_written, "{written:?}");
 }
 
 fn a_press_elsewhere_closes_it_and_does_what_it_does<D: Driver<Shelf>>() {
