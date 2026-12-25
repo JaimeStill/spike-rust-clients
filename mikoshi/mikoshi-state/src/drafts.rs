@@ -52,7 +52,7 @@
 //! them again unread. So for `SEEN` after they came back the state refuses to send them, whoever asks. Words that the
 //! person has changed since are theirs, and go.
 //!
-//! The buttons of a message that lies apart are [held](Hold) as well: once one of them took it away, others stand in its
+//! The buttons of a message that lies apart are held (`Hold`) as well: once one of them took it away, others stand in its
 //! place, and the focus is elsewhere. So for as long none of them acts, and what is in the draft isn't sent as it is.
 //!
 //! The same words sent from another window can't be told from one's own, and end the doubt.
