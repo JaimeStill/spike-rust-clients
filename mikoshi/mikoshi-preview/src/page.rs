@@ -443,7 +443,7 @@ fn cases() -> Vec<Case> {
         let ask: InteractionId = session::ASKS[at]
             .parse()
             .unwrap_or_else(|_| panic!("an id"));
-        let begins = [Said::Ask(ask), Said::Asked(ask)].map(said);
+        let begins = [Said::Ask(ask, 0), Said::Asked(ask, 0)].map(said);
         let mut ids: Vec<Id> = begins.into_iter().collect();
         ids.push(view(InView::Verdict(ask)));
         ids.extend(Some(view(then(ask))).filter(|it| !ids.contains(it)));

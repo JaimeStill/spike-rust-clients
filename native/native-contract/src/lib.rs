@@ -358,6 +358,7 @@ where
 {
     let open = Open { app: &open, width };
     let mut used = Used::default();
+    names_are_one(&start::<D, A>(&open).app().page());
     tab_goes_round::<D, A>(&open);
     used.sent += keys_send_once::<D, A>(&open);
     fields_take_text::<D, A>(&open);
@@ -517,6 +518,26 @@ fn declared<I: Clone + PartialEq + Hash, C: Clone>(page: &Page<'_, I, C>) -> Vec
     stops
 }
 
+/// Holds a page to one thing by each name, the regions, the parts of texts and the rows of lists among them, or panics. All that
+/// asks by a name has the first by it, so of the second a person would see the first one's words, and a tool hear nothing.
+///
+/// # Panics
+///
+/// Where a page declares two by one name.
+pub fn names_are_one<I: Clone + PartialEq + Hash + Debug, C: Clone>(page: &Page<'_, I, C>) {
+    let mut names = HashSet::new();
+    let mut hold = |id: &I| {
+        assert!(names.insert(node_id(id)), "names: {id:?} stands twice");
+    };
+    for (entry, _) in page.entries() {
+        match entry {
+            Entry::Open(id, _) | Entry::One(id, _) | Entry::Part(id, _) => hold(id),
+            Entry::List(_, many) => (0..many.count()).for_each(|index| hold(&many.id(index))),
+            Entry::Close | Entry::Scrolls(_) => {}
+        }
+    }
+}
+
 /// Back, Tab stops once at each stop, against the order they are declared in, and comes round. Forward, it goes
 /// to the next, or where the page sends it, and comes round too.
 fn tab_goes_round<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
@@ -664,7 +685,7 @@ fn is_shown_by<I: Clone + PartialEq + Hash, C: Clone>(
         Entry::Scrolls(list) | Entry::List(list, _) => {
             lists.contains(&list) && open.last() == Some(&id)
         }
-        Entry::One(..) => false,
+        Entry::One(..) | Entry::Part(..) => false,
     })
 }
 
@@ -1034,7 +1055,7 @@ fn everything_is_told<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> To
         control.node().role.live().is_some() && !control.name.is_empty() && !page.covers(id)
     });
     for (id, Control { name, .. }) in live {
-        let is_announced = window.told(|heard| heard.announced().contains(&name));
+        let is_announced = window.told(|heard| heard.announced().contains(&name.to_string()));
         assert!(
             is_announced,
             "accessibility: {id:?} is live, and {name:?} wasn't announced"
@@ -1060,7 +1081,7 @@ fn controls<I: Clone + PartialEq + Hash, C: Clone>(page: &Page<'_, I, C>) -> Vec
                 all.push((id.clone(), control.clone()))
             }
             Entry::List(_, many) => all.extend(each(many)),
-            Entry::Close | Entry::Scrolls(_) => {}
+            Entry::Close | Entry::Scrolls(_) | Entry::Part(..) => {}
         }
     }
     all.retain(|(_, control)| control.stop != Stop::Never || !matches!(control.kind, Kind::Inert));

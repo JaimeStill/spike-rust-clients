@@ -4,6 +4,8 @@
 //! window's side turns a node into what the system's accessibility interface takes, and is the one place that
 //! knows how that counts.
 
+use crate::Text;
+
 /// A node's name in the accessibility tree, unique in its window.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct NodeId(pub u64);
@@ -152,9 +154,12 @@ pub struct Node {
     /// `role`.
     pub role: Role,
     /// `aria-label`: its name.
-    pub label: Option<String>,
+    pub label: Option<Text>,
     /// Its value, such as the words of [`Role::Text`].
-    pub value: Option<String>,
+    pub value: Option<Text>,
+    /// The texts that its value is made of, where the page has it in [several](crate::Page::text), instead of `value`. What a
+    /// tool hears is all of them, each on a line of its own, and they are put together only as it is told of the node.
+    pub texts: Vec<Text>,
     /// `aria-description`: what is read after its name.
     pub description: Option<String>,
     /// `aria-level`, from 1.

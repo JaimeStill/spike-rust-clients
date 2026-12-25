@@ -42,7 +42,7 @@ fn folders() -> Folders {
 /// The name the screen gives the link of `item`, once it shows one.
 fn shown(window: &Window<Screen<App>>, item: ItemId) -> Option<String> {
     let link = Id::View(InView::Item(item));
-    window.app().page().find(&link).map(|it| it.name)
+    window.app().page().find(&link).map(|it| it.name.into())
 }
 
 #[test]

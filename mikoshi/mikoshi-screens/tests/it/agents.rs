@@ -532,7 +532,7 @@ fn the_closed_choice_tells_two_agents_apart_and_says_how_each_stands() {
                 assert!(talk.height() >= 4.0 * line, "{of}: {talk:?}");
                 let value = window.told(|heard| heard.nodes[&node_id(&AGENTS)].value.clone());
                 let whole = format!("Sub-agent {name} \u{b7} running");
-                assert_eq!(value, Some(whole), "{of}");
+                assert_eq!(value, Some(whole.into()), "{of}");
                 seen.push(shown.clone());
             }
             assert_ne!(seen[0], seen[1], "{text:?}, {size:?}");

@@ -5,6 +5,7 @@
 //! 1 again. This module alone knows that.
 
 use accesskit as ak;
+use native_interface::Text;
 use native_interface::aria::{Action, Bounds, Live, Node, NodeId, ROOT, Role};
 use std::ops::Deref;
 
@@ -229,8 +230,14 @@ fn aria_role(role: ak::Role) -> Role {
 fn accesskit_node(node: Node) -> ak::Node {
     let mut it = ak::Node::default();
     describe(&mut it, &node);
-    if let Some(value) = node.value {
-        it.set_value(value);
+    // AccessKit owns its words, so here, as a tool is told of a node, each is copied once.
+    if node.texts.is_empty() {
+        if let Some(value) = node.value {
+            it.set_value(value.as_str());
+        }
+    } else {
+        let texts: Vec<_> = node.texts.iter().map(Text::as_str).collect();
+        it.set_value(texts.join("\n"));
     }
     if let Some(level) = node.level {
         it.set_level(level);
@@ -306,7 +313,7 @@ fn accesskit_node(node: Node) -> ak::Node {
 pub fn describe(it: &mut ak::Node, node: &Node) {
     it.set_role(accesskit_role(node.role, node.multiline));
     if let Some(label) = &node.label {
-        it.set_label(label.as_str());
+        it.set_label(&**label);
     }
     if let Some(description) = &node.description {
         it.set_description(description.as_str());
@@ -339,8 +346,9 @@ fn aria_node(node: &ak::Node) -> Node {
     let has = |action: &Action| node.supports_action(accesskit_action(*action));
     Node {
         role: aria_role(node.role()),
-        label: node.label().map(str::to_owned),
-        value: node.value().map(str::to_owned),
+        label: node.label().map(Into::into),
+        value: node.value().map(Into::into),
+        texts: Vec::new(),
         description: node.description().map(str::to_owned),
         level: node.level(),
         position: node.position_in_set().map(|it| it + 1),
@@ -538,7 +546,7 @@ mod tests {
         };
         let window = |inside: &[u64]| (ROOT, node(Role::Window, inside));
         let field = |value: &str| {
-            let value = Some(value.to_owned());
+            let value = Some(value.into());
             let field = Node::new(Role::Textbox);
             (NodeId(2), Node { value, ..field })
         };
@@ -590,7 +598,7 @@ mod tests {
     #[test]
     fn an_update_reads_back_its_nodes_and_focus() {
         let node = Node {
-            label: Some("Docs".to_owned()),
+            label: Some("Docs".into()),
             ..Node::new(Role::Button)
         };
         let update = Update::new(vec![(NodeId(4), node.clone())], NodeId(4));
@@ -606,7 +614,7 @@ mod tests {
     #[test]
     fn a_tool_reads_a_row_s_place_from_its_group_and_skips_what_is_hidden() {
         let row = |position| Node {
-            label: Some(format!("row {position}")),
+            label: Some(format!("row {position}").into()),
             level: Some(1),
             position: Some(position),
             ..Node::new(Role::TreeItem)
@@ -651,8 +659,9 @@ mod tests {
     fn places_are_counted_from_1_and_told_from_0() {
         let node = Node {
             role: Role::TreeItem,
-            label: Some("Docs".to_owned()),
-            value: Some("v".to_owned()),
+            label: Some("Docs".into()),
+            value: Some("v".into()),
+            texts: Vec::new(),
             description: Some("d".to_owned()),
             level: Some(2),
             position: Some(3),

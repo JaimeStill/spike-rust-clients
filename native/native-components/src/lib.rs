@@ -6,6 +6,7 @@
 mod busy;
 mod button;
 mod choice;
+mod contents;
 mod danger;
 mod entry;
 mod field;
@@ -18,6 +19,7 @@ mod look;
 mod marked;
 mod preview;
 mod progress;
+mod said;
 mod select;
 mod stepper;
 mod table;
@@ -30,6 +32,7 @@ pub use button::{
     glyph_button_size, label_size, label_size_within, mark_button, mark_button_size, ring,
 };
 pub use choice::{check, check_size, choice, choice_height, chosen_place};
+pub use contents::Contents;
 pub use danger::{danger_button, danger_button_size};
 pub use entry::{Entries, Entry, EntryList};
 pub use field::{Prompt, area_height, field, field_height, named_height};
@@ -48,6 +51,7 @@ pub use native_design::{
 pub use native_tokens as tokens;
 pub use preview::{preview, preview_height};
 pub use progress::{progress, progress_height};
+pub use said::said;
 pub use select::{Label, select, select_height, select_size, select_width};
 pub use stepper::{stepper, stepper_height, stepper_inline, stepper_inline_size};
 pub use table::{Cell, Table, TableLaid};

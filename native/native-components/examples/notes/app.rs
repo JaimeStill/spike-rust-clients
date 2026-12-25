@@ -6,7 +6,8 @@
 
 use native_components::layout::{Measure, Part, Room};
 use native_components::{
-    Entries, Entry, EntryList, Kind, Marked, Theme, button_size_within, button_within, look, ring,
+    Contents, Entries, Entry, EntryList, Kind, Marked, Theme, button_size_within, button_within,
+    look, ring, said,
 };
 use native_frame::App;
 use native_interface::aria::Role;
@@ -197,8 +198,8 @@ impl App for Notes {
 
         let right = Rect::new(middle, 0.0, window.right, window.bottom);
         ui.place(&Id::Detail, right);
-        if let Some(note) = self.notes.get(self.open) {
-            show_note(ui, theme, (&mut self.detail, right), note);
+        if self.notes.get(self.open).is_some() {
+            show_note(ui, theme, (&mut self.detail, right));
         }
         // The page stops here by itself where the note is longer than its place and no stop reaches its end.
         if ui.is_marked(&Id::Detail) {
@@ -216,27 +217,20 @@ fn rows<'a>(theme: &'a Theme, notes: &'a [Note], version: u64) -> Rows<'a> {
 }
 
 /// The open note, which scrolls as one: laid out first, for its height, and painted from where its top then is.
-fn show_note(
-    ui: &mut Ui<'_, Id>,
-    theme: &Theme,
-    (list, rect): (&mut List<(), ()>, Rect),
-    note: &Note,
-) {
+fn show_note(ui: &mut Ui<'_, Id>, theme: &Theme, (list, rect): (&mut List<(), ()>, Rect)) {
     // The scroll bar's strip is taken off, so that nothing is laid out beneath it.
     let (view, _) = List::<(), ()>::divide(rect);
-    let title = Job::new(note.title.as_str(), theme.title(theme.size.l));
-    let text = Job::new(note.text.as_str(), theme.reading(theme.ink));
     let parts = Part::column()
         .gap(theme.space.s)
         .padding(theme.space.m, theme.space.m)
         .with([
-            Part::words(title).key(Id::Title),
-            Part::words(text).key(Id::Text),
+            said(ui, &Id::Title, theme.title(theme.size.l)),
+            said(ui, &Id::Text, theme.reading(theme.ink)),
             Part::named(Id::Mark),
         ]);
-    // All that the page has here, in its order: a debug build ends over one that the layout leaves out.
-    let page = [Id::Title, Id::Text, Id::Mark];
-    let places = parts.lay(&page, &mut Sizes(ui, theme), view.width());
+    // All that the page has here: a debug build ends over one that the layout leaves out.
+    let page = Contents::of(ui, &Id::Detail);
+    let places = page.lay(parts, &mut Sizes(ui, theme), view.width());
 
     // The button is brought into view as the focus goes to it. Nothing does this by itself: a list knows its rows, and not
     // what is painted in one that scrolls as one.

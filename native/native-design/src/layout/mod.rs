@@ -49,6 +49,12 @@ pub trait Measure<K> {
     /// How wide and high what has this key is, where there is this much room across, or `None` for a key that the screen
     /// knows nothing of: a [fault](Places::faults).
     fn size(&mut self, key: &K, room: Room) -> Option<(f32, f32)>;
+
+    /// The words of what has this key, laid out this wide, where it is a text of the page's. It is asked for one that the
+    /// layout left out, so that a person reads it all the same, beneath the rest: see [`Part::lay`].
+    fn words(&mut self, _key: &K, _width: f32) -> Option<Rc<Laid>> {
+        None
+    }
 }
 
 /// How wide a window is at least to be [`Breadth::Wide`]: the web client's 48rem.

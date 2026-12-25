@@ -43,7 +43,7 @@ fn articles(reading: &impl Driver<Window>) -> Vec<String> {
         let ids = lists.flat_map(|it| &it.children);
         let articles = ids.filter_map(|id| heard.nodes.get(id));
         articles
-            .map(|it| it.label.clone().unwrap_or_default())
+            .map(|it| it.label.clone().unwrap_or_default().into())
             .collect()
     })
 }
@@ -434,7 +434,7 @@ fn a_message_keeps_what_a_person_did_with_it_wherever_it_comes_to_stand<D: Drive
                     source: link.source,
                 });
                 let control = native_frame::App::page(reading.app()).find(&id);
-                assert_eq!(control.map(|it| it.name), Some(link.words), "{name}");
+                assert_eq!(control.map(|it| it.name), Some(link.words.into()), "{name}");
             }
         }
     }
@@ -486,7 +486,7 @@ fn a_title_folds_a_step_by_key_click_and_tool<D: Driver<Window>>() {
             (node.role, node.label.clone(), node.expanded)
         })
     };
-    let label = Some("Function call search".to_owned());
+    let label = Some("Function call search".into());
     assert_eq!(told(&reading), (Role::Button, label.clone(), Some(false)));
     let has_body = |reading: &D| {
         painted(reading)

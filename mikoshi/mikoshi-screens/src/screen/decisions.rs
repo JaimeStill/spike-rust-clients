@@ -10,7 +10,7 @@
 
 use super::page::Leave;
 use super::session::{Measures, Placed};
-use super::{Command, Id, Region, Screen};
+use super::{AskedPart, Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_domain::chat::{Decision, Pending};
 use mikoshi_domain::hidden::marked_strictly;
@@ -19,9 +19,9 @@ use mikoshi_domain::legible;
 use mikoshi_state::focus::{Focus, InView, NOTE};
 use mikoshi_state::view::View;
 use native_components::layout::{Length, Measure, Part, Room};
-use native_components::{Theme, check_size, named_height};
+use native_components::{Contents, Theme, check_size, named_height, said};
 use native_interface::aria::Role;
-use native_interface::{Control, Stop};
+use native_interface::{Control, Text};
 use native_surface::{Job, Laid, Point, Rect, Style};
 use native_view::{List, Page, Ui};
 use std::cell::RefCell;
@@ -123,8 +123,8 @@ pub(super) struct Given {
     /// As the model wrote it.
     given: Arc<str>,
     is_json: bool,
-    /// All of it, set out.
-    said: String,
+    /// All of it, set out, which the page has too.
+    said: Text,
     laid: RefCell<Option<Pieces>>,
     /// The call's card as it was last laid out, from its own corner, and by what.
     card: RefCell<Option<(CardLook, Rc<Placed>)>>,
@@ -141,12 +141,12 @@ enum Stands {
 }
 
 impl Stands {
-    /// Why it can't be decided, and whether that is a warning.
-    fn why_not(self) -> Option<(&'static str, bool)> {
+    /// Why it can't be decided.
+    fn why_not(self) -> Option<(AskedPart, &'static str)> {
         match self {
             Self::Open => None,
-            Self::Later => Some((LATER, false)),
-            Self::Twice => Some((TWICE, true)),
+            Self::Later => Some((AskedPart::Later, LATER)),
+            Self::Twice => Some((AskedPart::Twice, TWICE)),
         }
     }
 }
@@ -158,7 +158,7 @@ impl Stands {
 /// make it, and which controls the page has, by which the parts are declared.
 #[derive(PartialEq)]
 struct CardLook {
-    parts: Part<Of>,
+    parts: Part<Id>,
     /// What stands beside the box that allows always. It is measured by this, and the declaration has only its key.
     always: String,
     /// What was given is drawn in its ink, which no part has.
@@ -173,13 +173,6 @@ type Look = (Style, f32, u64);
 /// A text in the pieces it is laid out in.
 type Pieces = (Look, Rc<[Rc<Laid>]>);
 
-/// What a card is made of: what has a name on the page, and what the call was given.
-#[derive(Clone, Debug, PartialEq)]
-enum Of {
-    Id(Id),
-    Given,
-}
-
 /// Says how large what one call's card is made of is, as it is laid out.
 struct Card<'m, 'a, 'u, F> {
     measures: &'m mut Measures<'a, 'u, F>,
@@ -188,14 +181,14 @@ struct Card<'m, 'a, 'u, F> {
     given: &'m Given,
 }
 
-impl<F: Feed> Measure<Of> for Card<'_, '_, '_, F> {
+impl<F: Feed> Measure<Id> for Card<'_, '_, '_, F> {
     fn lay(&mut self, job: Job) -> Rc<Laid> {
         self.measures.ui.backend.lay(job)
     }
 
     /// Known are the page's own controls, and what a choice may open, whether it is open or not. The width of what is as wide
     /// as its room is nothing here, and no room is wider than the card: a text of any length is laid out for no other.
-    fn size(&mut self, key: &Of, room: Room) -> Option<(f32, f32)> {
+    fn size(&mut self, id: &Id, room: Room) -> Option<(f32, f32)> {
         let Measures {
             screen, ui, width, ..
         } = &mut *self.measures;
@@ -204,15 +197,23 @@ impl<F: Feed> Measure<Of> for Card<'_, '_, '_, F> {
             Room::MinContent | Room::MaxContent => *width,
         };
         let theme = &screen.theme;
-        Some(match key {
-            Of::Id(Id::View(InView::Always(_))) => check_size(ui, theme, self.always, width),
-            Of::Id(Id::View(InView::Note(_))) => (0.0, note_height(ui, theme, width)),
-            Of::Id(id) => return self.measures.size(id, room),
-            Of::Given => {
+        Some(match id {
+            Id::View(InView::Always(_)) => check_size(ui, theme, self.always, width),
+            Id::View(InView::Note(_)) => (0.0, note_height(ui, theme, width)),
+            Id::Region(Region::AskedPart(.., AskedPart::Given)) => {
                 let pieces = self.given.lay(ui, theme, width);
                 (0.0, pieces.iter().map(|it| it.height.ceil()).sum())
             }
+            _ => return self.measures.size(id, room),
         })
+    }
+
+    fn words(&mut self, id: &Id, width: f32) -> Option<Rc<Laid>> {
+        // It has its own, in pieces.
+        let is_given = matches!(id, Id::Region(Region::AskedPart(.., AskedPart::Given)));
+        (!is_given)
+            .then(|| self.measures.words(id, width))
+            .flatten()
     }
 }
 
@@ -230,9 +231,9 @@ impl Given {
             id: ask.id,
             is_json: json.is_some() || is_empty,
             said: match json {
-                Some(json) => json,
-                None if is_empty => "No arguments.".to_owned(),
-                None => legible::plain(&given).into_owned(),
+                Some(json) => json.into(),
+                None if is_empty => "No arguments.".into(),
+                None => legible::plain(&given).into_owned().into(),
             },
             given,
             laid: RefCell::default(),
@@ -276,6 +277,14 @@ impl Given {
         *kept = Some((look, Rc::clone(&pieces)));
         pieces
     }
+}
+
+/// Each call with which it is of those with its id, from 0.
+fn numbered<'a>(calls: &[&'a Pending]) -> impl Iterator<Item = (usize, &'a Pending)> {
+    calls.iter().enumerate().map(|(at, call)| {
+        let before = calls[..at].iter().filter(|it| it.id == call.id);
+        (before.count(), *call)
+    })
 }
 
 impl<F: Feed> Screen<F> {
@@ -339,39 +348,34 @@ impl<F: Feed> Screen<F> {
         format!("{tool}, {whose}")
     }
 
-    /// What there is to know of a call before its arguments, and whether that is a warning.
-    fn card_notes(&self, ask: &Pending) -> Vec<(String, bool)> {
+    /// What there is to read of a call, in order.
+    fn card_said(&self, ask: &Pending, stands: Stands) -> Vec<(AskedPart, Text)> {
         let state = self.feed.state();
-        let mut notes = Vec::new();
+        let given = self.given(ask);
+        let mut said = Vec::new();
         if state.lists_tool(ask) == Some(false) {
             let tool = marked_strictly(&ask.call.name);
-            let said =
-                format!("The service lists no tool called {tool}: what it does isn't known.");
-            notes.push((said, true));
+            let why = format!("The service lists no tool called {tool}: what it does isn't known.");
+            said.push((AskedPart::Warning(said.len()), why.into()));
         }
         if let Some(target) = ask.target() {
-            notes.push((format!("target: {}", state.called(target)), false));
+            let target = format!("target: {}", state.called(target));
+            said.push((AskedPart::Note(said.len()), target.into()));
         }
         if let Some(key) = ask.twice() {
-            let said = format!(
+            let why = format!(
                 "\u{201c}{}\u{201d} stands twice in its arguments. Which of the two counts isn't known.",
                 marked_strictly(key)
             );
-            notes.push((said, true));
+            said.push((AskedPart::Warning(said.len()), why.into()));
         }
-        if !self.given(ask).is_json {
-            let said = "Its arguments can't be read as JSON. They show as they were written.";
-            notes.push((said.to_owned(), true));
+        if !given.is_json {
+            let why = "Its arguments can't be read as JSON. They show as they were written.";
+            said.push((AskedPart::Warning(said.len()), why.into()));
         }
-        notes
-    }
-
-    /// What is told of a call: all that shows of it.
-    fn card_said(&self, ask: &Pending, stands: Stands) -> String {
-        let mut said: Vec<String> = self.card_notes(ask).into_iter().map(|it| it.0).collect();
-        said.push(self.given(ask).said.clone());
-        said.extend(stands.why_not().map(|(why, _)| why.to_owned()));
-        said.join("\n")
+        said.push((AskedPart::Given, given.said.clone()));
+        said.extend(stands.why_not().map(|(part, why)| (part, why.into())));
+        said
     }
 
     /// How many of the calls are chosen on, and once all are what was chosen, each call counted once; or why that can't be said.
@@ -420,16 +424,14 @@ impl<F: Feed> Screen<F> {
         page.open(Id::Region(all), self.region(all), Vec::new());
         page.scrolls(super::places::TALK);
         let (cards, is_open) = self.cards();
-        let inert = |said: String, role| Control {
-            stop: Stop::Never,
-            ..Control::inert(said, role)
-        };
-        for ask in cards {
-            let own = inert(self.card_name(ask), Role::Group);
-            page.open(Id::Region(Region::Ask(ask.id)), own, Vec::new());
+        for (nth, ask) in numbered(&cards) {
+            let own = Control::inert(self.card_name(ask), Role::Group);
+            page.open(Id::Region(Region::Ask(ask.id, nth)), own, Vec::new());
             let stands = self.stands(ask, is_open);
-            let said = inert(self.card_said(ask, stands), Role::Text);
-            page.add(Id::Region(Region::Asked(ask.id)), said);
+            let said = self.card_said(ask, stands).into_iter();
+            let part = |part| Id::Region(Region::AskedPart(ask.id, nth, part));
+            let said = said.map(|(of, text)| (part(of), text));
+            page.text(Id::Region(Region::Asked(ask.id, nth)), said);
             // Those of its id are the other's, where it stands twice.
             let own = own_controls(controls, ask.id).filter(|_| stands == Stands::Open);
             for at in own {
@@ -465,18 +467,9 @@ impl<F: Feed> Screen<F> {
             (across.width() - space.s).max(space.s + 1.0),
             0.0,
         );
-        let (cards, is_open) = self.cards();
         let mut top = gap;
-        // What the state has here, as the page does: that is what has to have a place.
-        let controls = self.ids(is_decision);
-        for ask in cards {
-            let stands = self.stands(ask, is_open);
-            let own = controls.iter();
-            let own = own.filter(|id| stands == Stands::Open && is_of(id, ask.id));
-            let page: Vec<_> = own.cloned().map(Of::Id).collect();
-            let [always, note] = [InView::Always(ask.id), InView::Note(ask.id)];
-            let opens = [always, note].map(|it| page.contains(&Of::Id(Id::View(it))));
-            let card = self.arrange_card(ui, (ask, page), (stands, opens), row.width());
+        for (nth, ask) in numbered(&self.cards().0) {
+            let card = self.arrange_card(ui, (nth, ask), row.width());
             let bottom = card.bottom;
             placed.take_in(&card, (row.left, top));
             top += bottom + gap;
@@ -499,13 +492,14 @@ impl<F: Feed> Screen<F> {
     fn arrange_card(
         &self,
         ui: &mut Ui<'_, Id>,
-        (ask, page): (&Pending, Vec<Of>),
-        (stands, opens): (Stands, [bool; 2]),
+        (nth, ask): (usize, &Pending),
         width: f32,
     ) -> Rc<Placed> {
+        let whole = Id::Region(Region::Ask(ask.id, nth));
+        let page = Contents::of(ui, &whole);
         let given = self.given(ask);
         let look = CardLook {
-            parts: self.card(ask, stands, opens),
+            parts: self.card(ui, (whole, ask), page.ids()),
             always: self.feed.state().always_label(ask),
             theme: self.theme.clone(),
             fonts: ui.backend.fonts(),
@@ -522,82 +516,77 @@ impl<F: Feed> Screen<F> {
             given: &given,
         };
         let places = self.laid(look.parts.clone(), &page, card, width);
-        let mut placed = Placed::default();
-        for (of, place) in places.keyed() {
-            match of {
-                Of::Given => {
-                    let mut at = place.corner();
-                    for piece in given.lay(ui, &self.theme, place.width()).iter() {
-                        placed.pieces.push((at, Rc::clone(piece)));
-                        at = at.moved(0.0, piece.height.ceil());
-                    }
-                }
-                Of::Id(id @ Id::Region(region)) => {
-                    if matches!(region, Region::Ask(_)) {
-                        placed.boxes.push(place);
-                    }
-                    placed.regions.push((id.clone(), place));
-                }
-                Of::Id(id) => placed.controls.push((id.clone(), place)),
+        let mut placed = Placed::of(&places);
+        // They are drawn with the pieces, of which only those in view are.
+        placed.pieces = std::mem::take(&mut placed.said);
+        placed
+            .boxes
+            .push(Rect::new(0.0, 0.0, width, places.height()));
+        let part = Id::Region(Region::AskedPart(ask.id, nth, AskedPart::Given));
+        if let Some(place) = places.get(&part) {
+            let mut at = place.corner();
+            for piece in given.lay(ui, &self.theme, place.width()).iter() {
+                placed.pieces.push((at, Rc::clone(piece)));
+                at = at.moved(0.0, piece.height.ceil());
             }
         }
-        placed.pieces.extend(places.words());
         placed.outlines = self.outlines(&places).collect();
-        placed.bottom = places.height();
         let placed = Rc::new(placed);
         *given.card.borrow_mut() = Some((look, Rc::clone(&placed)));
         placed
     }
 
-    /// One call: what it is and what it was given, over what can be chosen on it. `opens` says whether the choice opens the
-    /// box that allows always, or the note.
-    fn card(&self, ask: &Pending, stands: Stands, opens: [bool; 2]) -> Part<Of> {
+    /// One call: what it is and what it was given, over what can be chosen on it, where `page` has that.
+    fn card(&self, ui: &Ui<'_, Id>, (whole, ask): (Id, &Pending), page: &[Id]) -> Part<Id> {
         let theme = &self.theme;
         let (space, gap) = (theme.space, theme.space.xs2);
-        let quiet = theme.small(theme.muted);
         let (tool, whose) = self.card_title(ask);
-        let notes = self.card_notes(ask).into_iter().map(|(note, is_warning)| {
-            let ink = if is_warning {
-                theme.danger.ink
-            } else {
-                theme.ink
-            };
-            Part::words(Job::new(note, theme.small(ink)))
-        });
-        let asked = Part::column().gap(space.xs3).with([
+        let title = [
             Part::words(Job::new(tool, theme.code(theme.success.ink))),
-            Part::words(Job::new(whose, quiet.clone())),
-        ]);
-        let asked = asked.with(notes).with([Part::named(Of::Given)]);
-        let card = Part::column().key(Of::Id(Id::Region(Region::Ask(ask.id))));
-        let card = card.padding(space.xs, space.xs).with([asked
-            .key(Of::Id(Id::Region(Region::Asked(ask.id))))
-            .margin_bottom(space.xs3)]);
-        if let Some((why, is_warning)) = stands.why_not() {
-            let warning = theme.small(theme.danger.ink);
-            let style = if is_warning { warning } else { quiet };
-            return card.with([Part::words(Job::new(why, style))]);
+            Part::words(Job::new(whose, theme.small(theme.muted))),
+        ];
+        let words = page.iter().filter_map(|id| {
+            let Id::Region(Region::AskedPart(.., part)) = id else {
+                return None;
+            };
+            let ink = match part {
+                AskedPart::Given => return Some(Part::named(id.clone())),
+                AskedPart::Note(_) => theme.ink,
+                AskedPart::Later => theme.muted,
+                AskedPart::Warning(_) | AskedPart::Twice => theme.danger.ink,
+            };
+            Some(said(ui, id, theme.small(ink)))
+        });
+        let asked = Part::column().gap(space.xs3).with(title).with(words);
+        let asked = page.first().map(|id| asked.key(id.clone()));
+        let card = Part::column().key(whole).padding(space.xs, space.xs);
+        let card = card.with(asked);
+        let verdict = Id::View(InView::Verdict(ask.id));
+        if !page.contains(&verdict) {
+            return card;
         }
-        let verdict = Part::named(Of::Id(Id::View(InView::Verdict(ask.id))));
+        let verdict = Part::named(verdict).width(Length::Share(1.0));
         card.with([
-            verdict.width(Length::Share(1.0)).margin_top(gap),
-            self.more(ask, opens).margin_top(gap),
+            verdict.margin_top(space.xs3 + gap),
+            self.more(ask, page).margin_top(gap),
         ])
     }
 
-    /// What a choice opens. All that it may be is there, one over the other, and what isn't chosen is hidden: so it has the room of
-    /// the highest, and what follows stays where it is.
-    fn more(&self, ask: &Pending, [is_always, is_noted]: [bool; 2]) -> Part<Of> {
+    /// What a choice opens: the box that allows always, or the note. All that it may be is there, one over the other, and what
+    /// isn't chosen is hidden: so it has the room of the highest, and what follows stays where it is.
+    fn more(&self, ask: &Pending, page: &[Id]) -> Part<Id> {
         let quiet = self.theme.small(self.theme.muted);
         let adds = self.feed.state().allows(ask.id);
         let adds = adds.map(|it| it.to_string()).unwrap_or_default();
-        let [always, note] = [InView::Always(ask.id), InView::Note(ask.id)];
-        let [always, note] = [always, note].map(|it| Part::named(Of::Id(Id::View(it))));
+        let [always, note] = [InView::Always(ask.id), InView::Note(ask.id)].map(Id::View);
+        let [is_always, is_noted] = [&always, &note].map(|it| page.contains(it));
         // What it adds stands before the box, so that whoever comes down to the box has passed it.
         let adds = Part::words(Job::new(adds, quiet.clone()));
         Part::stack().with([
-            Part::column().with([adds, always]).hidden(!is_always),
-            Part::column().with([note]).hidden(!is_noted),
+            Part::column()
+                .with([adds, Part::named(always)])
+                .hidden(!is_always),
+            Part::column().with([Part::named(note)]).hidden(!is_noted),
             Part::words(Job::new(UNCHOSEN, quiet)).hidden(is_always || is_noted),
         ])
     }

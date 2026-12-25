@@ -480,7 +480,7 @@ fn what_fails_of_the_list_is_an_alert_and_what_is_on_its_way_a_status() {
     let mut window = list(fails);
     window.rest();
     let why = silence().to_string();
-    let alert = Some((Role::Alert, Some(why.clone())));
+    let alert = Some((Role::Alert, Some(why.as_str().into())));
     assert_eq!(role(&window, Region::Unlisted), alert);
     assert!(painted(&window, &why).is_some());
     let mut window = list(two);
@@ -494,7 +494,7 @@ fn what_fails_of_the_list_is_an_alert_and_what_is_on_its_way_a_status() {
     window.frame();
     window.frame();
     assert!(painted(&window, sending).is_some());
-    let status = Some((Role::Status, Some(sending.to_owned())));
+    let status = Some((Role::Status, Some(sending.into())));
     assert_eq!(role(&window, Region::Sending), status);
     assert_eq!(painted(&window, "Sessions"), heading, "nothing moves");
 }

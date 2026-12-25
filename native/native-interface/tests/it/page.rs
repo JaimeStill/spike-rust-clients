@@ -2,7 +2,7 @@
 //! page says of its regions, lists and layers.
 
 use native_interface::aria::Role;
-use native_interface::{Control, Entry, Key, Kind, Many, Modifiers, Press, Stop, node_id};
+use native_interface::{Control, Entry, Key, Kind, Many, Modifiers, Press, Stop, Text, node_id};
 
 type Page<'a> = native_interface::Page<'a, &'static str, &'static str, ()>;
 
@@ -337,6 +337,7 @@ fn entries_tell_all_that_was_declared_in_its_order() {
         Entry::Open(id, _) => format!("open {id}"),
         Entry::Close => "close".to_owned(),
         Entry::One(id, _) => id.to_string(),
+        Entry::Part(id, _) => format!("part {id}"),
         Entry::List(list, many) => format!("{list} of {}", many.count()),
         Entry::Scrolls(list) => format!("in {list}"),
     });
@@ -411,4 +412,44 @@ fn a_region_closed_twice_ends_nothing_more() {
         page.pressed(&"in it", &Key::Char('k').into()),
         Some("search")
     );
+}
+
+/// What a person sees in parts is one thing to a tool: its parts have names to be laid out by, and nothing more.
+#[test]
+fn a_text_of_several_parts_is_one_to_a_tool_and_no_stop() {
+    let mut page: Page<'_> = Page::default();
+    page.open("note", region("Note"), Vec::new());
+    page.scrolls("body");
+    page.add("before", Control::button("Before", "before"));
+    page.text(
+        "said",
+        [("why", "Take care.".into()), ("what", "It goes.".into())],
+    );
+    page.add("after", Control::button("After", "after"));
+    page.close();
+    let ids: Vec<_> = page.ids().into_iter().map(|(_, id)| id).collect();
+    assert_eq!(ids, ["note", "before", "said", "after"]);
+    let node = page.find(&"said").map(|it| it.node());
+    let told = node.map(|it| (it.role, it.value, it.texts));
+    let texts = vec![Text::from("Take care."), Text::from("It goes.")];
+    assert_eq!(told, Some((Role::Text, None, texts)));
+    // A part is found by its name, where it is laid out, and is nowhere that a person goes.
+    assert_eq!(
+        page.find(&"what").map(|it| it.name),
+        Some("It goes.".into())
+    );
+    assert_eq!((page.place(&"what"), page.place(&"said")), (None, None));
+    // The pointer does come to it, and what scrolls it there is what scrolls the text.
+    assert_eq!(page.reach(&"what"), (vec!["note", "what"], vec!["body"]));
+    assert_eq!(round(&page, "before", false), ["before", "after"]);
+}
+
+#[test]
+fn a_shared_text_is_equal_to_one_with_the_same_words() {
+    let text = Text::from("one");
+    assert_eq!(text, text.clone());
+    assert_eq!(text, Text::from("one".to_owned()));
+    assert_ne!(text, Text::from("two"));
+    let copy = text.clone();
+    assert!(std::ptr::eq(text.as_str(), copy.as_str()), "none is copied");
 }

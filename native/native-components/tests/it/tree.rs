@@ -238,7 +238,7 @@ fn what_arrives_while_much_has_moved_is_told_too<D: Driver<Window>>() {
 fn focused(reading: &impl Driver<Window>) -> (String, Option<String>) {
     reading.told(|heard| {
         let node = &heard.nodes[&heard.focus.unwrap()];
-        let name = node.label.clone().unwrap_or_default();
+        let name = node.label.clone().unwrap_or_default().into();
         (name, node.url.clone())
     })
 }

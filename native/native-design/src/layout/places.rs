@@ -138,7 +138,11 @@ impl<K: PartialEq + Debug> Places<K> {
         {
             own.key = None;
         }
-        let size = with.size(key, Room::Px(width));
+        let words = with.words(key, width);
+        let size = match &words {
+            Some(words) => Some((words.width.ceil(), words.height)),
+            None => with.size(key, Room::Px(width)),
+        };
         // A width of nothing is said of what is as wide as its room.
         let (wide, high) = size.map_or((width, LEAST), |(wide, high)| {
             (
@@ -153,7 +157,7 @@ impl<K: PartialEq + Debug> Places<K> {
         self.all.push(Place {
             key: Some(key.clone()),
             rect,
-            words: None,
+            words,
             is_hidden: false,
             what: "mended",
             depth: 1,

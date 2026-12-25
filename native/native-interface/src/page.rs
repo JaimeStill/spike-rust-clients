@@ -1,9 +1,9 @@
 //! The controls there are, declared once: the order of Tab, what a key or a click sends, and what an
 //! accessibility tool reads all come from here, and none of it from what is drawn.
 
-use crate::aria::NodeId;
+use crate::aria::{NodeId, Role};
 use crate::many::stops_of;
-use crate::{Control, Key, Kind, Many, Place, Press, Shortcut, Stop, route};
+use crate::{Control, Key, Kind, Many, Place, Press, Shortcut, Stop, Text, route};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Deref;
 use std::rc::Rc;
@@ -16,6 +16,8 @@ enum Item<'a, I, C> {
     Open(I, Control<C>, Vec<(Press, C)>),
     Close,
     One(I, Control<C>),
+    /// A part of the text before it: see [`Page::text`].
+    Part(I, Control<C>),
     /// The controls in a list, by the list's name.
     Many(&'static str, Box<dyn Many<I, C> + 'a>),
     /// The region is shown in the list that has this name.
@@ -133,6 +135,8 @@ pub enum Entry<'p, I, C> {
     Close,
     /// A control.
     One(&'p I, &'p Control<C>),
+    /// A part of the text before it, which has a name to be laid out by and is told with that: see [`Page::text`].
+    Part(&'p I, &'p Control<C>),
     /// The controls in the list that has this name.
     List(&'static str, &'p (dyn Many<I, C> + 'p)),
     /// The region that is open is shown in the list that has this name.
@@ -267,6 +271,21 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
         self.push(Item::One(id, control));
     }
 
+    /// Adds a text that a person sees in several parts, such as a warning in a color of its own over what it warns of, and
+    /// that a tool is told as one, each part on a line of its own: as in HTML a paragraph with a `span` around each part. A
+    /// part has a name to be laid out by, and is nothing on its own to a tool, to Tab, or to a click.
+    pub fn text(&mut self, id: I, parts: impl IntoIterator<Item = (I, Text)>) {
+        let parts: Vec<_> = parts.into_iter().collect();
+        let whole = Control {
+            texts: parts.iter().map(|(_, text)| text.clone()).collect(),
+            ..Control::inert("", Role::Text)
+        };
+        self.add(id, whole);
+        for (id, text) in parts {
+            self.push(Item::Part(id, Control::inert(text, Role::Text)));
+        }
+    }
+
     /// Begins a region, which is a control itself. Each of `keys` is heard while the focus is in it, after
     /// the control that has it.
     pub fn open(&mut self, id: I, control: Control<C>, keys: Vec<(Press, C)>) {
@@ -357,7 +376,7 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
                 let first = many.stop().or_else(|| stops_of(&**many).next())?;
                 Some(many.id(first))
             }
-            Item::Close | Item::Scrolls(_) => None,
+            Item::Close | Item::Scrolls(_) | Item::Part(..) => None,
         }
     }
 
@@ -379,6 +398,7 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
                 Item::Open(id, control, _) => Entry::Open(id, control),
                 Item::Close => Entry::Close,
                 Item::One(id, control) => Entry::One(id, control),
+                Item::Part(id, control) => Entry::Part(id, control),
                 Item::Many(list, many) => Entry::List(list, &**many),
                 Item::Scrolls(list) => Entry::Scrolls(list),
             };
@@ -386,14 +406,14 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
         })
     }
 
-    /// Every control and region, the rows of its lists among them, in the order they were declared in, each with how many
+    /// Every control and region, the rows of its lists among them, but not the parts of a [text](Self::text), in the order they were declared in, each with how many
     /// regions it is in.
     pub fn ids(&self) -> Vec<(usize, I)> {
         let mut deep: usize = 0;
         let mut ids = Vec::new();
         for (entry, _) in self.entries() {
             match entry {
-                Entry::Scrolls(_) => {}
+                Entry::Scrolls(_) | Entry::Part(..) => {}
                 Entry::Open(id, _) => {
                     ids.push((deep, id.clone()));
                     deep += 1;
@@ -420,7 +440,9 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
 
     fn singles(&self) -> impl Iterator<Item = (&I, &Control<C>, &Cover)> {
         self.items.iter().filter_map(|(cover, item)| match item {
-            Item::Open(id, control, _) | Item::One(id, control) => Some((id, control, cover)),
+            Item::Open(id, control, _) | Item::One(id, control) | Item::Part(id, control) => {
+                Some((id, control, cover))
+            }
             _ => None,
         })
     }
@@ -453,7 +475,7 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
     /// Whether something covers a control.
     pub fn covers(&self, id: &I) -> bool {
         let is_it = |item: &Item<'_, I, C>| match item {
-            Item::Open(own, ..) | Item::One(own, _) => own == id,
+            Item::Open(own, ..) | Item::One(own, _) | Item::Part(own, _) => own == id,
             Item::Many(_, many) => many.index(id).is_some(),
             _ => false,
         };
@@ -505,7 +527,7 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
             Item::Open(_, control, _) | Item::One(_, control) => {
                 usize::from(control.stop == Stop::Tab)
             }
-            Item::Close | Item::Scrolls(_) => 0,
+            Item::Close | Item::Scrolls(_) | Item::Part(..) => 0,
             Item::Many(_, many) => match many.stop() {
                 Some(_) => many.count().min(1),
                 None => stops_of(&**many).count(),
@@ -524,7 +546,7 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
                         let own = many.stop().or_else(|| stops_of(&**many).nth(place))?;
                         Some(many.id(own))
                     }
-                    Item::Close | Item::Scrolls(_) => None,
+                    Item::Close | Item::Scrolls(_) | Item::Part(..) => None,
                 };
             }
             place -= stops;
@@ -614,7 +636,8 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
                 }
                 Item::Close if own == Some(around.len()) => break,
                 Item::Close => _ = around.pop(),
-                Item::One(one, _) if one == id => {
+                // The pointer rests on a part of a text too, and the wheel turns what shows that.
+                Item::One(one, _) | Item::Part(one, _) if one == id => {
                     around.push((one, None));
                     break;
                 }
@@ -632,7 +655,7 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
                         *shown_by = Some(list);
                     }
                 }
-                Item::One(..) => {}
+                Item::One(..) | Item::Part(..) => {}
             }
         }
         (around, lists)
@@ -696,7 +719,7 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
                 }
                 Item::One(own, _) => own == id,
                 Item::Many(_, many) => many.index(id).is_some(),
-                Item::Scrolls(_) => false,
+                Item::Scrolls(_) | Item::Part(..) => false,
             };
             if is_here {
                 break;

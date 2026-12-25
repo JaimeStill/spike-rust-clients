@@ -539,8 +539,9 @@ impl<F: Feed> Screen<F> {
             Region::Keys
             | Region::Note
             | Region::Damaged(_)
-            | Region::Ask(_)
-            | Region::Asked(_) => (String::new(), Role::Text),
+            | Region::Ask(..)
+            | Region::Asked(..)
+            | Region::AskedPart(..) => (String::new(), Role::Text),
         };
         // The focus goes there from a button that took a message away, changed its own row, or sent decisions.
         let takes_focus = matches!(

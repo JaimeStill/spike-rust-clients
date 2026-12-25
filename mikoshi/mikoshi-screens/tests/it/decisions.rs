@@ -3,6 +3,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
+use crate::allocated::large_ones;
 use crate::support::{
     self, Shown, go_to, in_view, open, press, rest, says, start, tab_to, text_with,
 };
@@ -28,7 +29,7 @@ use native_contract::{Driver, Mark};
 use native_frame::App;
 use native_interface::aria::NodeId;
 use native_interface::{Key, Modifiers};
-use native_surface::{Point, Rect};
+use native_surface::{Point, Rect, Wheel};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
@@ -245,11 +246,11 @@ fn a_call_shows_whole_and_can_be_read_to_its_end() {
         let whole = mikoshi_domain::legible::json(&long()).unwrap();
         assert_eq!(whole.matches("clause_").count(), CLAUSES);
         assert_eq!(
-            support::declared(&window, Region::Asked(ask(31))).unwrap(),
+            support::declared(&window, Region::Asked(ask(31), 0)).unwrap(),
             whole
         );
         assert_eq!(
-            support::declared(&window, Region::Ask(ask(31))).unwrap(),
+            support::declared(&window, Region::Ask(ask(31), 0)).unwrap(),
             "extract, The main agent"
         );
         let shown = text_with(&window, "clause_0").unwrap();
@@ -285,7 +286,7 @@ fn what_a_call_hides_shows_and_what_nobody_knows_is_said() {
     });
     let mut window = at(1280.0);
     let said =
-        [31, 32, 33, 34].map(|it| support::declared(&window, Region::Asked(ask(it))).unwrap());
+        [31, 32, 33, 34].map(|it| support::declared(&window, Region::Asked(ask(it), 0)).unwrap());
     assert_eq!(
         said[0],
         "The service lists no tool called ti\u{FFFD}dy\u{FFFD}up: what it does isn't known.\n\
@@ -299,13 +300,13 @@ fn what_a_call_hides_shows_and_what_nobody_knows_is_said() {
     }
     let twice =
         "\u{201c}q\u{201d} stands twice in its arguments. Which of the two counts isn't known.";
-    let said = support::declared(&window, Region::Asked(ask(35))).unwrap();
+    let said = support::declared(&window, Region::Asked(ask(35), 0)).unwrap();
     assert_eq!(said, format!("{twice}\n{{\n  \"q\": 1,\n  \"q\": 2\n}}"));
     // What is out of view isn't painted, so a person comes to it first.
     go_to(&mut window, &verdict(35));
     window.rest();
     assert!(says(&window, twice));
-    let named = |it| support::declared(&window, Region::Ask(ask(it))).unwrap();
+    let named = |it| support::declared(&window, Region::Ask(ask(it), 0)).unwrap();
     assert_eq!(named(31), "ti\u{FFFD}dy\u{FFFD}up, The main agent");
     assert_eq!(named(34), "search, It can't be told which agent asks");
 }
@@ -568,7 +569,7 @@ fn the_first_call_comes_into_view_from_its_top_where_a_person_reads_on() {
         });
         reload(&mut window);
         window.rest();
-        let card = support::extent(&window, &Id::Region(Region::Ask(ask(31))));
+        let card = support::extent(&window, &Id::Region(Region::Ask(ask(31), 0)));
         if is_above {
             assert!(card.top >= view.bottom, "{card:?} in {view:?}");
         } else {
@@ -603,7 +604,7 @@ fn the_first_call_comes_into_view_once_a_finger_lifts() {
     for _ in 0..5 {
         window.frame();
     }
-    let top = |window: &Shown| support::extent(window, &Id::Region(Region::Ask(ask(31)))).top;
+    let top = |window: &Shown| support::extent(window, &Id::Region(Region::Ask(ask(31), 0))).top;
     let is_in = |top: f32| (within.top..within.bottom).contains(&top);
     assert!(!is_in(top(&window)), "it is held");
     window.finger(within.center(), false);
@@ -847,7 +848,7 @@ fn a_sub_agent_s_calls_are_led_to_and_name_it() {
     go_to(&mut window, &Id::View(InView::Undecided));
     press(&mut window, Key::Enter);
     assert_eq!(
-        support::declared(&window, Region::Ask(ask(32))).unwrap(),
+        support::declared(&window, Region::Ask(ask(32), 0)).unwrap(),
         "list, Sub-agent \u{201c}Survey\u{201d}"
     );
     choose(&mut window, 32, true);
@@ -923,7 +924,7 @@ fn a_call_that_waits_with_an_answer_under_way_is_shown_whole_and_can_t_be_decide
         state.hear(&post, heard);
     }
     rest(&mut window);
-    let said = support::declared(&window, Region::Asked(ask(33))).unwrap();
+    let said = support::declared(&window, Region::Asked(ask(33), 0)).unwrap();
     assert_eq!(said, "{}\nDecidable once the answer stops.");
     assert!(says(&window, "Decidable once the answer stops."));
     assert!(!is_there(&window, &verdict(33)) && !is_there(&window, &SEND));
@@ -1014,7 +1015,7 @@ fn a_target_is_said_by_its_name_beside_the_id_that_the_model_wrote() {
             ..Held::default()
         });
         let window = at(1280.0);
-        let all = support::declared(&window, Region::Asked(ask(31))).unwrap();
+        let all = support::declared(&window, Region::Asked(ask(31), 0)).unwrap();
         let whole = mikoshi_domain::legible::json(&given).unwrap();
         assert_eq!(all, format!("{said}\n{whole}"));
         assert!(says(&window, said));
@@ -1038,7 +1039,7 @@ fn a_call_that_changed_shows_what_it_is_given_now_in_the_width_there_is_now() {
     assert!(!says(&window, "\"all\""));
     let whole = mikoshi_domain::legible::json(&given).unwrap();
     assert_eq!(
-        support::declared(&window, Region::Asked(ask(31))).unwrap(),
+        support::declared(&window, Region::Asked(ask(31), 0)).unwrap(),
         whole
     );
     let shown = text_with(&window, "at all").unwrap();
@@ -1079,7 +1080,7 @@ fn a_card_that_is_kept_shows_as_one_that_is_laid_out_anew() {
     let ids = [31, 32].map(|number| {
         let views =
             [InView::Verdict, InView::Always, InView::Note].map(|it| Id::View(it(ask(number))));
-        let regions = [Region::Ask, Region::Asked].map(|it| Id::Region(it(ask(number))));
+        let regions = [Region::Ask, Region::Asked].map(|it| Id::Region(it(ask(number), 0)));
         views.into_iter().chain(regions)
     });
     let ids: Vec<Id> = ids.into_iter().flatten().collect();
@@ -1205,7 +1206,7 @@ fn a_card_that_is_kept_shows_as_one_that_is_laid_out_anew() {
 #[test]
 fn a_call_with_the_id_of_another_shows_whole_and_says_that_it_can_t_be_decided() {
     let why = "Another call that waits has the same id, so this one can't be decided here.";
-    let said = |window: &Shown| support::declared(window, Region::Asked(ask(31))).unwrap();
+    let said = |window: &Shown| support::declared(window, Region::Asked(ask(31), 0)).unwrap();
     for name in ["c0/c1", "c2"] {
         keeps(&Held {
             pending: vec![
@@ -1219,6 +1220,7 @@ fn a_call_with_the_id_of_another_shows_whole_and_says_that_it_can_t_be_decided()
         window.resize((1280.0, 2000.0));
         rest(&mut window);
         assert!(is_there(&window, &verdict(31)), "{name}: the first's");
+        native_contract::names_are_one(&window.app().page());
         assert!(!said(&window).contains(why), "{name}: {}", said(&window));
         let ids = window.app().page().ids().into_iter();
         let own = ids.filter(|(_, id)| *id == verdict(31));
@@ -1229,7 +1231,7 @@ fn a_call_with_the_id_of_another_shows_whole_and_says_that_it_can_t_be_decided()
             .filter(|it| **it == Focus::View(InView::Verdict(ask(31))));
         assert_eq!(own.count(), 1, "{name}: and one in the state's order");
         // A tool hears the one that can be decided, and never another's words beside its choice.
-        let node = support::heard(&window, &Id::Region(Region::Asked(ask(31)))).unwrap();
+        let node = support::heard(&window, &Id::Region(Region::Asked(ask(31), 0))).unwrap();
         assert!(node.value.unwrap().contains("ghost"), "{name}");
         choose(&mut window, 31, true);
         assert_eq!(chosen(&window, 31), Some(true));
@@ -1273,7 +1275,7 @@ fn a_notice_leads_to_the_call_from_its_top_where_the_session_was_left_elsewhere(
             assert_eq!(window.app().focus(), Some(&link));
             press(&mut window, Key::Enter);
             window.rest();
-            let card = support::extent(&window, &Id::Region(Region::Ask(ask(31))));
+            let card = support::extent(&window, &Id::Region(Region::Ask(ask(31), 0)));
             let view = view(&window);
             assert!(view.contains(card.corner()), "{id:?}: {card:?} in {view:?}");
         }
@@ -1344,7 +1346,7 @@ fn the_names_on_a_card_show_whole_above_what_they_name_at_the_largest_text() {
     window.rest();
     let (own, card) = (
         support::extent(&window, &note),
-        support::extent(&window, &Id::Region(Region::Ask(ask(32)))),
+        support::extent(&window, &Id::Region(Region::Ask(ask(32), 0))),
     );
     in_view(&window, &note);
     let marks = window.app().marks().iter();
@@ -1374,4 +1376,36 @@ fn the_names_on_a_card_show_whole_above_what_they_name_at_the_largest_text() {
     let own = support::extent(&window, &verdict(31));
     assert!(name.right <= own.right, "{name:?} in {own:?}");
     assert!(name.bottom <= option.top, "{name:?} over {option:?}");
+}
+
+/// A page is asked for several times in a frame, and what it says is told to a tool and kept, and none of that copies what a
+/// call was given. Only while its card moves is it copied: AccessKit's node owns its words, so our adapter makes one copy in such
+/// a frame. The test's own window, which reads the nodes back for the test, makes three more.
+#[test]
+fn a_frame_copies_nothing_of_what_a_large_call_was_given() {
+    const LONG: usize = 1024 * 1024;
+    let text = "word ".repeat(LONG / 5);
+    let given = format!(r#"{{"query":"{text}"}}"#);
+    keeps(&Held {
+        pending: vec![pending(&numbered(31), "c1", "search", &given)],
+        ..Held::default()
+    });
+    let mut window = at(1280.0);
+    rest(&mut window);
+    let shown = support::declared(&window, Region::Asked(ask(31), 0)).unwrap();
+    assert!(shown.len() > LONG);
+    let mut copies = |points: f32| {
+        window.point(view(&window).center());
+        window.wheel(Wheel {
+            points,
+            ..Wheel::default()
+        });
+        let ((), large) = large_ones(LONG, || window.frame());
+        large
+    };
+    assert_eq!(copies(0.0), 0, "at rest");
+    let moving = copies(-40.0);
+    assert!((1..=4).contains(&moving), "{moving} while it moves");
+    copies(0.0);
+    assert_eq!(copies(0.0), 0, "at rest again");
 }

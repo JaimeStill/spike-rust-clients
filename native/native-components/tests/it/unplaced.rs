@@ -1,11 +1,11 @@
-//! A control that the page has and the layout left out: a fault of the program's, which a person mustn't pay for.
+//! A control or a text that the page has and the layout left out: a fault of the program's, which a person mustn't pay for.
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::reading::usual;
 use native_components::layout::{Measure, Part, Places, Room};
-use native_components::{Kind, button, button_size};
-use native_contract::{Driver, Watched};
+use native_components::{Contents, Kind, button, button_size, said};
+use native_contract::{Driver, Mark, Watched};
 use native_frame::App;
 use native_interface::aria::Role;
 use native_interface::{Control, Key, Modifiers};
@@ -16,6 +16,7 @@ use std::rc::Rc;
 on_each_backend!(
     a_control_that_is_drawn_nowhere_is_pressed_by_enter_unless_it_scrolls,
     a_control_that_a_layout_left_out_is_seen_reached_and_pressed_in_a_release,
+    a_layout_has_the_texts_of_the_page,
 );
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -144,4 +145,95 @@ fn a_control_that_a_layout_left_out_is_seen_reached_and_pressed_in_a_release<D: 
             "scrolls: {scrolls}"
         );
     }
+}
+
+/// A text of two parts, laid out from the page, of which the second may be left out.
+struct Note {
+    has_both: bool,
+    is_release: bool,
+    faults: Vec<String>,
+}
+
+struct Words<'a, 'u>(&'a mut Ui<'u, u8>);
+
+impl Measure<u8> for Words<'_, '_> {
+    fn lay(&mut self, job: Job) -> Rc<Laid> {
+        self.0.backend.lay(job)
+    }
+
+    fn size(&mut self, _: &u8, _: Room) -> Option<(f32, f32)> {
+        None
+    }
+
+    fn words(&mut self, id: &u8, width: f32) -> Option<Rc<Laid>> {
+        let theme = usual(false);
+        let mut job = Job::new(&self.0.control(id)?.name, theme.reading(theme.ink));
+        job.width = width;
+        Some(self.0.backend.lay(job))
+    }
+}
+
+impl App for Note {
+    type Id = u8;
+    type Command = ();
+
+    fn page(&self) -> Page<'_, u8, ()> {
+        let mut page = Page::default();
+        page.open(0, Control::inert("Note", Role::Main), Vec::new());
+        page.text(1, [(2, "Take care.".into()), (3, "It goes.".into())]);
+        page.close();
+        // What is in another region isn't of this one.
+        page.add(4, Control::inert("Elsewhere", Role::Text));
+        page
+    }
+
+    fn run(&mut self, (): (), _backend: &mut dyn Backend) {}
+
+    fn show(&mut self, ui: &mut Ui<'_, u8>) {
+        let theme = usual(false);
+        ui.backend.fill(ui.window(), 0.0, theme.bg.base);
+        let page = Contents::of(ui, &0);
+        assert_eq!(page.ids(), [1, 2, 3]);
+        let page = page.only(|id| *id != 1);
+        let style = theme.reading(theme.ink);
+        let second = self.has_both.then(|| said(ui, &3, style.clone()));
+        let parts = Part::column().with([said(ui, &2, style)]).with(second);
+        let places = match self.is_release {
+            true => parts.lay_as_released(page.ids(), &mut Words(ui), 300.0),
+            false => page.lay(parts, &mut Words(ui), 300.0),
+        };
+        self.faults = places.faults();
+        for (at, words) in places.words() {
+            ui.backend.text(at, &words, None);
+        }
+    }
+}
+
+fn note<D: Driver<Note>>(has_both: bool, is_release: bool) -> (Vec<String>, Vec<String>) {
+    let note = Note {
+        has_both,
+        is_release,
+        faults: Vec::new(),
+    };
+    let window = D::open((300.0, 200.0), Watched::new(note));
+    let marks = window.app().marks().iter();
+    let texts = marks.filter_map(|it| match it {
+        Mark::Text(it) => Some(it.text.clone()),
+        _ => None,
+    });
+    (texts.collect(), window.app().app.faults.clone())
+}
+
+/// What a person reads is what the page says, and in a release they read a text that the layout left out as well.
+fn a_layout_has_the_texts_of_the_page<D: Driver<Note>>() {
+    let both = ["Take care.", "It goes."].map(str::to_owned).to_vec();
+    assert_eq!(note::<D>(true, false), (both.clone(), Vec::new()));
+    let fault = "the page has 3, and the layout shows it nowhere".to_owned();
+    assert_eq!(note::<D>(false, true), (both, vec![fault]));
+}
+
+#[test]
+#[should_panic(expected = "layout: the page has 3, and the layout shows it nowhere")]
+fn a_text_that_a_layout_left_out_ends_a_debug_build() {
+    note::<native_headless::Window<Note>>(false, false);
 }

@@ -187,10 +187,13 @@ pub enum Region {
     Queueing,
     /// The calls that wait for a person's decision, at the end of the conversation.
     Decisions,
-    /// One of these, with what can be chosen on it.
-    Ask(InteractionId),
-    /// What one would do: its arguments, whole.
-    Asked(InteractionId),
+    /// One of these, with what can be chosen on it, and which it is of those with its id, from 0: the service may give one id to
+    /// two calls, and neither may show the other's words.
+    Ask(InteractionId, usize),
+    /// What one would do: its arguments, whole. It is told as one text.
+    Asked(InteractionId, usize),
+    /// A part of that.
+    AskedPart(InteractionId, usize, AskedPart),
     /// How many of them are chosen on.
     Count,
     /// The list of notices, when it is open.
@@ -265,6 +268,21 @@ pub enum Region {
     Keys,
     /// What the help says of screen readers.
     Note,
+}
+
+/// What there is to read of a call that waits for a decision.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AskedPart {
+    /// What there is to know before its arguments, by its place among that.
+    Note(usize),
+    /// The same, where that is a warning.
+    Warning(usize),
+    /// Its arguments.
+    Given,
+    /// Why it can't be decided yet.
+    Later,
+    /// Why it can't be decided at all.
+    Twice,
 }
 
 /// What a person can do here.

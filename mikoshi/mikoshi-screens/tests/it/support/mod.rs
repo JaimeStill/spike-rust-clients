@@ -155,10 +155,14 @@ pub fn is_gone<F: Feed>(window: &Window<Screen<F>>, id: &Id) -> bool {
     window.app().page().find(id).is_none() && window.app().extent(id).is_none()
 }
 
-/// The name that the page declares for a region, or `None` where it declares none.
+/// The name that the page declares for a region, or its texts, each on a line, or `None` where it declares none.
 pub fn declared<F: Feed>(window: &Window<Screen<F>>, region: Region) -> Option<String> {
-    let found = window.app().page().find(&Id::Region(region));
-    found.map(|it| it.name)
+    let found = window.app().page().find(&Id::Region(region))?;
+    if found.texts.is_empty() {
+        return Some(found.name.into());
+    }
+    let texts: Vec<_> = found.texts.iter().map(|it| it.as_str()).collect();
+    Some(texts.join("\n"))
 }
 
 /// What an accessibility tool was told of a control or a region, or `None` where that isn't in its tree.
@@ -169,7 +173,7 @@ pub fn heard<F: Feed>(window: &Window<Screen<F>>, id: &Id) -> Option<Node> {
 /// What a tool reads of a region's words: its value, or its name where it has none.
 pub fn words<F: Feed>(window: &Window<Screen<F>>, region: Region) -> Option<String> {
     let node = heard(window, &Id::Region(region))?;
-    node.value.or(node.label)
+    node.value.or(node.label).map(Into::into)
 }
 
 /// Panics unless a control is in view as the contract asks of what has the focus: whole, or its start where it is higher
