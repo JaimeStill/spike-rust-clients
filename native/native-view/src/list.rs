@@ -664,6 +664,9 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         let is_held = offset > 0.0 && self.anchor != Anchor::End;
         if is_held {
             self.anchor = Anchor::Part(offset + by);
+        } else if !self.follows && self.anchor != Anchor::End {
+            // It may have come there as all of it fitted for a while.
+            self.anchor = Anchor::Start;
         }
         self.stays = is_pressed && (is_held || by == 0.0);
         if self.stays {

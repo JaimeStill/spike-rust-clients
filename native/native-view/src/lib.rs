@@ -36,7 +36,9 @@
 //! - **What scrolls as one,** such as an open thing beside its list, is a `List<(), ()>` shown by [`List::show_one`]. It is told
 //!   the height, so that is laid out first, and it gives back where the top is, to paint from. Its controls are the page's own,
 //!   so whoever shows it says where the one with the focus is, from the top of it all, in each frame. The list brings that into
-//!   view as the focus goes there, and as it moves. `native_components::Body` finds it by itself. To start another thing at its
+//!   view as the focus goes there, and as it moves. `native_components::Body` finds it by itself. As
+//!   something above what is read changes its height, what is read moves, but where the list is told [how far](List::go_with),
+//!   before it is shown: `Body` does that too, by the pieces that it is told. To start another thing at its
 //!   top is [`List::scroll_to`].
 //! - **What the focus has gone to comes into view** by [`show_rows`] alone, for every list: a row that [`Rows::find`] finds, or
 //!   what is [around](Rows::around) the rows.

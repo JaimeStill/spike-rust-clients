@@ -221,6 +221,12 @@ fn at_the_very_top_what_comes_is_seen<D: Driver<Stack>>() {
     turn(&mut window, -400.0);
     change(&mut window, more);
     stays(&mut window, 5, 0.0, "back there");
+    // All of it fits for a while.
+    let mut window = open::<D>(BASE);
+    turn(&mut window, 150.0);
+    change(&mut window, &[(1, 60.0), (2, 60.0)]);
+    change(&mut window, more);
+    stays(&mut window, 5, 0.0, "it all fitted");
 }
 
 fn what_is_pressed_stays_under_the_pointer<D: Driver<Stack>>() {
