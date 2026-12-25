@@ -533,7 +533,8 @@ fn next_heard(dice: &mut Dice, world: &World, state: &State, listen: &Listen) ->
             };
         }
         Source::Stages(_) => {
-            return match dice.roll(5) {
+            return match dice.roll(6) {
+                5 => Heard::Stage(Told::Reconnecting),
                 0 => Heard::Stage(Told::Connected { missed: true }),
                 1 => Heard::Stage(Told::Lost(silence())),
                 2 => stage(Step::Retried),
@@ -544,7 +545,8 @@ fn next_heard(dice: &mut Dice, world: &World, state: &State, listen: &Listen) ->
         Source::Signals => {
             let run = Run::new([1, 2, 3][dice.roll(3)], "a", 0);
             let event = |passed: Passed| Told::Event(Signal::read(&passed.json));
-            let heard = match dice.roll(6) {
+            let heard = match dice.roll(7) {
+                6 => Told::Reconnecting,
                 0 => return Heard::Lost,
                 1 => Told::Lost(silence()),
                 2 => Told::Connected { missed: true },
@@ -594,7 +596,8 @@ fn next_heard(dice: &mut Dice, world: &World, state: &State, listen: &Listen) ->
         parent: Some(parent),
         how,
     };
-    match dice.roll(9) {
+    match dice.roll(10) {
+        9 => Heard::Events(Told::Reconnecting),
         0 => damaged(),
         1 => Heard::Events(Told::Connected { missed: true }),
         2 => Heard::Events(Told::Lost(silence())),

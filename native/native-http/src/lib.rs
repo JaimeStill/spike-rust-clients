@@ -14,7 +14,8 @@
 //! # Owns, derives, keeps
 //!
 //! A client owns its connections and the random origin of its run, which every [`client::Client::write`] it makes
-//! carries in its key, and whether the service is there ([`presence`]). It keeps what [`settings`], [`records`] and [`cache`] write, in the folders [`folders`] names.
+//! carries in its key, and whether the service is there ([`presence`]). It keeps what [`settings`], [`records`] and
+//! [`cache`] write, in the folders [`folders`] names.
 //!
 //! # Queries, commands, events, reactors
 //!

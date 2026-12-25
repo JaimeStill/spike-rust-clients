@@ -990,7 +990,7 @@ fn what_was_not_sent_stands_over_the_message_that_is_being_written() {
         let first = support::declared(&window, Region::Unsent(ids[0])).unwrap();
         assert_eq!(
             first,
-            format!("{begins}\nToo long"),
+            format!("{begins}\nT: too long."),
             "it is told as it shows"
         );
         window.rest();

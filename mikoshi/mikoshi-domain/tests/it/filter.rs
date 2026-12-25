@@ -97,7 +97,7 @@ fn a_condition_that_does_not_fit_its_field_is_not_made() {
 fn a_number_that_is_none_is_refused_in_the_words_it_was_typed_in() {
     for typed in ["1e999", "-1e999", "long"] {
         let error = Condition::parse(field("duration"), Op::Gt, typed).unwrap_err();
-        let said = format!("duration takes a number, not {typed:?}");
+        let said = format!("Duration takes a number, not {typed:?}");
         assert!(error.to_string().contains(&said), "{error}");
     }
 }

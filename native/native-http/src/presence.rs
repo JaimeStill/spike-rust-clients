@@ -83,7 +83,7 @@ impl Presence {
     /// A rest that begins now, after `error`.
     pub(crate) fn rest(&self, error: &Error, wait: Duration, least: Duration) -> Rest {
         let asked = asked_wait(error).unwrap_or_default();
-        let wait = wait.max(asked);
+        let wait = wait.max(least).max(asked);
         let since = Instant::now();
         let known = self.known.get();
         Rest {
@@ -132,7 +132,9 @@ pub struct Rest {
 /// How long the service asked to be left alone, by `Retry-After`, and no longer than [`LONGEST_ASKED`].
 pub(crate) fn asked_wait(error: &Error) -> Option<Duration> {
     match error {
-        Error::Refused(problem) => Some(problem.retry_after?.min(LONGEST_ASKED)),
+        Error::Refused(problem) => {
+            Some(Duration::from_secs(problem.retry_after?.into()).min(LONGEST_ASKED))
+        }
         _ => None,
     }
 }

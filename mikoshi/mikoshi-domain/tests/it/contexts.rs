@@ -351,7 +351,7 @@ fn a_create_says_which_conditions_were_refused() {
         refused,
         Error::Conditions {
             refused: vec![0, 2],
-            detail: detail.into()
+            detail: format!("T: {detail}")
         }
     );
     let refused = service.wait(contexts.create(&new, &once())).unwrap_err();
@@ -399,7 +399,7 @@ fn a_delete_asks_again_when_the_count_is_another() {
     let service = Service::answering([
         problem(409, unconfirmed, r#","descendants":3"#),
         (204, String::new()),
-        problem(409, "the root context is fixed", ""),
+        problem(409, "T: the root context is fixed.", ""),
     ]);
     let contexts = Contexts::new(service.client());
     let share = context_id(SHARE);

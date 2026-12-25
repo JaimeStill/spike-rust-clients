@@ -1,10 +1,10 @@
 //! The runner against a service on loopback: what it sends, how often, and what it cancels.
 
 use std::num::NonZeroUsize;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::support::Frame;
 use crate::support::chat::{chat_path, here, posts, quiet, say};
@@ -216,6 +216,71 @@ fn a_change_that_got_no_answer_is_not_sent_again_and_is_not_known_to_be_done() {
     }
 }
 
+/// Whether each request is answered, and a client whose reads rest for longer than any test runs before they try again.
+fn cut_off() -> (Arc<AtomicBool>, Service, App) {
+    let is_up = Arc::new(AtomicBool::new(false));
+    let answers = Arc::clone(&is_up);
+    let service = service(move |_| (!answers.load(Ordering::SeqCst)).then_some(None));
+    let start = Start {
+        location: Location::read(&format!("/contexts/{SHARE}")),
+        is_live: false,
+        ..Start::in_zone(Zone::UTC)
+    };
+    let options = Options {
+        pauses: vec![Duration::from_secs(3600)],
+        ..Options::default()
+    };
+    let disk = Disk::none(service.client());
+    let app = App::new(disk, Arc::new(runtime()), start, options, || {});
+    (is_up, service, app)
+}
+
+/// The lines of the next requests, once as many have come as the state waits for.
+fn all_sent(app: &App, service: &Service) -> Vec<String> {
+    let count = app.state().waits_for().len();
+    (0..count).map(|_| service.line()).collect()
+}
+
+/// A person who asks isn't made to wait for a clock, and what they ask for is asked once more by each read.
+#[test]
+fn a_person_who_tries_again_has_every_read_that_rests_go_on() {
+    let (is_up, service, mut app) = cut_off();
+    let mut first = all_sent(&app, &service);
+    assert!(first.len() > 1, "{first:?}");
+    assert!(service.is_quiet(), "they rest");
+    is_up.store(true, Ordering::SeqCst);
+    assert_eq!(app.run(Command::Reload), Ok(()));
+    let told = finished(&mut app, SOON).told;
+    assert_eq!(told, [""; 0]);
+    assert_eq!(app.state().path().error(), None);
+    let again = service.arrived();
+    for line in first.drain(..) {
+        assert!(again.iter().any(|it| it.line == line), "{line}");
+    }
+}
+
+/// What wakes the reads is nothing to a change: whether to send that again is a person's to say.
+#[test]
+fn neither_the_return_nor_a_person_who_tries_again_sends_a_change_again() {
+    let (is_up, service, mut app) = cut_off();
+    all_sent(&app, &service);
+    assert_eq!(app.run(Command::Change(create("once"))), Ok(()));
+    let is_change = |line: &String| !line.starts_with("GET");
+    assert!(is_change(&service.line()));
+    let deadline = Instant::now() + SOON;
+    while app.state().sending().is_some() {
+        assert!(Instant::now() < deadline, "its failure isn't told");
+        app.settle();
+    }
+    is_up.store(true, Ordering::SeqCst);
+    // It is answered, so the service is back, and what a person asks for comes on top.
+    assert_eq!(app.run(Command::Reload), Ok(()));
+    finished(&mut app, SOON);
+    assert_eq!(app.run(Command::Reload), Ok(()));
+    finished(&mut app, SOON);
+    assert_eq!(lines(&service), [""; 0]);
+}
+
 #[test]
 fn a_refused_change_is_sent_once() {
     let service = service(|request| {
@@ -225,7 +290,7 @@ fn a_refused_change_is_sent_once() {
     let mut app = opened(&service, "/");
     let rename = Change::RenameContext(id(TOUR), name("b"));
     assert_eq!(app.run(Command::Change(rename)), Ok(()));
-    assert_eq!(finished(&mut app, SOON).told[0], "busy");
+    assert_eq!(finished(&mut app, SOON).told[0], "T: busy.");
     assert_eq!(lines(&service).len(), 1);
 }
 

@@ -840,7 +840,7 @@ fn a_field_says_what_is_wrong_with_it_once_a_person_has_been_there() {
         rest(&mut window);
         assert_eq!(about(&window, &NAME), None, "they are still at it");
         go_to(&mut window, &dialog(InDialog::Kind));
-        let missing = "a context needs a name";
+        let missing = "A context needs a name.";
         assert_eq!(about(&window, &NAME).as_deref(), Some(missing));
         assert!(support::heard(&window, &CONFIRM).unwrap().disabled);
         press(&mut window, Key::Right);
@@ -850,7 +850,7 @@ fn a_field_says_what_is_wrong_with_it_once_a_person_has_been_there() {
         assert_eq!(about(&window, &value), None, "they are still at it");
         go_to(&mut window, &dialog(InDialog::Filter(InFilter::Add)));
         // With what else keeps the context from being made.
-        let (heard, why) = (about(&window, &value).unwrap(), "route needs a value");
+        let (heard, why) = (about(&window, &value).unwrap(), "Route needs a value.");
         assert!(heard.ends_with(why), "{heard}");
         assert!(says(&window, why), "it is drawn as well");
         // It goes as soon as it is right.

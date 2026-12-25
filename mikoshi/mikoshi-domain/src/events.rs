@@ -380,9 +380,9 @@ pub struct Feed<T = Event> {
 impl<T> Feed<T> {
     /// What it hears next. Cancelling this loses nothing.
     ///
-    /// An event that comes again is left out. After [`Heard::Lost`] it rests for the longest delay before it
-    /// tries again, or until the service answers another request of this client's ([`Client::rest`]), from where it was when it can, and from now when the service doesn't know that place any
-    /// more or can't get past it.
+    /// An event that comes again is left out. After [`Heard::Lost`] it rests for as long as its waits had grown to, or
+    /// until the service answers another request of this client's ([`Client::rest`]). Then it tries again, from where it was
+    /// when it can, and from now when the service doesn't know that place any more or can't get past it.
     pub async fn next(&mut self) -> Heard<T> {
         loop {
             if let Some(rest) = &mut self.resting {
@@ -424,12 +424,12 @@ impl<T> Feed<T> {
                     if matches!(error, ServiceError::UnknownCursor(_)) {
                         continue;
                     }
+                    // The next step of the waits that its tries had come to.
                     let Reconnect {
-                        delay,
-                        longest_delay,
-                        ..
+                        delay, attempts, ..
                     } = self.reconnect;
-                    self.resting = Some(self.client.rest(&error, longest_delay, delay));
+                    let wait = self.reconnect.wait(attempts);
+                    self.resting = Some(self.client.rest(&error, wait, delay));
                     self.is_lost = true;
                     return Heard::Lost(error.into());
                 }

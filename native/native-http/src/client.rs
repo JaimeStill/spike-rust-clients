@@ -374,9 +374,8 @@ impl Client {
 
 /// The delay of a `Retry-After` in seconds (RFC 9110, 10.2.3). Its other form, a date, is left aside, as the clocks of two
 /// machines may differ by more than the wait: then the read waits as it does without one.
-fn seconds(text: &str) -> Option<Duration> {
+fn seconds(text: &str) -> Option<u16> {
     let digits = text.trim();
     let is_number = !digits.is_empty() && digits.bytes().all(|it| it.is_ascii_digit());
-    // More than a number can hold is for ever, which whoever waits cuts.
-    is_number.then(|| Duration::from_secs(digits.parse().unwrap_or(u32::MAX.into())))
+    is_number.then(|| digits.parse().unwrap_or(u16::MAX))
 }

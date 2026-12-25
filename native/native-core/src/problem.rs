@@ -1,7 +1,6 @@
 //! The problem document a service refuses a request with, RFC 9457's `application/problem+json`.
 
 use std::fmt;
-use std::time::Duration;
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -20,9 +19,10 @@ pub struct Problem {
     /// What went wrong this time, when the service says.
     #[serde(default)]
     pub detail: Option<String>,
-    /// How long the service asks to be left alone, by the answer's `Retry-After` and not by the document.
+    /// For how many seconds the service asks to be left alone, by the answer's `Retry-After` and not by the document. A longer
+    /// time than this holds is the longest it holds.
     #[serde(skip)]
-    pub retry_after: Option<Duration>,
+    pub retry_after: Option<u16>,
     #[serde(flatten)]
     members: Map<String, Value>,
 }

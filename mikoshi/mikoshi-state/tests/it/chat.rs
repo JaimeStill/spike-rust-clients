@@ -169,7 +169,7 @@ fn a_message_that_comes_back_while_another_is_typed_lies_beside_it_and_is_not_se
     assert_eq!(state.returned(), None);
     assert_eq!(
         unsent(&state),
-        [("first".to_owned(), "Too long".to_owned())]
+        [("first".to_owned(), "T: too long.".to_owned())]
     );
     world.settle(&mut state);
     assert_eq!(posts(&state), [], "it isn't sent again by itself");
@@ -208,8 +208,8 @@ fn a_message_that_lies_apart_is_sent_again_alone_taken_into_the_draft_or_discard
     let world = World::new();
     let mut state = world.open(&chat_path(quiet()));
     refused(&mut state, &["a", "b", "c"], "typed");
-    // The service's own words, begun as a sentence.
-    let why = || "No".to_owned();
+    // The service's own words, ended as a sentence.
+    let why = || "T: no.".to_owned();
     let all = ["a", "b", "c"].map(|text| (text.to_owned(), why()));
     assert_eq!(unsent(&state), all, "in the order they were sent");
     // The second press of a double click on the button that sent it finds it there again.
@@ -298,9 +298,12 @@ fn a_message_that_comes_back_to_a_draft_that_was_cleared_lies_beside_it() {
     run(&mut state, [again]);
     refuse(&mut state, "nor this");
     assert_eq!(state.draft(), "");
-    assert_eq!(unsent(&state), [("b".to_owned(), "Nor this".to_owned())]);
+    assert_eq!(
+        unsent(&state),
+        [("b".to_owned(), "T: nor this.".to_owned())]
+    );
     run(&mut state, [write("a")]);
-    assert_eq!(state.returned().unwrap().of_message(), "Not this");
+    assert_eq!(state.returned().unwrap().of_message(), "T: not this.");
 }
 
 fn discarded(state: &State) -> Vec<&str> {
@@ -642,7 +645,7 @@ fn what_was_written_to_a_sub_agent_says_so_and_is_its_draft_again_if_the_session
     assert_eq!(state.returned(), None);
     run(&mut state, [Command::Open(side)]);
     assert_eq!(state.draft(), "to the side");
-    assert_eq!(unsent(&state), [("first".to_owned(), "No".to_owned())]);
+    assert_eq!(unsent(&state), [("first".to_owned(), "T: no.".to_owned())]);
 }
 
 /// The notice of a doubt leads to the side it was written on. Once the session is gone there is one for all of them.
@@ -771,7 +774,7 @@ fn the_same_words_sent_after_a_message_in_doubt_are_no_sign_of_it() {
     assert_eq!(state.draft(), "x");
     world.run(&mut refused, Command::Reload);
     let whys = unsent(&refused).into_iter().map(|(_, why)| why);
-    assert_eq!(whys.collect::<Vec<_>>(), ["No"]);
+    assert_eq!(whys.collect::<Vec<_>>(), ["T: no."]);
 }
 
 /// A doubt has its notice wherever it began, for as long as it lasts, and what is told last is how it stands.
@@ -783,7 +786,7 @@ fn a_person_who_leaves_a_message_in_doubt_finds_a_notice_until_it_is_known() {
         let events = state.events().into_iter();
         events.rev().find_map(|it| it.told()).unwrap_or_default()
     };
-    let doubt = "No answer came, so it may have arrived: ";
+    let doubt = "No answer came, so it may have arrived. ";
     assert!(told(&mut state).starts_with(doubt));
     let key = NoticeKey::Unsent(quiet(), None);
     assert_eq!(

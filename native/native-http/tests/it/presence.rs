@@ -141,8 +141,8 @@ fn refused(status: u16, header: &'static str) -> Problem {
 #[test]
 fn retry_after_is_read_in_seconds_and_what_is_none_is_left_aside() {
     let read = |header| refused(503, header).retry_after;
-    assert_eq!(read("120"), Some(Duration::from_secs(120)));
-    assert_eq!(read("0"), Some(Duration::ZERO));
+    assert_eq!(read("120"), Some(120));
+    assert_eq!(read("0"), Some(0));
     for none in [
         "",
         "-1",
@@ -153,8 +153,8 @@ fn retry_after_is_read_in_seconds_and_what_is_none_is_left_aside() {
     ] {
         assert_eq!(read(none), None, "{none:?}");
     }
-    let huge = read("99999999999999999999999");
-    assert!(huge.is_some_and(|it| it > LONGEST_ASKED), "{huge:?}");
+    assert_eq!(read("99999999999999999999999"), Some(u16::MAX));
+    assert!(Duration::from_secs(u16::MAX.into()) > LONGEST_ASKED);
     // The longest that it is followed for: made from it, a rest has an end that a clock can hold.
     let service = by_path();
     let error = Error::Refused(refused(503, "99999999999999999999999"));

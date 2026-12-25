@@ -347,7 +347,7 @@ impl<F: Feed> Screen<F> {
         let meaning = click.and_then(|it| self.feed.state().meaning(at, it.as_ref().ok()?));
         let is_stop = matches!(click, Some(Ok(command)) if command.stops());
         // A button's label is one line: a reason given with Try again is said beside it, and is its description.
-        let (label, about) = match own.label.split_once(": ") {
+        let (label, about) = match own.label.split_once(". ") {
             Some((again, why)) if again == TRY_AGAIN => {
                 (TRY_AGAIN.to_owned(), Some(why.to_owned()))
             }

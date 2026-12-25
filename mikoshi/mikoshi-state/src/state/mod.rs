@@ -377,6 +377,13 @@ impl State {
         }
     }
 
+    /// Whether something that shows couldn't be read: a person is told that the service is out of reach, or is offered to
+    /// have the view read again.
+    fn has_unread(&self) -> bool {
+        let again = Focus::View(InView::Reload);
+        self.unreachable().is_some() || self.control(&again).is_some()
+    }
+
     /// The zone times are shown and typed in.
     pub fn zone(&self) -> &Zone {
         &self.zone
@@ -720,9 +727,9 @@ impl State {
         match (&listen.source, heard) {
             (Source::Events, Heard::Events(heard)) if self.is_live => {
                 let heard = match heard {
-                    // A person was told that what shows may be old, so it is read again, as after a longer loss.
+                    // What failed in a break too short to be a loss is read again, as after one.
                     Told::Connected { missed } => Told::Connected {
-                        missed: missed || self.unreachable().is_some(),
+                        missed: missed || self.has_unread(),
                     },
                     heard => heard,
                 };

@@ -174,6 +174,7 @@ fn a_broken_feed_resumes_after_the_last_event_and_leaves_out_repeats() {
     let mut feed = feed(&service);
     assert_eq!(next(&runtime, &mut feed), MISSED);
     assert_eq!(ids(&runtime, &mut feed, 2), ["a", "b"]);
+    assert_eq!(next(&runtime, &mut feed), Heard::Reconnecting);
     assert_eq!(next(&runtime, &mut feed), RESUMED);
     assert_eq!(ids(&runtime, &mut feed, 1), ["c"]);
     service.received();
@@ -192,8 +193,9 @@ fn a_feed_that_breaks_before_its_first_event_says_that_it_may_have_missed_some()
     });
     let runtime = runtime();
     let mut feed = feed(&service);
-    assert_eq!(next(&runtime, &mut feed), MISSED);
-    assert_eq!(next(&runtime, &mut feed), MISSED);
+    for heard in [MISSED, Heard::Reconnecting, MISSED] {
+        assert_eq!(next(&runtime, &mut feed), heard);
+    }
 }
 
 #[test]
@@ -216,6 +218,7 @@ fn a_cursor_the_service_forgot_starts_a_new_read_and_says_so() {
     let mut feed = feed(&service);
     assert_eq!(next(&runtime, &mut feed), MISSED);
     assert_eq!(ids(&runtime, &mut feed, 1), ["0"]);
+    assert_eq!(next(&runtime, &mut feed), Heard::Reconnecting);
     assert_eq!(next(&runtime, &mut feed), MISSED);
     assert_eq!(ids(&runtime, &mut feed, 1), ["1"]);
 }
@@ -233,6 +236,8 @@ fn a_feed_that_cannot_connect_says_so_once_a_round_and_comes_back() {
     });
     let runtime = runtime();
     let mut feed = feed(&service);
+    assert_eq!(next(&runtime, &mut feed), Heard::Reconnecting);
+    // It stays lost while it tries again, which is nothing new to tell.
     for _ in 0..2 {
         assert!(matches!(next(&runtime, &mut feed), Heard::Lost(_)));
     }
