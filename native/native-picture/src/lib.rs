@@ -289,7 +289,7 @@ fn jpeg(bytes: impl BufRead + Seek) -> Result<RgbaImage, Error> {
         .set_max_height(side)
         .jpeg_set_max_scans(SCANS)
         .jpeg_set_out_colorspace(ColorSpace::RGBA);
-    // The routines are built where another crate turns them on, as `arboard` does on macOS and these tests' encoder does.
+    // The routines are built where another crate turns them on, as `hayro` does in the app and these tests' encoder does.
     debug_assert!(!options.use_avx2() && !options.use_neon());
     let mut decoder = JpegDecoder::new_with_options(bytes, options);
     decoder.decode_headers().map_err(damaged)?;
