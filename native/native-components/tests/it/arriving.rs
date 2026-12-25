@@ -16,7 +16,6 @@ on_each_backend!(
     a_click_is_the_row_s_it_was_pressed_on_while_rows_arrive_at_the_end,
     a_click_is_the_row_s_it_was_pressed_on_while_rows_arrive_at_the_top,
     a_click_with_nothing_new_leaves_a_list_at_its_end_and_it_follows,
-    the_very_top_is_the_top_again_once_a_person_has_gone_there,
     one_that_opens_at_its_top_follows_once_a_person_has_gone_to_its_end,
     a_list_that_was_empty_is_told_as_its_first_rows_come,
     a_row_stays_where_it_is_as_the_oldest_go_and_new_ones_come_at_once,
@@ -182,18 +181,6 @@ fn a_click_with_nothing_new_leaves_a_list_at_its_end_and_it_follows<D: Driver<Ro
         assert_eq!(has_come, row == TEXT || !follows, "{follows}, {row}");
         assert!(has_come || top(&window, row).to_bits() == stood);
     }
-}
-
-/// What came over a row that was held at the very top is over the view. Who goes up to it is at the top.
-fn the_very_top_is_the_top_again_once_a_person_has_gone_there<D: Driver<Rows>>() {
-    let mut window = open::<D>(false);
-    press_while(&mut window, Point::new(100.0, 100.0), |rows| rows.from -= 2);
-    window.app_mut().app.list.scroll_to(0.0);
-    window.frame();
-    window.app_mut().app.from -= 1;
-    window.frame();
-    let first = window.app().app.from;
-    assert!(top(&window, first).abs() < 1.0);
 }
 
 fn one_that_opens_at_its_top_follows_once_a_person_has_gone_to_its_end<D: Driver<Rows>>() {

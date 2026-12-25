@@ -74,6 +74,47 @@ fn a_read_sent_before_an_event_is_never_the_last_word() {
     assert_eq!(state.waits_for(), []);
 }
 
+/// The way down to the selected context may be read for something else than its place over the view, as here to say on what a
+/// call that waits works. An answer to that from before an event isn't taken for a newer one either.
+#[test]
+fn a_path_that_is_read_for_something_else_as_an_event_comes_is_read_once_more() {
+    let world = World::new();
+    let mut state = world.open(&at(TOUR));
+    run(
+        &mut state,
+        [Command::Open(Location::read(&chat_path(waiting())))],
+    );
+    let id = state.selected();
+    let is_read = std::cell::Cell::new(false);
+    state.settle_with(|request| match request {
+        Request::Path(it) if *it == id && is_read.replace(true) => None,
+        _ => world.answer(request),
+    });
+    assert!(state.path().shown().is_some());
+    let look = |state: &State| {
+        let waits = state.waits_for().into_iter();
+        let own = waits.filter(|it| it.request == Request::Path(id));
+        own.collect::<Vec<_>>()
+    };
+    let [early] = look(&state).try_into().unwrap();
+    let old = world.answer(&early.request).unwrap();
+    let renames = &world.store.contexts;
+    renames.rename(&id.to_string(), "phantoms").unwrap();
+    let put = Happening::ContextPut {
+        context: id,
+        parent: None,
+        how: Put::Renamed,
+    };
+    hear(&mut state, happened(put));
+    assert_eq!(look(&state), std::slice::from_ref(&early), "it goes on");
+    state.answer(&early, old);
+    let [late] = look(&state).try_into().unwrap();
+    assert!(late.turn > early.turn);
+    world.settle(&mut state);
+    let shown = state.path().shown().unwrap();
+    assert_eq!(shown.names().last().unwrap().as_str(), "phantoms");
+}
+
 #[test]
 fn a_burst_of_events_is_one_read_under_way_and_one_after_it() {
     let world = World::new();

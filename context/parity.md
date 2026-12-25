@@ -153,11 +153,11 @@ difference with its reason.
 
 | # | Feature | Status | Evidence |
 |---|---------|--------|----------|
-| F1 | Live relay read from the end, resuming from its cursor | To do | |
-| F2 | Job select, named by file, latest shown until a person chooses | To do | |
-| F3 | Waterfall with seven lanes, open bars growing | To do | |
-| F4 | Queue and retry pressure lines | To do | |
-| F5 | Events dialog with every event, following its end | To do | |
+| F1 | Live relay read from the end, resuming from its cursor | Built | Built (m3-signals-view): `live::the_signal_flow_is_read_from_the_end_and_on_from_where_it_broke`, on the real service, by commands alone; `signals::how_the_read_stands_is_told_once_and_neither_an_event_nor_a_second` |
+| F2 | Job select, named by file, latest shown until a person chooses | Built | Built (m3-signals-view): `signals::the_latest_job_shows_until_a_person_chooses_one_by_the_keyboard_alone`, `signals::the_closed_choice_shows_the_whole_time_whatever_the_name`; `.state/shots/preview-built/sg-*/`, beside the web's in `.state/shots/sg-pairs/` |
+| F3 | Waterfall with seven lanes, open bars growing | Built | Built (m3-signals-view): `signals::each_lane_is_said_and_drawn_in_its_order_with_when_it_was`, `signals::a_wait_is_counted_a_frame_a_second_and_at_rest_none_is_asked_for`, `waterfall::*`; `.state/shots/preview-built/sg-*/`, beside the web's in `.state/shots/sg-pairs/`. Differs: "relay to client"; no hint for how long a bar lasts |
+| F4 | Queue and retry pressure lines | Built | Built (m3-signals-view): `signals::nothing_over_the_lanes_moves_as_events_come_and_seconds_pass`; `.state/shots/preview-built/sg-*/`, beside the web's in `.state/shots/sg-pairs/` |
+| F5 | Events dialog with every event, following its end | Built | Built (m3-signals-view): `signals::the_events_are_read_and_opened_by_the_keyboard_alone_and_escape_goes_back`, `signals::the_events_open_at_the_top_and_follow_their_end_only_while_a_person_is_there`, `signals::a_press_on_an_event_is_that_event_s_while_others_come`; `.state/shots/preview-built/sg-*/`, beside the web's in `.state/shots/sg-pairs/`. Differs: one Close, not two; no live region |
 
 ## Across every view
 
