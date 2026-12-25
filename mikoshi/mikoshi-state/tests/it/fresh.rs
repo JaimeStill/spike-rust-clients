@@ -130,9 +130,11 @@ fn saved_in_doubt(world: &World) -> State {
 /// The one read of the session that is under way.
 fn its_read(state: &State) -> Wait {
     let waits = state.waits_for().into_iter();
-    let own = waits.filter(|it| matches!(it.request, Request::Session(..)));
-    let [own] = own.collect::<Vec<_>>().try_into().unwrap();
-    own
+    let mut own = waits.filter(|it| matches!(it.request, Request::Session(..)));
+    match (own.next(), own.next()) {
+        (Some(one), None) => one,
+        other => panic!("not one read: {other:?}"),
+    }
 }
 
 /// The session is read here to say whether it was saved, and not for what shows of it.

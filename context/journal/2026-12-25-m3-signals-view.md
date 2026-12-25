@@ -72,7 +72,7 @@ members stand under their names. The events aren't a live region, by the brief: 
 - **The contract knows a hint** by the frame saying whose showed (`Memory::hinted`), its ground and all that is said of the control
   (`Control::said`), where that wasn't to be read whole. It let pass before any marks that ended in the name.
 - The file's hint has its content and its job. The rings of the first and the last event show whole. A lost read is told once, not at each
-  try, and where the reading broke down nothing goes on.
+  try.
 - **An open event's data was laid out as JSON for every page:** with 120 KB open, a frame at rest took 3.4 ms against 0.5 closed. The dialog
   holds that text now, as long as the event is kept: 1.3 ms (headless, in release, the median of 60 frames). Opening it takes 42 ms, and so
   does nearly each event that comes meanwhile (35 ms): a list lays every row in view again with each version of its rows. That is the
@@ -92,5 +92,9 @@ what_counts_as_the_very_top_is_the_top_again_once_the_view_goes_elsewhere`), and
 a_path_that_is_read_for_something_else_as_an_event_comes_is_read_once_more`), which now has another reader in it. And two were stopped by the
 layout before they came to what they try, so they were run again without that fault.
 
+The mends after the review had eight runs more, and each new test was seen failing by a fault of its own. One mend was taken out so: that nothing
+goes on where the reading broke down held already, since no job is known to wait then.
+
 Captures, each at 1280 and 390, light and dark: `.state/shots/preview/sg-signals/`, `.state/shots/preview-built/sg-*/` for each state and for a
-window 360 high, and beside the web's in `.state/shots/sg-pairs/`.
+window 360 high, and beside the web's in `.state/shots/sg-pairs/`. After the review:
+`.state/shots/preview-built/vm-*/`, and `.state/shots/preview/vm-gone/`, where an option that is gone was planted, since the preview's relay loses none.
