@@ -165,9 +165,10 @@ toolkit has the rest, by ARIA's select-only combobox:
   the focus, and it notes the landing that it began in. So whatever moves the focus closes it, to a control of the same
   name in a new generation too, and none opens on a control without the focus, however the events of a frame are ordered.
   The focus knows nothing of selects.
-- **An option is known by its name.** A press, the pointer and a tool mean the option that was shown to them; where it has
-  moved it is found, and where it has gone nothing is chosen. Where the active one goes, none is active until the next
-  frame shows which is.
+- **An open list stands as it was when it opened,** as a system's does (2026-12-25; a job that came moved another under a
+  still pointer). What comes shows at the next opening. What goes says "Gone", on its own line and to a tool, and can't be
+  chosen; the list stays open then. `Open` holds the options, and each choice looks for the option among those of the page
+  as it is by then: by its `id`, or else by its name.
 - **It is painted last, over everything,** in the hint's place, since a list is no part of the page and nothing in it has the
   focus. The component gives a `Popup` with how it looks, in each frame in which its select shows; a frame without one
   closes the list.

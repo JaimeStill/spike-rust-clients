@@ -14,11 +14,11 @@ use mikoshi_state::focus::{InDialog, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Request, Source};
 use mikoshi_state::settings::TextSize;
-use native_contract::Driver;
+use native_contract::{Driver, Mark};
 use native_core::error::Error as ServiceError;
-use native_interface::Key;
 use native_interface::aria::Action;
-use native_surface::Wheel;
+use native_interface::{Key, node_id};
+use native_surface::{Point, Rect, Wheel};
 use std::time::Duration;
 
 const SIZES: [(f32, f32); 2] = [(1280.0, 720.0), (390.0, 844.0)];
@@ -208,6 +208,20 @@ fn a_wait_is_counted_a_frame_a_second_and_at_rest_none_is_asked_for() {
     tell(&mut window, &[Run::new(2, "two.pdf", 61_300).queued(0)]);
     assert!(asks(&window).is_some());
 
+    // Nor where the reading broke down.
+    hear(&mut window, [Heard::Lost]);
+    rest(&mut window);
+    assert_eq!(asks(&window), None, "it ended");
+    let line = said(&window, Region::Queue);
+    time_is(&mut window, 90_000);
+    window.frame();
+    assert_eq!(said(&window, Region::Queue), line);
+    let again = mikoshi_state::command::Command::Reload;
+    window.app_mut().app.feed_mut().state.run(again).unwrap();
+    connect(&mut window);
+    tell(&mut window, &[Run::new(3, "three.pdf", 90_000).queued(0)]);
+    assert!(asks(&window).is_some());
+
     // Nor while it doesn't show.
     let home = mikoshi_state::command::Command::Open(Location::HOME);
     window.app_mut().app.feed_mut().state.run(home).unwrap();
@@ -223,6 +237,21 @@ fn how_the_read_stands_is_told_once_and_neither_an_event_nor_a_second() {
     connect(&mut window);
     told.hear(&window);
     assert_eq!(told.times("Reading live"), 1, "{:?}", told.said);
+    let before = told.said.len();
+    // Each try fails in its own words.
+    for why in [
+        "the connection was lost",
+        "nothing answers",
+        "it was refused",
+    ] {
+        let error = ServiceError::Network(why.to_owned());
+        let lost = Told::Lost(error.into());
+        hear(&mut window, [Heard::Signal(lost, at(0).parse().unwrap())]);
+        told.hear(&window);
+    }
+    assert_eq!(told.said[before..].len(), 1, "{:?}", told.said);
+    connect(&mut window);
+    told.hear(&window);
     let before = told.said.len();
     for (index, event) in busy().iter().enumerate() {
         time_is(&mut window, 60_000 + 300 * i64::try_from(index).unwrap());
@@ -252,6 +281,53 @@ fn the_latest_job_shows_until_a_person_chooses_one_by_the_keyboard_alone() {
     }
 }
 
+/// Two jobs of one file have one name, and no room tells more of it than its hint.
+#[test]
+fn the_file_s_hint_says_which_of_its_jobs_it_is_and_a_lane_s_when_it_was() {
+    let run = Run::new(1, "one.pdf", 0);
+    let mut window = read(SIZES[0], &run.whole(1));
+    rest(&mut window);
+    let which = format!("one.pdf \u{b7} {} \u{b7} {}", run.content(), run.job());
+    let track = Id::Region(Region::LanePart(LaneKind::Queue, LanePart::Track));
+    let when = said(&window, Region::Lane(LaneKind::Queue));
+    let when = when.lines().nth(1).unwrap().to_owned();
+    assert!(when.contains("ms, from"), "{when}");
+    for (id, hint) in [(Id::Region(Region::File), which), (track, when)] {
+        assert!(!says(&window, &hint), "{hint}");
+        window.point(extent(&window, &id).center());
+        rest(&mut window);
+        assert!(says(&window, &hint), "{hint}");
+        window.point(Point::new(1.0, 1.0));
+        rest(&mut window);
+    }
+}
+
+/// A person points at one, and another comes before the click.
+#[test]
+fn a_job_that_comes_moves_none_in_the_open_choice() {
+    let run = |number, name| Run::new(number, name, i64::from(number) * 1_000);
+    for size in SIZES {
+        let mut window = read(size, &run(1, "one.pdf").whole(1));
+        tell(&mut window, &run(2, "two.pdf").whole(1));
+        rest(&mut window);
+        tab_to(&mut window, &JOB);
+        press(&mut window, Key::Enter);
+        let second = window.told(|heard| {
+            let list = heard.nodes[&node_id(&JOB)].children[0];
+            heard.nodes[&heard.nodes[&list].children[1]].bounds.unwrap()
+        });
+        let across = f64::midpoint(second.left, second.right);
+        let down = f64::midpoint(second.top, second.bottom);
+        let at = Point::new(across as f32, down as f32);
+        window.point(at);
+        window.frame();
+        tell(&mut window, &run(3, "three.pdf").whole(1));
+        window.click(at);
+        rest(&mut window);
+        assert_eq!(said(&window, Region::File), "one.pdf", "{size:?}");
+    }
+}
+
 /// The name gives way before the time does.
 #[test]
 fn the_closed_choice_shows_the_whole_time_whatever_the_name() {
@@ -266,6 +342,19 @@ fn the_closed_choice_shows_the_whole_time_whatever_the_name() {
         let heard = heard.map(|it| it.to_string()).unwrap_or_default();
         assert_eq!(heard, format!("{name} \u{b7} Dec 19, 2026, 4:03:00 PM"));
     }
+}
+
+/// Where only a letter of it was left, the time would tell nobody which file it is.
+#[test]
+fn with_the_largest_text_on_a_phone_the_closed_choice_keeps_the_name() {
+    let name = "a-collection-of-every-intercept-of-the-night.pdf";
+    let mut window = opened(SIZES[1], TextSize::Largest);
+    connect(&mut window);
+    tell(&mut window, &Run::new(1, name, 0).whole(1));
+    assert!(!says(&window, "4:03:00 PM"));
+    let shown = support::text_with(&window, "\u{2026}").unwrap();
+    assert!(shown.text.starts_with("a-co"), "{}", shown.text);
+    assert!(shown.text.ends_with(".pdf"), "{}", shown.text);
 }
 
 /// Opens the list of events by its button.
@@ -334,31 +423,49 @@ fn the_events_open_at_the_top_and_follow_their_end_only_while_a_person_is_there(
     tell(&mut window, &numbered(5, 100));
     assert_eq!(extent(&window, &Id::Event(1)).top, top, "it stays");
 
-    let middle = extent(&window, &Id::Event(2)).center();
-    window.point(middle);
+    let comes = |window: &mut Window, from: i64| {
+        tell(window, &numbered(1, from));
+        rest(window);
+        let newest = state(window).signals().unwrap().flow().log().read();
+        window.app().whole(&Id::Event(newest)).is_some()
+    };
+    to_the_end(&mut window);
+    support::in_view(&window, &Id::Event(45));
+    assert!(comes(&mut window, 200));
+    let read = said(&window, Region::EventsRead);
+    assert_eq!(read, "46 events read");
+
+    support::tab_until(&mut window, |id| matches!(id, Id::Event(_)));
+    press(&mut window, Key::Home);
+    assert!(!comes(&mut window, 300));
+    press(&mut window, Key::End);
+    assert!(comes(&mut window, 400), "by the keyboard too");
+    assert!(comes(&mut window, 500), "though the focus is on another");
+    // Whoever opens one reads it, and goes on as they close it.
+    press(&mut window, Key::End);
+    press(&mut window, Key::Up);
+    let on = window.app().focus().unwrap().clone();
+    let stood = extent(&window, &on).top;
+    press(&mut window, Key::Enter);
+    assert_eq!(extent(&window, &on).top, stood);
+    assert!(!comes(&mut window, 600));
+    assert_eq!(extent(&window, &on).top, stood);
+}
+
+fn to_the_end(window: &mut Window) {
+    window.point(extent(window, &Id::Event(2)).center());
     window.wheel(Wheel {
         points: -90_000.0,
         ..Wheel::default()
     });
-    rest(&mut window);
-    support::in_view(&window, &Id::Event(45));
-    tell(&mut window, &numbered(3, 200));
-    rest(&mut window);
-    support::in_view(&window, &Id::Event(48));
-    let read = said(&window, Region::EventsRead);
-    assert_eq!(read, "48 events read");
+    rest(window);
 }
 
 #[test]
 fn a_press_on_an_event_is_that_event_s_while_others_come() {
     let mut window = read(SIZES[0], &numbered(40, 0));
     open_events(&mut window);
-    window.point(extent(&window, &Id::Event(2)).center());
-    window.wheel(Wheel {
-        points: -90_000.0,
-        ..Wheel::default()
-    });
-    rest(&mut window);
+    to_the_end(&mut window);
     let last = Id::Event(40);
     let at = support::whole(&window, &last).center();
     window.point(at);
@@ -368,6 +475,57 @@ fn a_press_on_an_event_is_that_event_s_while_others_come() {
     window.button(at, false, false);
     rest(&mut window);
     assert!(!about(&window, 40).ends_with(", data hidden"));
+}
+
+/// The dialog holds the data of what is open, laid out once.
+#[test]
+fn what_is_open_and_is_let_go_of_is_held_no_more() {
+    let mut window = read(SIZES[0], &numbered(3, 0));
+    open_events(&mut window);
+    window.click(support::whole(&window, &Id::Event(1)).center());
+    rest(&mut window);
+    assert!(about(&window, 1).contains(", data {"));
+    assert_eq!(window.app().app.events_open(), [1]);
+    tell(&mut window, &numbered(5_000, 10));
+    assert!(window.app().app.events_open().is_empty());
+}
+
+/// Its ring shows whole at the top and at the end, and at each size of the text no name in it is broken within a word.
+#[test]
+fn the_first_and_the_last_event_show_their_ring_whole_and_every_name_is_one_line() {
+    for text in [TextSize::default(), TextSize::Largest] {
+        let mut window = opened(SIZES[1], text);
+        connect(&mut window);
+        tell(&mut window, &retried());
+        open_events(&mut window);
+        support::tab_until(&mut window, |id| matches!(id, Id::Event(_)));
+        for key in [Key::Home, Key::End] {
+            press(&mut window, key);
+            let on = window.app().focus().unwrap().clone();
+            let on = extent(&window, &on);
+            let marks = window.app().marks().iter();
+            let ring = marks.filter_map(|mark| match mark {
+                Mark::Edge(edge, wide, _, shown) => {
+                    Some((edge.inset(-wide / 2.0, -wide / 2.0), shown))
+                }
+                _ => None,
+            });
+            let mut ring = ring.filter(|(it, _)| it.left < on.left && it.right > on.right);
+            // Rows stand on whole pixels, which the view's own edge needn't.
+            let is_cut = |it: Rect, shown: &Rect| match key {
+                Key::Home => it.top < shown.top - 0.5,
+                _ => it.bottom > shown.bottom + 0.5,
+            };
+            let (around, shown) = ring.next_back().unwrap();
+            assert!(!is_cut(around, shown), "{key:?}: {around:?} in {shown:?}");
+        }
+        let names = support::texts(&window).filter(|it| it.text == "correlationid");
+        let lines: Vec<usize> = names.map(|it| it.lines.len()).collect();
+        assert!(
+            !lines.is_empty() && lines.iter().all(|it| *it == 1),
+            "{lines:?}"
+        );
+    }
 }
 
 #[test]

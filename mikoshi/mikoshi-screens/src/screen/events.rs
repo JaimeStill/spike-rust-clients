@@ -16,7 +16,7 @@ use native_interface::aria::Role;
 use native_interface::{Control, Key, Kind, Many};
 use native_surface::{Backend, Job, Laid, Point, Rect};
 use native_view::{List, Page, Painter, Ui, width_inside};
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 /// What is said where none came.
@@ -39,7 +39,8 @@ pub(super) struct EventLog {
     /// Which dialog it is of.
     of: u64,
     list: List<Id, Option<Rc<Lines>>>,
-    open: BTreeSet<u64>,
+    /// The data of those that are open, as it is read: to lay it out on its lines again for each page takes milliseconds.
+    open: BTreeMap<u64, String>,
     /// The event that a person was last on, where Tab stops. Before that it is the first.
     at: Option<u64>,
     /// Goes up as one is opened or closed.
@@ -54,7 +55,7 @@ impl EventLog {
         Self {
             of,
             list: List::new(EVENTS, true).from_the_top(),
-            open: BTreeSet::new(),
+            open: BTreeMap::new(),
             at: None,
             turned: 0,
             goes: None,
@@ -127,8 +128,9 @@ impl<'a> Rows<'a> {
         Some(time.in_words_to_the_second())
     }
 
-    fn is_open(&self, number: u64) -> bool {
-        self.log.open.contains(&number)
+    /// The data of the one with this number, where that is open.
+    fn opened(&self, number: u64) -> Option<&'a str> {
+        self.log.open.get(&number).map(String::as_str)
     }
 }
 
@@ -165,10 +167,10 @@ impl Many<Id, Command> for Rows<'_> {
                 let has_data = signal.data != Data::None;
                 let said = members(self.flow(), signal).into_iter();
                 let said = said.map(|(name, said)| format!("{name} {said}"));
-                let data = match (has_data, self.is_open(*number)) {
+                let data = match (has_data, self.opened(*number)) {
                     (false, _) => "no data".to_owned(),
-                    (true, false) => "data hidden".to_owned(),
-                    (true, true) => format!("data {}", data_text(&signal.data)),
+                    (true, None) => "data hidden".to_owned(),
+                    (true, Some(text)) => format!("data {text}"),
                 };
                 let said = self.when(signal).into_iter().chain(said).chain([data]);
                 let about = said.collect::<Vec<_>>().join(", ");
@@ -294,16 +296,15 @@ impl Painter<Id> for Rows<'_> {
         }
         let has_data = signal.data != Data::None;
         let label = lay(if has_data { "Data" } else { "No data" }, quiet, inner);
-        let is_open = has_data && self.is_open(*number);
-        let sign = has_data.then_some((Point::new(pad, top), is_open));
+        let opened = self.opened(*number).filter(|_| has_data);
+        let sign = has_data.then_some((Point::new(pad, top), opened.is_some()));
         let left = if has_data { label.height + gap } else { 0.0 };
         let high = label.height;
         words.push((Point::new(pad + left, top), label));
         top += high;
         let mut data = None;
-        if is_open {
-            let text = data_text(&signal.data);
-            let code = lay(&text, theme.code(theme.ink), inner - 2.0 * pad);
+        if let Some(text) = opened {
+            let code = lay(text, theme.code(theme.ink), inner - 2.0 * pad);
             let around = Rect::sized(Point::new(pad, top + gap), inner, code.height + 2.0 * pad);
             words.push((around.corner().moved(pad, pad), code));
             data = Some(around);
@@ -392,6 +393,16 @@ impl<F: Feed> Screen<F> {
         if self.has_events() && self.events.of != of {
             self.events = EventLog::new(of);
         }
+        // What the log let go of isn't kept here.
+        let log = self.feed.state().signals().map(|it| it.flow().log());
+        let open = &mut self.events.open;
+        open.retain(|number, _| log.is_some_and(|it| it.place(*number).is_some()));
+    }
+
+    /// The numbers of the events whose data is held, for a test.
+    #[cfg(feature = "testing")]
+    pub fn events_open(&self) -> Vec<u64> {
+        self.events.open.keys().copied().collect()
     }
 
     /// Declares them in the dialog's body, which they scroll.
@@ -428,12 +439,17 @@ impl<F: Feed> Screen<F> {
 
     /// Does what a person asks in the list.
     pub(super) fn act_on_events(&mut self, act: Act) {
+        let text = |number| {
+            let log = self.feed.state().signals()?.flow().log();
+            let arrival = log.get(log.place(number)?)?;
+            Some(data_text(&arrival.event.as_ref().ok()?.data))
+        };
         let log = &mut self.events;
         match act {
             Act::Go(number) => log.goes = Some(number),
             Act::Show(number) => {
-                if !log.open.remove(&number) {
-                    log.open.insert(number);
+                if log.open.remove(&number).is_none() {
+                    log.open.extend(text(number).map(|text| (number, text)));
                 }
                 log.turned += 1;
             }

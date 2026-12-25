@@ -38,6 +38,7 @@ on_each_backend!(
     a_list_stands_as_it_was_when_it_opened,
     an_option_that_is_gone_says_so_and_can_t_be_chosen,
     one_that_is_called_otherwise_meanwhile_is_no_other,
+    what_yields_goes_before_too_little_of_the_name_is_left,
     a_press_means_the_option_that_was_shown,
     it_closes_where_its_select_goes_or_the_window_does,
     one_that_is_off_says_so_and_stays_closed,
@@ -1387,6 +1388,28 @@ fn a_long_name_gives_up_its_middle_and_how_it_stands_none_of_it<D: Driver<Shelf>
             place_of(&window, &shown).right <= field.right - 16.0,
             "{shown}"
         );
+    }
+}
+
+fn what_yields_goes_before_too_little_of_the_name_is_left<D: Driver<Shelf>>() {
+    let long = "a-very-long-name-that-goes-on-and-on";
+    for (after, yields, has_after) in [
+        (" at 4:03", true, true),
+        (" and what stands here", true, false),
+        (" and what stands here", false, true),
+    ] {
+        let window = open_with::<D>(|shelf| {
+            shelf.options[2].short = Some(Short {
+                before: String::new(),
+                name: long.to_owned(),
+                after: after.to_owned(),
+                yields,
+            });
+        });
+        let shown = painted(&window, Id::Kind);
+        assert_eq!(shown.ends_with(after), has_after, "{shown}");
+        assert!(shown.contains('\u{2026}'), "{shown}");
+        assert!(!yields || shown.starts_with("a-ve"), "{shown}");
     }
 }
 

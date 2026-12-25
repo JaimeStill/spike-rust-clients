@@ -9,13 +9,16 @@ view built on the new foundation, by `Body::lay` and `Layout` alone.
 - **The clock is the feed's.** `Feed::now` gives the time, once a frame, and the state says how long all of it stays as it is
   (`Shown::stays`). So a wait that is counted asks for one frame a second, and at rest, once the read is lost, or in another
   view, none is asked for: `signals::a_wait_is_counted_a_frame_a_second_and_at_rest_none_is_asked_for`.
-- **A tool hears** how the read stands, once, as it changes, and never an event or a second. It reads a lane as "queue, from 100ms to
-  400ms", and one that goes on as "from 0s, goes on".
+- **A tool hears** how the read stands, once, as it changes, and never an event or a second. It reads a lane as "queue, 300ms, from
+  100ms to 400ms", and one that goes on as "from 0s, goes on".
 - **Nothing over the lanes moves** as events come, with no retry and with 13, before the first job and after it. A line that has
   no room is cut, and all of it is its hint.
 - **A click while rows arrive is the row's it was pressed on,** at both ends of a list. The mend is the list's (`List::hear_press`): it
-  holds a row from the press until the pointer lets go. Once it lets go, the end is followed again if nothing came meanwhile, and
-  not where the press gave the focus to a row that shows, since that would go out of view.
+  holds the row that is pressed.
+- **A list of controls follows while its view is at the end,** and nothing ends that but the person leaving it (`list/end.rs`). A press
+  holds the rows still until 0.3 s after the button is up, when no second press of a double click can come, and then it goes on, whatever
+  came meanwhile and wherever the focus is. A key that moves the view leaves the end, and one that comes to the last row follows. Opening a
+  row's data leaves it, and closing it goes back. A conversation keeps its own rule, and `List::reveal` holds there what the focus goes to.
 - **Issue 221:** Send has the mark of what is under way from the press on, and after a second the line under the conversation says that
   the calls are being read again. A tool that asks has the reason from the start.
 
@@ -55,7 +58,25 @@ was not looked at on the real service: the test is of the client by its commands
 **What differs from the web:** "relay to client", since this is no browser; a lane's summary under its track where the window is
 narrow; "Reading live" beside the count; "Try again" where the read broke down; the choice of a job shows the time without the
 day while it is closed; an event's members in two columns, whole, where the web cuts them; one Close in the events' dialog, not two; lanes
-in small bold; no hint on a bar for how long it lasts. The events aren't a live region, by the brief: the web's log is.
+in small bold; a lane's track has as its hint when it was and,
+of one bar, how long that is, where the web says that only to a tool; at the largest text on a phone the choice drops the time, and an event's
+members stand under their names. The events aren't a live region, by the brief: the web's log is.
+
+**After the review and the tester (the same day):**
+
+- **An open choice moved under a still pointer** as a job came, and the click took another job. An open list now stands as it opened, for
+  every select ([the toolkit's page](../../docs/toolkit-layer.md)).
+- **A session or a change in doubt that something else was reading** as an event came took the older answer: `State::awaited` now asks one
+  list, `State::reads`, for whether a request is under way, and a read that is given up hands back what was to be read after it. What is
+  left, by reading the code and not tried: a context's name that is looked for as an event comes is read once, and may be the older one.
+- **The contract knows a hint** by the frame saying whose showed (`Memory::hinted`), its ground and all that is said of the control
+  (`Control::said`), where that wasn't to be read whole. It let pass before any marks that ended in the name.
+- The file's hint has its content and its job. The rings of the first and the last event show whole. A lost read is told once, not at each
+  try, and where the reading broke down nothing goes on.
+- **An open event's data was laid out as JSON for every page:** with 120 KB open, a frame at rest took 3.4 ms against 0.5 closed. The dialog
+  holds that text now, as long as the event is kept: 1.3 ms (headless, in release, the median of 60 frames). Opening it takes 42 ms, and so
+  does nearly each event that comes meanwhile (35 ms): a list lays every row in view again with each version of its rows. That is the
+  list's, and is left.
 
 **What stays open:**
 
