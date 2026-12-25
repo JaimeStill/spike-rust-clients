@@ -2389,8 +2389,8 @@ version = "0.1.0"
 dependencies = [
  "egui",
  "native-egui",
+ "native-headless",
  "native-markdown",
- "native-own",
  "native-tokens",
  "native-toolkit",
  "unicode-segmentation",
@@ -2440,6 +2440,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "native-headless"
+version = "0.1.0"
+dependencies = [
+ "accesskit",
+ "fontique 0.12.0",
+ "native-catalog",
+ "native-toolkit",
+ "parley",
+ "skrifa 0.44.0",
+ "unicode-segmentation",
+]
+
+[[package]]
 name = "native-http"
 version = "0.1.0"
 dependencies = [
@@ -2471,19 +2484,6 @@ name = "native-markdown"
 version = "0.1.0"
 dependencies = [
  "pulldown-cmark",
- "unicode-segmentation",
-]
-
-[[package]]
-name = "native-own"
-version = "0.1.0"
-dependencies = [
- "accesskit",
- "fontique 0.12.0",
- "native-catalog",
- "native-toolkit",
- "parley",
- "skrifa 0.44.0",
  "unicode-segmentation",
 ]
 

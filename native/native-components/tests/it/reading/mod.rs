@@ -13,10 +13,10 @@ macro_rules! on_each_backend {
                 super::$test::<native_egui::testing::Contract<_>>();
             })*
         }
-        mod on_own {
+        mod on_headless {
             $(#[test]
             fn $test() {
-                super::$test::<native_own::Window<_>>();
+                super::$test::<native_headless::Window<_>>();
             })*
         }
     };
@@ -28,8 +28,8 @@ macro_rules! on_each_system {
     ($($test:ident),* $(,)?) => {
         on_each_system!(@egui_as_a_mac native_egui::testing::Contract<_, true>; $($test)*);
         on_each_system!(@egui_as_another native_egui::testing::Contract<_, false>; $($test)*);
-        on_each_system!(@own_as_a_mac native_own::Window<_, true>; $($test)*);
-        on_each_system!(@own_as_another native_own::Window<_, false>; $($test)*);
+        on_each_system!(@headless_as_a_mac native_headless::Window<_, true>; $($test)*);
+        on_each_system!(@headless_as_another native_headless::Window<_, false>; $($test)*);
     };
     (@$on:ident $driver:ty; $($test:ident)*) => {
         mod $on {

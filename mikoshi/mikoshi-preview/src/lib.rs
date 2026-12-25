@@ -33,11 +33,11 @@ macro_rules! on_each_backend {
                 super::$test::<native_egui::testing::Contract<_>>();
             })*
         }
-        mod on_own {
+        mod on_headless {
             $(#[test]
             $(#[$meta])*
             fn $test() {
-                super::$test::<native_own::Window<_>>();
+                super::$test::<native_headless::Window<_>>();
             })*
         }
     };

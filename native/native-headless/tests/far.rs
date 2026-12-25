@@ -1,6 +1,6 @@
 //! What is painted far out of the window, or taller than it.
 
-use native_own::Window;
+use native_headless::Window;
 use native_toolkit::contract::{Driver as _, Ink, Watched};
 use native_toolkit::{
     App, Backend, Color, FillRule, Input, Job, Page, Paint, Path, Point, Rect, Style, Ui,

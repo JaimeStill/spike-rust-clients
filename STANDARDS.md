@@ -80,7 +80,7 @@ A rule keeps its number. A letter marks one of several that shared a number unti
 | C8c | The async runtime is built in the composition root, and a future that needs it is documented to panic without it | Reviewer | Testing: one app so far |
 | C8b | Every task and thread has an owner and a way to end it, and the UI thread never blocks | Tests | Testing |
 | C9 | `unsafe` is denied, except in a function that calls the platform, with its `// SAFETY:` reason and an `#[expect]` | Clippy; that it calls the platform, a reviewer | Proven |
-| C10a | Public behaviour is tested from `tests/`, in one binary for each crate, `tests/it/main.rs`; an in-module test is for a private algorithm | Reviewer | Partly: `frame.rs` in `native-egui`, `field.rs` in `native-own` |
+| C10a | Public behaviour is tested from `tests/`, in one binary for each crate, `tests/it/main.rs`; an in-module test is for a private algorithm | Reviewer | Partly: `frame.rs` in `native-egui`, `field.rs` in `native-headless` |
 | C10b | The suite proves a behaviour once, at the smallest size that shows it; load, scale, endurance, speed, and a behaviour kept again on another backend are stress tests, run apart and in release. A test that holds a time asks `time_limit`: a run on a person's machine proves the gate, and one in CI, with twice the time, only guards against growth | nextest's profiles | Testing |
 | C10c | A test waits on an event and asserts a count: no assertion of the suite depends on how fast the machine is, and a time that only bounds a hang is at least ten times what is expected | Reviewer | Partly: `events.rs` in `native-http` sleeps where silence is the subject |
 | C10g | A test of order makes the answers arrive out of order | Reviewer | Testing |

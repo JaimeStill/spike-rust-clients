@@ -21,8 +21,8 @@ native-catalog = { path = "native-catalog" }
 native-egui = { path = "native-egui" }
 native-fixture = { path = "native-fixture" }
 native-markdown = { path = "native-markdown" }
-native-own = { path = "native-own" }
 native-interface = { path = "native-interface" }
+native-headless = { path = "native-headless" }
 native-http = { path = "native-http" }
 native-toolkit = { path = "native-toolkit" }
 native-tokens = { path = "native-tokens" }

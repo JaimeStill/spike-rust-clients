@@ -5,8 +5,8 @@
 use crate::reading;
 use crate::reading::{Window, change, fingers, frames, open, painted, shown};
 use native_components::{Command, Scroll};
+use native_headless::Window as Headless;
 use native_markdown::{Citations, Content, Document, Form, Speaker, Title, Tone};
-use native_own::Window as Own;
 use native_toolkit::adapter::HeardNode;
 use native_toolkit::contract::{Driver, Heard};
 use native_toolkit::controls::aria::{Action, Node, NodeId, Role};
@@ -229,8 +229,8 @@ impl Says {
     }
 
     /// A window that says all of it from the start.
-    fn fresh(&self) -> Own<Window> {
-        let mut fresh = said::<Own<_>>(&self.text);
+    fn fresh(&self) -> Headless<Window> {
+        let mut fresh = said::<Headless<_>>(&self.text);
         let mut again = self.clone();
         if self.arrived.is_some() {
             again.add_groups(&mut fresh);
@@ -250,7 +250,7 @@ fn step_title() -> Title {
 }
 
 /// That a tool knows the same nodes, once all is at rest, as one does that comes to the same texts in the same window.
-fn assert_as_fresh(reading: &mut Own<Window>, says: &Says, size: (f32, f32), at: Scroll) {
+fn assert_as_fresh(reading: &mut Headless<Window>, says: &Says, size: (f32, f32), at: Scroll) {
     let mut fresh = says.fresh();
     fresh.resize(size);
     change(&mut fresh).theme = shown(reading).theme.clone();
@@ -306,7 +306,7 @@ fn what_moves_out_of_view_is_told_where_it_stands_then() {
         each.replacen("n9\n", &format!("n9 {long}\n"), 1),
     ];
     for text in texts {
-        let mut reading = said::<Own<_>>(&text);
+        let mut reading = said::<Headless<_>>(&text);
         rest(&mut reading);
         change(&mut reading)
             .asked
@@ -332,7 +332,7 @@ fn a_table_whose_end_moves_is_told_to_its_end() {
         let far = lines - 40;
         let [.., table] = texts(lines);
         let table = table.replacen(&format!("|n{far}|x|"), &format!("|n{far}|x {long}|"), 1);
-        let mut reading = said::<Own<_>>(&table);
+        let mut reading = said::<Headless<_>>(&table);
         rest(&mut reading);
         change(&mut reading)
             .asked
@@ -359,7 +359,7 @@ fn a_table_whose_end_moves_is_told_to_its_end() {
 #[test]
 fn a_message_that_comes_meanwhile_keeps_nothing_before_it_untold() {
     const LINES: usize = 9000;
-    let mut reading = said::<Own<_>>(&texts(LINES)[0]);
+    let mut reading = said::<Headless<_>>(&texts(LINES)[0]);
     frames(&mut reading, 3);
     assert!(reading.told(told).contains(&None));
     change(&mut reading).transcript.add(Speaker::Nobody);
@@ -385,7 +385,7 @@ fn comes_and_goes(rounds: usize) {
         (seed % below as u64) as usize
     };
     for _ in 0..rounds {
-        let mut reading = said::<Own<_>>("n0\n");
+        let mut reading = said::<Headless<_>>("n0\n");
         let mut lines = 1;
         let mut says = Says {
             text: "n0\n".to_owned(),

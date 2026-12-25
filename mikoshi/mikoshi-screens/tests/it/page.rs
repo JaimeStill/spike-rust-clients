@@ -8,7 +8,7 @@ use mikoshi_domain::time::Zone;
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::state::Start;
-use native_own::Window;
+use native_headless::Window;
 use native_toolkit::contract::Driver;
 use native_toolkit::controls::aria::Role;
 use native_toolkit::controls::{Key, Modifiers};

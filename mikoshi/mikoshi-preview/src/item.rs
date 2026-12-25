@@ -228,7 +228,7 @@ mod stress {
         };
         let app = Watched::new(Client::new(options, shipped(), "none"));
         // The other window's harness keeps a tree of its own too.
-        let mut window = <native_own::Window<_> as Driver<_>>::open((1280.0, 720.0), app);
+        let mut window = <native_headless::Window<_> as Driver<_>>::open((1280.0, 720.0), app);
         window.keep_no_tree();
         window.set_budget(Budget::default());
         window.frame();

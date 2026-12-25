@@ -54,9 +54,9 @@ the page, the drawing, telling the tool, and egui. The limits aren't loosened ag
 - **Iced doesn't do better:** it has no accessibility tree. Its last release is still 0.14.0, of 2025-12-07, its
   development version still needs forks from git, and its accessibility work is an open draft. `masonry_core` is still
   at 0.5.0. Both were looked up on 2026-12-20, and nothing released since changes the answer.
-- **The live alternative is our own backend, finished.** `native-own` runs the same components, without a window or a
-  renderer. Nothing measured says that it would be slower. It would add a window, a renderer, input methods, and five
-  platforms to what we own, and no fault met so far asks for that.
+- **The live alternative is our own backend, finished.** `native-headless` (`native-own` until 2026-12-24) runs the same
+  components, without a window or a renderer. Nothing measured says that it would be slower. It would add a window, a
+  renderer, input methods, and five platforms to what we own, and no fault met so far asks for that.
 - What made egui risky was that leaving it meant writing the components again. It no longer does: they ran on a second
   backend unchanged.
 - **Faults in egui that we work around: four, and one borderline,** counted in the code by the reviewer. More than five
@@ -85,7 +85,7 @@ It replaces these parts of the older text: what egui owns in the first paragraph
 now holds for egui too; and of "What we accept", that order comes from drawing, that egui copies text that isn't
 highlighted, and that leaving it rewrites the components.
 
-**`native-own` is frozen:** no window and no renderer. It is kept until check 5 says whether phones need its text
+**`native-headless` is frozen:** no window and no renderer. It is kept until check 5 says whether phones need its text
 field, and dropped at the end of M3 if by then it has caught nothing that egui's run didn't.
 
 **What keeps the toolkit small.** It has 2,207 lines without comments and blanks, over a limit of 2,000 that was a guess

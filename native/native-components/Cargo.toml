@@ -17,7 +17,7 @@ unicode-segmentation.workspace = true
 [dev-dependencies]
 egui.workspace = true
 native-egui = { workspace = true, features = ["testing"] }
-native-own.workspace = true
+native-headless.workspace = true
 native-toolkit = { workspace = true, features = ["contract"] }
 
 [lints]

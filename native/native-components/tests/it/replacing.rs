@@ -866,8 +866,8 @@ mod stress {
 
     #[test]
     #[ignore = "a measure, in release"]
-    fn a_word_costs_the_same_in_a_session_of_200_turns_on_own() {
-        a_word_costs_the_same::<native_own::Window<_>>();
+    fn a_word_costs_the_same_in_a_session_of_200_turns_on_headless() {
+        a_word_costs_the_same::<native_headless::Window<_>>();
     }
 
     /// What a frame of the interface may take of a screen's 8.3 ms at 120 Hz.

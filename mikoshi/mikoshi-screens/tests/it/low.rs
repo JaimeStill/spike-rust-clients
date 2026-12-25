@@ -17,7 +17,7 @@ use mikoshi_state::request::{Answer, Covered, Heard as Listened, Names, Outcome,
 use mikoshi_state::settings::{Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
 use native_core::page::Page;
-use native_own::Window;
+use native_headless::Window;
 use native_toolkit::Wheel;
 use native_toolkit::contract::{Driver, Ink};
 use native_toolkit::controls::{Key, Modifiers};

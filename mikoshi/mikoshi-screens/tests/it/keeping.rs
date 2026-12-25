@@ -24,7 +24,7 @@ use mikoshi_state::state::{Event, Start, State};
 use mikoshi_state::view::Lead;
 use native_components::tokens::Scheme;
 use native_core::error::Error as ServiceError;
-use native_own::Window;
+use native_headless::Window;
 use native_toolkit::contract::{Driver, Mark, Watched};
 use native_toolkit::controls::{Key, Modifiers};
 use native_toolkit::{App, Rect};

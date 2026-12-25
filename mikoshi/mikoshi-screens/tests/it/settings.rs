@@ -10,7 +10,7 @@ use mikoshi_state::focus::InDialog;
 use mikoshi_state::settings::{SetName, Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
 use native_catalog::Themes;
-use native_own::Window;
+use native_headless::Window;
 use native_toolkit::adapter::HeardNode;
 use native_toolkit::contract::{Driver, Ink, Mark};
 use native_toolkit::controls::aria::Role;

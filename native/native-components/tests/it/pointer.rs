@@ -214,8 +214,8 @@ impl App for Beneath {
 
 /// An answer may open it while the button is still down: what is under it stays as it was then, also once it has closed.
 fn a_drag_ends_as_a_dialog_opens_over_it<D: Driver<Beneath>>() {
-    let at =
-        painted(&open::<native_own::Window<_>>(SIZE, written())).find("carrier agr|eement for");
+    let at = painted(&open::<native_headless::Window<_>>(SIZE, written()))
+        .find("carrier agr|eement for");
     let window = Window {
         transcript: written(),
         theme: usual(false),

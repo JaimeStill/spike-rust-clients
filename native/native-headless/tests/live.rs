@@ -1,6 +1,6 @@
 //! What a tool hears of a live region that is there as the window opens.
 
-use native_own::Window;
+use native_headless::Window;
 use native_toolkit::contract::{Driver as _, Watched};
 use native_toolkit::controls::aria::Role;
 use native_toolkit::{App, Backend, Control, Input, Page, Rect, Ui};

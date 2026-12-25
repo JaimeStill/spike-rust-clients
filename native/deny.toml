@@ -87,7 +87,7 @@ deny = [
     "kittest",
     "native-surface",
     "native-egui",
-    "native-own",
+    "native-headless",
   ] },
   { crate = "accesskit_consumer", wrappers = [
     "accesskit_atspi_common",
@@ -115,7 +115,7 @@ deny = [
     "native-catalog",
     "native-fixture",
     "native-egui",
-    "native-own",
+    "native-headless",
     "native-components",
   ] },
   # native-markdown: layer 1.
@@ -123,7 +123,7 @@ deny = [
     "native-http",
     "native-fixture",
     "native-egui",
-    "native-own",
+    "native-headless",
     "native-components",
   ] },
   # native-interface: layer 1.
@@ -133,7 +133,7 @@ deny = [
     "native-surface",
     "native-toolkit",
     "native-egui",
-    "native-own",
+    "native-headless",
     "native-components",
   ] },
   # native-picture: layer 1.
@@ -142,7 +142,7 @@ deny = [
     "native-fixture",
     "native-toolkit",
     "native-egui",
-    "native-own",
+    "native-headless",
     "native-components",
   ] },
   # native-core: layer 1.
@@ -150,48 +150,48 @@ deny = [
     "native-http",
     "native-fixture",
     "native-egui",
-    "native-own",
+    "native-headless",
     "native-components",
   ] },
   # native-http: layer 2.
   { crate = "native-http", wrappers = [
     "native-fixture",
     "native-egui",
-    "native-own",
+    "native-headless",
     "native-components",
   ] },
   # native-catalog: layer 2.
   { crate = "native-catalog", wrappers = [
     "native-egui",
-    "native-own",
+    "native-headless",
     "native-components",
   ] },
   # native-fixture: layer 2, test support.
   { crate = "native-fixture", wrappers = [
     "native-http",  # test edge: its tests run against it
     "native-egui",
-    "native-own",
+    "native-headless",
     "native-components",
   ] },
   # native-surface: layer 5, the lowest of it.
   { crate = "native-surface", wrappers = [
     "native-toolkit",
     "native-egui",
-    "native-own",
+    "native-headless",
     "native-components",
   ] },
   # native-toolkit: layer 5, on the surface.
   { crate = "native-toolkit", wrappers = [
     "native-egui",
-    "native-own",
+    "native-headless",
     "native-components",
   ] },
   # native-egui: layer 6, beneath the apps alone.
   { crate = "native-egui", wrappers = [
     "native-components",  # test edge: step 5's conformance crate takes the tests that run on every backend
   ] },
-  # native-own: layer 6, beneath the apps alone.
-  { crate = "native-own", wrappers = [
+  # native-headless: layer 6, beneath the apps alone.
+  { crate = "native-headless", wrappers = [
     "native-components",  # test edge: step 5's conformance crate takes the tests that run on every backend
   ] },
 ]
