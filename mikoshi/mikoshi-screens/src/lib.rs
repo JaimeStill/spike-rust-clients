@@ -70,6 +70,21 @@
 //!    (N11) and that no old words stand after a command (N14) are asked of the preview's states alone, and that the page
 //!    and the frame name the same lists (N12) only of what some test shows.
 //!
+//! # To add a piece within a view
+//!
+//! As the stages stand within an item's view (`screen/stages.rs`), which is itself laid the older way:
+//!
+//! 1. **What is said** stands in one list of parts, made by one function from the state. The page is declared from it, by
+//!    `Page::open` for the piece and `Page::text` for what a tool is to read as one text, and nothing else holds an order.
+//! 2. **It is called** from the view's `declare_..` where it comes in the reading order: `before` cuts the state's controls there.
+//! 3. **Its place** is found by [`Contents::of`](native_components::Contents::of) the piece: walk its ids, give each its
+//!    words by [`said`](native_components::said), and lay the parts by `laid`. `Placed::take_in` puts it into the view, which
+//!    goes on beneath its `bottom`; its words go among the `pieces` before that, since `take_in` leaves `said` out.
+//! 4. **What opens and closes by itself** holds nothing that takes the focus, or says where that goes. What a person's own
+//!    press takes away leaves its place to nothing that can be pressed.
+//! 5. **What changes often** isn't live. The view's one status tells what matters of it, in words that change only then.
+//! 6. Its tests, and a state of the preview for each way that it can look, as for a view.
+//!
 //! # What it lets through of the crates beneath (N6)
 //!
 //! - `mikoshi-state`'s `State`, `Event`, `App`, `Command`, `Refusal`, `Focus`, and `Offer`, in [`Feed`] and in

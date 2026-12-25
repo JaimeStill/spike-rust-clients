@@ -386,6 +386,95 @@ fn a_file_that_was_half_sent_goes_on_after_a_restart_is_placed_and_is_read() {
     assert_eq!(held, [item], "it is there once");
 }
 
+/// A text's ingest is heard from its queue to its end, and that of a file that isn't what its name says fails with a reason.
+/// It is retried, and heard again as it fails again.
+#[test]
+#[ignore = "mise run live runs it, on this experiment's own Mikoshi"]
+fn a_files_stages_are_heard_as_they_come_and_one_that_failed_is_retried() {
+    let made = format!("mikoshi-state-stages-{}", std::process::id());
+    let into = new_context(&made);
+    println!("context {into}");
+    let _cleanup = Cleanup(into);
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("live-stages");
+    _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).unwrap();
+    let open = |name: &str, text: String| {
+        let path = folder.join(name);
+        fs::write(&path, text).unwrap();
+        let mut app = app_in(
+            &folder.join(name.replace('.', "-")),
+            client(Access::ReadWrite),
+        );
+        run(&mut app, Command::Open(Location::Context(into)));
+        send(&mut app, [path]);
+        app.wait_until(SOON, |state| state.uploads()[0].is_over());
+        let item = app.state().uploads()[0].item().unwrap();
+        println!("item {item}");
+        let cleanup = ItemCleanup(item);
+        let place = Location::Item {
+            context: into,
+            item,
+        };
+        run(&mut app, Command::Open(place));
+        (app, item, cleanup)
+    };
+    fn shown(state: &State) -> &ItemView {
+        match state.view() {
+            View::Item(view) => view,
+            other => panic!("{other:?}"),
+        }
+    }
+    // What is said of the stages at each change, until the ingest is over.
+    let watch = |app: &mut App| -> Vec<Stage> {
+        let last = std::cell::RefCell::new(None);
+        app.wait_until(INGEST, |state| {
+            let steps = shown(state).steps();
+            if *last.borrow() != steps {
+                for stage in steps.iter().flatten() {
+                    let (standing, note) = (stage.standing, &stage.note);
+                    println!(
+                        "  {}: {standing:?}, {note:?}, {:?}",
+                        stage.name, stage.reason
+                    );
+                }
+                println!("  open: {}", shown(state).shows_stages());
+                last.replace(steps);
+            }
+            shown(state)
+                .stages()
+                .is_some_and(|it| it.stages().is_over())
+        });
+        last.into_inner().into_iter().flatten().collect()
+    };
+
+    let text = format!("{made}: the lighthouse keeper counted the boats.\n");
+    let (mut app, _, _text) = open("a note of the test.txt", text.clone());
+    let steps = watch(&mut app);
+    let is_done = |it: &Stage| it.standing == Standing::Complete && it.ended.is_some();
+    assert!(steps.len() == 5 && steps.iter().all(is_done), "{steps:?}");
+    assert!(!shown(app.state()).shows_stages(), "it ended");
+
+    let (mut app, item, _broken) = open("broken.pdf", text);
+    let has_failed = |app: &App, steps: &[Stage]| {
+        let last = steps.last().unwrap();
+        assert_eq!(last.standing, Standing::Failed);
+        assert!(last.reason.is_some(), "{last:?}");
+        assert!(!shown(app.state()).shows_stages(), "it ended");
+    };
+    let steps = watch(&mut app);
+    has_failed(&app, &steps);
+    let retry = Command::Change(Change::RetryIngest(item));
+    let told = run(&mut app, retry.clone());
+    assert_eq!(told, ["The ingest is pending."]);
+    assert_ne!(app.state().check(&retry), Ok(()));
+    app.wait_until(SOON, |state| {
+        !shown(state).stages().unwrap().stages().is_over()
+    });
+    assert!(shown(app.state()).shows_stages(), "it goes on");
+    let steps = watch(&mut app);
+    has_failed(&app, &steps);
+}
+
 /// The service takes a file whose context is deleted half-way, and makes an item of it in no context. The client says so, and
 /// the same file chosen for another context is put there, as that one item.
 #[test]
