@@ -2,7 +2,7 @@
 
 use crate::reading::usual;
 use native_components::{
-    Body, Command, Kind, Names, Scrolled, Sheet, Theme, Transcript, button_within,
+    Body, Command, Kind, Names, Over, Scrolled, Sheet, Theme, Transcript, button_within,
 };
 use native_contract::{Driver, Watched, go_to};
 use native_frame::App;
@@ -20,7 +20,11 @@ on_each_backend!(
     once_a_person_scrolls_what_they_pressed_holds_nothing,
     the_wheel_and_a_finger_go_on_as_something_above_changes,
     the_focus_and_what_comes_win_over_what_is_held,
-    a_body_that_says_no_pieces_is_a_fault,
+    a_piece_that_a_body_isn_t_told_of_is_a_fault,
+    a_piece_that_a_text_isn_t_told_of_is_a_fault,
+    what_a_pointer_is_down_on_stays_at_the_very_top_too,
+    a_press_over_a_text_holds_the_text_no_less_after_it,
+    a_press_over_a_text_that_follows_its_end_leaves_no_room_under_it,
     what_stands_over_a_text_stays_as_it_opens_and_the_text_where_it_is_read,
 );
 
@@ -28,6 +32,8 @@ on_each_backend!(
 const BODY: u8 = 0;
 /// From here on a piece is a button.
 const PRESSED: u8 = 100;
+/// A piece over a text that it isn't told of.
+const UNSAID: u8 = 9;
 const VIEW: Rect = Rect::new(0.0, 0.0, 300.0, 200.0);
 
 /// Pieces under each other, each so high. A press on any button puts others in their place.
@@ -37,8 +43,8 @@ struct Stack {
     pieces: Vec<(u8, f32)>,
     next: Vec<(u8, f32)>,
     came: Option<u8>,
-    /// Whether the body is told where its pieces are.
-    says: bool,
+    /// A piece that the body isn't told of.
+    unsaid: Option<u8>,
 }
 
 impl App for Stack {
@@ -79,11 +85,8 @@ impl App for Stack {
         let focus = places.iter().find(|(id, _)| ui.focus() == Some(id));
         let focus = focus.map(|(_, it)| (it.top, it.bottom));
         let pieces = |each: &mut dyn FnMut(&u8, (f32, f32))| {
-            if self.says {
-                places
-                    .iter()
-                    .for_each(|(id, it)| each(id, (it.top, it.bottom)));
-            }
+            let said = places.iter().filter(|(id, _)| self.unsaid != Some(*id));
+            said.for_each(|(id, it)| each(id, (it.top, it.bottom)));
         };
         let scrolled = Scrolled {
             came: self.came.take().map(|id| vec![id]),
@@ -117,7 +120,7 @@ fn open<D: Driver<Stack>>(pieces: &[(u8, f32)]) -> D {
             pieces: pieces.to_vec(),
             next: Vec::new(),
             came: None,
-            says: true,
+            unsaid: None,
         }),
     );
     window.frame();
@@ -432,23 +435,53 @@ fn the_focus_and_what_comes_win_over_what_is_held<D: Driver<Stack>>() {
 }
 
 /// The contract shows every screen, and ends over such a one, as any debug build does.
-fn a_body_that_says_no_pieces_is_a_fault<D: Driver<Stack>>() {
-    let shown = std::panic::catch_unwind(|| {
+fn a_piece_that_a_body_isn_t_told_of_is_a_fault<D: Driver<Stack>>() {
+    let told = fault(|| {
         let mut window = open::<D>(BASE);
-        window.app_mut().app.says = false;
+        window.app_mut().app.unsaid = Some(3);
         window.frame();
     });
-    let told = shown
-        .err()
-        .and_then(|it| it.downcast_ref::<String>().cloned());
-    let told = told.unwrap_or_default();
-    assert!(told.contains("says none of its pieces"), "{told}");
+    assert_eq!(told.as_deref(), Some("body isn't told where 3 is"));
+}
+
+/// What a debug build says as it ends over this.
+fn fault(shows: impl FnOnce() + std::panic::UnwindSafe) -> Option<String> {
+    let told = std::panic::catch_unwind(shows).err()?;
+    told.downcast_ref::<String>().cloned()
+}
+
+fn what_a_pointer_is_down_on_stays_at_the_very_top_too<D: Driver<Stack>>() {
+    let shut: Pieces = &[(1, 60.0), (100, 40.0), (2, 260.0)];
+    let came: Pieces = &[(5, 50.0), (1, 60.0), (100, 40.0), (2, 260.0)];
+    for by_finger in [false, true] {
+        let mut window = open::<D>(shut);
+        window.app_mut().app.next = [came, &[(4, 90.0)]].concat();
+        let at = Point::new(20.0, 80.0);
+        let press = |window: &mut D, is_down| {
+            if by_finger {
+                window.finger(at, is_down);
+            } else {
+                window.button(at, false, is_down);
+            }
+            window.frame();
+        };
+        press(&mut window, true);
+        change(&mut window, came);
+        stays(&mut window, 100, 60.0, "it is held");
+        press(&mut window, false);
+        assert_eq!(window.app().app.pieces.len(), 5, "the click acts on it");
+        stays(&mut window, 100, 60.0, "nothing jumps as the press ends");
+        // The next that comes shows, and with it what came before.
+        change(&mut window, &[&[(6, 20.0)], came].concat());
+        stays(&mut window, 6, 0.0, "it is the top again");
+    }
 }
 
 /// The text of [`Paper`].
 const TEXT: u8 = 50;
 
-/// A text, and what stands over it in the same view: a press on a button there puts others in their place.
+/// A text, and what stands over it in the same view, higher in a narrower window: a press on a button there puts others in
+/// their place.
 struct Paper {
     theme: Theme,
     text: Transcript<u8>,
@@ -489,18 +522,19 @@ impl App for Paper {
 
     fn show(&mut self, ui: &mut Ui<'_, u8>) {
         let theme = &self.theme;
-        ui.place(&BODY, VIEW);
+        let view = ui.window();
+        let wraps = VIEW.right / view.right;
+        ui.place(&BODY, view);
         let mut bottom = 0.0;
         let places = self.over.iter().map(|(id, high)| {
             let top = bottom;
-            bottom += high;
+            bottom += high * wraps;
             (*id, Rect::new(0.0, top, 200.0, bottom))
         });
         let places: Vec<_> = places.collect();
         let focus = places.iter().find(|(id, _)| ui.focus() == Some(id));
         let focus = focus.map(|(_, it)| Focused::Part(it.top, it.bottom));
         let sheet = Sheet {
-            over: bottom,
             around: Around {
                 height: bottom,
                 focus,
@@ -508,11 +542,16 @@ impl App for Paper {
             ..Sheet::default()
         };
         let pieces = |each: &mut dyn FnMut(&u8, (f32, f32))| {
-            let all = places.iter();
+            let all = places.iter().filter(|(id, _)| *id != UNSAID);
             all.for_each(|(id, it)| each(id, (it.top, it.bottom)));
         };
-        let (start, _) = self.text.show_in(ui, theme, VIEW, sheet, &pieces);
-        ui.within(VIEW, |ui| {
+        let over = Over {
+            region: &BODY,
+            height: bottom,
+            pieces: &pieces,
+        };
+        let (start, _) = self.text.show_in(ui, theme, view, sheet, Some(&over));
+        ui.within(view, |ui| {
             for (id, place) in &places {
                 let place = place.moved(0.0, start - bottom);
                 if *id < PRESSED {
@@ -525,62 +564,109 @@ impl App for Paper {
     }
 }
 
-fn what_stands_over_a_text_stays_as_it_opens_and_the_text_where_it_is_read<D: Driver<Paper>>() {
-    let shut = [(1, 60.0), (100, 40.0), (2, 30.0)];
-    let more = [(1, 60.0), (100, 40.0), (3, 150.0), (2, 30.0)];
-    let read = |_: &u8| None;
+const SHUT: Pieces = &[(1, 60.0), (100, 40.0), (2, 30.0)];
+const MORE: Pieces = &[(1, 60.0), (100, 40.0), (3, 150.0), (2, 30.0)];
+
+/// A text of so many lines, scrolled down by this much. It follows its end where it is a conversation.
+fn read<D: Driver<Paper>>(follows: bool, lines: usize, over: [Pieces; 2], by: f32) -> D {
     let names = Names {
         whole: TEXT,
         link: |_| TEXT + 1,
         fold: |_| TEXT + 2,
         touch: |_| TEXT + 3,
-        read,
+        read: |_: &u8| None,
     };
-    let open = |by: f32| {
-        let mut text = Transcript::document("text", names, "Text".to_owned());
-        let message = text.add(Speaker::Answer);
-        text.push(message, &"A line of it.\n\n".repeat(60));
-        let paper = Paper {
-            theme: usual(false),
-            text,
-            over: shut.to_vec(),
-            next: more.to_vec(),
-        };
-        let mut window = D::open((VIEW.right, VIEW.bottom), Watched::new(paper));
-        window.rest();
-        window.point(Point::new(250.0, 100.0));
-        window.wheel(Wheel {
-            points: -by,
-            ..Wheel::default()
-        });
+    let mut text = match follows {
+        true => Transcript::new("text", names),
+        false => Transcript::document("text", names, "Text".to_owned()),
+    };
+    let message = text.add(Speaker::Answer);
+    text.push(message, &"A line of it.\n\n".repeat(lines));
+    let paper = Paper {
+        theme: usual(false),
+        text,
+        over: over[0].to_vec(),
+        next: over[1].to_vec(),
+    };
+    let mut window = D::open((VIEW.right, VIEW.bottom), Watched::new(paper));
+    window.rest();
+    window.point(Point::new(250.0, 100.0));
+    window.wheel(Wheel {
+        points: -by,
+        ..Wheel::default()
+    });
+    window.frame();
+    window.rest();
+    window
+}
+
+fn stands<D: Driver<Paper>>(window: &D, id: u8) -> Rect {
+    let place = window.app().extent(&id);
+    place.unwrap_or_else(|| panic!("{id} is nowhere"))
+}
+
+/// The text begins where the last piece over it ends.
+fn a_piece_that_a_text_isn_t_told_of_is_a_fault<D: Driver<Paper>>() {
+    let over: Pieces = &[(1, 60.0), (UNSAID, 40.0)];
+    let told = fault(|| drop(read::<D>(false, 1, [over, SHUT], 0.0)));
+    assert_eq!(told.as_deref(), Some("text isn't told where 9 is"));
+}
+
+fn a_press_over_a_text_holds_the_text_no_less_after_it<D: Driver<Paper>>() {
+    let next: Pieces = &[(1, 60.0), (100, 40.0), (2, 40.0)];
+    let mut window: D = read(false, 60, [SHUT, next], 50.0);
+    window.click(stands(&window, 100).center());
+    window.frame();
+    // They go on from there, and so have done with what they pressed.
+    window.tab(false);
+    window.frame();
+    assert_ne!(window.app().focus(), Some(&100));
+    let before = stands(&window, 2).bottom;
+    assert!(before > 0.0 && before < VIEW.bottom, "{before}");
+    window.resize((240.0, VIEW.bottom));
+    for _ in 0..3 {
         window.frame();
-        window.rest();
-        window
-    };
-    let stands = |window: &D, id: u8| window.app().extent(&id).map_or(f32::NAN, |it| it.top);
+        let now = stands(&window, 2).bottom;
+        assert!((now - before).abs() <= 1.0, "from {before} to {now}");
+    }
+}
+
+fn a_press_over_a_text_that_follows_its_end_leaves_no_room_under_it<D: Driver<Paper>>() {
+    let open: Pieces = &[(1, 60.0), (100, 40.0), (3, 40.0), (2, 60.0)];
+    let shut: Pieces = &[(1, 60.0), (100, 40.0), (2, 60.0)];
+    let mut window: D = read(true, 1, [open, shut], 900.0);
+    let before = stands(&window, 1).top;
+    window.click(stands(&window, 100).center());
+    window.frame();
+    assert_eq!(window.app().app.over, shut, "it was pressed");
+    // The end is where it was.
+    assert_eq!(stands(&window, 1).top, before + 40.0);
+}
+
+fn what_stands_over_a_text_stays_as_it_opens_and_the_text_where_it_is_read<D: Driver<Paper>>() {
     // The button that is pressed stays, and what is over it.
     for by in [0.0, 20.0, 70.0] {
-        let mut window = open(by);
-        let before = stands(&window, 100);
+        let mut window: D = read(false, 60, [SHUT, MORE], by);
+        let before = stands(&window, 100).top;
         let at = Point::new(20.0, before + 16.0);
         window.click(at);
         for _ in 0..3 {
-            assert_eq!(window.app().app.over, more, "it was pressed");
-            let now = stands(&window, 100);
+            assert_eq!(window.app().app.over, MORE, "it was pressed");
+            let now = stands(&window, 100).top;
             assert!((now - before).abs() <= 1.0, "{by}: from {before} to {now}");
             window.frame();
         }
         // It shuts by the next press at the same place.
-        window.app_mut().app.next = shut.to_vec();
+        window.app_mut().app.next = SHUT.to_vec();
         window.click(at);
         window.frame();
-        assert_eq!(window.app().app.over, shut, "it was pressed again");
-        let now = stands(&window, 100);
+        assert_eq!(window.app().app.over, SHUT, "it was pressed again");
+        let now = stands(&window, 100).top;
         assert!((now - before).abs() <= 1.0, "{by}: from {before} to {now}");
     }
     // Nobody pressed it. The text stays, whether it is at the view's top or beneath what is over it, and else what is seen.
     for (by, high, id) in [(300.0, 30.0, 2), (20.0, 30.0, 2), (110.0, 400.0, 2)] {
-        let mut window = open(0.0);
+        let mut window: D = read(false, 60, [SHUT, MORE], 0.0);
         window.app_mut().app.over[2].1 = high;
         window.frame();
         window.wheel(Wheel {
@@ -588,10 +674,10 @@ fn what_stands_over_a_text_stays_as_it_opens_and_the_text_where_it_is_read<D: Dr
             ..Wheel::default()
         });
         window.frame();
-        let before = stands(&window, id);
+        let before = stands(&window, id).top;
         window.app_mut().app.over.insert(2, (3, 150.0));
         window.frame();
-        let moved = stands(&window, id) - before;
+        let moved = stands(&window, id).top - before;
         assert!(moved.abs() <= 1.0, "{by}: {id} moved by {moved}");
     }
 }

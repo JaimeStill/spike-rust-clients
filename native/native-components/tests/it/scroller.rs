@@ -144,22 +144,29 @@ impl App for Sheet {
         });
         let focus = part.filter(|_| ui.focus() == Some(&Id::Inside));
         let Self { list, .. } = self;
-        list.show_one(ui, view, &look, (height, focus), None, |ui, top| {
-            for line in 0..self.lines {
-                let at = Point::new(view.left + 8.0, top + LINE * f32::from(line));
-                if self.button == Some(line) {
-                    let id = if self.is_listed {
-                        Id::Listed
+        list.show_one(
+            ui,
+            view,
+            &look,
+            (height, focus),
+            (None, |_, _| None),
+            |ui, top| {
+                for line in 0..self.lines {
+                    let at = Point::new(view.left + 8.0, top + LINE * f32::from(line));
+                    if self.button == Some(line) {
+                        let id = if self.is_listed {
+                            Id::Listed
+                        } else {
+                            Id::Inside
+                        };
+                        button(ui, &theme, Kind::Plain, &id, |_, _| at);
                     } else {
-                        Id::Inside
-                    };
-                    button(ui, &theme, Kind::Plain, &id, |_, _| at);
-                } else {
-                    let words = ui.words(&format!("Line {line}"), theme.words(theme.ink));
-                    ui.backend.text(at, &words, None);
+                        let words = ui.words(&format!("Line {line}"), theme.words(theme.ink));
+                        ui.backend.text(at, &words, None);
+                    }
                 }
-            }
-        });
+            },
+        );
         if ui.is_marked(&Id::Body) {
             ring(ui, &theme, view);
         }

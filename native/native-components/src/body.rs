@@ -5,7 +5,7 @@ use crate::pieces::{Each, Edges, Pieces};
 use crate::{Contents, Theme, look, ring};
 use native_interface::Kind;
 use native_surface::{Job, Laid, Rect};
-use native_view::{List, Page, Ui, width_inside};
+use native_view::{List, Page, Seen, Ui, width_inside};
 use std::fmt::Debug;
 use std::hash::Hash;
 use std::rc::Rc;
@@ -94,8 +94,7 @@ impl<I: Clone + PartialEq + Hash> Body<I> {
     ///
     /// # Panics
     ///
-    /// In a debug build, where the page has something in that region and no [piece](Scrolled::pieces) is said: what a person
-    /// reads there would move.
+    /// In a debug build, where the page has something in that region that is no [piece](Scrolled::pieces), nor in one.
     pub fn show(
         &mut self,
         ui: &mut Ui<'_, I>,
@@ -109,7 +108,9 @@ impl<I: Clone + PartialEq + Hash> Body<I> {
             pieces,
         }: Scrolled<'_, I>,
         paint: impl FnOnce(&mut Ui<'_, I>, f32),
-    ) {
+    ) where
+        I: Debug,
+    {
         if let Some(came) = came {
             self.came = came;
             self.list.bring_part();
@@ -117,15 +118,13 @@ impl<I: Clone + PartialEq + Hash> Body<I> {
         let both = |one: Edges, other: Edges| (one.0.min(other.0), one.1.max(other.1));
         let came = self.came.iter().filter_map(find).reduce(both);
         let look = look(theme, view.width());
-        self.pieces
-            .follow(ui, view, (&mut self.list, false), pieces);
-        debug_assert!(
-            !self.pieces.is_empty() || ui.inside(id).next().is_none(),
-            "{} says none of its pieces, so what is read in it moves with what is above",
-            self.name()
-        );
-        self.list
-            .show_one(ui, view, &look, (height, focus), came, paint);
+        let Self {
+            list, pieces: held, ..
+        } = self;
+        let went = |ui: &Ui<'_, I>, seen: &Seen| held.follow(ui, (seen, false), pieces);
+        list.show_one(ui, view, &look, (height, focus), (came, went), paint);
+        let page = ui.inside(id).map(|(id, _)| id);
+        self.pieces.hold_to(self.list.name(), ui, page);
         if ui.is_marked(id) {
             ring(ui, theme, view.inset(inside.0, inside.1));
         }

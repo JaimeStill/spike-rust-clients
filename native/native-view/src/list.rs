@@ -103,6 +103,26 @@ pub struct Row<K, T> {
     pub(crate) placed: Option<Placed>,
 }
 
+/// What a person saw of a list as a frame began, from the top of everything.
+#[derive(Clone, Debug)]
+pub struct Seen {
+    /// From where to where.
+    pub view: Range<f64>,
+    /// Where they pressed it last, since they scrolled it.
+    pub pressed: Option<f64>,
+    /// Where its rows begin.
+    pub rows: f64,
+}
+
+/// What became of what they saw, which stays where it is on the screen.
+#[derive(Clone, Copy, Debug)]
+pub struct Went {
+    /// How much further down it is now, from the top of everything.
+    pub by: f64,
+    /// Whether it is what they pressed.
+    pub is_pressed: bool,
+}
+
 /// What the view holds on to.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Anchor {
@@ -112,7 +132,7 @@ enum Anchor {
     End,
     /// A row, and how far its top is above the view's.
     Row(usize, f32),
-    /// What scrolls with the rows and is none, by how far the view's top is from the top of everything.
+    /// How far the view's top is from the top of everything, until it is known what stands there.
     Part(f64),
 }
 
@@ -132,7 +152,7 @@ pub struct List<K, T> {
     /// From the top of everything to the bottom, and to the top of the view.
     height: f64,
     offset: f64,
-    /// How much room there is under everything, for [what was pressed](Self::go_with) to stay where it is.
+    /// How much room there is under everything, for what was pressed to stay where it is.
     room: f64,
     pub(crate) view: Rect,
     pub(crate) shown: Range<usize>,
@@ -146,6 +166,10 @@ pub struct List<K, T> {
     scrolled: Option<f64>,
     /// Where the person went down on it last, since they scrolled it.
     pressed: Option<Point>,
+    /// Whether they are still down on it there.
+    is_down: bool,
+    /// What counts as the very top: further down than that where something came over what they were down on.
+    top: f64,
     /// Whether what they pressed there stays in this frame, and so isn't brought into view.
     stays: bool,
     version: Option<u64>,
@@ -181,6 +205,8 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
             glide: 0.0,
             scrolled: None,
             pressed: None,
+            is_down: false,
+            top: 0.0,
             stays: false,
             version: None,
             coming: Coming::default(),
@@ -391,6 +417,14 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         // No more than it takes, and never more than before: what comes takes it up, and so does scrolling back.
         let under = self.offset + f64::from(view.height()) - self.height;
         self.room = self.room.min(under).max(0.0);
+        if let Anchor::Part(_) = self.anchor {
+            let offset = self.aimed();
+            if offset <= 0.0 && !self.follows {
+                self.anchor = Anchor::Start;
+            } else {
+                self.hold_at(offset);
+            }
+        }
         for row in before.chain(held) {
             if !self.shown.contains(&row)
                 && let Some(row) = self.rows.get_mut(row)
@@ -632,52 +666,66 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         }
     }
 
-    /// What a person saw of everything as this frame began, from its top: from where to where, and how far down they pressed it
-    /// last, since they scrolled it. It is asked before the list is given what there is now.
-    pub fn seen<I: Clone + PartialEq + Hash>(
+    /// Begins a frame: reads what the person does to the list, and says what they saw of it. It comes before the list is given
+    /// what there is now, and so does [`Self::go_with`].
+    fn begin<I: Clone + PartialEq + Hash>(
         &mut self,
         ui: &Ui<'_, I>,
         rect: Rect,
-    ) -> (Range<f64>, Option<f64>) {
+    ) -> (Option<Vec<Stroke>>, Seen) {
+        let strokes = ui.strokes(self.name, rect);
+        let (view, _) = divide(rect);
+        self.is_down &= strokes.is_some();
+        for stroke in strokes.iter().flatten() {
+            match *stroke {
+                Stroke::Down { at, .. } => {
+                    self.pressed = Some(at).filter(|at| view.contains(*at));
+                    self.is_down = self.pressed.is_some();
+                }
+                Stroke::Up => self.is_down = false,
+                _ => {}
+            }
+        }
         // Rows may have come since, which have no place yet.
         self.place();
         let from = self.aimed();
-        let (view, _) = divide(rect);
-        let strokes = ui.strokes(self.name, rect).into_iter().flatten();
-        let mut now = strokes.filter_map(|stroke| match stroke {
-            Stroke::Down { at, .. } if view.contains(at) => Some(at),
-            _ => None,
-        });
-        let pressed = now.next_back().or(self.pressed);
-        let pressed = pressed.map(|at| f64::from(at.y - self.view.top) + from);
-        (from..from + f64::from(self.view.height()), pressed)
+        let down = |at: Point| f64::from(at.y - self.view.top) + from;
+        let seen = Seen {
+            view: from..from + f64::from(self.view.height()),
+            pressed: self.pressed.map(down),
+            rows: self.lead.0.into(),
+        };
+        (strokes, seen)
     }
 
-    /// Goes with what the person [saw](Self::seen) that is no row, which is this much further down now, so that it stays where
-    /// it is on the screen. It is told before the list is given what there is now. At the very top nothing is held, so that what
-    /// comes there is seen; and the end is followed on.
+    /// Stays with what [went](Went) as far as this, so that it is where it was on the screen. The end is followed on, and at the
+    /// very top nothing is held, so that what comes there is seen. But while the pointer is down on something that stays there
+    /// too, or it would lose the click. What came over it then shows with the next that comes, and nothing jumps as the press
+    /// ends.
     ///
-    /// What they pressed there stays under the pointer, for what they press next: also where too little is left under it, for
-    /// which there is room then until they scroll back or more comes; and it isn't brought further into view.
-    pub fn go_with(&mut self, by: f64, is_pressed: bool) {
-        let offset = self.aimed();
-        let is_held = offset > 0.0 && self.anchor != Anchor::End;
-        if is_held {
-            self.anchor = Anchor::Part(offset + by);
-        } else if !self.follows && self.anchor != Anchor::End {
-            // It may have come there as all of it fitted for a while.
-            self.anchor = Anchor::Start;
+    /// What was pressed stays also where too little is left under it, for which there is room then until the person scrolls
+    /// back or more comes; and it isn't brought further into view.
+    fn go_with(&mut self, went: Went) {
+        if self.anchor == Anchor::End {
+            return;
         }
-        self.stays = is_pressed && (is_held || by == 0.0);
+        let (by, offset) = (went.by, self.aimed());
+        let is_top = offset < self.top + 0.5;
+        let is_held = by == 0.0 || !is_top || went.is_pressed && self.is_down;
+        let offset = if is_held { offset + by } else { 0.0 };
+        if is_top {
+            self.top = offset;
+        }
+        self.anchor = Anchor::Part(offset);
+        self.stays = went.is_pressed && is_held;
         if self.stays {
             // As much as it takes, once it is known where everything is.
             self.room = f64::INFINITY;
         }
     }
 
-    /// Gives what isn't a row, and scrolls with them all, room over and under them. What shows it paints it, by
-    /// [`Self::span`].
-    pub fn set_lead(&mut self, lead: (f32, f32)) {
+    /// Gives what isn't a row, and scrolls with them all, room over and under them.
+    fn set_lead(&mut self, lead: (f32, f32)) {
         self.moved |= std::mem::replace(&mut self.lead, lead) != lead;
     }
 
@@ -804,12 +852,17 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     /// Follows the wheel, a finger on the view, a drag of the scroll bar, and the keys that scroll the region it shows
     /// ([`Page::scrolls`](crate::Page::scrolls)). The keyboard moves the view with the focus too, or by commands. Says whether
     /// it could: nothing scrolls what is covered.
-    fn scroll<I: Clone + PartialEq + Hash>(&mut self, ui: &mut Ui<'_, I>, rect: Rect) -> bool {
+    fn scroll<I: Clone + PartialEq + Hash>(
+        &mut self,
+        ui: &mut Ui<'_, I>,
+        rect: Rect,
+        strokes: Option<Vec<Stroke>>,
+    ) -> bool {
         let (view, track) = divide(rect);
         if view.height() < 1.0 || view.width() < 1.0 {
             ui.cramp(self.name);
         }
-        let Some(strokes) = ui.strokes(self.name, rect) else {
+        let Some(strokes) = strokes else {
             (self.held, self.finger, self.glide) = (None, None, 0.0);
             return false;
         };
@@ -826,7 +879,6 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
                     }
                 }
                 Stroke::Down { at, scrolls } => {
-                    self.pressed = Some(at).filter(|at| view.contains(*at));
                     if track.contains(at) && self.length() > 0.0 {
                         let (handle, _) = self.handle(track);
                         // A press beside the handle brings it there.
@@ -860,7 +912,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         self.scrolled = (by != 0.0 || self.is_held()).then_some(by);
         if by != 0.0 {
             // From here on they read.
-            self.pressed = None;
+            (self.pressed, self.top) = (None, 0.0);
         }
     }
 

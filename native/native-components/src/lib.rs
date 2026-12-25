@@ -60,6 +60,6 @@ pub use select::{Label, select, select_height, select_size, select_width};
 pub use stepper::{stepper, stepper_height, stepper_inline, stepper_inline_size};
 pub use table::{Cell, Table, TableLaid};
 pub use transcript::{
-    Command, Destination, Inside, Lead, LinkKey, Names, Scroll, Sheet, Transcript,
+    Command, Destination, Inside, Lead, LinkKey, Names, Over, Scroll, Sheet, Transcript,
 };
 pub use tree::{Rows, Tone, Tree, Words};

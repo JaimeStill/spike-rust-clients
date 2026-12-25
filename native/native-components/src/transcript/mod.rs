@@ -23,13 +23,14 @@ use native_markdown::{
 };
 use native_surface::{Backend, Job, Point, Rect, Shape, Style};
 use native_view::{
-    Around, Groups, Hint, LayRow, Laying, List, Listener, Page, Rows, Target, Ui, Wanted, divide,
-    show_rows,
+    Around, Groups, Hint, LayRow, Laying, List, Listener, Page, Rows, Seen, Target, Ui, Wanted,
+    Went, divide, show_rows,
 };
 use pointer::Pointer;
 use rows::{around, beside, boxed, estimate, is_title, joins, room};
 use shaped::{Shaped, Widths};
 use std::cell::RefCell;
+use std::fmt::Debug;
 use std::hash::Hash;
 use std::ops::Range;
 use std::sync::Arc;
@@ -149,8 +150,6 @@ pub struct Transcript<I> {
 /// What a document stands in: it scrolls with what stands over it and under it, which who shows it paints.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Sheet {
-    /// How high what stands over it is.
-    pub over: f32,
     /// How high what stands under it is.
     pub under: f32,
     /// How far it is set in at each side.
@@ -159,6 +158,17 @@ pub struct Sheet {
     pub around: Around,
     /// The part that was [brought](Transcript::bring_part) last, by its top and bottom from the top of all.
     pub came: Option<(f32, f32)>,
+}
+
+/// What stands over a document, in the region that scrolls with it: what the page declares there before the document.
+pub struct Over<'a, I> {
+    /// The region.
+    pub region: &'a I,
+    /// How high it is.
+    pub height: f32,
+    /// Says each piece of it, by its edges from the top of all. What a person has just pressed there stays where it is as
+    /// something there changes. Else their line in the text does, and where none of that shows, what they see over it.
+    pub pieces: &'a Each<'a, I>,
 }
 
 /// Where everything is on the screen in this frame.
@@ -536,21 +546,30 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
     }
 
     /// Shows it. What the person asks for comes from its controls, and [`Self::run`] does it.
-    pub fn show(&mut self, ui: &mut Ui<'_, I>, theme: &Theme, outer: Rect) {
-        self.show_in(ui, theme, outer, Sheet::default(), &|_| {});
+    pub fn show(&mut self, ui: &mut Ui<'_, I>, theme: &Theme, outer: Rect)
+    where
+        I: Debug,
+    {
+        self.show_in(ui, theme, outer, Sheet::default(), None);
     }
 
-    /// The same, with what scrolls with it. `over` says each piece of what stands over it, by its edges from the top of all: what
-    /// a person has just pressed there stays where it is as something there changes. Else their line in the text does, and where
-    /// none of that shows, what they see over it. Returns where it starts and ends, from which that is painted.
+    /// The same, with what scrolls with it, `over` it where something does. Returns where it starts and ends, from which that is
+    /// painted.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, where the page has something over it that is no [piece](Over::pieces), nor in one.
     pub fn show_in(
         &mut self,
         ui: &mut Ui<'_, I>,
         theme: &Theme,
         outer: Rect,
         sheet: Sheet,
-        over: &Each<'_, I>,
-    ) -> (f32, f32) {
+        over: Option<&Over<'_, I>>,
+    ) -> (f32, f32)
+    where
+        I: Debug,
+    {
         let (rect, _) = divide(outer);
         let margin = theme.space.s;
         let width = (rect.width() - 2.0 * (margin + sheet.inset)).max(1.0);
@@ -560,17 +579,20 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             width: width.floor(),
         };
         self.text = theme.text;
-        let shows = self.list.span().0 < rect.bottom;
-        self.over.follow(ui, outer, (&mut self.list, shows), over);
-        self.list.set_lead((sheet.over, sheet.under));
         let mut showing = Showing {
             transcript: self,
             theme,
             view,
             sheet,
+            over,
         };
         show_rows(&mut showing, ui, outer, &look(theme, view.width));
-        let own = self.own(view, sheet);
+        let own = showing.own();
+        if let Some(over) = over {
+            let page = ui.inside(over.region).map(|(id, _)| id);
+            let page = page.take_while(|id| **id != self.names.whole);
+            self.over.hold_to(self.list.name(), ui, page);
+        }
         if self.is_touched && self.selected().is_some() {
             let ends = self.ends(view);
             show_grips(ui, theme, self.names.touch, rect, ends);
@@ -579,21 +601,6 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             ring(ui, theme, own.inset(4.0, 4.0));
         }
         self.list.span()
-    }
-
-    /// As much of the view as is its own, and not of what scrolls with it.
-    fn own(&self, view: View, sheet: Sheet) -> Rect {
-        let rect = view.rect;
-        if sheet.over + sheet.under <= 0.0 {
-            return rect;
-        }
-        let (top, bottom) = self.list.span();
-        let top = top.clamp(rect.top, rect.bottom);
-        Rect {
-            top,
-            bottom: bottom.clamp(top, rect.bottom),
-            ..rect.inset(sheet.inset, 0.0)
-        }
     }
 
     /// Does what was asked for, by a person or by a program. Returns a command that isn't the
@@ -937,6 +944,24 @@ struct Showing<'a, I> {
     theme: &'a Theme,
     view: View,
     sheet: Sheet,
+    over: Option<&'a Over<'a, I>>,
+}
+
+impl<I: Clone + PartialEq + Hash> Showing<'_, I> {
+    /// As much of the view as is the transcript's own, and not of what scrolls with it.
+    fn own(&self) -> Rect {
+        let (rect, sheet) = (self.view.rect, self.sheet);
+        if self.over.is_none() && sheet.under <= 0.0 {
+            return rect;
+        }
+        let (top, bottom) = self.transcript.list.span();
+        let top = top.clamp(rect.top, rect.bottom);
+        Rect {
+            top,
+            bottom: bottom.clamp(top, rect.bottom),
+            ..rect.inset(sheet.inset, 0.0)
+        }
+    }
 }
 
 impl<I: Clone + PartialEq + Hash> Rows<I> for Showing<'_, I> {
@@ -963,6 +988,16 @@ impl<I: Clone + PartialEq + Hash> Rows<I> for Showing<'_, I> {
         Some(self.transcript.target_of(own))
     }
 
+    fn went(&mut self, ui: &Ui<'_, I>, seen: &Seen) -> Option<Went> {
+        let shows = seen.rows < seen.view.end;
+        let over = self.over?;
+        self.transcript.over.follow(ui, (seen, shows), over.pieces)
+    }
+
+    fn lead(&self) -> (f32, f32) {
+        (self.over.map_or(0.0, |it| it.height), self.sheet.under)
+    }
+
     fn around(&self) -> Around {
         self.sheet.around
     }
@@ -973,12 +1008,13 @@ impl<I: Clone + PartialEq + Hash> Rows<I> for Showing<'_, I> {
     }
 
     fn paint(&mut self, ui: &mut Ui<'_, I>, _: Rect) {
+        let place = self.own();
         let own = &mut *self.transcript;
         if std::mem::take(&mut own.has_folded) && own.list.is_at_end() {
             // Its end shows again, or still, and what arrives there is followed as before.
             own.list.follow();
         }
-        ui.place_drag(&own.names.whole, own.own(self.view, self.sheet));
+        ui.place_drag(&own.names.whole, place);
         own.paint(ui, self.theme, self.view);
     }
 

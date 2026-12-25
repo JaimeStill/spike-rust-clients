@@ -37,8 +37,8 @@
 //!   the height, so that is laid out first, and it gives back where the top is, to paint from. Its controls are the page's own,
 //!   so whoever shows it says where the one with the focus is, from the top of it all, in each frame. The list brings that into
 //!   view as the focus goes there, and as it moves. `native_components::Body` finds it by itself. As
-//!   something above what is read changes its height, what is read moves, but where the list is told [how far](List::go_with),
-//!   before it is shown: `Body` does that too, by the pieces that it is told. To start another thing at its
+//!   something above what is read changes its height, what is read moves, but where the list is told what [became](Went) of what
+//!   it says was [seen](Seen): `Body` does that too, by the pieces that it is told. To start another thing at its
 //!   top is [`List::scroll_to`].
 //! - **What the focus has gone to comes into view** by [`show_rows`] alone, for every list: a row that [`Rows::find`] finds, or
 //!   what is [around](Rows::around) the rows.
@@ -85,7 +85,7 @@ pub use budget::{Budget, Left};
 pub use hint::Hint;
 pub use list::{
     Around, FindPart, Focused, LayRow, Laying, Lines, List, Listener, Look, Painter, Row, Rows,
-    Spot, Target, Wanted, divide, show_rows, width_inside,
+    Seen, Spot, Target, Wanted, Went, divide, show_rows, width_inside,
 };
 /// What a component declares its controls in: the names that [`native_interaction`] gives them, let through here, so that nothing
 /// above this crate reaches the rest of that.
