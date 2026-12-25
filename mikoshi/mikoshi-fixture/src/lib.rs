@@ -7,6 +7,8 @@
 //! [`store::Store`] is the stand-in Mikoshi: it holds contexts, sessions, items, and uploads, and behaves as the
 //! service does. A test scripts only what differs, in the `special` answer of [`store::Store::serve`]. It is for
 //! tests alone: what goes wrong in it panics, and so fails the test that uses it.
+//!
+//! [`own::own`] is where the live tests find this experiment's own Mikoshi, and refuses any that `mise run live` didn't start.
 
 #![allow(
     clippy::unwrap_used,
@@ -17,6 +19,7 @@ pub mod answers;
 pub mod chat;
 pub mod contexts;
 pub mod ingest;
+pub mod own;
 pub mod pages;
 pub mod relay;
 pub mod sessions;

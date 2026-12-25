@@ -15,6 +15,8 @@ if [ "${1:-}" = --agent ]; then
   shift
 fi
 scripts/stack.sh status >&2
+# Without it a live test refuses to run (mikoshi-fixture's own.rs).
+export MIKOSHI_LIVE=1
 cd mikoshi
 exec cargo nextest run --workspace --locked --config-file ../.config/nextest.toml --run-ignored only \
   --profile "$profile" "$@"
