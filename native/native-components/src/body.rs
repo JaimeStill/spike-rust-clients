@@ -1,25 +1,25 @@
 //! What scrolls as one row, such as an open thing beside its list, or a dialog's middle.
 
 use crate::layout::{Measure, Part, Room};
+use crate::pieces::{Each, Edges, Pieces};
 use crate::{Contents, Theme, look, ring};
 use native_interface::Kind;
 use native_surface::{Job, Laid, Rect};
-use native_view::{List, Page, Ui, width_inside};
+use native_view::{List, Page, Seen, Ui, width_inside};
 use std::fmt::Debug;
 use std::hash::Hash;
 use std::rc::Rc;
 
-/// How far the top and the bottom of something are from the top of all that scrolls.
-type Edges = (f32, f32);
-
 /// What scrolls as one row. It holds how far that is scrolled, and what came to it last.
 ///
 /// What has the focus comes into view as the focus goes there, and is kept in view, as
-/// [`Around::focus`](native_view::Around::focus) has it.
+/// [`Around::focus`](native_view::Around::focus) has it. What a person sees stays where it is as something above it opens,
+/// closes or goes, but at the very top: see [`Scrolled::pieces`].
 pub struct Body<I> {
     list: List<(), ()>,
     /// What came to it last, which the list has brought into view, or keeps until it can.
     came: Vec<I>,
+    pieces: Pieces<I>,
 }
 
 /// How high all that scrolls in a body is, and what of it, from its top, may come into view.
@@ -33,16 +33,20 @@ pub struct Scrolled<'a, I> {
     pub came: Option<Vec<I>>,
     /// Where what comes to it is.
     pub find: &'a dyn Fn(&I) -> Option<Edges>,
+    /// Says each piece of it, by its name and its edges. By these the first that shows stays where it is, or what the person
+    /// has just pressed, as something above it changes.
+    pub pieces: &'a Each<'a, I>,
 }
 
-impl<I> Scrolled<'_, I> {
+impl<'a, I> Scrolled<'a, I> {
     /// Of a body that nothing comes to.
-    pub fn still(height: f32, focus: Option<Edges>) -> Self {
+    pub fn still(height: f32, focus: Option<Edges>, pieces: &'a Each<'a, I>) -> Self {
         Self {
             height,
             focus,
             came: None,
             find: &|_| None,
+            pieces,
         }
     }
 }
@@ -66,6 +70,7 @@ impl<I: Clone + PartialEq + Hash> Body<I> {
         Self {
             list: List::new(name, false),
             came: Vec::new(),
+            pieces: Pieces::default(),
         }
     }
 
@@ -86,6 +91,10 @@ impl<I: Clone + PartialEq + Hash> Body<I> {
 
     /// Shows it in its view, scrolled to what is to be seen of it. `paint` is given where its top is. While the body itself has
     /// the keyboard, as `id`, a ring stands around it, this far inside at its sides, and at its top and bottom.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, where the page has something in that region that is no [piece](Scrolled::pieces), nor in one.
     pub fn show(
         &mut self,
         ui: &mut Ui<'_, I>,
@@ -96,9 +105,12 @@ impl<I: Clone + PartialEq + Hash> Body<I> {
             focus,
             came,
             find,
+            pieces,
         }: Scrolled<'_, I>,
         paint: impl FnOnce(&mut Ui<'_, I>, f32),
-    ) {
+    ) where
+        I: Debug,
+    {
         if let Some(came) = came {
             self.came = came;
             self.list.bring_part();
@@ -106,8 +118,13 @@ impl<I: Clone + PartialEq + Hash> Body<I> {
         let both = |one: Edges, other: Edges| (one.0.min(other.0), one.1.max(other.1));
         let came = self.came.iter().filter_map(find).reduce(both);
         let look = look(theme, view.width());
-        self.list
-            .show_one(ui, view, &look, (height, focus), came, paint);
+        let Self {
+            list, pieces: held, ..
+        } = self;
+        let went = |ui: &Ui<'_, I>, seen: &Seen| held.follow(ui, (seen, false), pieces);
+        list.show_one(ui, view, &look, (height, focus), (came, went), paint);
+        let page = ui.inside(id).map(|(id, _)| id);
+        self.pieces.hold_to(self.list.name(), ui, page);
         if ui.is_marked(id) {
             ring(ui, theme, view.inset(inside.0, inside.1));
         }
@@ -135,7 +152,11 @@ impl<I: Clone + PartialEq + Hash> Body<I> {
             .focus()
             .and_then(|own| places.keyed().find(|(id, _)| *id == own));
         let focus = focused.map(|(_, it)| (it.top - reach, it.bottom + reach));
-        let scrolled = Scrolled::still(places.height(), focus);
+        let pieces = |each: &mut dyn FnMut(&I, Edges)| {
+            let all = places.keyed();
+            all.for_each(|(id, it)| each(id, (it.top, it.bottom)));
+        };
+        let scrolled = Scrolled::still(places.height(), focus, &pieces);
         self.show(
             ui,
             theme,

@@ -495,6 +495,8 @@ impl<F: Feed> Screen<F> {
                 // Clear of the ring around what was pressed.
                 let at = Point::new(left, place.bottom + theme.focus_reach);
                 top = at.y + words.height + space.xs;
+                let place = Rect::sized(at, words.width, words.height);
+                own.stands(ui, Region::Saved, place);
                 own.said.push((at, words));
             }
         }
@@ -658,6 +660,8 @@ fn say(
         if let Some(words) = saved {
             let at = at.moved(0.0, high + theme.focus_reach);
             bottom_of = at.y + words.height;
+            let place = Rect::sized(at, words.width, words.height);
+            own.stands(ui, Region::Saved, place);
             own.said.push((at, words));
         }
     }

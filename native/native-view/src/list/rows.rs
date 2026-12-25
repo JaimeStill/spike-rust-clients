@@ -4,8 +4,9 @@
 //! added is that a row has no height until its text is laid out, so what comes into view is found by rows that lie where the
 //! wheel left them, and they are laid out again where that brings others.
 
-use super::{Lines, List, Look, divide};
+use super::{Lines, List, Look, Seen, Went, divide};
 use crate::Ui;
+use native_interaction::Stroke;
 use native_interface::node_id;
 use native_surface::{Backend, Rect};
 use std::hash::Hash;
@@ -35,6 +36,17 @@ pub trait Rows<I: Clone + PartialEq + Hash> {
     /// Where a control in the rows is, which the focus has just gone to: that comes into view, by [`show_rows`].
     fn find(&mut self, _: &I) -> Option<Target<Self::Laid>> {
         None
+    }
+
+    /// What became of what the person saw that is no row, where that is to stay where it is and no row is. It is asked first of
+    /// all.
+    fn went(&mut self, _: &Ui<'_, I>, _: &Seen) -> Option<Went> {
+        None
+    }
+
+    /// How high what scrolls with the rows is, over them and under them. Whoever shows the list paints it, by [`List::span`].
+    fn lead(&self) -> (f32, f32) {
+        (0.0, 0.0)
     }
 
     /// What scrolls with the rows, over them or under them, and where what has the focus is in that.
@@ -158,7 +170,13 @@ pub fn show_rows<I: Clone + PartialEq + Hash, R: Rows<I>>(
     rect: Rect,
     look: &Look,
 ) {
-    show(rows, ui, rect, look);
+    let (strokes, seen) = rows.parts().0.begin(ui, rect);
+    if let Some(went) = rows.went(ui, &seen) {
+        rows.parts().0.go_with(went);
+    }
+    let lead = rows.lead();
+    rows.parts().0.set_lead(lead);
+    show(rows, ui, (rect, strokes), look);
     let (list, mut lay) = rows.parts();
     if list.measure(ui.budget(), &mut lay) {
         ui.backend.wake();
@@ -169,7 +187,7 @@ pub fn show_rows<I: Clone + PartialEq + Hash, R: Rows<I>>(
 fn show<I: Clone + PartialEq + Hash, R: Rows<I>>(
     rows: &mut R,
     ui: &mut Ui<'_, I>,
-    rect: Rect,
+    (rect, strokes): (Rect, Option<Vec<Stroke>>),
     look: &Look,
 ) {
     let (view, track) = divide(rect);
@@ -177,7 +195,7 @@ fn show<I: Clone + PartialEq + Hash, R: Rows<I>>(
     let before = rows.parts().0.anchored();
     rows.follow(ui);
     let list = rows.parts().0;
-    let is_free = list.scroll(ui, rect);
+    let is_free = list.scroll(ui, rect, strokes);
     list.note_scrolled(before);
     let is_scrolled = list.scrolled().is_some();
     let Around { height, focus } = rows.around();
@@ -185,7 +203,8 @@ fn show<I: Clone + PartialEq + Hash, R: Rows<I>>(
     let list = rows.parts().0;
     let edges = focus.map(|it| it.edges(list.lead.0));
     let held = ui.focus().map(node_id).zip(edges);
-    let has_moved = list.kept.follow(height, held);
+    let stays = std::mem::take(&mut list.stays);
+    let has_moved = list.kept.follow(height, held) && !stays;
     let gone = ui.focus().filter(|_| has_gone);
     let wanted = match gone.and_then(|id| rows.find(id)) {
         Some(found) => Some(Wanted::Asked(found)),
@@ -244,17 +263,25 @@ fn settle<I: Clone + PartialEq + Hash, R: Rows<I>>(
 impl List<(), ()> {
     /// Shows all that scrolls as one row, this high, in a place with its scroll bar at the right. `focus` is where what
     /// has the focus is in it, from the top of it all, whether it has just gone there or not: it [comes into view](Around::focus) by
-    /// itself. `came` is the part that was [brought](List::bring_part) last. `paint` is given where that top is in the window; it may paint in all of the
-    /// place, the bar's strip too.
+    /// itself. `came` is the part that was [brought](List::bring_part) last, and `went` says what became of what the person saw,
+    /// before anything is shown. `paint` is given where that top is in the window; it may paint in all of the place, the bar's
+    /// strip too.
     pub fn show_one<I: Clone + PartialEq + Hash>(
         &mut self,
         ui: &mut Ui<'_, I>,
         rect: Rect,
         look: &Look,
         (height, focus): (f32, Option<(f32, f32)>),
-        came: Option<(f32, f32)>,
+        (came, went): (
+            Option<(f32, f32)>,
+            impl FnOnce(&Ui<'_, I>, &Seen) -> Option<Went>,
+        ),
         paint: impl FnOnce(&mut Ui<'_, I>, f32),
     ) {
+        let (strokes, seen) = self.begin(ui, rect);
+        if let Some(went) = went(ui, &seen) {
+            self.go_with(went);
+        }
         let is_same = |row: &super::Row<(), ()>| row.height.to_bits() == height.to_bits();
         if !self.rows.first().is_some_and(is_same) {
             self.replace(0..self.rows.len(), vec![((), height, (0.0, 0.0))], 0);
@@ -266,7 +293,7 @@ impl List<(), ()> {
             came,
             paint: Some(paint),
         };
-        show(&mut one, ui, rect, look);
+        show(&mut one, ui, (rect, strokes), look);
     }
 }
 
