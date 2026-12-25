@@ -42,8 +42,17 @@ pull request's own scope, since main never runs those workflows (issue 206).
   every native-* crate was compiled again: 66 of 503 seconds of work, 13% of that build. One workspace would end it, and
   undo [0008](../../docs/decisions/0008-foundation-corrections.md); it was left.
 
-**The iOS simulator lost typed text once,** on pull request 200 (run 51730260657, "the app never printed field: Hello from
-CI, 42"), and passed when run again. Three other branches with the same code passed. A second time is a mend.
+**The iOS simulator lost typed text twice,** in runs 51730260657 (pull request 200) and 51740052672 (202), each time with
+"the app never printed field" and all 17 characters typed at once.
+
+- In the second run the app printed "Hello from CI" and nothing after it. All 40 key events had reached its process within
+  50 ms; 1.2 seconds later UIKit logged "Keyboard queue task timeout detected". That line stands in none of eight passing
+  runs' logs. So the likely cause is the burst, while UIKit still set its keyboard up on a busy machine, and not a wake
+  that our code lost. The first run's system log is gone, so that it failed alike is likely, and not shown.
+- `bakeoff/egui-ios/ci/simulator.sh` types in five pieces now, the first of one character, and waits after each until the
+  app has printed all that was typed so far, within 120 seconds for the whole. None is typed again. A failure names the
+  piece, and says whether UIKit's timeout is in the log. With stand-ins for the simulator's commands here, a lost first,
+  second and last piece each failed by its name; on a simulator it is proven by the pull request's own run alone.
 
 **`mise run live`** ran 15 tests on our own Mikoshi, one at a time, in 11 seconds; all passed. The three that ask its agent
 take `--agent` and weren't run: the gateway says which side answered to the service alone, so a paid answer couldn't have

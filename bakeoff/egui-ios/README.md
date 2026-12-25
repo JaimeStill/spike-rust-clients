@@ -11,7 +11,7 @@
 - `ios/Info.plist` makes the bundle. There is no Xcode project: `ci/build.sh` builds with Cargo and bundles
   by hand, signed ad hoc, for the simulator alone.
 - `ci/simulator.sh` boots a simulator, opens the app, waits for `ready`, types from the Mac's keyboard through System Events,
-  and fails unless the app printed what was typed.
+  a piece at a time, and fails unless the app printed each.
 - `native-egui` leaves eframe's clipboard, system fonts, Wayland, and X11 out on iOS: arboard, beneath the
   clipboard, builds Wayland's code there, since egui-winit leaves it out on Android alone.
 
