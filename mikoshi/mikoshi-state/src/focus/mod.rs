@@ -418,7 +418,7 @@ pub struct Control {
 
 impl State {
     /// What a person means by a press on a control that sends this command, as a number, or none where it only says what is
-    /// lacking: what the command [does](Command::meaning), and to what, where the control names that by its place alone.
+    /// lacking: what the command does, and to what, where the control names that by its place alone.
     pub fn meaning(&self, focus: &Focus, command: &Command) -> Option<u64> {
         let on = match focus {
             // It takes away what is said.
