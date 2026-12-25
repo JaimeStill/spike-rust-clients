@@ -55,13 +55,13 @@ pub fn chosen_place<I: Clone + PartialEq + Hash>(
         chosen: Some(chosen),
         options: names,
         ..
-    } = control.kind
+    } = &control.kind
     else {
         return None;
     };
     let names = (control.name.as_str(), &names[..]);
     let places = options(ui, theme, names, Rect::sized(Point::ZERO, width, 0.0)).0;
-    places.get(chosen).copied()
+    places.get(*chosen).copied()
 }
 
 /// How high a choice is in a place as wide as this.
@@ -74,7 +74,7 @@ pub fn choice_height<I: Clone + PartialEq + Hash>(
     let Some(control) = ui.control(id) else {
         return 0.0;
     };
-    let Kind::Choice { options: names, .. } = control.kind else {
+    let Kind::Choice { options: names, .. } = &control.kind else {
         return 0.0;
     };
     let names = (control.name.as_str(), &names[..]);
@@ -91,7 +91,7 @@ pub fn choice<I: Clone + PartialEq + Hash>(ui: &mut Ui<'_, I>, theme: &Theme, id
         chosen,
         options: names,
         ..
-    } = control.kind
+    } = &control.kind
     else {
         return;
     };
@@ -99,10 +99,10 @@ pub fn choice<I: Clone + PartialEq + Hash>(ui: &mut Ui<'_, I>, theme: &Theme, id
     let is_off = control.refused.is_some();
     let name = name_above(ui, theme, &control.name, rect.width());
     ui.backend.text(rect.corner(), &name, Some(theme.ink));
-    let places = options(ui, theme, (&control.name, &names), rect).0;
+    let places = options(ui, theme, (&control.name, names), rect).0;
     for (index, ((name, ()), place)) in names.iter().zip(places).enumerate() {
         let size = mark(theme);
-        let is_chosen = chosen == Some(index);
+        let is_chosen = *chosen == Some(index);
         let circle = Rect::sized(first_line(theme, place, size), size, size);
         let is_under = !is_off && ui.pointer_on(id).is_some_and(|at| place.contains(at));
         let fill = if is_under {

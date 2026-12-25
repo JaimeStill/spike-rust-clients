@@ -332,8 +332,8 @@ impl<F: Feed> Screen<F> {
         // The heading that a person comes to is this one, and not the path. The button stands at the end of its line.
         let head = Id::View(InView::Top);
         placed.controls.retain(|(id, _)| *id != head);
-        let name = ui.control(&head).map(|it| it.name).unwrap_or_default();
-        let words = ui.words(&name, theme.title(theme.size.xl2));
+        let name = ui.control(&head).map_or("", |it| it.name.as_str());
+        let words = ui.words(name, theme.title(theme.size.xl2));
         let filters = Id::View(InView::Filters);
         let (wide, high) = self.size(ui, &filters, width);
         let row = words.height.max(high);
@@ -413,7 +413,7 @@ impl<F: Feed> Screen<F> {
         let (words, style) = match (id, self.searched()) {
             (Id::Region(Region::Standing), Some(view)) => (Self::found_said(view), theme.notes()),
             _ => {
-                let said = ui.control(id).map(|it| it.name);
+                let said = ui.control(id).map(|it| it.name.clone());
                 (said.unwrap_or_default(), theme.small(theme.muted))
             }
         };

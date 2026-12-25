@@ -151,7 +151,7 @@ impl<F: Feed> Screen<F> {
         let close = glyph_button_size(ui, &theme, Some(ESCAPE));
         let title = ui.control(&of(InDialog::Top));
         let mut title = Job::new(
-            title.map_or(String::new(), |it| it.name),
+            title.map_or("", |it| it.name.as_str()),
             theme.title(theme.size.xl2),
         );
         let is_help = self.feed.state().dialog() == Some(&Dialog::Help);

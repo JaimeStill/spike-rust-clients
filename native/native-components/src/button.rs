@@ -33,8 +33,7 @@ pub fn button_size_within<I: Clone + PartialEq + Hash>(
     id: &I,
     most: f32,
 ) -> (f32, f32) {
-    let control = ui.control(id);
-    let name = control.as_ref().map_or("", |control| &control.name);
+    let name = ui.control(id).map_or("", |control| &control.name);
     label_size_within(ui, theme, name, most)
 }
 
@@ -102,8 +101,8 @@ pub fn button_within<I: Clone + PartialEq + Hash>(
     place: impl FnOnce(f32, f32) -> Point,
 ) -> Rect {
     // One that isn't on the page has no name.
-    let name = ui.control(id).map_or(String::new(), |control| control.name);
-    button_saying(ui, theme, kind, (id, &name), most, place)
+    let name = ui.control(id).map_or("", |control| &control.name);
+    button_saying(ui, theme, kind, (id, name), most, place)
 }
 
 /// Shows a control of the page as a button that says less than its name does, where what stands beside it says the rest:
@@ -203,10 +202,10 @@ pub fn glyph_button<I: Clone + PartialEq + Hash>(
     }
     if is_under || ui.is_marked(id) {
         // What has no room beside the glyph, such as the name of a chord, stands with the name.
-        let about = control.about.filter(|_| key.is_none());
+        let about = control.about.as_ref().filter(|_| key.is_none());
         let said = match about {
             Some(about) => format!("{} ({about})", control.name),
-            None => control.name,
+            None => control.name.clone(),
         };
         hint(ui, theme, id, (&said, rect));
     }
