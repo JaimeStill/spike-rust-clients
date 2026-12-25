@@ -830,6 +830,7 @@ fn cases() -> Vec<Case> {
                 view(InView::Reload),
                 view(InView::Agent),
                 said(Said::Conversation),
+                said(Said::EndedSide),
                 said(Said::Failure),
                 view(Message),
             ]),
