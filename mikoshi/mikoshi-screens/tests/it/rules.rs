@@ -21,7 +21,7 @@ use mikoshi_state::settings::{Setting, Settings, TextSize};
 use mikoshi_state::state::{Event, Start, State};
 use mikoshi_state::tree::TreeId;
 use native_components::tokens::Scheme;
-use native_own::Window;
+use native_headless::Window;
 use native_toolkit::contract::{Driver, Mark, Watched};
 use native_toolkit::controls::aria::Action;
 use native_toolkit::controls::{Key, Modifiers};

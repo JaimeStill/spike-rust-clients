@@ -1,8 +1,8 @@
 # See STANDARDS.md
 [package]
-name = "native-own"
+name = "native-headless"
 version = "0.1.0"
-description = "Our own text and text fields beneath the toolkit, in a window without a screen"
+description = "The backend without a window, on which components are tested without egui"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

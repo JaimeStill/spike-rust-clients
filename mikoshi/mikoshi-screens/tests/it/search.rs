@@ -19,7 +19,7 @@ use mikoshi_state::settings::{Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
 use mikoshi_state::view::View;
 use native_core::error::Error as ServiceError;
-use native_own::Window;
+use native_headless::Window;
 use native_toolkit::contract::{Driver, Mark};
 use native_toolkit::controls::aria::Role;
 use native_toolkit::controls::{Key, Modifiers};

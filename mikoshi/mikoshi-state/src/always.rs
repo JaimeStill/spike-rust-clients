@@ -5,7 +5,7 @@
 //! so the rules and the tools of each such context are read while a call of it shows, and what the contexts are called.
 //!
 //! It holds what was read for that, and what each sub-agent's context is called, which the choice of agent says too, by
-//! `State::called`. Which contexts these are is `State::follow_always`' to say, by [`follow`](Always::follow). That names of
+//! `State::called`. Which contexts these are is `State::follow_always`' to say, by `follow`. That names of
 //! contexts are held here for others is to end (issue 172).
 
 use std::collections::{BTreeMap, BTreeSet};

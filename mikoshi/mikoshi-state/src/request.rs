@@ -546,7 +546,7 @@ pub enum Trouble {
     RuleGone,
     /// No answer came as a rule was added, and it isn't on the context.
     NotAdded {
-        /// The rule, as [`rule_called`] says it.
+        /// The rule, as `rule_called` says it.
         rule: String,
     },
     /// No answer came as a rule was removed, and it is on the context still.

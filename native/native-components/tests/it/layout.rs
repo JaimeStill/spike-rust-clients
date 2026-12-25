@@ -237,7 +237,7 @@ fn fingers_move_it_at_once_and_a_wheel_in_a_few_frames<D: Driver<Window>>() {
 
 /// A test's window measures [`STEPS`] rows a frame, counted in rows rather than in time (issue 65), so the frames a
 /// long transcript takes to rest depend on its rows alone: none is spent where one way, above or below, has no more,
-/// whether the view is at the end, where a transcript opens, or at the top. On the own backend alone, whose frames are
+/// whether the view is at the end, where a transcript opens, or at the top. On the headless backend alone, whose frames are
 /// the test's own: egui's harness runs frames of its own as it opens.
 #[test]
 fn each_step_of_a_frame_measures_a_row_until_none_is_left() {
@@ -248,7 +248,7 @@ fn each_step_of_a_frame_measures_a_row_until_none_is_left() {
             let message = transcript.add(Speaker::Person);
             transcript.push(message, "A line.");
         }
-        let mut reading: native_own::Window<Window> = open(LOOK.size, transcript);
+        let mut reading: native_headless::Window<Window> = open(LOOK.size, transcript);
         if at_top {
             reading.point(Point::new(300.0, 200.0));
             reading.wheel(fingers(1.0e7));

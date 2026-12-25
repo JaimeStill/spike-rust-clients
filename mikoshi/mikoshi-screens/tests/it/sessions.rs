@@ -16,7 +16,7 @@ use mikoshi_state::request::{Answer, Heard, Names, Request, Source, Trouble};
 use mikoshi_state::state::Start;
 use native_core::error::Error as ServiceError;
 use native_core::page::{At, Page};
-use native_own::Window;
+use native_headless::Window;
 use native_toolkit::contract::{Driver, Mark};
 use native_toolkit::controls::aria::Role;
 use native_toolkit::controls::{Key, Modifiers};

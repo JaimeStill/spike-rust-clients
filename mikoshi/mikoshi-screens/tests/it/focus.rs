@@ -11,7 +11,7 @@ use mikoshi_state::command::Command;
 use mikoshi_state::focus::{Focus, InDialog, InHeader, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::state::Start;
-use native_own::Window;
+use native_headless::Window;
 use native_toolkit::contract::Driver;
 use native_toolkit::controls::{Key, Modifiers};
 

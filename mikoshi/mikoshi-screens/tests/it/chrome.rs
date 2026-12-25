@@ -9,7 +9,7 @@ use mikoshi_state::focus::{BINDINGS, InDialog, InHeader};
 use mikoshi_state::location::Location;
 use mikoshi_state::settings::{Command as Settle, Setting};
 use mikoshi_state::state::Start;
-use native_own::Window;
+use native_headless::Window;
 use native_toolkit::Wheel;
 use native_toolkit::contract::{Driver, Mark};
 use native_toolkit::controls::aria::Role;

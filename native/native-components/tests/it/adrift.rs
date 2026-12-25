@@ -332,11 +332,11 @@ fn a_tab_that_went_nowhere_selects_nothing_in_a_field_that_comes_later<D: Driver
 }
 
 /// The key that goes to the line's start came before the person went back, which made the field another, all in one frame. So
-/// that key is for the one before. On egui each key has the frame end before what follows it, so only our own backend hands
-/// all of them over at once.
+/// that key is for the one before. On egui each key has the frame end before what follows it, so only the headless backend
+/// hands all of them over at once.
 #[test]
 fn a_field_of_a_new_generation_gets_nothing_that_was_pressed_before_it() {
-    let mut window: native_own::Window<Room> = typed(At::Renewed, At::Renewed);
+    let mut window: native_headless::Window<Room> = typed(At::Renewed, At::Renewed);
     let (start, held) = Keys::of(false).line;
     window.key(start, held, true);
     window.travel(true, true);

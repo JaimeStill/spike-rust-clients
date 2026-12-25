@@ -13,7 +13,7 @@ use mikoshi_state::focus::InView;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Request};
 use mikoshi_state::state::Start;
-use native_own::Window;
+use native_headless::Window;
 use native_toolkit::Wheel;
 use native_toolkit::contract::{Driver, Mark};
 use native_toolkit::controls::{Key, Modifiers};

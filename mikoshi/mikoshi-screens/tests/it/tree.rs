@@ -17,7 +17,7 @@ use mikoshi_state::state::{Start, State};
 use mikoshi_state::tree::{RowKey, TreeId};
 use native_components::tokens::Scheme;
 use native_core::page::{At, Page};
-use native_own::Window;
+use native_headless::Window;
 use native_toolkit::contract::{Driver, Mark, Watched};
 use native_toolkit::controls::aria::{Action, Role};
 use native_toolkit::controls::{Key, Modifiers};

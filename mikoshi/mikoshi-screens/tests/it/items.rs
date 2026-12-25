@@ -18,7 +18,7 @@ use mikoshi_state::state::Start;
 use mikoshi_state::view::View;
 use native_core::error::Error as ServiceError;
 use native_core::page::{At, Page};
-use native_own::Window;
+use native_headless::Window;
 use native_toolkit::contract::{Driver, Mark};
 use native_toolkit::controls::{Key, Kind, Modifiers};
 use native_toolkit::{App, Rect, Wheel};

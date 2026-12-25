@@ -3,7 +3,7 @@
 //!
 //! What a rule is about and what it does is one [`RuleBody`], of a rule there is as of one to add. Whether two are the same,
 //! [how one is said](RuleWords), and [which decides](decide) all go by that. A change of the rules whose answer was lost
-//! is [`Doubts`](crate::doubt::Doubts)' alone.
+//! is `Doubts`' alone.
 
 mod body;
 mod decide;

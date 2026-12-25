@@ -4,6 +4,10 @@
 # See docs/decisions/0008-foundation-corrections.md
 cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit
 
+# A warning of rustdoc fails the docs step, whole or layered: a link in what is documented that leads nowhere, or from
+# what is public to what isn't.
+export RUSTDOCFLAGS="${RUSTDOCFLAGS:-} -D warnings"
+
 # Runs "$@" in native/, then in mikoshi/, and stops at the first that fails.
 each_workspace() {
   local workspace
