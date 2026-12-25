@@ -9,7 +9,7 @@ out=$(cd "$1" && pwd)
 cd "$(dirname "$0")/.."
 app=target/Bakeoff.app
 bundle=dev.bakeoff.egui-ios
-# What is typed, a piece at a time. The first is one character, since it is what has UIKit set its keyboard up.
+# What is typed, a piece at a time.
 pieces=("H" "ello" " from" " CI," " 42")
 # The most seconds that the typing may take, all pieces together. The step has ten minutes for everything.
 typing=120
@@ -43,11 +43,12 @@ keep() {
     head -c 6000 "$report"
   done
   [[ -n $missing ]] || return 0
-  local said="system.log has nothing of the app, so it can't tell of UIKit's keyboard"
-  if grep -qF "Keyboard queue task timeout detected" "$out/system.log"; then
-    said="system.log has UIKit's \"Keyboard queue task timeout detected\""
-  elif grep -qF "bakeoff-egui-ios[" "$out/system.log"; then
-    said="system.log has no timeout of UIKit's keyboard"
+  local said="system.log has nothing of the app, so it can't tell of iOS's keyboard" sign
+  if grep -qF "bakeoff-egui-ios[" "$out/system.log"; then
+    said="in system.log"
+    for sign in failedConnection "Keyboard queue task timeout detected"; do
+      said+=", \"$sign\" $(grep -cF "$sign" "$out/system.log" || true) times"
+    done
   fi
   echo "fail: $missing; $said"
 }
@@ -65,13 +66,16 @@ for _ in $(seq 120); do
   sleep 1
 done
 xcrun simctl io "$udid" screenshot "$out/1-opened.png"
-grep -qxF ready "$log" || { cat "$log" || true; echo "fail: the app hadn't drawn after two minutes"; exit 1; }
+grep -qxF ready "$log" || { cat "$log" || true; missing="the app hadn't drawn after two minutes"; exit 1; }
 
 osascript -e 'tell application "Simulator" to activate' -e 'delay 2'
-# Typed at once, the last characters were lost on a busy machine: every key had reached the app's process within 50 ms,
-# UIKit then logged that its keyboard's queue timed out, and the app never printed the rest (2026-12-25, CI run
-# 51740052672). So each piece waits until the app has printed all that came before it. None is typed twice: a key that
-# our own code loses has to fail this.
+# A trial, against the loss of typed text (CI run 51740052672, 2026-12-25). There 38 key events reached the app within
+# 50 ms; 0.2 s later iOS's keyboard arbiter logged failedConnection, the text session ended, and the next began seven
+# seconds after. What was typed last never came. Why the connection failed isn't known: two runs that passed had the same
+# burst. So one character goes first, then a wait longer than that one run's gap, which it may set off, and then the
+# rest, each piece once the app has printed all before it. None is typed twice: a key that our own code loses has to
+# fail this.
+gap=15
 typed=""
 number=0
 deadline=$((SECONDS + typing))
@@ -87,6 +91,7 @@ for piece in "${pieces[@]}"; do
     fi
     sleep 1
   done
+  ((number > 1)) || sleep "$gap"
 done
 xcrun simctl io "$udid" screenshot "$out/2-typed.png"
 # The on-screen keyboard, which a hardware keyboard keeps hidden. Only to look at.

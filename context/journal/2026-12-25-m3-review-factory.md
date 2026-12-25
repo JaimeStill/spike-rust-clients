@@ -45,14 +45,20 @@ pull request's own scope, since main never runs those workflows (issue 206).
 **The iOS simulator lost typed text twice,** in runs 51730260657 (pull request 200) and 51740052672 (202), each time with
 "the app never printed field" and all 17 characters typed at once.
 
-- In the second run the app printed "Hello from CI" and nothing after it. All 40 key events had reached its process within
-  50 ms; 1.2 seconds later UIKit logged "Keyboard queue task timeout detected". That line stands in none of eight passing
-  runs' logs. So the likely cause is the burst, while UIKit still set its keyboard up on a busy machine, and not a wake
-  that our code lost. The first run's system log is gone, so that it failed alike is likely, and not shown.
-- `bakeoff/egui-ios/ci/simulator.sh` types in five pieces now, the first of one character, and waits after each until the
-  app has printed all that was typed so far, within 120 seconds for the whole. None is typed again. A failure names the
-  piece, and says whether UIKit's timeout is in the log. With stand-ins for the simulator's commands here, a lost first,
-  second and last piece each failed by its name; on a simulator it is proven by the pull request's own run alone.
+- **What the second run's log shows:** 38 key events reached the app's process within 50 ms, from 06:38:02.034; two more
+  had come 10.6 seconds before. At 02.226 the keyboard arbiter logged `failedConnection`, at 02.227 the first responder was
+  resigned, at 02.260 the text session ended, and at 03.329 UIKit's keyboard queue timed out. The next session began at
+  09.544, so iOS had none for some seven seconds. The app printed "Hello from CI" and nothing after it.
+- **Why the connection failed isn't known.** The burst isn't what differs: runs 51739068258 and 51736312129 had the same
+  one, and the whole text came. A busy machine is a guess. The first run's system log is gone, so whether it failed
+  alike can't be shown.
+- **A trial, not a mend of a known cause:** `bakeoff/egui-ios/ci/simulator.sh` types one character, waits 15 seconds, by
+  that one run's gap, and then types four more pieces, each once the app has printed all before it, within 120 seconds
+  for the whole. None is typed again. A failure names the piece, and how often the log has the two signs above. With
+  stand-ins for the simulator's commands, a lost piece failed by its name; on a simulator only the pull request's run
+  tells.
+- If it fails a third time, the typing isn't mended further: the question is then whether this sample's job should hold up
+  a merge at all.
 
 **`mise run live`** ran 15 tests on our own Mikoshi, one at a time, in 11 seconds; all passed. The three that ask its agent
 take `--agent` and weren't run: the gateway says which side answered to the service alone, so a paid answer couldn't have
