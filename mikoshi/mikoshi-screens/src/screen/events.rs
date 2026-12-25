@@ -114,8 +114,8 @@ impl<'a> Rows<'a> {
     }
 
     fn arrival(&self, index: usize) -> &'a Arrival {
-        let own = self.flow().log().get(index);
-        own.expect("a list asks for the rows that it was told of, in the same frame")
+        // A list asks only for rows that it was told of, in the same frame.
+        &self.flow().log()[index]
     }
 
     fn number(&self, index: usize) -> u64 {

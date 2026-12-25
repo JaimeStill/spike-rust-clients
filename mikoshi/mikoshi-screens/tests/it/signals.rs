@@ -1,6 +1,8 @@
 //! The signal flow as a person meets it: what its lanes say, that nothing over them moves as events come, when it asks for a
 //! frame, what is told of it, the job a person chooses, and the list of its events.
 
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
 use crate::support::{
     self, Announced, Shown, extent, open_at, press, rest, says, start, state, tab_to,
 };

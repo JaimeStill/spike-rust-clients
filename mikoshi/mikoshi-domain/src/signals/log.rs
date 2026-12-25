@@ -1,6 +1,7 @@
 //! The latest events, as they came.
 
 use std::collections::VecDeque;
+use std::ops::Index;
 
 use super::signal::Signal;
 use crate::entry::Entry;
@@ -41,6 +42,19 @@ pub struct Log {
     kept: VecDeque<Arrival>,
     bytes: usize,
     read: u64,
+}
+
+/// One of them by its place among those that are kept, for who counted them.
+///
+/// # Panics
+///
+/// Where there is none. [`Log::get`] says so instead.
+impl Index<usize> for Log {
+    type Output = Arrival;
+
+    fn index(&self, index: usize) -> &Arrival {
+        &self.kept[index]
+    }
 }
 
 impl Log {

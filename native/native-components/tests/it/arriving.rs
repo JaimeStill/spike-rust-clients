@@ -1,5 +1,7 @@
 //! What a person presses in a list as rows arrive at its end, or over its first row: the click is the row's they pressed.
 
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
 use crate::reading::usual;
 use native_components::look;
 use native_contract::{Driver, Watched};
