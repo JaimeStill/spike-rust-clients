@@ -2,54 +2,39 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::support::{self, Bare, in_view, open};
+use crate::support::{
+    self, Answers, Shown, go_to, in_view, open, open_at, painted, press, rest, start, tab_to,
+};
 use mikoshi_domain::contexts::{Context, Path};
 use mikoshi_domain::entry::Unreadable;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::search::{Match, Matches, Reason, Search, Semantic};
-use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::{DIGEST, ROOT, SHARE, context, root};
-use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::{Command, Field, NoticeKey, Task};
 use mikoshi_state::focus::{InDialog, InFilter, InHeader, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Found, Request};
-use mikoshi_state::settings::{Setting, Settings, TextSize};
+use mikoshi_state::settings::TextSize;
 use mikoshi_state::state::Start;
 use mikoshi_state::view::View;
 use native_contract::{Driver, Mark};
 use native_core::error::Error as ServiceError;
 use native_frame::App;
-use native_headless::Window;
 use native_interface::aria::Role;
 use native_interface::{Key, Modifiers, node_id};
 use native_surface::{Point, Rect, Wheel};
 
-type Shown = Window<Screen<Bare>>;
-type Service = fn(&Request) -> Option<Answer>;
-
 const WIDE: (f32, f32) = (1280.0, 720.0);
 const PHONE: (f32, f32) = (390.0, 844.0);
 
-fn starting_at(terms: &str, size: (f32, f32)) -> Start {
-    Start {
-        location: Location::read(&format!("/contexts/{SHARE}/search{terms}")),
-        is_wide: size.0 > 700.0,
-        ..Start::in_zone(Zone::UTC)
-    }
+fn starting_at(terms: &str, size: (f32, f32), text: TextSize) -> Start {
+    let place = Location::read(&format!("/contexts/{SHARE}/search{terms}"));
+    start(place, size, text)
 }
 
-fn at(terms: &str, service: Service, size: (f32, f32)) -> Shown {
-    let mut window = open(starting_at(terms, size), service, size.0);
-    window.resize(size);
-    rest(&mut window);
-    window
-}
-
-fn rest(window: &mut Shown) {
-    window.frame();
-    window.rest();
+fn at(terms: &str, service: Answers, size: (f32, f32)) -> Shown {
+    open_at(starting_at(terms, size, TextSize::default()), service, size)
 }
 
 /// The match with this number, of `name`, in this part of a text.
@@ -125,14 +110,6 @@ fn varied(request: &Request) -> Option<Answer> {
     Some(Answer::Search(Ok(found)))
 }
 
-fn painted(window: &Shown, words: &str) -> Option<Rect> {
-    let mut marks = window.app().marks().iter();
-    marks.find_map(|mark| match mark {
-        Mark::Text(text) if text.text == words => Some(text.rect),
-        _ => None,
-    })
-}
-
 /// What is painted that starts like this.
 fn starting(window: &Shown, words: &str) -> Option<String> {
     let mut marks = window.app().marks().iter();
@@ -164,17 +141,6 @@ fn scroll(window: &mut Shown, points: f32) {
         ..Wheel::default()
     });
     rest(window);
-}
-
-fn go_to(window: &mut Shown, id: &Id) {
-    for _ in 0..80 {
-        if window.app().focus() == Some(id) {
-            return;
-        }
-        window.tab(false);
-        window.frame();
-    }
-    panic!("Tab doesn't come to {id:?}");
 }
 
 #[test]
@@ -214,7 +180,7 @@ fn what_there_is_to_say_of_a_search_is_said_and_told() {
         found.matches.total = total;
         Some(Answer::Search(Ok(found)))
     }
-    let cases: [(&str, Service, &str); 6] = [
+    let cases: [(&str, Answers, &str); 6] = [
         ("", many, "Search document names and content."),
         (
             "?q=gh",
@@ -254,7 +220,7 @@ fn what_there_is_to_say_of_a_search_is_said_and_told() {
 
 #[test]
 fn a_search_that_failed_says_why_and_can_be_asked_again() {
-    let fails: Service = |request| Some(request.failed(Error::Service(ServiceError::Timeout)));
+    let fails: Answers = |request| Some(request.failed(Error::Service(ServiceError::Timeout)));
     let mut window = at("?q=ghost", fails, WIDE);
     let why = support::declared(&window, Region::Unlisted).unwrap();
     assert!(
@@ -323,7 +289,7 @@ fn the_filters_are_counted_and_summed_up_on_a_line_that_moves_nothing() {
 fn a_time_in_a_filter_says_utc_where_the_zone_cannot_be_read() {
     let filters = "?q=ghost&created_at%5Bge%5D=2026-01-01T05:00:00Z&duration%5Bgt%5D=1000";
     for lacks_zone in [true, false] {
-        let mut start = starting_at(filters, WIDE);
+        let mut start = starting_at(filters, WIDE, TextSize::default());
         if lacks_zone {
             start.zone = Err(Error::Invalid("a parser's words".to_owned()));
         }
@@ -364,8 +330,7 @@ fn all_of_a_summary_that_is_cut_is_its_hint() {
     let line = support::whole(&window, &Id::Region(Region::Summary));
     window.point(line.center());
     for _ in 0..200 {
-        window.frame();
-        window.rest();
+        rest(&mut window);
     }
     let hint = painted(&window, &whole).expect("the hint");
     assert!(hint.right <= PHONE.0, "{hint:?}");
@@ -389,8 +354,7 @@ fn how_many_matches_a_long_query_has_is_one_line_with_all_of_it_as_its_hint() {
     for window in [&mut window, &mut short] {
         window.point(line.center());
         for _ in 0..200 {
-            window.frame();
-            window.rest();
+            rest(window);
         }
     }
     assert!(painted(&window, &whole).is_some(), "the hint");
@@ -422,8 +386,7 @@ fn the_empty_field_names_the_context_that_it_searches() {
     assert_eq!(heard(&window), (false, Some("Search share".to_owned())));
     go_to(&mut window, &field);
     let before = window.app().app.state().location();
-    window.press(Key::Enter, Modifiers::NONE);
-    rest(&mut window);
+    press(&mut window, Key::Enter);
     assert_eq!(window.app().app.state().location(), before);
     let alerts = window.told(|heard| {
         let mut nodes = heard.nodes.values();
@@ -455,13 +418,11 @@ fn the_head_stays_while_the_matches_scroll() {
 /// At 390 by 500 in the largest text there is no room beneath the head for all of a match: what shows of it is its name.
 #[test]
 fn in_a_low_window_at_the_largest_text_each_match_comes_into_view() {
-    let mut start = starting_at("?q=ghost", (390.0, 500.0));
-    start.left.settings = Settings::default().with(Setting::TextSize(TextSize::Largest));
-    let mut window = open(start, lengthy, 390.0);
-    window.resize((390.0, 500.0));
-    rest(&mut window);
+    let size = (390.0, 500.0);
+    let start = starting_at("?q=ghost", size, TextSize::Largest);
+    let mut window = open_at(start, lengthy as Answers, size);
     for number in [1, 2, 3, 20] {
-        go_to(&mut window, &row(number));
+        tab_to(&mut window, &row(number), false);
         rest(&mut window);
         in_view(&window, &row(number));
         let own = support::shows(&window, &row(number));
@@ -472,21 +433,10 @@ fn in_a_low_window_at_the_largest_text_each_match_comes_into_view() {
         let is_in_view = name.top >= view.top && name.bottom <= view.bottom;
         assert!(is_in_view, "{number}: {name:?} in {view:?}");
     }
-    go_to_back(&mut window, &Id::View(InView::Filters));
+    tab_to(&mut window, &Id::View(InView::Filters), true);
     rest(&mut window);
     let own = window.app().whole(&Id::View(InView::Filters));
     assert!(own.is_some());
-}
-
-fn go_to_back(window: &mut Shown, id: &Id) {
-    for _ in 0..80 {
-        if window.app().focus() == Some(id) {
-            return;
-        }
-        window.tab(true);
-        window.frame();
-    }
-    panic!("Shift+Tab doesn't come to {id:?}");
 }
 
 /// Opened by the keyboard and by the pointer.
@@ -562,7 +512,7 @@ fn another_search_shows_the_matches_before_it_until_its_own_come_and_starts_at_t
 
 #[test]
 fn the_filters_of_a_search_open_under_the_name_the_web_gives_them() {
-    let refuses: Service = |request| {
+    let refuses: Answers = |request| {
         let detail = "query route[in]: no such route".to_owned();
         let refused = vec![0];
         let is_search = matches!(request, Request::Search(_));
@@ -574,8 +524,7 @@ fn the_filters_of_a_search_open_under_the_name_the_web_gives_them() {
     rest(&mut window);
     assert!(painted(&window, "Conditions").is_some());
     assert!(painted(&window, "Refused").is_some(), "the one it refused");
-    window.press(Key::Escape, Modifiers::NONE);
-    rest(&mut window);
+    press(&mut window, Key::Escape);
     assert_eq!(window.app().focus(), Some(&Id::View(InView::Filters)));
     let page = window.app().page();
     assert!(page.find(&Id::Dialog(InDialog::Confirm)).is_none());

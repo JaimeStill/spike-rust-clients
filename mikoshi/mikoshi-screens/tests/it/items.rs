@@ -2,50 +2,32 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::support::{self, Bare, open};
+use crate::support::{self, Answers, Shown, go_to, open_at, painted, press, rest, start, tab_to};
 use mikoshi_domain::contexts::Name;
 use mikoshi_domain::entry::Unreadable;
 use mikoshi_domain::error::Error;
-use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::{SHARE, item};
-use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::Command;
 use mikoshi_state::focus::InView;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Covered, Request};
-use mikoshi_state::state::Start;
+use mikoshi_state::settings::TextSize;
 use mikoshi_state::view::View;
 use native_contract::{Driver, Mark};
 use native_core::error::Error as ServiceError;
 use native_core::page::{At, Page};
 use native_frame::App;
-use native_headless::Window;
 use native_interface::{Key, Kind, Modifiers};
 use native_surface::{Rect, Wheel};
 
-type Shown = Window<Screen<Bare>>;
-type Service = fn(&Request) -> Option<Answer>;
-
-fn at(path: &str, service: Service, size: (f32, f32)) -> Shown {
-    let start = Start {
-        location: Location::read(path),
-        is_wide: size.0 > 700.0,
-        ..Start::in_zone(Zone::UTC)
-    };
-    let mut window = open(start, service, size.0);
-    window.resize(size);
-    rest(&mut window);
-    window
+fn at(path: &str, service: Answers, size: (f32, f32)) -> Shown {
+    let start = start(Location::read(path), size, TextSize::default());
+    open_at(start, service, size)
 }
 
-fn list(service: Service, size: (f32, f32)) -> Shown {
+fn list(service: Answers, size: (f32, f32)) -> Shown {
     at(&format!("/contexts/{SHARE}"), service, size)
-}
-
-fn rest(window: &mut Shown) {
-    window.frame();
-    window.rest();
 }
 
 fn numbered(number: usize) -> String {
@@ -116,31 +98,11 @@ fn varied(request: &Request) -> Option<Answer> {
     Some(Answer::Covered(Ok(list)))
 }
 
-/// Where these words are painted, whole, right of the side pane.
-fn painted(window: &Shown, words: &str) -> Option<Rect> {
-    let mut marks = window.app().marks().iter();
-    marks.find_map(|mark| match mark {
-        Mark::Text(text) if text.text == words => Some(text.rect),
-        _ => None,
-    })
-}
-
 fn number(window: &Shown) -> u64 {
     let View::Context(view) = window.app().app.state().view() else {
         panic!("no context shows");
     };
     view.paging().unwrap().number.get()
-}
-
-fn go_to(window: &mut Shown, id: &Id) {
-    for _ in 0..80 {
-        if window.app().focus() == Some(id) {
-            return;
-        }
-        window.tab(false);
-        window.frame();
-    }
-    panic!("Tab doesn't come to {id:?}");
 }
 
 #[test]
@@ -236,7 +198,7 @@ fn a_low_window_scrolls_as_one_and_each_control_comes_into_view() {
         Id::View(InView::PageSize),
         Id::View(InView::NextPage),
     ] {
-        go_to(&mut window, &id);
+        tab_to(&mut window, &id, false);
         rest(&mut window);
         let shown = support::whole(&window, &id);
         let high = support::whole(&whole, &id).height();
@@ -325,7 +287,7 @@ fn each_item_of_uneven_ones_comes_whole_into_view_and_tab_passes_what_cant_be_re
         // With room for all, each is as high as it is of itself.
         let all = list(uneven, (size.0, 8000.0));
         let mut window = list(uneven, size);
-        go_to(&mut window, &row(1));
+        tab_to(&mut window, &row(1), false);
         let foot = support::whole(&window, &Id::View(InView::PageSize)).top;
         let readable = (1..40).filter(|it| (it - 1) % 7 != 4);
         let is_whole = |at: Rect, number| {
@@ -355,13 +317,11 @@ fn a_line_of_text_at_the_end_of_the_items_is_reached_by_the_keyboard() {
     let last = "can't read an entry: no size, in place 39";
     assert_eq!(painted(&window, last), None);
     let list = Id::Region(Region::Listed);
-    go_to(&mut window, &list);
-    window.press(Key::End, Modifiers::NONE);
-    rest(&mut window);
+    tab_to(&mut window, &list, false);
+    press(&mut window, Key::End);
     let at = painted(&window, last).unwrap();
     assert!(at.bottom < support::whole(&window, &Id::View(InView::PageSize)).top);
-    window.press(Key::Home, Modifiers::NONE);
-    rest(&mut window);
+    press(&mut window, Key::Home);
     assert!(painted(&window, "file-1.pdf").is_some());
 }
 
@@ -391,7 +351,7 @@ fn an_item_cut_off_by_the_list_s_edge_opens_at_the_first_click() {
 
 #[test]
 fn what_there_is_to_say_of_the_list_is_said_over_it() {
-    let cases: [(Service, Option<&str>, Option<&str>); 6] = [
+    let cases: [(Answers, Option<&str>, Option<&str>); 6] = [
         (|_| None, Some("Loading documents\u{2026}"), None),
         (
             |request| matches!(request, Request::Covered(..)).then(|| covered(Vec::new(), 1, 0)),
@@ -526,7 +486,7 @@ fn a_number_typed_and_left_for_an_item_comes_back_to_the_page_that_showed() {
         },
         (1280.0, 720.0),
     );
-    go_to(&mut window, &Id::View(InView::PageNumber));
+    tab_to(&mut window, &Id::View(InView::PageNumber), false);
     window.text("3");
     window.click(support::whole(&window, &row(19)).center());
     rest(&mut window);
@@ -579,18 +539,16 @@ fn a_page_is_stepped_to_typed_or_sized() {
     assert!(painted(&window, "/ 3").is_some());
 
     // The field has what it held selected, so what is typed takes its place.
-    go_to(&mut window, &field);
+    tab_to(&mut window, &field, false);
     window.text("0");
     rest(&mut window);
     assert_eq!(number(&window), 2, "before Enter");
-    window.press(Key::Enter, Modifiers::NONE);
-    rest(&mut window);
+    press(&mut window, Key::Enter);
     assert_eq!(number(&window), 1, "the first is the nearest to 0");
-    go_to(&mut window, &Id::View(InView::PageSize));
-    go_to(&mut window, &field);
+    tab_to(&mut window, &Id::View(InView::PageSize), false);
+    tab_to(&mut window, &field, false);
     window.text("9");
-    window.press(Key::Enter, Modifiers::NONE);
-    rest(&mut window);
+    press(&mut window, Key::Enter);
     assert_eq!(number(&window), 3, "the last is the nearest to 9");
     assert_eq!(
         support::declared(&window, Region::Standing).unwrap(),
@@ -598,8 +556,8 @@ fn a_page_is_stepped_to_typed_or_sized() {
     );
 
     // Left, it holds too.
-    go_to(&mut window, &Id::View(InView::PageSize));
-    go_to(&mut window, &field);
+    tab_to(&mut window, &Id::View(InView::PageSize), false);
+    tab_to(&mut window, &field, false);
     window.text("1");
     window.tab(true);
     rest(&mut window);
@@ -609,7 +567,7 @@ fn a_page_is_stepped_to_typed_or_sized() {
 #[test]
 fn the_page_s_size_stops_at_its_first_and_its_last() {
     // Each page is of the size that is asked for.
-    let sized: Service = |request| {
+    let sized: Answers = |request| {
         let (Request::Covered(_, page), Answer::Covered(Ok(mut list))) =
             (request, covered(Vec::new(), 1, 45))
         else {
@@ -619,7 +577,7 @@ fn the_page_s_size_stops_at_its_first_and_its_last() {
         Some(Answer::Covered(Ok(list)))
     };
     let mut window = list(sized, (1280.0, 720.0));
-    go_to(&mut window, &Id::View(InView::PageSize));
+    tab_to(&mut window, &Id::View(InView::PageSize), false);
     let size = |window: &Shown| {
         let View::Context(view) = window.app().app.state().view() else {
             panic!("no context shows");
@@ -650,8 +608,7 @@ fn the_page_s_size_stops_at_its_first_and_its_last() {
     assert_eq!(size(&window), Some(100), "not round to the first");
     window.press(Key::Down, Modifiers::NONE);
     assert_eq!(size(&window), Some(100));
-    window.press(Key::Left, Modifiers::NONE);
-    rest(&mut window);
+    press(&mut window, Key::Left);
     assert_eq!(size(&window), Some(50));
 }
 
@@ -690,8 +647,7 @@ fn a_list_comes_back_where_it_was_scrolled_with_the_focus_on_what_was_opened() {
     assert!(there(&window).unwrap().top < revealed.top - 50.0);
     let before = there(&window);
     assert!(before.is_some());
-    window.press(Key::Enter, Modifiers::NONE);
-    rest(&mut window);
+    press(&mut window, Key::Enter);
     let state = |window: &Shown| matches!(window.app().app.state().view(), View::Item(_));
     assert!(state(&window));
     window.travel(true, true);

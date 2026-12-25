@@ -3,7 +3,9 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::support::{self, Bare, in_view, open};
+use crate::support::{
+    self, Shown, go_to, in_view, open, press, rest, says, start, tab_to, text_with,
+};
 use mikoshi_domain::chat::answer::{Ending, Update};
 use mikoshi_domain::chat::{Decided, Decision, SubagentTranscript};
 use mikoshi_domain::contexts::Path;
@@ -11,12 +13,10 @@ use mikoshi_domain::error::Error;
 use mikoshi_domain::events;
 use mikoshi_domain::id::{ContextId, InteractionId};
 use mikoshi_domain::rules::{Rule, RuleSet};
-use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::{self, ROOT, SHARE, context};
 use mikoshi_fixture::chat::{
     self as fixture, Held, SESSION, TOOLS, answered, asked, called, child, numbered, pending,
 };
-use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, InNotice, Region};
 use mikoshi_state::command::{Command, Field};
 use mikoshi_state::focus::{Focus, InView};
@@ -24,17 +24,13 @@ use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Listen, Request, Source, Trouble};
 use mikoshi_state::rules::Ruled;
 use mikoshi_state::settings::{self, SetName, Setting, Settings, TextSize};
-use mikoshi_state::state::Start;
 use native_contract::{Driver, Mark};
 use native_frame::App;
-use native_headless::Window;
 use native_interface::aria::NodeId;
 use native_interface::{Key, Modifiers};
 use native_surface::{Point, Rect};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-
-type Shown = Window<Screen<Bare>>;
 
 /// A long call: its last clause is far below the view that its first is in.
 const CLAUSES: usize = 60;
@@ -180,27 +176,17 @@ fn two() -> Held {
     }
 }
 
-fn start(width: f32, size: TextSize) -> Start {
-    let mut start = Start {
-        location: Location::Session {
-            context: SHARE.parse().unwrap(),
-            session: SESSION.parse().unwrap(),
-            agent: None,
-        },
-        is_wide: width > 700.0,
-        ..Start::in_zone(Zone::UTC)
-    };
-    start.left.settings = Settings::default().with(Setting::TextSize(size));
-    start
+fn session() -> Location {
+    Location::Session {
+        context: SHARE.parse().unwrap(),
+        session: SESSION.parse().unwrap(),
+        agent: None,
+    }
 }
 
 fn at(width: f32) -> Shown {
-    open(start(width, TextSize::default()), service, width)
-}
-
-fn frame(window: &mut Shown) {
-    window.frame();
-    window.frame();
+    let start = start(session(), (width, 720.0), TextSize::default());
+    open(start, service, width)
 }
 
 /// Where the conversation scrolls: what shows of its words, and of the calls under them.
@@ -214,17 +200,6 @@ fn view(window: &Shown) -> Rect {
 
 fn is_there(window: &Shown, id: &Id) -> bool {
     window.app().page().find(id).is_some()
-}
-
-fn go_to(window: &mut Shown, id: &Id) {
-    for _ in 0..80 {
-        if window.app().focus() == Some(id) {
-            return;
-        }
-        window.tab(false);
-        frame(window);
-    }
-    panic!("Tab doesn't come to {id:?}");
 }
 
 fn chosen(window: &Shown, number: u32) -> Option<bool> {
@@ -253,22 +228,13 @@ fn choose(window: &mut Shown, number: u32, is_approved: bool) {
     let chat = screen.state().shown_chat().unwrap();
     let call = chat.waits_with(ask(number)).unwrap().clone();
     screen.ask(Command::Choose(session, call, choice));
-    frame(window);
+    rest(window);
 }
 
 fn reload(window: &mut Shown) {
     let feed = window.app_mut().app.feed_mut();
     feed.state.run(Command::Reload).unwrap();
-    frame(window);
-}
-
-/// The words painted for the arguments, and where.
-fn painted(window: &Shown, part: &str) -> Option<(String, Rect)> {
-    let mut marks = window.app().marks().iter();
-    marks.find_map(|mark| match mark {
-        Mark::Text(text) if text.text.contains(part) => Some((text.text.to_string(), text.rect)),
-        _ => None,
-    })
+    rest(window);
 }
 
 #[test]
@@ -286,7 +252,8 @@ fn a_call_shows_whole_and_can_be_read_to_its_end() {
             support::declared(&window, Region::Ask(ask(31))).unwrap(),
             "extract, The main agent"
         );
-        let (said, rect) = painted(&window, "clause_0").unwrap();
+        let shown = text_with(&window, "clause_0").unwrap();
+        let (said, rect) = (shown.text.clone(), shown.rect);
         assert_eq!(said, whole);
         // From the first of it a person comes to the last by what scrolls, and to what decides it after that.
         let view = view(&window);
@@ -296,7 +263,7 @@ fn a_call_shows_whole_and_can_be_read_to_its_end() {
         );
         go_to(&mut window, &verdict(31));
         window.rest();
-        let (_, rect) = painted(&window, "clause_0").unwrap();
+        let rect = text_with(&window, "clause_0").unwrap().rect;
         let choice = support::shows(&window, &verdict(31));
         assert!(choice.height() > 20.0 && rect.bottom <= choice.top);
         assert!(rect.bottom > view.top, "its end is over the choice");
@@ -328,7 +295,7 @@ fn what_a_call_hides_shows_and_what_nobody_knows_is_said() {
     assert_eq!(said[1], "{\n  \"q\": \"a\\u202eb\"\n}");
     assert_eq!(said[2], "No arguments.");
     for line in said[0].split_inclusive('\n').take(2).chain(["\\u202ella"]) {
-        assert!(painted(&window, line.trim_end()).is_some(), "{line}");
+        assert!(says(&window, line.trim_end()), "{line}");
     }
     let twice =
         "\u{201c}q\u{201d} stands twice in its arguments. Which of the two counts isn't known.";
@@ -337,7 +304,7 @@ fn what_a_call_hides_shows_and_what_nobody_knows_is_said() {
     // What is out of view isn't painted, so a person comes to it first.
     go_to(&mut window, &verdict(35));
     window.rest();
-    assert!(painted(&window, twice).is_some());
+    assert!(says(&window, twice));
     let named = |it| support::declared(&window, Region::Ask(ask(it))).unwrap();
     assert_eq!(named(31), "ti\u{FFFD}dy\u{FFFD}up, The main agent");
     assert_eq!(named(34), "search, It can't be told which agent asks");
@@ -357,8 +324,7 @@ fn nothing_is_chosen_for_a_person_and_all_goes_out_together_once() {
     go_to(&mut window, &verdict(31));
     go_to(&mut window, &verdict(32));
     go_to(&mut window, &SEND);
-    window.press(Key::Enter, Modifiers::NONE);
-    frame(&mut window);
+    press(&mut window, Key::Enter);
     assert_eq!([31, 32].map(|it| chosen(&window, it)), [None; 2]);
     choose(&mut window, 31, true);
     window.press(Key::Enter, Modifiers::NONE);
@@ -369,11 +335,10 @@ fn nothing_is_chosen_for_a_person_and_all_goes_out_together_once() {
     // A message half written isn't sent with them, nor by the presses that follow.
     let draft = Command::Write(Field::Message, "half a".to_owned());
     window.app_mut().app.ask(draft);
-    frame(&mut window);
+    rest(&mut window);
     go_to(&mut window, &SEND);
     for _ in 0..3 {
-        window.press(Key::Enter, Modifiers::NONE);
-        frame(&mut window);
+        press(&mut window, Key::Enter);
     }
     let sent = posts(&window);
     let [(post, decided)] = &sent[..] else {
@@ -408,8 +373,7 @@ fn nothing_is_chosen_for_a_person_and_all_goes_out_together_once() {
         window.app().focus(),
         Some(&Id::Region(Region::Conversation))
     );
-    window.press(Key::Enter, Modifiers::NONE);
-    frame(&mut window);
+    press(&mut window, Key::Enter);
     assert_eq!(posts(&window), []);
     assert_eq!(window.app().app.state().draft(), "half a");
 }
@@ -485,7 +449,7 @@ fn a_press_that_was_on_its_way_as_the_calls_changed_sends_no_choice_on_another()
             } else {
                 window.button(at, false, false);
             }
-            frame(&mut window);
+            rest(&mut window);
             let sent = |window: &Shown| -> Vec<Vec<InteractionId>> {
                 let posts = posts(window).into_iter();
                 posts
@@ -501,7 +465,7 @@ fn a_press_that_was_on_its_way_as_the_calls_changed_sends_no_choice_on_another()
             };
             assert_eq!(sent(&window), all);
             window.click(at);
-            frame(&mut window);
+            rest(&mut window);
             assert_eq!(sent(&window), all);
             let now = [31, 32, 33].map(|it| chosen(&window, it));
             assert_eq!(now[1], left[1]);
@@ -519,7 +483,7 @@ fn a_choice_moves_nothing_that_can_be_pressed() {
         HAS_RULES.set(false);
         let mut window = at(width);
         window.resize((width, 3000.0));
-        frame(&mut window);
+        rest(&mut window);
         window.rest();
         let ids = [verdict(31), verdict(32), SEND];
         let places = |window: &Shown| ids.each_ref().map(|id| support::extent(window, id));
@@ -536,12 +500,12 @@ fn a_choice_moves_nothing_that_can_be_pressed() {
         let always = Id::View(InView::Always(ask(31)));
         let about = window.app().page().find(&always).unwrap().about;
         assert_eq!(about.as_deref(), Some(adds));
-        assert!(painted(&window, adds).is_some(), "it shows with the box");
+        assert!(says(&window, adds), "it shows with the box");
         assert_eq!(places(&window), before, "{width}, as the rules came");
         // Each ends before the next begins.
         let always = support::extent(&window, &always);
         assert!(before[0].bottom <= always.top && always.bottom <= before[1].top);
-        let (_, said) = painted(&window, "Adds a rule").unwrap();
+        let said = text_with(&window, "Adds a rule").unwrap().rect;
         assert!(
             before[0].bottom <= said.top && said.bottom <= always.top,
             "it is read on the way to the box: {said:?}, {always:?}"
@@ -560,7 +524,7 @@ fn enter_in_a_note_begins_a_line_and_sends_nothing() {
     window.text("not");
     window.press(Key::Enter, Modifiers::NONE);
     window.text("now");
-    frame(&mut window);
+    rest(&mut window);
     assert_eq!(posts(&window), []);
     assert_eq!(window.app().focus(), Some(&note));
     let chat = window.app().app.state().shown_chat().unwrap();
@@ -573,8 +537,7 @@ fn enter_in_a_note_begins_a_line_and_sends_nothing() {
     reload(&mut window);
     assert_eq!(window.app().focus(), Some(&Id::Region(Region::Decisions)));
     window.press(Key::Enter, Modifiers::NONE);
-    window.press(Key::Space, Modifiers::NONE);
-    frame(&mut window);
+    press(&mut window, Key::Space);
     assert_eq!(posts(&window), []);
     assert_eq!(chosen(&window, 32), Some(true));
 }
@@ -628,7 +591,7 @@ fn the_first_call_comes_into_view_once_a_finger_lifts() {
     let view = view(&window);
     // Higher than the card, whose end is what a conversation goes on to.
     window.resize((1280.0, 420.0));
-    frame(&mut window);
+    rest(&mut window);
     window.rest();
     let within = self::view(&window);
     assert!(within.height() < view.height());
@@ -643,8 +606,7 @@ fn the_first_call_comes_into_view_once_a_finger_lifts() {
     let is_in = |top: f32| (within.top..within.bottom).contains(&top);
     assert!(!is_in(top(&window)), "it is held");
     window.finger(within.center(), false);
-    window.frame();
-    window.rest();
+    rest(&mut window);
     assert!(is_in(top(&window)), "{} in {within:?}", top(&window));
 }
 
@@ -664,7 +626,7 @@ fn each_control_comes_into_view_by_tab_on_the_smallest_window() {
             queued: vec![fixture::queued(&numbered(61), "And then?")],
             ..two()
         });
-        let mut window = open(start(width, size), service, width);
+        let mut window = open(start(session(), (width, 720.0), size), service, width);
         window.resize((width, height));
         choose(&mut window, 31, true);
         choose(&mut window, 32, false);
@@ -677,12 +639,12 @@ fn each_control_comes_into_view_by_tab_on_the_smallest_window() {
             Id::View(InView::Message),
         ];
         for id in ids {
-            go_to(&mut window, &id);
+            tab_to(&mut window, &id, false);
             window.rest();
             in_view(&window, &id);
             if id == Id::View(InView::Always(ask(31))) {
                 // All of it where there is room for it over the box, and as much of its end as there is otherwise.
-                let (_, adds) = painted(&window, "Adds a rule").unwrap();
+                let adds = text_with(&window, "Adds a rule").unwrap().rect;
                 let (view, own) = (view(&window), support::extent(&window, &id));
                 let is_whole = adds.top >= view.top;
                 assert!(
@@ -710,15 +672,16 @@ fn the_box_that_allows_always_names_its_rule_from_the_start_however_long_that_is
                 pending: vec![pending(&numbered(31), "c1", "start_subagent", &target)],
                 ..two()
             });
-            let mut window = open(start(width, size), service, width);
+            let mut window = open(start(session(), (width, 720.0), size), service, width);
             window.resize((width, height));
-            frame(&mut window);
+            rest(&mut window);
             choose(&mut window, 31, true);
             let always = Id::View(InView::Always(ask(31)));
             go_to(&mut window, &always);
             window.rest();
             let view = view(&window);
-            let (name, at) = painted(&window, "Always allow").unwrap();
+            let shown = text_with(&window, "Always allow").unwrap();
+            let (name, at) = (shown.text.clone(), shown.rect);
             assert!(name.starts_with("Always allow \u{201c}start_subagent when target is "));
             let line = 20.0;
             let is_seen = at.top >= view.top && at.top + line <= view.bottom;
@@ -850,8 +813,7 @@ fn a_key_changes_no_decision_that_was_scrolled_out_of_view() {
             points: 3000.0,
             lines: 0.0,
         });
-        window.frame();
-        window.rest();
+        rest(&mut window);
         assert!(support::is_away(&window, &id), "{id:?} is out of view");
         window.press(key, Modifiers::NONE);
         window.rest();
@@ -882,16 +844,14 @@ fn a_sub_agent_s_calls_are_led_to_and_name_it() {
     );
     assert!(!is_there(&window, &verdict(32)), "it is on its own side");
     go_to(&mut window, &Id::View(InView::Undecided));
-    window.press(Key::Enter, Modifiers::NONE);
-    frame(&mut window);
+    press(&mut window, Key::Enter);
     assert_eq!(
         support::declared(&window, Region::Ask(ask(32))).unwrap(),
         "list, Sub-agent \u{201c}Survey\u{201d}"
     );
     choose(&mut window, 32, true);
     go_to(&mut window, &SEND);
-    window.press(Key::Enter, Modifiers::NONE);
-    frame(&mut window);
+    press(&mut window, Key::Enter);
     assert_eq!(posts(&window)[0].1.len(), 2, "with what was chosen beside");
 }
 
@@ -904,8 +864,7 @@ fn a_lost_answer_is_said_beside_the_message_and_sends_nothing_again() {
     choose(&mut window, 31, true);
     choose(&mut window, 32, false);
     go_to(&mut window, &SEND);
-    window.press(Key::Enter, Modifiers::NONE);
-    frame(&mut window);
+    press(&mut window, Key::Enter);
     let post = posts(&window).remove(0).0;
     let lost = Trouble::Failed(Error::Service(native_core::error::Error::Timeout));
     // The session can't be read yet, so nothing says what became of them.
@@ -916,9 +875,8 @@ fn a_lost_answer_is_said_beside_the_message_and_sends_nothing_again() {
     let failure = support::declared(&window, Region::Failure).unwrap();
     let said = "No answer came to your decisions, so they may have arrived";
     assert!(failure.starts_with(said), "{failure}");
-    assert!(painted(&window, said).is_some(), "it shows");
-    window.press(Key::Enter, Modifiers::NONE);
-    frame(&mut window);
+    assert!(says(&window, said), "it shows");
+    press(&mut window, Key::Enter);
     assert_eq!(posts(&window), []);
     // It can be read again, and the calls still wait.
     keeps(&two());
@@ -943,15 +901,14 @@ fn a_call_that_waits_with_an_answer_under_way_is_shown_whole_and_can_t_be_decide
         children: vec![child(&agent, "c0", SHARE, "running")],
         ..Held::default()
     });
-    let mut from = start(1280.0, TextSize::default());
+    let mut from = start(session(), (1280.0, 720.0), TextSize::default());
     if let Location::Session { agent: side, .. } = &mut from.location {
         *side = Some(agent.parse().unwrap());
     }
     let mut window = open(from, service, 1280.0);
     go_to(&mut window, &Id::View(InView::Message));
     window.text("Go on.");
-    window.press(Key::Enter, Modifiers::NONE);
-    frame(&mut window);
+    press(&mut window, Key::Enter);
     let state = &mut window.app_mut().app.feed_mut().state;
     let listens = state.listens().into_iter();
     let mut answers = listens.filter(|it| matches!(it.source, Source::Message(..)));
@@ -964,10 +921,10 @@ fn a_call_that_waits_with_an_answer_under_way_is_shown_whole_and_can_t_be_decide
     for heard in [Heard::Started, Heard::Update(paused)] {
         state.hear(&post, heard);
     }
-    frame(&mut window);
+    rest(&mut window);
     let said = support::declared(&window, Region::Asked(ask(33))).unwrap();
     assert_eq!(said, "{}\nDecidable once the answer stops.");
-    assert!(painted(&window, "Decidable once the answer stops.").is_some());
+    assert!(says(&window, "Decidable once the answer stops."));
     assert!(!is_there(&window, &verdict(33)) && !is_there(&window, &SEND));
 }
 
@@ -991,8 +948,7 @@ fn the_notice_of_a_sub_agent_s_call_leads_to_its_side_by_keyboard() {
         notice,
         "list (sub-agent \u{201c}Survey\u{201d}) waits for a decision, in a chat session"
     );
-    window.press(Key::Enter, Modifiers::NONE);
-    frame(&mut window);
+    press(&mut window, Key::Enter);
     assert!(is_there(&window, &verdict(32)));
     assert_eq!(chosen(&window, 32), None);
 }
@@ -1019,13 +975,13 @@ fn what_was_chosen_is_said_by_the_button_that_sends_it() {
         mikoshi_state::command::Choice::Always(true),
     );
     window.app_mut().app.ask(always);
-    frame(&mut window);
+    rest(&mut window);
     let said = "2 of 2 chosen: 1 approved, 1 allowed always";
     assert_eq!(support::declared(&window, Region::Count).unwrap(), said);
     window.rest();
     go_to(&mut window, &SEND);
     window.rest();
-    let (_, line) = painted(&window, said).unwrap();
+    let line = text_with(&window, said).unwrap().rect;
     let shows = view(&window);
     assert!(
         line.top >= shows.top && line.bottom <= shows.bottom,
@@ -1060,8 +1016,8 @@ fn a_target_is_said_by_its_name_beside_the_id_that_the_model_wrote() {
         let all = support::declared(&window, Region::Asked(ask(31))).unwrap();
         let whole = mikoshi_domain::legible::json(&given).unwrap();
         assert_eq!(all, format!("{said}\n{whole}"));
-        assert!(painted(&window, said).is_some());
-        assert_eq!(painted(&window, id).unwrap().0, whole);
+        assert!(says(&window, said));
+        assert_eq!(text_with(&window, id).unwrap().text, whole);
     }
 }
 
@@ -1074,22 +1030,23 @@ fn a_call_that_changed_shows_what_it_is_given_now_in_the_width_there_is_now() {
     };
     keeps(&held(r#"{"keep":"all"}"#));
     let mut window = at(1280.0);
-    assert!(painted(&window, "\"all\"").is_some());
+    assert!(says(&window, "\"all\""));
     let given = format!(r#"{{"keep":"none {}"}}"#, "at all ".repeat(40));
     keeps(&held(&given));
     reload(&mut window);
-    assert!(painted(&window, "\"all\"").is_none());
+    assert!(!says(&window, "\"all\""));
     let whole = mikoshi_domain::legible::json(&given).unwrap();
     assert_eq!(
         support::declared(&window, Region::Asked(ask(31))).unwrap(),
         whole
     );
-    let (words, wide) = painted(&window, "at all").unwrap();
+    let shown = text_with(&window, "at all").unwrap();
+    let (words, wide) = (shown.text.clone(), shown.rect);
     assert_eq!(words, whole);
     window.resize((390.0, 720.0));
-    frame(&mut window);
+    rest(&mut window);
     window.rest();
-    let (_, narrow) = painted(&window, "at all").unwrap();
+    let narrow = text_with(&window, "at all").unwrap().rect;
     assert!(
         narrow.width() < 390.0 && narrow.height() > wide.height(),
         "{narrow:?} after {wide:?}"
@@ -1155,7 +1112,7 @@ fn a_card_that_is_kept_shows_as_one_that_is_laid_out_anew() {
         ]
     };
     let anew = |under: Under| {
-        let mut start = start(under.width, under.size);
+        let mut start = start(session(), (under.width, 720.0), under.size);
         start.left.settings = look(under)
             .into_iter()
             .fold(Settings::default(), Settings::with);
@@ -1173,7 +1130,7 @@ fn a_card_that_is_kept_shows_as_one_that_is_laid_out_anew() {
             choose(window, 31, is_approved);
         }
         for _ in 0..4 {
-            frame(window);
+            rest(window);
         }
     };
     keeps(&two());
@@ -1259,7 +1216,7 @@ fn a_call_with_the_id_of_another_shows_whole_and_says_that_it_can_t_be_decided()
         });
         let mut window = at(1280.0);
         window.resize((1280.0, 2000.0));
-        frame(&mut window);
+        rest(&mut window);
         assert!(is_there(&window, &verdict(31)), "{name}: the first's");
         assert!(!said(&window).contains(why), "{name}: {}", said(&window));
         let ids = window.app().page().ids().into_iter();
@@ -1277,13 +1234,12 @@ fn a_call_with_the_id_of_another_shows_whole_and_says_that_it_can_t_be_decided()
         assert_eq!(chosen(&window, 31), Some(true));
         if name == "c0/c1" {
             go_to(&mut window, &Id::View(InView::Undecided));
-            window.press(Key::Enter, Modifiers::NONE);
-            frame(&mut window);
+            press(&mut window, Key::Enter);
             assert!(said(&window).contains(why), "{}", said(&window));
             assert!(!is_there(&window, &verdict(31)));
         }
-        assert!(painted(&window, "the other").is_some(), "{name}");
-        assert!(painted(&window, why).is_some(), "{name}");
+        assert!(says(&window, "the other"), "{name}");
+        assert!(says(&window, why), "{name}");
         // Nothing goes out while one can't be decided.
         let count = support::declared(&window, Region::Count).unwrap();
         assert_eq!(count, "1 of 2 chosen", "{name}");
@@ -1300,22 +1256,25 @@ fn a_notice_leads_to_the_call_from_its_top_where_the_session_was_left_elsewhere(
     keeps(&two());
     for id in [SEND, Id::Region(Region::Conversation)] {
         for height in [500.0, 3000.0] {
-            let mut window = open(start(390.0, TextSize::Largest), service, 390.0);
+            let mut window = open(
+                start(session(), (390.0, 720.0), TextSize::Largest),
+                service,
+                390.0,
+            );
             window.resize((390.0, height));
-            frame(&mut window);
+            rest(&mut window);
             go_to(&mut window, &id);
             window.rest();
             let elsewhere = Location::Context(SHARE.parse().unwrap());
             window.app_mut().app.ask(Command::Open(elsewhere));
             window.resize((390.0, 500.0));
-            frame(&mut window);
+            rest(&mut window);
             window.rest();
             window.press(Key::Char('n'), Modifiers::NONE);
             window.rest();
             let link = Id::Notice(0, InNotice::Follow);
             assert_eq!(window.app().focus(), Some(&link));
-            window.press(Key::Enter, Modifiers::NONE);
-            frame(&mut window);
+            press(&mut window, Key::Enter);
             window.rest();
             let card = support::extent(&window, &Id::Region(Region::Ask(ask(31))));
             let view = view(&window);
@@ -1342,11 +1301,10 @@ fn trouble_with_decisions_is_told_once() {
         choose(&mut window, 31, true);
         choose(&mut window, 32, false);
         go_to(&mut window, &SEND);
-        window.press(Key::Enter, Modifiers::NONE);
-        frame(&mut window);
+        press(&mut window, Key::Enter);
         if has_dialog {
             window.app_mut().app.ask(Command::ShowHelp);
-            frame(&mut window);
+            rest(&mut window);
         }
         let post = posts(&window).remove(0).0;
         let said = "No answer came to your decisions";
@@ -1355,7 +1313,7 @@ fn trouble_with_decisions_is_told_once() {
         let lost = Trouble::Failed(Error::Service(native_core::error::Error::Timeout));
         let feed = window.app_mut().app.feed_mut();
         feed.state.hear(&post, Heard::Refused(lost));
-        frame(&mut window);
+        rest(&mut window);
         let is_said = window.app().app.said().is_some_and(|it| it.contains(said));
         assert_eq!(is_said, has_dialog);
         if !has_dialog {
@@ -1381,7 +1339,11 @@ fn the_names_on_a_card_show_whole_above_what_they_name_at_the_largest_text() {
         ],
         ..two()
     });
-    let mut window = open(start(390.0, TextSize::Largest), service, 390.0);
+    let mut window = open(
+        start(session(), (390.0, 720.0), TextSize::Largest),
+        service,
+        390.0,
+    );
     choose(&mut window, 31, false);
     choose(&mut window, 32, false);
     let note = Id::View(InView::Note(ask(32)));
@@ -1408,12 +1370,14 @@ fn the_names_on_a_card_show_whole_above_what_they_name_at_the_largest_text() {
     // The choice above it, whose options are under its own name.
     go_to(&mut window, &verdict(31));
     window.rest();
-    let (_, name) = painted(&window, "Decision on start_subagent").unwrap();
+    let name = text_with(&window, "Decision on start_subagent")
+        .unwrap()
+        .rect;
     assert!(
         name.height() > 1.5 * line,
         "it has no room on one line here"
     );
-    let (_, option) = painted(&window, "Approve").unwrap();
+    let option = text_with(&window, "Approve").unwrap().rect;
     let own = support::extent(&window, &verdict(31));
     assert!(name.right <= own.right, "{name:?} in {own:?}");
     assert!(name.bottom <= option.top, "{name:?} over {option:?}");

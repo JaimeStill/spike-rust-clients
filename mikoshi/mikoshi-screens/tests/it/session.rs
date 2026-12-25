@@ -3,18 +3,16 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::support::{self, Bare, open, opening, silent, themes};
+use crate::support::{self, Shown, go_to, open, painted, press, rest, silent, start, state};
 use mikoshi_domain::chat::NewMessage;
 use mikoshi_domain::chat::answer::{Ending, Reason, Update};
 use mikoshi_domain::chat::turn::Turn;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::items::Citation;
-use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::{SHARE, occurrence, problem};
 use mikoshi_fixture::chat::{
     self as fixture, AGENT, Held, SESSION, answered, asked, called, child, returned,
 };
-use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::{Address, Command, Field};
 use mikoshi_state::focus::{Act, Focus, InView};
@@ -26,11 +24,8 @@ use native_contract::Driver;
 use native_core::error::Error as ServiceError;
 use native_core::problem::Problem;
 use native_frame::App;
-use native_headless::Window;
 use native_interface::{Key, Modifiers};
 use std::cell::RefCell;
-
-type Shown = Window<Screen<Bare>>;
 
 const ITEM: &str = "01a28f30-0000-7000-8000-000000000011";
 
@@ -57,19 +52,16 @@ fn gone(request: &Request) -> Option<Answer> {
 }
 
 fn at(width: f32) -> Shown {
-    open(start(width), service, width)
+    open(on_session(width), service, width)
 }
 
-fn start(width: f32) -> Start {
-    Start {
-        location: Location::Session {
-            context: SHARE.parse().unwrap(),
-            session: SESSION.parse().unwrap(),
-            agent: None,
-        },
-        is_wide: width > 700.0,
-        ..Start::in_zone(Zone::UTC)
-    }
+fn on_session(width: f32) -> Start {
+    let place = Location::Session {
+        context: SHARE.parse().unwrap(),
+        session: SESSION.parse().unwrap(),
+        agent: None,
+    };
+    start(place, (width, 720.0), TextSize::default())
 }
 
 /// A turn whose text cites the item by `h1`.
@@ -103,18 +95,13 @@ fn titles(window: &Shown) -> Vec<String> {
     said(window).into_iter().map(|(title, ..)| title).collect()
 }
 
-fn frame(window: &mut Shown) {
-    window.frame();
-    window.frame();
-}
-
 /// Opens or folds a step, as a tool asks for it.
 fn turn_over(window: &mut Shown, message: usize) {
     let transcript = window.app().app.transcript();
     let key = transcript.conversation().messages()[message].key;
     let fold = native_interface::node_id(&Id::Fold(key));
     window.ask(native_interface::aria::Action::Click, fold);
-    frame(window);
+    rest(window);
 }
 
 /// Opens every step, each of which is folded.
@@ -137,7 +124,7 @@ fn send(window: &mut Shown, words: &str) -> Listen {
     let mut posts = posts.filter(|it| matches!(it.source, Source::Message(..)));
     let post = posts.next().unwrap();
     assert!(posts.next().is_none(), "it is sent once");
-    frame(window);
+    rest(window);
     post
 }
 
@@ -145,7 +132,7 @@ fn hear(window: &mut Shown, post: &Listen, heard: impl IntoIterator<Item = Heard
     for heard in heard {
         window.app_mut().app.feed_mut().state.hear(post, heard);
     }
-    frame(window);
+    rest(window);
 }
 
 fn part(json: &str) -> mikoshi_domain::chat::turn::Part {
@@ -197,26 +184,13 @@ fn commits() -> Heard {
     })
 }
 
-/// Goes by Tab to a control.
-fn go_to(window: &mut Shown, id: &Id) {
-    for _ in 0..80 {
-        if window.app().focus() == Some(id) {
-            return;
-        }
-        window.tab(false);
-        frame(window);
-    }
-    panic!("Tab doesn't come to {id:?}");
-}
-
 /// Goes by Tab to the next link of the conversation and follows it.
 fn follow_a_link(window: &mut Shown) {
     for _ in 0..60 {
         window.tab(false);
-        frame(window);
+        rest(window);
         if matches!(window.app().focus(), Some(Id::Link(_))) {
-            window.press(Key::Enter, Modifiers::NONE);
-            frame(window);
+            press(window, Key::Enter);
             return;
         }
     }
@@ -314,7 +288,7 @@ fn a_session_that_is_not_read_yet_shows_nothing_of_another() {
     let screen = &mut window.app_mut().app;
     screen.feed_mut().answer = silent;
     screen.ask(Command::Open(other));
-    frame(&mut window);
+    rest(&mut window);
     assert_eq!(titles(&window), [""; 0]);
     let standing = support::declared(&window, Region::Standing);
     assert_eq!(standing.as_deref(), Some("Reading the session\u{2026}"));
@@ -454,10 +428,9 @@ fn a_message_that_waits_stands_over_the_one_to_send_until_it_is_taken() {
     // One that is written meanwhile will wait, so it stands there from the start.
     go_to(&mut window, &Id::View(InView::Message));
     window.text("Four?");
-    window.press(Key::Enter, Modifiers::NONE);
-    frame(&mut window);
+    press(&mut window, Key::Enter);
     assert_eq!(waits(&window), ["Four?\nSending"]);
-    assert!(is_painted(&window, "Four?") && is_painted(&window, "Sending"));
+    assert!(painted(&window, "Four?").is_some() && painted(&window, "Sending").is_some());
     assert_eq!(titles(&window).len(), 3);
 }
 
@@ -505,10 +478,10 @@ fn a_question_stands_over_the_words_that_answered_it_after_a_cut() {
             all.map(|(title, _, text)| (title, text))
                 .collect::<Vec<_>>()
         };
-        frame(&mut window);
+        rest(&mut window);
         assert_eq!(shown(&window), due, "stopped: {is_stopped}");
         for _ in 0..4 {
-            frame(&mut window);
+            rest(&mut window);
         }
         assert_eq!(shown(&window), due, "read again, stopped: {is_stopped}");
         assert_eq!(self::waits(&window), ["And later?\nQueued"]);
@@ -529,7 +502,7 @@ fn a_message_that_interrupts_is_marked_so_while_it_waits() {
         support::declared(&window, Region::Beside).as_deref(),
         Some("Queued messages")
     );
-    assert!(is_painted(&window, "Interrupt"));
+    assert!(painted(&window, "Interrupt").is_some());
 }
 
 /// With a sub-agent there, one that waits says whom it is for, or that this isn't known.
@@ -543,10 +516,7 @@ fn a_message_that_waits_tells_the_main_agent_from_one_that_nobody_knows() {
     let mut window = at(1280.0);
     let unknown = "Two?\nQueued \u{b7} To which agent isn't known";
     assert_eq!(waits(&window), [unknown]);
-    assert!(is_painted(
-        &window,
-        "Queued \u{b7} To which agent isn't known"
-    ));
+    assert!(painted(&window, "Queued \u{b7} To which agent isn't known").is_some());
     let first = send(&mut window, "One?");
     hear(&mut window, &first, [Heard::Started]);
     let screen = &mut window.app_mut().app;
@@ -554,7 +524,7 @@ fn a_message_that_waits_tells_the_main_agent_from_one_that_nobody_knows() {
     let to = Address::Session(chat.context(), chat.id());
     let message = mikoshi_domain::chat::NewMessage::new("Three?").unwrap();
     screen.ask(Command::Say(to, message));
-    frame(&mut window);
+    rest(&mut window);
     let posts = window.app().app.state().listens().into_iter();
     let mut posts = posts.filter(|it| matches!(it.source, Source::Message(..)));
     let second = posts.nth(1).unwrap();
@@ -579,7 +549,7 @@ fn a_message_that_waits_and_can_t_be_read_says_so() {
     let window = at(1280.0);
     let waits = waits(&window);
     let why = waits[0].strip_prefix("Unreadable\n").unwrap();
-    assert!(is_painted(&window, why), "{why}");
+    assert!(painted(&window, why).is_some(), "{why}");
     assert_eq!(waits[1..], ["Two?\nQueued"]);
 }
 
@@ -635,7 +605,7 @@ fn what_a_person_opened_stays_open_wherever_it_comes_to_stand() {
             break;
         }
         window.tab(false);
-        frame(&mut window);
+        rest(&mut window);
     }
     assert_eq!(focused(&window).as_deref(), Some(second));
     // The service has more of the first turn by now, before the call in it.
@@ -737,7 +707,7 @@ fn a_citation_opens_its_item_and_only_a_page_of_the_web_opens_in_the_browser() {
         let mut window = at(1280.0);
         for _ in 0..60 {
             window.tab(false);
-            frame(&mut window);
+            rest(&mut window);
             let focus = window.app().focus();
             assert!(!matches!(focus, Some(Id::Link(_))), "{text} is no link");
         }
@@ -789,7 +759,7 @@ fn a_session_read_anew_shows_what_it_says_now() {
         let screen = &mut window.app_mut().app;
         screen.feed_mut().answer = answer;
         screen.ask(Command::Reload);
-        frame(&mut window);
+        rest(&mut window);
     }
     let said: Vec<_> = said(&window).into_iter().map(|(.., text)| text).collect();
     assert_eq!(said.len(), 1);
@@ -819,16 +789,16 @@ fn what_a_citation_leads_to_shows_by_its_name_where_it_is_known() {
         });
         let mut window = at(1280.0);
         let (known, unknown) = ("decision.pdf", "Opens the cited item");
-        assert!(!is_painted(&window, known) && !is_painted(&window, unknown));
+        assert!(!painted(&window, known).is_some() && !painted(&window, unknown).is_some());
         for _ in 0..60 {
             window.tab(false);
-            frame(&mut window);
+            rest(&mut window);
             if matches!(window.app().focus(), Some(Id::Link(_))) {
                 break;
             }
         }
-        assert_eq!(is_painted(&window, known), is_known, "{output}");
-        assert_eq!(is_painted(&window, unknown), !is_known, "{output}");
+        assert_eq!(painted(&window, known).is_some(), is_known, "{output}");
+        assert_eq!(painted(&window, unknown).is_some(), !is_known, "{output}");
     }
 }
 
@@ -842,12 +812,6 @@ fn sending(window: &Shown) -> Vec<(String, bool)> {
     sources.collect()
 }
 
-/// Whether these words are painted.
-fn is_painted(window: &Shown, words: &str) -> bool {
-    let mut marks = window.app().marks().iter();
-    marks.any(|mark| matches!(mark, native_contract::Mark::Text(text) if text.text == words))
-}
-
 const ENTER: (Key, Modifiers) = (Key::Enter, Modifiers::NONE);
 const SHIFT_ENTER: (Key, Modifiers) = (
     Key::Enter,
@@ -857,7 +821,7 @@ const SHIFT_ENTER: (Key, Modifiers) = (
     },
 );
 /// What sends at once: Command on macOS, and Control elsewhere.
-const URGENT: (Key, Modifiers) = (Key::Enter, Shown::COMMAND);
+const URGENT: (Key, Modifiers) = (Key::Enter, <Shown>::COMMAND);
 const ESCAPE: (Key, Modifiers) = (Key::Escape, Modifiers::NONE);
 
 /// The composer's keys, as the web client has them, with nothing under way and with an answer that streams.
@@ -889,19 +853,22 @@ fn the_composer_s_keys_send_queue_interrupt_and_stop() {
         } else {
             "Ask a follow-up"
         };
-        assert!(is_painted(&window, prompt), "{prompt}");
+        assert!(painted(&window, prompt).is_some(), "{prompt}");
         go_to(&mut window, &Id::View(InView::Message));
         window.text("Now?");
-        frame(&mut window);
-        assert!(!is_painted(&window, prompt), "nothing stands over the text");
+        rest(&mut window);
+        assert!(
+            !painted(&window, prompt).is_some(),
+            "nothing stands over the text"
+        );
         window.press(key, held);
-        frame(&mut window);
+        rest(&mut window);
         let what = format!("{key:?} with {held:?}, answering: {is_answering}");
         assert_eq!(sending(&window), on_its_way, "{what}");
         assert_eq!(window.app().app.state().draft(), left, "{what}");
         // Held down or pressed again, it does no more.
         window.press(key, held);
-        frame(&mut window);
+        rest(&mut window);
         assert_eq!(sending(&window).len(), on_its_way.len(), "{what}, again");
     }
     // What an input method composes is taken by its own Enter, which sends nothing.
@@ -909,7 +876,7 @@ fn the_composer_s_keys_send_queue_interrupt_and_stop() {
     let mut window = at(1280.0);
     go_to(&mut window, &Id::View(InView::Message));
     window.compose("\u{6771}\u{4eac}");
-    frame(&mut window);
+    rest(&mut window);
     assert_eq!(sending(&window), []);
     assert_eq!(window.app().app.state().draft(), "\u{6771}\u{4eac}");
 }
@@ -927,11 +894,10 @@ fn a_refused_enter_says_why_clear_of_the_field_until_a_person_types_on_or_it_hol
             let message = Id::View(InView::Message);
             go_to(&mut window, &message);
             window.text("Now");
-            frame(&mut window);
-            assert!(!is_painted(&window, why));
-            window.press(Key::Enter, Modifiers::NONE);
-            frame(&mut window);
-            assert!(is_painted(&window, why));
+            rest(&mut window);
+            assert!(!painted(&window, why).is_some());
+            press(&mut window, Key::Enter);
+            assert!(painted(&window, why).is_some());
             let place = |is_it: fn(&Id) -> bool| {
                 let mut places = window.app().places();
                 places.find(|(id, ..)| is_it(id)).unwrap().1
@@ -940,66 +906,25 @@ fn a_refused_enter_says_why_clear_of_the_field_until_a_person_types_on_or_it_hol
             let field = place(|id| *id == Id::View(InView::Message));
             assert!(over.bottom <= field.top, "{over:?} over {field:?}");
             window.point(over.center());
-            frame(&mut window);
-            assert!(is_painted(&window, why), "a pointer is no reason to go");
+            rest(&mut window);
+            assert!(
+                painted(&window, why).is_some(),
+                "a pointer is no reason to go"
+            );
             if types_on {
                 window.text(" and then");
-                frame(&mut window);
+                rest(&mut window);
             } else {
                 hear(&mut window, &post, [Heard::Started]);
             }
-            assert!(!is_painted(&window, why), "types on: {types_on}");
+            assert!(!painted(&window, why).is_some(), "types on: {types_on}");
             window.text("?");
-            frame(&mut window);
+            rest(&mut window);
             let draft = window.app().app.state().draft();
             assert_eq!(draft, if types_on { "Now and then?" } else { "Now?" });
             let control = window.app().page().find(&message).unwrap();
             assert_eq!(control.refused, None);
         }
-    }
-}
-
-/// A long session: a frame while its answer streams, and nothing of it is read or laid out again.
-#[test]
-#[ignore = "a measurement, for a release build"]
-fn stress_a_word_into_two_hundred_turns() {
-    let turn = |seq| {
-        let parts = [
-            asked("How long?"),
-            called("c1", "search", r#"{"query":"records","limit":5}"#),
-            returned(
-                "c1",
-                &format!("[{}]", vec!["\"seven years\""; 500].join(",")),
-            ),
-            answered(&"Seven *years* for the carrier [h1].\n\n".repeat(12)),
-        ];
-        citing(seq, &parts)
-    };
-    for turns in [2, 200] {
-        keeps(&Held {
-            turns: (1..=turns).map(turn).collect(),
-            ..Held::default()
-        });
-        let mut window = opening(start(1280.0), service, 1280.0, themes());
-        for _ in 0..5000 {
-            window.frame();
-        }
-        let post = send(&mut window, "And now?");
-        hear(&mut window, &post, [Heard::Started, takes("And now?")]);
-        let mut times: Vec<_> = (0..400)
-            .map(|_| {
-                let screen = &mut window.app_mut().app;
-                screen.feed_mut().state.hear(&post, says("word "));
-                let start = std::time::Instant::now();
-                window.frame();
-                start.elapsed()
-            })
-            .collect();
-        times.sort_unstable();
-        println!(
-            "{turns} turns: median {:?}, 95th {:?}, most {:?}",
-            times[200], times[380], times[399]
-        );
     }
 }
 
@@ -1025,21 +950,11 @@ fn an_answer_goes_on_while_another_view_shows() {
     assert_eq!(said(&window)[1].2, "Because it is so.");
 }
 
-/// The place of each of these words, where they are painted.
-fn painted_at(window: &Shown, words: &str) -> Option<native_surface::Rect> {
-    use native_contract::Mark;
-    let mut marks = window.app().marks().iter();
-    marks.find_map(|mark| match mark {
-        Mark::Text(text) if text.text == words => Some(text.rect),
-        _ => None,
-    })
-}
-
-fn press(window: &mut Shown, of: usize, act: Act) {
-    let id = window.app().app.state().unsent().nth(of).unwrap().id();
+/// Presses a button of a message that wasn't sent.
+fn act_on(window: &mut Shown, of: usize, act: Act) {
+    let id = state(window).unsent().nth(of).unwrap().id();
     go_to(window, &Id::View(InView::Unsent(id, act)));
-    window.press(Key::Enter, Modifiers::NONE);
-    frame(window);
+    press(window, Key::Enter);
 }
 
 /// What was refused while a person writes on stands over the field with why, and what they are typing isn't touched. By
@@ -1073,7 +988,7 @@ fn what_was_not_sent_stands_over_the_message_that_is_being_written() {
             "it is told as it shows"
         );
         window.rest();
-        let [first, second] = [begins, "Why?"].map(|it| painted_at(&window, it).unwrap());
+        let [first, second] = [begins, "Why?"].map(|it| painted(&window, it).unwrap());
         assert!(first.bottom < second.top, "in the order they were sent");
         assert_eq!(
             support::declared(&window, Region::Failure),
@@ -1084,8 +999,8 @@ fn what_was_not_sent_stands_over_the_message_that_is_being_written() {
         let edit = window.app().page().find(&edit).unwrap();
         assert_eq!(edit.about.as_deref(), Some(begins), "it says of which");
 
-        press(&mut window, 1, Act::Discard);
-        press(&mut window, 0, Act::Edit);
+        act_on(&mut window, 1, Act::Discard);
+        act_on(&mut window, 0, Act::Edit);
         let state = window.app().app.state();
         assert_eq!(state.draft(), format!("{text}\n\nhalf a"));
         assert_eq!(window.app().focus(), Some(&Id::View(InView::Message)));
@@ -1110,22 +1025,22 @@ fn what_was_written_in_a_session_that_is_gone_shows_there_and_is_sent_as_a_new_o
         let message = Id::View(InView::Message);
         go_to(&mut window, &message);
         window.text("One\nTwo\nThree\nFour\nFive");
-        frame(&mut window);
+        rest(&mut window);
         let feed = window.app_mut().app.feed_mut();
         feed.answer = gone;
         feed.state.run(Command::Reload).unwrap();
-        frame(&mut window);
+        rest(&mut window);
         window.rest();
         let draft = "One\nTwo\nThree\nFour\nFive";
-        assert!(painted_at(&window, draft).is_some());
+        assert!(painted(&window, draft).is_some());
         let why = "The session is gone, so this wasn't sent.";
-        assert!(painted_at(&window, why).is_some());
+        assert!(painted(&window, why).is_some());
         let field = window.app().page().find(&message);
         assert_eq!(field, None, "there is nobody to write to");
         assert_eq!(window.app().focus(), Some(&Id::View(InView::Top)));
-        press(&mut window, 0, Act::Copy);
+        act_on(&mut window, 0, Act::Copy);
         assert_eq!(window.copied().as_deref(), Some(draft));
-        press(&mut window, 0, Act::Anew);
+        act_on(&mut window, 0, Act::Anew);
         let state = window.app().app.state();
         let to = Address::New(SHARE.parse().unwrap());
         assert_eq!(state.sent_to(to).map(NewMessage::text), Some(draft));
@@ -1169,8 +1084,7 @@ fn an_unsent_message_comes_into_view_once_a_finger_lifts() {
     let last = Id::View(InView::Unsent(ids.last().unwrap(), Act::Discard));
     assert!(window.app().whole(&last).is_none(), "it is held");
     window.finger(place.center(), false);
-    window.frame();
-    window.rest();
+    rest(&mut window);
     assert!(window.app().whole(&last).is_some(), "it lifts");
 }
 
@@ -1195,7 +1109,7 @@ fn a_second_enter_on_a_button_of_an_unsent_message_does_nothing() {
                 state.answer(&wait, Answer::Paused);
             }
         }
-        press(&mut window, 0, act);
+        act_on(&mut window, 0, act);
         let after = |window: &Shown| {
             let state = window.app().app.state();
             let unsent = state.unsent().map(|it| (it.id(), it.is_discarded()));
@@ -1203,8 +1117,7 @@ fn a_second_enter_on_a_button_of_an_unsent_message_does_nothing() {
             (unsent, state.draft().to_owned(), state.listens())
         };
         let once = after(&window);
-        window.press(Key::Enter, Modifiers::NONE);
-        frame(&mut window);
+        press(&mut window, Key::Enter);
         assert_eq!(after(&window), once, "{act:?}, {count}");
         let is_there = window.app().focus() == Some(&Id::View(InView::Message));
         assert_eq!(is_there, act == Act::Edit, "{act:?}, {count}");
@@ -1229,7 +1142,7 @@ fn a_double_press_on_discard_takes_one_message_which_can_be_put_back() {
                 let feed = window.app_mut().app.feed_mut();
                 feed.answer = gone;
                 feed.state.run(Command::Reload).unwrap();
-                frame(&mut window);
+                rest(&mut window);
             }
             window.rest();
             let ids: Vec<_> = window
@@ -1242,22 +1155,22 @@ fn a_double_press_on_discard_takes_one_message_which_can_be_put_back() {
             let discard = |of: usize| Id::View(InView::Unsent(ids[of], Act::Discard));
             let at = support::whole(&window, &discard(of)).center();
             window.click(at);
-            frame(&mut window);
+            rest(&mut window);
             window.click(at);
-            frame(&mut window);
+            rest(&mut window);
             let left = (0..ids.len()).filter(|it| window.app().whole(&discard(*it)).is_some());
             assert_eq!(left.count(), ids.len() - 1, "{width}, {is_gone}, {of}");
             let said = support::declared(&window, Region::Unsent(ids[of])).unwrap();
             assert!(said.ends_with(&format!("\n{DISCARDED}")), "{said}");
-            assert!(is_painted(&window, DISCARDED));
+            assert!(painted(&window, DISCARDED).is_some());
             let back = Id::View(InView::Unsent(ids[of], Act::PutBack));
             let back = support::whole(&window, &back);
             assert!(!back.contains(at), "{back:?} is under {at:?}");
             // Pressed twice, that sends nothing either.
             window.click(back.center());
-            frame(&mut window);
+            rest(&mut window);
             window.click(back.center());
-            frame(&mut window);
+            rest(&mut window);
             let state = window.app().app.state();
             assert!(state.unsent().all(|it| !it.is_discarded()));
             assert_eq!(state.unsent().count(), ids.len());
@@ -1278,15 +1191,15 @@ fn the_message_being_written_stays_in_view_whatever_was_not_sent() {
     ] {
         for is_typing in [true, false] {
             keeps(&Held::default());
-            let mut from = start(width);
+            let mut from = on_session(width);
             from.left.settings = Settings::default().with(Setting::TextSize(size));
             let mut window = open(from, service, width);
             window.resize((width, height));
-            frame(&mut window);
+            rest(&mut window);
             if is_typing {
                 go_to(&mut window, &message);
                 window.text("half a");
-                frame(&mut window);
+                rest(&mut window);
             }
             let line = support::extent(&window, &message);
             if line.top > height {
@@ -1309,7 +1222,7 @@ fn the_message_being_written_stays_in_view_whatever_was_not_sent() {
                 assert!(height < 600.0 || shows, "{width}, {count}: it is cut");
                 if is_typing {
                     window.text("x");
-                    frame(&mut window);
+                    rest(&mut window);
                     assert_eq!(window.app().focus(), Some(&message));
                 }
             }

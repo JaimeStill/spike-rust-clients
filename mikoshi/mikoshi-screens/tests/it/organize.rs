@@ -3,30 +3,28 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::support::{self, Announced, in_view, themes};
+use crate::support::{
+    self, Announced, go_to, in_view, open_at, press, rest, says, start, state, tab_to,
+};
 use mikoshi_domain::contexts::{Context, Path};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::events;
 use mikoshi_domain::filter::Op;
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::items::ItemDetail;
-use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::item;
 use mikoshi_fixture::contexts::{Context as Kept, Contexts, Refusal as Answered};
+use mikoshi_screens::Feed;
 use mikoshi_screens::screen::{Id, Region};
-use mikoshi_screens::{Feed, Screen};
 use mikoshi_state::command::{Change, Command, Field, FilterEdit, Kind, Refusal, Task};
 use mikoshi_state::focus::{InDialog, InFilter, InHeader, InPane, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Covered, Heard, Names, Outcome, Request, Source, Trouble};
-use mikoshi_state::settings::{Setting, Settings, TextSize};
-use mikoshi_state::state::{Event, Start, State};
+use mikoshi_state::settings::TextSize;
 use mikoshi_state::tree::RowKey;
-use native_components::tokens::Scheme;
-use native_contract::{Driver, Mark, Watched};
+use native_contract::{Driver, Mark};
 use native_core::error::Error as ServiceError;
 use native_core::page::Page;
-use native_headless::Window;
 use native_interface::aria::{Action, Role};
 use native_interface::{Key, Modifiers, node_id};
 use native_surface::{Point, Wheel};
@@ -49,7 +47,6 @@ const ITEM: usize = 90;
 
 /// The state over contexts that are kept, answered at once.
 struct Service {
-    state: State,
     held: Contexts,
     /// The contexts that the one item is in.
     places: Vec<usize>,
@@ -143,8 +140,10 @@ impl Service {
             _ => panic!("{change:?}"),
         })
     }
+}
 
-    fn answer(&self, request: &Request) -> Option<Answer> {
+impl support::Service for Service {
+    fn answer(&mut self, request: &Request) -> Option<Answer> {
         Some(match request {
             Request::Path(id) => {
                 let way = self.held.path(&id.to_string()).map_err(failed);
@@ -190,32 +189,15 @@ impl Service {
             _ => return None,
         })
     }
-}
 
-impl Feed for Service {
-    fn state(&self) -> &State {
-        &self.state
-    }
-
-    fn run(&mut self, command: Command) -> Result<(), Refusal> {
+    fn hear(&mut self) {
         if std::mem::take(&mut self.comes_with_a_command) {
             self.is_silent = false;
         }
-        self.state.run(command)
-    }
-
-    fn settle(&mut self) {
-        let mut state = std::mem::replace(&mut self.state, State::new(Start::in_zone(Zone::UTC)));
-        state.settle_with(|request| self.answer(request));
-        self.state = state;
-    }
-
-    fn events(&mut self) -> Vec<Event> {
-        self.state.events()
     }
 }
 
-type Shown = Window<Screen<Service>>;
+type Shown = support::Shown<Service>;
 
 /// ```text
 /// root
@@ -239,26 +221,14 @@ fn opened(path: &str, size: (f32, f32), text: TextSize) -> Shown {
         own(TOUR, &root, "tour"),
         query,
     ];
-    let mut start = Start {
-        location: Location::read(path),
-        is_wide: size.0 > 768.0,
-        ..Start::in_zone(Zone::UTC)
-    };
-    start.left.settings = Settings::default().with(Setting::TextSize(text));
     let service = Service {
-        state: State::new(start),
         held: Contexts::new(contexts, |number| numbered(100 + number)),
         places: vec![PSYOPS, TOUR],
         refused: Vec::new(),
         is_silent: false,
         comes_with_a_command: false,
     };
-    let mut window: Window<_> = Window::open(
-        size,
-        Watched::new(Screen::new(service, themes(), Scheme::Light)),
-    );
-    rest(&mut window);
-    window
+    open_at(start(Location::read(path), size, text), service, size)
 }
 
 fn at(number: usize) -> Shown {
@@ -266,41 +236,10 @@ fn at(number: usize) -> Shown {
     opened(&path, (1280.0, 720.0), TextSize::default())
 }
 
-fn rest(window: &mut Shown) {
-    window.frame();
-    window.rest();
-}
-
-fn press(window: &mut Shown, key: Key) {
-    window.press(key, Modifiers::NONE);
-    rest(window);
-}
-
-/// Goes to a control by Tab alone.
-fn go(window: &mut Shown, to: &Id) {
-    for _ in 0..80 {
-        if window.app().focus() == Some(to) {
-            return;
-        }
-        window.tab(false);
-        rest(window);
-    }
-    panic!("Tab doesn't come to {to:?}");
-}
-
 fn begin(window: &mut Shown, task: Task) {
-    go(window, &Id::Pane(InPane::Begin(task)));
+    go_to(window, &Id::Pane(InPane::Begin(task)));
     press(window, Key::Enter);
     assert!(state(window).dialog().is_some(), "{task:?} opens");
-}
-
-fn state(window: &Shown) -> &State {
-    window.app().app.state()
-}
-
-fn says(window: &Shown, words: &str) -> bool {
-    let mut marks = window.app().marks().iter();
-    marks.any(|mark| matches!(mark, Mark::Text(text) if text.text.contains(words)))
 }
 
 fn dialog(at: InDialog) -> Id {
@@ -323,6 +262,7 @@ fn parent(window: &mut Shown, number: usize) -> Option<String> {
         .app_mut()
         .app
         .feed_mut()
+        .answer
         .held
         .find(&numbered(number))
         .ok()?;
@@ -339,7 +279,7 @@ fn a_context_is_deleted_after_it_is_named_with_what_goes_with_it() {
         support::words(&window, Region::Subject).unwrap(),
         "Delete share/psyops?"
     );
-    go(&mut window, &CONFIRM);
+    go_to(&mut window, &CONFIRM);
     press(&mut window, Key::Enter);
     assert!(parent(&mut window, PSYOPS).is_some(), "it asks once more");
     // A key that is on its way confirms nothing, and a tool hears what is asked now.
@@ -356,7 +296,7 @@ fn a_context_is_deleted_after_it_is_named_with_what_goes_with_it() {
         Some("Delete it and its 1 descendant")
     );
     assert!(has_glyph(&window, &CONFIRM), "a mark, not its colour alone");
-    go(&mut window, &CONFIRM);
+    go_to(&mut window, &CONFIRM);
     press(&mut window, Key::Enter);
     assert!(state(&window).dialog().is_none());
     assert_eq!(parent(&mut window, PSYOPS), None);
@@ -385,7 +325,7 @@ fn has_glyph(window: &Shown, id: &Id) -> bool {
 fn an_item_is_deleted_after_each_context_that_loses_it_is_named() {
     let path = format!("/contexts/{}/items/{}", numbered(PSYOPS), numbered(ITEM));
     let mut window = opened(&path, (390.0, 720.0), TextSize::default());
-    go(&mut window, &Id::View(InView::Delete));
+    go_to(&mut window, &Id::View(InView::Delete));
     press(&mut window, Key::Enter);
     assert_eq!(
         support::words(&window, Region::Subject).unwrap(),
@@ -404,7 +344,7 @@ fn an_item_is_deleted_after_each_context_that_loses_it_is_named() {
     for line in ["share/psyops", "tour"] {
         assert!(says(&window, line), "{line} is drawn");
     }
-    go(&mut window, &CONFIRM);
+    go_to(&mut window, &CONFIRM);
     press(&mut window, Key::Enter);
     assert!(state(&window).dialog().is_none());
     assert_eq!(state(&window).location(), Location::Context(id(PSYOPS)));
@@ -415,7 +355,7 @@ fn an_item_is_deleted_after_each_context_that_loses_it_is_named() {
 fn a_delete_that_the_service_counts_otherwise_asks_again() {
     let mut window = at(SHARE);
     begin(&mut window, Task::DeleteContext);
-    go(&mut window, &CONFIRM);
+    go_to(&mut window, &CONFIRM);
     press(&mut window, Key::Enter);
     let costs = support::words(&window, Region::Costs).unwrap();
     assert!(costs.contains("3 descendants"), "{costs}");
@@ -423,15 +363,16 @@ fn a_delete_that_the_service_counts_otherwise_asks_again() {
         .app_mut()
         .app
         .feed_mut()
+        .answer
         .held
         .create(&numbered(TAPES), "reel", None);
     assert!(made.is_ok());
-    go(&mut window, &CONFIRM);
+    go_to(&mut window, &CONFIRM);
     press(&mut window, Key::Enter);
     assert!(parent(&mut window, SHARE).is_some(), "nothing is deleted");
     let costs = support::words(&window, Region::Costs).unwrap();
     assert!(costs.contains("4 descendants"), "{costs}");
-    go(&mut window, &CONFIRM);
+    go_to(&mut window, &CONFIRM);
     press(&mut window, Key::Enter);
     assert_eq!(parent(&mut window, SHARE), None, "it is agreed to");
 }
@@ -447,7 +388,7 @@ fn a_context_is_moved_to_one_chosen_by_keys_in_a_tree_of_the_dialog() {
         let path = format!("/contexts/{}", numbered(TAPES));
         let mut window = opened(&path, size, text);
         if size.0 < 768.0 {
-            go(&mut window, &Id::Header(InHeader::Contexts));
+            go_to(&mut window, &Id::Header(InHeader::Contexts));
             press(&mut window, Key::Enter);
         }
         begin(&mut window, Task::MoveContext);
@@ -482,7 +423,7 @@ fn a_context_is_moved_to_one_chosen_by_keys_in_a_tree_of_the_dialog() {
             support::heard(&window, &row(TOUR)).unwrap().selected,
             Some(true)
         );
-        go(&mut window, &CONFIRM);
+        go_to(&mut window, &CONFIRM);
         press(&mut window, Key::Enter);
         assert!(state(&window).dialog().is_none());
         assert_eq!(parent(&mut window, TAPES), Some(numbered(TOUR)));
@@ -508,7 +449,7 @@ fn a_context_is_chosen_by_a_click_and_another_after_a_refusal() {
         "New parent: share/records"
     );
     // The service refuses it, and the dialog says why and stays, for another to be chosen.
-    go(&mut window, &CONFIRM);
+    go_to(&mut window, &CONFIRM);
     press(&mut window, Key::Enter);
     let why = support::words(&window, Region::Trouble).unwrap();
     assert!(why.contains("a query context is a leaf"), "{why}");
@@ -586,13 +527,13 @@ fn a_field_that_can_be_typed_in_is_told_as_enabled_whatever_else_is_wrong() {
     rest(&mut window);
     let name = support::heard(&window, &NAME).unwrap();
     assert_eq!((name.disabled, name.description.clone()), (false, None));
-    go(&mut window, &dialog(InDialog::Kind));
+    go_to(&mut window, &dialog(InDialog::Kind));
     press(&mut window, Key::Right);
     let of = |at: InFilter| dialog(InDialog::Filter(at));
-    go(&mut window, &of(InFilter::Add));
+    go_to(&mut window, &of(InFilter::Add));
     press(&mut window, Key::Enter);
-    go(&mut window, &of(InFilter::Value(0)));
-    go(&mut window, &of(InFilter::Value(1)));
+    go_to(&mut window, &of(InFilter::Value(0)));
+    go_to(&mut window, &of(InFilter::Value(1)));
     window.text("record");
     rest(&mut window);
     let [first, second] =
@@ -621,7 +562,7 @@ fn a_refused_condition_is_marked_until_it_is_changed() {
     ] {
         let path = format!("/contexts/{}", numbered(SHARE));
         let mut window = opened(&path, size, text);
-        window.app_mut().app.feed_mut().refused = vec![1];
+        window.app_mut().app.feed_mut().answer.refused = vec![1];
         let begin = Command::Begin(Task::CreateContext);
         assert_eq!(window.app_mut().app.feed_mut().run(begin), Ok(()));
         rest(&mut window);
@@ -632,20 +573,20 @@ fn a_refused_condition_is_marked_until_it_is_changed() {
         );
         window.text("receipts");
         rest(&mut window);
-        go(&mut window, &dialog(InDialog::Kind));
+        go_to(&mut window, &dialog(InDialog::Kind));
         press(&mut window, Key::Right);
         assert_eq!(kind(&window), Some(Kind::Query));
         let of = |at: InFilter| dialog(InDialog::Filter(at));
-        go(&mut window, &of(InFilter::Add));
+        go_to(&mut window, &of(InFilter::Add));
         press(&mut window, Key::Enter);
         for index in [0, 1] {
-            go(&mut window, &of(InFilter::Value(index)));
+            go_to(&mut window, &of(InFilter::Value(index)));
             window.text("record");
             rest(&mut window);
         }
         assert!(says(&window, "1.") && says(&window, "2."));
         assert!(!says(&window, "Refused"));
-        go(&mut window, &CONFIRM);
+        go_to(&mut window, &CONFIRM);
         press(&mut window, Key::Enter);
         let marked = |window: &Shown, index: usize| {
             let value = support::heard(window, &of(InFilter::Value(index))).unwrap();
@@ -666,12 +607,12 @@ fn a_refused_condition_is_marked_until_it_is_changed() {
             state(&window).dialog().and_then(|it| it.text(Field::Name)),
             Some("receipts")
         );
-        go(&mut window, &of(InFilter::Value(1)));
+        go_to(&mut window, &of(InFilter::Value(1)));
         window.text("s");
         rest(&mut window);
         assert!(!marked(&window, 1), "it is another now");
-        window.app_mut().app.feed_mut().refused.clear();
-        go(&mut window, &CONFIRM);
+        window.app_mut().app.feed_mut().answer.refused.clear();
+        go_to(&mut window, &CONFIRM);
         press(&mut window, Key::Enter);
         assert!(state(&window).dialog().is_none());
     }
@@ -762,14 +703,14 @@ fn a_person_types_on_as_the_answer_to_a_new_name_closes_its_dialog() {
         window.select_all();
         window.text("harbor");
         rest(&mut window);
-        window.app_mut().app.feed_mut().is_silent = true;
+        window.app_mut().app.feed_mut().answer.is_silent = true;
         press(&mut window, Key::Enter);
         for letter in ["a", "b"] {
             window.text(letter);
             rest(&mut window);
         }
         assert!(state(&window).dialog().is_some(), "{begun:?} waits");
-        window.app_mut().app.feed_mut().comes_with_a_command = true;
+        window.app_mut().app.feed_mut().answer.comes_with_a_command = true;
         window.text("c");
         window.frame();
         assert!(state(&window).dialog().is_none(), "{begun:?} is done");
@@ -800,12 +741,12 @@ fn what_is_typed_while_a_change_is_sent_is_refused_once_and_never_shows() {
     .into_iter()
     .enumerate()
     {
-        window.app_mut().app.feed_mut().is_silent = false;
+        window.app_mut().app.feed_mut().answer.is_silent = false;
         begin(&mut window, begun);
         window.select_all();
         window.text(name);
         rest(&mut window);
-        window.app_mut().app.feed_mut().is_silent = true;
+        window.app_mut().app.feed_mut().answer.is_silent = true;
         press(&mut window, Key::Enter);
         heard.hear(&window);
         assert_eq!(
@@ -823,7 +764,7 @@ fn what_is_typed_while_a_change_is_sent_is_refused_once_and_never_shows() {
             }
         }
         assert_eq!(heard.times(&why), number + 1, "{begun:?}: {:?}", heard.said);
-        window.app_mut().app.feed_mut().is_silent = false;
+        window.app_mut().app.feed_mut().answer.is_silent = false;
         rest(&mut window);
         assert!(state(&window).dialog().is_none(), "{begun:?} is done");
         heard.hear(&window);
@@ -834,9 +775,9 @@ fn what_is_typed_while_a_change_is_sent_is_refused_once_and_never_shows() {
 #[test]
 fn a_delete_that_waits_for_its_answer_is_not_pressed_again() {
     let mut window = at(TOUR);
-    window.app_mut().app.feed_mut().is_silent = true;
+    window.app_mut().app.feed_mut().answer.is_silent = true;
     begin(&mut window, Task::DeleteContext);
-    go(&mut window, &CONFIRM);
+    go_to(&mut window, &CONFIRM);
     for _ in 0..3 {
         press(&mut window, Key::Enter);
     }
@@ -898,22 +839,22 @@ fn a_field_says_what_is_wrong_with_it_once_a_person_has_been_there() {
         window.text("  ");
         rest(&mut window);
         assert_eq!(about(&window, &NAME), None, "they are still at it");
-        go(&mut window, &dialog(InDialog::Kind));
+        go_to(&mut window, &dialog(InDialog::Kind));
         let missing = "a context needs a name";
         assert_eq!(about(&window, &NAME).as_deref(), Some(missing));
         assert!(support::heard(&window, &CONFIRM).unwrap().disabled);
         press(&mut window, Key::Right);
         assert_eq!(kind(&window), Some(Kind::Query));
         assert_eq!(about(&window, &value), None, "nobody was there");
-        go(&mut window, &value);
+        go_to(&mut window, &value);
         assert_eq!(about(&window, &value), None, "they are still at it");
-        go(&mut window, &dialog(InDialog::Filter(InFilter::Add)));
+        go_to(&mut window, &dialog(InDialog::Filter(InFilter::Add)));
         // With what else keeps the context from being made.
         let (heard, why) = (about(&window, &value).unwrap(), "route needs a value");
         assert!(heard.ends_with(why), "{heard}");
         assert!(says(&window, why), "it is drawn as well");
         // It goes as soon as it is right.
-        go_back(&mut window, &value);
+        tab_to(&mut window, &value, true);
         window.text("record");
         rest(&mut window);
         assert_eq!(about(&window, &value), None);
@@ -925,17 +866,17 @@ fn a_field_says_what_is_wrong_with_it_once_a_person_has_been_there() {
         window.app_mut().app.ask(op);
         rest(&mut window);
         assert!(says(&window, commas));
-        go_back(&mut window, &NAME);
+        tab_to(&mut window, &NAME, true);
         window.text("receipts");
         rest(&mut window);
         assert_eq!(about(&window, &NAME), None);
         assert!(!support::heard(&window, &CONFIRM).unwrap().disabled);
         // Where it alone is wrong, it is told once.
-        go(&mut window, &dialog(InDialog::Filter(InFilter::Add)));
+        go_to(&mut window, &dialog(InDialog::Filter(InFilter::Add)));
         press(&mut window, Key::Enter);
         let second = dialog(InDialog::Filter(InFilter::Value(1)));
-        go(&mut window, &second);
-        go_back(&mut window, &NAME);
+        go_to(&mut window, &second);
+        tab_to(&mut window, &NAME, true);
         let heard = about(&window, &second).unwrap();
         assert_eq!(heard.matches(why).count(), 1, "{heard}");
     }
@@ -971,18 +912,6 @@ fn what_a_field_says_as_it_is_left_moves_nothing_that_is_pressed() {
     assert!(says(&window, why));
 }
 
-/// Goes to a control by Shift and Tab alone.
-fn go_back(window: &mut Shown, to: &Id) {
-    for _ in 0..80 {
-        if window.app().focus() == Some(to) {
-            return;
-        }
-        window.tab(true);
-        rest(window);
-    }
-    panic!("Shift+Tab doesn't come to {to:?}");
-}
-
 /// What is chosen to move into stays by the button that goes ahead with it, whatever room there is and however long its
 /// name: whole to a tool, on two lines at most to who sees it. The tree keeps room for the rows around the focus.
 #[test]
@@ -998,8 +927,9 @@ fn what_is_chosen_stays_beside_the_button_that_moves_there() {
             let path = format!("/contexts/{}", numbered(TAPES));
             let mut window = opened(&path, size, text);
             let feed = window.app_mut().app.feed_mut();
-            feed.held.rename(&numbered(TOUR), name).unwrap();
-            feed.held
+            feed.answer.held.rename(&numbered(TOUR), name).unwrap();
+            feed.answer
+                .held
                 .rename(&numbered(TAPES), &format!("{name}."))
                 .unwrap();
             for command in [Command::Reload, Command::Begin(Task::MoveContext)] {
@@ -1051,12 +981,12 @@ fn what_is_chosen_stays_beside_the_button_that_moves_there() {
 
 /// What another client did, which the client hears of as it connects again.
 fn another(window: &mut Shown, what: impl FnOnce(&mut Contexts)) {
-    let service = window.app_mut().app.feed_mut();
-    what(&mut service.held);
-    let mut listens = service.state.listens().into_iter();
+    let feed = window.app_mut().app.feed_mut();
+    what(&mut feed.answer.held);
+    let mut listens = feed.state.listens().into_iter();
     let events = listens.find(|it| it.source == Source::Events).unwrap();
     let again = Heard::Events(events::Heard::Connected { missed: true });
-    service.state.hear(&events, again);
+    feed.state.hear(&events, again);
     window.app_mut().app.feed_mut().settle();
     rest(window);
 }
@@ -1107,7 +1037,7 @@ fn a_dialog_tells_what_another_client_did_and_can_only_be_closed_once_that_is_go
         for id in regions.map(Id::Region).into_iter().chain([CONFIRM, NAME]) {
             assert!(!is_told(&window, &id), "{task:?}: {id:?} is there");
         }
-        go(&mut window, &dialog(InDialog::Close));
+        go_to(&mut window, &dialog(InDialog::Close));
         press(&mut window, Key::Enter);
         assert!(state(&window).dialog().is_none());
     }
@@ -1145,7 +1075,7 @@ fn what_was_written_for_a_context_that_is_gone_stays_in_its_dialog_to_copy() {
             }
             let delete = |held: &mut Contexts| held.delete(&numbered(TAPES), 0).unwrap();
             if is_sent {
-                delete(&mut window.app_mut().app.feed_mut().held);
+                delete(&mut window.app_mut().app.feed_mut().answer.held);
                 press(&mut window, Key::Enter);
             } else {
                 another(&mut window, delete);
@@ -1161,7 +1091,7 @@ fn what_was_written_for_a_context_that_is_gone_stays_in_its_dialog_to_copy() {
             assert!(says(&window, &said), "{case}: it is drawn");
             assert_eq!(window.app().focus(), Some(&NAME), "{case}");
             for (field, text) in &kept {
-                go(&mut window, field);
+                go_to(&mut window, field);
                 window.text("more");
                 rest(&mut window);
                 assert_eq!(
@@ -1179,7 +1109,7 @@ fn what_was_written_for_a_context_that_is_gone_stays_in_its_dialog_to_copy() {
             assert!(waits.next().is_none(), "{case}: nothing is sent");
             let is_there = |id: &Id| window.told(|heard| heard.nodes.contains_key(&node_id(id)));
             assert!(!is_there(&CONFIRM), "{case}");
-            go(&mut window, &dialog(InDialog::Close));
+            go_to(&mut window, &dialog(InDialog::Close));
             press(&mut window, Key::Enter);
             assert!(state(&window).dialog().is_none(), "{case}");
         }
@@ -1199,9 +1129,9 @@ fn a_move_into_a_context_that_is_gone_says_which_one_once_and_chooses_it_no_more
         support::words(&window, Region::Chosen).unwrap(),
         "New parent: tour"
     );
-    let held = &window.app_mut().app.feed_mut().held;
+    let held = &window.app_mut().app.feed_mut().answer.held;
     held.delete(&numbered(TOUR), 0).unwrap();
-    go(&mut window, &CONFIRM);
+    go_to(&mut window, &CONFIRM);
     let mut heard = Announced::default();
     heard.hear(&window);
     window.press(Key::Enter, Modifiers::NONE);
@@ -1221,7 +1151,7 @@ fn a_move_into_a_context_that_is_gone_says_which_one_once_and_chooses_it_no_more
     let choose = Command::ChooseParent(id(SHARE));
     assert_eq!(window.app_mut().app.feed_mut().run(choose), Ok(()));
     rest(&mut window);
-    go(&mut window, &CONFIRM);
+    go_to(&mut window, &CONFIRM);
     press(&mut window, Key::Enter);
     assert!(state(&window).dialog().is_none());
     assert_eq!(parent(&mut window, TAPES), Some(numbered(SHARE)));

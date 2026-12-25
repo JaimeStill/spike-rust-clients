@@ -800,7 +800,7 @@ impl State {
     /// Answers what the state waits for with what `answer` makes of each request, and what it then waits for,
     /// until nothing is left or `answer` gives nothing more. What it leaves stays under way, so a test or a
     /// capture can show that too. What happened meanwhile is in [`events`](Self::events).
-    pub fn settle_with(&mut self, answer: impl Fn(&Request) -> Option<Answer>) {
+    pub fn settle_with(&mut self, mut answer: impl FnMut(&Request) -> Option<Answer>) {
         loop {
             let waits = self.waits_for().into_iter();
             let answers = waits.filter_map(|wait| Some((answer(&wait.request)?, wait)));

@@ -4,41 +4,34 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::organize::failed;
-use crate::support::{self, in_view, themes};
+use crate::support::{self, go_to, in_view, open_at, press, rest, says, start, tab_to};
 use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::{Part, Preview, Text};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ItemId;
 use mikoshi_domain::items::ItemDetail;
-use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::{PDF, SHARE, TOUR, item, occurrence};
 use mikoshi_fixture::chat::{self as fixture, AGENT, Held, SESSION, answered, asked, numbered};
 use mikoshi_screens::screen::{Id, Region};
-use mikoshi_screens::{Feed, Screen};
 use mikoshi_state::command::{Change, Command, Field, Refusal, Task};
 use mikoshi_state::focus::{Focus, InDialog, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Gone, Heard, Names, Outcome, Request, Source, Trouble};
-use mikoshi_state::settings::{Setting, Settings, TextSize};
-use mikoshi_state::state::{Event, Start, State};
+use mikoshi_state::settings::TextSize;
 use mikoshi_state::view::Lead;
-use native_components::tokens::Scheme;
-use native_contract::{Driver, Mark, Watched};
+use native_contract::{Driver, Mark};
 use native_core::error::Error as ServiceError;
 use native_frame::App;
-use native_headless::Window;
-use native_interface::{Key, Modifiers};
-use native_surface::Rect;
+use native_interface::Key;
 use serde_json::{Value, json};
 
-type Shown = Window<Screen<Service>>;
+type Shown = support::Shown<Service>;
 
 const SIZES: [(f32, f32); 3] = [(1280.0, 720.0), (390.0, 844.0), (390.0, 500.0)];
 const LONG_NAME: &str = "Aufbewahrungsfristen-der-Lagervereinbarungen-und-Zusatzvereinbarungen-für-Gefahrgut-im-Nordhafen-am-Kai.md";
 
 /// The state over a session and its analyses, which are kept as the service keeps them.
 struct Service {
-    state: State,
     held: Held,
     is_saved: bool,
     /// The turn and the name of each analysis.
@@ -85,7 +78,9 @@ impl Service {
         }
         Ok(outcome)
     }
+}
 
+impl support::Service for Service {
     fn answer(&mut self, request: &Request) -> Option<Answer> {
         Some(match request {
             Request::Session(..) => {
@@ -133,48 +128,7 @@ fn lost() -> Error {
     Error::Service(ServiceError::Timeout)
 }
 
-impl Feed for Service {
-    fn state(&self) -> &State {
-        &self.state
-    }
-
-    fn run(&mut self, command: Command) -> Result<(), Refusal> {
-        self.state.run(command)
-    }
-
-    fn settle(&mut self) {
-        // Each answer may have the state ask for more.
-        for _ in 0..20 {
-            let mut is_done = true;
-            for wait in self.state.waits_for() {
-                if let Some(answer) = self.answer(&wait.request) {
-                    self.state.answer(&wait, answer);
-                    is_done = false;
-                }
-            }
-            if is_done {
-                return;
-            }
-        }
-    }
-
-    fn events(&mut self) -> Vec<Event> {
-        self.state.events()
-    }
-}
-
-fn rest(window: &mut Shown) {
-    window.frame();
-    window.rest();
-}
-
 fn at(location: &str, size: (f32, f32), text: TextSize, origin: (Value, bool)) -> Shown {
-    let mut start = Start {
-        location: Location::read(&format!("/contexts/{SHARE}/{location}")),
-        is_wide: size.0 > 768.0,
-        ..Start::in_zone(Zone::UTC)
-    };
-    start.left.settings = Settings::default().with(Setting::TextSize(text));
     let long = "Kept for **seven** years, see [the agreement](https://example.com/a). ".repeat(20);
     let turns = [long.as_str(), "No.", "Perhaps."];
     let turns = (1..)
@@ -184,8 +138,7 @@ fn at(location: &str, size: (f32, f32), text: TextSize, origin: (Value, bool)) -
         turns: turns.collect(),
         ..Held::default()
     };
-    let feed = Service {
-        state: State::new(start),
+    let service = Service {
         held,
         is_saved: false,
         analyses: Vec::new(),
@@ -195,10 +148,8 @@ fn at(location: &str, size: (f32, f32), text: TextSize, origin: (Value, bool)) -
         origin: origin.0,
         has_lost: origin.1,
     };
-    let screen = Screen::new(feed, themes(), Scheme::Light);
-    let mut window: Shown = Window::open(size, Watched::new(screen));
-    rest(&mut window);
-    window
+    let place = Location::read(&format!("/contexts/{SHARE}/{location}"));
+    open_at(start(place, size, text), service, size)
 }
 
 fn chatting(size: (f32, f32), text: TextSize) -> Shown {
@@ -213,32 +164,8 @@ fn listing(size: (f32, f32), text: TextSize) -> Shown {
     window
 }
 
-fn press(window: &mut Shown, key: Key) {
-    window.press(key, Modifiers::NONE);
-    rest(window);
-}
-
-fn go(window: &mut Shown, to: &Id) {
-    for _ in 0..200 {
-        if window.app().focus() == Some(to) {
-            return;
-        }
-        window.tab(false);
-        rest(window);
-    }
-    panic!("Tab doesn't come to {to:?}");
-}
-
-fn painted(window: &Shown, words: &str) -> Option<Rect> {
-    let mut marks = window.app().marks().iter();
-    marks.find_map(|mark| match mark {
-        Mark::Text(text) if text.text.contains(words) => Some(text.rect),
-        _ => None,
-    })
-}
-
 fn service(window: &mut Shown) -> &mut Service {
-    window.app_mut().app.feed_mut()
+    &mut window.app_mut().app.feed_mut().answer
 }
 
 fn largest() -> TextSize {
@@ -280,10 +207,10 @@ fn an_answer_is_saved_by_the_keyboard_under_the_name_that_is_typed_or_the_one_th
         support::heard(&window, &SAVED(1)).unwrap().label.unwrap(),
         "years.md"
     );
-    go(&mut window, &SAVE(2));
+    tab_to(&mut window, &SAVE(2), false);
     press(&mut window, Key::Enter);
     assert_eq!(kept(&mut window)[1..], [(2, "answer-2.md".to_owned())]);
-    go(&mut window, &SAVED(2));
+    tab_to(&mut window, &SAVED(2), false);
     press(&mut window, Key::Enter);
     let item = window.app().app.state().location();
     let made: ItemId = numbered(301).parse().unwrap();
@@ -364,7 +291,7 @@ fn what_went_wrong_stands_under_its_answer() {
     let all = SIZES.map(|size| [(size, TextSize::default()), (size, largest())]);
     for (size, text) in all.concat() {
         let mut window = listing(size, text);
-        go(&mut window, &NAME(2));
+        go_to(&mut window, &NAME(2));
         window.text("no.md");
         rest(&mut window);
         service(&mut window).refuses = Some("the turn has no answer text");
@@ -391,7 +318,7 @@ fn what_went_wrong_stands_under_its_answer() {
         assert_eq!(support::words(&window, Region::Trouble), None);
         let why = support::heard(&window, &SAVE(2)).unwrap().description;
         assert!(why.unwrap().contains("Nobody knows yet"));
-        assert!(painted(&window, "Nobody knows yet").is_some());
+        assert!(says(&window, "Nobody knows yet"));
         service(&mut window).loses = false;
         window.app_mut().app.ask(Command::Close);
         window.app_mut().app.ask(Command::Reload);
@@ -427,7 +354,7 @@ fn a_session_says_what_becomes_of_it_saved_or_not() {
     let about = |window: &Shown| support::heard(window, &keep).unwrap().description.unwrap();
     let before = "until it is saved, the server deletes it 30 days after its last message or its unsaving, unless the server is set otherwise";
     assert_eq!(about(&window), before);
-    go(&mut window, &keep);
+    go_to(&mut window, &keep);
     press(&mut window, Key::Space);
     assert!(service(&mut window).is_saved);
     let after = "the server keeps it; once unsaved, it is deleted 30 days after its last message or its unsaving, unless the server is set otherwise";
@@ -473,7 +400,8 @@ fn analysis(own: Value, has_lost: bool, size: (f32, f32), text: TextSize) -> Sho
         || true,
     );
     let text = Heard::Preview(Preview::Text(text.unwrap()));
-    service(&mut window).state.hear(&content, text);
+    let feed = window.app_mut().app.feed_mut();
+    feed.state.hear(&content, text);
     rest(&mut window);
     window
 }
@@ -526,7 +454,7 @@ fn each_kind_of_analysis_says_where_it_came_from() {
     ];
     assert_eq!(rows(&window), [&expected[..], &[&place(&window)]].concat());
     assert_eq!(support::words(&window, Region::Origin).unwrap(), "Origin");
-    go(&mut window, &Id::View(InView::Prompt));
+    go_to(&mut window, &Id::View(InView::Prompt));
     press(&mut window, Key::Enter);
     let shown = rows(&window);
     assert_eq!(shown[10..12], ["Hide the system prompt", "Be brief."]);
@@ -598,7 +526,7 @@ fn an_origin_says_what_is_gone_and_one_that_cannot_be_read_says_that() {
     let window = analysis(json!({"model": 3}), false, SIZES[1], TextSize::default());
     let why = "This client can't read where this analysis came from.";
     assert_eq!(rows(&window), [why]);
-    assert!(painted(&window, why).is_some());
+    assert!(says(&window, why));
 }
 
 /// Every link is reached by Tab, whole and in view, and its label stands beside it or over it.
@@ -623,7 +551,7 @@ fn every_link_of_an_origin_is_reached_and_in_view() {
             let page = page.filter(|id| links.contains(id));
             assert_eq!(page.collect::<Vec<_>>(), links);
             for id in links {
-                go(&mut window, &id);
+                tab_to(&mut window, &id, false);
                 in_view(&window, &id);
             }
         }
@@ -642,7 +570,7 @@ fn a_long_text_shows_its_beginning_and_says_what_is_left_out_and_where_it_is() {
     let said = said.unwrap();
     assert!(said.ends_with("\u{2026}\n(5 more letters don't show. The session has all of it, for as long as it is kept.)"));
     assert_eq!(said.matches('\u{e9}').count(), 20_000);
-    go(&mut window, &Id::View(InView::Prompt));
+    go_to(&mut window, &Id::View(InView::Prompt));
     press(&mut window, Key::Enter);
     let mut cut = rows(&window).into_iter();
     let nowhere = "(5 more letters don't show. This client shows the rest nowhere.)";

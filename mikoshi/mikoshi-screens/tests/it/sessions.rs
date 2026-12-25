@@ -2,44 +2,39 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::support::{self, Announced, Bare, open};
+use crate::support::{self, Announced, Answers, Shown, go_to, open, painted, rest, start};
 use mikoshi_domain::error::Error;
-use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::{PDF, SHARE, occurrence, problem};
 use mikoshi_fixture::chat::{Held, answered, asked, numbered, session, transcript, turn};
-use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::{Command, Task};
 use mikoshi_state::focus::{Focus, InDialog, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Names, Request, Source, Trouble};
-use mikoshi_state::state::Start;
+use mikoshi_state::settings::TextSize;
 use native_contract::{Driver, Mark};
 use native_core::error::Error as ServiceError;
 use native_core::page::{At, Page};
 use native_frame::App;
-use native_headless::Window;
 use native_interface::aria::Role;
 use native_interface::{Key, Modifiers, node_id};
-use native_surface::{Rect, Wheel};
+use native_surface::Wheel;
 
-type Shown = Window<Screen<Bare>>;
-
-fn at(path: &str, service: fn(&Request) -> Option<Answer>, width: f32) -> Shown {
-    let start = Start {
-        location: Location::read(path),
-        is_wide: width > 700.0,
-        ..Start::in_zone(Zone::UTC)
-    };
-    open(start, service, width)
+fn at(path: &str, service: Answers, width: f32) -> Shown {
+    let place = Location::read(path);
+    open(
+        start(place, (width, 720.0), TextSize::default()),
+        service,
+        width,
+    )
 }
 
 /// Where the sessions of a context are read, at this width.
-fn list_at(service: fn(&Request) -> Option<Answer>, width: f32) -> Shown {
+fn list_at(service: Answers, width: f32) -> Shown {
     at(&format!("/contexts/{SHARE}/chat"), service, width)
 }
 
-fn list(service: fn(&Request) -> Option<Answer>) -> Shown {
+fn list(service: Answers) -> Shown {
     list_at(service, 1280.0)
 }
 
@@ -76,27 +71,6 @@ fn two(request: &Request) -> Option<Answer> {
 
 fn row(number: u32) -> Id {
     Id::View(InView::Session(numbered(number).parse().unwrap()))
-}
-
-/// Where these words are painted, whole.
-fn painted(window: &Shown, words: &str) -> Option<Rect> {
-    let mut marks = window.app().marks().iter();
-    marks.find_map(|mark| match mark {
-        Mark::Text(text) if text.text == words => Some(text.rect),
-        _ => None,
-    })
-}
-
-/// Goes by Tab to a control.
-fn go_to(window: &mut Shown, id: &Id) {
-    for _ in 0..80 {
-        if window.app().focus() == Some(id) {
-            return;
-        }
-        window.tab(false);
-        window.frame();
-    }
-    panic!("Tab doesn't come to {id:?}");
 }
 
 #[test]
@@ -274,8 +248,7 @@ fn a_message_whose_context_is_gone_stays_and_says_why_it_cannot_be_sent() {
     feed.answer = gone;
     feed.state.run(Command::Reload).unwrap();
     feed.state.settle_with(gone);
-    window.frame();
-    window.rest();
+    rest(&mut window);
     assert_eq!(window.app().app.state().draft(), "Who was there?");
     let why = support::declared(&window, Region::Failure).unwrap();
     let said = "This context is gone, so nothing can be sent here. What you wrote stays, to copy.";
@@ -390,16 +363,14 @@ fn a_link_in_a_dialog_stays_in_view_as_what_is_over_it_grows_and_one_scrolled_aw
         let mut window = at(&path, cites_often, 640.0);
         window.resize((640.0, height));
         window.app_mut().app.ask(Command::Begin(Task::Citations));
-        window.frame();
-        window.rest();
+        rest(&mut window);
         window
     };
     let name = |window: &mut Shown| {
         let feed = window.app_mut().app.feed_mut();
         feed.answer = cites;
         feed.state.settle_with(cites);
-        window.frame();
-        window.rest();
+        rest(window);
     };
     let links = |window: &Shown| {
         let state = window.app().app.state();
@@ -435,8 +406,7 @@ fn a_link_in_a_dialog_stays_in_view_as_what_is_over_it_grows_and_one_scrolled_aw
                 points: 2000.0,
                 ..Wheel::default()
             });
-            window.frame();
-            window.rest();
+            rest(&mut window);
             assert!(!is_shown(&window), "it isn't scrolled away");
         }
         name(&mut window);

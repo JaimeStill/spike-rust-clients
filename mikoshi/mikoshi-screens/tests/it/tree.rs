@@ -3,23 +3,20 @@
 //! close, go in, and go up, which a tool's Expand and Collapse and a click on a row's marker send as well.
 
 use crate::support::reader::{Reading, read};
-use crate::support::{self, Bare, open, opening, themes};
+use crate::support::{self, Answers, Shown, focus_on, open, open_at, opening, press, rest, themes};
 use mikoshi_domain::contexts::{Contents, Context, ContextParts, Name, Path};
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::time::Zone;
-use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::{Command, Task};
 use mikoshi_state::focus::{InHeader, InPane};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Covered, Request};
-use mikoshi_state::state::{Start, State};
+use mikoshi_state::state::Start;
 use mikoshi_state::tree::{RowKey, TreeId};
-use native_components::tokens::Scheme;
-use native_contract::{Driver, Mark, Watched};
+use native_contract::{Driver, Mark};
 use native_core::page::{At, Page};
 use native_frame::App;
-use native_headless::Window;
 use native_interface::aria::{Action, Role};
 use native_interface::{Key, Modifiers, node_id};
 use native_surface::{Point, Rect, Wheel};
@@ -128,11 +125,11 @@ fn answer(request: &Request) -> Option<Answer> {
 }
 
 /// A wide window open on psyops, whose branch the tree opens down to.
-fn on_psyops() -> Window<Screen<Bare>> {
+fn on_psyops() -> Shown {
     on_psyops_at(1280.0)
 }
 
-fn on_psyops_at(width: f32) -> Window<Screen<Bare>> {
+fn on_psyops_at(width: f32) -> Shown {
     let start = Start {
         location: Location::Context(id(PSYOPS)),
         ..Start::in_zone(Zone::UTC)
@@ -145,14 +142,14 @@ fn row(number: u32) -> Id {
 }
 
 /// What a tool hears of a row.
-fn reading(window: &Window<Screen<Bare>>, number: u32) -> Reading {
+fn reading(window: &Shown, number: u32) -> Reading {
     let node = node_id(&row(number));
     let reading = window.told(|heard| read(heard, node));
     reading.unwrap_or_else(|| panic!("row {number} isn't in the tree a tool reads"))
 }
 
 /// What a tool hears of a row: its level, its place among its siblings and their count, and whether it is open.
-fn standing(window: &Window<Screen<Bare>>, number: u32) -> (usize, (usize, usize), Option<bool>) {
+fn standing(window: &Shown, number: u32) -> (usize, (usize, usize), Option<bool>) {
     let read = reading(window, number);
     assert_eq!(read.role, Role::TreeItem, "{read:?}");
     let level = read
@@ -164,12 +161,6 @@ fn standing(window: &Window<Screen<Bare>>, number: u32) -> (usize, (usize, usize
     (level, place, read.expanded)
 }
 
-fn press(window: &mut Window<Screen<Bare>>, key: Key) {
-    window.press(key, Modifiers::NONE);
-    window.frame();
-    window.rest();
-}
-
 /// AT-SPI hears a row's place and its set's size; its level and open state are in the tree for UIA and macOS, and
 /// AccessKit's AT-SPI adapter doesn't map them yet (AccessKit#824; the milestones hold it for M5).
 #[test]
@@ -179,8 +170,7 @@ fn each_row_is_heard_with_its_place_among_its_siblings_and_carries_its_level_and
         if width < 768.0 {
             // A narrow window keeps the tree in a drawer, which a tool opens as a person does.
             window.ask(Action::Click, node_id(&Id::Header(InHeader::Contexts)));
-            window.frame();
-            window.rest();
+            rest(&mut window);
         }
         assert_eq!(
             standing(&window, 0),
@@ -236,13 +226,11 @@ fn a_branch_opened_is_heard_open_and_its_rows_in_a_set_of_their_own() {
     let mut window = on_psyops();
     let psyops = node_id(&row(PSYOPS));
     window.ask(Action::Expand, psyops);
-    window.frame();
-    window.rest();
+    rest(&mut window);
     assert_eq!(standing(&window, PSYOPS), (3, (1, 1), Some(true)));
     assert_eq!(standing(&window, TAPES), (4, (1, 1), Some(false)));
     window.ask(Action::Collapse, node_id(&row(SHARE)));
-    window.frame();
-    window.rest();
+    rest(&mut window);
     assert_eq!(standing(&window, SHARE), (2, (1, 3), Some(false)));
     assert_eq!(standing(&window, TOUR), (2, (2, 3), Some(false)));
     let gone = window.told(|heard| read(heard, psyops));
@@ -255,8 +243,7 @@ fn the_tree_is_one_tab_stop_on_the_current_row() {
     let mut stops = Vec::new();
     for _ in 0..40 {
         window.tab(false);
-        window.frame();
-        window.rest();
+        rest(&mut window);
         if let Some(focus) = window.app().focus().cloned() {
             stops.push(focus);
         }
@@ -269,19 +256,11 @@ fn the_tree_is_one_tab_stop_on_the_current_row() {
     assert!(rows.iter().all(|it| **it == row(PSYOPS)), "{rows:?}");
 }
 
-/// Moves the focus to a row, as the program does.
-fn focus_on(window: &mut Window<Screen<Bare>>, number: u32) {
-    window.ask(Action::Focus, node_id(&row(number)));
-    window.frame();
-    window.rest();
-    assert_eq!(window.app().focus(), Some(&row(number)));
-}
-
 #[test]
 fn a_screen_reader_moving_the_focus_moves_the_toolkits_and_the_row_becomes_the_current_one() {
     let mut window = on_psyops();
     // The tool asks; the toolkit moves its own focus, and the state hears the row's command as it lands.
-    focus_on(&mut window, TOUR);
+    focus_on(&mut window, &row(TOUR));
     let current = window
         .app()
         .app
@@ -299,8 +278,7 @@ fn a_screen_reader_moving_the_focus_moves_the_toolkits_and_the_row_becomes_the_c
     window.tab(false);
     window.frame();
     window.tab(true);
-    window.frame();
-    window.rest();
+    rest(&mut window);
     assert_eq!(window.app().focus(), Some(&row(TOUR)));
 }
 
@@ -308,13 +286,11 @@ fn a_screen_reader_moving_the_focus_moves_the_toolkits_and_the_row_becomes_the_c
 fn a_row_that_goes_gives_the_focus_to_the_trees_current_one() {
     let mut window = on_psyops();
     window.ask(Action::Expand, node_id(&row(PSYOPS)));
-    window.frame();
-    window.rest();
-    focus_on(&mut window, TAPES);
+    rest(&mut window);
+    focus_on(&mut window, &row(TAPES));
     // A tool closes a branch above it, which takes its row away.
     window.ask(Action::Collapse, node_id(&row(SHARE)));
-    window.frame();
-    window.rest();
+    rest(&mut window);
     assert_eq!(window.app().focus(), Some(&row(SHARE)));
     let current = window
         .app()
@@ -328,7 +304,7 @@ fn a_row_that_goes_gives_the_focus_to_the_trees_current_one() {
 #[test]
 fn arrows_go_as_the_tree_view_idiom_says() {
     let mut window = on_psyops();
-    focus_on(&mut window, PSYOPS);
+    focus_on(&mut window, &row(PSYOPS));
     // Right on a closed row opens it, and again goes into it.
     press(&mut window, Key::Right);
     assert_eq!(reading(&window, PSYOPS).expanded, Some(true));
@@ -361,8 +337,7 @@ fn a_click_on_a_rows_marker_sends_what_its_arrow_does() {
     let at = marker.center();
     window.button(at, false, true);
     window.button(at, false, false);
-    window.frame();
-    window.rest();
+    rest(&mut window);
     assert_eq!(reading(&window, PSYOPS).expanded, Some(true));
     assert_eq!(standing(&window, TAPES), (4, (1, 1), Some(false)));
 }
@@ -373,7 +348,7 @@ fn choosing_a_context_moves_no_row_of_the_tree() {
     let rows = [0, SHARE, PSYOPS, TOUR, VIEWS];
     let before = rows.map(|it| support::whole(&window, &row(it)));
     // From psyops to the root, whose actions are fewer, and back.
-    focus_on(&mut window, 0);
+    focus_on(&mut window, &row(0));
     press(&mut window, Key::Enter);
     let after = rows.map(|it| support::whole(&window, &row(it)));
     assert_eq!(before, after);
@@ -393,13 +368,11 @@ fn the_views_controls_scroll_into_view_at_390_at_the_largest_text() {
     let mut window = open(start, answer, 390.0);
     let height = 450.0;
     window.resize((390.0, height));
-    window.frame();
-    window.rest();
+    rest(&mut window);
     let mut seen = Vec::new();
     for _ in 0..30 {
         window.tab(false);
-        window.frame();
-        window.rest();
+        rest(&mut window);
         let Some(focus) = window.app().focus().cloned() else {
             continue;
         };
@@ -453,7 +426,7 @@ fn answer_many<const N: u32>(request: &Request) -> Option<Answer> {
 }
 
 /// Frames until nothing is left to do, and the slowest of them.
-fn rest(window: &mut Window<Screen<Bare>>) -> (usize, Duration) {
+fn frames_to_rest(window: &mut Shown) -> (usize, Duration) {
     let (mut frames, mut worst) = (0, Duration::ZERO);
     while window
         .wakes()
@@ -469,7 +442,7 @@ fn rest(window: &mut Window<Screen<Bare>>) -> (usize, Duration) {
 }
 
 /// How long each of `count` frames takes as the wheel scrolls the tree, sorted.
-fn scroll(window: &mut Window<Screen<Bare>>, count: usize) -> Vec<Duration> {
+fn scroll(window: &mut Shown, count: usize) -> Vec<Duration> {
     window.point(Point::new(100.0, 400.0));
     window.frame();
     let mut frames: Vec<_> = (0..count)
@@ -491,7 +464,7 @@ fn scroll(window: &mut Window<Screen<Bare>>, count: usize) -> Vec<Duration> {
 fn scrolling_a_tree_at_rest_tells_a_tool_where_its_rows_are_and_nothing_else() {
     let mut window = open(Start::in_zone(Zone::UTC), answer_many::<200>, 1280.0);
     rest(&mut window);
-    let sent = |window: &Window<Screen<Bare>>| window.told(|heard| heard.sent);
+    let sent = |window: &Shown| window.told(|heard| heard.sent);
     let (nodes, before) = (window.told(|heard| heard.nodes.clone()), sent(&window));
     let frames = scroll(&mut window, 20).len();
     rest(&mut window);
@@ -535,7 +508,7 @@ mod stress {
                 1280.0,
                 themes(),
             );
-            let (frames, worst) = rest(&mut window);
+            let (frames, worst) = frames_to_rest(&mut window);
             let opened = began.elapsed();
             let rows = window.told(|heard| heard.nodes.len());
             let moving = scroll(&mut window, 40);
@@ -639,7 +612,7 @@ fn answer_in_pages(request: &Request) -> Option<Answer> {
 
 /// A wide window on the root, whose children's second page is read from the "more" row and held back, with the focus
 /// on that row; then `meanwhile`, and the page comes.
-fn read_more_held(meanwhile: impl FnOnce(&mut Window<Screen<Bare>>)) -> Window<Screen<Bare>> {
+fn read_more_held(meanwhile: impl FnOnce(&mut Shown)) -> Shown {
     let start = Start {
         location: Location::Context(ContextId::ROOT),
         ..Start::in_zone(Zone::UTC)
@@ -647,16 +620,14 @@ fn read_more_held(meanwhile: impl FnOnce(&mut Window<Screen<Bare>>)) -> Window<S
     let mut window = open(start, answer_in_pages, 1280.0);
     let more = Id::Pane(InPane::Row(RowKey::More(ContextId::ROOT, 2)));
     window.ask(Action::Focus, node_id(&more));
-    window.frame();
-    window.rest();
+    rest(&mut window);
     assert_eq!(window.app().focus(), Some(&more));
     HELD.set(true);
     press(&mut window, Key::Enter);
     assert_eq!(window.app().focus(), Some(&more), "the page is read yet");
     meanwhile(&mut window);
     HELD.set(false);
-    window.frame();
-    window.rest();
+    rest(&mut window);
     // The second page has come.
     support::whole(&window, &row(VIEWS));
     window
@@ -667,8 +638,7 @@ fn a_page_of_rows_that_comes_late_leaves_the_focus_where_the_person_has_taken_it
     let search = Id::Header(InHeader::Search);
     let window = read_more_held(|window| {
         window.ask(Action::Focus, node_id(&search));
-        window.frame();
-        window.rest();
+        rest(window);
         assert_eq!(window.app().focus(), Some(&search));
     });
     assert_eq!(window.app().focus(), Some(&search));
@@ -737,8 +707,7 @@ fn the_tree_scrolls_to_the_context_that_a_location_opens_and_not_after_one_chose
     // What a person then does in the tree moves nothing.
     let tour = support::extent(&window, &row(TOUR));
     window.click(support::shows(&window, &row(TOUR)).center());
-    window.frame();
-    window.rest();
+    rest(&mut window);
     assert_eq!(window.app().app.state().selected(), id(TOUR));
     assert_eq!(support::extent(&window, &row(TOUR)), tour);
 }
@@ -747,7 +716,7 @@ fn the_tree_scrolls_to_the_context_that_a_location_opens_and_not_after_one_chose
 /// or by a tool, from another row or from outside. Both don't fit, and the one with the keyboard shows. It stays so.
 #[test]
 fn a_row_that_the_focus_goes_to_shows_though_another_context_is_chosen_in_that_frame() {
-    type Go = fn(&mut Window<Screen<Bare>>);
+    type Go = fn(&mut Shown);
     let to_views: Go = |window| window.key(Key::End, Modifiers::NONE, true);
     let by_tool: Go = |window| window.ask(Action::Focus, node_id(&row(VIEWS)));
     let cases = [
@@ -763,7 +732,7 @@ fn a_row_that_the_focus_goes_to_shows_though_another_context_is_chosen_in_that_f
     for (what, is_inside, go) in cases {
         let mut window = open_low(start(TOUR), low);
         if is_inside {
-            focus_on(&mut window, TOUR);
+            focus_on(&mut window, &row(TOUR));
         }
         let is_there = matches!(window.app().focus(), Some(Id::Pane(InPane::Row(_))));
         assert_eq!(is_there, is_inside, "{what}");
@@ -783,24 +752,14 @@ fn a_row_that_the_focus_goes_to_shows_though_another_context_is_chosen_in_that_f
             .app_mut()
             .app
             .ask(Command::Open(Location::Context(id(SHARE))));
-        window.frame();
-        window.rest();
+        rest(&mut window);
         support::whole(&window, &row(SHARE));
     }
 }
 
 /// A window this high from its first frame on.
-fn open_low(start: Start, height: f32) -> Window<Screen<Bare>> {
-    let feed = Bare {
-        state: State::new(start),
-        answer,
-        is_chatty: false,
-    };
-    let screen = Screen::new(feed, themes(), Scheme::Light);
-    let mut window: Window<_> = Window::open((1280.0, height), Watched::new(screen));
-    window.frame();
-    window.rest();
-    window
+fn open_low(start: Start, height: f32) -> Shown {
+    open_at(start, answer as Answers, (1280.0, height))
 }
 
 /// [`answer`], where tour is a query's.

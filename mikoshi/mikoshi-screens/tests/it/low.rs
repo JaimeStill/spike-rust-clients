@@ -2,27 +2,22 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::support::{self, Bare, apart, open};
+use crate::support::{self, Answers, Shown, apart, open_at, press, rest, start, tab_to};
 use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::items::ItemDetail;
-use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::{SHARE, item, occurrence};
 use mikoshi_fixture::chat::{Held, answered, asked, numbered as chat, session, transcript, turn};
-use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::Change;
 use mikoshi_state::focus::{InDialog, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Covered, Heard as Listened, Names, Outcome, Request, Source};
-use mikoshi_state::settings::{Setting, Settings, TextSize};
+use mikoshi_state::settings::TextSize;
 use mikoshi_state::state::Start;
 use native_contract::{Driver, Ink};
 use native_core::page::Page;
-use native_headless::Window;
 use native_interface::{Key, Modifiers};
 use native_surface::Wheel;
-
-type Shown = Window<Screen<Bare>>;
 
 fn numbered(number: usize) -> String {
     format!("01a28f30-0000-7000-8000-{number:012}")
@@ -80,24 +75,18 @@ fn service(request: &Request) -> Option<Answer> {
     })
 }
 
-fn at(path: &str, height: f32) -> Shown {
-    opened(path, height, true)
-}
-
 fn opened(path: &str, height: f32, is_read_only: bool) -> Shown {
-    let mut start = Start {
-        location: Location::read(path),
-        is_wide: false,
+    let size = (390.0, height);
+    let start = Start {
         is_read_only,
         downloads: Some("/downloads".into()),
-        ..Start::in_zone(Zone::UTC)
+        ..start(Location::read(path), size, TextSize::Largest)
     };
-    start.left.settings = Settings::default().with(Setting::TextSize(TextSize::Largest));
-    let mut window = open(start, service, 390.0);
-    window.resize((390.0, height));
-    window.frame();
-    window.rest();
-    window
+    open_at(start, service as Answers, size)
+}
+
+fn at(path: &str, height: f32) -> Shown {
+    opened(path, height, true)
 }
 
 /// Each control of the main view has the focus in turn, and each is as high then as it is in a window with room for all:
@@ -115,8 +104,7 @@ fn each_control_that_the_focus_comes_to_shows_whole() {
             let mut seen = Vec::new();
             for _ in 0..60 {
                 window.tab(false);
-                window.frame();
-                window.rest();
+                rest(&mut window);
                 let Some(id) = window.app().focus().cloned() else {
                     continue;
                 };
@@ -166,14 +154,7 @@ fn a_banner_stays_unless_it_would_take_more_than_half_of_the_room() {
         let mut window = at(&format!("/contexts/{SHARE}"), height);
         let before = support::whole(&window, &banner);
         assert!(before.height() > 100.0, "{height}: it says so at first");
-        for _ in 0..60 {
-            window.tab(false);
-            window.frame();
-            if window.app().focus() == Some(&Id::View(InView::PageNumber)) {
-                break;
-            }
-        }
-        window.rest();
+        tab_to(&mut window, &Id::View(InView::PageNumber), false);
         let after = window.app().whole(&banner);
         assert_eq!(
             after == Some(before),
@@ -194,18 +175,9 @@ fn what_is_typed_brings_the_field_into_view_and_the_wheel_alone_does_not() {
     for typed in ["", "x", &format!("{}x", "words\n".repeat(12))] {
         for height in [500.0, 440.0] {
             let mut window = opened(&path, height, false);
-            for _ in 0..60 {
-                if window.app().focus() == Some(&message) {
-                    break;
-                }
-                window.tab(false);
-                window.frame();
-                window.rest();
-            }
-            assert_eq!(window.app().focus(), Some(&message));
+            tab_to(&mut window, &message, false);
             window.text("one ");
-            window.frame();
-            window.rest();
+            rest(&mut window);
             let view = support::whole(&window, &Id::Region(Region::View));
             window.point(view.center());
             window.frame();
@@ -214,8 +186,7 @@ fn what_is_typed_brings_the_field_into_view_and_the_wheel_alone_does_not() {
                     points,
                     ..Wheel::default()
                 });
-                window.frame();
-                window.rest();
+                rest(&mut window);
                 if window.app().whole(&message).is_none() {
                     break;
                 }
@@ -227,8 +198,7 @@ fn what_is_typed_brings_the_field_into_view_and_the_wheel_alone_does_not() {
             } else {
                 window.text(typed);
             }
-            window.frame();
-            window.rest();
+            rest(&mut window);
             let field = support::whole(&window, &message);
             assert!(field.height() > line - 1.0, "at {height}: {field:?}");
             assert!(field.bottom <= height, "at {height}: {field:?}");
@@ -260,8 +230,7 @@ fn a_citation_that_the_focus_comes_to_shows_with_all_of_its_ring() {
         for back in [false, true] {
             for _ in 0..20 {
                 window.tab(back);
-                window.frame();
-                window.rest();
+                rest(&mut window);
                 if !matches!(window.app().focus(), Some(Id::Link(_))) {
                     continue;
                 }
@@ -293,17 +262,8 @@ fn a_session_opened_from_the_list_arrives_with_its_conversation() {
     for height in [620.0, 500.0] {
         let mut window = at(&format!("/contexts/{SHARE}/chat"), height);
         let first = Id::View(InView::Session(chat(1).parse().unwrap()));
-        for _ in 0..60 {
-            if window.app().focus() == Some(&first) {
-                break;
-            }
-            window.tab(false);
-            window.frame();
-            window.rest();
-        }
-        window.press(Key::Enter, Modifiers::NONE);
-        window.frame();
-        window.rest();
+        tab_to(&mut window, &first, false);
+        press(&mut window, Key::Enter);
         assert_eq!(window.app().focus(), Some(&Id::View(InView::Top)));
         let shown = support::shows(&window, &talk);
         // Of the lowest, the path, the tabs and the tools take all but two lines.
@@ -318,38 +278,23 @@ fn a_session_opened_from_the_list_arrives_with_its_conversation() {
 fn the_focus_shows_after_a_delete_that_the_keyboard_confirms() {
     let top = Id::View(InView::Top);
     let whole = support::whole(&opened(&format!("/contexts/{SHARE}"), 3000.0, false), &top);
-    let go = |window: &mut Shown, to: &Id| {
-        for _ in 0..80 {
-            if window.app().focus() == Some(to) {
-                return;
-            }
-            window.tab(false);
-            window.frame();
-            window.rest();
-        }
-        panic!("Tab doesn't come to {to:?}");
-    };
-    let enter = |window: &mut Shown| {
-        window.press(Key::Enter, Modifiers::NONE);
-        window.frame();
-        window.rest();
-    };
     for height in [500.0, 440.0] {
         let mut window = opened(&format!("/contexts/{SHARE}"), height, false);
         crate::telling::lose(&mut window, "connection refused");
-        go(
+        tab_to(
             &mut window,
             &Id::View(InView::Item(numbered(12).parse().unwrap())),
+            false,
         );
         assert!(
             support::is_away(&window, &top),
             "{height}: the path is away"
         );
-        enter(&mut window);
-        go(&mut window, &Id::View(InView::Delete));
-        enter(&mut window);
-        go(&mut window, &Id::Dialog(InDialog::Confirm));
-        enter(&mut window);
+        press(&mut window, Key::Enter);
+        tab_to(&mut window, &Id::View(InView::Delete), false);
+        press(&mut window, Key::Enter);
+        tab_to(&mut window, &Id::Dialog(InDialog::Confirm), false);
+        press(&mut window, Key::Enter);
         let state = window.app().app.state();
         assert!(state.dialog().is_none(), "{height}: it is deleted");
         assert_eq!(
@@ -386,20 +331,10 @@ fn the_focus_shows_after_a_dialog_whose_opener_is_gone_is_closed_by_a_key() {
         for is_deleted in [false, true] {
             let mut window = opened(&path, height, false);
             crate::telling::lose(&mut window, "connection refused");
-            for _ in 0..80 {
-                if window.app().focus() == Some(&last) {
-                    break;
-                }
-                window.tab(false);
-                window.frame();
-                window.rest();
-            }
-            assert_eq!(window.app().focus(), Some(&last));
+            tab_to(&mut window, &last, false);
             assert!(support::is_away(&window, &top), "{height}: it is away");
             let before = support::whole(&window, &last);
-            window.press(Key::Char('s'), Modifiers::NONE);
-            window.frame();
-            window.rest();
+            press(&mut window, Key::Char('s'));
             if is_deleted {
                 let feed = window.app_mut().app.feed_mut();
                 feed.answer = without_the_last;
@@ -407,12 +342,9 @@ fn the_focus_shows_after_a_dialog_whose_opener_is_gone_is_closed_by_a_key() {
                 let events = listens.find(|it| it.source == Source::Events).unwrap();
                 let back = Listened::Events(Told::Connected { missed: true });
                 feed.state.hear(&events, back);
-                window.frame();
-                window.rest();
+                rest(&mut window);
             }
-            window.press(Key::Escape, Modifiers::NONE);
-            window.frame();
-            window.rest();
+            press(&mut window, Key::Escape);
             assert!(window.app().app.state().dialog().is_none());
             if is_deleted {
                 assert_eq!(window.app().focus(), Some(&top), "{height}");
@@ -439,8 +371,7 @@ fn what_tab_goes_to_shows_though_the_wheel_turns_in_that_frame() {
             let mut seen = Vec::new();
             for _ in 0..30 {
                 window.point(view.center());
-                window.frame();
-                window.rest();
+                rest(&mut window);
                 window.tab(false);
                 window.wheel(Wheel {
                     points,

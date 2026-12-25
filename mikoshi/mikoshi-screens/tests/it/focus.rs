@@ -2,40 +2,20 @@
 //! page in its order and comes round, and a dialog opens on its first control and gives the focus back to what had it
 //! as it closes, as HTML's modal dialog does.
 
-use crate::support::{Bare, open, silent};
+use crate::support::{Shown, open, press, rest, silent, tab_to};
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::time::Zone;
-use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::Command;
 use mikoshi_state::focus::{Focus, InDialog, InHeader, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::state::Start;
 use native_contract::Driver;
-use native_headless::Window;
-use native_interface::{Key, Modifiers};
+use native_interface::Key;
 
-fn press(window: &mut Window<Screen<Bare>>, key: Key) {
-    window.press(key, Modifiers::NONE);
-    window.frame();
-    window.rest();
-}
-
-fn tab(window: &mut Window<Screen<Bare>>, back: bool) {
+fn tab(window: &mut Shown, back: bool) {
     window.tab(back);
-    window.frame();
-    window.rest();
-}
-
-/// Tabs until the focus is on `id`.
-fn tab_to(window: &mut Window<Screen<Bare>>, id: &Id) {
-    for _ in 0..60 {
-        if window.app().focus() == Some(id) {
-            return;
-        }
-        tab(window, false);
-    }
-    panic!("Tab never came to {id:?}");
+    rest(window);
 }
 
 /// The screen's name of one of the state's controls, for those that aren't notices.
@@ -62,7 +42,7 @@ fn tab_goes_through_the_page_in_the_states_order_and_comes_round() {
             .filter_map(named)
             .collect();
         assert!(stops.len() > 3, "at {width}: {stops:?}");
-        tab_to(&mut window, &stops[0]);
+        tab_to(&mut window, &stops[0], false);
         let mut seen = vec![stops[0].clone()];
         for _ in 1..stops.len() {
             tab(&mut window, false);
@@ -92,7 +72,7 @@ fn a_dialog_opens_on_its_first_control_and_gives_the_focus_back_to_what_had_it()
     let settings = Id::Header(InHeader::Settings);
     let palette = Id::Dialog(InDialog::Palette);
     // From its button.
-    tab_to(&mut window, &settings);
+    tab_to(&mut window, &settings, false);
     press(&mut window, Key::Enter);
     assert_eq!(
         window.app().focus(),
@@ -104,7 +84,7 @@ fn a_dialog_opens_on_its_first_control_and_gives_the_focus_back_to_what_had_it()
     assert_eq!(window.app().focus(), Some(&settings), "back to its button");
     // From its key, elsewhere: back to where the focus was, as the web's dialog gives it.
     let help = Id::Header(InHeader::Help);
-    tab_to(&mut window, &help);
+    tab_to(&mut window, &help, false);
     press(&mut window, Key::Char('s'));
     assert_eq!(window.app().focus(), Some(&palette));
     press(&mut window, Key::Escape);
@@ -115,8 +95,7 @@ fn a_dialog_opens_on_its_first_control_and_gives_the_focus_back_to_what_had_it()
     // What it covers can't have the focus, whoever asks: a tool, here.
     let search = native_interface::node_id(&Id::Header(InHeader::Search));
     window.ask(native_interface::aria::Action::Focus, search);
-    window.frame();
-    window.rest();
+    rest(&mut window);
     assert_eq!(window.app().focus(), Some(&Id::Dialog(InDialog::Top)));
     press(&mut window, Key::Escape);
     assert_eq!(window.app().focus(), Some(&help));
@@ -129,10 +108,10 @@ fn the_pane_that_closes_gives_its_focus_to_the_button_that_closed_it() {
     let contexts = Id::Header(InHeader::Contexts);
     let in_pane = |id: &Id| matches!(id, Id::Pane(_) | Id::Region(Region::Contexts));
     let mut window = open(Start::in_zone(Zone::UTC), silent, 1280.0);
-    tab_to(&mut window, &contexts);
+    tab_to(&mut window, &contexts, false);
     let mut seen = 0;
     for ahead in 1..40 {
-        tab_to(&mut window, &contexts);
+        tab_to(&mut window, &contexts, false);
         for _ in 0..ahead {
             tab(&mut window, false);
         }
@@ -166,8 +145,7 @@ fn a_new_view_has_new_controls_and_the_focus_in_the_old_one_goes_to_its_heading(
         native_interface::aria::Action::Focus,
         native_interface::node_id(&composer),
     );
-    window.frame();
-    window.rest();
+    rest(&mut window);
     assert_eq!(window.app().focus(), Some(&composer));
     // Opened anew, the view mounts anew, as the web's outlet does: its composer is another one, though it has the same
     // name, as when the first message of a new chat opens its session (proposal 27 in docs/interface.md).
@@ -175,8 +153,7 @@ fn a_new_view_has_new_controls_and_the_focus_in_the_old_one_goes_to_its_heading(
         .app_mut()
         .app
         .ask(Command::Open(Location::Sessions(ContextId::ROOT)));
-    window.frame();
-    window.rest();
+    rest(&mut window);
     assert!(
         window
             .app()

@@ -2,23 +2,24 @@
 //! checked option, which a tool reads with the row's name; Left and Right that wrap; and Up, Down and Tab from row to
 //! row, as in the web client.
 
-use crate::support::{Bare, folder, open, open_with, opening_in, silent, themes, themes_in};
+use crate::support::{
+    Answers, Shown, folder, open, open_with, opening_at, press, rest, silent, tab_to, themes,
+    themes_in,
+};
 use mikoshi_domain::time::Zone;
-use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::focus::InDialog;
 use mikoshi_state::settings::{SetName, Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
 use native_catalog::Themes;
 use native_contract::{Driver, Ink, Mark};
-use native_headless::Window;
 use native_interface::aria::Role;
 use native_interface::{Key, Modifiers};
 use native_surface::adapter::HeardNode;
 use native_surface::{Rect, Segment};
 
 /// The node a tool is told has the focus, and the radio group it is in.
-fn heard_focus(window: &Window<Screen<Bare>>) -> (HeardNode, Option<HeardNode>) {
+fn heard_focus(window: &Shown) -> (HeardNode, Option<HeardNode>) {
     window.told(|heard| {
         let focus = heard.focus.unwrap_or_else(|| panic!("no focus told"));
         let node = heard.nodes.get(&focus).cloned();
@@ -33,7 +34,7 @@ fn heard_focus(window: &Window<Screen<Bare>>) -> (HeardNode, Option<HeardNode>) 
 /// The checked option a tool is told has the focus: its name, its group's, and its place in the group as a reader
 /// hears it, as AccessKit's adapters read it: the option's place counted from 0, with 1 added, and the size from
 /// the group.
-fn checked_focus(window: &Window<Screen<Bare>>) -> (String, String, usize, usize) {
+fn checked_focus(window: &Shown) -> (String, String, usize, usize) {
     let (node, group) = heard_focus(window);
     assert_eq!(node.role, Role::Radio, "{node:?}");
     assert_eq!(node.checked, Some(true), "{node:?}");
@@ -53,12 +54,6 @@ fn checked_focus(window: &Window<Screen<Bare>>) -> (String, String, usize, usize
         at,
         of,
     )
-}
-
-fn press(window: &mut Window<Screen<Bare>>, key: Key) {
-    window.press(key, Modifiers::NONE);
-    window.frame();
-    window.rest();
 }
 
 /// The settings' rows, by the names a person reads.
@@ -103,14 +98,13 @@ fn a_row_is_heard_by_its_checked_option_its_arrows_wrap_and_up_and_down_go_from_
     assert_eq!(window.app().app.state().settings(), &chosen);
     // Tab goes on to the next row, heard by its checked option.
     window.tab(false);
-    window.frame();
-    window.rest();
+    rest(&mut window);
     let (name, group, ..) = checked_focus(&window);
     assert_eq!((name.as_str(), group.as_str()), ("system", "Scheme"));
 }
 
 /// The options of a row, as a tool is told them.
-fn told_options(window: &Window<Screen<Bare>>, row: &str) -> Vec<String> {
+fn told_options(window: &Shown, row: &str) -> Vec<String> {
     window.told(|heard| {
         let mut nodes = heard.nodes.values();
         let group =
@@ -142,8 +136,7 @@ fn a_click_on_an_arrow_beside_the_value_chooses_the_one_before_or_after() {
     for width in [1280.0, 390.0] {
         let mut window = open(Start::in_zone(Zone::UTC), silent, width);
         press(&mut window, Key::Char('s'));
-        let scheme =
-            |window: &Window<Screen<Bare>>| window.app().app.state().settings().scheme.label();
+        let scheme = |window: &Shown| window.app().app.state().settings().scheme.label();
         // Right goes on from system to light and dark, and Left goes back.
         for (right, expected) in [(true, "light"), (true, "dark"), (false, "light")] {
             let row = Id::Dialog(InDialog::Scheme);
@@ -178,12 +171,12 @@ fn a_click_on_an_arrow_beside_the_value_chooses_the_one_before_or_after() {
 }
 
 /// A window this wide whose text is this large.
-fn sized(width: f32, size: TextSize) -> Window<Screen<Bare>> {
+fn sized(width: f32, size: TextSize) -> Shown {
     sized_with(width, size, themes())
 }
 
 /// The same, with these sets.
-fn sized_with(width: f32, size: TextSize, themes: Themes) -> Window<Screen<Bare>> {
+fn sized_with(width: f32, size: TextSize, themes: Themes) -> Shown {
     let mut start = Start::in_zone(Zone::UTC);
     start.left.settings = Settings::default().with(Setting::TextSize(size));
     open_with(start, silent, width, themes)
@@ -201,7 +194,7 @@ fn many_palettes() -> std::path::PathBuf {
 }
 
 /// The dialog's sheet, as drawn.
-fn sheet(window: &Window<Screen<Bare>>) -> Rect {
+fn sheet(window: &Shown) -> Rect {
     let mut places = window.app().places();
     let sheet = places.find(|(id, ..)| **id == Id::Region(Region::Dialog));
     sheet.map_or_else(|| panic!("no dialog"), |(_, rect, _)| rect)
@@ -209,7 +202,7 @@ fn sheet(window: &Window<Screen<Bare>>) -> Rect {
 
 /// Each letter drawn on the dialog, after its sheet, that starts outside its inside, where its edge leaves room.
 /// Those scrolled out of its view aren't drawn.
-fn letters_past_the_edge(window: &Window<Screen<Bare>>) -> Vec<char> {
+fn letters_past_the_edge(window: &Shown) -> Vec<char> {
     let sheet = sheet(window);
     let inside = sheet.inset(EDGE, EDGE);
     let outs = window.screen().into_iter();
@@ -232,7 +225,7 @@ fn letters_past_the_edge(window: &Window<Screen<Bare>>) -> Vec<char> {
 }
 
 /// The ring around what has the keyboard, wherever it is cut by what it is drawn in.
-fn ring_is_cut(window: &Window<Screen<Bare>>) -> Option<(Rect, Rect)> {
+fn ring_is_cut(window: &Shown) -> Option<(Rect, Rect)> {
     let rings = window
         .screen()
         .into_iter()
@@ -263,15 +256,14 @@ fn nothing_in_the_settings_is_cut_or_touches_the_edge_at_any_text_size() {
                 let past = letters_past_the_edge(&window);
                 assert_eq!(past, [' '; 0], "at {width} and {size:?}");
                 window.tab(false);
-                window.frame();
-                window.rest();
+                rest(&mut window);
             }
         }
     }
 }
 
 /// The lines each of these names is drawn on, by its letters' baselines, wherever it is drawn whole.
-fn lines_of(window: &Window<Screen<Bare>>, names: &[&str]) -> Vec<(String, usize)> {
+fn lines_of(window: &Shown, names: &[&str]) -> Vec<(String, usize)> {
     let mut found = Vec::new();
     for out in window.screen() {
         let Ink::Letters(letters) = out.what else {
@@ -322,7 +314,7 @@ fn the_focus_stays_in_view_as_each_choice_is_made_at_every_text_size() {
 }
 
 /// Goes through each group, and each of its options in turn and round to the first, and sees the focus in view.
-fn the_focus_stays_in_view(mut window: Window<Screen<Bare>>, options: usize, case: &str) {
+fn the_focus_stays_in_view(mut window: Shown, options: usize, case: &str) {
     press(&mut window, Key::Char('s'));
     let mut seen = Vec::new();
     while let Some(Id::Dialog(control)) = window.app().focus().cloned()
@@ -341,8 +333,7 @@ fn the_focus_stays_in_view(mut window: Window<Screen<Bare>>, options: usize, cas
             press(&mut window, key);
         }
         window.tab(false);
-        window.frame();
-        window.rest();
+        rest(&mut window);
     }
     assert!(
         seen.contains(&InDialog::TextSize) && seen.contains(&InDialog::Shortcuts),
@@ -410,7 +401,7 @@ fn a_person_s_palette_lists_each_warning_in_the_settings_and_the_notice_counts_t
 }
 
 /// The warnings of a palette as a tool reads them in the settings: a stop named for them, which they describe.
-fn listed_warnings(window: &Window<Screen<Bare>>, palette: &str) -> String {
+fn listed_warnings(window: &Shown, palette: &str) -> String {
     let listed = window.told(|heard| {
         let name = format!("Warnings of {palette}");
         let mut nodes = heard.nodes.values();
@@ -431,15 +422,7 @@ fn tab_reaches_the_warnings_and_shows_their_first_line_at_the_largest_text_and_t
     let mut window = open_with(start, silent, 390.0, themes_in(folder));
     press(&mut window, Key::Char('s'));
     let warnings = Id::Dialog(InDialog::Warnings);
-    for _ in 0..8 {
-        if window.app().focus() == Some(&warnings) {
-            break;
-        }
-        window.tab(false);
-        window.frame();
-        window.rest();
-    }
-    assert_eq!(window.app().focus(), Some(&warnings));
+    tab_to(&mut window, &warnings, false);
     // Its first line is brought into the dialog's view.
     let shown = window.screen().into_iter().any(|out| {
         let Ink::Letters(letters) = out.what else {
@@ -489,7 +472,7 @@ fn a_shipped_palette_lists_no_warnings() {
 
 /// A line that comes out: its letters, without spaces, how high its baseline is and its letters are, what of the window it
 /// shows in, and whether all of it does.
-struct Shown {
+struct Lines {
     text: String,
     at: f32,
     size: f32,
@@ -498,7 +481,7 @@ struct Shown {
 }
 
 /// The lines that come out, in order.
-fn shown_lines(window: &Window<Screen<Bare>>) -> Vec<Shown> {
+fn shown_lines(window: &Shown) -> Vec<Lines> {
     let lines = window.screen().into_iter().filter_map(|out| {
         let Ink::Letters(letters) = out.what else {
             return None;
@@ -509,7 +492,7 @@ fn shown_lines(window: &Window<Screen<Bare>>) -> Vec<Shown> {
             .filter_map(|(letter, _)| *letter)
             .collect();
         let text: String = text.split_whitespace().collect();
-        Some(Shown {
+        Some(Lines {
             text,
             at: letters.all.first()?.1.y,
             size: letters.size,
@@ -541,16 +524,15 @@ fn the_keyboard_alone_scrolls_the_warnings_to_their_last_line_at_the_largest_tex
             "Tab never comes to the warnings, or leaves the dialog"
         );
         window.tab(false);
-        window.frame();
-        window.rest();
+        rest(&mut window);
     }
     // The last added warning is the line before the count of those kept, the list's last.
-    let is_at_end = |window: &Window<Screen<Bare>>| {
+    let is_at_end = |window: &Shown| {
         let lines = shown_lines(window);
         let last = lines.iter().rfind(|it| it.text.starts_with("Itkeeps"));
         last.is_some_and(|last| {
             // The line right above it, in the same part of the window.
-            let is_above = |it: &&Shown| {
+            let is_above = |it: &&Lines| {
                 it.clip == last.clip
                     && (last.size * 0.5..last.size * 3.0).contains(&(last.at - it.at))
             };
@@ -577,7 +559,7 @@ fn the_keyboard_alone_scrolls_the_warnings_to_their_last_line_at_the_largest_tex
     );
     // Home goes back to the settings' top, as in any part that scrolls, and End to the warnings' last line. Space goes
     // on by a page, and with Shift back.
-    let theme = |window: &Window<Screen<Bare>>| {
+    let theme = |window: &Shown| {
         let mut places = window.app().places();
         let heading = places.find(|(id, ..)| **id == Id::Region(Region::Theme));
         heading.map(|(_, rect, _)| rect.top)
@@ -742,13 +724,18 @@ fn a_named_scheme_stands_in_for_the_system_s_from_the_first_frame_and_no_other_n
         ("dark", Scheme::Dark, true),
     ] {
         assert_eq!(scheme_named(Some(name)), Ok(Some(scheme)));
-        let window = opening_in(Start::in_zone(Zone::UTC), silent, 1280.0, themes(), scheme);
+        let window = opening_at(
+            Start::in_zone(Zone::UTC),
+            silent as Answers,
+            (1280.0, 720.0),
+            (themes(), scheme),
+        );
         assert_eq!(window.app().app.theme().dark, is_dark, "{name}");
     }
 }
 
 /// Where a text on the screen breaks within a word, of every text there is.
-fn broken_words(window: &Window<Screen<Bare>>) -> Vec<(String, usize)> {
+fn broken_words(window: &Shown) -> Vec<(String, usize)> {
     let texts = window.app().marks().iter().filter_map(|mark| match mark {
         Mark::Text(it) => Some(it),
         _ => None,
