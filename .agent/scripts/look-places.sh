@@ -11,7 +11,7 @@
 # The frames are timed in a release build, three times by turns: each beside the other's, never beside another day's.
 #
 # The commit gets a worktree in .agent/scratch/places-base, which goes at the end; both are built in target/. What was
-# found is in a new folder in .state/places/ each time. Each run takes the build lock by itself.
+# found is in a new folder in .state/places/ each time. It takes the build lock for each build, and for each side.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$root"
@@ -39,7 +39,7 @@ base="$root/.agent/scratch/places-base"
 leave() { git worktree remove --force "$base" 2>/dev/null || true; }
 leave
 trap leave EXIT
-git worktree add --quiet --detach "$base" "$commit"
+git worktree add --quiet --force --detach "$base" "$commit"
 for settings in mise.toml mise.agent.toml; do mise trust --quiet "$base/$settings"; done
 own=mikoshi/mikoshi-preview/src
 # This work's own in both, so that both are looked at alike.
@@ -47,40 +47,47 @@ cp "$own/places.rs" "$base/$own/places.rs"
 grep -q '^mod places;' "$base/$own/lib.rs" || printf '\n#[cfg(test)]\nmod places;\n' >>"$base/$own/lib.rs"
 
 export CARGO_TARGET_DIR="$root/target" TMPDIR="$root/.agent/tmp"
+bounded="$root/.agent/scripts/bounded.sh"
 profile=()
 [ "$what" = places ] || profile=(--release)
-# run TREE TEST [NAME=VALUE...]
-run() {
-  local tree="$1" test="$2"
-  shift 2
-  (cd "$tree/mikoshi" && env "$@" "$root/.agent/scripts/bounded.sh" cargo test --quiet --locked "${profile[@]}" \
-    -p mikoshi-preview --lib -- --ignored --exact "places::$test" --nocapture)
+# Builds a side's tests, and says where the program of them is.
+build() {
+  (cd "$1/mikoshi" && "$bounded" cargo test --locked "${profile[@]}" -p mikoshi-preview --lib --no-run \
+    --message-format=json 2>"$out/build.log") |
+    python3 -I -c 'import json, sys
+for line in sys.stdin:
+    it = json.loads(line)
+    if it.get("executable") and it["target"]["name"] == "mikoshi_preview": print(it["executable"])'
 }
-
+# Runs a side over all the screens under one lock, since each takes a second or two.
+# shellcheck disable=SC2016 # the inner shell expands these
+each='set -euo pipefail
+what=$1 side=$2 out=$3 program=$4
+shift 4
+run() { env "${state[@]}" "$program" --ignored --exact "places::$1" --nocapture; }
+for screen in "$@"; do
+  IFS=, read -ra state <<<"$screen"
+  state[-1]="LOOK_SCREEN=${state[-1]}"
+  if [ "$what" = frames ]; then
+    run how_long_a_frame_takes 2>&1 | tee -a "$out/$side.log" | sed -n "s/^.*FRAME /$side $screen /p" >>"$out/all"
+    continue
+  fi
+  for text in Regular Largest; do
+    to="$out/$side/$screen-$text.tsv"
+    PREVIEW_TEXT=$text PLACES_TO=$to run where_everything_stands >"$to.log" 2>&1 && continue
+    [ "$side" = base ] && grep -q "no screen " "$to.log" && continue
+    tail -n 30 "$to.log" >&2
+    exit 1
+  done
+done'
+base_program=$(build "$base")
+here_program=$(build "$root")
+[ -n "$base_program" ] && [ -n "$here_program" ] || { tail -n 30 "$out/build.log" >&2; exit 1; }
 turns=1
 [ "$what" = places ] || turns=3
 for ((turn = 1; turn <= turns; turn++)); do
-  for side in base here; do
-    tree=$root
-    [ "$side" = here ] || tree=$base
-    for screen in "${screens[@]}"; do
-      IFS=, read -ra state <<<"$screen"
-      state[-1]="LOOK_SCREEN=${state[-1]}"
-      if [ "$what" = frames ]; then
-        run "$tree" how_long_a_frame_takes "${state[@]}" 2>&1 | tee -a "$out/$side.log" |
-          sed -n "s/^.*FRAME /$side $screen /p" | tee -a "$out/all"
-        continue
-      fi
-      for text in Regular Largest; do
-        to="$out/$side/$screen-$text.tsv"
-        if ! run "$tree" where_everything_stands "${state[@]}" PREVIEW_TEXT="$text" PLACES_TO="$to" >"$to.log" 2>&1; then
-          if [ "$side" = base ] && grep -q "no screen '" "$to.log"; then continue; fi
-          tail -n 30 "$to.log" >&2
-          exit 1
-        fi
-      done
-    done
-  done
+  (cd "$base/mikoshi/mikoshi-preview" && "$bounded" bash -c "$each" each "$what" base "$out" "$base_program" "${screens[@]}")
+  (cd "$root/mikoshi/mikoshi-preview" && "$bounded" bash -c "$each" each "$what" here "$out" "$here_program" "${screens[@]}")
 done
 python3 -I .agent/scripts/look-places.py "$what" "$out"
 echo "look-places: ${out#"$root/"}"

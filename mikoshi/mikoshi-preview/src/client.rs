@@ -192,7 +192,11 @@ impl Client {
         };
         let ruling = match options.open {
             Open::Rules(ruling) => Some(ruling),
-            _ if matches!(options.talk, Talk::Asking | Talk::Strange | Talk::Huge) => {
+            _ if matches!(
+                options.talk,
+                Talk::Asking | Talk::Waiting(_) | Talk::Strange | Talk::Huge
+            ) =>
+            {
                 Some(Ruling::Nothing)
             }
             _ => None,

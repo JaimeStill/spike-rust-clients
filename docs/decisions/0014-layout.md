@@ -19,27 +19,46 @@ and take 347, and a frame of them takes 15 to 27% longer, 3% of the 4 ms gate at
 
 `native_design::layout`:
 
-- **`Part`**: `row`, `column`, `grid`, `stack`, `words`, `named`, `sized`, with CSS's names for the rest: `gap`, `padding`,
-  `flex_share`, `shrink`, `min_height`, `align_self`. It is plain data, without a closure: it is compared and copied as
-  any value. A text goes on in another line unless `nowrap` says one line, which ends in an ellipsis.
+- **`Part`**: `row`, `column`, `stack`, `words`, `named`, `sized`, with CSS's names for the rest: `gap`, `padding`,
+  `grow`, `shrink`, `min_height`, `align_self`. It is plain data, without a closure: it is compared and copied as any value.
 - **`Measure`**: what a layout asks as it is laid out, by key: how large a control is in this much room, and a text's lines.
 - **`Places`**: a rectangle for each key, and the texts as they were laid out for them.
-- **`Breadth`**: the named breaks, `Narrow`, `Middle` and `Wide` at the web's 36 and 48 rem, for a window or for a part.
+- **`Breadth`**: the named break, `Narrow` and `Wide` at the web's 48 rem, for a window or for a part.
 - **`outline`** draws the boxes with their names, as a browser's inspector does: `PREVIEW_BOXES=1` in the preview.
   `Places::tree` writes them as text.
 
-**A name that is wrong is said** (C22). `Part::lay` is handed the controls that the page has there, by whoever owns
-which there are. A debug build, and so every test, ends with the name where one of them has no place or is hidden, where two
-parts have one key, where the screen knows nothing of a part that is named, where a place is asked for that no part has,
-and where parts are put in what holds none. A release goes on without the part, since a person's work would go with the
-program.
+**It has what a view uses, and no more.** Columns of a grid, tracks, a row that spreads its parts, an automatic margin,
+a text kept on one line and a third break were built for a view that was made up for the trial, and are gone. Each comes back
+with its first user; the signals view wants the grid.
+
+**What is wrong in it is said** (C22). `Part::lay` is handed the controls that the page has there, in the page's order, by
+whoever owns which there are. Each of these is a fault:
+
+- One of them has no place, or none that shows. Two of them stand in another order than the page's: a part is drawn, and
+  read, in the order it is declared in, so that the eye meets another order than the keyboard and the ear.
+- Two parts have one key; the screen knows nothing of a part that is named; a place is asked for that no part has; parts are
+  put in what holds none; the width is infinite or no number.
+
+A debug build, and so every test, ends with the name. **A release goes on, and loses no control:** by itself the toolkit lets
+Enter press what was drawn nowhere, or, where that scrolls, lets no key press it at all, and on this screen a person approves
+what an agent does. So a control that was given no place gets one beneath all the others, where it is seen, reached and
+pressed. The faults are kept in `Places`, the screen hands each on once, and the program writes them where it writes the rest
+of its own, on its standard error. It has no log of its own.
 
 A declaration is made, laid out by `taffy`'s own `TaffyTree` and dropped in each frame. Nothing is kept. `taffy` 0.17.0
-(MIT, with `slotmap` and `smallvec`, both in the tree already) shows in no public signature, and `deny.toml` lets only
+(MIT, with `slotmap`, `smallvec` and `rustc-hash`, all in the tree already) shows in no public signature, and `deny.toml` lets only
 `native-design` name it. It breaks its interface about monthly, and has one main author; the layer is what that touches.
 
-**Where it differs from CSS, on purpose:** every box is a `border-box`; no margin is less than nothing, and nothing is
-placed `absolute`, so that in one layout only a `stack` puts one part over another; a share in a grid is `minmax(0, 1fr)`.
+**Where it differs from CSS:**
+
+- Every box is a `border-box`, and its edges are rounded to whole units.
+- No margin is less than nothing, and nothing is placed `absolute`, so that in one layout only a `stack` puts one part over
+  another. `stack` has no name in CSS: it is a grid whose parts are all in one cell.
+- What is `hidden` is so with all in it. In CSS a part of what has `visibility: hidden` can be visible again.
+- There is no `overflow`. What is higher than its place isn't cut: what scrolls is a part without a size of its own here, and
+  a component draws in it.
+- A session's screen tells a part that is asked how wide it would like to be no more than the layout's own width
+  (`max-content`). So a name that is wider than the window counts as wide as the window, where CSS would count all of it.
 
 ## What it costs
 
@@ -110,20 +129,9 @@ So it ends one kind of fault, a sum forgotten or done in the wrong order, and ma
   each has half, and what the second doesn't need goes to the first. The content's height has to be known before, since
   `taffy` has no `max-height: max-content`. Where the first is at its least, the second gets less than half.
 - **What a declaration can't say,** a screen still has to: which of the named parts scrolls, is drawn over, or has the focus.
-- **`taffy` has no subgrid.** The signals view needs none, since its lanes are one grid.
+- **`taffy` has no subgrid.** The signals view would need none, since its lanes are one grid.
 
 A wrong layout is easier to find: the boxes show with their names.
-
-## What 0002 has to say instead
-
-Its line "Layout stays functions from rectangles to rectangles, in the components. There is no tree of widgets that is
-kept, no protocol for measuring and arranging, and no styling system" becomes:
-
-> Layout is a function from a declaration and a width to rectangles, by CSS's rules ([0014](0014-layout.md)), and what it
-> can't know it asks by key. The declaration is data and goes with the frame. There is no tree of widgets that is kept, and
-> no styling system: a part has no color, no font but its text's, and takes nothing from the part around it.
-
-The protocol for measuring that 0002 refused is there now, as one trait of two functions, `Measure`.
 
 ## Moving the rest
 
