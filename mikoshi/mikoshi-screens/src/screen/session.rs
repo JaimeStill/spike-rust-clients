@@ -19,8 +19,8 @@ use mikoshi_state::view::View;
 use native_components::glyph::octicons;
 use native_components::layout::{Align, Measure, Outline, Part, Places, Room, outline};
 use native_components::{
-    Contents, Over, Scrolled, Sheet, Theme, area_height, busy, field_height, glyph_button,
-    glyph_button_size, link, mark_button, ring, said,
+    Contents, Over, Scrolled, Sheet, StepMark, Theme, area_height, busy, field_height,
+    glyph_button, glyph_button_size, link, mark_button, ring, said, step,
 };
 use native_interface::Kind as Does;
 use native_surface::{Job, Laid, Picture, Point, Rect, Segment};
@@ -157,6 +157,8 @@ pub(super) struct Placed {
     pub around: Option<(Rect, Rc<[Self; 2]>)>,
     /// A picture.
     pub picture: Option<(Rect, Picture)>,
+    /// The marks of steps, each by the step's place, and where the next begins.
+    pub steps: Vec<(Rect, StepMark, Option<f32>)>,
     /// The edges of boxes around what is said.
     pub boxes: Vec<Rect>,
     /// The regions whose words are among what is said.
@@ -283,6 +285,12 @@ impl Placed {
         self.regions.extend(part.regions.iter().map(moved));
         let boxes = part.boxes.iter().map(|it| it.moved(left, top));
         self.boxes.extend(boxes);
+        let steps = part.steps.iter();
+        self.steps.extend(
+            steps.map(|(place, mark, next)| {
+                (place.moved(left, top), *mark, next.map(|it| it + top))
+            }),
+        );
         let pieces = part.pieces.iter();
         let pieces = pieces.map(|(at, words)| (at.moved(left, top), Rc::clone(words)));
         self.pieces.extend(pieces);
@@ -672,10 +680,18 @@ impl<F: Feed> Screen<F> {
         }
         for (id, place) in &placed.regions {
             ui.place(id, at(place));
+            // The one of them that takes the focus, from Retry.
+            if *id == Id::Region(Region::Stages) && ui.is_marked(id) {
+                ring(ui, theme, at(place));
+            }
         }
         for place in &placed.boxes {
             let (round, thin) = (theme.radius.s, theme.width.thin);
             ui.backend.edge(at(place), round, thin, theme.rule);
+        }
+        for (place, mark, next) in &placed.steps {
+            let next = next.map(|it| it + top);
+            step(ui, theme, at(place).corner(), (*mark, next));
         }
         for (id, mark, place) in &placed.marks {
             mark_button(ui, theme, id, (mark, at(place)));

@@ -9,6 +9,7 @@ use mikoshi_domain::contexts::{Contents, Context, ContextParts, Name, NewContext
 use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
+use mikoshi_domain::items::IngestState;
 use mikoshi_fixture::answers::item;
 use mikoshi_state::command::Change;
 use mikoshi_state::request::{Answer, Covered, Outcome, Request, Trouble};
@@ -204,6 +205,9 @@ impl Service {
             Request::Rules(id) => self.rules.read(&self.way(number(*id)), |id| self.path(id)),
             Request::Change(change @ (Change::AddRule(..) | Change::RemoveRule(..)), _) => {
                 self.rules.change(change)
+            }
+            Request::Change(Change::RetryIngest(_), _) => {
+                Some(Answer::Change(Ok(Outcome::Retried(IngestState::Pending))))
             }
             Request::Change(change @ Change::SaveAnswer { .. }, _) => self.keeping?.change(change),
             Request::Names(..) => match self.held? {

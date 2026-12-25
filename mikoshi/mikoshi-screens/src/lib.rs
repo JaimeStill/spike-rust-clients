@@ -28,7 +28,8 @@
 //!
 //! - **What happened** is an Event of the state's, which [`Feed::events`] hands on: a change done, an upload
 //!   ended. It is told to an accessibility tool by a polite status that nothing draws, each in a node of its own,
-//!   and what is told before a page holds it is joined onto it, so two in one frame are both heard. What of it
+//!   and what is told before a page holds it is joined onto it, so two in one frame are both heard. It ends after ten seconds,
+//!   since it needn't be so any more, and a page that is read still held it. What of it
 //!   lasts is a notice, counted on the bell and listed under it, where each is followed or dismissed.
 //! - **What holds** is a Query of the state's, asked each frame: the service can't be reached (the listening
 //!   has lost it, or never connected and the first reads failed for want of an answer), or this client may only
@@ -41,10 +42,6 @@
 //!   refusal of something asked for is an alert at the bottom, until something else is asked for, a node of its
 //!   own each time, so the same refusal twice is heard twice. What is told is marked as heard when the next frame
 //!   begins, never by a page, which is a Query the toolkit asks for before each key.
-//!
-//! Known, for later (review of m3-telling):
-//!
-//! - L7: the last thing told stays in the tree, so a tool that attaches later is told it again as it comes.
 //!
 //! # To add a view
 //!
@@ -67,6 +64,21 @@
 //!    `contract.rs`), by which the contract is kept and it is captured. This isn't optional: that what a tool hears has a place
 //!    (N11) and that no old words stand after a command (N14) are asked of the preview's states alone, and that the page
 //!    and the frame name the same lists (N12) only of what some test shows.
+//!
+//! # To add a piece within a view
+//!
+//! As the stages stand within an item's view (`screen/stages.rs`), which is itself laid the older way:
+//!
+//! 1. **What is said** stands in one list of parts, made by one function from the state. The page is declared from it, by
+//!    `Page::open` for the piece and `Page::text` for what a tool is to read as one text, and nothing else holds an order.
+//! 2. **It is called** from the view's `declare_..` where it comes in the reading order: `before` cuts the state's controls there.
+//! 3. **Its place** is found by [`Contents::of`](native_components::Contents::of) the piece: walk its ids, give each its
+//!    words by [`said`](native_components::said), and lay the parts by `laid`. `Placed::take_in` puts it into the view, which
+//!    goes on beneath its `bottom`; its words go among the `pieces` before that, since `take_in` leaves `said` out.
+//! 4. **What opens and closes by itself** holds nothing that takes the focus, or says where that goes. What a person's own
+//!    press takes away leaves its place to nothing that can be pressed.
+//! 5. **What changes often** isn't live. The view's one status tells what matters of it, in words that change only then.
+//! 6. Its tests, and a state of the preview for each way that it can look, as for a view.
 //!
 //! # What it lets through of the crates beneath (N6)
 //!

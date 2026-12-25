@@ -99,6 +99,11 @@ impl<F: Feed> Screen<F> {
     pub(super) fn fact(&self, at: usize) -> (String, Role) {
         let said = self.facts().into_iter().nth(at);
         let said = said.map(|(what, it)| format!("{what}: {it}"));
+        let stage = self.stage_told().filter(|_| at == INGEST);
+        let said = said.map(|said| match stage {
+            Some(stage) => format!("{said}. {stage}"),
+            None => said,
+        });
         let role = if at == INGEST {
             Role::Status
         } else {
@@ -131,6 +136,8 @@ impl<F: Feed> Screen<F> {
         };
         let (tabs, own) = self.before(controls, |id| !is_tab(id));
         let (delete, rest) = self.before(own, |id| *id != Id::View(InView::Delete));
+        let is_ingest = |id: &Id| matches!(id, Id::View(InView::Retry | InView::Stages));
+        let (ingest, rest) = self.before(rest, |id| !is_ingest(id));
         let (tools, rest) = self.before(rest, is_after);
         // The button for the rest of a text stands over it.
         let (fetch, rest) = self.before(rest, |id| *id != Id::View(InView::Fetch));
@@ -147,6 +154,8 @@ impl<F: Feed> Screen<F> {
         }
         self.declare_controls(page, delete, leave);
         self.facts_said(page);
+        self.declare_controls(page, ingest, leave);
+        self.declare_stages(page);
         self.declare_controls(page, tools, leave);
         self.content_said(page);
         self.declare_controls(page, fetch, leave);
@@ -457,11 +466,21 @@ impl<F: Feed> Screen<F> {
             place.bottom + space.s
         };
         if self.detail().is_some() {
-            top = self.arrange_facts(ui, theme, (top, left, right), has(InView::Retry), &mut own)
-                + space.s;
+            top = self.arrange_facts(ui, theme, (top, left, right), &mut own) + space.s;
         }
-        if let Some(stages) = has(InView::Stages) {
-            top = put(&mut own, ui, stages, top);
+        // Retry stands last in its row, so that nothing to press takes its place as it goes.
+        let of_ingest = [has(InView::Stages), has(InView::Retry)];
+        let of_ingest: Vec<_> = of_ingest.into_iter().flatten().collect();
+        if !of_ingest.is_empty() {
+            let sizes = of_ingest.iter().map(|id| self.size(ui, id, across));
+            let row = Rect::new(left, top, right, top);
+            let (places, bottom) = flow(row, (space.s, space.xs), sizes.collect::<Vec<_>>());
+            own.controls.extend(of_ingest.into_iter().zip(places));
+            top = bottom + space.s;
+            if let Some(stages) = self.arrange_stages(ui, theme, across) {
+                own.take_in(&stages, (left, top));
+                top += stages.bottom + space.s;
+            }
         }
         let says = self.says(Far::Exact);
         // Where there is nothing to show, what is said of that offers the file.
@@ -552,7 +571,6 @@ impl<F: Feed> Screen<F> {
         ui: &mut Ui<'_, Id>,
         theme: &Theme,
         (top, left, right): (f32, f32, f32),
-        retry: Option<Id>,
         own: &mut Placed,
     ) -> f32 {
         let space = theme.space;
@@ -567,15 +585,9 @@ impl<F: Feed> Screen<F> {
                 (name, ui.backend.lay(job))
             })
             .collect();
-        let button = retry.map(|id| {
-            let size = self.size(ui, &id, right - left);
-            (id, size)
-        });
-        let sizes = laid.iter().enumerate().map(|(at, (name, said))| {
-            let beside = button.as_ref().filter(|_| at == INGEST);
-            let (wide, high) = beside.map_or((0.0, 0.0), |(_, size)| (size.0 + space.xs, size.1));
-            let wide = name.width.max(said.width + wide).ceil();
-            (wide, name.height + said.height.max(high))
+        let sizes = laid.iter().map(|(name, said)| {
+            let wide = name.width.max(said.width).ceil();
+            (wide, name.height + said.height)
         });
         let sizes: Vec<_> = sizes.collect();
         let row = Rect::new(left, top, right, top);
@@ -598,17 +610,7 @@ impl<F: Feed> Screen<F> {
             own.stands(ui, Region::Fact(at), place);
             let under = place.corner().moved(0.0, name.height);
             own.said.push((place.corner(), name));
-            if at == INGEST
-                && let Some((id, size)) = &button
-            {
-                let beside = under.moved(said.width.ceil() + space.xs, 0.0);
-                own.controls
-                    .push((id.clone(), Rect::sized(beside, size.0, size.1)));
-                let down = ((size.1 - said.height) / 2.0).max(0.0).round();
-                own.said.push((under.moved(0.0, down), said));
-            } else {
-                own.said.push((under, said));
-            }
+            own.said.push((under, said));
         }
         bottom
     }

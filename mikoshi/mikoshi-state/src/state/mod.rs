@@ -397,7 +397,9 @@ impl State {
         let writes = writes.chain(self.uploads.writes());
         let sends = self.sends().into_iter().chain(writes);
         let unseen = self.drafts.waits().chain(self.unseen_removal());
-        let unseen = unseen.chain(self.held_decisions());
+        let unseen = unseen
+            .chain(self.held_decisions())
+            .chain(self.history_waits());
         sends.chain(reads).chain(unseen).collect()
     }
 
@@ -563,7 +565,7 @@ impl State {
             Command::Clear(id) => self.uploads.check_clear(*id),
             Command::Fetch => self.check_fetch(),
             Command::StopFetching => self.check_stop_fetching(),
-            Command::ToggleStages => self.check_stages(),
+            Command::ShowStages(_) => self.check_stages(),
             Command::ShowJob(job) => self.check_show_job(job),
             Command::TogglePrompt => self.check_prompt(),
             Command::Save(item, _) => self.check_save(item),
@@ -673,7 +675,7 @@ impl State {
             }
             Command::Fetch => self.fetch(),
             Command::StopFetching => self.stop_fetching(),
-            Command::ToggleStages => self.toggle_stages(),
+            Command::ShowStages(shows) => self.show_stages(shows),
             Command::ShowJob(job) => self.show_job(&job),
             Command::TogglePrompt => self.toggle_prompt(),
             Command::Save(item, to) => self.save(item, to),
@@ -802,6 +804,7 @@ impl State {
                 self.drafts.seen(wait.turn);
                 self.end_unseen_removal(wait.turn);
                 self.let_decisions_go(wait.turn);
+                self.end_history(wait.turn);
             }
             (Request::Rules(on), Answer::Rules(ruled)) => self.take_rules(*on, *ruled),
             (Request::Change(..), Answer::Change(result)) => return self.take_result(result),
