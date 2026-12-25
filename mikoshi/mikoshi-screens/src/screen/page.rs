@@ -67,8 +67,6 @@ pub(super) const UNREAD: &str = "Couldn't load the documents.";
 const SESSIONS: &str = "Sessions";
 /// What the part of a dialog that scrolls is called, where a person stops there to scroll it.
 const CONTENT: &str = "Content";
-/// What is said of something that the client will have, and this screen hasn't.
-const MISSING: &str = "This screen doesn't have that yet.";
 
 /// Why none of what a control offers can be done. What Enter does in a field isn't why that can't be used:
 /// [`State::check_typing`](mikoshi_state::state::State::check_typing) says it.
@@ -87,11 +85,6 @@ pub(super) fn refusal(kind: &Kind<Offer>) -> Option<&Refusal> {
         Kind::Row { activate, .. } => activate.as_ref()?,
     };
     offer.as_ref().err()
-}
-
-/// Whether a control opens something that isn't drawn here yet.
-fn is_missing(at: &Focus) -> bool {
-    matches!(at, Focus::View(InView::Stages))
 }
 
 /// Whether a control is one of the items, the sessions or the matches, or reads more of those.
@@ -360,9 +353,7 @@ impl<F: Feed> Screen<F> {
         };
         let state = self.feed.state();
         let field = name(state, at).as_ref().and_then(field_of);
-        let refused = if is_missing(at) {
-            Some(MISSING.to_owned())
-        } else if let Some(field) = field {
+        let refused = if let Some(field) = field {
             state.check_typing(field).err().map(|it| it.to_string())
         } else {
             refusal(&own.kind).map(ToString::to_string)
@@ -442,6 +433,7 @@ impl<F: Feed> Screen<F> {
             Region::Sending => (Standing::Sending.to_string(), Role::Status),
             Region::Unlisted => (self.unlisted().unwrap_or_default(), Role::Alert),
             Region::Fact(at) => self.fact(at),
+            Region::Unheard => (self.stages_said().unwrap_or_default(), Role::Text),
             Region::Origin => (ORIGIN.to_owned(), Role::Heading),
             Region::OriginRow(row, at) => (self.origin_told(row, at), Role::Text),
             Region::Answer(seq) => (self.answer_told(seq), Role::Text),
@@ -539,10 +531,13 @@ impl<F: Feed> Screen<F> {
             Region::ReadOnly => (READ_ONLY.to_owned(), Role::Status),
             Region::Theme => (THEME.to_owned(), Role::Heading),
             Region::Keyboard => (KEYBOARD.to_owned(), Role::Heading),
-            // The help, the items and the calls that wait declare their own, with what is in them.
+            // The help, the items, the stages and the calls that wait declare their own, with what is in them.
             Region::Keys
             | Region::Note
             | Region::Damaged(_)
+            | Region::Stages
+            | Region::Stage(_)
+            | Region::StagePart(..)
             | Region::Ask(..)
             | Region::Asked(..)
             | Region::AskedPart(..) => (String::new(), Role::Text),

@@ -329,6 +329,17 @@ impl Client {
         if let Some(content) = held.and_then(Held::preview) {
             client.give(content);
         }
+        if let Some(Held::Ingest(ingest)) = held {
+            let is_stages = |it: &Listen| matches!(it.source, Source::Stages(_));
+            if let Some(listen) = client.state().listens().into_iter().find(is_stages) {
+                for heard in ingest.told() {
+                    client.hear(&listen, heard);
+                }
+            }
+            if ingest.is_opened() {
+                client.ask(Asked::ToggleStages);
+            }
+        }
         if let Some(Held::Long(shows @ (Shows::Reading | Shows::Failed))) = held {
             client.ask(Asked::Fetch);
             client.screen.feed_mut().settle();

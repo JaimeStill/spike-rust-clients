@@ -19,6 +19,7 @@ mod search;
 mod session;
 mod sessions;
 mod settings;
+mod stages;
 #[cfg(test)]
 mod support;
 mod telling;

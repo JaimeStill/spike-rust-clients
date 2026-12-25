@@ -1,0 +1,415 @@
+//! The stages of a file's ingest as a person meets them: what they say, that they open and close by themselves, and what is
+//! told of them; and an ingest that is started again.
+
+use crate::item::{Numbered, line_at, text, top_of};
+use crate::support::{
+    self, Announced, Shown, go_to, open_at, press, rest, says, start, state, tab_to,
+};
+use mikoshi_domain::content::Part;
+use mikoshi_domain::content::kind::Kind;
+use mikoshi_domain::entry::Unreadable;
+use mikoshi_domain::error::Error;
+use mikoshi_domain::events::Heard as Told;
+use mikoshi_domain::items::IngestState;
+use mikoshi_domain::stages::{Progress, Step};
+use mikoshi_fixture::answers::{SHARE, item};
+use mikoshi_screens::screen::{Id, Region};
+use mikoshi_state::command::Change;
+use mikoshi_state::focus::InView;
+use mikoshi_state::location::Location;
+use mikoshi_state::request::{Answer, Heard, Outcome, Request, Source, Trouble};
+use mikoshi_state::settings::TextSize;
+use native_contract::Driver;
+use native_core::error::Error as ServiceError;
+use native_core::problem::Problem;
+use native_frame::App as _;
+use native_interface::Key;
+use native_interface::aria::Role;
+use native_surface::Wheel;
+
+const ITEM: &str = "01a28f30-0000-7000-8000-000000000001";
+const JOB: &str = "01a2a0c0-0000-7000-8000-00000000000a";
+const SIZES: [(f32, f32); 2] = [(1280.0, 720.0), (390.0, 844.0)];
+const TOGGLE: Id = Id::View(InView::Stages);
+const RETRY: Id = Id::View(InView::Retry);
+
+/// A service whose file's ingest stands so as it is read, and which answers a retry like this, or not yet.
+struct Files {
+    ingest: IngestState,
+    retry: Option<Result<Outcome, Trouble>>,
+    asked: usize,
+}
+
+impl support::Service for Files {
+    fn answer(&mut self, request: &Request) -> Option<Answer> {
+        match request {
+            Request::Item(_) => {
+                let own = item(ITEM, "notes.md").replace("application/pdf", "text/markdown");
+                let mut detail: mikoshi_domain::items::ItemDetail =
+                    serde_json::from_str(&own).unwrap_or_else(|it| panic!("{it}"));
+                detail.item.ingest = self.ingest.clone();
+                Some(Answer::Item(Box::new(Ok(detail))))
+            }
+            Request::Change(Change::RetryIngest(_), _) => {
+                // It is asked at every look until it answers.
+                let answer = self.retry.clone().map(Answer::Change);
+                self.asked += usize::from(answer.is_some());
+                answer
+            }
+            _ => None,
+        }
+    }
+}
+
+type Window = Shown<Files>;
+
+fn answering(
+    ingest: IngestState,
+    size: (f32, f32),
+    retry: Option<Result<Outcome, Trouble>>,
+) -> Window {
+    let place = Location::read(&format!("/contexts/{SHARE}/items/{ITEM}"));
+    let files = Files {
+        ingest,
+        retry,
+        asked: 0,
+    };
+    open_at(start(place, TextSize::default()), files, size)
+}
+
+fn at(ingest: IngestState, size: (f32, f32)) -> Window {
+    answering(ingest, size, None)
+}
+
+fn asked(window: &mut Window) -> usize {
+    window.app_mut().app.feed_mut().answer.asked
+}
+
+fn step(second: u32, step: Step) -> Heard {
+    let time = format!("2026-12-19T16:{:02}:{:02}Z", second / 60, second % 60);
+    Heard::Stage(Told::Event(Ok(Progress {
+        time: time.parse().ok(),
+        job: Some(JOB.to_owned()),
+        step,
+    })))
+}
+
+/// Tells it, and leaves the window as it is then.
+fn tell(window: &mut Window, it: impl IntoIterator<Item = Heard>) {
+    let mut listens = state(window).listens().into_iter();
+    let listen = listens.find(|it| matches!(it.source, Source::Stages(_)));
+    let listen = listen.unwrap_or_else(|| panic!("nothing listens for its stages"));
+    for heard in it {
+        window.app_mut().app.feed_mut().state.hear(&listen, heard);
+    }
+    rest(window);
+}
+
+fn started(attempt: u32) -> Step {
+    Step::Started {
+        attempt: Some(attempt),
+        replica: Some(format!("replica-{attempt}")),
+    }
+}
+
+fn ended(outcome: IngestState, reason: &str) -> Step {
+    let reason = (!reason.is_empty()).then(|| reason.to_owned());
+    Step::Ended { outcome, reason }
+}
+
+/// One that runs its first attempt.
+fn running(size: (f32, f32)) -> Window {
+    let mut window = at(IngestState::Running, size);
+    tell(
+        &mut window,
+        [
+            Heard::Stage(Told::Connected { missed: true }),
+            step(0, Step::Uploaded),
+            step(1, Step::Queued),
+            step(2, started(1)),
+        ],
+    );
+    window
+}
+
+fn is_open(window: &Window) -> bool {
+    let name = support::declared(window, Region::Stages);
+    assert_eq!(
+        name.is_some(),
+        !support::is_gone(window, &Id::Region(Region::Stages))
+    );
+    let button = window.app().page().find(&TOGGLE).map(|it| it.name);
+    let expected = if name.is_some() {
+        "Hide the stages"
+    } else {
+        "Show the stages"
+    };
+    assert_eq!(button.as_deref(), Some(expected));
+    name.is_some()
+}
+
+/// What is said of each stage, as a tool reads it.
+fn stages(window: &Window) -> Vec<String> {
+    (0..5)
+        .map_while(|at| support::declared(window, Region::Stage(at)))
+        .map(|said| said.replace('\n', " | "))
+        .collect()
+}
+
+#[test]
+fn each_stage_says_how_it_stands_and_all_of_it_is_drawn_in_its_order() {
+    for size in SIZES {
+        let mut window = running(size);
+        tell(
+            &mut window,
+            [
+                step(9, Step::Committed(1)),
+                step(10, Step::Committed(2)),
+                step(62, Step::AttemptFailed(Some("no answer".to_owned()))),
+                step(65, started(2)),
+            ],
+        );
+        assert_eq!(
+            stages(&window),
+            [
+                "Uploaded | Complete | Dec 19, 2026, 4:00:00 PM",
+                "Queued | Complete | Dec 19, 2026, 4:00:01 PM",
+                "Processing | In progress | since Dec 19, 2026, 4:01:05 PM | Attempt 2 | replica-2 | The attempt before failed: no answer",
+                "Batches committed | In progress | since Dec 19, 2026, 4:00:02 PM | 2 batches committed",
+                "Ingested | Pending",
+            ],
+            "{size:?}"
+        );
+        let mut last = 0.0;
+        for at in 0..5 {
+            let place = support::extent(&window, &Id::Region(Region::Stage(at)));
+            assert!(place.top >= last, "{at} at {size:?}: {place:?}");
+            last = place.bottom;
+            let said = support::declared(&window, Region::Stage(at));
+            for line in said.iter().flat_map(|it| it.lines()) {
+                assert!(says(&window, line), "{line} isn't drawn at {size:?}");
+            }
+        }
+        support::apart(&window, "its stages");
+    }
+}
+
+#[test]
+fn they_stand_open_while_it_runs_and_close_as_it_ends_unless_a_person_said_otherwise() {
+    let end = || step(40, ended(IngestState::Completed, ""));
+    for size in SIZES {
+        let mut window = running(size);
+        assert!(is_open(&window), "it runs");
+        tell(&mut window, [end()]);
+        assert!(!is_open(&window), "it ended");
+
+        // The person closed them, and they stay so as more comes.
+        let mut window = running(size);
+        tab_to(&mut window, &TOGGLE);
+        press(&mut window, Key::Enter);
+        assert!(!is_open(&window));
+        tell(&mut window, [step(9, Step::Committed(1))]);
+        assert!(!is_open(&window));
+        // The person opened them, and they stay so as it ends.
+        press(&mut window, Key::Space);
+        assert!(is_open(&window));
+        tell(&mut window, [end()]);
+        assert!(is_open(&window));
+        assert_eq!(window.app().focus(), Some(&TOGGLE));
+        window.click(support::whole(&window, &TOGGLE).center());
+        rest(&mut window);
+        assert!(!is_open(&window));
+    }
+}
+
+#[test]
+fn as_they_close_the_focus_and_what_a_person_reads_stay_where_they_are() {
+    let lines: Vec<_> = (0..200).map(|it| format!("a line <{it}>\n\n")).collect();
+    for size in SIZES {
+        let mut window = running(size);
+        go_to(&mut window, &TOGGLE);
+        tell(&mut window, [step(40, ended(IngestState::Completed, ""))]);
+        assert!(!is_open(&window));
+        assert_eq!(window.app().focus(), Some(&TOGGLE));
+        support::in_view(&window, &TOGGLE);
+
+        let mut window = running(size);
+        let listens = state(&window).listens().into_iter();
+        let mut listens = listens.filter(|it| matches!(it.source, Source::Content(..)));
+        let content = listens.next().unwrap_or_else(|| panic!("it isn't read"));
+        let it = text(Kind::Markdown, &lines.concat(), Part::Whole, None);
+        window.app_mut().app.feed_mut().state.hear(&content, it);
+        rest(&mut window);
+        let view = support::shows(&window, &Id::Region(Region::Listed));
+        window.point(view.center());
+        window.wheel(Wheel {
+            points: -1500.0,
+            ..Wheel::default()
+        });
+        rest(&mut window);
+        let line: Numbered = line_at(&window, view.top + 40.0).unwrap_or_else(|| panic!("no line"));
+        tell(&mut window, [step(40, ended(IngestState::Completed, ""))]);
+        assert!(!is_open(&window));
+        let now = top_of(&window, &line);
+        assert!(
+            now.is_some_and(|now| (now - line.2).abs() < 1.5),
+            "{size:?}: {line:?} is at {now:?}"
+        );
+    }
+}
+
+#[test]
+fn a_stage_that_changes_is_told_once_and_a_batch_never() {
+    let mut window = at(IngestState::Pending, SIZES[0]);
+    let mut heard = Announced::default();
+    let first = [
+        Heard::Stage(Told::Connected { missed: true }),
+        step(0, Step::Uploaded),
+        step(1, Step::Queued),
+    ];
+    tell(&mut window, first);
+    heard.hear(&window);
+    heard.said.clear();
+    let mut told = |window: &mut Window, second, it| {
+        tell(window, [step(second, it)]);
+        heard.hear(window);
+        std::mem::take(&mut heard.said)
+    };
+    assert_eq!(
+        told(&mut window, 2, started(1)),
+        ["Ingest: running. Processing."]
+    );
+    for batch in 1..=200 {
+        assert_eq!(told(&mut window, 3, Step::Committed(batch)), [""; 0]);
+    }
+    assert!(stages(&window)[3].ends_with("200 batches committed"));
+    assert_eq!(
+        told(&mut window, 9, started(2)),
+        ["Ingest: running. Processing, attempt 2."]
+    );
+    assert_eq!(
+        told(&mut window, 9, ended(IngestState::Failed, "no model")),
+        ["Ingest: failed. no model"]
+    );
+    let ingest = window.app().page().find(&Id::Region(Region::Fact(4)));
+    assert_eq!(ingest.and_then(|it| it.role), Some(Role::Status));
+}
+
+#[test]
+fn where_nothing_is_known_of_them_or_no_more_is_heard_that_is_said() {
+    for size in SIZES {
+        let mut window = at(IngestState::Completed, size);
+        assert!(!is_open(&window));
+        go_to(&mut window, &TOGGLE);
+        press(&mut window, Key::Enter);
+        let said = |window: &Window| {
+            let said = support::declared(window, Region::Unheard);
+            let said = said.unwrap_or_default();
+            assert!(support::extent(window, &Id::Region(Region::Unheard)).height() > 0.0);
+            said
+        };
+        assert_eq!(said(&window), "Reading the stages\u{2026}");
+        tell(
+            &mut window,
+            [Heard::Stage(Told::Connected { missed: true })],
+        );
+        assert!(said(&window).starts_with("Nothing is known of its stages"));
+        assert!(stages(&window).is_empty());
+
+        // An event that can't be read leaves the rest as it was.
+        let mut window = running(size);
+        let before = stages(&window);
+        let odd = Unreadable {
+            id: Some("started".to_owned()),
+            reason: "odd".to_owned(),
+        };
+        tell(&mut window, [Heard::Stage(Told::Event(Err(odd)))]);
+        assert_eq!(stages(&window), before);
+        assert_eq!(support::declared(&window, Region::Unheard), None);
+        let lost = ServiceError::Network("the connection was lost".to_owned());
+        tell(&mut window, [Heard::Stage(Told::Lost(lost.into()))]);
+        assert!(said(&window).starts_with("What happens isn't heard now: "));
+        assert_eq!(stages(&window), before, "what was heard stays");
+        tell(&mut window, [Heard::Lost]);
+        assert!(said(&window).starts_with("What happens from here on isn't heard"));
+        assert_eq!(stages(&window), before);
+    }
+}
+
+#[test]
+fn a_doubled_press_on_retry_starts_it_once() {
+    let done = || Some(Ok(Outcome::Retried(IngestState::Pending)));
+    for size in SIZES {
+        for state in [
+            IngestState::Failed,
+            IngestState::Cancelled,
+            IngestState::Incomplete,
+        ] {
+            // Its answer is there by the second press, or comes after it.
+            for retry in [done(), None] {
+                let answered = |window: &mut Window| {
+                    window.app_mut().app.feed_mut().answer.retry = done();
+                    rest(window);
+                    assert_eq!(asked(window), 1, "{state:?} at {size:?}, {retry:?}");
+                    assert!(support::is_gone(window, &RETRY));
+                };
+                let mut window = answering(state.clone(), size, retry.clone());
+                tab_to(&mut window, &RETRY);
+                press(&mut window, Key::Enter);
+                press(&mut window, Key::Enter);
+                answered(&mut window);
+                assert!(is_open(&window), "it goes on");
+                assert_eq!(window.app().focus(), Some(&Id::View(InView::Top)));
+                let mut window = answering(state.clone(), size, retry.clone());
+                let place = support::whole(&window, &RETRY).center();
+                let toggle = support::whole(&window, &TOGGLE);
+                window.click(place);
+                window.click(place);
+                answered(&mut window);
+                assert!(is_open(&window), "nothing to press took its place");
+                assert_eq!(support::whole(&window, &TOGGLE), toggle);
+            }
+        }
+        let window = at(IngestState::Completed, size);
+        assert!(support::is_gone(&window, &RETRY), "nothing to retry");
+    }
+}
+
+#[test]
+fn a_retry_that_was_refused_or_got_no_answer_says_so_and_can_be_tried_again() {
+    let refused = r#"{"status": 409, "title": "Conflict", "detail": "The ingest is running."}"#;
+    let refused: Problem = serde_json::from_str(refused).unwrap_or_else(|it| panic!("{it}"));
+    let refused = Error::from(ServiceError::Refused(refused));
+    let lost = Error::from(ServiceError::Network("the connection was lost".to_owned()));
+    for (error, words) in [
+        (refused, "The ingest is running."),
+        (lost, "No answer came, so it may have been done"),
+    ] {
+        for size in SIZES {
+            let trouble = Trouble::Failed(error.clone());
+            let mut window = answering(IngestState::Failed, size, Some(Err(trouble)));
+            go_to(&mut window, &RETRY);
+            press(&mut window, Key::Enter);
+            let is_said = {
+                let mut notices = state(&window).notices().iter();
+                notices.any(|it| it.1.text.contains(words))
+            };
+            assert!(is_said, "{words} at {size:?}");
+            assert_eq!(window.app().focus(), Some(&RETRY));
+            press(&mut window, Key::Enter);
+            assert_eq!(asked(&mut window), 2);
+            // It was done all the same: the stages tell.
+            tell(
+                &mut window,
+                [
+                    Heard::Stage(Told::Connected { missed: true }),
+                    step(0, Step::Uploaded),
+                    step(1, ended(IngestState::Failed, "no model")),
+                    step(9, Step::Retried),
+                ],
+            );
+            assert!(support::is_gone(&window, &RETRY));
+            assert!(is_open(&window));
+        }
+    }
+}
