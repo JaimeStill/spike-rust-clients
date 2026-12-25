@@ -218,10 +218,14 @@ fn a_tool_hears_that_it_is_a_pdf_and_that_its_text_isnt_told() {
     go_to(&mut window, &PAGES);
     window.key(Key::End, native_interface::Modifiers::NONE, true);
     window.frame();
-    while window.wakes().is_some() {
+    for _ in 0..200 {
+        if window.wakes().is_none() {
+            break;
+        }
         window.frame();
         told.hear(&window);
     }
+    assert_eq!(window.wakes(), None, "it never rests");
     assert_eq!(told.said, ["Page 41 of 41"]);
 }
 
