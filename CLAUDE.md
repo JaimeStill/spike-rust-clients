@@ -8,13 +8,14 @@ The lead session also reads [`context/leading.md`](context/leading.md): how work
 
 ## Commands
 
-- **Heavy work runs by `.agent/scripts/bounded.sh [--limit SECONDS] COMMAND`:** one at a time, within a time and a
-  memory, on a machine a person is using. That is any `cargo` that builds or tests, `mise run check` and `mise run
-  stress`; a hook refuses one given without it. `check:fast`, `mutants`, `plant` and `look` use it themselves. When it
-  says that too little memory is free, wait; don't go around it. A series, such as a run for each planted fault, takes it
-  once for each run, so that others get in between.
-- **What is small goes by `bounded.sh --light`,** a lane that waits for no build: one crate's tests, Clippy or docs, within
-  two minutes and 4 GiB. A run that is ended there belongs in the other lane. What measures time takes `--alone`.
+- **Heavy work runs by `.agent/scripts/bounded.sh [--limit SECONDS] COMMAND`:** one at a time in each of two lanes,
+  within a time and a memory, on a machine a person is using. That is any `cargo` that builds or tests, `mise run check`
+  and `mise run stress`; a hook refuses one given without it. `check:fast`, `mutants`, `plant` and `look` use it
+  themselves. When it says that too little memory is free, wait; don't go around it. A series, such as a run for each
+  planted fault, takes it once for each run, so that others get in between.
+- **What is small goes by `bounded.sh --light`,** a lane of its own that doesn't queue behind builds: one crate's tests,
+  Clippy or docs, within the two minutes and the memory that its usage names. A run that is ended there belongs in the
+  other. What measures time takes `--alone`.
 - `mise run check` runs every gate CI runs, by the step scripts in `scripts/check/`. It runs once, before a push.
 - `mise run check:fast` is the check while working: what the diff against `origin/main` touches; `--own` leaves out the
   crates that depend on it.

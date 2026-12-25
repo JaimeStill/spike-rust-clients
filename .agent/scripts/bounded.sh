@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# The one owner of heavy work on this machine: builds, tests, mutants, captures. One at a time, by the build lock that
-# every worktree shares, within a time, and within a memory that leaves the rest to the person at the machine. When
-# the memory is passed, the kernel kills a process of this run and none of the person's, and the run goes on if it can.
+# The one owner of heavy work on this machine: builds, tests, mutants, captures. One at a time in each of two lanes, by
+# locks that every worktree shares, within a time, and within a memory that leaves the rest to the person at the
+# machine. When the memory is passed, the kernel kills a process of this run and none of the person's, and the run goes
+# on if it can.
 # What the command started ends with it: systemd holds all of it in one scope, whatever process group it is in, and the
 # lock is let go only after that.
 #
@@ -9,12 +10,13 @@
 # person's programs, since a run was bounded in time and not in memory.
 #
 # Beside it stands a light lane, for what is small: 4 GiB and two minutes, with a lock of its own, so that a test of one
-# crate doesn't wait for a whole check. On 2026-12-24, 284 of 402 runs were that small, and 79 long ones held the lock
-# for 268 of the 397 minutes. Each lane counts what the other may still take before it starts.
+# crate doesn't wait for a whole check. There, passing the memory ends the run. On 2026-12-24, 284 of 402 runs were that
+# small, and 79 long ones held the lock for 268 of the 397 minutes. One run is let in at a time, and counts what the
+# other lane's may still take.
 #
 # usage: .agent/scripts/bounded.sh [--light | --alone] [--limit SECONDS] COMMAND [ARGUMENT...]
 #   --light takes the light lane. A run that passes its memory or its time is ended: it belongs in the other.
-#   --alone takes both, for what measures time.
+#   --alone takes both, for what measures time. A run inside a bounded one keeps that one's lane, whatever it asks.
 #   SECONDS bounds the command once the lock is held, 1800 unless given; the wait for the lock, an hour, is apart.
 #   Called by a command it already bounds, it runs the new one as it is, so that a wrapped script may use it too.
 #   exit 75: it didn't run, for the lock was held or too little memory was free. 124: the time ran out.
@@ -37,40 +39,55 @@ fi
 [ -z "${BOUNDED:-}" ] || exec timeout --kill-after=10 "$limit" "$@"
 
 spare=2
+policy="continue"
+[ "$lane" != light ] || policy="kill"
 locks="$(git rev-parse --path-format=absolute --git-common-dir)"
 lock="$locks/mikoshi-build.lock" other="$locks/mikoshi-light.lock"
 [ "$lane" != light ] || { lock="$locks/mikoshi-light.lock" other="$locks/mikoshi-build.lock"; }
+refuse() { echo "bounded: $1; it didn't run" >&2; exit 75; }
 exec 9>"$lock"
-flock -w 3600 9 || { echo "bounded: the build lock stayed held for an hour; $1 didn't run" >&2; exit 75; }
-# The build's lock is always taken first, so two that want both can't wait for each other.
+flock -w 3600 9 || refuse "$(basename "$lock") stayed held for an hour"
+# The build's lock is always taken first, so two that want both can't wait for each other. What waits for the second
+# doesn't keep the first, should this script be killed meanwhile.
 if [ "$lane" = alone ]; then
   exec 8>"$other"
-  flock -w 600 8 || { echo "bounded: the light lane stayed held for ten minutes; $1 didn't run" >&2; exit 75; }
+  flock -w 600 8 9>&- || refuse "the light lane stayed held for ten minutes"
 fi
 
 # The scope is named by the lock, so whoever holds the lock may end what is left in it, by a run that was itself killed.
 unit_of() { echo "mikoshi-build-$(sha256sum <<<"$1" | cut -c1-12).scope"; }
 unit=$(unit_of "$lock")
-end() { systemctl --user stop "$unit" 2>/dev/null || true; }
+end() { timeout 20 systemctl --user stop "$unit" 2>/dev/null || true; }
 end
 trap end EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 
-# What the run in the other lane may still take of its memory, in GiB, rounded up: nothing when none runs there.
-owed=$(systemctl --user show "$(unit_of "$other")" -p ActiveState -p MemoryMax -p MemoryCurrent 2>/dev/null | awk -F= '
-  { of[$1] = $2 }
-  END {
-    left = of["MemoryMax"] - of["MemoryCurrent"]
-    runs = of["ActiveState"] == "active" && of["MemoryMax"] ~ /^[0-9]+$/
-    print (runs && left > 0 ? int(left / 1073741824) + 1 : 0)
-  }')
-free=$(awk '/^MemAvailable:/ { print int($2 / 1048576) }' /proc/meminfo)
-free=$((free - ${owed:-0}))
-if [ "$free" -lt $((memory + spare)) ]; then
-  echo "bounded: $free GiB is free beside what the other lane may take, and $1 may take $memory with $spare to spare; it didn't run" >&2
-  exit 75
-fi
+# One run is let in at a time, until its scope stands: of two that start together, the later sees the earlier.
+exec 7>"$locks/mikoshi-admission.lock"
+flock -w 200 7 8>&- 9>&- || refuse "another run was being let in for 200 seconds"
+meminfo=${BOUNDED_MEMINFO:-/proc/meminfo} # for this script's tests
+# What the other lane's run may still take of its memory, in GiB, rounded up. A run that is ending still counts, and one
+# of which systemd doesn't say what it took counts whole.
+owed() {
+  timeout 10 systemctl --user show "$(unit_of "$other")" -p ActiveState -p MemoryMax -p MemoryCurrent | awk -F= '
+    { of[$1] = $2 }
+    END {
+      if (of["ActiveState"] == "") exit 1
+      runs = of["ActiveState"] !~ /^(inactive|failed)$/ && of["MemoryMax"] ~ /^[0-9]+$/
+      left = of["MemoryMax"] - of["MemoryCurrent"]
+      print (runs && left > 0 ? int(left / 1073741824) + 1 : 0)
+    }'
+}
+# Too little memory beside the other lane's run is waited for, for as long as a light run lasts.
+for tries in $(seq "${BOUNDED_TRIES:-130}" -1 0); do
+  taken=$(owed) || refuse "systemd doesn't say what the other lane takes"
+  free=$(($(awk '/^MemAvailable:/ { print int($2 / 1048576) }' "$meminfo") - taken))
+  [ "$free" -lt $((memory + spare)) ] || break
+  [ "$taken" -gt 0 ] && [ "$tries" -gt 0 ] ||
+    refuse "$free GiB is free beside what the other lane may take, and $1 may take $memory with $spare to spare"
+  sleep 1
+done
 # No swap: what is swapped out to make room is the person's programs. It is waited for, and not run in the foreground,
 # so that a signal is answered at once. RuntimeMaxSec is the time's bound on what timeout can't reach.
 # systemd would put its own values for each $NAME, and $ for $$, in the command it is given: it is told not to.
@@ -78,6 +95,14 @@ fi
 export BOUNDED=1
 ulimit -c 0
 systemd-run --user --scope --quiet --collect --expand-environment=no --unit="$unit" -p MemoryMax="${memory}G" -p MemorySwapMax=0 \
-  -p OOMPolicy=continue -p RuntimeMaxSec=$((limit + 20)) -p TimeoutStopSec=10 \
-  env --default-signal=INT,QUIT nice timeout --kill-after=10 "$limit" "$@" <&0 9>&- 8>&- &
-wait $!
+  -p OOMPolicy="$policy" -p RuntimeMaxSec=$((limit + 20)) -p TimeoutStopSec=10 \
+  env --default-signal=INT,QUIT nice timeout --kill-after=10 "$limit" "$@" <&0 9>&- 8>&- 7>&- &
+run=$!
+# Until the scope stands, or the run is already over.
+for _ in $(seq 100); do
+  kill -0 "$run" 2>/dev/null || break
+  ! timeout 10 systemctl --user is-active --quiet "$unit" || break
+  sleep 0.05
+done
+exec 7>&-
+wait "$run"
