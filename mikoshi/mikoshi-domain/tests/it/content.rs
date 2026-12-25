@@ -8,6 +8,7 @@ use std::sync::Mutex;
 use crate::support::uploads::folder;
 use mikoshi_domain::content::json::Unlaid;
 use mikoshi_domain::content::kind::Kind;
+use mikoshi_domain::content::pdf::{Pdfs, Program};
 use mikoshi_domain::content::{
     Asked, BEGINNING, FETCHED_BY_ITSELF, MEMORY_LIMIT, PICTURE_LIMIT, Part, Preview, Text,
     WHOLE_AT_MOST, WHOLE_BY_ITSELF,
@@ -114,6 +115,34 @@ fn what_is_not_shown_yet_is_not_fetched_whatever_its_size_and_is_saved_all_the_s
         }
         assert_eq!(shelf.show(&shelf.item(media_type, b"")), Ok(Preview::Empty));
     }
+}
+
+/// Without a program that draws, which this one isn't: what is decided before one is asked, and what comes of one that can't be
+/// started. `mikoshi-app` has the test of the app's own.
+#[test]
+fn a_pdf_is_fetched_by_its_size_and_one_that_cant_be_opened_now_can_be_asked_for_again() {
+    let shelf = shelf("content-pdf");
+    let nowhere = Program::at("/nowhere/at/all");
+    let items = Items::new(shelf.service.client()).drawing(Some(Pdfs::new(nowhere)));
+    let show = |item: &Item, asked| {
+        let shown = items.preview(item, Some(&shelf.cache), asked, |_| {});
+        shelf.service.wait(shown)
+    };
+    let mut item = shelf.item("application/pdf", b"%PDF-1.7");
+    let error = show(&item, Asked::ByNobody).unwrap_err();
+    assert!(error.to_string().contains("it can't be drawn"), "{error}");
+    assert_eq!(shelf.service.arrived().len(), 1);
+    // The file is there by then.
+    assert!(show(&item, Asked::ByPerson).is_err());
+    assert!(shelf.service.arrived().is_empty(), "it is fetched again");
+    let mut other = shelf.item("application/pdf", b"%PDF-1.4");
+    other.size = FETCHED_BY_ITSELF + 1;
+    assert_eq!(show(&other, Asked::ByNobody), Ok(Preview::Large(Kind::Pdf)));
+    item.size = (64 << 20) + 1;
+    let why = "it is larger than the 64 MB that are shown".to_owned();
+    let unshown = Ok(Preview::Unshown(Some(why)));
+    assert_eq!(show(&item, Asked::ByPerson), unshown);
+    assert!(shelf.service.arrived().is_empty(), "it isn't fetched");
 }
 
 #[test]

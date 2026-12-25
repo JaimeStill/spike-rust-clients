@@ -312,7 +312,8 @@ impl Command {
             Self::Settings(told) => node_id(&(kind, std::mem::discriminant(told))),
             Self::Dismiss(notice) => node_id(&(kind, notice)),
             Self::GoToSetting(control) => node_id(&(kind, control)),
-            Self::SeePages(..) => return None,
+            // No press sends it: the window tells it.
+            Self::SeePages(..) => node_id(&kind),
             // Another page may be the one that is read by then.
             Self::TryPage(page) => node_id(&(kind, page)),
             // The stages open and close by themselves too.

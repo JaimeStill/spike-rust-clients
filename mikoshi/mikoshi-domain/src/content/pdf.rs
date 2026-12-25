@@ -9,14 +9,12 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use native_http::runtime::Bench;
-use native_pdf::{Ask, Drawn, Error, Pages, Size};
+use native_pdf::{Ask, Pages};
 
 use crate::items::Items;
 
-/// Why a page, or a whole PDF, can't be shown.
-pub use native_pdf::Error as PageError;
-/// What draws them.
-pub use native_pdf::Program;
+/// What is made of a file, and why it can't be.
+pub use native_pdf::{Drawn, Error as PageError, Program, Size};
 
 /// What draws PDFs: a program, on a bench of its own, so that a page that takes long holds up no picture and no text.
 #[derive(Debug, Clone)]
@@ -102,7 +100,7 @@ impl Pdf {
     }
 
     /// Why nothing shows of a page, where nothing will.
-    pub fn failed(&self, index: usize) -> Option<&Error> {
+    pub fn failed(&self, index: usize) -> Option<&PageError> {
         let has_none = self.pages.drawn(index).is_none();
         self.pages.failed(index).filter(|_| has_none)
     }
@@ -146,7 +144,7 @@ impl Page {
     }
 
     /// What came of it.
-    pub fn came(&self, what: Result<Drawn, Error>) -> Came {
+    pub fn came(&self, what: Result<Drawn, PageError>) -> Came {
         Came {
             ask: self.ask,
             what,
@@ -158,13 +156,13 @@ impl Page {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Came {
     ask: Ask,
-    what: Result<Drawn, Error>,
+    what: Result<Drawn, PageError>,
 }
 
 impl Items {
     /// Draws a page. Dropping this ends the work, and the process that does it.
     pub async fn draw(&self, page: &Page) -> Came {
-        let failed = |why: String| page.came(Err(Error::Failed(why)));
+        let failed = |why: String| page.came(Err(PageError::Failed(why)));
         let Some(Pdfs { program, bench }) = self.pdfs().cloned() else {
             return failed("this program draws none".to_owned());
         };
@@ -172,7 +170,7 @@ impl Items {
         let drawn = bench.run(move |wanted| {
             Ok(match file.try_clone() {
                 Ok(file) => program.draw(file, ask, || wanted.is_so()),
-                Err(error) => Err(Error::Failed(error.to_string())),
+                Err(error) => Err(PageError::Failed(error.to_string())),
             })
         });
         match drawn.await {

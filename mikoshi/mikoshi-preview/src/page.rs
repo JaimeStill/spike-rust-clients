@@ -5,6 +5,7 @@ use crate::client::{Client, Id, Open, Options, Region, Shown, shipped};
 use crate::contexts::{DEEP, Stock, name_of};
 use crate::item::{Held, Shows};
 use crate::keeping::{Keeping, Made};
+use crate::paper::Paper;
 use crate::rules::Ruling;
 use crate::search::{Texts, Went};
 use crate::session::{self, Talk};
@@ -205,6 +206,10 @@ fn whatever_is_open_the_page_has_each_part_and_each_control_once_in_the_states_o
         Held::Markdown,
         Held::Json,
         Held::Picture,
+        Held::Pdf(Paper::Drawn),
+        Held::Pdf(Paper::Slow),
+        Held::Pdf(Paper::Locked),
+        Held::Pdf(Paper::Large),
         Held::Unshown,
         Held::Unread,
         Held::Analysis(Made::Answer),

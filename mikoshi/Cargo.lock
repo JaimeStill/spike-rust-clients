@@ -2270,6 +2270,7 @@ dependencies = [
  "native-pdf",
  "native-surface",
  "native-view",
+ "serde_json",
  "signal-hook",
 ]
 

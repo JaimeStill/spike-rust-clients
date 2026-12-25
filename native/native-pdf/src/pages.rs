@@ -70,10 +70,13 @@ impl Pages {
     }
 
     /// Says which pages are in view, and how many of the display's own pixels wide, as of `now`. Those far from it are let
-    /// go. The first width is taken at once, and another once it has stood for [`SETTLED`].
+    /// go. Where none is in view, those that were stay and are finished: what a page says of itself may take its room. The first width is taken at once, and another once it has stood for [`SETTLED`].
     pub fn show(&mut self, seen: Range<usize>, wide: u32, now: Instant) {
         let count = self.sizes.len();
-        self.seen = seen.start.min(count)..seen.end.min(count);
+        let seen = seen.start.min(count)..seen.end.min(count);
+        if !seen.is_empty() {
+            self.seen = seen;
+        }
         let (latest, since) = self.coming.unwrap_or((self.wide, now));
         if self.wide == 0 {
             self.settle(wide);

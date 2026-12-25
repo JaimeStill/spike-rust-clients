@@ -71,8 +71,9 @@ fn those_in_view_come_first_then_those_near_and_the_rest_is_let_go() {
     assert_eq!(all(&mut pages, &page), [18, 19, 17, 16]);
     show(&mut pages, 0..1, 10);
     assert_eq!(all(&mut pages, &page), [0, 1, 2]);
+    // Where that is all past it, none is in view.
     show(&mut pages, 40..50, 10);
-    assert_eq!((pages.wanted(), held(&pages)), (None, vec![]));
+    assert_eq!((pages.wanted(), held(&pages)), (None, vec![0, 1, 2]));
 }
 
 #[test]
@@ -285,4 +286,19 @@ fn a_page_that_comes_larger_than_it_was_asked_for_is_not_wanted_for_ever() {
     let order = all(&mut pages, &largest);
     assert!(order.len() <= 27, "{order:?}");
     assert!(held(&pages).is_empty());
+}
+
+/// What is said of a page over the line beneath may push it out of a low view, and must not be said and unsaid for ever.
+#[test]
+fn a_page_that_was_drawn_stays_while_none_is_in_view() {
+    let mut pages = Pages::new(sized(9, 100, 100));
+    let page = drawn(10);
+    show(&mut pages, 3..4, 10);
+    all(&mut pages, &page);
+    let before = held(&pages);
+    show(&mut pages, 0..0, 10);
+    assert_eq!((held(&pages), pages.wanted()), (before, None));
+    show(&mut pages, 8..9, 10);
+    assert_eq!(pages.wanted().map(Ask::index), Some(8));
+    assert!(pages.drawn(3).is_none());
 }

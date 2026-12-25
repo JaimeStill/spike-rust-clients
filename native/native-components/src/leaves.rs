@@ -125,8 +125,9 @@ impl<I: Clone + PartialEq + Hash> Leaves<I> {
         self.list.shown()
     }
 
-    /// The one that a person reads: at the start the first and at the end the last, however many are in view, and between
-    /// these by how far they have scrolled. `None` while none is in view.
+    /// The one that a person reads, which is the one at the middle of the view. Within a view's height of either end that line
+    /// goes to the view's own edge, so that each is read at some place however low it is, the first and the last too. `None`
+    /// while none is in view.
     pub fn read(&self) -> Option<usize> {
         self.read
     }
@@ -211,13 +212,17 @@ impl<I: Clone + PartialEq + Hash> Leaves<I> {
         if from + room <= start || from >= end {
             return None;
         }
-        let length = end - start - room;
-        let part = if length > 0.0 {
-            ((from - start) / length).clamp(0.0, 1.0)
+        // How far it is to go up to the first's top and down to the last's end.
+        let up = (from - start).max(0.0);
+        let down = (end - from - room).max(0.0);
+        let near = |far: f64| (room - far).max(0.0) / 2.0;
+        let line = if up + down < 2.0 * room {
+            // Too few for the middle to be reached on the way.
+            room * up / (up + down).max(1.0)
         } else {
-            0.0
+            room / 2.0 - near(up) + near(down)
         };
-        let line = (from + part * room).max(start);
+        let line = (from + line).max(start);
         let ends = |it: &Row<usize, ()>| it.top + f64::from(it.height) <= line;
         Some(rows.partition_point(ends).min(rows.len() - 1))
     }

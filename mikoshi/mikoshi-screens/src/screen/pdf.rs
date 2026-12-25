@@ -157,7 +157,7 @@ impl<F: Feed> Screen<F> {
         let line = Part::row().wrap().gap(gap).align_items(Align::Center);
         let around = theme.focus_reach;
         let foot = Part::column()
-            .padding(around, around)
+            .padding(around, theme.space.xs2)
             .gap(theme.space.xs3)
             .with(note)
             .with(saved)
