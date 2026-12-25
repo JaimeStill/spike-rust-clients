@@ -1762,8 +1762,15 @@ fn a_frame_copies_nothing_of_what_a_large_call_was_given() {
 /// over before a word could be read.
 #[test]
 fn a_press_that_waits_for_the_calls_is_marked_at_once_and_said_once_it_lasts() {
+    for width in [1280.0, 390.0] {
+        waits_for_the_calls(width);
+    }
+}
+
+/// It has a line of its own, and what a person is about to press stands where it stood.
+fn waits_for_the_calls(width: f32) {
     keeps(&two());
-    let mut window = at(1280.0);
+    let mut window = at(width);
     window.text("");
     choose(&mut window, 31, true);
     choose(&mut window, 32, false);
@@ -1795,13 +1802,15 @@ fn a_press_that_waits_for_the_calls_is_marked_at_once_and_said_once_it_lasts() {
     let why = page.find(&SEND).and_then(|it| it.refused.clone());
     drop(page);
     assert_eq!(why.as_deref(), Some(&*refused));
-    assert_ne!(said(&window), refused);
+    let again = "Reading the calls again\u{2026}";
+    assert_ne!(said(&window), again);
     for (seconds, is_said) in [("00.9", false), ("01", true)] {
         let now = format!("2026-12-19T16:03:{seconds}Z");
         window.app_mut().app.feed_mut().now = now.parse().unwrap();
         window.frame();
         window.frame();
-        assert_eq!(said(&window) == refused, is_said, "{seconds}");
+        assert_eq!(said(&window) == again, is_said, "{seconds}");
+        assert_eq!(support::whole(&window, &SEND), button, "{width} wide");
     }
     assert_eq!(posts(&window), []);
 }

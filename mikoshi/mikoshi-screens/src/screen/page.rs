@@ -42,6 +42,9 @@ const TRY_AGAIN: &str = "Try again";
 const EMPTY: &str = "No messages yet.";
 /// What it says while it is read.
 const READING: &str = "Reading the session\u{2026}";
+/// What it says while the calls that wait are read again. The button that sends says all of why nothing goes yet: this is
+/// shorter than what [stood there](Standing::Waits), so that nothing moves under a person.
+const READING_CALLS: &str = "Reading the calls again\u{2026}";
 /// What a sub-agent's side says while it is read, and while an answer goes on that keeps it from being read.
 const READING_SIDE: &str = "Reading the sub-agent\u{2026}";
 const LATER: &str = "What this sub-agent did before is read once the answer has ended.";
@@ -576,7 +579,7 @@ impl<F: Feed> Screen<F> {
         match self.feed.state().view() {
             View::Session(view) => match self.feed.state().shown_chat().map(|chat| chat.thread()) {
                 Some(thread) if thread.shown().is_some() => match self.checks_long() {
-                    true => Refusal::Checking.to_string(),
+                    true => READING_CALLS.to_owned(),
                     false => self.feed.state().standing(view.session).to_string(),
                 },
                 // Why it can't be read is told as what failed.

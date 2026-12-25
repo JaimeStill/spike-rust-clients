@@ -19,6 +19,8 @@ on_each_backend!(
     at_the_top_a_click_with_nothing_new_leaves_it_there,
     the_end_is_left_and_followed_by_the_keys_that_move_the_view,
     what_is_opened_under_the_view_leaves_the_end_and_closing_it_goes_back,
+    whoever_goes_up_from_what_is_open_stays_there_as_it_closes,
+    a_row_that_is_higher_than_the_view_shows_from_above_its_top,
     a_full_list_that_lets_the_oldest_go_keeps_the_click,
     one_that_opens_at_its_top_follows_once_a_person_has_gone_to_its_end,
     a_list_that_was_empty_is_told_as_its_first_rows_come,
@@ -27,7 +29,10 @@ on_each_backend!(
 
 const REGION: i32 = i32::MIN;
 const HIGH: f32 = 30.0;
-/// The row that is only a text.
+/// How far a ring around a row reaches, for which the first has room over it.
+const RING: f32 = 4.0;
+/// The row that only grows, and isn't opened, and the one that is only a text.
+const GROWN: i32 = 38;
 const TEXT: i32 = 37;
 const VIEW: Rect = Rect::new(0.0, 0.0, 300.0, 200.0);
 
@@ -96,6 +101,13 @@ impl Painter<i32> for Shown {
         (Rc::new(()), HIGH + open.map_or(0.0, |it| it.1))
     }
     fn paint(&self, _: &mut Ui<'_, i32>, _: usize, _: Rect, (): &()) {}
+    fn opened(&self) -> usize {
+        self.2.into_iter().filter(|it| it.0 != GROWN).count()
+    }
+    fn around(&self, index: usize) -> (f32, f32) {
+        let is_first = index == 0 && self.2.is_some_and(|it| it.0 == self.0);
+        (if is_first { RING } else { 0.0 }, 0.0)
+    }
 }
 
 impl App for Rows {
@@ -312,17 +324,57 @@ fn what_is_opened_under_the_view_leaves_the_end_and_closing_it_goes_back<D: Driv
             assert_eq!(is_at_end, !is_open, "{what}");
             if is_open {
                 assert_eq!(top(&window, row).to_bits(), stood, "{what}");
-                window.app_mut().app.to = 40;
-                window.frame();
             }
         }
     }
-    // Another width breaks its lines otherwise, and opens nothing.
+    // Another width breaks its lines otherwise, and one may say more by itself: neither opens anything.
     let mut window = open::<D>(true);
-    window.app_mut().app.turn(Some((38, 40.0)));
+    window.app_mut().app.turn(Some((GROWN, 40.0)));
     window.app_mut().app.width = 200.0;
     window.frame();
     assert!(window.app().app.list.is_at_end());
+}
+
+/// What is open pauses it, and who goes up meanwhile has left the end. Who goes back to it follows, whatever is open.
+fn whoever_goes_up_from_what_is_open_stays_there_as_it_closes<D: Driver<Rows>>() {
+    for (ways, follows) in [
+        (&[60.0][..], false),
+        (&[-20.0], true),
+        (&[60.0, -900.0], true),
+    ] {
+        let mut window = open::<D>(true);
+        window.point(Point::new(100.0, 95.0));
+        window.app_mut().app.turn(Some((36, 120.0)));
+        while_rows_arrive(&mut window, 0.2);
+        for points in ways {
+            let points = *points;
+            window.wheel(Wheel { lines: 0.0, points });
+            window.frame();
+        }
+        let is_back = ways.len() > 1;
+        while_rows_arrive(&mut window, 0.2);
+        assert_eq!(window.app().app.list.is_at_end(), is_back, "{ways:?}, open");
+        window.app_mut().app.turn(None);
+        while_rows_arrive(&mut window, 0.6);
+        assert_eq!(window.app().app.list.is_at_end(), follows, "{ways:?}");
+    }
+}
+
+/// The ring around it shows there.
+fn a_row_that_is_higher_than_the_view_shows_from_above_its_top<D: Driver<Rows>>() {
+    for row in [0, 10] {
+        let mut window = open::<D>(false);
+        window.app_mut().app.turn(Some((row, 300.0)));
+        window.frame();
+        for to in [39, row] {
+            window.app_mut().app.goes = Some(to);
+            window.frame();
+            window.rest();
+            assert_eq!(window.app().focus(), Some(&to));
+        }
+        let top = top(&window, row);
+        assert!((RING..RING * 3.0).contains(&top), "{row} at {top}");
+    }
 }
 
 /// With each that comes one goes, up to the first in view, while the button is down. What is over the row that is pressed may

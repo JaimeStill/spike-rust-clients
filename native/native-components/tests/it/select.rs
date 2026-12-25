@@ -37,6 +37,7 @@ on_each_backend!(
     it_lies_in_the_window_over_or_under_its_select,
     a_list_stands_as_it_was_when_it_opened,
     an_option_that_is_gone_says_so_and_can_t_be_chosen,
+    the_word_that_one_is_gone_covers_no_part_of_a_letter,
     one_that_is_called_otherwise_meanwhile_is_no_other,
     what_yields_goes_before_too_little_of_the_name_is_left,
     a_press_means_the_option_that_was_shown,
@@ -1080,6 +1081,50 @@ fn an_option_that_is_gone_says_so_and_can_t_be_chosen<D: Driver<Shelf>>() {
         assert_eq!(did(&mut window), [], "{what}");
         assert_eq!(window.app().focus(), Some(&Id::Under(0)), "{what}");
     }
+}
+
+/// However long its name is, on one line or on more.
+fn the_word_that_one_is_gone_covers_no_part_of_a_letter<D: Driver<Shelf>>() {
+    let named = |count: usize| SelectOption::new("m".repeat(count), ());
+    let mut window = open_with::<D>(|shelf| shelf.options = (12..20).map(named).collect());
+    press(&mut window, Key::Enter);
+    window.app_mut().app.options = vec![SelectOption::new("Another", ())];
+    window.frame();
+    let marks = window.app().marks();
+    let (mut gone, mut covered) = (0, 0);
+    for (at, mark) in marks.iter().enumerate() {
+        let Mark::Text(name) = mark else { continue };
+        if !name.text.starts_with("mmm") {
+            continue;
+        }
+        let word = marks[at..].iter().find_map(|mark| match mark {
+            Mark::Text(it) if it.text == "Gone" => Some(it.rect),
+            _ => None,
+        });
+        let word = word.unwrap();
+        gone += 1;
+        for line in &name.lines {
+            let (top, bottom) = (name.rect.top + line.top, name.rect.top + line.bottom);
+            let across = |x: f32| name.rect.left + x;
+            let ends = line.stops.last().map_or(0.0, |(_, x)| across(*x));
+            if !(top..bottom).contains(&word.center().y) || ends <= word.left {
+                continue;
+            }
+            // What was painted over its letters begins between two of them.
+            let fills = marks[at..].iter().find_map(|mark| match mark {
+                Mark::Fill(it, _) if it.contains(word.center()) => Some(it.left),
+                _ => None,
+            });
+            let left = fills.unwrap();
+            covered += 1;
+            let mut stops = line.stops.iter().map(|(_, x)| (across(*x) - left).abs());
+            assert!(stops.any(|it| it <= 0.5), "{} is cut at {left}", name.text);
+        }
+    }
+    assert!(
+        gone > 2 && covered > 0,
+        "{gone} are gone, {covered} covered"
+    );
 }
 
 /// Such as a file whose name was looked for.

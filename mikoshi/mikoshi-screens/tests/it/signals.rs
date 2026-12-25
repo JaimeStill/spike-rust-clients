@@ -450,6 +450,8 @@ fn the_events_open_at_the_top_and_follow_their_end_only_while_a_person_is_there(
     assert_eq!(extent(&window, &on).top, stood);
     assert!(!comes(&mut window, 600));
     assert_eq!(extent(&window, &on).top, stood);
+    press(&mut window, Key::Enter);
+    assert!(comes(&mut window, 700), "another came while it was open");
 }
 
 fn to_the_end(window: &mut Window) {

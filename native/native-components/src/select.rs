@@ -6,7 +6,7 @@ use crate::field::{cut, cut_within, name_above};
 use crate::glyph::octicons;
 use crate::{Theme, field_height, glyph, look, ring};
 use native_interface::{Kind, SelectOption};
-use native_surface::{Backend, Job, Laid, Point, Rect};
+use native_surface::{Backend, Job, Laid, Line, Point, Rect};
 use native_view::{GONE, Offer, Opened, Painter, Popup, Ui};
 use std::hash::Hash;
 use std::rc::Rc;
@@ -343,7 +343,7 @@ impl<I> Painter<I> for Rows {
         let at = Point::new(left + size + theme.space.xs3, top);
         ui.backend.text(at, laid, ink);
         if is_gone {
-            // Over the end of its name, so that it takes no room and nothing moves.
+            // In the room at the end of a line of its name, from the last one up, so that nothing moves.
             let words = ui.backend.lay(Job::new(GONE, theme.small(theme.muted)));
             let ground = if is_active {
                 theme.primary.solid
@@ -352,15 +352,26 @@ impl<I> Painter<I> for Rows {
             };
             let right = rect.right - theme.space.xs2;
             let left = right - words.width.ceil();
-            let behind = Rect::new(
-                left - theme.space.xs2,
-                rect.top,
-                rect.right,
-                top + laid.height,
-            );
-            ui.backend.fill(behind.cut(&rect), 0.0, ground);
-            let down = (theme.control(theme.ink).line - words.height) / 2.0;
-            let at = Point::new(left, (top + down).round());
+            let most = left - theme.space.xs2 - at.x;
+            let ends = |line: &Line| line.stops.last().map_or(0.0, |(_, x)| *x);
+            let lines = laid.lines();
+            let free = lines.iter().rfind(|line| ends(line) <= most);
+            let Some(line) = free.or(lines.last()) else {
+                return;
+            };
+            if free.is_none() {
+                // None has any, so its name ends early, after a letter.
+                let dots = Job::new("\u{2026}", theme.control(theme.ink));
+                let dots = ui.backend.lay(dots);
+                let mut stops = line.stops.iter().map(|(_, x)| *x);
+                let end = stops.rfind(|x| x + dots.width <= most).unwrap_or(0.0);
+                let (top, bottom) = (at.y + line.top, at.y + line.bottom);
+                let behind = Rect::new(at.x + end, top, rect.right, bottom);
+                ui.backend.fill(behind.cut(&rect), 0.0, ground);
+                ui.backend.text(Point::new(at.x + end, top), &dots, ink);
+            }
+            let middle = at.y + f32::midpoint(line.top, line.bottom);
+            let at = Point::new(left, (middle - words.height / 2.0).round());
             ui.backend.text(at, &words, ink);
         }
     }
