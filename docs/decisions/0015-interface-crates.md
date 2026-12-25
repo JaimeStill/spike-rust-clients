@@ -86,24 +86,30 @@ Main works after each step, and a move is apart from a change.
    without laying a list out twice. If it fails, the two stay one crate. What a tool is told and the wish for another
    frame are given back as values. Then `native-interaction`, `native-view`, `native-frame` and the contract's crate
    move out, and the toolkit is gone.
-6. `Page` holds four functions (`write`, `on_focus`, `fallback`, `files`): each becomes data, or the rule against
-   closures says why not. The state declares groups and what is said; the decision card comes first, by the tests below.
+6. **A page is said once** (revised 2026-12-25, by a [probe](../../context/journal/2026-12-25-m3-page-once.md)). The page
+   stays, and a layout asks it by name: for its texts, and for what has to have a place. A page that a screen lays out only
+   by exceptions was built for the decision card and works, but it saves only the order, and a row that keeps room for what
+   is hidden is still put together by hand; it is 29 lines more, whenever most screens repeat their page's order.
+   **The card's declaration stays in the screen,** and moves to the state only if the state comes to own the screen's ids: moving
+   it alone added a third set of names and some 40 lines. `Page`'s four functions (`write`, `on_focus`, `fallback`,
+   `files`) stay functions until one makes a mistake that data would prevent (issue 207).
 
 Steps 2 and 3 are checkpoint A, 4 and 5 are B, and 6 is C.
 
 **If a probe fails, the domains are drawn wrong,** and they are redrawn before any crate moves.
 
-The decision card, written so, must pass each of these:
+The decision card, written so, must pass each of these. It was held to them on 2026-12-25, and
+the table says where one was changed:
 
 | Test | It fails when |
 |---|---|
-| It is declared without a window | Its document needs a backend, or the accessibility tree of any state of the preview differs from the commit before |
+| It is told as before (that it is declared without a window went with the move to the state) | The accessibility tree of any state of the preview differs from the commit before |
 | The order is the same | The preview's and the state's tests of order had to be changed |
-| A large call stays cheap | 1 MiB of arguments, as in the [approvals' journal](../../context/journal/2026-12-24-m3-approvals.md), takes a frame more than 0.65 ms at the median on our own backend, or 0.85 ms on egui, while it scrolls (0.57 and 0.73 now); or its bytes are copied in a frame, by a test that counts allocations |
+| A large call stays cheap | 1 MiB of arguments, as in the [approvals' journal](../../context/journal/2026-12-24-m3-approvals.md), takes a frame more than 0.65 ms at the median on our own backend, or 0.85 ms on egui, while it scrolls (0.57 and 0.73 now); or its bytes are copied in a frame, by a test that counts allocations. A frame in which the card moves makes one copy all the same: AccessKit's node owns its words (`a_frame_copies_nothing_of_what_a_large_call_was_given`) |
 | The borrow holds | It needs any new interior mutability (`Cell`, `RefCell`, `Mutex`) |
 | Scrolling is the same | The tests of coming into view had to be changed |
 | A fault is seen | Two parts swapped, or one left out, pass every test |
-| It is shorter | It takes more lines than what it replaces. The lines of the layer beneath are given beside it |
+| It is shorter: **by 11 lines, 644 for 655,** where the state's declaration took 693 | It takes more lines than what it replaces. The lines of the layer beneath are given beside it: 240 more |
 
 ## What it changes in other decisions
 
