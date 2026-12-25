@@ -7,9 +7,9 @@ use mikoshi_domain::contexts::Name;
 use mikoshi_domain::entry::Unreadable;
 use mikoshi_domain::error::Error;
 use mikoshi_fixture::answers::{SHARE, item};
-use mikoshi_screens::screen::{Id, InNotice, Region};
-use mikoshi_state::command::Command;
-use mikoshi_state::focus::InView;
+use mikoshi_screens::screen::{Id, Region};
+use mikoshi_state::command::{Command, NoticeKey};
+use mikoshi_state::focus::{InNotices, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Covered, Request};
 use mikoshi_state::settings::TextSize;
@@ -511,7 +511,8 @@ fn the_click_that_leaves_a_typed_page_dismisses_the_notice_it_is_on() {
     window.click(field.center());
     window.text("2");
     window.frame();
-    let dismiss = support::whole(&window, &Id::Notice(0, InNotice::Dismiss)).center();
+    let dismiss =
+        support::whole(&window, &Id::Notice(InNotices::Dismiss(NoticeKey::Look))).center();
     window.point(dismiss);
     window.button(dismiss, false, true);
     rest(&mut window);

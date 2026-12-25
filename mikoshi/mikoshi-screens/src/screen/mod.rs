@@ -60,7 +60,7 @@ use mikoshi_domain::content::Preview;
 use mikoshi_domain::id::{ContextId, MessageId, RuleId};
 use mikoshi_state::command::{Command as Asked, Refusal};
 use mikoshi_state::drafts::UnsentId;
-use mikoshi_state::focus::{InDialog, InHeader, InPane, InView, Offer};
+use mikoshi_state::focus::{InDialog, InHeader, InNotices, InPane, InView, Offer};
 use mikoshi_state::handed::{Came, ListedId};
 use mikoshi_state::location::Location;
 use mikoshi_state::numbers::CallNumber;
@@ -94,8 +94,8 @@ pub enum Id {
     View(InView),
     /// A control of the open dialog.
     Dialog(InDialog),
-    /// A control of a notice, by the notice's place in the list.
-    Notice(usize, InNotice),
+    /// A control of a notice, by what the notice is about, so that it stays the same one as others come and go.
+    Notice(InNotices),
     /// A region, or what says something.
     Region(Region),
     /// A link in the conversation.
@@ -112,15 +112,6 @@ pub enum Id {
     /// Why the last thing asked for couldn't be done, drawn at the bottom; each refusal is another, for the same
     /// reason.
     Refused(u64),
-}
-
-/// A control of a notice.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum InNotice {
-    /// The link to what it is about, which says it.
-    Follow,
-    /// The button that takes it away.
-    Dismiss,
 }
 
 /// What others are in, or that says something.

@@ -2,8 +2,8 @@
 
 use crate::client::{Client, Id, Open, Options, Region};
 use crate::session::Talk;
-use mikoshi_state::command::{Field, Task};
-use mikoshi_state::focus::{InDialog, InHeader, InPane, InView};
+use mikoshi_state::command::{Field, NoticeKey, Task};
+use mikoshi_state::focus::{InDialog, InHeader, InNotices, InPane, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::settings::{Setting, Settings, TextSize};
 use native_contract::{Driver, Mark, Watched};
@@ -450,6 +450,6 @@ fn the_notices_are_named_by_what_they_say<D: Driver<Client>>() {
     let page = window.app().page();
     let notices = page.find(&Id::Region(Region::Notices));
     assert_eq!(notices.map(|it| it.name).as_deref(), Some("Notices"));
-    let link = page.find(&Id::Notice(0, mikoshi_screens::screen::InNotice::Follow));
+    let link = page.find(&Id::Notice(InNotices::Follow(NoticeKey::Look)));
     assert_eq!(link.map(|it| it.name).as_deref(), Some(said));
 }

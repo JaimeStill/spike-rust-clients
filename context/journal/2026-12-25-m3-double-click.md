@@ -28,12 +28,11 @@ the tool was told of. Both ask one thing: the generations of the page as it was 
 - **What stays open:** a request that was under way while a frame told of another control by the same name, in no region with a
   generation. And a list's row that went and came back, since only the list knows which rows it told of.
 
-**A click on a notice can be lost by this:** the notices are named by their places, and so are all new ones whenever any of them
-comes, goes or changes its words. A click during which that happens does nothing, though its own notice stays. Before, it could
-dismiss the one that had come into its place. This ends once each notice is named by itself, which is the next slice.
+**A click on a notice could be lost by this,** as any other notice came, went or changed its words, for as long as the notices were
+named by their places and had a generation. [Each is named by itself now](2026-12-25-m3-notices.md).
 The press itself changes no notice, or every such click would be lost. That was tried: with a check around all that the screen does
-as the focus lands somewhere, that no notice changed by it, the 766 tests of the screens and the preview passed, which press
-each control of each state. A field that is left while the button is down says nothing until it is up (`Filling`). The one that acts at
+as the focus lands somewhere, that no notice changed by it, the 766 tests of the screens and the preview passed. That says
+nothing of a way there that none of them takes. A field that is left while the button is down says nothing until it is up (`Filling`). The one that acts at
 once is the page's number: `items::the_click_that_leaves_a_typed_page_dismisses_the_notice_it_is_on`.
 
 **Limits:** the time is the frame's. Two presses that a slow frame holds up come at one time and count as a double click; and a second

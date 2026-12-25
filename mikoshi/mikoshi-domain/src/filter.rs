@@ -4,6 +4,7 @@
 //! [`Condition`] always fits the field it was made for.
 
 use std::fmt;
+use std::hash::{Hash, Hasher};
 
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Serialize, Serializer};
@@ -151,6 +152,25 @@ pub struct Condition {
     values: Vec<Value>,
 }
 
+/// A number in it is [finite](Self::new), so each condition equals itself.
+impl Eq for Condition {}
+
+impl Hash for Condition {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let Self { field, op, values } = self;
+        (field, op, values.len()).hash(state);
+        for value in values {
+            std::mem::discriminant(value).hash(state);
+            match value {
+                Value::Text(text) => text.hash(state),
+                // The two zeros are equal, and adding one makes them the same.
+                Value::Number(number) => (number + 0.0).to_bits().hash(state),
+                Value::Time(time) => time.hash(state),
+            }
+        }
+    }
+}
+
 impl Condition {
     /// Makes a condition on `field`. It is refused when the field doesn't take `op`, or `op` that many
     /// values, or the field one of them. A list's entry can't hold a comma, which a search sends
@@ -279,7 +299,7 @@ impl Serialize for Condition {
 }
 
 /// A query context's filter: at least one condition, every one of which an item has to meet.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 #[serde(transparent)]
 pub struct Filter(Vec<Condition>);
 

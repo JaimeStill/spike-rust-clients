@@ -8,6 +8,7 @@ use crate::support::{self, go_to, in_view, open_at, press, rest, says, start, ta
 use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::{Part, Preview, Text};
 use mikoshi_domain::error::Error;
+use mikoshi_domain::events;
 use mikoshi_domain::id::ItemId;
 use mikoshi_domain::items::ItemDetail;
 use mikoshi_fixture::answers::{PDF, SHARE, TOUR, item, occurrence};
@@ -584,4 +585,27 @@ fn a_long_text_shows_its_beginning_and_says_what_is_left_out_and_where_it_is() {
     let schema = cut.find(|it| it.starts_with("Schema: ")).unwrap();
     let end = "(22 more letters don't show. The session has all of it, for as long as it is kept.)";
     assert!(schema.ends_with(end));
+}
+
+/// Another client deletes the analysis, so that its link goes, and the focus to the field for a name.
+#[test]
+fn an_enter_for_the_link_to_an_analysis_that_goes_saves_the_answer_no_second_time() {
+    let mut window = listing(SIZES[0], TextSize::default());
+    press(&mut window, Key::Enter);
+    tab_to(&mut window, &SAVED(1));
+    let feed = window.app_mut().app.feed_mut();
+    let mut listens = feed.state.listens().into_iter();
+    let listen = listens.find(|it| it.source == Source::Events).unwrap();
+    let gone = events::Event {
+        id: "e1".to_owned(),
+        time: None,
+        what: events::Happening::ItemDeleted(numbered(300).parse().unwrap()),
+    };
+    let gone = Heard::Events(events::Heard::Event(Ok(gone)));
+    feed.state.hear(&listen, gone);
+    press(&mut window, Key::Enter);
+    assert_eq!(window.app().focus(), Some(&NAME(1)));
+    assert_eq!(service(&mut window).analyses.len(), 1);
+    press(&mut window, Key::Enter);
+    assert_eq!(service(&mut window).analyses.len(), 2);
 }

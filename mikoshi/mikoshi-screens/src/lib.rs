@@ -45,8 +45,6 @@
 //! Known, for later (review of m3-telling):
 //!
 //! - L7: the last thing told stays in the tree, so a tool that attaches later is told it again as it comes.
-//! - A notice's controls are named by its place in the list (`Id::Notice`), so after a dismissal the next takes
-//!   the node of the one before; it holds because each name is read against the state anew (L9).
 //!
 //! # To add a view
 //!
