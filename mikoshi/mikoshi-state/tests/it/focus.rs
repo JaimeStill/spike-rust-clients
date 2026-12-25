@@ -36,7 +36,8 @@ use mikoshi_state::picker::Picker;
 use mikoshi_state::request::{Answer, Heard, Listen, Request, Source, Trouble, Wait};
 use mikoshi_state::rules::RuleDraft;
 use mikoshi_state::settings::{self, SetName, Setting, Settings};
-use mikoshi_state::state::{Start, State};
+use mikoshi_state::signals::SignalsView;
+use mikoshi_state::state::{Live, Start, State};
 use mikoshi_state::tree::{RowKey, TreeId};
 use mikoshi_state::uploads::{Stage, UploadId};
 use mikoshi_state::view::Lead;
@@ -546,6 +547,9 @@ fn next_heard(dice: &mut Dice, world: &World, state: &State, listen: &Listen) ->
             let event = |passed: Passed| Told::Event(Signal::read(&passed.json));
             let heard = match dice.roll(6) {
                 0 => return Heard::Lost,
+                1 if state.signals().map(SignalsView::live) == Some(&Live::Connected) => {
+                    Told::Reconnecting
+                }
                 1 => Told::Lost(silence()),
                 2 => Told::Connected { missed: true },
                 3 => event(run.queued(0)),
@@ -597,6 +601,8 @@ fn next_heard(dice: &mut Dice, world: &World, state: &State, listen: &Listen) ->
     match dice.roll(9) {
         0 => damaged(),
         1 => Heard::Events(Told::Connected { missed: true }),
+        // As a feed tells it: the break first, and the loss once that lasts.
+        2 if state.live() == &Live::Connected => Heard::Events(Told::Reconnecting),
         2 => Heard::Events(Told::Lost(silence())),
         3 => happened(turn(quiet())),
         4 => happened(turn(waiting())),

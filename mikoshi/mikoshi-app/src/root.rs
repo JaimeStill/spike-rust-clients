@@ -276,7 +276,7 @@ impl Start for Network {
         let options = native_http::client::Options::default();
         let client = Client::new(&self.service, self.access, options);
         self.out
-            .put(client.map_err(|it| Failure::Failed(it.to_string()))?);
+            .put(client.map_err(|it| Failure::Failed(it.in_log().to_string()))?);
         Ok(())
     }
 }
@@ -295,7 +295,7 @@ impl Threads {
 
 impl Start for Threads {
     fn start(&mut self) -> Result<(), Failure> {
-        let runtime = Runtime::new().map_err(|it| Failure::Failed(it.to_string()))?;
+        let runtime = Runtime::new().map_err(|it| Failure::Failed(it.in_log().to_string()))?;
         self.out.put(Arc::new(runtime));
         Ok(())
     }

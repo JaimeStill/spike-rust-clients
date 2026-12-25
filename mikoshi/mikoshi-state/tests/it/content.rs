@@ -546,19 +546,21 @@ fn the_history_counts_as_told_after_a_pause_that_each_event_begins_anew() {
     assert!(knows(&state));
 
     // While the connection is lost, silence says nothing. After the next what was told so far isn't told again.
-    let (mut state, listen) = begin();
-    let lost = || Heard::Stage(Told::Lost(silence()));
-    let again = |missed| Heard::Stage(Told::Connected { missed });
-    hear(&mut state, &listen, [lost()]);
-    assert!(pauses(&state).is_empty());
-    hear(&mut state, &listen, [again(false)]);
-    let quiet = pauses(&state).remove(0);
-    end(&mut state, &quiet);
-    assert!(knows(&state));
-    hear(&mut state, &listen, [lost(), again(false)]);
-    assert!(knows(&state), "what comes now is news");
-    hear(&mut state, &listen, [lost(), again(true)]);
-    assert!(!knows(&state), "all of it comes again");
+    for lost in [Told::Lost(silence()), Told::Reconnecting] {
+        let (mut state, listen) = begin();
+        let lost = || Heard::Stage(lost.clone());
+        let again = |missed| Heard::Stage(Told::Connected { missed });
+        hear(&mut state, &listen, [lost()]);
+        assert!(pauses(&state).is_empty());
+        hear(&mut state, &listen, [again(false)]);
+        let quiet = pauses(&state).remove(0);
+        end(&mut state, &quiet);
+        assert!(knows(&state));
+        hear(&mut state, &listen, [lost(), again(false)]);
+        assert!(knows(&state), "what comes now is news");
+        hear(&mut state, &listen, [lost(), again(true)]);
+        assert!(!knows(&state), "all of it comes again");
+    }
 }
 
 /// Else it comes under the pointer a moment later, and pushes down what stood there.
@@ -757,7 +759,7 @@ fn an_item_shows_and_is_saved_whole_or_not_at_all() {
         panic!("it is told once");
     };
     assert!(told.contains("evil.txt wasn't saved"), "{told}");
-    assert!(told.contains("can't make the folder"), "{told}");
+    assert!(told.contains("an't make the folder"), "{told}");
     let failed = Saving::Failed(told.clone());
     assert_eq!(
         app.state().saving_of(held.id.parse().unwrap()),

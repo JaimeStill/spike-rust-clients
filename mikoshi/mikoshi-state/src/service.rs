@@ -46,8 +46,8 @@ const NAMES_LIMIT: Duration = Duration::from_secs(10);
 /// How a client treats the service.
 #[derive(Debug, Clone)]
 pub struct Options {
-    /// How long to wait before each time a read is sent again when no answer came. There are as many more
-    /// sends as pauses. A change is sent once.
+    /// How long to wait before each time a read is sent again when no answer came, or until the service answers another
+    /// request, though never for less than the first of these. There are as many more sends as pauses. A change is sent once.
     pub pauses: Vec<Duration>,
     /// How long a read that an event asks for waits for more events, so that a burst of them is one read.
     pub calm: Duration,
@@ -112,6 +112,11 @@ impl Service {
             reconnect: options.reconnect,
             pauses: options.pauses.into(),
         }
+    }
+
+    /// Has every read that waits to be tried again try now, since a person asked for that. A change waits for none of this.
+    pub fn try_again(&self) {
+        self.client.try_again();
     }
 
     /// Waits until the ticket is on disk, if there is one. The state hears of it and has it written, so what is on
@@ -351,7 +356,15 @@ impl Service {
         &self,
         read: impl FnMut() -> F,
     ) -> Result<T, Error> {
-        resend(&self.pauses, is_unanswered, read).await
+        let first = self.pauses.first().copied().unwrap_or_default();
+        let rest = |pause: Duration| {
+            // Only what got no answer is sent again, which names no wait of the service's.
+            let rest = self
+                .client
+                .rest(&ServiceError::Timeout, pause, pause.min(first));
+            async move { self.client.is_over(&mut { rest }).await }
+        };
+        resend(&self.pauses, is_unanswered, rest, read).await
     }
 
     async fn path(&self, context: ContextId) -> Result<Path, Error> {

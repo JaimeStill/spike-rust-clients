@@ -118,7 +118,12 @@ impl App {
 
     /// Runs `command`, or says why not.
     pub fn run(&mut self, command: Command) -> Result<(), Refusal> {
+        let tries_again = command == Command::Reload;
         let ran = self.state.run(command);
+        if tries_again && ran.is_ok() {
+            // Before what it asks for is sent, so that this waits as any other where it fails.
+            self.service.try_again();
+        }
         self.keep();
         ran
     }

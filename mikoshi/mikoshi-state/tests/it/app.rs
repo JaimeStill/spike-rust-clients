@@ -1,10 +1,10 @@
 //! The runner against a service on loopback: what it sends, how often, and what it cancels.
 
 use std::num::NonZeroUsize;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::support::Frame;
 use crate::support::chat::{chat_path, here, posts, quiet, say};
@@ -18,7 +18,7 @@ use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::{SHARE, TOUR, problem};
 use mikoshi_fixture::chat::{SESSION, numbered};
 use mikoshi_fixture::contexts::Context;
-use mikoshi_fixture::server::{SOON, Service, respond, runtime, wait_for_close};
+use mikoshi_fixture::server::{SOON, Service, open_events, respond, runtime, wait_for_close};
 use mikoshi_fixture::store::Store;
 use mikoshi_state::app::{App, hear};
 use mikoshi_state::command::{Change, Command, Field, NoticeKey, Refusal, Task};
@@ -30,8 +30,9 @@ use mikoshi_state::kit::streams::{Sink, Streams};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::Heard;
 use mikoshi_state::service::Options;
-use mikoshi_state::state::{Start, State};
+use mikoshi_state::state::{Live, Start, State};
 use mikoshi_state::view::View;
+use native_core::events::Reconnect;
 
 #[test]
 fn an_app_reads_what_its_place_needs() {
@@ -216,6 +217,91 @@ fn a_change_that_got_no_answer_is_not_sent_again_and_is_not_known_to_be_done() {
     }
 }
 
+/// Whether each request is answered, and a client that rests for longer than any test runs before it tries a read or its
+/// listening again.
+fn cut_off() -> (Arc<AtomicBool>, Service, App) {
+    let is_up = Arc::new(AtomicBool::new(false));
+    let answers = Arc::clone(&is_up);
+    let service = Store::usual().serve(move |request, stream| {
+        let is_up = answers.load(Ordering::SeqCst);
+        if is_up && request.line.contains("/events") {
+            open_events(stream);
+            wait_for_close(stream);
+            return true;
+        }
+        !is_up
+    });
+    let start = Start {
+        location: Location::read(&format!("/contexts/{SHARE}")),
+        ..Start::in_zone(Zone::UTC)
+    };
+    let long = Duration::from_secs(3600);
+    let options = Options {
+        pauses: vec![long],
+        reconnect: Reconnect {
+            delay: long,
+            longest_delay: long,
+            ..Reconnect::default()
+        },
+        ..Options::default()
+    };
+    let disk = Disk::none(service.client());
+    let app = App::new(disk, Arc::new(runtime()), start, options, || {});
+    (is_up, service, app)
+}
+
+/// The lines of the first requests, after which each read rests. It waits on a clock for those after the first, so on a slow
+/// machine it can miss one, and the test then asks for less.
+fn all_sent(service: &Service) -> Vec<String> {
+    let first = service.line();
+    std::thread::sleep(Duration::from_millis(200));
+    let others = service.arrived().into_iter().map(|it| it.line);
+    std::iter::once(first).chain(others).collect()
+}
+
+/// A person who asks isn't made to wait for a clock, and what they ask for is asked once more by each read.
+#[test]
+fn a_person_who_tries_again_has_the_listening_and_every_read_that_rests_go_on() {
+    let (is_up, service, mut app) = cut_off();
+    let first = all_sent(&service);
+    is_up.store(true, Ordering::SeqCst);
+    assert_eq!(app.run(Command::Reload), Ok(()));
+    let told = finished(&mut app, SOON).told;
+    assert_eq!(told, [""; 0]);
+    assert_eq!(app.state().path().error(), None);
+    let deadline = Instant::now() + SOON;
+    while app.state().live() != &Live::Connected {
+        assert!(Instant::now() < deadline, "{:?}", app.state().live());
+        app.settle();
+    }
+    let again = service.arrived();
+    for line in first {
+        assert!(again.iter().any(|it| it.line == line), "{line}");
+    }
+}
+
+/// What wakes the reads is nothing to a change: whether to send that again is a person's to say.
+#[test]
+fn neither_the_return_nor_a_person_who_tries_again_sends_a_change_again() {
+    let (is_up, service, mut app) = cut_off();
+    all_sent(&service);
+    assert_eq!(app.run(Command::Change(create("once"))), Ok(()));
+    let is_change = |line: &String| !line.starts_with("GET");
+    assert!(is_change(&service.line()));
+    let deadline = Instant::now() + SOON;
+    while app.state().sending().is_some() {
+        assert!(Instant::now() < deadline, "its failure isn't told");
+        app.settle();
+    }
+    is_up.store(true, Ordering::SeqCst);
+    // It is answered, so the service is back, and what a person asks for comes on top.
+    assert_eq!(app.run(Command::Reload), Ok(()));
+    finished(&mut app, SOON);
+    assert_eq!(app.run(Command::Reload), Ok(()));
+    finished(&mut app, SOON);
+    assert_eq!(lines(&service), [""; 0]);
+}
+
 #[test]
 fn a_refused_change_is_sent_once() {
     let service = service(|request| {
@@ -225,7 +311,7 @@ fn a_refused_change_is_sent_once() {
     let mut app = opened(&service, "/");
     let rename = Change::RenameContext(id(TOUR), name("b"));
     assert_eq!(app.run(Command::Change(rename)), Ok(()));
-    assert_eq!(finished(&mut app, SOON).told[0], "busy");
+    assert_eq!(finished(&mut app, SOON).told[0], "T: busy.");
     assert_eq!(lines(&service).len(), 1);
 }
 

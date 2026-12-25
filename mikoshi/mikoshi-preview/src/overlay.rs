@@ -254,7 +254,7 @@ fn what_cant_be_done_says_why_until_something_can<D: Driver<Client>>() {
 fn a_session_that_takes_no_message_shows<D: Driver<Client>>() {
     for (talk, words) in [
         (Talk::Silent, "Reading the session"),
-        (Talk::Broken, "can't be reached"),
+        (Talk::Broken, "The connection to the service failed."),
     ] {
         let options = Options {
             talk,

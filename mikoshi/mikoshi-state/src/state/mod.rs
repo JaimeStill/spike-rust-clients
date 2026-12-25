@@ -35,8 +35,10 @@ mod uploads_held;
 
 use mikoshi_domain::contexts::Path;
 use mikoshi_domain::error::Error;
+use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::id::{ContextId, SessionId};
 use mikoshi_domain::time::Zone;
+use native_core::error::Error as ServiceError;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -56,11 +58,12 @@ use crate::kit::notices::{Notice, Notices};
 use crate::kit::turns::Turns;
 use crate::location::Location;
 use crate::picker::Picker;
-use crate::request::{Answer, Heard, Listen, Report, Request, Source, Wait};
+use crate::request::{Answer, Heard, Listen, Report, Request, Source, Wait, is_unanswered};
 use crate::settings;
+use crate::signals::SignalsView;
 use crate::tree::{Tree, TreeId};
 use crate::uploads;
-use crate::view::View;
+use crate::view::{StagesView, View};
 use changes::{Sending, Undo};
 use fresh::Pin;
 use overlay::{Overlay, Pane};
@@ -362,16 +365,44 @@ impl State {
         self.is_read_only
     }
 
-    /// Why the service can't be reached now, when it can't: the listening has lost it, or it has never connected
-    /// and the way down failed for want of an answer, which a launch at a closed port says at once. It holds until
-    /// the listening is back, which it tries by itself, and then what shows is read again. A read that fails while
-    /// the listening holds, such as a 503, is that read's own trouble, shown with why and Try again.
+    /// Why the service can't be reached now, when it can't: the listening has lost it, or isn't connected and the way down
+    /// failed for want of an answer, which a launch at a closed port says at once. It holds until the listening is back,
+    /// which it tries by itself, and then what shows is read again. A read that fails while the listening holds, such as
+    /// a 503, is that read's own trouble, shown with why and Try again.
     pub fn unreachable(&self) -> Option<&Error> {
         match &self.live {
             Live::Lost(error) => Some(error),
-            Live::Waiting => self.path.error().filter(|error| error.is_transient()),
+            Live::Waiting | Live::Reconnecting => {
+                self.path.error().filter(|error| error.is_transient())
+            }
             Live::Connected | Live::Ended => None,
         }
+    }
+
+    /// Whether the service is there although [`unreachable`](Self::unreachable) has a reason: it said itself why it doesn't
+    /// tell of changes, as where it serves as many streams as it can, or another stream of what shows is open. That the
+    /// listening is lost is another fact than whether the service answers, which the client's requests know and rest by
+    /// (`native_http::presence`): what shows may be out of date in both cases, and only in one is nothing there.
+    pub fn is_answered(&self) -> bool {
+        let is_said = |error: &Error| match error {
+            Error::Service(ServiceError::Refused(problem)) => !problem.is_bare(),
+            error => !is_unanswered(error),
+        };
+        let others = [
+            self.signals().map(SignalsView::live),
+            match &self.view {
+                View::Item(view) => view.stages().map(StagesView::live),
+                _ => None,
+            },
+        ];
+        self.unreachable().is_none_or(is_said) || others.contains(&Some(&Live::Connected))
+    }
+
+    /// Whether something that shows couldn't be read: a person is told that the service is out of reach, or is offered to
+    /// have the view read again.
+    fn has_unread(&self) -> bool {
+        let again = Focus::View(InView::Reload);
+        self.unreachable().is_some() || self.control(&again).is_some()
     }
 
     /// The zone times are shown and typed in.
@@ -715,7 +746,17 @@ impl State {
     /// changes nothing. It never closes or covers anything, whatever is open.
     pub fn hear(&mut self, listen: &Listen, heard: Heard) {
         match (&listen.source, heard) {
-            (Source::Events, Heard::Events(heard)) if self.is_live => self.hear_event(heard),
+            (Source::Events, Heard::Events(heard)) if self.is_live => {
+                // What failed in a break too short to be a loss, or to be told of, is read again, as after one.
+                let was_open = matches!(self.live, Live::Connected | Live::Reconnecting);
+                let heard = match heard {
+                    Told::Connected { missed } => Told::Connected {
+                        missed: missed || (was_open && self.has_unread()),
+                    },
+                    heard => heard,
+                };
+                self.hear_event(heard);
+            }
             (Source::Events, Heard::Lost) if self.is_live => self.live = Live::Ended,
             (Source::Events, _) => return,
             (Source::Message(..) | Source::Decisions(..), heard) => self.hear_post(listen, heard),

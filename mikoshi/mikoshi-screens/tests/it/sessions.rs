@@ -105,7 +105,7 @@ fn what_there_is_to_say_of_the_list_is_said_under_its_heading() {
         ),
         (
             |request| Some(request.failed(silence())),
-            "the service took too long",
+            "The service took too long",
         ),
     ];
     for (service, says) in cases {

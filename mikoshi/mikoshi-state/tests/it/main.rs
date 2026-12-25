@@ -8,6 +8,7 @@ mod content;
 #[cfg(test)]
 mod deciding;
 mod decisions;
+mod failing;
 mod filter;
 mod focus;
 mod fresh;

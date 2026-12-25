@@ -123,7 +123,7 @@ fn a_failed_read_says_why_and_keeps_what_it_had() {
     let error = silence();
     assert_eq!(
         status(&state),
-        format!("The events can't be read now, which is tried again: {error}. 0 events read.")
+        format!("The events can't be read now, which is tried again. {error} 0 events read.")
     );
     hears(&mut state, [connected(true)]);
     assert_eq!(state.signals().unwrap().gaps(), 0, "it had begun nowhere");
@@ -133,6 +133,14 @@ fn a_failed_read_says_why_and_keeps_what_it_had() {
     hears(&mut state, [told(Told::Lost(silence())), connected(true)]);
     assert_eq!(status(&state), "1 event read; some between may be missing");
     assert_eq!(shown(&state), "a");
+
+    hears(&mut state, [told(Told::Reconnecting)]);
+    assert_eq!(state.signals().unwrap().live(), &Live::Reconnecting);
+    assert_eq!(
+        status(&state),
+        "Reconnecting\u{2026} 1 event read; some between may be missing."
+    );
+    hears(&mut state, [connected(false)]);
 
     let before = the_read(&state).unwrap();
     hears(&mut state, [Heard::Lost]);

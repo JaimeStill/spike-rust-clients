@@ -142,7 +142,7 @@ fn t2_a_click_opens_closes_chooses_and_reads_on<D: Driver<Client>>() {
     assert_eq!(tree.rows()[1], " Agreements, explicit*");
     assert_eq!(tree.on(), "Agreements, explicit");
     tree.click("Fails to read, explicit", true);
-    tree.click("Try again: the service can't be reached", false);
+    tree.click("Try again. The connection to the service failed.", false);
     assert!(!tree.rows().iter().any(|row| row.contains("Try again")));
 }
 

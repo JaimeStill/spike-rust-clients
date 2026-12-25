@@ -654,7 +654,7 @@ fn each_upload_says_how_it_stands_and_what_can_be_done_with_it() {
         "half.pdf: Sending, 25% \u{b7} 1\u{a0}MB of 4\u{a0}MB"
     );
     let why = gone().to_string();
-    assert_eq!(said(failed), format!("failed.pdf: Not uploaded: {why}"));
+    assert_eq!(said(failed), format!("failed.pdf: Not uploaded. {why}"));
     assert_eq!(said(there), "there.pdf: Already in this context");
     let tally = support::words(&window, Region::Tally);
     assert_eq!(tally.as_deref(), Some("1 under way, 1 failed, 1 done"));

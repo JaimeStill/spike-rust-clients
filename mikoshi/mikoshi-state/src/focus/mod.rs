@@ -17,6 +17,7 @@ use mikoshi_domain::id::{ContextId, ItemId, RuleId, SessionId};
 use mikoshi_domain::occurrence::Occurrence;
 
 use crate::command::{Command, Field, NoticeKey, Refusal, Task};
+use crate::dialog::Subject;
 use crate::drafts::UnsentId;
 use crate::handed::ListedId;
 use crate::kit::controls::{Kind, Place, Shortcut, node_id};
@@ -567,12 +568,17 @@ impl State {
     }
 
     /// What stands for the context atop its views: its path, or where that can't be read what it was called last, or its id
-    /// where nothing is known of it.
+    /// where nothing is known of it. The root has its name before anything was read.
     pub fn path_said(&self) -> Option<String> {
+        let id = self.selected();
+        let unnamed = || Subject {
+            id,
+            names: Vec::new(),
+        };
         let last = || self.was_called().map(str::to_owned);
-        let unread = |_| last().unwrap_or_else(|| self.selected().to_string());
+        let is_known = id == ContextId::ROOT || self.path().error().is_some();
         self.path_shown()
-            .or_else(|| self.path().error().map(unread))
+            .or_else(|| is_known.then(|| last().unwrap_or_else(|| unnamed().to_string())))
     }
 
     /// Whether a person can type in a field now, whatever covers it, or why not. It is what a write there is told, and

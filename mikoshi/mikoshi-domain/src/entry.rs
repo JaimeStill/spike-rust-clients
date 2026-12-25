@@ -8,6 +8,8 @@ use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
 use serde_json::{Map, Value};
 
+use crate::error::sentence;
+
 /// One entry of a list. One that can't be read keeps its place, so that it costs its own row and not
 /// the list.
 pub type Entry<T, Id> = Result<T, Unreadable<Id>>;
@@ -21,12 +23,14 @@ pub struct Unreadable<Id> {
     pub reason: String,
 }
 
+/// A whole sentence, with what is wrong: its own place in the list is the one where someone looks for that.
 impl<Id: fmt::Display> fmt::Display for Unreadable<Id> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match &self.id {
-            Some(id) => write!(f, "can't read {id}: {}", self.reason),
-            None => write!(f, "can't read an entry: {}", self.reason),
-        }
+        let reason = &self.reason;
+        f.write_str(&sentence(&match &self.id {
+            Some(id) => format!("Can't read {id}: {reason}"),
+            None => format!("Can't read an entry: {reason}"),
+        }))
     }
 }
 

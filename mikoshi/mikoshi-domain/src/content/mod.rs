@@ -199,7 +199,10 @@ impl Items {
             let mut bytes = Vec::new();
             File::open(&path)
                 .and_then(|file| file.take(PICTURE_LIMIT).read_to_end(&mut bytes))
-                .map_err(|error| ServiceError::File(error.to_string()))?;
+                .map_err(|_| {
+                    let detail = "the picture that was fetched can't be read any more";
+                    ServiceError::File(detail.to_owned())
+                })?;
             Ok(native_picture::read_while(&bytes, || wanted.is_so()))
         };
         Ok(match self.bench().run(decode).await? {

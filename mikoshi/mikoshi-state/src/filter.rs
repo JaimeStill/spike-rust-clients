@@ -271,7 +271,11 @@ impl FilterDraft {
         };
         let is_there = match edit {
             FilterEdit::Add => true,
-            FilterEdit::Remove(index) => draft(index).is_some() && self.can_remove(),
+            // It is there, and is all the filter has.
+            FilterEdit::Remove(index) if draft(index).is_some() && !self.can_remove() => {
+                return Err(Refusal::OnlyCondition);
+            }
+            FilterEdit::Remove(index) => draft(index).is_some(),
             FilterEdit::Field(index, name) => draft(index).is_some() && self.field(name).is_some(),
             FilterEdit::Op(index, op) => draft(index).is_some_and(|it| it.field.ops.contains(op)),
             FilterEdit::Word(index, word) | FilterEdit::Toggle(index, word) => takes(index, word),

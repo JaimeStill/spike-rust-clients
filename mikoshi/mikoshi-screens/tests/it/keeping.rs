@@ -298,7 +298,10 @@ fn what_went_wrong_stands_under_its_answer() {
         service(&mut window).refuses = Some("the turn has no answer text");
         press(&mut window, Key::Enter);
         let said = support::words(&window, Region::Trouble).unwrap();
-        assert_eq!(said, "Saving answer 2: the turn has no answer text");
+        assert_eq!(
+            said,
+            "Saving answer 2: Refused: the turn has no answer text."
+        );
         assert_eq!(window.app().app.said(), None, "the alert tells it alone");
         let why = window.app().whole(&Id::Region(Region::Trouble));
         let why = why.unwrap_or_else(|| panic!("{size:?} {text:?}: it is out of view"));

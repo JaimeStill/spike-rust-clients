@@ -310,10 +310,7 @@ impl Model {
             }
             Heard::Cancelled(Cancelled::Arrived(item)) => Some(left(upload, item)),
             Heard::Failed(error) => Some(failed(upload, error)),
-            Heard::Lost => {
-                let detail = "the work for it ended early".to_owned();
-                Some(failed(upload, ServiceError::Network(detail).into()))
-            }
+            Heard::Lost => Some(failed(upload, ServiceError::Ended.into())),
             _ => None,
         }
     }
