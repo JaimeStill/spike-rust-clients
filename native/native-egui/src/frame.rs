@@ -175,6 +175,10 @@ impl Backend for Frame<'_> {
         bridge::with(self.ui.ctx(), |bridge| bridge.fonts)
     }
 
+    fn scale(&self) -> f32 {
+        self.ui.ctx().pixels_per_point()
+    }
+
     fn clip(&mut self, rect: Rect) {
         self.painter = self.ui.painter().with_clip_rect(area(rect));
     }

@@ -100,6 +100,11 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         self.given.lent.window()
     }
 
+    /// How many of the display's own pixels one unit has, for what has to fit them: a picture that was drawn for its place.
+    pub fn scale(&self) -> f32 {
+        self.backend.scale()
+    }
+
     /// The time, in seconds, as the backend counts it: for what shows only after a while, such as a hint.
     pub fn time(&self) -> f64 {
         self.given.lent.time()
