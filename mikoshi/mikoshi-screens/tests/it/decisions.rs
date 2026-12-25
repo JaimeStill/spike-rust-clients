@@ -982,7 +982,7 @@ fn a_card_that_is_kept_stands_as_one_that_is_laid_out_anew() {
     let mut kept = at(1280.0);
     let mut last = cards(&kept);
     for (width, size, choice) in [
-        // The spaces grow no more from 1240 on, so that only the width changes here, and nothing of the declaration.
+        // The spaces grow no more from 1280 on, so that only the width changes here, and nothing of the declaration.
         (1600.0, TextSize::default(), None),
         (390.0, TextSize::default(), None),
         (390.0, TextSize::Largest, None),
