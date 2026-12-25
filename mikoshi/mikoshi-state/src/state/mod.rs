@@ -397,7 +397,9 @@ impl State {
         let writes = writes.chain(self.uploads.writes());
         let sends = self.sends().into_iter().chain(writes);
         let unseen = self.drafts.waits().chain(self.unseen_removal());
-        let unseen = unseen.chain(self.held_decisions()).chain(self.history_waits());
+        let unseen = unseen
+            .chain(self.held_decisions())
+            .chain(self.history_waits());
         sends.chain(reads).chain(unseen).collect()
     }
 

@@ -628,7 +628,10 @@ fn only_an_ingest_that_ended_unfinished_is_retried() {
     assert_eq!(control.kind.click(), Some(&Ok(retry(FAILED))));
     world.run(&mut failed, retry(FAILED));
     let events = failed.events();
-    assert_eq!(told_of(events.clone()), ["The ingest of item 1 is pending."]);
+    assert_eq!(
+        told_of(events.clone()),
+        ["The ingest of item 1 is pending."]
+    );
     let View::Item(view) = failed.view() else {
         panic!("{:?}", failed.view());
     };

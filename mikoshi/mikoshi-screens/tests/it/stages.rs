@@ -382,7 +382,10 @@ fn a_stage_that_changes_is_told_once_and_a_batch_never() {
     }
     pause(&mut window);
     heard.hear(&window);
-    assert_eq!(std::mem::take(&mut heard.said), ["Ingest: running. Queued."]);
+    assert_eq!(
+        std::mem::take(&mut heard.said),
+        ["Ingest: running. Queued."]
+    );
     let mut told = |window: &mut Window, second, it| {
         tell(window, [step(second, it)]);
         heard.hear(window);
