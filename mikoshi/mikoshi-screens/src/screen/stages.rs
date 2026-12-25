@@ -109,6 +109,10 @@ impl<F: Feed> Screen<F> {
         if ingested.standing != Standing::Pending {
             return ingested.reason;
         }
+        // All that happened is told again as an item opens, which is no news of one that was over by then.
+        if self.detail()?.item.ingest.is_ended() {
+            return None;
+        }
         let attempt = again(&processing).map(|attempt| format!(", attempt {attempt}"));
         let attempt = attempt.unwrap_or_default();
         Some(match (processing.standing, queued.standing) {

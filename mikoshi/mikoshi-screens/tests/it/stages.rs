@@ -222,6 +222,30 @@ fn they_stand_open_while_it_runs_and_close_as_it_ends_unless_a_person_said_other
     }
 }
 
+/// All that happened is told again as an item opens.
+#[test]
+fn an_ingest_that_was_over_as_it_was_read_never_opens_them_nor_tells_of_a_stage() {
+    for (read, outcome) in [
+        (IngestState::Completed, ended(IngestState::Completed, "")),
+        (IngestState::Failed, ended(IngestState::Failed, "no model")),
+    ] {
+        let mut window = at(read, SIZES[1]);
+        let told = [
+            step(0, Step::Uploaded),
+            step(1, Step::Queued),
+            step(2, started(1)),
+            step(3, Step::Committed(1)),
+            step(4, outcome),
+        ];
+        for heard in told {
+            tell(&mut window, [heard]);
+            assert!(!is_open(&window));
+            let ingest = support::declared(&window, Region::Fact(4)).unwrap_or_default();
+            assert!(!ingest.contains("rocessing"), "{ingest}");
+        }
+    }
+}
+
 #[test]
 fn as_they_close_the_focus_and_what_a_person_reads_stay_where_they_are() {
     let lines: Vec<_> = (0..200).map(|it| format!("a line <{it}>\n\n")).collect();
@@ -409,7 +433,6 @@ fn a_retry_that_was_refused_or_got_no_answer_says_so_and_can_be_tried_again() {
                 ],
             );
             assert!(support::is_gone(&window, &RETRY));
-            assert!(is_open(&window));
         }
     }
 }

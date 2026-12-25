@@ -75,9 +75,7 @@ impl Ingest {
     pub fn read(self) -> IngestState {
         match self {
             Self::Untold | Self::Queued => IngestState::Pending,
-            Self::Failed | Self::RetriedSame | Self::RetriedOther | Self::RetriedNew => {
-                IngestState::Failed
-            }
+            Self::Failed => IngestState::Failed,
             Self::Cancelled => IngestState::Cancelled,
             Self::Completed | Self::Unkept => IngestState::Completed,
             _ => IngestState::Running,
