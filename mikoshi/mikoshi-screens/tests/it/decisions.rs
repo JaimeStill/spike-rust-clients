@@ -725,23 +725,29 @@ fn growing() -> (Shown, impl FnMut(&mut Shown)) {
 
 #[test]
 fn a_person_reads_on_away_from_a_call_while_the_conversation_grows() {
-    // A wheel's turn, a slow hand on a touchpad, whose turns leave frames out, and a finger.
-    for (by, every) in [(Some(400.0), 60), (Some(8.0), 2), (None, 1)] {
+    // A wheel's turn, a slow hand on a touchpad, whose turns leave out the frames in which what grew is seen, and a finger.
+    for (by, every, grows) in [(Some(400.0), 60, 1), (Some(3.0), 2, 6), (None, 1, 1)] {
         let (mut window, mut grow) = growing();
         let from = view(&window).center();
         if by.is_none() {
             window.finger(from, true);
         }
         for at in 0..60_u16 {
-            grow(&mut window);
+            if (at + 1) % grows == 0 {
+                grow(&mut window);
+            }
             match by {
-                Some(points) if at % every == 0 => {
+                Some(points) if at % every == every - 1 => {
                     window.wheel(native_toolkit::Wheel { points, lines: 0.0 });
                 }
                 Some(_) => {}
                 None => window.point(from.moved(0.0, 3.0 * f32::from(at))),
             }
             window.frame();
+            if by == Some(400.0) && at + 1 == every {
+                // The conversation had grown before, and a turn is worth what it is all the same.
+                assert!(support::is_away(&window, &verdict(31)), "it is held");
+            }
         }
         if by.is_none() {
             window.finger(from.moved(0.0, 180.0), false);
