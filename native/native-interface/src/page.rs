@@ -317,9 +317,15 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
 
     /// Says that the controls of a region are new ones whenever `generation` changes, as what an outlet shows is
     /// new after a navigation: the focus on a control in it is gone then, even where a control of the same name
-    /// stands there.
+    /// stands there, and neither a click that began on the one before nor what a tool asks of that is for this one.
     pub fn generation(&mut self, region: I, generation: u64) {
         self.generations.push((region, generation));
+    }
+
+    /// The generation of each region that has one, for what keeps a page as it was shown, to tell a control in it from another
+    /// of the same name since.
+    pub fn generations(&self) -> &[(I, u64)] {
+        &self.generations
     }
 
     /// The generation of each region around a control that has one, for what keeps where the focus is from one page to the

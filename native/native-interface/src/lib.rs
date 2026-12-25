@@ -44,8 +44,8 @@
 //!   [`Page::pressed`], [`Page::clicked`] and [`Page::picked`] what a person's act sends, and [`Kind::acts_on`]
 //!   whether a key acts at a control itself.
 //! - **Queries** for what drives a window, which knows where the focus is and what was drawn: [`Page::resolve`],
-//!   [`Page::reach`], [`Page::scroller_of`], [`Page::is_end_unreached`], [`Page::generations_of`],
-//!   [`Page::has_generations`] and [`Page::named`].
+//!   [`Page::reach`], [`Page::scroller_of`], [`Page::is_end_unreached`], [`Page::generations`],
+//!   [`Page::generations_of`], [`Page::has_generations`] and [`Page::named`].
 //! - **Events and reactors:** none.
 //!
 //! # Lets through

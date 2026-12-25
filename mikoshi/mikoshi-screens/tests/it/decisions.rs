@@ -1563,12 +1563,10 @@ fn a_choice_that_comes_back_as_the_other_of_its_name_goes_is_seen_before_it_can_
                 };
                 let was_seen = is_seen(&window);
                 assert_eq!(was_seen, frames > 0, "{case}: the choice is seen");
-                // A tool presses what it has been told of. That a press on what it hasn't goes nowhere is for the platform's
-                // adapter to hold, and isn't shown here.
+                // A tool may press what it hasn't been told of, or was told is gone: that is for nothing.
                 let is_told = window.told(|heard| heard.nodes.contains_key(&node_id(&SEND)));
                 assert_eq!(is_told, was_seen, "{case}: a tool hears both at once");
                 match by {
-                    By::Tool if !is_told => {}
                     By::Key(key) => window.press(key, Modifiers::NONE),
                     By::Click => window.button(send, false, false),
                     By::Tool => window.ask(Action::Click, node_id(&SEND)),
