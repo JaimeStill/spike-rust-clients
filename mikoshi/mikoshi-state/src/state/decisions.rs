@@ -167,15 +167,19 @@ impl State {
     }
 
     /// Sends the decisions that waited for their calls to be read again, by the same check as a press on Send. Where that
-    /// refuses them the choices stay, and the person is told, unless the read has told them already.
+    /// refuses them they are let go, the choices stay, and the person is told, unless the read has told them already. So
+    /// they are at once where the person has sent something else since, or what waits or was chosen is no longer that.
     pub(super) fn send_checked(&mut self) {
-        let is_read =
-            |chat: &Chat| !chat.thread.is_reading() && !self.reads_later(Topic::Chat(chat.id));
-        let ready = self
+        let is_waiting = |chat: &Chat, decisions: &[Decided]| {
+            let is_reading = chat.thread.is_reading() || self.reads_later(Topic::Chat(chat.id));
+            is_reading && self.check_decide(chat.id, decisions) == Err(Refusal::Checking)
+        };
+        let held = self
             .chats
             .iter()
-            .filter(|it| it.to_send.is_some() && is_read(it));
-        let ready: Vec<SessionId> = ready.map(|it| it.id).collect();
+            .filter_map(|it| Some((it, it.to_send.as_ref()?)));
+        let ready = held.filter(|(chat, decisions)| !is_waiting(chat, decisions));
+        let ready: Vec<SessionId> = ready.map(|(chat, _)| chat.id).collect();
         for session in ready {
             let Some(chat) = self.chat_mut(session) else {
                 continue;

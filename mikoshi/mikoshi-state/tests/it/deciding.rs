@@ -20,7 +20,8 @@
 //! - nothing is sent while the calls are known to be old, and the button says why;
 //! - while the client hears nothing, a press on Send reads the calls first, and they go only as that read shows them, or
 //!   stay with a word;
-//! - a call is said to be of the agent that made it, or of nobody known;
+//! - a call is said to be of the agent that made it, or of nobody known, but while the session is being read, as at the end
+//!   of an answer that doesn't say what came of another call of its name;
 //! - a press that was meant for what showed before does nothing.
 //!
 //! The service decides as Mikoshi's `matchDecisions` and `Resume` do (domain/chat/interactions.go at ce3a365): by the name
@@ -258,7 +259,7 @@ struct Made {
     chosen: Chosen,
     /// What they were told that always adds, as they ticked it.
     adds: Option<[String; 2]>,
-    /// How old the reading was that they ticked it on.
+    /// How old the reading was that they ticked it on, the session's or its sub-agents', which are read after it.
     ticked: u32,
     /// Whether it was sent, and nobody has said since that the service refused it.
     may_have_arrived: bool,
@@ -301,6 +302,8 @@ struct Life {
     now: u32,
     /// When what shows of the calls was so at the service.
     read: u32,
+    /// The same of the turns of its sub-agents.
+    read_beside: u32,
     /// When what waits last changed, and when the last decisions were sent.
     changed: u32,
     sent: u32,
@@ -491,6 +494,7 @@ impl Life {
             told: None,
             now: 1,
             read: 0,
+            read_beside: 0,
             changed: 0,
             sent: 0,
             was_untold: false,
@@ -1148,7 +1152,7 @@ impl Life {
                 made.adds = None;
             }
             Press::Always => {
-                made.ticked = self.read;
+                made.ticked = self.read.min(self.read_beside);
                 made.adds = if made.adds.is_some() {
                     None
                 } else {
@@ -1231,20 +1235,19 @@ impl Life {
 
     /// What was held back until the calls were read goes then, or the person is told that it didn't.
     fn check_kept_back(&mut self) {
-        if matches!(self.trouble(), Some(Trouble::Withheld(_))) {
+        // The press took away what was said before, so this came since.
+        if self.trouble().is_some() {
             self.pressed = None;
         }
         // One that was told of a change meanwhile reads once more.
         let mut asked = self.asked.iter();
         let is_asked = asked.any(|(wait, ..)| matches!(wait.request, Request::Session(..)));
-        if self.pressed.is_some() && !is_asked && self.told.is_none() {
-            hold!(
-                self,
-                self.trouble().is_some(),
-                "it is kept back without a word"
-            );
-            self.pressed = None;
-        }
+        let is_kept_back = !is_asked && self.told.is_none();
+        hold!(
+            self,
+            self.pressed.is_none() || !is_kept_back,
+            "it is kept back without a word"
+        );
     }
 
     /// The service has refused it, and that is known.
@@ -1460,6 +1463,8 @@ impl Life {
         self.state.answer(&wait, answer);
         if matches!(wait.request, Request::Session(..)) && step != Step::Miss {
             self.read = if step == Step::Read { self.now } else { at };
+        } else if step != Step::Miss {
+            self.read_beside = if step == Step::Read { self.now } else { at };
         }
         let is_session = matches!(wait.request, Request::Session(..));
         if is_session && step != Step::Miss && self.told.is_none_or(|told| told <= at) {
@@ -1573,7 +1578,7 @@ impl Life {
             let chat = self
                 .state
                 .chat(waiting())
-                .filter(|_| self.shown().contains(&call.ask));
+                .filter(|it| !it.thread().is_reading() && self.shown().contains(&call.ask));
             if let Some(asker) = chat.and_then(|it| it.thread().shown()?.asker(&call.ask)) {
                 hold!(
                     self,
