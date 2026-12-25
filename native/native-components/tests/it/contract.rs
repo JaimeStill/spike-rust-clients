@@ -94,6 +94,8 @@ fn every_kind_of_control_keeps_the_contract<D: Driver<Desk>>() {
     // The check, an option each side of the one chosen, the link, both buttons, the rows in view, and four options of the
     // select.
     assert!(used.alike > 10 && told.undrawn > 0, "{used:?} {told:?}");
+    // Two selects and the dialog's button, each with nothing beside it, with a drag, and as a tool asks for something.
+    assert_eq!(used.opened, 9);
 }
 
 fn what_a_dialog_covers_keeps_the_contract<D: Driver<Desk>>() {

@@ -18,6 +18,7 @@
 mod cover;
 mod covered;
 mod form;
+mod left;
 mod low;
 mod screen;
 mod select;
@@ -307,6 +308,8 @@ pub struct Used {
     pub sent: usize,
     /// How many clicks were compared with the key for the same, and sent the same.
     pub alike: usize,
+    /// How many ways were tried to have something open and close, each of which left the window as a fresh one.
+    pub opened: usize,
 }
 
 /// What was found while the rules of what is drawn were kept.
@@ -367,6 +370,8 @@ where
     covered::nothing_reaches_what_is_covered::<D, A>(&open);
     covered::a_lost_release_ends_it::<D, A>(&open);
     used.alike += select::a_list_takes_what_is_done_on_it::<D, A>(&open);
+    left::all_of_it_comes::<D, A>(&open);
+    used.opened = left::nothing_is_left::<D, A>(&open);
     used
 }
 
