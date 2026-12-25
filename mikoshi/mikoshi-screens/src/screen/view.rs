@@ -1,7 +1,7 @@
 //! The main view: what holds atop it, and its controls. One with a conversation is in
 //! `session`, and a context's lists are in `sessions` and `items`.
 
-use super::body::{Scrolled, VIEW};
+use super::body::{Scrolled, VIEW, Which};
 use super::decisions::is_decision;
 use super::names::is_below;
 use super::page::Leave;
@@ -176,23 +176,21 @@ impl<F: Feed> Screen<F> {
             focus,
             came: None,
         };
-        let mut body = std::mem::take(&mut self.here.scrolled);
         let place = (&main, shown, theme.focus_reach);
-        body.show(ui, &theme, place, scrolled, |ui, top| {
+        self.show_body(Which::View, ui, &theme, place, scrolled, |it, ui, top| {
             let top = top + reach;
             if over > 0.0 {
-                self.show_banners(ui, banners, inside, top);
+                it.show_banners(ui, banners, inside, top);
             }
             let top = top + over;
             for (id, place) in tools.iter().zip(&places) {
-                self.put(ui, id, place.moved(left, top));
+                it.put(ui, id, place.moved(left, top));
             }
             for (from, below, _, words) in &said {
                 ui.backend
                     .text(Point::new(left + from, top + below), words, None);
             }
         });
-        self.here.scrolled = body;
     }
 
     /// Finds the place of what is said where nothing lives at the address, and of the way out.

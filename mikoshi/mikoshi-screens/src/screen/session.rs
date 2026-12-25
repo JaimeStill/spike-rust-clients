@@ -4,7 +4,7 @@
 //! The conversation has the room the rest leaves, and a few lines at the least. Where the window is lower than that,
 //! all of it scrolls as one, as the web client's page does.
 
-use super::body::Scrolled;
+use super::body::{Scrolled, Which};
 use super::controls::count;
 use super::decisions::is_decision;
 use super::names::{is_below, is_beside};
@@ -345,29 +345,28 @@ impl<F: Feed> Screen<F> {
             focus,
             came: None,
         };
-        let mut body = std::mem::take(&mut self.here.scrolled);
-        body.show(ui, &theme, (&main, shown, reach), scrolled, |ui, top| {
+        let place = (&main, shown, reach);
+        self.show_body(Which::View, ui, &theme, place, scrolled, |it, ui, top| {
             let top = top + reach;
             if over > 0.0 {
-                self.show_banners(ui, banners, inside, top);
+                it.show_banners(ui, banners, inside, top);
             }
             let top = top + over;
-            self.show_session(ui, &theme, &placed, (inside, top));
-            self.show_listed(ui, &theme, &placed, (inside.left, top));
-            self.show_beside(ui, &theme, &placed, (inside.left, top));
+            it.show_session(ui, &theme, &placed, (inside, top));
+            it.show_listed(ui, &theme, &placed, (inside.left, top));
+            it.show_beside(ui, &theme, &placed, (inside.left, top));
             if let Some((place, parts)) = &placed.around {
-                self.show_text(ui, &theme, place.moved(inside.left, top), parts);
+                it.show_text(ui, &theme, place.moved(inside.left, top), parts);
             }
             if let Some(place) = placed.items {
                 let place = place.moved(inside.left, top);
-                if self.has_search() {
-                    self.show_matches(ui, &theme, place);
+                if it.has_search() {
+                    it.show_matches(ui, &theme, place);
                 } else {
-                    self.show_items(ui, &theme, place);
+                    it.show_items(ui, &theme, place);
                 }
             }
         });
-        self.here.scrolled = body;
     }
 
     /// The tab of what shows: the context's items, or its sessions. An item is neither, nor a search, as in the web client.
@@ -862,11 +861,10 @@ impl<F: Feed> Screen<F> {
             focus,
             came: None,
         };
-        let mut body = std::mem::take(&mut self.here.listed);
-        body.show(ui, theme, (&region, view, 0.0), scrolled, |ui, top| {
-            self.show_session(ui, theme, listed, (view, top));
+        let place = (&region, view, 0.0);
+        self.show_body(Which::Listed, ui, theme, place, scrolled, |it, ui, top| {
+            it.show_session(ui, theme, listed, (view, top));
         });
-        self.here.listed = body;
     }
 }
 

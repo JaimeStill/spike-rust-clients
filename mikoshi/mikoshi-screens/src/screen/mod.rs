@@ -308,7 +308,7 @@ pub struct Screen<F> {
     /// What had the focus in a place that has just come back, until the toolkit is asked to give it back.
     returned: Option<Id>,
     /// What scrolls of the open dialog, or of the last one, by [which](State::dialogs) that is.
-    body: Option<(u64, Body)>,
+    body: (u64, Body),
     /// What the system is to be asked, in order: of its dialog for files, and of the clipboard.
     asks: Vec<Ask>,
     /// Whether files are over the window, which a drop may bring.
@@ -368,7 +368,7 @@ impl<F: Feed> Screen<F> {
             places: Vec::new(),
             shows_boxes: false,
             returned: None,
-            body: None,
+            body: (0, Body::new(body::BODY)),
             asks: Vec::new(),
             is_over: false,
             came: None,

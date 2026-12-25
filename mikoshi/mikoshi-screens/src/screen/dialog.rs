@@ -3,7 +3,7 @@
 //! A header row holds the title and Close; the body scrolls between it and the button that goes ahead. What the body
 //! holds is laid out once a frame, from its top at zero ([`Inside`]), and shown where it has scrolled to.
 
-use super::body::{BODY, Body, Scrolled};
+use super::body::{BODY, Body, Scrolled, Which};
 use super::filter::is_in_filter;
 use super::help::{NOTE, table};
 use super::page::Leave;
@@ -291,16 +291,6 @@ impl<F: Feed> Screen<F> {
         self.show_inside(ui, &theme, &inside, place, (within.left, reach));
     }
 
-    /// What scrolls of the open dialog, by the number of that, out of here until it is shown. Each time one opens it is another, which starts at its top: the same dialog may be of
-    /// another context, and what says so stands there.
-    fn take_body(&mut self) -> Option<(u64, Body)> {
-        let state = self.feed.state();
-        state.dialog()?;
-        let which = state.dialogs();
-        let own = self.body.take().filter(|(own, _)| *own == which);
-        own.or_else(|| Some((which, Body::new(BODY))))
-    }
-
     /// Shows a dialog's body in its view, scrolled to what has the focus.
     fn show_inside(
         &mut self,
@@ -334,15 +324,18 @@ impl<F: Feed> Screen<F> {
         let came = self.just_came(inside);
         // As much of it as there is room for, from its top.
         let came = came.map(|(top, bottom)| (top, (bottom + 2.0 * reach).min(top + view.height())));
-        let Some((which, mut body)) = self.take_body() else {
-            return;
-        };
+        // Each time one opens it is another, which starts at its top: the same dialog may be of another context, and what says so
+        // stands there.
+        let which = self.feed.state().dialogs();
+        if self.body.0 != which {
+            self.body = (which, Body::new(BODY));
+        }
         let scrolled = Scrolled {
             height,
             focus,
             came,
         };
-        body.show(ui, theme, place, scrolled, |ui, top| {
+        self.show_body(Which::Dialog, ui, theme, place, scrolled, |it, ui, top| {
             let top = top + reach;
             for (place, part) in &inside.parts {
                 let place = place.moved(left, top);
@@ -364,7 +357,7 @@ impl<F: Feed> Screen<F> {
                             .edge(place, place.width() / 2.0, theme.width.thin, theme.muted);
                     }
                     Part::Bar => ui.backend.fill(place, 0.0, theme.danger.stroke),
-                    Part::Picker => self.show_picker(ui, theme, place),
+                    Part::Picker => it.show_picker(ui, theme, place),
                     Part::Preview => preview(ui, theme, place),
                     Part::Keys(table, laid) => {
                         ui.place(&Id::Region(Region::Keys), place);
@@ -391,11 +384,9 @@ impl<F: Feed> Screen<F> {
                 } else if is_warnings(id) {
                     // Lines scrolled part out of view end inside the ring, with the text's own margin from it.
                     let shown = place.cut(&view.inset(reach, reach));
-                    ui.within(shown.inset(0.0, theme.space.xs), |ui| {
-                        self.put(ui, id, place)
-                    });
+                    ui.within(shown.inset(0.0, theme.space.xs), |ui| it.put(ui, id, place));
                 } else {
-                    self.put(ui, id, place);
+                    it.put(ui, id, place);
                 }
             }
             // The warnings scroll under their ring, which stays on the part in view.
@@ -404,7 +395,6 @@ impl<F: Feed> Screen<F> {
                 ring(ui, theme, place.cut(&view.inset(reach, reach)));
             }
         });
-        self.body = Some((which, body));
     }
 
     /// Lays out what the open dialog holds, in a body this wide.

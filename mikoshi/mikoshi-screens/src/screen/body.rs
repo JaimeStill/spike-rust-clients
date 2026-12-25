@@ -1,6 +1,6 @@
 //! What scrolls as one row: the open dialog's body, and the main view where it shows no conversation.
 
-use super::Id;
+use super::{Feed, Id, Screen};
 use native_components::{Theme, look, ring};
 use native_toolkit::{List, Rect, Ui, Wanted};
 
@@ -52,9 +52,7 @@ impl Body {
     /// Shows the body in its view, scrolled to a control that the focus has just gone to in it, or, before that, to what has
     /// just come there, which a person is to see wherever the focus is. `paint` is given where its top is. While the body
     /// itself has the keyboard, as `id`, a ring stands around it, inside the `edges` at its left and right.
-    ///
-    /// Who shows it takes it out of where it is kept meanwhile, so that `paint` may use all else there.
-    pub(super) fn show(
+    fn show(
         &mut self,
         ui: &mut Ui<'_, Id>,
         theme: &Theme,
@@ -78,10 +76,43 @@ impl Body {
     }
 }
 
-/// One where another is taken out to be shown.
-impl Default for Body {
-    fn default() -> Self {
-        Self::new("")
+/// The bodies of a screen.
+#[derive(Clone, Copy)]
+pub(super) enum Which {
+    /// The open dialog's.
+    Dialog,
+    /// The main view, where it shows no conversation or is too low for one.
+    View,
+    /// What scrolls by itself in the main view.
+    Listed,
+    /// The messages that stand over the one to send.
+    Beside,
+}
+
+impl<F: Feed> Screen<F> {
+    /// Shows a body, as [`Body::show`] does. `paint` has the screen, all but that body, which is out of
+    /// its place until it is shown.
+    pub(super) fn show_body(
+        &mut self,
+        which: Which,
+        ui: &mut Ui<'_, Id>,
+        theme: &Theme,
+        place: (&Id, Rect, f32),
+        scrolled: Scrolled,
+        paint: impl FnOnce(&mut Self, &mut Ui<'_, Id>, f32),
+    ) {
+        let mut body = std::mem::replace(self.body_of(which), Body::new(""));
+        body.show(ui, theme, place, scrolled, |ui, top| paint(self, ui, top));
+        *self.body_of(which) = body;
+    }
+
+    fn body_of(&mut self, which: Which) -> &mut Body {
+        match which {
+            Which::Dialog => &mut self.body.1,
+            Which::View => &mut self.here.scrolled,
+            Which::Listed => &mut self.here.listed,
+            Which::Beside => &mut self.here.beside,
+        }
     }
 }
 

@@ -8,7 +8,7 @@
 //! One that was discarded keeps its place and its height until the person goes on, so that a second press on the same spot
 //! finds nothing there.
 
-use super::body::{BESIDE, Scrolled};
+use super::body::{BESIDE, Scrolled, Which};
 use super::names::is_beside;
 use super::page::Leave;
 use super::session::Placed;
@@ -383,10 +383,9 @@ impl<F: Feed> Screen<F> {
             focus,
             came,
         };
-        let mut body = std::mem::take(&mut self.here.beside);
-        body.show(ui, theme, (&region, view, 0.0), scrolled, |ui, top| {
-            self.show_session(ui, theme, beside, (view, top));
+        let place = (&region, view, 0.0);
+        self.show_body(Which::Beside, ui, theme, place, scrolled, |it, ui, top| {
+            it.show_session(ui, theme, beside, (view, top));
         });
-        self.here.beside = body;
     }
 }
