@@ -139,11 +139,9 @@ impl<F: Feed> Screen<F> {
             matches!(id, Id::View(InView::Origin(_) | InView::Prompt))
         });
         self.declare_controls(page, tabs, leave);
-        if !own.is_empty() {
-            let listed = Region::Listed;
-            page.open(Id::Region(listed), self.region(listed), Vec::new());
-            page.scrolls(if self.has_text() { TEXT } else { LISTED });
-        }
+        let listed = Region::Listed;
+        page.open(Id::Region(listed), self.region(listed), Vec::new());
+        page.scrolls(if self.has_text() { TEXT } else { LISTED });
         self.declare_controls(page, delete, leave);
         self.facts_said(page);
         self.declare_controls(page, tools, leave);
@@ -152,9 +150,7 @@ impl<F: Feed> Screen<F> {
         self.text_said(page);
         self.declare_controls(page, after, leave);
         self.declare_origin(page, leave);
-        if !own.is_empty() {
-            page.close();
-        }
+        page.close();
     }
 
     /// Declares what there is to say of the item.
