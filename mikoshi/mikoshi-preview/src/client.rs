@@ -262,8 +262,7 @@ impl Client {
             Open::Nothing | Open::Item(_) | Open::Search(_) => &[],
             Open::CutOff | Open::Unsent | Open::Gone => &[],
             Open::Chosen | Open::Checking | Open::Doubted | Open::Side | Open::Agent(_) => &[],
-            Open::Signals(_) => &[],
-            Open::Events(_) => &[Asked::Begin(Task::Events)],
+            Open::Signals(_) | Open::Events(_) => &[],
             Open::Filters(_) => &[Asked::Begin(Task::FilterSearch)],
             Open::Drawer => &[Asked::ToggleContexts],
             Open::Dialog => &[Asked::Begin(Task::CreateContext)],
@@ -342,7 +341,11 @@ impl Client {
                 client.screen.feed_mut().settle();
             }
             Open::Agent(Shown::Ended) => client.write_to_the_end(),
-            Open::Signals(relay) | Open::Events(relay) => client.read_relay(relay),
+            Open::Signals(relay) => client.read_relay(relay),
+            Open::Events(relay) => {
+                client.read_relay(relay);
+                client.ask(Asked::Begin(Task::Events));
+            }
             Open::Unsent | Open::Gone => client.leave_unsent(options.open == Open::Gone),
             _ => {}
         }

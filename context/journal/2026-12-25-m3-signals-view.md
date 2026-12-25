@@ -42,6 +42,7 @@ was not looked at on the real service: the test is of the client by its commands
 | Found by eye | 4: bars that didn't fill their track, a closed choice that cut the time before the name, and what moved as the first job came, which the lead saw in the first pictures; and Send's mark, which touched its name |
 | Found by the measure of frames | 1, below |
 | Found by my own tests | 3: the first form of the list's mend followed the end after a click on a link, moved a finger's scroll by 4 points, and lost its row where the oldest go as new ones come |
+| Found by the contract after the merge of 226 | 1, in the preview: it chose a job under the open events' dialog, which was refused, and the notice of that had stood in the state unseen |
 | Found by an older test | 1, older than this slice: a path that something else was already reading was taken for a new one (`fresh.rs`; the walk in `focus.rs`, seed 15) |
 | Found on the real service | 0 |
 | Done by hand that a crate should do | 2: the events' rows place their own words, since a list's row has no `Layout`; the dialog knows by name that this body is a list |
