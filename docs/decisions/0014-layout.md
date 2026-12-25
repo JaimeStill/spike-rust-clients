@@ -34,7 +34,8 @@ a text kept on one line and a third break were built for a view that was made up
 back with its first user; the signals view wants the grid.
 
 **What is wrong in it is said** (C22). `Part::lay` is handed the controls that the page has there, in the page's order,
-by whoever owns which there are. Each of these is a fault:
+by whoever owns which there are. A screen can't write that list by hand: `Contents` in `native-components` takes it from
+the page, and Clippy refuses `Part::lay` in `mikoshi/`. Each of these is a fault:
 
 - One of them has no place, or none that shows. Two of them stand in another order than the page's: a part is drawn, and
   read, in the order it is declared in, so that the eye meets another order than the keyboard and the ear.
@@ -44,7 +45,7 @@ by whoever owns which there are. Each of these is a fault:
 A debug build, and so every test, ends with the name. **A release goes on, and loses no control:** by itself the toolkit
 lets Enter press what was drawn nowhere, or, where that scrolls, lets no key press it at all, and on this screen a
 person approves what an agent does. So a control that was given no place gets one beneath all the others, where it is
-seen, reached and pressed. The faults are kept in `Places`, the screen hands each on once, and the program writes them
+seen, reached and pressed, and a text gets one with its words. The faults are kept in `Places`, the screen hands each on once, and the program writes them
 where it writes the rest of its own, on its standard error. It has no log of its own.
 
 A declaration is made, laid out by `taffy`'s own `TaffyTree` and dropped in each frame. Nothing is kept. `taffy` 0.17.0

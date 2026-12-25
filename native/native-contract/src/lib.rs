@@ -3,8 +3,8 @@
 //! Each opens a program again and again, uses it as a person would, and panics at the first rule that is broken. A
 //! backend takes part by being a [`Driver`]. The rules are of four kinds, by what can break them:
 //!
-//! - [`keep_page`]: what the page and the toolkit decide, whatever draws it: Tab's order, what a key or a click sends,
-//!   what is covered. A screen keeps these once for each state of it, on one backend.
+//! - [`keep_page`]: what the page and the toolkit decide, whatever draws it: that no two things have one name, Tab's order,
+//!   what a key or a click sends, what is covered. A screen keeps these once for each state of it, on one backend.
 //! - [`keep_drawn`]: what comes of it on a backend: what fits, contrast, what shows the focus, what a tool is told, and
 //!   rest. A screen keeps these on each backend.
 //! - [`keep_low`]: what a person finds in a low window with the largest text. A screen keeps it on each backend, and names
@@ -358,7 +358,6 @@ where
 {
     let open = Open { app: &open, width };
     let mut used = Used::default();
-    names_are_one(&start::<D, A>(&open).app().page());
     tab_goes_round::<D, A>(&open);
     used.sent += keys_send_once::<D, A>(&open);
     fields_take_text::<D, A>(&open);
@@ -543,6 +542,8 @@ pub fn names_are_one<I: Clone + PartialEq + Hash + Debug, C: Clone>(page: &Page<
 /// to the next, or where the page sends it, and comes round too.
 fn tab_goes_round<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
     let mut window = start::<D, A>(open);
+    // The stops are found by their names, so those are held first, in the window that is open anyway.
+    names_are_one(&window.app().page());
     if !has_stop(&window, &focus(&window, "it opened")) {
         // The program may start on a heading, which Tab passes by.
         window.tab(true);
