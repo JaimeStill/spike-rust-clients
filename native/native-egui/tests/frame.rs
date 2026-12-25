@@ -466,7 +466,10 @@ fn a_path_of_any_size_is_drawn_as_far_as_it_shows() {
 
 /// What a frame's paths cost: stress tests (STANDARDS C10), run in release by `mise run stress`.
 mod stress {
-    use super::{Color, FillRule, INK, Paint, Path, Paths, Point, Rect, Stroke, circle, open};
+    use super::{
+        Color, Color32, FillRule, INK, Mesh, Paint, Path, Paths, Point, Rect, Shape, Stroke,
+        Window, circle, open,
+    };
     use native_egui::testing::Shown as _;
     use native_surface::Segment;
     use std::time::{Duration, Instant};
@@ -474,47 +477,38 @@ mod stress {
     use vello_cpu::peniko::Fill;
     use vello_cpu::{Pixmap, RenderContext, RenderSettings, Resources};
 
-    /// The most that [`share`] may be: once is 3.7 to 4.2 on a performance and on an efficiency core, and twice 7.9 or
-    /// more.
-    const MOST: f64 = 6.0;
+    /// The most that [`share`] may be: once is 1.08 to 1.16, on a performance and on an efficiency
+    /// core and beside 14 processes that copy memory. Drawing all of it twice is 2.2 and 2.3, and only rasterizing it twice
+    /// 1.9 for icons and 1.4 for a path as large as a window (2026-12-25, the development laptop, in release).
+    const MOST: f64 = 1.35;
 
-    /// The median and the worst time of a hundred frames that show some paths, their shapes cut into triangles
-    /// included, without the median of the same window's with none.
-    fn cost(size: (f32, f32), scale: f32, paths: &[(Path, Paint)]) -> (Duration, Duration) {
-        let frames = |paths: &[(Path, Paint)]| {
-            let paths = Paths(paths.to_vec(), None);
-            let mut window = open((size.0 * scale, size.1 * scale), paths);
-            window.set_pixels_per_point(scale);
-            window.run_steps(5);
-            let mut times: Vec<_> = (0..100)
-                .map(|_| {
-                    let from = Instant::now();
-                    window.run_steps(1);
-                    let shapes = window.output().shapes.clone();
-                    std::hint::black_box(window.ctx.tessellate(shapes, scale));
-                    from.elapsed()
-                })
-                .collect();
-            times.sort_unstable();
-            (times[times.len() / 2], times[times.len() - 1])
-        };
-        let (none, _) = frames(&[]);
-        let (median, worst) = frames(paths);
-        (median.saturating_sub(none), worst.saturating_sub(none))
+    /// A window that shows some paths, settled.
+    fn showing(size: (f32, f32), scale: f32, paths: &[(Path, Paint)]) -> Window<Paths> {
+        let paths = Paths(paths.to_vec(), None);
+        let mut window = open((size.0 * scale, size.1 * scale), paths);
+        window.set_pixels_per_point(scale);
+        window.run_steps(5);
+        window
     }
 
-    /// The median time that the rasterizer takes for the same paths by itself, with nothing cut away and no window.
-    fn alone(scale: f32, paths: &[(Path, Paint)]) -> Duration {
-        let paths: Vec<_> = paths
-            .iter()
-            .map(|(path, paint)| (Affine::scale(scale.into()) * curves(path), *paint))
-            .collect();
+    /// One frame, its shapes cut into triangles included.
+    fn frame(window: &mut Window<Paths>, scale: f32) {
+        window.run_steps(1);
+        let shapes = window.output().shapes.clone();
+        std::hint::black_box(window.ctx.tessellate(shapes, scale));
+    }
+
+    /// What the paths take done once and by the shortest way: each path is counted by the rasterizer, into memory that is
+    /// new in each frame, and each run of pixels that it covers alike is a box of a mesh. It takes memory as a frame does,
+    /// so what else the machine does slows both alike.
+    fn once(ctx: &egui::Context, scale: f32, paths: &[(BezPath, Paint)]) {
         let settings = RenderSettings {
             num_threads: 0,
             ..RenderSettings::default()
         };
         let mut context = RenderContext::new_with(1, 1, settings);
         let (mut resources, mut pixels) = (Resources::new(), Pixmap::new(1, 1));
+        let mut shapes = Vec::new();
         let mut draw = |path: &BezPath, line: Option<f32>| {
             let place = path.control_box().inflate(2.0, 2.0);
             let (width, height) = (place.width().ceil() as u16, place.height().ceil() as u16);
@@ -525,29 +519,51 @@ mod stress {
                 context.set_stroke(kurbo::Stroke::new((line * scale).into()));
                 context.stroke_path(path);
             } else {
-                context.fill_path(path);
+                // As finely as what is drawn is cut into lines.
+                let mut lines = BezPath::new();
+                kurbo::flatten(path, 0.02, |it| lines.push(it));
+                context.fill_path(&lines);
             }
             context.flush();
+            if pixels.capacity() < usize::from(width) * usize::from(height) {
+                pixels = Pixmap::new(width, height);
+            }
             pixels.resize(width, height);
             context.render(&mut pixels, &mut resources);
-            std::hint::black_box(&pixels);
-        };
-        let mut times: Vec<_> = (0..100)
-            .map(|_| {
-                let from = Instant::now();
-                for (path, paint) in &paths {
-                    if paint.fill.is_some() {
-                        draw(path, None);
+
+            let mut boxes = Vec::new();
+            for (y, row) in pixels.data().chunks_exact(width.into()).enumerate() {
+                let mut x = 0.0;
+                for run in row.chunk_by(|one, next| one.a == next.a) {
+                    let size = egui::vec2(run.len() as f32, 1.0);
+                    if run[0].a > 0 {
+                        let at = egui::pos2(x, y as f32);
+                        boxes.push((egui::Rect::from_min_size(at, size), run[0].a));
                     }
-                    if let Some(line) = paint.stroke {
-                        draw(path, Some(line.width));
-                    }
+                    x += size.x;
                 }
-                from.elapsed()
-            })
-            .collect();
-        times.sort_unstable();
-        times[times.len() / 2]
+            }
+            let mut mesh = Mesh::default();
+            mesh.reserve_triangles(boxes.len() * 2);
+            mesh.reserve_vertices(boxes.len() * 4);
+            for (place, share) in boxes {
+                mesh.add_colored_rect(place / scale, Color32::from_white_alpha(share));
+            }
+            shapes.push(egui::epaint::ClippedShape {
+                clip_rect: egui::Rect::EVERYTHING,
+                shape: Shape::mesh(mesh),
+                transform_after_tessellation: Default::default(),
+            });
+        };
+        for (path, paint) in paths {
+            if paint.fill.is_some() {
+                draw(path, None);
+            }
+            if let Some(line) = paint.stroke {
+                draw(path, Some(line.width));
+            }
+        }
+        std::hint::black_box(ctx.tessellate(shapes, scale));
     }
 
     fn curves(path: &Path) -> BezPath {
@@ -563,19 +579,29 @@ mod stress {
         elements.collect()
     }
 
-    /// How many times what the rasterizer takes by itself a frame's paths take: the machine's speed is in both, so a
-    /// limit on it holds on a slow one and still sees twice the work. Each is the least of a few runs.
+    /// How many times what the paths take done [`once`] they take in a frame, which is a frame that shows them without one
+    /// that shows none. The three are timed by turns, and each is the least of 200, so that a machine that is slow for a
+    /// while is slow for all three, and what else it does falls out.
     fn share(name: &str, size: (f32, f32), scale: f32, paths: &[(Path, Paint)]) -> f64 {
-        let runs = (0..5).map(|_| {
-            let (median, worst) = cost(size, scale, paths);
-            let alone = alone(scale, paths);
-            eprintln!("{name} at {scale}: median {median:?}, worst {worst:?}, alone {alone:?}");
-            (median, alone)
-        });
-        let least = runs.reduce(|all, it| (all.0.min(it.0), all.1.min(it.1)));
-        let (frame, alone) = least.unwrap_or_default();
-        let share = frame.as_secs_f64() / alone.as_secs_f64();
-        eprintln!("{name} at {scale}: {share:.2} times the rasterizer alone");
+        let (mut full, mut bare) = (showing(size, scale, paths), showing(size, scale, &[]));
+        let placed =
+            |(path, paint): &(Path, Paint)| (Affine::scale(scale.into()) * curves(path), *paint);
+        let paths: Vec<_> = paths.iter().map(placed).collect();
+        let ctx = bare.ctx.clone();
+        let mut least = [Duration::MAX; 3];
+        for _ in 0..200 {
+            let mut timed = |of: usize, run: &mut dyn FnMut()| {
+                let from = Instant::now();
+                run();
+                least[of] = least[of].min(from.elapsed());
+            };
+            timed(0, &mut || frame(&mut full, scale));
+            timed(1, &mut || once(&ctx, scale, &paths));
+            timed(2, &mut || frame(&mut bare, scale));
+        }
+        let [full, once, bare] = least;
+        let share = full.saturating_sub(bare).as_secs_f64() / once.as_secs_f64();
+        eprintln!("{name} at {scale}: {full:?}, {bare:?} without, {once:?} done once: {share:.2}");
         share
     }
 
