@@ -405,10 +405,9 @@ fn there_is_one_download_whether_pages_show_or_not() {
                 "Download the bill of lading of the harbor's warehouse.pdf"
             );
             if at == 1 {
-                assert!(says(
-                    &window,
-                    "This file can't be shown. It is locked, as by a password."
-                ));
+                let said = support::declared(&window, Region::Standing).unwrap();
+                let words = "This file can't be shown. It is locked, as by a password.";
+                assert_eq!(said, words);
             }
         }
     }
