@@ -480,6 +480,7 @@ mod stress {
     /// The most that [`share`] may be: once is 0.9 to 1.2, and drawing all of it twice 2.2 and 2.3. What is rasterized
     /// twice and drawn once is 1.9 for icons, and is seen there alone: a path as large as a window is then 1.4, as the
     /// memory it takes costs more than counting it does (2026-12-25, the development laptop, in release).
+    /// On three of GitHub's machines once was 1.02 to 1.19, 15 runs in all.
     const MOST: f64 = 1.6;
 
     /// A window that shows some paths, settled.

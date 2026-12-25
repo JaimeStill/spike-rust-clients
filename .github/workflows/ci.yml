@@ -70,7 +70,7 @@ jobs:
     env:
       WORK: ${{ needs.plan.outputs.rust }}
       PLAN: ${{ needs.plan.outputs.plan }}
-      # A failing test's lines are still told; what only a debugger reads is a large part of building and linking here.
+      # A backtrace still tells its lines. Without what only a debugger reads, the cache is half as large.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
     strategy:
       fail-fast: false
@@ -91,8 +91,8 @@ jobs:
       - if: env.WORK == 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # main's is what every pull request starts from. GitHub keeps 10 GB for all of them, and one pull request's own
-          # three took enough of it that main's were dropped; saving it took up to three minutes too.
+          # Every pull request starts from main's. GitHub keeps 10 GB in all, which pull requests' own took so much of that
+          # a run of main found none (2026-12-25); and saving one took up to three minutes.
           save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: |
             native -> ../target
@@ -105,22 +105,6 @@ jobs:
         run: scripts/check/layered.sh test "$RUNNER_TEMP/plan" --no-fail-fast
       - if: env.WORK == 'true'
         run: scripts/check/layered.sh docs "$RUNNER_TEMP/plan"
-
-  # TRIAL, gone before this is handed back: what the paths' measure says on GitHub's machine.
-  trial:
-    strategy:
-      fail-fast: false
-      matrix:
-        machine: [1, 2, 3]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-        with:
-          install_args: rust
-      - working-directory: native
-        run: for _ in 1 2 3 4 5; do cargo test --locked --release -p native-egui --features testing --test frame -- --ignored --nocapture --test-threads 1 stress::a_ || true; done
 
   # The stress tests, of load, scale and endurance (STANDARDS C10), once each push to main, in release. Not required:
   # it doesn't run on a pull request.
