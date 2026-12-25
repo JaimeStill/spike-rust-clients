@@ -15,12 +15,14 @@ view built on the new foundation, by `Body::lay` and `Layout` alone.
   no room is cut, and all of it is its hint.
 - **A click while rows arrive is the row's it was pressed on,** at both ends of a list. The mend is the list's (`List::hear_press`): it
   holds the row that is pressed.
-- **A list of controls follows while its view is at the end,** and nothing ends that but the person leaving it (`list/end.rs`). A press
-  holds the rows still until 0.3 s after the button is up, when no second press of a double click can come, and then it goes on, whatever
-  came meanwhile and wherever the focus is. A key that moves the view leaves the end, and one that comes to the last row follows. Opening a
-  row's data leaves it, and closing it goes back. A conversation keeps its own rule, and `List::reveal` holds there what the focus goes to.
-- **Issue 221:** Send has the mark of what is under way from the press on, and after a second the line under the conversation says that
-  the calls are being read again. A tool that asks has the reason from the start.
+- **Whether a list of controls follows its end is the person's choice** (`list/end.rs`), as in a log that is watched. Going to the end turns it
+  on, also by a key to the last row however high that is, and going up turns it off. A press only pauses it, until 0.3 s after the button is
+  up, when no second press of a double click can come, and so does a row that is opened, until it is closed (`Painter::opened`). What pauses it
+  changes nothing of the choice, so closing goes back to the end whatever came meanwhile. The rule before asked at the closing whether the view
+  was at the end, which it no longer was once an event had come. End and Home bring their row into view also where it has the focus and was
+  scrolled away: that a key moves in a list is the person's movement, wherever the program sends the focus by it (`event.rs`). A conversation keeps its own rule, by what is selected in it.
+- **Issue 221:** Send has the mark of what is under way from the press on, and after a second the line under the conversation says
+  "Reading the calls again…". That is shorter than what stood there, so that Send doesn't move at 390. A tool that asks has the reason from the start.
 
 - **A thousand jobs to choose from cost 8 ms a frame,** twice the gate, when it was first measured (`contract::stress::
   frames_keep_their_pace_where_they_cost_most`, in release), after this slice had already written that it wasn't the slowest. A page is built
@@ -68,7 +70,7 @@ members stand under their names. The events aren't a live region, by the brief: 
   every select ([the toolkit's page](../../docs/toolkit-layer.md)).
 - **A session or a change in doubt that something else was reading** as an event came took the older answer: `State::awaited` now asks one
   list, `State::reads`, for whether a request is under way, and a read that is given up hands back what was to be read after it. What is
-  left, by reading the code and not tried: a context's name that is looked for as an event comes is read once, and may be the older one.
+  left is under "What stays open".
 - **The contract knows a hint** by the frame saying whose showed (`Memory::hinted`), its ground and all that is said of the control
   (`Control::said`), where that wasn't to be read whole. It let pass before any marks that ended in the name.
 - The file's hint has its content and its job. The rings of the first and the last event show whole. A lost read is told once, not at each
@@ -76,15 +78,21 @@ members stand under their names. The events aren't a live region, by the brief: 
 - **An open event's data was laid out as JSON for every page:** with 120 KB open, a frame at rest took 3.4 ms against 0.5 closed. The dialog
   holds that text now, as long as the event is kept: 1.3 ms (headless, in release, the median of 60 frames). Opening it takes 42 ms, and so
   does nearly each event that comes meanwhile (35 ms): a list lays every row in view again with each version of its rows. That is the
-  list's, and is left.
+  list's (issue 233).
 
 **What stays open:**
 
 - A row that opens can't say so by `expanded`, as any button (issue 217): it says "data hidden" in its description.
-- A connection that breaks is said only after five tries in a row, about 15 seconds: until then the line says "Reading live". That is the
-  reading's own rule (`Reconnect`), as for the stages.
+- A connection that breaks is said as "Reconnecting…" from the first try that fails to open it, and as lost only after five in a row
+  ([words](2026-12-25-m3-words.md)). That is the reading's own rule (`Reconnect`), as for the stages.
 - The banners scroll with the view: nothing holds in place over what `Body::lay` scrolls.
 - What issue 179 says of the domain's limits is as it was.
+- **A press in a full log can be lost** (issue 234): in the middle of it the list holds on to the first row in view, and where the log lets go of
+  that one during the press, the rows move and the click is dropped. It is never given to another row.
+- An event that comes while 120 KB of another's data is open costs 35 ms (issue 233).
+- A context's way, or a change in doubt, that is being read as an event comes may take the older answer (issue 232, by reading the code).
+- Return on an event that has scrolled out of view only brings it back, and a second opens it. That is the interaction's rule for every
+  control (`Interaction::is_unseen`; `away.rs` tries it): a press does nothing to what a person couldn't see has the focus.
 
 **Evidence.** Each new test was seen failing by a fault of its own, in four runs. Three things came of that. Two tests saw nothing at first:
 one of what counts as the very top, which matters only to a view with pieces and is tried there now (`holding::
@@ -92,9 +100,9 @@ what_counts_as_the_very_top_is_the_top_again_once_the_view_goes_elsewhere`), and
 a_path_that_is_read_for_something_else_as_an_event_comes_is_read_once_more`), which now has another reader in it. And two were stopped by the
 layout before they came to what they try, so they were run again without that fault.
 
-The mends after the review had eight runs more, and each new test was seen failing by a fault of its own. One mend was taken out so: that nothing
+The mends after the reviews had thirteen runs more, and each new test was seen failing by a fault of its own. One mend was taken out so: that nothing
 goes on where the reading broke down held already, since no job is known to wait then.
 
 Captures, each at 1280 and 390, light and dark: `.state/shots/preview/sg-signals/`, `.state/shots/preview-built/sg-*/` for each state and for a
 window 360 high, and beside the web's in `.state/shots/sg-pairs/`. After the review:
-`.state/shots/preview*/vm-*/`; in those of `vm-gone` an option that is gone was planted, since the preview's relay loses none.
+`.state/shots/preview*/{vm,vn}-*/`; in those of `*-gone*` an option that is gone was planted, since the preview's relay loses none.

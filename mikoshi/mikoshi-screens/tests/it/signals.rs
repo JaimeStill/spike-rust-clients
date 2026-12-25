@@ -459,6 +459,25 @@ fn the_events_open_at_the_top_and_follow_their_end_only_while_a_person_is_there(
     assert_eq!(extent(&window, &on).top, stood);
     assert!(!comes(&mut window, 600));
     assert_eq!(extent(&window, &on).top, stood);
+    press(&mut window, Key::Enter);
+    assert!(comes(&mut window, 700), "another came while it was open");
+    // End goes there also from the last one itself, once that is scrolled away, and Home to the first.
+    press(&mut window, Key::End);
+    for (key, points) in [(Key::End, 1_500.0), (Key::Home, -1_500.0)] {
+        press(&mut window, key);
+        let on = window.app().focus().unwrap().clone();
+        window.point(Point::new(SIZES[0].0 / 2.0, SIZES[0].1 / 2.0));
+        window.wheel(Wheel {
+            points,
+            ..Wheel::default()
+        });
+        rest(&mut window);
+        assert!(support::is_away(&window, &on), "{key:?}");
+        press(&mut window, key);
+        support::in_view(&window, &on);
+    }
+    press(&mut window, Key::End);
+    assert!(comes(&mut window, 800));
 }
 
 fn to_the_end(window: &mut Window) {
@@ -552,7 +571,7 @@ fn an_event_that_cannot_be_read_says_why_and_none_at_all_is_said() {
     assert!(support::is_gone(&window, &Id::Region(Region::NoEvents)));
     let heard = support::heard(&window, &Id::Event(1)).unwrap();
     assert!(
-        heard.label.is_some_and(|it| it.contains("Can't read")),
+        heard.label.is_some_and(|it| it.starts_with("Can't read")),
         "why"
     );
     assert!(!heard.actions.contains(&Action::Click), "nothing to open");

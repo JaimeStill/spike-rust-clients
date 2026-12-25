@@ -349,6 +349,10 @@ impl Painter<Id> for Rows<'_> {
         }
     }
 
+    fn opened(&self) -> usize {
+        self.log.open.len()
+    }
+
     fn around(&self, index: usize) -> (f32, f32) {
         // Room for the ring of the first and the last, which nothing else is beside.
         let reach = self.theme.focus_reach / self.theme.scale();

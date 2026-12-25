@@ -36,8 +36,10 @@ const STEP: f64 = 60.0;
 /// What one of a wheel's lines scrolls by, and how much of the way is left after a time, in seconds.
 const LINE: f64 = 40.0;
 const GLIDE: (f64, f64) = (0.1, 0.1);
-/// Around what is brought into view.
+/// Around what is brought into view, and over what is higher than the view: the ring of what has the focus reaches so far at
+/// the most.
 const SPACE: f32 = 24.0;
+const EDGE: f32 = 5.0;
 
 /// What rows depend on, besides themselves.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -215,7 +217,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
             pressed: None,
             is_down: false,
             was_at_start: false,
-            tended: Tended::default(),
+            tended: Tended::new(follows),
             is_reflowed: false,
             top: 0.0,
             stays: false,
@@ -231,6 +233,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     /// there.
     pub fn from_the_top(mut self) -> Self {
         self.anchor = Anchor::Part(0.0);
+        self.tended.is_chosen = false;
         self
     }
 
@@ -456,7 +459,6 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
                 self.hold_at(offset);
             }
         }
-        self.look_for_end();
         for row in before.chain(held) {
             if !self.shown.contains(&row)
                 && let Some(row) = self.rows.get_mut(row)
@@ -602,9 +604,6 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         }
         // Whether it says something else than it did.
         let has_turned = !is_new && !is_known && !self.is_reflowed;
-        if has_turned && self.shown.contains(&row) {
-            self.has_turned(height > old);
-        }
         // The line at the top of the view stays there, about as far down its row as it was: the row has the same lines,
         // broken otherwise. In one that came in its place, that is told by the line, and else it's as far down as it was.
         if !is_new
@@ -661,8 +660,8 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     pub fn scroll_to(&mut self, offset: f64) {
         // The very top is where it was before anything came over it.
         self.top = 0.0;
-        if self.stays_paused(offset) {
-            self.hold_at(offset.clamp(0.0, self.length()));
+        if self.tends() {
+            self.go(offset);
         } else if self.follows && offset >= self.length() - 1.0 {
             self.anchor = Anchor::End;
         } else if !self.follows && offset <= 0.0 {
@@ -670,6 +669,11 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         } else {
             self.hold_at(offset.clamp(0.0, self.length()));
         }
+    }
+
+    /// Whether it follows its end by the rule of a list of controls ([`Tended`]).
+    fn tends(&self) -> bool {
+        self.tended.is_on && self.follows
     }
 
     /// Moves the view, from where it's going to be after what has moved it already.
@@ -690,13 +694,11 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
 
     /// Goes to the end, and stays there as more arrives.
     pub fn follow(&mut self) {
-        self.end_pause();
         self.anchor = Anchor::End;
     }
 
     /// Stays where the view is, also when more arrives.
     pub fn hold(&mut self) {
-        self.end_pause();
         if self.anchor == Anchor::End {
             self.hold_at(self.offset);
         }
@@ -762,7 +764,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
                     self.pressed = Some(at).filter(|at| view.contains(*at));
                     self.is_down = self.pressed.is_some();
                     if self.is_down && is_tended {
-                        self.pause_at(at);
+                        self.begin_press(at);
                     }
                     if self.is_down && self.anchor == Anchor::Start {
                         self.was_at_start = true;
@@ -907,10 +909,11 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         SPACE.min(self.view.height() / 4.0)
     }
 
-    /// The same around a part this high, but no more than leaves the whole part in view.
+    /// The same around a part this high, but no more than leaves the whole part in view. Of one with no room for all of it the
+    /// start shows, with a [ring](EDGE) over it.
     fn space_around(&self, high: f32) -> f32 {
-        self.space()
-            .min(((self.view.height() - high) / 2.0).max(0.0))
+        let room = (self.view.height() - high) / 2.0;
+        self.space().min(if room < 0.0 { EDGE } else { room })
     }
 
     /// Brings a part of a row into view, from its own top, with some space around it. `None` is all of it, or
@@ -928,7 +931,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         let (top, bottom) = part(&own.laid).unwrap_or((0.0, own.height));
         let place = (own.top + f64::from(top), own.top + f64::from(bottom));
         let offset = self.offset_for(place, self.offset);
-        if self.tended.is_on && self.follows {
+        if self.tends() {
             self.go_to(row, offset.unwrap_or(self.offset));
         } else if let Some(offset) = offset {
             self.hold_row(row, offset);
@@ -1099,6 +1102,11 @@ pub trait Painter<I> {
     fn around(&self, _: usize) -> (f32, f32) {
         (0.0, 0.0)
     }
+    /// How many rows stand open, with more in them than they show by themselves. A list that follows its end waits while a
+    /// person reads one that they opened.
+    fn opened(&self) -> usize {
+        0
+    }
     /// How far the rows are set in at each side.
     fn inset(&self) -> f32 {
         0.0
@@ -1157,9 +1165,8 @@ impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
             Stroke::Moved { .. } | Stroke::Up => true,
             Stroke::Down { .. } | Stroke::Turn(_) => false,
         };
-        if strokes.is_none_or(|it| it.iter().all(does_nothing)) {
-            self.go_on();
-        }
+        let acts = strokes.is_some_and(|it| !it.iter().all(does_nothing));
+        self.tend(painter.opened(), acts);
         self.follow_many(look, many, painter);
         let mut controls = Controls {
             list: self,
