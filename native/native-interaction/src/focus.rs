@@ -1,7 +1,7 @@
 //! The focus, as the DOM's is on the web: where it is, and where it goes as controls and layers come and go.
 
 use crate::Used;
-use native_interface::{Key, Press};
+use native_interface::{Key, Press, Which};
 use native_surface::Event;
 use std::hash::Hash;
 
@@ -28,19 +28,19 @@ pub enum Effect<I> {
 ///
 /// It owns which control has the focus, how it came there, and the layers that are open, each with what had the focus as it
 /// opened. It derives from the [page](Used), each time that is [followed](Self::follow), whether the control is there still,
-/// where the focus goes from one that isn't, and which generation of a region the control is of. It keeps what the page
+/// where the focus goes from one that isn't, and [which](Which) of its name the control is. It keeps what the page
 /// said last of the control that has it, for when that is gone.
 ///
 /// Each time it goes to another control is a [`Landing`], and that alone says so: to the program, which hears of each, to
 /// what is typed, which is for the control of one, and to what lasts as long as the focus stays. A control by the same name in
-/// a region of a new generation is another. What lasts as long as the focus stays, as the
-/// [list of a select](crate::select) does, notes the landing that it began in, and is over by itself with that: the focus
-/// tells nobody.
+/// a region of a new generation is another. So is one that means something else by now, though the focus stays on it. What
+/// lasts as long as the focus stays, as the [list of a select](crate::select) does, notes the landing that it began in, and
+/// is over by itself with that: the focus tells nobody.
 pub struct Focus<I> {
     on: Option<I>,
     landing: Landing,
-    /// The keyed regions around it, as the page said when it was last followed.
-    keys: Vec<(I, u64)>,
+    /// Which of its name it is, as the page said when it was last followed.
+    which: Which<I>,
     /// Where it goes from the control that has it, should that go: as the page said in the last frame that had it.
     fallbacks: Vec<I>,
     /// Where it stood among the stops, for when it's gone.
@@ -87,8 +87,7 @@ impl Before {
 /// What had the focus as it went elsewhere, for giving it back.
 struct Left<I> {
     id: Option<I>,
-    /// The keyed regions around it.
-    keys: Vec<(I, u64)>,
+    which: Which<I>,
     /// Where the focus goes from it, should it be gone, and where it stood among the stops.
     fallbacks: Vec<I>,
     place: usize,
@@ -106,7 +105,7 @@ impl<I> Default for Focus<I> {
         Self {
             on: None,
             landing: Landing::default(),
-            keys: Vec::new(),
+            which: Which::default(),
             fallbacks: Vec::new(),
             place: 0,
             heard: Landing::default(),
@@ -202,7 +201,7 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
         self.set(Some(id));
         self.is_marked = by_keyboard;
         self.is_due = by_keyboard;
-        self.keys.clear();
+        self.which = Which::default();
     }
 
     /// Notes that all that came of an event is over, by how it was before that. Says whether it landed elsewhere since.
@@ -216,15 +215,20 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
 
     /// Keeps the focus on what can have it, as the page is now: goes where a layer that opens or closes, or the program,
     /// sends it, and from a control that is gone or covered to its fallback. Says where it is if it has landed there since
-    /// this was last asked, which the program is to hear of.
-    pub fn follow<C: Clone>(&mut self, page: &Used<'_, I, C>, asked: Vec<Effect<I>>) -> Option<&I> {
+    /// this was last asked, which the program is to hear of, and what it fell from by that.
+    pub fn follow<C: Clone>(
+        &mut self,
+        page: &Used<'_, I, C>,
+        asked: Vec<Effect<I>>,
+    ) -> Option<(&I, Option<I>)> {
         self.follow_layers(page);
         for effect in asked {
             self.follow_effect(page, effect);
         }
-        self.fall_back(page);
+        let from = self.fall_back(page);
         let has_landed = std::mem::replace(&mut self.heard, self.landing) != self.landing;
-        self.on.as_ref().filter(|_| has_landed)
+        let on = self.on.as_ref().filter(|_| has_landed)?;
+        Some((on, from))
     }
 
     fn follow_effect<C: Clone>(&mut self, page: &Used<'_, I, C>, effect: Effect<I>) {
@@ -240,7 +244,7 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
         };
         // As the DOM's `focus()`, it does nothing on what has the focus already, nor brings it into view. One
         // in a region of a new generation is another control by the same name.
-        let has_it = self.id() == Some(&id) && page.has_generations(&self.keys);
+        let has_it = self.id() == Some(&id) && page.has_regions_of(&self.which);
         if !has_it && page.place(&id).is_some() {
             self.leave_for(&id);
             // So this is another landing, though the name be the same.
@@ -261,7 +265,7 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
     fn left(&self) -> Left<I> {
         Left {
             id: self.on.clone(),
-            keys: self.keys.clone(),
+            which: self.which.clone(),
             fallbacks: self.fallbacks.clone(),
             place: self.place,
         }
@@ -277,7 +281,7 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
     /// Gives the focus back to the very control that had it, and leaves everything where it is scrolled: nobody moved it.
     /// Where that control is gone, [`fall_back`](Self::fall_back) finds where it goes, as from any that is gone.
     fn give_back<C: Clone>(&mut self, page: &Used<'_, I, C>, left: Left<I>) {
-        let is_there = |id: &I| page.place(id).is_some() && page.has_generations(&left.keys);
+        let is_there = |id: &I| page.place(id).is_some() && page.has_regions_of(&left.which);
         if let Some(id) = left.id.filter(is_there) {
             self.send(id, true);
         } else {
@@ -306,7 +310,7 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
         self.set(Some(id));
         self.is_marked = self.is_by_keyboard;
         self.is_due = !is_back;
-        self.keys.clear();
+        self.which = Which::default();
     }
 
     /// Takes the focus into each layer that has opened, and back out of each that has closed.
@@ -339,10 +343,15 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
     }
 
     /// Moves the focus from a control that is gone or covered to its fallback, else to the first control of the
-    /// top layer, else to the one that now stands where it did; and notes where it would fall back to from here.
-    fn fall_back<C: Clone>(&mut self, page: &Used<'_, I, C>) {
-        let is_kept = |id: &I| page.place(id).is_some() && page.has_generations(&self.keys);
-        if !self.id().is_some_and(is_kept) {
+    /// top layer, else to the one that now stands where it did; and notes where it would fall back to from here. On one that
+    /// means something else by now it stays, and lands there anew. Says what it fell from.
+    fn fall_back<C: Clone>(&mut self, page: &Used<'_, I, C>) -> Option<I> {
+        let mut from = None;
+        let is_there = |id: &&I| page.place(id).is_some() && page.has_regions_of(&self.which);
+        if let Some(id) = self.id().filter(is_there) {
+            let is_another = !page.is_same(id, &self.which);
+            self.landing.0 += u64::from(is_another);
+        } else {
             let fallbacks = self.fallbacks.iter().find_map(|id| page.resolve(id));
             let first = || {
                 let top = self.layers.last()?;
@@ -358,11 +367,12 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
                 self.is_marked = self.is_by_keyboard;
             }
             // Another control, even of the same id: its region is of a new generation then.
+            from.clone_from(&self.on);
             self.set(None);
             self.set(found);
         }
         let Some(focus) = &self.on else {
-            return;
+            return from;
         };
         if let Some(place) = page.place(focus) {
             self.place = place;
@@ -371,7 +381,8 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
             .fallback
             .map(|fallback| fallback(focus))
             .unwrap_or_default();
-        self.keys = page.generations_of(focus);
+        self.which = page.which(focus);
+        from
     }
 }
 

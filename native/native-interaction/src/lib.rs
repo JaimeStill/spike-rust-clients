@@ -344,7 +344,7 @@ impl<'a, I: Clone + PartialEq + Hash, Then> Round<'a, I, Changed<Then>> {
         };
         let page = own.used(page);
         let landed = own.focus.follow(&page, asked);
-        let command = landed.and_then(|id| page.on_focus.and_then(|on| on(id)));
+        let command = landed.and_then(|(id, from)| page.on_focus?(id, from.as_ref()));
         own.select.follow(&own.focus, &page);
         match command {
             Some(command) => {

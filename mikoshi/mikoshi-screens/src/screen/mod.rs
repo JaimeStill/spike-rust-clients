@@ -292,7 +292,8 @@ pub enum Command {
     Prefer(Scheme),
     /// What a control does as the focus lands on it: a tree's row becomes the current one (selection follows focus),
     /// a field leaves no text selected elsewhere, and the view's is noted for coming back to.
-    Focused(Id),
+    /// Beside it is what is gone that the focus fell there from.
+    Focused(Id, Option<Id>),
 }
 
 /// The whole client screen: the header, the contexts, a conversation, the message to send, and what opens over
@@ -534,8 +535,8 @@ impl<F: Feed> native_frame::App for Screen<F> {
             Command::Quit => backend.close(),
             Command::ReadSets => self.read_sets(),
             Command::Prefer(scheme) => self.prefer(scheme),
-            Command::Focused(id) => {
-                if !self.focused(&id) {
+            Command::Focused(id, from) => {
+                if !self.focused(&id, from.as_ref()) {
                     // Nothing looks otherwise for it.
                     return;
                 }

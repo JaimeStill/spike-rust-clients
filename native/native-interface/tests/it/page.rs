@@ -241,10 +241,34 @@ fn the_controls_of_a_region_are_others_with_its_next_generation() {
         page
     };
     let (one, two) = (page(1), page(2));
-    let inside = one.generations_of(&"in");
-    assert_eq!(inside, [("outlet", 1)]);
-    assert!(one.has_generations(&inside) && !two.has_generations(&inside));
-    assert!(two.has_generations(&one.generations_of(&"out")));
+    let inside = one.which(&"in");
+    assert!(one.is_same(&"in", &inside) && !two.is_same(&"in", &inside));
+    assert!(!two.has_regions_of(&inside));
+    assert!(two.is_same(&"out", &one.which(&"out")));
+    assert!(one.is_as_on(&"in", one.generations(), None));
+    assert!(!two.is_as_on(&"in", one.generations(), None));
+}
+
+/// Where there is nothing to press for, as while it is refused, that is no other control.
+#[test]
+fn a_control_that_means_something_else_is_another_in_the_same_regions() {
+    let page = |meaning| {
+        let mut page = Page::default();
+        let button = Control::button("In", "in");
+        page.add("in", Control { meaning, ..button });
+        page
+    };
+    let meanings = [None, Some(1), Some(2)];
+    for before in meanings {
+        for now in meanings {
+            let (one, two) = (page(before), page(now));
+            let which = one.which(&"in");
+            let is_same = before == now || before.is_none() || now.is_none();
+            assert_eq!(two.is_same(&"in", &which), is_same, "{before:?}, {now:?}");
+            assert_eq!(two.is_as_on(&"in", &[], before), is_same);
+            assert!(two.has_regions_of(&which));
+        }
+    }
 }
 
 #[test]

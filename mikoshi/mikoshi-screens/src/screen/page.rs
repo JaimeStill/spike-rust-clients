@@ -22,7 +22,7 @@ use mikoshi_state::kit::list::Rest;
 use mikoshi_state::request::Covered;
 use mikoshi_state::view::{ContextView, View};
 use native_interface::aria::Role;
-use native_interface::{Control, Key, Kind, Modifiers, Press, Shortcut, Stop};
+use native_interface::{Control, Key, Kind, Modifiers, Press, Shortcut, Stop, node_id};
 use native_view::Page;
 use std::num::NonZeroU64;
 
@@ -350,6 +350,13 @@ impl<F: Feed> Screen<F> {
             Focus::Dialog(InDialog::Confirm) => lacks,
             _ => None,
         };
+        let click = own.kind.click();
+        let meaning = match at {
+            // It takes away what is said, so with other words it means something else.
+            Focus::Notices(InNotices::Dismiss(_)) => about.as_ref().map(|said| node_id(said).0),
+            _ => click.and_then(|it| it.as_ref().ok()?.meaning()),
+        };
+        let is_stop = matches!(click, Some(Ok(command)) if command.stops());
         // A button's label is one line: a reason given with Try again is said beside it, and is its description.
         let (label, about) = match own.label.split_once(": ") {
             Some((again, why)) if again == TRY_AGAIN => {
@@ -380,7 +387,6 @@ impl<F: Feed> Screen<F> {
         };
         let said: Vec<String> = hint.into_iter().chain(about).collect();
         let about = (!said.is_empty()).then(|| said.join(" "));
-        let is_stop = matches!(own.kind.click(), Some(Ok(command)) if command.stops());
         let is_heading = self.feed.state().is_heading(at);
         let stop = if is_heading { Stop::Program } else { Stop::Tab };
         Some(Control {
@@ -391,6 +397,7 @@ impl<F: Feed> Screen<F> {
             is_invalid,
             is_current: name(at) == self.current_tab() && self.current_tab().is_some(),
             is_stop,
+            meaning,
             ..Control::new(label, own.kind.map(offered))
         })
     }

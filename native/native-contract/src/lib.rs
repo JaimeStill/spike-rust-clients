@@ -1001,7 +1001,7 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
             Part::List => Some(0),
         };
         // What the click made anew, as a view that opens, has the focus no more.
-        let generations = page.generations_of(&hit.id);
+        let which = page.which(&hit.id);
         drop(page);
         let takes_focus = control.takes_focus();
         if control.is_stop {
@@ -1032,9 +1032,8 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
         let now = focus(&window, &format!("a click on {:?}", hit.id));
         let app = window.app();
         let page = window.used();
-        let is_moved = app.wants != before.1
-            || page.place(&hit.id).is_none()
-            || !page.has_generations(&generations);
+        let is_moved =
+            app.wants != before.1 || page.place(&hit.id).is_none() || !page.has_regions_of(&which);
         drop(page);
         let due = if takes_focus { &hit.id } else { &before.2 };
         assert!(

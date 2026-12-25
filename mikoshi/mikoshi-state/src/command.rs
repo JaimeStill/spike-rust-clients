@@ -15,6 +15,7 @@ use mikoshi_domain::signals::JobId;
 use crate::drafts::UnsentId;
 use crate::focus::InDialog;
 use crate::handed::{Handed, ListedId};
+use crate::kit::controls::node_id;
 use crate::location::Location;
 use crate::numbers::CallNumber;
 use crate::settings;
@@ -245,6 +246,25 @@ impl Command {
             | Self::Save(..)
             | Self::StopSaving(_) => false,
         }
+    }
+
+    /// What a person means by the press that sends it, as a number, for a control that may come to send another command by
+    /// itself: where that means something else, a press for the one before isn't for it. It is none where the press only
+    /// says what is lacking, as a refusal does.
+    ///
+    /// Each kind of command means something of its own, and those of one kind the same, but for what is named here. So one
+    /// that is new is taken for another. That loses a press at most, which a person sees and makes again; taken for the
+    /// same, it would do what nobody meant.
+    pub fn meaning(&self) -> Option<u64> {
+        let meaning = match self {
+            Self::GoToMissing => return None,
+            // Where the system names no folder for it, a person is asked for one.
+            Self::Save(..) | Self::Pick(Pick::Place(_)) => node_id("download"),
+            // Another client may turn it too.
+            Self::Change(Change::SaveSession(_, _, saves)) => node_id(&("save session", saves)),
+            _ => node_id(&std::mem::discriminant(self)),
+        };
+        Some(meaning.0)
     }
 
     /// Whether it stops what the same control started a moment ago, so that the second press of a double click leaves that

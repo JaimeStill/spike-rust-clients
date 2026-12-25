@@ -341,10 +341,11 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
     }
 
     /// Whether a control is the one that stood there as the page was last shown and told, and not another of its name, in a
-    /// region that is of a new generation since. Nobody has seen or heard of that one yet.
+    /// region that is of a new generation since, or with another meaning. Nobody has seen or heard of that one yet.
     fn is_as_shown<C: Clone>(&self, page: &Used<'_, I, C>, id: &I) -> bool {
-        let now = page.generations_of(id);
-        now.iter().all(|it| self.generations.contains(it))
+        let shown = self.controls.iter().find(|it| it.id == *id);
+        let meaning = shown.and_then(|it| it.control.meaning);
+        page.is_as_on(id, &self.generations, meaning)
     }
 
     /// Whether a node is of a control that the tool wasn't told of, though the page has it now: one that went and came back,

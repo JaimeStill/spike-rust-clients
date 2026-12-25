@@ -867,3 +867,21 @@ fn an_enter_for_pause_clears_no_row_as_its_file_arrives() {
     press(&mut window, Key::Enter);
     assert_eq!(state(&window).upload(half), None);
 }
+
+/// Pause becomes "Try again" as the upload fails.
+#[test]
+fn a_press_on_pause_tries_nothing_again() {
+    let half = |window: &Shown| state(window).uploads()[0].id();
+    let open = || {
+        let mut window = at(PSYOPS);
+        sending(&mut window, &["half.pdf", "failed.pdf", "there.pdf"]);
+        window
+    };
+    let pause = Id::Dialog(InDialog::Pause(half(&open())));
+    support::a_press_is_for_what_it_did(
+        open,
+        &pause,
+        |window| hear(window, 0, Heard::Failed(gone())),
+        |window| format!("{:?}", state(window).upload(half(window)).unwrap().stage()),
+    );
+}

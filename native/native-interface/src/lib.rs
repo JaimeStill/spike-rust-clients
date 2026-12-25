@@ -45,7 +45,7 @@
 //!   whether a key acts at a control itself.
 //! - **Queries** for what drives a window, which knows where the focus is and what was drawn: [`Page::resolve`],
 //!   [`Page::reach`], [`Page::scroller_of`], [`Page::is_end_unreached`], [`Page::generations`],
-//!   [`Page::generations_of`], [`Page::has_generations`] and [`Page::named`].
+//!   [`Page::which`], [`Page::is_same`], [`Page::has_regions_of`], [`Page::is_as_on`] and [`Page::named`].
 //! - **Events and reactors:** none.
 //!
 //! # Lets through
@@ -81,7 +81,9 @@ pub use control::{Branch, Control, Stop};
 pub use key::{Key, Modifiers, Press};
 pub use kind::{Kind, OwnKey};
 pub use many::Many;
-pub use page::{Entry, Fallback, Layer, Page, Take, Used, Write, focus_node, node_id, option_id};
+pub use page::{
+    Entry, Fallback, Layer, OnFocus, Page, Take, Used, Which, Write, focus_node, node_id, option_id,
+};
 pub use route::{Place, Shortcut, route};
 pub use select::{SelectOption, Selected, Selecting, Short, opens, place_of};
 pub use text::Text;

@@ -1065,11 +1065,15 @@ fn refuse(window: &mut Shown, count: usize) {
         let post = send(window, &format!("Number {number}\nof several"));
         let screen = &mut window.app_mut().app;
         screen.ask(Command::Write(Field::Message, "half a".to_owned()));
-        let (_, body) = problem(422, "the message is too long", "");
-        let refused: Problem = serde_json::from_str(&body).unwrap();
-        let error = Error::Service(ServiceError::Refused(refused));
+        let error = refused_by_the_service();
         hear(window, &post, [Heard::Refused(Trouble::Failed(error))]);
     }
+}
+
+fn refused_by_the_service() -> Error {
+    let (_, body) = problem(422, "the message is too long", "");
+    let refused: Problem = serde_json::from_str(&body).unwrap();
+    Error::Service(ServiceError::Refused(refused))
 }
 
 /// They scroll by themselves, and a finger rests on them as another comes.
@@ -1472,5 +1476,95 @@ fn what_is_refused_in_a_dialog_is_told_where_it_is_without_unsent_messages() {
             told_why(&window).unwrap()
         });
         assert_eq!(told[0], told[1], "{width}");
+    }
+}
+
+/// What becomes of the message before as a person sends the next.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Before {
+    /// Its answer begins, and Send is in Stop's place.
+    Begins,
+    /// Its answer ends, and Stop was in Send's place.
+    Ends,
+    /// It isn't sent, and Send can be used again.
+    Fails,
+}
+
+/// To send, to queue and to interrupt are one thing that a person means, so Enter sends the message whichever it is by then.
+/// So does a click on Send, wherever that stands as the button goes down or up. It is for nothing where Stop has come
+/// there, or gone, before a frame showed that. And it is lost where Send moves from under the pointer with the button down,
+/// as it does where the message before fails: Stop goes from beside it, and it takes that place.
+#[test]
+fn what_sends_a_message_does_as_the_answer_before_begins_or_ends() {
+    for before in [Before::Begins, Before::Ends, Before::Fails] {
+        for (is_key, is_begun, frames) in [
+            (true, false, 0),
+            (true, false, 1),
+            (false, false, 0),
+            (false, false, 1),
+            (false, true, 0),
+            (false, true, 1),
+        ] {
+            let case = format!("{before:?}, key: {is_key}, begun: {is_begun}, {frames} frames");
+            keeps(&Held::default());
+            let mut window = at(1280.0);
+            let post = send(&mut window, "Before?");
+            let begins = [Heard::Started, takes("Before?")];
+            if before == Before::Ends {
+                hear(&mut window, &post, begins.clone());
+            }
+            go_to(&mut window, &Id::View(InView::Message));
+            window.text("Later");
+            rest(&mut window);
+            let (was, is) = match before {
+                Before::Begins => (InView::Send, InView::Stop),
+                Before::Ends => (InView::Stop, InView::Send),
+                Before::Fails => (InView::Send, InView::Send),
+            };
+            let place = support::whole(&window, &Id::View(was.clone())).center();
+            window.point(place);
+            if is_begun {
+                window.button(place, false, true);
+                window.frame();
+            }
+            let heard = match before {
+                Before::Begins => begins.to_vec(),
+                Before::Ends => {
+                    let ended = Heard::Update(Update::Ended(Ending::Done));
+                    vec![says("So."), commits(), ended]
+                }
+                Before::Fails => vec![Heard::Refused(Trouble::Failed(refused_by_the_service()))],
+            };
+            for heard in heard {
+                window.app_mut().app.feed_mut().state.hear(&post, heard);
+            }
+            for _ in 0..frames {
+                window.frame();
+            }
+            if is_key {
+                window.press(ENTER.0, ENTER.1);
+            } else {
+                let place = match is_begun || frames == 0 {
+                    true => place,
+                    false => support::whole(&window, &Id::View(is.clone())).center(),
+                };
+                window.point(place);
+                if !is_begun {
+                    window.button(place, false, true);
+                }
+                window.button(place, false, false);
+            }
+            rest(&mut window);
+            let later = ("Later".to_owned(), false);
+            let has_moved = is_begun && frames > 0;
+            let is_sent =
+                is_key || was == is && !has_moved || is == InView::Send && !is_begun && frames > 0;
+            let count = sending(&window).iter().filter(|it| **it == later).count();
+            assert_eq!(count, usize::from(is_sent), "{case}");
+            // The click that a frame had shown Stop under is for that, and no other stops the answer.
+            let is_stopped = !is_key && before == Before::Begins && !is_begun && frames > 0;
+            let goes_on = sending(&window).iter().any(|it| it.0 == "Before?");
+            assert_eq!(goes_on, before == Before::Begins && !is_stopped, "{case}");
+        }
     }
 }
