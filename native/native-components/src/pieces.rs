@@ -7,8 +7,8 @@ use std::hash::Hash;
 /// How far the top and the bottom of something are from the top of all that scrolls.
 pub(crate) type Edges = (f32, f32);
 
-/// Says each piece of what scrolls, by its name and its [`Edges`], in any order: controls, texts, pictures, and what is
-/// around them.
+/// Says each piece of what scrolls, by its name and how far its top and bottom are from the top of all that scrolls, in any
+/// order: controls, texts, pictures, and what is around them.
 pub type Each<'a, I> = dyn Fn(&mut dyn FnMut(&I, (f32, f32))) + 'a;
 
 /// The pieces as they were laid out last.

@@ -644,11 +644,11 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         let from = self.aimed();
         let (view, _) = divide(rect);
         let strokes = ui.strokes(self.name, rect).into_iter().flatten();
-        let now = strokes.filter_map(|stroke| match stroke {
+        let mut now = strokes.filter_map(|stroke| match stroke {
             Stroke::Down { at, .. } if view.contains(at) => Some(at),
             _ => None,
         });
-        let pressed = now.last().or(self.pressed);
+        let pressed = now.next_back().or(self.pressed);
         let pressed = pressed.map(|at| f64::from(at.y - self.view.top) + from);
         (from..from + f64::from(self.view.height()), pressed)
     }
