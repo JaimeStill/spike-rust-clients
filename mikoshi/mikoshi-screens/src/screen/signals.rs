@@ -13,7 +13,7 @@ use mikoshi_domain::signals::{Lane, LaneKind, duration_text};
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::signals::{Chart, Shown};
 use native_components::layout::{Align, Part, Room};
-use native_components::{Body, Contents, Layout, Theme, Track, Waterfall, line, said};
+use native_components::{Body, Contents, Layout, Theme, Track, Waterfall, hint_all, line, said};
 use native_interface::aria::Role;
 use native_interface::{Control, Text};
 use native_surface::{Rect, Style};
@@ -83,6 +83,11 @@ impl<F: Feed> Screen<F> {
         (said, Role::Text)
     }
 
+    /// What more there is to say of the file that shows, by which two jobs of one file are told apart.
+    pub(super) fn signals_which(&self) -> Option<String> {
+        Some(self.flowing()?.job?.which())
+    }
+
     /// Declares them: how the read stands under the choice of a job, and then the job's lanes.
     pub(super) fn declare_signals(
         &self,
@@ -150,6 +155,9 @@ impl<F: Feed> Screen<F> {
             Id::Region(Region::LanePart(kind, LanePart::Track)) => {
                 let track = lane(kind).unwrap_or_default();
                 Waterfall::track(ui.backend, &theme, place, &axis, &track);
+                if track != Track::default() {
+                    hint_all(ui, &theme, id, (place, theme.small(theme.ink)));
+                }
             }
             Id::Region(region) if let Some(style) = own.line_style(*region) => {
                 let said = own.signals_said(*region).0;

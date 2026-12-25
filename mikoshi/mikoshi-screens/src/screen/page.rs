@@ -563,8 +563,10 @@ impl<F: Feed> Screen<F> {
         } else {
             Stop::Never
         };
+        let about = (region == Region::File).then(|| self.signals_which());
         Control {
             stop,
+            about: about.flatten(),
             ..Control::inert(label, access)
         }
     }

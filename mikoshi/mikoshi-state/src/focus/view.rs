@@ -6,7 +6,7 @@ use mikoshi_domain::signals::Job;
 
 use super::{Control, InView, path_label};
 use crate::command::{Change, Command, Refusal, Task};
-use crate::kit::controls::{Key, Kind, OwnKey, SelectOption, Short};
+use crate::kit::controls::{Key, Kind, OwnKey, SelectOption, Short, node_id};
 use crate::location::Location;
 use crate::request::Names;
 use crate::signals::{NO_JOB, SignalsView};
@@ -115,14 +115,17 @@ impl State {
                 };
                 let option = |job: Job<'_>| {
                     let show = Command::ShowJob(job.id.clone());
-                    // Where there is little room the name gives way, and then the day, before the time does. Only the one
+                    // Where there is little room the day goes, and then the middle of the name, and then the time. Only the one
                     // that shows while the choice is closed needs it, of up to a thousand.
                     let short = (job.id == shown).then(|| Short {
                         name: job.name().into_owned(),
                         after: format!(" \u{b7} {}", job.started_text(self.zone())),
+                        yields: true,
                         ..Short::default()
                     });
                     SelectOption {
+                        // The name of its file may still be looked for.
+                        id: Some(node_id(&job.id)),
                         short,
                         ..SelectOption::new(job.option(self.zone()), self.offer(show))
                     }

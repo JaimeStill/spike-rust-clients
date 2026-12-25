@@ -11,7 +11,7 @@ use crate::always::{Allows, Called};
 use crate::chat::{Chat, Standing};
 use crate::command::{Change, Choice, Command, Refusal, Task};
 use crate::drafts::{Unsent, UnsentId};
-use crate::kit::controls::{Kind, SelectOption};
+use crate::kit::controls::{Kind, SelectOption, node_id};
 use crate::kit::list::Rest;
 use crate::location::Location;
 use crate::state::State;
@@ -265,6 +265,8 @@ impl State {
         let agents: Vec<_> = [main].into_iter().chain(others).collect();
         let chosen = agents.iter().position(|(agent, ..)| *agent == view.agent);
         let option = |(agent, name, short, about)| SelectOption {
+            // What it is called may be read only later.
+            id: Some(node_id(&agent)),
             short,
             state: Some(agents::stands(chat, agent)).filter(|it| !it.is_empty()),
             about,

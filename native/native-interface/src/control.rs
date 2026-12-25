@@ -106,6 +106,13 @@ impl<C> Control<C> {
         }
     }
 
+    /// All that is said of it: its name, and what more there is to say.
+    pub fn said(&self) -> String {
+        let more = self.about.iter().map(String::as_str);
+        let all: Vec<&str> = [&*self.name].into_iter().chain(more).collect();
+        all.join(" \u{b7} ")
+    }
+
     /// Whether a click gives it the focus.
     pub fn takes_focus(&self) -> bool {
         self.stop == Stop::Tab

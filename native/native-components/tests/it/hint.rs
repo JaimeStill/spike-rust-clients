@@ -426,6 +426,17 @@ struct Cut {
     is_dark: bool,
     name: String,
     words: String,
+    more: More,
+}
+
+/// What a line does besides, under the pointer.
+#[derive(Clone, Copy, PartialEq)]
+enum More {
+    Nothing,
+    /// A box is painted there too.
+    Box,
+    /// All of it is its hint, cut or not.
+    Hint,
 }
 
 impl App for Cut {
@@ -454,19 +465,46 @@ impl App for Cut {
         );
         let place = Rect::new(20.0, 60.0, window.right - 20.0, window.bottom - 20.0);
         let style = theme.small(theme.ink);
-        line(ui, &theme, (&Id::Gear, &self.words), (place, style));
+        line(ui, &theme, (&Id::Gear, &self.words), (place, style.clone()));
+        match self.more {
+            More::Nothing => {}
+            More::Box => {
+                if ui.pointer_on(&Id::Gear).is_some() {
+                    ui.backend.fill(place, 0.0, theme.bg.hover);
+                }
+            }
+            More::Hint => {
+                let hint = Hint {
+                    words: ui.words(&self.words, theme.small(theme.bg.base)),
+                    ground: theme.ink,
+                    pad: (4.0, 2.0),
+                    gap: 2.0,
+                    waits: true,
+                };
+                ui.hint(&Id::Gear, place, hint);
+            }
+        }
     }
 }
 
 /// The contract holds that nothing reacts to the pointer which does nothing. The whole of a line that is cut is no reaction.
 fn a_line_that_is_cut_may_say_all_of_itself_and_nothing_else<D: Driver<Cut>>() {
     let long = "a line that goes on ".repeat(40);
-    for (words, is_kept) in [(long.clone(), true), (format!("{long} and on"), false)] {
+    let other = format!("{long} and on");
+    let short = "a line".to_owned();
+    for (name, words, more, is_kept) in [
+        (&long, &long, More::Nothing, true),
+        (&long, &other, More::Nothing, false),
+        (&long, &long, More::Box, false),
+        (&short, &short, More::Nothing, true),
+        (&short, &short, More::Hint, false),
+    ] {
         let kept = std::panic::catch_unwind(|| {
             keep_page::<D, _>(WIDTH, |look| Cut {
                 is_dark: look.dark,
-                name: long.clone(),
+                name: name.clone(),
                 words: words.clone(),
+                more,
             })
         });
         let told = kept.err().map(|it| it.downcast_ref::<String>().cloned());

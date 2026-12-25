@@ -51,6 +51,16 @@ impl Job<'_> {
         format!("{} \u{b7} {start}", self.name())
     }
 
+    /// What tells it from another of the same file: its content, where that is known, and its own id.
+    pub fn which(&self) -> String {
+        let content = self.content.map(|it| it.to_string());
+        let all: Vec<_> = content
+            .into_iter()
+            .chain([self.id.as_str().to_owned()])
+            .collect();
+        all.join(" \u{b7} ")
+    }
+
     /// What tells it from another of the same name where there is little room: when it started, without the day.
     pub fn started_text(&self, zone: &Zone) -> String {
         self.start.local(zone).clock_in_words()

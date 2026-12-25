@@ -273,13 +273,23 @@ impl Painter<Id> for Rows<'_> {
             }
             words.push((at, when));
         }
+        let members = members(self.flow(), signal);
         let names = theme.em(NAMES).min(inner * SHARE).round();
-        for (name, said) in members(self.flow(), signal) {
-            let name = lay(name, quiet.clone(), names);
-            let said = lay(&said, theme.small(theme.ink), inner - names - gap);
-            let high = name.height.max(said.height);
+        let mut each = members.iter();
+        // Where a name has no room beside what it names, each stands over it, so that none breaks within a word.
+        let is_beside = each.all(|(it, _)| lay(it, quiet.clone(), inner).width <= names);
+        for (name, said) in members {
+            let (left, down) = if is_beside {
+                (names + gap, 0.0)
+            } else {
+                (0.0, 1.0)
+            };
+            let name = lay(name, quiet.clone(), inner);
+            let said = lay(&said, theme.small(theme.ink), inner - left);
+            let down = down * name.height;
+            let high = name.height.max(down + said.height);
             words.push((Point::new(pad, top), name));
-            words.push((Point::new(pad + names + gap, top), said));
+            words.push((Point::new(pad + left, top + down), said));
             top += high;
         }
         let has_data = signal.data != Data::None;
@@ -336,6 +346,16 @@ impl Painter<Id> for Rows<'_> {
         if ui.is_marked(&id) {
             ring(ui, theme, place);
         }
+    }
+
+    fn around(&self, index: usize) -> (f32, f32) {
+        // Room for the ring of the first and the last, which nothing else is beside.
+        let reach = self.theme.focus_reach / self.theme.scale();
+        let is_last = index + 1 == self.count();
+        (
+            if index == 0 { reach } else { 0.0 },
+            if is_last { reach } else { 0.0 },
+        )
     }
 
     fn inset(&self) -> f32 {

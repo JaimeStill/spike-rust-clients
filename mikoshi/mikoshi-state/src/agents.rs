@@ -58,6 +58,7 @@ impl AgentName {
             before: before.to_owned(),
             name: name.to_owned(),
             after: numbered(after.to_owned(), self.number),
+            yields: false,
         }
     }
 

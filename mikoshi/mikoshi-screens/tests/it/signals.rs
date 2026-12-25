@@ -98,7 +98,7 @@ fn each_lane_is_said_and_drawn_in_its_order_with_when_it_was() {
             assert!(track.width() > 200.0, "{kind} at {size:?}: {track:?}");
         }
         let queue = said(&window, Region::Lane(Queue));
-        assert_eq!(queue, "queue\nfrom 100ms to 400ms", "{size:?}");
+        assert_eq!(queue, "queue\n300ms, from 100ms to 400ms", "{size:?}");
         let calls = said(&window, Region::Lane(ModelCalls));
         assert!(calls.ends_with("\n8 calls, 860ms total"), "{calls}");
         assert_eq!(said(&window, Region::File), "ghost-tape-3.ogg");

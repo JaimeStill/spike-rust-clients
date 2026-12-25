@@ -243,6 +243,7 @@ where
         window.app().ran,
         window.screen(),
     );
+    let marks = window.app().marks().len();
     let check = |window: &mut D, what: &str| {
         window.frame();
         window.rest();
@@ -262,8 +263,9 @@ where
         let now = window.screen();
         let mut both = now.iter().zip(&before.2);
         let other = both.find(|(now, before)| now != before);
-        // A line that is cut has all it says as its hint, which shows over the rest and changes none of it.
-        let is_hint = !is_covered && other.is_none() && is_named_last(window, hit.as_ref());
+        // What shows less than is said of it, such as a line that is cut, has all of that as its hint, which shows over
+        // the rest and changes none of it.
+        let is_hint = !is_covered && other.is_none() && is_its_hint(window, hit.as_ref(), marks);
         assert!(
             now == before.2 || now.len() > before.2.len() && is_hint,
             "cover: {what} {name} at {at:?} changes what shows, at first {other:?}"
@@ -299,14 +301,25 @@ where
     }
 }
 
-/// Whether what was painted last is all that something is called.
-fn is_named_last<A: App>(window: &impl Driver<A>, hit: Option<&Seen<A::Id>>) -> bool {
+/// Whether all that was painted after so many marks is the hint of what lies there, which the frame says that it showed: its
+/// ground, and all that is said of the thing, where that wasn't to be read whole.
+fn is_its_hint<A: App>(window: &impl Driver<A>, hit: Option<&Seen<A::Id>>, before: usize) -> bool {
+    let Some(hit) = hit.filter(|hit| window.memory().hinted() == Some(&hit.id)) else {
+        return false;
+    };
     let page = window.used();
-    let name = hit
-        .and_then(|hit| page.find(&hit.id))
-        .map(|it| it.name.clone());
-    let last = window.app().marks().last();
-    matches!((last, name), (Some(Mark::Text(last)), Some(name)) if *name == *last.text)
+    let Some(control) = page.find(&hit.id) else {
+        return false;
+    };
+    let all = control.said();
+    let says_all = |mark: &Mark| matches!(mark, Mark::Text(it) if it.text == all);
+    let Some((before, hint)) = window.app().marks().split_at_checked(before) else {
+        return false;
+    };
+    let is_there =
+        |mark: &&Mark| matches!(mark, Mark::Text(it) if hit.rect.contains(it.rect.corner()));
+    let was_whole = before.iter().filter(is_there).any(says_all);
+    !was_whole && matches!(hint, [Mark::Fill(..), words] if says_all(words))
 }
 
 /// Whether the focus is in a dialog that keeps a tool in it.

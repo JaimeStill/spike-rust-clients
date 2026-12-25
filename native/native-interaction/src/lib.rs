@@ -48,7 +48,7 @@ pub use pointer::AGAIN;
 pub use rooms::Room;
 pub use scene::Scene;
 pub use scroll::{Stroke, Turn};
-pub use select::{Due, LIST};
+pub use select::{GONE, LIST, Offer};
 pub use telling::{ToldIn, content_id};
 
 use again::Again;
@@ -251,6 +251,12 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         self.focus.id()
     }
 
+    /// The control whose hint the last frame showed, over everything else.
+    #[cfg(feature = "contract")]
+    pub fn hinted(&self) -> Option<&I> {
+        self.hints.shown_in(self.frame)
+    }
+
     /// Begins a frame with what happened since the last, after what waited for this one.
     pub fn begin(&mut self, input: Input) -> Round<'_, I, Changed<Acting>> {
         self.input = input;
@@ -410,10 +416,7 @@ impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Rested> {
             again.after(left);
         }
         let list = std::mem::take(&mut scene.list);
-        let mut controls = own.controls.iter();
-        let select = controls.find(|it| own.focus.id() == Some(&it.id));
-        let select = select.map(|it| &it.control);
-        if own.select.shown(&own.focus, list, select) {
+        if own.select.shown(&own.focus, list) {
             again.now();
         }
         own.focus.shown();

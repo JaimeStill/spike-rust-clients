@@ -47,6 +47,8 @@ pub struct SignalsView {
     has_connected: bool,
     /// Since when the relay can't be read, while it can't.
     lost_at: Option<Timestamp>,
+    /// When something was heard last.
+    heard_at: Option<Timestamp>,
     gaps: u32,
     /// Goes up with each thing that was heard of what was read.
     edition: u64,
@@ -103,6 +105,7 @@ impl SignalsView {
 
     pub(crate) fn hear(&mut self, heard: Told<Signal>, at: Timestamp) {
         self.edition += 1;
+        self.heard_at = Some(at);
         match heard {
             Told::Connected { missed } => {
                 if missed && self.has_connected {
@@ -117,7 +120,10 @@ impl SignalsView {
             }
             Told::Event(event) => self.flow.take(event, at),
             Told::Lost(error) => {
-                self.live = Live::Lost(error);
+                // Each try may fail in other words, and a person was told that it is tried again.
+                if !matches!(self.live, Live::Lost(_)) {
+                    self.live = Live::Lost(error);
+                }
                 self.lost_at.get_or_insert(at);
             }
         }
@@ -127,6 +133,8 @@ impl SignalsView {
     pub(crate) fn break_down(&mut self) {
         self.flow.miss();
         self.live = Live::Ended;
+        // When it ended isn't said, and nothing is known since.
+        self.lost_at = self.lost_at.or(self.heard_at);
     }
 
     pub(crate) fn is_reading(&self) -> bool {

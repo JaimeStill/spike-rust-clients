@@ -5,17 +5,21 @@
 use crate::reading::usual;
 use native_components::look;
 use native_contract::{Driver, Watched};
-use native_frame::App;
+use native_frame::{App, Effect};
 use native_interface::aria::Role;
-use native_interface::{Control, Many};
-use native_surface::{Backend, Point, Rect};
+use native_interface::{Control, Key, Many, Modifiers};
+use native_surface::{Backend, Point, Rect, Wheel};
 use native_view::{List, Page, Painter, Ui, width_inside};
 use std::rc::Rc;
 
 on_each_backend!(
     a_click_is_the_row_s_it_was_pressed_on_while_rows_arrive_at_the_end,
     a_click_is_the_row_s_it_was_pressed_on_while_rows_arrive_at_the_top,
-    a_click_with_nothing_new_leaves_a_list_at_its_end_and_it_follows,
+    at_its_end_a_list_waits_for_a_second_press_and_then_goes_on,
+    at_the_top_a_click_with_nothing_new_leaves_it_there,
+    the_end_is_left_and_followed_by_the_keys_that_move_the_view,
+    what_is_opened_under_the_view_leaves_the_end_and_closing_it_goes_back,
+    a_full_list_that_lets_the_oldest_go_keeps_the_click,
     one_that_opens_at_its_top_follows_once_a_person_has_gone_to_its_end,
     a_list_that_was_empty_is_told_as_its_first_rows_come,
     a_row_stays_where_it_is_as_the_oldest_go_and_new_ones_come_at_once,
@@ -33,10 +37,28 @@ struct Rows {
     to: i32,
     list: List<i32, Option<Rc<()>>>,
     clicked: Vec<i32>,
+    /// The one that is open, which is as much higher as this says.
+    open: Option<(i32, f32)>,
+    /// How often one was opened or closed.
+    turned: u16,
+    width: f32,
+    /// Where the focus is to go.
+    goes: Option<i32>,
+}
+
+impl Rows {
+    fn shown(&self) -> Shown {
+        Shown(self.from, self.to, self.open, self.turned)
+    }
+
+    fn turn(&mut self, open: Option<(i32, f32)>) {
+        self.open = open;
+        self.turned += 1;
+    }
 }
 
 #[derive(Clone, Copy)]
-struct Shown(i32, i32);
+struct Shown(i32, i32, Option<(i32, f32)>, u16);
 
 impl Many<i32, i32> for Shown {
     fn count(&self) -> usize {
@@ -59,7 +81,8 @@ impl Many<i32, i32> for Shown {
         Control::button(format!("Row {}", self.id(index)), self.id(index))
     }
     fn version(&self) -> u64 {
-        u64::from(self.0.unsigned_abs()) << 32 | u64::from(self.1.unsigned_abs())
+        let rows = u64::from(self.0.unsigned_abs()) << 40 | u64::from(self.1.unsigned_abs());
+        rows ^ u64::from(self.3) << 20
     }
     fn stop(&self) -> Option<usize> {
         None
@@ -68,8 +91,9 @@ impl Many<i32, i32> for Shown {
 
 impl Painter<i32> for Shown {
     type Laid = ();
-    fn lay(&self, _: &mut dyn Backend, _: usize) -> (Rc<()>, f32) {
-        (Rc::new(()), HIGH)
+    fn lay(&self, _: &mut dyn Backend, index: usize) -> (Rc<()>, f32) {
+        let open = self.2.filter(|it| it.0 == self.id(index));
+        (Rc::new(()), HIGH + open.map_or(0.0, |it| it.1))
     }
     fn paint(&self, _: &mut Ui<'_, i32>, _: usize, _: Rect, (): &()) {}
 }
@@ -82,9 +106,13 @@ impl App for Rows {
         let mut page = Page::default();
         page.open(REGION, Control::inert("Rows", Role::Region), Vec::new());
         self.list.declare(&mut page);
-        page.add_many(self.list.name(), Shown(self.from, self.to));
+        page.add_many(self.list.name(), self.shown());
         page.close();
         page
+    }
+
+    fn events(&mut self) -> Vec<Effect<i32>> {
+        self.goes.take().map(Effect::Focus).into_iter().collect()
     }
 
     fn run(&mut self, row: i32, _: &mut dyn Backend) {
@@ -93,8 +121,8 @@ impl App for Rows {
 
     fn show(&mut self, ui: &mut Ui<'_, i32>) {
         ui.place(&REGION, VIEW);
-        let look = look(&usual(false), width_inside(VIEW.width()));
-        let rows = Shown(self.from, self.to);
+        let look = look(&usual(false), width_inside(self.width));
+        let rows = self.shown();
         self.list.show(ui, VIEW, &look, &rows, &rows);
     }
 }
@@ -109,6 +137,10 @@ fn opened<D: Driver<Rows>>(list: List<i32, Option<Rc<()>>>, to: i32) -> D {
         to,
         list,
         clicked: Vec::new(),
+        open: None,
+        turned: 0,
+        width: VIEW.width(),
+        goes: None,
     };
     let mut window = D::open((VIEW.right, VIEW.bottom), Watched::new(rows));
     window.frame();
@@ -120,14 +152,19 @@ fn top<D: Driver<Rows>>(window: &D, row: i32) -> f32 {
     window.app().extent(&row).map_or(f32::NAN, |it| it.top)
 }
 
+/// The row at a place.
+fn under<D: Driver<Rows>>(window: &D, at: Point) -> i32 {
+    let is_there = |row: &i32| {
+        let place = window.app().extent(row);
+        place.is_some_and(|it| it.contains(at))
+    };
+    (-100..100).find(is_there).unwrap()
+}
+
 /// Presses at a place, has rows arrive in each of some frames, the one that hears the press and the one that hears its end
 /// among them, and lets go. Returns the row that was there.
 fn press_while<D: Driver<Rows>>(window: &mut D, at: Point, arrive: impl Fn(&mut Rows)) -> i32 {
-    let is_there = |row: &i32| {
-        let place = window.app().whole(row);
-        place.is_some_and(|it| it.contains(at))
-    };
-    let row = (-100..100).find(is_there).unwrap();
+    let row = under(window, at);
     window.point(at);
     window.frame();
     window.button(at, false, true);
@@ -146,12 +183,9 @@ fn a_click_is_the_row_s_it_was_pressed_on_while_rows_arrive_at_the_end<D: Driver
     let at = Point::new(100.0, 150.0);
     let row = press_while(&mut window, at, |rows| rows.to += 2);
     assert_eq!(window.app().app.clicked, [row]);
-    // More came, so what the person pressed stays where it is, and the end is followed once they go there.
-    let (stands, list) = (top(&window, row), &window.app().app.list);
-    assert!(!list.is_at_end());
-    window.app_mut().app.to += 5;
-    window.frame();
-    assert_eq!(top(&window, row).to_bits(), stands.to_bits());
+    assert!(!window.app().app.list.is_at_end(), "what was pressed stays");
+    window.rest();
+    assert!(window.app().app.list.is_at_end(), "and then it goes on");
 }
 
 fn a_click_is_the_row_s_it_was_pressed_on_while_rows_arrive_at_the_top<D: Driver<Rows>>() {
@@ -164,23 +198,142 @@ fn a_click_is_the_row_s_it_was_pressed_on_while_rows_arrive_at_the_top<D: Driver
     assert_eq!(top(&window, row).to_bits(), stands.to_bits());
 }
 
-/// What a click gave the focus stays, as whatever has the focus does. One on a text gave it to nothing.
-fn a_click_with_nothing_new_leaves_a_list_at_its_end_and_it_follows<D: Driver<Rows>>() {
-    for (follows, y) in [(true, 95.0), (true, 120.0), (false, 95.0)] {
-        let mut window = open::<D>(follows);
-        let row = press_while(&mut window, Point::new(100.0, y), |_| {});
-        let clicked = if row == TEXT { vec![] } else { vec![row] };
-        assert_eq!(window.app().app.clicked, clicked);
-        assert_eq!(row == TEXT, y > 100.0 && follows, "{row}");
-        let rows = &mut window.app_mut().app;
-        (rows.from, rows.to) = (rows.from - 3, rows.to + 3);
-        let stood = top(&window, row).to_bits();
+/// Shows frames for so many seconds, of which a window here shows sixty in one, with a row that arrives in each.
+fn while_rows_arrive<D: Driver<Rows>>(window: &mut D, time: f32) {
+    for _ in 0..(time * 60.0) as usize {
+        window.app_mut().app.to += 1;
         window.frame();
-        let newest = if follows { 42 } else { -3 };
-        let has_come = window.app().whole(&newest).is_some();
-        assert_eq!(has_come, row == TEXT || !follows, "{follows}, {row}");
-        assert!(has_come || top(&window, row).to_bits() == stood);
     }
+}
+
+/// However the press goes: slow, within one frame, twice, and on a text, which no focus goes to.
+fn at_its_end_a_list_waits_for_a_second_press_and_then_goes_on<D: Driver<Rows>>() {
+    let newest = |window: &D| window.app().whole(&(window.app().app.to - 1)).is_some();
+    for (is_slow, y) in [(true, 95.0), (false, 95.0), (true, 120.0), (false, 120.0)] {
+        let what = format!("slow: {is_slow}, at {y}");
+        let mut window = open::<D>(true);
+        let at = Point::new(100.0, y);
+        let row = if is_slow {
+            press_while(&mut window, at, |rows| rows.to += 1)
+        } else {
+            let row = under(&window, at);
+            window.click(at);
+            row
+        };
+        let stood = top(&window, row).to_bits();
+        while_rows_arrive(&mut window, 0.2);
+        assert_eq!(
+            top(&window, row).to_bits(),
+            stood,
+            "{what}: a click may follow"
+        );
+        // The second is on the same row, and it waits anew.
+        window.button(at, false, true);
+        while_rows_arrive(&mut window, 0.5);
+        window.button(at, false, false);
+        while_rows_arrive(&mut window, 0.2);
+        assert_eq!(top(&window, row).to_bits(), stood, "{what}: twice");
+        let clicked = if row == TEXT { vec![] } else { vec![row; 2] };
+        assert_eq!(window.app().app.clicked, clicked, "{what}");
+        let has_focus = window.app().focus() == Some(&row);
+        assert_eq!(has_focus, row != TEXT, "{what}");
+        while_rows_arrive(&mut window, 0.2);
+        assert!(newest(&window), "{what}: it goes on");
+        while_rows_arrive(&mut window, 0.2);
+        assert!(newest(&window), "{what}: it follows");
+    }
+    // The wheel says otherwise meanwhile.
+    for (points, follows) in [(50.0, false), (-50.0, true)] {
+        let mut window = open::<D>(true);
+        window.click(Point::new(100.0, 95.0));
+        while_rows_arrive(&mut window, 0.1);
+        window.wheel(Wheel { lines: 0.0, points });
+        while_rows_arrive(&mut window, 0.6);
+        assert_eq!(newest(&window), follows, "{points}");
+    }
+}
+
+fn at_the_top_a_click_with_nothing_new_leaves_it_there<D: Driver<Rows>>() {
+    let mut window = open::<D>(false);
+    press_while(&mut window, Point::new(100.0, 95.0), |_| {});
+    window.app_mut().app.from -= 3;
+    window.frame();
+    assert!(window.app().whole(&-3).is_some());
+}
+
+fn the_end_is_left_and_followed_by_the_keys_that_move_the_view<D: Driver<Rows>>() {
+    let go = |window: &mut D, row| {
+        window.app_mut().app.goes = Some(row);
+        window.frame();
+    };
+    let arrives = |window: &mut D| {
+        window.app_mut().app.to += 1;
+        window.frame();
+        let newest = window.app().app.to - 1;
+        window.app().whole(&newest).is_some()
+    };
+    let mut window = open::<D>(true);
+    // Up, to a row that shows already, and on to one that doesn't.
+    go(&mut window, 38);
+    assert!(arrives(&mut window), "nothing has moved");
+    go(&mut window, 25);
+    assert!(!arrives(&mut window));
+    // Down again, to the last.
+    let last = window.app().app.to - 1;
+    go(&mut window, last);
+    assert!(arrives(&mut window));
+    for key in [Key::PageUp, Key::Home] {
+        go(&mut window, REGION);
+        window.press(key, Modifiers::NONE);
+        assert!(!arrives(&mut window), "{key:?}");
+        window.press(Key::End, Modifiers::NONE);
+        assert!(arrives(&mut window), "End after {key:?}");
+    }
+}
+
+/// By a key, on a row in the middle of the view and on one that its edge cuts, and by a click.
+fn what_is_opened_under_the_view_leaves_the_end_and_closing_it_goes_back<D: Driver<Rows>>() {
+    for (y, is_click) in [(95.0, false), (5.0, false), (95.0, true), (5.0, true)] {
+        let what = format!("at {y}, clicked: {is_click}");
+        let mut window = open::<D>(true);
+        let at = Point::new(100.0, y);
+        let row = under(&window, at);
+        let stood = top(&window, row).to_bits();
+        for is_open in [true, false] {
+            if is_click {
+                window.click(at);
+            }
+            let rows = &mut window.app_mut().app;
+            rows.turn(is_open.then_some((row, 120.0)));
+            window.frame();
+            assert_eq!(top(&window, row).to_bits(), stood, "{what}, {is_open}");
+            while_rows_arrive(&mut window, 0.6);
+            let is_at_end = window.app().app.list.is_at_end();
+            assert_eq!(is_at_end, !is_open, "{what}");
+            if is_open {
+                assert_eq!(top(&window, row).to_bits(), stood, "{what}");
+                window.app_mut().app.to = 40;
+                window.frame();
+            }
+        }
+    }
+    // Another width breaks its lines otherwise, and opens nothing.
+    let mut window = open::<D>(true);
+    window.app_mut().app.turn(Some((38, 40.0)));
+    window.app_mut().app.width = 200.0;
+    window.frame();
+    assert!(window.app().app.list.is_at_end());
+}
+
+/// With each that comes one goes, up to the first in view, while the button is down. What is over the row that is pressed may
+/// change its height too.
+fn a_full_list_that_lets_the_oldest_go_keeps_the_click<D: Driver<Rows>>() {
+    let mut window = open::<D>(true);
+    let row = press_while(&mut window, Point::new(100.0, 155.0), |rows| {
+        (rows.from, rows.to) = (rows.from + 6, rows.to + 6);
+        rows.turn(Some((35, HIGH * f32::from(rows.turned + 1))));
+    });
+    assert_eq!(window.app().app.clicked, [row]);
 }
 
 fn one_that_opens_at_its_top_follows_once_a_person_has_gone_to_its_end<D: Driver<Rows>>() {

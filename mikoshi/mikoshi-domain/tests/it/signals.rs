@@ -726,9 +726,9 @@ fn whens(flow: &Flow, now: i64) -> Vec<String> {
 #[test]
 fn when_what_is_in_a_lane_was_is_said_from_the_axis_beginning() {
     let ended = [
-        "from 100ms to 400ms",
-        "from 500ms to 600ms",
-        "from 800ms to 1.5s",
+        "300ms, from 100ms to 400ms",
+        "100ms, from 500ms to 600ms",
+        "700ms, from 800ms to 1.5s",
         "from 650ms to 1.3s",
         // The tick of a batch that wasn't committed is after its bars.
         "from 900ms to 1.5s",

@@ -1,6 +1,8 @@
 //! A select, its list open over a part that scrolls and over a dialog: what the keys, the pointer and a tool do there, and
 //! what of it doesn't reach the page beneath.
 
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
 use crate::reading::usual;
 use native_components::{
     Kind as Look, Label, Theme, button, field, field_height, select, select_height,
@@ -33,7 +35,9 @@ on_each_backend!(
     escape_closes_it_and_not_the_dialog_around_it,
     a_select_of_the_same_name_in_a_new_generation_is_closed,
     it_lies_in_the_window_over_or_under_its_select,
-    options_that_change_leave_the_active_one_and_choose_no_other,
+    a_list_stands_as_it_was_when_it_opened,
+    an_option_that_is_gone_says_so_and_can_t_be_chosen,
+    one_that_is_called_otherwise_meanwhile_is_no_other,
     a_press_means_the_option_that_was_shown,
     it_closes_where_its_select_goes_or_the_window_does,
     one_that_is_off_says_so_and_stays_closed,
@@ -42,7 +46,6 @@ on_each_backend!(
     a_long_name_gives_up_its_middle_and_how_it_stands_none_of_it,
     the_pointer_makes_active_what_it_passes_and_the_wheel_nothing,
     a_key_shows_the_option_it_comes_to_though_the_wheel_turns_in_that_frame,
-    options_that_come_leave_a_person_where_they_scrolled_and_else_the_active_one_in_view,
 );
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -963,64 +966,75 @@ fn it_lies_in_the_window_over_or_under_its_select<D: Driver<Shelf>>() {
     }
 }
 
-fn options_that_change_leave_the_active_one_and_choose_no_other<D: Driver<Shelf>>() {
+/// Has others come before, after and between, one go, and one stand otherwise.
+fn change(shelf: &mut Shelf) {
+    let options = &mut shelf.options;
+    options.retain(|it| it.name != "Fig");
+    options[3].state = Some("ripe".to_owned());
+    for (at, name) in [(0, "Acorn"), (4, "Berry"), (9, "Zucchini")] {
+        options.insert(at, SelectOption::new(name, ()));
+    }
+}
+
+/// How a person chooses what they see at a place, which is so many from the first.
+type Way<D> = fn(&mut D, Point, usize);
+
+fn ways<D: Driver<Shelf>>() -> [(&'static str, Way<D>); 3] {
+    [
+        ("the pointer", |window, at, _| {
+            window.point(at);
+            window.frame();
+            strike(window, at, false);
+        }),
+        ("a finger", |window, at, _| strike(window, at, true)),
+        ("the keyboard", |window, _, index| {
+            tap(window, Key::Home);
+            for _ in 0..index {
+                tap(window, Key::Down);
+            }
+            tap(window, Key::Enter);
+        }),
+    ]
+}
+
+/// Whatever comes, before, after or between, and whatever goes: nothing moves in it, and each option is chosen where a person
+/// sees it. The next opening has them all.
+fn a_list_stands_as_it_was_when_it_opened<D: Driver<Shelf>>() {
+    for (what, way) in ways::<D>() {
+        for index in [0, 3, 7] {
+            let mut window = open::<D>();
+            press(&mut window, Key::Enter);
+            let (stood, said) = (places(&window, Id::Kind), options(&window));
+            window.app_mut().app.chosen = Some("Apple".to_owned());
+            change(&mut window.app_mut().app);
+            window.frame();
+            window.rest();
+            assert_eq!(places(&window, Id::Kind), stood, "{what}");
+            assert_eq!(options(&window), said, "{what}");
+            assert_eq!(heard(&window), "Banana", "{what}: it stays active");
+            way(&mut window, stood[2 + index].center(), index);
+            window.frame();
+            window.rest();
+            let due = match index {
+                // It was chosen meanwhile.
+                0 => vec![],
+                3 => vec![choose("Cherry")],
+                _ => vec![choose("Two words")],
+            };
+            assert_eq!(did(&mut window), due, "{what}");
+            assert!(!is_open(&window, Id::Kind), "{what}");
+        }
+    }
     let mut window = open::<D>();
     press(&mut window, Key::Enter);
-    press(&mut window, Key::Down);
-    let shelf = &mut window.app_mut().app;
-    shelf.options.insert(0, SelectOption::new("Acorn", ()));
-    shelf.options[4].state = Some("ripe".to_owned());
-    window.frame();
-    window.rest();
-    assert_eq!(heard(&window), "Cherry \u{b7} ripe");
+    change(&mut window.app_mut().app);
+    press(&mut window, Key::Escape);
     press(&mut window, Key::Enter);
-    assert_eq!(did(&mut window), [choose("Cherry")]);
-    // One that comes between a press and its release, in which case another stands under the pointer.
-    press(&mut window, Key::Enter);
-    let at = places(&window, Id::Kind)[2 + 5].center();
-    window.point(at);
-    window.button(at, false, true);
-    window.frame();
-    let shelf = &mut window.app_mut().app;
-    shelf.options.insert(0, SelectOption::new("Abacus", ()));
-    window.frame();
-    window.button(at, false, false);
-    window.frame();
-    assert_eq!(did(&mut window), []);
-    assert!(is_open(&window, Id::Kind));
-    // The active one goes, and nobody has seen yet which is active instead.
-    type Leave<D> = fn(&mut D);
-    let leave: [(&str, Leave<D>); 4] = [
-        ("Enter", |window| tap(window, Key::Enter)),
-        ("Space", |window| tap(window, Key::Space)),
-        ("Alt and Up", |window| {
-            for is_down in [true, false] {
-                window.key(Key::Up, ALT, is_down);
-            }
-        }),
-        ("Tab", |window| window.tab(false)),
-    ];
-    for (what, leave) in leave {
-        let mut window = open::<D>();
-        press(&mut window, Key::Enter);
-        press(&mut window, Key::End);
-        window.app_mut().app.options.pop();
-        leave(&mut window);
-        window.frame();
-        window.rest();
-        assert_eq!(did(&mut window), [], "{what}");
-        if what == "Tab" {
-            assert_eq!(window.app().focus(), Some(&Id::Under(0)));
-            continue;
-        }
-        assert_eq!(heard(&window), "Lemon", "{what}: the last that is there");
-        press(&mut window, Key::Enter);
-        assert_eq!(
-            did(&mut window),
-            [choose("Lemon")],
-            "{what}, and then Enter"
-        );
-    }
+    let shown =
+        window.told(|heard| heard.nodes[&heard.nodes[&node_id(&Id::Kind)].children[0]].size);
+    assert_eq!(shown, Some(10));
+    press(&mut window, Key::End);
+    assert_eq!(heard(&window), "Zucchini");
     // Then all of them go.
     window.app_mut().app.options.clear();
     window.frame();
@@ -1031,6 +1045,53 @@ fn options_that_change_leave_the_active_one_and_choose_no_other<D: Driver<Shelf>
         !is_open(&window, Id::Kind),
         "with no options there is no list"
     );
+}
+
+/// It is chosen by nothing, and the list stays for another to be. Tab goes on all the same.
+fn an_option_that_is_gone_says_so_and_can_t_be_chosen<D: Driver<Shelf>>() {
+    let shows = |window: &D| {
+        let mut marks = window.app().marks().iter();
+        marks.any(|mark| matches!(mark, Mark::Text(own) if own.text == "Gone"))
+    };
+    for (what, way) in ways::<D>() {
+        let mut window = open::<D>();
+        press(&mut window, Key::Enter);
+        let stood = places(&window, Id::Kind);
+        assert!(!shows(&window));
+        change(&mut window.app_mut().app);
+        window.frame();
+        assert!(shows(&window), "{what}");
+        way(&mut window, stood[2 + 4].center(), 4);
+        window.frame();
+        window.rest();
+        assert_eq!(did(&mut window), [], "{what}");
+        assert!(is_open(&window, Id::Kind), "{what}");
+        window.told(|heard| {
+            let list = heard.nodes[&node_id(&Id::Kind)].children[0];
+            let node = &heard.nodes[&heard.nodes[&list].children[4]];
+            assert_eq!(node.label.as_deref(), Some("Fig"), "{what}");
+            assert!(node.disabled && node.actions.is_empty(), "{what}");
+            assert_eq!(node.description.as_deref(), Some("Gone"), "{what}");
+        });
+        window.tab(false);
+        window.frame();
+        window.rest();
+        assert_eq!(did(&mut window), [], "{what}");
+        assert_eq!(window.app().focus(), Some(&Id::Under(0)), "{what}");
+    }
+}
+
+/// Such as a file whose name was looked for.
+fn one_that_is_called_otherwise_meanwhile_is_no_other<D: Driver<Shelf>>() {
+    let mut window = open_with::<D>(|shelf| shelf.options[4].id = Some(NodeId(4)));
+    press(&mut window, Key::Enter);
+    let at = places(&window, Id::Kind)[2 + 4].center();
+    let options = &mut window.app_mut().app.options;
+    options[4].name = "A fig".to_owned();
+    options.insert(0, SelectOption::new("Fig", ()));
+    window.frame();
+    click(&mut window, at);
+    assert_eq!(did(&mut window), [choose("A fig")]);
 }
 
 /// The options change after the last frame that a person saw, and a press comes in the next: it means the option that was
@@ -1188,15 +1249,14 @@ fn a_tool_hears_the_select_its_value_and_the_active_option<D: Driver<Shelf>>() {
     assert_eq!(all[3], ("Cherry".to_owned(), Some(4), Some(false)));
     press(&mut window, Key::Down);
     assert_eq!(heard(&window), "Cherry");
-    // One that changes how it stands says so alone, once, and nothing is announced.
+    // One that stands otherwise meanwhile is told so at the next opening.
     let before = window.told(|heard| (heard.sent, heard.announced().len()));
     window.app_mut().app.options[0].state = Some("ripe".to_owned());
     window.frame();
     window.rest();
     let after = window.told(|heard| (heard.sent, heard.announced().len()));
     assert_eq!(after.1, before.1);
-    let told = after.0 - before.0;
-    assert_eq!(told, 1, "nodes that were told anew");
+    assert_eq!(after.0, before.0, "nodes that were told anew");
     press(&mut window, Key::Escape);
     assert_eq!(heard(&window), "Fruit");
     assert_eq!(options(&window), [banana]);
@@ -1299,6 +1359,7 @@ fn a_long_name_gives_up_its_middle_and_how_it_stands_none_of_it<D: Driver<Shelf>
         before: "<".to_owned(),
         name: "F".to_owned(),
         after: "> (2)".to_owned(),
+        yields: false,
     });
     window.frame();
     window.rest();
@@ -1368,37 +1429,6 @@ fn a_key_shows_the_option_it_comes_to_though_the_wheel_turns_in_that_frame<D: Dr
             list.top <= row.top && row.bottom <= list.bottom,
             "a turn by {points}: {active} is at {row:?}"
         );
-    }
-}
-
-/// Each one that comes above the active option moves that among the others.
-fn options_that_come_leave_a_person_where_they_scrolled_and_else_the_active_one_in_view<
-    D: Driver<Shelf>,
->() {
-    // A turn in each frame, a turn before the first comes, and none.
-    for (every, before) in [(true, 0.0), (false, -600.0), (false, 0.0)] {
-        let mut window = open_long::<D>();
-        window.point(places(&window, Id::Kind)[1].center());
-        let turn = |window: &mut D, points: f32| {
-            window.wheel(Wheel { points, lines: 0.0 });
-            window.frame();
-        };
-        turn(&mut window, before);
-        let active = heard(&window);
-        for at in 0..5 {
-            let own = SelectOption::new(format!("new {at}"), ());
-            window.app_mut().app.options.insert(0, own);
-            turn(&mut window, if every { -200.0 } else { 0.0 });
-        }
-        window.rest();
-        assert_eq!(heard(&window), active);
-        let mut marks = window.app().marks().iter();
-        let list = places(&window, Id::Kind)[1];
-        let shows = marks.any(|mark| {
-            matches!(mark, Mark::Text(own) if own.text == active && list.contains(own.rect.center()))
-        });
-        let is_scrolled = every || before != 0.0;
-        assert_eq!(shows, !is_scrolled, "each frame: {every}, before: {before}");
     }
 }
 
