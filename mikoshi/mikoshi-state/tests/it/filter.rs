@@ -214,7 +214,12 @@ fn the_conditions_the_service_refused_are_marked_until_they_change() {
         state.trouble().as_deref(),
         Some("The server refused condition 2 (filter[1]). no such kind")
     );
+    // The next one has its place then, and a press on its button means that.
+    let remove = Command::EditFilter(FilterEdit::Remove(0));
+    let at = Focus::Dialog(InDialog::Filter(InFilter::Remove(0)));
+    let before = state.meaning(&at, &remove);
     edit(&mut state, FilterEdit::Remove(0));
+    assert_ne!(state.meaning(&at, &remove), before);
     assert_eq!(marks(&state), [true]);
     let last = Command::EditFilter(FilterEdit::Remove(0));
     assert_eq!(state.run(last), Err(Refusal::NotThere));

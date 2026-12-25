@@ -15,6 +15,7 @@ use mikoshi_domain::signals::JobId;
 use crate::drafts::UnsentId;
 use crate::focus::InDialog;
 use crate::handed::{Handed, ListedId};
+use crate::kit::controls::node_id;
 use crate::location::Location;
 use crate::numbers::CallNumber;
 use crate::settings;
@@ -247,6 +248,93 @@ impl Command {
         }
     }
 
+    /// What a person means by the press that sends it, as a number, for a control that may come to send another command by
+    /// itself: where that means something else, a press for the one before isn't for it. It is none where the press only
+    /// says what is lacking, as a refusal does.
+    ///
+    /// Each kind of command means something of its own, and so does each thing that it is done to. Two that differ mean the
+    /// same only where this says so, and why; every command answers, so a new one decides. One that tells apart too much loses
+    /// a press at most, which a person sees and makes again; one that tells apart too little does what nobody meant.
+    pub(crate) fn meaning(&self) -> Option<u64> {
+        let kind = std::mem::discriminant(self);
+        let meaning = match self {
+            Self::GoToMissing => return None,
+            // They are of what shows as a whole, or turn what is the person's own alone.
+            Self::Back
+            | Self::Forward
+            | Self::Reload
+            | Self::ToggleContexts
+            | Self::ToggleNotices
+            | Self::ShowHelp
+            | Self::ShowSettings
+            | Self::EditSearch
+            | Self::LeaveSearch
+            | Self::ShowTypedPage
+            | Self::Close
+            | Self::ReadOlder
+            | Self::HoldDraft
+            | Self::LeaveAllOut
+            | Self::ClearRefused
+            | Self::ShowMoreFiles
+            | Self::ShowMoreUploads
+            | Self::Fetch
+            | Self::StopFetching
+            | Self::TogglePrompt
+            | Self::Undo => node_id(&kind),
+            // What the person wrote or chose for it is theirs, and changes only by them: to send, to queue and to interrupt
+            // are one thing too.
+            Self::Say(address, _) => node_id(&(kind, address)),
+            Self::Upload(context, _) => node_id(&(kind, context)),
+            Self::Write(field, _) => node_id(&(kind, field)),
+            Self::Take(_) => node_id(&kind),
+            Self::Open(Location::Search { context, .. }) => node_id(&(kind, context)),
+            // Each decision is the person's own, on an ask that they saw. One whose call is gone goes with it, and with a call
+            // that has none yet nothing can be sent.
+            Self::Decide(session, _) => node_id(&(kind, session)),
+            // The ask has a name of its own, by which the service knows it.
+            Self::Choose(session, ask, choice) => node_id(&(kind, session, &ask.id, choice)),
+            // Where the system names no folder for it, a person is asked for one.
+            Self::Save(item, _) | Self::Pick(Pick::Place(item)) => node_id(&("save", item.id)),
+            Self::Pick(Pick::Files(context)) => node_id(&(kind, context)),
+            Self::Change(change) => node_id(&(kind, change.meaning())),
+            // To any other place, to the very thing, and to the very value.
+            Self::Open(place) => node_id(&(kind, place.to_string())),
+            Self::Settings(settings::Command::Set(setting)) => node_id(&(kind, setting)),
+            Self::Settings(told) => node_id(&(kind, std::mem::discriminant(told))),
+            Self::Dismiss(notice) => node_id(&(kind, notice)),
+            Self::GoToSetting(control) => node_id(&(kind, control)),
+            // The stages open and close by themselves too.
+            Self::SetWide(way) | Self::ShowStages(way) => node_id(&(kind, way)),
+            Self::Expand(tree, context)
+            | Self::Collapse(tree, context)
+            | Self::ReadMore(tree, context) => node_id(&(kind, tree, context)),
+            Self::GoToRow(tree, row) => node_id(&(kind, tree, row)),
+            Self::ShowPage(page) => node_id(&(kind, page)),
+            Self::ShowPageSize(size) => node_id(&(kind, size)),
+            Self::Begin(task) => node_id(&(kind, task)),
+            Self::Leave(field) => node_id(&(kind, field)),
+            Self::ChooseKind(chosen) => node_id(&(kind, chosen)),
+            Self::ChooseParent(context) | Self::ChooseTarget(context) => node_id(&(kind, context)),
+            Self::EditFilter(edit) => node_id(&(kind, edit)),
+            Self::EditRule(edit) => node_id(&(kind, edit)),
+            Self::SendAgain(id)
+            | Self::EditUnsent(id)
+            | Self::SendAnew(id)
+            | Self::CopyUnsent(id)
+            | Self::Discard(id)
+            | Self::PutBack(id) => node_id(&(kind, id)),
+            Self::Stop(session) => node_id(&(kind, session)),
+            Self::LeaveOut(file) => node_id(&(kind, file)),
+            Self::Pause(upload)
+            | Self::GoOn(upload)
+            | Self::Cancel(upload)
+            | Self::Clear(upload) => node_id(&(kind, upload)),
+            Self::ShowJob(job) => node_id(&(kind, job)),
+            Self::StopSaving(item) => node_id(&(kind, item)),
+        };
+        Some(meaning.0)
+    }
+
     /// Whether it stops what the same control started a moment ago, so that the second press of a double click leaves that
     /// going. Every command answers, so a new one decides.
     pub fn stops(&self) -> bool {
@@ -356,7 +444,7 @@ pub enum Choice {
 }
 
 /// A change to the rule being written.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum RuleEdit {
     /// Set its tool, by name.
     Tool(String),
@@ -431,6 +519,28 @@ pub enum Change {
     RemoveRule(ContextId, RuleId),
 }
 
+impl Change {
+    /// Its part of a command's [meaning](Command::meaning): what it is done to, and how, but for what the person wrote or chose
+    /// in the dialog that it is sent from, which changes only by them.
+    fn meaning(&self) -> u64 {
+        let kind = std::mem::discriminant(self);
+        let meaning = match self {
+            Self::CreateContext(_) => node_id(&kind),
+            Self::RenameContext(context, _)
+            | Self::MoveContext(context, _)
+            | Self::AddRule(context, _) => node_id(&(kind, context)),
+            Self::SaveAnswer { session, seq, .. } => node_id(&(kind, session, seq)),
+            // How many contexts go with it, and which way a session is turned, can change by another client.
+            Self::DeleteContext { .. }
+            | Self::SaveSession(..)
+            | Self::DeleteItem(_)
+            | Self::RetryIngest(_)
+            | Self::RemoveRule(..) => node_id(self),
+        };
+        meaning.0
+    }
+}
+
 /// A field of text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Field {
@@ -461,7 +571,7 @@ pub enum Kind {
 }
 
 /// A change to the conditions being edited, each named by its place in the list.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum FilterEdit {
     /// Add a condition at the end.
     Add,

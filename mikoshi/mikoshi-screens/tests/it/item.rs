@@ -1086,3 +1086,33 @@ fn escape_closes_the_notices_over_a_text_before_it_lets_go_of_what_is_selected()
         }
     }
 }
+
+/// What stops a download, or the reading of a text, starts it again once that has failed.
+#[test]
+fn a_press_on_what_stops_something_starts_nothing() {
+    let is_of = |id: &InView, it: &Source| match id {
+        InView::Save => matches!(it, Source::Save(..)),
+        _ => matches!(it, Source::Content(..)),
+    };
+    for id in [InView::Save, InView::Fetch] {
+        let control = Id::View(id.clone());
+        let open = || {
+            let it = text(Kind::Markdown, "a\n", Part::Beginning, None);
+            let mut window = holding(answer::<0>, SIZES[0], it);
+            go_to(&mut window, &control);
+            press(&mut window, Key::Enter);
+            window
+        };
+        let fail = |window: &mut Shown| {
+            let mut listens = support::state(window).listens().into_iter();
+            let own = listens.find(|it| is_of(&id, &it.source)).unwrap();
+            let lost = Heard::Failed(Error::Service(ServiceError::Timeout));
+            window.app_mut().app.feed_mut().state.hear(&own, lost);
+        };
+        let name = |window: &mut Shown| {
+            let own = window.app().page().find(&control).unwrap().name;
+            own.as_str().to_owned()
+        };
+        support::a_press_is_for_what_it_did(open, &control, fail, name);
+    }
+}

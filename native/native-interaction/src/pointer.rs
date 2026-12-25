@@ -2,7 +2,7 @@
 
 use super::places::{Part, Places};
 use crate::Used;
-use native_interface::Control;
+use native_interface::{Control, Which};
 use native_surface::{Drag, Point};
 use std::hash::Hash;
 use std::time::Duration;
@@ -10,16 +10,18 @@ use std::time::Duration;
 /// How far a finger can stray in a tap, and the pointer in a click on what can be dragged. Beyond that a finger
 /// scrolls, and the pointer drags.
 const STRAY: (f32, f32) = (8.0, 4.0);
-/// How long after a press, and how near to it, another is one more of the same.
-const AGAIN: (f64, f32) = (0.3, 6.0);
+/// How long after a press another is one more of the same, in seconds.
+pub const AGAIN: f64 = 0.3;
+/// How near to it that is.
+const NEAR: f32 = 6.0;
 /// How long a finger stays still on what can be dragged for a long press, in seconds.
 const LONG: f64 = 0.5;
 
 /// The pointer of a window.
 ///
 /// It owns where the pointer is, what its button is down on, the drag that goes on, how often in a row it was pressed, and
-/// which presses of a double click are for nothing: the second on what stops what the first started, and the second where
-/// the first chose from a list that closed by it, which would else land on what stood beneath (Jaime, 2026-12-25). Every other
+/// which presses of a double click are for nothing: the second on what stops what the first started, or on what takes
+/// turns with what the first was on, and the second where the first chose from a list that closed by it, which would else land on what stood beneath (Jaime, 2026-12-25). Every other
 /// press is for what is under it, however soon it follows the one before.
 /// It derives from the [`Places`] of the last frame what follows a drag, when a press asks for it. It keeps what it was last
 /// said to rest on, for the frame that is shown, and what the frame's drags did.
@@ -36,6 +38,8 @@ pub struct Pointer<I> {
     last: Option<(f64, Point, u32)>,
     /// Whether that chose from a list, which is closed since.
     has_chosen: bool,
+    /// What was drawn there then, whether or not that press was for it.
+    on: Option<I>,
     /// What that was on, by its name then.
     named: Option<(I, native_interface::Text)>,
     /// What the frame's drags did, to which control.
@@ -53,22 +57,24 @@ pub struct Reach<I> {
 }
 
 /// A press that has begun, for what it is on to be [said](Pointer::press).
-pub struct Down {
+pub struct Down<I> {
     at: Point,
     now: f64,
     is_finger: bool,
     shift: bool,
-    /// Whether it follows another so soon, and so near, that it is one more of the same.
-    is_again: bool,
+    /// Where it follows another so soon, and so near, that it is one more of the same: what that other was on, by its name then.
+    was: Option<(I, native_interface::Text)>,
+    /// What was drawn where that other went down.
+    was_on: Option<I>,
     count: u32,
 }
 
 /// What the pointer, or a finger, went down on.
 struct Pressed<I> {
     id: I,
-    /// The keyed regions around it as it went down. A control of the same name in one of a new generation is another, as an
-    /// element that took another's place is on the web, and a click is on one alone.
-    keys: Vec<(I, u64)>,
+    /// Which of its name it was as it went down. Another is as an element that took another's place is on the web, and a
+    /// click is on one alone.
+    which: Which<I>,
     part: Part,
     at: Point,
     is_finger: bool,
@@ -92,6 +98,7 @@ impl<I> Default for Pointer<I> {
             long: None,
             last: None,
             has_chosen: false,
+            on: None,
             named: None,
             drags: Vec::new(),
         }
@@ -176,17 +183,25 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
         self.pressed = None;
     }
 
-    /// Takes in that its button went down, which ends what the press before did. `None` where it is for nothing: the one
+    /// Takes in that its button went down, on what is drawn there, which ends what the press before did. `None` where it is for nothing: the one
     /// before chose from a list, and this is the second of a double click there. The next after that is a first one again,
     /// since who presses on has seen what is there.
-    pub fn down(&mut self, at: Point, (is_finger, shift): (bool, bool), now: f64) -> Option<Down> {
+    pub fn down(
+        &mut self,
+        at: Point,
+        on: Option<I>,
+        (is_finger, shift): (bool, bool),
+        now: f64,
+    ) -> Option<Down<I>> {
         self.at = Some(at);
         // The one before ended where we weren't told.
         self.lose();
         let last = self
             .last
-            .filter(|(then, before, _)| now - then <= AGAIN.0 && away(at, *before) <= AGAIN.1);
+            .filter(|(then, before, _)| now - then <= AGAIN && away(at, *before) <= NEAR);
         let is_again = last.is_some();
+        let was = self.named.take().filter(|_| is_again);
+        let was_on = std::mem::replace(&mut self.on, on).filter(|_| is_again);
         if std::mem::take(&mut self.has_chosen) && is_again {
             self.last = None;
             return None;
@@ -198,7 +213,8 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
             now,
             is_finger,
             shift,
-            is_again,
+            was,
+            was_on,
             count,
         })
     }
@@ -211,12 +227,12 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
     /// Says that a press is on this part of a control, and is a click if the button goes up there, and nothing else.
     pub fn press_part<C: Clone>(
         &mut self,
-        down: &Down,
+        down: &Down<I>,
         (id, part): (I, Part),
         page: &Used<'_, I, C>,
     ) {
         self.pressed = Some(Pressed {
-            keys: page.generations_of(&id),
+            which: page.which(&id),
             id,
             part,
             at: down.at,
@@ -228,7 +244,7 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
     /// those that follows a drag begins one.
     pub fn press<C: Clone>(
         &mut self,
-        down: &Down,
+        down: &Down<I>,
         (id, part): (I, Part),
         (control, page): (Option<Control<C>>, &Used<'_, I, C>),
         (places, around): (&Places<I>, &[I]),
@@ -238,8 +254,8 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
             now,
             is_finger,
             shift,
-            is_again,
             count,
+            ..
         } = down;
         let drags = places.drags_at(at, around, is_finger);
         // A finger that stays still on what isn't a handle selects there.
@@ -248,8 +264,11 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
         self.long = long.map(|id| (id.clone(), at, now));
         // With Shift, and the second time in a row, it's a drag's alone.
         let mut is_click = drags.is_none() || !shift && count == 1;
-        let was = self.named.take().filter(|(it, _)| is_again && *it == id);
-        if let (Some((_, was)), Some(control)) = (&was, &control) {
+        let is_in_turn = |it: &I| page.alternates.contains(it) && page.alternates.contains(&id);
+        // Nobody means both of two that take turns by one double click, whichever way they turned.
+        is_click &= !(down.was_on.as_ref()).is_some_and(|it| *it != id && is_in_turn(it));
+        let was = down.was.as_ref().filter(|(it, _)| *it == id);
+        if let (Some((_, was)), Some(control)) = (was, &control) {
             // The press before this one started that. Every other click is for what is under it then, the next one too: who
             // presses on has seen it.
             is_click &= !control.is_stop || *was == control.name;
@@ -285,8 +304,9 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
         self.at = Some(at);
         self.let_go(Some(at));
         let pressed = self.pressed.take()?;
-        let is_same = hit == Some((&pressed.id, pressed.part));
-        (is_same && page.has_generations(&pressed.keys)).then_some((pressed.id, pressed.part))
+        let is_on_it = hit == Some((&pressed.id, pressed.part));
+        (is_on_it && page.is_same(&pressed.id, &pressed.which))
+            .then_some((pressed.id, pressed.part))
     }
 
     /// Ends the drag of a control that something covers on the page as it is now.

@@ -72,10 +72,22 @@ impl<I> Places<I> {
         self.drawn.iter().rev().find(|it| it.shown.contains(at))
     }
 
-    /// How much shows of each of these controls.
-    pub fn shown_of(&self, is_it: impl Fn(&I) -> bool) -> Vec<Rect> {
-        let own = self.drawn.iter().filter(|it| is_it(&it.id));
-        own.map(|it| it.shown).collect()
+    /// How much shows of each control for which this says something, with what it says, of those that were drawn since this
+    /// one, or of all where it wasn't.
+    pub fn shown_since<T>(
+        &self,
+        first: Option<&I>,
+        say: impl Fn(&Drawn<I>) -> Option<T>,
+    ) -> Vec<(Rect, T)>
+    where
+        I: PartialEq,
+    {
+        let first = first.and_then(|first| self.drawn.iter().rposition(|it| it.id == *first));
+        let since = self.drawn[first.unwrap_or(0)..].iter();
+        since
+            .filter(|it| it.is_seen())
+            .filter_map(|it| Some((it.shown, say(it)?)))
+            .collect()
     }
 
     /// How much a box would cover of these controls, in square points.

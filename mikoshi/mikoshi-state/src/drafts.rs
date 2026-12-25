@@ -56,8 +56,8 @@
 //! place, and the focus is elsewhere. So for as long none of them acts, and what is in the draft isn't sent as it is.
 //!
 //! Where the answer ends while the focus is on Stop, that falls to the draft, and an Enter for Stop would send what is written
-//! there. So for as long the draft's own keys don't send it as it is, once whoever shows the state has said so
-//! ([`Command::HoldDraft`](crate::command::Command::HoldDraft)). Nobody aimed them there. The button that sends is another
+//! there. So for as long the draft's own keys don't send it as it is (`Held::Keys`), once whoever shows the state has said
+//! that the focus fell ([`Command::HoldDraft`](crate::command::Command::HoldDraft)). Nobody aimed them there. The button that sends is another
 //! matter, as are those of a message that lies apart: a click on one is for that.
 //!
 //! The same words sent from another window can't be told from one's own, and end the doubt.
@@ -72,7 +72,7 @@
 //!
 //! - **Queries:** `Model::text`, `Model::returned`, `Model::apart`, what a session has of them, and `check_seen`,
 //!   `check_act`, `check_again`, `check_anew`, `check_edit` and `check_put_back`, which alone say whether one can go now.
-//! - **Commands:** `write`; `take`, which a message goes with, and `note_sent`, which says how it can be recognised;
+//! - **Commands:** `write`; `hold`; `take`, which a message goes with, and `note_sent`, which says how it can be recognised;
 //!   `come_back`, for one that didn't arrive; `take_apart`, `edit`, `discard` and `put_back` for one that lies apart; `dismiss`, for
 //!   what is told of a doubt elsewhere; `strand`, once a session is gone; and `go_along`, for what was written before a session was made.
 //! - **Requests:** the time in which a person can have seen what came back, by `Model::waits` and `Model::seen`.
@@ -121,6 +121,16 @@ struct Hold {
     turn: u64,
     /// What the draft held then. Once the person has changed that they mean to send it.
     draft: String,
+    of: Held,
+}
+
+/// What a [`Hold`] is of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Held {
+    /// Whatever sends the draft, and the buttons of the messages that lie apart.
+    All,
+    /// The draft's own keys.
+    Keys,
 }
 
 /// Names a message that wasn't sent, for as long as the client runs.
@@ -232,9 +242,7 @@ pub(crate) struct Model {
     /// In the order they came back.
     unsent: Vec<Unsent>,
     said: Vec<Said>,
-    hold: Option<Hold>,
-    /// The same for the draft's own keys alone.
-    key_hold: Option<Hold>,
+    holds: Vec<Hold>,
 }
 
 /// What shows.
@@ -353,9 +361,13 @@ impl Model {
         if back.any(|it| it.unseen.is_some() && !it.is_discarded && it.text() == message.text()) {
             return Err(Refusal::CameBack);
         }
-        let is_held = |hold: &&Hold| hold.draft == message.text();
-        let held = self.hold.as_ref().filter(is_held);
-        held.map_or(Ok(()), |_| Err(Refusal::JustMoved))
+        self.check_held(Held::All, message.text())
+    }
+
+    fn check_held(&self, of: Held, draft: &str) -> Result<(), Refusal> {
+        let mut holds = self.holds.iter();
+        let is_held = holds.any(|hold| hold.of == of && hold.draft == draft);
+        (!is_held).then_some(()).ok_or(Refusal::JustMoved)
     }
 
     /// The message that lies apart and shows `here`, where a button of it can act: for a copy, or to discard it.
@@ -402,10 +414,8 @@ impl Model {
 
     fn held<'a>(&self, unsent: Option<&'a Unsent>) -> Result<&'a Unsent, Refusal> {
         let unsent = unsent.ok_or(Refusal::NotThere)?;
-        match self.hold {
-            Some(_) => Err(Refusal::JustMoved),
-            None => Ok(unsent),
-        }
+        let is_held = self.holds.iter().any(|hold| hold.of == Held::All);
+        (!is_held).then_some(unsent).ok_or(Refusal::JustMoved)
     }
 
     /// Takes the words of a message that goes out of its draft, and ends what is told of that, since the person goes on
@@ -450,32 +460,21 @@ impl Model {
     /// notice has to go with it: one is left only where the person isn't.
     pub(crate) fn take_apart(&mut self, id: UnsentId, beside: Draft, turns: &mut Turns) {
         self.unsent.retain(|it| it.id != id);
-        self.hold(beside, turns);
+        self.hold(beside, Held::All, turns);
     }
 
-    fn hold(&mut self, beside: Draft, turns: &mut Turns) {
-        self.hold = Some(self.held_now(beside, turns));
-    }
-
-    /// Has the keys of the draft send nothing for [`SEEN`], unless the person changes what is written there.
-    pub(crate) fn hold_keys(&mut self, draft: Draft, turns: &mut Turns) {
-        self.key_hold = Some(self.held_now(draft, turns));
-    }
-
-    fn held_now(&self, draft: Draft, turns: &mut Turns) -> Hold {
-        Hold {
+    /// Has this send nothing of the draft for [`SEEN`], unless the person changes what is written there.
+    pub(crate) fn hold(&mut self, draft: Draft, of: Held, turns: &mut Turns) {
+        self.holds.push(Hold {
             turn: turns.take(),
             draft: self.text(draft).to_owned(),
-        }
+            of,
+        });
     }
 
     /// Whether the keys of the draft may send what is written there.
     pub(crate) fn check_keys(&self, draft: Draft) -> Result<(), Refusal> {
-        let is_held = |hold: &Hold| hold.draft == self.text(draft);
-        match self.key_hold.as_ref().is_some_and(is_held) {
-            true => Err(Refusal::JustMoved),
-            false => Ok(()),
-        }
+        self.check_held(Held::Keys, self.text(draft))
     }
 
     /// The person gives up a message that lies apart. It stays where it is, so that nothing else comes to stand there under a
@@ -514,7 +513,7 @@ impl Model {
         if let Some(unsent) = self.unsent.iter_mut().find(|it| it.id == id) {
             (unsent.is_apart, unsent.unseen) = (false, None);
         }
-        self.hold(to, turns);
+        self.hold(to, Held::All, turns);
         event
     }
 
@@ -579,8 +578,7 @@ impl Model {
     /// The waits for the time in which a person can have seen what came back, or what moved.
     pub(crate) fn waits(&self) -> impl Iterator<Item = Wait> {
         let unseen = self.unsent.iter().filter_map(|it| it.unseen);
-        let held = self.hold.iter().chain(&self.key_hold);
-        let held = held.map(|hold| hold.turn);
+        let held = self.holds.iter().map(|hold| hold.turn);
         unseen.chain(held).map(|turn| Wait {
             turn,
             request: Request::Pause(SEEN),
@@ -593,9 +591,7 @@ impl Model {
         for unsent in &mut self.unsent {
             unsent.unseen.take_if(|own| *own == turn);
         }
-        for hold in [&mut self.hold, &mut self.key_hold] {
-            hold.take_if(|hold| hold.turn == turn);
-        }
+        self.holds.retain(|hold| hold.turn != turn);
     }
 
     /// The session is gone. What was written there is kept as messages that weren't sent, each with why it came back or
@@ -688,7 +684,11 @@ impl Model {
                 let text = unsent.text().to_owned();
                 self.set(unsent.to, text.clone());
                 if let Some(turn) = unsent.unseen {
-                    self.hold = Some(Hold { turn, draft: text });
+                    self.holds.push(Hold {
+                        turn,
+                        draft: text,
+                        of: Held::All,
+                    });
                 }
             } else {
                 unsent.trouble = Trouble::OnlyWritten;

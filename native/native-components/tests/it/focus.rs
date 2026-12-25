@@ -112,7 +112,7 @@ impl App for Focusing {
             page.close();
             page.layer(Id::Layer, self.layer, Some(Id::First));
         }
-        page.on_focus = Some(|id| {
+        page.on_focus = Some(|id, _| {
             matches!(id, Id::Row(_) | Id::In(_) | Id::First).then_some(Command::Landed(*id))
         });
         page.fallback = Some(|id| match id {

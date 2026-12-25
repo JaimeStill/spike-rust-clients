@@ -54,12 +54,16 @@ pub struct Page<'a, I, C, F> {
     pub title: String,
     /// The command a control sends as the focus lands on it, however it got there, such as a tree's row that
     /// becomes the current one (selection follows focus): once for each landing, a layer's re-opening included, though
-    /// that lands on the same name.
-    pub on_focus: Option<fn(&I) -> Option<C>>,
+    /// that lands on the same name. Beside it is what the focus fell from, where nobody moved it: a control that is gone, or
+    /// covered.
+    pub on_focus: Option<OnFocus<I, C>>,
     /// Where the focus goes from a control once it is gone or covered, in order: the first of them that can have it,
     /// or the first control in it where one is a region. It is asked of the control that has the focus, in each
     /// frame that has it, so that it may name what stood around it then.
     pub fallback: Option<Fallback<I>>,
+    /// Controls that take each other's place by themselves, as a Send and its Stop do. For a moment after a frame has shown that
+    /// one has, a press on any of them does nothing: it is likely for the one before.
+    pub alternates: Vec<I>,
     /// The layers that are open over the rest, the outermost first: see [`Page::layer`].
     layers: Vec<Layer<I>>,
     /// Regions whose controls are new ones whenever their generation changes: see [`Page::generation`].
@@ -78,6 +82,28 @@ impl<'a, I, C, F> Deref for Used<'a, I, C, F> {
         &self.0
     }
 }
+
+/// Which control of its name one is, for what outlives a page to tell it from another: [`Page::which`] says it, and
+/// [`Page::is_same`] asks for it. The default is any of that name.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Which<I> {
+    /// The generation of each region around it that has one.
+    regions: Vec<(I, u64)>,
+    /// What a press on it [means](Control::meaning).
+    meaning: Option<u64>,
+}
+
+impl<I> Default for Which<I> {
+    fn default() -> Self {
+        Self {
+            regions: Vec::new(),
+            meaning: None,
+        }
+    }
+}
+
+/// What the program does as the focus lands on a control, or falls there from one that is gone: [`Page::on_focus`].
+pub type OnFocus<I, C> = fn(&I, Option<&I>) -> Option<C>;
 
 /// Makes the command for the text that is in a field now, or none where the field isn't one.
 pub type Write<I, C> = fn(&I, String) -> Option<C>;
@@ -107,6 +133,7 @@ impl<I, C, F> Default for Page<'_, I, C, F> {
             title: String::new(),
             on_focus: None,
             fallback: None,
+            alternates: Vec::new(),
             layers: Vec::new(),
             generations: Vec::new(),
         }
@@ -315,38 +342,60 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
         &self.layers
     }
 
-    /// Says that the controls of a region, or that one control, are new ones whenever `generation` changes, as what an outlet shows is
+    /// Says that the controls of a region are new ones whenever `generation` changes, as what an outlet shows is
     /// new after a navigation: the focus on a control in it is gone then, even where a control of the same name
-    /// stands there, and neither a click that began on the one before nor what a tool asks of that is for this one.
+    /// stands there, and neither a click that began on the one before nor what a tool asks of that is for this one. One
+    /// control that comes to mean something else says so by its [meaning](Control::meaning), and keeps the focus.
     pub fn generation(&mut self, region: I, generation: u64) {
         self.generations.push((region, generation));
     }
 
-    /// The generation of each region that has one, for what keeps a page as it was shown, to tell a control in it from another
-    /// of the same name since.
+    /// The generation of each region that has one, for what keeps a page as it was shown, and asks [`Self::is_as_on`].
     pub fn generations(&self) -> &[(I, u64)] {
         &self.generations
     }
 
-    /// The generation of each region around a control that has one, for what keeps where the focus is from one page to the
-    /// next, and asks that by [`Self::has_generations`].
-    pub fn generations_of(&self, id: &I) -> Vec<(I, u64)> {
-        if self.generations.is_empty() {
-            return Vec::new();
+    /// Which control of its name this is.
+    pub fn which(&self, id: &I) -> Which<I> {
+        let mut regions = Vec::new();
+        if !self.generations.is_empty() {
+            let (around, _) = self.reach(id);
+            let keyed = self.generations.iter();
+            let keyed = keyed.filter(|(region, _)| around.contains(region));
+            regions.extend(keyed.cloned());
         }
-        let (around, _) = self.reach(id);
-        let keyed = self
-            .generations
-            .iter()
-            .filter(|(region, _)| around.contains(region));
-        keyed.cloned().collect()
+        Which {
+            regions,
+            meaning: self.meaning(id),
+        }
     }
 
-    /// Whether regions are still of these generations, so that the controls in them are the ones they were.
-    pub fn has_generations(&self, generations: &[(I, u64)]) -> bool {
-        generations
-            .iter()
-            .all(|kept| self.generations.contains(kept))
+    /// Whether the control of this name is still that one.
+    pub fn is_same(&self, id: &I, which: &Which<I>) -> bool {
+        self.has_regions_of(which) && is_one_meaning(self.meaning(id), which.meaning)
+    }
+
+    /// Whether the regions around that one are still the ones they were, whatever a press on it means by now.
+    pub fn has_regions_of(&self, which: &Which<I>) -> bool {
+        let mut regions = which.regions.iter();
+        regions.all(|kept| self.generations.contains(kept))
+    }
+
+    /// Whether the control of this name is one that stood on a page of these [generations](Self::generations), with this
+    /// meaning.
+    pub fn is_as_on(&self, id: &I, generations: &[(I, u64)], meaning: Option<u64>) -> bool {
+        let now = self.which(id);
+        let mut regions = now.regions.iter();
+        regions.all(|it| generations.contains(it)) && is_one_meaning(now.meaning, meaning)
+    }
+
+    fn meaning(&self, id: &I) -> Option<u64> {
+        if let Some((_, control, _)) = self.singles().find(|(own, ..)| *own == id) {
+            return control.meaning;
+        }
+        let mut lists = self.lists();
+        let row = lists.find_map(|(many, _)| Some(many.control(many.index(id)?)))?;
+        row.meaning
     }
 
     /// Where the focus can go for `id`: there, where it can have it, or else the first control in it that can,
@@ -741,6 +790,11 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
         let found = around.find_map(|keys| keys.iter().find(is_it));
         found.map(|(_, command)| command.clone())
     }
+}
+
+/// Whether a press means what it meant before. While there is nothing to press for, that is no other.
+fn is_one_meaning(now: Option<u64>, before: Option<u64>) -> bool {
+    now.zip(before).is_none_or(|(now, before)| now == before)
 }
 
 impl<C: Clone> Kind<C> {

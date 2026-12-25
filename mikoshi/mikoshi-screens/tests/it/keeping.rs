@@ -609,3 +609,17 @@ fn an_enter_for_the_link_to_an_analysis_that_goes_saves_the_answer_no_second_tim
     press(&mut window, Key::Enter);
     assert_eq!(service(&mut window).analyses.len(), 2);
 }
+
+/// Another client saves the session as a person goes to: that press isn't to unsave it.
+#[test]
+fn a_press_that_saves_a_session_never_unsaves_it() {
+    support::a_press_is_for_what_it_did(
+        || chatting(SIZES[0], TextSize::default()),
+        &Id::View(InView::Keep),
+        |window| {
+            service(window).is_saved = true;
+            window.app_mut().app.ask(Command::Reload);
+        },
+        |window| service(window).is_saved.to_string(),
+    );
+}

@@ -348,9 +348,11 @@ impl Backend for Frame<'_> {
                     .desired_rows(1)
                     .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter))
             } else {
-                // Its line is lower than the toolkit's, so it stands in the middle of the place.
+                // Its line is lower than the toolkit's, so it stands in the middle of the place. Enter is the program's, and leaves
+                // the focus alone: egui would give that up, and show no caret until another frame came.
                 TextEdit::singleline(text)
                     .layouter(&mut alone)
+                    .return_key(None)
                     .min_size(ui.available_size())
                     .align(if field.is_centered {
                         Align2::CENTER_CENTER

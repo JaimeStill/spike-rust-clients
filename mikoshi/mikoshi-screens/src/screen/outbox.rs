@@ -1,15 +1,16 @@
 //! What the state hands on each frame, its outbox: what a person is told, where it asks the focus to go, and what it asks
 //! of the system: its clipboard, and its dialog for files.
 
-use super::names::name;
-use super::{Id, Screen};
+use super::names::{name, offered};
+use super::{Command, Id, Screen};
 use crate::Feed;
 use mikoshi_domain::id::SessionId;
 use mikoshi_state::command::{Command as Asked, Pick, Refusal};
-use mikoshi_state::focus::{Focus, InView};
+use mikoshi_state::focus::{Focus, InView, Offer};
 use mikoshi_state::state::{Event as Happened, State};
 use native_frame::Effect;
-use native_surface::Backend;
+use native_surface::{Backend, Event, Input};
+use native_view::AGAIN;
 use std::cell::Cell;
 use std::time::Duration;
 
@@ -39,12 +40,14 @@ pub(super) type InPlace = (Option<String>, String);
 /// live node when it comes or its name changes, and the same told again would change nothing.
 #[derive(Default)]
 pub(super) struct Told {
-    pub(super) last: Option<(u64, String)>,
+    last: Option<(u64, String)>,
     /// How many were told, also of those that have ended.
     count: u64,
     /// Since when, in the window's seconds, a frame's tree has held the last: it does once that frame is drawn. Until
     /// then, more is joined onto it, so that two told within one frame are both heard.
     since: Option<f64>,
+    /// Whether that is longer ago, as this frame begins, than a second press takes to follow a first: a person has seen it.
+    has_stood: bool,
 }
 
 impl Told {
@@ -53,6 +56,7 @@ impl Told {
         self.count += 1;
         self.last = Some((self.count, text));
         self.since = None;
+        self.has_stood = false;
     }
 
     /// Tells `text` with what no frame's tree has held yet.
@@ -71,12 +75,17 @@ impl Told {
         self.last = None;
     }
 
+    /// Notes that the frame drawn at `now` shows what is told now, and says since when one did.
+    pub(super) fn stand(&mut self, now: f64) -> Option<f64> {
+        self.last.as_ref()?;
+        Some(*self.since.get_or_insert(now))
+    }
+
     /// Notes that the tree of the frame drawn at `now` holds what is told now, and ends that after [`TOLD`]: it is what
     /// happened, which needn't be so any more, and a tool that a person reads the page with would find it there for good.
     /// Returns how long it is told still.
     pub(super) fn was_told(&mut self, now: f64) -> Option<Duration> {
-        self.last.as_ref()?;
-        let left = *self.since.get_or_insert(now) + TOLD - now;
+        let left = self.stand(now)? + TOLD - now;
         if left <= 0.0 {
             self.clear();
             return None;
@@ -86,9 +95,8 @@ impl Told {
 
     /// What is told now, by its id.
     pub(super) fn paged(&self) -> Option<(u64, &str)> {
-        self.last
-            .as_ref()
-            .map(|(count, text)| (*count, text.as_str()))
+        let (number, said) = self.last.as_ref()?;
+        Some((*number, said))
     }
 }
 
@@ -138,6 +146,28 @@ impl<F: Feed> Screen<F> {
         let refused = Refused { why, command };
         // What only this attempt could show has no end to wait for.
         self.refused = Some(refused).filter(|it| it.holds(self.feed.state()));
+    }
+
+    /// Ends showing it once the pointer or a finger goes down anywhere: a person has seen it, and goes on. One that came as a
+    /// press was on its way, sooner than a second press follows a first, stays. What it was goes on being known, so that a
+    /// letter that asks for the same doesn't tell it again.
+    pub(super) fn press_on(&mut self, input: &Input) {
+        let since = self.refusal.since;
+        self.refusal.has_stood = since.is_some_and(|since| input.time - since > AGAIN);
+        let mut events = input.events.iter();
+        if self.refusal.has_stood && events.any(|it| matches!(it, Event::Down { .. })) {
+            self.refusal.clear();
+        }
+    }
+
+    /// What Escape does where the state has this for it: it takes what is on top and came last, so what is told goes first, once
+    /// it has stood, and also where there is nothing else.
+    pub(super) fn leaves(&self, own: Option<Offer>) -> Option<Command> {
+        let end = self.refusal.paged().map(|_| Command::EndRefusal);
+        match own {
+            Some(own) if end.is_none() || !self.refusal.has_stood => Some(offered(own)),
+            _ => end,
+        }
     }
 
     /// Ends telling it once it holds no more, as when the message before has been sent.
@@ -235,6 +265,6 @@ impl<F: Feed> Screen<F> {
     /// What happened last that a person is to hear of, for tests.
     #[cfg(feature = "testing")]
     pub fn said(&self) -> Option<&str> {
-        self.said.last.as_ref().map(|(_, said)| said.as_str())
+        self.said.paged().map(|(_, said)| said)
     }
 }

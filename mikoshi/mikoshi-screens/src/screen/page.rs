@@ -141,7 +141,7 @@ impl<F: Feed> Screen<F> {
         let state = self.feed.state();
         let place = state.place(&Focus::Elsewhere);
         let mut page = Page::default();
-        let leave = place.leave.map(offered);
+        let leave = self.leaves(place.leave);
         for part in Part::ALL {
             self.declare_part(&mut page, part, leave.as_ref());
         }
@@ -238,7 +238,7 @@ impl<F: Feed> Screen<F> {
         let Some((id, control)) = name(at).zip(self.control(at)) else {
             return;
         };
-        let own = state.place(at).leave.map(offered);
+        let own = self.leaves(state.place(at).leave);
         match own.filter(|own| Some(own) != leave) {
             Some(own) => {
                 // Escape leaves this control otherwise than the page, as the search field does.
@@ -343,6 +343,9 @@ impl<F: Feed> Screen<F> {
             Focus::Dialog(InDialog::Confirm) => lacks,
             _ => None,
         };
+        let click = own.kind.click();
+        let meaning = click.and_then(|it| self.feed.state().meaning(at, it.as_ref().ok()?));
+        let is_stop = matches!(click, Some(Ok(command)) if command.stops());
         // A button's label is one line: a reason given with Try again is said beside it, and is its description.
         let (label, about) = match own.label.split_once(": ") {
             Some((again, why)) if again == TRY_AGAIN => {
@@ -371,7 +374,6 @@ impl<F: Feed> Screen<F> {
         };
         let said: Vec<String> = hint.into_iter().chain(about).collect();
         let about = (!said.is_empty()).then(|| said.join(" "));
-        let is_stop = matches!(own.kind.click(), Some(Ok(command)) if command.stops());
         let is_heading = self.feed.state().is_heading(at);
         let stop = if is_heading { Stop::Program } else { Stop::Tab };
         Some(Control {
@@ -382,6 +384,7 @@ impl<F: Feed> Screen<F> {
             is_invalid,
             is_current: name(at) == self.current_tab() && self.current_tab().is_some(),
             is_stop,
+            meaning,
             ..Control::new(label, own.kind.map(offered))
         })
     }

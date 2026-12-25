@@ -19,7 +19,7 @@ use mikoshi_domain::occurrence::Occurrence;
 use crate::command::{Command, Field, NoticeKey, Refusal, Task};
 use crate::drafts::UnsentId;
 use crate::handed::ListedId;
-use crate::kit::controls::{Kind, Place, Shortcut};
+use crate::kit::controls::{Kind, Place, Shortcut, node_id};
 use crate::location::{Location, Terms};
 use crate::numbers::CallNumber;
 use crate::state::State;
@@ -417,6 +417,23 @@ pub struct Control {
 }
 
 impl State {
+    /// What a person means by a press on a control that sends this command, as a number, or none where it only says what is
+    /// lacking: what the command does, and to what, where the control names that by its place alone.
+    pub fn meaning(&self, focus: &Focus, command: &Command) -> Option<u64> {
+        let on = match focus {
+            // It takes away what is said.
+            Focus::Notices(InNotices::Dismiss(key)) => {
+                self.notices().get(key).map(|it| it.text.clone())
+            }
+            Focus::Dialog(InDialog::Filter(InFilter::Remove(index))) => {
+                let draft = self.dialog()?.filter()?.drafts().get(*index);
+                draft.map(|it| format!("{} {} {}", it.field().name, it.op().as_str(), it.text()))
+            }
+            _ => None,
+        };
+        Some(node_id(&(command.meaning()?, on)).0)
+    }
+
     /// The control `focus` names, or `None` when there is none now. It offers what it would with nothing open
     /// over it, so that it's drawn the same under a dialog or the drawer. Whether one [covers](Self::covers) it
     /// is another question, and [`place`](Self::place) answers both.
