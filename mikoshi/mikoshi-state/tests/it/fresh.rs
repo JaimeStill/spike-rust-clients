@@ -14,13 +14,14 @@ use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::events::{Happening, Heard as Told, Put};
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::rules::Effect;
+use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::DIGEST;
 use mikoshi_fixture::chat::{answered, asked, turn};
 use mikoshi_state::command::{Change, Command, Field, Refusal, RuleEdit, Task};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard, Pace, Request};
-use mikoshi_state::state::{Live, State};
+use mikoshi_state::state::{Live, Start, State};
 use mikoshi_state::tree::TreeId;
 use mikoshi_state::view::View;
 
@@ -262,7 +263,11 @@ fn an_event_neither_waits_for_a_dialog_nor_closes_it() {
 #[test]
 fn only_a_connection_that_missed_something_reads_everything_again() {
     let world = World::new();
-    let mut state = world.open(&format!("{}/chat", at(PSYOPS)));
+    let mut state = State::new(Start {
+        location: Location::read(&format!("{}/chat", at(PSYOPS))),
+        ..Start::in_zone(Zone::UTC)
+    });
+    world.settle(&mut state);
     assert_eq!(state.live(), &Live::Waiting);
     let connected = |missed| Heard::Events(Told::Connected { missed });
     hear(&mut state, connected(false));

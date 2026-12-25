@@ -11,7 +11,7 @@ use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::id::{ContextId, SessionId};
 
 use super::State;
-use super::fresh::Topic;
+use super::fresh::{Live, Topic};
 use crate::always::{Allows, Called};
 use crate::chat::Chat;
 use crate::command::{Address, Choice, Refusal};
@@ -133,6 +133,9 @@ impl State {
         if !is_so {
             return Err(Refusal::ChoicesChanged);
         }
+        if chat.to_send.is_some() {
+            return Err(Refusal::Checking);
+        }
         if chat.thread.is_reading() || self.reads_later(Topic::Chat(session)) {
             return Err(Refusal::CallsReading);
         }
@@ -149,11 +152,48 @@ impl State {
         Ok(())
     }
 
+    /// Sends them, or reads the calls again first where nothing tells the client that they have changed.
     pub(super) fn decide(&mut self, session: SessionId, decisions: Vec<Decided>) {
+        let hears = self.live == Live::Connected;
         let Some(chat) = self.chat_mut(session) else {
             return;
         };
         chat.trouble = None;
+        if hears {
+            return self.post_decisions(session, decisions);
+        }
+        chat.to_send = Some(decisions);
+        self.read_chat_again(session);
+    }
+
+    /// Sends the decisions that waited for their calls to be read again, by the same check as a press on Send. Where that
+    /// refuses them the choices stay, and the person is told, unless the read has told them already.
+    pub(super) fn send_checked(&mut self) {
+        let is_read =
+            |chat: &Chat| !chat.thread.is_reading() && !self.reads_later(Topic::Chat(chat.id));
+        let ready = self
+            .chats
+            .iter()
+            .filter(|it| it.to_send.is_some() && is_read(it));
+        let ready: Vec<SessionId> = ready.map(|it| it.id).collect();
+        for session in ready {
+            let Some(chat) = self.chat_mut(session) else {
+                continue;
+            };
+            let decisions = chat.to_send.take().unwrap_or_default();
+            let is_told = chat.trouble.is_some() || chat.thread.error().is_some();
+            match self.check_decide(session, &decisions) {
+                Ok(()) => self.post_decisions(session, decisions),
+                Err(_) if is_told => {}
+                Err(why) => self.say_of_decisions(session, Trouble::Withheld(why)),
+            }
+        }
+    }
+
+    fn post_decisions(&mut self, session: SessionId, decisions: Vec<Decided>) {
+        let Some(chat) = self.chat(session) else {
+            return;
+        };
         let context = chat.context;
         let source = Source::Decisions(context, session, decisions);
         self.post(Address::Session(context, session), source, None);
@@ -233,13 +273,7 @@ impl State {
         let said = self.chat_mut(session).and_then(|chat| chat.trouble.take());
         let before = match said {
             Some(Trouble::AlwaysOtherwise { before, .. }) => before,
-            Some(
-                said @ (Trouble::WaitNoMore
-                | Trouble::AskChanged
-                | Trouble::NotDecided
-                | Trouble::DecidedUnclear { .. }),
-            ) => Some(Box::new(said)),
-            _ => None,
+            said => said.map(Box::new),
         };
         self.say_of_decisions(session, Trouble::AlwaysOtherwise { tools, before });
     }

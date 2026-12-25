@@ -18,6 +18,8 @@
 //! - nothing goes again while nobody knows whether it arrived, which only a read, or the person, ends;
 //! - a choice stays until the service has it, or there is a word that says how many went and which may have arrived;
 //! - nothing is sent while the calls are known to be old, and the button says why;
+//! - while the client hears nothing, a press on Send reads the calls first, and they go only as that read shows them, or
+//!   stay with a word;
 //! - a call is said to be of the agent that made it, or of nobody known;
 //! - a press that was meant for what showed before does nothing.
 //!
@@ -27,8 +29,10 @@
 //! turn, where Mikoshi keeps a sub-agent's as that goes on; a sub-agent that ended may ask again; one call
 //! can go alone, or change; and what another window decides is kept at once.
 //!
-//! One thing the client can't prevent, and the walk lets go and counts: a call that another of its name replaced, of which
-//! nobody had told the client as it sent (S12 in context/mikoshi.md).
+//! What the client can't prevent, the walk lets go and counts: a call that came by the name of one that was decided, or
+//! took its place, after the client last read them (S12 in context/mikoshi.md). Either its event was still to come, or none
+//! comes, as where a sub-agent asks again (S18). One of a new name can't be approved so: the service refuses decisions that
+//! leave a call out. Of what changed before that read nothing is let go, whether the client heard anything or not.
 //!
 //! What it leaves out:
 //!
@@ -127,8 +131,10 @@ enum Step {
     Tell,
     /// It misses that, and is told that it missed something.
     Gap,
-    /// The connection that events come by goes for good, and comes back.
+    /// The connection that events come by is lost, which the client is told of; what listens to it breaks down; and it
+    /// connects again.
     Cut,
+    Deafen,
     Connect,
     /// Another window, or whatever else changes what waits.
     Theirs(Theirs),
@@ -164,6 +170,10 @@ enum Theirs {
     Back,
     /// The sub-agent works over another context.
     Move,
+    /// It asks once more, of which the service tells nobody. The call has the name of one that may wait already, or its own.
+    Ask {
+        same: bool,
+    },
 }
 
 /// The call that is made next.
@@ -200,6 +210,11 @@ thread_local! {
     static WORLD: RefCell<(World, Vec<(Request, Answer)>)> = RefCell::new((World::new(), Vec::new()));
     /// How often the service took a decision for a call that the person hadn't chosen on, since nobody had told the client.
     static BLIND: Cell<usize> = const { Cell::new(0) };
+    /// How often decisions went with nothing that the client hadn't heard of, and how often while it heard nothing.
+    static SURE: Cell<usize> = const { Cell::new(0) };
+    static DEAF: Cell<usize> = const { Cell::new(0) };
+    /// Of the calls that nobody could know of, those that the service told nobody of while the client heard everything.
+    static QUIET: Cell<usize> = const { Cell::new(0) };
     /// How often decisions were sent.
     static SENT: Cell<usize> = const { Cell::new(0) };
 }
@@ -253,6 +268,16 @@ struct Made {
     is_cleared: bool,
 }
 
+/// Whether the client hears what happens.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Ears {
+    /// Not yet.
+    Waiting,
+    Open,
+    Lost,
+    Ended,
+}
+
 /// The client, and the service it can't see into.
 #[derive(Clone)]
 struct Life {
@@ -264,7 +289,11 @@ struct Life {
     asked: Vec<(Wait, u32, Rc<Home>)>,
     /// What happened that the client hasn't heard of.
     news: Vec<Happening>,
-    is_cut: bool,
+    ears: Ears,
+    /// When they sent while it heard nothing, until that went, or was kept back.
+    pressed: Option<u32>,
+    /// When something last changed that no event tells of.
+    quiet: u32,
     /// A call that went, and may come back.
     gone: Option<Call>,
     /// When it was last told that what waits may have changed, until a read that was asked for since says what does.
@@ -275,7 +304,7 @@ struct Life {
     /// When what waits last changed, and when the last decisions were sent.
     changed: u32,
     sent: u32,
-    /// Whether something had changed as they were sent that the client hadn't been told of, or it was cut off.
+    /// Whether something had changed as they went that the client couldn't know of.
     was_untold: bool,
     next: u32,
     seed: u64,
@@ -455,7 +484,9 @@ impl Life {
             made: Vec::new(),
             asked: Vec::new(),
             news: Vec::new(),
-            is_cut: false,
+            ears: Ears::Waiting,
+            pressed: None,
+            quiet: 0,
             gone: None,
             told: None,
             now: 1,
@@ -468,6 +499,9 @@ impl Life {
             trail: Vec::new(),
         };
         life.settle();
+        life.happens(Step::Connect);
+        life.settle();
+        life.trail.clear();
         life.state.events();
         life
     }
@@ -568,6 +602,10 @@ impl Life {
         posts.find(|it| Some(it) != answer)
     }
 
+    fn hears(&self) -> bool {
+        self.ears == Ears::Open
+    }
+
     fn is_heard(&self) -> bool {
         self.run.as_ref().is_some_and(|it| it.listen.is_some())
     }
@@ -661,16 +699,17 @@ impl Life {
         if self.on_its_way().is_some_and(|post| self.is_taken(&post)) {
             steps.extend([Stop { arrived: true }, Restart { arrived: true }]);
         }
-        if self.is_cut {
+        if matches!(self.ears, Ears::Lost | Ears::Waiting) {
             steps.push(Connect);
-        } else {
-            steps.push(Cut);
+        }
+        if self.hears() {
+            steps.extend([Cut, Deafen]);
             if !self.news.is_empty() {
                 steps.extend([Tell, Gap]);
             }
         }
         if self.run.is_none() {
-            use self::Theirs::{Back, Decide, Drop, Move, Next, Swap, Twin};
+            use self::Theirs::{self as Other, Back, Decide, Drop, Move, Next, Swap, Twin};
             if self.gone.is_some() {
                 steps.push(Theirs(Back));
             }
@@ -680,7 +719,9 @@ impl Life {
                 steps.extend(NEXT.map(|next| Theirs(Next(next))));
                 steps.extend([Decide, Swap, Drop].map(Theirs));
                 if self.home.calls.len() < 3 {
-                    steps.push(Theirs(Twin));
+                    steps.extend(
+                        [Twin, Other::Ask { same: true }, Other::Ask { same: false }].map(Theirs),
+                    );
                 }
             }
             if self.home.calls.iter().any(|it| it.by.is_some()) {
@@ -745,21 +786,29 @@ impl Life {
         // A sub-agent's turns say nothing of what waits.
         let is_read = matches!(step, Step::Read | Step::ReadOld)
             && matches!(self.asked[0].0.request, Request::Session(..));
+        let sent = self.decisions_out();
         self.now += 1;
         self.trail.push(step);
         self.happens(step);
         self.answers_others();
+        if let Some((post, decided)) = self.decisions_out()
+            && sent.is_none_or(|(before, _)| before != post)
+        {
+            self.goes(&decided);
+        }
         self.check_told(step, is_read, was_in_doubt);
+        self.check_kept_back();
         self.check(&before, &offers);
     }
 
-    /// Whatever happened, once all of it is heard the person knows where they are, and can go on: by deciding, or where two
-    /// calls share a name, by a message that denies them.
+    /// Whatever happened, the person comes to know where they are, and can go on: by deciding, or where two calls share a
+    /// name, by a message that denies them. In every other walk the client hears nothing meanwhile.
     fn ends_well(&mut self) {
-        if self.is_cut {
-            self.does(Step::Connect);
+        let is_deaf = self.seed % 2 == 1;
+        if is_deaf && self.hears() {
+            self.does(Step::Cut);
         }
-        for _ in 0..50 {
+        for _ in 0..60 {
             let next = if self.on_its_way().is_some() {
                 Step::Arrive
             } else if self.is_heard() {
@@ -767,14 +816,18 @@ impl Life {
                 if is_deciding { Step::Keep } else { Step::End }
             } else if self.run.is_some() {
                 Step::Notice { keeps: false }
-            } else if !self.news.is_empty() {
+            } else if self.hears() && !self.news.is_empty() {
                 Step::Tell
             } else if !self.asked.is_empty() {
                 Step::Read
             } else if self.place() != Place::Main {
                 Step::Go(Place::Main)
-            } else if self.state.control(&Focus::View(InView::Reload)).is_some() {
-                // Where a read has failed there is a button to read it again.
+            } else if !is_deaf && matches!(self.ears, Ears::Waiting | Ears::Lost) {
+                Step::Connect
+            } else if self.state.control(&Focus::View(InView::Reload)).is_some()
+                || !is_deaf && (self.ears == Ears::Ended || self.quiet > self.read)
+            {
+                // Where a read has failed there is a button to read it again. No event tells of some calls either.
                 Step::Reload
             } else {
                 break;
@@ -787,49 +840,71 @@ impl Life {
             "it never ends"
         );
         hold!(self, !self.is_in_doubt(), "nobody ever knows");
-        let shown = self.shown();
         hold!(
             self,
-            shown.iter().eq(self.home.calls.iter().map(|it| &it.ask)),
-            "{shown:?} shows"
+            is_deaf || self.is_all_shown(),
+            "{:?} shows",
+            self.shown()
         );
-        if shown.is_empty() {
-            return;
-        }
-        if !self.state.chat(waiting()).unwrap().takes_all_choices() {
-            self.does(Step::Say { interrupts: true });
-            self.does(Step::Arrive);
-            hold!(self, self.run.is_some(), "it denies nothing");
-            return;
-        }
-        for place in [Place::Main, Place::Side] {
-            if self.place() != place {
-                self.does(Step::Go(place));
-                self.settle();
+        // The first time can find that they have changed.
+        for _ in 0..2 {
+            if self.shown().is_empty() {
+                return;
             }
-            for at in 0..self.offered().len() {
-                if self
-                    .chosen()
-                    .iter()
-                    .any(|(ask, chosen)| *ask == self.offered()[at] && chosen.approves.is_none())
-                {
-                    self.does(Step::Press(at, Press::Approve));
-                }
+            if !self.state.chat(waiting()).unwrap().takes_all_choices() {
+                self.does(Step::Say { interrupts: true });
+                self.does(Step::Arrive);
+                hold!(self, self.run.is_some(), "it denies nothing");
+                return;
+            }
+            self.decides();
+            if self.on_its_way().is_some() {
+                break;
             }
         }
-        hold!(
-            self,
-            matches!(self.offer(), Some(Ok(_))),
-            "{:?}",
-            self.offer()
-        );
-        self.does(Step::Send);
+        hold!(self, self.on_its_way().is_some(), "it never goes");
         self.does(Step::Arrive);
         hold!(
             self,
             self.run.as_ref().is_some_and(|it| it.is_theirs),
             "it was refused"
         );
+    }
+
+    fn is_all_shown(&self) -> bool {
+        let calls = self.home.calls.iter().map(|it| &it.ask);
+        self.shown().iter().eq(calls)
+    }
+
+    /// The person approves whatever they chose nothing on, and sends it all.
+    fn decides(&mut self) {
+        for place in [Place::Main, Place::Side] {
+            if self.place() != place {
+                self.does(Step::Go(place));
+                self.settle();
+            }
+            for at in 0..self.offered().len() {
+                let ask = self.offered().swap_remove(at);
+                let mut chosen = self.chosen().into_iter();
+                if chosen.any(|(own, chosen)| own == ask && chosen.approves.is_none()) {
+                    self.does(Step::Press(at, Press::Approve));
+                }
+            }
+        }
+        if !self.state.chat(waiting()).unwrap().takes_all_choices() || self.shown().is_empty() {
+            return;
+        }
+        let offer = self.offer();
+        if !matches!(offer, Some(Ok(_))) {
+            // The other side was read since, with another call.
+            let is_whole = self.chosen().iter().all(|(_, it)| it.approves.is_some());
+            hold!(self, !is_whole && !self.hears(), "{offer:?}");
+            return;
+        }
+        self.does(Step::Send);
+        while !self.asked.is_empty() && self.on_its_way().is_none() {
+            self.does(Step::Read);
+        }
     }
 
     fn happens(&mut self, step: Step) {
@@ -926,7 +1001,12 @@ impl Life {
                 let dismiss = Command::Dismiss(NoticeKey::Decided(waiting()));
                 assert_eq!(self.state.run(dismiss), Ok(()));
             }
-            Step::Reload => assert_eq!(self.state.run(Command::Reload), Ok(())),
+            Step::Reload => {
+                assert_eq!(self.state.run(Command::Reload), Ok(()));
+                if self.ears == Ears::Ended {
+                    self.ears = Ears::Waiting;
+                }
+            }
             Step::Go(place) => {
                 let to = match place {
                     Place::Main => chat_path(waiting()),
@@ -946,7 +1026,7 @@ impl Life {
                 self.asked.clear();
                 self.news.clear();
                 self.made.clear();
-                (self.is_cut, self.told) = (false, None);
+                (self.ears, self.told, self.pressed) = (Ears::Waiting, None, None);
             }
             Step::Tell => {
                 let events = the_events(&self.state);
@@ -955,19 +1035,24 @@ impl Life {
                 self.told = Some(self.now);
             }
             Step::Gap | Step::Connect => {
-                let missed = step == Step::Gap;
+                let missed = step == Step::Gap || self.ears == Ears::Waiting;
                 let events = the_events(&self.state);
                 let connected = events::Heard::Connected { missed };
                 hear(&mut self.state, &events, [Heard::Events(connected)]);
                 self.news.clear();
-                self.is_cut = false;
+                self.ears = Ears::Open;
                 self.told = Some(self.now);
             }
             Step::Cut => {
                 let events = the_events(&self.state);
                 let lost = events::Heard::Lost(silence());
                 hear(&mut self.state, &events, [Heard::Events(lost)]);
-                self.is_cut = true;
+                self.ears = Ears::Lost;
+            }
+            Step::Deafen => {
+                let events = the_events(&self.state);
+                hear(&mut self.state, &events, [Heard::Lost]);
+                self.ears = Ears::Ended;
             }
             Step::Theirs(theirs) => self.others(theirs),
         }
@@ -981,6 +1066,12 @@ impl Life {
                 let home = Rc::make_mut(&mut self.home);
                 home.decide();
                 home.ask(call);
+            }
+            Theirs::Ask { same } => {
+                let call = self.another(Next { same, side: true });
+                Rc::make_mut(&mut self.home).ask(call);
+                (self.changed, self.quiet) = (self.now, self.now);
+                return;
             }
             Theirs::Swap => {
                 let own = &mut Rc::make_mut(&mut self.home).calls[0];
@@ -1071,9 +1162,38 @@ impl Life {
 
     fn sends(&mut self) {
         let send = self.offer().unwrap().unwrap();
-        let Command::Decide(_, decided) = &send else {
-            panic!("{send:?}")
-        };
+        let count = posts(&self.state).len();
+        assert_eq!(self.state.run(send.clone()), Ok(()));
+        hold!(self, self.state.run(send).is_err(), "it is pressed twice");
+        let gone = posts(&self.state).len() - count;
+        hold!(self, gone == usize::from(self.hears()), "{gone} went");
+        if !self.hears() {
+            self.pressed = Some(self.now);
+        }
+    }
+
+    /// The decisions that are out, with no answer to them yet or with one.
+    fn decisions_out(&self) -> Option<(Listen, Vec<Decided>)> {
+        let mut posts = posts(&self.state).into_iter();
+        posts.find_map(|post| match post.source.clone() {
+            Source::Decisions(_, _, decided) => Some((post, decided)),
+            _ => None,
+        })
+    }
+
+    /// Decisions go out.
+    fn goes(&mut self, decided: &[Decided]) {
+        // Where nothing was heard, the calls were read since the person sent.
+        hold!(
+            self,
+            self.pressed.is_none_or(|at| self.read >= at),
+            "unread since"
+        );
+        hold!(
+            self,
+            self.hears() || self.pressed.is_some(),
+            "it went unchecked"
+        );
         let shown = self.shown();
         hold!(self, decided.len() == shown.len(), "it isn't on every call");
         for ask in &shown {
@@ -1093,18 +1213,38 @@ impl Life {
                 "it goes twice, and nobody said so"
             );
         }
+        self.pressed = None;
         for own in &mut self.made {
             own.is_cleared = false;
             own.may_have_before = own.may_have_arrived;
             own.may_have_arrived = true;
         }
         self.sent = self.now;
-        self.was_untold = self.is_cut || !self.news.is_empty();
+        // It is the client's to know what it read, and what it was told of. Of what came after that read it can know where
+        // an event told of it, and only then.
+        let is_untold = !self.hears() || !self.news.is_empty() || self.quiet > self.read;
+        self.was_untold = self.changed > self.read && is_untold;
         SENT.set(SENT.get() + 1);
-        let count = posts(&self.state).len();
-        assert_eq!(self.state.run(send.clone()), Ok(()));
-        hold!(self, self.state.run(send).is_err(), "it is pressed twice");
-        assert_eq!(posts(&self.state).len(), count + 1);
+        SURE.set(SURE.get() + usize::from(!self.was_untold));
+        DEAF.set(DEAF.get() + usize::from(!self.hears()));
+    }
+
+    /// What was held back until the calls were read goes then, or the person is told that it didn't.
+    fn check_kept_back(&mut self) {
+        if matches!(self.trouble(), Some(Trouble::Withheld(_))) {
+            self.pressed = None;
+        }
+        // One that was told of a change meanwhile reads once more.
+        let mut asked = self.asked.iter();
+        let is_asked = asked.any(|(wait, ..)| matches!(wait.request, Request::Session(..)));
+        if self.pressed.is_some() && !is_asked && self.told.is_none() {
+            hold!(
+                self,
+                self.trouble().is_some(),
+                "it is kept back without a word"
+            );
+            self.pressed = None;
+        }
     }
 
     /// The service has refused it, and that is known.
@@ -1181,6 +1321,8 @@ impl Life {
                 "it was taken for {call:?}, which nobody decided so"
             );
             BLIND.set(BLIND.get() + 1);
+            let is_quiet = self.hears() && self.news.is_empty() && self.changed == self.quiet;
+            QUIET.set(QUIET.get() + usize::from(is_quiet));
         }
     }
 
@@ -1467,11 +1609,17 @@ impl Life {
             let is_whole =
                 now.iter().all(|(_, chosen)| chosen.approves.is_some()) && chat.takes_all_choices();
             let is_so = match &offer {
-                Ok(_) => is_free && is_whole && !is_old && !is_stale,
+                Ok(_) => is_free && is_whole && !is_old && !is_stale && self.pressed.is_none(),
                 // That ends by itself, or once the person reads it again.
-                Err(Refusal::CallsReading) => is_free && is_whole && !self.asked.is_empty(),
+                Err(Refusal::CallsReading) => {
+                    is_free && is_whole && !self.asked.is_empty() && self.pressed.is_none()
+                }
                 Err(Refusal::CallsOld) => is_free && is_whole && is_stale,
-                Err(_) => !is_free || !is_whole,
+                Err(Refusal::Checking) => is_free && is_whole && self.pressed.is_some(),
+                Err(Refusal::Unfinished(_)) => !is_whole,
+                Err(Refusal::Sending) => self.is_busy(),
+                Err(Refusal::Undecided) => self.is_in_doubt(),
+                Err(_) => false,
             };
             hold!(self, is_so, "{offer:?}, told {:?}", self.told);
         }
@@ -1636,10 +1784,16 @@ fn walk_long(count: u64, steps: usize) {
     for (seed, life) in (1..=count).zip(beginnings().iter().cycle()) {
         walk_on(life, seed, steps);
     }
-    let (sent, blind) = (SENT.get(), BLIND.get());
+    let (sent, sure, deaf) = (SENT.get(), SURE.get(), DEAF.get());
+    let (blind, quiet) = (BLIND.get(), QUIET.get());
+    println!(
+        "{sent} went, {sure} sure, {deaf} deaf; {blind} unknown calls, {quiet} told to nobody"
+    );
     assert!(sent as u64 > count, "only {sent} were sent");
-    // What is let go because nobody could know is a small part, and is met.
-    assert!(blind > 0 && blind * 10 < sent, "{blind} of {sent}");
+    // Most are held to the full, and each kind of what is let go is met.
+    assert!(sure * 4 > sent * 3, "{sure} of {sent}");
+    assert!(deaf * 10 > sent, "{deaf} of {sent}");
+    assert!(blind > quiet && quiet > 0, "{quiet} of {blind}");
 }
 
 #[test]

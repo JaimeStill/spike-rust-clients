@@ -45,6 +45,8 @@ pub struct Chat {
     /// Which call is which, of those that wait and those that a sub-agent will wait with.
     numbers: Numbers,
     pub(crate) trouble: Option<Trouble>,
+    /// The decisions that go once the calls were read again, where they still are what the person sent.
+    pub(crate) to_send: Option<Vec<Decided>>,
     pub(crate) ending: Option<Ending>,
     pub(crate) looks: u8,
     /// The calls that its notice last told of, which a read may give in another order.
@@ -93,6 +95,7 @@ impl Chat {
             choices: Choices::default(),
             numbers: Numbers::default(),
             trouble: None,
+            to_send: None,
             ending: None,
             looks: 0,
             told: BTreeSet::new(),
