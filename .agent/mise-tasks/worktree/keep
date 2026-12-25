@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#MISE description="Say why a branch that isn't in work keeps its folder: worktree:keep -- BRANCH WHY"
+set -euo pipefail
+exec .agent/scripts/worktree.sh keep "$@"

@@ -1,0 +1,156 @@
+"""worktree.sh, on a repository and folders that each test makes: when it makes a folder, and when it removes one."""
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+TOP = Path(__file__).resolve().parents[2]
+SCRIPT = ".agent/scripts/worktree.sh"
+
+
+@unittest.skipUnless(sys.platform == "linux", "worktree.sh is for Linux")
+class Worktree(unittest.TestCase):
+    def setUp(self):
+        kept = tempfile.TemporaryDirectory()
+        self.addCleanup(kept.cleanup)
+        top = Path(kept.name).resolve()
+        self.origin, self.main = top / "origin", top / "main"
+        (top / "mise").write_text(f'#!/usr/bin/env bash\necho "$*" >>"{top}/trusted"\n')
+        (top / "mise").chmod(0o755)
+        self.trusted = top / "trusted"
+        self.env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+        self.env |= {"PATH": f"{top}:{os.environ['PATH']}", "GIT_CONFIG_GLOBAL": os.devnull}
+        for name in ("AUTHOR", "COMMITTER"):
+            self.env |= {f"GIT_{name}_NAME": "fixture", f"GIT_{name}_EMAIL": "fixture@example.invalid"}
+        self.git(top, "init", "-q", "-b", "main", str(self.main))
+        for path in (SCRIPT, "scripts/at-rest.sh"):
+            (self.main / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(TOP / path, self.main / path)
+        (self.main / ".gitignore").write_text("/target/\n/.state/\n/.agent/*\n!/.agent/scripts/\n")
+        for name in ("private-patterns.txt", "private-allowed.txt"):
+            (self.main / ".agent" / name).write_text(name)
+        self.git(self.main, "add", "-A")
+        self.git(self.main, "commit", "-qm", "base")
+        self.git(top, "clone", "-q", "--bare", str(self.main), str(self.origin))
+        self.git(self.main, "remote", "add", "origin", str(self.origin))
+        self.git(self.main, "fetch", "-q", "origin")
+        self.git(self.main, "checkout", "-q", "--detach")
+
+    def git(self, at, *args):
+        return subprocess.run(["git", "-C", str(at), *args], check=True, env=self.env, capture_output=True, text=True,
+                              timeout=20).stdout.strip()
+
+    def ask(self, *words):
+        run = subprocess.run([str(self.main / SCRIPT), *words], cwd=self.main, env=self.env, capture_output=True,
+                             text=True, timeout=30, check=False)
+        return run.returncode, run.stdout + run.stderr
+
+    def folder(self, name):
+        return self.main / ".agent/worktrees" / name
+
+    def made(self, branch):
+        code, out = self.ask("new", branch)
+        self.assertEqual(code, 0, out)
+        return self.folder(branch)
+
+    def commit(self, branch):
+        (self.folder(branch) / f"{branch}.txt").write_text(branch)
+        self.git(self.folder(branch), "add", "-A")
+        self.git(self.folder(branch), "commit", "-qm", branch)
+
+    def merge(self, branch):
+        """Merges a branch as GitHub does, by a commit of its own on origin's main."""
+        self.git(self.main, "fetch", "-q", "origin")
+        self.git(self.main, "checkout", "-q", "--detach", "origin/main")
+        self.git(self.main, "merge", "-q", "--no-ff", "-m", "merge", branch)
+        self.git(self.main, "push", "-q", "origin", "HEAD:main")
+
+    def refuses(self, said, *words):
+        code, out = self.ask(*words)
+        self.assertEqual((code, said in out), (1, True), out)
+        return out
+
+    def test_a_new_folder_has_what_an_agent_needs(self):
+        folder = self.made("one")
+        self.assertEqual(self.git(folder, "rev-parse", "HEAD"), self.git(self.main, "rev-parse", "origin/main"))
+        self.assertEqual(self.git(folder, "branch", "--show-current"), "one")
+        for name in ("private-patterns.txt", "private-allowed.txt"):
+            self.assertEqual((folder / ".agent" / name).read_text(), name)
+        self.assertTrue((folder / ".agent/tmp").is_dir())
+        self.assertEqual(self.trusted.read_text().splitlines(),
+                         [f"trust --quiet {folder}/{name}" for name in ("mise.toml", "mise.agent.toml")])
+        self.refuses("a branch one already", "new", "one")
+
+    def test_a_third_is_refused_whether_the_two_have_commits_or_not(self):
+        self.made("one")
+        self.made("two")
+        self.refuses("at most two", "new", "three")
+        self.commit("one")
+        self.commit("two")
+        self.refuses("at most two", "new", "three")
+        self.assertFalse(self.folder("three").exists())
+        self.assertEqual(self.git(self.main, "branch", "--list", "three"), "")
+
+    def test_one_that_was_merged_or_is_kept_isn_t_counted(self):
+        for branch in ("one", "two"):
+            self.made(branch)
+            self.commit(branch)
+        self.merge("one")
+        self.made("three")
+        self.refuses("at most two", "new", "four")
+        self.assertEqual(self.ask("keep", "two", "a trial")[0], 0)
+        self.made("four")
+        self.refuses("is kept: a trial", "done", "two")
+        self.assertEqual(self.ask("keep", "two", "")[0], 0)
+        self.refuses("at most two", "new", "five")
+
+    def test_done_removes_a_merged_folder_and_not_its_branch(self):
+        folder = self.made("one")
+        self.commit("one")
+        self.merge("one")
+        for path in ("target/debug/a", ".state/plan/b"):
+            (folder / path).parent.mkdir(parents=True)
+            (folder / path).touch()
+        (folder / "target/CACHEDIR.TAG").touch()
+        code, out = self.ask("done", "one")
+        self.assertEqual(code, 0, out)
+        self.assertFalse(folder.exists())
+        self.assertTrue(self.git(self.main, "rev-parse", "--verify", "one"))
+
+    def test_done_keeps_what_main_does_not_hold(self):
+        folder = self.made("one")
+        self.commit("one")
+        self.refuses("doesn't hold one, 1 commits", "done", "one")
+        self.merge("one")
+        for path in ("new.txt", "one.txt"):
+            before = (folder / path).read_text() if (folder / path).exists() else None
+            (folder / path).write_text("changed")
+            self.assertIn(path, self.refuses("isn't committed", "done", "one"))
+            (folder / path).unlink() if before is None else (folder / path).write_text(before)
+        self.assertTrue(folder.exists())
+
+    def test_done_lists_what_git_ignores_and_waits_for_leave_to_remove_it(self):
+        folder = self.made("one")
+        paths = [".agent/scratch/notes.md", ".agent/private-allowed.txt", ".state/shots/a b.png"]
+        for path in paths:
+            (folder / path).parent.mkdir(parents=True, exist_ok=True)
+            (folder / path).write_text("mine")
+        out = self.refuses("nothing is removed", "done", "one")
+        for path in paths:
+            self.assertIn(f"  {path}\n", out)
+        self.assertIn("holds 3 files", out)
+        self.assertTrue((folder / paths[0]).exists())
+        code, out = self.ask("done", "--with-files", "one")
+        self.assertEqual((code, paths[0] in out, folder.exists()), (0, True, False), out)
+
+    def test_the_main_folder_is_never_removed(self):
+        self.git(self.main, "checkout", "-q", "main")
+        self.refuses("in the main folder", "done", "main")
+
+
+if __name__ == "__main__":
+    unittest.main()
