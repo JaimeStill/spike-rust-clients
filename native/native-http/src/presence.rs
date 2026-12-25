@@ -15,7 +15,7 @@
 //! Whatever ends its rests, a read tries again no sooner than the least that it names after its last try failed, once
 //! for each, so a service that comes and goes is asked no more often than that by each read. Only a person who asks to try
 //! again is quicker, once for each time they ask. The longest that a service can have a read wait is
-//! [`LONGEST_ASKED`].
+//! [`LONGEST_ASKED`] and what chance adds, 375 s in all.
 
 use std::time::{Duration, Instant};
 
@@ -24,7 +24,7 @@ use native_core::error::Error;
 
 use crate::runtime::{Watched, pause};
 
-/// The longest wait that a service's `Retry-After` is followed for.
+/// The longest wait that a service's `Retry-After` is followed for, to which chance adds a [quarter](JITTER) at the most.
 pub const LONGEST_ASKED: Duration = Duration::from_secs(300);
 /// Which part of a wait chance may add to it.
 pub const JITTER: u32 = 4;

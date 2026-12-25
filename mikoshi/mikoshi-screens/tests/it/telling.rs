@@ -2,6 +2,7 @@
 //! that each Event makes anew; the notices, followed and dismissed in the window; and what holds, as a banner.
 
 use crate::support::{self, Shown, open, rest, silent};
+use crate::tree;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::time::Zone;
@@ -349,9 +350,7 @@ fn a_service_that_answers_and_refuses_the_stream_is_said_to_have_stopped_telling
             "it serves 8 streams already",
         ),
     ] {
-        let world = World::new();
-        let answer = move |request: &Request| world.answer(request);
-        let mut window = open(Start::in_zone(Zone::UTC), answer, 1280.0);
+        let mut window = open(Start::in_zone(Zone::UTC), tree::answer, 1280.0);
         let refused = Problem::from_answer(503, "Service Unavailable", kind, body);
         lose_by(&mut window, ServiceError::Refused(refused));
         let alerts = told_of(&window, Role::Alert);
@@ -364,7 +363,7 @@ fn a_service_that_answers_and_refuses_the_stream_is_said_to_have_stopped_telling
         );
         let about = about.as_deref().unwrap_or_default();
         assert!(about.starts_with("Why: ") && about.contains(why), "{about}");
-        let state = &window.app().app.feed().state;
+        let state = &window.app_mut().app.feed_mut().state;
         assert!(state.path().shown().is_some(), "the reads are answered");
     }
 }

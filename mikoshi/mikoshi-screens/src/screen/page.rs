@@ -30,8 +30,8 @@ use std::num::NonZeroU64;
 /// What Escape does wherever the focus is. A control says it for itself only where it does something else.
 pub(super) type Leave<'l> = Option<&'l Command>;
 
-/// What a banner says while the service can't be reached. It stays the same while that holds, so that it is told
-/// once; why is its description.
+/// What a banner says while nothing tells of what others change, whether or not the service answers a read. It stays the same
+/// while that holds, so that it is told once; why is its description.
 const STOPPED: &str =
     "Live updates have stopped. The client tries again by itself; what shows may be out of date.";
 /// What a banner says while the client only reads.

@@ -237,6 +237,15 @@ fn how_the_read_stands_is_told_once_and_neither_an_event_nor_a_second() {
     connect(&mut window);
     told.hear(&window);
     assert_eq!(told.times("Reading live"), 1, "{:?}", told.said);
+    // A stream that is opened again says so quietly, and once.
+    for _ in 0..2 {
+        let again = Heard::Signal(Told::Reconnecting, at(100).parse().unwrap());
+        hear(&mut window, [again]);
+        rest(&mut window);
+        told.hear(&window);
+    }
+    assert_eq!(said(&window, Region::Reading), "Reconnecting\u{2026}");
+    assert_eq!(told.times("Reconnecting\u{2026}"), 1, "{:?}", told.said);
     let before = told.said.len();
     // Each try fails in its own words.
     for why in [
@@ -542,6 +551,9 @@ fn an_event_that_cannot_be_read_says_why_and_none_at_all_is_said() {
     tell(&mut window, &[broken]);
     assert!(support::is_gone(&window, &Id::Region(Region::NoEvents)));
     let heard = support::heard(&window, &Id::Event(1)).unwrap();
-    assert!(heard.label.is_some_and(|it| it.contains("can't")), "why");
+    assert!(
+        heard.label.is_some_and(|it| it.contains("Can't read")),
+        "why"
+    );
     assert!(!heard.actions.contains(&Action::Click), "nothing to open");
 }
