@@ -135,8 +135,8 @@ list its item builder. So:
 
 - **`List::show_rows(ui, rect, look, rows)`** has the whole order, and `settle`, `scroll`, `reveal`, `paint_bar`, `describe` and
   `measure` are private. `rows` is a trait: `lay` and `paint`, which all have; and with a default that does nothing, `wanted`
-  (a row and its part, or a part of everything, or the rows themselves), `follow` (the pointer, with the rows as they lie; it may say how far to scroll), and
-  `describe`. The lists of controls and the open list become two implementations of it.
+  (a row and its part, or a part of everything, or the rows themselves), `follow` (the pointer,
+  with the rows as they lie; it may say how far to scroll), and `describe`. The lists of controls and the open list become two implementations of it.
 - **`List::show_one(ui, rect, look, height, wanted, paint)`** is that for one row of a known height: `body.rs` and the four
   tests. It paints the bar, so `Body::frame` keeps the ring alone, and no caller can leave out `show_end`, which the stops
   go by.
@@ -166,8 +166,11 @@ since that is what changed.
 - **Against the commit that this stands on, 115 tests differ.** In the frame that was looked at whole, a region becomes a stop
   one frame sooner: `Watched` had handed the toolkit a page with the stops of the frame before.
 - **So the same change to `Watched` alone was made in a copy of that commit, and against it every frame is alike** in all but
-  `live::what_the_service_answers_reaches_the_screen_by_the_frames_alone`, which goes by the clock. That holds for the first
+  `live::what_the_service_answers_reaches_the_screen_by_the_frames_alone`. That holds for the first
   form and for the one with `strokes`. The tests that came after it, a lint and the documentation's links weren't recorded.
+- **That one differs as much from itself.** Its service answers on threads of its own, and what has come by a frame shows: in one
+  run a notice that the service can't be reached, in another not yet. Run 21 times on the base alone it gave 8 recordings, and 21
+  times on the branch 7. Six are the same in both, by the whole text of what each frame did, and 18 of the branch's 21 runs are among them.
 
 A program outside of a test never had `Watched` around it, so nothing changed for a person.
 
@@ -197,9 +200,9 @@ compile over them. Nothing had to be made public but what is listed above. The c
 
 ## Frame time
 
-**Not shown to be the same: with a tool listening, scrolling and the live answer took about 0.05 ms a frame more.**
-`measure-demo.sh 1 screen 0-3 'scroll live tree dialog'` in release, by `bounded.sh --alone`, two legs of each in the order
-before, after, after, before. The mean of a frame in milliseconds, each leg by itself:
+**The cut costs two small allocations a frame. The live answer's median, which jumped by 0.25 ms, jumps as much on the base
+alone.** First, `measure-demo.sh 1 screen 0-3 'scroll live tree dialog'` in release, by `bounded.sh --alone`, two legs of each in
+the order before, after, after, before. The mean of a frame in milliseconds, each leg by itself:
 
 | | With a tool, before | After | Without, before | After |
 |---|---|---|---|---|
@@ -208,16 +211,40 @@ before, after, after, before. The mean of a frame in milliseconds, each leg by i
 | tree | 4.94, 5.04 | 4.97, 5.02 | 1.28, 1.24 | 1.28, 1.28 |
 | dialog | 2.87, 2.89 | 2.91, 2.94 | 0.99, 1.03 | 1.06, 1.08 |
 
-- In scroll and live with a tool, and in both of dialog, each leg after is slower than each before. The median of live with a
-  tool went from 1.13 and 1.17 to 1.39 and 1.40. In the others the legs overlap.
-- Two legs can't tell it from chance: the frame's journal had scroll with a tool from 1.55 to 1.76 over runs of one build. The
-  cause, if there is one, isn't looked for.
-- Six rounds were begun and stopped after these four legs, since they held both lanes from others. What was measured is
-  8168c62; the commits after it add tests, documentation and one lint.
-- **Open:** scroll and live alone, in one short run that alternates, when the machine is quiet.
+The median of live with a tool went from 1.13 and 1.17 to 1.39 and 1.40. Then the cause was looked for, in copies of both
+builds whose bench prints more of each frame of live with a tool:
+
+- **The work is the same.** 485 frames in each. In each frame the thread that draws allocates up to 4 times more than in the
+  same frame before, 2 in 336 of them, of about 3,770; and some 300 bytes more, of 2.4 MB. Scroll has the same 2 in 254 of its
+  458, and frames that aren't at the same place in the others.
+- **The same frames come in two speeds, on both builds.** The time that thread takes has two humps, near 0.8 and 1.4 ms, and few
+  frames at 1.1. About half the frames are in each, so the median stands in the gap and a few frames more in the slow hump carry it
+  over. That is why it jumps and the mean hardly moves.
+- **A frame is slow as a whole, in code that the cut doesn't touch too.** Split at the end of the toolkit's part, two legs of the
+  base and one of the branch, the frames that allocate alike (3,700 to 3,759 times): both halves are quick in 125 and 128 before
+  and 133 after, both slow in 63 and 58, and 43, and only one of them in 9 and 11, and 14. The second half is egui, the drawing
+  and the window.
+- **Which build is slower changed with the run.** The bench's median, in all legs with a tool: before 1.13, 1.17, 1.39, 1.35,
+  1.30, 1.16; after 1.39, 1.40, 1.08, 1.19. From the third leg of each on, the bench counts more in each frame; so among the
+  base's own legs with the same bench, the last two, the median went from 1.30 to 1.16.
+
+**Ruled out as what makes a frame slow:** another kind or number of frames; the processor's clock, by a sum of fixed length timed
+in each frame of one leg on the base (16 µs in 470 of 485, whatever the frame took); and the core it ran on (medians of 1.13 to
+1.36 on the four). **Not found:** what it is. Memory and its caches are a guess that fits, and nothing more.
+
+**So for the cut:** two allocations, and no difference in time that these runs can show. Scroll's 0.05 ms at the mean isn't shown to
+be nothing either: in the one later pair it went the other way, 1.73 before and 1.64 after. For the bench: a median of live
+can't tell two builds apart. The mean, or the share of slow frames over many short legs, can.
+
+## Where the next one starts
+
+The review's five, none begun: a `Scene` that the round makes and takes in itself; the receipt for a `Tree`; `Ends::find` taking the
+page by value; the contract's copy of the stops; the list's order as one operation. The second and the last are sketched above. The
+recorder says whether a frame changed, against a copy of the base with the change to `Watched` alone.
 
 ## What slowed it
 
 Runs noted by a script waited 178 seconds for the build lock and none for the light lane. The waits of the planted faults and of
 the frame times weren't noted, and those were the long ones: the four legs took from 20:04 to 21:17, builds and waits
-included, and kept others out for much of that. Four legs of four screens were too much to ask for at once.
+included, and kept others out for much of that. Four legs of four screens were too much to ask for at once. The search for the cause waited 155 seconds for the
+build lock by the same notes, and its runs of the bench again without a note.
