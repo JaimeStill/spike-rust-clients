@@ -97,4 +97,4 @@ goes on where the reading broke down held already, since no job is known to wait
 
 Captures, each at 1280 and 390, light and dark: `.state/shots/preview/sg-signals/`, `.state/shots/preview-built/sg-*/` for each state and for a
 window 360 high, and beside the web's in `.state/shots/sg-pairs/`. After the review:
-`.state/shots/preview-built/vm-*/`, and `.state/shots/preview/vm-gone/`, where an option that is gone was planted, since the preview's relay loses none.
+`.state/shots/preview*/vm-*/`; in those of `vm-gone` an option that is gone was planted, since the preview's relay loses none.
