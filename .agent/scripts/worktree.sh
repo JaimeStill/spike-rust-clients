@@ -34,6 +34,7 @@ folder_of() { folders | awk -F'\t' -v branch="$1" '$2 == branch { print $1 }'; }
 new() {
   [ $# -eq 1 ] || [ $# -eq 2 ] || usage
   local branch=$1 folder="$main/.agent/worktrees/${2:-$1}" at other busy=()
+  [[ ${2:-$1} =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]] || refuse "${2:-$1} isn't one folder's name; give another as FOLDER"
   git check-ref-format --branch "$branch" >/dev/null || refuse "$branch can't name a branch"
   ! git show-ref --verify --quiet "refs/heads/$branch" || refuse "there is a branch $branch already"
   [ ! -e "$folder" ] || refuse "$folder is there already"
@@ -72,8 +73,22 @@ others() {
   done
 }
 
+CITED='^(\.agent/review|\.state/(shots|look|rec))/'
+# How many files each folder holds, three levels deep, or fewer where that is more than 40 lines: none is left out.
+by_folder() {
+  local paths lines depth
+  paths=$(cat)
+  for depth in 3 2 1; do
+    lines=$(awk -F/ -v depth="$depth" '
+      { at = ""; for (i = 1; i < NF && i <= depth; i++) at = at $i "/"; count[at == "" ? $0 : at]++ }
+      END { for (at in count) printf "  %6d  %s\n", count[at], at }' <<<"$paths")
+    [ "$(wc -l <<<"$lines")" -gt 40 ] || break
+  done
+  sort -k2 <<<"$lines"
+}
+
 end() {
-  local with_files='' branch folder left
+  local with_files='' branch folder left cited other
   if [ "${1:-}" = --with-files ]; then with_files=1; shift; fi
   [ $# -eq 1 ] || usage
   branch=$1
@@ -89,7 +104,10 @@ end() {
   left=$(cd "$folder" && others)
   if [ -n "$left" ]; then
     echo "worktree: $folder holds $(wc -l <<<"$left") files that git ignores and no build makes:" >&2
-    sort <<<"$left" | awk 'NR <= 40 { print "  " $0 } END { if (NR > 40) print "  and " NR - 40 " more" }' >&2
+    cited=$(grep -E "$CITED" <<<"$left" || true)
+    [ -z "$cited" ] || { echo " what a record may cite, by folder:"; by_folder <<<"$cited"; } >&2
+    other=$(grep -vE "$CITED" <<<"$left" || true)
+    [ -z "$other" ] || { echo " the rest, by folder:"; by_folder <<<"$other"; } >&2
     [ -n "$with_files" ] || refuse "nothing is removed; keep what is worth it, then: done --with-files $branch"
   fi
   # Without --force, so that git refuses too what changed since it was looked at.

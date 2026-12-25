@@ -9,6 +9,16 @@ slow-timeout = { period = "60s", terminate-after = 10 }
 # release, ignored ones included, since a measure is ignored in a debug build.
 default-filter = "not test(/(^|::)stress::/)"
 
+# The tests against this experiment's own Mikoshi, by scripts/live.sh: a filter in its arguments picks among these, and
+# adds none. What asks the service's agent, the modules `live_*`, is in the second alone.
+[profile.live]
+test-threads = 1
+default-filter = "test(/^live::/)"
+
+[profile.live-agent]
+test-threads = 1
+default-filter = 'test(/^live(_\w+)?::/)'
+
 # One at a time: a measure read beside another test measures that test too.
 [profile.stress]
 test-threads = 1

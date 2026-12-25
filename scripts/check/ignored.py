@@ -1,5 +1,5 @@
-"""Holds that no test is ignored and forgotten: each `#[ignore]` stands in a module `stress`, which `mise run stress` runs,
-or its reason names what runs it.
+"""Holds that each `#[ignore]` stands in a module `stress`, or that its reason names something that is there to run it.
+That it does run the test, and that anybody starts it, isn't seen.
 
 usage: python3 -I scripts/check/ignored.py, part of the check's format step
 

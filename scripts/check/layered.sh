@@ -44,7 +44,7 @@ case "$step" in
   *) echo "layered: no step $step" >&2; exit 2 ;;
 esac
 # As workspaces.sh does: a failure in native/ doesn't keep mikoshi/ from its turn.
-failed=0
+failed=
 for workspace in native mikoshi; do
   cd "$top/$workspace"
   # Assigned first, so that a failure in one stops the step: package names hold no space.
@@ -56,9 +56,9 @@ for workspace in native mikoshi; do
   while read -r arg; do crates+=("$arg"); done <<<"$selected"
   echo "== $workspace: $step of ${crates[*]}" >&2
   case "$step" in
-    lint) cargo clippy --locked --all-targets "${crates[@]}" -- -D warnings || failed=$? ;;
-    docs) cargo doc --no-deps --locked "${crates[@]}" || failed=$? ;;
-    test) cargo nextest run --locked --config-file "$config" --no-tests=pass "${crates[@]}" "$@" || failed=$? ;;
+    lint) cargo clippy --locked --all-targets "${crates[@]}" -- -D warnings || failed=${failed:-$?} ;;
+    docs) cargo doc --no-deps --locked "${crates[@]}" || failed=${failed:-$?} ;;
+    test) cargo nextest run --locked --config-file "$config" --no-tests=pass "${crates[@]}" "$@" || failed=${failed:-$?} ;;
   esac
 done
-exit "$failed"
+exit "${failed:-0}"

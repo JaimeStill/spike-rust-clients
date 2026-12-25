@@ -48,6 +48,7 @@ screens.
   asked why (2026-12-24). The choice of agent cost faults in low windows.
 - **A tester uses each part as soon as it runs on the service,** not all parts at a checkpoint's end. Four rows of
   checkpoint 7 had passed every test and review, and failed within the first hour of use.
+- **`mise run live`** is run by the tester at each checkpoint's end, and by whoever touches what is sent to the service.
 - **Mend now only** what blocks the milestone, loses or leaks a person's work, or would be copied into later code. The
   rest is an issue, one each, labelled with the slice that will mend it and closed by its pull request.
 - **Mend at the source** (Jaime, 2026-12-22): find the operation's owner, or the one it lacks, before changing a symptom.

@@ -140,12 +140,36 @@ class Worktree(unittest.TestCase):
             (folder / path).parent.mkdir(parents=True, exist_ok=True)
             (folder / path).write_text("mine")
         out = self.refuses("nothing is removed", "done", "one")
-        for path in paths:
-            self.assertIn(f"  {path}\n", out)
+        cited, rest = out.split("the rest, by folder:")
+        self.assertIn("     1  .state/shots/\n", cited)
+        for folder_of in (".agent/scratch/", ".agent/"):
+            self.assertIn(f"     1  {folder_of}\n", rest)
         self.assertIn("holds 3 files", out)
         self.assertTrue((folder / paths[0]).exists())
         code, out = self.ask("done", "--with-files", "one")
-        self.assertEqual((code, paths[0] in out, folder.exists()), (0, True, False), out)
+        self.assertEqual((code, ".agent/scratch/" in out, folder.exists()), (0, True, False), out)
+
+    def test_done_names_every_folder_however_many_files_there_are(self):
+        folder = self.made("one")
+        for path in [*(f".agent/scratch/a/{n}/x" for n in range(50)), *(f".state/look/b/c/{n}" for n in range(45)),
+                     *(f".agent/tmp/{n}/x" for n in range(30))]:
+            (folder / path).parent.mkdir(parents=True, exist_ok=True)
+            (folder / path).touch()
+        out = self.refuses("holds 125 files", "done", "one")
+        cited, rest = out.split("the rest, by folder:")
+        self.assertIn("    45  .state/look/b/\n", cited)
+        self.assertIn("    50  .agent/scratch/a/\n", rest)
+        self.assertIn("     1  .agent/tmp/29/\n", rest)
+        for n in range(30, 60):
+            (folder / f".agent/tmp/{n}").mkdir()
+            (folder / f".agent/tmp/{n}/x").touch()
+        self.assertIn("    60  .agent/tmp/\n", self.refuses("holds 155 files", "done", "one"))
+
+    def test_a_folder_is_one_name(self):
+        for folder in ("../two", "..", "a/../../two", "/two", "-two"):
+            with self.subTest(folder=folder):
+                self.refuses("isn't one folder's name", "new", "two", folder)
+        self.assertEqual(self.git(self.main, "branch", "--list", "two"), "")
 
     def test_the_main_folder_is_never_removed(self):
         self.git(self.main, "checkout", "-q", "main")

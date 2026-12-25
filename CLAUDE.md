@@ -25,7 +25,8 @@ The lead session also reads [`context/leading.md`](context/leading.md): how work
 - `mise run look` captures a screen; `look:places` and `look:frames` compare places and frame times with an earlier
   commit. `mise run crate:new` starts a crate.
 - `mise run pr` pushes the branch and opens a draft pull request.
-- `mise run stack:up`, `stack:load`, `stack:status`, `stack:down` run this experiment's own Mikoshi.
+- `mise run stack:up`, `stack:load`, `stack:status`, `stack:down` run this experiment's own Mikoshi. `mise run live`
+  runs the client's tests against it, those that ask its agent only with `--agent`.
 
 The code is two Cargo workspaces: `native/`, the platform, and `mikoshi/`, this client. Run `cargo` inside one; both
 build into `target/` at the top. A crate's page is the top of its `src/lib.rs`; its place is in `docs/layers.md`. The agent's tasks are in `.agent/mise-tasks/`, loaded under `MISE_ENV=agent`.

@@ -15,7 +15,7 @@ memory alike and are timed by turns, the least of 200 (`stress::a_path_as_large_
 
 A first form, whose meshes were moved where a frame copies them, gave 1.37 on GitHub's machine and 1.13 here.
 
-**A pull request's wait,** a plan of everything, in seconds. The first two columns are single runs before; the last two are
+**The test jobs' time,** a plan of everything, in seconds. The first two columns are single runs before; the last two are
 pull request 201, whose first run had no cache to start from, and whose second had its own.
 
 | Test job | 51695154141, part of a cache | 51720613836, main | no cache | cache, not saved |
@@ -27,6 +27,12 @@ pull request 201, whose first run had no cache to start from, and whose second h
 | macOS, whole | 1,307 | 976 | 1,130 | 764 |
 | Linux, whole | 1,039 | 1,086, no cache found | 1,195 | 715 |
 
+**What a merge waits for is Android's workflow now, 19 to 21 minutes** where it was Windows' job, 25.6 on pull request 198.
+On pull request 201 Android took 1,281 seconds, then 1,150: its emulator 802 and 923 of them, after the build of the
+packages, 452 without a cache and 203 with the one that the first run had saved. So Windows' gain is worth some five
+minutes of a merge's wait, and not the ten that its own job lost since. The phones' and the sample's caches stand in each
+pull request's own scope, since main never runs those workflows (issue 206).
+
 - Windows' cache is 560 MB, from 1,467. By line tables alone a build from nothing was no faster on Windows; what gains
   is the smaller cache, that it isn't saved, and that main's is there. The times of single runs differ by some 20%.
 - The first run of main after the merge starts from nothing, and so does each pull request until that has ended.
@@ -35,6 +41,9 @@ pull request 201, whose first run had no cache to start from, and whose second h
   `uuid`, `zune-jpeg`, `serde_json`). With those made alike, all 375 shared units matched by Cargo's own graph, and still
   every native-* crate was compiled again: 66 of 503 seconds of work, 13% of that build. One workspace would end it, and
   undo [0008](../../docs/decisions/0008-foundation-corrections.md); it was left.
+
+**The iOS simulator lost typed text once,** on pull request 200 (run 51730260657, "the app never printed field: Hello from
+CI, 42"), and passed when run again. Three other branches with the same code passed. A second time is a mend.
 
 **`mise run live`** ran 15 tests on our own Mikoshi, one at a time, in 11 seconds; all passed. The three that ask its agent
 take `--agent` and weren't run: the gateway says which side answered to the service alone, so a paid answer couldn't have

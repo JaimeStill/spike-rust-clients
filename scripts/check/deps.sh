@@ -30,6 +30,10 @@ echo "== mikoshi: the bans, on normal dependencies alone" >&2
 sed '/# test edge:/d' mikoshi/deny.toml >.state/deny/mikoshi.toml
 (cd mikoshi && cargo deny --locked --exclude-dev --config ../.state/deny/mikoshi.toml check -A unused-wrapper bans)
 
+# What a person starts. Nothing depends on one, and each is built as it ships by its own name, `-p`: a build of the whole
+# workspace beside its tests has the contract's doors open in it.
+apps=(mikoshi-app mikoshi-preview)
+
 echo "== native: the interface's, the surface's, the interaction's, the design's, the view's, the frame's and the contract's own dependencies, and nothing from outside native/" >&2
 (cd native && cargo metadata --locked --format-version 1) | python3 -I -c '
 import json, os, sys
@@ -92,7 +96,7 @@ done
 
 # What is declared may be right and what is shipped still be open, by a crate that a program needs for its tests alone.
 echo "== mikoshi: no program is shipped with those doors open" >&2
-for app in mikoshi-app mikoshi-preview; do
+for app in "${apps[@]}"; do
   for door in native-frame native-interaction native-view; do
     # A door that isn't in the program's graph fails too, as cargo's own error: then this list is to be mended.
     found=$(cd mikoshi && cargo tree --locked --package "$app" --target all --edges normal,build \
@@ -113,13 +117,13 @@ python3 -I scripts/check/rules_names.py native/native-interaction/src
 echo "== mikoshi: nothing depends on an app" >&2
 (cd mikoshi && cargo metadata --locked --format-version 1) | python3 -I -c '
 import json, sys
-apps = {"mikoshi-app", "mikoshi-preview"}
+apps = set(sys.argv[1:])
 graph = json.load(sys.stdin)
 found = [(p["name"], d["name"]) for p in graph["packages"] for d in p["dependencies"] if d["name"] in apps]
 for package, app in found:
     print(f"deps: {package} depends on the app {app}, which only composes", file=sys.stderr)
 sys.exit(1 if found else 0)
-'
+' "${apps[@]}"
 
 echo "== native: no file names mikoshi/" >&2
 named=$(grep -rnIE '\.\./mikoshi|mikoshi/|include(_str|_bytes)?!\([^)]*mikoshi|#\[path[^]]*mikoshi' native || true)

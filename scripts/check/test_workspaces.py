@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-# Notes each run by its workspace, and fails in the one that $FAILS names. Its metadata has one crate in each.
+# Notes each run by its workspace, and fails in those that $FAILS names, each with a code of its own. Its metadata has one crate in each.
 CARGO = """#!/usr/bin/env bash
 workspace=${PWD##*/}
 if [ "$1" = metadata ]; then
@@ -15,7 +15,7 @@ if [ "$1" = metadata ]; then
   exit
 fi
 echo "$workspace $1" >>"$SAID"
-[ "$workspace" != "$FAILS" ] || exit 100
+[[ "$FAILS" != *"$workspace"* ]] || { [ "$workspace" = native ] && exit 137 || exit 100; }
 """
 
 
@@ -36,6 +36,6 @@ class Workspaces(unittest.TestCase):
     def test_a_failure_in_one_workspace_neither_stops_the_other_nor_is_lost(self):
         for step, run in ((["stress.sh"], "nextest"), (["test.sh"], "nextest"), (["layered.sh", "test", "PLAN"], "nextest"),
                           (["layered.sh", "lint", "PLAN"], "clippy"), (["layered.sh", "docs", "PLAN"], "doc")):
-            for fails, code in (("native", 100), ("mikoshi", 100), ("", 0)):
+            for fails, code in (("native", 137), ("mikoshi", 100), ("native mikoshi", 137), ("", 0)):
                 with self.subTest(step=step, fails=fails):
                     self.assertEqual(self.run_step(fails, *step), (code, [f"native {run}", f"mikoshi {run}"]))
