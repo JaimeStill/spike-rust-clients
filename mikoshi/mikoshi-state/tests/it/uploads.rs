@@ -26,7 +26,7 @@ use mikoshi_state::disk::{Left, Noted};
 use mikoshi_state::focus::{Focus, InDialog, InHeader, InNotices};
 use mikoshi_state::handed::{Handed, NotTaken, shown};
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Answer, Heard, Request, Source};
+use mikoshi_state::request::{Answer, Heard, Request, Source, Wait};
 use mikoshi_state::state::{Event, Start, State};
 use mikoshi_state::tree::{RowKey, TreeId};
 use mikoshi_state::uploads::{Stage, UploadId};
@@ -1841,6 +1841,21 @@ fn a_context_is_read_for_its_name_and_before_files_go_into_it() {
         but(&mut state, &|| Some(Answer::Path(Err(error.clone()))));
         assert_eq!(into(&state), said);
     }
+    // Its name is being read as it changes.
+    let mut named_anew = state.clone();
+    let is_its = |it: &Wait| it.request == Request::Path(context(PSYOPS));
+    let early = named_anew.waits_for().into_iter().find(is_its).unwrap();
+    let old = world.answer(&early.request).unwrap();
+    let events = the_events(&named_anew);
+    let put = Happening::ContextPut {
+        context: context(PSYOPS),
+        parent: Some(context(SHARE)),
+        how: Put::Renamed,
+    };
+    named_anew.hear(&events, happened(put));
+    named_anew.answer(&early, old);
+    assert!(named_anew.waits_for().iter().any(is_its), "read once more");
+
     world.settle(&mut state);
     assert_eq!(into(&state), "into share/psyops");
 

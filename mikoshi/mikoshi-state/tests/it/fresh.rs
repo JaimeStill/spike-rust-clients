@@ -13,7 +13,7 @@ use crate::support::{
 use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::events::{Happening, Heard as Told, Put};
 use mikoshi_domain::id::ContextId;
-use mikoshi_domain::rules::Effect;
+use mikoshi_domain::rules::{Effect, NewRule};
 use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::DIGEST;
 use mikoshi_fixture::chat::{answered, asked, turn};
@@ -113,6 +113,110 @@ fn a_path_that_is_read_for_something_else_as_an_event_comes_is_read_once_more() 
     world.settle(&mut state);
     let shown = state.path().shown().unwrap();
     assert_eq!(shown.names().last().unwrap().as_str(), "phantoms");
+}
+
+/// The service does each late, after its answer was lost and as it is being looked for. The answer to that look was sent
+/// before, so a person who heard of it that it wasn't done would be told something false.
+#[test]
+fn a_look_that_was_sent_before_an_event_says_nothing_of_a_change_in_doubt() {
+    let tour = context(TOUR);
+    let there = mikoshi_domain::contexts::Move {
+        parent: context(SHARE),
+        name: None,
+    };
+    let rule = NewRule {
+        tool: "search".to_owned(),
+        effect: Effect::Deny,
+        only: None,
+    };
+    let put = |how| Happening::ContextPut {
+        context: tour,
+        parent: Some(ROOT),
+        how,
+    };
+    for (path, change, event, did) in [
+        (
+            at(TOUR),
+            Change::RenameContext(tour, name("tours")),
+            Some(put(Put::Renamed)),
+            "Renamed tour to tours.",
+        ),
+        (
+            at(PSYOPS),
+            Change::RenameContext(tour, name("tours")),
+            Some(put(Put::Renamed)),
+            "It is called tours now.",
+        ),
+        (
+            at(TOUR),
+            Change::MoveContext(tour, there),
+            Some(put(Put::Moved)),
+            "Moved tour.",
+        ),
+        (
+            at(TOUR),
+            Change::AddRule(tour, rule),
+            Some(Happening::Rules(tour)),
+            "The rule was added.",
+        ),
+        (
+            chat_path(quiet()),
+            Change::SaveSession(context(PSYOPS), quiet(), true),
+            // No event tells of that, but one that can't be read may.
+            None,
+            "Saved the session.",
+        ),
+    ] {
+        let world = World::new();
+        let mut state = world.open(&path);
+        assert_eq!(state.run(Command::Change(change.clone())), Ok(()));
+        let is_change = |it: &Wait| matches!(it.request, Request::Change(..));
+        let sent = state.waits_for().into_iter().find(is_change).unwrap();
+        state.answer(&sent, sent.request.failed(silence()));
+        state.told();
+        let olds = state.waits_for().into_iter();
+        let olds: Vec<_> = olds
+            .map(|it| (world.answer(&it.request).unwrap(), it))
+            .collect();
+        world.answer(&sent.request).unwrap();
+        hear(&mut state, event.map_or_else(damaged, happened));
+        for (old, early) in olds {
+            state.answer(&early, old);
+        }
+        assert_eq!(state.told(), [""; 0], "{change:?}");
+        world.settle(&mut state);
+        assert_eq!(state.told(), [did], "{change:?}");
+        assert!(state.notices().is_empty(), "{change:?}");
+    }
+}
+
+/// What a context is called where only its name shows: a call's always-allow line, and the way an upload goes.
+#[test]
+fn a_name_that_was_read_before_an_event_is_read_once_more() {
+    let world = World::new();
+    let mut state = world.open(&chat_path(waiting()));
+    hear(&mut state, damaged());
+    let is_its = |it: &Wait| it.request == Request::Path(context(PSYOPS));
+    let its = |state: &State| {
+        state
+            .waits_for()
+            .into_iter()
+            .filter(is_its)
+            .collect::<Vec<_>>()
+    };
+    let [early] = its(&state).try_into().unwrap();
+    let old = world.answer(&early.request).unwrap();
+    let renames = &world.store.contexts;
+    renames
+        .rename(&context(PSYOPS).to_string(), "phantoms")
+        .unwrap();
+    hear(&mut state, happened(renamed(PSYOPS, context(SHARE))));
+    assert_eq!(its(&state), std::slice::from_ref(&early), "it goes on");
+    state.answer(&early, old);
+    assert!(state.called(context(PSYOPS)).to_string().contains("psyops"));
+    world.settle(&mut state);
+    let called = state.called(context(PSYOPS)).to_string();
+    assert!(called.contains("phantoms"), "{called}");
 }
 
 /// A session that shows, whose save was lost on its way: it is in doubt, and nothing is read any more.

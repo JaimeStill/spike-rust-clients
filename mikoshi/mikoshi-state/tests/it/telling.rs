@@ -12,10 +12,9 @@ use crate::support::{
     FAILED, SHARE, TOUR, VIEWS, World, a_job, context, detail, item, name, refusal, silence,
 };
 use mikoshi_domain::chat::{Decided, Decision};
-use mikoshi_domain::error::Error;
 use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::id::ContextId;
-use mikoshi_domain::time::{Timestamp, Zone};
+use mikoshi_domain::time::Zone;
 use mikoshi_domain::uploads::{Order, Reached};
 use mikoshi_state::command::{
     Change, Choice, Command, Field, FilterEdit, Kind, NoticeKey, Pick, Refusal, RuleEdit, Task,
@@ -29,8 +28,6 @@ use mikoshi_state::settings::{self, Offered, SetName, Setting};
 
 use mikoshi_state::state::{Event, Live, Start, State};
 use mikoshi_state::tree::{RowKey, TreeId};
-use native_core::error::Error as ServiceError;
-use native_core::problem::Problem;
 
 /// An unfinished upload, as the client before noted it.
 fn left_an_upload() -> Left {
@@ -440,39 +437,6 @@ fn the_service_is_out_of_reach_while_the_listening_has_lost_it() {
     assert_eq!(state.unreachable(), Some(&silence()));
     state.hear(&events, Heard::Events(Told::Connected { missed: false }));
     assert_eq!(state.unreachable(), None);
-}
-
-/// The two are never said at once: that nothing answers, and that something does.
-#[test]
-fn a_listening_that_is_lost_where_the_service_answers_is_told_apart() {
-    let world = World::new();
-    let mut state = listening(&world);
-    assert!(state.is_answered());
-    let events = the_events(&state);
-    let bare = Problem::from_answer(503, "Service Unavailable", "", b"");
-    let bare = Error::Service(ServiceError::Refused(bare));
-    for (error, is_answered) in [
-        (silence(), false),
-        (bare, false),
-        (refusal(503, "it serves as many streams as it can"), true),
-    ] {
-        state.hear(&events, Heard::Events(Told::Lost(error.clone())));
-        assert_eq!(state.unreachable(), Some(&error));
-        assert_eq!(state.is_answered(), is_answered, "{error}");
-    }
-
-    let mut state = world.open("/signals");
-    let listens = state.listens();
-    let events = the_events(&state);
-    let signals = listens.iter().find(|it| **it != events).unwrap();
-    state.hear(&events, Heard::Events(Told::Lost(silence())));
-    assert!(!state.is_answered());
-    let open = Told::Connected { missed: true };
-    let now = "2026-12-25T00:00:00Z".parse::<Timestamp>().unwrap();
-    state.hear(signals, Heard::Signal(open, now));
-    assert!(state.is_answered());
-    state.hear(signals, Heard::Signal(Told::Reconnecting, now));
-    assert!(!state.is_answered());
 }
 
 /// A break that nobody told of leaves the listening as it was, and a read may have failed in it all the same.

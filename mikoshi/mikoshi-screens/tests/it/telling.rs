@@ -308,7 +308,7 @@ fn a_service_out_of_reach_is_told_at_once_in_the_main_pane_at_every_width() {
         let [(said, live, about)] = &alerts[..] else {
             panic!("at {width}, alerts: {alerts:?}");
         };
-        assert!(said.starts_with("Can't reach the service."), "{said}");
+        assert!(said.starts_with("Live updates have stopped."), "{said}");
         assert_eq!(*live, Some(Live::Assertive));
         let about = about.as_deref().unwrap_or_default();
         assert!(about.starts_with("Why: connection refused"), "{about}");
@@ -336,24 +336,37 @@ fn a_service_out_of_reach_is_told_at_once_in_the_main_pane_at_every_width() {
     }
 }
 
-/// As where it serves as many streams as it can.
+/// As behind a proxy that has no room for a stream and passes every read, and where the service itself has none. What was
+/// just read shows beside it, so it can't say that the service is out of reach.
 #[test]
-fn a_service_that_answers_and_tells_of_no_changes_is_not_said_to_be_out_of_reach() {
-    let mut window = open(Start::in_zone(Zone::UTC), silent, 1280.0);
-    let body = br#"{"title":"Service Unavailable","detail":"it serves 8 streams already"}"#;
-    let kind = "application/problem+json";
-    let full = Problem::from_answer(503, "Service Unavailable", kind, body);
-    lose_by(&mut window, ServiceError::Refused(full));
-    let alerts = told_of(&window, Role::Alert);
-    let [(said, _, about)] = &alerts[..] else {
-        panic!("alerts: {alerts:?}");
-    };
-    assert!(
-        said.starts_with("Changes by others aren't heard now."),
-        "{said}"
-    );
-    let about = about.as_deref().unwrap_or_default();
-    assert!(about.contains("it serves 8 streams already"), "{about}");
+fn a_service_that_answers_and_refuses_the_stream_is_said_to_have_stopped_telling() {
+    let full = br#"{"title":"Service Unavailable","detail":"it serves 8 streams already"}"#;
+    for (kind, body, why) in [
+        ("text/html", &b"<h1>503</h1>"[..], "HTTP 503"),
+        (
+            "application/problem+json",
+            full,
+            "it serves 8 streams already",
+        ),
+    ] {
+        let world = World::new();
+        let answer = move |request: &Request| world.answer(request);
+        let mut window = open(Start::in_zone(Zone::UTC), answer, 1280.0);
+        let refused = Problem::from_answer(503, "Service Unavailable", kind, body);
+        lose_by(&mut window, ServiceError::Refused(refused));
+        let alerts = told_of(&window, Role::Alert);
+        let [(said, _, about)] = &alerts[..] else {
+            panic!("alerts: {alerts:?}");
+        };
+        assert_eq!(
+            said,
+            "Live updates have stopped. The client tries again by itself; what shows may be out of date."
+        );
+        let about = about.as_deref().unwrap_or_default();
+        assert!(about.starts_with("Why: ") && about.contains(why), "{about}");
+        let state = &window.app().app.feed().state;
+        assert!(state.path().shown().is_some(), "the reads are answered");
+    }
 }
 
 #[test]

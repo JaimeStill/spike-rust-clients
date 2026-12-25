@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use mikoshi_domain::chat::{NoRule, Pending};
-use mikoshi_domain::contexts::{Context, Path};
+use mikoshi_domain::contexts::Path;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::id::ContextId;
@@ -179,20 +179,19 @@ impl Always {
         }
     }
 
-    /// Reads the names again that `changed` is part of, or all of them where that isn't known.
-    pub(crate) fn forget_ways(&mut self, changed: Option<ContextId>) {
-        for way in self.ways.values_mut() {
-            let stays = match (way.shown(), changed) {
-                (Some(way), Some(changed)) => !way
-                    .contexts()
-                    .iter()
-                    .map(Context::id)
-                    .any(|it| it == changed),
-                _ => false,
-            };
-            if !stays {
-                way.again();
-            }
+    /// The contexts whose names `changed` is part of, or all of them where that isn't known.
+    pub(crate) fn ways_on(&self, changed: Option<ContextId>) -> impl Iterator<Item = ContextId> {
+        let on = self.ways.iter();
+        let on = on.filter(move |(_, way)| match (way.shown(), changed) {
+            (Some(way), Some(changed)) => way.passes(changed),
+            _ => true,
+        });
+        on.map(|(id, _)| *id)
+    }
+
+    pub(crate) fn read_way_again(&mut self, context: ContextId) {
+        if let Some(way) = self.ways.get_mut(&context) {
+            way.again();
         }
     }
 
