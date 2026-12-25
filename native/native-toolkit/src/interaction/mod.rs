@@ -13,7 +13,7 @@
 //! | | [`Interaction::begin`], with what happened | `Changed<Acting>` |
 //! | [`Changed`], whatever is after it | [`Round::follow`], with the page | The same again, with a command for the program, or what is after it |
 //! | [`Acting`] | [`Round::next`], with the page | `Changed<Acting>`, with a command or without, or [`Rested`] |
-//! | [`Rested`] | [`Round::shown`], with the [`Scene`] of what was shown by what it [lends](Round::lend) | [`Seen`] |
+//! | [`Rested`] | [`Round::show`], with what shows it by what it [lends](Lent) and says it to the [`Scene`] | [`Seen`] |
 //! | [`Seen`] | [`Round::tell`], with the page | What a tool is told, and [`Told`], or `Changed<Told>` with what was written in the fields |
 //! | [`Told`] | [`Round::end`], with the page | When another frame is wanted |
 //!
@@ -100,7 +100,7 @@ impl<I> Default for Interaction<I> {
             ends: Ends::default(),
             hints: Hints::default(),
             telling: Telling::default(),
-            last: Scene::default(),
+            last: Scene::new(),
             input: Input::default(),
             controls: Vec::new(),
             frame: 0,
@@ -334,14 +334,12 @@ impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Acting> {
 }
 
 impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Rested> {
-    /// What the frame is shown by.
-    pub fn lend(&self) -> Lent<'_, I> {
-        Lent::new(self.own)
-    }
-
-    /// Takes in what was shown, which is what a person sees now.
-    pub fn shown(self, mut scene: Scene<I>) -> Round<'a, I, Seen> {
+    /// Has the frame shown by `show`, which asks what it is lent and says what it shows to the [`Scene`]. That is what a
+    /// person sees from then on.
+    pub fn show(self, show: impl FnOnce(Lent<'_, I>, &mut Scene<I>)) -> Round<'a, I, Seen> {
         let Self { own, step } = self;
+        let mut scene = Scene::new();
+        show(Lent::new(own), &mut scene);
         let Rested(mut again) = step;
         if let Some(due) = scene.due.take()
             && let Some(left) = own.hints.shown(due)

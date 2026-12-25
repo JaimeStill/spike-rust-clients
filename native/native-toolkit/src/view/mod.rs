@@ -42,15 +42,14 @@ impl View {
     /// that nothing fills it.
     pub fn show<I: Clone + PartialEq + Hash>(
         &mut self,
-        lent: Lent<'_, I>,
+        (lent, scene): (Lent<'_, I>, &mut Scene<I>),
         backend: &mut dyn Backend,
         show: impl FnOnce(&mut Ui<'_, I>),
-    ) -> Scene<I> {
-        let mut scene = lent.scene();
+    ) {
         let mut spending = self.budget.whole();
         let given = ui::Given {
             lent,
-            scene: &mut scene,
+            scene,
             above: &mut ui::Above::default(),
             open: &mut self.open,
             spending: &mut spending,
@@ -58,6 +57,5 @@ impl View {
         let mut ui = Ui::new(given, backend);
         show(&mut ui);
         ui.show_over();
-        scene
     }
 }

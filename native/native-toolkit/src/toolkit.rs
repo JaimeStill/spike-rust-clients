@@ -83,9 +83,9 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 Next::Rest(round) => break round,
             }
         };
-        let show = |ui: &mut Ui<'_, I>| app.show(ui);
-        let scene = self.view.show(rested.lend(), backend, show);
-        let (tree, wrote) = rested.shown(scene).tell(app.page());
+        let view = &mut self.view;
+        let seen = rested.show(|lent, scene| view.show((lent, scene), backend, |ui| app.show(ui)));
+        let (tree, wrote) = seen.tell(app.page());
         if let Some(tree) = tree {
             backend.update(Update::new(tree.nodes, tree.focus));
         }

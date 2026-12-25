@@ -12,10 +12,10 @@ use std::hash::Hash;
 /// A frame as it was shown: where its controls stand, its fields and what was written in them, the room of its lists, what
 /// they tell an accessibility tool of themselves, and what lay over all of it.
 ///
-/// It is no graph of what to paint, which the backend is told as it comes. Only what a frame [is shown by](super::Lent)
-/// begins one, and whole it takes the place of the last frame's. So whoever asks what a person sees gets one frame or the
+/// It is no graph of what to paint, which the backend is told as it comes. Only the round begins one, for whoever
+/// [shows](super::Round::show) the frame to say it to, and takes it in itself, so none is handed back that another frame began.
+/// Whole it takes the place of the last frame's. So whoever asks what a person sees gets one frame or the
 /// other, and never a part of each; nothing in it is forgotten by hand.
-#[must_use = "it is what the frame's next step takes"]
 pub(crate) struct Scene<I> {
     /// Where the page's controls stand.
     pub(super) places: Places<I>,
@@ -28,8 +28,9 @@ pub(crate) struct Scene<I> {
     pub(super) due: Option<Due<I>>,
 }
 
-impl<I> Default for Scene<I> {
-    fn default() -> Self {
+impl<I> Scene<I> {
+    /// Begins to note what is shown.
+    pub(super) fn new() -> Self {
         Self {
             places: Places::default(),
             fields: Fields::default(),
@@ -39,9 +40,7 @@ impl<I> Default for Scene<I> {
             due: None,
         }
     }
-}
 
-impl<I> Scene<I> {
     /// Says where a control of the page is drawn.
     pub fn place(&mut self, drawn: Drawn<I>) {
         self.places.add(drawn);

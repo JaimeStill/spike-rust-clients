@@ -3,7 +3,7 @@
 use super::places::{Drawn, Part};
 use super::rooms::Room;
 use super::scroll::Stroke;
-use super::{Followed, Interaction, Next, Over, Scene, Wrote};
+use super::{Followed, Interaction, Next, Over, Wrote};
 use crate::{Control, Event, Input, Page, Point, Rect};
 use native_interface::aria::Role;
 use std::time::Duration;
@@ -55,26 +55,27 @@ fn frame(
             Next::Rest(round) => break round,
         }
     };
-    let lent = rested.lend();
-    let strokes = lent.strokes("list", PLACE, PLACE);
-    let mut scene: Scene<&'static str> = lent.scene();
-    scene.place(Drawn {
-        id: "button",
-        rect: PLACE,
-        shown: PLACE,
-        part: Part::Whole,
-        drags,
-        handle: drags,
+    let mut strokes = None;
+    let seen = rested.show(|lent, scene| {
+        strokes = lent.strokes("list", PLACE, PLACE);
+        scene.place(Drawn {
+            id: "button",
+            rect: PLACE,
+            shown: PLACE,
+            part: Part::Whole,
+            drags,
+            handle: drags,
+        });
+        scene.show_room(Room {
+            list: "list",
+            rect: PLACE,
+            above: 0.0,
+            below: 50.0,
+        });
+        let over = lent.over(scene, [(&"button", true)].into_iter());
+        assert!(!matches!(over, Over::List(_)));
     });
-    scene.show_room(Room {
-        list: "list",
-        rect: PLACE,
-        above: 0.0,
-        below: 50.0,
-    });
-    let over = lent.over(&mut scene, [(&"button", true)].into_iter());
-    assert!(!matches!(over, Over::List(_)));
-    let (tree, wrote) = rested.shown(scene).tell(page(is_covered));
+    let (tree, wrote) = seen.tell(page(is_covered));
     assert!(tree.is_none(), "no tool listens");
     let Wrote::Nothing(told) = wrote else {
         panic!("nothing was written");

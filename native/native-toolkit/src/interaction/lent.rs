@@ -10,8 +10,8 @@ use native_interface::{Kind, SelectOption};
 use std::borrow::Cow;
 use std::hash::Hash;
 
-/// An [`Interaction`] at rest, for a frame to be shown by. It answers and changes nothing: what is shown is said to the
-/// [`Scene`] that it [begins](Self::scene), and that is handed back.
+/// An [`Interaction`] at rest, for a frame to be shown by. It answers and changes nothing of that: what is shown is said to
+/// the [`Scene`] that is lent with it, and what is [due](Self::over) it notes there itself.
 pub(crate) struct Lent<'a, I> {
     own: &'a Interaction<I>,
 }
@@ -77,11 +77,6 @@ impl InField<'_> {
 impl<'a, I: Clone + PartialEq + Hash> Lent<'a, I> {
     pub(super) fn new(own: &'a Interaction<I>) -> Self {
         Self { own }
-    }
-
-    /// Begins to note what is shown.
-    pub fn scene(&self) -> Scene<I> {
-        Scene::default()
     }
 
     /// The whole window.
