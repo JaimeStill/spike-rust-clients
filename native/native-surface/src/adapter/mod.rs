@@ -5,7 +5,6 @@
 //! 1 again. This module alone knows that.
 
 use accesskit as ak;
-use native_interface::Text;
 use native_interface::aria::{Action, Bounds, Live, Node, NodeId, ROOT, Role};
 use std::ops::Deref;
 
@@ -230,14 +229,9 @@ fn aria_role(role: ak::Role) -> Role {
 fn accesskit_node(node: Node) -> ak::Node {
     let mut it = ak::Node::default();
     describe(&mut it, &node);
-    // AccessKit owns its words, so here, as a tool is told of a node, each is copied once.
-    if node.texts.is_empty() {
-        if let Some(value) = node.value {
-            it.set_value(value.as_str());
-        }
-    } else {
-        let texts: Vec<_> = node.texts.iter().map(Text::as_str).collect();
-        it.set_value(texts.join("\n"));
+    // AccessKit owns its words, so here, as a tool is told of a node, they are copied once.
+    if let Some(value) = node.whole_value() {
+        it.set_value(value);
     }
     if let Some(level) = node.level {
         it.set_level(level);

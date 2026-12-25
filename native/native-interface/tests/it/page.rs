@@ -1,7 +1,7 @@
 //! A page of controls, read without a window: where Tab goes, what a press and a click mean, what is covered, and what a
 //! page says of its regions, lists and layers.
 
-use native_interface::aria::Role;
+use native_interface::aria::{Node, Role};
 use native_interface::{Control, Entry, Key, Kind, Many, Modifiers, Press, Stop, Text, node_id};
 
 type Page<'a> = native_interface::Page<'a, &'static str, &'static str, ()>;
@@ -430,6 +430,8 @@ fn a_text_of_several_parts_is_one_to_a_tool_and_no_stop() {
     let ids: Vec<_> = page.ids().into_iter().map(|(_, id)| id).collect();
     assert_eq!(ids, ["note", "before", "said", "after"]);
     let node = page.find(&"said").map(|it| it.node());
+    let whole = node.as_ref().and_then(Node::whole_value);
+    assert_eq!(whole.as_deref(), Some("Take care.\nIt goes."));
     let told = node.map(|it| (it.role, it.value, it.texts));
     let texts = vec![Text::from("Take care."), Text::from("It goes.")];
     assert_eq!(told, Some((Role::Text, None, texts)));

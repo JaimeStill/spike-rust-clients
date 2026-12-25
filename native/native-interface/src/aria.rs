@@ -212,6 +212,15 @@ pub struct Node {
 }
 
 impl Node {
+    /// Its value as a tool hears it: `value`, or its texts, each on a line of its own. This copies them.
+    pub fn whole_value(&self) -> Option<String> {
+        if self.texts.is_empty() {
+            return self.value.as_ref().map(String::from);
+        }
+        let texts: Vec<_> = self.texts.iter().map(Text::as_str).collect();
+        Some(texts.join("\n"))
+    }
+
     /// A node of this role, with nothing else said.
     #[must_use]
     pub fn new(role: Role) -> Self {
