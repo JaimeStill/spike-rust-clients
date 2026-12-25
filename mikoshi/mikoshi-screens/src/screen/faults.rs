@@ -18,7 +18,7 @@ impl Faults {
         for fault in places.faults() {
             let (known, new) = &mut *self.0.borrow_mut();
             if known.len() < KEPT && known.insert(fault.clone()) {
-                new.push(fault);
+                new.push(fault.clone());
             }
         }
     }

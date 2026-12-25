@@ -10,7 +10,7 @@ use native_frame::{App, Effect};
 use native_interface::aria::{Action, NodeId, ROOT, Role};
 use native_interface::{Control, Key, Kind, Modifiers, SelectOption, Short, Shortcut, node_id};
 use native_surface::{Backend, Point, Rect, Wheel};
-use native_view::{List, Page, Ui, Wanted};
+use native_view::{List, Page, Ui};
 
 on_each_backend!(
     it_opens_whole_from_a_part_that_scrolls_and_keeps_that_still,
@@ -211,10 +211,10 @@ impl App for Shelf {
         ui.place(&Id::Part, view);
         let look = native_components::look(&theme, view.width());
         let high = select_height(ui, &theme, &Id::Kind, (200.0, Label::Above));
-        let is_wanted = ui.has_gone() && ui.focus() == Some(&Id::Kind);
-        let wanted = is_wanted.then_some(Wanted::Asked((self.down, self.down + high)));
+        let is_there = ui.focus() == Some(&Id::Kind);
+        let focus = is_there.then_some((self.down, self.down + high));
         self.part
-            .show_one(ui, view, &look, (WHOLE, wanted), None, |ui, top| {
+            .show_one(ui, view, &look, (WHOLE, focus), None, |ui, top| {
                 let own = Rect::sized(Point::new(20.0, top + self.down), 200.0, high);
                 for at in 0..UNDER {
                     let below = own.bottom + 6.0 + 34.0 * at as f32;

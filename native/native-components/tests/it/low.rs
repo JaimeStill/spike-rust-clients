@@ -1,13 +1,13 @@
 //! What the contract asks of a low window with the largest text, and that it refuses what breaks it.
 
 use crate::reading::usual;
-use native_components::{Kind, Theme, button};
+use native_components::{Kind, Theme, button, look};
 use native_contract::{Driver, Look, keep_low};
 use native_frame::App;
 use native_interface::Control;
 use native_interface::aria::Role;
 use native_surface::{Backend, Point, Rect};
-use native_view::{Page, Ui};
+use native_view::{List, Page, Ui};
 
 on_each_backend!(a_low_window_s_faults_are_refused_and_a_known_one_is_struck_once_it_is_mended,);
 
@@ -48,6 +48,8 @@ enum Fault {
     Nowhere,
     /// The same, which says that it is only told. That is none.
     OnlyTold,
+    /// A button that nothing places, and that says it is only told, which none that does something can be.
+    ToldButton,
     /// Two more things to read, in one place, with another's text partly over both. That is none.
     Twins,
     /// The same, the second a little lower.
@@ -117,6 +119,13 @@ impl App for Room {
             page.open(BENEATH, beneath, Vec::new());
             page.close();
         }
+        if self.1 == Fault::ToldButton {
+            let button = Control {
+                is_only_told: true,
+                ..Control::button("Beneath", BENEATH)
+            };
+            page.add(BENEATH, button);
+        }
         if self.1.is_shared() {
             page.open(BENEATH, Control::inert("Beneath", Role::Region), Vec::new());
             page.scrolls("room");
@@ -141,6 +150,12 @@ impl App for Room {
             ..window
         };
         ui.place(&AROUND, around);
+        if fault.is_scrolled() {
+            // There is a list, as the page says. What stands in it is placed beneath, as a program with the fault would.
+            let list = &mut List::new("room", false);
+            let look = look(theme, around.width());
+            list.show_one(ui, around, &look, (around.height(), None), None, |_, _| {});
+        }
         if fault.is_shared() {
             ui.place(
                 &BENEATH,
@@ -241,6 +256,7 @@ fn a_low_window_s_faults_are_refused_and_a_known_one_is_struck_once_it_is_mended
         (Fault::Beyond, None, Some(cut)),
         (Fault::Nowhere, None, Some("4, a Region has no place")),
         (Fault::OnlyTold, None, None),
+        (Fault::ToldButton, None, Some("4, a Button has no place")),
         (Fault::Twins, None, None),
         (Fault::TwinsApart, None, Some("6 is over 5")),
         (Fault::TwinTexts, None, Some("6 is over 5")),

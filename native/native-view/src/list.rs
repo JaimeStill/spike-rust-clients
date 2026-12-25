@@ -5,14 +5,18 @@
 //! replaces. The view holds on to a row, so it doesn't move meanwhile.
 
 mod coming;
+mod held;
 mod rows;
 
-pub use rows::{FindPart, LayRow, Laying, Listener, Rows, Target, Wanted, show_rows};
+pub use rows::{
+    Around, FindPart, Focused, LayRow, Laying, Listener, Rows, Target, Wanted, show_rows,
+};
 
 use super::access::{Placed, Teller};
 use super::budget::Left;
-use crate::Ui;
+use crate::{Page, Ui};
 use coming::{Coming, What};
+use held::Held;
 use native_interaction::{Room, Stroke, Turn};
 use native_interface::{Many, node_id};
 use native_surface::{Backend, Color, Point, Rect, Wheel};
@@ -138,6 +142,8 @@ pub struct List<K, T> {
     scrolled: Option<f64>,
     version: Option<u64>,
     coming: Coming<K>,
+    /// Where what has the focus is, which is kept in view.
+    kept: Held,
     /// How high what scrolls with the rows is, over them and under them.
     lead: (f32, f32),
     pub(crate) teller: Teller,
@@ -167,9 +173,20 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
             scrolled: None,
             version: None,
             coming: Coming::default(),
+            kept: Held::default(),
             lead: (0.0, 0.0),
             teller: Teller::default(),
         }
+    }
+
+    /// What tells it from others in the window.
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+
+    /// Declares that it shows the region that is open, by its own name: see [`Page::scrolls`](crate::Page::scrolls).
+    pub fn declare<I: Clone + PartialEq + Hash, C: Clone>(&self, page: &mut Page<'_, I, C>) {
+        page.scrolls(self.name);
     }
 
     /// Every row.
@@ -721,26 +738,11 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         self.shown = self.shown.start.min(row)..self.shown.end.max(row + 1);
     }
 
-    /// Divides a place into the view and the scroll bar beside it.
-    pub fn divide(rect: Rect) -> (Rect, Rect) {
-        let split = (rect.right - BAR).max(rect.left + 1.0);
-        (
-            Rect {
-                right: split,
-                ..rect
-            },
-            Rect {
-                left: split,
-                ..rect
-            },
-        )
-    }
-
     /// Follows the wheel, a finger on the view, a drag of the scroll bar, and the keys that scroll the region it shows
     /// ([`Page::scrolls`](crate::Page::scrolls)). The keyboard moves the view with the focus too, or by commands. Says whether
     /// it could: nothing scrolls what is covered.
     fn scroll<I: Clone + PartialEq + Hash>(&mut self, ui: &mut Ui<'_, I>, rect: Rect) -> bool {
-        let (view, track) = Self::divide(rect);
+        let (view, track) = divide(rect);
         if view.height() < 1.0 || view.width() < 1.0 {
             ui.cramp(self.name);
         }
@@ -963,14 +965,14 @@ impl<K: Clone + PartialEq + Hash, C, T> Rows<K> for Controls<'_, K, C, T> {
     }
 
     fn wanted(&mut self, ui: &mut Ui<'_, K>) -> Option<Wanted<Target<Option<Rc<T>>>>> {
-        let focus = ui.focus().filter(|_| ui.has_gone());
-        let focus = focus.and_then(|id| self.many.index(id));
-        let row = focus.or_else(|| {
-            let node = ui.wanted(self.list.name)?;
-            let mut rows = self.list.rows.iter();
-            rows.position(|row| node_id(&row.key) == node)
-        });
-        row.map(|row| Wanted::Asked(Target::Row(row)))
+        let node = ui.wanted(self.list.name)?;
+        let mut rows = self.list.rows.iter();
+        let row = rows.position(|row| node_id(&row.key) == node)?;
+        Some(Wanted::Asked(Target::Row(row)))
+    }
+
+    fn find(&mut self, id: &K) -> Option<Target<Option<Rc<T>>>> {
+        self.many.index(id).map(Target::Row)
     }
 
     fn focused(&self, ui: &Ui<'_, K>) -> Option<K> {
@@ -1009,6 +1011,25 @@ fn lay_by<'a, K, C, T>(
         *laid = Some(own);
         height
     }
+}
+
+/// Divides the place of any list into the view and the strip of the scroll bar beside it, which is kept free where none shows.
+pub fn divide(rect: Rect) -> (Rect, Rect) {
+    let split = (rect.right - BAR).max(rect.left + 1.0);
+    let view = Rect {
+        right: split,
+        ..rect
+    };
+    let strip = Rect {
+        left: split,
+        ..rect
+    };
+    (view, strip)
+}
+
+/// How wide the view is in a place this wide, beside the scroll bar: how wide what scrolls there is laid out.
+pub fn width_inside(width: f32) -> f32 {
+    divide(Rect::new(0.0, 0.0, width, 0.0)).0.width()
 }
 
 fn bar_in(track: Rect) -> Rect {

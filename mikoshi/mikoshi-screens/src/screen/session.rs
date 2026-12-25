@@ -4,7 +4,7 @@
 //! The conversation has the room the rest leaves, and a few lines at the least. Where the window is lower than that,
 //! all of it scrolls as one, as the web client's page does.
 
-use super::body::{Scrolled, Which};
+use super::body::Which;
 use super::controls::count;
 use super::decisions::is_decision;
 use super::names::{is_below, is_beside};
@@ -19,12 +19,12 @@ use mikoshi_state::view::View;
 use native_components::glyph::octicons;
 use native_components::layout::{Align, Measure, Outline, Part, Places, Room, outline};
 use native_components::{
-    Contents, OfSheet, Sheet, Theme, area_height, busy, field_height, glyph_button,
+    Contents, Scrolled, Sheet, Theme, area_height, busy, field_height, glyph_button,
     glyph_button_size, link, mark_button, ring, said,
 };
 use native_interface::Kind as Does;
 use native_surface::{Job, Laid, Picture, Point, Rect, Segment};
-use native_view::{List, Page, Ui};
+use native_view::{Around, Focused, Page, Ui, divide};
 use std::fmt::Debug;
 use std::rc::Rc;
 
@@ -770,26 +770,23 @@ impl<F: Feed> Screen<F> {
             }
             Some(place)
         });
-        let focus = focus.map(|it| (over + it.top - reach, over + it.bottom + reach));
+        let focus = focus.map(|it| Focused::Part(over + it.top - reach, over + it.bottom + reach));
         let share = self.here.cards.share();
         let came = share.map(|share| (over, over + under.min(view.height() * share)));
         let transcript = &mut self.here.transcript;
         if has_come {
             transcript.bring_part();
         }
-        self.here
-            .held
-            .keep(ui, view, (over + under, focus), |ui, wanted| {
-                let sheet = Sheet {
-                    under,
-                    wanted: wanted.map(|it| it.map(|(top, bottom)| OfSheet::Part(top, bottom))),
-                    came,
-                    ..Sheet::default()
-                };
-                let (top, _) = transcript.show_in(ui, theme, view, sheet);
-                (top, transcript.scrolled())
-            });
-        let (_, bottom) = self.here.transcript.span();
+        let sheet = Sheet {
+            under,
+            around: Around {
+                height: over + under,
+                focus,
+            },
+            came,
+            ..Sheet::default()
+        };
+        let (_, bottom) = transcript.show_in(ui, theme, view, sheet);
         ui.within(view, |ui| {
             self.show_session(ui, theme, decisions, (view, bottom));
         });
@@ -847,35 +844,24 @@ impl<F: Feed> Screen<F> {
         let focus = ui.focus().and_then(|id| {
             if *id == TALK {
                 // Its first lines are enough.
-                return Some((over.bottom, over.bottom + FIRST));
+                return Some(Focused::Rows(FIRST));
             }
             let under = || Some(under.place(id)?.moved(0.0, over.bottom + bottom - top));
-            over.place(id)
-                .or_else(under)
-                .map(|it| (it.top - reach, it.bottom + reach))
+            let place = over.place(id).or_else(under)?;
+            Some(Focused::Part(place.top - reach, place.bottom + reach))
         });
-        let is_itself = ui.focus() == Some(&TALK);
-        let height = over.bottom + under.bottom;
-        let transcript = &mut self.here.transcript;
-        let held = &mut self.here.listed.held;
-        held.keep(ui, view, (height, focus), |ui, wanted| {
-            let sheet = Sheet {
-                over: over.bottom,
-                under: under.bottom,
-                inset: reach,
-                wanted: wanted.map(|it| {
-                    it.map(|(top, bottom)| match is_itself {
-                        true => OfSheet::Itself(FIRST),
-                        false => OfSheet::Part(top, bottom),
-                    })
-                }),
-                came: None,
-            };
-            let (top, _) = transcript.show_in(ui, theme, view, sheet);
-            (top - over.bottom, transcript.scrolled())
-        });
-        let (top, bottom) = self.here.transcript.span();
-        let (within, _) = List::<u8, ()>::divide(view);
+        let sheet = Sheet {
+            over: over.bottom,
+            under: under.bottom,
+            inset: reach,
+            around: Around {
+                height: over.bottom + under.bottom,
+                focus,
+            },
+            came: None,
+        };
+        let (top, bottom) = self.here.transcript.show_in(ui, theme, view, sheet);
+        let (within, _) = divide(view);
         ui.within(view, |ui| {
             let place = Rect::new(view.left + reach, top, within.right - reach, bottom);
             let (round, thin) = (theme.radius.s, theme.width.thin);

@@ -18,6 +18,8 @@ pub struct Shown<'a, I> {
     pub active: Option<(&'a I, usize)>,
     /// The lists that have more than they show.
     pub scrolled: Vec<&'static str>,
+    /// The lists of the page's own that were shown.
+    pub lists: Vec<&'static str>,
     /// Where everything was drawn, the topmost last.
     pub drawn: Vec<&'a Drawn<I>>,
 }
@@ -42,6 +44,7 @@ impl<I: Clone + PartialEq + Hash> Ui<'_, I> {
             is_marked: lent.focus().is_some_and(|id| lent.is_marked(id)),
             active: lent.active(),
             scrolled,
+            lists: scene.lists(),
             drawn,
         };
         (eyes, shown)

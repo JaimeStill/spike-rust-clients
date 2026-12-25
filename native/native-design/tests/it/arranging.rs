@@ -354,12 +354,10 @@ fn a_name_that_two_parts_have_is_said() {
 }
 
 #[test]
-#[cfg_attr(
-    debug_assertions,
-    should_panic(expected = "no part is called \"sevd\"")
-)]
-fn a_place_asked_for_by_a_name_that_no_part_has_is_said() {
-    let _ = lay_for(&[], Part::column().with([Part::named("save")])).get(&"sevd");
+fn a_name_that_no_part_has_is_nowhere() {
+    let places = lay_for(&["save"], Part::column().with([Part::named("save")]));
+    assert!(places.get(&"save").is_some());
+    assert_eq!(places.get(&"send"), None);
 }
 
 #[test]
@@ -398,7 +396,7 @@ fn released(
     width: f32,
 ) -> (Places<&'static str>, Vec<String>) {
     let places = parts.lay_as_released(page, &mut One(Letters::default()), width);
-    let faults = places.faults();
+    let faults = places.faults().to_vec();
     (places, faults)
 }
 

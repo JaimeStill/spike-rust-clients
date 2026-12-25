@@ -4,21 +4,16 @@
 //! Each frame goes round once. [`App::page`] declares what there is to use, by name; what a person does is a command, which
 //! [`App::run`] changes the state by; and [`App::show`] paints, and says of each name where it is.
 
-use native_components::layout::{Measure, Part, Room};
+use native_components::layout::Part;
 use native_components::{
-    Contents, Entries, Entry, EntryList, Kind, Marked, Theme, button_size_within, button_within,
-    look, ring, said,
+    Body, Entries, Entry, EntryList, Kind, Layout, Marked, Theme, button_size_within,
+    button_within, said,
 };
 use native_frame::App;
 use native_interface::aria::Role;
 use native_interface::{Control, Many};
-use native_surface::{Backend, Input, Job, Laid, Rect};
-use native_view::{List, Page, Ui, Wanted};
-use std::rc::Rc;
-
-/// What the open note scrolls under. The page and the [`List`] that shows it are both given this name, and nothing says so
-/// where the two differ: the keys that scroll do nothing then.
-const DETAIL: &str = "detail";
+use native_surface::{Backend, Input, Rect};
+use native_view::{Page, Ui};
 
 /// A name for each thing that there is to use, or to read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -50,10 +45,10 @@ pub struct Notes {
     pub notes: Vec<Note>,
     pub open: usize,
     /// Goes up with each change to what the list says, by which the list knows to look at its rows again. One that is
-    /// forgotten leaves the old words standing.
+    /// forgotten leaves the old words standing, and the contract refuses that.
     version: u64,
     list: EntryList<Id>,
-    detail: List<(), ()>,
+    detail: Body<Id>,
 }
 
 impl Notes {
@@ -63,9 +58,8 @@ impl Notes {
             notes,
             open: 0,
             version: 0,
-            // `declare` gives this name to the page as well.
             list: EntryList::new("notes"),
-            detail: List::new(DETAIL, false),
+            detail: Body::new("detail"),
         }
     }
 }
@@ -115,18 +109,6 @@ impl Entries<Id, Act> for Rows<'_> {
     }
 }
 
-/// How large the layout's parts are that it knows by name alone.
-struct Sizes<'a, 'u>(&'a mut Ui<'u, Id>, &'a Theme);
-
-impl Measure<Id> for Sizes<'_, '_> {
-    fn lay(&mut self, job: Job) -> Rc<Laid> {
-        self.0.backend.lay(job)
-    }
-    fn size(&mut self, id: &Id, room: Room) -> Option<(f32, f32)> {
-        (*id == Id::Mark).then(|| button_size_within(self.0, self.1, id, room.width()))
-    }
-}
-
 impl App for Notes {
     type Id = Id;
     type Command = Act;
@@ -151,8 +133,8 @@ impl App for Notes {
             Control::inert("Open note", Role::Main),
             Vec::new(),
         );
-        page.scrolls(DETAIL);
         if let Some(note) = self.notes.get(self.open) {
+            self.detail.declare(&mut page);
             page.add(
                 Id::Title,
                 Control::inert(note.title.as_str(), Role::Heading),
@@ -176,7 +158,7 @@ impl App for Notes {
         match act {
             Act::Open(index) => {
                 self.open = index;
-                self.detail.scroll_to(0.0);
+                self.detail.restart();
             }
             Act::Mark => {
                 if let Some(note) = self.notes.get_mut(self.open) {
@@ -199,11 +181,7 @@ impl App for Notes {
         let right = Rect::new(middle, 0.0, window.right, window.bottom);
         ui.place(&Id::Detail, right);
         if self.notes.get(self.open).is_some() {
-            show_note(ui, theme, (&mut self.detail, right));
-        }
-        // The page stops here by itself where the note is longer than its place and no stop reaches its end.
-        if ui.is_marked(&Id::Detail) {
-            ring(ui, theme, right.inset(theme.focus_reach, theme.focus_reach));
+            show_note(ui, theme, &mut self.detail, right);
         }
     }
 }
@@ -216,10 +194,9 @@ fn rows<'a>(theme: &'a Theme, notes: &'a [Note], version: u64) -> Rows<'a> {
     }
 }
 
-/// The open note, which scrolls as one: laid out first, for its height, and painted from where its top then is.
-fn show_note(ui: &mut Ui<'_, Id>, theme: &Theme, (list, rect): (&mut List<(), ()>, Rect)) {
-    // The scroll bar's strip is taken off, so that nothing is laid out beneath it.
-    let (view, _) = List::<(), ()>::divide(rect);
+/// The open note. The body lays it out as wide as it shows, brings into view what the focus goes to, and paints the texts, whose
+/// words are the page's: a debug build ends over what the page has and this leaves out.
+fn show_note(ui: &mut Ui<'_, Id>, theme: &Theme, detail: &mut Body<Id>, view: Rect) {
     let parts = Part::column()
         .gap(theme.space.s)
         .padding(theme.space.m, theme.space.m)
@@ -228,37 +205,15 @@ fn show_note(ui: &mut Ui<'_, Id>, theme: &Theme, (list, rect): (&mut List<(), ()
             said(ui, &Id::Text, theme.reading(theme.ink)),
             Part::named(Id::Mark),
         ]);
-    // All that the page has here: a debug build ends over one that the layout leaves out.
-    let page = Contents::of(ui, &Id::Detail);
-    let places = page.lay(parts, &mut Sizes(ui, theme), view.width());
-
-    // The button is brought into view as the focus goes to it. Nothing does this by itself: a list knows its rows, and not
-    // what is painted in one that scrolls as one.
-    let wanted = (ui.has_gone() && ui.focus() == Some(&Id::Mark))
-        .then(|| places.get(&Id::Mark))
-        .flatten()
-        .map(|place| Wanted::Asked((place.top, place.bottom)));
-    let look = look(theme, view.width());
-    list.show_one(
-        ui,
-        rect,
-        &look,
-        (places.height(), wanted),
-        None,
-        |ui, top| {
-            for (at, words) in places.words() {
-                ui.backend.text(at.moved(view.left, top), &words, None);
-            }
-            // Each is placed whether it shows or not: the page has it, and Tab goes there.
-            for (id, place) in places.keyed() {
-                let place = place.moved(view.left, top);
-                if *id == Id::Mark {
-                    let at = |_, _| place.corner();
-                    button_within(ui, theme, Kind::Primary, id, place.width(), at);
-                } else {
-                    ui.place(id, place);
-                }
-            }
+    let layout = Layout {
+        parts,
+        size: &|ui, id, room| {
+            (*id == Id::Mark).then(|| button_size_within(ui, theme, id, room.width()))
         },
-    );
+        paint: &|ui, id, place| {
+            let at = |_, _| place.corner();
+            button_within(ui, theme, Kind::Primary, id, place.width(), at);
+        },
+    };
+    detail.lay(ui, theme, (&Id::Detail, view), layout);
 }

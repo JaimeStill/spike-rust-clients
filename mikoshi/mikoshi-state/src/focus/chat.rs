@@ -233,6 +233,11 @@ impl State {
             }
             InView::Decide => {
                 thread.asks().next()?;
+                // Where nothing can be sent, whatever is chosen, there is nothing to press: a choice that is in force again
+                // once the other call of its name has gone shows before a press can begin on what sends it.
+                if !chat.takes_all_choices() {
+                    return None;
+                }
                 Control {
                     label: "Send decisions".to_owned(),
                     kind: Kind::Button(self.decide_offer(chat)),

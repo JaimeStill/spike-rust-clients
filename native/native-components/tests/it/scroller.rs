@@ -8,7 +8,7 @@ use native_frame::App;
 use native_interface::aria::Role;
 use native_interface::{Control, Key, Many, Modifiers};
 use native_surface::{Backend, Point, Rect};
-use native_view::{List, Page, Ui, Wanted};
+use native_view::{List, Page, Ui};
 
 on_each_backend!(
     a_region_that_scrolls_is_a_stop_only_while_no_other_stop_reaches_its_end,
@@ -142,10 +142,9 @@ impl App for Sheet {
             let top = f32::from(it) * LINE;
             (top, top + LINE)
         });
-        let wanted = part.filter(|_| ui.has_gone() && ui.focus() == Some(&Id::Inside));
-        let wanted = wanted.map(Wanted::Asked);
+        let focus = part.filter(|_| ui.focus() == Some(&Id::Inside));
         let Self { list, .. } = self;
-        list.show_one(ui, view, &look, (height, wanted), None, |ui, top| {
+        list.show_one(ui, view, &look, (height, focus), None, |ui, top| {
             for line in 0..self.lines {
                 let at = Point::new(view.left + 8.0, top + LINE * f32::from(line));
                 if self.button == Some(line) {
@@ -166,7 +165,7 @@ impl App for Sheet {
         }
         let hot = self.hot.map(|id| {
             let frame = self.frame.filter(|_| id == Id::Frame);
-            (id, List::<u8, ()>::divide(frame.unwrap_or(view)).1)
+            (id, native_view::divide(frame.unwrap_or(view)).1)
         });
         if let Some((id, strip)) = hot
             && ui.pointer_on(&id).is_some_and(|at| strip.contains(at))

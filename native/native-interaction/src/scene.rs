@@ -89,6 +89,13 @@ impl<I> Scene<I> {
         self.places.shown_of(|own| self.fields.has(node_id(own)))
     }
 
+    /// The lists of the page's own that were shown: all but a select's, which lies over the page.
+    #[cfg(feature = "contract")]
+    pub fn lists(&self) -> Vec<&'static str> {
+        let own = self.rooms.names();
+        own.filter(|it| *it != super::select::LIST).collect()
+    }
+
     /// What the rules for every page read of it: how many fields were written in, the lists that have more than they show,
     /// and where everything was drawn, the topmost last.
     #[cfg(feature = "contract")]

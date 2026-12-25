@@ -580,6 +580,10 @@ fn what_sends_sends_nothing_for_a_call_that_took_the_id_of_one_that_was_chosen_o
                 let mut window = at(1280.0);
                 choose(&mut window, 31, true);
                 choose(&mut window, 32, true);
+                assert_eq!(is_there(&window, &SEND), is_sent, "{case}");
+                if !is_sent {
+                    continue;
+                }
                 go_to(&mut window, &SEND);
                 window.rest();
                 let send = support::shows(&window, &SEND).center();
@@ -589,7 +593,7 @@ fn what_sends_sends_nothing_for_a_call_that_took_the_id_of_one_that_was_chosen_o
                     window.frame();
                 }
                 let count = window.app().app.state().shown_chat().unwrap().decisions();
-                assert_eq!(count.is_ok(), is_sent, "{case}");
+                assert!(count.is_ok(), "{case}");
                 becomes(&mut window, &after, frames);
                 match by {
                     By::Key(key) => window.press(key, Modifiers::NONE),
@@ -1460,8 +1464,9 @@ fn a_card_that_is_kept_shows_as_one_that_is_laid_out_anew() {
 /// A decision goes by the name that the model gave the call. Where two that wait have one, or one id of the service's, a
 /// choice is on the first, and the other says that it can't be decided: on another agent's side, or beside it.
 #[test]
-fn a_call_with_the_id_of_another_shows_whole_and_says_that_it_can_t_be_decided() {
-    let why = "Another call that waits has the same id, so this one can't be decided here.";
+fn a_call_with_the_name_of_another_shows_whole_and_says_why_nothing_can_be_sent() {
+    let why = "The model gave this call the name of another that waits, so no decision can be sent. \
+               Sending a message ends the wait, and denies every call.";
     for (other, name) in [(31, "c0/c1"), (31, "c2"), (32, "c1")] {
         let said =
             |window: &Shown| support::declared(window, Region::Asked(call(window, other))).unwrap();
@@ -1506,10 +1511,90 @@ fn a_call_with_the_id_of_another_shows_whole_and_says_that_it_can_t_be_decided()
         assert!(says(&window, why), "{name}");
         // Nothing goes out while one can't be decided.
         let count = support::declared(&window, Region::Count).unwrap();
-        assert_eq!(count, "1 of 2 chosen", "{name}");
+        let shared = "1 of 2 chosen. Two calls have one name, so nothing can be sent.";
+        assert_eq!(count, shared, "{name}");
+        assert!(says(&window, shared), "{name}");
         let places = window.app().marks().iter();
         let choices = places.filter(|it| matches!(it, Mark::Text(it) if it.text == "Approve"));
         assert_eq!(choices.count(), usize::from(name != "c0/c1"), "{name}");
+    }
+}
+
+/// What a person chose on a call that waited alone is in force again once the other of its name has gone. They see that
+/// before it can be sent, since what sends isn't there while both wait: a press that was on its way as the other went, or
+/// began before that, sends nothing.
+#[test]
+fn a_choice_that_comes_back_as_the_other_of_its_name_goes_is_seen_before_it_can_be_sent() {
+    let [first, own] =
+        [(31, "list"), (32, "extract")].map(|(id, tool)| pending(&numbered(id), "c1", tool, "{}"));
+    for (option, is_approved) in [(0, true), (1, false)] {
+        for by in [By::Key(Key::Enter), By::Click, By::Tool] {
+            for frames in [0, 1, 3] {
+                let case = format!("approved {is_approved}, {by:?}, {frames} frames");
+                keeps(&Held {
+                    pending: vec![own.clone()],
+                    ..two()
+                });
+                let mut window = at(1280.0);
+                choose(&mut window, 32, is_approved);
+                go_to(&mut window, &SEND);
+                window.rest();
+                // It comes back to where it was, under a pointer that was left there.
+                let send = support::shows(&window, &SEND).center();
+                becomes(&mut window, &[first.clone(), own.clone()], 1);
+                rest(&mut window);
+                // The other way round, so that whichever is sent tells whose it is.
+                choose(&mut window, 31, !is_approved);
+                let its = verdict(&window, 32);
+                assert!(!is_there(&window, &its), "{case}: it takes no choice");
+                assert!(!is_there(&window, &SEND), "{case}: nothing sends");
+                if by == By::Click {
+                    window.point(send);
+                    window.button(send, false, true);
+                    window.frame();
+                }
+                becomes(&mut window, std::slice::from_ref(&own), frames);
+                let is_seen = |window: &Shown| {
+                    let node = option_id(&its, option);
+                    window.told(|heard| {
+                        let node = heard.nodes.get(&node);
+                        node.is_some_and(|it| it.checked == Some(true))
+                    })
+                };
+                let was_seen = is_seen(&window);
+                assert_eq!(was_seen, frames > 0, "{case}: the choice is seen");
+                // A tool presses what it has been told of. That a press on what it hasn't goes nowhere is for the platform's
+                // adapter to hold, and isn't shown here.
+                let is_told = window.told(|heard| heard.nodes.contains_key(&node_id(&SEND)));
+                assert_eq!(is_told, was_seen, "{case}: a tool hears both at once");
+                match by {
+                    By::Tool if !is_told => {}
+                    By::Key(key) => window.press(key, Modifiers::NONE),
+                    By::Click => window.button(send, false, false),
+                    By::Tool => window.ask(Action::Click, node_id(&SEND)),
+                }
+                rest(&mut window);
+                assert!(was_seen || posts(&window).is_empty(), "{case}: unseen");
+                assert!(is_seen(&window) || was_seen, "{case}: it comes back");
+                if posts(&window).is_empty() {
+                    let count = support::declared(&window, Region::Count).unwrap();
+                    let what = if is_approved { "approved" } else { "denied" };
+                    assert_eq!(count, format!("1 of 1 chosen: 1 {what}"), "{case}");
+                    go_to(&mut window, &SEND);
+                    press(&mut window, Key::Enter);
+                }
+                let sent = posts(&window);
+                let [(_, decided)] = &sent[..] else {
+                    panic!("{case}: {sent:?}");
+                };
+                let [one] = &decided[..] else {
+                    panic!("{case}: {decided:?}");
+                };
+                assert_eq!(one.ask, ask(32), "{case}");
+                let approves = matches!(one.decision, Decision::Approve { always: false });
+                assert_eq!(approves, is_approved, "{case}");
+            }
+        }
     }
 }
 

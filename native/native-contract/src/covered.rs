@@ -7,7 +7,7 @@ use native_interaction::Part;
 use native_interface::aria::{Action, Node, NodeId, ROOT, Role};
 use native_interface::{Key, Kind, Modifiers, Stop, node_id};
 use native_surface::{Point, Wheel};
-use native_view::List;
+use native_view::divide;
 use std::collections::HashSet;
 use std::fmt::Debug;
 
@@ -216,7 +216,7 @@ where
             let page = window.used();
             if !page.covers(&hit.id)
                 && is_shown_by(&page, &hit.id, &window.app().scrolled)
-                && List::<u8, ()>::divide(hit.shown).1.contains(at)
+                && divide(hit.shown).1.contains(at)
             {
                 // The scroll bar of a list that has more than it shows is there, which a person drags, and which says so
                 // under the pointer. So nothing is held at such a place: a click, a tap, a drag, the wheel or the pointer on

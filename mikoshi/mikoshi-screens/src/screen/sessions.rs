@@ -1,7 +1,6 @@
 //! The sessions of a context as they show: the message that starts one, and those there are, newest first, in the web
 //! client's order.
 
-use super::body::LISTED;
 use super::names::{is_below, is_beside};
 use super::page::Leave;
 use super::page::is_row;
@@ -12,7 +11,7 @@ use mikoshi_state::command::Address;
 use mikoshi_state::focus::{Focus, InView};
 use native_components::{Theme, flow, link_size};
 use native_surface::{Job, Point, Rect};
-use native_view::{List, Page, Ui};
+use native_view::{Page, Ui, width_inside};
 use std::rc::Rc;
 
 /// How many sessions show at the least. Where the window is too low for them under what stands over them, all of it
@@ -54,7 +53,7 @@ impl<F: Feed> Screen<F> {
         if !rows.is_empty() {
             let listed = Region::Listed;
             page.open(Id::Region(listed), self.region(listed), Vec::new());
-            page.scrolls(LISTED);
+            self.here.listed.declare(page);
             self.declare_controls(page, rows, leave);
             page.close();
         }
@@ -138,8 +137,7 @@ impl<F: Feed> Screen<F> {
         if !rows.is_empty() {
             let reach = theme.focus_reach;
             // Beside the scroll bar.
-            let (within, _) = List::<u8, ()>::divide(Rect::new(0.0, 0.0, width, 0.0));
-            let across = within.width();
+            let across = width_inside(width);
             let mut listed = Placed::default();
             let mut end = reach;
             for id in rows {

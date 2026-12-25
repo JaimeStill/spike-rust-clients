@@ -2,7 +2,6 @@
 
 use super::{Measure, Room};
 use native_surface::{Laid, Point, Rect};
-use std::cell::RefCell;
 use std::fmt::{Debug, Write};
 use std::rc::Rc;
 
@@ -35,26 +34,25 @@ pub struct Outline {
 /// they were declared in, which is no order of drawing.
 pub struct Places<K> {
     pub(super) all: Vec<Place<K>>,
-    /// What is wrong in it. A place that nobody declared is asked for by whoever only reads this.
-    faults: RefCell<Vec<String>>,
+    /// What is wrong in it.
+    faults: Vec<String>,
 }
 
 impl<K> Places<K> {
     pub(super) fn new() -> Self {
         Self {
             all: Vec::new(),
-            faults: RefCell::default(),
+            faults: Vec::new(),
         }
     }
 
-    pub(super) fn fault(&self, said: String) {
-        self.faults.borrow_mut().push(said);
+    pub(super) fn fault(&mut self, said: String) {
+        self.faults.push(said);
     }
 
-    /// What was wrong in the declaration, and in what was [asked](Self::get) of it since: the program's own faults, and none
-    /// of a person's doing. A release goes on, and whoever lays out keeps these where the program keeps its others.
-    pub fn faults(&self) -> Vec<String> {
-        self.faults.borrow().clone()
+    /// What was wrong in the declaration: the program's own faults, and none of a person's doing. A release goes on, and whoever lays out keeps these where the program keeps its others.
+    pub fn faults(&self) -> &[String] {
+        &self.faults
     }
 
     /// How high all of it is.
@@ -76,20 +74,10 @@ impl<K> Places<K> {
 }
 
 impl<K: PartialEq + Debug> Places<K> {
-    /// Where one is, or `None` where it is [hidden](super::Part::hidden). That no part has this key is a
-    /// [fault](Self::faults).
-    ///
-    /// # Panics
-    ///
-    /// In a debug build, over that fault.
+    /// Where one is, or `None` where it is [hidden](super::Part::hidden) or no part has this key. That every control and text of the
+    /// page has a place is [held](super::Part::lay) as it is laid out, and so asked nowhere again.
     pub fn get(&self, key: &K) -> Option<Rect> {
-        let own = self.all.iter().find(|it| it.key.as_ref() == Some(key));
-        if own.is_none() {
-            let said = format!("no part is called {key:?}");
-            debug_assert!(false, "layout: {said}");
-            self.fault(said);
-        }
-        own.filter(|it| !it.is_hidden).map(|it| it.rect)
+        self.keyed().find(|(own, _)| *own == key).map(|(_, it)| it)
     }
 
     /// Holds the layout to the page: notes a key that stands twice and an order that isn't the page's, and gives what of the
@@ -99,11 +87,12 @@ impl<K: PartialEq + Debug> Places<K> {
         K: Clone,
     {
         let keys: Vec<&K> = self.all.iter().filter_map(|it| it.key.as_ref()).collect();
-        for (at, key) in keys.iter().enumerate() {
-            if keys[..at].contains(key) {
-                self.fault(format!("two parts are called {key:?}"));
-            }
-        }
+        let twice = keys.iter().enumerate();
+        let twice = twice.filter(|(at, key)| keys[..*at].contains(key));
+        let twice: Vec<_> = twice
+            .map(|(_, key)| format!("two parts are called {key:?}"))
+            .collect();
+        self.faults.extend(twice);
         // Parts are drawn in the order they are declared in, row by row and from the top down.
         let order = self.keyed();
         let order: Vec<_> = order

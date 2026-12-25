@@ -4,7 +4,7 @@ use crate::{Theme, look};
 use native_interface::aria::Role;
 use native_interface::{Branch, Control, Key, Many};
 use native_surface::{Backend, Job, Laid, Point, Rect, Style};
-use native_view::{List, Page, Painter, Ui};
+use native_view::{List, Page, Painter, Ui, width_inside};
 use std::borrow::Cow;
 use std::hash::Hash;
 use std::rc::Rc;
@@ -46,7 +46,6 @@ pub trait Rows<I, C>: Many<I, C> {
 
 /// Shows the rows of a tree that are in view, however many there are.
 pub struct Tree<I> {
-    name: &'static str,
     list: List<I, Option<Rc<Laid>>>,
 }
 
@@ -54,7 +53,6 @@ impl<I: Clone + PartialEq + Hash> Tree<I> {
     /// One at its top. `name` tells it from other lists in the same window.
     pub fn new(name: &'static str) -> Self {
         Self {
-            name,
             list: List::new(name, false),
         }
     }
@@ -67,7 +65,7 @@ impl<I: Clone + PartialEq + Hash> Tree<I> {
         rows: impl Rows<I, C> + 'a,
     ) {
         page.open(id, Control::inert(label, Role::Tree), Vec::new());
-        page.add_many(self.name, rows);
+        page.add_many(self.list.name(), rows);
         page.close();
     }
 
@@ -84,8 +82,7 @@ impl<I: Clone + PartialEq + Hash> Tree<I> {
         rect: Rect,
         rows: &impl Rows<I, C>,
     ) {
-        let (view, _) = List::<I, Option<Rc<Laid>>>::divide(rect);
-        let look = look(theme, view.width());
+        let look = look(theme, width_inside(rect.width()));
         let drawer = Drawer {
             rows,
             theme,

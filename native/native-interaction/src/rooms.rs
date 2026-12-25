@@ -44,6 +44,13 @@ impl Rooms {
         self.ends.push((list, least));
     }
 
+    /// The lists that were shown, with room or without.
+    #[cfg(feature = "contract")]
+    pub fn names(&self) -> impl Iterator<Item = &'static str> {
+        let shown = self.rooms.iter().map(|it| it.list);
+        shown.chain(self.cramped.iter().copied())
+    }
+
     /// Whether there was no room for one of these.
     pub fn is_cramped(&self, lists: &[&'static str]) -> bool {
         lists.iter().any(|list| self.cramped.contains(list))

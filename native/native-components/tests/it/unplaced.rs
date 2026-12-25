@@ -4,13 +4,13 @@
 
 use crate::reading::usual;
 use native_components::layout::{Measure, Part, Places, Room};
-use native_components::{Contents, Kind, button, button_size, said};
+use native_components::{Contents, Kind, button, button_size, look, said};
 use native_contract::{Driver, Mark, Watched};
 use native_frame::App;
 use native_interface::aria::Role;
 use native_interface::{Control, Key, Modifiers};
 use native_surface::{Backend, Job, Laid, Rect};
-use native_view::{Page, Ui};
+use native_view::{List, Page, Ui};
 use std::rc::Rc;
 
 on_each_backend!(
@@ -72,13 +72,19 @@ impl App for Card {
         let theme = usual(false);
         ui.backend.fill(ui.window(), 0.0, theme.bg.base);
         ui.place(&Id::Page, ui.window());
+        if self.scrolls {
+            let window = ui.window();
+            let look = look(&theme, window.width());
+            let list = &mut List::new("page", false);
+            list.show_one(ui, window, &look, (window.height(), None), None, |_, _| {});
+        }
         let page: &[Id] = match self.is_held {
             true => &[Id::Approve, Id::Deny],
             false => &[],
         };
         let parts = Part::row().with([Part::named(Id::Approve)]);
         let places: Places<Id> = parts.lay_as_released(page, &mut Sizes(ui), 300.0);
-        self.faults = places.faults();
+        self.faults = places.faults().to_vec();
         for (id, place) in places.keyed() {
             button(ui, &theme, Kind::Plain, id, |_, _| place.corner());
         }
@@ -195,7 +201,7 @@ impl App for Note {
             true => parts.lay_as_released(page.ids(), &mut Words(ui), 300.0),
             false => page.lay(parts, &mut Words(ui), 300.0),
         };
-        self.faults = places.faults();
+        self.faults = places.faults().to_vec();
         for (at, words) in places.words() {
             ui.backend.text(at, &words, None);
         }

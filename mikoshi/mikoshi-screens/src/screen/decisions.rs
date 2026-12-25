@@ -23,14 +23,18 @@ use native_components::{Contents, Theme, check_size, named_height, said};
 use native_interface::aria::Role;
 use native_interface::{Control, Text};
 use native_surface::{Job, Laid, Point, Rect, Style};
-use native_view::{List, Page, Ui};
+use native_view::{Page, Ui, width_inside};
 use std::cell::RefCell;
 use std::rc::Rc;
 
 /// What is said of a call that can't be decided yet.
 const LATER: &str = "Decidable once the answer stops.";
-/// What is said of a call that can't be decided at all, since the service gave its id to another too.
-const TWICE: &str = "Another call that waits has the same id, so this one can't be decided here.";
+/// What is said of a call that can't be decided while another that waits has the name that the model gave it, by which the
+/// service takes a decision.
+const TWICE: &str = "The model gave this call the name of another that waits, so no decision can be sent. \
+                     Sending a message ends the wait, and denies every call.";
+/// What stands beside the count then, where the button would be that sends them.
+const SHARED: &str = "Two calls have one name, so nothing can be sent.";
 /// What stands where a choice opens more, before there is one.
 const UNCHOSEN: &str = "Nothing chosen yet.";
 /// How much of what a call was given is laid out in one piece, in bytes.
@@ -129,7 +133,7 @@ enum Stands {
     Open,
     /// Its agent hasn't ended yet.
     Later,
-    /// Its id is another call's as well.
+    /// Its name is another call's as well.
     Twice,
 }
 
@@ -387,6 +391,8 @@ impl<F: Feed> Screen<F> {
                     .collect();
                 format!("{0} of {0} chosen: {1}", all.len(), each.join(", "))
             }
+            // The card that says more may be out of view, or on another agent's side.
+            Err(why) if !chat.takes_all_choices() => format!("{why}. {SHARED}"),
             Err(why) => why.to_string(),
         })
     }
@@ -403,7 +409,7 @@ impl<F: Feed> Screen<F> {
         }
         let all = Region::Decisions;
         page.open(Id::Region(all), self.region(all), Vec::new());
-        page.scrolls(super::places::TALK);
+        self.here.transcript.declare_around(page);
         let (cards, is_open) = self.cards();
         for (call, ask) in cards {
             let own = Control::inert(self.card_name(ask), Role::Group);
@@ -439,11 +445,10 @@ impl<F: Feed> Screen<F> {
         }
         let mut placed = Placed::default();
         let (space, gap) = (theme.space, theme.space.xs2);
-        let (across, _) = List::<u8, ()>::divide(Rect::new(0.0, 0.0, width, 0.0));
         let row = Rect::new(
             space.s,
             0.0,
-            (across.width() - space.s).max(space.s + 1.0),
+            (width_inside(width) - space.s).max(space.s + 1.0),
             0.0,
         );
         let mut top = gap;

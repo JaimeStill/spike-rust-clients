@@ -2,7 +2,6 @@
 //! scrolls beneath the context's path and tabs. A text scrolls it all, since only what is in view of a long one is laid
 //! out.
 
-use super::body::{LISTED, TEXT};
 use super::page::Leave;
 use super::session::{Placed, fit};
 use super::{Command, Id, Region, Screen};
@@ -17,7 +16,7 @@ use mikoshi_state::view::{ItemView, Remainder, View};
 use native_components::{Theme, flow, glyph_button_size, link_size};
 use native_interface::aria::Role;
 use native_surface::{Job, Laid, Level, Picture, Point, Rect};
-use native_view::{List, Page, Ui};
+use native_view::{Page, Ui, width_inside};
 use std::rc::Rc;
 
 /// The place of how the ingest stands among what is said of an item, which is told when it changes.
@@ -139,10 +138,12 @@ impl<F: Feed> Screen<F> {
             matches!(id, Id::View(InView::Origin(_) | InView::Prompt))
         });
         self.declare_controls(page, tabs, leave);
-        if !own.is_empty() {
-            let listed = Region::Listed;
-            page.open(Id::Region(listed), self.region(listed), Vec::new());
-            page.scrolls(if self.has_text() { TEXT } else { LISTED });
+        let listed = Region::Listed;
+        page.open(Id::Region(listed), self.region(listed), Vec::new());
+        if self.has_text() {
+            self.here.transcript.declare_around(page);
+        } else {
+            self.here.listed.declare(page);
         }
         self.declare_controls(page, delete, leave);
         self.facts_said(page);
@@ -152,9 +153,7 @@ impl<F: Feed> Screen<F> {
         self.text_said(page);
         self.declare_controls(page, after, leave);
         self.declare_origin(page, leave);
-        if !own.is_empty() {
-            page.close();
-        }
+        page.close();
     }
 
     /// Declares what there is to say of the item.
@@ -430,8 +429,7 @@ impl<F: Feed> Screen<F> {
     ) -> (Placed, Placed) {
         let (space, reach) = (theme.space, theme.focus_reach);
         let has = |id: InView| Some(Id::View(id)).filter(|id| tools.contains(id));
-        let (within, _) = List::<u8, ()>::divide(Rect::new(0.0, 0.0, width, 0.0));
-        let (left, right) = (reach, (within.width() - reach).max(reach + 1.0));
+        let (left, right) = (reach, (width_inside(width) - reach).max(reach + 1.0));
         let across = right - left;
         let mut own = Placed::default();
         // The name, and Delete at the row's end.

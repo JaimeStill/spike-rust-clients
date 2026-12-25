@@ -3,7 +3,7 @@
 //! A header row holds the title and Close; the body scrolls between it and the button that goes ahead. What the body
 //! holds is laid out once a frame, from its top at zero ([`Inside`]), and shown where it has scrolled to.
 
-use super::body::{BODY, Body, Scrolled, Which};
+use super::body::{BODY, Which};
 use super::filter::is_in_filter;
 use super::help::{NOTE, table};
 use super::page::Leave;
@@ -15,8 +15,8 @@ use mikoshi_state::command::Field;
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{BINDINGS, CitedPlace, Focus, InDialog};
 use native_components::{
-    Table, TableLaid, Theme, chosen_place, flow, glyph, glyph_button, glyph_button_size, link,
-    link_size, preview, preview_height, progress, ring,
+    Body, Scrolled, Table, TableLaid, Theme, chosen_place, flow, glyph, glyph_button,
+    glyph_button_size, link, link_size, preview, preview_height, progress, ring,
 };
 use native_surface::{Job, Laid, Point, Rect, Style};
 use native_view::{Page, Ui};
@@ -630,7 +630,7 @@ impl<F: Feed> Screen<F> {
         self.declare_controls(page, head, leave);
         let around = Region::Body;
         page.open(Id::Region(around), self.region(around), Vec::new());
-        page.scrolls(BODY);
+        self.body.1.declare(page);
         if self.has_rules() {
             self.declare_rules(page, body, leave);
             page.close();

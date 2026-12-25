@@ -39,8 +39,8 @@ the page, and Clippy refuses `Part::lay` in `mikoshi/` and in `native-components
 
 - One of them has no place, or none that shows. Two of them stand in another order than the page's: a part is drawn, and
   read, in the order it is declared in, so that the eye meets another order than the keyboard and the ear.
-- Two parts have one key; the screen knows nothing of a part that is named; a place is asked for that no part has; parts
-  are put in what holds none; the width is infinite or no number.
+- Two parts have one key; the screen knows nothing of a part that is named; parts are put in what holds none; the width
+  is infinite or no number. To ask for a place that no part has is none: `Places::get` says that there isn't one.
 
 A debug build, and so every test, ends with the name. **A release goes on, and loses no control:** by itself the toolkit
 lets Enter press what was drawn nowhere, or, where that scrolls, lets no key press it at all, and on this screen a

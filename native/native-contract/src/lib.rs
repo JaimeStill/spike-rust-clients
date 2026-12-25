@@ -471,6 +471,35 @@ fn settle<A: App>(window: &mut impl Driver<A>) {
     }
 }
 
+/// What shows after a command is as it would be laid out anew. A list whose rows say other words now, and whose
+/// [version](Many::version) stayed, goes on with the old ones.
+fn shows_as_anew<A: App<Id: Debug>>(window: &mut impl Driver<A>, after: &str) {
+    let texts = |window: &mut _| -> Vec<(String, Rect)> {
+        let marks = Driver::app(window).marks.iter();
+        let texts = marks.filter_map(|mark| match mark {
+            Mark::Text(it) => Some((it.text.clone(), it.rect)),
+            _ => None,
+        });
+        texts.collect()
+    };
+    let before = texts(window);
+    window.app_mut().anew += 1;
+    window.frame();
+    let now = texts(window);
+    // Rows out of view are measured again, which may move the end of a long list by a part of a pixel.
+    let is_near = |one: &Rect, other: &Rect| {
+        (one.left - other.left).abs() < 1.0 && (one.top - other.top).abs() < 1.0
+    };
+    let mut both = before.iter().zip(&now);
+    let differs = both.find(|(one, other)| one.0 != other.0 || !is_near(&one.1, &other.1));
+    assert!(
+        differs.is_none() && before.len() == now.len(),
+        "after {after} it shows {:?}, and laid out anew {:?}",
+        differs.map(|it| it.0),
+        differs.map(|it| it.1)
+    );
+}
+
 /// Where the focus is, which must be somewhere: on a control there is, and a tool has been told so.
 fn focus<A: App<Id: Debug>>(window: &impl Driver<A>, after: &str) -> A::Id {
     let app = window.app();
@@ -777,6 +806,9 @@ fn key_sends_once<A: App<Id: Debug>>(window: &mut impl Driver<A>, key: Key) -> u
             "{what} {key:?} on {now:?} sent {ran} commands, not {due:?} or at most {most}"
         );
         focus(window, &format!("{what} {key:?} on {now:?}"));
+        if ran > 0 {
+            shows_as_anew(window, &format!("{what} {key:?} on {now:?}"));
+        }
         sent += ran;
     }
     window.key(key, Modifiers::NONE, false);
@@ -1455,8 +1487,52 @@ pub struct Watched<A: App> {
     /// The window, when they were painted.
     window: Rect,
     shape: Option<Shape>,
+    /// How often all was to be laid out anew.
+    anew: u64,
     started: Instant,
     took: Duration,
+}
+
+/// The lists that a page names.
+struct Named {
+    /// Those that show a region which nothing covers.
+    scroll: Vec<&'static str>,
+    /// All of them.
+    all: Vec<&'static str>,
+}
+
+impl Named {
+    fn of<I: Clone + PartialEq + Hash, C: Clone>(page: &Page<'_, I, C>) -> Self {
+        let (mut scroll, mut all) = (Vec::new(), Vec::new());
+        for (entry, cover) in page.entries() {
+            match entry {
+                Entry::Scrolls(name) => {
+                    all.push(name);
+                    scroll.extend(cover.is_none().then_some(name));
+                }
+                Entry::List(name, _) => all.push(name),
+                _ => {}
+            }
+        }
+        Self { scroll, all }
+    }
+
+    /// Holds that the page and the frame have the same lists, by name. Where they differ no key scrolls what is there, and no
+    /// other rule sees it. A program is held to it in each frame that is watched, whatever a test asks of it.
+    fn are_shown(&self, lists: &[&'static str]) {
+        let unshown = self.scroll.iter().find(|name| !lists.contains(name));
+        if let Some(name) = unshown {
+            panic!(
+                "the page says that {name:?} scrolls a region, and no list of that name is shown"
+            );
+        }
+        let unnamed = lists.iter().find(|name| !self.all.contains(name));
+        if let Some(name) = unnamed {
+            panic!(
+                "a list called {name:?} is shown, and the page doesn't say what region it scrolls"
+            );
+        }
+    }
 }
 
 impl<A: App> Watched<A> {
@@ -1478,6 +1554,7 @@ impl<A: App> Watched<A> {
             marks: Vec::new(),
             window: Rect::sized(Point::ZERO, 0.0, 0.0),
             shape: None,
+            anew: 0,
             started: Instant::now(),
             took: Duration::ZERO,
         }
@@ -1569,8 +1646,11 @@ impl<A: App> App for Watched<A> {
 
     fn show(&mut self, ui: &mut Ui<'_, A::Id>) {
         let window = ui.window();
+        let named = Named::of(&self.app.page());
+        let anew = self.anew;
         let app = &mut self.app;
-        let (eyes, view) = ui.show_through(|own| Eyes::new(own, window), |ui| app.show(ui));
+        let (eyes, view) = ui.show_through(|own| Eyes::new(own, window, anew), |ui| app.show(ui));
+        named.are_shown(&view.lists);
         self.marks = eyes.marks;
         self.window = window;
         self.shape = eyes.shape;
@@ -1609,11 +1689,14 @@ struct Eyes<'a> {
     clip: Rect,
     marks: Vec<Mark>,
     shape: Option<Shape>,
+    /// Which fonts it says there are, besides the backend's.
+    anew: u64,
 }
 
 impl<'a> Eyes<'a> {
-    fn new(backend: &'a mut dyn Backend, clip: Rect) -> Self {
+    fn new(backend: &'a mut dyn Backend, clip: Rect, anew: u64) -> Self {
         Self {
+            anew,
             backend,
             clip,
             marks: Vec::new(),
@@ -1653,7 +1736,7 @@ impl Backend for Eyes<'_> {
         self.backend.lay(job)
     }
     fn fonts(&self) -> u64 {
-        self.backend.fonts()
+        self.backend.fonts().wrapping_add(self.anew << 32)
     }
     fn clip(&mut self, rect: Rect) {
         self.clip = rect;

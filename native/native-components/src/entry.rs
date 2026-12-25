@@ -4,7 +4,7 @@
 use crate::{Marked, Theme, look, ring};
 use native_interface::Many;
 use native_surface::{Backend, Color, Job, Laid, Point, Rect, Style};
-use native_view::{List, Look, Page, Painter, Ui};
+use native_view::{List, Look, Page, Painter, Ui, width_inside};
 use std::hash::Hash;
 use std::marker::PhantomData;
 use std::rc::Rc;
@@ -35,7 +35,6 @@ pub trait Entries<I, C>: Many<I, C> {
 
 /// Shows the entries of a list that are in view, however many there are, each as a button that opens it.
 pub struct EntryList<I> {
-    name: &'static str,
     list: List<I, Option<Rc<Lines>>>,
 }
 
@@ -43,7 +42,6 @@ impl<I: Clone + PartialEq + Hash> EntryList<I> {
     /// One at its top. `name` tells it from other lists in the same window.
     pub fn new(name: &'static str) -> Self {
         Self {
-            name,
             list: List::new(name, false),
         }
     }
@@ -54,8 +52,8 @@ impl<I: Clone + PartialEq + Hash> EntryList<I> {
         page: &mut Page<'a, I, C>,
         entries: impl Entries<I, C> + 'a,
     ) {
-        page.scrolls(self.name);
-        page.add_many(self.name, entries);
+        self.list.declare(page);
+        page.add_many(self.list.name(), entries);
     }
 
     /// How high it is in a place this wide, up to `most`.
@@ -100,12 +98,12 @@ impl<'a, E, C> Drawer<'a, E, C> {
     where
         E: Entries<I, C>,
     {
-        let (view, _) = List::<u8, ()>::divide(Rect::new(0.0, 0.0, width, 0.0));
-        let look = look(theme, view.width());
+        let width = width_inside(width);
+        let look = look(theme, width);
         let drawer = Self {
             entries,
             theme,
-            width: (view.width() - 2.0 * theme.focus_reach).max(1.0),
+            width: (width - 2.0 * theme.focus_reach).max(1.0),
             scale: look.scale,
             room: match entries.is_roomy() {
                 true => theme.space.xs2,
