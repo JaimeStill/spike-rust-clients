@@ -1,7 +1,7 @@
 //! What scrolls as one row: the open dialog's body, and the main view where it shows no conversation.
 
 use super::Id;
-use native_components::{Theme, ring};
+use native_components::{Theme, look, ring};
 use native_toolkit::{List, Rect, Ui};
 
 /// What scrolls as one row, such as the open dialog's body.
@@ -64,7 +64,7 @@ impl Body {
     ) {
         let Self { list, held } = self;
         held.keep(ui, view, (height, focus), |ui, wanted| {
-            let look = theme.look(view.width());
+            let look = look(theme, view.width());
             list.show_one(ui, view, &look, (height, came.or(wanted)), paint);
             list.top(0)
         });

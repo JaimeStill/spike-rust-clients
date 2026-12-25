@@ -4,6 +4,7 @@
 
 use crate::field::{cut, cut_within, name_above};
 use crate::glyph::octicons;
+use crate::look;
 use crate::{Theme, field_height, glyph, ring};
 use native_toolkit::controls::{Kind, SelectOption};
 use native_toolkit::{Backend, Job, Laid, Painter, Point, Popup, Rect, Ui};
@@ -198,7 +199,7 @@ pub fn select<I: Clone + PartialEq + Hash>(
         field.right - pad - size,
         (field.center().y - size / 2.0).round(),
     );
-    glyph(ui, octicons::CHEVRON_DOWN, mark, size, ink);
+    glyph(ui.backend, octicons::CHEVRON_DOWN, mark, size, ink);
     let room = (field.width() - around(theme)).max(1.0);
     let style = theme.control(ink);
     let words = match option {
@@ -261,7 +262,7 @@ fn popup<I: Clone + PartialEq + Hash>(
         field,
         width,
         gap,
-        look: theme.look(inside),
+        look: look(theme, inside),
         ground: theme.bg.base,
         edge: (thin, theme.outline),
         painter: Box::new(Rows {
@@ -326,7 +327,13 @@ impl<I> Painter<I> for Rows {
         if self.chosen == Some(index) {
             let line = theme.control(theme.ink).line;
             let at = Point::new(left, (top + (line - size) / 2.0).round());
-            glyph(ui, octicons::CHECK, at, size, ink.unwrap_or(theme.ink));
+            glyph(
+                ui.backend,
+                octicons::CHECK,
+                at,
+                size,
+                ink.unwrap_or(theme.ink),
+            );
         }
         let at = Point::new(left + size + theme.space.xs3, top);
         ui.backend.text(at, laid, ink);

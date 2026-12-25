@@ -40,6 +40,12 @@ impl<A: App, const MAC: bool> Window<A, MAC> {
         self.heard.keep_no_tree();
     }
 
+    /// A font arrives late, as one of the machine's may in a window: the generic sans-serifs are drawn in another face from
+    /// the next frame on. What is in a field stays as it is until it is written in.
+    pub fn change_fonts(&mut self) {
+        self.kit.fonts.change();
+    }
+
     fn happens(&mut self, event: Event) {
         self.input.events.push(event);
     }

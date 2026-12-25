@@ -5,6 +5,7 @@
 #   without the wrappers marked `# test edge:`;
 # - native-interface depending on anything; native-surface on anything but it, AccessKit with its consumer for what a
 #   test hears, and url with Unicode's letter kinds, by which it reads a web address; the toolkit on anything but the two;
+#   native-design on anything but the surface, the tokens, and taffy, which works the layouts out;
 # - native-surface naming more of native-interface than a press and ARIA's words (surface_names.py);
 # - the rules of a window, native-toolkit's interaction, naming a backend or what shows them (rules_names.py);
 # - a crate depending on an app, which cargo-deny can't ban, since it refuses a banned crate with no parent;
@@ -25,7 +26,7 @@ echo "== mikoshi: the bans, on normal dependencies alone" >&2
 sed '/# test edge:/d' mikoshi/deny.toml >.state/deny/mikoshi.toml
 (cd mikoshi && cargo deny --locked --exclude-dev --config ../.state/deny/mikoshi.toml check -A unused-wrapper bans)
 
-echo "== native: the interface's, the surface's and the toolkit's own dependencies, and nothing from outside native/" >&2
+echo "== native: the interface's, the surface's, the design's and the toolkit's own dependencies, and nothing from outside native/" >&2
 (cd native && cargo metadata --locked --format-version 1) | python3 -I -c '
 import json, os, sys
 graph = json.load(sys.stdin)
@@ -33,6 +34,7 @@ root = os.path.join(graph["workspace_root"], "")
 alone = {
     "native-interface": set(),
     "native-surface": {"accesskit", "accesskit_consumer", "icu_properties", "native-interface", "url"},
+    "native-design": {"native-surface", "native-tokens", "taffy"},
     "native-toolkit": {"native-interface", "native-surface"},
 }
 failed = False

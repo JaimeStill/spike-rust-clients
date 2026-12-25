@@ -556,6 +556,10 @@ impl native_toolkit::App for Shell {
     fn show(&mut self, ui: &mut Ui<'_, Self::Id>) {
         if let Some(screen) = &mut self.screen {
             screen.show(ui);
+            // Where `main` says why it ended, too.
+            for fault in screen.take_faults() {
+                eprintln!("mikoshi: {fault}");
+            }
         }
     }
 

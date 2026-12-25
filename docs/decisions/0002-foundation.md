@@ -93,8 +93,10 @@ and couldn't tell growth that pays from growth that doesn't. These replace it:
 
 - It depends on `accesskit` and the router alone, and CI checks that.
 - A part enters with two users named, or is listed with its one user and a date.
-- Layout stays functions from rectangles to rectangles, in the components. There is no tree of widgets that is kept, no
-  protocol for measuring and arranging, and no styling system.
+- Layout is a function from a declaration and a width to rectangles, by CSS's rules ([0014](0014-layout.md)), and what it
+  can't know it asks by key. The declaration is data and goes with the frame. There is no tree of widgets that is kept, and no
+  styling system: a part has no color, no font but its text's, and takes nothing from the part around it. (Until 2026-12-24:
+  functions from rectangles to rectangles, and no protocol for measuring.)
 - A new public trait, or a new method on `Backend`, needs a line here. There are five and 13.
 - At 3,000 lines it is reviewed whole.
 

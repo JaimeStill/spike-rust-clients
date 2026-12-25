@@ -823,6 +823,19 @@ fn cases() -> Vec<Case> {
             ]),
         ),
         (
+            "a sub-agent whose side couldn't be read",
+            open_talking(Open::Agent(Shown::Lost), Talk::Agents),
+            Part::View,
+            within(vec![
+                view(InView::Reload),
+                view(InView::Agent),
+                said(Said::Conversation),
+                said(Said::EndedSide),
+                said(Said::Failure),
+                view(Message),
+            ]),
+        ),
+        (
             "a sub-agent that there is not",
             open_talking(Open::Agent(Shown::Nobody), Talk::Agents),
             Part::View,

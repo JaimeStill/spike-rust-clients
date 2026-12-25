@@ -18,7 +18,7 @@ are (Jaime, 2026-12-20); M5's review settles the boundaries, and M6 writes them 
 | 2 | Platform services | The network, files and the catalog's folders, secrets, the clock | domain, state, UI | `native-http`, which sends `native-core`'s requests over hyper, Tokio and rustls, and keeps the client's files; `native-catalog`, the fonts a token set names, resolved from the shipped faces, the system's and the person's; `native-lifecycle`, how a program starts its parts in layers, stops them in reverse, runs as one copy and takes orders from its Reactors, on the standard library alone; `native-fixture`, a scripted test service |
 | 3 | Domain | Mikoshi's own concepts and its service's language | state, UI | `mikoshi-domain`, what a file is shown as included; `mikoshi-fixture`, a stand-in Mikoshi for tests |
 | 4 | State | What the app holds and decides: the facts, the commands (N7), settings by name | any UI crate | `mikoshi-state` |
-| 5 | Toolkit contract | What a backend must provide, files from outside included; on it focus, lists, and what a tool is told | any backend, any app | `native-surface`, the lowest: what a backend provides, and the accessibility tree's update that it is handed. It knows no page: its sources may name `aria` and `Press` of `native-interface` alone, which `scripts/check/surface_names.py` holds by reading them; a value used without being named isn't seen. `native-toolkit`, on it, which empties into crates of its own ([0015](decisions/0015-interface-crates.md)) |
+| 5 | Toolkit contract | What a backend must provide, files from outside included; on it focus, lists, and what a tool is told | any backend, any app | `native-surface`, the lowest: what a backend provides, and the accessibility tree's update that it is handed. It knows no page: its sources may name `aria` and `Press` of `native-interface` alone, which `scripts/check/surface_names.py` holds by reading them; a value used without being named isn't seen. `native-toolkit`, on it, which empties into crates of its own ([0015](decisions/0015-interface-crates.md)). `native-design`, on the surface too: the theme's roles, the glyphs, and where parts go, which alone names `taffy` ([0014](decisions/0014-layout.md)) |
 | 6 | Backends | Drawing and input on a UI framework | components, apps | `native-egui`, with `native/patched`'s smithay-clipboard, `zbus` for the desktop's portal and `rfd` for Windows' and macOS's dialog, each behind its provider in `files/providers/` ([0013](decisions/0013-files-in.md)); `native-headless`, frozen |
 | 7 | Components | Reusable pieces of screen, built on the contract alone, reading the theme's tokens | domain, state, backends, apps | `native-components` |
 | 8 | An app's screens | One app's views, composed of components over its state, so each of the app's entrypoints (desktop, preview, phones) composes the same screen | backends, apps | `mikoshi-screens`, over a `Feed` of its state |
@@ -59,14 +59,14 @@ the one copy, and the inbox that Reactors send orders to. The Reactors themselve
 
 | What | Lives in | Would graduate to |
 |---|---|---|
-| Lengths: the fluid range, space steps, type scale | `native-components`' theme | layer 1, in `native-tokens`, so the web gets them ([tokens](tokens.md) §6) |
+| Lengths: the fluid range, space steps, type scale | `native-design`'s theme | layer 1, in `native-tokens`, so the web gets them ([tokens](tokens.md) §6) |
 | Accessibility tree updates, and which parts are inert under a modal | `native-surface`'s `adapter` and `native-toolkit`'s telling, their vocabulary in `native-interface` | stays in layer 5; the adapter becomes a crate of its own once a backend without AccessKit ships |
 | Selection by touch: handles and the copy menu | `native-components`' grips | stays in layer 7; its arithmetic (`move_end`, `ends`) to layer 1 when a second thing selects text |
 | Picking files in the system's dialog, by `zbus` and `rfd` | `native-egui`'s `files/providers/` | layer 2, when a second program needs it; of the window it needs only a name |
 | The settings store | `mikoshi-state` | layer 2 or 4, once a second app has settings |
 | A control's settle time | not built | layer 5 |
 | What a file is shown as, and JSON laid out to be read | `mikoshi-domain`'s `content::kind` and `content::json` (from `native-core`, 2026-12-23: no transport asks for them) | layer 1, once a second app shows files |
-| Icons: the web client's Octicons as vector paths, converted by `native/native-components/tools/glyphs.py`, drawn in the text color, named by their control (Jaime, 2026-12-21) | `native-components`, `glyph` | layer 1, `native-icons`, the twin of `@standards-lab/web-icons` |
+| Icons: the web client's Octicons as vector paths, converted by `native/native-design/tools/glyphs.py`, drawn in the text color, named by their control (Jaime, 2026-12-21) | `native-design`, `glyph` | layer 1, `native-icons`, the twin of `@standards-lab/web-icons` |
 
 Each slice says in its pull request which layers it touches and what it incubates. Each milestone's report draws its
 signal-flow map from this page.

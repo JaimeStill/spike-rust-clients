@@ -135,7 +135,7 @@ impl App for Sheet {
         let view = self.view();
         ui.place(&Id::Body, view);
         let height = LINE * f32::from(self.lines);
-        let look = theme.look(view.width());
+        let look = native_components::look(&theme, view.width());
         let part = self.button.map(|it| {
             let top = f32::from(it) * LINE;
             (top, top + LINE)

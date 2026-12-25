@@ -72,7 +72,7 @@ impl App for Shelf {
             field,
             width: 200.0,
             gap: 4.0,
-            look: self.theme.look(Popup::<u8>::option_width(200.0, 1.0)),
+            look: native_components::look(&self.theme, Popup::<u8>::option_width(200.0, 1.0)),
             ground: self.theme.bg.base,
             edge: (1.0, self.theme.outline),
             painter: Box::new(Rows {

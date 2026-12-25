@@ -104,6 +104,8 @@ pub(crate) enum Shown {
     Summer,
     /// The next one.
     Winter,
+    /// Its side couldn't be read, and it has a long name.
+    Lost,
     /// The session has none like it.
     Nobody,
 }
@@ -119,6 +121,7 @@ impl Default for Options {
             is_wide: true,
             system: native_components::tokens::Scheme::default(),
             settings: Settings::default(),
+            shows_boxes: false,
             measure: None,
         }
     }
@@ -137,6 +140,8 @@ pub(crate) struct Options {
     pub system: native_components::tokens::Scheme,
     /// What the person chose before.
     pub settings: Settings,
+    /// Whether the boxes of the layouts show.
+    pub shows_boxes: bool,
     pub measure: Option<Measure>,
 }
 
@@ -187,7 +192,11 @@ impl Client {
         };
         let ruling = match options.open {
             Open::Rules(ruling) => Some(ruling),
-            _ if matches!(options.talk, Talk::Asking | Talk::Strange | Talk::Huge) => {
+            _ if matches!(
+                options.talk,
+                Talk::Asking | Talk::Waiting(_) | Talk::Strange | Talk::Huge
+            ) =>
+            {
                 Some(Ruling::Nothing)
             }
             _ => None,
@@ -202,7 +211,9 @@ impl Client {
                 .or_else(|| went?.location())
                 .or_else(|| match options.open {
                     Open::Agent(Shown::Unread) => session::side(Some(session::UNREAD)),
-                    Open::Agent(Shown::Failed) => session::side(Some(session::FAILED)),
+                    Open::Agent(Shown::Failed | Shown::Lost) => {
+                        session::side(Some(session::FAILED))
+                    }
                     Open::Agent(Shown::Summer) => session::side(Some(session::SUMMER)),
                     Open::Agent(Shown::Winter) => session::side(Some(session::WINTER)),
                     Open::Agent(Shown::Nobody) => session::side(Some(session::NOBODY)),
@@ -222,8 +233,15 @@ impl Client {
             state: State::new(start),
             service: Service::talking(options.stock, options.talk, (held, went), (ruling, keeping)),
         };
+        if options.open == Open::Agent(Shown::Lost) {
+            feed.service.lose_side();
+        }
+        let screen = mikoshi_screens::Screen::new(feed, themes, options.system);
         let mut client = Self {
-            screen: mikoshi_screens::Screen::new(feed, themes, options.system),
+            screen: match options.shows_boxes {
+                true => screen.with_boxes(),
+                false => screen,
+            },
             bench: options.measure.map(|measure| Bench::new(measure, adapter)),
             answer: Vec::new().into_iter(),
         };
@@ -653,6 +671,10 @@ impl native_toolkit::App for Client {
 
     fn show(&mut self, ui: &mut Ui<'_, Id>) {
         self.screen.show(ui);
+        // A release doesn't end over what a debug build does.
+        for fault in self.screen.take_faults() {
+            eprintln!("mikoshi-preview: {fault}");
+        }
     }
 
     fn events(&mut self) -> Vec<Effect<Id>> {

@@ -82,7 +82,7 @@ impl App for Nested {
                     height| {
             let region = Rect::new(view.left, view.top - head, view.right, view.bottom);
             ui.place(&id, region);
-            let look = theme.look(view.width());
+            let look = native_components::look(&theme, view.width());
             list.show_one(ui, view, &look, (height, None), |_, _| {});
         };
         show(ui, &mut self.outer, Id::Outer, (0.0, window), OUTER);

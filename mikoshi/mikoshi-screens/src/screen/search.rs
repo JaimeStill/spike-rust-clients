@@ -325,7 +325,7 @@ impl<F: Feed> Screen<F> {
         tools: Vec<Id>,
     ) -> Placed {
         let (width, space, reach) = (inside.width(), theme.space, theme.focus_reach);
-        let (mut placed, tools) = self.masthead(ui, theme, width, tools);
+        let (mut placed, tools) = self.masthead(ui, width, tools);
         let top = placed.rule + space.s;
         // The heading that a person comes to is this one, and not the path. The button stands at the end of its line.
         let head = Id::View(InView::Top);

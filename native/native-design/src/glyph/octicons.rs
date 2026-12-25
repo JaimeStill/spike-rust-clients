@@ -5,8 +5,8 @@
     reason = "a coordinate that comes near a constant is not that"
 )]
 
-use native_toolkit::Point;
-use native_toolkit::Segment::{self, Close, Cubic, Line, Move};
+use native_surface::Point;
+use native_surface::Segment::{self, Close, Cubic, Line, Move};
 
 const fn p(x: f32, y: f32) -> Point {
     Point { x, y }

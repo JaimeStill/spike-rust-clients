@@ -1,6 +1,7 @@
 //! One entry of a list of things: its name and how it stands, over a quiet line of what else there is to say of it, as a
 //! button that opens it.
 
+use crate::look;
 use crate::{Marked, Theme, ring};
 use native_toolkit::{
     Backend, Color, Job, Laid, List, Look, Many, Page, Painter, Point, Rect, Style, Ui,
@@ -101,7 +102,7 @@ impl<'a, E, C> Drawer<'a, E, C> {
         E: Entries<I, C>,
     {
         let (view, _) = List::<u8, ()>::divide(Rect::new(0.0, 0.0, width, 0.0));
-        let look = theme.look(view.width());
+        let look = look(theme, view.width());
         let drawer = Self {
             entries,
             theme,

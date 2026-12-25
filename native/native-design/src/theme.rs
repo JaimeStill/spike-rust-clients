@@ -12,8 +12,8 @@
 //! size; `tests/literals.rs` holds them to it. A measure of layout, such as how wide a pane is,
 //! is no token (§1): it is stated in em and read through [`Theme::em`].
 
+use native_surface::{Color, Family, Style, Weight};
 use native_tokens::{Hue, Neutral, Palette, Resolved, Role, Scheme, Step};
-use native_toolkit::{Color, Family, Look, Style, Weight};
 
 /// One hue's scale, or a role's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -212,7 +212,7 @@ impl Theme {
     /// The largest text that everything still has room for, on the narrowest phone.
     pub const LARGEST: f32 = 24.0;
     /// `space.s` of the regular set, at the usual text size, in a wide window: what a list's
-    /// [`Look::scale`] counts from, so that spaces a list keeps per row follow the space set.
+    /// [scale](Self::scale) counts from, so that spaces a list keeps per row follow the space set.
     pub const SPACE: f32 = Self::TEXT * 1.125;
     /// The smallest text a person can choose.
     pub const SMALLEST: f32 = 11.0;
@@ -423,20 +423,14 @@ impl Theme {
         Style::new(self.size.s.round(), self.muted).in_family(self.font.ui.clone())
     }
 
-    /// How a list of the theme's looks.
-    pub fn look(&self, width: f32) -> Look {
-        Look {
-            width,
-            scale: self.space.s / Self::SPACE,
-            letters: self.letters(),
-            paint: self.paint(),
-            bar: (self.outline, self.ink),
-        }
+    /// What lengths and letters are multiplied by beside the usual, for what counts its own from [`Self::SPACE`].
+    pub fn scale(&self) -> f32 {
+        self.space.s / Self::SPACE
     }
 
     /// A hash of what letters are drawn in, beside their size, which the scale follows: a person can choose other
     /// families, whose fonts were there already.
-    fn letters(&self) -> u64 {
+    pub fn letters(&self) -> u64 {
         use std::hash::{Hash as _, Hasher as _};
         let mut hasher = std::hash::DefaultHasher::new();
         let leading = [self.leading.body, self.leading.ui, self.leading.heading];
@@ -446,7 +440,7 @@ impl Theme {
 
     /// A hash of every color the theme paints with, so that a cache of what was painted changes
     /// with each. Lengths change layout, which a list measures apart.
-    fn paint(&self) -> u64 {
+    pub fn paint(&self) -> u64 {
         use std::hash::{Hash as _, Hasher as _};
         let mut hasher = std::hash::DefaultHasher::new();
         (

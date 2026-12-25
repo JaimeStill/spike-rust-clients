@@ -1,10 +1,11 @@
 //! The header, across the top: the web client's controls in its order, each a glyph with its key, around the search.
 
 use super::controls::count;
-use super::{Id, Screen, TITLE, WIDE};
+use super::{Id, Screen, TITLE};
 use crate::Feed;
 use mikoshi_state::focus::{BINDINGS, Binding, InHeader};
 use native_components::glyph::octicons;
+use native_components::layout::Breadth;
 use native_components::{Theme, field_height, glyph_button, glyph_button_size};
 use native_toolkit::{Point, Rect, Segment, Ui};
 
@@ -56,7 +57,7 @@ impl<F: Feed> Screen<F> {
     pub(super) fn header(&mut self, ui: &mut Ui<'_, Id>, window: Rect) -> f32 {
         let theme = self.theme.clone();
         let search_id = Id::Header(InHeader::Search);
-        let is_wide = window.width() >= WIDE;
+        let is_wide = Breadth::of(window.width()) == Breadth::Wide;
         let gutter = if is_wide {
             theme.space.s
         } else {

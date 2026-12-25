@@ -208,7 +208,7 @@ impl App for Shelf {
         ui.backend.fill(window, 0.0, theme.bg.base);
         let view = Rect::new(0.0, 0.0, window.right, PART.min(window.height()));
         ui.place(&Id::Part, view);
-        let look = theme.look(view.width());
+        let look = native_components::look(&theme, view.width());
         let high = select_height(ui, &theme, &Id::Kind, (200.0, Label::Above));
         let is_wanted = ui.has_gone() && ui.focus() == Some(&Id::Kind);
         let wanted = is_wanted.then_some((self.down, self.down + high));

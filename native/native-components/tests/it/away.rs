@@ -90,7 +90,7 @@ impl App for Sheet {
             LAST => ALL - ROOM,
             _ => ROOM * f32::from(id),
         };
-        let look = theme.look(view.width());
+        let look = native_components::look(&theme, view.width());
         let focus = ui.focus().copied().filter(|_| ui.has_gone());
         let wanted = focus.map(|id| (at(id), at(id) + ROOM));
         self.list

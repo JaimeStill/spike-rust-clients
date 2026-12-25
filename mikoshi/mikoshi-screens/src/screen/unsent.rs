@@ -26,7 +26,7 @@ use native_toolkit::{Color, Job, List, Page, Point, Rect, Ui};
 const BEGINS: (usize, usize) = (4, 300);
 
 /// How many lines of them show at the least.
-const LEAST: f32 = 4.0;
+pub(super) const LEAST: f32 = 4.0;
 /// What is said of one that was discarded, in place of why it wasn't sent.
 const DISCARDED: &str = "Discarded. It goes for good once you send a message or leave the session.";
 /// The same in the list of sessions.

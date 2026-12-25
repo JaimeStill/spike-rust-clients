@@ -201,6 +201,8 @@ each_state! {
     sub_agents_on_a_phone: talking(PHONE, Open::Nothing, Talk::Agents), |it| it.alike > 5, |it| it.controls > 8 && it.lists > 2;
     a_sub_agent_that_ended_as_it_was_written_to: talking(PHONE, Open::Agent(Shown::Ended), Talk::Agents), |it| it.alike > 5, |it| it.controls > 8;
     a_sub_agent_whose_side_isnt_read: talking(PHONE, Open::Agent(Shown::Unread), Talk::Agents), |it| it.alike > 5, |it| it.controls > 8;
+    a_sub_agent_whose_side_couldn_t_be_read: talking(PHONE, Open::Agent(Shown::Lost), Talk::Agents), |it| it.alike > 5, |it| it.controls > 8;
+    a_sub_agent_whose_side_couldn_t_be_read_on_a_desk: talking(WIDE, Open::Agent(Shown::Lost), Talk::Agents), |it| it.alike > 20, |it| it.controls > 20;
     a_sub_agent_with_a_long_name_among_eight: talking(PHONE, Open::Agent(Shown::Failed), Talk::EightAgents), |it| it.alike > 5, |it| it.controls > 8 && it.lists > 2;
     a_sub_agent_called_nearly_as_another: talking(PHONE, Open::Agent(Shown::Winter), Talk::EightAgents), |it| it.alike > 5, |it| it.controls > 8 && it.lists > 2;
     a_sub_agent_that_there_is_not: talking(PHONE, Open::Agent(Shown::Nobody), Talk::Agents), |it| it.alike > 5, |it| it.controls > 8;

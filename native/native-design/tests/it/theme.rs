@@ -2,12 +2,11 @@
 //! `native-catalog`'s, and tested there. Contrast is the tokens crate's to check, in `native-tokens`' tests.
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use native_components::Scale;
-use native_components::Theme;
-use native_components::tokens::{Choice, Hue, Neutral, Role, Scheme, Sets, Step};
-use native_toolkit::Color;
+use native_design::{Scale, Theme};
+use native_surface::Color;
+use native_tokens::{Choice, Hue, Neutral, Role, Scheme, Sets, Step};
 
-fn color(c: native_components::tokens::Color) -> Color {
+fn color(c: native_tokens::Color) -> Color {
     let [r, g, b] = c.channels();
     Color::new(r, g, b)
 }
@@ -53,7 +52,7 @@ fn a_theme_carries_each_color_as_its_set_resolves_it() {
 
 #[test]
 fn what_a_search_found_is_seen_and_read_on_a_control_in_each_set() {
-    use native_components::tokens::Color as Token;
+    use native_tokens::Color as Token;
     let sets = Sets::shipped().unwrap();
     let mut count = 0;
     for palette in sets.names() {
@@ -106,8 +105,8 @@ fn spaces_and_sizes_follow_the_text_the_set_and_the_width() {
     assert!((small.space.s - 15.0 * 0.875).abs() < 1e-4);
     assert!(small.radius.m < wide.radius.m);
     // A list's scale follows the spaces, so that its rows are measured again.
-    assert!(small.look(500.0).scale < wide.look(500.0).scale);
-    assert!((wide.look(500.0).scale - 1.0).abs() < 1e-4);
+    assert!(small.scale() < wide.scale());
+    assert!((wide.scale() - 1.0).abs() < 1e-4);
 }
 
 #[test]
@@ -164,8 +163,8 @@ fn every_color_a_theme_paints_changes_what_a_list_keeps() {
             });
         }
     }
-    let paint = usual.look(500.0).paint;
+    let paint = usual.paint();
     for (name, theme) in changes {
-        assert_ne!(theme.look(500.0).paint, paint, "{name}");
+        assert_ne!(theme.paint(), paint, "{name}");
     }
 }

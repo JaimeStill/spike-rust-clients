@@ -61,7 +61,7 @@ pub fn danger_button<I: Clone + PartialEq + Hash>(
     let (middle, size) = (rect.center().y, theme.size.m);
     let left = (rect.left + theme.space.xs).round();
     glyph(
-        ui,
+        ui.backend,
         icon,
         Point::new(left, (middle - size / 2.0).round()),
         size,

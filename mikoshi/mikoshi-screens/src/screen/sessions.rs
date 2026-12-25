@@ -68,7 +68,7 @@ impl<F: Feed> Screen<F> {
         tools: Vec<Id>,
     ) -> Placed {
         let (width, space) = (inside.width(), theme.space);
-        let (mut placed, tools) = self.masthead(ui, theme, width, tools);
+        let (mut placed, tools) = self.masthead(ui, width, tools);
         let title = |ui: &mut Ui<'_, Id>, id: &Id| {
             let name = ui.control(id).map(|it| it.name).unwrap_or_default();
             let mut job = Job::new(name, theme.title(theme.size.xl2));
@@ -85,7 +85,7 @@ impl<F: Feed> Screen<F> {
         placed.said.push((place.corner(), words));
         top = place.bottom + space.xs;
 
-        let (composer, height) = self.composer(ui, theme, (width, inside.height()));
+        let (composer, height) = self.composer(ui, (width, inside.height()));
         if let Some(beside) = self.arrange_beside(ui, theme, width) {
             let free = inside.height() - top - height - space.xs2;
             let high = self.beside_height(theme, &beside, free / 2.0);

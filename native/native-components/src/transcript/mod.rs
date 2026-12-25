@@ -10,6 +10,7 @@ mod rows;
 mod shaped;
 mod title;
 
+use crate::look;
 use crate::{Grip, Theme, declare_grips, ring, show_grips};
 pub use command::{Command, Scroll};
 use describe::Describing;
@@ -552,7 +553,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             view,
             sheet,
         };
-        show_rows(&mut showing, ui, outer, &theme.look(view.width));
+        show_rows(&mut showing, ui, outer, &look(theme, view.width));
         let own = self.own(view, sheet);
         if self.is_touched && self.selected().is_some() {
             let ends = self.ends(view);
