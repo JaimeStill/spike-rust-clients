@@ -85,13 +85,13 @@ impl<K: Clone + PartialEq + Hash, T: super::Lines> List<K, T> {
     }
 
     /// Brings a row into view that the person went to with the keyboard, by the offset that shows it. The end is left where that
-    /// moves the view from it, and followed where it takes the view there, or where they go to the last row.
+    /// moves the view from it, and followed where it takes the view there, or where they go to the last row, however high that is.
     pub(super) fn go_to(&mut self, row: usize, offset: f64) {
         let offset = offset.clamp(0.0, self.length());
         let moves = (offset - self.offset).abs() >= 1.0;
         let is_last = row + 1 == self.rows.len();
-        if offset >= self.length() - 1.0 && (moves || is_last) {
-            self.scroll_to(offset);
+        if is_last || (moves && offset >= self.length() - 1.0) {
+            self.scroll_to(self.length());
         } else if moves {
             self.end_pause();
             self.hold_row(row, offset);
