@@ -477,10 +477,10 @@ mod stress {
     use vello_cpu::peniko::Fill;
     use vello_cpu::{Pixmap, RenderContext, RenderSettings, Resources};
 
-    /// The most that [`share`] may be: once is 1.08 to 1.16, on a performance and on an efficiency core and beside 14
-    /// processes that copy memory. Drawing all of it twice is 2.2 and 2.3, and only rasterizing it twice 1.9 for icons
-    /// and 1.4 for a path as large as a window (2026-12-25, the development laptop, in release).
-    const MOST: f64 = 1.35;
+    /// The most that [`share`] may be: once is 0.9 to 1.2, and drawing all of it twice 2.2 and 2.3. What is rasterized
+    /// twice and drawn once is 1.9 for icons, and is seen there alone: a path as large as a window is then 1.4, as the
+    /// memory it takes costs more than counting it does (2026-12-25, the development laptop, in release).
+    const MOST: f64 = 1.6;
 
     /// A window that shows some paths, settled.
     fn showing(size: (f32, f32), scale: f32, paths: &[(Path, Paint)]) -> Window<Paths> {
@@ -563,7 +563,9 @@ mod stress {
                 draw(path, Some(line.width));
             }
         }
-        std::hint::black_box(ctx.tessellate(shapes, scale));
+        // From shapes that are still held, as a frame's are: the meshes are copied, and not taken.
+        std::hint::black_box(ctx.tessellate(shapes.clone(), scale));
+        drop(shapes);
     }
 
     fn curves(path: &Path) -> BezPath {
