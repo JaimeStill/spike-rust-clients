@@ -1809,8 +1809,8 @@ fn waits_for_the_calls(width: f32) {
         window.app_mut().app.feed_mut().now = now.parse().unwrap();
         window.frame();
         window.frame();
-        assert_eq!(said(&window) == again, is_said, "{seconds}");
         assert_eq!(support::whole(&window, &SEND), button, "{width} wide");
+        assert_eq!(said(&window) == again, is_said, "{seconds}");
     }
     assert_eq!(posts(&window), []);
 }

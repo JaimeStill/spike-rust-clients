@@ -561,6 +561,9 @@ fn an_event_that_cannot_be_read_says_why_and_none_at_all_is_said() {
     tell(&mut window, &[broken]);
     assert!(support::is_gone(&window, &Id::Region(Region::NoEvents)));
     let heard = support::heard(&window, &Id::Event(1)).unwrap();
-    assert!(heard.label.is_some_and(|it| it.contains("can't")), "why");
+    assert!(
+        heard.label.is_some_and(|it| it.starts_with("Can't read")),
+        "why"
+    );
     assert!(!heard.actions.contains(&Action::Click), "nothing to open");
 }
