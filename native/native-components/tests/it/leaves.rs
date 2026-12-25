@@ -25,6 +25,7 @@ on_each_backend!(
 const ALL: u8 = 0;
 const HEAD: u8 = 1;
 const LEAVES: u8 = 2;
+const FIRST: u8 = 3;
 const VIEW: (f32, f32) = (412.0, 300.0);
 
 struct Reader {
@@ -32,6 +33,8 @@ struct Reader {
     leaves: Leaves<u8>,
     shapes: Arc<[f32]>,
     head: f32,
+    /// How high what stands over the head is.
+    first: f32,
     /// How much of the view words beneath it take.
     words: f32,
     /// What shows on every leaf.
@@ -49,6 +52,7 @@ impl App for Reader {
         let mut page = Page::default();
         page.open(ALL, Control::inert("Item", Role::Group), Vec::new());
         self.leaves.declare_around(&mut page);
+        page.add(FIRST, Control::inert("First", Role::Paragraph));
         page.add(HEAD, Control::inert("Head", Role::Paragraph));
         let whole = Control::inert("Leaves", Role::Region);
         self.leaves.declare(&mut page, LEAVES, whole);
@@ -71,7 +75,7 @@ impl App for Reader {
             asked.borrow_mut().push(index);
             self.leaf.clone()
         };
-        let head = self.head;
+        let (first, over) = (self.first, self.first + self.head);
         let focus = (ui.focus() == Some(&LEAVES)).then_some(Focused::Rows(100.0));
         let sheaf = Sheaf {
             whole: &LEAVES,
@@ -79,19 +83,24 @@ impl App for Reader {
             leaf: &leaf,
             sheet: Sheet {
                 around: Around {
-                    height: head,
+                    height: over,
                     focus,
                 },
                 ..Sheet::default()
             },
             over: Over {
                 region: &ALL,
-                height: head,
-                pieces: &|each| each(&HEAD, (0.0, head)),
+                height: over,
+                pieces: &|each| {
+                    each(&FIRST, (0.0, first));
+                    each(&HEAD, (first, over));
+                },
             },
         };
         let (top, _) = self.leaves.show(ui, &self.theme, view, &sheaf);
-        ui.place(&HEAD, Rect::new(0.0, top - head, 200.0, top));
+        let start = top - over;
+        ui.place(&FIRST, Rect::new(0.0, start, 200.0, start + first));
+        ui.place(&HEAD, Rect::new(0.0, start + first, 200.0, top));
         self.asked = asked.into_inner();
         self.time = ui.time();
     }
@@ -113,6 +122,7 @@ fn opening<D: Driver<Reader>>(shapes: impl Into<Arc<[f32]>>) -> D {
             leaves: Leaves::new("leaves"),
             shapes: shapes.into(),
             head: 50.0,
+            first: 0.0,
             words: 0.0,
             leaf: Leaf::Awaited("Not yet"),
             asked: Vec::new(),
@@ -210,6 +220,19 @@ fn what_grows_over_them_moves_none_that_is_read<D: Driver<Reader>>() {
             assert_eq!(place(&window), before, "{head}");
         }
     }
+    // One who reads what stands over them stays there, though something between that and them grows.
+    window.app_mut().app.first = 500.0;
+    window.frame();
+    turn(&mut window, -2000.0);
+    turn(&mut window, 20.0);
+    window.rest();
+    let (before, _) = reader(&window).leaves.span();
+    window.app_mut().app.head = 110.0;
+    window.frame();
+    assert_eq!(reader(&window).leaves.span().0, before + 60.0);
+    window.app_mut().app.first = 0.0;
+    window.app_mut().app.head = 50.0;
+    window.rest();
     // At the very top what comes is seen.
     turn(&mut window, -2000.0);
     window.app_mut().app.head = 90.0;

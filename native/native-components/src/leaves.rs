@@ -183,7 +183,8 @@ impl<I: Clone + PartialEq + Hash> Leaves<I> {
         let page = page.take_while(|id| *id != sheaf.whole);
         self.over.hold_to(self.list.name(), ui, page);
         if ui.is_marked(sheaf.whole) {
-            ring(ui, theme, own.inset(4.0, 4.0));
+            // Its sides stand beside the paper, on which the ring of a dark theme would hardly show.
+            ring(ui, theme, own.inset(0.0, 4.0));
         }
         self.note(ui, (rect.top, sheaf.room));
         self.list.span()
