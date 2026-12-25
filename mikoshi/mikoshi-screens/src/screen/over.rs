@@ -1,5 +1,6 @@
 //! What lies over the rest beside the open dialog (`dialog`): the notices, and why the last thing couldn't be done.
 
+use super::names::is_below;
 use super::{Id, PANE, Region, Screen};
 use crate::Feed;
 use mikoshi_state::focus::InNotices;
@@ -66,7 +67,9 @@ impl<F: Feed> Screen<F> {
         }
     }
 
-    /// Says at the bottom, over everything, why the last thing couldn't be done.
+    /// Says at the bottom, over everything, why the last thing couldn't be done. It lies over none of what a person sends or
+    /// stops a message with, nor over the messages beside it, where they may press next: a press on this one would be lost.
+    /// Under a dialog nothing of that can be pressed, and the dialog's own buttons are where this would go.
     pub(super) fn refusal(&self, ui: &mut Ui<'_, Id>, window: Rect) {
         let Some((count, _)) = &self.refusal.last else {
             return;
@@ -82,7 +85,9 @@ impl<F: Feed> Screen<F> {
         let words = ui.backend.lay(job);
         let (wide, high) = (words.width + 2.0 * edge, words.height + 2.0 * edge);
         let corner = Point::new(window.center().x - wide / 2.0, window.bottom - high - 12.0);
-        let sheet = ui.clear_of_fields(Rect::sized(corner, wide, high), edge);
+        let is_under = self.feed.state().dialog().is_some();
+        let is_next = |id: &Id| !is_under && (is_below(id) || *id == Id::Region(Region::Beside));
+        let sheet = ui.clear_of_fields(is_next, Rect::sized(corner, wide, high), edge);
         self.sheet(ui, &id, sheet);
         ui.backend
             .text(sheet.corner().moved(edge, edge), &words, None);
