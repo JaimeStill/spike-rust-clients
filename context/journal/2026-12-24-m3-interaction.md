@@ -144,3 +144,30 @@ compile over them. Nothing had to be made public but what is listed above. The c
 - 0015's table: the view keeps the open list's layout and the budget's measure, the interaction names the surface's plain data
   and not only its geometry, and `Ends` with `Page::used` is the owner of the stops.
 - `App`, `Update` and the loop over a round's steps are all that the frame has: 93 lines.
+
+## Frame time
+
+**Not shown to be the same: with a tool listening, scrolling and the live answer took about 0.05 ms a frame more.**
+`measure-demo.sh 1 screen 0-3 'scroll live tree dialog'` in release, by `bounded.sh --alone`, two legs of each in the order
+before, after, after, before. The mean of a frame in milliseconds, each leg by itself:
+
+| | With a tool, before | After | Without, before | After |
+|---|---|---|---|---|
+| scroll | 1.61, 1.62 | 1.67, 1.67 | 1.07, 1.18 | 1.10, 1.16 |
+| live | 1.31, 1.34 | 1.39, 1.38 | 1.10, 1.06 | 1.10, 1.09 |
+| tree | 4.94, 5.04 | 4.97, 5.02 | 1.28, 1.24 | 1.28, 1.28 |
+| dialog | 2.87, 2.89 | 2.91, 2.94 | 0.99, 1.03 | 1.06, 1.08 |
+
+- In scroll and live with a tool, and in both of dialog, each leg after is slower than each before. The median of live with a
+  tool went from 1.13 and 1.17 to 1.39 and 1.40. In the others the legs overlap.
+- Two legs can't tell it from chance: the frame's journal had scroll with a tool from 1.55 to 1.76 over runs of one build. The
+  cause, if there is one, isn't looked for.
+- Six rounds were begun and stopped after these four legs, since they held both lanes from others. What was measured is
+  8168c62; the commits after it add tests, documentation and one lint.
+- **Open:** scroll and live alone, in one short run that alternates, when the machine is quiet.
+
+## What slowed it
+
+Runs noted by a script waited 178 seconds for the build lock and none for the light lane. The waits of the planted faults and of
+the frame times weren't noted, and those were the long ones: the four legs took from 20:04 to 21:17, builds and waits
+included, and kept others out for much of that. Four legs of four screens were too much to ask for at once.
