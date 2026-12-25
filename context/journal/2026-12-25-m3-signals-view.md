@@ -83,8 +83,8 @@ members stand under their names. The events aren't a live region, by the brief: 
 **What stays open:**
 
 - A row that opens can't say so by `expanded`, as any button (issue 217): it says "data hidden" in its description.
-- A connection that breaks is said only after five tries in a row, about 15 seconds: until then the line says "Reading live". That is the
-  reading's own rule (`Reconnect`), as for the stages.
+- A connection that breaks is said as "Reconnecting…" from the first try that fails to open it, and as lost only after five in a row
+  ([words](2026-12-25-m3-words.md)). That is the reading's own rule (`Reconnect`), as for the stages.
 - The banners scroll with the view: nothing holds in place over what `Body::lay` scrolls.
 - What issue 179 says of the domain's limits is as it was.
 - **A press in a full log can be lost** (issue 234): in the middle of it the list holds on to the first row in view, and where the log lets go of
@@ -100,9 +100,9 @@ what_counts_as_the_very_top_is_the_top_again_once_the_view_goes_elsewhere`), and
 a_path_that_is_read_for_something_else_as_an_event_comes_is_read_once_more`), which now has another reader in it. And two were stopped by the
 layout before they came to what they try, so they were run again without that fault.
 
-The mends after the review had eight runs more, and each new test was seen failing by a fault of its own. One mend was taken out so: that nothing
+The mends after the reviews had thirteen runs more, and each new test was seen failing by a fault of its own. One mend was taken out so: that nothing
 goes on where the reading broke down held already, since no job is known to wait then.
 
 Captures, each at 1280 and 390, light and dark: `.state/shots/preview/sg-signals/`, `.state/shots/preview-built/sg-*/` for each state and for a
 window 360 high, and beside the web's in `.state/shots/sg-pairs/`. After the review:
-`.state/shots/preview*/vm-*/`; in those of `vm-gone` an option that is gone was planted, since the preview's relay loses none.
+`.state/shots/preview*/{vm,vn}-*/`; in those of `*-gone*` an option that is gone was planted, since the preview's relay loses none.
