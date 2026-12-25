@@ -11,7 +11,7 @@
 # The frames are timed in a release build, three times by turns: each beside the other's, never beside another day's.
 #
 # The commit gets a worktree in .agent/scratch/places-base, which goes at the end; both are built in target/. What was
-# found is in a new folder in .state/places/ each time. It takes the build lock for each build, and for each side.
+# found is in a new folder in .state/places/ each time. It takes the build lock for each build, and for each side; what is timed takes both lanes.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$root"
@@ -48,8 +48,10 @@ grep -q '^mod places;' "$base/$own/lib.rs" || printf '\n#[cfg(test)]\nmod places
 
 export CARGO_TARGET_DIR="$root/target" TMPDIR="$root/.agent/tmp"
 bounded="$root/.agent/scripts/bounded.sh"
-profile=()
-[ "$what" = places ] || profile=(--release)
+profile=() lane=()
+if [ "$what" = frames ]; then
+  profile=(--release) lane=(--alone)
+fi
 # Builds a side's tests, and says where the program of them is.
 build() {
   (cd "$1/mikoshi" && "$bounded" cargo test --locked "${profile[@]}" -p mikoshi-preview --lib --no-run \
@@ -86,8 +88,8 @@ here_program=$(build "$root")
 turns=1
 [ "$what" = places ] || turns=3
 for ((turn = 1; turn <= turns; turn++)); do
-  (cd "$base/mikoshi/mikoshi-preview" && "$bounded" bash -c "$each" each "$what" base "$out" "$base_program" "${screens[@]}")
-  (cd "$root/mikoshi/mikoshi-preview" && "$bounded" bash -c "$each" each "$what" here "$out" "$here_program" "${screens[@]}")
+  (cd "$base/mikoshi/mikoshi-preview" && "$bounded" "${lane[@]}" bash -c "$each" each "$what" base "$out" "$base_program" "${screens[@]}")
+  (cd "$root/mikoshi/mikoshi-preview" && "$bounded" "${lane[@]}" bash -c "$each" each "$what" here "$out" "$here_program" "${screens[@]}")
 done
 python3 -I .agent/scripts/look-places.py "$what" "$out"
 echo "look-places: ${out#"$root/"}"
