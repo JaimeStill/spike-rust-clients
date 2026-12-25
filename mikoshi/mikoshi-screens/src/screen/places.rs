@@ -134,6 +134,7 @@ fn is_in_view(id: &Id) -> bool {
                     | Region::Listed
                     | Region::Beside
                     | Region::Decisions
+                    | Region::Stages
             )
         }
         _ => false,

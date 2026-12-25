@@ -213,10 +213,7 @@ impl Stages {
         let Progress { time, job, step } = progress;
         match step {
             Step::Uploaded => self.uploaded = Some(time),
-            Step::Retried => {
-                self.run = Run::default();
-                self.held = Some(Run::default());
-            }
+            Step::Retried => self.begin_again(),
             Step::Unknown => {}
             // It may end without a job: when it was refused, or its content went.
             Step::Ended { .. } if job.is_none() => self.run.take(time, step),
@@ -227,6 +224,25 @@ impl Stages {
                 }
             }
         }
+    }
+
+    fn begin_again(&mut self) {
+        self.run = Run::default();
+        self.held = Some(Run::default());
+    }
+
+    /// Lets go of a run that is over, as the service answers that it was started again. The event of that may have come
+    /// first, and then what came after it stays.
+    pub fn start_over(&mut self) {
+        if self.run.ended.is_some() || self.run.worked.is_some() {
+            self.begin_again();
+        }
+    }
+
+    /// Why the ingest ended as it did, where the service says that.
+    pub fn reason(&self) -> Option<&str> {
+        let (.., reason) = self.run.ended.as_ref()?;
+        reason.as_deref()
     }
 
     /// The run that a step of `job` counts for, if any does.

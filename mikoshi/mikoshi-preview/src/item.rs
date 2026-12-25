@@ -1,6 +1,7 @@
 //! An item of the made-up service's, by what is in it.
 
 use crate::keeping::Made;
+use crate::stages::Ingest;
 use mikoshi_domain::content::json::format_json;
 use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::{Part, Preview, Text};
@@ -34,6 +35,8 @@ pub(crate) enum Held {
     Unread,
     /// A short text that the agent made, which says where it came from.
     Analysis(Made),
+    /// A text whose ingest stands like this.
+    Ingest(Ingest),
 }
 
 /// How much of a long text shows.
@@ -60,7 +63,9 @@ impl Held {
     /// What its own read gives.
     pub fn detail(self) -> Option<ItemDetail> {
         let (name, media) = match self {
-            Self::Markdown | Self::Unread | Self::Long(_) => ("keeping.md", "text/markdown"),
+            Self::Markdown | Self::Unread | Self::Long(_) | Self::Ingest(_) => {
+                ("keeping.md", "text/markdown")
+            }
             Self::Json => ("waybill-of-the-harbor-warehouse.json", "application/json"),
             Self::Picture => ("harbor.gif", "image/gif"),
             Self::Unshown => ("goods.xlsx", "application/vnd.ms-excel"),
@@ -71,6 +76,7 @@ impl Held {
         match self {
             Self::Long(Shows::TooLong) => detail.item.size = 48_200_000,
             Self::Long(_) => detail.item.size = 7_400_000,
+            Self::Ingest(ingest) => detail.item.ingest = ingest.read(),
             Self::Analysis(made) => {
                 detail.item.item_type = ItemType::Analysis;
                 detail.item.size = 104;
@@ -93,7 +99,7 @@ impl Held {
             text.map(Preview::Text)
         };
         Some(match self {
-            Self::Markdown => text(Kind::Markdown, MARKDOWN.to_owned()).ok()?,
+            Self::Markdown | Self::Ingest(_) => text(Kind::Markdown, MARKDOWN.to_owned()).ok()?,
             Self::Long(_) => text(Kind::Markdown, MARKDOWN.repeat(40)).ok()?,
             Self::Json => text(Kind::Json, format_json(JSON, usize::MAX).ok()?).ok()?,
             Self::Picture => Preview::Picture(native_picture::read(DOT).ok()?),

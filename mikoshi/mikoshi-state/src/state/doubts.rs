@@ -258,6 +258,7 @@ impl State {
         }
         let target = match change {
             Change::RenameContext(id, _) | Change::MoveContext(id, _) => Target::Context(*id),
+            Change::RetryIngest(id) => Target::Item(*id),
             _ => Target::of(change)?,
         };
         if let Some(removal) = self.removal().filter(|it| it.target() == target) {

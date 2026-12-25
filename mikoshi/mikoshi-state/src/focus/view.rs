@@ -25,7 +25,7 @@ impl State {
                 controls.extend([InView::PageNumber, InView::NextPage]);
             }
             View::Item(view) => {
-                controls.extend([InView::Delete, InView::Retry, InView::Stages]);
+                controls.extend([InView::Delete, InView::Stages, InView::Retry]);
                 controls.extend([InView::Save, InView::Reload]);
                 controls.extend([InView::Fetch, InView::FetchBelow, InView::SaveBelow]);
                 let leads = view.leads().into_iter().map(|(lead, _)| lead);

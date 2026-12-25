@@ -38,6 +38,7 @@ mod rules;
 mod search;
 mod session;
 mod sessions;
+mod stages;
 mod unsent;
 mod uploads;
 mod view;
@@ -156,6 +157,14 @@ pub enum Region {
     Selected,
     /// What there is to say of the item that shows, by its place among that: its type, how its ingest stands.
     Fact(usize),
+    /// The stages of the ingest of the file that shows, where they are open.
+    Stages,
+    /// Why nothing is heard of them, or nothing known.
+    Unheard,
+    /// One of them, by its place among the five. It is told as one text.
+    Stage(usize),
+    /// A part of that.
+    StagePart(usize, StagePart),
     /// The heading over where the analysis that shows came from.
     Origin,
     /// What is said of that, by its row there and its place in the row. The first of a row names it.
@@ -258,6 +267,23 @@ pub enum Region {
     Keys,
     /// What the help says of screen readers.
     Note,
+}
+
+/// What there is to read of a stage of an ingest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum StagePart {
+    /// What it is called.
+    Name,
+    /// How it stands.
+    Standing,
+    /// When it began or ended, and how long it took.
+    When,
+    /// Which attempt it is, after the first.
+    Attempt,
+    /// More about it: the machine that does it, or how many batches there are.
+    Note,
+    /// Why it failed, or the attempt before did.
+    Reason,
 }
 
 /// What there is to read of a call that waits for a decision.
@@ -586,7 +612,9 @@ impl<F: Feed> native_frame::App for Screen<F> {
         self.refusal(ui, window);
         self.over(ui, window);
         // The tree is told of what was drawn; what comes from here on, as of a letter that was typed, is the next frame's.
-        self.said.was_told();
+        if let Some(left) = self.said.was_told(ui.time()) {
+            ui.backend.wake_after(left);
+        }
         self.was_in_place = self.in_place();
     }
 }

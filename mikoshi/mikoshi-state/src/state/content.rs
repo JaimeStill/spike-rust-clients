@@ -1,6 +1,7 @@
 //! What is in the item that shows, how its ingest goes, and saving it to the disk.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use mikoshi_domain::content::{Asked, Part, Preview};
 use mikoshi_domain::error::Error;
@@ -18,8 +19,14 @@ use crate::command::{Command, Pick, Refusal};
 use crate::kit::load::Load;
 use crate::kit::notices::Notice;
 use crate::location::Location;
-use crate::request::{Heard, Listen, Source};
-use crate::view::{ContentView, Remainder, StagesView, View};
+use crate::request::{Heard, Listen, Pace, Request, Source, Wait};
+use crate::view::{ContentView, History, Remainder, StagesView, View};
+
+/// How long nothing more may come for what happened to an item to count as told: longer than between two events that the
+/// service has already, and shorter than a person notices.
+const QUIET: Duration = Duration::from_millis(500);
+/// The longest that this may take, for an ingest that never pauses so long.
+const WHOLE: Duration = Duration::from_secs(5);
 
 /// An item's content on its way to the disk.
 #[derive(Debug, Clone, PartialEq)]
@@ -89,13 +96,25 @@ impl State {
                 },
             });
         }
-        if item.item_type == ItemType::File && view.stages.is_none() {
+        self.begin_stages();
+    }
+
+    /// Listens to the stages of the file that shows, unless it does already: also as a person comes back to one that was
+    /// read before, so that their button is there with the rest of it.
+    pub(super) fn begin_stages(&mut self) {
+        let turn = self.next_turn();
+        if let View::Item(view) = &mut self.view
+            && view.stages.is_none()
+            && let Some(detail) = view.detail.shown()
+            && detail.item.item_type == ItemType::File
+        {
             view.stages = Some(StagesView {
                 turn,
                 stages: Stages::default(),
                 live: Live::Waiting,
                 is_told: false,
                 runs: false,
+                history: History::Awaited,
             });
         }
     }
@@ -162,10 +181,39 @@ impl State {
         stages.map(|_| ()).ok_or(Refusal::NotThere)
     }
 
-    pub(super) fn toggle_stages(&mut self) {
+    pub(super) fn show_stages(&mut self, shows: bool) {
         if let View::Item(view) = &mut self.view {
-            let is_open = view.shows_stages();
-            view.opens_stages = Some(!is_open);
+            view.opens_stages = Some(shows);
+        }
+    }
+
+    /// The pauses after which the history of the stages counts as told: a short one since the last of it came, and the
+    /// longest that it may take.
+    pub(super) fn history_waits(&self) -> impl Iterator<Item = Wait> {
+        let stages = match &self.view {
+            View::Item(view) => view.stages.as_ref(),
+            _ => None,
+        };
+        let stages = stages.filter(|it| self.is_live && it.live == Live::Connected);
+        let pauses = stages.and_then(|it| match it.history {
+            History::Coming { quiet, whole } => Some([(quiet, QUIET), (whole, WHOLE)]),
+            History::Awaited | History::Told => None,
+        });
+        pauses.into_iter().flatten().map(|(turn, time)| Wait {
+            turn,
+            request: Request::Pause(time),
+            pace: Pace::Now,
+        })
+    }
+
+    /// One of those pauses is over.
+    pub(super) fn end_history(&mut self, turn: u64) {
+        if let View::Item(view) = &mut self.view
+            && let Some(stages) = &mut view.stages
+            && let History::Coming { quiet, whole } = stages.history
+            && (turn == quiet || turn == whole)
+        {
+            stages.history = History::Told;
         }
     }
 
@@ -192,6 +240,7 @@ impl State {
             && stages.live == Live::Ended
         {
             stages.live = Live::Waiting;
+            stages.history = History::Awaited;
             stages.turn = turn;
         }
         if matches!(&self.view, View::Item(view) if view.content.as_ref().is_some_and(|it| it.shown.error().is_some()))
@@ -341,17 +390,26 @@ impl State {
     }
 
     pub(super) fn hear_stage(&mut self, heard: Heard) {
+        let (now, whole) = (self.next_turn(), self.next_turn());
         let View::Item(view) = &mut self.view else {
             return;
         };
         let Some(shown) = &mut view.stages else {
             return;
         };
+        if let (Heard::Stage(Told::Event(_)), History::Coming { quiet, .. }) =
+            (&heard, &mut shown.history)
+        {
+            *quiet = now;
+        }
         match heard {
             Heard::Stage(Told::Connected { missed }) => {
                 shown.live = Live::Connected;
                 if missed {
                     shown.stages = Stages::default();
+                }
+                if missed || shown.history != History::Told {
+                    shown.history = History::Coming { quiet: now, whole };
                 }
             }
             Heard::Stage(Told::Event(Ok(progress))) => {
