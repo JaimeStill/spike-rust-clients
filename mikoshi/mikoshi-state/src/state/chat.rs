@@ -138,6 +138,7 @@ impl State {
             || self.is_busy_in(chat.id)
             || thread.is_some_and(|thread| thread.asks().next().is_some())
             || chat.trouble.is_some()
+            || chat.to_send.is_some()
             || self.doubts.of(&Aim::Decide(chat.id)).is_some()
             || self.drafts.has_returned(chat.id)
     }

@@ -600,6 +600,8 @@ pub enum Trouble {
     AskChanged,
     /// The calls were read again before the decisions went, and this kept them back.
     Withheld(Refusal),
+    /// The same, where that read brought another word, which is of something earlier and doesn't say it.
+    WithheldToo(Box<Trouble>),
 }
 
 impl Trouble {
@@ -664,6 +666,7 @@ impl Trouble {
             | Self::AlwaysOtherwise { .. }
             | Self::AskChanged
             | Self::Withheld(_)
+            | Self::WithheldToo(_)
             | Self::Arrived => false,
         }
     }
@@ -712,7 +715,24 @@ impl Trouble {
             Self::Died => {
                 "Your decisions may have arrived: what was sending them ended early.".to_owned()
             }
+            Self::NoSession => "The session is gone, so your decisions weren't sent.".to_owned(),
             _ => self.of_message(),
+        }
+    }
+
+    /// Whether it says that decisions which a person has just sent didn't go.
+    pub(crate) fn says_withheld(&self) -> bool {
+        match self {
+            Self::WaitNoMore
+            | Self::AskChanged
+            | Self::Withheld(_)
+            | Self::WithheldToo(_)
+            | Self::AlwaysOtherwise { before: None, .. } => true,
+            Self::AlwaysOtherwise {
+                before: Some(before),
+                ..
+            } => before.says_withheld(),
+            _ => false,
         }
     }
 
@@ -849,6 +869,9 @@ impl Trouble {
                 "A call you had chosen on has changed since. Nothing was sent. Look at it again.",
             ),
             Self::Withheld(why) => write!(f, "Your decisions weren't sent. {why}"),
+            Self::WithheldToo(other) => {
+                write!(f, "{} What you sent just now didn't go.", other.of_decisions())
+            }
             Self::Died => write!(f, "The work for it ended early, so it may have {happened}."),
         }
     }
