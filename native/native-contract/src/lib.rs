@@ -21,7 +21,6 @@ mod form;
 mod low;
 mod screen;
 mod select;
-mod view;
 
 pub use form::{Act, Form, keep_backend};
 pub use native_surface::adapter::Heard;
@@ -46,7 +45,6 @@ use std::hash::Hash;
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
-use view::View;
 
 /// A window of a backend's, which shows a program and takes what a person does on the path the real one does.
 ///
@@ -1505,17 +1503,12 @@ impl<A: App> App for Watched<A> {
 
     fn show(&mut self, ui: &mut Ui<'_, A::Id>) {
         let window = ui.window();
-        let (backend, mut given) = ui.split();
-        let mut eyes = Eyes::new(backend, window);
-        let mut own = Ui::new(given.again(), &mut eyes);
-        self.app.show(&mut own);
-        // Over all of it, as the toolkit does for a program with no eyes on it.
-        own.show_over();
+        let app = &mut self.app;
+        let (eyes, view) = ui.show_through(|own| Eyes::new(own, window), |ui| app.show(ui));
         self.marks = eyes.marks;
         self.window = window;
         self.shape = eyes.shape;
         self.took = self.started.elapsed();
-        let view = View::of(&given);
         self.due = view.edits;
         self.focus = view.focus.cloned();
         self.is_marked = view.is_marked;

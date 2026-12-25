@@ -22,7 +22,7 @@ egui needs three positions within 0.1 s to give one a speed.
 toolkit and `native-egui`, inside the same shell (`src/transcript.rs`). Touch is in the toolkit and the
 components, so any later screen gets it:
 
-- **The toolkit** (`native/native-toolkit/src/toolkit.rs`, `ui.rs`, `list.rs`): a finger held still for 0.5 s on what
+- **The toolkit** (`native-interaction`'s pointer, and `native-view`'s `ui.rs` and `list.rs`): a finger held still for 0.5 s on what
   can be dragged is a second press there, which selects a word. `Ui::place_handle` places a handle, which a
   finger drags from the moment it touches, and the list doesn't scroll under it. `Drag::Began` says whether a
   finger began it.

@@ -16,6 +16,8 @@ mod hint;
 mod list;
 mod popup;
 mod ui;
+#[cfg(feature = "contract")]
+mod watched;
 
 pub use access::Groups;
 pub use budget::{Budget, Left};
@@ -28,9 +30,9 @@ pub use list::{
 /// above this crate reaches the rest of that.
 pub use native_interaction::{Page, Take, Used};
 pub use popup::Popup;
-#[cfg(feature = "contract")]
-pub use ui::Given;
 pub use ui::Ui;
+#[cfg(feature = "contract")]
+pub use watched::Shown;
 
 use native_interaction::{Lent, Scene};
 use native_surface::Backend;

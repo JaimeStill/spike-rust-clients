@@ -286,6 +286,26 @@ wheel, and both add to where the list is. Only End or Home in the frame of such 
 **Still a caller's:** `replace`, then `join`, before a list is shown. A turn of
 the wheel that glides on in the frames after can still carry away what came into view, as before.
 
+## The moves
+
+`native-toolkit` is gone. Its rules are `native-interaction`, what a component shows itself with is `native-view`, the order of a
+frame is `native-frame`, and the contract is `native-contract`. Each move is a commit that builds, and what had to change for it, the
+names of what is imported, is in the same one. `rules_names.py` reads the new crate from the commit of its move on: a crate can't
+reach what its manifest doesn't name, so it holds only which of the surface's names the rules may use.
+
+- **Nothing above the view reaches the interaction.** Its types had to become public, `Interaction` and its round among them. So
+  `deny.toml` lets only the view, the frame and the contract depend on it, and the view lets `Page`, `Used` and `Take` through. No component,
+  screen or backend had to name more.
+- **The contract sees a frame by one call,** `Ui::show_through`, behind the feature `contract`. As two crates the three steps it had
+  taken would each have been public, and one shows the hints before the rest is shown. That is a commit of its own after the moves.
+- **The frame can't name a key or a kind:** it doesn't depend on `native-interface`, and `deps.sh` holds that. A rectangle or a node of the
+  tree it could name through the surface or by a value, and no gate sees that.
+
+**What fits none of the four:** the names `Page`, `Used` and `Take`, which put `Files` into the document's types. The document may not
+know files, and the surface knows no page, so they stand in the lowest crate that has both. The type `Toolkit` keeps its name, which now
+means nothing: it is what outlives a window's frames. The tests of the components run on both backends and stay where they are, for
+a crate that has the backends can't be beneath one of them, so the comments of `deny.toml` no longer promise that a crate will take them.
+
 ## What slowed it
 
 Runs noted by a script waited 178 seconds for the build lock and none for the light lane. The waits of the planted faults and of

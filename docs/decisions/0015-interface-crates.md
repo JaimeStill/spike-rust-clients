@@ -1,9 +1,9 @@
 # 0015: The interface's crates
 
 **Status:** the direction and the order of steps 1 to 4 are Jaime's (2026-12-24); what steps 5 and 6 gained after
-checkpoint A is the lead's. Both probes below held the same day, for the types and for the frame over `Interaction`. The
-cut between `native-interaction` and `native-view` is the lead's proposal, and its probe held too: they stand as two folders of
-`native-toolkit` ([journal](../../context/journal/2026-12-24-m3-interaction.md)). No crate of step 5 has moved.
+checkpoint A is the lead's. The probes below held the same day: the types, the frame over `Interaction`, and the lead's cut between
+`native-interaction` and `native-view`. Steps 1 to 5 are built, and `native-toolkit` is gone
+([journal](../../context/journal/2026-12-24-m3-interaction.md)). Step 6 is open.
 
 ## Decided
 
@@ -28,9 +28,9 @@ apart.
 | `native-surface` | 5, lowest | What a backend provides: geometry, text, paths, pictures, input and events | Nothing |
 | `native-design` | 5, on the surface | Theme, glyphs and layout. It styles parts by their ids, and alone names `taffy` | Nothing |
 | `native-interaction` | 5, on the interface, and the surface's plain data: input, events, geometry | The rules of where a person is and what an event means: focus, pointer, scrolling, the typing run, which hint is due, the open list, which lists are stops (`Ends`), what a tool is told. It draws nothing, and names no `Backend` (`rules_names.py`) | Where the person is, as its only owner; the last frame as it was shown |
-| `native-view` (proposed, and a working name) | 5, on interaction and the surface | What a component shows itself with: `Ui`, the list that lays out only what shows and has every step of showing its rows, how an open list and a hint look; the budget's type | The rows of the one open list as laid out, and how far it is scrolled; the budget's measure |
+| `native-view` (a working name) | 5, on interaction and the surface | What a component shows itself with: `Ui`, the list that lays out only what shows and has every step of showing its rows, how an open list and a hint look; the budget's type | The rows of the one open list as laid out, and how far it is scrolled; the budget's measure |
 | `native-frame` | 5, on the view | The order within one window's frame: event, page, command, show, tell. A backend calls it; it has no loop | The page, while no command ran; the budget's value |
-| The contract (no name yet) | 5, on the frame | The rules that every page and backend must pass; for tests, and for `native-headless`, the window that runs them | Nothing |
+| `native-contract` | 5, on the frame | The rules that every page and backend must pass; for tests, and for `native-headless`, the window that runs them | Nothing |
 | `native-components` | 7 | Components, made from the above | A component's own state |
 
 Files, picking and addresses have no clear domain yet, and travel with the surface. The budget is no part of the
@@ -45,6 +45,11 @@ while the stay it began in goes on. Where things were shown, which fields showed
 value, a frame as it was shown, and the next one takes its place whole. The lead proposes, from the frame's last review,
 that the interaction and what draws for it part: together they are a state machine with a drawing kit, of about 5,400
 lines. The frame's journal holds the case against: each needs the other's inside, and a list could be laid out twice.
+
+**What the moves settled** (2026-12-24). `Page`, `Used` and `Take` are names for the document's with `Files` in them. They
+stand in `native-interaction`, the lowest crate that has both, and the view lets them through, as the frame does `Effect`: so a component, a
+screen and a backend never name the interaction, which `deny.toml` holds. Three doors in the interaction, the view and the frame
+are open to the contract alone, by the feature `contract`.
 
 ## Rules
 
@@ -103,7 +108,7 @@ The decision card, written so, must pass each of these:
 - **[0002](0002-foundation.md)** puts focus, the order of Tab, scrolling and the tree in `native-toolkit`; they go to
   the crates above. Its contract names keys, roles and rectangles, and the components' tests run it, so by the rules
   above it can't live in `native-frame`. Nor can it go with `native-interaction`, since it drives whole frames (the
-  second probe, 2026-12-24). It becomes a crate of its own above `native-frame`, for tests and for `native-headless`, which
+  second probe, 2026-12-24). It is a crate of its own above `native-frame`, `native-contract`, for tests and for `native-headless`, which
   runs them, and reads the interaction by one read-only view behind a feature. `native-headless` stays frozen until M3's end, as
   0002 has it: a move changes what it imports, and nothing more.
 - **0002** also refuses a measuring protocol and a styling system. Layout by `taffy` revises that in a decision of its

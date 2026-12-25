@@ -14,13 +14,13 @@ use std::rc::Rc;
 pub struct Ui<'a, I> {
     /// Paints, and lays text out.
     pub backend: &'a mut dyn Backend,
-    given: Given<'a, I>,
+    pub(crate) given: Given<'a, I>,
     clip: Rect,
 }
 
 /// What a frame is shown with, besides the backend: what can be asked, what is said of the frame, and what shows itself
 /// over all of it.
-pub struct Given<'a, I> {
+pub(crate) struct Given<'a, I> {
     /// What can be asked.
     pub lent: Lent<'a, I>,
     /// The frame as it is shown so far.
@@ -63,7 +63,7 @@ impl<I> Given<'_, I> {
 
 impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
     /// Begins to show a frame, or a part of one, on this backend.
-    pub fn new(given: Given<'a, I>, backend: &'a mut dyn Backend) -> Self {
+    pub(crate) fn new(given: Given<'a, I>, backend: &'a mut dyn Backend) -> Self {
         Self {
             backend,
             clip: given.lent.window(),
@@ -71,14 +71,8 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         }
     }
 
-    /// The backend, and all else, for showing something on another.
-    #[cfg(feature = "contract")]
-    pub fn split(&mut self) -> (&mut dyn Backend, Given<'_, I>) {
-        (&mut *self.backend, self.given.again())
-    }
-
     /// Shows what lies over all that was shown.
-    pub fn show_over(&mut self) {
+    pub(crate) fn show_over(&mut self) {
         let Above { hints, popup } = std::mem::take(self.given.above);
         let given = hints.iter().map(|(id, _, hint)| (id, hint.waits));
         let over = self.given.lent.over(self.given.scene, given);

@@ -56,8 +56,8 @@
 //!   `Transcript`: a replacement of the components changes what an app hands the screen.
 //! - `native-markdown`'s `Command`, in [`Command::Conversation`](screen::Command::Conversation), which the
 //!   conversation runs: scrolling is one.
-//! - `native-toolkit`'s contract, which [`Screen`] implements as its `App`, and its `Key` in
-//!   [`tree::Contexts::press`]: the backend-free layer every screen is drawn through.
+//! - `native-frame`'s `App`, which [`Screen`] implements, `native-view`'s `Ui` and `Page` in that, and `native-interface`'s
+//!   `Key` in [`tree::Contexts::press`]: what every screen is drawn through, whatever the backend.
 
 mod entry;
 mod follow;
