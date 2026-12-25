@@ -9,7 +9,7 @@ use crate::support::{PDF, Service, pdf};
 use mikoshi_domain::events::{Events, Heard};
 use mikoshi_domain::items::IngestState;
 use mikoshi_domain::signals::{Flow, Signal};
-use mikoshi_domain::stages::{Stages, Standing, Step};
+use mikoshi_domain::stages::{Progress, Stages, Standing, Step};
 use mikoshi_fixture::answers::DIGEST;
 use mikoshi_fixture::ingest::{J1, J2, Told, told};
 use mikoshi_fixture::server::{end, open_events, resumable};
@@ -133,6 +133,98 @@ fn the_stages_follow_the_ingest() {
         assert_eq!(stages.ingest(&IngestState::Incomplete), state, "{events:?}");
         assert_eq!(stages.is_over(), !expected.ends_with('p'), "{events:?}");
     }
+}
+
+/// A retry follows the same job on, or another. Bunrei's events come by a stream of their own, so one of the old job can
+/// come after the retry, and their times are of another clock. What tells which job goes on is the next event of
+/// Mikoshi's own, or another job's `queued`.
+#[test]
+fn after_a_retry_the_old_jobs_events_count_once_it_is_known_to_go_on() {
+    use Told::{Batch, Completed, Ended, Failed, Ingested, Queued, Retried, Started};
+    let ended = [
+        Queued(J1),
+        Started(J1, 1),
+        Ended(Some(J1), "failed", Some("no space")),
+        Retried,
+    ];
+    let cases: [(&[Told], &str); 9] = [
+        (&[Completed(J1)], "ppppp"),
+        (&[Failed(J1, "late")], "ppppp"),
+        (&[Started(J1, 2), Completed(J1), Queued(J2)], "ccppp"),
+        (&[Completed(J1), Queued(J2), Started(J2, 1)], "ccaap"),
+        (&[Completed(J1), Ingested(J2)], "ccccc"),
+        // The same job goes on.
+        (&[Ingested(J1)], "ccccc"),
+        (&[Started(J1, 2), Batch(J1, 3)], "ccaap"),
+        (&[Started(J1, 2), Batch(J1, 3), Completed(J1)], "cccap"),
+        (&[Completed(J1), Ended(Some(J1), "failed", None)], "ccccf"),
+    ];
+    for (events, expected) in cases {
+        let events = [&ended[..], events].concat();
+        for apart in [-5, 0, 5] {
+            let sent = told(PDF, &events).into_iter().enumerate();
+            let sent = sent.map(|(index, event)| {
+                let is_theirs = event.contains(r#""type":"bunrei"#);
+                let second = 20 + i32::try_from(index).unwrap() + if is_theirs { apart } else { 0 };
+                let time = |second: i32| format!("16:03:{second:02}Z");
+                event.replace(&time(index.try_into().unwrap()), &time(second))
+            });
+            let stages = after_sent(sent.collect());
+            assert_eq!(letters(&stages), expected, "{events:?}, {apart} s apart");
+            assert_eq!(stages.is_over(), !expected.ends_with('p'), "{events:?}");
+        }
+    }
+}
+
+/// While nobody knows which job goes on, an item that was read since the retry does.
+#[test]
+fn after_a_retry_the_item_says_whether_the_ingest_runs() {
+    use Told::{Completed, Ended, Queued, Retried};
+    let failed = Ended(Some(J1), "failed", None);
+    let stages = after(&[Queued(J1), failed, Retried, Completed(J1)]);
+    for (read, expected) in [
+        (IngestState::Failed, IngestState::Pending),
+        (IngestState::Pending, IngestState::Pending),
+        (IngestState::Running, IngestState::Running),
+        (IngestState::Completed, IngestState::Completed),
+    ] {
+        assert_eq!(stages.ingest(&read), expected, "{read:?}");
+    }
+}
+
+/// The service names the job in each of these: only an ingest that was refused, or whose content went, ends without one.
+#[test]
+fn a_step_of_no_job_is_not_taken_for_the_run_that_goes_on() {
+    let mut run = Stages::default();
+    let take = |stages: &mut Stages, job: Option<&str>, step| {
+        stages.take(Progress {
+            time: None,
+            job: job.map(str::to_owned),
+            step,
+        });
+    };
+    let started = Step::Started {
+        attempt: Some(1),
+        replica: None,
+    };
+    take(&mut run, Some(J1), started.clone());
+    for step in [
+        Step::Queued,
+        started,
+        Step::AttemptFailed(None),
+        Step::Completed,
+        Step::Failed(None),
+        Step::Cancelled,
+        Step::Committed(1),
+        Step::Ingested,
+    ] {
+        let mut stages = run.clone();
+        take(&mut stages, None, step.clone());
+        assert_eq!(stages, run, "{step:?}");
+    }
+    let outcome = IngestState::Failed;
+    take(&mut run, None, Step::Ended { outcome, reason: None });
+    assert!(run.is_over());
 }
 
 #[test]

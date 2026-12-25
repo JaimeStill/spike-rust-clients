@@ -2,8 +2,14 @@
 //!
 //! [`Events::of_item`](crate::events::Events::of_item) gives the events from the oldest on, and [`Stages`]
 //! takes each. A retry starts every stage over but the upload. A stage that a later one passed is complete,
-//! without a time when its own event is no longer kept. An event that comes after its end, or is of a job that
-//! was given up, changes nothing.
+//! without a time when its own event is no longer kept. An event that comes after its end, is of a job that was
+//! given up, or names no job where the service always does, changes nothing.
+//!
+//! The service follows the same job on after a retry, when the job itself didn't fail, and says so in no event. Else
+//! another job is queued. Its own events come in order after the retry, and each names its job. Bunrei's come by a
+//! stream of their own, by another clock, so one of the old job can come after the retry and yet be of the run before.
+//! What Bunrei says of that job is held back until an event of the service's own, or another job's `queued`, tells
+//! which job goes on.
 
 use std::collections::BTreeSet;
 
@@ -126,6 +132,8 @@ pub struct Stages {
     job: Option<String>,
     was_retried: bool,
     run: Run,
+    /// What Bunrei said of the job since a retry, while nobody knows whether that job goes on.
+    held: Option<Run>,
 }
 
 /// What happened, though not always when.
@@ -187,51 +195,51 @@ impl Stages {
     /// Takes the next event.
     pub fn take(&mut self, progress: Progress) {
         let Progress { time, job, step } = progress;
-        match &step {
-            Step::Uploaded => {
-                self.uploaded = Some(time);
-                return;
-            }
+        match step {
+            Step::Uploaded => self.uploaded = Some(time),
             Step::Retried => {
                 self.was_retried = true;
                 self.run = Run::default();
-                return;
+                self.held = Some(Run::default());
             }
-            Step::Queued if job != self.job => {
-                // Another job takes the place of the one before.
-                self.job = job;
+            Step::Unknown => {}
+            // It may end without a job: when it was refused, or its content went.
+            Step::Ended { .. } if job.is_none() => self.run.take(time, step),
+            _ => {
+                let Some(job) = job else { return };
+                if let Some(run) = self.run_of(job, &step) {
+                    run.take(time, step);
+                }
+            }
+        }
+    }
+
+    /// The run that a step of `job` counts for, if any does.
+    fn run_of(&mut self, job: String, step: &Step) -> Option<&mut Run> {
+        let is_its = self.job.as_ref().is_none_or(|own| *own == job);
+        let is_ours = matches!(
+            step,
+            Step::Committed(_) | Step::Ingested | Step::Ended { .. }
+        );
+        match &mut self.held {
+            Some(_) if is_ours => {
+                let held = self.held.take().filter(|_| is_its);
+                self.run = held.unwrap_or_default();
+            }
+            Some(_) if is_its => {
+                self.job = Some(job);
+                return self.held.as_mut();
+            }
+            // Another job takes the place of the one before.
+            _ if !is_its && *step == Step::Queued => {
+                self.held = None;
                 self.run = Run::default();
             }
-            _ if self.job.is_none() => self.job = job,
-            _ if job.is_some() && job != self.job => return,
+            _ if !is_its => return None,
             _ => {}
         }
-        let run = &mut self.run;
-        match step {
-            Step::Queued => run.queued = run.queued.or(Some(time)),
-            Step::Started { attempt, replica } => {
-                run.first_start = run.first_start.or(Some(time));
-                run.attempt = Some(Attempt {
-                    started: time,
-                    number: attempt,
-                    replica,
-                });
-            }
-            Step::AttemptFailed(reason) if run.worked.is_none() => {
-                run.failed_before =
-                    Some(reason.unwrap_or_else(|| "The attempt failed.".to_owned()));
-            }
-            Step::Completed => run.work_ends(time, Ok(())),
-            Step::Failed(reason) => {
-                let reason = reason.unwrap_or_else(|| "The job failed.".to_owned());
-                run.work_ends(time, Err(reason));
-            }
-            Step::Cancelled => run.work_ends(time, Err("The job was cancelled.".to_owned())),
-            Step::Committed(sequence) => _ = run.committed.insert(sequence),
-            Step::Ingested => run.ends(time, IngestState::Completed, None),
-            Step::Ended { outcome, reason } => run.ends(time, outcome, reason),
-            Step::AttemptFailed(_) | Step::Uploaded | Step::Retried | Step::Unknown => {}
-        }
+        self.job = Some(job);
+        Some(&mut self.run)
     }
 
     /// Whether the ingest is over, as far as the events tell.
@@ -246,7 +254,8 @@ impl Stages {
             None if self.run.attempt.is_some() || !self.run.committed.is_empty() => {
                 IngestState::Running
             }
-            None if self.was_retried => IngestState::Pending,
+            // It was read before the retry.
+            None if self.was_retried && read.is_retryable() => IngestState::Pending,
             None => read.clone(),
         }
     }
@@ -314,6 +323,34 @@ impl Stages {
 }
 
 impl Run {
+    fn take(&mut self, time: Moment, step: Step) {
+        match step {
+            Step::Queued => self.queued = self.queued.or(Some(time)),
+            Step::Started { attempt, replica } => {
+                self.first_start = self.first_start.or(Some(time));
+                self.attempt = Some(Attempt {
+                    started: time,
+                    number: attempt,
+                    replica,
+                });
+            }
+            Step::AttemptFailed(reason) if self.worked.is_none() => {
+                self.failed_before =
+                    Some(reason.unwrap_or_else(|| "The attempt failed.".to_owned()));
+            }
+            Step::Completed => self.work_ends(time, Ok(())),
+            Step::Failed(reason) => {
+                let reason = reason.unwrap_or_else(|| "The job failed.".to_owned());
+                self.work_ends(time, Err(reason));
+            }
+            Step::Cancelled => self.work_ends(time, Err("The job was cancelled.".to_owned())),
+            Step::Committed(sequence) => _ = self.committed.insert(sequence),
+            Step::Ingested => self.ends(time, IngestState::Completed, None),
+            Step::Ended { outcome, reason } => self.ends(time, outcome, reason),
+            Step::AttemptFailed(_) | Step::Uploaded | Step::Retried | Step::Unknown => {}
+        }
+    }
+
     fn work_ends(&mut self, time: Moment, how: Result<(), String>) {
         self.worked.get_or_insert((time, how));
     }
