@@ -142,6 +142,10 @@ impl State {
         match topic {
             Topic::Path => self.path.again(),
             Topic::Way(context) => {
+                // Whoever has come to it since the answer was asked for took that too.
+                if context == self.selected {
+                    self.path.again();
+                }
                 self.read_way_again(context);
                 self.doubts.look_at(context);
             }
@@ -299,7 +303,12 @@ impl State {
         let ruled = ruled.chain(self.always.contexts());
         let ruled: BTreeSet<ContextId> = ruled.collect();
         topics.extend(ruled.into_iter().map(Topic::Rules));
-        topics.extend(self.doubts.kept().map(Topic::Kept));
+        for keep in self.doubts.kept() {
+            topics.push(Topic::Kept(keep));
+            if let Keep::Session(_, session) = keep {
+                topics.push(Topic::Chat(session));
+            }
+        }
         topics.extend(self.ways(None));
         for id in [TreeId::Side, TreeId::Target] {
             let open = self.tree(id).map(|tree| tree.read_branches());
@@ -322,12 +331,36 @@ impl State {
         ways.into_iter().map(Topic::Way)
     }
 
+    /// The reads under way that say what contexts are called, or which rules hold. What their answers name isn't known yet,
+    /// so it may be any.
+    fn telling(&self) -> impl Iterator<Item = Topic> {
+        self.reads().into_iter().flat_map(|request| match request {
+            Request::Rules(context) => vec![Topic::Rules(context)],
+            Request::Names(..) => {
+                let mut own = vec![Topic::View, Topic::Losers];
+                own.retain(|topic| self.tells_of(&request, *topic));
+                own
+            }
+            _ => Vec::new(),
+        })
+    }
+
+    /// The contexts whose rules are being read.
+    fn ruled_reads(&self) -> impl Iterator<Item = ContextId> {
+        self.telling().filter_map(|it| match it {
+            Topic::Rules(context) => Some(context),
+            _ => None,
+        })
+    }
+
     fn concerns(&self, what: &Happening) -> Vec<Topic> {
         let is_list = matches!(self.view, View::Context(_));
         let view = |concerns: bool| concerns.then_some(Topic::View);
         let chat = |session| {
             let chat = self.chat(session).filter(|chat| self.concerns_anyone(chat));
-            chat.map(|chat| Topic::Chat(chat.id))
+            // One that is read for something else alone may be opened before the answer comes.
+            let topic = Topic::Chat(session);
+            (chat.is_some() || self.awaited(topic).is_some()).then_some(topic)
         };
         match what {
             Happening::ContextPut {
@@ -344,6 +377,7 @@ impl State {
                     is_list && *how != Put::Made || self.origin_names(*context),
                 ));
                 topics.extend(self.ways(Some(*context)));
+                topics.extend(self.telling().filter(|_| *how != Put::Made));
                 let loses = self.removal().is_some_and(|it| it.names(*context));
                 topics.extend(loses.then_some(Topic::Losers));
                 let shows = self.rules_show(*context, *how);
@@ -361,6 +395,7 @@ impl State {
                 topics.extend(self.is_on_path(*context).then_some(Topic::Path));
                 topics.extend(view(is_list || self.origin_names(*context)));
                 topics.extend(self.ways(Some(*context)));
+                topics.extend(self.telling());
                 let shows = self.rules_show(*context, Put::Renamed);
                 let doubts = self.doubts.ruled().filter(|it| it == context);
                 let ruled = doubts.chain(shows).chain(self.always.mentioning(*context));
@@ -380,7 +415,8 @@ impl State {
             Happening::Decided { session, rules } => {
                 // No other event tells of the rules it added, nor on which contexts these are.
                 let ruled = self.doubts.ruled().chain(self.rules_open());
-                let ruled: BTreeSet<ContextId> = ruled.chain(self.always.contexts()).collect();
+                let ruled = ruled.chain(self.always.contexts());
+                let ruled: BTreeSet<ContextId> = ruled.chain(self.ruled_reads()).collect();
                 let ruled = ruled.into_iter().filter(|_| !rules.is_empty());
                 let ruled = ruled.map(Topic::Rules);
                 chat(*session).into_iter().chain(ruled).collect()
@@ -390,6 +426,7 @@ impl State {
                 let doubts = self.doubts.ruled().filter(|it| it == context);
                 // Whether one of these is below it isn't known of a context that a sub-agent works over.
                 let ruled = doubts.chain(shown).chain(self.always.contexts());
+                let ruled = ruled.chain(self.ruled_reads());
                 let ruled: BTreeSet<ContextId> = ruled.collect();
                 ruled.into_iter().map(Topic::Rules).collect()
             }

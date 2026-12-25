@@ -8,7 +8,8 @@ use crate::support::chat::{
 };
 use crate::support::states::{at, of_item, run};
 use crate::support::{
-    FAILED, PLAIN, PSYOPS, ROOT, SHARE, TAPES, TOUR, World, context, drawn, item, name, silence,
+    FAILED, PLAIN, PSYOPS, ROOT, SHARE, TAPES, TOUR, World, ZULU, context, drawn, item, name,
+    silence,
 };
 use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::events::{Happening, Heard as Told, Put};
@@ -187,6 +188,69 @@ fn a_look_that_was_sent_before_an_event_says_nothing_of_a_change_in_doubt() {
         world.settle(&mut state);
         assert_eq!(state.told(), [did], "{change:?}");
         assert!(state.notices().is_empty(), "{change:?}");
+    }
+}
+
+/// The one answer is then for more than it was when the event came: the walk of `focus` found it (seed 523).
+#[test]
+fn what_is_opened_while_an_old_read_of_it_is_under_way_for_something_else_is_read_once_more() {
+    let world = World::new();
+    // Its sub-agent works in the tour, and is said to.
+    let mut state = world.open(&chat_path(quiet()));
+    let tour = context(TOUR);
+    hear(&mut state, damaged());
+    let is_its = |it: &Wait| it.request == Request::Path(tour);
+    let early = state.waits_for().into_iter().find(is_its).unwrap();
+    let old = world.answer(&early.request).unwrap();
+    let renames = &world.store.contexts;
+    renames.rename(&tour.to_string(), "tours").unwrap();
+    hear(&mut state, happened(renamed(TOUR, ROOT)));
+    run(&mut state, [Command::Open(Location::read(&at(TOUR)))]);
+    state.answer(&early, old);
+    world.settle(&mut state);
+    let shown = state.path().shown().unwrap();
+    assert_eq!(shown.names().last().unwrap().as_str(), "tours");
+
+    // And a session, which is read to know whether it was saved.
+    let world = World::new();
+    let mut state = saved_in_doubt(&world);
+    let quiet_chat = Location::read(&chat_path(quiet()));
+    world.settle(&mut state);
+    world.run(&mut state, Command::Open(Location::read("/")));
+    hear(&mut state, damaged());
+    let early = its_read(&state);
+    let old = world.answer(&early.request).unwrap();
+    let kept = turn(3, &[asked("and now?"), answered("gone")]);
+    world.keeps(quiet(), |held| held.turns.push(kept));
+    hear(&mut state, happened(turned()));
+    run(&mut state, [Command::Open(quiet_chat)]);
+    state.answer(&early, old);
+    world.settle(&mut state);
+    assert!(said(&state, quiet(), None).ends_with("and now?|gone"));
+}
+
+/// Which contexts an answer names isn't known before it comes, so it may be any. Here of the rules of a context, and of what
+/// loses an item that is to be deleted.
+#[test]
+fn names_that_are_first_read_as_a_context_is_renamed_are_read_once_more() {
+    for (path, task) in [
+        (at(PSYOPS), Task::EditRules),
+        (of_item(PLAIN), Task::DeleteItem),
+    ] {
+        let world = World::new();
+        let mut state = world.open(&path);
+        run(&mut state, [Command::Begin(task)]);
+        let names = |state: &State| {
+            let is_its = |it: &Wait| matches!(it.request, Request::Rules(_) | Request::Names(..));
+            state.waits_for().into_iter().find(is_its)
+        };
+        let early = names(&state).unwrap();
+        let old = world.answer(&early.request).unwrap();
+        hear(&mut state, happened(renamed(ZULU, ROOT)));
+        state.answer(&early, old);
+        let late = names(&state).unwrap_or_else(|| panic!("{task:?} isn't read again"));
+        assert!(late.turn > early.turn);
+        world.settle(&mut state);
     }
 }
 
