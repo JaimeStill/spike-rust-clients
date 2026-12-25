@@ -70,6 +70,8 @@ jobs:
     env:
       WORK: ${{ needs.plan.outputs.rust }}
       PLAN: ${{ needs.plan.outputs.plan }}
+      # A failing test's lines are still told; what only a debugger reads is a large part of building and linking here.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     strategy:
       fail-fast: false
       matrix:
@@ -100,6 +102,18 @@ jobs:
         run: scripts/check/layered.sh test "$RUNNER_TEMP/plan" --no-fail-fast
       - if: env.WORK == 'true'
         run: scripts/check/layered.sh docs "$RUNNER_TEMP/plan"
+
+  # TRIAL, gone before this is handed back: what the paths' measure says on GitHub's machine.
+  trial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: rust
+      - working-directory: native
+        run: for _ in 1 2 3 4 5; do cargo test --locked --release -p native-egui --features testing --test frame -- --ignored --nocapture --test-threads 1 stress::a_; done
 
   # The stress tests, of load, scale and endurance (STANDARDS C10), once each push to main, in release. Not required:
   # it doesn't run on a pull request.
