@@ -3,7 +3,7 @@
 use super::budget::{Left, Spending};
 use super::hint::Hint;
 use super::popup::{OpenList, Popup};
-use crate::interaction::{Drawn, Lent, Over, Part, Room, Scene, Stroke};
+use crate::interaction::{Drawn, Lent, Over, Part, Room, Scene, Stroke, ToldIn};
 use crate::{Backend, Control, Drag, Field, Job, Laid, Point, Rect, Style, node_id};
 use native_interface::Key;
 use native_interface::aria::{Node, NodeId};
@@ -350,9 +350,9 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         self.given.lent.covers(self.given.scene, id, place)
     }
 
-    /// The frame's number, and whether a tool is listening and knows nothing yet.
-    pub(super) fn listener(&self) -> (u64, Option<bool>) {
-        self.given.lent.listener()
+    /// Whether a list is to tell a tool of all its rows anew, or `None` where no tool listens. `last` is when it last did.
+    pub(super) fn tells_anew(&self, last: &mut Option<ToldIn>) -> Option<bool> {
+        self.given.lent.tells_anew(last)
     }
 
     /// Adds a list's nodes to this frame's accessibility tree update.

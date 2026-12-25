@@ -6,7 +6,7 @@
 //! each frame.
 
 use super::list::Row;
-use crate::interaction::content_id;
+use crate::interaction::{ToldIn, content_id};
 use crate::{Lines, List, Many, Ui, node_id};
 use native_interface::aria::{Bounds, Node, NodeId, Role};
 use std::collections::{BTreeSet, HashMap};
@@ -60,8 +60,8 @@ pub struct Groups<'a> {
 /// What has been told of a list.
 #[derive(Default)]
 pub(super) struct Teller {
-    /// The frame it was last told in.
-    last: Option<u64>,
+    /// When it was last told.
+    last: Option<ToldIn>,
     /// The parts of each group, and those of the rows that are joined to one, by its number.
     groups: Vec<Parts>,
     runs: HashMap<usize, Parts>,
@@ -234,14 +234,13 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         id: impl Fn(&K) -> NodeId,
         mut describe: impl FnMut(&K, Option<&T>, &mut Vec<(NodeId, Node)>) -> (Node, (f32, f32)),
     ) {
-        let (frame, listener) = ui.listener();
-        let Some(is_new) = listener else {
+        let teller = &mut self.teller;
+        let Some(is_anew) = ui.tells_anew(&mut teller.last) else {
             return;
         };
-        let teller = &mut self.teller;
-        // A tool that has just come knows nothing, and neither does one for which the list was gone.
-        if is_new || teller.last.is_none_or(|last| last + 1 != frame) {
+        if is_anew {
             *teller = Teller {
+                last: teller.last,
                 changed: Some(0),
                 ..Teller::default()
             };
@@ -249,7 +248,6 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
                 row.placed = None;
             }
         }
-        teller.last = Some(frame);
         let is_changed = std::mem::replace(&mut teller.draw, self.draw) != self.draw;
         let is_busy = !ui.budget().0.is_left();
         teller.is_waiting = is_changed || is_busy && !teller.is_waiting;
@@ -751,12 +749,9 @@ impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
     /// moved once the list is at rest, so that no row is ever told without the group it is in; scrolling tells the
     /// content node alone.
     fn describe_tree<C>(&mut self, ui: &mut Ui<'_, K>, many: &dyn Many<K, C>) {
-        let (frame, listener) = ui.listener();
-        let Some(is_new) = listener else {
+        let Some(is_anew) = ui.tells_anew(&mut self.teller.last) else {
             return;
         };
-        let is_known = !is_new && self.teller.last.is_some_and(|last| last + 1 == frame);
-        self.teller.last = Some(frame);
         let width = self.width().unwrap_or(0.0);
         let left = self.view.left;
         let origin = f64::from(self.on_screen(0.0));
@@ -779,7 +774,7 @@ impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
         // While the list lays out what is out of view, the rows there move each frame: they are told where they
         // stand once it is done, and the tree isn't told whole for each, which costs every row each time.
         let is_at_rest = !self.unmeasured && !self.moved;
-        let is_whole = !is_known
+        let is_whole = is_anew
             || self.teller.tree != Some(shape)
             || is_seen_moved
             || is_at_rest && rows.iter().any(has_moved);

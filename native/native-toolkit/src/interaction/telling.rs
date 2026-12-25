@@ -29,12 +29,15 @@ impl Described {
 
 /// What an accessibility tool knows.
 ///
-/// It owns what the tool was last sent of each node, and what it asked of nodes that aren't controls. It derives the tree
-/// from the [page](Used) as each frame was shown, with [where things stand](Shown).
+/// It owns what the tool was last sent of each node, whether that came to it, and what it asked of nodes that aren't
+/// controls. It derives the tree from the [page](Used) as each frame was shown, with [where things stand](Shown).
 #[derive(Default)]
 pub(crate) struct Telling {
-    /// How often a tool had asked for everything by the last frame.
-    listener: Option<u64>,
+    /// How often a tool had asked for everything by the last frame, where a [receipt](Receipt) says that it was told all of
+    /// that frame.
+    knows: Option<u64>,
+    /// Whether a tool listens in this frame and knows nothing, or `None` where none listens.
+    is_new: Option<bool>,
     /// What the tool was last sent of each node.
     sent: HashMap<NodeId, Node>,
     /// What the tool asked of nodes that aren't controls.
@@ -49,22 +52,56 @@ pub(crate) struct Shown<'a, I> {
     pub fields: &'a Fields<I>,
 }
 
-/// What a tool is to be told: the nodes that have changed since it was told last, and the one with the focus. It counts as
-/// told once it is made.
-#[must_use = "a tool that isn't told of it is never told of what is in it"]
+/// What a tool is to be told: the nodes that have changed since it was told last, and the one with the focus.
+#[must_use = "a tool that isn't told of it is told everything again in the next frame"]
 pub(crate) struct Tree {
     /// The nodes that are new or others than before.
-    pub nodes: Vec<(NodeId, Node)>,
+    nodes: Vec<(NodeId, Node)>,
     /// The one that has the focus.
-    pub focus: NodeId,
+    focus: NodeId,
     /// Whether there is more to tell in the next frame.
-    pub has_more: bool,
+    pub(super) has_more: bool,
+    /// The frame that it tells of.
+    pub(super) frame: u64,
 }
 
+impl Tree {
+    /// Has `hand` hand it to the tool, the nodes and the one with the focus, and gives the receipt for that.
+    pub fn hand(self, hand: impl FnOnce(Vec<(NodeId, Node)>, NodeId)) -> Receipt {
+        hand(self.nodes, self.focus);
+        Receipt(self.frame)
+    }
+}
+
+/// Says that the [`Tree`] of a frame was handed on, as an acknowledgment does. The frame's [end](crate::interaction::Round::end)
+/// takes it, and without it the tool counts as one that knows nothing.
+#[must_use = "without it a tool is told everything again in the next frame"]
+pub(crate) struct Receipt(u64);
+
+impl Receipt {
+    /// Whether it is for the tree of this frame.
+    pub(super) fn is_for(&self, frame: u64) -> bool {
+        self.0 == frame
+    }
+}
+
+/// The frame in which a list last told of its rows, which the list keeps and only hands back.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ToldIn(u64);
+
 impl Telling {
-    /// Forgets what the tool asked for by the last frame.
-    pub fn start_frame(&mut self) {
+    /// Forgets what the tool asked for by the last frame, and finds whether one listens now, by how often one has asked for
+    /// everything. Until this frame [ends](Self::end) nothing counts as known, so that one that is dropped on its way costs
+    /// no more than telling everything again.
+    pub fn start_frame(&mut self, listener: Option<u64>) {
         self.asked.clear();
+        let known = self.knows.take();
+        self.is_new = listener.map(|_| listener != known);
+    }
+
+    /// Takes in that the tool was told all of this frame.
+    pub fn end(&mut self, listener: Option<u64>) {
+        self.knows = listener;
     }
 
     /// Takes in what the tool asks of a node that isn't a control.
@@ -79,9 +116,13 @@ impl Telling {
         wanted.map(|(_, node)| *node)
     }
 
-    /// Whether a tool is listening, by how often one has asked for everything, and whether it knows nothing yet.
-    pub fn is_new(&self, listener: Option<u64>) -> Option<bool> {
-        listener.map(|_| listener != self.listener)
+    /// Whether a list is to tell of all its rows anew in this frame, or only of what has changed since it last told of them:
+    /// a tool that has just come knows nothing of them, and neither does one that wasn't told of the list in the frame
+    /// before. Notes in `last` that the list tells now. `None` where no tool listens.
+    pub fn tells_anew(&self, last: &mut Option<ToldIn>, frame: u64) -> Option<bool> {
+        let is_new = self.is_new?;
+        let before = last.replace(ToldIn(frame));
+        Some(is_new || before.is_none_or(|it| it.0 + 1 != frame))
     }
 
     /// What an accessibility tool is to be told, where one listens: every control, drawn or not, and the nodes the components
@@ -94,7 +135,7 @@ impl Telling {
         page: &Used<'_, I, C>,
         described: Described,
         shown: &Shown<'_, I>,
-        listener: Option<u64>,
+        frame: u64,
     ) -> Option<Tree> {
         let &Shown {
             focus,
@@ -102,10 +143,8 @@ impl Telling {
             places,
             fields,
         } = shown;
-        let is_new = self.is_new(listener);
-        self.listener = listener;
         let Described { mut nodes, lists } = described;
-        let is_new = is_new?;
+        let is_new = self.is_new?;
         if is_new {
             self.sent.clear();
         }
@@ -227,6 +266,7 @@ impl Telling {
             nodes,
             focus: told,
             has_more,
+            frame,
         })
     }
 }

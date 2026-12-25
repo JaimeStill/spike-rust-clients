@@ -3,6 +3,7 @@
 use super::Interaction;
 use super::scene::Scene;
 use super::scroll::Stroke;
+use super::telling::ToldIn;
 use super::typed::begins_line;
 use crate::{Control, Doing, Drag, Event, Point, Rect, node_id};
 use native_interface::aria::{Node, NodeId, Role};
@@ -95,10 +96,10 @@ impl<'a, I: Clone + PartialEq + Hash> Lent<'a, I> {
         self.own.input.step
     }
 
-    /// The frame's number, and whether a tool is listening and knows nothing yet.
-    pub fn listener(&self) -> (u64, Option<bool>) {
-        let listener = self.own.input.listener;
-        (self.own.frame, self.own.telling.is_new(listener))
+    /// Whether a list is to tell a tool of all its rows anew, or `None` where no tool listens. `last` is when it last told of
+    /// them, which the list keeps, and this notes in it that it does now.
+    pub fn tells_anew(&self, last: &mut Option<ToldIn>) -> Option<bool> {
+        self.own.telling.tells_anew(last, self.own.frame)
     }
 
     /// Where the focus is.
