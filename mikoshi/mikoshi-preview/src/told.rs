@@ -15,7 +15,7 @@ on_each_backend!(
     it_stays_where_it_is_until_it_would_lie_over_something,
     a_press_on_what_is_told_only_ends_it,
     what_came_as_a_press_was_on_its_way_stays,
-    escape_ends_it_where_nothing_else_takes_that,
+    escape_takes_it_before_what_it_lies_over,
 );
 
 const SIZES: [(f32, f32); 4] = [
@@ -235,18 +235,30 @@ fn what_came_as_a_press_was_on_its_way_stays<D: Driver<Client>>() {
     }
 }
 
-/// Escape leaves the search field, or closes what is open, and then ends it as anything that is done does. Elsewhere it is for
-/// this alone.
-fn escape_ends_it_where_nothing_else_takes_that<D: Driver<Client>>() {
-    for of in [Open::Nothing, Open::Dialog] {
+/// Escape takes what is on top and came last: what is told, once it has stood, and then the dialog. One that came as Escape was
+/// on its way leaves it to the dialog. Where nothing is open it is for what is told at once.
+fn escape_takes_it_before_what_it_lies_over<D: Driver<Client>>() {
+    for (of, frames, stays) in [
+        (Open::Nothing, 1, false),
+        (Open::Nothing, 20, false),
+        (Open::Dialog, 16, false),
+        (Open::Dialog, 20, true),
+    ] {
         let mut window: D = open(SIZES[0], TextSize::default(), of, Talk::Some);
         let is_open = |window: &D| window.app().app.state().dialog().is_some();
-        let was_open = is_open(&window);
-        refuse(&mut window);
-        assert!(told(&window).is_some());
-        window.press(Key::Escape, Modifiers::NONE);
-        window.rest();
-        assert_eq!(told(&window), None, "{of:?}");
-        assert_eq!((was_open, is_open(&window)), (of == Open::Dialog, false));
+        let files = Err(NoFiles::TooMany);
+        window.files(Files::Dropped { files, at: None });
+        window.frame();
+        stand(&mut window, frames - 1);
+        assert_eq!(
+            (told(&window).is_some(), is_open(&window)),
+            (true, of == Open::Dialog)
+        );
+        for stays in [stays, false] {
+            window.press(Key::Escape, Modifiers::NONE);
+            window.rest();
+            let now = (told(&window), is_open(&window));
+            assert_eq!(now, (None, stays), "{of:?}, {frames} frames");
+        }
     }
 }

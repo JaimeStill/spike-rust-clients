@@ -141,7 +141,7 @@ impl<F: Feed> Screen<F> {
         let state = self.feed.state();
         let place = state.place(&Focus::Elsewhere);
         let mut page = Page::default();
-        let leave = place.leave.map(offered);
+        let leave = self.leaves(place.leave);
         for part in Part::ALL {
             self.declare_part(&mut page, part, leave.as_ref());
         }
@@ -153,8 +153,7 @@ impl<F: Feed> Screen<F> {
             modifiers: control,
             ..Key::Char('q').into()
         };
-        let told = self.refusal.paged();
-        page.leave = leave.or(told.map(|_| Command::EndRefusal));
+        page.leave = leave;
         page.cover(None);
         page.title = TITLE.to_owned();
         page.hear(quit, Command::Quit);
@@ -239,7 +238,7 @@ impl<F: Feed> Screen<F> {
         let Some((id, control)) = name(at).zip(self.control(at)) else {
             return;
         };
-        let own = state.place(at).leave.map(offered);
+        let own = self.leaves(state.place(at).leave);
         match own.filter(|own| Some(own) != leave) {
             Some(own) => {
                 // Escape leaves this control otherwise than the page, as the search field does.

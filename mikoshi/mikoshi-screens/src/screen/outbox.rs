@@ -1,12 +1,12 @@
 //! What the state hands on each frame, its outbox: what a person is told, where it asks the focus to go, and what it asks
 //! of the system: its clipboard, and its dialog for files.
 
-use super::names::name;
-use super::{Id, Screen};
+use super::names::{name, offered};
+use super::{Command, Id, Screen};
 use crate::Feed;
 use mikoshi_domain::id::SessionId;
 use mikoshi_state::command::{Command as Asked, Pick, Refusal};
-use mikoshi_state::focus::{Focus, InView};
+use mikoshi_state::focus::{Focus, InView, Offer};
 use mikoshi_state::state::{Event as Happened, State};
 use native_frame::Effect;
 use native_surface::{Backend, Event, Input};
@@ -46,6 +46,8 @@ pub(super) struct Told {
     /// Since when, in the window's seconds, a frame's tree has held the last: it does once that frame is drawn. Until
     /// then, more is joined onto it, so that two told within one frame are both heard.
     since: Option<f64>,
+    /// Whether that is longer ago, as this frame begins, than a second press takes to follow a first: a person has seen it.
+    has_stood: bool,
 }
 
 impl Told {
@@ -54,6 +56,7 @@ impl Told {
         self.count += 1;
         self.last = Some((self.count, text));
         self.since = None;
+        self.has_stood = false;
     }
 
     /// Tells `text` with what no frame's tree has held yet.
@@ -149,12 +152,21 @@ impl<F: Feed> Screen<F> {
     /// press was on its way, sooner than a second press follows a first, stays. What it was goes on being known, so that a
     /// letter that asks for the same doesn't tell it again.
     pub(super) fn press_on(&mut self, input: &Input) {
-        let has_stood = |since| input.time - since > AGAIN;
+        let since = self.refusal.since;
+        self.refusal.has_stood = since.is_some_and(|since| input.time - since > AGAIN);
         let mut events = input.events.iter();
-        if self.refusal.since.is_some_and(has_stood)
-            && events.any(|it| matches!(it, Event::Down { .. }))
-        {
+        if self.refusal.has_stood && events.any(|it| matches!(it, Event::Down { .. })) {
             self.refusal.clear();
+        }
+    }
+
+    /// What Escape does where the state has this for it: it takes what is on top and came last, so what is told goes first, once
+    /// it has stood, and also where there is nothing else.
+    pub(super) fn leaves(&self, own: Option<Offer>) -> Option<Command> {
+        let end = self.refusal.paged().map(|_| Command::EndRefusal);
+        match own {
+            Some(own) if end.is_none() || !self.refusal.has_stood => Some(offered(own)),
+            _ => end,
         }
     }
 
