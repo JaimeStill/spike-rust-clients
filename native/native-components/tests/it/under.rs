@@ -3,10 +3,12 @@
 
 use crate::reading::usual;
 use native_components::field;
-use native_toolkit::contract::{Driver, Watched};
-use native_toolkit::controls;
-use native_toolkit::controls::aria::Role;
-use native_toolkit::{App, Backend, Control, Page, Point, Rect, Ui};
+use native_contract::{Driver, Watched};
+use native_frame::App;
+use native_interface::Control;
+use native_interface::aria::Role;
+use native_surface::{Backend, Point, Rect};
+use native_view::{Page, Ui};
 
 on_each_backend!(what_lies_over_a_field_takes_the_pointer_from_it);
 
@@ -30,9 +32,9 @@ impl App for Under {
         let submit = String::new();
         let kind = if self.is_area {
             let urgent = String::new();
-            controls::Kind::Area { submit, urgent }
+            native_interface::Kind::Area { submit, urgent }
         } else {
-            controls::Kind::Field { submit }
+            native_interface::Kind::Field { submit }
         };
         page.add(1, Control::new("Message", kind));
         if self.has_over {

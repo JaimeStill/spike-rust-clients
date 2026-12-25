@@ -22,12 +22,12 @@ use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Listen, Request, Source, Trouble};
 use mikoshi_state::settings::{Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
+use native_contract::Driver;
 use native_core::error::Error as ServiceError;
 use native_core::problem::Problem;
+use native_frame::App;
 use native_headless::Window;
-use native_toolkit::App;
-use native_toolkit::contract::Driver;
-use native_toolkit::controls::{Key, Modifiers};
+use native_interface::{Key, Modifiers};
 use std::cell::RefCell;
 
 type Shown = Window<Screen<Bare>>;
@@ -112,8 +112,8 @@ fn frame(window: &mut Shown) {
 fn turn_over(window: &mut Shown, message: usize) {
     let transcript = window.app().app.transcript();
     let key = transcript.conversation().messages()[message].key;
-    let fold = native_toolkit::node_id(&Id::Fold(key));
-    window.ask(native_toolkit::controls::aria::Action::Click, fold);
+    let fold = native_interface::node_id(&Id::Fold(key));
+    window.ask(native_interface::aria::Action::Click, fold);
     frame(window);
 }
 
@@ -699,7 +699,7 @@ fn why_something_failed_is_shown_in_the_service_s_words_and_what_was_said_stays(
     assert_eq!(said, stays, "what came stays, and the message waits, once");
     let failure = Id::Region(Region::Failure);
     let words = window.app().marks().iter().any(|mark| {
-        matches!(mark, native_toolkit::contract::Mark::Text(text) if text.text == "The model is away.")
+        matches!(mark, native_contract::Mark::Text(text) if text.text == "The model is away.")
     });
     assert!(words, "{failure:?} is painted");
 }
@@ -845,9 +845,7 @@ fn sending(window: &Shown) -> Vec<(String, bool)> {
 /// Whether these words are painted.
 fn is_painted(window: &Shown, words: &str) -> bool {
     let mut marks = window.app().marks().iter();
-    marks.any(
-        |mark| matches!(mark, native_toolkit::contract::Mark::Text(text) if text.text == words),
-    )
+    marks.any(|mark| matches!(mark, native_contract::Mark::Text(text) if text.text == words))
 }
 
 const ENTER: (Key, Modifiers) = (Key::Enter, Modifiers::NONE);
@@ -1028,8 +1026,8 @@ fn an_answer_goes_on_while_another_view_shows() {
 }
 
 /// The place of each of these words, where they are painted.
-fn painted_at(window: &Shown, words: &str) -> Option<native_toolkit::Rect> {
-    use native_toolkit::contract::Mark;
+fn painted_at(window: &Shown, words: &str) -> Option<native_surface::Rect> {
+    use native_contract::Mark;
     let mut marks = window.app().marks().iter();
     marks.find_map(|mark| match mark {
         Mark::Text(text) if text.text == words => Some(text.rect),
@@ -1151,6 +1149,29 @@ fn refuse(window: &mut Shown, count: usize) {
         let error = Error::Service(ServiceError::Refused(refused));
         hear(window, &post, [Heard::Refused(Trouble::Failed(error))]);
     }
+}
+
+/// They scroll by themselves, and a finger rests on them as another comes.
+#[test]
+fn an_unsent_message_comes_into_view_once_a_finger_lifts() {
+    keeps(&Held::default());
+    let mut window = at(1280.0);
+    refuse(&mut window, 4);
+    window.rest();
+    let place = support::shows(&window, &Id::Region(Region::Beside));
+    window.finger(place.center(), true);
+    window.frame();
+    refuse(&mut window, 1);
+    for _ in 0..5 {
+        window.frame();
+    }
+    let ids = window.app().app.state().unsent().map(|it| it.id());
+    let last = Id::View(InView::Unsent(ids.last().unwrap(), Act::Discard));
+    assert!(window.app().whole(&last).is_none(), "it is held");
+    window.finger(place.center(), false);
+    window.frame();
+    window.rest();
+    assert!(window.app().whole(&last).is_some(), "it lifts");
 }
 
 /// The second Enter of a double press does nothing: the focus isn't on what else can be done, and after Edit, where it is

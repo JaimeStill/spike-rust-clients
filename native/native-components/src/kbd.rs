@@ -1,7 +1,8 @@
 //! A key's name in a small box, as HTML's `kbd` shows it.
 
 use crate::Theme;
-use native_toolkit::{Color, Point, Rect, Style, Ui};
+use native_surface::{Color, Point, Rect, Style};
+use native_view::Ui;
 use std::hash::Hash;
 
 fn style(theme: &Theme, color: Color) -> Style {

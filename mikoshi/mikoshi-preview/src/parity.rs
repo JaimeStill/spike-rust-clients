@@ -6,10 +6,10 @@ use crate::contexts::{DEEP, Stock, name_of};
 use mikoshi_screens::screen::rows;
 use mikoshi_state::focus::{InPane, InView};
 use mikoshi_state::location::Location;
-use native_toolkit::contract::{Driver, Watched};
-use native_toolkit::controls::Key::{self, Down, End, Enter, Home, Left, Right, Space, Up};
-use native_toolkit::controls::Modifiers;
-use native_toolkit::{App as _, Many as _};
+use native_contract::{Driver, Watched};
+use native_frame::App as _;
+use native_interface::Key::{Down, End, Enter, Home, Left, Right, Space, Up};
+use native_interface::{Key, Many as _, Modifiers};
 
 on_each_backend!(
     t1_the_root_is_open_and_children_come_a_page_at_a_time,

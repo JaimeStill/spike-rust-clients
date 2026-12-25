@@ -1,4 +1,4 @@
-# Our toolkit on egui, on the iOS simulator. See README.md
+# Our interface on egui, on the iOS simulator. See README.md
 [package]
 name = "bakeoff-egui-ios"
 version = "0.1.0"
@@ -16,7 +16,9 @@ native-components = { path = "../../native/native-components" }
 native-egui = { path = "../../native/native-egui" }
 native-markdown = { path = "../../native/native-markdown" }
 native-interface = { path = "../../native/native-interface" }
-native-toolkit = { path = "../../native/native-toolkit" }
+native-frame = { path = "../../native/native-frame" }
+native-surface = { path = "../../native/native-surface" }
+native-view = { path = "../../native/native-view" }
 
 [lints.rust]
 missing_docs = "deny"

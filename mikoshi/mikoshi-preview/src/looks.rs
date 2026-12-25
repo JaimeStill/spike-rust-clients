@@ -9,11 +9,10 @@ use mikoshi_state::focus::{Focus, InDialog};
 use mikoshi_state::kit::controls::Kind as Does;
 use mikoshi_state::settings::Scheme as Chosen;
 use mikoshi_state::settings::{self, SetName, Setting, Settings, TextSize};
-use native_catalog::Themes;
-use native_catalog::{Catalog, Source};
+use native_catalog::{Catalog, Source, Themes};
 use native_components::tokens::{Choice, Hue, Neutral, Role, Scheme, Step, Token};
-use native_toolkit::Color;
-use native_toolkit::contract::{Driver, Ink, Watched};
+use native_contract::{Driver, Ink, Watched};
+use native_surface::Color;
 use std::path::PathBuf;
 
 on_each_backend!(

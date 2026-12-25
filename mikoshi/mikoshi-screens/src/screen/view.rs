@@ -1,7 +1,7 @@
 //! The main view: what holds atop it, and its controls. One with a conversation is in
 //! `session`, and a context's lists are in `sessions` and `items`.
 
-use super::body::VIEW;
+use super::body::{Scrolled, VIEW, Which};
 use super::decisions::is_decision;
 use super::names::is_below;
 use super::page::Leave;
@@ -11,7 +11,8 @@ use crate::Feed;
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::view::View;
 use native_components::{Theme, flow, link_size};
-use native_toolkit::{Color, Job, Laid, Page, Point, Rect, Ui};
+use native_surface::{Color, Job, Laid, Point, Rect};
+use native_view::{Page, Ui};
 use std::rc::Rc;
 
 /// What holds atop the main view, laid out.
@@ -170,28 +171,23 @@ impl<F: Feed> Screen<F> {
         });
         let main = Id::Region(Region::View);
         ui.place(&main, shown);
-        let top = self
-            .here
-            .scrolled
-            .settle(ui, &theme, shown, height, focus, None)
-            + reach;
         let left = inside.left;
-        ui.within(shown, |ui| {
+        let scrolled = Scrolled::still(height, focus);
+        let place = (&main, shown, theme.focus_reach);
+        self.show_body(Which::View, ui, &theme, place, scrolled, |it, ui, top| {
+            let top = top + reach;
             if over > 0.0 {
-                self.show_banners(ui, banners, inside, top);
+                it.show_banners(ui, banners, inside, top);
             }
             let top = top + over;
             for (id, place) in tools.iter().zip(&places) {
-                self.put(ui, id, place.moved(left, top));
+                it.put(ui, id, place.moved(left, top));
             }
             for (from, below, _, words) in &said {
                 ui.backend
                     .text(Point::new(left + from, top + below), words, None);
             }
         });
-        self.here
-            .scrolled
-            .frame(ui, &theme, &main, (shown, theme.focus_reach));
     }
 
     /// Finds the place of what is said where nothing lives at the address, and of the way out.

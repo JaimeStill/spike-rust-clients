@@ -2,10 +2,12 @@
 
 use crate::reading::usual;
 use native_components::{Kind, button, field};
-use native_toolkit::contract::{Driver, Keys, Watched};
-use native_toolkit::controls::aria::Role;
-use native_toolkit::controls::{self, Key, Modifiers, Shortcut};
-use native_toolkit::{App, Backend, Control, Page, Point, Rect, Ui};
+use native_contract::{Driver, Keys, Watched};
+use native_frame::App;
+use native_interface::aria::Role;
+use native_interface::{Control, Key, Modifiers, Shortcut};
+use native_surface::{Backend, Point, Rect};
+use native_view::{Page, Ui};
 
 on_each_backend!(
     letters_typed_on_as_their_field_goes_are_no_shortcuts,
@@ -68,8 +70,8 @@ impl App for Room {
     fn page(&self) -> Page<'_, Id, Act> {
         let mut page = Page::default();
         let kind = match self.sends_nothing {
-            true => controls::Kind::Lines,
-            false => controls::Kind::Field { submit: Act::Send },
+            true => native_interface::Kind::Lines,
+            false => native_interface::Kind::Field { submit: Act::Send },
         };
         let field = |label: &str| Control::new(label, kind.clone());
         if self.at == At::Dialog {

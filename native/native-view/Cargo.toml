@@ -1,0 +1,21 @@
+# See STANDARDS.md
+[package]
+name = "native-view"
+version = "0.1.0"
+description = "What a component shows itself with: a frame to place and paint in, lists of any length, open lists, hints, and the budget"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# What the contract's rules read of a frame that is being shown, and show a part of it by.
+contract = ["native-interaction/contract"]
+
+[dependencies]
+native-interaction.workspace = true
+native-interface.workspace = true
+native-surface.workspace = true
+
+[lints]
+workspace = true

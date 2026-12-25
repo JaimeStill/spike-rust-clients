@@ -1,6 +1,6 @@
 //! A text with parts of it marked, as HTML's `mark` does: where a search's words stand in it.
 
-use native_toolkit::{Color, Job, Laid, Rect, Style};
+use native_surface::{Color, Job, Laid, Rect, Style};
 use std::ops::Range;
 use unicode_segmentation::GraphemeCursor;
 

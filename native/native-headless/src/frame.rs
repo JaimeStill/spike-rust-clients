@@ -3,10 +3,10 @@
 use crate::field::Kept;
 use crate::text::{Fonts, Text, is_italic};
 use accesskit::{Node, NodeId};
-use native_toolkit::adapter::{Update, accesskit_id};
-use native_toolkit::contract::{Ink, Letters, Out};
-use native_toolkit::controls::aria;
-use native_toolkit::{
+use native_contract::{Ink, Letters, Out};
+use native_interface::aria;
+use native_surface::adapter::{Update, accesskit_id};
+use native_surface::{
     Backend, Color, Doing, Edited, Field, Job, Laid, Paint, Path, Picking, Picture, Point, Rect,
     Shape, WebAddress,
 };

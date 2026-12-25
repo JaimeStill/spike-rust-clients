@@ -12,7 +12,8 @@ use mikoshi_state::focus::{Focus, InDialog};
 use mikoshi_state::handed::{Handed, Listed, ListedFile, ListedId, NotTaken};
 use mikoshi_state::uploads::{Stage, Upload, UploadId};
 use native_components::{flow, glyph_button_size, label_size, link_size, progress_height};
-use native_toolkit::{Event, FileList, Files, Input, NoFiles, Page, Point, Rect, Style, Ui, Wheel};
+use native_surface::{Event, FileList, Files, Input, NoFiles, Point, Rect, Style, Wheel};
+use native_view::{Page, Ui};
 
 /// What the place to drop files says, before the button that asks for some.
 pub(super) const DROP: &str = "Drop files here, or";
@@ -111,30 +112,21 @@ impl<F: Feed> Screen<F> {
         }
     }
 
-    /// Where what has just come to the dialog stands in its body, once: from what isn't taken of it to the first file, or why
-    /// nothing came. Why something failed goes before all of it, in any dialog that has it in its body. The focus stays
-    /// where it is, and a tool is told in words.
-    pub(super) fn just_came(&mut self, inside: &Inside) -> Option<(f32, f32)> {
-        let place = |wanted: Region| {
-            let mut parts = inside.parts.iter();
-            let found = parts.find(|(_, it)| matches!(it, Part::Words(own, _) if *own == wanted));
-            found.map(|(place, _)| (place.top, place.bottom))
-        };
-        if std::mem::take(&mut self.has_trouble_come)
-            && let Some(trouble) = place(Region::Trouble)
-        {
-            return Some(trouble);
+    /// What has just come to the dialog, once: what isn't taken of it and the first file, or why nothing came. Why something
+    /// failed goes before all of it, in any dialog that has it in its body. The focus stays where it is, and a tool is told in
+    /// words.
+    pub(super) fn just_came(&mut self, inside: &Inside) -> Option<Vec<Id>> {
+        if std::mem::take(&mut self.has_trouble_come) && inside.words(Region::Trouble).is_some() {
+            return Some(vec![Id::Region(Region::Trouble)]);
         }
         let came = self.came.take()?;
         if came.is_nothing {
-            return place(Region::NoFiles);
+            return Some(vec![Id::Region(Region::NoFiles)]);
         }
-        let refused = came.is_refused.then(|| place(Region::NotTaken)).flatten();
-        let first = came.first.and_then(|it| place(Region::Waiting(it)));
-        match (refused, first) {
-            (Some((top, _)), Some((_, bottom))) => Some((top, bottom)),
-            (one, other) => one.or(other),
-        }
+        let refused = came.is_refused.then_some(Region::NotTaken);
+        let first = came.first.map(Region::Waiting);
+        let came = refused.into_iter().chain(first).map(Id::Region);
+        Some(came.collect())
     }
 
     /// How many listed files have a name that doesn't show, though the button sends those too.

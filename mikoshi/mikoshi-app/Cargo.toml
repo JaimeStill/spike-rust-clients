@@ -15,10 +15,12 @@ mikoshi-state.workspace = true
 native-catalog.workspace = true
 native-components.workspace = true
 native-egui.workspace = true
+native-frame.workspace = true
 native-core.workspace = true
 native-http.workspace = true
 native-lifecycle.workspace = true
-native-toolkit.workspace = true
+native-surface.workspace = true
+native-view.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 signal-hook.workspace = true

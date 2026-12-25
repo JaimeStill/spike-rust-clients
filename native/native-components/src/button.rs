@@ -1,7 +1,8 @@
 //! A button.
 
 use crate::{Theme, glyph, kbd, kbd_size};
-use native_toolkit::{Color, Hint, Job, Laid, Point, Rect, Segment, Style, Ui};
+use native_surface::{Color, Job, Laid, Point, Rect, Segment, Style};
+use native_view::{Hint, Ui};
 use std::hash::Hash;
 use std::rc::Rc;
 

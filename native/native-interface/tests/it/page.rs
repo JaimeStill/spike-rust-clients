@@ -272,10 +272,10 @@ fn a_page_says_which_lists_scroll_a_control_and_whose_end_no_stop_reaches() {
     assert!(!page.is_end_unreached("body", ["bottom", "top"].iter()));
     assert!(!page.is_end_unreached("no such list", ["bottom"].iter()));
     assert_eq!(page.place(&"outer"), None);
-    page.stop_at(&["body"]);
-    assert_eq!(page.place(&"outer"), Some(0));
-    // It is a stop for the list's sake, so what is asked of the list stays as it was.
-    assert!(page.is_end_unreached("body", ["bottom"].iter()));
+    // One that isn't there is no stop's.
+    let used = page.used(&["no such list", "body"]);
+    assert_eq!(used.place(&"outer"), Some(0));
+    assert_eq!(used.place(&"inner"), None);
 }
 
 #[test]

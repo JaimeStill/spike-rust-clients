@@ -2,7 +2,7 @@
 //! the letter has characters. An arrow goes over a whole letter, and what is erased is the toolkit's to say.
 
 use eframe::egui::{Event, Key, Modifiers};
-use native_toolkit::taken_back;
+use native_surface::taken_back;
 use std::ops::Range;
 use unicode_segmentation::GraphemeCursor;
 

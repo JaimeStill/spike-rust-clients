@@ -1,7 +1,7 @@
 //! How far something is, as a bar that fills. It names nothing to an accessibility tool: the words beside it say the same.
 
 use crate::Theme;
-use native_toolkit::{Backend, Rect};
+use native_surface::{Backend, Rect};
 
 /// How high the bar is, in em.
 const HIGH: f32 = 0.5;

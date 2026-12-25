@@ -3,17 +3,23 @@
 use crate::reading::usual;
 use native_components::Kind::Plain;
 use native_components::{Theme, button, check, choice};
-use native_toolkit::contract::{Driver, WIDTH, Watched};
-use native_toolkit::controls::aria::Role;
-use native_toolkit::controls::{Key, Kind, Modifiers};
-use native_toolkit::{App, Backend, Control, Effect, List, Page, Point, Rect, Ui, Wheel};
+use native_contract::{Driver, WIDTH, Watched};
+use native_frame::{App, Effect};
+use native_interface::aria::Role;
+use native_interface::{Control, Key, Kind, Modifiers};
+use native_surface::{Backend, Point, Rect, Wheel};
+use native_view::{List, Page, Ui, Wanted};
 
 on_each_backend!(
     a_press_on_what_was_scrolled_away_brings_it_into_view_and_the_next_one_presses_it,
     a_key_held_on_what_was_scrolled_away_does_nothing_until_that_is_drawn,
     a_press_that_comes_with_the_tab_before_it_acts,
+    what_tab_goes_to_shows_though_the_wheel_turns_in_that_frame,
     a_click_acts_on_what_is_under_it_wherever_the_keyboard_is,
     a_press_on_what_the_program_went_to_out_of_view_does_nothing_unseen,
+    what_comes_waits_for_who_scrolls_and_is_brought_once,
+    what_comes_gives_way_to_where_a_person_goes_as_it_waits,
+    a_part_that_comes_as_the_focus_goes_elsewhere_is_seen,
 );
 
 const HEIGHT: f32 = 300.0;
@@ -30,22 +36,33 @@ const LAST: u8 = 4;
 
 struct Sheet {
     theme: Theme,
-    list: List<u8, ()>,
+    list: List<(), ()>,
     ran: Vec<u8>,
     /// What it asks for at the next chance.
     asks: Vec<Effect<u8>>,
+    /// How far down stands what has come last.
+    came: Option<f32>,
 }
 
 impl Sheet {
     fn new() -> Self {
-        let mut list = List::new("sheet", false);
-        list.replace(0..0, vec![(0, ALL, (0.0, 0.0))], 0);
         Self {
             theme: usual(false),
-            list,
+            list: List::new("sheet", false),
             ran: Vec::new(),
             asks: Vec::new(),
+            came: None,
         }
+    }
+
+    fn brings(&mut self, down: f32) {
+        self.came = Some(down);
+        self.list.bring_part();
+    }
+
+    /// Whether what is so far down is in view.
+    fn shows(&self, down: f32) -> bool {
+        (0.0..HEIGHT - ROOM + 1.0).contains(&(self.list.top(0) + down))
     }
 }
 
@@ -92,23 +109,18 @@ impl App for Sheet {
             _ => ROOM * f32::from(id),
         };
         let look = native_components::look(&theme, view.width());
-        let mut lay = |_: &mut dyn Backend, _: &u8, (): &mut ()| ALL;
-        self.list.settle(ui.budget(), view, &look, &mut lay);
-        self.list.scroll(ui, view);
-        if let Some(id) = ui.focus().copied().filter(|_| ui.has_gone()) {
-            let part = (at(id), at(id) + ROOM);
-            self.list.reveal(ui.budget(), 0, &mut lay, |()| Some(part));
-        }
-        self.list.settle(ui.budget(), view, &look, &mut lay);
-        let top = self.list.top(0);
-        let place = |id| Rect::new(20.0, top + at(id), 280.0, top + at(id) + ROOM - 10.0);
-        ui.within(view, |ui| {
-            check(ui, &theme, &BOX, (place(BOX), "Always"));
-            choice(ui, &theme, &CHOICE, place(CHOICE));
-            for id in [BUTTON, LAST] {
-                button(ui, &theme, Plain, &id, |_, _| place(id).corner());
-            }
-        });
+        let focus = ui.focus().copied().filter(|_| ui.has_gone());
+        let wanted = focus.map(|id| Wanted::Asked((at(id), at(id) + ROOM)));
+        let came = self.came.map(|down| (down, down + ROOM));
+        self.list
+            .show_one(ui, view, &look, (ALL, wanted), came, |ui, top| {
+                let place = |id| Rect::new(20.0, top + at(id), 280.0, top + at(id) + ROOM - 10.0);
+                check(ui, &theme, &BOX, (place(BOX), "Always"));
+                choice(ui, &theme, &CHOICE, place(CHOICE));
+                for id in [BUTTON, LAST] {
+                    button(ui, &theme, Plain, &id, |_, _| place(id).corner());
+                }
+            });
     }
 }
 
@@ -192,6 +204,28 @@ fn a_press_that_comes_with_the_tab_before_it_acts<D: Driver<Sheet>>() {
     assert_eq!(window.app().app.ran, [LAST]);
 }
 
+/// It was in view before the wheel took it away, or was out of view and the wheel turns the other way.
+fn what_tab_goes_to_shows_though_the_wheel_turns_in_that_frame<D: Driver<Sheet>>() {
+    for (from, to, points) in [
+        (BOX, CHOICE, -900.0),
+        (CHOICE, BUTTON, -300.0),
+        (BUTTON, LAST, 900.0),
+        (BUTTON, LAST, -300.0),
+    ] {
+        let mut window = on::<D>(from);
+        window.point(Point::new(290.0, 150.0));
+        window.frame();
+        window.tab(false);
+        window.wheel(Wheel { points, lines: 0.0 });
+        window.frame();
+        assert_eq!(window.app().focus(), Some(&to));
+        assert!(
+            window.app().whole(&to).is_some(),
+            "a turn by {points} leaves {to} out of view"
+        );
+    }
+}
+
 fn a_click_acts_on_what_is_under_it_wherever_the_keyboard_is<D: Driver<Sheet>>() {
     let mut window = on::<D>(BOX);
     scroll(&mut window, -3000.0);
@@ -215,4 +249,90 @@ fn a_press_on_what_the_program_went_to_out_of_view_does_nothing_unseen<D: Driver
     let top = app.list.top(0) + ALL - ROOM;
     assert!((0.0..HEIGHT - ROOM + 1.0).contains(&top), "it is at {top}");
     assert_eq!(window.app().focus(), Some(&LAST));
+}
+
+/// Where nothing is to press.
+const BARE: Point = Point { x: 290.0, y: 150.0 };
+
+fn what_comes_waits_for_who_scrolls_and_is_brought_once<D: Driver<Sheet>>() {
+    let mut window = on::<D>(BOX);
+    window.app_mut().app.brings(600.0);
+    window.frame();
+    window.rest();
+    assert!(window.app().app.shows(600.0), "nobody scrolls");
+    window.finger(BARE, true);
+    window.frame();
+    window.app_mut().app.brings(1200.0);
+    for _ in 0..5 {
+        window.frame();
+    }
+    assert!(!window.app().app.shows(1200.0), "under a finger");
+    // What is over it changes meanwhile.
+    window.app_mut().app.came = Some(900.0);
+    window.frame();
+    window.finger(BARE, false);
+    window.frame();
+    window.rest();
+    assert!(window.app().app.shows(900.0), "where it is by now");
+    scroll(&mut window, 3000.0);
+    for _ in 0..5 {
+        window.frame();
+    }
+    assert!(window.app().app.shows(0.0), "it is brought once");
+}
+
+/// The wheel glides on after its turn, for a tenth of a second and more.
+fn what_comes_gives_way_to_where_a_person_goes_as_it_waits<D: Driver<Sheet>>() {
+    type Act<D> = fn(&mut D);
+    let acts: [(&str, Act<D>, f32); 4] = [
+        ("nothing", |_| {}, 1200.0),
+        ("Tab", |window| window.tab(false), ROOM * 2.0),
+        (
+            "a click",
+            |window| {
+                let top = window.app().app.list.top(0) + ROOM * f32::from(BUTTON);
+                window.click(Point::new(30.0, top + 10.0));
+            },
+            ROOM * f32::from(BUTTON),
+        ),
+        (
+            "another that comes",
+            |window| window.app_mut().app.brings(700.0),
+            700.0,
+        ),
+    ];
+    for (what, act, shows) in acts {
+        let mut window = on::<D>(BOX);
+        window.point(BARE);
+        window.wheel(Wheel {
+            points: 0.0,
+            lines: -1.0,
+        });
+        window.frame();
+        window.app_mut().app.brings(1200.0);
+        window.frame();
+        assert!(!window.app().app.shows(1200.0), "{what}: it waits");
+        act(&mut window);
+        window.frame();
+        window.rest();
+        for down in [1200.0, shows] {
+            let is_shown = window.app().app.shows(down);
+            assert_eq!(
+                is_shown,
+                down.to_bits() == shows.to_bits(),
+                "{what}: {down}"
+            );
+        }
+    }
+}
+
+/// Such as why something failed, which the same answer brings that moves the focus.
+fn a_part_that_comes_as_the_focus_goes_elsewhere_is_seen<D: Driver<Sheet>>() {
+    let mut window = on::<D>(BOX);
+    window.app_mut().app.brings(1200.0);
+    window.tab(false);
+    window.frame();
+    window.rest();
+    assert_eq!(window.app().focus(), Some(&CHOICE));
+    assert!(window.app().app.shows(1200.0));
 }

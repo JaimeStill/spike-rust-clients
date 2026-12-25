@@ -1,5 +1,5 @@
 //! Where files come from, a module for each technology that brings them. Each turns what its system gives into paths and
-//! refusals, for [`FileList`](native_toolkit::FileList) to bound and check, and hands them in at the door above. A phone's
+//! refusals, for [`FileList`](native_surface::FileList) to bound and check, and hands them in at the door above. A phone's
 //! would join them here.
 //!
 //! For one system, one of them has the dialog, by the name `Picker`, which opens and closes it; and one hears the drops

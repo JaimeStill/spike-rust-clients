@@ -2,8 +2,11 @@
 
 use crate::reading::usual;
 use native_components::{Cell, Table, TableLaid, Theme};
-use native_toolkit::contract::{Driver, Mark, Watched};
-use native_toolkit::{App, Backend, Control, Page, Point, Ui};
+use native_contract::{Driver, Mark, Watched};
+use native_frame::App;
+use native_interface::Control;
+use native_surface::{Backend, Point};
+use native_view::{Page, Ui};
 
 on_each_backend!(a_table_s_columns_are_as_wide_as_their_words_or_as_the_room_has_it);
 

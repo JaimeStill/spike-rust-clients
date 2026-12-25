@@ -2,8 +2,9 @@
 //! (WAI-ARIA APG), whose arrows are the group's Left and Right.
 
 use crate::{Theme, ring};
-use native_toolkit::controls::{Key, Kind};
-use native_toolkit::{FillRule, Job, Laid, Paint, Path, Point, Rect, Style, Ui};
+use native_interface::{Key, Kind};
+use native_surface::{FillRule, Job, Laid, Paint, Path, Point, Rect, Style};
+use native_view::Ui;
 use std::hash::Hash;
 use std::rc::Rc;
 

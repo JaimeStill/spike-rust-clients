@@ -5,14 +5,16 @@ use crate::frame::Frame;
 use crate::{fonts, window};
 use eframe::egui::{self, Context, Id, Ui};
 use native_catalog::Feed;
-use native_toolkit::{App, Budget, Input, Toolkit};
+use native_frame::{App, Toolkit};
+use native_surface::Input;
+use native_view::Budget;
 use std::num::NonZeroUsize;
 
 /// A program and what the toolkit keeps of it.
 pub struct Program<A: App> {
     /// The program.
     pub app: A,
-    toolkit: Toolkit<A::Id>,
+    pub(crate) toolkit: Toolkit<A::Id>,
 }
 
 impl<A: App> Program<A> {

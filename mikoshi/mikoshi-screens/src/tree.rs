@@ -8,8 +8,7 @@ use mikoshi_state::focus::Offer;
 use mikoshi_state::state::State;
 use mikoshi_state::tree::{Rest, RowKey, Shows, Tree, TreeId};
 use native_components::{Rows, Tone, Words};
-use native_toolkit::controls::{Key, Kind, Place, route};
-use native_toolkit::{Branch, Control, Many, node_id};
+use native_interface::{Branch, Control, Key, Kind, Many, Place, node_id, route};
 use std::borrow::Cow;
 
 /// One of the state's trees as controls.
@@ -55,7 +54,7 @@ fn control<C>(control: mikoshi_state::focus::Control, wrap: fn(Offer) -> C) -> C
         acts,
     } = control.kind
     else {
-        return Control::inert(control.label, native_toolkit::controls::aria::Role::Unknown);
+        return Control::inert(control.label, native_interface::aria::Role::Unknown);
     };
     let refused = match &activate {
         Some(Err(refusal)) => Some(refusal.to_string()),
@@ -89,7 +88,7 @@ impl<I, C> Many<I, C> for Contexts<'_, I, C> {
     fn control(&self, index: usize) -> Control<C> {
         let mut rows = self.state.row_controls(self.which, index..index + 1);
         let Some((_, own)) = rows.pop() else {
-            return Control::inert("", native_toolkit::controls::aria::Role::Unknown);
+            return Control::inert("", native_interface::aria::Role::Unknown);
         };
         Control {
             branch: Some(self.branch(index)),

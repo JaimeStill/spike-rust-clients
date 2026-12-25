@@ -1,6 +1,6 @@
 //! The components native clients are built from.
 //!
-//! Each is shown with a [`native_toolkit::Ui`], and neither knows what lies beneath that.
+//! Each is shown with a [`native_view::Ui`], and neither knows what lies beneath that.
 //! [`native_markdown`] holds what a [`Transcript`] shows and what is selected in it.
 
 mod busy;
@@ -52,6 +52,6 @@ pub use select::{Label, select, select_height, select_size, select_width};
 pub use stepper::{stepper, stepper_height, stepper_inline, stepper_inline_size};
 pub use table::{Cell, Table, TableLaid};
 pub use transcript::{
-    Command, Destination, Inside, Lead, LinkKey, Names, Scroll, Sheet, Transcript, Wanted,
+    Command, Destination, Inside, Lead, LinkKey, Names, OfSheet, Scroll, Sheet, Transcript,
 };
 pub use tree::{Rows, Tone, Tree, Words};

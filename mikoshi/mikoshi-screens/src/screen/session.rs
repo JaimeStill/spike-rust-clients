@@ -4,6 +4,7 @@
 //! The conversation has the room the rest leaves, and a few lines at the least. Where the window is lower than that,
 //! all of it scrolls as one, as the web client's page does.
 
+use super::body::{Scrolled, Which};
 use super::controls::count;
 use super::decisions::is_decision;
 use super::names::{is_below, is_beside};
@@ -18,11 +19,12 @@ use mikoshi_state::view::View;
 use native_components::glyph::octicons;
 use native_components::layout::{Align, Measure, Outline, Part, Places, Room, outline};
 use native_components::{
-    Sheet, Theme, Wanted, area_height, busy, field_height, glyph_button, glyph_button_size, link,
+    OfSheet, Sheet, Theme, area_height, busy, field_height, glyph_button, glyph_button_size, link,
     mark_button, ring,
 };
-use native_toolkit::controls::Kind as Does;
-use native_toolkit::{Job, Laid, List, Page, Picture, Point, Rect, Segment, Ui};
+use native_interface::Kind as Does;
+use native_surface::{Job, Laid, Picture, Point, Rect, Segment};
+use native_view::{List, Page, Ui};
 use std::fmt::Debug;
 use std::rc::Rc;
 
@@ -339,32 +341,29 @@ impl<F: Feed> Screen<F> {
         let main = Id::Region(Region::View);
         ui.place(&main, shown);
         let height = over + placed.bottom + 2.0 * reach;
-        let top = self
-            .here
-            .scrolled
-            .settle(ui, &theme, shown, height, focus, None)
-            + reach;
-        ui.within(shown, |ui| {
+        let scrolled = Scrolled::still(height, focus);
+        let place = (&main, shown, reach);
+        self.show_body(Which::View, ui, &theme, place, scrolled, |it, ui, top| {
+            let top = top + reach;
             if over > 0.0 {
-                self.show_banners(ui, banners, inside, top);
+                it.show_banners(ui, banners, inside, top);
             }
             let top = top + over;
-            self.show_session(ui, &theme, &placed, (inside, top));
-            self.show_listed(ui, &theme, &placed, (inside.left, top));
-            self.show_beside(ui, &theme, &placed, (inside.left, top));
+            it.show_session(ui, &theme, &placed, (inside, top));
+            it.show_listed(ui, &theme, &placed, (inside.left, top));
+            it.show_beside(ui, &theme, &placed, (inside.left, top));
             if let Some((place, parts)) = &placed.around {
-                self.show_text(ui, &theme, place.moved(inside.left, top), parts);
+                it.show_text(ui, &theme, place.moved(inside.left, top), parts);
             }
             if let Some(place) = placed.items {
                 let place = place.moved(inside.left, top);
-                if self.has_search() {
-                    self.show_matches(ui, &theme, place);
+                if it.has_search() {
+                    it.show_matches(ui, &theme, place);
                 } else {
-                    self.show_items(ui, &theme, place);
+                    it.show_items(ui, &theme, place);
                 }
             }
         });
-        self.here.scrolled.frame(ui, &theme, &main, (shown, reach));
     }
 
     /// The tab of what shows: the context's items, or its sessions. An item is neither, nor a search, as in the web client.
@@ -712,9 +711,9 @@ impl<F: Feed> Screen<F> {
         // Until the session is read nobody knows which calls wait.
         let chat = self.feed.state().shown_chat();
         let is_read = chat.is_some_and(|chat| chat.thread().shown().is_some());
-        let (due, goes_on) = match is_read {
+        let (has_come, goes_on) = match is_read {
             true => self.here.cards.turn_to(first, was_at_end),
-            false => (None, false),
+            false => (false, false),
         };
         if goes_on {
             self.here.transcript.follow();
@@ -741,18 +740,23 @@ impl<F: Feed> Screen<F> {
             Some(place)
         });
         let focus = focus.map(|it| (over + it.top - reach, over + it.bottom + reach));
-        let came = due.map(|share| (over, over + under.min(view.height() * share)));
+        let share = self.here.cards.share();
+        let came = share.map(|share| (over, over + under.min(view.height() * share)));
         let transcript = &mut self.here.transcript;
+        if has_come {
+            transcript.bring_part();
+        }
         self.here
             .held
-            .keep(ui, view, (over + under, focus), |ui, _, wanted| {
-                let wanted = came.or(wanted);
+            .keep(ui, view, (over + under, focus), |ui, wanted| {
                 let sheet = Sheet {
                     under,
-                    wanted: wanted.map(|(top, bottom)| Wanted::Part(top, bottom)),
+                    wanted: wanted.map(|it| it.map(|(top, bottom)| OfSheet::Part(top, bottom))),
+                    came,
                     ..Sheet::default()
                 };
-                transcript.show_in(ui, theme, view, sheet).0
+                let (top, _) = transcript.show_in(ui, theme, view, sheet);
+                (top, transcript.scrolled())
             });
         let (_, bottom) = self.here.transcript.span();
         ui.within(view, |ui| {
@@ -811,17 +815,21 @@ impl<F: Feed> Screen<F> {
         let height = over.bottom + under.bottom;
         let transcript = &mut self.here.transcript;
         let held = &mut self.here.listed.held;
-        held.keep(ui, view, (height, focus), |ui, _, wanted| {
+        held.keep(ui, view, (height, focus), |ui, wanted| {
             let sheet = Sheet {
                 over: over.bottom,
                 under: under.bottom,
                 inset: reach,
-                wanted: wanted.map(|(top, bottom)| match is_itself {
-                    true => Wanted::Itself(FIRST),
-                    false => Wanted::Part(top, bottom),
+                wanted: wanted.map(|it| {
+                    it.map(|(top, bottom)| match is_itself {
+                        true => OfSheet::Itself(FIRST),
+                        false => OfSheet::Part(top, bottom),
+                    })
                 }),
+                came: None,
             };
-            transcript.show_in(ui, theme, view, sheet).0 - over.bottom
+            let (top, _) = transcript.show_in(ui, theme, view, sheet);
+            (top - over.bottom, transcript.scrolled())
         });
         let (top, bottom) = self.here.transcript.span();
         let (within, _) = List::<u8, ()>::divide(view);
@@ -851,14 +859,11 @@ impl<F: Feed> Screen<F> {
         let focus = ui.focus().and_then(|id| listed.place(id));
         let reach = theme.focus_reach;
         let focus = focus.map(|it| (it.top - reach, it.bottom + reach));
-        let top = self
-            .here
-            .listed
-            .settle(ui, theme, view, listed.bottom, focus, None);
-        ui.within(view, |ui| {
-            self.show_session(ui, theme, listed, (view, top));
+        let scrolled = Scrolled::still(listed.bottom, focus);
+        let place = (&region, view, 0.0);
+        self.show_body(Which::Listed, ui, theme, place, scrolled, |it, ui, top| {
+            it.show_session(ui, theme, listed, (view, top));
         });
-        self.here.listed.frame(ui, theme, &region, (view, 0.0));
     }
 }
 

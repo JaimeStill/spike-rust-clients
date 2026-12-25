@@ -6,7 +6,8 @@ use crate::Feed;
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::tree::TreeId;
 use native_components::{Theme, Tree};
-use native_toolkit::{Laid, Page, Rect, Ui};
+use native_surface::{Laid, Rect};
+use native_view::{Page, Ui};
 use std::rc::Rc;
 
 /// What the tree is called, and what is said under it of what is chosen in it, as the web client has both.

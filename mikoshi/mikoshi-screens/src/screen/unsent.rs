@@ -8,7 +8,7 @@
 //! One that was discarded keeps its place and its height until the person goes on, so that a second press on the same spot
 //! finds nothing there.
 
-use super::body::BESIDE;
+use super::body::{BESIDE, Scrolled, Which};
 use super::names::is_beside;
 use super::page::Leave;
 use super::session::Placed;
@@ -19,7 +19,8 @@ use mikoshi_domain::id::SubagentId;
 use mikoshi_state::drafts::{Unsent, UnsentId};
 use mikoshi_state::focus::{Focus, InView};
 use native_components::{Theme, flow, label_size_within};
-use native_toolkit::{Color, Job, List, Page, Point, Rect, Ui};
+use native_surface::{Color, Job, Point, Rect};
+use native_view::{List, Page, Ui};
 
 /// How many lines of a message show, and how many letters: enough to know it by. All of it is on the clipboard once the
 /// person copies it, and in the draft once they take it there.
@@ -376,13 +377,21 @@ impl<F: Feed> Screen<F> {
         let focus = focus.map(|it| (it.top - reach, it.bottom + reach));
         let is_new = |(id, _): &(Id, Rect)| self.here.last_beside.as_ref() != Some(id);
         let came = last.as_ref().filter(|last| focus.is_none() && is_new(last));
-        let came = came.map(|(_, place)| (place.top, place.bottom));
+        let came = came.map(|(id, _)| vec![id.clone()]);
         self.here.last_beside = last.map(|(id, _)| id);
-        let body = &mut self.here.beside;
-        let top = body.settle(ui, theme, view, beside.bottom, focus, came);
-        ui.within(view, |ui| {
-            self.show_session(ui, theme, beside, (view, top));
+        let scrolled = Scrolled {
+            height: beside.bottom,
+            focus,
+            came,
+            find: &|id| {
+                let mut regions = beside.regions.iter();
+                let (_, place) = regions.find(|(own, _)| own == id)?;
+                Some((place.top, place.bottom))
+            },
+        };
+        let place = (&region, view, 0.0);
+        self.show_body(Which::Beside, ui, theme, place, scrolled, |it, ui, top| {
+            it.show_session(ui, theme, beside, (view, top));
         });
-        self.here.beside.frame(ui, theme, &region, (view, 0.0));
     }
 }

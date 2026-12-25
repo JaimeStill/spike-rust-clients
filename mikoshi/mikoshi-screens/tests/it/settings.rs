@@ -10,12 +10,12 @@ use mikoshi_state::focus::InDialog;
 use mikoshi_state::settings::{SetName, Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
 use native_catalog::Themes;
+use native_contract::{Driver, Ink, Mark};
 use native_headless::Window;
-use native_toolkit::adapter::HeardNode;
-use native_toolkit::contract::{Driver, Ink, Mark};
-use native_toolkit::controls::aria::Role;
-use native_toolkit::controls::{Key, Modifiers};
-use native_toolkit::{Rect, Segment};
+use native_interface::aria::Role;
+use native_interface::{Key, Modifiers};
+use native_surface::adapter::HeardNode;
+use native_surface::{Rect, Segment};
 
 /// The node a tool is told has the focus, and the radio group it is in.
 fn heard_focus(window: &Window<Screen<Bare>>) -> (HeardNode, Option<HeardNode>) {

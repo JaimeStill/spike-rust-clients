@@ -1,6 +1,6 @@
 //! Boxes side by side.
 
-use native_toolkit::Rect;
+use native_surface::Rect;
 
 /// Puts boxes of these sizes side by side from the top left corner of `rect`, and starts a row wherever the next
 /// has no room, with `gap` between them, across and down. Returns where each is, and the bottom of the last row. Each row's boxes

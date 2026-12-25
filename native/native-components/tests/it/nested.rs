@@ -3,9 +3,12 @@
 
 use crate::reading::usual;
 use native_components::Theme;
-use native_toolkit::contract::{Driver, WIDTH, Watched};
-use native_toolkit::controls::aria::Role;
-use native_toolkit::{App, Backend, Control, List, Page, Point, Rect, Ui, Wheel};
+use native_contract::{Driver, WIDTH, Watched};
+use native_frame::App;
+use native_interface::Control;
+use native_interface::aria::Role;
+use native_surface::{Backend, Point, Rect, Wheel};
+use native_view::{List, Page, Ui};
 
 on_each_backend!(
     a_turn_of_the_wheel_moves_the_innermost_that_has_room_and_no_other,
@@ -28,23 +31,18 @@ enum Id {
 
 struct Nested {
     theme: Theme,
-    outer: List<u8, ()>,
-    inner: List<u8, ()>,
+    outer: List<(), ()>,
+    inner: List<(), ()>,
     /// How high the inner region is above its list, as with a title that doesn't scroll.
     head: f32,
 }
 
 impl Nested {
     fn new() -> Self {
-        let list = |name, height| {
-            let mut list = List::new(name, false);
-            list.replace(0..0, vec![(0, height, (0.0, 0.0))], 0);
-            list
-        };
         Self {
             theme: usual(false),
-            outer: list("outer", OUTER),
-            inner: list("inner", INNER),
+            outer: List::new("outer", false),
+            inner: List::new("inner", false),
             head: 0.0,
         }
     }
@@ -81,17 +79,14 @@ impl App for Nested {
         ui.backend.fill(ui.window(), 0.0, theme.bg.base);
         let window = ui.window();
         let show = |ui: &mut Ui<'_, Id>,
-                    list: &mut List<u8, ()>,
+                    list: &mut List<(), ()>,
                     id,
                     (head, view): (f32, Rect),
                     height| {
             let region = Rect::new(view.left, view.top - head, view.right, view.bottom);
             ui.place(&id, region);
             let look = native_components::look(&theme, view.width());
-            let mut lay = |_: &mut dyn Backend, _: &u8, (): &mut ()| height;
-            list.settle(ui.budget(), view, &look, &mut lay);
-            list.scroll(ui, view);
-            list.settle(ui.budget(), view, &look, &mut lay);
+            list.show_one(ui, view, &look, (height, None), None, |_, _| {});
         };
         show(ui, &mut self.outer, Id::Outer, (0.0, window), OUTER);
         let top = self.outer.top(0) + AT.0;

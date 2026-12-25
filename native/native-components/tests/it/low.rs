@@ -2,9 +2,12 @@
 
 use crate::reading::usual;
 use native_components::{Kind, Theme, button};
-use native_toolkit::contract::{Driver, Look, keep_low};
-use native_toolkit::controls::aria::Role;
-use native_toolkit::{App, Backend, Control, Page, Point, Rect, Ui};
+use native_contract::{Driver, Look, keep_low};
+use native_frame::App;
+use native_interface::Control;
+use native_interface::aria::Role;
+use native_surface::{Backend, Point, Rect};
+use native_view::{Page, Ui};
 
 on_each_backend!(a_low_window_s_faults_are_refused_and_a_known_one_is_struck_once_it_is_mended,);
 

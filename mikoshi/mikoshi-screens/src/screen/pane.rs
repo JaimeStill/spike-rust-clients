@@ -9,7 +9,8 @@ use mikoshi_state::focus::{Focus, InPane};
 use mikoshi_state::tree::RowKey;
 use native_components::glyph::octicons;
 use native_components::{Theme, glyph_button, glyph_button_size};
-use native_toolkit::{Job, Page, Point, Rect, Segment, Ui};
+use native_surface::{Job, Point, Rect, Segment};
+use native_view::{Page, Ui};
 
 /// The icon of an action on the selected context.
 fn icon(task: &Task) -> Option<&'static [Segment]> {
@@ -73,10 +74,7 @@ impl<F: Feed> Screen<F> {
             let selected = self.feed.state().selected();
             self.selected_in_tree = Some(selected);
             let row = Id::Pane(InPane::Row(RowKey::Context(selected)));
-            // What a person chose in the tree itself is where they see it, and stays there.
-            if ui.focus() != Some(&row) {
-                self.tree.bring(row);
-            }
+            self.tree.bring(row);
         }
         if let Some(contexts) = self::rows(self.feed.state()) {
             self.tree.show(ui, &theme, rows, &contexts);

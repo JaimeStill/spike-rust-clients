@@ -3,13 +3,14 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::reading;
-use crate::reading::Window;
-use crate::reading::usual;
+use crate::reading::{Window, usual};
 use native_components::{Kind, button};
+use native_contract::{Driver, Mark, Watched};
+use native_frame::App;
+use native_interface::{Control, Key, Modifiers};
 use native_markdown::Speaker;
-use native_toolkit::contract::{Driver, Mark, Watched};
-use native_toolkit::controls::{self, Key, Modifiers};
-use native_toolkit::{App, Backend, Control, Field, Page, Point, Rect, Ui};
+use native_surface::{Backend, Field, Point, Rect};
+use native_view::{Page, Ui};
 
 on_each_backend!(
     what_moves_the_caret_brings_the_field_into_view,
@@ -61,7 +62,7 @@ impl App for Form {
         let mut page = Page::default();
         let draft = Control::new(
             "Draft",
-            controls::Kind::Area {
+            native_interface::Kind::Area {
                 submit: Act::Send,
                 urgent: Act::Send,
             },
@@ -124,7 +125,7 @@ fn a_field_with_keys_of_its_own_is_told_by_the_backend_alone<D: Driver<Form>>() 
     };
     let mut page = D::open((400.0, 200.0), Watched::new(form));
     page.rest();
-    let draft = native_toolkit::node_id(&Id::Draft);
+    let draft = native_interface::node_id(&Id::Draft);
     for width in [400.0, 360.0] {
         page.resize((width, 200.0));
         page.frame();

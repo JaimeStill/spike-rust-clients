@@ -8,10 +8,11 @@ use crate::reading::{
     usual,
 };
 use native_components::Command;
+use native_contract::Driver;
+use native_frame::App;
+use native_interface::{Key, Modifiers};
 use native_markdown::{Citations, Content, Form, Speaker};
-use native_toolkit::contract::Driver;
-use native_toolkit::controls::{Key, Modifiers};
-use native_toolkit::{App, Point};
+use native_surface::Point;
 
 on_each_backend!(
     fifty_drags_in_a_wide_window,

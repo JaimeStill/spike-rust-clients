@@ -5,7 +5,7 @@ use super::uri_list;
 use crate::files::{self, By};
 use crate::window::Handles;
 use eframe::egui::Context;
-use native_toolkit::{FileList, Files, NoFiles, Point};
+use native_surface::{FileList, Files, NoFiles, Point};
 use raw_window_handle::RawWindowHandle;
 use smithay_clipboard::{Drag, Limits, UriDrops};
 use std::io::{Error, ErrorKind};

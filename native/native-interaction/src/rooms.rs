@@ -1,0 +1,69 @@
+//! How much room the lists of a frame had, and how much more there was in each.
+
+use native_surface::{Point, Rect};
+
+/// Where one frame's lists were shown, and what each had more than it showed.
+///
+/// It owns that, derives nothing, and is a part of the [frame as it was shown](crate::scene::Scene): each list says it of
+/// itself.
+#[derive(Default)]
+pub struct Rooms {
+    rooms: Vec<Room>,
+    /// The lists that there was no room for.
+    cramped: Vec<&'static str>,
+    /// The lists that have more than they show, each with how low a stop has to end for its reveal to show the list's end.
+    ends: Vec<(&'static str, f32)>,
+}
+
+/// Where a list was, and how much there is above and below what it showed.
+#[derive(Debug)]
+pub struct Room {
+    /// The list's name.
+    pub list: &'static str,
+    /// Where it was.
+    pub rect: Rect,
+    /// How much there was over what it showed.
+    pub above: f64,
+    /// How much there was under it.
+    pub below: f64,
+}
+
+impl Rooms {
+    /// Takes in where a list is shown, and how far it can be scrolled from there.
+    pub fn add(&mut self, room: Room) {
+        self.rooms.push(room);
+    }
+
+    /// Takes in that a list is shown where it has no room.
+    pub fn cramp(&mut self, list: &'static str) {
+        self.cramped.push(list);
+    }
+
+    /// Takes in that a list has more than it shows, and how low a stop has to end for its reveal to show the list's end.
+    pub fn add_end(&mut self, list: &'static str, least: f32) {
+        self.ends.push((list, least));
+    }
+
+    /// Whether there was no room for one of these.
+    pub fn is_cramped(&self, lists: &[&'static str]) -> bool {
+        lists.iter().any(|list| self.cramped.contains(list))
+    }
+
+    /// Whether a place is in this list, as far as is known: one that wasn't shown may be anywhere.
+    pub fn may_hold(&self, list: &str, at: Option<Point>) -> bool {
+        let room = self.rooms.iter().find(|it| it.list == list);
+        room.is_none_or(|it| at.is_some_and(|at| it.rect.contains(at)))
+    }
+
+    /// Whether this list could be scrolled down, or up.
+    pub fn has_more(&self, list: &str, is_down: bool) -> bool {
+        let left = |it: &Room| if is_down { it.below } else { it.above };
+        let mut rooms = self.rooms.iter();
+        rooms.any(|it| it.list == list && left(it) >= 1.0)
+    }
+
+    /// The lists that have more than they show, each with how low a stop has to end for its reveal to show the list's end.
+    pub fn ends(&self) -> &[(&'static str, f32)] {
+        &self.ends
+    }
+}

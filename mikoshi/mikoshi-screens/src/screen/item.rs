@@ -15,8 +15,9 @@ use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::state::Saving;
 use mikoshi_state::view::{ItemView, Remainder, View};
 use native_components::{Theme, flow, glyph_button_size, link_size};
-use native_toolkit::controls::aria::Role;
-use native_toolkit::{Job, Laid, Level, List, Page, Picture, Point, Rect, Ui};
+use native_interface::aria::Role;
+use native_surface::{Job, Laid, Level, Picture, Point, Rect};
+use native_view::{List, Page, Ui};
 use std::rc::Rc;
 
 /// The place of how the ingest stands among what is said of an item, which is told when it changes.

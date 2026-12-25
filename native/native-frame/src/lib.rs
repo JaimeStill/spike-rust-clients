@@ -1,0 +1,150 @@
+//! A window's frame: what a person did, what the program makes of it, and what it shows.
+//!
+//! An [`App`] declares its controls as a [`Page`], runs commands, and shows itself. Nothing else is asked of it. A [`Toolkit`]
+//! outlives the frames, and a backend calls it for each: it has no loop. It turns Tab, keys, clicks, and what an accessibility
+//! tool asks for into the commands that the page's controls declare. An app asks for the focus by its outbox, [`App::events`],
+//! and hears of it only by the command a control declares for when the focus lands there; the page declares the rest: its
+//! layers, fallbacks, and generations.
+//!
+//! This crate knows the order of a frame, and nothing of what anything means: so it names no key, kind, role or rectangle. What
+//! an event means is decided by [`native_interaction`], whose steps can only be taken in their order, and what shows a frame is
+//! [`native_view`]'s. What is typed into a field is a command too, which [`Page::write`] makes, and so are the files that a person
+//! drops or picks, by [`Page::files`].
+//!
+//! Components and an app's state never name this crate: they show themselves, and hold what is so.
+
+use native_interaction::{Changed, Followed, Interaction, Next, Round, Wrote};
+use native_surface::adapter::Update;
+use native_surface::{Backend, Input};
+use native_view::{Budget, Page, Ui, View};
+use std::hash::Hash;
+
+/// What a program asks of its window, by [`App::events`].
+pub use native_interaction::Effect;
+
+/// A program in a window.
+pub trait App {
+    /// What names a control.
+    type Id: Clone + PartialEq + Hash;
+    /// What a person can ask for.
+    type Command: Clone;
+
+    /// Called as each frame starts, before anything a person did is looked at.
+    fn begin(&mut self, _input: &Input, _backend: &mut dyn Backend) {}
+    /// The controls there are now. It's asked for several times a frame, so it must be quick.
+    fn page(&self) -> Page<'_, Self::Id, Self::Command>;
+    /// Does what was asked for. Nothing else does anything.
+    fn run(&mut self, command: Self::Command, backend: &mut dyn Backend);
+    /// Shows itself.
+    fn show(&mut self, ui: &mut Ui<'_, Self::Id>);
+
+    /// Does what a control's [`Page::on_focus`] asks as the focus lands on it: what [`run`](Self::run) does,
+    /// unless it says otherwise. No person asked for it.
+    fn landed(&mut self, command: Self::Command, backend: &mut dyn Backend) {
+        self.run(command, backend);
+    }
+    /// What it asks of the toolkit since it was last asked, oldest first, each once: its outbox. The toolkit asks
+    /// after each frame begins and after each command.
+    fn events(&mut self) -> Vec<Effect<Self::Id>> {
+        Vec::new()
+    }
+}
+
+/// What outlives the frames of a window: where a person is in it, and what shows it to them. Between them it knows the
+/// order of a frame, and nothing of what anything in it means. It alone hands on what the interaction gives back: what a tool
+/// is told, and when another frame is wanted.
+///
+/// The interaction is the one owner of the focus, as the DOM is on the web. A program asks for it by [`Effect::Focus`],
+/// and hears of it only by the command its page declares for a control as the focus lands there ([`Page::on_focus`]); a press
+/// is routed from where it is. Nothing else keeps where it is.
+pub struct Toolkit<I> {
+    interaction: Interaction<I>,
+    view: View,
+}
+
+impl<I> Default for Toolkit<I> {
+    fn default() -> Self {
+        Self {
+            interaction: Interaction::default(),
+            view: View::default(),
+        }
+    }
+}
+
+impl<I> Toolkit<I> {
+    /// Counts what each frame has for work that can wait by `budget`, from the next frame on.
+    pub fn set_budget(&mut self, budget: Budget) {
+        self.view.set_budget(budget);
+    }
+}
+
+impl<I: Clone + PartialEq + Hash> Toolkit<I> {
+    /// Where the focus is. It's nowhere only where there are no controls.
+    pub fn focus(&self) -> Option<&I> {
+        self.interaction.focus()
+    }
+
+    /// The page as a person uses it by now, for the rules to expect by.
+    #[cfg(feature = "contract")]
+    pub fn used<'p, C: Clone>(&self, page: Page<'p, I, C>) -> native_view::Used<'p, I, C> {
+        self.interaction.used(page)
+    }
+
+    /// Shows a frame of `app`: does what a person asked for, in order, and draws what came of it.
+    pub fn frame<A: App<Id = I>>(&mut self, app: &mut A, input: Input, backend: &mut dyn Backend) {
+        let mut changed = self.interaction.begin(input);
+        app.begin(changed.input(), backend);
+        // Each thing that a person did finds the program as the one before left it.
+        let rested = loop {
+            match land(changed, app, backend).next(app.page()) {
+                Next::Command(command, round) => {
+                    app.run(command, backend);
+                    changed = round;
+                }
+                Next::Focus(round) => changed = round,
+                Next::Rest(round) => break round,
+            }
+        };
+        let view = &mut self.view;
+        let seen = rested.show(|lent, scene| view.show((lent, scene), backend, |ui| app.show(ui)));
+        let wrote = seen.tell(app.page(), |nodes, focus| {
+            backend.update(Update::new(nodes, focus));
+        });
+        let told = match wrote {
+            Wrote::Fields(fields, changed) => {
+                for (id, text) in fields {
+                    let command = app.page().write.and_then(|write| write(&id, text));
+                    if let Some(command) = command {
+                        app.run(command, backend);
+                    }
+                    // Others may look otherwise for it, and so does the field where the text wasn't taken.
+                    backend.wake();
+                }
+                // It may ask for the focus. That is seen in the next frame.
+                land(changed, app, backend)
+            }
+            Wrote::Nothing(told) => told,
+        };
+        if let Some(time) = told.end(app.page()) {
+            backend.wake_after(time);
+        }
+    }
+}
+
+/// Has the focus follow the program, and tells the program each time where it landed, which may send it on.
+fn land<'a, A: App, Then>(
+    mut changed: Round<'a, A::Id, Changed<Then>>,
+    app: &mut A,
+    backend: &mut dyn Backend,
+) -> Round<'a, A::Id, Then> {
+    loop {
+        let asked = app.events();
+        match changed.follow(app.page(), asked) {
+            Followed::Landed(command, round) => {
+                app.landed(command, backend);
+                changed = round;
+            }
+            Followed::Stays(round) => return round,
+        }
+    }
+}

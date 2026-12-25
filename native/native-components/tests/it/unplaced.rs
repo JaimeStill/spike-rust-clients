@@ -5,10 +5,12 @@
 use crate::reading::usual;
 use native_components::layout::{Measure, Part, Places, Room};
 use native_components::{Kind, button, button_size};
-use native_toolkit::contract::{Driver, Watched};
-use native_toolkit::controls::aria::Role;
-use native_toolkit::controls::{Key, Modifiers};
-use native_toolkit::{App, Backend, Control, Job, Laid, Page, Rect, Ui};
+use native_contract::{Driver, Watched};
+use native_frame::App;
+use native_interface::aria::Role;
+use native_interface::{Control, Key, Modifiers};
+use native_surface::{Backend, Job, Laid, Rect};
+use native_view::{Page, Ui};
 use std::rc::Rc;
 
 on_each_backend!(

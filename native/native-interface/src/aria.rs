@@ -8,6 +8,9 @@
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct NodeId(pub u64);
 
+/// The window's node, which all others are in.
+pub const ROOT: NodeId = NodeId(0);
+
 /// What a node is: WAI-ARIA's role, by its own name.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Role {

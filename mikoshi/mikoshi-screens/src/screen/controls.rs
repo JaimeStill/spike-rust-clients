@@ -18,8 +18,9 @@ use native_components::{
     named_height, select, select_height, select_size, select_width, stepper, stepper_height,
     stepper_inline,
 };
-use native_toolkit::controls::Kind as Does;
-use native_toolkit::{Job, Point, Rect, Style, Ui};
+use native_interface::Kind as Does;
+use native_surface::{Job, Point, Rect, Style};
+use native_view::Ui;
 
 /// Shows how many there are of what a button is about over its corner, as the web client does, where there are any.
 pub(super) fn count(ui: &mut Ui<'_, Id>, theme: &Theme, count: usize, button: Rect) {

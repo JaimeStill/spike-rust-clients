@@ -1,8 +1,9 @@
 //! A field of text with its name above it.
 
 use crate::{Theme, kbd, kbd_size};
-use native_toolkit::controls::Short;
-use native_toolkit::{Field, Job, Laid, Point, Rect, Style, Ui, text_place};
+use native_interface::Short;
+use native_surface::{Field, Job, Laid, Point, Rect, Style, text_place};
+use native_view::Ui;
 use std::hash::Hash;
 use std::rc::Rc;
 

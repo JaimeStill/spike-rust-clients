@@ -6,8 +6,14 @@ crate allowed to depend on it, from this table, and for egui, eframe, hyper, tok
 sit beneath; a dev-dependency that crosses is marked as a test edge, with the step of
 [0008](decisions/0008-foundation-corrections.md) that removes it, and may not cross as a normal one. Beside the bans,
 `native-interface` may depend on nothing; `native-surface` on it, on accesskit with its consumer (for what a test hears), and
-on `url` with `icu_properties`, by which it reads a web address, alone; and `native-toolkit` on those two alone. A crate that re-exports a banned one is banned beneath the same layers ([issue 42](https://github.com/JaimeStill/spike-rust-clients/issues/42)), and no platform crate reaches `mikoshi/`, by a
-dependency or a file. `mikoshi-app` and `mikoshi-preview` are held by a metadata check that nothing depends on them, since cargo-deny refuses a banned crate with no parent. Each crate's documentation says what it owns, derives, and keeps (C14). The layers are a draft from the crates as they
+on `url` with `icu_properties`, by which it reads a web address, alone. `native-interaction` may depend on those two
+alone, `native-view` on it and them, and `native-frame` on the view, the interaction and the surface, not on
+`native-interface`; `native-contract` on these five. Only the view, the frame and the contract may depend on the
+interaction. A crate that re-exports a banned one is banned beneath the same layers ([issue
+42](https://github.com/JaimeStill/spike-rust-clients/issues/42)), and no platform crate reaches `mikoshi/`, by a
+dependency or a file. `mikoshi-app` and `mikoshi-preview` are held by a metadata check that nothing depends on them,
+since cargo-deny refuses a banned crate with no parent. Each crate's documentation says what it owns, derives, and keeps
+(C14). The layers are a draft from the crates as they
 are (Jaime, 2026-12-20); M5's review settles the boundaries, and M6 writes them into the standard.
 
 ## The layers, from the ground up
@@ -18,7 +24,7 @@ are (Jaime, 2026-12-20); M5's review settles the boundaries, and M6 writes them 
 | 2 | Platform services | The network, files and the catalog's folders, secrets, the clock | domain, state, UI | `native-http`, which sends `native-core`'s requests over hyper, Tokio and rustls, and keeps the client's files; `native-catalog`, the fonts a token set names, resolved from the shipped faces, the system's and the person's; `native-lifecycle`, how a program starts its parts in layers, stops them in reverse, runs as one copy and takes orders from its Reactors, on the standard library alone; `native-fixture`, a scripted test service |
 | 3 | Domain | Mikoshi's own concepts and its service's language | state, UI | `mikoshi-domain`, what a file is shown as included; `mikoshi-fixture`, a stand-in Mikoshi for tests |
 | 4 | State | What the app holds and decides: the facts, the commands (N7), settings by name | any UI crate | `mikoshi-state` |
-| 5 | Toolkit contract | What a backend must provide, files from outside included; on it focus, lists, and what a tool is told | any backend, any app | `native-surface`, the lowest: what a backend provides, and the accessibility tree's update that it is handed. It knows no page: its sources may name `aria` and `Press` of `native-interface` alone, which `scripts/check/surface_names.py` holds by reading them; a value used without being named isn't seen. `native-toolkit`, on it, which empties into crates of its own ([0015](decisions/0015-interface-crates.md)). `native-design`, on the surface too: the theme's roles, the glyphs, and where parts go, which alone names `taffy` ([0014](decisions/0014-layout.md)) |
+| 5 | Toolkit contract | What a backend must provide, files from outside included; on it focus, lists, and what a tool is told | any backend, any app | `native-surface`, the lowest: what a backend provides, and the accessibility tree's update that it is handed. It knows no page: its sources may name `aria` and `Press` of `native-interface` alone, which `scripts/check/surface_names.py` holds by reading them; a value used without being named isn't seen. On it, by [0015](decisions/0015-interface-crates.md): `native-interaction`, the rules of where a person is and what an event means, and the last frame as it was shown; it draws nothing, and names no `Backend` (`scripts/check/rules_names.py`). `native-view`, what a component shows itself with: `Ui`, lists of any length, open lists, hints, and the budget; it lets through `Page`, so nothing above it reaches the interaction. `native-frame`, the order within one window's frame, which a backend calls, and `App`; components and state don't depend on it. `native-contract`, the rules that every page and backend must pass, for tests and for `native-headless`. `native-design`, on the surface too: the theme's roles, the glyphs, and where parts go, which alone names `taffy` ([0014](decisions/0014-layout.md)) |
 | 6 | Backends | Drawing and input on a UI framework | components, apps | `native-egui`, with `native/patched`'s smithay-clipboard, `zbus` for the desktop's portal and `rfd` for Windows' and macOS's dialog, each behind its provider in `files/providers/` ([0013](decisions/0013-files-in.md)); `native-headless`, frozen |
 | 7 | Components | Reusable pieces of screen, built on the contract alone, reading the theme's tokens | domain, state, backends, apps | `native-components` |
 | 8 | An app's screens | One app's views, composed of components over its state, so each of the app's entrypoints (desktop, preview, phones) composes the same screen | backends, apps | `mikoshi-screens`, over a `Feed` of its state |
@@ -60,7 +66,7 @@ the one copy, and the inbox that Reactors send orders to. The Reactors themselve
 | What | Lives in | Would graduate to |
 |---|---|---|
 | Lengths: the fluid range, space steps, type scale | `native-design`'s theme | layer 1, in `native-tokens`, so the web gets them ([tokens](tokens.md) §6) |
-| Accessibility tree updates, and which parts are inert under a modal | `native-surface`'s `adapter` and `native-toolkit`'s telling, their vocabulary in `native-interface` | stays in layer 5; the adapter becomes a crate of its own once a backend without AccessKit ships |
+| Accessibility tree updates, and which parts are inert under a modal | `native-surface`'s `adapter` and `native-interaction`'s telling, their vocabulary in `native-interface` | stays in layer 5; the adapter becomes a crate of its own once a backend without AccessKit ships |
 | Selection by touch: handles and the copy menu | `native-components`' grips | stays in layer 7; its arithmetic (`move_end`, `ends`) to layer 1 when a second thing selects text |
 | Picking files in the system's dialog, by `zbus` and `rfd` | `native-egui`'s `files/providers/` | layer 2, when a second program needs it; of the window it needs only a name |
 | The settings store | `mikoshi-state` | layer 2 or 4, once a second app has settings |

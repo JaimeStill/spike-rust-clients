@@ -55,7 +55,7 @@ deny = [
     "egui-winit",
     "egui_kittest",
     "native-egui",
-    "native-components",  # test edge: step 5's conformance crate takes the tests that run on every backend
+    "native-components",  # test edge: its tests run on every backend
   ] },
   # The HTTP stack is beneath the HTTP layer alone: native-http, never native-core, which has to build for the web.
   { crate = "hyper", wrappers = [
@@ -143,7 +143,10 @@ deny = [
     "native-http",
     "native-fixture",
     "native-surface",
-    "native-toolkit",
+    "native-interaction",
+    "native-view",
+    "native-frame",
+    "native-contract",
     "native-egui",
     "native-headless",
     "native-components",
@@ -158,7 +161,6 @@ deny = [
   { crate = "native-picture", wrappers = [
     "native-http",
     "native-fixture",
-    "native-toolkit",
     "native-egui",
     "native-headless",
     "native-components",
@@ -236,7 +238,10 @@ deny = [
   # native-surface: layer 5, the lowest of it.
   { crate = "native-surface", wrappers = [
     "native-design",
-    "native-toolkit",
+    "native-interaction",
+    "native-view",
+    "native-frame",
+    "native-contract",
     "native-egui",
     "native-headless",
     "native-components",
@@ -244,14 +249,40 @@ deny = [
     "mikoshi-app",
     "mikoshi-preview",
   ] },
-  # native-toolkit: layer 5, on the surface.
-  { crate = "native-toolkit", wrappers = [
+  # native-interaction: layer 5, on the interface and the surface. What stands on it lets through what others may name.
+  { crate = "native-interaction", wrappers = [
+    "native-view",
+    "native-frame",
+    "native-contract",
+  ] },
+  # native-view: layer 5, on the interaction.
+  { crate = "native-view", wrappers = [
+    "native-frame",
+    "native-contract",
     "native-egui",
     "native-headless",
     "native-components",
     "mikoshi-screens",
     "mikoshi-app",
     "mikoshi-preview",
+  ] },
+  # native-frame: layer 5, on the view.
+  { crate = "native-frame", wrappers = [
+    "native-contract",
+    "native-egui",
+    "native-headless",
+    "native-components",  # test edge: its tests run whole frames
+    "mikoshi-screens",
+    "mikoshi-app",
+    "mikoshi-preview",
+  ] },
+  # native-contract: layer 5, on the frame, for tests and for the backend that runs them: egui's by its feature `testing`.
+  { crate = "native-contract", wrappers = [
+    "native-egui",
+    "native-headless",
+    "native-components",  # test edge: its tests run the contract's rules
+    "mikoshi-screens",  # test edge: its tests run the contract's rules
+    "mikoshi-preview",  # test edge: its tests run the contract's rules
   ] },
   # native-design: layer 5, on the surface.
   { crate = "native-design", wrappers = [
@@ -259,14 +290,14 @@ deny = [
   ] },
   # native-egui: layer 6, beneath the apps alone.
   { crate = "native-egui", wrappers = [
-    "native-components",  # test edge: step 5's conformance crate takes the tests that run on every backend
+    "native-components",  # test edge: its tests run on every backend
     "mikoshi-app",
     "mikoshi-preview",
   ] },
   # native-headless: layer 6, beneath the apps alone.
   { crate = "native-headless", wrappers = [
-    "native-components",  # test edge: step 5's conformance crate takes the tests that run on every backend
-    "mikoshi-screens",  # test edge: step 5's conformance crate takes the tests that run on every backend
+    "native-components",  # test edge: its tests run on every backend
+    "mikoshi-screens",  # test edge: its tests run on every backend
     "mikoshi-app",
     "mikoshi-preview",
   ] },

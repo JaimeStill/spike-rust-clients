@@ -5,12 +5,13 @@
 
 use native_catalog::Resolving;
 use native_egui::Options;
-use native_toolkit::controls::Kind;
-use native_toolkit::controls::aria::Role;
-use native_toolkit::{
-    App, Backend, Color, Control, Family, Field, Files, Generic, Input, Job, NoFiles, Page, Point,
-    Rect, Style, Ui, Weight,
+use native_frame::App;
+use native_interface::aria::Role;
+use native_interface::{Control, Kind};
+use native_surface::{
+    Backend, Color, Family, Field, Files, Generic, Input, Job, NoFiles, Point, Rect, Style, Weight,
 };
+use native_view::{Page, Ui};
 
 /// Names of the controls.
 const DRAFT: u8 = 0;

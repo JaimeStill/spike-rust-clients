@@ -110,9 +110,10 @@ mod stress {
     use super::{Held, Kind, Part, Preview, Text, format_json};
     use crate::client::{Client, Open, Options, shipped};
     use mikoshi_domain::content::WHOLE_BY_ITSELF;
-    use native_toolkit::contract::{Driver, Watched, time_limit};
-    use native_toolkit::controls::{Key, Modifiers};
-    use native_toolkit::{Budget, Point, Wheel};
+    use native_contract::{Driver, Watched, time_limit};
+    use native_interface::{Key, Modifiers};
+    use native_surface::{Point, Wheel};
+    use native_view::Budget;
     use std::time::{Duration, Instant};
 
     on_each_backend!(

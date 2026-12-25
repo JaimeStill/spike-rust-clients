@@ -3,9 +3,11 @@
 use crate::reading::usual;
 use native_components::Kind::Plain;
 use native_components::{button, check, choice};
-use native_toolkit::contract::{Driver, Mark, Watched};
-use native_toolkit::controls::{Key, Kind, Modifiers};
-use native_toolkit::{App, Backend, Control, Page, Point, Rect, Ui, node_id};
+use native_contract::{Driver, Mark, Watched};
+use native_frame::App;
+use native_interface::{Control, Key, Kind, Modifiers, node_id};
+use native_surface::{Backend, Point, Rect};
+use native_view::{Page, Ui};
 
 on_each_backend!(
     a_choice_with_nothing_chosen_shows_the_keyboard_at_its_first_option,

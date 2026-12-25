@@ -20,8 +20,10 @@ use mikoshi_state::request::Found;
 use mikoshi_state::state::State;
 use mikoshi_state::view::{SearchView, View};
 use native_components::{Entries, Entry, Marked, Theme, line};
-use native_toolkit::controls::aria::Role;
-use native_toolkit::{Control, Job, Many, Page, Point, Rect, Ui};
+use native_interface::aria::Role;
+use native_interface::{Control, Many};
+use native_surface::{Job, Point, Rect};
+use native_view::{Page, Ui};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -396,7 +398,7 @@ impl<F: Feed> Screen<F> {
         };
         let loud = theme.notes().weighing(theme.strong);
         let color = theme.danger.ink;
-        let mut job = Job::new(UNFOUND, native_toolkit::Style { color, ..loud });
+        let mut job = Job::new(UNFOUND, native_surface::Style { color, ..loud });
         job.push(&format!(" {error}"), quiet);
         job.width = width - 2.0 * reach;
         let words = ui.backend.lay(job);

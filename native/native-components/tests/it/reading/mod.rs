@@ -1,7 +1,9 @@
 //! A transcript in a window without a screen, with a pointer, and eyes that read what is painted.
 use native_components::{Command, Grip, Inside, LinkKey, Names, Theme};
-use native_toolkit::contract::{Driver, Ink, Mark, Watched, look};
-use native_toolkit::{App, Backend, Input, Page, Point, Rect, Ui, Wheel};
+use native_contract::{Driver, Ink, Mark, Watched, look};
+use native_frame::App;
+use native_surface::{Backend, Input, Point, Rect, Wheel};
+use native_view::{Page, Ui};
 
 /// Makes a test on each backend of a function that takes one.
 #[macro_export]

@@ -14,7 +14,8 @@ use mikoshi_domain::occurrence::Occurrence;
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::view::Lead;
 use native_components::{Theme, link_size};
-use native_toolkit::{Job, Page, Point, Rect, Style, Ui};
+use native_surface::{Job, Point, Rect, Style};
+use native_view::{Page, Ui};
 
 /// What stands over it.
 pub(super) const ORIGIN: &str = "Origin";

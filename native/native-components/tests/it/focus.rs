@@ -3,9 +3,11 @@
 //! as it closes, a control that is gone gives the focus to its fallback, a region whose generation changes has new
 //! controls, and a control's command is sent as the focus lands on it.
 
-use native_toolkit::contract::{Driver, Watched};
-use native_toolkit::controls::{Key, Modifiers};
-use native_toolkit::{App, Backend, Control, Effect, Page, Point, Ui};
+use native_contract::{Driver, Watched};
+use native_frame::{App, Effect};
+use native_interface::{Control, Key, Modifiers};
+use native_surface::{Backend, Point};
+use native_view::{Page, Ui};
 
 on_each_backend!(
     a_request_is_done_at_once_or_not_at_all,
@@ -80,7 +82,7 @@ impl App for Focusing {
         }
         page.open(
             Id::View,
-            Control::inert("View", native_toolkit::controls::aria::Role::Main),
+            Control::inert("View", native_interface::aria::Role::Main),
             Vec::new(),
         );
         for &it in &self.shown {
@@ -101,7 +103,7 @@ impl App for Focusing {
         if self.is_open {
             page.open(
                 Id::Layer,
-                Control::inert("Layer", native_toolkit::controls::aria::Role::Dialog),
+                Control::inert("Layer", native_interface::aria::Role::Dialog),
                 Vec::new(),
             );
             page.add(Id::First, Control::button("Close", Command::Close));

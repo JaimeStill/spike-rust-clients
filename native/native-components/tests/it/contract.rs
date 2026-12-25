@@ -7,12 +7,14 @@ use native_components::glyph::octicons;
 use native_components::{
     Kind, Theme, button, field, field_height, glyph, glyph_button, glyph_button_size, kbd,
 };
-use native_markdown::Speaker;
-use native_toolkit::contract::{
+use native_contract::{
     Driver, Form, Look, Mark, WIDTH, Watched, keep, keep_backend, keep_drawn, keep_pace,
 };
-use native_toolkit::controls::Kind as Does;
-use native_toolkit::{App, Backend, Control, Page, Point, Rect, Ui};
+use native_frame::App;
+use native_interface::{Control, Kind as Does};
+use native_markdown::Speaker;
+use native_surface::{Backend, Point, Rect};
+use native_view::{Page, Ui};
 
 fn worn(look: Look) -> Theme {
     let theme = usual(look.dark);

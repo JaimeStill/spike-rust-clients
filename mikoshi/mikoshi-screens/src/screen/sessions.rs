@@ -11,7 +11,8 @@ use crate::Feed;
 use mikoshi_state::command::Address;
 use mikoshi_state::focus::{Focus, InView};
 use native_components::{Theme, flow, link_size};
-use native_toolkit::{Job, List, Page, Point, Rect, Ui};
+use native_surface::{Job, Point, Rect};
+use native_view::{List, Page, Ui};
 use std::rc::Rc;
 
 /// How many sessions show at the least. Where the window is too low for them under what stands over them, all of it

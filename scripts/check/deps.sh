@@ -4,9 +4,14 @@
 # - a normal dependency that crosses where only a test edge may: the app's bans again, without dev-dependencies and
 #   without the wrappers marked `# test edge:`;
 # - native-interface depending on anything; native-surface on anything but it, AccessKit with its consumer for what a
-#   test hears, and url with Unicode's letter kinds, by which it reads a web address; the toolkit on anything but the two;
+#   test hears, and url with Unicode's letter kinds, by which it reads a web address; native-interaction on anything but
+#   the two; the view, the frame and the contract on anything but these and each other, upwards, and the frame on
+#   native-interface, whose keys and kinds it has no say in;
 #   native-design on anything but the surface, the tokens, and taffy, which works the layouts out;
 # - native-surface naming more of native-interface than a press and ARIA's words (surface_names.py);
+# - the rules of a window, native-interaction, naming a backend or what shows them (rules_names.py);
+# - a crate of either workspace, other than native-contract and the two it goes through, turning on the feature `contract`
+#   of the interaction, the view or the frame;
 # - a crate depending on an app, which cargo-deny can't ban, since it refuses a banned crate with no parent;
 # - a platform crate reaching a crate of this repository outside native/, by a path a manifest writes;
 # - a file in native/ naming mikoshi/ by a path, include!, #[path], or a link;
@@ -25,7 +30,7 @@ echo "== mikoshi: the bans, on normal dependencies alone" >&2
 sed '/# test edge:/d' mikoshi/deny.toml >.state/deny/mikoshi.toml
 (cd mikoshi && cargo deny --locked --exclude-dev --config ../.state/deny/mikoshi.toml check -A unused-wrapper bans)
 
-echo "== native: the interface's, the surface's, the design's and the toolkit's own dependencies, and nothing from outside native/" >&2
+echo "== native: the interface's, the surface's, the interaction's, the design's, the view's, the frame's and the contract's own dependencies, and nothing from outside native/" >&2
 (cd native && cargo metadata --locked --format-version 1) | python3 -I -c '
 import json, os, sys
 graph = json.load(sys.stdin)
@@ -34,7 +39,10 @@ alone = {
     "native-interface": set(),
     "native-surface": {"accesskit", "accesskit_consumer", "icu_properties", "native-interface", "url"},
     "native-design": {"native-surface", "native-tokens", "taffy"},
-    "native-toolkit": {"native-interface", "native-surface"},
+    "native-interaction": {"native-interface", "native-surface"},
+    "native-view": {"native-interaction", "native-interface", "native-surface"},
+    "native-frame": {"native-interaction", "native-surface", "native-view"},
+    "native-contract": {"native-frame", "native-interaction", "native-interface", "native-surface", "native-view"},
 }
 failed = False
 for package in graph["packages"]:
@@ -51,15 +59,40 @@ for package in graph["packages"]:
             name = package["name"]
             print(f"deps: {name} may depend on {sorted(allowed)} alone, not {extra}", file=sys.stderr)
             failed = True
-    if package["name"] == "native-surface":
-        for renamed in [d["rename"] for d in package["dependencies"] if d["name"] == "native-interface" and d["rename"]]:
-            print(f"deps: native-surface calls native-interface {renamed}, which its names are not read by", file=sys.stderr)
-            failed = True
+    read = {"native-surface": "native-interface", "native-interaction": "native-surface"}.get(package["name"])
+    for renamed in [d["rename"] for d in package["dependencies"] if d["name"] == read and d["rename"]]:
+        print("deps:", package["name"], "calls", read, renamed, "which its names are not read by", file=sys.stderr)
+        failed = True
 sys.exit(1 if failed else 0)
 '
 
+# A build that includes the contract has these open in every crate of it, since features unify; no other may ask for them.
+echo "== both: the doors that are for the contract alone" >&2
+for workspace in native mikoshi; do
+  (cd "$workspace" && cargo metadata --locked --format-version 1) | python3 -I -c '
+import json, sys
+doors = {"native-frame", "native-interaction", "native-view"}
+failed = False
+for package in json.load(sys.stdin)["packages"]:
+    if package["name"] in ("native-contract", "native-frame", "native-view"):
+        continue
+    behind = [d for d in package["dependencies"] if d["name"] in doors]
+    opened = {d["name"] for d in behind if "contract" in d["features"]}
+    # A feature of its own can ask too, by what the dependency is called there.
+    keys = {(d["rename"] or d["name"]) + mark for d in behind for mark in ("/contract", "?/contract")}
+    opened |= {it for its in package["features"].values() for it in its if it in keys}
+    if opened:
+        print("deps:", package["name"], "opens what is for the contract alone:", sorted(opened), file=sys.stderr)
+        failed = True
+sys.exit(1 if failed else 0)
+'
+done
+
 echo "== native: the surface knows no page" >&2
 python3 -I scripts/check/surface_names.py native/native-surface/src
+
+echo "== native: the rules of a window name no backend and nothing that shows them" >&2
+python3 -I scripts/check/rules_names.py native/native-interaction/src
 
 echo "== mikoshi: nothing depends on an app" >&2
 (cd mikoshi && cargo metadata --locked --format-version 1) | python3 -I -c '

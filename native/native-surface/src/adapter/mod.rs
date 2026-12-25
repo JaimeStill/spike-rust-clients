@@ -5,16 +5,13 @@
 //! 1 again. This module alone knows that.
 
 use accesskit as ak;
-use native_interface::aria::{Action, Bounds, Live, Node, NodeId, Role};
+use native_interface::aria::{Action, Bounds, Live, Node, NodeId, ROOT, Role};
 use std::ops::Deref;
 
 #[cfg(feature = "heard")]
 mod heard;
 #[cfg(feature = "heard")]
 pub use heard::{Heard, Reading, read};
-
-/// The node that all others are in.
-pub const ROOT: NodeId = NodeId(0);
 
 /// An accessibility tree update: the nodes that have changed, and the one with the focus. A backend hands it to the
 /// system as AccessKit's.

@@ -19,8 +19,10 @@ use native_components::glyph::octicons;
 use native_components::{
     Entries, Entry, Theme, field_height, mark_button_size, stepper_inline_size,
 };
-use native_toolkit::controls::aria::Role;
-use native_toolkit::{Color, Control, Job, Many, Page, Point, Rect, Segment, Ui};
+use native_interface::aria::Role;
+use native_interface::{Control, Many};
+use native_surface::{Color, Job, Point, Rect, Segment};
+use native_view::{Page, Ui};
 use std::collections::HashMap;
 use std::rc::Rc;
 

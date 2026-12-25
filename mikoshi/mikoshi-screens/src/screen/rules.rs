@@ -14,8 +14,10 @@ use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog};
 use mikoshi_state::rules::{RuleRow, RuleWords, Ruled, by_default};
 use native_components::glyph_button_size;
-use native_toolkit::controls::aria::Role;
-use native_toolkit::{Control, Job, Page, Point, Rect, Ui};
+use native_interface::Control;
+use native_interface::aria::Role;
+use native_surface::{Job, Point, Rect};
+use native_view::{Page, Ui};
 
 /// What stands over the context's own rules, and where there is none.
 const OWN: &str = "On this context";

@@ -4,8 +4,9 @@ use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::focus::{BINDINGS, Binding};
 use native_components::{Cell, Table};
-use native_toolkit::controls::aria::Role;
-use native_toolkit::{Control, Page};
+use native_interface::Control;
+use native_interface::aria::Role;
+use native_view::Page;
 
 /// What a person who uses a screen reader does to press these keys, as the web client says it.
 pub(super) const NOTE: &str = "Screen readers: a screen reader may take a key before the page does. To pass the \

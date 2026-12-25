@@ -16,11 +16,11 @@ use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Covered, Heard as Listened, Names, Outcome, Request, Source};
 use mikoshi_state::settings::{Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
+use native_contract::{Driver, Ink};
 use native_core::page::Page;
 use native_headless::Window;
-use native_toolkit::Wheel;
-use native_toolkit::contract::{Driver, Ink};
-use native_toolkit::controls::{Key, Modifiers};
+use native_interface::{Key, Modifiers};
+use native_surface::Wheel;
 
 type Shown = Window<Screen<Bare>>;
 
@@ -422,6 +422,38 @@ fn the_focus_shows_after_a_dialog_whose_opener_is_gone_is_closed_by_a_key() {
                 assert_eq!(window.app().focus(), Some(&last), "{height}");
                 assert_eq!(support::whole(&window, &last), before, "{height}");
             }
+        }
+    }
+}
+
+/// A slow frame may have both a Tab and a turn of the wheel. The person who has just gone to a control sees it.
+#[test]
+fn what_tab_goes_to_shows_though_the_wheel_turns_in_that_frame() {
+    for path in [
+        format!("/contexts/{SHARE}/chat"),
+        format!("/contexts/{SHARE}"),
+    ] {
+        for points in [2000.0, -2000.0] {
+            let mut window = opened(&path, 440.0, false);
+            let view = support::whole(&window, &Id::Region(Region::View));
+            let mut seen = Vec::new();
+            for _ in 0..30 {
+                window.point(view.center());
+                window.frame();
+                window.rest();
+                window.tab(false);
+                window.wheel(Wheel {
+                    points,
+                    ..Wheel::default()
+                });
+                window.frame();
+                let focus = window.app().focus().cloned().unwrap();
+                support::in_view(&window, &focus);
+                if !seen.contains(&focus) {
+                    seen.push(focus);
+                }
+            }
+            assert!(seen.len() > 10, "{path}: only {seen:?}");
         }
     }
 }

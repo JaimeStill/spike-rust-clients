@@ -1,7 +1,7 @@
 //! A list of files as the freedesktop desktops write one: `text/uri-list` (RFC 2483), which Wayland's drops bring, and its
 //! addresses one by one, which the portal does.
 
-use native_toolkit::{FileList, NoFiles, Refused, Unfit};
+use native_surface::{FileList, NoFiles, Refused, Unfit};
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;
 use std::path::PathBuf;

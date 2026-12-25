@@ -2114,9 +2114,11 @@ dependencies = [
  "native-components",
  "native-core",
  "native-egui",
+ "native-frame",
  "native-http",
  "native-lifecycle",
- "native-toolkit",
+ "native-surface",
+ "native-view",
  "signal-hook",
 ]
 
@@ -2156,12 +2158,16 @@ dependencies = [
  "mikoshi-state",
  "native-catalog",
  "native-components",
+ "native-contract",
  "native-core",
  "native-egui",
+ "native-frame",
  "native-headless",
  "native-http",
+ "native-interface",
  "native-picture",
- "native-toolkit",
+ "native-surface",
+ "native-view",
  "rustix 1.1.6",
  "serde_json",
 ]
@@ -2176,12 +2182,16 @@ dependencies = [
  "mikoshi-state",
  "native-catalog",
  "native-components",
+ "native-contract",
  "native-core",
+ "native-frame",
  "native-headless",
  "native-http",
+ "native-interface",
  "native-markdown",
  "native-picture",
- "native-toolkit",
+ "native-surface",
+ "native-view",
  "serde",
  "serde_json",
 ]
@@ -2294,10 +2304,23 @@ name = "native-components"
 version = "0.1.0"
 dependencies = [
  "native-design",
+ "native-interface",
  "native-markdown",
+ "native-surface",
  "native-tokens",
- "native-toolkit",
+ "native-view",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "native-contract"
+version = "0.1.0"
+dependencies = [
+ "native-frame",
+ "native-interaction",
+ "native-interface",
+ "native-surface",
+ "native-view",
 ]
 
 [[package]]
@@ -2328,7 +2351,11 @@ dependencies = [
  "getrandom 0.4.4",
  "icu_segmenter",
  "native-catalog",
- "native-toolkit",
+ "native-contract",
+ "native-frame",
+ "native-interface",
+ "native-surface",
+ "native-view",
  "raw-window-handle",
  "rfd",
  "smithay-clipboard",
@@ -2352,13 +2379,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "native-frame"
+version = "0.1.0"
+dependencies = [
+ "native-interaction",
+ "native-surface",
+ "native-view",
+]
+
+[[package]]
 name = "native-headless"
 version = "0.1.0"
 dependencies = [
  "accesskit",
  "fontique 0.12.0",
  "native-catalog",
- "native-toolkit",
+ "native-contract",
+ "native-frame",
+ "native-interface",
+ "native-surface",
+ "native-view",
  "parley",
  "skrifa 0.44.0",
  "unicode-segmentation",
@@ -2379,6 +2419,14 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "native-interaction"
+version = "0.1.0"
+dependencies = [
+ "native-interface",
+ "native-surface",
 ]
 
 [[package]]
@@ -2424,9 +2472,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "native-toolkit"
+name = "native-view"
 version = "0.1.0"
 dependencies = [
+ "native-interaction",
  "native-interface",
  "native-surface",
 ]

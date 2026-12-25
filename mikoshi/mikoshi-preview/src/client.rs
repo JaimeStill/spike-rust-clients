@@ -26,14 +26,15 @@ use mikoshi_state::settings::{self, Scheme, Setting, Settings, TextSize};
 use mikoshi_state::state::{Event as Happened, Start, State};
 use mikoshi_state::tree::RowKey;
 use mikoshi_state::view::View;
-use native_catalog::Source as Whose;
-use native_catalog::Themes;
+use native_catalog::{Source as Whose, Themes};
 use native_components::Scroll;
 #[cfg(test)]
 use native_components::{Theme, Transcript};
 use native_core::error::Error as ServiceError;
-use native_toolkit::controls::Key;
-use native_toolkit::{Backend, Effect, Input, Many as _, Page, Ui};
+use native_frame::Effect;
+use native_interface::{Key, Many as _};
+use native_surface::{Backend, Input};
+use native_view::{Page, Ui};
 
 /// What is open when it starts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -567,7 +568,7 @@ impl Client {
     /// Scrolls the conversation, for a bench.
     pub(crate) fn scroll(&mut self, way: Scroll, backend: &mut dyn Backend) {
         let scroll = Command::Conversation(native_components::Command::Scroll(way));
-        native_toolkit::App::run(&mut self.screen, scroll, backend);
+        native_frame::App::run(&mut self.screen, scroll, backend);
     }
 
     /// Sends a message, and then takes a little of its answer each time, for a bench. Returns whether there is
@@ -638,7 +639,7 @@ impl Client {
     /// Does what a key means on the tree's row with the focus, for a bench.
     pub(crate) fn press_in_tree(&mut self, key: Key, backend: &mut dyn Backend) {
         if let Some(command) = rows(self.state()).and_then(|rows| rows.press(key)) {
-            native_toolkit::App::run(self, command, backend);
+            native_frame::App::run(self, command, backend);
         }
     }
 
@@ -648,7 +649,7 @@ impl Client {
     }
 }
 
-impl native_toolkit::App for Client {
+impl native_frame::App for Client {
     type Id = Id;
     type Command = Command;
 

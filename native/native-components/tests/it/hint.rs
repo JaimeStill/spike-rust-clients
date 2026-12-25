@@ -3,10 +3,12 @@
 use crate::desk::{Desk, Id};
 use crate::reading::usual;
 use native_components::{Label, glyph, glyph_button, select, select_height};
-use native_toolkit::contract::{Driver, Mark, Watched};
-use native_toolkit::controls::aria::Role;
-use native_toolkit::controls::{Key, Kind, Modifiers, Press, SelectOption};
-use native_toolkit::{App, Backend, Control, Hint, Page, Point, Rect, Ui};
+use native_contract::{Driver, Mark, Watched};
+use native_frame::App;
+use native_interface::aria::Role;
+use native_interface::{Control, Key, Kind, Modifiers, Press, SelectOption};
+use native_surface::{Backend, Point, Rect};
+use native_view::{Hint, Page, Ui};
 
 on_each_backend!(
     a_glyph_s_name_shows_once_a_person_has_rested_on_it_for_half_a_second,

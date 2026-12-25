@@ -6,7 +6,7 @@ use super::picker::INTO;
 use crate::Feed;
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::removal::Removal;
-use native_toolkit::Job;
+use native_surface::Job;
 
 /// Words in a line, each with whether it is a name.
 type Said = Vec<(String, bool)>;

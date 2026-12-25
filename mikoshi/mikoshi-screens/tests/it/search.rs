@@ -18,12 +18,13 @@ use mikoshi_state::request::{Answer, Found, Request};
 use mikoshi_state::settings::{Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
 use mikoshi_state::view::View;
+use native_contract::{Driver, Mark};
 use native_core::error::Error as ServiceError;
+use native_frame::App;
 use native_headless::Window;
-use native_toolkit::contract::{Driver, Mark};
-use native_toolkit::controls::aria::Role;
-use native_toolkit::controls::{Key, Modifiers};
-use native_toolkit::{App, Point, Rect, Wheel, node_id};
+use native_interface::aria::Role;
+use native_interface::{Key, Modifiers, node_id};
+use native_surface::{Point, Rect, Wheel};
 
 type Shown = Window<Screen<Bare>>;
 type Service = fn(&Request) -> Option<Answer>;
@@ -649,7 +650,7 @@ mod stress {
             eprintln!(
                 "200 matches at {width}: first {first:?}; scrolling median {middle:?}, worst {worst:?}"
             );
-            let limit = native_toolkit::contract::time_limit(Duration::from_millis(4));
+            let limit = native_contract::time_limit(Duration::from_millis(4));
             assert!(first < limit, "first: {first:?}");
             assert!(worst < limit, "scrolling: {worst:?}");
         }

@@ -6,7 +6,7 @@ use crate::Feed;
 use mikoshi_state::command::{Command as Asked, Field};
 use mikoshi_state::focus::{InDialog, InFilter, InHeader, InPane, InView};
 use mikoshi_state::tree::TreeId;
-use native_toolkit::Page;
+use native_view::Page;
 
 /// Where the focus goes from a control once it is gone or covered, in order. A row goes to its tree's current
 /// one, and from the pane that is closed to the button that closed it; what acts on an answer to the message

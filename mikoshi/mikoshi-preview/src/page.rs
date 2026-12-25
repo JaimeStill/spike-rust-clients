@@ -23,7 +23,7 @@ use mikoshi_state::state::State;
 use mikoshi_state::view::{Lead, View};
 use native_core::error::Error as ServiceError;
 use native_core::page::Page;
-use native_toolkit::App as _;
+use native_frame::App as _;
 use std::collections::HashSet;
 
 /// The region that a part of the page is.

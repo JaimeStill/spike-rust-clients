@@ -12,7 +12,8 @@ use mikoshi_state::command::Refusal;
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog};
 use native_components::{field_height, label_size, link_size};
-use native_toolkit::{Job, Laid, Page, Point, Rect, Ui};
+use native_surface::{Job, Laid, Point, Rect};
+use native_view::{Page, Ui};
 use std::rc::Rc;
 
 /// What stands over the field for a name.

@@ -17,7 +17,7 @@ use crate::upload::Adding;
 use mikoshi_state::location::Location;
 use mikoshi_state::settings::{Setting, Settings, TextSize};
 use native_components::tokens::Scheme;
-use native_toolkit::contract::{Driver, Look, Told, Used, WIDTH, keep_drawn, keep_low, keep_page};
+use native_contract::{Driver, Look, Told, Used, WIDTH, keep_drawn, keep_low, keep_page};
 
 /// The backend that the page's rules are kept on.
 type Headless = native_headless::Window<Client>;
@@ -281,8 +281,8 @@ mod stress {
     use super::{
         Client, Driver, Headless, Open, PHONE, State, Stock, Talk, WIDE, screen, talking, tree,
     };
-    use native_toolkit::contract::{FRAME, Look, Watched, keep_pace, time_limit};
-    use native_toolkit::{Point, Wheel};
+    use native_contract::{FRAME, Look, Watched, keep_pace, time_limit};
+    use native_surface::{Point, Wheel};
 
     /// The tree at scale.
     const LONG: State = tree(Stock::Many(5000));

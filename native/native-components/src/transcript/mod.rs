@@ -10,20 +10,19 @@ mod rows;
 mod shaped;
 mod title;
 
-use crate::look;
-use crate::{Grip, Theme, declare_grips, ring, show_grips};
+use crate::{Grip, Theme, declare_grips, look, ring, show_grips};
 pub use command::{Command, Scroll};
 use describe::Describing;
 use lead::lead;
 pub use lead::{Destination, Lead};
+use native_interface::aria::{Node, NodeId, Role};
+use native_interface::{Control, Key, Kind, Many, Modifiers, Press, Stop, node_id};
 use native_markdown::{
     At, Block, Change, Content, Conversation, Document, Piece, Reference, Selection, Speaker, Title,
 };
-use native_toolkit::controls::aria::{Node, NodeId, Role};
-use native_toolkit::controls::{Key, Kind, Modifiers, Press};
-use native_toolkit::{
-    Backend, Control, Groups, Hint, Job, List, Many, Page, Point, Rect, Shape, Stop, Style, Ui,
-    node_id,
+use native_surface::{Backend, Job, Point, Rect, Shape, Style};
+use native_view::{
+    Groups, Hint, LayRow, Laying, List, Listener, Page, Rows, Target, Ui, Wanted, show_rows,
 };
 use pointer::Pointer;
 use rows::{around, beside, boxed, estimate, is_title, joins, room};
@@ -154,12 +153,14 @@ pub struct Sheet {
     /// How far it is set in at each side.
     pub inset: f32,
     /// What comes into view, such as what the keyboard has gone to.
-    pub wanted: Option<Wanted>,
+    pub wanted: Option<Wanted<OfSheet>>,
+    /// The part that was [brought](Transcript::bring_part) last, by its top and bottom from the top of all.
+    pub came: Option<(f32, f32)>,
 }
 
 /// What comes into view of a document and of what stands over it and under it.
 #[derive(Clone, Copy, Debug)]
-pub enum Wanted {
+pub enum OfSheet {
     /// A part of what stands over or under it, by its top and bottom from the top of all.
     Part(f32, f32),
     /// The document itself, unless this much of it is in view.
@@ -519,6 +520,17 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         self.list.span()
     }
 
+    /// By how much the person scrolled it in the frame that was shown last, down where that is more than 0: `None` where they
+    /// didn't.
+    pub fn scrolled(&self) -> Option<f64> {
+        self.list.scrolled()
+    }
+
+    /// Has the part that the [sheet](Sheet::came) says come into view, once the person doesn't scroll: see [`List::bring_part`].
+    pub fn bring_part(&mut self) {
+        self.list.bring_part();
+    }
+
     /// Whether its end, with what scrolls under it, was in view as it was last shown.
     pub fn is_at_end(&self) -> bool {
         self.list.is_at_end()
@@ -537,7 +549,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         outer: Rect,
         sheet: Sheet,
     ) -> (f32, f32) {
-        let (rect, track) = List::<(usize, usize), Shaped>::divide(outer);
+        let (rect, _) = List::<(usize, usize), Shaped>::divide(outer);
         let margin = theme.space.s;
         let width = (rect.width() - 2.0 * (margin + sheet.inset)).max(1.0);
         let view = View {
@@ -547,38 +559,14 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         };
         self.text = theme.text;
         self.list.set_lead((sheet.over, sheet.under));
-        self.settle(ui, theme, view);
-        match sheet.wanted {
-            Some(Wanted::Part(top, bottom)) => {
-                self.list.reveal_part((top.into(), bottom.into()));
-            }
-            Some(Wanted::Itself(least)) => self.list.reveal_rows(least),
-            None => {}
-        }
-        self.reveal(ui, theme, view);
-        self.follow_pointer(ui, view);
-        self.list.scroll(ui, outer);
-        self.drag(ui, view);
-        self.settle(ui, theme, view);
-        if std::mem::take(&mut self.has_folded) && self.list.is_at_end() {
-            // Its end shows again, or still, and what arrives there is followed as before.
-            self.list.follow();
-        }
-        let (top, bottom) = self.list.span();
-        // As much of the view as is its own.
-        let own = if sheet.over + sheet.under > 0.0 {
-            let top = top.clamp(rect.top, rect.bottom);
-            Rect {
-                top,
-                bottom: bottom.clamp(top, rect.bottom),
-                ..rect.inset(sheet.inset, 0.0)
-            }
-        } else {
-            rect
+        let mut showing = Showing {
+            transcript: self,
+            theme,
+            view,
+            sheet,
         };
-        ui.place_drag(&self.names.whole, own);
-        ui.within(rect, |ui| self.paint(ui, theme, view));
-        self.list.paint_bar(ui, track);
+        show_rows(&mut showing, ui, outer, &look(theme, view.width));
+        let own = self.own(view, sheet);
         if self.is_touched && self.selected().is_some() {
             let ends = self.ends(view);
             show_grips(ui, theme, self.names.touch, rect, ends);
@@ -586,12 +574,22 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         if ui.is_marked(&self.names.whole) {
             ring(ui, theme, own.inset(4.0, 4.0));
         }
-        self.describe(ui, theme, view);
-        let mut lay = lay(&self.conversation, &self.widths, theme, view.width);
-        if self.list.measure(ui.budget(), &mut lay) {
-            ui.backend.wake();
+        self.list.span()
+    }
+
+    /// As much of the view as is its own, and not of what scrolls with it.
+    fn own(&self, view: View, sheet: Sheet) -> Rect {
+        let rect = view.rect;
+        if sheet.over + sheet.under <= 0.0 {
+            return rect;
         }
-        (top, bottom)
+        let (top, bottom) = self.list.span();
+        let top = top.clamp(rect.top, rect.bottom);
+        Rect {
+            top,
+            bottom: bottom.clamp(top, rect.bottom),
+            ..rect.inset(sheet.inset, 0.0)
+        }
     }
 
     /// Does what was asked for, by a person or by a program. Returns a command that isn't the
@@ -635,14 +633,9 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         }
     }
 
-    fn settle(&mut self, ui: &mut Ui<'_, I>, theme: &Theme, view: View) {
-        let mut lay = lay(&self.conversation, &self.widths, theme, view.width);
-        let look = look(theme, view.width);
-        self.list.settle(ui.budget(), view.rect, &look, &mut lay);
-    }
-
-    /// Brings into view the link or the title that the keyboard has just reached, and what an accessibility tool asks for.
-    fn reveal(&mut self, ui: &mut Ui<'_, I>, theme: &Theme, view: View) {
+    /// What comes into view of its rows: the link or the title that the keyboard has just reached, or else what an
+    /// accessibility tool asks for.
+    fn wanted(&self, ui: &Ui<'_, I>) -> Option<Target<Shaped>> {
         let wanted = ui.wanted(self.name);
         let focus = ui.focus().filter(|_| ui.has_gone());
         let held = focus.and_then(|id| self.held(id)).or_else(|| {
@@ -651,34 +644,27 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
                 .iter()
                 .position(|it| wanted.is_some() && is_it(it))
         });
-        let (row, part) = if let Some(held) = held {
+        if let Some(held) = held {
             let held = &self.held[held];
             let at = held.at();
-            let part = match held {
-                Held::Link(link, _) => Some((at.text, at.offset..link.end)),
-                Held::Fold(_) => None,
+            let row = self.starts[at.message] + at.block;
+            let Held::Link(link, _) = held else {
+                return Some(Target::Row(row));
             };
-            (self.starts[at.message] + at.block, part)
-        } else {
-            let mut rows = self.list.rows().iter();
-            let is_it = |key| Some(row_id(self.name, &self.conversation, key)) == wanted;
-            let Some(row) = wanted.and_then(|_| rows.position(|row| is_it(&row.key))) else {
-                return;
-            };
-            (row, None)
-        };
-        {
-            let mut lay = lay(&self.conversation, &self.widths, theme, view.width);
-            self.list.reveal(ui.budget(), row, &mut lay, |shaped| {
-                let (text, range) = part?;
+            let (text, range) = (at.text, at.offset..link.end);
+            let find = move |shaped: &Shaped| {
                 let rects = shaped.rects(text, &range).into_iter();
                 rects.reduce(Rect::join).map(|it| (it.top, it.bottom))
-            });
+            };
+            return Some(Target::In(row, Box::new(find)));
         }
-        self.settle(ui, theme, view);
+        let mut rows = self.list.rows().iter();
+        let is_it = |key| Some(row_id(self.name, &self.conversation, key)) == wanted;
+        let row = wanted.and_then(|_| rows.position(|row| is_it(&row.key)));
+        row.map(Target::Row)
     }
 
-    fn describe(&mut self, ui: &mut Ui<'_, I>, theme: &Theme, view: View) {
+    fn describe(&mut self, tool: Listener<'_, '_, I>, theme: &Theme, view: View) {
         let messages = self.conversation.messages();
         let groups = Groups {
             starts: &self.starts,
@@ -713,7 +699,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         let (name, names) = (self.name, &self.names);
         let id = |key: &(usize, usize)| row_id(name, &self.conversation, key);
         self.list
-            .describe(ui, view.left, &groups, id, |key, shaped, nodes| {
+            .describe(tool, view.left, &groups, id, |key, shaped, nodes| {
                 let (message, block) = *key;
                 let own = messages[message].key;
                 let link = |source| {
@@ -944,14 +930,67 @@ fn row_id(
     node_id(&(name, conversation.messages()[*message].key, *block))
 }
 
+/// A transcript in one place, as its list asks for it.
+struct Showing<'a, I> {
+    transcript: &'a mut Transcript<I>,
+    theme: &'a Theme,
+    view: View,
+    sheet: Sheet,
+}
+
+impl<I: Clone + PartialEq + Hash> Rows<I> for Showing<'_, I> {
+    type Key = (usize, usize);
+    type Laid = Shaped;
+
+    fn parts(&mut self) -> Laying<'_, (usize, usize), Shaped, impl LayRow<(usize, usize), Shaped>> {
+        let own = &mut *self.transcript;
+        let lay = lay(&own.conversation, &own.widths, self.theme, self.view.width);
+        (&mut own.list, lay)
+    }
+
+    fn follow(&mut self, ui: &mut Ui<'_, I>) {
+        self.transcript.follow_pointer(ui, self.view);
+        self.transcript.drag(ui, self.view);
+    }
+
+    fn wanted(&mut self, ui: &mut Ui<'_, I>) -> Option<Wanted<Target<Shaped>>> {
+        let sheet = self.sheet.wanted.map(|it| {
+            it.map(|part| match part {
+                OfSheet::Part(top, bottom) => Target::Part(top.into(), bottom.into()),
+                OfSheet::Itself(least) => Target::Rows(least),
+            })
+        });
+        self.transcript.wanted(ui).map(Wanted::Asked).or(sheet)
+    }
+
+    fn came(&self) -> Option<Target<Shaped>> {
+        let (top, bottom) = self.sheet.came?;
+        Some(Target::Part(top.into(), bottom.into()))
+    }
+
+    fn paint(&mut self, ui: &mut Ui<'_, I>, _: Rect) {
+        let own = &mut *self.transcript;
+        if std::mem::take(&mut own.has_folded) && own.list.is_at_end() {
+            // Its end shows again, or still, and what arrives there is followed as before.
+            own.list.follow();
+        }
+        ui.place_drag(&own.names.whole, own.own(self.view, self.sheet));
+        own.paint(ui, self.theme, self.view);
+    }
+
+    fn describe(&mut self, tool: Listener<'_, '_, I>) {
+        self.transcript.describe(tool, self.theme, self.view);
+    }
+}
+
 /// Lays a block out, as a list asks for it.
 fn lay<'a>(
     conversation: &'a Conversation,
     widths: &'a RefCell<Widths>,
     theme: &'a Theme,
     width: f32,
-) -> impl FnMut(&mut dyn Backend, &(usize, usize), &mut Shaped) -> f32 + 'a {
-    move |backend, (message, block), shaped| {
+) -> impl LayRow<(usize, usize), Shaped> + 'a {
+    move |backend: &mut dyn Backend, (message, block): &(usize, usize), shaped: &mut Shaped| {
         let said = &conversation.messages()[*message];
         let block = &said.blocks()[*block];
         let earlier = std::mem::take(shaped);

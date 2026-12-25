@@ -3,14 +3,16 @@
 use crate::field::Edit;
 use crate::frame::{Frame, Kit};
 use crate::text::Fonts;
-use native_toolkit::adapter::{Update, accesskit_id};
-use native_toolkit::contract::{self, Driver, Heard, Out, Watched};
-use native_toolkit::controls::aria::{Action, NodeId};
-use native_toolkit::controls::{Key, Modifiers, Press};
-use native_toolkit::{
-    App, Ask, AskId, Budget, Event, FileList, Files, Input, Laid, NoFiles, Own, Picking, Point,
-    ROOT, Rect, Shape, Toolkit, Wheel,
+use native_contract::{Driver, Heard, Out, Watched};
+use native_frame::{App, Toolkit};
+use native_interface::aria::{Action, NodeId, ROOT};
+use native_interface::{Key, Modifiers, Press};
+use native_surface::adapter::{Update, accesskit_id};
+use native_surface::{
+    Ask, AskId, Event, FileList, Files, Input, Laid, NoFiles, Own, Picking, Point, Rect, Shape,
+    Wheel,
 };
+use native_view::Budget;
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -56,7 +58,7 @@ impl<A: App, const MAC: bool> Driver<A> for Window<A, MAC> {
 
     fn open(size: (f32, f32), app: Watched<A>) -> Self {
         let mut toolkit = Toolkit::default();
-        toolkit.set_budget(contract::budget());
+        toolkit.set_budget(native_contract::budget());
         let mut window = Self {
             app,
             toolkit,
@@ -227,6 +229,10 @@ impl<A: App, const MAC: bool> Driver<A> for Window<A, MAC> {
 
     fn app(&self) -> &Watched<A> {
         &self.app
+    }
+
+    fn toolkit(&self) -> &Toolkit<A::Id> {
+        &self.toolkit
     }
 
     fn app_mut(&mut self) -> &mut Watched<A> {

@@ -6,9 +6,9 @@ use crate::reading;
 
 use crate::reading::{Id, Transcript, Window, change, open, painted, shown};
 use native_components::{Command, Grip, Scroll};
+use native_contract::Driver;
 use native_markdown::Speaker;
-use native_toolkit::Point;
-use native_toolkit::contract::Driver;
+use native_surface::Point;
 
 on_each_backend!(
     a_finger_held_still_selects_a_word_and_a_tap_does_not,
@@ -67,7 +67,7 @@ fn slide<D: Driver<Window>>(reading: &mut D, from: Point, to: Point) {
 
 /// Where a part is placed, from what an accessibility tool is told.
 fn place<D: Driver<Window>>(reading: &D, grip: Grip) -> Point {
-    let node = native_toolkit::node_id(&Id::Grip(grip));
+    let node = native_interface::node_id(&Id::Grip(grip));
     let rect = reading.told(|heard| heard.nodes[&node].bounds).unwrap();
     let middle = |from: f64, to: f64| ((from + to) / 2.0) as f32;
     Point::new(middle(rect.left, rect.right), middle(rect.top, rect.bottom))

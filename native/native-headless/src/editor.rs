@@ -1,7 +1,7 @@
 //! Text a person edits: a caret, a selection, and text under composition.
 
 use crate::text::{self, Fonts};
-use native_toolkit::{Color, Line, Point, Rect, Style, caret_after, taken_back};
+use native_surface::{Color, Line, Point, Rect, Style, caret_after, taken_back};
 use parley::{BoundingBox, Layout, PlainEditor, PlainEditorDriver};
 use std::num::NonZeroUsize;
 use unicode_segmentation::UnicodeSegmentation;

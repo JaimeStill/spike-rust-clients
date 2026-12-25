@@ -8,7 +8,8 @@ use mikoshi_domain::id::SessionId;
 use mikoshi_state::command::{Command as Asked, Pick, Refusal};
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::state::{Event as Happened, State};
-use native_toolkit::{Backend, Effect};
+use native_frame::Effect;
+use native_surface::Backend;
 use std::cell::Cell;
 
 /// What the system's dialog for files is titled.

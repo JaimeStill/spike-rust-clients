@@ -1,7 +1,8 @@
 //! A small table: a row of headings over rows of words or keys, ruled, as HTML's `table` lays its columns out.
 
 use crate::{Theme, kbd, kbd_size};
-use native_toolkit::{Job, Laid, Point, Rect, Style, Ui};
+use native_surface::{Job, Laid, Point, Rect, Style};
+use native_view::Ui;
 use std::hash::Hash;
 use std::rc::Rc;
 

@@ -5,6 +5,7 @@ use crate::aria::NodeId;
 use crate::many::stops_of;
 use crate::{Control, Key, Kind, Many, Place, Press, Shortcut, Stop, route};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::ops::Deref;
 use std::rc::Rc;
 
 /// Why what is added can't be reached now, where something covers it.
@@ -59,10 +60,21 @@ pub struct Page<'a, I, C, F> {
     pub fallback: Option<Fallback<I>>,
     /// The layers that are open over the rest, the outermost first: see [`Page::layer`].
     layers: Vec<Layer<I>>,
-    /// The lists whose regions are stops by [`Page::stop_at`].
-    stopped_at: Vec<&'static str>,
     /// Regions whose controls are new ones whenever their generation changes: see [`Page::generation`].
     generations: Vec<(I, u64)>,
+}
+
+/// A [`Page`] as a person uses it: what is declared, and a stop at each region that scrolls and whose end no other stop
+/// reaches. [`Page::used`] makes one, and nothing changes it after. What a page is asked of the order of Tab tells a person's
+/// order here, and the declared one on the page itself.
+pub struct Used<'a, I, C, F>(Page<'a, I, C, F>);
+
+impl<'a, I, C, F> Deref for Used<'a, I, C, F> {
+    type Target = Page<'a, I, C, F>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
 }
 
 /// Makes the command for the text that is in a field now, or none where the field isn't one.
@@ -94,7 +106,6 @@ impl<I, C, F> Default for Page<'_, I, C, F> {
             on_focus: None,
             fallback: None,
             layers: Vec::new(),
-            stopped_at: Vec::new(),
             generations: Vec::new(),
         }
     }
@@ -167,21 +178,19 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
         self.push(Item::Scrolls(list));
     }
 
-    /// Makes stops of the regions that these lists show, those whose [end no stop reaches](Self::is_end_unreached). It is
-    /// for what drives the window, which has seen where the last frame was drawn; a program says [`Self::scrolls`]. Asked before it, a page tells the order of
-    /// Tab as it was declared, which may be another than a person's.
-    pub fn stop_at(&mut self, lists: &[&'static str]) {
-        for list in lists {
-            let Some(region) = self.region_of(list) else {
-                continue;
-            };
-            if let (_, Item::Open(_, control, _)) = &mut self.items[region]
-                && control.stop != Stop::Tab
-            {
+    /// The page as a person uses it, with a stop at each of the regions that these lists show, those whose [end no stop
+    /// reaches](Self::is_end_unreached). It is for the one place in what drives a window that finds those lists, by where the last
+    /// frame was drawn, and hands every other the page that comes of it. Nobody else calls it: a program says
+    /// [`Self::scrolls`], and a component is shown a page and makes none.
+    #[must_use]
+    pub fn used(mut self, unreached: &[&str]) -> Used<'a, I, C, F> {
+        for list in unreached {
+            let region = self.region_of(list);
+            if let Some((_, Item::Open(_, control, _))) = region.map(|it| &mut self.items[it]) {
                 control.stop = Stop::Tab;
-                self.stopped_at.push(list);
             }
         }
+        Used(self)
     }
 
     /// Where the region begins that a list shows: the last of them, where one that it shows is in another.
@@ -201,6 +210,9 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
 
     /// Whether no stop reaches the end of what a list shows, so that Tab alone never brings a person there. `low` are the
     /// controls that were drawn so low that the list's end shows with them, which is for what drives the window to say.
+    ///
+    /// It is asked of the page as it was declared. On a [`Used`] one the answer is no for each region that has its stop by a yes
+    /// before, so whoever keeps the answers takes the page by value, which a `Used` can't be handed for.
     pub fn is_end_unreached<'d>(&self, list: &str, mut low: impl Iterator<Item = &'d I>) -> bool
     where
         I: 'd,
@@ -211,7 +223,7 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
         let Item::Open(_, control, _) = &self.items[region].1 else {
             return false;
         };
-        if control.stop == Stop::Tab && !self.stopped_at.contains(&list) {
+        if control.stop == Stop::Tab {
             // It is a stop of its own, and has its own keys.
             return false;
         }

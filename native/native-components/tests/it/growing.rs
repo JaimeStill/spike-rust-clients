@@ -2,9 +2,11 @@
 
 use crate::reading::usual;
 use native_components::{Prompt, Theme, area_height, field};
-use native_toolkit::contract::{Driver, Ink, Watched};
-use native_toolkit::controls::{Key, Kind, Modifiers};
-use native_toolkit::{App, Backend, Control, Page, Rect, Ui, Wheel};
+use native_contract::{Driver, Ink, Watched};
+use native_frame::App;
+use native_interface::{Control, Key, Kind, Modifiers};
+use native_surface::{Backend, Rect, Wheel};
+use native_view::{Page, Ui};
 use std::collections::BTreeSet;
 
 on_each_backend!(

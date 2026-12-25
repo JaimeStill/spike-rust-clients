@@ -2,7 +2,7 @@
 [package]
 name = "mikoshi-screens"
 version = "0.1.0"
-description = "The Mikoshi client's own screens, on the toolkit's contract and the components, over any feed of its state"
+description = "The Mikoshi client's own screens, of components and views, over any feed of its state"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -17,8 +17,11 @@ mikoshi-domain.workspace = true
 mikoshi-state.workspace = true
 native-catalog.workspace = true
 native-components.workspace = true
+native-frame.workspace = true
+native-interface.workspace = true
 native-markdown.workspace = true
-native-toolkit.workspace = true
+native-surface.workspace = true
+native-view.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
@@ -26,11 +29,11 @@ serde_json.workspace = true
 mikoshi-fixture.workspace = true
 # Its own reads of what a frame was drawn with.
 mikoshi-screens = { workspace = true, features = ["testing"] }
+native-contract.workspace = true
 native-core.workspace = true
 native-headless.workspace = true
 native-picture.workspace = true
 native-http.workspace = true
-native-toolkit = { workspace = true, features = ["contract"] }
 
 [lints]
 workspace = true

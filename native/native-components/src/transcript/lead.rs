@@ -4,7 +4,7 @@
 //! followed is its words, as text, as markdown-it's `validateLink` leaves one.
 
 use native_markdown::{Link, Text};
-use native_toolkit::WebAddress;
+use native_surface::WebAddress;
 use std::ops::Range;
 
 /// The longest place of the app's own that a link leads to, in bytes, so that it is shown whole.

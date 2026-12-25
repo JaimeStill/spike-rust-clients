@@ -1,0 +1,260 @@
+//! How the rows of a list are shown: every step of it, in its one order.
+//!
+//! The idiom is the scroll view that owns its layout and asks for the rest, as `UITableView` asks its data source. What is
+//! added is that a row has no height until its text is laid out, so what comes into view is found by rows that lie where the
+//! wheel left them, and they are laid out again where that brings others.
+
+use super::{Lines, List, Look};
+use crate::Ui;
+use native_surface::{Backend, Rect};
+use std::hash::Hash;
+
+/// Lays out the row with a name, and returns how high it is.
+pub trait LayRow<K, T>: FnMut(&mut dyn Backend, &K, &mut T) -> f32 {}
+
+impl<K, T, F: FnMut(&mut dyn Backend, &K, &mut T) -> f32> LayRow<K, T> for F {}
+
+/// A list, and what lays out its rows.
+pub type Laying<'a, K, T, L> = (&'a mut List<K, T>, L);
+
+/// What shows itself in the rows of a [`List`], which [`show_rows`] asks as each comes due.
+pub trait Rows<I: Clone + PartialEq + Hash> {
+    /// What names a row.
+    type Key: Clone + PartialEq + Hash;
+    /// What a row is laid out as.
+    type Laid: Lines;
+
+    /// The list, and what lays out a row of it.
+    fn parts(&mut self) -> Laying<'_, Self::Key, Self::Laid, impl LayRow<Self::Key, Self::Laid>>;
+
+    /// Does what the pointer asks of the rows as they lay in the last frame, which is what the person saw, before the wheel or
+    /// anything else has moved them. It may scroll the list.
+    fn follow(&mut self, _: &mut Ui<'_, I>) {}
+
+    /// What is to come into view, such as what the focus has just gone to, and [whether the person asked for it](Wanted). It
+    /// comes after the wheel.
+    fn wanted(&mut self, _: &mut Ui<'_, I>) -> Option<Wanted<Target<Self::Laid>>> {
+        None
+    }
+
+    /// The row that has the focus, where rows can have it.
+    fn focused(&self, _: &Ui<'_, I>) -> Option<Self::Key> {
+        None
+    }
+
+    /// Where the part is that was [brought](List::bring_part) last, whether it has come into view or not.
+    fn came(&self) -> Option<Target<Self::Laid>> {
+        None
+    }
+
+    /// Where the rows show: in the `view`, beside the scroll bar's strip, unless this says otherwise. `whole` has both, and
+    /// `has_bar` says whether a bar shows there.
+    fn area(&self, view: Rect, _whole: Rect, _has_bar: bool) -> Rect {
+        view
+    }
+
+    /// Paints and places the rows in view, inside of `area`.
+    fn paint(&mut self, ui: &mut Ui<'_, I>, area: Rect);
+
+    /// Tells an accessibility tool of the rows, by [`List::describe`]. It does nothing where whoever shows the list tells of
+    /// them.
+    fn describe(&mut self, tool: Listener<'_, '_, I>);
+}
+
+/// What is wanted in view, by whether the person asked for it in this frame. What they asked for shows however they scroll in
+/// the same frame, and whatever else yields to them. What has come and is to be seen once is no such: a list is told to
+/// [bring](List::bring) it, and keeps it until it has.
+#[derive(Clone, Copy, Debug)]
+pub enum Wanted<W> {
+    /// They did: they went there, typed there, or a tool of theirs asks for it.
+    Asked(W),
+    /// It stood in view, and moved without them.
+    Moved(W),
+}
+
+impl<W> Wanted<W> {
+    /// The same, of what this makes of it.
+    pub fn map<O>(self, make: impl FnOnce(W) -> O) -> Wanted<O> {
+        match self {
+            Self::Asked(it) => Wanted::Asked(make(it)),
+            Self::Moved(it) => Wanted::Moved(make(it)),
+        }
+    }
+
+    /// What comes into view, where the person scrolls or doesn't.
+    pub(crate) fn unless_scrolled(self, is_scrolled: bool) -> Option<W> {
+        match self {
+            Self::Asked(it) => Some(it),
+            Self::Moved(it) => (!is_scrolled).then_some(it),
+        }
+    }
+}
+
+/// What is to come into view, with some space around it.
+pub enum Target<T> {
+    /// A row, or as much from its start as there is room for.
+    Row(usize),
+    /// The part of a row that this finds in what it is laid out as, by how far its top and bottom are from the row's.
+    /// All of it where this finds none.
+    In(usize, FindPart<T>),
+    /// A part of everything, by how far its top and bottom are from the top: one over the rows or under them.
+    Part(f64, f64),
+    /// This much of the rows, where less of them shows.
+    Rows(f32),
+}
+
+/// Finds where a part of a row is in what that is laid out as.
+pub type FindPart<T> = Box<dyn FnOnce(&T) -> Option<(f32, f32)>>;
+
+/// An accessibility tool, to be told of the rows of a list as they were shown. Only [`show_rows`] has one to give, once they
+/// stand where they are painted.
+pub struct Listener<'t, 'u, I>(pub(crate) &'t mut Ui<'u, I>);
+
+/// Shows a list's rows in a place, with its scroll bar at the right: follows the pointer, the wheel, a finger, the bar, and the
+/// keys that scroll the region it shows ([`Page::scrolls`](crate::Page::scrolls)), brings into view what is wanted,
+/// paints, tells a tool, and measures a little of what is out of view.
+pub fn show_rows<I: Clone + PartialEq + Hash, R: Rows<I>>(
+    rows: &mut R,
+    ui: &mut Ui<'_, I>,
+    rect: Rect,
+    look: &Look,
+) {
+    show(rows, ui, rect, look);
+    let (list, mut lay) = rows.parts();
+    if list.measure(ui.budget(), &mut lay) {
+        ui.backend.wake();
+    }
+}
+
+/// The same, for rows whose heights are all known.
+fn show<I: Clone + PartialEq + Hash, R: Rows<I>>(
+    rows: &mut R,
+    ui: &mut Ui<'_, I>,
+    rect: Rect,
+    look: &Look,
+) {
+    let (view, track) = List::<R::Key, R::Laid>::divide(rect);
+    settle(rows, ui, view, look);
+    let before = rows.parts().0.anchored();
+    rows.follow(ui);
+    let list = rows.parts().0;
+    let is_free = list.scroll(ui, rect);
+    list.note_scrolled(before);
+    let is_scrolled = list.scrolled().is_some();
+    let wanted = rows.wanted(ui);
+    let (part, focused) = (rows.came(), rows.focused(ui));
+    let list = rows.parts().0;
+    let place = list.place_of_coming(part);
+    let wanted = list
+        .coming
+        .choose(place, wanted, focused.as_ref(), (ui.landing(), is_scrolled));
+    if list.coming.waits() && !list.is_held() {
+        // They have just stopped.
+        ui.backend.wake();
+    }
+    if let Some(wanted) = wanted {
+        // What is in view is told by where the wheel left it.
+        settle(rows, ui, view, look);
+        let (list, mut lay) = rows.parts();
+        match wanted {
+            Target::Row(row) => list.reveal(ui.budget(), row, &mut lay, |_| None),
+            Target::In(row, find) => list.reveal(ui.budget(), row, &mut lay, find),
+            Target::Part(top, bottom) => list.reveal_part((top, bottom)),
+            Target::Rows(least) => list.reveal_rows(least),
+        }
+    }
+    settle(rows, ui, view, look);
+    let list = rows.parts().0;
+    if is_free {
+        list.show_room(ui, rect);
+    }
+    let has_bar = list.has_bar();
+    let area = rows.area(view, rect, has_bar);
+    ui.within(area, |ui| rows.paint(ui, area));
+    rows.parts().0.paint_bar(ui, track);
+    rows.describe(Listener(ui));
+}
+
+fn settle<I: Clone + PartialEq + Hash, R: Rows<I>>(
+    rows: &mut R,
+    ui: &mut Ui<'_, I>,
+    view: Rect,
+    look: &Look,
+) {
+    let (list, mut lay) = rows.parts();
+    list.settle(ui.budget(), view, look, &mut lay);
+}
+
+impl List<(), ()> {
+    /// Shows all that scrolls as one row, this high, in a place with its scroll bar at the right. `wanted` is the part that is
+    /// to come into view, from the top of it all. `came` is
+    /// the part that was [brought](List::bring_part) last. `paint` is given where that top is in the window; it may paint in all of the
+    /// place, the bar's strip too.
+    pub fn show_one<I: Clone + PartialEq + Hash>(
+        &mut self,
+        ui: &mut Ui<'_, I>,
+        rect: Rect,
+        look: &Look,
+        (height, wanted): (f32, Option<Wanted<(f32, f32)>>),
+        came: Option<(f32, f32)>,
+        paint: impl FnOnce(&mut Ui<'_, I>, f32),
+    ) {
+        let is_same = |row: &super::Row<(), ()>| row.height.to_bits() == height.to_bits();
+        if !self.rows.first().is_some_and(is_same) {
+            self.replace(0..self.rows.len(), vec![((), height, (0.0, 0.0))], 0);
+        }
+        let mut one = One {
+            list: self,
+            height,
+            wanted,
+            came,
+            paint: Some(paint),
+        };
+        show(&mut one, ui, rect, look);
+    }
+}
+
+/// The one row of a list that has no other.
+struct One<'a, F> {
+    list: &'a mut List<(), ()>,
+    height: f32,
+    wanted: Option<Wanted<(f32, f32)>>,
+    came: Option<(f32, f32)>,
+    paint: Option<F>,
+}
+
+impl<I: Clone + PartialEq + Hash, F: FnOnce(&mut Ui<'_, I>, f32)> Rows<I> for One<'_, F> {
+    type Key = ();
+    type Laid = ();
+
+    fn parts(&mut self) -> Laying<'_, (), (), impl LayRow<(), ()>> {
+        let height = self.height;
+        (self.list, move |_, (), ()| height)
+    }
+
+    fn wanted(&mut self, _: &mut Ui<'_, I>) -> Option<Wanted<Target<()>>> {
+        self.wanted.map(|it| it.map(part))
+    }
+
+    fn came(&self) -> Option<Target<()>> {
+        self.came.map(part)
+    }
+
+    fn area(&self, _: Rect, whole: Rect, _: bool) -> Rect {
+        whole
+    }
+
+    fn paint(&mut self, ui: &mut Ui<'_, I>, _: Rect) {
+        if let Some(paint) = self.paint.take() {
+            paint(ui, self.list.top(0));
+        }
+    }
+
+    /// The controls that are painted in it are told of by the page.
+    fn describe(&mut self, _: Listener<'_, '_, I>) {}
+}
+
+/// A part of all that scrolls as one row.
+fn part((top, bottom): (f32, f32)) -> Target<()> {
+    Target::Part(top.into(), bottom.into())
+}
