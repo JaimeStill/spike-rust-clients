@@ -9,7 +9,7 @@ if it removes something, makes something faster, or prevents a mistake that was 
 
 | Found | Now |
 |---|---|
-| Each file of the screens' tests had its own helpers for a press, a wait and a look, and they had drifted | One harness, `mikoshi-screens/tests/it/support`: about 690 lines fewer, and that crate's tests take 9.5 s and took 22.5 |
+| Each file of the screens' tests had its own helpers for a press, a wait and a look, and they had drifted | One harness, `mikoshi-screens/tests/it/support`: about 690 lines fewer, and that crate's tests take 9.5 s and took 22.5, by its engineer's report |
 | A stress test that fails in `native/` ended the run before `mikoshi/`'s 98 ran | Both run, and the step fails at the end with the first failure's code |
 | The 4K path's measure failed on main once (8.15 for a limit of 6): it was compared with work that takes no memory | Both sides take memory alike, by turns; once drawn is 0.9 to 1.19, twice 2.06 to 2.27, the limit 1.6 |
 | A shipped program could ask for a test's door in `native-egui` and pass every check | `deps.sh` reads each app's resolved graph |
@@ -21,7 +21,8 @@ if it removes something, makes something faster, or prevents a mistake that was 
 things needlessly hard. They became [checkpoint C](2026-12-25-m3-page-once.md).
 
 **A pull request's wait** is 17 minutes, by the first that began from main's own cache (208, from its first job's start to
-its last one's end), and was about 26. The Android emulator and Windows' tests now end together (issue 206).
+its last one's end), and was about 26. By the checks' own times, `gh pr checks 208`. The Android
+emulator and Windows' tests now end together; the samples' caches are issue 206.
 
 ## What went wrong
 

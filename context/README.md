@@ -5,10 +5,12 @@ What is in flight. Settled design is in [`docs/`](../docs/), and what happened, 
 
 **Milestone:** M3, the parity client ([milestones](milestones.md)). M2 closed on 2026-12-20 ([report](reports.md)).
 
-**Next action:** checkpoint 8, "Watch it work" (I7 to I9, F1 to F5, S4's rest; [milestones](milestones.md)). The
+**Next action:** checkpoint 8, "Watch it work" (I7 to I9, F1 to F5, and what is left of S4, by [parity](parity.md);
+[milestones](milestones.md)). The
 foundation's four checkpoints are done (2026-12-24 and 25): the toolkit is gone, each of its domains is a crate with its
 page and its place in [layers](../docs/layers.md), who built none of it has looked at it whole, and a builder of a screen
-is stopped at the mistakes that were met. A screen begins at "To add a view", the page of `mikoshi-screens`. **First come
+is stopped at five of the six mistakes that were met, where the screen has its states in the preview; what is painted by
+hand must still say where its focus is. A screen begins at "To add a view", the page of `mikoshi-screens`. **First come
 issue 179's two cases, 170, and decisions in every order (205),** since an approval can't be taken back; and 204, what a
 transition leaves behind. After the second new screen its lines and faults are counted against the older ones.
 Checkpoints 1 to 7 of M3's nine are done: 74 of 94 rows pass ([parity](parity.md)). Beneath checkpoint 8 the signal flow
