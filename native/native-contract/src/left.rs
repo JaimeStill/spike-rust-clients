@@ -232,7 +232,7 @@ pub fn nothing_is_left<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> u
                     "left: {case}, a tool knows otherwise than of a fresh one: {other:?}"
                 );
             }
-            compared += 1;
+            compared += usize::from(left.first().is_some_and(|(_, now)| now.is_some()));
         }
     }
     compared
