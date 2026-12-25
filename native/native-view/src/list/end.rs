@@ -1,4 +1,4 @@
-//! How a list of controls follows its end, as a terminal and a log do. Whether it does is the person's choice, which only their
+//! How a list of controls follows its end, as a log that is watched does. Whether it does is the person's choice, which only their
 //! own movement changes: going to the end turns it on, and going up turns it off. A press, and what stands open, only pause it. A
 //! conversation has a rule of its own, by what is selected in it, and none of this.
 

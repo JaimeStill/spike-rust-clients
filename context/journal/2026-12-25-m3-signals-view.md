@@ -15,7 +15,7 @@ view built on the new foundation, by `Body::lay` and `Layout` alone.
   no room is cut, and all of it is its hint.
 - **A click while rows arrive is the row's it was pressed on,** at both ends of a list. The mend is the list's (`List::hear_press`): it
   holds the row that is pressed.
-- **Whether a list of controls follows its end is the person's choice** (`list/end.rs`), as in a terminal or a log. Going to the end turns it
+- **Whether a list of controls follows its end is the person's choice** (`list/end.rs`), as in a log that is watched. Going to the end turns it
   on, also by a key to the last row however high that is, and going up turns it off. A press only pauses it, until 0.3 s after the button is
   up, when no second press of a double click can come, and so does a row that is opened, until it is closed (`Painter::opened`). What pauses it
   changes nothing of the choice, so closing goes back to the end whatever came meanwhile. The rule before asked at the closing whether the view
