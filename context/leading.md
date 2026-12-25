@@ -7,7 +7,7 @@ How the lead session cuts the work, gives it to agents, and merges it. What ever
 
 1. Read [README](README.md). Do its next action.
 2. Give each bounded task to the profile that fits (`.claude/agents/`), with the paths to read. **One or two agents at
-   once,** in separate worktrees when both write, and one heavy job at a time on the machine, whoever asks for it.
+   once,** in separate worktrees when both write, and one heavy job at a time in each lane of `bounded.sh`, whoever asks for it.
 3. The agent that builds something never approves it, and neither does the lead what the lead built.
    `architect-reviewer` reviews the code against [STANDARDS](../STANDARDS.md); `parity-verifier` checks a screen against
    [parity](parity.md) by using it.
