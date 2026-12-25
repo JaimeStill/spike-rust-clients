@@ -641,6 +641,10 @@ impl<F: Feed> Screen<F> {
         }
         for (id, place) in &placed.regions {
             ui.place(id, at(place));
+            // The one of them that takes the focus, from Retry.
+            if *id == Id::Region(Region::Stages) && ui.is_marked(id) {
+                ring(ui, theme, at(place));
+            }
         }
         for place in &placed.boxes {
             let (round, thin) = (theme.radius.s, theme.width.thin);
