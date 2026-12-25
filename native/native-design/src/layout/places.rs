@@ -86,7 +86,7 @@ impl<K: PartialEq + Debug> Places<K> {
         let own = self.all.iter().find(|it| it.key.as_ref() == Some(key));
         if own.is_none() {
             let said = format!("no part is called {key:?}");
-            assert!(!cfg!(debug_assertions), "layout: {said}");
+            debug_assert!(false, "layout: {said}");
             self.fault(said);
         }
         own.filter(|it| !it.is_hidden).map(|it| it.rect)
