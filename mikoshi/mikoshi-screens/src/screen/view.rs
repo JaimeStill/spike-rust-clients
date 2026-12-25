@@ -26,6 +26,14 @@ pub(super) struct Banner {
     height: f32,
 }
 
+/// Says each banner, with its edges, the first `top` from the top.
+pub(super) fn each_banner(banners: &[Banner], mut top: f32, each: &mut dyn FnMut(&Id, (f32, f32))) {
+    for banner in banners {
+        each(&Id::Region(banner.region), (top, top + banner.height));
+        top += banner.height;
+    }
+}
+
 impl<F: Feed> Screen<F> {
     /// Declares what is in the main view: what holds atop it, its heading, whose it is, and what each view says is in it.
     pub(super) fn declare_view<'a>(
@@ -172,7 +180,13 @@ impl<F: Feed> Screen<F> {
         let main = Id::Region(Region::View);
         ui.place(&main, shown);
         let left = inside.left;
-        let scrolled = Scrolled::still(height, focus);
+        let pieces = |each: &mut dyn FnMut(&Id, (f32, f32))| {
+            each_banner(banners, reach, each);
+            let down = over + reach;
+            let all = tools.iter().zip(&places);
+            all.for_each(|(id, it)| each(id, (down + it.top, down + it.bottom)));
+        };
+        let scrolled = Scrolled::still(height, focus, &pieces);
         let place = (&main, shown, theme.focus_reach);
         self.show_body(Which::View, ui, &theme, place, scrolled, |it, ui, top| {
             let top = top + reach;

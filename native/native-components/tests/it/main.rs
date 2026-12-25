@@ -14,6 +14,7 @@ mod fallen;
 mod focus;
 mod growing;
 mod hint;
+mod holding;
 mod keyboard;
 mod layout;
 mod links;

@@ -76,7 +76,14 @@ impl App for Card {
             let window = ui.window();
             let look = look(&theme, window.width());
             let list = &mut List::new("page", false);
-            list.show_one(ui, window, &look, (window.height(), None), None, |_, _| {});
+            list.show_one(
+                ui,
+                window,
+                &look,
+                (window.height(), None),
+                (None, |_, _| None),
+                |_, _| {},
+            );
         }
         let page: &[Id] = match self.is_held {
             true => &[Id::Approve, Id::Deny],

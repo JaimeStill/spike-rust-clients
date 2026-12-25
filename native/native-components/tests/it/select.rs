@@ -217,8 +217,13 @@ impl App for Shelf {
         let high = select_height(ui, &theme, &Id::Kind, (200.0, Label::Above));
         let is_there = ui.focus() == Some(&Id::Kind);
         let focus = is_there.then_some((self.down, self.down + high));
-        self.part
-            .show_one(ui, view, &look, (WHOLE, focus), None, |ui, top| {
+        self.part.show_one(
+            ui,
+            view,
+            &look,
+            (WHOLE, focus),
+            (None, |_, _| None),
+            |ui, top| {
                 let own = Rect::sized(Point::new(20.0, top + self.down), 200.0, high);
                 for at in 0..UNDER {
                     let below = own.bottom + 6.0 + 34.0 * at as f32;
@@ -231,7 +236,8 @@ impl App for Shelf {
                 }
                 let beside = Rect::sized(Point::new(240.0, own.top), 140.0, high);
                 select(ui, &theme, &Id::Next, (beside, Label::Above, "Nothing"));
-            });
+            },
+        );
         if self.is_open {
             ui.place(&Id::Ground, window);
             ui.backend.fill(window, 0.0, theme.bg.scrim);

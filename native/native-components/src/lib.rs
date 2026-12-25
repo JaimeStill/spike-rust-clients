@@ -18,6 +18,7 @@ mod line;
 mod link;
 mod look;
 mod marked;
+mod pieces;
 mod preview;
 mod progress;
 mod said;
@@ -52,6 +53,7 @@ pub use native_design::{
     layout,
 };
 pub use native_tokens as tokens;
+pub use pieces::Each;
 pub use preview::{preview, preview_height};
 pub use progress::{progress, progress_height};
 pub use said::said;
@@ -60,6 +62,6 @@ pub use step::{StepMark, step, step_size};
 pub use stepper::{stepper, stepper_height, stepper_inline, stepper_inline_size};
 pub use table::{Cell, Table, TableLaid};
 pub use transcript::{
-    Command, Destination, Inside, Lead, LinkKey, Names, Scroll, Sheet, Transcript,
+    Command, Destination, Inside, Lead, LinkKey, Names, Over, Scroll, Sheet, Transcript,
 };
 pub use tree::{Rows, Tone, Tree, Words};

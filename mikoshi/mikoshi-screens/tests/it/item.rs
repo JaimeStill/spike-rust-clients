@@ -643,12 +643,16 @@ fn a_picture_shows_no_larger_than_it_is_and_no_wider_than_there_is_room() {
     }
 }
 
-#[test]
-fn a_picture_wider_than_the_window_is_as_wide_as_there_is_room() {
-    // The same picture on a canvas of 3,000 by 1,500.
+/// The same picture on a canvas of 3,000 by 1,500.
+fn wide() -> native_picture::Picture {
     let mut wide = DOT.to_vec();
     wide[6..10].copy_from_slice(&[0xb8, 0x0b, 0xdc, 0x05]);
-    let picture = native_picture::read(&wide).unwrap();
+    native_picture::read(&wide).unwrap()
+}
+
+#[test]
+fn a_picture_wider_than_the_window_is_as_wide_as_there_is_room() {
+    let picture = wide();
     assert_eq!(picture.size(), (3000, 1500));
     for size in SIZES {
         let it = Heard::Preview(Preview::Picture(picture.clone()));
@@ -863,6 +867,36 @@ fn a_download_that_ends_leaves_a_person_where_they_have_scrolled() {
         rest(&mut window);
         assert_eq!(window.app().focus(), Some(&save));
         assert!(says(&window, "Download notes.md"));
+    }
+}
+
+/// What is said over a picture as its download fails takes several lines more.
+#[test]
+fn a_picture_that_is_looked_at_stays_as_what_is_over_it_grows() {
+    for size in [(1280.0, 420.0), (390.0, 420.0)] {
+        let it = Heard::Preview(Preview::Picture(wide()));
+        let mut window = holding(answer::<1>, size, it);
+        go_to(&mut window, &Id::View(InView::Save));
+        press(&mut window, Key::Enter);
+        let listens = window.app().app.state().listens().into_iter();
+        let mut listens = listens.filter(|it| matches!(it.source, Source::Save(..)));
+        let saving = listens.next().unwrap();
+        let view = support::shows(&window, &Id::Region(Region::Listed));
+        window.point(view.center());
+        window.wheel(Wheel {
+            points: -2000.0,
+            ..Wheel::default()
+        });
+        rest(&mut window);
+        let place = |window: &Shown| support::extent(window, &Id::Region(Region::Picture)).top;
+        let before = place(&window);
+        assert!(before < view.bottom, "{size:?}: it is looked at");
+        let why = Error::Service(ServiceError::Network("a reason ".repeat(40)));
+        let state = &mut window.app_mut().app.feed_mut().state;
+        state.hear(&saving, Heard::Failed(why));
+        window.frame();
+        let now = place(&window);
+        assert!((now - before).abs() <= 1.0, "{size:?}: {before} to {now}");
     }
 }
 

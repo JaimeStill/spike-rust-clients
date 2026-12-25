@@ -39,7 +39,14 @@ impl App for Region {
         ui.place(&(), window);
         if let Some(name) = self.1 {
             let look = native_components::look(&usual(false), window.width());
-            List::new(name, false).show_one(ui, window, &look, (900.0, None), None, |_, _| {});
+            List::new(name, false).show_one(
+                ui,
+                window,
+                &look,
+                (900.0, None),
+                (None, |_, _| None),
+                |_, _| {},
+            );
         }
     }
 }

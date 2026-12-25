@@ -154,7 +154,14 @@ impl App for Room {
             // There is a list, as the page says. What stands in it is placed beneath, as a program with the fault would.
             let list = &mut List::new("room", false);
             let look = look(theme, around.width());
-            list.show_one(ui, around, &look, (around.height(), None), None, |_, _| {});
+            list.show_one(
+                ui,
+                around,
+                &look,
+                (around.height(), None),
+                (None, |_, _| None),
+                |_, _| {},
+            );
         }
         if fault.is_shared() {
             ui.place(

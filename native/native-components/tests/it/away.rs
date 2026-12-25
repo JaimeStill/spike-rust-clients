@@ -116,15 +116,21 @@ impl App for Sheet {
         let look = native_components::look(&theme, view.width());
         let focus = ui.focus().map(|id| (at(*id), at(*id) + ROOM));
         let came = self.came.map(|down| (down, down + ROOM));
-        self.list
-            .show_one(ui, view, &look, (over + ALL, focus), came, |ui, top| {
+        self.list.show_one(
+            ui,
+            view,
+            &look,
+            (over + ALL, focus),
+            (came, |_, _| None),
+            |ui, top| {
                 let place = |id| Rect::new(20.0, top + at(id), 280.0, top + at(id) + ROOM - 10.0);
                 check(ui, &theme, &BOX, (place(BOX), "Always"));
                 choice(ui, &theme, &CHOICE, place(CHOICE));
                 for id in [BUTTON, LAST] {
                     button(ui, &theme, Plain, &id, |_, _| place(id).corner());
                 }
-            });
+            },
+        );
     }
 }
 

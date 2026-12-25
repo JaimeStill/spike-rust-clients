@@ -95,6 +95,20 @@ impl Beside {
 }
 
 impl Inside {
+    /// Says each piece of it that has a name, with its edges `down` from its top.
+    fn each(&self, down: f32, each: &mut dyn FnMut(&Id, (f32, f32))) {
+        let mut say = |id: &Id, place: &Rect| each(id, (down + place.top, down + place.bottom));
+        self.controls.iter().for_each(|(id, place)| say(id, place));
+        for (place, part) in &self.parts {
+            match part {
+                Part::Words(region, _) => say(&Id::Region(*region), place),
+                Part::Keys(..) => say(&Id::Region(Region::Keys), place),
+                Part::Picker => say(&Id::Region(Region::Targets), place),
+                _ => {}
+            }
+        }
+    }
+
     /// Where the words of a region are.
     pub(super) fn words(&self, region: Region) -> Option<Rect> {
         let mut parts = self.parts.iter();
@@ -348,6 +362,7 @@ impl<F: Feed> Screen<F> {
             focus,
             came,
             find: &find,
+            pieces: &|each| inside.each(reach, each),
         };
         self.show_body(Which::Dialog, ui, theme, place, scrolled, |it, ui, top| {
             let top = top + reach;
