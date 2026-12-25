@@ -13,7 +13,7 @@ use hayro::vello_cpu::color::palette::css::WHITE;
 use hayro::vello_cpu::{Pixmap, RasterizerSettings, RenderContext, Resources, TargetInit};
 use hayro::{RenderCache, RenderSettings, render_into};
 
-use crate::{Error, MOST_PAGES, Size};
+use crate::{Ask, Error, MOST_PAGES, Size};
 
 /// How wide and high the file states each page to be.
 pub(crate) fn sizes(file: Vec<u8>) -> Result<Vec<(f32, f32)>, Error> {
@@ -28,23 +28,22 @@ pub(crate) fn sizes(file: Vec<u8>) -> Result<Vec<(f32, f32)>, Error> {
     Ok(pages.iter().map(Page::render_dimensions).collect())
 }
 
-/// A page's pixels, with how large it came out and whether letters may be missing.
+/// A page's pixels, and whether letters may be missing.
 pub(crate) struct Rendered {
-    pub(crate) size: (u32, u32),
     pub(crate) lacks_letters: bool,
     pub(crate) pixels: Vec<u8>,
 }
 
-/// The page of this number, `wide` pixels wide or as [`Size::pixels`] has it.
-pub(crate) fn draw(file: Vec<u8>, index: usize, wide: u32) -> Result<Rendered, Error> {
+/// The page, with exactly the pixels that are asked for.
+pub(crate) fn draw(file: Vec<u8>, ask: Ask) -> Result<Rendered, Error> {
     let pdf = open(file)?;
-    let page = pdf.pages().get(index).ok_or(Error::NoPage(index))?;
+    let page = pdf.pages().get(ask.index).ok_or(Error::NoPage(ask.index))?;
     let (wide_of_itself, high_of_itself) = page.render_dimensions();
     let size = Size::stated(wide_of_itself, high_of_itself);
     if !size.is_known() {
         return Err(Error::Shapeless);
     }
-    let (across, down) = size.pixels(wide);
+    let (across, down) = ask.pixels;
     let side = |it: u32| u16::try_from(it).map_err(|_| Error::Shapeless);
     let (columns, rows) = (side(across)?, side(down)?);
     let scale = Affine::scale_non_uniform(
@@ -69,7 +68,6 @@ pub(crate) fn draw(file: Vec<u8>, index: usize, wide: u32) -> Result<Rendered, E
     };
     context.render_with(&mut pixels, &mut Resources::default(), settings);
     Ok(Rendered {
-        size: (across, down),
         lacks_letters: lacks_letters.load(Ordering::Relaxed),
         pixels: pixels.data_as_u8_slice().to_vec(),
     })
@@ -101,8 +99,10 @@ fn settings() -> (InterpreterSettings, Arc<AtomicBool>) {
 
 fn open(file: Vec<u8>) -> Result<Pdf, Error> {
     Pdf::new(file).map_err(|error| match error {
-        LoadPdfError::Decryption(DecryptionError::PasswordProtected) => Error::Locked,
-        LoadPdfError::Decryption(DecryptionError::UnsupportedAlgorithm) => Error::UnknownLock,
+        // It opens by a password, or in a way that isn't known here. Neither can be given.
+        LoadPdfError::Decryption(
+            DecryptionError::PasswordProtected | DecryptionError::UnsupportedAlgorithm,
+        ) => Error::Locked,
         LoadPdfError::Decryption(DecryptionError::InvalidEncryption) | LoadPdfError::Invalid => {
             Error::Damaged
         }

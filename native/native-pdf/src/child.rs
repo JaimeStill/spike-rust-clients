@@ -19,6 +19,8 @@ pub(crate) const UNLIMITED: i32 = 3;
 const UNASKED: i32 = 4;
 /// Whoever started it is gone.
 const ALONE: i32 = 5;
+/// The file ended before the length that was said of it.
+pub(crate) const CUT: i32 = 6;
 
 /// The stack to draw on, the same on every system. The deepest nesting that the decoder allows takes less than 2 MB.
 const STACK: usize = 16 << 20;
@@ -45,7 +47,7 @@ pub fn answer() {
     }
     let mut input = io::stdin().lock();
     let Some(file) = file(&mut input) else {
-        exit(UNASKED)
+        exit(CUT)
     };
     let draws = thread::Builder::new().stack_size(STACK).spawn(move || {
         let said = catch_unwind(|| say(work, file));
@@ -85,9 +87,9 @@ fn say(work: Work, file: Vec<u8>) -> io::Result<()> {
             Ok(sizes) => out.write_all(&words::sizes(&sizes))?,
             Err(why) => out.write_all(&words::refused(&why))?,
         },
-        Work::Draw(index, wide) => match decoder::draw(file, index, wide) {
+        Work::Draw(ask) => match decoder::draw(file, ask) {
             Ok(page) => {
-                out.write_all(&words::drawn(page.size, page.lacks_letters))?;
+                out.write_all(&words::drawn(ask.pixels, page.lacks_letters))?;
                 out.write_all(&page.pixels)?;
             }
             Err(why) => out.write_all(&words::refused(&why))?,

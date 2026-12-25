@@ -1,48 +1,50 @@
-//! The crate's own program: what an app's is for a PDF, and nothing beside. The tests start it, and by hand
-//! `native-pdf FILE [WIDTH]` says of each page how large it is and how long it takes to draw.
+//! The crate's own program: what an app's is for a PDF, and nothing beside. The tests start it. By hand,
+//! `native-pdf FILE` says how many pages it has, and `native-pdf FILE INDEX WIDTH` draws that one, counted from 0.
 
 use std::fs::File;
-use std::io::Write as _;
 use std::process::ExitCode;
-use std::time::Instant;
 
-use native_pdf::{Error, Memory, Program, answer};
+use native_pdf::{Ask, Error, Memory, Program, answer};
 
 #[global_allocator]
 static MEMORY: Memory = Memory;
 
 fn main() -> ExitCode {
     answer();
-    let mut words = std::env::args_os().skip(1);
-    let Some(path) = words.next() else {
-        eprintln!("usage: native-pdf FILE [WIDTH]");
-        return ExitCode::from(2);
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    let came = match &words[..] {
+        [path] => said(path, None),
+        [path, index, wide] => match (index.parse(), wide.parse()) {
+            (Ok(index), Ok(wide)) => said(path, Some((index, wide))),
+            _ => return usage(),
+        },
+        _ => return usage(),
     };
-    let wide = words
-        .next()
-        .and_then(|it| it.to_str()?.parse().ok())
-        .unwrap_or(1600);
-    let open = || File::open(&path).map_err(|error| Error::Failed(error.to_string()));
-    let mut out = std::io::stdout();
-    let program = Program::own();
-    let began = Instant::now();
-    let sizes = match open().and_then(|file| program.sizes(file, || true)) {
-        Ok(sizes) => sizes,
+    match came {
+        Ok(said) => {
+            println!("{said}");
+            ExitCode::SUCCESS
+        }
         Err(why) => {
             eprintln!("native-pdf: {why}");
-            return ExitCode::FAILURE;
+            ExitCode::FAILURE
         }
-    };
-    _ = writeln!(out, "{} pages in {:?}", sizes.len(), began.elapsed());
-    for (index, size) in sizes.iter().enumerate() {
-        let began = Instant::now();
-        let drawn = open().and_then(|file| program.draw(file, index, wide, || true));
-        let took = began.elapsed().as_millis();
-        let (across, down) = (size.wide(), size.high());
-        _ = match drawn {
-            Ok(it) => writeln!(out, "{index} {across}x{down} {took} ms {it:?}"),
-            Err(why) => writeln!(out, "{index} {across}x{down} {took} ms {why}"),
-        };
     }
-    ExitCode::SUCCESS
+}
+
+fn usage() -> ExitCode {
+    eprintln!("usage: native-pdf FILE [INDEX WIDTH]");
+    ExitCode::from(2)
+}
+
+fn said(path: &str, page: Option<(usize, u32)>) -> Result<String, Error> {
+    let open = || File::open(path).map_err(|error| Error::Failed(error.to_string()));
+    let program = Program::own();
+    let sizes = program.sizes(open()?, || true)?;
+    let Some((index, wide)) = page else {
+        return Ok(format!("{} pages", sizes.len()));
+    };
+    let size = sizes.get(index).ok_or(Error::NoPage(index))?;
+    let drawn = program.draw(open()?, Ask::new(index, size, wide), || true)?;
+    Ok(format!("{drawn:?}"))
 }

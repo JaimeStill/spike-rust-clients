@@ -5,7 +5,7 @@
 use std::fs::{self, File};
 use std::path::Path;
 
-use native_pdf::{Error, Program};
+use native_pdf::{Ask, Error, Program};
 
 /// One page of 200 by 100 points, with its left half red, without the table that a reader does without.
 const PDF: &[u8] = b"%PDF-1.7
@@ -28,10 +28,10 @@ fn the_app_draws_a_page_where_it_was_started_for_one() {
     let sizes = app.sizes(File::open(&path).unwrap(), || true).unwrap();
     assert_eq!((sizes[0].wide(), sizes[0].high()), (200.0, 100.0));
     let page = app
-        .draw(File::open(&path).unwrap(), 0, 20, || true)
+        .draw(File::open(&path).unwrap(), Ask::new(0, &sizes[0], 20), || true)
         .unwrap();
     assert_eq!(page.size(), (20, 10));
     assert_eq!(page.pixels()[..4], [255, 0, 0, 255]);
-    let none = app.draw(File::open(&path).unwrap(), 1, 20, || true);
+    let none = app.draw(File::open(&path).unwrap(), Ask::new(1, &sizes[0], 20), || true);
     assert_eq!(none, Err(Error::NoPage(1)));
 }

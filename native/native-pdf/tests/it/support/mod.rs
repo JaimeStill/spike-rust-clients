@@ -6,7 +6,7 @@ use std::fs::{self, File};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use native_pdf::{Drawn, Error, Program, Size};
+use native_pdf::{Ask, Drawn, Error, Program, Size};
 
 /// The crate's own program.
 pub fn program() -> Program {
@@ -42,7 +42,23 @@ pub fn sizes(bytes: &[u8]) -> Result<Vec<Size>, Error> {
 }
 
 pub fn draw(bytes: &[u8], index: usize, wide: u32) -> Result<Drawn, Error> {
-    program().draw(Kept::of(bytes).open(), index, wide, || true)
+    let kept = Kept::of(bytes);
+    let sizes = program().sizes(kept.open(), || true).ok();
+    // Where it says no size of this page, it is asked for with another's, as when the file was changed since.
+    let size = sizes.and_then(|it| it.get(index).copied());
+    let size = size.unwrap_or_else(small);
+    let ask = Ask::new(index, &size, wide);
+    program().draw(kept.open(), ask, || true)
+}
+
+/// The size of [`plain`]'s page.
+pub fn small() -> Size {
+    program().sizes(Kept::of(&plain()).open(), || true).unwrap()[0]
+}
+
+/// The first page, of [`SMALL`]'s size, this many pixels wide.
+pub fn ask(wide: u32) -> Ask {
+    Ask::new(0, &small(), wide)
 }
 
 /// The pixel at this place.

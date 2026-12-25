@@ -73,11 +73,7 @@ fn a_page_that_is_turned_or_cut_shows_as_its_size_says() {
 
 #[test]
 fn a_page_is_drawn_within_the_limit_whatever_it_and_the_view_say() {
-    let vast = one(
-        "/MediaBox[0 0 1000000000 1000000000]",
-        stream("", b""),
-        vec![],
-    );
+    let vast = one("/MediaBox[0 0 1000000 1000000]", stream("", b""), vec![]);
     let page = draw(&vast, 0, u32::MAX).unwrap();
     assert_eq!(page.size(), (4000, 4000));
     assert!(u64::from(page.size().0) * u64::from(page.size().1) <= KEPT);
@@ -89,7 +85,11 @@ fn a_page_is_drawn_within_the_limit_whatever_it_and_the_view_say() {
 #[test]
 fn a_page_of_no_shape_has_a_place_and_is_not_drawn() {
     let endless = format!("/MediaBox[0 0 1{} 1]", "0".repeat(60));
-    for says in ["/MediaBox[0 0 100000000 1]", &endless] {
+    for says in [
+        "/MediaBox[0 0 100000 1]",
+        "/MediaBox[0 0 1100000 1100000]",
+        &endless,
+    ] {
         let file = one(says, stream("", b""), vec![]);
         let size = sizes(&file).unwrap()[0];
         assert_eq!(
@@ -134,7 +134,7 @@ fn a_file_that_is_locked_says_so() {
     };
     assert_eq!(sizes(&locked(2)), Err(Error::Locked));
     assert_eq!(draw(&locked(2), 0, 100), Err(Error::Locked));
-    assert_eq!(sizes(&locked(99)), Err(Error::UnknownLock));
+    assert_eq!(sizes(&locked(99)), Err(Error::Locked));
 }
 
 /// Whatever is cut off or changed, there is an answer, and it is one of a file and never of the process.

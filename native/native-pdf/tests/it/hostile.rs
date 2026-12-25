@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use native_pdf::Error;
 
-use crate::support::{Kept, SMALL, draw, head, one, pdf, program, sizes, stream};
+use crate::support::{Kept, SMALL, ask, draw, head, one, pdf, program, sizes, stream};
 
 /// This many bytes of nothing as DEFLATE packs them, by its fixed codes: one literal, and then 258 more of the same for
 /// each 13 bits.
@@ -47,7 +47,7 @@ const FORM: &str = "/Subtype/Form/BBox[0 0 200 100]";
 /// How a page is stopped that would go on for ever.
 fn stops(file: &[u8]) {
     let program = program().within(Duration::from_secs(1));
-    let came = program.draw(Kept::of(file).open(), 0, 200, || true);
+    let came = program.draw(Kept::of(file).open(), ask(200), || true);
     assert_eq!(came, Err(Error::TooSlow));
 }
 

@@ -29,8 +29,8 @@ const NAME: &str = "mikoshi";
 #[global_allocator]
 static MEMORY: native_pdf::Memory = native_pdf::Memory;
 
-/// Takes the launcher's activation token out of the environment, as the specification asks. Called first, while no
-/// other thread runs.
+/// Takes the launcher's activation token out of the environment, as the specification asks. Called before anything
+/// here starts a thread.
 #[expect(
     unsafe_code,
     reason = "the entrypoint clears what only it may read, before any thread reads it"

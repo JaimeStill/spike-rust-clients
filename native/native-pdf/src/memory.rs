@@ -22,9 +22,11 @@ impl Memory {
     /// allocates by another.
     pub(crate) fn limit(most: usize) -> bool {
         LIMIT.store(most, Ordering::Relaxed);
-        Vec::<u8>::new()
-            .try_reserve_exact(most.saturating_add(1))
-            .is_err()
+        // An allocation that nothing uses may be left out by the compiler, and would then seem to succeed.
+        let mut trial = Vec::<u8>::new();
+        let came = trial.try_reserve_exact(most.saturating_add(1));
+        std::hint::black_box(&trial);
+        came.is_err()
     }
 
     /// Notes that this much more is asked for, and says whether there is room.

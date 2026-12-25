@@ -16,7 +16,8 @@
 //! # Queries, commands, events, reactors
 //!
 //! - **Queries:** [`Program::sizes`] and [`Program::draw`]. Each blocks its thread until it is done, so it is run off the
-//!   thread that draws, one at a time.
+//!   thread that draws, one at a time: on a `Bench` of its own, which the composition root makes, so that a slow page
+//!   holds up no picture.
 //! - **In the program that is started:** its `main` calls [`answer`] before all else, and has [`Memory`] for its global
 //!   allocator. One that hasn't refuses to work, and doesn't work without a limit.
 //!
@@ -30,10 +31,11 @@
 //! |---|---|---|
 //! | A file | [`LONGEST`], 64 MiB | It isn't shown |
 //! | Pages | [`MOST_PAGES`], 10,000 | It isn't shown |
-//! | A page's shape | 200 times as long as wide, or as wide as long | The page isn't shown, and has the place of an A4 page |
+//! | A page's size | From 1 to 1,000,000 points a side, and 200 times as long as wide, or as wide as long | The page isn't shown, and has the place of an A4 page |
 //! | A drawn page | [`KEPT`], 16 million pixels, 64 MB, and 16,384 to a side | It is less sharp than the display could show |
 //! | Memory of the process | [`HEAVIEST`], 1 GiB | The page isn't shown, or the file isn't where opening it takes that |
 //! | Time of the process | [`SLOWEST`], 10 seconds | The same |
+//! | Tries of a page | [`TRIES`], 2, where another try may do better | It isn't shown, until [`Pages::try_again`] |
 //! | Pages held by a view | [`HELD`] bytes, 256 MiB, and [`NEAR`] on either side of those in view | One further off is drawn again |
 //!
 //! Letters of Chinese, Japanese and Korean show where the file brings their font, and else are left out:
@@ -53,9 +55,9 @@ use std::time::Duration;
 
 pub use child::answer;
 pub use memory::Memory;
-pub use pages::{Ask, HELD, NEAR, Pages};
+pub use pages::{HELD, NEAR, Pages, SETTLED, TRIES};
 pub use program::Program;
-pub use size::{KEPT, Size};
+pub use size::{Ask, KEPT, Size};
 
 /// The longest file that is read, in bytes.
 pub const LONGEST: u64 = 64 << 20;
@@ -108,10 +110,8 @@ pub enum Error {
     TooMany(usize),
     /// It can't be read as a PDF, or what it holds was more than the decoder could make sense of.
     Damaged,
-    /// It opens with a password alone.
+    /// It opens with a password alone, or is locked in a way that isn't known here.
     Locked,
-    /// It is locked in a way that isn't known here.
-    UnknownLock,
     /// It has no page of this number, counted from 0.
     NoPage(usize),
     /// The page has a shape that no paper has.
@@ -140,8 +140,7 @@ impl fmt::Display for Error {
                 )
             }
             Self::Damaged => f.write_str("it is damaged, or no PDF"),
-            Self::Locked => f.write_str("it is locked by a password"),
-            Self::UnknownLock => f.write_str("it is locked in a way that isn't known here"),
+            Self::Locked => f.write_str("it is locked, as by a password"),
             Self::NoPage(index) => write!(f, "it has no page {}", index.saturating_add(1)),
             Self::Shapeless => f.write_str("the page is far too long or too wide"),
             Self::TooSlow => {

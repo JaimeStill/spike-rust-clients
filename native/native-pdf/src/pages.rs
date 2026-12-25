@@ -1,27 +1,29 @@
 //! What a view of a PDF keeps: how large its pages are, those that are drawn, and which one it wants next.
 //!
 //! It is plain data, and does nothing by itself. Whoever drives it keeps the one page of [`Pages::wanted`] being drawn:
-//! when that is another, the work on the one before is dropped, and [`Pages::take`] is told what came of each. So the
-//! latest wanted always goes first, and there is no line in which one that nobody wants could wait.
+//! when that is another, or none, the work on the one before is dropped, and [`Pages::take`] is told what came of each. So
+//! the latest wanted always goes first, and there is no line in which one that nobody wants could wait.
+//!
+//! **A width that changes,** as while a window is dragged, is said at each frame like any other. The pages that are drawn
+//! stand, stretched to it by whoever shows them, and none is wanted until the width has stood for [`SETTLED`]. So a drag
+//! starts no process for each of its frames. At [`Pages::settles`] the view is shown once more, without which the pages
+//! would stay as they are.
 
 use std::collections::BTreeMap;
 use std::ops::Range;
+use std::time::{Duration, Instant};
 
-use crate::{Drawn, Error, Size};
+use crate::{Ask, Drawn, Error, Size};
 
 /// The most that a view holds of pages that are drawn, in bytes: four of the largest.
 pub const HELD: u64 = 256 << 20;
 /// How many pages on either side of those in view are drawn before they come into it, and held after.
 pub const NEAR: usize = 2;
-
-/// A page to draw.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Ask {
-    /// Its number, counted from 0.
-    pub index: usize,
-    /// How many pixels wide it is wanted.
-    pub wide: u32,
-}
+/// How long another width has to stand before pages are drawn for it.
+pub const SETTLED: Duration = Duration::from_millis(200);
+/// How often a page is tried at the most, where the failure may have been the moment's and not the page's: it took too
+/// long, or its process couldn't be started or made no sense.
+pub const TRIES: usize = 2;
 
 /// A PDF's pages, for one view of it.
 #[derive(Debug, Clone, PartialEq)]
@@ -29,11 +31,13 @@ pub struct Pages {
     sizes: Vec<Size>,
     /// Those in view.
     seen: Range<usize>,
-    /// How many pixels wide they are shown.
+    /// How many pixels wide they are drawn.
     wide: u32,
-    /// Those that are drawn, each with the width that it was asked for.
-    drawn: BTreeMap<usize, (u32, Drawn)>,
-    failed: BTreeMap<usize, Error>,
+    /// The width that they are shown with, and since when, until it has settled.
+    coming: Option<(u32, Instant)>,
+    drawn: BTreeMap<usize, Drawn>,
+    /// Those that failed, each with why it last did and how often it was tried.
+    failed: BTreeMap<usize, (Error, usize)>,
 }
 
 impl Pages {
@@ -43,6 +47,7 @@ impl Pages {
             sizes,
             seen: 0..0,
             wide: 0,
+            coming: None,
             drawn: BTreeMap::new(),
             failed: BTreeMap::new(),
         }
@@ -55,51 +60,77 @@ impl Pages {
 
     /// The page as it was last drawn, which may be of another width while the wanted one is drawn. `None` until it is.
     pub fn drawn(&self, index: usize) -> Option<&Drawn> {
-        self.drawn.get(&index).map(|(_, drawn)| drawn)
+        self.drawn.get(&index)
     }
 
-    /// Why the page can't be shown, if it can't.
+    /// Why the page can't be shown, if it can't. One that is to be tried again hasn't failed yet.
     pub fn failed(&self, index: usize) -> Option<&Error> {
-        self.failed.get(&index)
+        let (why, _) = self.failed.get(&index)?;
+        self.is_given_up(index).then_some(why)
     }
 
-    /// Says which pages are in view, and how many of the display's own pixels wide. Those far from it are let go.
-    pub fn show(&mut self, seen: Range<usize>, wide: u32) {
+    /// Says which pages are in view, and how many of the display's own pixels wide, as of `now`. Those far from it are let
+    /// go. The first width is taken at once, and another once it has stood for [`SETTLED`].
+    pub fn show(&mut self, seen: Range<usize>, wide: u32, now: Instant) {
         let count = self.sizes.len();
         self.seen = seen.start.min(count)..seen.end.min(count);
-        self.wide = wide;
+        let (latest, since) = self.coming.unwrap_or((self.wide, now));
+        if self.wide == 0 {
+            (self.wide, self.coming) = (wide, None);
+        } else if wide != latest {
+            self.coming = Some((wide, now));
+        } else if now.saturating_duration_since(since) >= SETTLED {
+            (self.wide, self.coming) = (wide, None);
+        }
         self.let_go();
     }
 
+    /// When the view is to be shown again though nothing else changes, since its width will have settled then.
+    pub fn settles(&self) -> Option<Instant> {
+        self.coming.map(|(_, since)| since + SETTLED)
+    }
+
     /// The one page to be drawn now, if any: the first of those in view that isn't drawn as it is wanted, then those
-    /// near. One that failed is wanted again only by [`try_again`](Self::try_again).
+    /// near, and after them what failed and is tried again. One that was given up is wanted again only by
+    /// [`try_again`](Self::try_again).
     pub fn wanted(&self) -> Option<Ask> {
-        let is_missing = |index: &usize| {
-            let is_there = self.drawn.get(index).is_some_and(|it| it.0 == self.wide);
-            !is_there && !self.failed.contains_key(index)
-        };
-        let index = self.near().into_iter().find(is_missing)?;
-        let wide = self.wide;
-        Some(Ask { index, wide })
+        if self.coming.is_some() {
+            return None;
+        }
+        let near = self.near().into_iter();
+        let missing = near.filter(|ask| {
+            let is_there = self.drawn.get(&ask.index);
+            is_there.is_none_or(|it| it.size() != ask.pixels) && !self.is_given_up(ask.index)
+        });
+        missing.min_by_key(|ask| self.failed.get(&ask.index).map_or(0, |it| it.1))
     }
 
     /// Takes what came of drawing a page. A late answer, for a page that isn't near any more or for a width that isn't
     /// wanted, changes nothing that is better.
     pub fn take(&mut self, ask: Ask, came: Result<Drawn, Error>) {
-        let is_current = ask.wide == self.wide;
+        let Some(size) = self.sizes.get(ask.index) else {
+            return;
+        };
+        let is_current = ask.pixels == size.pixels(self.wide);
+        let came = came.and_then(|drawn| {
+            let is_asked = drawn.size() == ask.pixels;
+            let why = || Error::Failed("another page came than was asked for".to_owned());
+            is_asked.then_some(drawn).ok_or_else(why)
+        });
         match came {
             Ok(drawn) if is_current || !self.drawn.contains_key(&ask.index) => {
                 self.failed.remove(&ask.index);
-                self.drawn.insert(ask.index, (ask.wide, drawn));
+                self.drawn.insert(ask.index, drawn);
                 self.let_go();
             }
             // Nobody waited for it, so nothing is known of the page.
             Ok(_) | Err(Error::Unwanted) => {}
-            Err(why) => {
-                if ask.index < self.sizes.len() {
-                    self.failed.insert(ask.index, why);
-                }
+            Err(why) if is_current && self.coming.is_none() => {
+                let tried = self.failed.get(&ask.index).map_or(0, |it| it.1);
+                self.failed.insert(ask.index, (why, tried + 1));
             }
+            // It may do better at the width that is wanted now.
+            Err(_) => {}
         }
     }
 
@@ -108,9 +139,20 @@ impl Pages {
         self.failed.remove(&index);
     }
 
+    fn is_given_up(&self, index: usize) -> bool {
+        let failed = self.failed.get(&index);
+        failed.is_some_and(|(why, tried)| {
+            let may_pass = matches!(why, Error::TooSlow | Error::Failed(_));
+            !may_pass || *tried >= TRIES
+        })
+    }
+
     /// The pages that are drawn and held, the most wanted first: those in view from the first on, then those after them
-    /// and before them in turn, until [`HELD`] is full. At the least it is the first page in view.
-    fn near(&self) -> Vec<usize> {
+    /// and before them in turn, until [`HELD`] is full.
+    ///
+    /// This is the one count of it. A page takes what it holds or what it will hold, whichever is more, so that there is
+    /// room for it before it is drawn, and none that was drawn has to go again for want of it.
+    fn near(&self) -> Vec<Ask> {
         if self.seen.is_empty() || self.wide == 0 {
             return Vec::new();
         }
@@ -119,33 +161,21 @@ impl Pages {
             [after, self.seen.start.checked_sub(by)]
         });
         let wanted = self.seen.clone().map(Some).chain(around).flatten();
+        let asks = wanted.filter_map(|it| Some(Ask::new(it, self.sizes.get(it)?, self.wide)));
         let mut room = HELD;
-        let mut near = Vec::new();
-        for (index, size) in wanted.filter_map(|index| Some((index, self.sizes.get(index)?))) {
-            let (across, down) = size.pixels(self.wide);
-            let bytes = 4 * u64::from(across) * u64::from(down);
-            let Some(left) = room.checked_sub(bytes) else {
-                break;
-            };
-            room = left;
-            near.push(index);
-        }
-        near
+        let fits = |ask: &Ask| {
+            let held = self.drawn.get(&ask.index);
+            let held = held.map_or(0, |it| it.pixels().len() as u64);
+            let left = room.checked_sub(held.max(ask.bytes()));
+            room = left.unwrap_or(0);
+            left.is_some()
+        };
+        asks.take_while(fits).collect()
     }
 
     fn let_go(&mut self) {
         let near = self.near();
-        self.drawn.retain(|index, _| near.contains(index));
-        // One that was drawn for a larger width takes more than its place among those near was counted with.
-        let mut room = HELD;
-        for index in near {
-            let Some((_, drawn)) = self.drawn.get(&index) else {
-                continue;
-            };
-            match room.checked_sub(drawn.pixels().len() as u64) {
-                Some(left) => room = left,
-                None => _ = self.drawn.remove(&index),
-            }
-        }
+        self.drawn
+            .retain(|index, _| near.iter().any(|it| it.index == *index));
     }
 }

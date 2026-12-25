@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use native_pdf::{Error, Program};
 
-use crate::support::{Kept, plain, program};
+use crate::support::{Kept, ask, plain, program};
 
 /// Many times what any of this takes.
 const LONG: Duration = Duration::from_secs(60);
@@ -54,7 +54,7 @@ fn one_that_is_not_there_says_so() {
 fn a_page_that_nobody_wants_is_not_begun() {
     // It would fail if it were started.
     let program = Program::at("/no/such/program");
-    let came = program.draw(Kept::of(&plain()).open(), 0, 9, || false);
+    let came = program.draw(Kept::of(&plain()).open(), ask(9), || false);
     assert_eq!(came, Err(Error::Unwanted));
 }
 
@@ -70,6 +70,8 @@ fn one_that_does_wrong_ends_in_an_error() {
         ("killed", Error::TooHeavy),
         ("nonsense", makes_no_sense.clone()),
         ("boasts", makes_no_sense.clone()),
+        ("another", makes_no_sense.clone()),
+        ("elsewhere", makes_no_sense.clone()),
         ("floods", makes_no_sense),
     ] {
         let program = wrong(name);
@@ -80,7 +82,7 @@ fn one_that_does_wrong_ends_in_an_error() {
         };
         let sizes = program.sizes(file.open(), || true);
         assert_eq!(sizes, Err(expected.clone()), "{name}");
-        let page = program.draw(file.open(), 0, 9, || true);
+        let page = program.draw(file.open(), ask(9), || true);
         assert_eq!(page, Err(expected), "{name}");
         #[cfg(target_os = "linux")]
         assert_eq!(
@@ -110,7 +112,7 @@ fn it_is_gone_once_nobody_waits_for_it() {
     let own = std::process::id();
     let file = endless();
     let asked = std::cell::Cell::new(0);
-    let came = program().draw(file.open(), 0, 200, || {
+    let came = program().draw(file.open(), ask(200), || {
         asked.set(asked.get() + 1);
         if asked.get() == 2 {
             assert_eq!(children(own).len(), 1, "it was started");
@@ -128,7 +130,7 @@ fn it_is_gone_though_who_waited_panicked() {
     let file = endless();
     let asked = std::cell::Cell::new(0);
     let came = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        program().draw(file.open(), 0, 200, || {
+        program().draw(file.open(), ask(200), || {
             asked.set(asked.get() + 1);
             assert!(asked.get() < 3, "as a test that fails");
             true
@@ -145,15 +147,15 @@ fn it_ends_when_the_program_that_started_it_is_killed() {
     use std::process::{Command, Stdio};
     let file = endless();
     let mut program = Command::new(env!("CARGO_BIN_EXE_native-pdf"))
-        .args([file.0.as_os_str(), "200".as_ref()])
+        .args([file.0.as_os_str(), "0".as_ref(), "200".as_ref()])
         .stdout(Stdio::null())
         .spawn()
         .unwrap();
     let began = Instant::now();
-    // One is started for the sizes before the page's, which alone is told a width, and never ends by itself.
+    // One is started for the sizes before the page's, which alone is told how large, and never ends by itself.
     let is_page = |id: &u32| {
         let said = std::fs::read(format!("/proc/{id}/cmdline")).unwrap_or_default();
-        said.ends_with(b"\x00200\0")
+        said.ends_with(b"\x00200\x00100\0")
     };
     let page = loop {
         if let Some(page) = children(program.id()).into_iter().find(is_page) {
@@ -191,7 +193,7 @@ fn on_a_bench_a_page_that_is_dropped_makes_way_for_the_next() {
         async move {
             let work = move |wanted: &Wanted| {
                 begun.send(()).unwrap();
-                Ok(program().draw(open, 0, 200, || wanted.is_so()))
+                Ok(program().draw(open, ask(200), || wanted.is_so()))
             };
             _ = bench.run(work).await;
         }
@@ -200,11 +202,54 @@ fn on_a_bench_a_page_that_is_dropped_makes_way_for_the_next() {
     drop(first);
     let small = Kept::of(&plain());
     let open = small.open();
-    let next = bench.run(move |wanted| Ok(program().draw(open, 0, 200, || wanted.is_so())));
+    let next = bench.run(move |wanted| Ok(program().draw(open, ask(200), || wanted.is_so())));
     let began = Instant::now();
     assert!(runtime.block_on(next).unwrap().is_ok());
     assert!(
         began.elapsed() < native_pdf::SLOWEST,
         "it waited the first one out"
     );
+}
+
+/// Whoever opened the file may have read from it before.
+#[test]
+fn a_file_is_read_from_its_start_wherever_it_stands() {
+    use std::io::{Seek as _, SeekFrom};
+    let kept = Kept::of(&plain());
+    let mut file = kept.open();
+    file.seek(SeekFrom::End(0)).unwrap();
+    assert_eq!(program().sizes(file, || true).map(|it| it.len()), Ok(1));
+}
+
+/// The kernel says of its own files that they are 4096 bytes long, whatever they hold: so such a one is a file that got
+/// shorter after it was measured.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_that_got_shorter_is_not_waited_for() {
+    let file = std::fs::File::open("/sys/devices/system/cpu/online").unwrap();
+    assert_eq!(file.metadata().unwrap().len(), 4096);
+    let came = program().sizes(file, || true);
+    let why = "the file couldn't be read whole".to_owned();
+    assert_eq!(came, Err(Error::Failed(why)));
+}
+
+/// Its starter's environment may have a key in it, which nothing that a file could turn against us may see.
+#[cfg(unix)]
+#[test]
+fn it_sees_nothing_of_its_starters_environment() {
+    assert!(
+        std::env::var_os("CARGO_MANIFEST_DIR").is_some(),
+        "there is something to see"
+    );
+    let came = wrong("looks").draw(Kept::of(&plain()).open(), ask(1), || true);
+    assert_eq!(came.map(|it| it.size()), Ok((1, 1)));
+}
+
+/// The decoder gives no side of less than a point. What takes its place may.
+#[cfg(unix)]
+#[test]
+fn a_page_that_it_says_is_too_small_to_see_has_no_size() {
+    let sizes = wrong("tiny").sizes(Kept::of(&plain()).open(), || true);
+    let is_known = sizes.map(|it| it.iter().map(native_pdf::Size::is_known).collect());
+    assert_eq!(is_known, Ok(vec![false]));
 }

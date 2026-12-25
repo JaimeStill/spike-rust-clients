@@ -2,16 +2,16 @@
 //! gone.
 
 use std::fs::File;
-use std::io::{self, Read as _, Write as _};
+use std::io::{self, Read as _, Seek as _, Write as _};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::child::{PANICKED, UNLIMITED};
+use crate::child::{CUT, PANICKED, UNLIMITED};
 use crate::words::{Work, read_drawn, read_sizes};
-use crate::{Drawn, Error, LONGEST, SLOWEST, Size};
+use crate::{Ask, Drawn, Error, LONGEST, SLOWEST, Size};
 
 /// How often it is asked whether the work is still wanted.
 const TICK: Duration = Duration::from_millis(10);
@@ -53,27 +53,20 @@ impl Program {
     }
 
     /// How large each page of `file` is, for as long as `is_wanted` says that it is. This blocks its thread for
-    /// [`SLOWEST`] at the most. The file is read from where it stands.
+    /// [`SLOWEST`] at the most. The file is read from its start, wherever it stands.
     pub fn sizes(&self, file: File, is_wanted: impl Fn() -> bool) -> Result<Vec<Size>, Error> {
         self.run(Work::Sizes, file, is_wanted, read_sizes)
     }
 
-    /// The page of `file` with this number, counted from 0, as [`Size::pixels`] has it for this width. The rest is as
-    /// for [`sizes`](Self::sizes).
-    pub fn draw(
-        &self,
-        file: File,
-        index: usize,
-        wide: u32,
-        is_wanted: impl Fn() -> bool,
-    ) -> Result<Drawn, Error> {
-        self.run(Work::Draw(index, wide), file, is_wanted, read_drawn)
+    /// The page of `file` that is asked for, with exactly [`Ask::pixels`]. The rest is as for [`sizes`](Self::sizes).
+    pub fn draw(&self, file: File, ask: Ask, is_wanted: impl Fn() -> bool) -> Result<Drawn, Error> {
+        self.run(Work::Draw(ask), file, is_wanted, |it| read_drawn(ask, it))
     }
 
     fn run<T>(
         &self,
         work: Work,
-        file: File,
+        mut file: File,
         is_wanted: impl Fn() -> bool,
         read: impl Fn(&[u8]) -> Option<Result<T, Error>>,
     ) -> Result<T, Error> {
@@ -85,6 +78,7 @@ impl Program {
         if length > LONGEST {
             return Err(Error::TooLong(length));
         }
+        file.rewind().map_err(|error| failed(&error))?;
         let mut process = Process::start(self, work)?;
         let answer = process.converse(work, file, length)?;
         let answer = loop {
@@ -109,6 +103,7 @@ impl Program {
             Some((Some(UNLIMITED), _)) => {
                 Error::Failed("the program sets no limit on its memory".to_owned())
             }
+            Some((Some(CUT), _)) => Error::Failed("the file couldn't be read whole".to_owned()),
             // Rust ends a process that has no memory by a signal, and on Windows by a code of the system's.
             Some((None, true)) => Error::TooHeavy,
             Some((Some(code), _)) if !(0..256).contains(&code) => Error::TooHeavy,
@@ -148,6 +143,8 @@ impl Process {
         let mut command = Command::new(&program.path);
         command
             .args(work.arguments())
+            // It needs nothing of ours, and a key may be there.
+            .env_clear()
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
@@ -157,6 +154,10 @@ impl Process {
             /// `CREATE_NO_WINDOW`: a program for the console would open one.
             const NO_WINDOW: u32 = 0x0800_0000;
             command.creation_flags(NO_WINDOW);
+            // Windows' own libraries look for their files by it.
+            if let Some(root) = std::env::var_os("SystemRoot") {
+                command.env("SystemRoot", root);
+            }
         }
         let child = command.spawn().map_err(|error| failed(&error))?;
         Ok(Self { child, input: None })
@@ -178,8 +179,10 @@ impl Process {
         let sends = move || {
             // A process that ended reads no more, and why it did is known by its end.
             _ = input.write_all(&length.to_le_bytes());
-            _ = io::copy(&mut file.take(length), &mut input);
-            _ = sent.send(input);
+            // One that came up short would be waited for. It isn't, once the input closes.
+            if io::copy(&mut file.take(length), &mut input).is_ok_and(|it| it == length) {
+                _ = sent.send(input);
+            }
         };
         let (heard, answer) = channel();
         let hears = move || {
