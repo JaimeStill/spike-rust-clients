@@ -9,7 +9,7 @@ use mikoshi_domain::id::ContextId;
 use mikoshi_domain::time::Zone;
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
-use mikoshi_state::command::Task;
+use mikoshi_state::command::{Command, Task};
 use mikoshi_state::focus::{InHeader, InPane};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Covered, Request};
@@ -741,6 +741,52 @@ fn the_tree_scrolls_to_the_context_that_a_location_opens_and_not_after_one_chose
     window.rest();
     assert_eq!(window.app().app.state().selected(), id(TOUR));
     assert_eq!(support::extent(&window, &row(TOUR)), tour);
+}
+
+/// Another context is chosen from outside of the tree in the very frame in which the focus goes to one of its rows, by a key
+/// or by a tool, from another row or from outside. Both don't fit, and the one with the keyboard shows. It stays so.
+#[test]
+fn a_row_that_the_focus_goes_to_shows_though_another_context_is_chosen_in_that_frame() {
+    type Go = fn(&mut Window<Screen<Bare>>);
+    let to_views: Go = |window| window.key(Key::End, Modifiers::NONE, true);
+    let by_tool: Go = |window| window.ask(Action::Focus, node_id(&row(VIEWS)));
+    let cases = [
+        ("a key", true, to_views),
+        ("a tool, from outside", false, by_tool),
+    ];
+    let start = |number| Start {
+        location: Location::Context(id(number)),
+        ..Start::in_zone(Zone::UTC)
+    };
+    let window = open(start(VIEWS), answer, 1280.0);
+    let low = support::whole(&window, &row(VIEWS)).top - 60.0;
+    for (what, is_inside, go) in cases {
+        let mut window = open_low(start(TOUR), low);
+        if is_inside {
+            focus_on(&mut window, TOUR);
+        }
+        let is_there = matches!(window.app().focus(), Some(Id::Pane(InPane::Row(_))));
+        assert_eq!(is_there, is_inside, "{what}");
+        let to = Location::Context(id(0));
+        window.app_mut().app.ask(Command::Open(to));
+        go(&mut window);
+        window.frame();
+        for _ in 0..3 {
+            assert_eq!(window.app().app.state().selected(), id(0), "{what}");
+            assert_eq!(window.app().focus(), Some(&row(VIEWS)), "{what}");
+            assert!(window.app().whole(&row(VIEWS)).is_some(), "{what}");
+            assert!(support::is_away(&window, &row(0)), "{what}: both fit");
+            window.frame();
+        }
+        // Without it the one that is chosen comes into view.
+        window
+            .app_mut()
+            .app
+            .ask(Command::Open(Location::Context(id(SHARE))));
+        window.frame();
+        window.rest();
+        support::whole(&window, &row(SHARE));
+    }
 }
 
 /// A window this high from its first frame on.

@@ -10,6 +10,8 @@
 #   native-design on anything but the surface, the tokens, and taffy, which works the layouts out;
 # - native-surface naming more of native-interface than a press and ARIA's words (surface_names.py);
 # - the rules of a window, native-interaction, naming a backend or what shows them (rules_names.py);
+# - a crate of either workspace, other than native-contract and the two it goes through, turning on the feature `contract`
+#   of the interaction, the view or the frame;
 # - a crate depending on an app, which cargo-deny can't ban, since it refuses a banned crate with no parent;
 # - a platform crate reaching a crate of this repository outside native/, by a path a manifest writes;
 # - a file in native/ naming mikoshi/ by a path, include!, #[path], or a link;
@@ -63,6 +65,28 @@ for package in graph["packages"]:
         failed = True
 sys.exit(1 if failed else 0)
 '
+
+# A build that includes the contract has these open in every crate of it, since features unify; no other may ask for them.
+echo "== both: the doors that are for the contract alone" >&2
+for workspace in native mikoshi; do
+  (cd "$workspace" && cargo metadata --locked --format-version 1) | python3 -I -c '
+import json, sys
+doors = {"native-frame", "native-interaction", "native-view"}
+failed = False
+for package in json.load(sys.stdin)["packages"]:
+    if package["name"] in ("native-contract", "native-frame", "native-view"):
+        continue
+    behind = [d for d in package["dependencies"] if d["name"] in doors]
+    opened = {d["name"] for d in behind if "contract" in d["features"]}
+    # A feature of its own can ask too, by what the dependency is called there.
+    keys = {(d["rename"] or d["name"]) + mark for d in behind for mark in ("/contract", "?/contract")}
+    opened |= {it for its in package["features"].values() for it in its if it in keys}
+    if opened:
+        print("deps:", package["name"], "opens what is for the contract alone:", sorted(opened), file=sys.stderr)
+        failed = True
+sys.exit(1 if failed else 0)
+'
+done
 
 echo "== native: the surface knows no page" >&2
 python3 -I scripts/check/surface_names.py native/native-surface/src

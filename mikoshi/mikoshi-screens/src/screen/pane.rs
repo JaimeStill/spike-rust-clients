@@ -74,12 +74,7 @@ impl<F: Feed> Screen<F> {
             let selected = self.feed.state().selected();
             self.selected_in_tree = Some(selected);
             let row = Id::Pane(InPane::Row(RowKey::Context(selected)));
-            // What a person chose in the tree itself is where they see it, and stays there. Where the focus goes to another
-            // row, that is seen.
-            let is_in_tree = matches!(ui.focus(), Some(Id::Pane(InPane::Row(_))));
-            if ui.focus() != Some(&row) && !(is_in_tree && ui.has_gone()) {
-                self.tree.bring(row);
-            }
+            self.tree.bring(row);
         }
         if let Some(contexts) = self::rows(self.feed.state()) {
             self.tree.show(ui, &theme, rows, &contexts);

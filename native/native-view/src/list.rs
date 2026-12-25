@@ -646,12 +646,12 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     }
 
     /// Brings a row into view once it is there, and once the person doesn't scroll. Whatever is brought after it takes its
-    /// place, and so does what they go to while it waits for them.
+    /// place, and so does what they go to as it comes or while it waits for them. One with the focus stays where it is.
     pub fn bring(&mut self, row: K) {
         self.coming.bring(What::Row(row));
     }
 
-    /// The same of a part of everything, which whoever shows the list places in each frame, by [`Rows::came`].
+    /// The same of a part of everything, which goes before what they go to as it comes, and which whoever shows the list places in each frame, by [`Rows::came`].
     pub fn bring_part(&mut self) {
         self.coming.bring(What::Part);
     }
@@ -971,6 +971,10 @@ impl<K: Clone + PartialEq + Hash, C, T> Rows<K> for Controls<'_, K, C, T> {
             rows.position(|row| node_id(&row.key) == node)
         });
         row.map(|row| Wanted::Asked(Target::Row(row)))
+    }
+
+    fn focused(&self, ui: &Ui<'_, K>) -> Option<K> {
+        ui.focus().cloned()
     }
 
     fn paint(&mut self, ui: &mut Ui<'_, K>, area: Rect) {
