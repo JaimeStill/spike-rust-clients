@@ -153,6 +153,15 @@ pub struct Acting {
     before: Option<Before>,
 }
 
+impl Acting {
+    /// Takes in that a person goes somewhere by the last event, and so means what the focus lands on by it.
+    fn goes(&mut self) {
+        if let Some(before) = &mut self.before {
+            before.goes();
+        }
+    }
+}
+
 /// All of that is done, and where the person is by it is settled.
 pub struct Rested(Again);
 

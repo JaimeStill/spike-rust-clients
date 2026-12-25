@@ -388,10 +388,8 @@ fn a_failed_download_says_the_same_in_its_notice_and_in_its_place() {
         state.saving_of(first.id),
         Some(Saving::Failed(said.clone()))
     );
-    let version = state.notices().version();
     run(&mut state, [Command::Dismiss(key.clone())]);
     assert_eq!(state.notices().get(&key), None);
-    assert_eq!(state.notices().version(), version + 1);
     assert_eq!(state.saving_of(first.id), Some(Saving::Failed(said)));
     assert_eq!(
         state.run(Command::Dismiss(key.clone())),

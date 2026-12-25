@@ -6,8 +6,9 @@ use mikoshi_domain::error::Error;
 use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::time::Zone;
 use mikoshi_screens::Feed;
-use mikoshi_screens::screen::{Id, InNotice, Region};
-use mikoshi_state::command::{Command, Refusal};
+use mikoshi_screens::screen::{Id, Region};
+use mikoshi_state::command::{Command, NoticeKey, Refusal};
+use mikoshi_state::focus::InNotices;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard as Listened, Request, Source};
 use mikoshi_state::state::Start;
@@ -144,8 +145,8 @@ fn a_notice_is_named_in_the_tree_with_its_link_and_its_dismiss_button() {
             ],
         );
         assert_eq!(heard, Some(expected), "at {width}");
-        for part in [InNotice::Follow, InNotice::Dismiss] {
-            let place = window.app().whole(&Id::Notice(0, part));
+        for part in [InNotices::Follow, InNotices::Dismiss].map(|it| it(NoticeKey::Look)) {
+            let place = window.app().whole(&Id::Notice(part.clone()));
             assert!(place.is_some(), "{part:?} is cut at {width}");
         }
     }
@@ -168,12 +169,15 @@ fn a_notice_is_dismissed_by_keyboard_and_stays_dismissed() {
     // The bell's key opens the list on the notice's link, and Tab goes on to its button.
     window.press(Key::Char('n'), Modifiers::NONE);
     window.rest();
-    assert_eq!(window.app().focus(), Some(&Id::Notice(0, InNotice::Follow)));
+    assert_eq!(
+        window.app().focus(),
+        Some(&Id::Notice(InNotices::Follow(NoticeKey::Look)))
+    );
     window.tab(false);
     window.frame();
     assert_eq!(
         window.app().focus(),
-        Some(&Id::Notice(0, InNotice::Dismiss))
+        Some(&Id::Notice(InNotices::Dismiss(NoticeKey::Look)))
     );
     window.press(Key::Enter, Modifiers::NONE);
     window.rest();
@@ -208,7 +212,7 @@ fn a_notice_is_dismissed_by_keyboard_and_stays_dismissed() {
 #[test]
 fn a_notice_is_dismissed_by_pointer() {
     let mut window = with_a_notice(390.0);
-    let place = support::whole(&window, &Id::Notice(0, InNotice::Dismiss));
+    let place = support::whole(&window, &Id::Notice(InNotices::Dismiss(NoticeKey::Look)));
     window.click(place.center());
     window.rest();
     assert!(window.app().app.state().notices().is_empty());
@@ -217,7 +221,7 @@ fn a_notice_is_dismissed_by_pointer() {
 #[test]
 fn what_is_wrong_with_the_look_leads_to_the_settings() {
     let mut window = with_a_notice(1280.0);
-    let place = support::whole(&window, &Id::Notice(0, InNotice::Follow));
+    let place = support::whole(&window, &Id::Notice(InNotices::Follow(NoticeKey::Look)));
     window.click(place.center());
     window.rest();
     let dialog = window

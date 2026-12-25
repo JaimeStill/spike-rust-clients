@@ -228,7 +228,7 @@ impl TryFrom<Vec<Context>> for Path {
 }
 
 /// What a context is made from.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct NewContext {
     /// The context to make it in, which can't be a query context.
     pub parent: ContextId,
@@ -239,7 +239,7 @@ pub struct NewContext {
 }
 
 /// Where a context goes.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Move {
     /// The context to move it into, which can't be a query context, itself, or one below it.
     pub parent: ContextId,

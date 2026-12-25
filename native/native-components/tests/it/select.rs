@@ -444,13 +444,14 @@ fn a_list_is_open_only_on_the_select_that_has_the_focus<D: Driver<Shelf>>() {
     window.rest();
     assert_eq!(did(&mut window), [choose("Green")]);
     assert!(!is_open(&window, Id::Kind) && !is_open(&window, Id::Next));
-    // The program sends the focus on, and the list goes with it.
+    // The program sends the focus on, and the list goes with it. The first Enter was for that.
     let mut window = two();
     press(&mut window, Key::Enter);
     window.app_mut().app.asks = vec![Effect::Focus(Id::Next)];
-    tap(&mut window, Key::Enter);
-    window.frame();
-    window.rest();
+    press(&mut window, Key::Enter);
+    assert_eq!(did(&mut window), []);
+    assert!(!is_open(&window, Id::Kind) && !is_open(&window, Id::Next));
+    press(&mut window, Key::Enter);
     assert_eq!(did(&mut window), []);
     assert!(!is_open(&window, Id::Kind) && is_open(&window, Id::Next));
     assert_eq!(heard(&window), "Red", "it opened anew, at what is chosen");

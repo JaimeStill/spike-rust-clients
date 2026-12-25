@@ -347,8 +347,8 @@ impl State {
             InView::Message => Control {
                 label: "Message".to_owned(),
                 kind: Kind::Area {
-                    submit: self.say_draft(false),
-                    urgent: self.say_draft(is_answering),
+                    submit: self.say_by_key(false),
+                    urgent: self.say_by_key(is_answering),
                 },
             },
             // While an answer streams, Stop stands in its place, and the keys of the message queue it or interrupt.
@@ -387,6 +387,12 @@ impl State {
             message
         };
         self.offer(Command::Say(address, message))
+    }
+
+    /// Sends it by a key of the field, to which the focus may have fallen just now.
+    fn say_by_key(&self, interrupts: bool) -> Offer {
+        self.check_keys()?;
+        self.say_draft(interrupts)
     }
 
     /// Stops the answer that streams into the session that shows, if it shows one.

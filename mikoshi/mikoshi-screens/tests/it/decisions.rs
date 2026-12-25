@@ -18,9 +18,9 @@ use mikoshi_fixture::answers::{self, ROOT, SHARE, context};
 use mikoshi_fixture::chat::{
     self as fixture, Held, SESSION, TOOLS, answered, asked, called, child, numbered, pending,
 };
-use mikoshi_screens::screen::{Id, InNotice, Region};
-use mikoshi_state::command::{Command, Field};
-use mikoshi_state::focus::{Focus, InView};
+use mikoshi_screens::screen::{Id, Region};
+use mikoshi_state::command::{Command, Field, NoticeKey};
+use mikoshi_state::focus::{Focus, InNotices, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::numbers::CallNumber;
 use mikoshi_state::request::{Answer, Heard, Listen, Request, Source, Trouble};
@@ -1202,7 +1202,9 @@ fn the_notice_of_a_sub_agent_s_call_leads_to_its_side_by_keyboard() {
     );
     window.press(Key::Char('n'), Modifiers::NONE);
     window.rest();
-    let link = Id::Notice(0, InNotice::Follow);
+    let link = Id::Notice(InNotices::Follow(NoticeKey::Waits(
+        SESSION.parse().unwrap(),
+    )));
     assert_eq!(window.app().focus(), Some(&link));
     let notice = window.app().page().find(&link).unwrap().name;
     assert_eq!(
@@ -1615,7 +1617,9 @@ fn a_notice_leads_to_the_call_from_its_top_where_the_session_was_left_elsewhere(
             window.rest();
             window.press(Key::Char('n'), Modifiers::NONE);
             window.rest();
-            let link = Id::Notice(0, InNotice::Follow);
+            let link = Id::Notice(InNotices::Follow(NoticeKey::Waits(
+                SESSION.parse().unwrap(),
+            )));
             assert_eq!(window.app().focus(), Some(&link));
             press(&mut window, Key::Enter);
             window.rest();

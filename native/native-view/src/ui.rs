@@ -313,28 +313,37 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         self.given.scene.show_field(id, edited, text);
     }
 
-    /// The nearest place at or above a box where it covers no field that was shown so far, with this much space between
-    /// them: what is told a person must not hide what they type. Where the window has no room above, it is under the lowest
-    /// field that it would cover, and where there is none either, it stays.
-    pub fn clear_of_fields(&self, rect: Rect, gap: f32) -> Rect {
-        let fields = self.given.scene.fields();
+    /// The nearest place at or above a box where it covers no field that was shown so far, nor any of `these`, with this
+    /// much space between them: what is told a person must not hide what they type, nor what they press next. Where the
+    /// window has no room above, it is under the lowest that it would cover. Where there is none either, it is clear of the
+    /// fields alone, in the same way, and where even that can't be, it stays.
+    pub fn clear_of_fields(&self, these: impl Fn(&I) -> bool, rect: Rect, gap: f32) -> Rect {
+        let scene = &self.given.scene;
+        let clear = |of: Vec<Rect>| self.clear_of(&of, rect, gap);
+        clear(scene.fields_and(these))
+            .or_else(|| clear(scene.fields_and(|_| false)))
+            .unwrap_or(rect)
+    }
+
+    /// The nearest place at or above a box, or else below it, where it covers none of these and is within the window.
+    fn clear_of(&self, these: &[Rect], rect: Rect, gap: f32) -> Option<Rect> {
         let covers = |own: &Rect| {
-            let mut fields = fields.iter();
-            let cut = |field: &&Rect| {
-                let both = field.cut(own);
+            let mut these = these.iter();
+            let cut = |it: &&Rect| {
+                let both = it.cut(own);
                 both.width() > 0.0 && both.height() > 0.0
             };
-            fields.find(cut).copied()
+            these.find(cut).copied()
         };
         let (window, high) = (self.window(), rect.height());
         let clear = |mut own: Rect, step: fn(&Rect, f32, f32) -> f32| {
-            // Each step passes a field, and comes back to none.
-            for _ in 0..=fields.len() {
-                let Some(field) = covers(&own) else {
+            // Each step passes one of them, and comes back to none.
+            for _ in 0..=these.len() {
+                let Some(it) = covers(&own) else {
                     let is_held = own.top >= window.top && own.bottom <= window.bottom;
                     return is_held.then_some(own);
                 };
-                let top = step(&field, gap, high);
+                let top = step(&it, gap, high);
                 own = Rect {
                     top,
                     bottom: top + high,
@@ -343,9 +352,8 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
             }
             None
         };
-        let above = clear(rect, |field, gap, high| field.top - gap - high);
-        let below = || clear(rect, |field, gap, _| field.bottom + gap);
-        above.or_else(below).unwrap_or(rect)
+        let above = clear(rect, |it, gap, high| it.top - gap - high);
+        above.or_else(|| clear(rect, |it, gap, _| it.bottom + gap))
     }
 
     /// The node that an accessibility tool asks a list to have in view.

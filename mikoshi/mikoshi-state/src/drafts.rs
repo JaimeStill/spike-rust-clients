@@ -55,6 +55,11 @@
 //! The buttons of a message that lies apart are held (`Hold`) as well: once one of them took it away, others stand in its
 //! place, and the focus is elsewhere. So for as long none of them acts, and what is in the draft isn't sent as it is.
 //!
+//! Where the answer ends while the focus is on Stop, that falls to the draft, and an Enter for Stop would send what is written
+//! there. So for as long the draft's own keys don't send it as it is, once whoever shows the state has said so
+//! ([`Command::HoldDraft`](crate::command::Command::HoldDraft)). Nobody aimed them there. The button that sends is another
+//! matter, as are those of a message that lies apart: a click on one is for that.
+//!
 //! The same words sent from another window can't be told from one's own, and end the doubt.
 //!
 //! # What it owns, derives, and keeps (C14)
@@ -108,7 +113,8 @@ pub(crate) enum Event {
     Stranded(SessionId),
 }
 
-/// The time after a button took a message out of its place, in which a second press can't be for what is there now.
+/// The time after a button took a message out of its place, or the focus fell to the draft from what had gone, in which a press
+/// or a key can't be for what is there now.
 #[derive(Debug, Clone, PartialEq)]
 struct Hold {
     /// The turn of the wait for its end.
@@ -227,6 +233,8 @@ pub(crate) struct Model {
     unsent: Vec<Unsent>,
     said: Vec<Said>,
     hold: Option<Hold>,
+    /// The same for the draft's own keys alone.
+    key_hold: Option<Hold>,
 }
 
 /// What shows.
@@ -446,10 +454,28 @@ impl Model {
     }
 
     fn hold(&mut self, beside: Draft, turns: &mut Turns) {
-        self.hold = Some(Hold {
+        self.hold = Some(self.held_now(beside, turns));
+    }
+
+    /// Has the keys of the draft send nothing for [`SEEN`], unless the person changes what is written there.
+    pub(crate) fn hold_keys(&mut self, draft: Draft, turns: &mut Turns) {
+        self.key_hold = Some(self.held_now(draft, turns));
+    }
+
+    fn held_now(&self, draft: Draft, turns: &mut Turns) -> Hold {
+        Hold {
             turn: turns.take(),
-            draft: self.text(beside).to_owned(),
-        });
+            draft: self.text(draft).to_owned(),
+        }
+    }
+
+    /// Whether the keys of the draft may send what is written there.
+    pub(crate) fn check_keys(&self, draft: Draft) -> Result<(), Refusal> {
+        let is_held = |hold: &Hold| hold.draft == self.text(draft);
+        match self.key_hold.as_ref().is_some_and(is_held) {
+            true => Err(Refusal::JustMoved),
+            false => Ok(()),
+        }
     }
 
     /// The person gives up a message that lies apart. It stays where it is, so that nothing else comes to stand there under a
@@ -553,7 +579,8 @@ impl Model {
     /// The waits for the time in which a person can have seen what came back, or what moved.
     pub(crate) fn waits(&self) -> impl Iterator<Item = Wait> {
         let unseen = self.unsent.iter().filter_map(|it| it.unseen);
-        let held = self.hold.iter().map(|hold| hold.turn);
+        let held = self.hold.iter().chain(&self.key_hold);
+        let held = held.map(|hold| hold.turn);
         unseen.chain(held).map(|turn| Wait {
             turn,
             request: Request::Pause(SEEN),
@@ -566,7 +593,9 @@ impl Model {
         for unsent in &mut self.unsent {
             unsent.unseen.take_if(|own| *own == turn);
         }
-        self.hold.take_if(|hold| hold.turn == turn);
+        for hold in [&mut self.hold, &mut self.key_hold] {
+            hold.take_if(|hold| hold.turn == turn);
+        }
     }
 
     /// The session is gone. What was written there is kept as messages that weren't sent, each with why it came back or

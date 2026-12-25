@@ -848,3 +848,22 @@ fn the_header_has_a_way_to_upload() {
     rest(&mut window);
     assert!(state(&window).files_listed().is_some());
 }
+
+/// Pause goes as its file is there, and the focus to what clears the row, which nobody pressed.
+#[test]
+fn an_enter_for_pause_clears_no_row_as_its_file_arrives() {
+    let mut window = at(PSYOPS);
+    let [half, ..] = sending(&mut window, &["half.pdf", "failed.pdf", "there.pdf"]);
+    support::go_to(&mut window, &Id::Dialog(InDialog::Pause(half)));
+    let placed = Placed {
+        item: numbered(78).parse().unwrap(),
+        was_there: false,
+    };
+    hear(&mut window, 0, Heard::Sent(Sent::Placed(placed)));
+    press(&mut window, Key::Enter);
+    assert!(state(&window).upload(half).is_some());
+    let clear = Id::Dialog(InDialog::Cancel(half));
+    assert_eq!(window.app().focus(), Some(&clear));
+    press(&mut window, Key::Enter);
+    assert_eq!(state(&window).upload(half), None);
+}

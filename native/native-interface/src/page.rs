@@ -315,7 +315,7 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
         &self.layers
     }
 
-    /// Says that the controls of a region are new ones whenever `generation` changes, as what an outlet shows is
+    /// Says that the controls of a region, or that one control, are new ones whenever `generation` changes, as what an outlet shows is
     /// new after a navigation: the focus on a control in it is gone then, even where a control of the same name
     /// stands there, and neither a click that began on the one before nor what a tool asks of that is for this one.
     pub fn generation(&mut self, region: I, generation: u64) {

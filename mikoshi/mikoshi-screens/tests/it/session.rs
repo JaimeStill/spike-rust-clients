@@ -3,7 +3,9 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::support::{self, Shown, go_to, open, painted, press, rest, silent, start, state};
+use crate::support::{
+    self, Answers, Shown, go_to, open, painted, press, rest, silent, start, state,
+};
 use mikoshi_domain::chat::NewMessage;
 use mikoshi_domain::chat::answer::{Ending, Reason, Update};
 use mikoshi_domain::chat::turn::Turn;
@@ -25,6 +27,7 @@ use native_core::error::Error as ServiceError;
 use native_core::problem::Problem;
 use native_frame::App;
 use native_interface::{Key, Modifiers};
+use native_surface::{Rect, Wheel};
 use std::cell::RefCell;
 
 const ITEM: &str = "01a28f30-0000-7000-8000-000000000011";
@@ -1230,5 +1233,244 @@ fn the_message_being_written_stays_in_view_whatever_was_not_sent() {
                 }
             }
         }
+    }
+}
+
+/// How the focus came to the message, as an answer ends with a draft written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Came {
+    /// It was on Stop, which goes with the answer.
+    Fell,
+    /// So it was, and the person changes the draft since.
+    FellAndTyped,
+    /// It was there already.
+    WasThere,
+    /// The person took it there from Stop.
+    Went,
+}
+
+/// The time goes by in which nothing is sent that a person can't have seen yet.
+fn pause(window: &mut Shown) -> usize {
+    let state = &mut window.app_mut().app.feed_mut().state;
+    let waits = state.waits_for().into_iter();
+    let pauses: Vec<_> = waits
+        .filter(|it| matches!(it.request, Request::Pause(_)))
+        .collect();
+    for wait in &pauses {
+        state.answer(wait, Answer::Paused);
+    }
+    rest(window);
+    pauses.len()
+}
+
+/// The answer ends as a person goes to stop it, and the message being written has the focus then. An Enter for Stop isn't to
+/// send that, whether a frame has shown it or not. Whoever writes on, or went there, sends at once.
+#[test]
+fn a_key_for_stop_never_sends_the_draft_as_the_answer_ends() {
+    for came in [Came::Fell, Came::FellAndTyped, Came::WasThere, Came::Went] {
+        for key in [ENTER, URGENT] {
+            for frames in [0, 1, 3] {
+                let case = format!("{came:?}, {key:?}, {frames} frames");
+                keeps(&Held::default());
+                let mut window = at(1280.0);
+                let post = send(&mut window, "Before?");
+                hear(&mut window, &post, [Heard::Started, takes("Before?")]);
+                go_to(&mut window, &Id::View(InView::Message));
+                window.text("Later");
+                rest(&mut window);
+                if came != Came::WasThere {
+                    window.tab(false);
+                    rest(&mut window);
+                    assert_eq!(window.app().focus(), Some(&Id::View(InView::Stop)));
+                }
+                if came == Came::Went {
+                    window.tab(true);
+                    rest(&mut window);
+                }
+                let state = &mut window.app_mut().app.feed_mut().state;
+                for heard in [
+                    says("So."),
+                    commits(),
+                    Heard::Update(Update::Ended(Ending::Done)),
+                ] {
+                    state.hear(&post, heard);
+                }
+                for _ in 0..frames {
+                    window.frame();
+                }
+                if came == Came::FellAndTyped {
+                    window.text("!");
+                    window.frame();
+                }
+                window.press(key.0, key.1);
+                rest(&mut window);
+                assert_eq!(window.app().focus(), Some(&Id::View(InView::Message)));
+                let words = match came {
+                    Came::FellAndTyped => "Later!",
+                    _ => "Later",
+                };
+                if came == Came::Fell {
+                    assert_eq!(sending(&window), [], "{case}");
+                    assert_eq!(window.app().app.state().draft(), words, "{case}");
+                    assert_eq!(pause(&mut window), 1, "{case}");
+                    window.press(key.0, key.1);
+                    rest(&mut window);
+                }
+                assert_eq!(sending(&window), [(words.to_owned(), false)], "{case}");
+            }
+        }
+    }
+}
+
+/// It holds the message's own keys alone: a click on what sends, or on what is done with another message, is for that.
+#[test]
+fn a_click_within_the_time_that_the_keys_are_held_does_what_it_is_on() {
+    for by_send in [true, false] {
+        keeps(&Held::default());
+        let mut window = at(1280.0);
+        refuse(&mut window, 1);
+        pause(&mut window);
+        let post = send(&mut window, "Before?");
+        hear(&mut window, &post, [Heard::Started, takes("Before?")]);
+        go_to(&mut window, &Id::View(InView::Message));
+        window.text("Later");
+        rest(&mut window);
+        window.tab(false);
+        rest(&mut window);
+        let ended = Heard::Update(Update::Ended(Ending::Done));
+        hear(&mut window, &post, [says("So."), commits(), ended]);
+        let unsent = state(&window).unsent().next().unwrap().id();
+        let on = match by_send {
+            true => InView::Send,
+            false => InView::Unsent(unsent, Act::Discard),
+        };
+        let place = support::whole(&window, &Id::View(on));
+        window.click(place.center());
+        rest(&mut window);
+        if by_send {
+            assert_eq!(sending(&window), [("Later".to_owned(), false)]);
+        } else {
+            assert!(state(&window).unsent().next().unwrap().is_discarded());
+        }
+        assert_eq!(pause(&mut window), 1, "the time goes on");
+    }
+}
+
+/// Has the answer end as the person goes to stop it, and an Enter for that refused.
+fn refused_as_it_ends(window: &mut Shown) {
+    let post = send(window, "Before?");
+    hear(window, &post, [Heard::Started, takes("Before?")]);
+    go_to(window, &Id::View(InView::Message));
+    window.text("Later");
+    rest(window);
+    window.tab(false);
+    rest(window);
+    assert_eq!(window.app().focus(), Some(&Id::View(InView::Stop)));
+    let ended = Heard::Update(Update::Ended(Ending::Done));
+    hear(window, &post, [says("So."), commits(), ended]);
+    press(window, Key::Enter);
+}
+
+fn told_why(window: &Shown) -> Option<Rect> {
+    let mut places = window.app().places();
+    let own = places.find(|it| matches!(it.0, Id::Refused(_)));
+    own.map(|it| it.1)
+}
+
+/// Clicks a control as why the last key did nothing is told, and has turned the wheel to it where it was out of view.
+/// What is told goes only as something is done, so the click has come to the control.
+fn click_as_told(window: &mut Shown, on: &Id, case: &str) {
+    let case = format!("{on:?} at {case}");
+    let told = told_why(window).unwrap();
+    for (id, place, _) in window.app().places() {
+        let both = place.cut(&told);
+        let is_next = matches!(id, Id::View(InView::Message | InView::Send | InView::Stop))
+            || *id == Id::Region(Region::Beside);
+        let is_clear = !is_next || both.width() <= 0.0 || both.height() <= 0.0;
+        assert!(is_clear, "{told:?} is over {id:?} at {place:?}, {case}");
+    }
+    for points in [-24.0, 24.0] {
+        for _ in 0..40 {
+            if window.app().whole(on).is_none() {
+                let list = support::shows(window, &Id::Region(Region::Beside));
+                window.point(list.center());
+                window.wheel(Wheel {
+                    points,
+                    ..Wheel::default()
+                });
+                rest(window);
+            }
+        }
+    }
+    let place = support::whole(window, on);
+    window.click(place.center());
+    rest(window);
+    assert_eq!(told_why(window), None, "{case}");
+}
+
+/// Why a key did nothing is told over the page, and what a person clicks next is where they look: at the message to send, or
+/// at one beside it that wasn't sent. What is told lies over none of these, or it would take the click.
+#[test]
+fn a_click_after_a_refused_enter_reaches_what_it_is_on() {
+    for (width, high) in [(320.0, 568.0), (390.0, 720.0), (1280.0, 720.0)] {
+        for text in [TextSize::default(), TextSize::Largest] {
+            let open = |unsent| {
+                keeps(&Held::default());
+                let mut from = on_session();
+                from.left.settings = Settings::default().with(Setting::TextSize(text));
+                let mut window = support::open_at(from, service as Answers, (width, high));
+                refuse(&mut window, unsent);
+                pause(&mut window);
+                window
+            };
+            let case = format!("{width} by {high}, {text:?}");
+            for act in [
+                None,
+                Some(Act::Discard),
+                Some(Act::Again),
+                Some(Act::Edit),
+                Some(Act::Copy),
+            ] {
+                for unsent in [1, 2] {
+                    let mut window = open(unsent);
+                    refused_as_it_ends(&mut window);
+                    let last = state(&window).unsent().last().unwrap().id();
+                    let on = act.map_or(InView::Send, |act| InView::Unsent(last, act));
+                    click_as_told(&mut window, &Id::View(on), &case);
+                    if act.is_none() {
+                        assert_eq!(sending(&window), [("Later".to_owned(), false)], "{case}");
+                    }
+                }
+            }
+            for unsent in [0, 1] {
+                let mut window = open(unsent);
+                send(&mut window, "Before?");
+                go_to(&mut window, &Id::View(InView::Message));
+                window.text("Now");
+                rest(&mut window);
+                press(&mut window, Key::Enter);
+                click_as_told(&mut window, &Id::View(InView::Stop), &case);
+            }
+        }
+    }
+}
+
+/// Under a dialog no message can be sent, and what is told doesn't go up from there over the dialog's own buttons.
+#[test]
+fn what_is_refused_in_a_dialog_is_told_where_it_is_without_unsent_messages() {
+    for width in [320.0, 1280.0] {
+        let told = [0, 1].map(|unsent| {
+            keeps(&Held::default());
+            let mut window = at(width);
+            refuse(&mut window, unsent);
+            pause(&mut window);
+            let screen = &mut window.app_mut().app;
+            screen.ask(Command::ShowSettings);
+            assert!(screen.state().dialog().is_some());
+            screen.ask(Command::Forward);
+            rest(&mut window);
+            told_why(&window).unwrap()
+        });
+        assert_eq!(told[0], told[1], "{width}");
     }
 }
