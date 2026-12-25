@@ -344,10 +344,18 @@ impl State {
         self.clear_passed_on(session, |agent| kept.contains(&agent));
     }
 
+    /// Has each call that waits by a number of its own.
+    pub(super) fn number_calls(&mut self) {
+        for chat in &mut self.chats {
+            chat.number_calls(&mut self.turns);
+        }
+    }
+
     /// Sets the notice of a session that waits for decisions, or takes it away once it doesn't. One that a
     /// person took away stays away until the session waits for something else. A call that wasn't told of yet is told, also
     /// where it took the place of others and is called as they were.
     pub(super) fn note_waiting(&mut self, session: SessionId) {
+        self.number_calls();
         let key = NoticeKey::Waits(session);
         let Some(chat) = self.chat_mut(session) else {
             return;
@@ -361,7 +369,8 @@ impl State {
             self.notices.clear(&key);
             return;
         };
-        let now: BTreeSet<_> = chat.waiting_calls().iter().map(|it| it.id).collect();
+        let calls = chat.waiting_calls().into_iter();
+        let now: BTreeSet<_> = calls.filter_map(|it| chat.number(it)).collect();
         let before = std::mem::replace(&mut chat.told, now.clone());
         let to = Location::Session {
             context: chat.context,

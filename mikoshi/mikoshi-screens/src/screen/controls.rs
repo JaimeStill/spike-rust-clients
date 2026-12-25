@@ -7,9 +7,9 @@ use super::names::field_of;
 use super::{Id, Screen};
 use crate::Feed;
 use mikoshi_domain::chat::Session;
-use mikoshi_domain::id::InteractionId;
 use mikoshi_state::command::Field;
 use mikoshi_state::focus::{BINDINGS, Focus, InDialog, InHeader, InView};
+use mikoshi_state::numbers::CallNumber;
 use mikoshi_state::state::State;
 use native_components::glyph::octicons;
 use native_components::{
@@ -76,7 +76,7 @@ fn label_at(ui: &mut Ui<'_, Id>, theme: &Theme, id: &Id, width: f32) -> Label {
 }
 
 /// What was written so far to go with a denial.
-fn note(state: &State, call: InteractionId) -> String {
+fn note(state: &State, call: CallNumber) -> String {
     let chat = state.shown_chat();
     chat.map(|chat| chat.chosen(call).note).unwrap_or_default()
 }

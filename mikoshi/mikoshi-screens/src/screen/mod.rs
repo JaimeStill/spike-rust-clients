@@ -57,12 +57,13 @@ use self::places::Place;
 use self::search::Results;
 use crate::{Feed, follow};
 use mikoshi_domain::content::Preview;
-use mikoshi_domain::id::{ContextId, InteractionId, MessageId, RuleId};
+use mikoshi_domain::id::{ContextId, MessageId, RuleId};
 use mikoshi_state::command::{Command as Asked, Refusal};
 use mikoshi_state::drafts::UnsentId;
 use mikoshi_state::focus::{InDialog, InHeader, InPane, InView, Offer};
 use mikoshi_state::handed::{Came, ListedId};
 use mikoshi_state::location::Location;
+use mikoshi_state::numbers::CallNumber;
 use mikoshi_state::state::State;
 use mikoshi_state::uploads::UploadId;
 use mikoshi_state::view::View;
@@ -187,13 +188,12 @@ pub enum Region {
     Queueing,
     /// The calls that wait for a person's decision, at the end of the conversation.
     Decisions,
-    /// One of these, with what can be chosen on it, and which it is of those with its id, from 0: the service may give one id to
-    /// two calls, and neither may show the other's words.
-    Ask(InteractionId, usize),
+    /// One of these, with what can be chosen on it.
+    Ask(CallNumber),
     /// What one would do: its arguments, whole. It is told as one text.
-    Asked(InteractionId, usize),
+    Asked(CallNumber),
     /// A part of that.
-    AskedPart(InteractionId, usize, AskedPart),
+    AskedPart(CallNumber, AskedPart),
     /// How many of them are chosen on.
     Count,
     /// The list of notices, when it is open.

@@ -150,6 +150,12 @@ pub enum NoRule {
 }
 
 impl Pending {
+    /// Whether it is this very one as it was read, or a copy of it, which costs the same however long it is. One that was
+    /// read again is none, though it be equal.
+    pub fn is_copy_of(&self, other: &Self) -> bool {
+        self.id == other.id && Arc::ptr_eq(&self.given, &other.given)
+    }
+
     /// The context that it names as its target, by which a call that waits names it whatever the model wrote.
     pub fn target(&self) -> Option<ContextId> {
         self.given.value(TARGET)?.parse().ok()

@@ -367,7 +367,10 @@ impl Client {
             }
             if at == 1 {
                 let note = "Only the first seven clauses.".to_owned();
-                self.ask(Asked::Write(Field::Note(ask.id), note));
+                let chat = self.state().shown_chat();
+                if let Some(call) = chat.and_then(|chat| chat.number(&ask)) {
+                    self.ask(Asked::Write(Field::Note(call), note));
+                }
             }
         }
         if !is_sent {
