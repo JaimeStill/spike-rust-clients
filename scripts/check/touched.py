@@ -9,7 +9,8 @@ added. Each path is one of these, and one that is none of them plans everything:
 - a file in a crate's folder: that crate, and every crate that depends on it, in any workspace;
 - a workspace's own manifest or lock file: every crate of it, and those that depend on them;
 - a phone or sample workflow: what it builds;
-- a script, a task, or a workspace's deny.toml: the policy steps alone (POLICY);
+- a script, a task, or a workspace's deny.toml, and of scripts/check/ the steps that CI's policy job alone runs, with
+  the scripts' own tests: the policy steps alone (POLICY);
 - a record or a document that no Rust source includes: nothing (NOTHING).
 
 The crates and their path dependencies, normal, build and dev, are from `cargo metadata --no-deps`, which reads the
@@ -30,7 +31,10 @@ import sys
 WORKSPACES = ("native", "mikoshi", "bakeoff/egui")
 # The workflow that builds each sample, by the sample's folder.
 BUILDS = {"bakeoff/egui": "bakeoff", "bakeoff/egui-android": "android", "bakeoff/egui-ios": "ios"}
-POLICY = re.compile(r"(\.agent/(scripts|mise-tasks)|scripts/hooks|mise-tasks/crate)/.+|scripts/[^/]+\.sh|\w+/deny\.toml")
+POLICY = re.compile(
+    r"(\.agent/(scripts|mise-tasks)|scripts/hooks|mise-tasks/crate)/.+|scripts/[^/]+\.sh|\w+/deny\.toml"
+    r"|scripts/check/((test_\w+|\w+_names|ignored)\.py|(deps|format|keys|private|scripts|targets)\.sh)"
+)
 NOTHING = re.compile(r"(docs|context|templates|\.claude)/.+|(bakeoff/)?[^/]+\.md|LICENSE|\.gitignore")
 
 

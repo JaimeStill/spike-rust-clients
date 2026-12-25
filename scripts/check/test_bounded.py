@@ -83,6 +83,14 @@ class Bounded(unittest.TestCase):
         said, _, _ = select.select([run.stdout], [], [], seconds)
         return bool(said) and run.stdout.readline() == b"on\n"
 
+    def test_help_waits_for_nothing_and_runs_nothing(self):
+        before = sorted(self.top.rglob("*.lock"))
+        for word in ("--help", "-h"):
+            run = subprocess.run([str(ASKED), word], cwd=self.top, env=self.env, capture_output=True, text=True,
+                                 timeout=10, check=False)
+            self.assertEqual((run.returncode, "# usage:" in run.stdout, "--alone" in run.stdout), (0, True, True), run)
+        self.assertEqual((self.said.read_text(), sorted(self.top.rglob("*.lock"))), ("", before))
+
     def test_the_lanes_dont_wait_for_each_other(self):
         self.assertTrue(self.has_begun(self.start(), 10))
         self.assertTrue(self.has_begun(self.start("--light"), 10))

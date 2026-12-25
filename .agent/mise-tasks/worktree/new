@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#MISE description="Make a branch from origin/main with a folder ready for its builder, unless two are in work: worktree:new -- BRANCH [FOLDER]"
+set -euo pipefail
+exec .agent/scripts/worktree.sh new "$@"

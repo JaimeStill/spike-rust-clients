@@ -1,8 +1,7 @@
 //! Every operation against this experiment's own Mikoshi, and no other:
 //!
 //! ```sh
-//! mise run stack:status
-//! cargo nextest run -p mikoshi-domain --test it --run-ignored only -E "test(/^live::/)"
+//! mise run live
 //! ```
 //!
 //! The commands act only on what the test makes, which it removes again. It needs the demo tree.
@@ -33,7 +32,7 @@ fn sized(at: At, size: u16) -> PageRequest {
 }
 
 #[test]
-#[ignore = "it needs this experiment's own Mikoshi running"]
+#[ignore = "mise run live runs it, on this experiment's own Mikoshi"]
 fn every_query_reads_the_demo_tree() {
     let client = client(Access::ReadOnly);
     let contexts = Contexts::new(client.clone());
@@ -115,7 +114,7 @@ fn every_query_reads_the_demo_tree() {
 }
 
 #[test]
-#[ignore = "it needs this experiment's own Mikoshi running"]
+#[ignore = "mise run live runs it, on this experiment's own Mikoshi"]
 fn the_service_takes_every_field_and_operator() {
     let searches = Searches::new(client(Access::ReadOnly));
     let runtime = runtime();
@@ -137,7 +136,7 @@ fn the_service_takes_every_field_and_operator() {
 }
 
 #[test]
-#[ignore = "it needs this experiment's own Mikoshi running"]
+#[ignore = "mise run live runs it, on this experiment's own Mikoshi"]
 fn every_command_works_on_what_the_test_makes() {
     let client = client(Access::ReadWrite);
     let contexts = Contexts::new(client.clone());
@@ -265,7 +264,7 @@ fn every_command_works_on_what_the_test_makes() {
 }
 
 #[test]
-#[ignore = "it needs this experiment's own Mikoshi running"]
+#[ignore = "mise run live runs it, on this experiment's own Mikoshi"]
 fn the_service_keeps_the_rules_of_the_tree() {
     let client = client(Access::ReadWrite);
     let contexts = Contexts::new(client.clone());
@@ -283,7 +282,7 @@ fn the_service_keeps_the_rules_of_the_tree() {
 }
 
 #[test]
-#[ignore = "it needs this experiment's own Mikoshi running"]
+#[ignore = "mise run live runs it, on this experiment's own Mikoshi"]
 fn the_service_keeps_the_rules_of_its_lists() {
     let client = client(Access::ReadWrite);
     let contexts = Contexts::new(client.clone());
@@ -306,7 +305,7 @@ fn the_service_keeps_the_rules_of_its_lists() {
 /// The service has no command that deletes a session: one goes with its context, or by age. Either way what is read of it
 /// then is gone, and not merely refused.
 #[test]
-#[ignore = "it needs this experiment's own Mikoshi running"]
+#[ignore = "mise run live runs it, on this experiment's own Mikoshi"]
 fn a_session_that_went_with_its_context_is_gone() {
     let client = client(Access::ReadWrite);
     let mut cleanup = Cleanup::new(client.clone());

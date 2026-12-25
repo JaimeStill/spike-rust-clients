@@ -22,9 +22,11 @@ python3 -I scripts/check/touched.py "$base" >"$plan"
 [ "$own" -eq 0 ] || sed -i '/^dependent /d' "$plan"
 sed 's/^/plan: /' "$plan" >&2
 
-# The plan's table runs only when the plan is `all`, as a change to scripts/check/, the table included, makes it; CI's
-# policy job runs it always, the backstop should touched.py ever fail to plan its own change.
-grep -qx all "$plan" || export PLAN_TABLE=skip
+# The scripts' own tests, the plan's table among them, run only when a script changed or the plan is `all`; CI's policy
+# job runs them always.
+scripts=(scripts .agent/scripts)
+changed=$(git diff --name-only "$base" -- "${scripts[@]}" && git ls-files --others --exclude-standard -- "${scripts[@]}")
+[ -n "$changed" ] || grep -qx all "$plan" || export PLAN_TABLE=skip
 for step in private scripts format; do
   "scripts/check/$step.sh"
 done

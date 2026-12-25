@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#MISE description="Remove a merged branch's folder, once it is clean and what git ignores in it was listed: worktree:done -- [--with-files] BRANCH"
+set -euo pipefail
+exec .agent/scripts/worktree.sh "done" "$@"

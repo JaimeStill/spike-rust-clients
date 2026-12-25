@@ -9,7 +9,11 @@ out=$(cd "$1" && pwd)
 cd "$(dirname "$0")/.."
 app=target/Bakeoff.app
 bundle=dev.bakeoff.egui-ios
-typed="Hello from CI, 42"
+# What is typed, a piece at a time.
+pieces=("H" "ello" " from" " CI," " 42")
+# The most seconds that the typing may take, all pieces together. The step has ten minutes for everything.
+typing=120
+missing=""
 log=$out/app.log
 
 xcrun simctl list runtimes available | tee "$out/runtimes.txt"
@@ -31,13 +35,22 @@ keep() {
   find ~/Library/Logs/DiagnosticReports -newer "$app" -print 2>/dev/null || true
   cp ~/Library/Logs/DiagnosticReports/*bakeoff* "$out/" 2>/dev/null || true
   echo "--- the system's log of the app, last lines"
-  grep -v "bakeoff-egui-ios\[" "$out/system.log" | tail -n 40
+  { grep -v "bakeoff-egui-ios\[" "$out/system.log" || true; } | tail -n 40
   tail -n 40 "$out/system.log"
   for report in "$out"/*.ips; do
     [[ -e $report ]] || continue
     echo "--- $report"
     head -c 6000 "$report"
   done
+  [[ -n $missing ]] || return 0
+  local said="system.log has nothing of the app, so it can't tell of iOS's keyboard" sign
+  if grep -qF "bakeoff-egui-ios[" "$out/system.log"; then
+    said="in system.log"
+    for sign in failedConnection "Keyboard queue task timeout detected"; do
+      said+=", \"$sign\" $(grep -cF "$sign" "$out/system.log" || true) times"
+    done
+  fi
+  echo "fail: $missing; $said"
 }
 trap keep EXIT
 xcrun simctl bootstatus "$udid" -b
@@ -53,16 +66,32 @@ for _ in $(seq 120); do
   sleep 1
 done
 xcrun simctl io "$udid" screenshot "$out/1-opened.png"
-grep -qxF ready "$log" || { cat "$log" || true; echo "fail: the app hadn't drawn after two minutes"; exit 1; }
+grep -qxF ready "$log" || { cat "$log" || true; missing="the app hadn't drawn after two minutes"; exit 1; }
 
-osascript -e 'tell application "Simulator" to activate' -e 'delay 2' \
-  -e "tell application \"System Events\" to keystroke \"$typed\""
-# A slow runner's keys arrive late: on 2026-12-23 the last word hadn't after 10 s. So it waits for them, a minute at
-# most.
-want="field: \"$typed\""
-for _ in $(seq 60); do
-  grep -qxF "$want" "$log" && break
-  sleep 1
+osascript -e 'tell application "Simulator" to activate' -e 'delay 2'
+# A trial, against the loss of typed text (CI run 51740052672, 2026-12-25). There 38 key events reached the app within
+# 50 ms; 0.2 s later iOS's keyboard arbiter logged failedConnection, the text session ended, and the next began seven
+# seconds after. What was typed last never came. Why the connection failed isn't known: two runs that passed had the same
+# burst. So one character goes first, then a wait longer than that one run's gap, which it may set off, and then the
+# rest, each piece once the app has printed all before it. None is typed twice: a key that our own code loses has to
+# fail this.
+gap=15
+typed=""
+number=0
+deadline=$((SECONDS + typing))
+for piece in "${pieces[@]}"; do
+  typed+=$piece
+  number=$((number + 1))
+  want="field: \"$typed\""
+  osascript -e "tell application \"System Events\" to keystroke \"$piece\""
+  until grep -qxF "$want" "$log"; do
+    if ((SECONDS >= deadline)); then
+      missing="piece $number of ${#pieces[@]}, \"$piece\", didn't arrive within $typing s of typing: the app never printed $want"
+      break 2
+    fi
+    sleep 1
+  done
+  ((number > 1)) || sleep "$gap"
 done
 xcrun simctl io "$udid" screenshot "$out/2-typed.png"
 # The on-screen keyboard, which a hardware keyboard keeps hidden. Only to look at.
@@ -72,9 +101,6 @@ xcrun simctl io "$udid" screenshot "$out/3-keyboard.png"
 
 xcrun simctl spawn "$udid" launchctl list | grep "$bundle" || echo "the app isn't running"
 cat "$log"
-if grep -qxF "$want" "$log"; then
-  echo "pass: the app read back $want"
-else
-  echo "fail: the app never printed $want"
-  exit 1
-fi
+# What is missing is said at the end, by keep, which reads the system's log.
+[[ -z $missing ]] || exit 1
+echo "pass: the app read back $want"

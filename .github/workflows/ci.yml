@@ -70,6 +70,8 @@ jobs:
     env:
       WORK: ${{ needs.plan.outputs.rust }}
       PLAN: ${{ needs.plan.outputs.plan }}
+      # A backtrace still tells its lines. Without what only a debugger reads, the cache is half as large.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     strategy:
       fail-fast: false
       matrix:
@@ -89,6 +91,9 @@ jobs:
       - if: env.WORK == 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          # Every pull request starts from main's. GitHub keeps 10 GB in all, which pull requests' own took so much of that
+          # a run of main found none (2026-12-25); and saving one took up to three minutes.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: |
             native -> ../target
             mikoshi -> ../target

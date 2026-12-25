@@ -25,7 +25,8 @@ The lead session also reads [`context/leading.md`](context/leading.md): how work
 - `mise run look` captures a screen; `look:places` and `look:frames` compare places and frame times with an earlier
   commit. `mise run crate:new` starts a crate.
 - `mise run pr` pushes the branch and opens a draft pull request.
-- `mise run stack:up`, `stack:load`, `stack:status`, `stack:down` run this experiment's own Mikoshi.
+- `mise run stack:up`, `stack:load`, `stack:status`, `stack:down` run this experiment's own Mikoshi. `mise run live`
+  runs the client's tests against it, those that ask its agent only with `--agent`.
 
 The code is two Cargo workspaces: `native/`, the platform, and `mikoshi/`, this client. Run `cargo` inside one; both
 build into `target/` at the top. A crate's page is the top of its `src/lib.rs`; its place is in `docs/layers.md`. The agent's tasks are in `.agent/mise-tasks/`, loaded under `MISE_ENV=agent`.
@@ -59,10 +60,9 @@ build into `target/` at the top. A crate's page is the top of its `src/lib.rs`; 
 
 ## Local pieces
 
-Git ignores `.agent/`, except its tasks and scripts, and `.state/`, where tools write. A new worktree needs copies of
-`.agent/private-patterns.txt` and `.agent/private-allowed.txt`, which `scripts/lint-private.sh` reads, `mise trust`, and
-`.agent/tmp/` for `TMPDIR`. `.agent/scratch/` is for throwaway files. What a new machine needs is in
-[`context/leading.md`](context/leading.md).
+Git ignores `.agent/`, except its tasks and scripts, and `.state/`, where tools write. `mise run worktree:new` makes a
+worktree with all it needs. `.agent/tmp/` is for `TMPDIR`, `.agent/scratch/` for throwaway files. What a new machine needs
+is in [`context/leading.md`](context/leading.md).
 
 ## Boundaries
 

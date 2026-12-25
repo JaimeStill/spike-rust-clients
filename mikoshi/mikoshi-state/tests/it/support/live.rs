@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use mikoshi_domain::contexts::Contexts;
+use mikoshi_domain::contexts::{Contexts, Name, NewContext};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, ItemId};
 use mikoshi_domain::items::Items;
@@ -198,4 +198,16 @@ impl Drop for Cleanup {
             }
         });
     }
+}
+
+/// Makes a context in the root, which its test deletes by its id.
+pub fn new_context(name: &str) -> ContextId {
+    let contexts = Contexts::new(client(Access::ReadWrite));
+    let new = NewContext {
+        parent: ContextId::ROOT,
+        name: Name::new(name).unwrap_or_else(|error| panic!("{error:?}")),
+        filter: None,
+    };
+    let made = runtime().block_on(contexts.create(&new, &once()));
+    made.unwrap_or_else(|error| panic!("{error:?}")).id()
 }

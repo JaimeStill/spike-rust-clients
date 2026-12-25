@@ -8,11 +8,13 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit
 # what is public to what isn't.
 export RUSTDOCFLAGS="${RUSTDOCFLAGS:-} -D warnings"
 
-# Runs "$@" in native/, then in mikoshi/, and stops at the first that fails.
+# Runs "$@" in native/, then in mikoshi/, whether the first failed or not, and fails if either did: a failure in one
+# doesn't hide what the other has to say. The first failure's code is kept: 137 says that the run was killed.
 each_workspace() {
-  local workspace
+  local workspace failed=
   for workspace in native mikoshi; do
     echo "== $workspace: $*" >&2
-    (cd "$workspace" && "$@")
+    (cd "$workspace" && "$@") || failed=${failed:-$?}
   done
+  return "${failed:-0}"
 }

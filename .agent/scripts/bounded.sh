@@ -19,9 +19,11 @@
 #   --alone takes both, for what measures time. A run inside a bounded one keeps that one's lane, whatever it asks.
 #   SECONDS bounds the command once the lock is held, 1800 unless given; the wait for the lock, an hour, is apart.
 #   Called by a command it already bounds, it runs the new one as it is, so that a wrapped script may use it too.
+#   --help prints this, and waits for nothing.
 #   exit 75: it didn't run, for the lock was held or too little memory was free. 124: the time ran out.
 #   Otherwise the command's own; 137 when the command itself was killed, mostly for its memory.
 set -euo pipefail
+usage() { sed -n '/^# usage:/,/^set /{/^#/p}' "$0"; }
 lane=build
 limit=1800
 # In GiB. A build of everything took 6 at its most, measured on 2026-12-22.
@@ -29,13 +31,14 @@ memory=${BOUNDED_MEMORY:-12}
 case "${1:-}" in
   --light) lane=light limit=120 memory=4; shift ;;
   --alone) lane=alone; shift ;;
+  --help | -h) usage; exit 0 ;;
 esac
 if [ "${1:-}" = --limit ]; then
   # The light lane's time is at most its own.
   [ "$lane" = light ] && [ "${2:?--limit takes seconds}" -gt "$limit" ] || limit=${2:?--limit takes seconds}
   shift 2
 fi
-[ $# -gt 0 ] || { sed -n '/^# usage:/,/^set /{/^#/p}' "$0" >&2; exit 2; }
+[ $# -gt 0 ] || { usage >&2; exit 2; }
 [ -z "${BOUNDED:-}" ] || exec timeout --kill-after=10 "$limit" "$@"
 
 spare=2
