@@ -100,6 +100,9 @@ pub enum Command {
     SendAnew(UnsentId),
     /// Put its text on the clipboard.
     CopyUnsent(UnsentId),
+    /// Have the keys of the draft send nothing for a moment: the focus fell there from what had it, and a key may be on its way
+    /// that was for that. What the person changes since is sent.
+    HoldDraft,
     /// Give it up, until it is put back or the person goes on.
     Discard(UnsentId),
     /// Take a [`Discard`](Self::Discard) back.
@@ -217,6 +220,7 @@ impl Command {
             | Self::ShowPageSize(_)
             | Self::Begin(Task::FilterSearch | Task::EditRules | Task::Upload | Task::Citations)
             | Self::Close
+            | Self::HoldDraft
             | Self::Discard(_)
             | Self::PutBack(_)
             | Self::CopyUnsent(_)
@@ -253,6 +257,7 @@ impl Command {
             | Self::Say(..)
             | Self::SendAgain(_)
             | Self::EditUnsent(_)
+            | Self::HoldDraft
             | Self::Discard(_)
             | Self::PutBack(_)
             | Self::SendAnew(_)
@@ -387,7 +392,7 @@ pub enum Task {
 }
 
 /// A change to what the service holds. It says all there is to say, so it needs no dialog.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Change {
     /// Make a context.
     CreateContext(NewContext),
@@ -472,8 +477,9 @@ pub enum FilterEdit {
     Toggle(usize, String),
 }
 
-/// What names a notice.
-#[derive(Debug, Clone, PartialEq)]
+/// What names a notice: what it is about. There is one notice about one thing, so what is said of it anew is said in its place,
+/// by the same controls.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum NoticeKey {
     /// A change that failed with no dialog open to say so.
     Failed(Change),

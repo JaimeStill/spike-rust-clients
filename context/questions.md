@@ -11,6 +11,7 @@ Each has the default the work proceeds on. An answer moves to a decision record.
 | A19 | Is video on macOS and Windows part of M3? It is a slice for each, by the system's own player, and untried | No: sound plays there, and a video is saved | 2026-12-23 |
 | A20 | What does a dropped folder do? | It is refused, with a short reason: a large one is easily dropped by mistake | 2026-12-23 |
 | A21 | Are dropped files listed first, and sent once the person says "Upload N files"? The web client sends them at once, as files that were picked are sent here | Yes: a drop is easily an accident, and a list that was cut short can name another real file ([0013](../docs/decisions/0013-files-in.md)) | 2026-12-23 |
+| A22 | How long may a double click take? Here the second press comes within 0.3 s, as in egui. GTK 4 gives it 0.4 by default and Windows 0.5, and a person can set it longer. A slower double click on an option still presses what stands beneath | 0.3 s, as it was: longer also makes two clicks meant apart into one, such as a Send soon after a choice over it | 2026-12-25 |
 
 
 ## Answered

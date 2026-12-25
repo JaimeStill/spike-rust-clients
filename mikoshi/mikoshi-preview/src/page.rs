@@ -12,11 +12,10 @@ use crate::upload::Adding;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::MessageId;
 use mikoshi_fixture::chat::{numbered, session as listed};
-use mikoshi_screens::screen::InNotice;
 use mikoshi_state::command::{Command as Asked, Task};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::drafts::UnsentId;
-use mikoshi_state::focus::{Act, Focus, InDialog, InNotices, InPane, InView, Part};
+use mikoshi_state::focus::{Act, Focus, InDialog, InPane, InView, Part};
 use mikoshi_state::location::Location;
 use mikoshi_state::numbers::CallNumber;
 use mikoshi_state::request::{Answer, Covered, Request};
@@ -39,16 +38,14 @@ fn region(part: Part) -> Region {
 }
 
 /// What the screen calls a control of the state's.
-fn named(state: &State, at: &Focus) -> Option<Id> {
-    let place = |key| state.notices().iter().position(|(it, _)| it == key);
+fn named(at: &Focus) -> Option<Id> {
     Some(match at {
         Focus::Elsewhere => return None,
         Focus::Header(at) => Id::Header(*at),
         Focus::Pane(at) => Id::Pane(*at),
         Focus::View(at) => Id::View(at.clone()),
         Focus::Dialog(at) => Id::Dialog(at.clone()),
-        Focus::Notices(InNotices::Follow(key)) => Id::Notice(place(key)?, InNotice::Follow),
-        Focus::Notices(InNotices::Dismiss(key)) => Id::Notice(place(key)?, InNotice::Dismiss),
+        Focus::Notices(at) => Id::Notice(at.clone()),
     })
 }
 
@@ -74,11 +71,7 @@ fn hold(client: &Client, told: &str) -> Vec<Kind> {
     let wanted: Vec<_> = parts.iter().map(|part| (0, region(*part))).collect();
     assert_eq!(declared, wanted, "{told}: the parts");
 
-    let order: Vec<Id> = state
-        .order()
-        .iter()
-        .filter_map(|at| named(state, at))
-        .collect();
+    let order: Vec<Id> = state.order().iter().filter_map(named).collect();
     let wanted: HashSet<&Id> = order.iter().collect();
     let declared = ids
         .iter()

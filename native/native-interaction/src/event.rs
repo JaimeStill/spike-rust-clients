@@ -4,12 +4,12 @@ use super::outcome::Outcome;
 use super::places::{Layers, Part};
 use super::pointer::Reach;
 use super::scroll::turn_of;
-use super::select::LIST;
+use super::select::{LIST, Released};
 use super::typed::{At, begins_line};
 use super::{Acting, Interaction};
 use crate::Used;
 use native_interface::aria::{Action, NodeId};
-use native_interface::{Control, Key, Kind, Modifiers, Press, opens};
+use native_interface::{Control, Entry, Key, Kind, Modifiers, Press, opens};
 use native_surface::{Event, Point};
 use std::hash::Hash;
 
@@ -32,7 +32,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
     ) -> Option<Came<C>> {
         self.end_event(acting);
         while let Some(event) = events.get(acting.next) {
-            if self.typed.waits(event) {
+            if self.typed.waits(event) && !self.is_for_nothing(event, page) {
                 break;
             }
             if matches!(event, Event::Tab { .. })
@@ -48,6 +48,9 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
             }
             self.hush_by(event);
             acting.before = Some(self.focus.hear(event));
+            if self.moves_on(event, page) {
+                acting.goes();
+            }
             match self.take(event, page) {
                 Outcome::Nothing => {}
                 Outcome::Reveal => self.focus.bring(),
@@ -56,10 +59,12 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
                     return Some(Came::Command(command));
                 }
                 Outcome::Focus(id, by_keyboard) => {
+                    acting.goes();
                     self.focus.go(id, by_keyboard);
                     return Some(Came::Focus);
                 }
                 Outcome::Open(id) => {
+                    acting.goes();
                     self.focus.go(id, true);
                     self.select.open_here(&self.focus, page);
                     return Some(Came::Focus);
@@ -112,12 +117,37 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         }
     }
 
-    /// Whether a press would do something to a control of which nothing shows where it scrolls, so that nobody could see what.
-    /// A browser does it all the same. It holds until a frame has drawn the control, for a key held down as well. Not where
-    /// the focus came in this very frame, as by the Tab before the press, which the person meant to go together;
-    /// not in a field, which what is typed brings; and not for a control that has no room to show at all.
+    /// Whether an event presses something that the focus came to unseen. By the next frame that would be seen, and the event was
+    /// made before. What follows letters is for the field that they went into.
+    fn is_for_nothing<C: Clone>(&self, event: &Event, page: &Used<'_, I, C>) -> bool {
+        let (Event::Key(press), Some(id)) = (event, self.focus.id()) else {
+            return false;
+        };
+        !self.typed.has_letters() && self.is_unseen(page, id, press)
+    }
+
+    /// Whether an event is a key that takes the focus from the control that has it to another, as an arrow does in a tree. The
+    /// program is asked for that by a command, as for what a press does.
+    fn moves_on<C: Clone>(&self, event: &Event, page: &Used<'_, I, C>) -> bool {
+        let Event::Key(press) = event else {
+            return false;
+        };
+        let control = self.focus.id().and_then(|id| page.find(id));
+        control.is_some_and(|it| it.kind.moves_on(press.key))
+    }
+
+    /// Whether a press would do something to a control that the person can't have meant, since they couldn't see that it has the
+    /// focus. It holds until a frame has drawn the control, for a key held down as well. There are two cases:
+    ///
+    /// - The focus fell there, or the program sent it there, and no frame has shown that yet: the press was for the control
+    ///   before. Not where a person took it there in this very frame, as by the Tab before the press, which they meant to go
+    ///   together.
+    /// - Nothing of the control shows where it scrolls. A browser does it all the same. Not where a person has just gone there
+    ///   either; not in a field, which what is typed brings; and not for a control that has no room to show at all.
+    ///
+    /// What only moves the focus on is let through, and so is what is typed in a field: neither presses anything.
     fn is_unseen<C: Clone>(&self, page: &Used<'_, I, C>, id: &I, press: &Press) -> bool {
-        let Some(control) = page.find(id).filter(|it| !it.kind.takes_text()) else {
+        let Some(control) = page.find(id) else {
             return false;
         };
         let first = Press {
@@ -128,13 +158,15 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         // One whose list is open was shown as it opened, or the focus had just come to it.
         let is_select =
             matches!(control.kind, Kind::Select { .. }) && !self.select.is_open(&self.focus);
-        !self.focus.has_just_come()
-            && !is_moving
+        let does = !is_moving
             && control.refused.is_none()
-            && ((is_select && opens(&first)) || control.kind.acts_on(press))
+            && ((is_select && opens(&first)) || control.kind.acts_on(press));
+        let is_away = !control.kind.takes_text()
+            && !self.focus.has_just_come()
             && !page.reach(id).1.is_empty()
             && self.has_room(page, id)
-            && !self.drawn().shows(id)
+            && !self.drawn().shows(id);
+        does && (!self.focus.is_known() || is_away)
     }
 
     /// Where Tab goes from a control: to the next for which there is room.
@@ -233,12 +265,17 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
             Event::Up(at) => {
                 let drawn = Layers::new(&self.last.places, self.select.places(&self.focus));
                 let hit = drawn.hit(at).map(|it| (&it.id, it.part));
-                let pressed = self.pointer.up(at, hit);
+                let pressed = self.pointer.up(at, hit, page);
                 let on = pressed.as_ref().and_then(|(id, _)| page.find(id));
                 if let (Some((id, part)), Some(control)) = (&pressed, &on)
                     && matches!(control.kind, Kind::Select { .. })
                 {
-                    let command = self.select.release_on(&self.focus, (id, *part), control);
+                    let Released::Chose(command) =
+                        self.select.release_on(&self.focus, (id, *part), control)
+                    else {
+                        return Outcome::Nothing;
+                    };
+                    self.pointer.choose();
                     return command.map_or(Outcome::Nothing, Outcome::Command);
                 }
                 pressed
@@ -279,14 +316,17 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         let down = self.pointer.down(at, (is_finger, shift), self.input.time);
         let (around, lists) = self.reach(page).map(|it| (it.around, it.lists)).unzip();
         self.scroll.aim(lists, Some(at), &self.last.rooms);
-        let hit = self.drawn().hit(at).filter(|hit| !page.covers(&hit.id));
+        // The list beneath scrolls by the finger all the same.
+        let down = down?;
+        let is_there = |id: &I| !page.covers(id) && self.is_as_shown(page, id);
+        let hit = self.drawn().hit(at).filter(|hit| is_there(&hit.id));
         let hit = hit.map(|hit| (hit.id.clone(), hit.part));
         let own = hit.as_ref().map(|(id, part)| (id, *part));
         if self.select.press_on(&self.focus, own) {
             let (id, part) = hit?;
             // On the select itself, it has closed the list, and doesn't open it again.
             if matches!(part, Part::Option(_)) {
-                self.pointer.press_part(&down, id.clone(), part);
+                self.pointer.press_part(&down, (id.clone(), part), page);
             }
             return Some(Outcome::Focus(id, false));
         }
@@ -296,8 +336,27 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         let takes_focus = control.as_ref().is_some_and(Control::takes_focus);
         let around = (&self.last.places, &*around.unwrap_or_default());
         self.pointer
-            .press(&down, (id.clone(), part), control, around);
+            .press(&down, (id.clone(), part), (control, page), around);
         takes_focus.then(|| Outcome::Focus(id, false))
+    }
+
+    /// Whether a control is the one that stood there as the page was last shown and told, and not another of its name, in a
+    /// region that is of a new generation since. Nobody has seen or heard of that one yet.
+    fn is_as_shown<C: Clone>(&self, page: &Used<'_, I, C>, id: &I) -> bool {
+        let now = page.generations_of(id);
+        now.iter().all(|it| self.generations.contains(it))
+    }
+
+    /// Whether a node is of a control that the tool wasn't told of, though the page has it now: one that went and came back,
+    /// or another of its name. What a tool asks of it was meant for the one before. Of a list's row only its region's
+    /// generation says so, since the list alone knows which rows it has told of.
+    fn is_untold<C: Clone>(&self, node: NodeId, page: &Used<'_, I, C>) -> bool {
+        let Some(id) = page.named(node) else {
+            return false;
+        };
+        let is_row = |entry: Entry<'_, I, C>| matches!(entry, Entry::List(_, many) if many.index(&id).is_some());
+        !self.is_as_shown(page, &id)
+            || !self.telling.knows(node) && !page.entries().any(|(entry, _)| is_row(entry))
     }
 
     /// What an accessibility tool asks for by this, of a node of this page.
@@ -307,6 +366,9 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         node: NodeId,
         page: &Used<'_, I, C>,
     ) -> Option<Outcome<I, C>> {
+        if self.is_untold(node, page) {
+            return None;
+        }
         if let Some(own) = self.select.ask(&self.focus, action, node, page) {
             return Some(own);
         }

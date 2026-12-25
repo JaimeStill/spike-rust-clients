@@ -64,6 +64,14 @@ pub enum Due {
     Moved,
 }
 
+/// What came of the button that went up on a select.
+pub(crate) enum Released<C> {
+    /// Nothing that is asked for.
+    Nothing,
+    /// An option was chosen, which closed the list. It has no command where it was chosen before.
+    Chose(Option<C>),
+}
+
 impl<I> Open<I> {
     /// Where the option is now that was at a place as the list was shown last, by its name: a person's press and a tool's
     /// ask mean the one they were shown and told of, and none where that is gone.
@@ -316,25 +324,32 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
         focus: &Focus<I>,
         (id, part): (&I, Part),
         control: &Control<C>,
-    ) -> Option<C> {
+    ) -> Released<C> {
         let is_open = self.is_open_on(focus, id);
         match part {
-            Part::Whole if !is_open => {
-                if focus.id() == Some(id) {
-                    self.begin(focus, control, None);
-                }
-                None
-            }
+            Part::Whole if !is_open && focus.id() == Some(id) => self.begin(focus, control, None),
             Part::Option(index) if is_open => {
-                let open = self.open_mut(focus)?;
-                let pressed = open.pressed.take()?;
-                // Another may have come to stand there since.
-                let is_there = open.names.get(index) == Some(&pressed);
-                let now = open.now(index, &names(control)?).filter(|_| is_there)?;
-                self.choose(control, Some(now))
+                if let Some(now) = self.released_on(focus, index, control) {
+                    return Released::Chose(self.choose(control, Some(now)));
+                }
             }
-            _ => None,
+            _ => {}
         }
+        Released::Nothing
+    }
+
+    /// Where the option is now on which the button went down and up, by its place as the list was shown.
+    fn released_on<C>(
+        &mut self,
+        focus: &Focus<I>,
+        index: usize,
+        control: &Control<C>,
+    ) -> Option<usize> {
+        let open = self.open_mut(focus)?;
+        let pressed = open.pressed.take()?;
+        // Another may have come to stand there since.
+        let is_there = open.names.get(index) == Some(&pressed);
+        open.now(index, &names(control)?).filter(|_| is_there)
     }
 
     /// Makes the option at a place active, as the pointer passes over it.

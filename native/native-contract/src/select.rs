@@ -46,7 +46,7 @@ fn drawn<A: App>(app: &Watched<A>, id: &A::Id) -> (Options<A::Id>, Option<Seen<A
 }
 
 /// Every way to open a list opens it and sends nothing, Escape closes it and does nothing else, and an option is chosen
-/// alike by keys and by a click: by its own command, once, or by none where it was chosen. A click on the list, wherever
+/// alike by keys and by a double click: by its own command, once, or by none where it was chosen. A click on the list, wherever
 /// that lies over, is never one on what is under it. Returns how many options were chosen by a click and by keys.
 pub fn a_list_takes_what_is_done_on_it<D, A>(open: &Open<'_, A>) -> usize
 where
@@ -82,11 +82,13 @@ where
             }
             settle(&mut clicked);
             clicked.click(at);
+            // The second of a double click is for nothing, whatever stands under the option.
+            clicked.click(at);
             settle(&mut clicked);
             let due: Vec<_> = control.kind.pick(index).into_iter().cloned().collect();
             for (what, sent) in [
                 ("keys", &window.app().sent),
-                ("a click", &clicked.app().sent),
+                ("a double click", &clicked.app().sent),
             ] {
                 assert!(
                     *sent == due,

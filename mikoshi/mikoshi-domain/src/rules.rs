@@ -99,7 +99,7 @@ impl Listed for Tool {
 }
 
 /// A rule to add.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct NewRule {
     /// The tool it is about.
     pub tool: String,

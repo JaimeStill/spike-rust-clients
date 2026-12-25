@@ -77,7 +77,8 @@ pub type Take<I, C> = native_interface::Take<I, C, Files>;
 ///
 /// It owns what an event means and the order in which its parts hear of a frame. All else its parts own, each one
 /// matter; and none of them asks one that asks it. Of its own it keeps what is a frame's and no part's: what happened, the
-/// page's controls, and the number of the frame.
+/// page's controls, the number of the frame, and the generations of the page as it was last shown and told, by which what is
+/// pressed, and what a tool asks for, is told from another of its name.
 pub struct Interaction<I> {
     focus: Focus<I>,
     select: Select<I>,
@@ -92,6 +93,9 @@ pub struct Interaction<I> {
     input: Input,
     /// The page's controls in this frame, but for those in lists, in its order.
     controls: Vec<Declared<I>>,
+    /// The generations of the page's regions as it was last shown and told: a control in one of another is one that nobody
+    /// has seen, whatever its name.
+    generations: Vec<(I, u64)>,
     /// The frame's number.
     frame: u64,
 }
@@ -110,6 +114,7 @@ impl<I> Default for Interaction<I> {
             last: Scene::new(),
             input: Input::default(),
             controls: Vec::new(),
+            generations: Vec::new(),
             frame: 0,
         }
     }
@@ -146,6 +151,15 @@ pub struct Acting {
     /// How the focus was as the last of them came, until all that came of that is over. It goes with the step: once the
     /// person is settled, and in the next frame, whatever moves the focus isn't by that event.
     before: Option<Before>,
+}
+
+impl Acting {
+    /// Takes in that a person goes somewhere by the last event, and so means what the focus lands on by it.
+    fn goes(&mut self) {
+        if let Some(before) = &mut self.before {
+            before.goes();
+        }
+    }
 }
 
 /// All of that is done, and where the person is by it is settled.
@@ -433,6 +447,8 @@ impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Seen> {
         if own.telling.tell(&page, described, &shown, listener, hand) {
             again.now();
         }
+        own.generations.clear();
+        own.generations.extend_from_slice(page.generations());
         let edits = own.last.fields.take_edits();
         let round = Round {
             own,

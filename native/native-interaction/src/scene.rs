@@ -81,12 +81,13 @@ impl<I> Scene<I> {
         self.fields.write(id, edited, text);
     }
 
-    /// How much shows of each field that was shown so far.
-    pub fn fields(&self) -> Vec<Rect>
+    /// How much shows of each field that was shown so far, and of each of these.
+    pub fn fields_and(&self, is_it: impl Fn(&I) -> bool) -> Vec<Rect>
     where
         I: Hash,
     {
-        self.places.shown_of(|own| self.fields.has(node_id(own)))
+        let is_field = |own: &I| self.fields.has(node_id(own));
+        self.places.shown_of(|own| is_field(own) || is_it(own))
     }
 
     /// The lists of the page's own that were shown: all but a select's, which lies over the page.

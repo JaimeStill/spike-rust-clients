@@ -124,7 +124,7 @@ impl State {
         self.drafts.check_act(self.writes_here()?, id).map(|_| ())
     }
 
-    fn writes_here(&self) -> Result<Draft, Refusal> {
+    pub(super) fn writes_here(&self) -> Result<Draft, Refusal> {
         self.here().ok_or(Refusal::NotThere)
     }
 
@@ -169,6 +169,18 @@ impl State {
         let event = self.drafts.edit(id, &mut self.turns);
         self.take_draft_events(event);
         self.request_focus(Focus::View(InView::Message));
+    }
+
+    /// Has the draft's own keys not send what is written here as it is, for [`SEEN`](crate::drafts::SEEN).
+    pub(super) fn hold_draft(&mut self) {
+        if let Some(here) = self.here() {
+            self.drafts.hold_keys(here, &mut self.turns);
+        }
+    }
+
+    /// Whether the draft's own keys may send what is written here.
+    pub(crate) fn check_keys(&self) -> Result<(), Refusal> {
+        self.drafts.check_keys(self.writes_here()?)
     }
 
     pub(super) fn discard_unsent(&mut self, id: UnsentId) {

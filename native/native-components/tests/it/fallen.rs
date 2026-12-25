@@ -1,0 +1,233 @@
+//! That a key presses what a person saw to have the focus, or what they took it to themselves, and nothing that it fell to or was
+//! sent to since.
+
+use crate::reading::usual;
+use native_components::Kind::Plain;
+use native_components::{button, check, choice, field};
+use native_contract::{Driver, Watched};
+use native_frame::{App, Effect};
+use native_interface::{Control, Key, Kind, Modifiers};
+use native_surface::{Backend, Point, Rect};
+use native_view::{Page, Ui};
+
+on_each_backend!(
+    a_key_for_what_has_gone_presses_nothing_that_the_focus_fell_to,
+    a_key_presses_nothing_that_the_program_sent_the_focus_to_unseen,
+    the_second_of_two_presses_in_a_frame_is_not_for_what_the_first_brought,
+    a_key_presses_what_a_person_went_to_in_that_frame,
+    what_is_typed_goes_into_the_field_that_the_focus_fell_to,
+);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Id {
+    First,
+    Then,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Act {
+    First,
+    /// Sends the focus on, as an arrow in a tree does.
+    Go,
+    Then,
+    Write(String),
+}
+
+/// What the other control is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Is {
+    Button,
+    Check,
+    Choice,
+    Field,
+}
+
+/// Each with a key that does something there.
+const KINDS: [(Is, Key); 7] = [
+    (Is::Button, Key::Enter),
+    (Is::Button, Key::Space),
+    (Is::Check, Key::Space),
+    (Is::Choice, Key::Space),
+    (Is::Choice, Key::Right),
+    (Is::Choice, Key::Down),
+    (Is::Field, Key::Enter),
+];
+
+/// Two controls, of which the first may go, and the focus from there to the other.
+struct Two {
+    is: Is,
+    has_first: bool,
+    /// Whether a press on the first takes that away.
+    goes: bool,
+    asks: Vec<Effect<Id>>,
+    did: Vec<Act>,
+}
+
+impl App for Two {
+    type Id = Id;
+    type Command = Act;
+
+    fn page(&self) -> Page<'_, Id, Act> {
+        let mut page = Page::default();
+        if self.has_first {
+            let row = Kind::Row {
+                activate: Some(Act::First),
+                moves: vec![(Key::Down, Act::Go)],
+                acts: Vec::new(),
+            };
+            page.add(Id::First, Control::new("First", row));
+        }
+        let then = match self.is {
+            Is::Button => Kind::Button(Act::Then),
+            Is::Check => Kind::Check {
+                checked: false,
+                toggle: Act::Then,
+            },
+            Is::Choice => Kind::Choice {
+                chosen: None,
+                options: ["one", "two"].map(|it| (it.to_owned(), Act::Then)).into(),
+                keys: Vec::new(),
+            },
+            Is::Field => Kind::Field { submit: Act::Then },
+        };
+        page.add(Id::Then, Control::new("Then", then));
+        page.write = Some(|_, text| Some(Act::Write(text)));
+        page
+    }
+
+    fn run(&mut self, act: Act, _backend: &mut dyn Backend) {
+        match act {
+            Act::First if self.goes => self.has_first = false,
+            Act::Go => self.asks.push(Effect::Focus(Id::Then)),
+            _ => {}
+        }
+        self.did.push(act);
+    }
+
+    fn events(&mut self) -> Vec<Effect<Id>> {
+        std::mem::take(&mut self.asks)
+    }
+
+    fn show(&mut self, ui: &mut Ui<'_, Id>) {
+        let theme = usual(false);
+        ui.backend.fill(ui.window(), 0.0, theme.bg.base);
+        let first = Rect::new(20.0, 20.0, 280.0, 60.0);
+        if self.has_first {
+            ui.place(&Id::First, first);
+        }
+        let then = Rect::new(20.0, 100.0, 280.0, 150.0);
+        match self.is {
+            Is::Button => {
+                button(ui, &theme, Plain, &Id::Then, |_, _| then.corner());
+            }
+            Is::Check => check(ui, &theme, &Id::Then, (then, "Then")),
+            Is::Choice => choice(ui, &theme, &Id::Then, then),
+            Is::Field => {
+                field(ui, &theme, &Id::Then, then, ("", None));
+            }
+        }
+    }
+}
+
+/// With the focus on the first, and that shown.
+fn open<D: Driver<Two>>(is: Is) -> D {
+    let two = Two {
+        is,
+        has_first: true,
+        goes: false,
+        asks: Vec::new(),
+        did: Vec::new(),
+    };
+    let mut window = D::open((300.0, 200.0), Watched::new(two));
+    window.frame();
+    window.rest();
+    assert_eq!(window.app().focus(), Some(&Id::First));
+    window
+}
+
+/// Presses a key and lets go of it, all before the next frame.
+fn tap<D: Driver<Two>>(window: &mut D, key: Key) {
+    for is_down in [true, false] {
+        window.key(key, Modifiers::NONE, is_down);
+    }
+}
+
+/// That this frame does nothing with the key, and the next press of it does.
+fn waits_to_be_seen<D: Driver<Two>>(window: &mut D, (is, key): (Is, Key)) {
+    // Held down and pressed again within the frame, it is unseen still.
+    window.key(key, Modifiers::NONE, true);
+    tap(window, key);
+    tap(window, key);
+    window.frame();
+    assert_eq!(window.app().app.did, [], "{is:?}, {key:?}");
+    assert_eq!(window.app().focus(), Some(&Id::Then), "{is:?}, {key:?}");
+    window.rest();
+    window.press(key, Modifiers::NONE);
+    assert_eq!(window.app().app.did, [Act::Then], "{is:?}, {key:?}: seen");
+}
+
+fn a_key_for_what_has_gone_presses_nothing_that_the_focus_fell_to<D: Driver<Two>>() {
+    for case in KINDS {
+        let mut window: D = open(case.0);
+        window.app_mut().app.has_first = false;
+        waits_to_be_seen(&mut window, case);
+    }
+}
+
+fn a_key_presses_nothing_that_the_program_sent_the_focus_to_unseen<D: Driver<Two>>() {
+    for case in KINDS {
+        let mut window: D = open(case.0);
+        window.app_mut().app.asks.push(Effect::Focus(Id::Then));
+        waits_to_be_seen(&mut window, case);
+    }
+}
+
+/// As the second Enter on a button that stops something, where the field to write in takes the focus.
+fn the_second_of_two_presses_in_a_frame_is_not_for_what_the_first_brought<D: Driver<Two>>() {
+    for (is, key) in KINDS {
+        let mut window: D = open(is);
+        window.app_mut().app.goes = true;
+        tap(&mut window, Key::Enter);
+        tap(&mut window, key);
+        window.frame();
+        window.rest();
+        assert_eq!(window.app().app.did, [Act::First], "{is:?}, {key:?}");
+    }
+}
+
+/// By Tab, by a click, and by an arrow, where the program is asked to send it on.
+fn a_key_presses_what_a_person_went_to_in_that_frame<D: Driver<Two>>() {
+    type Go<D> = fn(&mut D);
+    let ways: [(&str, Go<D>, &[Act]); 3] = [
+        ("Tab", |window| window.tab(false), &[]),
+        (
+            "a click",
+            |window| {
+                let at = Point::new(270.0, 145.0);
+                window.point(at);
+                window.button(at, false, true);
+                window.button(at, false, false);
+            },
+            &[],
+        ),
+        ("an arrow", |window| tap(window, Key::Down), &[Act::Go]),
+    ];
+    for (what, go, first) in ways {
+        let mut window: D = open(Is::Field);
+        go(&mut window);
+        tap(&mut window, Key::Enter);
+        window.frame();
+        window.rest();
+        let did = [first, &[Act::Then]].concat();
+        assert_eq!(window.app().app.did, did, "{what}");
+    }
+}
+
+fn what_is_typed_goes_into_the_field_that_the_focus_fell_to<D: Driver<Two>>() {
+    let mut window: D = open(Is::Field);
+    window.app_mut().app.has_first = false;
+    window.text("x");
+    window.frame();
+    window.rest();
+    assert_eq!(window.app().app.did, [Act::Write("x".to_owned())]);
+}

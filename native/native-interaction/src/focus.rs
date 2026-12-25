@@ -57,7 +57,9 @@ pub struct Focus<I> {
     is_by_keyboard: bool,
     /// Whether it is to come into view: it has just gone somewhere that may be out of it, or was typed in there.
     is_due: bool,
-    /// Whether it came to its control in this frame, by something a person did, and whether that was Tab.
+    /// The landing that a frame has shown last.
+    seen: Landing,
+    /// Whether a person took it to its control in this frame, and whether that was by Tab.
     has_come: bool,
     is_tabbed: bool,
 }
@@ -70,7 +72,16 @@ pub struct Landing(u64);
 /// events holds it, and no longer than they do.
 pub struct Before {
     landing: Landing,
+    /// Whether a person goes somewhere by the event, and not only presses something, by which the focus may fall elsewhere.
+    is_going: bool,
     is_tab: bool,
+}
+
+impl Before {
+    /// Takes in that a person goes somewhere by the event.
+    pub fn goes(&mut self) {
+        self.is_going = true;
+    }
 }
 
 /// What had the focus as it went elsewhere, for giving it back.
@@ -104,6 +115,7 @@ impl<I> Default for Focus<I> {
             is_marked: false,
             is_by_keyboard: false,
             is_due: false,
+            seen: Landing::default(),
             has_come: false,
             is_tabbed: false,
         }
@@ -126,9 +138,14 @@ impl<I> Focus<I> {
         self.is_due
     }
 
-    /// Whether it came in this frame to where it is, and nobody can have seen it there yet.
+    /// Whether a person took it in this frame to where it is, to come into view there, and can't have seen it there yet.
     pub fn has_just_come(&self) -> bool {
         self.is_due && self.has_come
+    }
+
+    /// Whether a person knows where it is: a frame has shown it there, or they took it there themselves since.
+    pub fn is_known(&self) -> bool {
+        self.seen == self.landing || self.has_come
     }
 
     /// Whether Tab brought it in this frame.
@@ -146,6 +163,7 @@ impl<I> Focus<I> {
     pub fn hear(&mut self, event: &Event) -> Before {
         let before = Before {
             landing: self.landing,
+            is_going: false,
             is_tab: matches!(event, Event::Tab { .. }),
         };
         self.is_by_keyboard = match event {
@@ -168,6 +186,7 @@ impl<I> Focus<I> {
     /// Takes in that a frame has shown it.
     pub fn shown(&mut self) {
         self.is_due = false;
+        self.seen = self.landing;
     }
 }
 
@@ -190,7 +209,7 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
     pub fn end_event(&mut self, before: &Before) -> bool {
         let has_landed = before.landing != self.landing;
         if has_landed {
-            (self.has_come, self.is_tabbed) = (true, before.is_tab);
+            (self.has_come, self.is_tabbed) = (before.is_going, before.is_tab);
         }
         has_landed
     }

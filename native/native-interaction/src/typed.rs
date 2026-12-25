@@ -26,6 +26,8 @@ pub struct Typed {
     later: Vec<Event>,
     /// Whether something was typed in a field in this frame.
     is_begun: bool,
+    /// Whether letters were, of which a person knows where they go.
+    has_letters: bool,
     /// The frame's events since the control with the focus has it, but for those that are for nobody.
     own: Vec<Event>,
 }
@@ -51,13 +53,18 @@ impl Typed {
     /// Begins a frame with these events, before which it puts those that waited for it.
     pub fn start_frame(&mut self, events: &mut Vec<Event>) {
         events.splice(0..0, std::mem::take(&mut self.later));
-        self.is_begun = false;
+        (self.is_begun, self.has_letters) = (false, false);
         self.own.clear();
     }
 
     /// Whether an event and all after it wait for the next frame, for the field to take what was typed before.
     pub fn waits(&self, event: &Event) -> bool {
         self.is_begun && ends_typing(event)
+    }
+
+    /// Whether letters were typed in a field in this frame.
+    pub fn has_letters(&self) -> bool {
+        self.has_letters
     }
 
     /// Keeps these for the next frame.
@@ -76,6 +83,7 @@ impl Typed {
             return false;
         }
         self.is_begun |= at.is_field && matches!(event, Event::Text(_) | Event::Own(_));
+        self.has_letters |= at.is_field && matches!(event, Event::Text(_));
         self.own.push(event.clone());
         true
     }

@@ -8,8 +8,8 @@ use mikoshi_domain::entry::Unreadable;
 use mikoshi_domain::error::Error;
 use mikoshi_fixture::answers::{SHARE, item};
 use mikoshi_screens::screen::{Id, Region};
-use mikoshi_state::command::Command;
-use mikoshi_state::focus::InView;
+use mikoshi_state::command::{Command, NoticeKey};
+use mikoshi_state::focus::{InNotices, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Covered, Request};
 use mikoshi_state::settings::TextSize;
@@ -496,6 +496,31 @@ fn a_number_typed_and_left_for_an_item_comes_back_to_the_page_that_showed() {
     rest(&mut window);
     assert_eq!(number(&window), 1);
     assert!(painted(&window, "file-19.pdf").is_some());
+}
+
+/// The press takes the focus out of the field, which shows the page that was typed there: that changes no notice, so the click
+/// goes on to its end.
+#[test]
+fn the_click_that_leaves_a_typed_page_dismisses_the_notice_it_is_on() {
+    let mut window = list(many, (1280.0, 720.0));
+    let feed = window.app_mut().app.feed_mut();
+    feed.tell_of_look(Some("a.toml: not TOML".to_owned()));
+    window.app_mut().app.ask(Command::ToggleNotices);
+    rest(&mut window);
+    let field = support::whole(&window, &Id::View(InView::PageNumber));
+    window.click(field.center());
+    window.text("2");
+    window.frame();
+    let dismiss =
+        support::whole(&window, &Id::Notice(InNotices::Dismiss(NoticeKey::Look))).center();
+    window.point(dismiss);
+    window.button(dismiss, false, true);
+    rest(&mut window);
+    assert_ne!(number(&window), 1, "the press left the field");
+    assert_eq!(window.app().app.state().notices().len(), 1);
+    window.button(dismiss, false, false);
+    rest(&mut window);
+    assert!(window.app().app.state().notices().is_empty());
 }
 
 #[test]
