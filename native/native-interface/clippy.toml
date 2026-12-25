@@ -1,8 +1,10 @@
 # See STANDARDS.md. The repository's own rules, and beside them the ban that keeps this crate free of input and
-# output (layer 1, docs/layers.md): a page is declared and read, and whoever drives a window does the rest.
+# output, and of the clock (layer 1, docs/layers.md): a page is declared and read, and whoever drives a window does the rest.
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 disallowed-types = [
+  { path = "std::time::Instant", reason = "a page reads no clock: whoever drives the window hands it the time" },
+  { path = "std::time::SystemTime", reason = "a page reads no clock: whoever drives the window hands it the time" },
   { path = "std::fs::File", reason = "layer 1 has no I/O" },
   { path = "std::fs::OpenOptions", reason = "layer 1 has no I/O" },
   { path = "std::fs::ReadDir", reason = "layer 1 has no I/O" },

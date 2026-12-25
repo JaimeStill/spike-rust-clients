@@ -92,7 +92,7 @@ fn a_curve_is_cut_into_lines_that_stay_near_it() {
         let most = far.fold(0.0, f32::max);
         assert!(most <= tolerance + 0.03, "{most} for {tolerance}");
     }
-    // It takes no more lines than that needs: 6, and 19 for a tenth of the distance.
+    // It takes 6 lines, and 19 for a tenth of the distance.
     let count = |tolerance| path.outlines(tolerance)[0].lines().count();
     assert_eq!((count(1.0), count(0.1)), (6, 19));
 }

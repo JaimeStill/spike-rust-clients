@@ -5,6 +5,7 @@
 #   without the wrappers marked `# test edge:`;
 # - native-interface depending on anything; native-surface on anything but it, AccessKit with its consumer for what a
 #   test hears, and url with Unicode's letter kinds, by which it reads a web address; the toolkit on anything but the two;
+# - native-surface naming more of native-interface than a press and ARIA's words (surface_names.py);
 # - a crate depending on an app, which cargo-deny can't ban, since it refuses a banned crate with no parent;
 # - a platform crate reaching a crate of this repository outside native/, by a path a manifest writes;
 # - a file in native/ naming mikoshi/ by a path, include!, #[path], or a link;
@@ -48,8 +49,15 @@ for package in graph["packages"]:
             name = package["name"]
             print(f"deps: {name} may depend on {sorted(allowed)} alone, not {extra}", file=sys.stderr)
             failed = True
+    if package["name"] == "native-surface":
+        for renamed in [d["rename"] for d in package["dependencies"] if d["name"] == "native-interface" and d["rename"]]:
+            print(f"deps: native-surface calls native-interface {renamed}, which its names are not read by", file=sys.stderr)
+            failed = True
 sys.exit(1 if failed else 0)
 '
+
+echo "== native: the surface knows no page" >&2
+python3 -I scripts/check/surface_names.py native/native-surface/src
 
 echo "== mikoshi: nothing depends on an app" >&2
 (cd mikoshi && cargo metadata --locked --format-version 1) | python3 -I -c '

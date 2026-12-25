@@ -312,16 +312,13 @@ fn a_list_of_controls_is_reached_by_its_last_and_others_by_what_is_in_their_regi
 }
 
 #[test]
-fn a_page_says_which_layers_lie_over_it_and_what_is_written_in_its_fields() {
+fn a_page_says_which_layers_lie_over_it_and_what_a_click_sends() {
     let mut page = Page::default();
     page.layer("drawer", 1, None);
     page.layer("dialog", 7, Some("cancel"));
     let layers = page.layers().iter().map(|it| (it.id, it.key, it.first));
     let due = [("drawer", 1, None), ("dialog", 7, Some("cancel"))];
     assert_eq!(layers.collect::<Vec<_>>(), due);
-    assert_eq!(page.written(&"name", String::new()), None);
-    page.write = Some(|id, text| (*id == "name" && text == "Ada").then_some("write"));
-    assert_eq!(page.written(&"name", "Ada".to_owned()), Some("write"));
     page.add("save", Control::button("Save", "save"));
     assert_eq!(page.clicked(&"save"), Some("save"));
 }
@@ -392,4 +389,21 @@ fn a_letter_with_a_modifier_is_no_shortcut() {
         ..Modifiers::NONE
     };
     assert_eq!(page.pressed(&"save", &press), None);
+}
+
+#[test]
+fn a_region_closed_twice_ends_nothing_more() {
+    let mut page = Page::default();
+    page.open("outer", region("Outer"), vec![]);
+    page.scrolls("body");
+    page.close();
+    page.close();
+    page.open("next", region("Next"), vec![]);
+    page.add("in it", Control::button("In it", "in it"));
+    page.close();
+    assert_eq!(page.ids(), [(0, "outer"), (0, "next"), (1, "in it")]);
+    assert_eq!(page.resolve(&"outer"), None);
+    assert_eq!(page.resolve(&"next"), Some("in it"));
+    assert_eq!(page.reach(&"in it").0, ["next", "in it"]);
+    assert!(page.is_end_unreached("body", ["in it"].iter()));
 }

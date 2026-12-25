@@ -31,15 +31,20 @@
 //! # Queries, commands, events, reactors
 //!
 //! - **Commands** put a page together: [`Page::add`], [`Page::open`] and [`Page::close`], [`Page::add_many`],
-//!   [`Page::layer`], [`Page::cover`], [`Page::generation`], [`Page::detour`], [`Page::hear`], [`Page::scrolls`], and its
-//!   public fields. [`Page::stop_at`] is for what drives the window.
+//!   [`Page::layer`], [`Page::cover`], [`Page::generation`], [`Page::detour`], [`Page::hear`], [`Page::hear_last`],
+//!   [`Page::scrolls`], and its public fields.
+//! - **A command for what drives the window alone:** [`Page::stop_at`] makes stops of the regions whose end no stop reaches. It
+//!   changes the document after the program declared it, so a tool that asks [`Page::next`] or [`Page::stops`] of a page as
+//!   declared may get another order than a person does. Which regions those are should have one owner, the interaction, and
+//!   the page only be asked with them (decision 0015, step 5).
 //! - **Queries** that anyone may have a use for, a test and a tool among them: [`Page::entries`] tells all that was declared,
 //!   in order; [`Page::find`], [`Page::covers`], [`Page::layers`], [`Page::ids`] and [`Page::keys`] what there is;
 //!   [`Page::stops`], [`Page::stop`], [`Page::place`], [`Page::next`] and [`Page::detour_from`] where Tab goes;
-//!   [`Page::pressed`], [`Page::clicked`] and [`Page::picked`] what a person's act sends.
+//!   [`Page::pressed`], [`Page::clicked`] and [`Page::picked`] what a person's act sends, and [`Kind::acts_on`]
+//!   whether a key acts at a control itself.
 //! - **Queries** for what drives a window, which knows where the focus is and what was drawn: [`Page::resolve`],
 //!   [`Page::reach`], [`Page::scroller_of`], [`Page::is_end_unreached`], [`Page::generations_of`],
-//!   [`Page::has_generations`], [`Page::named`] and [`Page::written`].
+//!   [`Page::has_generations`] and [`Page::named`].
 //! - **Events and reactors:** none.
 //!
 //! # Lets through
@@ -49,10 +54,12 @@
 //!
 //! # Limits
 //!
-//! - It names no rectangle, no color and no width of a window, and reads no clock. A [`aria::Bounds`] is there for whoever
-//!   tells a tool where a node was drawn; nothing here sets one.
+//! - It names no rectangle, no color and no width of a window, and reads no clock. The one measure in it is
+//!   [`aria::Bounds`], in logical pixels, for whoever tells a tool where a node was drawn. Nothing here sets one.
 //! - A page holds four functions of the program's yet, which say what no control does by itself: [`Page::write`],
 //!   [`Page::files`], [`Page::on_focus`] and [`Page::fallback`]. They are to become data (decision 0015, step 6).
+//! - That each [`Page::open`] has its [`Page::close`] isn't checked. A close too many ends nothing, and a region that is
+//!   never closed holds all that follows.
 //! - Names are compared, never checked: of two controls by one name the first is found, and the other is no stop.
 //! - What a page is asked walks its entries, and a list is asked for the places of its controls: [`Page::named`] and the
 //!   count of its stops go through every row of a list that Tab stops at each of.

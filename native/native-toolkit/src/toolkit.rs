@@ -85,7 +85,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         let told = match seen.tell(app.page(), backend) {
             Wrote::Fields(fields, changed) => {
                 for (id, text) in fields {
-                    let command = app.page().written(&id, text);
+                    let command = app.page().write.and_then(|write| write(&id, text));
                     if let Some(command) = command {
                         app.run(command, backend);
                     }

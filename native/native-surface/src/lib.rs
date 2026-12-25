@@ -9,7 +9,8 @@
 //!
 //! It knows no page, no control and no focus. Of `native-interface`, the document, it names two things: a
 //! [`Press`](native_interface::Press) of a key, and what an accessibility tool reads, in WAI-ARIA's words
-//! ([`aria`](native_interface::aria)). Clippy refuses the rest, by this crate's `clippy.toml`.
+//! ([`aria`](native_interface::aria)). The check refuses any other name of it in this crate's sources, a glob and a rename
+//! among them (`scripts/check/surface_names.py`). It doesn't see a value of another type that is used and never named.
 //!
 //! - **To paint with:** [`Point`], [`Rect`] and [`Color`]; a text as a [`Job`] and as it was [`Laid`] out, in a [`Style`]; a
 //!   [`Path`] and its [`Paint`]; a [`Picture`].
@@ -23,7 +24,7 @@
 //! # Owns, derives, keeps
 //!
 //! It owns the words above, and what each promises: [`Backend`]'s documentation is what a backend has to do. It derives an
-//! accessibility tree's update from nodes in ARIA's terms, the address of a web page from a link, and a path's outlines from
+//! accessibility tree's update from nodes in ARIA's terms ([`Update::root`](adapter::Update::root) is the node that all are in), the address of a web page from a link, and a path's outlines from
 //! its segments. It keeps nothing between frames. A [`Picking`] is a value that a backend holds, one for each window.
 //!
 //! # Queries, commands, events, reactors

@@ -168,7 +168,8 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
     }
 
     /// Makes stops of the regions that these lists show, those whose [end no stop reaches](Self::is_end_unreached). It is
-    /// for what drives the window, which has seen where the last frame was drawn; a program says [`Self::scrolls`].
+    /// for what drives the window, which has seen where the last frame was drawn; a program says [`Self::scrolls`]. Asked before it, a page tells the order of
+    /// Tab as it was declared, which may be another than a person's.
     pub fn stop_at(&mut self, lists: &[&'static str]) {
         for list in lists {
             let Some(region) = self.region_of(list) else {
@@ -260,7 +261,7 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
         self.push(Item::Open(id, control, keys));
     }
 
-    /// Ends the region that began last.
+    /// Ends the region that began last, or nothing where none is open.
     pub fn close(&mut self) {
         self.push(Item::Close);
     }
@@ -376,7 +377,7 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
     /// Every control and region, the rows of its lists among them, in the order they were declared in, each with how many
     /// regions it is in.
     pub fn ids(&self) -> Vec<(usize, I)> {
-        let mut deep = 0;
+        let mut deep: usize = 0;
         let mut ids = Vec::new();
         for (entry, _) in self.entries() {
             match entry {
@@ -385,7 +386,7 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
                     ids.push((deep, id.clone()));
                     deep += 1;
                 }
-                Entry::Close => deep -= 1,
+                Entry::Close => deep = deep.saturating_sub(1),
                 Entry::One(id, _) => ids.push((deep, id.clone())),
                 Entry::List(_, many) => {
                     ids.extend((0..many.count()).map(|index| (deep, many.id(index))));
@@ -648,11 +649,6 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
         };
         let last = || self.heard_last(id, press).filter(|_| !press.composed);
         route(press, &place, &self.shortcuts).or_else(last)
-    }
-
-    /// The command for the text that is in a field now, by what [`Self::write`] says.
-    pub fn written(&self, id: &I, text: String) -> Option<C> {
-        self.write.and_then(|write| write(id, text))
     }
 
     /// What a click on a control means, where it can be used.
