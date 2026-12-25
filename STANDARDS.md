@@ -72,7 +72,7 @@ A rule keeps its number. A letter marks one of several that shared a number unti
 | C3c | In a list, an entry that can't be read costs its own row, named by its id; a single read fails whole | Tests | Testing: one crate so far |
 | C3d | An optional part that can't be read is marked unreadable, and its owner still reads | Tests | Testing |
 | C4 | A domain service is one struct for each domain | Reviewer | Testing |
-| C5 | A trait exists only where two implementations do, tests' included, and the crate that consumes it declares it | Reviewer | Partly: `Rows`, `Subject` and `Shown` have one each |
+| C5 | A trait exists only where two implementations do, tests' included, and the crate that consumes it declares it | Reviewer | Kept but for one: `native-egui`'s `Shown`, for tests, has one, since a method on a type of `egui_kittest`'s needs a trait |
 | C6 | A constructor takes at most four required inputs, then one options struct with `Default`; no builders | Reviewer | Partly: `shaped.rs` in `native-components` takes six |
 | C7a | No `unwrap` or `expect` outside tests and their support modules | Clippy | Proven |
 | C7b | A library's errors are typed, one enum for each boundary, with no catch-all | Reviewer | Testing |
@@ -104,7 +104,7 @@ A rule keeps its number. A letter marks one of several that shared a number unti
 | C18d | An operation against the network, the disk, the system or a UI framework lives in that technology's layer, in a file named for the type it serves | Reviewer | Testing |
 | C19 | A message from another program is believed only from the sender that was asked, and for the request that was made | Tests | Testing: the portal's answers |
 | C20 | What reads another program's format has a test on what each program it is meant to take from writes, named by that program, and not on its specification alone | Tests | Testing: a dropped list, with Chromium's two forms |
-| C21 | What holds a domain's rules is given facts and gives back what is to be done: it does no I/O, reads no clock, starts no loop, and names nothing of what drives it. What drives it does the work, and names nothing of the domain's inside | Reviewer; `deny.toml` between crates; `rules_names.py` for a window's rules | Testing: a window's rules, `native-interaction`, name no backend, clock or `Ui`, and give back values; `Toolkit::frame`, in `native-frame`, names no key, kind, role or rectangle, and nothing above the view reaches the rules |
+| C21 | What holds a domain's rules is given facts and gives back what is to be done: it does no I/O, reads no clock, starts no loop, and names nothing of what drives it. What drives it does the work, and names nothing of the domain's inside | Reviewer; `deny.toml` between crates; `rules_names.py` for a window's rules | Testing: a window's rules, `native-interaction`, name no backend, clock or `Ui`, and give back values; `Memory::frame`, in `native-frame`, names no key, kind, role or rectangle, and nothing above the view reaches the rules |
 | C22 | No caller is trusted to know an order. The best is that there is none; then one operation that owns it, its steps private; then the types, where each step takes the one before by value and gives the next; and last, a loud failure | The compiler, reviewer | Testing: the round of a window's frame, in `native-interaction`; the list of its parts' orders is in the journal of m3-frame. The rows of a list, by `show_rows` |
 
 ## Native clients

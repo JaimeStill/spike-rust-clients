@@ -357,8 +357,8 @@ impl<F: Feed> Screen<F> {
         let top = inside.next(theme.space.xs);
         let body = Rect::new(pad, top + pad, width - pad, top + pad);
         let (places, mut bottom) = flow(body, (gap, gap), sizes);
-        let why = ui.control(&choose).and_then(|it| it.refused);
-        let why = why.map(|why| self.lines(ui, &why, theme.small(theme.muted), across));
+        let why = ui.control(&choose).and_then(|it| it.refused.as_ref());
+        let why = why.map(|why| self.lines(ui, why, theme.small(theme.muted), across));
         let at = Point::new(pad, bottom + gap);
         if let Some(why) = &why {
             bottom = at.y + why.height;

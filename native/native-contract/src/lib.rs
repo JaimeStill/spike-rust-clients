@@ -26,7 +26,7 @@ pub use form::{Act, Form, keep_backend};
 pub use native_surface::adapter::Heard;
 pub use screen::{Area, Ink, Letters, Out};
 
-use native_frame::{App, Effect, Toolkit};
+use native_frame::{App, Effect, Memory};
 use native_interaction::{Drawn, Part};
 use native_interface::aria::{Action, NodeId};
 use native_interface::{
@@ -89,7 +89,7 @@ pub trait Driver<A: App>: Sized {
     /// The program.
     fn app(&self) -> &Watched<A>;
     /// What the window keeps of the person in it.
-    fn toolkit(&self) -> &Toolkit<A::Id>;
+    fn memory(&self) -> &Memory<A::Id>;
     /// The program, to change.
     fn app_mut(&mut self) -> &mut Watched<A>;
     /// Reads what an accessibility tool has been told, as the system gets it.
@@ -122,12 +122,12 @@ pub trait Driver<A: App>: Sized {
     /// Whether two texts are one that was laid out once and kept.
     fn is_kept(one: &Laid, other: &Laid) -> bool;
 
-    /// The controls there are now, as a person uses them after the last frame: the toolkit knows which regions are stops.
+    /// The controls there are now, as a person uses them after the last frame: the [`Memory`] knows which regions are stops.
     fn used<'a>(&'a self) -> native_view::Used<'a, A::Id, A::Command>
     where
         A: 'a,
     {
-        self.toolkit().used(self.app().page())
+        self.memory().used(self.app().page())
     }
 
     /// Whether the window asks for no frame by itself.
@@ -684,6 +684,23 @@ fn go<A: App>(window: &mut impl Driver<A>, to: &A::Id) -> bool {
     window.app_mut().goes = Some(to.clone());
     settle(window);
     window.app().focus.as_ref() == Some(to)
+}
+
+/// Goes straight to a control that Tab stops at, as a person does by an accessibility tool, for a test that is about something
+/// else than the way there. That Tab goes to each stop there is, in their order, is [`keep_page`]'s to show.
+///
+/// It isn't the program that sends the focus: what a person was typing would go on then, and take their next key.
+///
+/// # Panics
+///
+/// If Tab doesn't stop at it as the page is now, or the focus doesn't come to it.
+#[track_caller]
+pub fn go_to<A: App<Id: Debug>>(window: &mut impl Driver<A>, to: &A::Id) {
+    assert!(stops(window).contains(to), "Tab doesn't stop at {to:?}");
+    window.ask(Action::Focus, node_id(to));
+    settle(window);
+    let focus = window.app().focus.as_ref();
+    assert!(focus == Some(to), "it is at {focus:?}, not {to:?}");
 }
 
 fn start_at<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>, stop: &A::Id) -> D {

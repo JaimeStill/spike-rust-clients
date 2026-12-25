@@ -115,7 +115,8 @@ impl<F: Feed> Screen<F> {
             Does::Inert if *id == Id::Dialog(InDialog::Warnings) => {
                 // Set in from its ring, which goes round it.
                 let pad = theme.space.xs;
-                let mut job = Job::new(control.about.unwrap_or_default(), self.running());
+                let about = control.about.as_deref();
+                let mut job = Job::new(about.unwrap_or_default(), self.running());
                 job.width = (width - 2.0 * pad).max(1.0);
                 (width, ui.backend.lay(job).height.ceil() + 2.0 * pad)
             }
@@ -200,9 +201,9 @@ impl<F: Feed> Screen<F> {
                     self.heading()
                 };
                 let text = if is_said {
-                    control.about.unwrap_or_default()
+                    control.about.as_deref().unwrap_or_default()
                 } else {
-                    control.name
+                    &control.name
                 };
                 let pad = if is_said { theme.space.xs } else { 0.0 };
                 let mut job = Job::new(text, style);

@@ -2,23 +2,18 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::support::{Bare, open, to_the_path};
-use mikoshi_domain::time::Zone;
+use crate::support::{Shown, open, press, rest, start, to_the_path};
 use mikoshi_fixture::answers::{SHARE, item, occurrence};
 use mikoshi_fixture::chat::{self as fixture, Held, SESSION, answered, asked, numbered};
-use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::{Command, Field};
 use mikoshi_state::focus::InView;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Request};
-use mikoshi_state::state::Start;
+use mikoshi_state::settings::TextSize;
 use native_contract::{Driver, Mark};
-use native_headless::Window;
-use native_interface::{Key, Modifiers};
+use native_interface::Key;
 use native_surface::{Point, Rect, Wheel};
-
-type Shown = Window<Screen<Bare>>;
 
 const ITEM: &str = "01a28f30-0000-7000-8000-000000000011";
 
@@ -64,17 +59,8 @@ fn session(id: &str) -> Location {
 }
 
 fn at(location: Location, width: f32) -> Shown {
-    let start = Start {
-        location,
-        is_wide: width > 700.0,
-        ..Start::in_zone(Zone::UTC)
-    };
+    let start = start(location, TextSize::default());
     open(start, service, width)
-}
-
-fn rest(window: &mut Shown) {
-    window.frame();
-    window.rest();
 }
 
 fn run(window: &mut Shown, command: Command) {
@@ -128,8 +114,7 @@ fn a_session_comes_back_as_it_was_left_with_what_is_written_there() {
         );
         let (left, had) = (picture(&window), window.app().focus().cloned());
         assert!(matches!(had, Some(Id::Link(_))), "{had:?}");
-        window.press(Key::Enter, Modifiers::NONE);
-        rest(&mut window);
+        press(&mut window, Key::Enter);
         assert_eq!(window.app().focus(), Some(&Id::View(InView::Top)));
         let mut backs = 1;
         if through_another {
@@ -189,8 +174,7 @@ fn a_person_who_comes_back_to_a_conversation_finds_their_place() {
                 assert!(is_there, "{case}: {had:?}");
                 assert!(left.len() > 3, "{case}: {left:?}");
                 for key in [Key::Char(key), Key::Escape] {
-                    window.press(key, Modifiers::NONE);
-                    rest(&mut window);
+                    press(&mut window, key);
                 }
                 assert_eq!(said(&window), left, "{case}");
                 assert_eq!(window.app().focus(), had.as_ref(), "{case}");

@@ -148,7 +148,7 @@ pub fn select<I: Clone + PartialEq + Hash>(
     let Some(control) = ui.control(id) else {
         return;
     };
-    let Kind::Select { chosen, options } = control.kind else {
+    let Kind::Select { chosen, options } = &control.kind else {
         return;
     };
     let mut field = rect;
@@ -215,7 +215,7 @@ pub fn select<I: Clone + PartialEq + Hash>(
         ring(ui, theme, field);
     }
     if ui.is_open(id) {
-        let popup = popup(ui, theme, id, (field, options, chosen));
+        let popup = popup(ui, theme, id, (field, options.clone(), *chosen));
         ui.options(id, popup);
     }
 }

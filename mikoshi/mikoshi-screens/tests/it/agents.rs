@@ -3,35 +3,28 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::support::{self, Bare, apart, open};
+use crate::support::{self, Shown, apart, go_to, open, press, rest, start, tab_until};
 use mikoshi_domain::chat::answer::{Ending, Update};
 use mikoshi_domain::contexts::Path;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, SubagentId};
-use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::{self, ROOT, SHARE, context, occurrence};
 use mikoshi_fixture::chat::{
     self as fixture, AGENT, Held, SESSION, answered, asked, called, child, child_transcript,
     launched, numbered, reported, returned,
 };
-use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
-use mikoshi_state::chat::Standing;
 use mikoshi_state::command::{Address, Command};
 use mikoshi_state::focus::InView;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Listen, Request, Source};
-use mikoshi_state::settings::{Setting, Settings, TextSize};
-use mikoshi_state::state::Start;
+use mikoshi_state::settings::TextSize;
 use native_contract::{Driver, Mark};
 use native_frame::App;
-use native_headless::Window;
 use native_interface::aria::Action;
-use native_interface::{Key, Modifiers, node_id};
+use native_interface::{Key, node_id};
 use native_surface::{Rect, Wheel};
 use std::cell::{Cell, RefCell};
-
-type Shown = Window<Screen<Bare>>;
 
 const ITEM: &str = "01a28f30-0000-7000-8000-000000000011";
 const START: &str = r#"{"target":"share","instruction":"survey","name":"Survey"}"#;
@@ -117,26 +110,7 @@ fn at(location: Location, width: f32) -> Shown {
 }
 
 fn sized(location: Location, width: f32, text: TextSize) -> Shown {
-    let mut start = Start {
-        location,
-        is_wide: width > 700.0,
-        ..Start::in_zone(Zone::UTC)
-    };
-    start.left.settings = Settings::default().with(Setting::TextSize(text));
-    let mut window = open(start, service, width);
-    rest(&mut window);
-    window
-}
-
-/// Has it come to rest, which it doesn't while an answer comes: its indicator moves.
-fn rest(window: &mut Shown) {
-    window.frame();
-    window.frame();
-    let state = window.app().app.state();
-    let chat = state.shown_chat().map(|it| state.standing(it.id()));
-    if chat != Some(Standing::Answering) && chat != Some(Standing::Sending) {
-        window.rest();
-    }
+    open(start(location, text), service, width)
 }
 
 /// What is painted in the conversation, each with its place.
@@ -153,37 +127,15 @@ fn picture(window: &Shown) -> Vec<(String, Rect)> {
     words.collect()
 }
 
-fn is_painted(window: &Shown, words: &str) -> bool {
-    let mut texts = window.app().marks().iter().filter_map(|mark| match mark {
-        Mark::Text(text) => Some(text.text.replace('\n', " ")),
-        _ => None,
-    });
-    texts.any(|it| it.contains(words))
-}
-
-fn go_to(window: &mut Shown, id: &Id) {
-    for _ in 0..80 {
-        if window.app().focus() == Some(id) {
-            return;
-        }
-        window.tab(false);
-        rest(window);
-    }
-    panic!("Tab doesn't come to {id:?}");
-}
-
 /// Opens the list of agents, goes this many on, or back, from the one whose side shows, and chooses that one.
 fn choose(window: &mut Shown, by: i32) {
     go_to(window, &AGENTS);
-    window.press(Key::Enter, Modifiers::NONE);
-    rest(window);
+    press(window, Key::Enter);
     let key = if by < 0 { Key::Up } else { Key::Down };
     for _ in 0..by.abs() {
-        window.press(key, Modifiers::NONE);
-        rest(window);
+        press(window, key);
     }
-    window.press(Key::Enter, Modifiers::NONE);
-    rest(window);
+    press(window, Key::Enter);
 }
 
 /// What the closed select of agents shows: each text that is painted within it, with its place.
@@ -226,8 +178,7 @@ fn hear(window: &mut Shown, post: &Listen, heard: impl IntoIterator<Item = Updat
 fn send(window: &mut Shown, words: &str) -> Listen {
     go_to(window, &MESSAGE);
     window.text(words);
-    window.press(Key::Enter, Modifiers::NONE);
-    rest(window);
+    press(window, Key::Enter);
     let state = &mut window.app_mut().app.feed_mut().state;
     let mut posts = state.listens().into_iter();
     let post = posts
@@ -336,7 +287,7 @@ fn a_sub_agent_s_answer_is_the_same_line_live_and_after_a_read() {
     assert_eq!(own(&window), [(title.to_owned(), String::new())], "folded");
     turn_over(&mut window, title);
     assert_eq!(own(&window), [line]);
-    assert!(is_painted(&window, answer));
+    assert!(support::says(&window, answer));
     hear(&mut window, &post, [commits(None)]);
     let live = said(&window);
     let after = [
@@ -361,7 +312,7 @@ fn a_sub_agent_s_answer_is_the_same_line_live_and_after_a_read() {
     });
     hear(&mut window, &post, [Update::Ended(Ending::Done)]);
     assert_eq!(said(&window), live, "after the read");
-    assert!(is_painted(&window, answer), "it stays open");
+    assert!(support::says(&window, answer), "it stays open");
     let mut fresh = at(side(None), 1280.0);
     turn_over(&mut fresh, title);
     assert_eq!(said(&fresh), live, "in another run");
@@ -381,8 +332,7 @@ fn a_sub_agent_s_answer_is_the_same_line_live_and_after_a_read() {
         }
         to = window.app().focus().cloned();
     }
-    window.press(Key::Enter, Modifiers::NONE);
-    rest(&mut window);
+    press(&mut window, Key::Enter);
     let place = Location::Item {
         context: SHARE.parse().unwrap(),
         item: ITEM.parse().unwrap(),
@@ -501,8 +451,7 @@ fn one_agent_after_another_is_chosen_without_leaving_the_choice() {
                 (Key::Home, None)
             };
             for key in [Key::Enter, key, Key::Enter] {
-                window.press(key, Modifiers::NONE);
-                rest(&mut window);
+                press(&mut window, key);
             }
             let shows = window.app().app.state().location();
             assert_eq!(shows, side(agent.as_deref()), "{width}, {time}");
@@ -836,8 +785,7 @@ fn a_sub_agent_that_has_ended_says_so_over_words_that_stay() {
         window.text("!");
         rest(&mut window);
         assert_eq!(window.app().focus(), Some(&MESSAGE));
-        window.press(Key::Enter, Modifiers::NONE);
-        rest(&mut window);
+        press(&mut window, Key::Enter);
         let state = window.app().app.state();
         assert_eq!(state.draft(), "One more thing");
         assert_eq!(
@@ -875,7 +823,10 @@ fn a_sub_agent_that_has_ended_says_so_over_words_that_stay() {
             now.iter().all(|it| first.contains(it)),
             "{now:?}, {first:?}"
         );
-        assert!(is_painted(&window, "it takes no more messages"), "{width}");
+        assert!(
+            support::says(&window, "it takes no more messages"),
+            "{width}"
+        );
         assert!(window.app().whole(&MESSAGE).is_some());
         window.select_all();
         window.frame();
@@ -899,15 +850,13 @@ fn a_side_that_is_not_there_or_not_read_yet_does_not_pass_for_an_empty_one() {
             support::declared(&window, Region::Empty).as_deref(),
             Some(why)
         );
-        assert!(is_painted(&window, "has no such sub-agent"), "{width}");
+        assert!(support::says(&window, "has no such sub-agent"), "{width}");
         let inside = picture(&window);
         assert_eq!(inside.len(), 1, "all of it is in the conversation's place");
         go_to(&mut window, &AGENTS);
         // Nothing is chosen, so the list opens at the first of them.
-        window.press(Key::Enter, Modifiers::NONE);
-        rest(&mut window);
-        window.press(Key::Enter, Modifiers::NONE);
-        rest(&mut window);
+        press(&mut window, Key::Enter);
+        press(&mut window, Key::Enter);
         assert_eq!(window.app().app.state().location(), side(None));
         assert_eq!(support::declared(&window, Region::Empty), None);
 
@@ -970,15 +919,8 @@ fn what_a_sub_agent_cites_is_found_under_the_context_it_works_over() {
         &post,
         [says(Some(agent()), "So [h1]."), committed],
     );
-    for _ in 0..80 {
-        if matches!(window.app().focus(), Some(Id::Link(_))) {
-            break;
-        }
-        window.tab(false);
-        rest(&mut window);
-    }
-    window.press(Key::Enter, Modifiers::NONE);
-    rest(&mut window);
+    tab_until(&mut window, |at| matches!(at, Id::Link(_)));
+    press(&mut window, Key::Enter);
     let place = Location::Item {
         context: over,
         item: ITEM.parse().unwrap(),

@@ -86,7 +86,9 @@ impl<F: Feed> Screen<F> {
         let id = Id::Pane(InPane::Close);
         let size = glyph_button_size(ui, theme, None);
         let inside = pane.inset(theme.space.s, theme.space.s);
-        let own = ui.control(&Id::Region(Region::Pane)).map(|it| it.name);
+        let own = ui
+            .control(&Id::Region(Region::Pane))
+            .map(|it| it.name.as_str());
         let mut job = Job::new(own.unwrap_or_default(), theme.title(theme.size.m));
         job.width = (inside.width() - size.0 - theme.space.xs).max(1.0);
         let words = ui.backend.lay(job);

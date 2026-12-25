@@ -4,7 +4,7 @@ use crate::field::Edit;
 use crate::frame::{Frame, Kit};
 use crate::text::Fonts;
 use native_contract::{Driver, Heard, Out, Watched};
-use native_frame::{App, Toolkit};
+use native_frame::{App, Memory};
 use native_interface::aria::{Action, NodeId, ROOT};
 use native_interface::{Key, Modifiers, Press};
 use native_surface::adapter::{Update, accesskit_id};
@@ -23,7 +23,7 @@ const STEP: f32 = 0.016;
 /// of a Mac.
 pub struct Window<A: App, const MAC: bool = { cfg!(target_os = "macos") }> {
     app: Watched<A>,
-    toolkit: Toolkit<A::Id>,
+    memory: Memory<A::Id>,
     kit: Kit,
     /// What happened since the last frame, and how things stand.
     input: Input,
@@ -57,11 +57,11 @@ impl<A: App, const MAC: bool> Driver<A> for Window<A, MAC> {
     const MAC: bool = MAC;
 
     fn open(size: (f32, f32), app: Watched<A>) -> Self {
-        let mut toolkit = Toolkit::default();
-        toolkit.set_budget(native_contract::budget());
+        let mut memory = Memory::default();
+        memory.set_budget(native_contract::budget());
         let mut window = Self {
             app,
-            toolkit,
+            memory,
             kit: Kit {
                 fonts: Fonts::new(),
                 fields: HashMap::new(),
@@ -102,7 +102,7 @@ impl<A: App, const MAC: bool> Driver<A> for Window<A, MAC> {
             clip: Rect::sized(Point::ZERO, input.size.0, input.size.1),
             kit: &mut self.kit,
         };
-        self.toolkit.frame(&mut self.app, input, &mut frame);
+        self.memory.frame(&mut self.app, input, &mut frame);
         // Its system opens a dialog as soon as it is asked for, and closes it so.
         match self.kit.picking.due() {
             Some(Ask::Open(title, id)) => {
@@ -231,8 +231,8 @@ impl<A: App, const MAC: bool> Driver<A> for Window<A, MAC> {
         &self.app
     }
 
-    fn toolkit(&self) -> &Toolkit<A::Id> {
-        &self.toolkit
+    fn memory(&self) -> &Memory<A::Id> {
+        &self.memory
     }
 
     fn app_mut(&mut self) -> &mut Watched<A> {
@@ -280,7 +280,7 @@ impl<A: App, const MAC: bool> Driver<A> for Window<A, MAC> {
     }
 
     fn set_budget(&mut self, budget: Budget) {
-        self.toolkit.set_budget(budget);
+        self.memory.set_budget(budget);
     }
 
     fn is_closed(&self) -> bool {

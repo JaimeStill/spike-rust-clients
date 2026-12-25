@@ -1,8 +1,7 @@
 //! The header, its keys, and the help that lists them.
 
-use crate::support::{self, Bare, open, silent};
+use crate::support::{self, Shown, focus_on, open, press, rest, silent};
 use mikoshi_domain::time::Zone;
-use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::Command;
 use mikoshi_state::focus::{BINDINGS, InDialog, InHeader};
@@ -10,16 +9,9 @@ use mikoshi_state::location::Location;
 use mikoshi_state::settings::{Command as Settle, Setting};
 use mikoshi_state::state::Start;
 use native_contract::{Driver, Mark};
-use native_headless::Window;
+use native_interface::Key;
 use native_interface::aria::Role;
-use native_interface::{Key, Modifiers};
 use native_surface::Wheel;
-
-fn press(window: &mut Window<Screen<Bare>>, key: Key) {
-    window.press(key, Modifiers::NONE);
-    window.frame();
-    window.rest();
-}
 
 /// What a person finds after using a control: where they are, what is open, and what has the keyboard.
 #[derive(Debug, PartialEq)]
@@ -31,7 +23,7 @@ struct Found {
     is_searching: bool,
 }
 
-fn found(window: &Window<Screen<Bare>>) -> Found {
+fn found(window: &Shown) -> Found {
     let state = window.app().app.state();
     let title = state.dialog().map(|it| it.title().to_owned());
     Found {
@@ -46,17 +38,6 @@ fn found(window: &Window<Screen<Bare>>) -> Found {
         has_contexts: state.shows_contexts(),
         is_searching: window.app().focus() == Some(&Id::Header(InHeader::Search)),
     }
-}
-
-/// Gives the focus to a control as a tool does.
-fn focus(window: &mut Window<Screen<Bare>>, id: &Id) {
-    window.ask(
-        native_interface::aria::Action::Focus,
-        native_interface::node_id(id),
-    );
-    window.frame();
-    window.rest();
-    assert_eq!(window.app().focus(), Some(id));
 }
 
 #[test]
@@ -79,13 +60,13 @@ fn each_key_does_what_its_control_in_the_header_does_from_anywhere_but_a_field_o
             assert_ne!(expected, before, "{binding:?} at {width}");
             for from in [InHeader::Contexts, InHeader::Settings] {
                 let mut pressed = start();
-                focus(&mut pressed, &Id::Header(from));
+                focus_on(&mut pressed, &Id::Header(from));
                 press(&mut pressed, key);
                 assert_eq!(found(&pressed), expected, "{binding:?} at {width}");
             }
             // In a field it is a letter.
             let mut writing = start();
-            focus(&mut writing, &Id::Header(InHeader::Search));
+            focus_on(&mut writing, &Id::Header(InHeader::Search));
             let there = found(&writing);
             press(&mut writing, key);
             assert_eq!(found(&writing), there, "{binding:?} at {width}");
@@ -104,7 +85,7 @@ fn each_key_does_what_its_control_in_the_header_does_from_anywhere_but_a_field_o
 }
 
 /// The help's rows as a tool is told them, each by its cells.
-fn table(window: &Window<Screen<Bare>>) -> Vec<Vec<String>> {
+fn table(window: &Shown) -> Vec<Vec<String>> {
     window.told(|heard| {
         let mut nodes = heard.nodes.values();
         let table = nodes.find(|it| it.role == Role::Table);
@@ -153,8 +134,7 @@ fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off()
     let off = Command::Settings(Settle::Set(Setting::Shortcuts(false)));
     window.app_mut().app.ask(off);
     window.app_mut().app.ask(Command::ShowHelp);
-    window.frame();
-    window.rest();
+    rest(&mut window);
     let listed = table(&window);
     let keys: Vec<_> = listed[1..].iter().map(|it| it[0].as_str()).collect();
     assert_eq!(
@@ -185,8 +165,8 @@ fn back_and_forward_are_seen_and_used() {
         let mut window = open(Start::in_zone(Zone::UTC), silent, width);
         let [contexts, back, forward] =
             [InHeader::Contexts, InHeader::Back, InHeader::Forward].map(Id::Header);
-        let at = |window: &Window<Screen<Bare>>, id: &Id| support::whole(window, id);
-        let refused = |window: &Window<Screen<Bare>>, id: &Id| {
+        let at = |window: &Shown, id: &Id| support::whole(window, id);
+        let refused = |window: &Shown, id: &Id| {
             window.told(|heard| heard.nodes[&native_interface::node_id(id)].disabled)
         };
         // In the header's first row, in order.
@@ -210,14 +190,14 @@ fn back_and_forward_are_seen_and_used() {
 }
 
 /// How often a text is painted.
-fn drawn(window: &Window<Screen<Bare>>, text: &str) -> usize {
+fn drawn(window: &Shown, text: &str) -> usize {
     let marks = window.app().marks().iter();
     let texts = marks.filter(|mark| matches!(mark, Mark::Text(it) if it.text == text));
     texts.count()
 }
 
 /// Frames for this long; a window's frame here is a sixtieth of a second.
-fn wait(window: &mut Window<Screen<Bare>>, seconds: f32) {
+fn wait(window: &mut Shown, seconds: f32) {
     for _ in 0..(seconds * 60.0) as usize {
         window.frame();
     }
@@ -252,12 +232,11 @@ fn a_glyph_s_name_shows_after_half_a_second_of_the_pointer_or_the_keyboard_and_g
 }
 
 /// Every stop Tab makes in the open dialog, from the first after its title.
-fn stops(window: &mut Window<Screen<Bare>>) -> Vec<Id> {
+fn stops(window: &mut Shown) -> Vec<Id> {
     let mut stops = Vec::new();
     loop {
         window.tab(false);
-        window.frame();
-        window.rest();
+        rest(window);
         let now = window.app().focus().cloned();
         let now = now.unwrap_or_else(|| panic!("no focus"));
         if stops.contains(&now) {
@@ -280,8 +259,7 @@ fn the_keyboard_reaches_the_end_of_the_help_where_it_doesn_t_fit_its_window() {
         "all of it shows"
     );
     window.resize((390.0, 420.0));
-    window.frame();
-    window.rest();
+    rest(&mut window);
     let around = stops(&mut window);
     assert!(
         around.contains(&body) && around.contains(&close),
@@ -292,7 +270,7 @@ fn the_keyboard_reaches_the_end_of_the_help_where_it_doesn_t_fit_its_window() {
         window.frame();
     }
     // The note under the keys, and the dialog's part that scrolls.
-    let note = |window: &Window<Screen<Bare>>| {
+    let note = |window: &Shown| {
         let marks = window.app().marks().iter();
         let mut notes = marks.filter_map(|mark| match mark {
             Mark::Text(it) if it.text.starts_with("Screen readers") => Some(it.rect.bottom),
@@ -312,7 +290,7 @@ fn a_dialog_s_body_scrolls_by_the_wheel_over_it_and_by_nothing_over_or_on_its_ti
     window.resize((390.0, 420.0));
     press(&mut window, Key::Char('?'));
     window.rest();
-    let first = |window: &Window<Screen<Bare>>| {
+    let first = |window: &Shown| {
         let first = |mark: &Mark| match mark {
             Mark::Text(it) if it.text == "Keys" => Some(it.rect.top),
             _ => None,
@@ -334,8 +312,7 @@ fn a_dialog_s_body_scrolls_by_the_wheel_over_it_and_by_nothing_over_or_on_its_ti
             points: -60.0,
             ..Wheel::default()
         });
-        window.frame();
-        window.rest();
+        rest(&mut window);
         let moved = first(&window) - before;
         assert!((moved - expected).abs() < 0.5, "{moved}, not {expected}");
     }
@@ -344,7 +321,7 @@ fn a_dialog_s_body_scrolls_by_the_wheel_over_it_and_by_nothing_over_or_on_its_ti
 #[test]
 fn each_dialog_opens_at_its_top_wherever_it_or_another_was_left() {
     // How far the first of the open dialog's parts is above the top of what shows them.
-    let above = |window: &Window<Screen<Bare>>, first: &str| {
+    let above = |window: &Shown, first: &str| {
         let body = support::whole(window, &Id::Region(Region::Body));
         let mut marks = window.app().marks().iter();
         let top = marks.find_map(|mark| match mark {

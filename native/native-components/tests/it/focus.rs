@@ -3,7 +3,7 @@
 //! as it closes, a control that is gone gives the focus to its fallback, a region whose generation changes has new
 //! controls, and a control's command is sent as the focus lands on it.
 
-use native_contract::{Driver, Watched};
+use native_contract::{Driver, Watched, go_to};
 use native_frame::{App, Effect};
 use native_interface::{Control, Key, Modifiers};
 use native_surface::{Backend, Point};
@@ -22,6 +22,7 @@ on_each_backend!(
     a_focus_whose_control_is_gone_comes_into_view_after_a_key_alone,
     a_control_sends_its_command_as_the_focus_lands_on_it_once,
     a_cycle_of_controls_that_ask_for_the_next_moves_the_focus_a_few_times_and_stops,
+    a_test_goes_straight_to_what_tab_stops_at_and_to_nothing_else,
 );
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -464,4 +465,21 @@ fn a_view_that_comes_back_gives_the_focus_back_and_is_not_scrolled_to_it<D: Driv
     }
     window.frame();
     assert_eq!(window.app().focus(), Some(&Id::In('b')), "it stays there");
+}
+
+/// What isn't there, a region that Tab passes by, and what a layer covers.
+fn a_test_goes_straight_to_what_tab_stops_at_and_to_nothing_else<D: Driver<Focusing>>() {
+    let mut window: D = open();
+    go_to(&mut window, &Id::Row(1));
+    assert_eq!(window.app().focus(), Some(&Id::Row(1)));
+    for (is_open, id) in [(false, Id::Missing), (false, Id::View), (true, Id::Other)] {
+        let mut window: D = open();
+        window.app_mut().app.is_open = is_open;
+        window.frame();
+        let went = std::panic::AssertUnwindSafe(|| go_to(&mut window, &id));
+        let why = std::panic::catch_unwind(went).err();
+        let why = why.and_then(|it| it.downcast::<String>().ok());
+        let is_refused = |it: Box<String>| it.starts_with("Tab doesn't stop at");
+        assert!(why.is_some_and(is_refused), "it went to {id:?}");
+    }
 }

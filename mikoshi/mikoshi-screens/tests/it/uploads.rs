@@ -4,33 +4,29 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::organize::{PSYOPS, RECORDS, SHARE, TOUR, context, failed, id, numbered, page};
-use crate::support::{self, Bare, in_view, themes};
+use crate::support::{
+    self, Answers, Shown, go_to, in_view, open_at, press, rest, says, state, tab_to,
+};
 use mikoshi_domain::contexts::Path;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
-use mikoshi_domain::time::Zone;
 use mikoshi_domain::uploads::{Doing, Now, Placed, Reached, Sent};
 use mikoshi_fixture::contexts::{Context as Kept, Contexts};
-use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::{Command, Pick, Refusal, Task};
 use mikoshi_state::focus::{InDialog, InHeader};
 use mikoshi_state::handed::Handed;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Covered, Heard, Listen, Request, Source};
-use mikoshi_state::settings::{Setting, Settings, TextSize};
-use mikoshi_state::state::{Start, State};
+use mikoshi_state::settings::TextSize;
+use mikoshi_state::state::Start;
 use mikoshi_state::uploads::{Stage, UploadId};
-use native_components::tokens::Scheme;
-use native_contract::{Driver, Mark, Watched};
+use native_contract::{Driver, Mark};
 use native_core::error::Error as ServiceError;
-use native_headless::Window;
 use native_interface::aria::Action;
-use native_interface::{Key, Modifiers, node_id};
+use native_interface::{Key, node_id};
 use native_surface::{FileList, Files, NoFiles, Point, Refused, Unfit, Wheel};
 use std::path::PathBuf;
-
-type Shown = Window<Screen<Bare>>;
 
 /// Share with psyops and a query in it, and tour beside it.
 fn service(request: &Request) -> Option<Answer> {
@@ -70,60 +66,21 @@ fn service(request: &Request) -> Option<Answer> {
 }
 
 fn opened(number: usize, size: (f32, f32), text: TextSize, is_read_only: bool) -> Shown {
-    let mut start = Start {
-        location: Location::read(&format!("/contexts/{}", numbered(number))),
-        is_wide: size.0 > 768.0,
+    let start = Start {
         is_read_only,
-        ..Start::in_zone(Zone::UTC)
+        ..support::start(Location::Context(id(number)), text)
     };
-    start.left.settings = Settings::default().with(Setting::TextSize(text));
-    let feed = Bare {
-        state: State::new(start),
-        answer: service,
-        is_chatty: false,
-    };
-    let mut window: Shown = Window::open(
-        size,
-        Watched::new(Screen::new(feed, themes(), Scheme::Light)),
-    );
-    rest(&mut window);
-    window
+    open_at(start, service as Answers, size)
+}
+
+/// Uses a control of the dialog, by a key.
+fn enter(window: &mut Shown, to: InDialog) {
+    go_to(window, &Id::Dialog(to));
+    press(window, Key::Enter);
 }
 
 fn at(number: usize) -> Shown {
     opened(number, (1280.0, 720.0), TextSize::default(), false)
-}
-
-fn rest(window: &mut Shown) {
-    window.frame();
-    window.rest();
-}
-
-fn press(window: &mut Shown, key: Key) {
-    window.press(key, Modifiers::NONE);
-    rest(window);
-}
-
-/// Goes to a control by Tab alone, and uses it.
-fn enter(window: &mut Shown, to: InDialog) {
-    let to = Id::Dialog(to);
-    for _ in 0..400 {
-        if window.app().focus() == Some(&to) {
-            return press(window, Key::Enter);
-        }
-        window.tab(false);
-        rest(window);
-    }
-    panic!("Tab doesn't come to {to:?}");
-}
-
-fn state(window: &Shown) -> &State {
-    window.app().app.state()
-}
-
-fn says(window: &Shown, words: &str) -> bool {
-    let mut marks = window.app().marks().iter();
-    marks.any(|mark| matches!(mark, Mark::Text(text) if text.text.contains(words)))
 }
 
 /// A path that is whole on every system.
@@ -472,7 +429,9 @@ fn dropped_files_are_looked_at_and_sent_by_the_keyboard() {
         Some(&next),
         "it goes on down the list"
     );
-    enter(&mut window, InDialog::Confirm);
+    // All the way by Tab, once: nothing between a person and what sends takes the key.
+    tab_to(&mut window, &confirm);
+    press(&mut window, Key::Enter);
     let sent: Vec<String> = names(&window).into_iter().map(|it| it.0).collect();
     assert_eq!(sent, ["one.pdf", "three.pdf"]);
     // It stays there, and so does the focus, for a second press to do nothing.

@@ -1,6 +1,6 @@
 //! No component names a color: each reads the theme's tokens. Only the theme
 //! (`native/native-design/src/theme.rs`), which makes every color from a resolved set, may. A color can be made
-//! only by `Color::new` or `Color::rgba`, since the toolkit keeps its parts private, so this finds each: by those
+//! only by `Color::new` or `Color::rgba`, since `native-surface` keeps its parts private, so this finds each: by those
 //! names, by a renamed import of `Color`, or by a `#rrggbb`. It holds colors alone; spaces and sizes in pixels are not
 //! checked here.
 

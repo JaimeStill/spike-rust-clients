@@ -1,6 +1,6 @@
 //! A window's frame: what a person did, what the program makes of it, and what it shows.
 //!
-//! An [`App`] declares its controls as a [`Page`], runs commands, and shows itself. Nothing else is asked of it. A [`Toolkit`]
+//! An [`App`] declares its controls as a [`Page`], runs commands, and shows itself. Nothing else is asked of it. A [`Memory`]
 //! outlives the frames, and a backend calls it for each: it has no loop. It turns Tab, keys, clicks, and what an accessibility
 //! tool asks for into the commands that the page's controls declare. An app asks for the focus by its outbox, [`App::events`],
 //! and hears of it only by the command a control declares for when the focus lands there; the page declares the rest: its
@@ -43,26 +43,27 @@ pub trait App {
     fn landed(&mut self, command: Self::Command, backend: &mut dyn Backend) {
         self.run(command, backend);
     }
-    /// What it asks of the toolkit since it was last asked, oldest first, each once: its outbox. The toolkit asks
+    /// What it asks of its window since it was last asked, oldest first, each once: its outbox. [`Memory::frame`] asks
     /// after each frame begins and after each command.
     fn events(&mut self) -> Vec<Effect<Self::Id>> {
         Vec::new()
     }
 }
 
-/// What outlives the frames of a window: where a person is in it, and what shows it to them. Between them it knows the
+/// Drives the frames of one window, by what it keeps of that from one to the next: where a person is in it, and what shows it
+/// to them. It knows the
 /// order of a frame, and nothing of what anything in it means. It alone hands on what the interaction gives back: what a tool
 /// is told, and when another frame is wanted.
 ///
 /// The interaction is the one owner of the focus, as the DOM is on the web. A program asks for it by [`Effect::Focus`],
 /// and hears of it only by the command its page declares for a control as the focus lands there ([`Page::on_focus`]); a press
 /// is routed from where it is. Nothing else keeps where it is.
-pub struct Toolkit<I> {
+pub struct Memory<I> {
     interaction: Interaction<I>,
     view: View,
 }
 
-impl<I> Default for Toolkit<I> {
+impl<I> Default for Memory<I> {
     fn default() -> Self {
         Self {
             interaction: Interaction::default(),
@@ -71,14 +72,14 @@ impl<I> Default for Toolkit<I> {
     }
 }
 
-impl<I> Toolkit<I> {
+impl<I> Memory<I> {
     /// Counts what each frame has for work that can wait by `budget`, from the next frame on.
     pub fn set_budget(&mut self, budget: Budget) {
         self.view.set_budget(budget);
     }
 }
 
-impl<I: Clone + PartialEq + Hash> Toolkit<I> {
+impl<I: Clone + PartialEq + Hash> Memory<I> {
     /// Where the focus is. It's nowhere only where there are no controls.
     pub fn focus(&self) -> Option<&I> {
         self.interaction.focus()

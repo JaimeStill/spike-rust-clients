@@ -225,9 +225,10 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         self.backend.lay(Job::new(text, style))
     }
 
-    /// A control as the page declared it for this frame, without its commands. Those in lists aren't found.
-    pub fn control(&self, id: &I) -> Option<Control<()>> {
-        self.given.lent.control(id).cloned()
+    /// A control as the page declared it for this frame, without its commands. Those in lists aren't found. It is lent for the
+    /// frame, and not from this, so a component goes on showing itself while it reads it.
+    pub fn control(&self, id: &I) -> Option<&'a Control<()>> {
+        self.given.lent.control(id)
     }
 
     /// Where the focus is.

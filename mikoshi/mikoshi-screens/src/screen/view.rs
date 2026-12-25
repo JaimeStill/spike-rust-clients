@@ -150,8 +150,8 @@ impl<F: Feed> Screen<F> {
         let mut said = Vec::new();
         // Why the view's Try again is there, under the tools, as wide as the view.
         let again = ui.control(&Id::View(InView::Reload));
-        if let Some(why) = again.and_then(|it| it.about) {
-            let mut job = Job::new(&why, theme.words(theme.danger.ink));
+        if let Some(why) = again.and_then(|it| it.about.as_ref()) {
+            let mut job = Job::new(why, theme.words(theme.danger.ink));
             job.width = width;
             let words = ui.backend.lay(job);
             said.push((0.0, end + 10.0, words.height, words));
@@ -202,7 +202,7 @@ impl<F: Feed> Screen<F> {
         let (reach, space) = (theme.focus_reach, theme.space);
         let mut top = space.m;
         for id in tools {
-            let name = ui.control(&id).map(|it| it.name).unwrap_or_default();
+            let name = ui.control(&id).map_or("", |it| it.name.as_str());
             if id != Id::View(InView::Top) {
                 let (wide, high) = link_size(ui, theme, &id, width - 2.0 * reach);
                 let place = Rect::sized(Point::new(reach, top), wide, high);
@@ -210,7 +210,7 @@ impl<F: Feed> Screen<F> {
                 placed.links.push((id, place));
                 continue;
             }
-            let mut job = Job::new(&name, theme.title(theme.size.xl2));
+            let mut job = Job::new(name, theme.title(theme.size.xl2));
             job.width = width;
             let words = ui.backend.lay(job);
             let place = Rect::sized(Point::new(0.0, top), words.width.ceil(), words.height);
@@ -246,8 +246,8 @@ impl<F: Feed> Screen<F> {
             let mut job = Job::new(&control.name, theme.words(theme.ink));
             job.width = inner;
             let mut words = vec![ui.backend.lay(job)];
-            if let Some(about) = control.about {
-                let mut job = Job::new(&about, theme.notes());
+            if let Some(about) = &control.about {
+                let mut job = Job::new(about, theme.notes());
                 job.width = inner;
                 words.push(ui.backend.lay(job));
             }

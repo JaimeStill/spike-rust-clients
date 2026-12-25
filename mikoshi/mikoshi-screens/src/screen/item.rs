@@ -444,8 +444,8 @@ impl<F: Feed> Screen<F> {
             (beside, high) = (size.0 + space.s, size.1);
         }
         let head = Id::View(InView::Top);
-        let name = ui.control(&head).map(|it| it.name).unwrap_or_default();
-        let mut job = Job::new(&name, theme.title(theme.size.xl2));
+        let name = ui.control(&head).map_or("", |it| it.name.as_str());
+        let mut job = Job::new(name, theme.title(theme.size.xl2));
         job.width = (across - beside).max(1.0);
         let words = ui.backend.lay(job);
         let place = Rect::sized(Point::new(left, reach), words.width.ceil(), words.height);

@@ -16,9 +16,9 @@ fn lay<I: Clone + PartialEq + Hash>(
     id: &I,
     most: f32,
 ) -> (Rc<Laid>, (f32, f32)) {
-    let name = ui.control(id).map_or(String::new(), |control| control.name);
+    let name = ui.control(id).map_or("", |control| &control.name);
     let around = 2.0 * theme.space.xs + theme.size.m + theme.space.xs3;
-    let mut job = Job::new(&name, theme.words(theme.ink));
+    let mut job = Job::new(name, theme.words(theme.ink));
     // A little over, so that a name laid out at its own width isn't broken by rounding.
     job.width = (most - around + 0.5).max(1.0);
     let words = ui.backend.lay(job);

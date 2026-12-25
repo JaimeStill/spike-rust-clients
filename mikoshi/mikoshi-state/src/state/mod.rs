@@ -77,6 +77,11 @@ pub use fresh::Live;
 const NO_ZONE: &str =
     "Times are shown and typed in UTC, since this machine's time zone can't be read.";
 
+/// How many rounds of answers [`State::settle_with`] gives: each is for what the one before had the state ask. The
+/// longest that the state goes on by itself is the way down a tree, [`REVEALED`](crate::tree::REVEALED) pages, and this is twice
+/// that.
+pub const ROUNDS: usize = 2 * crate::tree::REVEALED;
+
 /// How a client opens.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Start {
@@ -800,8 +805,12 @@ impl State {
     /// Answers what the state waits for with what `answer` makes of each request, and what it then waits for,
     /// until nothing is left or `answer` gives nothing more. What it leaves stays under way, so a test or a
     /// capture can show that too. What happened meanwhile is in [`events`](Self::events).
-    pub fn settle_with(&mut self, answer: impl Fn(&Request) -> Option<Answer>) {
-        loop {
+    ///
+    /// # Panics
+    ///
+    /// If each round of answers still has it wait for something else after [`ROUNDS`].
+    pub fn settle_with(&mut self, mut answer: impl FnMut(&Request) -> Option<Answer>) {
+        for _ in 0..ROUNDS {
             let waits = self.waits_for().into_iter();
             let answers = waits.filter_map(|wait| Some((answer(&wait.request)?, wait)));
             let answers: Vec<(Answer, Wait)> = answers.collect();
@@ -813,5 +822,7 @@ impl State {
                 return;
             }
         }
+        let waits = self.waits_for();
+        panic!("settle_with: after {ROUNDS} rounds of answers it waits for {waits:?}");
     }
 }

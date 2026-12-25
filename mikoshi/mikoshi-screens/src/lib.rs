@@ -48,6 +48,22 @@
 //! - A notice's controls are named by its place in the list (`Id::Notice`), so after a dismissal the next takes
 //!   the node of the one before; it holds because each name is read against the state anew (L9).
 //!
+//! # To add a view
+//!
+//! In this order, each step with its test. A search is one to read beside it.
+//!
+//! 1. **The state** (`mikoshi-state`) says what there is: a `Location` for the way there, a `View` for what is read, an
+//!    `InView` for each control by name, with its `Command`, its label, its place in the order and why it is refused
+//!    (`focus/view.rs`).
+//! 2. **The page** declares it: an arm in `declare_view` (`screen/view.rs`), a `Region` for each text to read, and
+//!    what those say (`screen/page.rs`). The state's order is Tab's.
+//! 3. **The view** shows it: a module of its own under `screen/`, called from `view` in `screen/view.rs`. All that the page
+//!    declares is placed; how, and what scrolls, is on `native-view`'s page.
+//! 4. **Its tests** stand in `tests/it/`, over `support`: a service that answers, `open_at`, `go_to` and `press`, `says`. One goes
+//!    by Tab alone to what sends or deletes.
+//! 5. **The preview** gets a state for each way that it can look (`mikoshi-preview`: `Open` in `client.rs`, and a line in
+//!    `contract.rs`), by which the contract is kept and it is captured.
+//!
 //! # What it lets through of the crates beneath (N6)
 //!
 //! - `mikoshi-state`'s `State`, `Event`, `App`, `Command`, `Refusal`, `Focus`, and `Offer`, in [`Feed`] and in

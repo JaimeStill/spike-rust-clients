@@ -4,30 +4,26 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::organize::{PSYOPS, SHARE, TOUR, context, failed, id, numbered, page};
-use crate::support::{self, in_view, themes};
+use crate::support::{self, go_to, in_view, open_at, press, rest, says, start, state, tab_to};
 use mikoshi_domain::contexts::Path;
 use mikoshi_domain::id::{ContextId, RuleId};
 use mikoshi_domain::rules::{Effect, Rule, RuleSet};
-use mikoshi_domain::time::Zone;
 use mikoshi_fixture::contexts::{Context as Kept, Contexts};
 use mikoshi_screens::screen::{Id, Region};
-use mikoshi_screens::{Feed, Screen};
 use mikoshi_state::command::{Change, Command, Refusal, RuleEdit, Task};
 use mikoshi_state::focus::{InDialog, InPane};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Covered, Outcome, Request, Trouble};
 use mikoshi_state::rules::Ruled;
-use mikoshi_state::settings::{Setting, Settings, TextSize};
-use mikoshi_state::state::{Event, Start, State};
+use mikoshi_state::settings::TextSize;
+use mikoshi_state::state::Start;
 use mikoshi_state::tree::TreeId;
-use native_components::tokens::Scheme;
-use native_contract::{Driver, Mark, Watched};
-use native_headless::Window;
+use native_contract::{Driver, Mark};
 use native_interface::aria::Action;
-use native_interface::{Key, Modifiers, node_id};
+use native_interface::{Key, node_id};
 use native_surface::{Point, Wheel};
 
-type Shown = Window<Screen<Service>>;
+type Shown = support::Shown<Service>;
 
 const LONG: usize = 6;
 const LONG_NAME: &str =
@@ -35,7 +31,6 @@ const LONG_NAME: &str =
 
 /// The state over rules that are kept, answered at once.
 struct Service {
-    state: State,
     rules: Vec<Rule>,
     /// Whether an answer to a change comes.
     is_silent: bool,
@@ -153,7 +148,9 @@ impl Service {
             other => panic!("{other:?}"),
         }
     }
+}
 
+impl support::Service for Service {
     fn answer(&mut self, request: &Request) -> Option<Answer> {
         Some(match request {
             Request::Path(id) => Answer::Path(Ok(path(*id)?)),
@@ -173,60 +170,17 @@ impl Service {
     }
 }
 
-impl Feed for Service {
-    fn state(&self) -> &State {
-        &self.state
-    }
-
-    fn run(&mut self, command: Command) -> Result<(), Refusal> {
-        self.state.run(command)
-    }
-
-    fn settle(&mut self) {
-        // Each answer may have the state ask for more.
-        for _ in 0..20 {
-            let waits = self.state.waits_for();
-            let mut is_done = true;
-            for wait in waits {
-                if let Some(answer) = self.answer(&wait.request) {
-                    self.state.answer(&wait, answer);
-                    is_done = false;
-                }
-            }
-            if is_done {
-                return;
-            }
-        }
-    }
-
-    fn events(&mut self) -> Vec<Event> {
-        self.state.events()
-    }
-}
-
-fn rest(window: &mut Shown) {
-    window.frame();
-    window.rest();
-}
-
 fn opened(rules: Vec<Rule>, size: (f32, f32), text: TextSize, is_read_only: bool) -> Shown {
-    let mut start = Start {
-        location: Location::Context(id(PSYOPS)),
-        is_wide: size.0 > 768.0,
-        is_read_only,
-        ..Start::in_zone(Zone::UTC)
-    };
-    start.left.settings = Settings::default().with(Setting::TextSize(text));
-    let feed = Service {
-        state: State::new(start),
+    let service = Service {
         rules,
         is_silent: false,
         refuses: None,
     };
-    let screen = Screen::new(feed, themes(), Scheme::Light);
-    let mut window: Shown = Window::open(size, Watched::new(screen));
-    rest(&mut window);
-    window
+    let start = Start {
+        is_read_only,
+        ..start(Location::Context(id(PSYOPS)), text)
+    };
+    open_at(start, service, size)
 }
 
 /// The dialog, open over psyops with these rules.
@@ -237,30 +191,8 @@ fn ruling(rules: Vec<Rule>) -> Shown {
     window
 }
 
-fn press(window: &mut Shown, key: Key) {
-    window.press(key, Modifiers::NONE);
-    rest(window);
-}
-
-/// Goes to a control by Tab alone.
-fn go(window: &mut Shown, to: &Id) {
-    for _ in 0..200 {
-        if window.app().focus() == Some(to) {
-            return;
-        }
-        window.tab(false);
-        rest(window);
-    }
-    panic!("Tab doesn't come to {to:?}");
-}
-
-fn says(window: &Shown, words: &str) -> bool {
-    let mut marks = window.app().marks().iter();
-    marks.any(|mark| matches!(mark, Mark::Text(text) if text.text.contains(words)))
-}
-
 fn service(window: &mut Shown) -> &mut Service {
-    window.app_mut().app.feed_mut()
+    &mut window.app_mut().app.feed_mut().answer
 }
 
 /// The rules the service has on psyops, by number of the made-up ones, or `None` for one that was added.
@@ -282,7 +214,7 @@ fn remove(number: usize) -> Id {
 #[test]
 fn the_rules_are_read_by_the_context_they_are_on_the_nearest_first() {
     let mut window = opened(some(), (1280.0, 720.0), TextSize::default(), false);
-    go(&mut window, &Id::Pane(InPane::Begin(Task::EditRules)));
+    go_to(&mut window, &Id::Pane(InPane::Begin(Task::EditRules)));
     press(&mut window, Key::Enter);
     let subject = support::words(&window, Region::Subject).unwrap();
     assert_eq!(
@@ -343,7 +275,7 @@ fn a_rule_is_added_by_the_keyboard_and_said_whole_before_it_is() {
         "the select says that nothing is chosen"
     );
     // The last of the three tools is the one with a target.
-    go(&mut window, &Id::Dialog(InDialog::Tool));
+    tab_to(&mut window, &Id::Dialog(InDialog::Tool));
     press(&mut window, Key::Enter);
     press(&mut window, Key::End);
     press(&mut window, Key::Enter);
@@ -352,7 +284,7 @@ fn a_rule_is_added_by_the_keyboard_and_said_whole_before_it_is() {
         .description;
     assert!(about.unwrap().contains("Asks when no rule decides."));
     assert!(says(&window, "Choose what becomes of its calls."));
-    go(&mut window, &Id::Dialog(InDialog::Effect));
+    tab_to(&mut window, &Id::Dialog(InDialog::Effect));
     // The first, which the focus is at though none is chosen.
     press(&mut window, Key::Space);
     assert!(says(&window, "Allow without asking"));
@@ -376,7 +308,7 @@ fn a_rule_is_added_by_the_keyboard_and_said_whole_before_it_is() {
         said,
         "Adds allow start_subagent when target is tour on share/psyops"
     );
-    go(&mut window, &CONFIRM);
+    tab_to(&mut window, &CONFIRM);
     press(&mut window, Key::Enter);
     // The second press comes late: the form is empty by then, and says what was done.
     let focus = window.app().focus().cloned();
@@ -416,7 +348,7 @@ fn a_doubled_press_removes_one_rule_and_not_the_next() {
             let mut window = opened(some(), size, largest, false);
             window.app_mut().app.ask(Command::Begin(Task::EditRules));
             rest(&mut window);
-            go(&mut window, &remove(1));
+            go_to(&mut window, &remove(1));
             let at = support::whole(&window, &remove(1));
             let next = support::whole(&window, &Id::Region(Region::Rule(rule_id(2))));
             for _ in 0..3 {
@@ -591,10 +523,10 @@ fn a_press_while_a_change_is_under_way_sends_nothing() {
     let mut window = ruling(some());
     service(&mut window).is_silent = true;
     for number in [1, 2] {
-        go(&mut window, &remove(number));
+        go_to(&mut window, &remove(number));
         press(&mut window, Key::Enter);
     }
-    let changes = service(&mut window).state.waits_for().into_iter();
+    let changes = state(&window).waits_for().into_iter();
     let changes: Vec<_> = changes
         .filter_map(|it| match it.request {
             Request::Change(change, _) => Some(change),
@@ -620,7 +552,7 @@ fn a_rule_for_a_context_that_is_gone_says_so_and_offers_nothing_more() {
     }
     rest(&mut window);
     service(&mut window).refuses = Some((404, "there is no such context".to_owned()));
-    go(&mut window, &CONFIRM);
+    go_to(&mut window, &CONFIRM);
     press(&mut window, Key::Enter);
     let said = support::words(&window, Region::Trouble).unwrap();
     assert!(said.starts_with("share/psyops is gone"), "{said}");
@@ -653,7 +585,7 @@ fn what_the_button_adds_is_said_beside_what_became_of_the_last_change() {
         assert_eq!(chosen(&window).as_deref(), adds);
         let button = support::whole(&window, &CONFIRM);
 
-        go(&mut window, &remove(1));
+        go_to(&mut window, &remove(1));
         press(&mut window, Key::Enter);
         assert_eq!(chosen(&window).as_deref(), adds, "after another is removed");
         let news = support::words(&window, Region::LastRule);
@@ -661,7 +593,7 @@ fn what_the_button_adds_is_said_beside_what_became_of_the_last_change() {
 
         // Another client was first.
         service(&mut window).rules.retain(|it| it.id != rule_id(2));
-        go(&mut window, &remove(2));
+        go_to(&mut window, &remove(2));
         press(&mut window, Key::Enter);
         assert_eq!(chosen(&window).as_deref(), adds, "after one was gone");
         let trouble = support::words(&window, Region::Trouble);
@@ -729,7 +661,7 @@ fn the_button_pressed_too_early_goes_to_the_first_choice_that_is_missing() {
             rest(&mut window);
             let pressed = |window: &mut Shown| {
                 if is_by_key {
-                    go(window, &CONFIRM);
+                    go_to(window, &CONFIRM);
                     press(window, Key::Enter);
                 } else {
                     let at = support::whole(window, &CONFIRM).center();

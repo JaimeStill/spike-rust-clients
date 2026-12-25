@@ -3,25 +3,17 @@
 //! tool reads, drawn over the dimmed page at every width, as the web client draws it.
 
 use crate::support::reader::{Reading, read};
-use crate::support::{Bare, open, silent};
+use crate::support::{Shown, open, press, silent};
 use mikoshi_domain::time::Zone;
-use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::state::Start;
 use native_contract::Driver;
-use native_headless::Window;
 use native_interface::aria::{ROOT, Role};
-use native_interface::{Key, Modifiers, node_id};
+use native_interface::{Key, node_id};
 
-fn reading(window: &Window<Screen<Bare>>, id: &Id) -> Reading {
+fn reading(window: &Shown, id: &Id) -> Reading {
     let reading = window.told(|heard| read(heard, node_id(id)));
     reading.unwrap_or_else(|| panic!("{id:?} isn't in the tree a tool reads"))
-}
-
-fn press(window: &mut Window<Screen<Bare>>, key: Key) {
-    window.press(key, Modifiers::NONE);
-    window.frame();
-    window.rest();
 }
 
 #[test]
