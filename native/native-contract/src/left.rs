@@ -23,6 +23,8 @@ enum Beside {
     Nothing,
     /// The button is down on a text that follows a drag, and goes on moving.
     Drag,
+    /// The same, and it stays where it is: what moves beneath what is open is for nothing there.
+    Press,
     /// A tool has asked to have the last that there is in view.
     Ask,
 }
@@ -97,7 +99,7 @@ fn last<A: App>(window: &impl Driver<A>) -> Option<NodeId> {
 }
 
 fn walk<D: Driver<A>, A: App<Id: Debug>>(window: &mut D, by: &A::Id, beside: Beside) {
-    let drag = dragged(window).filter(|_| beside == Beside::Drag);
+    let drag = dragged(window).filter(|_| matches!(beside, Beside::Drag | Beside::Press));
     if let Some((from, _)) = drag {
         window.point(from);
         window.button(from, false, true);
@@ -112,7 +114,7 @@ fn walk<D: Driver<A>, A: App<Id: Debug>>(window: &mut D, by: &A::Id, beside: Bes
     go(window, by);
     window.press(Key::Enter, Modifiers::NONE);
     settle(window);
-    if let Some((_, to)) = drag {
+    if let Some((_, to)) = drag.filter(|_| beside == Beside::Drag) {
         window.point(to);
         window.frame();
     }
@@ -178,14 +180,18 @@ pub fn nothing_is_left<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> u
     let mut compared = 0;
     for by in openers::<D, A>(open) {
         for beside in [Beside::Nothing, Beside::Drag, Beside::Ask] {
-            let walked = || {
+            let walked = |beside| {
                 let mut window = start::<D, A>(open);
                 walk(&mut window, &by, beside);
                 window
             };
-            let left = goes_on(&mut walked(), &by);
-            // The program is that of a window which came the same way, since what goes on changes it.
-            let mut other = walked();
+            let left = goes_on(&mut walked(beside), &by);
+            // The program is that of a window which came the same way, since what goes on changes it. What a drag did under what
+            // was open would be in the program by now, so that one's didn't move.
+            let mut other = walked(match beside {
+                Beside::Drag => Beside::Press,
+                _ => beside,
+            });
             let another = (open.app)(Look::default());
             let app = std::mem::replace(&mut other.app_mut().app, another);
             let mut fresh = D::open((open.width, HEIGHT), Watched::new(app));

@@ -4,7 +4,8 @@
 //! backend takes part by being a [`Driver`]. The rules are of four kinds, by what can break them:
 //!
 //! - [`keep_page`]: what the page and the toolkit decide, whatever draws it: that no two things have one name, Tab's order,
-//!   what a key or a click sends, what is covered. A screen keeps these once for each state of it, on one backend.
+//!   what a key or a click sends, what is covered, that all of what an act brings comes by itself, and that what opened and
+//!   closed leaves the window as a fresh one. A screen keeps these once for each state of it, on one backend.
 //! - [`keep_drawn`]: what comes of it on a backend: what fits, contrast, what shows the focus, what a tool is told, and
 //!   rest. A screen keeps these on each backend.
 //! - [`keep_low`]: what a person finds in a low window with the largest text. A screen keeps it on each backend, and names
