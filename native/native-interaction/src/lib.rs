@@ -473,7 +473,7 @@ impl<I: Clone + PartialEq + Hash> Round<'_, I, Told> {
         let Told(mut again) = step;
         if own.last.fields.is_used() {
             // The field that is written in, or whose caret a key moves, comes into view in the next frame, as in a
-            // browser, wherever it was scrolled to.
+            // browser, wherever it was scrolled to. What was written there may show elsewhere too.
             own.focus.bring();
             again.now();
         }

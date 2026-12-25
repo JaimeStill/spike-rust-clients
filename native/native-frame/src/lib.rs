@@ -118,10 +118,9 @@ impl<I: Clone + PartialEq + Hash> Memory<I> {
                     if let Some(command) = command {
                         app.run(command, backend);
                     }
-                    // Others may look otherwise for it, and so does the field where the text wasn't taken.
-                    backend.wake();
                 }
-                // It may ask for the focus. That is seen in the next frame.
+                // It may ask for the focus. That is seen in the next frame, which each field that was written in has: others may
+                // look otherwise for it, and so does the field where the text wasn't taken.
                 land(changed, app, backend)
             }
             Wrote::Nothing(told) => told,

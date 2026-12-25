@@ -141,9 +141,8 @@ impl<F: Feed> Screen<F> {
         page.on_focus = Some(|id, from| Some(Command::Focused(id.clone(), from.cloned())));
     }
 
-    /// What a control does as the focus lands on it, or falls there from what is gone. Returns whether something looks
-    /// otherwise for it.
-    pub(super) fn focused(&mut self, id: &Id, from: Option<&Id>) -> bool {
+    /// What a control does as the focus lands on it, or falls there from what is gone.
+    pub(super) fn focused(&mut self, id: &Id, from: Option<&Id>) {
         let number = Id::View(InView::PageNumber);
         if self.here.focus.as_ref() == Some(&number) && *id != number {
             // What was typed there holds once it is left, as in the web client. Where there is nothing to show, nothing
@@ -156,7 +155,7 @@ impl<F: Feed> Screen<F> {
             let _ = self.feed.run(Asked::HoldDraft);
             self.settle();
         }
-        let has_left = self.filling.go_to(filled_in(id));
+        self.filling.go_to(filled_in(id));
         self.say_of_left();
         self.note_focus(id);
         let row = match id {
@@ -173,6 +172,5 @@ impl<F: Feed> Screen<F> {
             // Text is selected there now, and nowhere else.
             self.here.transcript.deselect();
         }
-        row.is_some() || has_left || field_of(id).is_some()
     }
 }

@@ -536,14 +536,8 @@ impl<F: Feed> native_frame::App for Screen<F> {
             Command::Quit => backend.close(),
             Command::ReadSets => self.read_sets(),
             Command::Prefer(scheme) => self.prefer(scheme),
-            Command::Focused(id, from) => {
-                if !self.focused(&id, from.as_ref()) {
-                    // Nothing looks otherwise for it.
-                    return;
-                }
-            }
+            Command::Focused(id, from) => self.focused(&id, from.as_ref()),
         }
-        backend.wake();
     }
 
     fn events(&mut self) -> Vec<Effect<Id>> {

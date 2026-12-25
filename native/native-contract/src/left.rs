@@ -5,7 +5,7 @@ use super::covered::everything;
 use super::{Driver, HEIGHT, LINES, Look, Open, Out, Watched, go, settle, start, stops};
 use native_frame::App;
 use native_interaction::Part;
-use native_interface::aria::{Action, NodeId, ROOT};
+use native_interface::aria::{Action, Bounds, NodeId, ROOT};
 use native_interface::{Key, Kind, Modifiers};
 use native_surface::Point;
 use native_surface::adapter::{Heard, HeardNode};
@@ -75,8 +75,8 @@ fn openers<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> Vec<A::Id> {
         .collect()
 }
 
-/// A text that follows a drag, and where it goes on to.
-fn dragged<A: App>(window: &impl Driver<A>) -> Option<(Point, Point)> {
+/// A text that follows a drag, where one begins there, and where it goes on to.
+fn dragged<A: App>(window: &impl Driver<A>) -> Option<(A::Id, Point, Point)> {
     let page = window.used();
     let mut drawn = window.app().drawn.iter();
     let text = drawn.find(|it| {
@@ -85,28 +85,34 @@ fn dragged<A: App>(window: &impl Driver<A>) -> Option<(Point, Point)> {
         it.drags && is_seen && is_text && !page.covers(&it.id)
     })?;
     let from = text.shown.corner().moved(4.0, 4.0);
-    Some((from, text.shown.center()))
+    Some((text.id.clone(), from, text.shown.center()))
 }
 
-/// The last thing that a tool is told of in a list.
-fn last<A: App>(window: &impl Driver<A>) -> Option<NodeId> {
+/// What a tool is told of that is the farthest out of the window.
+fn farthest<A: App>(window: &impl Driver<A>) -> Option<NodeId> {
     window.told(|heard| {
         let rows = heard.nodes.iter().filter(|(_, node)| node.bounds.is_some());
-        let bottom = |node: &HeardNode| node.bounds.map_or(0.0, |it| it.bottom);
-        rows.max_by(|one, two| bottom(one.1).total_cmp(&bottom(two.1)))
+        let far = |node: &HeardNode| {
+            let out = |it: Bounds| (it.bottom - f64::from(HEIGHT)).max(-it.top);
+            node.bounds.map_or(0.0, out)
+        };
+        rows.max_by(|one, two| far(one.1).total_cmp(&far(two.1)).then(one.0.cmp(two.0)))
             .map(|(id, _)| *id)
     })
 }
 
-fn walk<D: Driver<A>, A: App<Id: Debug>>(window: &mut D, by: &A::Id, beside: Beside) {
+/// Has something open and close with this beside it. Says whether that ends with it: a drag goes on under what lies beside its
+/// text and covers nothing, for as long as the button is down.
+fn walk<D: Driver<A>, A: App<Id: Debug>>(window: &mut D, by: &A::Id, beside: Beside) -> bool {
     let drag = dragged(window).filter(|_| matches!(beside, Beside::Drag | Beside::Press));
-    if let Some((from, _)) = drag {
+    if let Some((_, from, _)) = &drag {
+        let from = *from;
         window.point(from);
         window.button(from, false, true);
         window.frame();
     }
     if beside == Beside::Ask
-        && let Some(node) = last(window)
+        && let Some(node) = farthest(window)
     {
         window.ask(Action::ScrollIntoView, node);
         window.frame();
@@ -114,16 +120,19 @@ fn walk<D: Driver<A>, A: App<Id: Debug>>(window: &mut D, by: &A::Id, beside: Bes
     go(window, by);
     window.press(Key::Enter, Modifiers::NONE);
     settle(window);
-    if let Some((_, to)) = drag.filter(|_| beside == Beside::Drag) {
+    let is_covered = |text: &A::Id| window.used().covers(text);
+    let ends = drag.as_ref().is_none_or(|(text, ..)| is_covered(text));
+    if let Some((_, _, to)) = drag.filter(|_| beside == Beside::Drag) {
         window.point(to);
         window.frame();
     }
     window.press(Key::Escape, Modifiers::NONE);
     settle(window);
+    ends
 }
 
-/// What shows, and what a tool knows of it.
-type Now = (Vec<Out>, Known);
+/// What shows, and what a tool knows of it, or none where the window doesn't come to rest.
+type Now = Option<(Vec<Out>, Known)>;
 type Known = (Vec<(NodeId, HeardNode)>, Option<NodeId>);
 
 /// What a tool finds as it goes through the window now, and where the focus is.
@@ -139,7 +148,7 @@ fn goes_on<D: Driver<A>, A: App<Id: Debug>>(
     window: &mut D,
     by: &A::Id,
 ) -> Vec<(&'static str, Now)> {
-    let to = dragged(window).map_or(Point::new(200.0, HEIGHT / 2.0), |(_, to)| to);
+    let to = dragged(window).map_or(Point::new(200.0, HEIGHT / 2.0), |(_, _, to)| to);
     let up = native_surface::Wheel {
         lines: -30.0 * LINES.lines,
         ..LINES
@@ -166,10 +175,11 @@ fn goes_on<D: Driver<A>, A: App<Id: Debug>>(
         step(window);
         window.frame();
         if !rests(window) {
+            all.push((what, None));
             break;
         }
         let screen = window.screen();
-        all.push((what, (screen, window.told(known))));
+        all.push((what, Some((screen, window.told(known)))));
     }
     all
 }
@@ -182,13 +192,17 @@ pub fn nothing_is_left<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> u
         for beside in [Beside::Nothing, Beside::Drag, Beside::Ask] {
             let walked = |beside| {
                 let mut window = start::<D, A>(open);
-                walk(&mut window, &by, beside);
-                window
+                let ends = walk(&mut window, &by, beside);
+                (window, ends)
             };
-            let left = goes_on(&mut walked(beside), &by);
+            let (mut window, ends) = walked(beside);
+            if !ends {
+                continue;
+            }
+            let left = goes_on(&mut window, &by);
             // The program is that of a window which came the same way, since what goes on changes it. What a drag did under what
             // was open would be in the program by now, so that one's didn't move.
-            let mut other = walked(match beside {
+            let (mut other, _) = walked(match beside {
                 Beside::Drag => Beside::Press,
                 _ => beside,
             });
@@ -196,18 +210,26 @@ pub fn nothing_is_left<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> u
             let app = std::mem::replace(&mut other.app_mut().app, another);
             let mut fresh = D::open((open.width, HEIGHT), Watched::new(app));
             settle(&mut fresh);
-            for ((what, left), (_, fresh)) in left.iter().zip(goes_on(&mut fresh, &by)) {
+            for ((what, left), (_, fresh)) in left.iter().zip(&goes_on(&mut fresh, &by)) {
+                let case = format!("by {by:?} with {beside:?}, as {what}");
+                let (left, fresh) = match (left, fresh) {
+                    (Some(left), Some(fresh)) => (left, fresh),
+                    (None, None) => break,
+                    _ => panic!("left: {case}, only one of it and a fresh window comes to rest"),
+                };
                 let mut both = left.0.iter().zip(&fresh.0);
                 let other = both.find(|(one, two)| one != two);
+                let is_same = left.0 == fresh.0;
                 assert!(
-                    left.0 == fresh.0,
-                    "left: by {by:?} with {beside:?}, as {what}, it looks otherwise than a fresh one: {other:?}"
+                    is_same,
+                    "left: {case}, it looks otherwise than a fresh one: {other:?}"
                 );
                 let mut both = left.1.0.iter().zip(&fresh.1.0);
                 let other = both.find(|(one, two)| one != two);
+                let is_same = left.1 == fresh.1;
                 assert!(
-                    left.1 == fresh.1,
-                    "left: by {by:?} with {beside:?}, as {what}, a tool knows otherwise than of a fresh one: {other:?}"
+                    is_same,
+                    "left: {case}, a tool knows otherwise than of a fresh one: {other:?}"
                 );
             }
             compared += 1;
