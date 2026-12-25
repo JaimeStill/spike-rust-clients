@@ -5,7 +5,7 @@ use crate::frame::Frame;
 use crate::{fonts, window};
 use eframe::egui::{self, Context, Id, Ui};
 use native_catalog::Feed;
-use native_frame::{App, Toolkit};
+use native_frame::{App, Memory};
 use native_surface::Input;
 use native_view::Budget;
 use std::num::NonZeroUsize;
@@ -14,7 +14,7 @@ use std::num::NonZeroUsize;
 pub struct Program<A: App> {
     /// The program.
     pub app: A,
-    pub(crate) toolkit: Toolkit<A::Id>,
+    pub(crate) memory: Memory<A::Id>,
 }
 
 impl<A: App> Program<A> {
@@ -36,18 +36,18 @@ impl<A: App> Program<A> {
         });
         Self {
             app,
-            toolkit: Toolkit::default(),
+            memory: Memory::default(),
         }
     }
 
     /// Counts what each frame has for work that can wait by `budget`, as a test's window does.
     pub fn set_budget(&mut self, budget: Budget) {
-        self.toolkit.set_budget(budget);
+        self.memory.set_budget(budget);
     }
 
     /// Where the focus is.
     pub fn focus(&self) -> Option<&A::Id> {
-        self.toolkit.focus()
+        self.memory.focus()
     }
 
     /// Shows a frame.
@@ -65,8 +65,7 @@ impl<A: App> Program<A> {
             size: input.content_rect().size().into(),
             listener,
         });
-        self.toolkit
-            .frame(&mut self.app, input, &mut Frame::new(ui));
+        self.memory.frame(&mut self.app, input, &mut Frame::new(ui));
     }
 }
 

@@ -26,7 +26,7 @@ pub use form::{Act, Form, keep_backend};
 pub use native_surface::adapter::Heard;
 pub use screen::{Area, Ink, Letters, Out};
 
-use native_frame::{App, Effect, Toolkit};
+use native_frame::{App, Effect, Memory};
 use native_interaction::{Drawn, Part};
 use native_interface::aria::{Action, NodeId};
 use native_interface::{
@@ -89,7 +89,7 @@ pub trait Driver<A: App>: Sized {
     /// The program.
     fn app(&self) -> &Watched<A>;
     /// What the window keeps of the person in it.
-    fn toolkit(&self) -> &Toolkit<A::Id>;
+    fn memory(&self) -> &Memory<A::Id>;
     /// The program, to change.
     fn app_mut(&mut self) -> &mut Watched<A>;
     /// Reads what an accessibility tool has been told, as the system gets it.
@@ -127,7 +127,7 @@ pub trait Driver<A: App>: Sized {
     where
         A: 'a,
     {
-        self.toolkit().used(self.app().page())
+        self.memory().used(self.app().page())
     }
 
     /// Whether the window asks for no frame by itself.
