@@ -26,7 +26,7 @@ pub enum Effect<I> {
 /// The focus of a window.
 ///
 /// It owns which control has the focus, how it came there, and the layers that are open, each with what had the focus as it
-/// opened. It derives from the [`Page`], each time that is [followed](Self::follow), whether the control is there still,
+/// opened. It derives from the [page](Used), each time that is [followed](Self::follow), whether the control is there still,
 /// where the focus goes from one that isn't, and which generation of a region the control is of. It keeps what the page
 /// said last of the control that has it, for when that is gone.
 ///

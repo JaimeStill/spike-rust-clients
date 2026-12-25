@@ -30,7 +30,7 @@ impl Described {
 /// What an accessibility tool knows.
 ///
 /// It owns what the tool was last sent of each node, and what it asked of nodes that aren't controls. It derives the tree
-/// from the [`Page`] as each frame was shown, with [where things stand](Shown).
+/// from the [page](Used) as each frame was shown, with [where things stand](Shown).
 #[derive(Default)]
 pub(crate) struct Telling {
     /// How often a tool had asked for everything by the last frame.

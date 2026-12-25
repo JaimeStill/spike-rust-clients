@@ -106,7 +106,11 @@ impl Scroll {
             if is_its_own { by } else { 0.0 }
         };
         let is_over = reaches && pointer.is_some_and(|at| shown.contains(at));
-        let wheel = is_over.then_some(input.wheel).unwrap_or_default();
+        let wheel = if is_over {
+            input.wheel
+        } else {
+            Wheel::default()
+        };
         let mut strokes = vec![Stroke::Wheel(Wheel {
             lines: part(wheel.lines),
             points: part(wheel.points),

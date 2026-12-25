@@ -17,7 +17,7 @@
 //!   page's controls. What is typed into a field is a command too, which [`Page::write`] makes. It changes only what a person
 //!   sees of it, such as how far it is scrolled.
 //! - A [`List`] shows rows of any height, however many there are, and lays out those in view.
-//! - A [`Budget`] is what is left of a frame for work that can wait, shared by everything in it.
+//! - A [`Budget`] is what a frame has for work that can wait. Everything in it spends from what is [`Left`] of that.
 //! - [`Files`] that a person drops or picks are a command too, which [`Page::files`] makes of them.
 //! - A [`Backend`] lays text out in the families and weights a [`Style`] names, fills and strokes boxes and vector
 //!   [`Path`]s, and reaches the system. It is the only thing beneath, and no type
