@@ -38,8 +38,8 @@
 //!   it holds, so it is told once; the detail is its description.
 //! - **Why a control can't be used** is its own refusal, told as its description and drawn disabled. A field can be used
 //!   while it can be typed in, whatever Enter would do there: why that can't be done is its button's to say. The last
-//!   refusal of something asked for is an alert that lies over nothing a person can press, where there is such a place, until the
-//!   next press or until something else is asked for, a node of its own each time, so the same refusal twice is heard twice. What is told is marked as heard when the next frame
+//!   refusal of something asked for is an alert that lies over nothing a person can press, where there is such a place, until
+//!   Escape, the next press, or until something else is asked for, a node of its own each time, so the same refusal twice is heard twice. What is told is marked as heard when the next frame
 //!   begins, never by a page, which is a Query the toolkit asks for before each key.
 //!
 //! Known, for later (review of m3-telling):

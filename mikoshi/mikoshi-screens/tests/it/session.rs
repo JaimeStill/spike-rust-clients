@@ -1348,6 +1348,10 @@ fn a_click_within_the_time_that_the_keys_are_held_does_what_it_is_on() {
             true => InView::Send,
             false => InView::Unsent(unsent, Act::Discard),
         };
+        // Past the time after Stop has gone in which a press on Send is for nothing.
+        for _ in 0..8 {
+            window.frame();
+        }
         let place = support::whole(&window, &Id::View(on));
         window.click(place.center());
         rest(&mut window);
@@ -1382,9 +1386,12 @@ fn told_why(window: &Shown) -> Option<Rect> {
 }
 
 /// Clicks a control as why the last key did nothing is told, and has turned the wheel to it where it was out of view.
-/// The control is on top as the button goes down, and that ends what is told.
+/// The control is on top as the button goes down, and that ends what is told, which has stood for a while.
 fn click_as_told(window: &mut Shown, on: &Id, case: &str) {
     let case = format!("{on:?} at {case}");
+    for _ in 0..20 {
+        window.frame();
+    }
     let told = told_why(window).unwrap();
     for (id, place, _) in window.app().places() {
         let both = place.cut(&told);
@@ -1443,12 +1450,20 @@ fn a_click_after_a_refused_enter_reaches_what_it_is_on() {
                 for unsent in [1, 2] {
                     let mut window = open(unsent);
                     refused_as_it_ends(&mut window);
-                    let last = state(&window).unsent().last().unwrap().id();
+                    let last = state(&window).unsent().last().unwrap();
+                    let (last, text) = (last.id(), last.text().to_owned());
                     let on = act.map_or(InView::Send, |act| InView::Unsent(last, act));
                     click_as_told(&mut window, &Id::View(on), &case);
-                    if act.is_none() {
-                        assert_eq!(sending(&window), [("Later".to_owned(), false)], "{case}");
-                    }
+                    let sent = sending(&window);
+                    let now = state(&window);
+                    let is_done = match act {
+                        None => sent == [("Later".to_owned(), false)],
+                        Some(Act::Again) => sent == [(text, false)],
+                        Some(Act::Edit) => now.draft().contains(&text),
+                        Some(Act::Copy) => window.copied() == Some(text),
+                        _ => now.unsent().any(|it| it.id() == last && it.is_discarded()),
+                    };
+                    assert!(is_done, "{act:?} with {unsent}, {case}");
                 }
             }
             for unsent in [0, 1] {
@@ -1459,6 +1474,7 @@ fn a_click_after_a_refused_enter_reaches_what_it_is_on() {
                 rest(&mut window);
                 press(&mut window, Key::Enter);
                 click_as_told(&mut window, &Id::View(InView::Stop), &case);
+                assert_eq!(sending(&window), [], "{case}");
             }
         }
     }
@@ -1496,9 +1512,9 @@ enum Before {
 }
 
 /// To send, to queue and to interrupt are one thing that a person means, so Enter sends the message whichever it is by then.
-/// So does a click on Send, wherever that stands as the button goes down or up. It is for nothing where Stop has come
-/// there, or gone, before a frame showed that. And it is lost where Send moves from under the pointer with the button down,
-/// as it does where the message before fails: Stop goes from beside it, and it takes that place.
+/// A click is for nothing where Stop has come to Send's place, or gone from it, before a frame showed that and within 120 ms
+/// after, whichever of the two it is on by then: it was likely for the other (Jaime, 2026-12-25). And it is lost where Send
+/// moves from under the pointer with the button down, as it does where the message before fails: Stop goes from beside it.
 #[test]
 fn what_sends_a_message_does_as_the_answer_before_begins_or_ends() {
     for before in [Before::Begins, Before::Ends, Before::Fails] {
@@ -1507,6 +1523,9 @@ fn what_sends_a_message_does_as_the_answer_before_begins_or_ends() {
             (true, false, 1),
             (false, false, 0),
             (false, false, 1),
+            // A frame takes a sixtieth of a second.
+            (false, false, 7),
+            (false, false, 8),
             (false, true, 0),
             (false, true, 1),
         ] {
@@ -1561,13 +1580,11 @@ fn what_sends_a_message_does_as_the_answer_before_begins_or_ends() {
             }
             rest(&mut window);
             let later = ("Later".to_owned(), false);
-            let has_moved = is_begun && frames > 0;
-            let is_sent =
-                is_key || was == is && !has_moved || is == InView::Send && !is_begun && frames > 0;
+            let is_settled = !is_begun && frames == 8;
+            let is_sent = is_key || was == is && frames == 0 || is == InView::Send && is_settled;
             let count = sending(&window).iter().filter(|it| **it == later).count();
             assert_eq!(count, usize::from(is_sent), "{case}");
-            // The click that a frame had shown Stop under is for that, and no other stops the answer.
-            let is_stopped = !is_key && before == Before::Begins && !is_begun && frames > 0;
+            let is_stopped = before == Before::Begins && is_settled;
             let goes_on = sending(&window).iter().any(|it| it.0 == "Before?");
             assert_eq!(goes_on, before == Before::Begins && !is_stopped, "{case}");
         }

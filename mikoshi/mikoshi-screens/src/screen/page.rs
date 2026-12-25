@@ -22,7 +22,7 @@ use mikoshi_state::kit::list::Rest;
 use mikoshi_state::request::Covered;
 use mikoshi_state::view::{ContextView, View};
 use native_interface::aria::Role;
-use native_interface::{Control, Key, Kind, Modifiers, Press, Shortcut, Stop, node_id};
+use native_interface::{Control, Key, Kind, Modifiers, Press, Shortcut, Stop};
 use native_view::Page;
 use std::num::NonZeroU64;
 
@@ -160,7 +160,8 @@ impl<F: Feed> Screen<F> {
             modifiers: control,
             ..Key::Char('q').into()
         };
-        page.leave = leave;
+        let told = self.refusal.paged();
+        page.leave = leave.or(told.map(|_| Command::EndRefusal));
         page.cover(None);
         page.title = TITLE.to_owned();
         page.hear(quit, Command::Quit);
@@ -351,11 +352,7 @@ impl<F: Feed> Screen<F> {
             _ => None,
         };
         let click = own.kind.click();
-        let meaning = match at {
-            // It takes away what is said, so with other words it means something else.
-            Focus::Notices(InNotices::Dismiss(_)) => about.as_ref().map(|said| node_id(said).0),
-            _ => click.and_then(|it| it.as_ref().ok()?.meaning()),
-        };
+        let meaning = click.and_then(|it| self.feed.state().meaning(at, it.as_ref().ok()?));
         let is_stop = matches!(click, Some(Ok(command)) if command.stops());
         // A button's label is one line: a reason given with Try again is said beside it, and is its description.
         let (label, about) = match own.label.split_once(": ") {

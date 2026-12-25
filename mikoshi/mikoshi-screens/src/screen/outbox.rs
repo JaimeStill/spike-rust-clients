@@ -10,6 +10,7 @@ use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::state::{Event as Happened, State};
 use native_frame::Effect;
 use native_surface::{Backend, Event, Input};
+use native_view::AGAIN;
 use std::cell::Cell;
 
 /// What the system's dialog for files is titled.
@@ -38,9 +39,9 @@ pub(super) struct Told {
     last: Option<String>,
     /// How many were told so far, also of those that nothing says any more.
     count: u64,
-    /// Whether a frame's tree has held the last: it does once that frame is drawn. Until then, more is
+    /// When a frame first showed the last, and its tree held it: none until that is drawn. Until then, more is
     /// joined onto it, so that two told within one frame are both heard.
-    is_told: bool,
+    since: Option<f64>,
 }
 
 impl Told {
@@ -48,13 +49,13 @@ impl Told {
     pub(super) fn tell(&mut self, text: String) {
         self.count += 1;
         self.last = Some(text);
-        self.is_told = false;
+        self.since = None;
     }
 
     /// Tells `text` with what no frame's tree has held yet.
     pub(super) fn add(&mut self, text: &str) {
         match &mut self.last {
-            Some(last) if !self.is_told => {
+            Some(last) if self.since.is_none() => {
                 last.push(' ');
                 last.push_str(text);
             }
@@ -67,9 +68,9 @@ impl Told {
         self.last = None;
     }
 
-    /// Notes that the tree of the frame that was drawn holds what is told now.
-    pub(super) fn was_told(&mut self) {
-        self.is_told = true;
+    /// Notes that the frame that was drawn at this time holds what is told now.
+    pub(super) fn was_told(&mut self, now: f64) {
+        self.since.get_or_insert(now);
     }
 
     /// What is told now, by its id.
@@ -126,13 +127,14 @@ impl<F: Feed> Screen<F> {
         self.refused = Some(refused).filter(|it| it.holds(self.feed.state()));
     }
 
-    /// Ends showing it once the pointer or a finger goes down anywhere: a person has seen it, and goes on. What it was goes on
-    /// being known, so that a letter that asks for the same doesn't tell it again.
+    /// Ends showing it once the pointer or a finger goes down anywhere: a person has seen it, and goes on. One that came as a
+    /// press was on its way, sooner than a second press follows a first, stays. What it was goes on being known, so that a
+    /// letter that asks for the same doesn't tell it again.
     pub(super) fn press_on(&mut self, input: &Input) {
-        if input
-            .events
-            .iter()
-            .any(|it| matches!(it, Event::Down { .. }))
+        let has_stood = |since| input.time - since > AGAIN;
+        let mut events = input.events.iter();
+        if self.refusal.since.is_some_and(has_stood)
+            && events.any(|it| matches!(it, Event::Down { .. }))
         {
             self.refusal.clear();
         }

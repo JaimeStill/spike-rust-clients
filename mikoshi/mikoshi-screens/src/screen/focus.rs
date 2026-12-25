@@ -137,6 +137,7 @@ impl<F: Feed> Screen<F> {
             // The list stays the same layer while notices come and go, and each of those that stay keeps its controls.
             page.layer(Id::Region(Region::Notices), 0, first);
         }
+        page.alternates = vec![Id::View(InView::Send), Id::View(InView::Stop)];
         page.fallback = Some(fallbacks);
         page.on_focus = Some(|id, from| Some(Command::Focused(id.clone(), from.cloned())));
     }

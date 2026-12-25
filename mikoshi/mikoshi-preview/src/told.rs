@@ -6,7 +6,7 @@ use mikoshi_state::focus::InView;
 use mikoshi_state::settings::{Setting, Settings, TextSize};
 use native_contract::{Driver, Watched};
 use native_frame::App as _;
-use native_interface::Kind;
+use native_interface::{Key, Kind, Modifiers};
 use native_surface::{Files, NoFiles, Point, Rect, Wheel};
 
 on_each_backend!(
@@ -14,6 +14,8 @@ on_each_backend!(
     where_there_is_no_room_it_lies_over_none_of_the_message,
     it_stays_where_it_is_until_it_would_lie_over_something,
     a_press_on_what_is_told_only_ends_it,
+    what_came_as_a_press_was_on_its_way_stays,
+    escape_ends_it_where_nothing_else_takes_that,
 );
 
 const SIZES: [(f32, f32); 4] = [
@@ -53,6 +55,13 @@ fn refuse<D: Driver<Client>>(window: &mut D) {
     window.files(Files::Dropped { files, at: None });
     window.frame();
     window.rest();
+}
+
+/// Lets it stand for longer than a second press takes to follow a first. A frame takes a sixtieth of a second.
+fn stand<D: Driver<Client>>(window: &mut D, frames: usize) {
+    for _ in 0..frames {
+        window.frame();
+    }
 }
 
 fn is_told(id: &Id) -> bool {
@@ -107,6 +116,7 @@ fn what_is_told_lies_over_no_control<D: Driver<Client>>() {
             let near = near.min_by(|one, two| far(one.1).total_cmp(&far(two.1)));
             let (id, at) = near.unwrap_or_else(|| panic!("nothing can be pressed: {case}"));
             assert_eq!(under(&window, *at).as_ref(), Some(id), "{case}");
+            stand(&mut window, 20);
             window.click(*at);
             window.rest();
             assert_eq!(told(&window), None, "{id:?}, {case}");
@@ -134,6 +144,7 @@ fn where_there_is_no_room_it_lies_over_none_of_the_message<D: Driver<Client>>() 
             let on = over.iter().find(|it| is_message(&it.0));
             assert_eq!(on, None, "{place:?}, {case}");
             if let Some((id, at)) = over.first() {
+                stand(&mut window, 20);
                 window.click(*at);
                 window.rest();
                 assert_eq!(told(&window), None, "{case}");
@@ -186,6 +197,7 @@ fn a_press_on_what_is_told_only_ends_it<D: Driver<Client>>() {
         let mut names = Vec::new();
         for _ in 0..2 {
             refuse(&mut window);
+            stand(&mut window, 20);
             let at = told(&window).unwrap().center();
             names.extend(window.app().places().map(|it| it.0.clone()).filter(is_told));
             for is_down in [true, false] {
@@ -205,5 +217,36 @@ fn a_press_on_what_is_told_only_ends_it<D: Driver<Client>>() {
             );
         }
         assert_ne!(names[0], names[1], "a tool hears nothing of the second");
+    }
+}
+
+/// A press that was on its way as it came can't be by who has read it.
+fn what_came_as_a_press_was_on_its_way_stays<D: Driver<Client>>() {
+    for (frames, stays) in [(1, true), (16, true), (20, false)] {
+        let mut window: D = open(SIZES[0], TextSize::default(), Open::Nothing, Talk::Some);
+        let files = Err(NoFiles::TooMany);
+        window.files(Files::Dropped { files, at: None });
+        window.frame();
+        assert!(told(&window).is_some());
+        stand(&mut window, frames - 1);
+        window.button(Point::new(1.0, 1.0), false, true);
+        window.frame();
+        assert_eq!(told(&window).is_some(), stays, "{frames} frames");
+    }
+}
+
+/// Escape leaves the search field, or closes what is open, and then ends it as anything that is done does. Elsewhere it is for
+/// this alone.
+fn escape_ends_it_where_nothing_else_takes_that<D: Driver<Client>>() {
+    for of in [Open::Nothing, Open::Dialog] {
+        let mut window: D = open(SIZES[0], TextSize::default(), of, Talk::Some);
+        let is_open = |window: &D| window.app().app.state().dialog().is_some();
+        let was_open = is_open(&window);
+        refuse(&mut window);
+        assert!(told(&window).is_some());
+        window.press(Key::Escape, Modifiers::NONE);
+        window.rest();
+        assert_eq!(told(&window), None, "{of:?}");
+        assert_eq!((was_open, is_open(&window)), (of == Open::Dialog, false));
     }
 }

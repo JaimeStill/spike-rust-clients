@@ -94,14 +94,14 @@ fn every_kind_of_control_keeps_the_contract<D: Driver<Desk>>() {
     // The check, an option each side of the one chosen, the link, both buttons, the rows in view, and four options of the
     // select.
     assert!(used.alike > 10 && told.undrawn > 0, "{used:?} {told:?}");
-    // The dialog and the select, each with nothing beside it, with a drag, and as a tool asks for something.
-    assert_eq!(used.opened, 6);
+    assert!(used.rested > 20, "{used:?}");
 }
 
 fn what_a_dialog_covers_keeps_the_contract<D: Driver<Desk>>() {
     let (used, _) = keep::<D, _>(|look| Desk::new(worn(look), true));
     // Its one button, and the four options that the contract chooses in its select.
     assert_eq!(used.alike, 1 + 4);
+    assert!(used.rested > 0, "{used:?}");
 }
 
 fn a_table_and_a_theme_s_picture_keep_the_contract<D: Driver<Wall>>() {

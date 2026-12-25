@@ -284,6 +284,8 @@ pub enum Command {
     Conversation(Reading),
     /// Files that came from outside: dropped, or picked in the system's dialog.
     Files(Files),
+    /// Ends telling why the last thing couldn't be done.
+    EndRefusal,
     /// Closes the window.
     Quit,
     /// Reads the sets again and offers what is there now, as when a file of them changed. Sending it twice is safe.
@@ -533,6 +535,7 @@ impl<F: Feed> native_frame::App for Screen<F> {
                 }
             }
             Command::Files(files) => self.take_files(files),
+            Command::EndRefusal => self.refusal.clear(),
             Command::Quit => backend.close(),
             Command::ReadSets => self.read_sets(),
             Command::Prefer(scheme) => self.prefer(scheme),
@@ -582,7 +585,8 @@ impl<F: Feed> native_frame::App for Screen<F> {
         self.refusal(ui, window, view);
         self.over(ui, window);
         // The tree is told of what was drawn; what comes from here on, as of a letter that was typed, is the next frame's.
-        self.said.was_told();
+        self.said.was_told(ui.time());
+        self.refusal.was_told(ui.time());
         self.was_in_place = self.in_place();
     }
 }

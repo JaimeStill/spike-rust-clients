@@ -22,6 +22,7 @@
 //! before.
 
 mod again;
+mod alternates;
 mod ends;
 mod event;
 mod fields;
@@ -43,6 +44,7 @@ mod typed;
 pub use focus::{Effect, Landing};
 pub use lent::{InField, Lent, Opened, Over};
 pub use places::{Drawn, Part};
+pub use pointer::AGAIN;
 pub use rooms::Room;
 pub use scene::Scene;
 pub use scroll::{Stroke, Turn};
@@ -50,6 +52,7 @@ pub use select::{Due, LIST};
 pub use telling::{ToldIn, content_id};
 
 use again::Again;
+use alternates::Alternates;
 use ends::Ends;
 use event::Came;
 use focus::{Before, Focus};
@@ -83,6 +86,7 @@ pub struct Interaction<I> {
     focus: Focus<I>,
     select: Select<I>,
     pointer: Pointer<I>,
+    alternates: Alternates<I>,
     typed: Typed,
     scroll: Scroll,
     ends: Ends,
@@ -106,6 +110,7 @@ impl<I> Default for Interaction<I> {
             focus: Focus::default(),
             select: Select::default(),
             pointer: Pointer::default(),
+            alternates: Alternates::default(),
             typed: Typed::default(),
             scroll: Scroll::default(),
             ends: Ends::default(),
@@ -284,6 +289,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         self.aim_wheel();
         self.scroll.follow(page);
         self.select.settle(&self.focus, page);
+        self.alternates.follow(page, self.input.time);
         self.controls = declared(page);
         if !self.select.is_open(&self.focus) {
             self.hints.follow(&self.pointer, &self.focus);

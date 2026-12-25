@@ -224,6 +224,10 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
                     // As if the focus came there now: it comes into view, and the next press is for what the person sees.
                     return Outcome::Focus(id.clone(), true);
                 }
+                if is_press(&press) && id.as_ref().is_some_and(|id| self.alternates.holds(id, now))
+                {
+                    return Outcome::Nothing;
+                }
                 if let Some(own) = self.select.press(&self.focus, &press, now, page) {
                     return own;
                 }
@@ -331,6 +335,9 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
             return Some(Outcome::Focus(id, false));
         }
         let (id, part) = hit?;
+        if self.alternates.holds(&id, self.input.time) {
+            return None;
+        }
         self.hush_at(id.clone());
         let control = page.find(&id);
         let takes_focus = control.as_ref().is_some_and(Control::takes_focus);

@@ -10,8 +10,10 @@ use std::time::Duration;
 /// How far a finger can stray in a tap, and the pointer in a click on what can be dragged. Beyond that a finger
 /// scrolls, and the pointer drags.
 const STRAY: (f32, f32) = (8.0, 4.0);
-/// How long after a press, and how near to it, another is one more of the same.
-const AGAIN: (f64, f32) = (0.3, 6.0);
+/// How long after a press another is one more of the same, in seconds.
+pub const AGAIN: f64 = 0.3;
+/// How near to it that is.
+const NEAR: f32 = 6.0;
 /// How long a finger stays still on what can be dragged for a long press, in seconds.
 const LONG: f64 = 0.5;
 
@@ -190,7 +192,7 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
         self.lose();
         let last = self
             .last
-            .filter(|(then, before, _)| now - then <= AGAIN.0 && away(at, *before) <= AGAIN.1);
+            .filter(|(then, before, _)| now - then <= AGAIN && away(at, *before) <= NEAR);
         let is_again = last.is_some();
         let was = self.named.take().filter(|_| is_again);
         if std::mem::take(&mut self.has_chosen) && is_again {
@@ -254,7 +256,9 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
         self.long = long.map(|id| (id.clone(), at, now));
         // With Shift, and the second time in a row, it's a drag's alone.
         let mut is_click = drags.is_none() || !shift && count == 1;
-        let was = down.was.as_ref().filter(|(it, _)| *it == id);
+        let is_in_turn = |it: &I| page.alternates.contains(it) && page.alternates.contains(&id);
+        let was = down.was.as_ref();
+        let was = was.filter(|(it, _)| *it == id || is_in_turn(it));
         if let (Some((_, was)), Some(control)) = (was, &control) {
             // The press before this one started that. Every other click is for what is under it then, the next one too: who
             // presses on has seen it.

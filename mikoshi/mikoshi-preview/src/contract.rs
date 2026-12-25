@@ -112,7 +112,7 @@ impl State {
 
 /// Makes four tests of each state: its page's rules, once in the suite and on egui among the stress tests, and what is
 /// drawn on each backend. `$used` and `$told` say what has to have been found, so that a state that shows nothing
-/// doesn't pass.
+/// doesn't pass. In each some act has to have been followed until the window rested.
 macro_rules! each_state {
     ($($name:ident: $state:expr, $used:expr, $told:expr;)*) => {
         mod page {
@@ -121,7 +121,7 @@ macro_rules! each_state {
             fn $name() {
                 let is_enough: fn(Used) -> bool = $used;
                 let used = $state.page::<Headless>();
-                assert!(is_enough(used), "{used:?}");
+                assert!(is_enough(used) && used.rested > 0, "{used:?}");
             })*
             mod stress {
                 use super::*;
@@ -129,7 +129,7 @@ macro_rules! each_state {
                 fn $name() {
                     let is_enough: fn(Used) -> bool = $used;
                     let used = $state.page::<native_egui::testing::Contract<Client>>();
-                    assert!(is_enough(used), "{used:?}");
+                    assert!(is_enough(used) && used.rested > 0, "{used:?}");
                 })*
             }
         }
@@ -157,7 +157,7 @@ each_state! {
     a_tree_that_is_empty: tree(Stock::Empty), |it| it.sent > 0, |it| it.controls > 0;
     a_tree_that_is_loading: tree(Stock::Silent), |it| it.sent > 0, |it| it.controls > 0;
     a_tree_that_failed: tree(Stock::Broken), |it| it.sent > 0, |it| it.controls > 0;
-    the_whole_screen: screen(WIDE, Open::Nothing), |it| it.alike > 20 && it.opened > 0, |it| it.controls > 20;
+    the_whole_screen: screen(WIDE, Open::Nothing), |it| it.alike > 20, |it| it.controls > 20;
     notices_over_it: screen(WIDE, Open::Notices), |it| it.alike > 20, |it| it.controls > 20;
     a_dialog_over_it: screen(WIDE, Open::Dialog), |it| it.alike > 1, |it| it.controls > 1;
     a_dialog_with_a_filter: screen(WIDE, Open::Query), |it| it.alike > 2, |it| it.controls > 2 && it.lists > 2;

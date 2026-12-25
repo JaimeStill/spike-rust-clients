@@ -61,6 +61,9 @@ pub struct Page<'a, I, C, F> {
     /// or the first control in it where one is a region. It is asked of the control that has the focus, in each
     /// frame that has it, so that it may name what stood around it then.
     pub fallback: Option<Fallback<I>>,
+    /// Controls that take each other's place by themselves, as a Send and its Stop do. For a moment after a frame has shown that
+    /// one has, a press on any of them does nothing: it is likely for the one before.
+    pub alternates: Vec<I>,
     /// The layers that are open over the rest, the outermost first: see [`Page::layer`].
     layers: Vec<Layer<I>>,
     /// Regions whose controls are new ones whenever their generation changes: see [`Page::generation`].
@@ -130,6 +133,7 @@ impl<I, C, F> Default for Page<'_, I, C, F> {
             title: String::new(),
             on_focus: None,
             fallback: None,
+            alternates: Vec::new(),
             layers: Vec::new(),
             generations: Vec::new(),
         }

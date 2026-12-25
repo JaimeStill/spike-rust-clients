@@ -12,6 +12,7 @@ Each has the default the work proceeds on. An answer moves to a decision record.
 | A20 | What does a dropped folder do? | It is refused, with a short reason: a large one is easily dropped by mistake | 2026-12-23 |
 | A21 | Are dropped files listed first, and sent once the person says "Upload N files"? The web client sends them at once, as files that were picked are sent here | Yes: a drop is easily an accident, and a list that was cut short can name another real file ([0013](../docs/decisions/0013-files-in.md)) | 2026-12-23 |
 | A22 | How long may a double click take? Here the second press comes within 0.3 s, as in egui. GTK 4 gives it 0.4 by default and Windows 0.5, and a person can set it longer. A slower double click on an option still presses what stands beneath | 0.3 s, as it was: longer also makes two clicks meant apart into one, such as a Send soon after a choice over it | 2026-12-25 |
+| A23 | What is a press for that lands on what is told over the page, such as why something couldn't be done? It lies over nothing that can be pressed where there is room; in a small window with the largest text there may be none | It is for what is told, which the person sees there: that goes, and nothing beneath it is pressed | 2026-12-25 |
 
 
 ## Answered

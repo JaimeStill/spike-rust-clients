@@ -16,12 +16,16 @@ on_each_backend!(
     a_tool_acts_on_what_it_was_told_of,
     a_key_is_for_what_it_meant_as_a_frame_showed_it,
     the_press_after_one_for_nothing_is_a_first_one,
+    a_press_as_another_takes_its_place_is_for_nothing,
+    a_double_click_does_not_stop_what_its_first_press_started,
 );
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Id {
     View,
     In,
+    /// The one that takes its place.
+    Then,
     Out,
 }
 
@@ -31,6 +35,8 @@ struct Views {
     meaning: u64,
     /// Whether a press on the one in the view starts something that the next would stop.
     starts: bool,
+    /// Whether the two of them take turns, by what the first means.
+    takes_turns: bool,
     has_button: bool,
     /// Whether what has the focus is marked.
     is_marked: bool,
@@ -42,6 +48,13 @@ struct Views {
 const RENEW: [fn(&mut Views); 2] = [|it| it.generation += 1, |it| it.meaning += 1];
 
 impl Views {
+    fn one(&self) -> Id {
+        match self.takes_turns && self.meaning % 2 == 1 {
+            true => Id::Then,
+            false => Id::In,
+        }
+    }
+
     fn number(&self) -> u64 {
         self.generation + self.meaning
     }
@@ -55,15 +68,18 @@ impl App for Views {
         let mut page = Page::default();
         page.open(Id::View, Control::inert("View", Role::Main), Vec::new());
         page.generation(Id::View, self.generation);
+        if self.takes_turns {
+            page.alternates = vec![Id::In, Id::Then];
+        }
         if self.has_button {
             let is_on = self.starts && self.meaning > 0;
             let name = if is_on { "Stop" } else { "Send" };
             let button = Control {
                 meaning: Some(self.meaning),
                 is_stop: is_on,
-                ..Control::button(name, (Id::In, self.number()))
+                ..Control::button(name, (self.one(), self.number()))
             };
-            page.add(Id::In, button);
+            page.add(self.one(), button);
         }
         page.close();
         page.add(Id::Out, Control::button("Out", (Id::Out, self.number())));
@@ -79,7 +95,7 @@ impl App for Views {
 
     fn show(&mut self, ui: &mut Ui<'_, Id>) {
         self.is_marked = ui.focus().cloned().is_some_and(|id| ui.is_marked(&id));
-        for (id, top) in [(Id::In, 20.0), (Id::Out, 100.0)] {
+        for (id, top) in [(self.one(), 20.0), (Id::Out, 100.0)] {
             if id == Id::Out || self.has_button {
                 button(ui, &usual(false), Kind::Plain, &id, |_, _| {
                     Point::new(20.0, top)
@@ -99,6 +115,7 @@ fn open<D: Driver<Views>>() -> D {
         generation: 0,
         meaning: 0,
         starts: false,
+        takes_turns: false,
         has_button: true,
         is_marked: false,
         did: Vec::new(),
@@ -238,4 +255,74 @@ fn the_press_after_one_for_nothing_is_a_first_one<D: Driver<Views>>() {
     half(&mut window, at, false, false);
     window.frame();
     assert_eq!(window.app().app.did, [(Id::In, 0), (Id::In, 1)]);
+}
+
+/// Two take turns at one place, and by the pointer, a finger or a key a press on either does nothing within 120 ms of the
+/// frame that shows it there. After that it does, and what stands beside them is for a press at once.
+fn a_press_as_another_takes_its_place_is_for_nothing<D: Driver<Views>>() {
+    for by in ["the pointer", "a finger", "a key"] {
+        for from in [0, 1] {
+            // A frame takes a sixtieth of a second.
+            for ((_, at), frames, acts) in [
+                (PLACES[0], 1, false),
+                (PLACES[0], 7, false),
+                (PLACES[0], 8, true),
+                (PLACES[1], 1, true),
+            ] {
+                let mut window: D = open();
+                let app = &mut window.app_mut().app;
+                (app.takes_turns, app.meaning) = (true, from);
+                window.frame();
+                window.tab(false);
+                window.frame();
+                while window.app().focus() != Some(&Id::Out) {
+                    window.tab(false);
+                    window.frame();
+                }
+                window.app_mut().app.meaning = 1 - from;
+                window.frame();
+                if by == "a key" && at == PLACES[0].1 {
+                    window.tab(true);
+                }
+                for _ in 1..frames {
+                    window.frame();
+                }
+                if by == "a key" {
+                    window.key(Key::Enter, Modifiers::NONE, true);
+                } else {
+                    half(&mut window, at, by == "a finger", true);
+                    half(&mut window, at, by == "a finger", false);
+                }
+                window.frame();
+                let on = if at == PLACES[0].1 {
+                    window.app().app.one()
+                } else {
+                    Id::Out
+                };
+                let due = acts.then_some((on, 1 - from));
+                let case = format!("{on:?} by {by}, {frames} frames");
+                assert_eq!(window.app().app.did, Vec::from_iter(due), "{case}");
+            }
+        }
+    }
+}
+
+/// The one that takes the place of what a press started would stop it, and by the second press of a double click it doesn't,
+/// however long the first has shown by then. The third is for it.
+fn a_double_click_does_not_stop_what_its_first_press_started<D: Driver<Views>>() {
+    let (_, at) = PLACES[0];
+    let mut window: D = open();
+    let app = &mut window.app_mut().app;
+    (app.takes_turns, app.starts) = (true, true);
+    window.frame();
+    for (frames, done) in [(0, 1), (12, 1), (1, 2)] {
+        for _ in 0..frames {
+            window.frame();
+        }
+        half(&mut window, at, false, true);
+        half(&mut window, at, false, false);
+        window.frame();
+        assert_eq!(window.app().app.did.len(), done);
+    }
+    assert_eq!(window.app().app.did[1].0, Id::Then);
 }
