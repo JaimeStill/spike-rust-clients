@@ -6,8 +6,9 @@ Of their crate they name what is in NAMED below: the page, and the surface's pla
 adapter. Every place where `crate` stands is read, one in a comment too, and must be written as `crate::interaction`, as
 `crate::Name`, or as `crate::{Name, Name}`. A glob, a rename by `as`, and whatever this doesn't foresee are refused. So are
 `native_surface`, which the crate lets through by those names; `super` in the folder's own `mod.rs`, which is the crate too;
-and the clocks of the standard library. native-interface is the document, and may be named whole. It reads text: a value of
-another type that is used without being named isn't seen.
+and of the standard library its clocks, files, network and threads, with any list of its modules, which could hold them.
+native-interface is the document, and may be named whole. It reads text: a value of another type that is used without
+being named isn't seen.
 """
 
 import pathlib
@@ -20,7 +21,9 @@ NAMED = {
     # What the surface says of a person, and where.
     "Doing", "Drag", "Edited", "Event", "Input", "Point", "Rect", "Wheel",
 }  # fmt: skip
-PLACES = re.compile(r"\bcrate\b(?!\))|\bnative_surface\b|\b(?:Instant|SystemTime)\b")
+PLACES = re.compile(
+    r"\bcrate\b(?!\))|\bnative_surface\b|\b(?:Instant|SystemTime)\b|\bstd\s*::\s*(?:(?:fs|net|thread)\b|\{)"
+)
 LIST = r"\{(?P<list>[\w\s,]*)\}"
 ALLOWED = re.compile(rf"crate::(?:interaction\b|(?P<name>\w+)\b|{LIST})(?!\s+as\b)")
 

@@ -1,7 +1,7 @@
 //! How the open list of a select looks, and where it lies. Whether one is open, on which select, and what a person does in
 //! it are not decided here.
 
-use super::list::{LayRow, Laying, List, Look, Painter, Rows, Target, Wanted, show_rows};
+use super::list::{LayRow, Laying, List, Listener, Look, Painter, Rows, Target, Wanted, show_rows};
 use super::ui::Ui;
 use crate::interaction::{LIST, Opened, Part};
 use crate::{Backend, Color, Laid, Point, Rect};
@@ -171,4 +171,7 @@ impl<I: Clone + PartialEq + Hash> Rows<I> for Options<'_, I> {
             }
         }
     }
+
+    /// The select tells of them.
+    fn describe(&mut self, _: Listener<'_, '_, I>) {}
 }

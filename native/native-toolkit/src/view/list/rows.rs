@@ -45,8 +45,9 @@ pub trait Rows<I: Clone + PartialEq + Hash> {
     /// Paints and places the rows in view, inside of `area`.
     fn paint(&mut self, ui: &mut Ui<'_, I>, area: Rect);
 
-    /// Tells an accessibility tool of the rows, by [`List::describe`], where they aren't told by the controls in them.
-    fn describe(&mut self, _: Listener<'_, '_, I>) {}
+    /// Tells an accessibility tool of the rows, by [`List::describe`]. It does nothing where whoever shows the list tells of
+    /// them.
+    fn describe(&mut self, tool: Listener<'_, '_, I>);
 }
 
 /// What is wanted in view, by whether the person asked for it in this frame. What they asked for shows however they scroll in
@@ -221,4 +222,7 @@ impl<I: Clone + PartialEq + Hash, F: FnOnce(&mut Ui<'_, I>, f32)> Rows<I> for On
             paint(ui, self.list.top(0));
         }
     }
+
+    /// The controls that are painted in it are told of by the page.
+    fn describe(&mut self, _: Listener<'_, '_, I>) {}
 }

@@ -15,6 +15,7 @@ ALLOWED = [
     "pub(crate) struct Lent;",
     "use native_interface::{Kind, aria::NodeId};",
     "use super::places::Layers;",
+    "use std::collections::{HashMap, HashSet};",
     "/// A backend's field leaves Enter alone.",
 ]
 REFUSED = [
@@ -34,6 +35,11 @@ REFUSED = [
     "use native_surface::Rect;",
     "use std::time::Instant;",
     "let now = std::time::SystemTime::now();",
+    "let text = std::fs::read_to_string(path);",
+    "use std::net::TcpStream;",
+    "use std::thread;",
+    "use std::{fs, mem};",
+    "use std :: thread;",
 ]
 
 

@@ -260,7 +260,7 @@ Built after it, a commit for each.
 | A list doesn't say that its end is out of view | `scroller::a_region_that_is_a_stop_keeps_the_contract` |
 | The stops are found on the page with the stops of before | `interaction::tests::a_region_that_became_a_stop_stays_one_and_the_window_rests` |
 | The contract is told of no stop | `scroller::a_region_that_scrolls_is_a_stop_only_while_no_other_stop_reaches_its_end` |
-| A rule names `Backend` | `test_rules_names.py`, by 16 ways to write such a thing |
+| A rule names `Backend` | `test_rules_names.py`, by 21 ways to write such a thing |
 
 **Lines of code** in `native-toolkit` without its contract and tests: 4,331 before the cut, 4,714 with it, 4,896 now. For a commit `C`:
 `git ls-tree -r --name-only C native/native-toolkit/src | grep -vE '/contract/|/tests\.rs$' | while read f; do git show C:$f; done |
