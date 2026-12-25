@@ -3,7 +3,9 @@
 **Status:** the direction and the order of steps 1 to 4 are Jaime's (2026-12-24); what steps 5 and 6 gained after
 checkpoint A is the lead's. The probes below held the same day: the types, the frame over `Interaction`, and the lead's cut between
 `native-interaction` and `native-view`. Steps 1 to 5 are built, and `native-toolkit` is gone
-([journal](../../context/journal/2026-12-24-m3-interaction.md)). Step 6 is open.
+([journal](../../context/journal/2026-12-24-m3-interaction.md)). Step 6 is
+built as revised below (pull requests 208, 209 and 211); the card's move to the state and `Page`'s four functions as data
+are left, by their reasons there (issue 207).
 
 ## Decided
 
