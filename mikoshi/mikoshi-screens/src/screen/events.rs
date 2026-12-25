@@ -113,13 +113,13 @@ impl<'a> Rows<'a> {
         self.view.flow()
     }
 
-    fn arrival(&self, index: usize) -> &'a Arrival {
-        // A list asks only for rows that it was told of, in the same frame.
-        &self.flow().log()[index]
+    fn arrival(&self, index: usize) -> Option<&'a Arrival> {
+        self.flow().log().get(index)
     }
 
     fn number(&self, index: usize) -> u64 {
-        self.arrival(index).number
+        // They are counted from 1.
+        self.arrival(index).map_or(0, |it| it.number)
     }
 
     fn when(&self, signal: &Signal) -> Option<String> {
@@ -143,16 +143,15 @@ impl Many<Id, Command> for Rows<'_> {
 
     fn index(&self, id: &Id) -> Option<usize> {
         let Id::Event(number) = id else { return None };
-        // They are numbered as they come, and the oldest go first.
-        let first = self.flow().log().get(0)?.number;
-        let index = usize::try_from(number.checked_sub(first)?).ok()?;
-        (index < self.count()).then_some(index)
+        self.flow().log().place(*number)
     }
 
     fn control(&self, index: usize) -> Control<Command> {
-        let Arrival { number, event, .. } = self.arrival(index);
+        let Some(Arrival { number, event, .. }) = self.arrival(index) else {
+            return Control::inert("", Role::ListItem);
+        };
         let go = |to: usize| Command::Event(Act::Go(self.number(to)));
-        let last = self.count() - 1;
+        let last = self.count().saturating_sub(1);
         let moves = [
             (Key::Up, index.checked_sub(1)),
             (Key::Down, Some(index + 1).filter(|to| *to <= last)),
@@ -207,6 +206,7 @@ impl Many<Id, Command> for Rows<'_> {
 }
 
 /// An event as it is laid out, from its corner.
+#[derive(Default)]
 pub(super) struct Lines {
     words: Vec<(Point, Rc<Laid>)>,
     /// The box behind its data.
@@ -229,7 +229,9 @@ impl Painter<Id> for Rows<'_> {
         };
         let mut words = Vec::new();
         let mut top = gap;
-        let Arrival { number, event, .. } = self.arrival(index);
+        let Some(Arrival { number, event, .. }) = self.arrival(index) else {
+            return (Rc::new(Lines::default()), 0.0);
+        };
         let quiet = theme.small(theme.muted);
         let signal = match event {
             Ok(signal) => signal,

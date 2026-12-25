@@ -1,7 +1,6 @@
 //! The latest events, as they came.
 
 use std::collections::VecDeque;
-use std::ops::Index;
 
 use super::signal::Signal;
 use crate::entry::Entry;
@@ -44,19 +43,6 @@ pub struct Log {
     read: u64,
 }
 
-/// One of them by its place among those that are kept, for who counted them.
-///
-/// # Panics
-///
-/// Where there is none. [`Log::get`] says so instead.
-impl Index<usize> for Log {
-    type Output = Arrival;
-
-    fn index(&self, index: usize) -> &Arrival {
-        &self.kept[index]
-    }
-}
-
 impl Log {
     pub(super) fn put(&mut self, event: Entry<Signal, String>, at: Timestamp) {
         self.read += 1;
@@ -90,6 +76,11 @@ impl Log {
     /// One of them, by its place among those that are kept.
     pub fn get(&self, index: usize) -> Option<&Arrival> {
         self.kept.get(index)
+    }
+
+    /// The place, among those that are kept, of the one with this [number](Arrival::number).
+    pub fn place(&self, number: u64) -> Option<usize> {
+        self.kept.binary_search_by_key(&number, |it| it.number).ok()
     }
 
     /// All that are kept.

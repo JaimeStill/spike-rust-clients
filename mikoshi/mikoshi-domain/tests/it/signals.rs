@@ -543,6 +543,9 @@ fn the_log_keeps_the_latest_and_says_how_many_there_were() {
     let log = flow.log();
     assert_eq!((log.read(), log.len()), (5_101, KEPT_EVENTS));
     assert_eq!(log.get(0).unwrap().number, 102, "the oldest went");
+    let places = [101, 102, 5_101, 5_102].map(|number| log.place(number));
+    assert_eq!(places, [None, Some(0), Some(KEPT_EVENTS - 1), None]);
+    assert_eq!(log.get(KEPT_EVENTS), None);
     assert_eq!(flow.counted(), "5101 events read, the latest 5000 kept");
     assert_eq!(
         flow.shown().unwrap().start,
