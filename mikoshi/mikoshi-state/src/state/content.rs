@@ -95,6 +95,7 @@ impl State {
                 stages: Stages::default(),
                 live: Live::Waiting,
                 is_told: false,
+                runs: false,
             });
         }
     }
@@ -357,6 +358,9 @@ impl State {
                 let progress: Progress = progress;
                 shown.is_told |= progress.step.ends_or_retries();
                 shown.stages.take(progress);
+                if let Some(detail) = view.detail.shown() {
+                    shown.note_run(&detail.item.ingest);
+                }
             }
             // The stages go on without it, and the item itself is read again for each such event.
             Heard::Stage(Told::Event(Err(_))) => {}
@@ -376,7 +380,11 @@ impl State {
         let (Load::Ready(detail), Some(shown)) = (&view.detail, &mut view.stages) else {
             return;
         };
-        if std::mem::take(&mut shown.is_told) && !shown.stages.agree(&detail.item.ingest) {
+        let read = &detail.item.ingest;
+        // What ran and doesn't any more has to be read, though a retry agrees with a read of one that waits.
+        let is_as_read =
+            shown.stages.agree(read) && shown.ingest(read) == shown.stages.ingest(read);
+        if std::mem::take(&mut shown.is_told) && !is_as_read {
             self.touch(&[Topic::View]);
         }
     }
