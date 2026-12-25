@@ -13,6 +13,7 @@ use native_http::runtime::Bench;
 use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
 
+use crate::content::pdf::Pdfs;
 use crate::contexts::Path;
 use crate::digest::Sha256;
 use crate::entry::{Entry, Listed, entries};
@@ -400,13 +401,27 @@ pub struct Retried {
 pub struct Items {
     client: Client,
     bench: Bench,
+    pdfs: Option<Pdfs>,
 }
 
 impl Items {
     /// Makes the service over `client`.
     pub fn new(client: Client) -> Self {
-        let bench = Bench::default();
-        Self { client, bench }
+        Self {
+            client,
+            bench: Bench::default(),
+            pdfs: None,
+        }
+    }
+
+    /// Has it show PDFs, by what draws them. Without that it shows none.
+    #[must_use]
+    pub fn drawing(self, pdfs: Option<Pdfs>) -> Self {
+        Self { pdfs, ..self }
+    }
+
+    pub(crate) fn pdfs(&self) -> Option<&Pdfs> {
+        self.pdfs.as_ref()
     }
 
     pub(crate) fn client(&self) -> &Client {

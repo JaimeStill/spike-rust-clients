@@ -28,6 +28,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
+use mikoshi_domain::content::pdf::{Pdfs, Program};
 use mikoshi_domain::time::Zone;
 use mikoshi_screens::screen::Command as ScreenCommand;
 use mikoshi_state::app::App;
@@ -412,7 +413,11 @@ impl Start for Keeper {
             is_live: true,
         };
         let wake = Arc::clone(&self.wake);
-        let options = mikoshi_state::service::Options::default();
+        let options = mikoshi_state::service::Options {
+            // This very program, which is asked for a page before all else in its `main`.
+            pdfs: Some(Pdfs::new(Program::own())),
+            ..Default::default()
+        };
         self.out
             .put(App::new(disk, runtime, opening, options, move || wake()));
         Ok(())

@@ -1,8 +1,9 @@
 //! What is in the item that shows, how its ingest goes, and saving it to the disk.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use mikoshi_domain::content::pdf::{PageError, Pdf, Sight};
 use mikoshi_domain::content::{Asked, Part, Preview};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::events::Heard as Told;
@@ -173,6 +174,45 @@ impl State {
         }
     }
 
+    /// The PDF that shows, where one does.
+    pub fn pdf(&self) -> Option<&Pdf> {
+        let View::Item(view) = &self.view else {
+            return None;
+        };
+        match view.content()?.shown().shown()? {
+            Preview::Pdf(pdf) => Some(pdf),
+            _ => None,
+        }
+    }
+
+    fn pdf_mut(&mut self) -> Option<&mut Pdf> {
+        let View::Item(view) = &mut self.view else {
+            return None;
+        };
+        match &mut view.content.as_mut()?.shown {
+            Load::Ready(Preview::Pdf(pdf)) => Some(pdf),
+            _ => None,
+        }
+    }
+
+    pub(super) fn see_pages(&mut self, sight: Sight, now: Instant) {
+        if let Some(pdf) = self.pdf_mut() {
+            pdf.see(sight, now);
+        }
+    }
+
+    pub(super) fn check_try_page(&self, page: usize) -> Result<(), Refusal> {
+        let why = self.pdf().and_then(|it| it.failed(page));
+        let may_help = why.is_some_and(PageError::may_pass);
+        may_help.then_some(()).ok_or(Refusal::NotThere)
+    }
+
+    pub(super) fn try_page(&mut self, page: usize) {
+        if let Some(pdf) = self.pdf_mut() {
+            pdf.try_again(page);
+        }
+    }
+
     pub(super) fn check_stages(&self) -> Result<(), Refusal> {
         let View::Item(view) = &self.view else {
             return Err(Refusal::NotThere);
@@ -340,6 +380,14 @@ impl State {
                 source: Source::Content(content.of.clone(), content.asked),
             });
         }
+        if let Some(content) = &view.content
+            && let Some(page) = self.pdf().and_then(Pdf::wanted)
+        {
+            listens.push(Listen {
+                turn: content.turn,
+                source: Source::Page(page),
+            });
+        }
         if let Some(stages) = &view.stages
             && self.is_live
             && stages.live != Live::Ended
@@ -387,6 +435,27 @@ impl State {
             shown => content.shown.settle(shown),
         }
         self.hold_less();
+    }
+
+    /// Takes a page that was drawn, or why it wasn't. Each has a turn of its own, since the same may be wanted again.
+    pub(super) fn hear_page(&mut self, listen: &Listen, heard: Heard) {
+        let came = match (heard, &listen.source) {
+            (Heard::Page(came), _) => came,
+            (Heard::Lost, Source::Page(page)) => {
+                let why = "the work for it ended early".to_owned();
+                page.came(Err(PageError::Failed(why)))
+            }
+            _ => return,
+        };
+        let turn = self.next_turn();
+        if let Some(pdf) = self.pdf_mut() {
+            pdf.take(came);
+        }
+        if let View::Item(view) = &mut self.view
+            && let Some(content) = &mut view.content
+        {
+            content.turn = turn;
+        }
     }
 
     pub(super) fn hear_stage(&mut self, heard: Heard) {

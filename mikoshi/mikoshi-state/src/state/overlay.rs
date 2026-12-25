@@ -106,6 +106,7 @@ impl State {
             command,
             Command::Save(..)
                 | Command::SetWide(_)
+                | Command::SeePages(..)
                 | Command::Settings(settings::Command::Offer(_) | settings::Command::TellOfLook(_))
         ) {
             return true;

@@ -12,13 +12,15 @@ use mikoshi_domain::id::{SessionId, SubagentId};
 use mikoshi_state::focus::InView;
 use mikoshi_state::state::State;
 use mikoshi_state::view::View;
-use native_components::{Body, EntryList, Inside, Names, Transcript};
+use native_components::{Body, EntryList, Inside, Leaves, Names, Transcript};
 use native_markdown::Document;
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
 /// The conversation, which scrolls under this name.
 const TALK: &str = "conversation";
+/// The pages of a PDF, which scroll under this one.
+const PAGES: &str = "pages";
 /// What is told of a session that opened while a person types on.
 const OPENED: &str = "The new session is open.";
 
@@ -54,6 +56,8 @@ pub(super) struct Place {
     pub(super) shown: Option<Shown>,
     /// The text of an item that it shows, where it shows one.
     pub(super) read: Option<Arc<Document>>,
+    /// The pages of the PDF in an item, where it has one.
+    pub(super) leaves: Leaves<Id>,
     /// The main view where it scrolls as one.
     pub(super) scrolled: Body<Id>,
     /// The sessions of a context, or an item, which scroll by themselves.
@@ -96,6 +100,7 @@ impl Place {
             cards: Cards::default(),
             shown: None,
             read: None,
+            leaves: Leaves::new(PAGES),
             scrolled: Body::new(VIEW),
             listed: Body::new(LISTED),
             beside: Body::new(BESIDE),
@@ -131,6 +136,7 @@ fn is_in_view(id: &Id) -> bool {
                 region,
                 Region::View
                     | Region::Conversation
+                    | Region::Pages
                     | Region::Listed
                     | Region::Beside
                     | Region::Decisions

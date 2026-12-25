@@ -532,6 +532,13 @@ fn next_heard(dice: &mut Dice, world: &World, state: &State, listen: &Listen) ->
                 _ => Heard::Read(9),
             };
         }
+        Source::Page(page) => {
+            return match dice.roll(3) {
+                0 => Heard::Lost,
+                1 => Heard::Page(page.came(Err(PageError::TooSlow))),
+                _ => Heard::Page(page.came(Err(PageError::Unread("odd".to_owned())))),
+            };
+        }
         Source::Stages(_) => {
             return match dice.roll(5) {
                 0 => Heard::Stage(Told::Connected { missed: true }),

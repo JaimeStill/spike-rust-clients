@@ -1,0 +1,233 @@
+//! The PDF in an item: its pages under each other, which scroll with the rest of the item as a text does, and the line
+//! beneath them that stays: which page is read, and the file itself.
+//!
+//! The window tells the state which pages show and how wide ([`Screen::see_pages`]), as it tells it how wide it is itself, and
+//! the state asks for the page that is wanted next.
+
+use super::session::{Piece, Placed};
+use super::{Command, Id, Region, Screen};
+use crate::Feed;
+use mikoshi_domain::content::pdf::{Pdf, Sight};
+use mikoshi_state::command::Command as Asked;
+use mikoshi_state::focus::InView;
+use native_components::layout::{Align, Part};
+use native_components::{Contents, Leaf, Over, Sheaf, Sheet, Theme};
+use native_surface::{Job, Level, Picture, Rect};
+use native_view::{Page, Ui};
+use std::time::{Duration, Instant};
+
+/// What a page says that takes long.
+const DRAWING: &str = "Drawing\u{2026}";
+/// What stands on a page that can't be shown. Why is said on the line beneath, while it is read.
+const UNSHOWN: &str = "This page can't be shown.";
+/// What is said of a page that may lack letters.
+const LACKS: &str = "Letters may be missing from this page: the file names a font for them that it doesn't bring. Another program \
+     may show them, once the file is downloaded.";
+
+/// What a tool is told of the pages, which are pictures to it.
+const UNTOLD: &str =
+    "The text of a PDF can't be read here. Download the file to read it in another program.";
+
+/// Whether it stands on the line beneath the pages, or over it.
+fn is_foot(id: &Id) -> bool {
+    matches!(
+        id,
+        Id::Region(Region::PageNote | Region::Saved | Region::PageRead)
+            | Id::View(InView::TryPage | InView::Save)
+    )
+}
+
+impl<F: Feed> Screen<F> {
+    pub(super) fn pdf(&self) -> Option<&Pdf> {
+        self.feed.state().pdf()
+    }
+
+    /// Tells the state what shows of the PDF, where that has changed since, or its width has settled.
+    pub(super) fn see_pages(&mut self, time: f64) {
+        let now = self.moment(time);
+        let Some(pdf) = self.pdf() else {
+            return;
+        };
+        let sight = self.sight();
+        if *pdf.sight() != sight || pdf.settles().is_some_and(|at| at <= now) {
+            let _ = self.feed.run(Asked::SeePages(sight, now));
+        }
+    }
+
+    /// What the last frame showed of the PDF.
+    fn sight(&self) -> Sight {
+        let leaves = &self.here.leaves;
+        Sight {
+            seen: leaves.shown(),
+            read: leaves.read(),
+            wide: leaves.wide(),
+        }
+    }
+
+    /// The moment that a frame is at, by the window's own clock.
+    fn moment(&self, time: f64) -> Instant {
+        self.began + Duration::try_from_secs_f64(time).unwrap_or_default()
+    }
+
+    /// Which page this is, of how many.
+    fn page_said(&self, page: Option<usize>) -> String {
+        let all = self.pdf().map_or(0, |it| it.shapes().len());
+        match page {
+            Some(page) => format!("Page {} of {all}", page + 1),
+            None if all == 1 => "1 page".to_owned(),
+            None => format!("{all} pages"),
+        }
+    }
+
+    /// The same as a tool is told it, once a person stays at one.
+    pub(super) fn page_told(&self) -> String {
+        self.page_said(self.here.leaves.rests_at())
+    }
+
+    /// What a tool is told of all the pages: what they are, and that it can't read them.
+    pub(super) fn pages_told(&self) -> (String, &'static str) {
+        let all = self.page_said(None);
+        (format!("PDF, {all}"), UNTOLD)
+    }
+
+    /// What there is to say of the page that is read, and whether it is a trouble.
+    pub(super) fn page_note(&self) -> Option<(String, bool)> {
+        let (pdf, page) = (self.pdf()?, self.here.leaves.read()?);
+        if let Some(why) = pdf.failed(page) {
+            return Some((format!("Page {} can't be shown: {why}.", page + 1), true));
+        }
+        let drawn = pdf.drawn(page)?;
+        drawn.lacks_letters().then(|| (LACKS.to_owned(), false))
+    }
+
+    /// Declares the pages, as one: there is nothing in them to use.
+    pub(super) fn declare_pages(&self, page: &mut Page<'_, Id, Command>) {
+        if self.pdf().is_some() {
+            let pages = Region::Pages;
+            let leaves = &self.here.leaves;
+            leaves.declare(page, Id::Region(pages), self.region(pages));
+        }
+    }
+
+    /// Declares what is said beneath them, before what there is to do there.
+    pub(super) fn declare_page_read(&self, page: &mut Page<'_, Id, Command>) {
+        let has_pages = self.pdf().is_some();
+        let said = [
+            (Region::PageNote, has_pages && self.page_note().is_some()),
+            (Region::Saved, has_pages && self.saving_said().is_some()),
+            (Region::PageRead, has_pages),
+        ];
+        self.declare_said(page, said);
+    }
+
+    /// Finds the place of the line beneath the pages, and of what is said over it, so that the buttons stay where they are
+    /// as that comes and goes.
+    pub(super) fn arrange_page_read(
+        &self,
+        ui: &mut Ui<'_, Id>,
+        theme: &Theme,
+        width: f32,
+    ) -> Placed {
+        let page = Contents::of(ui, &Id::Region(Region::View)).only(is_foot);
+        let has = |id: &Id| page.ids().contains(id);
+        let words = |region, said: &str, is_trouble: bool| -> Option<Piece> {
+            let id = Id::Region(region);
+            let ink = if is_trouble {
+                theme.danger.ink
+            } else {
+                theme.muted
+            };
+            let words = Part::words(Job::new(said, theme.small(ink)));
+            has(&id).then(|| words.key(id).align_self(Align::Start))
+        };
+        let note = self
+            .page_note()
+            .and_then(|(said, is_trouble)| words(Region::PageNote, &said, is_trouble));
+        let saved = self
+            .saving_said()
+            .and_then(|(said, has_failed)| words(Region::Saved, &said, has_failed));
+        let read = self.page_said(self.here.leaves.read());
+        let read = Job::new(&read, theme.reading(theme.ink));
+        let read = Part::words(read).key(Id::Region(Region::PageRead));
+        let does = [InView::TryPage, InView::Save].map(Id::View);
+        let does = does.into_iter().filter(|id| has(id));
+        let does = does.map(|id| Part::named(id).shrink(0.0));
+        let gap = theme.space.xs2;
+        let does = Part::row().gap(gap).justify_end().grow(1.0).with(does);
+        let line = Part::row().wrap().gap(gap).align_items(Align::Center);
+        let around = theme.focus_reach;
+        let foot = Part::column()
+            .padding(around, around)
+            .gap(theme.space.xs3)
+            .with(note)
+            .with(saved)
+            .with([line.with([read, does])]);
+        let mut measures = self.measures(ui, (width, f32::INFINITY));
+        Placed::of(&self.laid(foot, &page, &mut measures, width))
+    }
+
+    /// Shows the pages, with the rest of the item over them and under them.
+    pub(super) fn show_pages(
+        &mut self,
+        ui: &mut Ui<'_, Id>,
+        theme: &Theme,
+        (view, room): (Rect, f32),
+        [over, under]: &[Placed; 2],
+    ) {
+        let listed = Id::Region(Region::Listed);
+        let whole = Id::Region(Region::Pages);
+        ui.place(&listed, view);
+        let span = self.here.leaves.span();
+        let sheet: Sheet = super::session::sheet(ui, theme, (&whole, span), [over, under]);
+        let pieces = |each: &mut dyn FnMut(&Id, (f32, f32))| over.each(0.0, each);
+        let state = self.feed.state();
+        let leaf = |index| {
+            let pdf = state.pdf();
+            if pdf.is_some_and(|it| it.failed(index).is_some()) {
+                return Leaf::Words(UNSHOWN);
+            }
+            pdf.and_then(|it| picture(it, index))
+                .map_or(Leaf::Awaited(DRAWING), Leaf::Picture)
+        };
+        let sheaf = Sheaf {
+            whole: &whole,
+            room,
+            leaf: &leaf,
+            sheet,
+            over: Over {
+                region: &listed,
+                height: over.bottom,
+                pieces: &pieces,
+            },
+        };
+        let (top, bottom) = self.here.leaves.show(ui, theme, view, &sheaf);
+        ui.within(view, |ui| {
+            self.show_session(ui, theme, over, (view, top - over.bottom));
+            self.show_session(ui, theme, under, (view, bottom));
+        });
+        self.await_pages(ui);
+    }
+
+    /// Has the next frame come in which the state is told what shows, or the width has settled.
+    fn await_pages(&self, ui: &mut Ui<'_, Id>) {
+        let now = self.moment(ui.time());
+        let Some(pdf) = self.pdf() else {
+            return;
+        };
+        if *pdf.sight() != self.sight() {
+            ui.backend.wake();
+        } else if let Some(at) = pdf.settles() {
+            ui.backend.wake_after(at.saturating_duration_since(now));
+        }
+    }
+}
+
+/// A page as it was drawn last, as the toolkit takes it.
+fn picture(pdf: &Pdf, index: usize) -> Option<Picture> {
+    let drawn = pdf.drawn(index)?;
+    let level = Level {
+        size: drawn.size(),
+        pixels: drawn.pixels().clone(),
+    };
+    Picture::new(drawn.size(), [level])
+}

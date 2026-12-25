@@ -8,6 +8,7 @@
 
 pub mod json;
 pub mod kind;
+pub mod pdf;
 
 use std::fs::File;
 use std::io::Read as _;
@@ -27,6 +28,7 @@ use crate::error::Error;
 use crate::items::{Item, Items, size_in_words};
 use json::{Unlaid, format_json, format_json_start};
 use kind::{Kind, decode, sniff};
+use pdf::{Pdf, Pdfs};
 
 /// The longest text that is shown whole by itself, by the size of its file: what opens in every shape before a person
 /// notices (`docs/foundation-proof.md`).
@@ -61,6 +63,8 @@ pub enum Preview {
     Text(Text),
     /// A picture.
     Picture(Picture),
+    /// A PDF, whose pages are drawn as they come into view.
+    Pdf(Box<Pdf>),
     /// A kind that this client doesn't show yet, though it will. Nothing of it is fetched. It can be saved.
     NotYet(Kind),
     /// Too large to fetch without being asked to.
@@ -170,7 +174,8 @@ impl Items {
         if kind.is_text() || kind == Kind::Unknown {
             return self.read_text(item, kind, asked, read).await;
         }
-        if matches!(kind, Kind::Pdf | Kind::Audio | Kind::Video) {
+        let has_none = kind == Kind::Pdf && self.pdfs().is_none();
+        if has_none || matches!(kind, Kind::Audio | Kind::Video) {
             return Ok(Preview::NotYet(kind));
         }
         let Some(cache) = cache else {
@@ -182,15 +187,27 @@ impl Items {
             let why = format!("it is larger than the {most} that are decoded");
             return Ok(Preview::Unshown(Some(why)));
         }
+        if kind == Kind::Pdf && item.size > native_pdf::LONGEST {
+            let why = native_pdf::Error::TooLong(item.size);
+            return Ok(Preview::Unshown(Some(why.to_string())));
+        }
         let promise = item.promise();
         if let Some(path) = cache.find(&promise).await? {
-            return self.decoded(path).await;
+            return self.opened(kind, path).await;
         }
         if item.size > FETCHED_BY_ITSELF && asked == Asked::ByNobody {
             return Ok(Preview::Large(kind));
         }
         let path = cache.put(self.open(item).await?, promise, read).await?;
-        self.decoded(path).await
+        self.opened(kind, path).await
+    }
+
+    /// What is in the file, by its kind.
+    async fn opened(&self, kind: Kind, path: PathBuf) -> Result<Preview, Error> {
+        match self.pdfs().filter(|_| kind == Kind::Pdf) {
+            Some(pdfs) => pages_of(pdfs.clone(), path).await,
+            None => self.decoded(path).await,
+        }
     }
 
     /// The picture in the file.
@@ -257,6 +274,22 @@ impl Items {
             })
         };
         Ok(self.bench().run(read).await?)
+    }
+}
+
+/// The PDF in the file, with the size of each page and none drawn. What may do better another time is an error, which a
+/// person may ask for again.
+async fn pages_of(Pdfs { program, bench }: Pdfs, path: PathBuf) -> Result<Preview, Error> {
+    let opened = bench.run(move |wanted| {
+        let failed = |error: std::io::Error| ServiceError::File(error.to_string());
+        let file = File::open(path).map_err(failed)?;
+        let sizes = program.sizes(file.try_clone().map_err(failed)?, || wanted.is_so());
+        Ok(sizes.map(|sizes| Pdf::new(file, sizes)))
+    });
+    match opened.await? {
+        Ok(pdf) => Ok(Preview::Pdf(Box::new(pdf))),
+        Err(why) if why.may_pass() => Err(ServiceError::File(why.to_string()).into()),
+        Err(why) => Ok(Preview::Unshown(Some(why.to_string()))),
     }
 }
 

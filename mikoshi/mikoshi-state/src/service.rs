@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use mikoshi_domain::chat::{Reply, Sessions};
+use mikoshi_domain::content::pdf::Pdfs;
 use mikoshi_domain::contexts::{Context, Contexts, Name, Path};
 use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
@@ -58,12 +59,14 @@ pub struct Options {
     pub at_once: NonZeroUsize,
     /// How files are sent.
     pub upload: upload::Options,
+    /// What draws PDFs. Without it none shows, though each can be saved.
+    pub pdfs: Option<Pdfs>,
 }
 
 const AT_ONCE: NonZeroUsize = NonZeroUsize::new(4096).unwrap();
 
 impl Default for Options {
-    /// Twice more, after half a second and after two, a quarter of a second of calm, and 4096 pieces at once.
+    /// Twice more, after half a second and after two, a quarter of a second of calm, 4096 pieces at once, and no PDFs.
     fn default() -> Self {
         Self {
             pauses: vec![Duration::from_millis(500), Duration::from_secs(2)],
@@ -71,6 +74,7 @@ impl Default for Options {
             reconnect: Reconnect::default(),
             at_once: AT_ONCE,
             upload: upload::Options::default(),
+            pdfs: None,
         }
     }
 }
@@ -101,7 +105,7 @@ impl Service {
         Self {
             client: client.clone(),
             contexts: Contexts::new(client.clone()),
-            items: Items::new(client.clone()),
+            items: Items::new(client.clone()).drawing(options.pdfs),
             searches: Searches::new(client.clone()),
             sessions: Sessions::new(client.clone()),
             rules: Rules::new(client.clone()),
@@ -296,6 +300,11 @@ impl Service {
                 let preview = self.items.preview(&item, cache, asked, read).await;
                 let preview = preview.map_or_else(Heard::Failed, Heard::Preview);
                 sink.send(preview).await;
+                return sink;
+            }
+            Source::Page(page) => {
+                let came = self.items.draw(&page).await;
+                sink.send(Heard::Page(came)).await;
                 return sink;
             }
             Source::Save(item, to) => {

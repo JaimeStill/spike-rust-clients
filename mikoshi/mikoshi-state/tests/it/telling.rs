@@ -3,6 +3,7 @@
 
 use std::num::{NonZeroU16, NonZeroU64};
 use std::path::PathBuf;
+use std::time::Instant;
 
 use crate::support::Frame;
 use crate::support::chat::{
@@ -12,6 +13,7 @@ use crate::support::{
     FAILED, TOUR, VIEWS, World, a_job, context, detail, item, name, refusal, silence,
 };
 use mikoshi_domain::chat::{Decided, Decision};
+use mikoshi_domain::content::pdf::Sight;
 use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::time::Zone;
@@ -173,6 +175,8 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (Command::Clear(upload), false),
         (Command::Fetch, false),
         (Command::StopFetching, false),
+        (Command::SeePages(Sight::default(), Instant::now()), false),
+        (Command::TryPage(3), false),
         (Command::ShowStages(true), false),
         (Command::ShowJob(a_job()), false),
         (Command::TogglePrompt, false),
@@ -245,6 +249,8 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             | Command::Clear(_)
             | Command::Fetch
             | Command::StopFetching
+            | Command::SeePages(..)
+            | Command::TryPage(_)
             | Command::ShowStages(_)
             | Command::ShowJob(_)
             | Command::TogglePrompt
