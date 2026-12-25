@@ -165,12 +165,15 @@ impl Lane {
     fn waits_with(&self, call: &str) -> bool {
         let kept = self.turns.iter().flatten().flat_map(|turn| &turn.parts);
         let arriving = self.arriving.iter().filter(|_| !self.is_cut);
-        let of_it = kept.flatten().chain(arriving).filter_map(|part| match part {
-            Part::Called(own) if own.id.as_str() == call => Some(true),
-            Part::Returned { call: own, .. } if own.as_str() == call => Some(false),
-            _ => None,
-        });
-        of_it.last() == Some(true)
+        let mut of_it = kept
+            .flatten()
+            .chain(arriving)
+            .filter_map(|part| match part {
+                Part::Called(own) if own.id.as_str() == call => Some(true),
+                Part::Returned { call: own, .. } if own.as_str() == call => Some(false),
+                _ => None,
+            });
+        of_it.next_back() == Some(true)
     }
 
     /// Whether every part of it was read.

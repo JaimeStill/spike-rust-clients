@@ -11,6 +11,7 @@ use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::id::{ContextId, SessionId};
 
 use super::State;
+use super::fresh::Topic;
 use crate::always::{Allows, Called};
 use crate::chat::Chat;
 use crate::command::{Address, Choice, Refusal};
@@ -114,6 +115,10 @@ impl State {
     /// The decisions have to be those that are chosen now, on exactly the calls that wait now. What was made of another
     /// moment, such as a press that was on its way as a call came, went or changed, goes nowhere. So does an approval for
     /// always, unless it adds what the person was told as they ticked it, since a rule stays.
+    ///
+    /// Nothing is sent either while the calls may be old: the service goes by the name that the model gave a call, so what was
+    /// chosen on one would be taken for another of that name. That keeps nobody from sending for long: the connection is
+    /// tried again after a second at the least, and longer each time, and a read under way is never begun anew.
     pub(super) fn check_decide(
         &self,
         session: SessionId,
@@ -127,6 +132,12 @@ impl State {
             decisions.len() == chosen.len() && chosen.iter().all(|it| decisions.contains(it));
         if !is_so {
             return Err(Refusal::ChoicesChanged);
+        }
+        if chat.thread.is_reading() || self.reads_later(Topic::Chat(session)) {
+            return Err(Refusal::CallsReading);
+        }
+        if chat.stale.is_some() {
+            return Err(Refusal::CallsOld);
         }
         for (ask, said) in chat.choices.ticked() {
             match self.stands(chat, ask, said) {
@@ -219,7 +230,18 @@ impl State {
         for ask in &lost {
             self.choose(session, ask, Choice::Always(false));
         }
-        self.say_of_decisions(session, Trouble::AlwaysOtherwise { tools });
+        let said = self.chat_mut(session).and_then(|chat| chat.trouble.take());
+        let before = match said {
+            Some(Trouble::AlwaysOtherwise { before, .. }) => before,
+            Some(
+                said @ (Trouble::WaitNoMore
+                | Trouble::AskChanged
+                | Trouble::NotDecided
+                | Trouble::DecidedUnclear { .. }),
+            ) => Some(Box::new(said)),
+            _ => None,
+        };
+        self.say_of_decisions(session, Trouble::AlwaysOtherwise { tools, before });
     }
 }
 

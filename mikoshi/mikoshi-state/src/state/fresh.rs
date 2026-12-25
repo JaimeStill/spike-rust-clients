@@ -173,6 +173,11 @@ impl State {
         }
     }
 
+    /// Whether `topic` is old, and is read once another read of it has ended.
+    pub(super) fn reads_later(&self, topic: Topic) -> bool {
+        self.pins.iter().any(|pin| pin.again == Some(topic))
+    }
+
     /// Lets go of the pin on a read that was answered, and says what to read again when something happened
     /// meanwhile.
     pub(super) fn unpin(&mut self, wait: &Wait) -> Option<Topic> {

@@ -593,6 +593,8 @@ pub enum Trouble {
     AlwaysOtherwise {
         /// The tools of these calls.
         tools: String,
+        /// What was said of the choices before, which is so still, as when one read tells both.
+        before: Option<Box<Trouble>>,
     },
     /// A call that a person had chosen on has become another.
     AskChanged,
@@ -826,10 +828,15 @@ impl Trouble {
                     count => write!(f, " What you chose on {count} more, of {tools}, wasn't sent."),
                 }
             }
-            Self::AlwaysOtherwise { tools } => write!(
-                f,
-                "What \u{201c}Always allow {tools}\u{201d} would add isn't what it was as you ticked it, so that was taken back. Nothing was sent. Look at it again."
-            ),
+            Self::AlwaysOtherwise { tools, before } => {
+                if let Some(before) = before {
+                    write!(f, "{before} ")?;
+                }
+                write!(
+                    f,
+                    "What \u{201c}Always allow {tools}\u{201d} would add isn't what it was as you ticked it, so that was taken back. Nothing was sent. Look at it again."
+                )
+            }
             Self::AskChanged => f.write_str(
                 "A call you had chosen on has changed since. Nothing was sent. Look at it again.",
             ),

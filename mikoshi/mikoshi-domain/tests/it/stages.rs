@@ -223,7 +223,14 @@ fn a_step_of_no_job_is_not_taken_for_the_run_that_goes_on() {
         assert_eq!(stages, run, "{step:?}");
     }
     let outcome = IngestState::Failed;
-    take(&mut run, None, Step::Ended { outcome, reason: None });
+    take(
+        &mut run,
+        None,
+        Step::Ended {
+            outcome,
+            reason: None,
+        },
+    );
     assert!(run.is_over());
 }
 

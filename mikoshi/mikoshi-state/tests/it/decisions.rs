@@ -835,6 +835,11 @@ fn a_doubt_about_decisions_stays_while_the_session_cannot_be_read() {
     // Whoever wants to know no more goes on.
     run(&mut state, [Command::Dismiss(key)]);
     assert_eq!(state.trouble_of_decisions(waiting()), None);
+    // What shows may still be old, and a decision goes by the name of a call alone.
+    assert_eq!(state.check(&again), Err(Refusal::CallsOld));
+    run(&mut state, [Command::Reload]);
+    assert_eq!(state.check(&again), Err(Refusal::CallsReading));
+    world.settle(&mut state);
     assert_eq!(state.check(&again), Ok(()));
 }
 
