@@ -91,6 +91,9 @@ jobs:
       - if: env.WORK == 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          # main's is what every pull request starts from. GitHub keeps 10 GB for all of them, and one pull request's own
+          # three took enough of it that main's were dropped; saving it took up to three minutes too.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: |
             native -> ../target
             mikoshi -> ../target
@@ -105,6 +108,10 @@ jobs:
 
   # TRIAL, gone before this is handed back: what the paths' measure says on GitHub's machine.
   trial:
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [1, 2, 3]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -113,7 +120,7 @@ jobs:
         with:
           install_args: rust
       - working-directory: native
-        run: for _ in 1 2 3 4 5; do cargo test --locked --release -p native-egui --features testing --test frame -- --ignored --nocapture --test-threads 1 stress::a_; done
+        run: for _ in 1 2 3 4 5; do cargo test --locked --release -p native-egui --features testing --test frame -- --ignored --nocapture --test-threads 1 stress::a_ || true; done
 
   # The stress tests, of load, scale and endurance (STANDARDS C10), once each push to main, in release. Not required:
   # it doesn't run on a pull request.
