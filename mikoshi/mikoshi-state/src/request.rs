@@ -834,8 +834,13 @@ impl Trouble {
                 }
                 write!(
                     f,
-                    "What \u{201c}Always allow {tools}\u{201d} would add isn't what it was as you ticked it, so that was taken back. Nothing was sent. Look at it again."
-                )
+                    "What \u{201c}Always allow {tools}\u{201d} would add isn't what it was as you ticked it, so that was taken back."
+                )?;
+                // What was said before may be of something that was.
+                if before.is_none() {
+                    f.write_str(" Nothing was sent.")?;
+                }
+                f.write_str(" Look at it again.")
             }
             Self::AskChanged => f.write_str(
                 "A call you had chosen on has changed since. Nothing was sent. Look at it again.",

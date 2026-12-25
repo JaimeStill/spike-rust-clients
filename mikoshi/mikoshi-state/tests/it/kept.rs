@@ -17,8 +17,8 @@
 //!
 //! What it leaves out:
 //!
-//! - decisions, calls, reports, and sub-agents that start or end, so also a message the main agent takes in place of a
-//!   sub-agent that has ended (`chat` has those);
+//! - decisions, which `deciding` walks, and calls, reports, and sub-agents that start or end, so also a message the main
+//!   agent takes in place of a sub-agent that has ended (`chat` has those);
 //! - the same words sent from another window, which nobody can tell from one's own;
 //! - more than one new session, a second sub-agent, and contexts that go;
 //! - a message that the service starts to answer while it still thinks that somebody listens to a cut-off one;

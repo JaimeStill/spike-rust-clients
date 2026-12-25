@@ -22,7 +22,7 @@ use mikoshi_state::decisions::Chosen;
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::kit::controls::Kind;
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Heard, Request, Source, Trouble};
+use mikoshi_state::request::{Calls, Heard, Request, Source, Trouble};
 use mikoshi_state::state::{Start, State};
 
 fn approve(call: InteractionId) -> Command {
@@ -1324,5 +1324,30 @@ fn what_a_newly_started_sub_agent_does_is_no_sign_that_the_decisions_are_kept() 
         assert_eq!(approved(&state), [kept; 2], "{heard:?}");
         let trouble = state.trouble_of_decisions(waiting());
         assert_eq!(trouble.is_some(), !is_taken, "{heard:?}");
+    }
+}
+
+/// Where a decision may have arrived, nobody is told beside it that nothing was sent.
+#[test]
+fn a_word_beside_a_doubt_does_not_say_that_nothing_was_sent() {
+    let took_back = |before: Option<Trouble>| {
+        let before = before.map(Box::new);
+        let tools = "list".to_owned();
+        Trouble::AlwaysOtherwise { tools, before }.of_decisions()
+    };
+    let calls = |count, tools: &str| Calls {
+        count,
+        tools: tools.to_owned(),
+    };
+    let unclear = Trouble::DecidedUnclear {
+        sent: calls(1, "extract"),
+        unsent: calls(0, ""),
+    };
+    assert!(took_back(None).contains("Nothing was sent."));
+    for before in [unclear, Trouble::NotDecided, Trouble::WaitNoMore] {
+        let said = took_back(Some(before.clone()));
+        assert!(said.starts_with(&before.of_decisions()), "{said}");
+        assert!(said.contains("was taken back."), "{said}");
+        assert!(!said.contains("Nothing was sent"), "{said}");
     }
 }
