@@ -71,6 +71,11 @@ toml = { version = "1.2.3", default-features = false, features = ["std", "parse"
 # See docs/decisions/0014-layout.md
 taffy = { version = "0.17.0", default-features = false, features = ["taffy_tree", "std", "flexbox", "grid"] }
 unicode-segmentation = "1.14.0"
+# A PDF's pages as pixels, for native-pdf alone, in a process of its own.
+# See docs/decisions/0016-pdf.md
+hayro = "0.10.0"
+# What a child process asks of Linux: that no copy of its memory is written when it fails. In the tree through winit.
+rustix = { version = "1.1.6", features = ["process"] }
 zune-jpeg = { version = "0.5.17", default-features = false, features = ["std"] }
 # The WHATWG's URL standard, by which the surface reads a web address as a browser does. In the tree through webbrowser.
 url = { version = "2.5.9", default-features = false, features = ["std"] }

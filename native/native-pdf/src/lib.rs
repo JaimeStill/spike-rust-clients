@@ -1,0 +1,153 @@
+//! A PDF's pages as pictures, drawn in a process of their own within a stated time and memory.
+//!
+//! # Purpose
+//!
+//! It says how large each page of a PDF is, and draws one as wide as it is wanted: a platform service (layer 2 of
+//! `docs/layers.md`), since it starts processes. What it draws with can be neither stopped nor held to a memory from
+//! within, so each piece of work is a [`Program`]'s, started for it and ended with it. A file made to do harm costs that
+//! process, and never the one that a person works in.
+//!
+//! # Owns, derives, keeps
+//!
+//! It owns the limits below, and each process from its start until it is gone. It derives [`Size`]s and [`Drawn`] pages
+//! from a file, and keeps nothing between two calls. [`Pages`] is what a view keeps: which pages it has, and which one it
+//! wants next. It does no work itself.
+//!
+//! # Queries, commands, events, reactors
+//!
+//! - **Queries:** [`Program::sizes`] and [`Program::draw`]. Each blocks its thread until it is done, so it is run off the
+//!   thread that draws, one at a time.
+//! - **In the program that is started:** its `main` calls [`answer`] before all else, and has [`Memory`] for its global
+//!   allocator. One that hasn't refuses to work, and doesn't work without a limit.
+//!
+//! # Lets through
+//!
+//! Nothing: no type of the decoder's is in its interface.
+//!
+//! # Limits
+//!
+//! | What | At the most | What a person meets past it |
+//! |---|---|---|
+//! | A file | [`LONGEST`], 64 MiB | It isn't shown |
+//! | Pages | [`MOST_PAGES`], 10,000 | It isn't shown |
+//! | A page's shape | 200 times as long as wide, or as wide as long | The page isn't shown, and has the place of an A4 page |
+//! | A drawn page | [`KEPT`], 16 million pixels, 64 MB, and 16,384 to a side | It is less sharp than the display could show |
+//! | Memory of the process | [`HEAVIEST`], 1 GiB | The page isn't shown, or the file isn't where opening it takes that |
+//! | Time of the process | [`SLOWEST`], 10 seconds | The same |
+//! | Pages held by a view | [`HELD`] bytes, 256 MiB, and [`NEAR`] on either side of those in view | One further off is drawn again |
+//!
+//! It has no links, search, or text to select, and reads no text aloud. A file that asks for a password isn't shown.
+
+mod child;
+mod decoder;
+mod memory;
+mod pages;
+mod program;
+mod size;
+mod words;
+
+use std::fmt;
+use std::sync::Arc;
+use std::time::Duration;
+
+pub use child::answer;
+pub use memory::Memory;
+pub use pages::{Ask, HELD, NEAR, Pages};
+pub use program::Program;
+pub use size::{KEPT, Size};
+
+/// The longest file that is read, in bytes.
+pub const LONGEST: u64 = 64 << 20;
+/// The most pages of a file that is shown.
+pub const MOST_PAGES: usize = 10_000;
+/// The most memory that the process of one piece of work takes, in bytes.
+pub const HEAVIEST: usize = 1 << 30;
+/// The longest that one piece of work goes on.
+pub const SLOWEST: Duration = Duration::from_secs(10);
+
+/// A page as it was drawn.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Drawn {
+    size: (u32, u32),
+    pixels: Arc<[u8]>,
+}
+
+impl Drawn {
+    /// How many pixels it is wide and high.
+    pub fn size(&self) -> (u32, u32) {
+        self.size
+    }
+
+    /// Its pixels, each row from the left and the top one first: red, green, blue, each multiplied by how opaque the
+    /// pixel is, and that. A page is on white, so each is opaque.
+    pub fn pixels(&self) -> &Arc<[u8]> {
+        &self.pixels
+    }
+}
+
+impl fmt::Debug for Drawn {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Drawn({} x {})", self.size.0, self.size.1)
+    }
+}
+
+/// Why there are no sizes, or no page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Error {
+    /// The file is this many bytes, more than [`LONGEST`].
+    TooLong(u64),
+    /// It has this many pages, more than [`MOST_PAGES`].
+    TooMany(usize),
+    /// It can't be read as a PDF, or what it holds was more than the decoder could make sense of.
+    Damaged,
+    /// It opens with a password alone.
+    Locked,
+    /// It is locked in a way that isn't known here.
+    UnknownLock,
+    /// It has no page of this number, counted from 0.
+    NoPage(usize),
+    /// The page has a shape that no paper has.
+    Shapeless,
+    /// It took longer than [`SLOWEST`].
+    TooSlow,
+    /// The process ended by itself: mostly since it needed more than [`HEAVIEST`].
+    TooHeavy,
+    /// The process couldn't be started, or what it said made no sense, for this reason.
+    Failed(String),
+    /// It wasn't wanted any more before it was done.
+    Unwanted,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TooLong(_) => {
+                let most = LONGEST >> 20;
+                write!(f, "it is larger than the {most} MB that are shown")
+            }
+            Self::TooMany(count) => {
+                write!(
+                    f,
+                    "it has {count} pages, more than the {MOST_PAGES} that are shown"
+                )
+            }
+            Self::Damaged => f.write_str("it is damaged, or no PDF"),
+            Self::Locked => f.write_str("it is locked by a password"),
+            Self::UnknownLock => f.write_str("it is locked in a way that isn't known here"),
+            Self::NoPage(index) => write!(f, "it has no page {}", index.saturating_add(1)),
+            Self::Shapeless => f.write_str("the page is far too long or too wide"),
+            Self::TooSlow => {
+                let most = SLOWEST.as_secs();
+                write!(f, "it takes longer to draw than {most} seconds")
+            }
+            Self::TooHeavy => {
+                let most = HEAVIEST >> 20;
+                write!(f, "it can't be drawn within {most} MB of memory")
+            }
+            Self::Failed(why) => write!(f, "it can't be drawn: {why}"),
+            Self::Unwanted => f.write_str("it wasn't wanted any more"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
