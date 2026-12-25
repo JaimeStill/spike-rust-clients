@@ -258,9 +258,9 @@ fn decisions_that_another_client_gave_first_are_told_and_read() {
     let desk = Desk::new(vec![(SESSION, held)]);
     let mut app = desk.open(&path(SESSION), true);
     let feed = desk.feed();
-    until(&mut app, |state| {
-        !state.shown_chat().unwrap().asks(None).is_empty()
-    });
+    // As it connects it reads everything again, and decisions wait for that.
+    until(&mut app, |state| *state.live() == Live::Connected);
+    finished(&mut app, SOON);
     let call = app.state().shown_chat().unwrap().asks(None)[0].clone();
     go(
         &mut app,
