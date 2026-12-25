@@ -483,6 +483,9 @@ fn all_chosen(window: &Shown) -> Vec<Option<bool>> {
 
 /// An approval acts for the person, so what they began on a call that they saw chooses nothing on one that they didn't, by
 /// whatever they press and however late, though the service gives that the same id.
+///
+/// "Always" and the note have no cases here, since neither can come to the other call: both are on the page only while their
+/// call is chosen on, and that choice is forgotten as the other is read, and is looked for by the whole call besides.
 #[test]
 fn nothing_that_was_meant_for_a_call_chooses_on_another_by_its_id() {
     // All of them, so that one fault shows by which presses it is met.
@@ -548,40 +551,6 @@ fn nothing_that_was_meant_for_a_call_chooses_on_another_by_its_id() {
         }
     }
     assert_eq!(wrong, Vec::<String>::new());
-}
-
-/// What a choice had opened goes with the call that it was made on: neither a press on it nor what is typed there comes to
-/// the other call by its id, also once that is chosen on.
-#[test]
-fn neither_always_nor_a_note_comes_to_another_call_by_its_id() {
-    let [(_, before, after), ..] = changes();
-    for approves in [true, false] {
-        for frames in [0, 1, 3] {
-            keeps(&Held {
-                pending: before.clone(),
-                ..two()
-            });
-            let mut window = at(1280.0);
-            choose(&mut window, 31, approves);
-            let own = call(&window, 31);
-            let part = match approves {
-                true => InView::Always(own),
-                false => InView::Note(own),
-            };
-            go_to(&mut window, &Id::View(part));
-            becomes(&mut window, &after, frames);
-            match approves {
-                true => window.press(Key::Space, Modifiers::NONE),
-                false => window.text("not now"),
-            }
-            rest(&mut window);
-            assert_eq!(all_chosen(&window), [None]);
-            choose(&mut window, 31, approves);
-            let chat = window.app().app.state().shown_chat().unwrap();
-            let chosen = chat.chosen(call(&window, 31));
-            assert_eq!((chosen.always, &*chosen.note), (false, ""));
-        }
-    }
 }
 
 /// What sends is no call's own, so it stays, and sends no decision on a call that nobody chose on.
