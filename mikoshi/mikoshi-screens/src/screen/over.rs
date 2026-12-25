@@ -67,27 +67,31 @@ impl<F: Feed> Screen<F> {
         }
     }
 
-    /// Says at the bottom, over everything, why the last thing couldn't be done. It lies over none of what a person sends or
-    /// stops a message with, nor over the messages beside it, where they may press next: a press on this one would be lost.
-    /// Under a dialog nothing of that can be pressed, and the dialog's own buttons are where this would go.
-    pub(super) fn refusal(&self, ui: &mut Ui<'_, Id>, window: Rect) {
-        let Some((count, _)) = &self.refusal.last else {
+    /// Says at the bottom, over everything, why the last thing couldn't be done. A press on it is for nothing but to have it go,
+    /// so it lies over no control where there is such a place, nor over the messages beside the one to send, which scroll
+    /// there. The next press, wherever it is, ends it.
+    pub(super) fn refusal(&self, ui: &mut Ui<'_, Id>, window: Rect, view: Rect) {
+        let Some((count, _)) = self.refusal.paged() else {
             return;
         };
-        let id = Id::Refused(*count);
+        let id = Id::Refused(count);
         let Some(why) = ui.control(&id) else {
             return;
         };
         let theme = self.theme.clone();
-        let (edge, most) = (theme.space.xs, window.width() - 24.0);
+        // In the middle of what it is about: the view, or the dialog over it.
+        let among = match self.feed.state().dialog() {
+            Some(_) => window,
+            None => view,
+        };
+        let (edge, most) = (theme.space.xs, among.width() - 24.0);
         let mut job = Job::new(&*why.name, theme.words(theme.danger.ink));
         job.width = most - 2.0 * edge;
         let words = ui.backend.lay(job);
         let (wide, high) = (words.width + 2.0 * edge, words.height + 2.0 * edge);
-        let corner = Point::new(window.center().x - wide / 2.0, window.bottom - high - 12.0);
-        let is_under = self.feed.state().dialog().is_some();
-        let is_next = |id: &Id| !is_under && (is_below(id) || *id == Id::Region(Region::Beside));
-        let sheet = ui.clear_of_fields(is_next, Rect::sized(corner, wide, high), edge);
+        let corner = Point::new(among.center().x - wide / 2.0, window.bottom - high - 12.0);
+        let is_beside = |id: &Id| is_below(id) || *id == Id::Region(Region::Beside);
+        let sheet = ui.clear_of_controls(&id, is_beside, Rect::sized(corner, wide, high), edge);
         self.sheet(ui, &id, sheet);
         ui.backend
             .text(sheet.corner().moved(edge, edge), &words, None);

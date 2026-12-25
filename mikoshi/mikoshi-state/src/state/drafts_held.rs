@@ -8,7 +8,7 @@ use mikoshi_domain::id::{ContextId, SessionId, SubagentId};
 use super::State;
 use crate::agents::AgentName;
 use crate::command::{Address, NoticeKey, Refusal};
-use crate::drafts::{Draft, Event, Unsent, UnsentId};
+use crate::drafts::{Draft, Event, Held, Unsent, UnsentId};
 use crate::focus::{Focus, InView};
 use crate::kit::notices::Notice;
 use crate::location::Location;
@@ -174,7 +174,7 @@ impl State {
     /// Has the draft's own keys not send what is written here as it is, for [`SEEN`](crate::drafts::SEEN).
     pub(super) fn hold_draft(&mut self) {
         if let Some(here) = self.here() {
-            self.drafts.hold_keys(here, &mut self.turns);
+            self.drafts.hold(here, Held::Keys, &mut self.turns);
         }
     }
 

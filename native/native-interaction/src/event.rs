@@ -224,6 +224,10 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
                     // As if the focus came there now: it comes into view, and the next press is for what the person sees.
                     return Outcome::Focus(id.clone(), true);
                 }
+                if is_press(&press) && id.as_ref().is_some_and(|id| self.alternates.holds(id, now))
+                {
+                    return Outcome::Nothing;
+                }
                 if let Some(own) = self.select.press(&self.focus, &press, now, page) {
                     return own;
                 }
@@ -313,7 +317,9 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         (is_finger, shift): (bool, bool),
         page: &Used<'_, I, C>,
     ) -> Option<Outcome<I, C>> {
-        let down = self.pointer.down(at, (is_finger, shift), self.input.time);
+        let on = self.drawn().hit(at).map(|hit| hit.id.clone());
+        let time = self.input.time;
+        let down = self.pointer.down(at, on, (is_finger, shift), time);
         let (around, lists) = self.reach(page).map(|it| (it.around, it.lists)).unzip();
         self.scroll.aim(lists, Some(at), &self.last.rooms);
         // The list beneath scrolls by the finger all the same.
@@ -331,6 +337,9 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
             return Some(Outcome::Focus(id, false));
         }
         let (id, part) = hit?;
+        if self.alternates.holds(&id, self.input.time) {
+            return None;
+        }
         self.hush_at(id.clone());
         let control = page.find(&id);
         let takes_focus = control.as_ref().is_some_and(Control::takes_focus);
@@ -341,10 +350,11 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
     }
 
     /// Whether a control is the one that stood there as the page was last shown and told, and not another of its name, in a
-    /// region that is of a new generation since. Nobody has seen or heard of that one yet.
+    /// region that is of a new generation since, or with another meaning. Nobody has seen or heard of that one yet.
     fn is_as_shown<C: Clone>(&self, page: &Used<'_, I, C>, id: &I) -> bool {
-        let now = page.generations_of(id);
-        now.iter().all(|it| self.generations.contains(it))
+        let shown = self.controls.iter().find(|it| it.id == *id);
+        let meaning = shown.and_then(|it| it.control.meaning);
+        page.is_as_on(id, &self.generations, meaning)
     }
 
     /// Whether a node is of a control that the tool wasn't told of, though the page has it now: one that went and came back,

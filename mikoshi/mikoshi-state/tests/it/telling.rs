@@ -303,6 +303,61 @@ fn every_command_says_whether_it_stops_what_was_started() {
     };
 }
 
+/// A press means one thing done to one thing. Two that differ mean the same only where the person made the difference, or where
+/// they are two ways to one end.
+#[test]
+fn every_command_means_something_of_its_own() {
+    let world = World::new();
+    let state = read_only(&world, left_an_upload());
+    let mut all: Vec<_> = every_command(&state).into_iter().map(|it| it.0).collect();
+    let (one, two) = (context(1), context(2));
+    let count = |descendants| {
+        Command::Change(Change::DeleteContext {
+            context: one,
+            descendants,
+        })
+    };
+    let session = |saves| Command::Change(Change::SaveSession(one, quiet(), saves));
+    let ask = |choice| Command::Choose(quiet(), ask_of(calls()[0]), choice);
+    all.extend([
+        Command::Open(Location::Context(one)),
+        Command::Open(Location::Sessions(one)),
+        Command::ChooseParent(two),
+        Command::Pick(Pick::Files(two)),
+        count(1),
+        count(2),
+        session(true),
+        session(false),
+        Command::Change(Change::RenameContext(two, name("b"))),
+        Command::Change(Change::DeleteItem(item(FAILED))),
+        Command::EditFilter(FilterEdit::Remove(0)),
+        Command::EditFilter(FilterEdit::Remove(1)),
+        Command::EditRule(RuleEdit::Target(two)),
+        ask(Choice::Deny),
+        ask(Choice::Always(true)),
+        ask(Choice::Always(false)),
+        Command::Settings(settings::Command::Set(Setting::Shortcuts(true))),
+        Command::Settings(settings::Command::Set(Setting::Shortcuts(false))),
+    ]);
+    let means = |it: &Command| state.meaning(&Focus::Elsewhere, it);
+    for (at, one) in all.iter().enumerate() {
+        for two in &all[..at] {
+            let is_same = matches!(
+                (two, one),
+                (Command::Pick(Pick::Place(_)), Command::Save(..))
+            );
+            assert_eq!(means(one) == means(two), is_same, "{one:?} and {two:?}");
+        }
+    }
+    let rename = |to| Command::Change(Change::RenameContext(one, name(to)));
+    for (one, two) in [
+        (say(here(quiet()), "a"), say(here(quiet()), "b")),
+        (rename("a"), rename("b")),
+    ] {
+        assert_eq!(means(&one), means(&two), "{one:?} and {two:?}");
+    }
+}
+
 #[test]
 fn a_client_that_may_write_offers_the_same_writes() {
     let world = World::new();

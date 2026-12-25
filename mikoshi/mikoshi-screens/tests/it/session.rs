@@ -1065,11 +1065,15 @@ fn refuse(window: &mut Shown, count: usize) {
         let post = send(window, &format!("Number {number}\nof several"));
         let screen = &mut window.app_mut().app;
         screen.ask(Command::Write(Field::Message, "half a".to_owned()));
-        let (_, body) = problem(422, "the message is too long", "");
-        let refused: Problem = serde_json::from_str(&body).unwrap();
-        let error = Error::Service(ServiceError::Refused(refused));
+        let error = refused_by_the_service();
         hear(window, &post, [Heard::Refused(Trouble::Failed(error))]);
     }
+}
+
+fn refused_by_the_service() -> Error {
+    let (_, body) = problem(422, "the message is too long", "");
+    let refused: Problem = serde_json::from_str(&body).unwrap();
+    Error::Service(ServiceError::Refused(refused))
 }
 
 /// They scroll by themselves, and a finger rests on them as another comes.
@@ -1344,6 +1348,10 @@ fn a_click_within_the_time_that_the_keys_are_held_does_what_it_is_on() {
             true => InView::Send,
             false => InView::Unsent(unsent, Act::Discard),
         };
+        // Past the time after Stop has gone in which a press on Send is for nothing.
+        for _ in 0..8 {
+            window.frame();
+        }
         let place = support::whole(&window, &Id::View(on));
         window.click(place.center());
         rest(&mut window);
@@ -1378,14 +1386,19 @@ fn told_why(window: &Shown) -> Option<Rect> {
 }
 
 /// Clicks a control as why the last key did nothing is told, and has turned the wheel to it where it was out of view.
-/// What is told goes only as something is done, so the click has come to the control.
+/// The control is on top as the button goes down, and that ends what is told, which has stood for a while.
 fn click_as_told(window: &mut Shown, on: &Id, case: &str) {
     let case = format!("{on:?} at {case}");
+    for _ in 0..20 {
+        window.frame();
+    }
     let told = told_why(window).unwrap();
     for (id, place, _) in window.app().places() {
         let both = place.cut(&told);
-        let is_next = matches!(id, Id::View(InView::Message | InView::Send | InView::Stop))
-            || *id == Id::Region(Region::Beside);
+        let is_next = matches!(
+            id,
+            Id::View(InView::Message | InView::Send | InView::Stop | InView::Unsent(..))
+        );
         let is_clear = !is_next || both.width() <= 0.0 || both.height() <= 0.0;
         assert!(is_clear, "{told:?} is over {id:?} at {place:?}, {case}");
     }
@@ -1402,8 +1415,11 @@ fn click_as_told(window: &mut Shown, on: &Id, case: &str) {
             }
         }
     }
-    let place = support::whole(window, on);
-    window.click(place.center());
+    let at = support::whole(window, on).center();
+    let under = window.app().places().filter(|it| it.1.contains(at));
+    let is_on_top = under.last().is_some_and(|it| it.0 == on);
+    assert!(is_on_top, "something is over {case}");
+    window.click(at);
     rest(window);
     assert_eq!(told_why(window), None, "{case}");
 }
@@ -1434,12 +1450,20 @@ fn a_click_after_a_refused_enter_reaches_what_it_is_on() {
                 for unsent in [1, 2] {
                     let mut window = open(unsent);
                     refused_as_it_ends(&mut window);
-                    let last = state(&window).unsent().last().unwrap().id();
+                    let last = state(&window).unsent().last().unwrap();
+                    let (last, text) = (last.id(), last.text().to_owned());
                     let on = act.map_or(InView::Send, |act| InView::Unsent(last, act));
                     click_as_told(&mut window, &Id::View(on), &case);
-                    if act.is_none() {
-                        assert_eq!(sending(&window), [("Later".to_owned(), false)], "{case}");
-                    }
+                    let sent = sending(&window);
+                    let now = state(&window);
+                    let is_done = match act {
+                        None => sent == [("Later".to_owned(), false)],
+                        Some(Act::Again) => sent == [(text, false)],
+                        Some(Act::Edit) => now.draft().contains(&text),
+                        Some(Act::Copy) => window.copied() == Some(text),
+                        _ => now.unsent().any(|it| it.id() == last && it.is_discarded()),
+                    };
+                    assert!(is_done, "{act:?} with {unsent}, {case}");
                 }
             }
             for unsent in [0, 1] {
@@ -1450,6 +1474,7 @@ fn a_click_after_a_refused_enter_reaches_what_it_is_on() {
                 rest(&mut window);
                 press(&mut window, Key::Enter);
                 click_as_told(&mut window, &Id::View(InView::Stop), &case);
+                assert_eq!(sending(&window), [], "{case}");
             }
         }
     }
@@ -1472,5 +1497,135 @@ fn what_is_refused_in_a_dialog_is_told_where_it_is_without_unsent_messages() {
             told_why(&window).unwrap()
         });
         assert_eq!(told[0], told[1], "{width}");
+    }
+}
+
+/// What becomes of the message before as a person sends the next.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Before {
+    /// Its answer begins, and Send is in Stop's place.
+    Begins,
+    /// Its answer ends, and Stop was in Send's place.
+    Ends,
+    /// It isn't sent, and Send can be used again.
+    Fails,
+}
+
+/// To send, to queue and to interrupt are one thing that a person means, so Enter sends the message whichever it is by then.
+/// A click is for nothing where Stop has come to Send's place, or gone from it, before a frame showed that and within 120 ms
+/// after, whichever of the two it is on by then: it was likely for the other (Jaime, 2026-12-25). And it is lost where Send
+/// moves from under the pointer with the button down, as it does where the message before fails: Stop goes from beside it.
+#[test]
+fn what_sends_a_message_does_as_the_answer_before_begins_or_ends() {
+    for before in [Before::Begins, Before::Ends, Before::Fails] {
+        for (is_key, is_begun, frames) in [
+            (true, false, 0),
+            (true, false, 1),
+            (false, false, 0),
+            (false, false, 1),
+            // A frame takes a sixtieth of a second.
+            (false, false, 7),
+            (false, false, 8),
+            (false, true, 0),
+            (false, true, 1),
+        ] {
+            let case = format!("{before:?}, key: {is_key}, begun: {is_begun}, {frames} frames");
+            keeps(&Held::default());
+            let mut window = at(1280.0);
+            let post = send(&mut window, "Before?");
+            let begins = [Heard::Started, takes("Before?")];
+            if before == Before::Ends {
+                hear(&mut window, &post, begins.clone());
+            }
+            go_to(&mut window, &Id::View(InView::Message));
+            window.text("Later");
+            rest(&mut window);
+            let (was, is) = match before {
+                Before::Begins => (InView::Send, InView::Stop),
+                Before::Ends => (InView::Stop, InView::Send),
+                Before::Fails => (InView::Send, InView::Send),
+            };
+            let place = support::whole(&window, &Id::View(was.clone())).center();
+            window.point(place);
+            if is_begun {
+                window.button(place, false, true);
+                window.frame();
+            }
+            let heard = match before {
+                Before::Begins => begins.to_vec(),
+                Before::Ends => {
+                    let ended = Heard::Update(Update::Ended(Ending::Done));
+                    vec![says("So."), commits(), ended]
+                }
+                Before::Fails => vec![Heard::Refused(Trouble::Failed(refused_by_the_service()))],
+            };
+            for heard in heard {
+                window.app_mut().app.feed_mut().state.hear(&post, heard);
+            }
+            for _ in 0..frames {
+                window.frame();
+            }
+            if is_key {
+                window.press(ENTER.0, ENTER.1);
+            } else {
+                let place = match is_begun || frames == 0 {
+                    true => place,
+                    false => support::whole(&window, &Id::View(is.clone())).center(),
+                };
+                window.point(place);
+                if !is_begun {
+                    window.button(place, false, true);
+                }
+                window.button(place, false, false);
+            }
+            rest(&mut window);
+            let later = ("Later".to_owned(), false);
+            let is_settled = !is_begun && frames == 8;
+            let is_sent = is_key || was == is && frames == 0 || is == InView::Send && is_settled;
+            let count = sending(&window).iter().filter(|it| **it == later).count();
+            assert_eq!(count, usize::from(is_sent), "{case}");
+            let is_stopped = before == Before::Begins && is_settled;
+            let goes_on = sending(&window).iter().any(|it| it.0 == "Before?");
+            assert_eq!(goes_on, before == Before::Begins && !is_stopped, "{case}");
+        }
+    }
+}
+
+/// A person who double-clicks Stop has what they wrote stay, though Send is there by the second press, and though the answer
+/// ended before the first. The click after that sends it.
+#[test]
+fn a_double_click_on_stop_sends_no_draft() {
+    for has_ended in [false, true] {
+        keeps(&Held::default());
+        let mut window = at(1280.0);
+        let post = send(&mut window, "Before?");
+        hear(&mut window, &post, [Heard::Started, takes("Before?")]);
+        go_to(&mut window, &Id::View(InView::Message));
+        window.text("Later");
+        for _ in 0..20 {
+            window.frame();
+        }
+        let place = support::whole(&window, &Id::View(InView::Stop)).center();
+        if has_ended {
+            let ended = Heard::Update(Update::Ended(Ending::Done));
+            for heard in [says("So."), commits(), ended] {
+                window.app_mut().app.feed_mut().state.hear(&post, heard);
+            }
+        }
+        for (frames, is_sent) in [(0, false), (12, false), (1, true)] {
+            for _ in 0..frames {
+                window.frame();
+            }
+            if frames > 0 {
+                let on = support::whole(&window, &Id::View(InView::Send));
+                assert!(on.contains(place), "{on:?} isn't where Stop was");
+            }
+            window.point(place);
+            window.button(place, false, true);
+            window.button(place, false, false);
+            window.frame();
+            let later = sending(&window).iter().any(|it| it.0 == "Later");
+            assert_eq!(later, is_sent, "ended: {has_ended}, after {frames} frames");
+        }
     }
 }

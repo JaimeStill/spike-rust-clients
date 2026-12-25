@@ -1,12 +1,12 @@
 //! That what a person or a tool does is for the very control it was meant for, and not for another of the same name that has
-//! taken its place since, in a region of a new generation.
+//! taken its place since: in a region of a new generation, or with another meaning.
 
 use crate::reading::usual;
 use native_components::{Kind, button};
 use native_contract::{Driver, Watched};
 use native_frame::App;
 use native_interface::aria::{Action, Role};
-use native_interface::{Control, node_id};
+use native_interface::{Control, Key, Modifiers, node_id};
 use native_surface::{Backend, Point};
 use native_view::{Page, Ui};
 
@@ -14,21 +14,50 @@ on_each_backend!(
     a_click_ends_on_the_control_that_it_began_on,
     a_press_on_what_has_gone_is_not_for_what_nobody_was_shown,
     a_tool_acts_on_what_it_was_told_of,
+    a_key_is_for_what_it_meant_as_a_frame_showed_it,
+    the_press_after_one_for_nothing_is_a_first_one,
+    a_press_as_another_takes_its_place_is_for_nothing,
+    a_double_click_is_never_for_both_that_take_turns,
 );
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Id {
     View,
     In,
+    /// The one that takes its place.
+    Then,
     Out,
 }
 
-/// A button in a view, which is another in each generation, and one outside of it.
+/// A button in a view, which is another in each generation and with each meaning, and one outside of it.
 struct Views {
     generation: u64,
+    meaning: u64,
+    /// Whether a press on the one in the view starts something that the next would stop.
+    starts: bool,
+    /// Whether the two of them take turns, by what the first means.
+    takes_turns: bool,
     has_button: bool,
-    /// Which were pressed, and of which generation.
+    /// Whether what has the focus is marked.
+    is_marked: bool,
+    /// Which were pressed, and which of their name.
     did: Vec<(Id, u64)>,
+}
+
+/// How the button in the view becomes another.
+const RENEW: [fn(&mut Views); 2] = [|it| it.generation += 1, |it| it.meaning += 1];
+
+impl Views {
+    fn one(&self) -> Id {
+        match self.takes_turns && self.meaning % 2 == 1 {
+            true => Id::Then,
+            false => Id::In,
+        }
+    }
+
+    fn number(&self) -> u64 {
+        self.generation + self.meaning
+    }
 }
 
 impl App for Views {
@@ -39,20 +68,34 @@ impl App for Views {
         let mut page = Page::default();
         page.open(Id::View, Control::inert("View", Role::Main), Vec::new());
         page.generation(Id::View, self.generation);
+        if self.takes_turns {
+            page.alternates = vec![Id::In, Id::Then];
+        }
         if self.has_button {
-            page.add(Id::In, Control::button("Send", (Id::In, self.generation)));
+            let is_on = self.starts && self.meaning > 0;
+            let name = if is_on { "Stop" } else { "Send" };
+            let button = Control {
+                meaning: Some(self.meaning),
+                is_stop: is_on,
+                ..Control::button(name, (self.one(), self.number()))
+            };
+            page.add(self.one(), button);
         }
         page.close();
-        page.add(Id::Out, Control::button("Out", (Id::Out, self.generation)));
+        page.add(Id::Out, Control::button("Out", (Id::Out, self.number())));
         page
     }
 
     fn run(&mut self, pressed: (Id, u64), _backend: &mut dyn Backend) {
         self.did.push(pressed);
+        if self.starts && pressed.0 == Id::In {
+            self.meaning = 1 - self.meaning;
+        }
     }
 
     fn show(&mut self, ui: &mut Ui<'_, Id>) {
-        for (id, top) in [(Id::In, 20.0), (Id::Out, 100.0)] {
+        self.is_marked = ui.focus().cloned().is_some_and(|id| ui.is_marked(&id));
+        for (id, top) in [(self.one(), 20.0), (Id::Out, 100.0)] {
             if id == Id::Out || self.has_button {
                 button(ui, &usual(false), Kind::Plain, &id, |_, _| {
                     Point::new(20.0, top)
@@ -70,7 +113,11 @@ const PLACES: [(Id, Point); 2] = [
 fn open<D: Driver<Views>>() -> D {
     let app = Views {
         generation: 0,
+        meaning: 0,
+        starts: false,
+        takes_turns: false,
         has_button: true,
+        is_marked: false,
         did: Vec::new(),
     };
     let mut window = D::open((300.0, 200.0), Watched::new(app));
@@ -91,12 +138,15 @@ fn half<D: Driver<Views>>(window: &mut D, at: Point, is_finger: bool, is_down: b
 fn a_click_ends_on_the_control_that_it_began_on<D: Driver<Views>>() {
     for is_finger in [false, true] {
         for (id, at) in PLACES {
-            for is_new in [false, true] {
+            for renew in [None, Some(RENEW[0]), Some(RENEW[1])] {
+                let is_new = renew.is_some();
                 for frames in 0..3 {
                     let mut window: D = open();
                     half(&mut window, at, is_finger, true);
                     window.frame();
-                    window.app_mut().app.generation += u64::from(is_new);
+                    if let Some(renew) = renew {
+                        renew(&mut window.app_mut().app);
+                    }
                     for _ in 0..frames {
                         window.frame();
                     }
@@ -121,9 +171,9 @@ fn a_click_ends_on_the_control_that_it_began_on<D: Driver<Views>>() {
 }
 
 fn a_press_on_what_has_gone_is_not_for_what_nobody_was_shown<D: Driver<Views>>() {
-    for (id, at) in PLACES {
+    for ((id, at), renew) in PLACES.into_iter().flat_map(|it| RENEW.map(|by| (it, by))) {
         let mut window: D = open();
-        window.app_mut().app.generation += 1;
+        renew(&mut window.app_mut().app);
         half(&mut window, at, false, true);
         half(&mut window, at, false, false);
         window.frame();
@@ -135,20 +185,21 @@ fn a_press_on_what_has_gone_is_not_for_what_nobody_was_shown<D: Driver<Views>>()
 fn a_tool_acts_on_what_it_was_told_of<D: Driver<Views>>() {
     for (id, _) in PLACES {
         // Whether another took its place, or it went and came back, before the tool was told of either.
-        for is_gone in [false, true] {
+        for renew in [None, Some(RENEW[0]), Some(RENEW[1])] {
+            let is_gone = renew.is_none();
             let mut window: D = open();
             window.ask(Action::Click, node_id(&id));
             window.frame();
             assert_eq!(window.app().app.did, [(id, 0)], "{id:?}: as it was told");
             window.app_mut().app.did.clear();
-            if is_gone {
+            if let Some(renew) = renew {
+                renew(&mut window.app_mut().app);
+            } else {
                 window.app_mut().app.has_button = false;
                 window.frame();
                 window.app_mut().app.has_button = true;
-            } else {
-                window.app_mut().app.generation = 1;
             }
-            let now = window.app().app.generation;
+            let now = window.app().app.number();
             window.ask(Action::Click, node_id(&id));
             window.frame();
             let due = (id == Id::Out).then_some((id, now));
@@ -160,4 +211,148 @@ fn a_tool_acts_on_what_it_was_told_of<D: Driver<Views>>() {
             assert_eq!(window.app().app.did, [(id, now)], "{id:?}: told");
         }
     }
+}
+
+/// The focus stays with a button that means something else by now, and is marked there still, and the key that was on its way
+/// does nothing.
+fn a_key_is_for_what_it_meant_as_a_frame_showed_it<D: Driver<Views>>() {
+    for key in [Key::Enter, Key::Space] {
+        for frames in 0..2 {
+            let mut window: D = open();
+            window.tab(false);
+            window.tab(true);
+            window.frame();
+            assert_eq!(window.app().focus(), Some(&Id::In));
+            window.app_mut().app.meaning += 1;
+            for _ in 0..frames {
+                window.frame();
+            }
+            window.press(key, Modifiers::NONE);
+            let due: &[_] = if frames == 0 { &[] } else { &[(Id::In, 1)] };
+            assert_eq!(window.app().app.did, due, "{key:?}, {frames}");
+            assert_eq!(window.app().focus(), Some(&Id::In), "{key:?}, {frames}");
+            assert!(window.app().app.is_marked, "{key:?}, {frames}");
+            window.app_mut().app.did.clear();
+            window.press(key, Modifiers::NONE);
+            assert_eq!(window.app().app.did, [(Id::In, 1)], "{key:?}: the next");
+        }
+    }
+}
+
+/// Of three quick presses the second comes before a frame has shown what the first started, so it is for nothing, and the third
+/// is for what shows, though that stops it.
+fn the_press_after_one_for_nothing_is_a_first_one<D: Driver<Views>>() {
+    let (_, at) = PLACES[0];
+    let mut window: D = open();
+    window.app_mut().app.starts = true;
+    for _ in 0..2 {
+        half(&mut window, at, false, true);
+        half(&mut window, at, false, false);
+    }
+    window.frame();
+    assert_eq!(window.app().app.did, [(Id::In, 0)]);
+    half(&mut window, at, false, true);
+    half(&mut window, at, false, false);
+    window.frame();
+    assert_eq!(window.app().app.did, [(Id::In, 0), (Id::In, 1)]);
+}
+
+/// Two take turns at one place, and by the pointer, a finger or a key a press on either does nothing within 120 ms of the
+/// frame that shows it there. After that it does, and what stands beside them is for a press at once.
+fn a_press_as_another_takes_its_place_is_for_nothing<D: Driver<Views>>() {
+    for by in ["the pointer", "a finger", "a key"] {
+        for from in [0, 1] {
+            // A frame takes a sixtieth of a second.
+            for ((_, at), frames, acts) in [
+                (PLACES[0], 1, false),
+                (PLACES[0], 7, false),
+                (PLACES[0], 8, true),
+                (PLACES[1], 1, true),
+            ] {
+                let mut window: D = open();
+                let app = &mut window.app_mut().app;
+                (app.takes_turns, app.meaning) = (true, from);
+                window.frame();
+                window.tab(false);
+                window.frame();
+                while window.app().focus() != Some(&Id::Out) {
+                    window.tab(false);
+                    window.frame();
+                }
+                window.app_mut().app.meaning = 1 - from;
+                window.frame();
+                if by == "a key" && at == PLACES[0].1 {
+                    window.tab(true);
+                }
+                for _ in 1..frames {
+                    window.frame();
+                }
+                if by == "a key" {
+                    window.key(Key::Enter, Modifiers::NONE, true);
+                } else {
+                    half(&mut window, at, by == "a finger", true);
+                    half(&mut window, at, by == "a finger", false);
+                }
+                window.frame();
+                let on = if at == PLACES[0].1 {
+                    window.app().app.one()
+                } else {
+                    Id::Out
+                };
+                let due = acts.then_some((on, 1 - from));
+                let case = format!("{on:?} by {by}, {frames} frames");
+                assert_eq!(window.app().app.did, Vec::from_iter(due), "{case}");
+            }
+        }
+    }
+}
+
+/// By the second press of a double click on one of two that take turns the other does nothing, whichever it is, and however long
+/// it has shown by then: also where the first press was for nothing, since they had turned and no frame showed that. The third
+/// is for it, and so is a second that comes later than a double click's.
+fn a_double_click_is_never_for_both_that_take_turns<D: Driver<Views>>() {
+    let (_, at) = PLACES[0];
+    for from in [0, 1] {
+        for is_unseen in [false, true] {
+            for (frames, is_double) in [(12, true), (20, false)] {
+                let mut window: D = open();
+                let app = &mut window.app_mut().app;
+                (app.takes_turns, app.meaning) = (true, from);
+                stay(&mut window, 20);
+                let mut done = Vec::new();
+                if is_unseen {
+                    window.app_mut().app.meaning = 1 - from;
+                } else {
+                    done.push(window.app().app.one());
+                }
+                click_once(&mut window, at);
+                window.app_mut().app.meaning = 1 - from;
+                stay(&mut window, frames);
+                let case = format!("from {from}, unseen: {is_unseen}, {frames} frames");
+                let other = window.app().app.one();
+                click_once(&mut window, at);
+                done.extend((!is_double).then_some(other));
+                assert_eq!(did(&window), done, "{case}");
+                click_once(&mut window, at);
+                done.push(other);
+                assert_eq!(did(&window), done, "{case}, the third");
+            }
+        }
+    }
+}
+
+fn stay<D: Driver<Views>>(window: &mut D, frames: usize) {
+    for _ in 0..frames {
+        window.frame();
+    }
+}
+
+fn click_once<D: Driver<Views>>(window: &mut D, at: Point) {
+    half(window, at, false, true);
+    half(window, at, false, false);
+    window.frame();
+}
+
+fn did<D: Driver<Views>>(window: &D) -> Vec<Id> {
+    window.app().app.did.iter().map(|it| it.0).collect()
 }

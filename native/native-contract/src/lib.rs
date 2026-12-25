@@ -4,7 +4,8 @@
 //! backend takes part by being a [`Driver`]. The rules are of four kinds, by what can break them:
 //!
 //! - [`keep_page`]: what the page and the toolkit decide, whatever draws it: that no two things have one name, Tab's order,
-//!   what a key or a click sends, what is covered. A screen keeps these once for each state of it, on one backend.
+//!   what a key or a click sends, what is covered, and that all of what an act brings comes by itself. A
+//!   screen keeps these once for each state of it, on one backend.
 //! - [`keep_drawn`]: what comes of it on a backend: what fits, contrast, what shows the focus, what a tool is told, and
 //!   rest. A screen keeps these on each backend.
 //! - [`keep_low`]: what a person finds in a low window with the largest text. A screen keeps it on each backend, and names
@@ -19,6 +20,7 @@ mod cover;
 mod covered;
 mod form;
 mod low;
+mod rest;
 mod screen;
 mod select;
 
@@ -307,6 +309,8 @@ pub struct Used {
     pub sent: usize,
     /// How many clicks were compared with the key for the same, and sent the same.
     pub alike: usize,
+    /// How many acts were looked at again after three frames that nobody asked for, and showed no more.
+    pub rested: usize,
 }
 
 /// What was found while the rules of what is drawn were kept.
@@ -367,6 +371,7 @@ where
     covered::nothing_reaches_what_is_covered::<D, A>(&open);
     covered::a_lost_release_ends_it::<D, A>(&open);
     used.alike += select::a_list_takes_what_is_done_on_it::<D, A>(&open);
+    used.rested = rest::all_of_it_comes::<D, A>(&open);
     used
 }
 
@@ -1001,7 +1006,7 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
             Part::List => Some(0),
         };
         // What the click made anew, as a view that opens, has the focus no more.
-        let generations = page.generations_of(&hit.id);
+        let which = page.which(&hit.id);
         drop(page);
         let takes_focus = control.takes_focus();
         if control.is_stop {
@@ -1032,9 +1037,8 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
         let now = focus(&window, &format!("a click on {:?}", hit.id));
         let app = window.app();
         let page = window.used();
-        let is_moved = app.wants != before.1
-            || page.place(&hit.id).is_none()
-            || !page.has_generations(&generations);
+        let is_moved =
+            app.wants != before.1 || page.place(&hit.id).is_none() || !page.has_regions_of(&which);
         drop(page);
         let due = if takes_focus { &hit.id } else { &before.2 };
         assert!(

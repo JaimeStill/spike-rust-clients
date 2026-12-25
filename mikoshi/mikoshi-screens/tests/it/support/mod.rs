@@ -370,3 +370,79 @@ pub fn says<F: Feed>(window: &Window<Screen<F>>, words: &str) -> bool {
 pub fn to_the_path(window: &mut Shown) {
     focus_on(window, &Id::View(InView::Top));
 }
+
+/// How a person or a tool presses a control.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Way {
+    Pointer,
+    Finger,
+    Key,
+    Tool,
+}
+
+/// Panics unless what presses a control as `change` makes it do something else does nothing, and the next press does what it
+/// says by then: by each way there is to press it, begun before the change and, but for a key's, after it, with a frame since
+/// or none. `read` says what a press can change.
+#[track_caller]
+pub fn a_press_is_for_what_it_did<S: Service>(
+    open: impl Fn() -> Shown<S>,
+    id: &Id,
+    change: impl Fn(&mut Shown<S>),
+    read: impl Fn(&mut Shown<S>) -> String,
+) {
+    let half = |window: &mut Shown<S>, way: Way, is_down: bool| {
+        let at = whole(window, id).center();
+        match way {
+            Way::Pointer => {
+                window.point(at);
+                window.button(at, false, is_down);
+            }
+            Way::Finger => window.finger(at, is_down),
+            Way::Key => window.key(Key::Space, Modifiers::NONE, is_down),
+            Way::Tool if is_down => window.ask(Action::Click, node_id(id)),
+            Way::Tool => {}
+        }
+    };
+    let mut wrong = Vec::new();
+    for way in [Way::Pointer, Way::Finger, Way::Key, Way::Tool] {
+        // How many frames show what it does now before the press ends, where it began before that.
+        for begun in [None, Some(0), Some(1)] {
+            if begun.is_some() && matches!(way, Way::Key | Way::Tool) {
+                continue;
+            }
+            let mut window = open();
+            native_contract::go_to(&mut window, id);
+            rest(&mut window);
+            let before = read(&mut window);
+            if begun.is_some() {
+                half(&mut window, way, true);
+                window.frame();
+            }
+            change(&mut window);
+            let changed = read(&mut window);
+            assert_ne!(before, changed, "{id:?} does the same as before");
+            match begun {
+                Some(frames) => (0..frames).for_each(|_| window.frame()),
+                None => half(&mut window, way, true),
+            }
+            half(&mut window, way, false);
+            rest(&mut window);
+            let done = read(&mut window);
+            if done != changed {
+                wrong.push(format!("{way:?}, begun: {begun:?}: {changed} is {done}"));
+                continue;
+            }
+            for is_down in [true, false] {
+                half(&mut window, way, is_down);
+                window.frame();
+            }
+            rest(&mut window);
+            assert_ne!(
+                read(&mut window),
+                changed,
+                "{way:?}, begun: {begun:?}: the next"
+            );
+        }
+    }
+    assert!(wrong.is_empty(), "{id:?}: {wrong:#?}");
+}

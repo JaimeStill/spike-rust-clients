@@ -353,6 +353,8 @@ pub enum Command {
     Event(Act),
     /// Files that came from outside: dropped, or picked in the system's dialog.
     Files(Files),
+    /// Ends telling why the last thing couldn't be done.
+    EndRefusal,
     /// Closes the window.
     Quit,
     /// Reads the sets again and offers what is there now, as when a file of them changed. Sending it twice is safe.
@@ -361,7 +363,8 @@ pub enum Command {
     Prefer(Scheme),
     /// What a control does as the focus lands on it: a tree's row becomes the current one (selection follows focus),
     /// a field leaves no text selected elsewhere, and the view's is noted for coming back to.
-    Focused(Id),
+    /// Beside it is what is gone that the focus fell there from.
+    Focused(Id, Option<Id>),
 }
 
 /// The whole client screen: the header, the contexts, a conversation, the message to send, and what opens over
@@ -587,6 +590,7 @@ impl<F: Feed> native_frame::App for Screen<F> {
         }
         self.filling.press(input.held);
         self.end_over(input);
+        self.press_on(input);
         self.say_of_left();
         self.settle();
         self.now = self.feed.now();
@@ -616,17 +620,12 @@ impl<F: Feed> native_frame::App for Screen<F> {
             }
             Command::Event(act) => self.act_on_events(act),
             Command::Files(files) => self.take_files(files),
+            Command::EndRefusal => self.refusal.clear(),
             Command::Quit => backend.close(),
             Command::ReadSets => self.read_sets(),
             Command::Prefer(scheme) => self.prefer(scheme),
-            Command::Focused(id) => {
-                if !self.focused(&id) {
-                    // Nothing looks otherwise for it.
-                    return;
-                }
-            }
+            Command::Focused(id, from) => self.focused(&id, from.as_ref()),
         }
-        backend.wake();
     }
 
     fn events(&mut self) -> Vec<Effect<Id>> {
@@ -668,9 +667,10 @@ impl<F: Feed> native_frame::App for Screen<F> {
         if self.feed.state().dialog().is_some() {
             self.dialog(ui, window);
         }
-        self.refusal(ui, window);
+        self.refusal(ui, window, view);
         self.over(ui, window);
         // The tree is told of what was drawn; what comes from here on, as of a letter that was typed, is the next frame's.
+        self.refusal.stand(ui.time());
         if let Some(left) = self.said.was_told(ui.time()) {
             ui.backend.wake_after(left);
         }

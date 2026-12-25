@@ -36,6 +36,10 @@ pub struct Control<C> {
     /// Whether it stops what the same control started, under another name. The second press of a double click that started it
     /// is no wish to stop it.
     pub is_stop: bool,
+    /// What a person means by a press on it, as a number, where the same name may come to mean something else by itself, as a
+    /// stop that becomes its start. With another number it is another control, and a press that was meant for the one before
+    /// isn't for this one. It is `None` where that can't be, and while there is nothing to press for.
+    pub meaning: Option<u64>,
     /// Whether it is told to an accessibility tool and drawn nowhere, as what is said of something that has just happened.
     /// Of all else that a tool is told, it is told where that stands, and the contract holds a page to it.
     pub is_only_told: bool,
@@ -83,6 +87,7 @@ impl<C> Control<C> {
             is_invalid: false,
             is_current: false,
             is_stop: false,
+            meaning: None,
             is_only_told: false,
         }
     }
@@ -196,6 +201,7 @@ impl<C: Clone> Control<C> {
             is_invalid: self.is_invalid,
             is_current: self.is_current,
             is_stop: self.is_stop,
+            meaning: self.meaning,
             is_only_told: self.is_only_told,
         }
     }

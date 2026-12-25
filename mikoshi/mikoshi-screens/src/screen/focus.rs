@@ -4,10 +4,8 @@ use super::names::{field_of, name};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::command::{Command as Asked, Field};
-use mikoshi_state::focus::{Focus, InDialog, InFilter, InHeader, InNotices, InPane, InView};
+use mikoshi_state::focus::{InDialog, InFilter, InHeader, InPane, InView};
 use mikoshi_state::tree::TreeId;
-use mikoshi_state::view::View;
-use native_interface::node_id;
 use native_view::Page;
 
 /// Where the focus goes from a control once it is gone or covered, in order. A row goes to its tree's current
@@ -64,14 +62,7 @@ fn fallbacks(id: &Id) -> Vec<Id> {
         Id::View(InView::Retry) => vec![Id::Region(Region::Stages), Id::View(InView::Stages)],
         // They close by themselves as it completes, and the button that opens them stays.
         Id::Region(Region::Stages) => vec![Id::View(InView::Stages)],
-        // To itself first, which is another once it does the other of the two.
-        Id::View(InView::Stages) => vec![id.clone()],
-        // To itself first, which is another once what it takes away says something else.
-        Id::Notice(_) => vec![
-            id.clone(),
-            Id::Region(Region::Notices),
-            Id::Header(InHeader::Notices),
-        ],
+        Id::Notice(_) => vec![Id::Region(Region::Notices), Id::Header(InHeader::Notices)],
         _ => Vec::new(),
     };
     hints.push(match id {
@@ -132,25 +123,12 @@ impl<F: Feed> Screen<F> {
     }
 
     /// Declares what the toolkit, which owns the focus, needs to keep it: the layers that open over the page and
-    /// what each focuses first; that the view's controls are new ones at each visit, a dialog's in each dialog, and
-    /// what takes a notice away once that says something else, as what opens and closes the stages;
+    /// what each focuses first; that the view's controls are new ones at each visit, and a dialog's in each dialog;
     /// where the focus goes from a control that is gone; and what a control does as the focus lands on it.
     pub(super) fn declare_focus<'a>(&'a self, page: &mut Page<'a, Id, Command>) {
         let state = self.feed.state();
         page.generation(Id::Region(Region::View), state.visits());
         page.generation(Id::Region(Region::Dialog), state.dialogs());
-        if let View::Item(view) = state.view() {
-            // They open and close by themselves too, and a press on Hide isn't for the Show that took its place.
-            page.generation(Id::View(InView::Stages), view.shows_stages().into());
-        }
-        if state.shows_notices() {
-            for (key, notice) in state.notices().iter() {
-                // What a notice says now isn't taken away by a press for what it said before, which nobody has read. Its
-                // link leads where it did, so that is the same one.
-                let dismiss = Id::Notice(InNotices::Dismiss(key.clone()));
-                page.generation(dismiss, node_id(&notice.text).0);
-            }
-        }
         if state.has_drawer() && state.shows_contexts() {
             let tree = Id::Region(Region::Contexts);
             page.layer(Id::Region(Region::Pane), 0, Some(tree));
@@ -163,12 +141,13 @@ impl<F: Feed> Screen<F> {
             // The list stays the same layer while notices come and go, and each of those that stay keeps its controls.
             page.layer(Id::Region(Region::Notices), 0, first);
         }
+        page.alternates = vec![Id::View(InView::Send), Id::View(InView::Stop)];
         page.fallback = Some(fallbacks);
-        page.on_focus = Some(|id| Some(Command::Focused(id.clone())));
+        page.on_focus = Some(|id, from| Some(Command::Focused(id.clone(), from.cloned())));
     }
 
-    /// What a control does as the focus lands on it. Returns whether something looks otherwise for it.
-    pub(super) fn focused(&mut self, id: &Id) -> bool {
+    /// What a control does as the focus lands on it, or falls there from what is gone.
+    pub(super) fn focused(&mut self, id: &Id, from: Option<&Id>) {
         let number = Id::View(InView::PageNumber);
         if self.here.focus.as_ref() == Some(&number) && *id != number {
             // What was typed there holds once it is left, as in the web client. Where there is nothing to show, nothing
@@ -176,20 +155,12 @@ impl<F: Feed> Screen<F> {
             let _ = self.feed.run(Asked::ShowTypedPage);
             self.settle();
         }
-        let [stop, message] = [InView::Stop, InView::Message].map(Id::View);
-        if self.here.focus.as_ref() == Some(&stop)
-            && *id == message
-            && self
-                .feed
-                .state()
-                .control(&Focus::View(InView::Stop))
-                .is_none()
-        {
+        if from == Some(&Id::View(InView::Stop)) && *id == Id::View(InView::Message) {
             // It fell there as the answer ended, and an Enter that is on its way was for Stop: it isn't to send the draft.
             let _ = self.feed.run(Asked::HoldDraft);
             self.settle();
         }
-        let has_left = self.filling.go_to(filled_in(id));
+        self.filling.go_to(filled_in(id));
         self.say_of_left();
         self.note_focus(id);
         if let Id::Event(number) = id {
@@ -209,6 +180,5 @@ impl<F: Feed> Screen<F> {
             // Text is selected there now, and nowhere else.
             self.here.transcript.deselect();
         }
-        row.is_some() || has_left || field_of(id).is_some()
     }
 }

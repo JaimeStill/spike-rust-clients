@@ -331,7 +331,7 @@ fn within(heard: &Heard, top: NodeId) -> HashSet<NodeId> {
 }
 
 /// Everything beneath `top`, hidden or not.
-fn everything(heard: &Heard, top: NodeId) -> HashSet<NodeId> {
+pub fn everything(heard: &Heard, top: NodeId) -> HashSet<NodeId> {
     gather(heard, top, |_| true)
 }
 
