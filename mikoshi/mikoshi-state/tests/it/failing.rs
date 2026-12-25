@@ -66,6 +66,9 @@ fn a_write_that_may_have_been_done_is_never_said_not_to_be() {
                 assert!(!promises(&text), "{trouble:?}: {text}");
             }
         }
+        // Its error is the second try's, so why the first is in doubt isn't known here.
+        let unsure = Trouble::Unsure(error.clone()).to_string();
+        assert!(!unsure.contains("No answer came"), "{unsure}");
         let unknown = Trouble::CannotTell(error.clone()).to_string();
         assert!(unknown.contains("can't be found out"), "{unknown}");
         assert!(!promises(&unknown), "{unknown}");

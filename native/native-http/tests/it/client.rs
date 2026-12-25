@@ -469,9 +469,28 @@ fn a_base_url_is_checked_when_the_client_is_made() {
         let made = Client::new(url, Access::ReadWrite, Options::default());
         assert!(matches!(made, Err(Error::Setup(_))), "{url:?}");
     }
-    match Client::new("http://me:secret@h", Access::ReadWrite, Options::default()) {
-        Err(error) => assert!(!error.in_log().to_string().contains("secret"), "{error:?}"),
-        Ok(_) => panic!("a URL with credentials was taken"),
+}
+
+/// Whatever else is wrong with it.
+#[test]
+fn a_base_url_that_holds_a_secret_is_refused_without_a_word_of_it() {
+    for url in [
+        "http://me:secret@h",
+        "me:secret@h",
+        "ftp://me:secret@h",
+        "http://me:secret@h/a b",
+        "http://me:secret@h:port",
+        "http://h/?key=secret",
+        "http://h/#secret",
+        "http://secret.example",
+    ] {
+        match Client::new(url, Access::ReadWrite, Options::default()) {
+            Err(error) => {
+                let said = format!("{} {error:?}", error.in_log());
+                assert!(!said.contains("secret"), "{said}");
+            }
+            Ok(_) => panic!("{url} was taken"),
+        }
     }
 }
 

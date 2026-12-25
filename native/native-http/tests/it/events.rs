@@ -599,7 +599,7 @@ fn the_stream_sets_the_wait_before_a_reconnect() {
 }
 
 #[test]
-fn a_follower_is_told_each_time_the_stream_opens_and_where_from() {
+fn a_follower_is_told_each_time_the_stream_opens_and_where_from_and_of_no_break_alone() {
     let service = Service::scripted(&[
         |stream| {
             open_events(stream);
@@ -616,13 +616,12 @@ fn a_follower_is_told_each_time_the_stream_opens_and_where_from() {
     ]);
     let mut follow = follow(&service, None);
     runtime().block_on(async {
-        for step in [Step::Opened, Step::Reconnecting, Step::Opened] {
+        for step in [Step::Opened, Step::Opened] {
             assert_eq!(follow.step().await, Ok(step));
             assert_eq!(follow.cursor(), None);
         }
         let first = Step::Event(event("message", "a", Some("1")));
         assert_eq!(follow.step().await, Ok(first));
-        assert_eq!(follow.step().await, Ok(Step::Reconnecting));
         assert_eq!(follow.step().await, Ok(Step::Opened));
         assert_eq!(follow.cursor(), Some("1"));
     });

@@ -1,5 +1,6 @@
 //! What happens in the service, across breaks, damage, and repeats.
 
+use std::pin::pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
@@ -9,9 +10,9 @@ use mikoshi_domain::events::{Event, Events, Feed, Happening, Heard, KNOWN_TYPES,
 use mikoshi_domain::id::ContextId;
 use mikoshi_fixture::answers::DIGEST;
 use mikoshi_fixture::chat::{OTHER, SESSION, happened, numbered, turn_happened};
-use mikoshi_fixture::server::{end, open_events, respond, resumable};
+use mikoshi_fixture::server::{end, open_events, respond, resumable, send};
 use native_core::events::Reconnect;
-use native_http::runtime::Runtime;
+use native_http::runtime::{Runtime, pause};
 
 const QUICK: Reconnect = Reconnect {
     attempts: 2,
@@ -174,7 +175,6 @@ fn a_broken_feed_resumes_after_the_last_event_and_leaves_out_repeats() {
     let mut feed = feed(&service);
     assert_eq!(next(&runtime, &mut feed), MISSED);
     assert_eq!(ids(&runtime, &mut feed, 2), ["a", "b"]);
-    assert_eq!(next(&runtime, &mut feed), Heard::Reconnecting);
     assert_eq!(next(&runtime, &mut feed), RESUMED);
     assert_eq!(ids(&runtime, &mut feed, 1), ["c"]);
     service.received();
@@ -193,7 +193,7 @@ fn a_feed_that_breaks_before_its_first_event_says_that_it_may_have_missed_some()
     });
     let runtime = runtime();
     let mut feed = feed(&service);
-    for heard in [MISSED, Heard::Reconnecting, MISSED] {
+    for heard in [MISSED, MISSED] {
         assert_eq!(next(&runtime, &mut feed), heard);
     }
 }
@@ -218,9 +218,41 @@ fn a_cursor_the_service_forgot_starts_a_new_read_and_says_so() {
     let mut feed = feed(&service);
     assert_eq!(next(&runtime, &mut feed), MISSED);
     assert_eq!(ids(&runtime, &mut feed, 1), ["0"]);
-    assert_eq!(next(&runtime, &mut feed), Heard::Reconnecting);
     assert_eq!(next(&runtime, &mut feed), MISSED);
     assert_eq!(ids(&runtime, &mut feed, 1), ["1"]);
+}
+
+/// Also where it has to begin at the end again, as after an event it can't resume from.
+#[test]
+fn a_feed_that_was_lost_rests_for_as_long_as_the_stream_itself_said() {
+    for last in ["", "data: it has no cursor\n\n"] {
+        let service = Service::handled(move |_, stream| {
+            open_events(stream);
+            send(stream, &format!("retry: 10000\n\n{last}"));
+            end(stream);
+        });
+        let (runtime, client) = (runtime(), service.client());
+        let once = Reconnect {
+            attempts: 1,
+            ..QUICK
+        };
+        let mut feed = Events::new(client.clone()).feed(once).unwrap();
+        assert_eq!(next(&runtime, &mut feed), MISSED);
+        assert!(matches!(next(&runtime, &mut feed), Heard::Lost(_)));
+        // Its own first wait is a millisecond.
+        runtime.block_on(async {
+            let mut heard = pin!(feed.next());
+            let mut late = pin!(pause(Duration::from_millis(100)));
+            std::future::poll_fn(|context| {
+                assert!(heard.as_mut().poll(context).is_pending(), "{last:?}");
+                late.as_mut().poll(context)
+            })
+            .await;
+        });
+        assert_eq!(service.arrived().len(), 1, "{last:?}");
+        client.try_again();
+        assert_eq!(next(&runtime, &mut feed), MISSED, "{last:?}");
+    }
 }
 
 #[test]

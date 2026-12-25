@@ -744,9 +744,10 @@ impl Trouble {
             }
             Self::Failed(error) => fmt::Display::fmt(error, f),
             Self::Unsure(error) => {
+                // The error is the second try's. Of the first it is known only that it may have been done.
                 write!(
                     f,
-                    "No answer came, so it may have {happened}. Trying again failed. {error}"
+                    "It may have {happened}. Trying again failed. {error}"
                 )
             }
             Self::NotSent(error) => write!(f, "Nothing was changed. {error}"),

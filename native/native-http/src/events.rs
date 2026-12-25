@@ -76,6 +76,7 @@ impl EventStream {
 ///
 /// It resumes after the last event's id when the network fails, when the stream goes silent, when the
 /// service ends it, and when the service answers 429 or 5xx, after a [rest](Client::rest) that grows with each failure.
+/// An error that ends its tries is followed by such a rest too, but for one that only a new read mends.
 /// A service that asks by `Retry-After` for more than the longest of these ends the read at once. Until the first event there is no id to
 /// resume after, so a stream that starts at its end can miss what happens while it reconnects.
 /// [`step`](Self::step) says each time it opens, so that a reader can tell.
@@ -87,7 +88,7 @@ pub struct Follow {
     reconnect: Reconnect,
     stream: Option<(Instant, EventStream)>,
     failures: u32,
-    /// Whether it was told since the stream was open last that it is opened again. One that was given up on is still not
+    /// Whether it was told since the stream was open last that it can't be opened. One that was given up on is still not
     /// open, so trying it again is nothing new to tell.
     is_told: bool,
     waiting: Option<Rest>,
@@ -120,15 +121,22 @@ impl Follow {
     /// The next event. The stream has no end, so this waits until there is one or the read fails.
     /// Cancelling it loses no event.
     ///
-    /// After an error, another call tries again from the same cursor. That is of no use after
-    /// [`Error::UnknownCursor`], or after [`Error::TooLarge`], since the same event comes again. Both need
-    /// a new read.
+    /// After an error, another call tries again from the same cursor, once a rest is over that is as long as the waits had
+    /// grown to. That is of no use after [`Error::UnknownCursor`], or after [`Error::TooLarge`], since the same event comes
+    /// again. Both need [`restart`](Self::restart).
     pub async fn next(&mut self) -> Result<Event, Error> {
         loop {
             if let Step::Event(event) = self.step().await? {
                 return Ok(event);
             }
         }
+    }
+
+    /// Forgets the cursor, so that the next stream begins where a new read does. The stream's own `retry` and a rest that
+    /// goes on stay.
+    pub fn restart(&mut self) {
+        self.cursor = None;
+        self.stream = None;
     }
 
     /// The next event, or that the stream opened, with [`next`](Self::next)'s promises.
@@ -148,15 +156,27 @@ impl Follow {
             }
             self.failures += 1;
             let asked = asked_wait(&failure).unwrap_or_default();
-            let is_long = asked > self.reconnect.longest_delay;
-            if !failure.is_transient() || self.failures >= self.reconnect.attempts || is_long {
+            let Reconnect {
+                attempts,
+                delay,
+                longest_delay,
+            } = self.reconnect;
+            let is_long = asked > longest_delay;
+            let is_over = !failure.is_transient() || self.failures >= attempts || is_long;
+            if is_over {
+                self.failures = attempts;
+            }
+            // A new read is asked for at once where the service forgot the cursor.
+            if !matches!(failure, Error::UnknownCursor(_)) {
+                let wait = self.reconnect.wait(self.failures);
+                self.waiting = Some(self.client.rest(&failure, wait, delay));
+            }
+            if is_over {
                 self.failures = 0;
                 return Err(failure);
             }
-            let Reconnect { delay, .. } = self.reconnect;
-            let wait = self.reconnect.wait(self.failures);
-            self.waiting = Some(self.client.rest(&failure, wait, delay));
-            if !std::mem::replace(&mut self.is_told, true) {
+            // A stream that ends is ordinary, as by a proxy's limit. One that can't be opened again isn't.
+            if opened.is_none() && !std::mem::replace(&mut self.is_told, true) {
                 return Ok(Step::Reconnecting);
             }
         }

@@ -9,7 +9,6 @@ use native_core::error::Error as ServiceError;
 use native_core::events::{Event as Told, Reconnect, Step};
 use native_http::client::Client;
 use native_http::events::Follow;
-use native_http::presence::Rest;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::value::RawValue;
@@ -315,12 +314,8 @@ impl Events {
     ) -> Result<Feed<T>, Error> {
         Ok(Feed {
             follow: follow(&self.client, &query, reconnect)?,
-            client: self.client.clone(),
-            query,
             read,
-            reconnect,
             seen: VecDeque::new(),
-            resting: None,
         })
     }
 }
@@ -355,8 +350,8 @@ pub enum Heard<T = Event> {
     },
     /// Something happened. One that can't be read still says that something did.
     Event(Entry<T, String>),
-    /// It isn't connected any more, or not yet, and has begun to try again. It is told once until it is connected or
-    /// lost: a break that is mended soon is nothing to alarm a person with.
+    /// It couldn't connect, for the first time or after a break, and goes on trying. It is told once until it is connected or
+    /// lost. A break that the next try mends isn't told: it is ordinary, and nothing to alarm a person with.
     Reconnecting,
     /// It still can't connect after all its tries, or the service said it is away for long, and it goes on trying at longer
     /// intervals.
@@ -366,27 +361,18 @@ pub enum Heard<T = Event> {
 /// What happens in the service, across every break.
 #[derive(Debug)]
 pub struct Feed<T = Event> {
-    client: Client,
-    query: Vec<(&'static str, String)>,
     read: Read<T>,
-    reconnect: Reconnect,
     follow: Follow,
     seen: VecDeque<String>,
-    resting: Option<Rest>,
 }
 
 impl<T> Feed<T> {
     /// What it hears next. Cancelling this loses nothing.
     ///
-    /// An event that comes again is left out. After [`Heard::Lost`] it rests for as long as its waits had grown to, or
-    /// until the service answers another request of this client's ([`Client::rest`]). Then it tries again, from where it was
-    /// when it can, and from now when the service doesn't know that place any more or can't get past it.
+    /// An event that comes again is left out. After [`Heard::Lost`] it rests as [`Follow`] does, and tries again, from where
+    /// it was when it can, and from now when the service doesn't know that place any more or can't get past it.
     pub async fn next(&mut self) -> Heard<T> {
         loop {
-            if let Some(rest) = &mut self.resting {
-                self.client.is_over(rest).await;
-                self.resting = None;
-            }
             match self.follow.step().await {
                 Ok(Step::Opened) => {
                     let missed = self.follow.cursor().is_none();
@@ -409,22 +395,13 @@ impl<T> Feed<T> {
                             | ServiceError::TooLarge { .. }
                             | ServiceError::Decode { .. }
                     );
-                    if is_stuck
-                        && let Ok(follow) = follow(&self.client, &self.query, self.reconnect)
-                    {
-                        self.follow = follow;
+                    if is_stuck {
+                        self.follow.restart();
                     }
-                    // A cursor the service forgot is ordinary, so a new read starts at once. Anything else
-                    // could come again as fast as it is asked for.
+                    // A cursor the service forgot is ordinary, so a new read starts at once.
                     if matches!(error, ServiceError::UnknownCursor(_)) {
                         continue;
                     }
-                    // The next step of the waits that its tries had come to.
-                    let Reconnect {
-                        delay, attempts, ..
-                    } = self.reconnect;
-                    let wait = self.reconnect.wait(attempts);
-                    self.resting = Some(self.client.rest(&error, wait, delay));
                     return Heard::Lost(error.into());
                 }
             }

@@ -172,19 +172,17 @@ fn a_read_waits_as_long_as_the_service_asks() {
     assert!(since.elapsed() >= Duration::from_secs(1));
 }
 
-/// A 503 says when it expects to serve, which an answer meanwhile corrects. A 429 asks for fewer requests.
+/// An answer to another request says nothing of the one it was asked for.
 #[test]
-fn the_return_ends_what_a_503_asked_for_and_not_what_a_429_did() {
+fn what_the_service_asked_for_stands_until_a_person_asks() {
     let (service, runtime) = (by_path(), runtime());
-    for (status, is_ended) in [(503, true), (429, false)] {
+    for status in [503, 429, 500] {
         let client = service.client();
         let error = Error::Refused(refused(status, "3600"));
         let mut rest = client.rest(&error, Duration::ZERO, Duration::ZERO);
         _ = ask(&runtime, &client, SILENT);
         assert_eq!(ask(&runtime, &client, 200), Ok(()));
-        let wait = if is_ended { SOON } else { MOMENT };
-        let over = is_over(&runtime, &client, &mut rest, wait);
-        assert_eq!(over, is_ended, "{status}");
+        assert!(!is_over(&runtime, &client, &mut rest, MOMENT), "{status}");
         client.try_again();
         assert!(is_over(&runtime, &client, &mut rest, SOON), "{status}");
     }
@@ -220,32 +218,56 @@ fn with_events(status: &Arc<AtomicU16>, stays: bool) -> Service {
 }
 
 #[test]
-fn a_stream_says_once_that_it_is_opened_again_and_is_as_soon_as_another_request_is_answered() {
-    let status = Arc::new(AtomicU16::new(SILENT));
+fn a_stream_says_once_that_it_cannot_be_opened_until_it_is() {
+    let status = Arc::new(AtomicU16::new(503));
     let (service, runtime) = (with_events(&status, true), runtime());
+    let reconnect = slow(u32::MAX, Duration::from_millis(1));
     let client = service.client();
-    let reconnect = slow(9, Duration::from_millis(400));
     let mut follow = client.follow(&["events"], &[], None, reconnect).unwrap();
     assert_eq!(runtime.block_on(follow.step()), Ok(Step::Reconnecting));
-    // The next failure is told of no more, and by the third the wait is longer than the test.
-    let failing = async {
+    // The service counts the tries that are told of no more, and then lets one in.
+    let step = runtime.block_on(async {
         let mut step = pin!(follow.step());
-        let mut late = pin!(pause(Duration::from_millis(1500)));
-        std::future::poll_fn(|context| {
-            assert!(
-                step.as_mut().poll(context).is_pending(),
-                "it was told of again"
-            );
-            late.as_mut().poll(context)
+        let mut arrived = 0;
+        while arrived < 5 {
+            let mut late = pin!(pause(Duration::from_millis(1)));
+            std::future::poll_fn(|context| {
+                assert!(step.as_mut().poll(context).is_pending(), "told again");
+                late.as_mut().poll(context)
+            })
+            .await;
+            arrived += service.arrived().len();
+        }
+        status.store(200, Ordering::SeqCst);
+        step.await
+    });
+    assert_eq!(step, Ok(Step::Opened));
+}
+
+/// Its own wait is an hour, so nothing but the return opens it.
+#[test]
+fn a_stream_that_was_given_up_on_opens_as_soon_as_another_request_is_answered() {
+    let status = Arc::new(AtomicU16::new(404));
+    let (service, runtime) = (with_events(&status, true), runtime());
+    let client = service.client();
+    let reconnect = slow(40, Duration::from_millis(1));
+    let mut follow = client.follow(&["events"], &[], None, reconnect).unwrap();
+    let step = runtime.block_on(follow.step());
+    assert!(matches!(step, Err(Error::Refused(_))), "{step:?}");
+    for now in [SILENT, 200] {
+        status.store(now, Ordering::SeqCst);
+        _ = runtime.block_on(client.get::<()>(&["any"], &[]));
+    }
+    let step = runtime.block_on(async {
+        let mut step = pin!(follow.step());
+        let mut late = pin!(pause(SOON));
+        std::future::poll_fn(|context| match step.as_mut().poll(context) {
+            Poll::Ready(step) => Poll::Ready(Some(step)),
+            Poll::Pending => late.as_mut().poll(context).map(|()| None),
         })
-        .await;
-    };
-    runtime.block_on(failing);
-    let before = service.arrived().len();
-    assert!((2..=3).contains(&before), "{before}");
-    status.store(200, Ordering::SeqCst);
-    assert_eq!(runtime.block_on(client.get::<()>(&["any"], &[])), Ok(()));
-    assert_eq!(runtime.block_on(follow.step()), Ok(Step::Opened));
+        .await
+    });
+    assert_eq!(step, Some(Ok(Step::Opened)));
 }
 
 #[test]
@@ -269,7 +291,9 @@ fn a_service_that_asks_for_longer_than_the_longest_wait_is_lost_at_once() {
 #[test]
 fn many_reads_of_a_service_that_comes_and_goes_stay_within_their_limit() {
     const READS: usize = 20;
-    let delay = Duration::from_millis(200);
+    /// By their own waits, which double, this many tries take each read 127 delays.
+    const TRIES: usize = READS * 8;
+    let delay = Duration::from_millis(100);
     let status = Arc::new(AtomicU16::new(200));
     let (service, runtime) = (with_events(&status, false), runtime());
     let client = service.client();
@@ -285,21 +309,23 @@ fn many_reads_of_a_service_that_comes_and_goes_stay_within_their_limit() {
             })
         })
         .collect();
-    let mut returns = 0;
-    while since.elapsed() < Duration::from_secs(2) {
+    // The time is taken after the count, so that a slow machine only widens the limit.
+    let mut tried = 0;
+    let whole = loop {
         for now in [SILENT, 200] {
             status.store(now, Ordering::SeqCst);
             _ = runtime.block_on(client.get::<()>(&["any"], &[]));
         }
-        returns += 1;
-    }
+        let arrived = service.arrived();
+        let tries = arrived.iter().filter(|it| it.line.ends_with("/events"));
+        tried += tries.count();
+        let whole = since.elapsed().as_millis() / delay.as_millis() + 1;
+        assert!(tried as u128 <= READS as u128 * whole, "{tried} in {whole}");
+        if tried >= TRIES {
+            break whole;
+        }
+    };
     drop(tasks);
-    let whole = since.elapsed().as_millis() / delay.as_millis() + 1;
-    let arrived = service.arrived();
-    let tries = arrived.iter().filter(|it| it.line.ends_with("/events"));
-    let tries = tries.count();
-    assert!(returns > 20, "it came and went {returns} times alone");
-    // More than their own waits of 200, 400, 800 and 1600 would have them, so the return did wake them.
-    assert!(tries > READS * 4, "{tries}");
-    assert!(tries as u128 <= READS as u128 * whole, "{tries} in {whole}");
+    // So the return did wake them.
+    assert!(whole < 127, "{tried} in {whole}");
 }

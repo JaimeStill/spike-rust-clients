@@ -8,7 +8,7 @@
 //! The waits are a stream's reconnection time and the exponential backoff that the WHATWG's standard for event streams
 //! leaves to its reader, each up to a [quarter](JITTER) longer by chance, so that all the clients of a service that went
 //! away don't come back at once. What is added to that is the return: once the service is back, whoever waits needn't
-//! wait for its clock.
+//! wait for its clock. What the service itself asked for by `Retry-After` stands until it is over.
 //!
 //! # Limits
 //!
@@ -90,9 +90,8 @@ impl Presence {
             until: since + wait + by_chance(wait / JITTER),
             soonest: since + least,
             spread: by_chance(least / JITTER),
-            // What asks for less stays asking it, however well it answers others.
-            is_held: !asked.is_zero()
-                && matches!(error, Error::Refused(problem) if problem.status == 429),
+            // It was asked for this request, and an answer to another says nothing of that.
+            is_held: !asked.is_zero(),
             returns: known.returns,
             asks: known.asks,
         }

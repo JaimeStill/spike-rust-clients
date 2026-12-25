@@ -159,8 +159,8 @@ impl Client {
 
     /// A rest before a read is sent again that failed with `error`: `wait`, or what the service asks for by
     /// `Retry-After` where that is longer, and a little by chance. It ends sooner once the service was away and answers
-    /// a request again, any of this client's or its clones', but not before `least` is over, nor where the service asked
-    /// for fewer requests. A write isn't sent again by any of this.
+    /// a request again, any of this client's or its clones', but not before `least` is over. One that the service asked for,
+    /// whatever its status, ends sooner by [`try_again`](Self::try_again) alone. A write isn't sent again by any of this.
     pub fn rest(&self, error: &Error, wait: Duration, least: Duration) -> Rest {
         self.shared.presence.rest(error, wait, least)
     }

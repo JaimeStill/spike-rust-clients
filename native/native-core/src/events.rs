@@ -71,8 +71,9 @@ pub enum Step {
     /// The stream is open, for the first time or again. It goes on after the last event's cursor. With none it
     /// starts where a new read does, so what happened before this may be missing.
     Opened,
-    /// The stream broke, or couldn't be opened, and is opened again after a wait: the standard's `CONNECTING`. It is told
-    /// once until it is open.
+    /// The stream couldn't be opened, for the first time or after it broke, and that is tried again after a wait. It is told
+    /// once until it is open. A break alone isn't told, since a stream that ends is ordinary: only the next
+    /// [`Opened`](Self::Opened) is.
     Reconnecting,
     /// An event.
     Event(Event),

@@ -57,7 +57,7 @@ pub enum Live {
     Waiting,
     /// It hears everything.
     Connected,
-    /// It isn't connected now, and has begun to try again. A loss that lasts is [`Lost`](Self::Lost).
+    /// It couldn't connect, or not again after a break, and goes on trying. A break alone isn't told. A loss that lasts is [`Lost`](Self::Lost).
     Reconnecting,
     /// It has lost the service, and tries again by itself. What shows may be old.
     Lost(Error),
