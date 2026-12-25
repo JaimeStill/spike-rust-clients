@@ -64,7 +64,9 @@ scrolled it moves nothing already.
 `content::*pdf*` and `content::a_page_that_failed_*` in the domain and the state, `pdf::a_pdf_of_the_services_*` in the app, the preview's contract on
 seven states. Each new test failed over a planted fault, 26 in three rounds. Ten thousand pages open, scroll and are resized with no frame over 5.1 ms, in a
 release build held to 16.7 (`item::stress::*::ten_thousand_pages_open_and_scroll_in_time`). On the experiment's own Mikoshi, read only, four of the
-demo's files, one of 412 pages: `.state/shots/app/pdf-{decision,fm,sailing,scans}/`. The states: `.state/shots/preview/pdf*/`. FRAMES
+demo's files, one of 412 pages: `.state/shots/app/pdf-{decision,fm,sailing,scans}/`. The states: `.state/shots/preview/pdf*/`.
+Beside main the older screens' frames take as long (`look:frames`: `item` at 1280 416 µs, 427 before; a PDF 441), and nothing on them has
+moved in 1,200 windows (`look:places`).
 
 **What stays open:**
 
