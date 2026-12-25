@@ -33,7 +33,7 @@ impl Budget {
     }
 
     /// All of it, for one frame.
-    pub(super) fn whole(self) -> Spending {
+    pub(crate) fn whole(self) -> Spending {
         Spending {
             limit: self.0,
             spent: Duration::ZERO,
@@ -43,7 +43,7 @@ impl Budget {
 }
 
 /// How one frame spends its budget.
-pub(super) struct Spending {
+pub(crate) struct Spending {
     limit: Limit,
     spent: Duration,
     /// The steps of [`Left::work`] taken.

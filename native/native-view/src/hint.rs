@@ -1,7 +1,7 @@
 //! How the hint of a control looks, and where it stands. Which one shows, and when, is not decided here.
 
 use super::ui::Ui;
-use crate::{Color, Laid, Point, Rect};
+use native_surface::{Color, Laid, Point, Rect};
 use std::hash::Hash;
 use std::rc::Rc;
 
@@ -23,7 +23,7 @@ pub struct Hint {
 
 impl Hint {
     /// Paints it for a control that stands here, over all that was shown.
-    pub(super) fn paint<I: Clone + PartialEq + Hash>(
+    pub(crate) fn paint<I: Clone + PartialEq + Hash>(
         &self,
         id: &I,
         around: Rect,

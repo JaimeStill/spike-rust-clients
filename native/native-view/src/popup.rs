@@ -3,9 +3,9 @@
 
 use super::list::{LayRow, Laying, List, Listener, Look, Painter, Rows, Target, Wanted, show_rows};
 use super::ui::Ui;
-use crate::{Backend, Color, Laid, Point, Rect};
 use native_interaction::{Due, LIST, Opened, Part};
 use native_interface::SelectOption;
+use native_surface::{Backend, Color, Laid, Point, Rect};
 use std::hash::Hash;
 use std::rc::Rc;
 
@@ -43,7 +43,7 @@ impl<I> Popup<I> {
 ///
 /// It owns how the list is scrolled and on which side of its select it lies. It keeps the options as they were laid out, to
 /// tell when they are others.
-pub(super) struct OpenList {
+pub(crate) struct OpenList {
     opening: u64,
     laid: Vec<SelectOption<()>>,
     list: List<usize, Option<Rc<Laid>>>,

@@ -27,6 +27,7 @@ native-interface = { path = "native-interface" }
 native-headless = { path = "native-headless" }
 native-http = { path = "native-http" }
 native-toolkit = { path = "native-toolkit" }
+native-view = { path = "native-view" }
 native-tokens = { path = "native-tokens" }
 accesskit = "0.25.2"
 accesskit_consumer = "0.39.3"

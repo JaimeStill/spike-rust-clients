@@ -3,10 +3,10 @@
 use super::budget::{Left, Spending};
 use super::hint::Hint;
 use super::popup::{OpenList, Popup};
-use crate::{Backend, Control, Drag, Field, Job, Laid, Point, Rect, Style, node_id};
 use native_interaction::{Drawn, Landing, Lent, Over, Part, Room, Scene, Stroke, ToldIn};
-use native_interface::Key;
 use native_interface::aria::{Node, NodeId};
+use native_interface::{Control, Key, node_id};
+use native_surface::{Backend, Drag, Field, Job, Laid, Point, Rect, Style};
 use std::hash::Hash;
 use std::rc::Rc;
 
@@ -20,18 +20,18 @@ pub struct Ui<'a, I> {
 
 /// What a frame is shown with, besides the backend: what can be asked, what is said of the frame, and what shows itself
 /// over all of it.
-pub(crate) struct Given<'a, I> {
+pub struct Given<'a, I> {
     /// What can be asked.
     pub lent: Lent<'a, I>,
     /// The frame as it is shown so far.
     pub scene: &'a mut Scene<I>,
-    pub(super) above: &'a mut Above<I>,
-    pub(super) open: &'a mut Option<OpenList>,
-    pub(super) spending: &'a mut Spending,
+    pub(crate) above: &'a mut Above<I>,
+    pub(crate) open: &'a mut Option<OpenList>,
+    pub(crate) spending: &'a mut Spending,
 }
 
 /// How what lies over everything looks, as the frame's components say it, one of which is shown at most.
-pub(super) struct Above<I> {
+pub(crate) struct Above<I> {
     /// The hint of each control that has one, and where that control stands.
     hints: Vec<(I, Rect, Hint)>,
     /// How the list of the select that is open looks.
@@ -63,7 +63,7 @@ impl<I> Given<'_, I> {
 
 impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
     /// Begins to show a frame, or a part of one, on this backend.
-    pub(crate) fn new(given: Given<'a, I>, backend: &'a mut dyn Backend) -> Self {
+    pub fn new(given: Given<'a, I>, backend: &'a mut dyn Backend) -> Self {
         Self {
             backend,
             clip: given.lent.window(),
@@ -73,12 +73,12 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
 
     /// The backend, and all else, for showing something on another.
     #[cfg(feature = "contract")]
-    pub(crate) fn split(&mut self) -> (&mut dyn Backend, Given<'_, I>) {
+    pub fn split(&mut self) -> (&mut dyn Backend, Given<'_, I>) {
         (&mut *self.backend, self.given.again())
     }
 
     /// Shows what lies over all that was shown.
-    pub(crate) fn show_over(&mut self) {
+    pub fn show_over(&mut self) {
         let Above { hints, popup } = std::mem::take(self.given.above);
         let given = hints.iter().map(|(id, _, hint)| (id, hint.waits));
         let over = self.given.lent.over(self.given.scene, given);
@@ -155,27 +155,27 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
     }
 
     /// What a person did to a list that stands here, in order, or `None` where something covers it.
-    pub(super) fn strokes(&self, list: &str, rect: Rect) -> Option<Vec<Stroke>> {
+    pub(crate) fn strokes(&self, list: &str, rect: Rect) -> Option<Vec<Stroke>> {
         self.given.lent.strokes(list, rect, rect.cut(&self.clip))
     }
 
     /// Whether the pointer rests here, on a part of a list, and is for that.
-    pub(super) fn hovers(&self, list: &str, rect: Rect) -> bool {
+    pub(crate) fn hovers(&self, list: &str, rect: Rect) -> bool {
         self.given.lent.hovers(list, rect.cut(&self.clip))
     }
 
     /// Says where a list is shown, and how far it can be scrolled from there.
-    pub(super) fn show_room(&mut self, room: Room) {
+    pub(crate) fn show_room(&mut self, room: Room) {
         self.given.scene.show_room(room);
     }
 
     /// Says that a list is shown where it has no room.
-    pub(super) fn cramp(&mut self, list: &'static str) {
+    pub(crate) fn cramp(&mut self, list: &'static str) {
         self.given.scene.cramp(list);
     }
 
     /// Says that a list has more than it shows, and how low a stop has to end for its reveal to show the list's end.
-    pub(super) fn show_end(&mut self, list: &'static str, least: f32) {
+    pub(crate) fn show_end(&mut self, list: &'static str, least: f32) {
         self.given.scene.show_end(list, least);
     }
 
@@ -209,7 +209,7 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
     }
 
     /// Says where a part of the open list of a select is drawn, over all of the page.
-    pub(super) fn place_in_list(&mut self, id: &I, rect: Rect, part: Part) {
+    pub(crate) fn place_in_list(&mut self, id: &I, rect: Rect, part: Part) {
         let drawn = self.drawn_at(id, rect, part);
         self.given.scene.place_in_list(drawn);
     }
@@ -242,7 +242,7 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
     }
 
     /// The stay of the focus where it is.
-    pub(super) fn landing(&self) -> Landing {
+    pub(crate) fn landing(&self) -> Landing {
         self.given.lent.landing()
     }
 
@@ -294,7 +294,7 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
     /// One line that Tab comes to is selected whole, so that what is typed next takes its place, as in a browser and in
     /// the systems' own fields.
     ///
-    /// One that is [refused](crate::Control::refused) keeps its text, and nothing typed there shows. The program is still
+    /// One that is [refused](native_interface::Control::refused) keeps its text, and nothing typed there shows. The program is still
     /// asked to write what is there each time a person tries, so that it can say why not.
     pub fn edit(&mut self, id: &I, field: Field<'_>) {
         self.place_drag(id, field.rect);
@@ -351,17 +351,17 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
 
     /// How much of the page's other controls a place would cover. Those in lists don't count: a link in a text has a
     /// line of the text above it and below.
-    pub(super) fn covers(&self, id: &I, place: Rect) -> f32 {
+    pub(crate) fn covers(&self, id: &I, place: Rect) -> f32 {
         self.given.lent.covers(self.given.scene, id, place)
     }
 
     /// Whether a list is to tell a tool of all its rows anew, or `None` where no tool listens. `last` is when it last did.
-    pub(super) fn tells_anew(&self, last: &mut Option<ToldIn>) -> Option<bool> {
+    pub(crate) fn tells_anew(&self, last: &mut Option<ToldIn>) -> Option<bool> {
         self.given.lent.tells_anew(last)
     }
 
     /// Adds a list's nodes to this frame's accessibility tree update.
-    pub(super) fn add_nodes(&mut self, list: &'static str, nodes: Vec<(NodeId, Node)>) {
+    pub(crate) fn add_nodes(&mut self, list: &'static str, nodes: Vec<(NodeId, Node)>) {
         self.given.scene.add_nodes(list, nodes);
     }
 }

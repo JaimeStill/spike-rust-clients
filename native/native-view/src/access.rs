@@ -6,9 +6,10 @@
 //! each frame.
 
 use super::list::{Listener, Row};
-use crate::{Lines, List, Many, node_id};
+use crate::{Lines, List};
 use native_interaction::{ToldIn, content_id};
 use native_interface::aria::{Bounds, Node, NodeId, Role};
+use native_interface::{Many, node_id};
 use std::collections::{BTreeSet, HashMap};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
@@ -30,7 +31,7 @@ const MORE: &str = "More of it follows in a moment.";
 
 /// Where a row was when a tool was last told of it.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Placed {
+pub(crate) struct Placed {
     top: f64,
     height: f32,
     width: f32,
@@ -59,7 +60,7 @@ pub struct Groups<'a> {
 
 /// What has been told of a list.
 #[derive(Default)]
-pub(super) struct Teller {
+pub(crate) struct Teller {
     /// When it was last told.
     last: Option<ToldIn>,
     /// The parts of each group, and those of the rows that are joined to one, by its number.
@@ -707,7 +708,7 @@ fn part_of(groups: &Groups<'_>, row: usize) -> (usize, usize, usize) {
 
 impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
     /// Tells of a list whose every row is a control.
-    pub(super) fn describe_controls<C>(
+    pub(crate) fn describe_controls<C>(
         &mut self,
         tool: Listener<'_, '_, K>,
         many: &dyn Many<K, C>,

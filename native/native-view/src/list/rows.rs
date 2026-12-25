@@ -5,7 +5,8 @@
 //! wheel left them, and they are laid out again where that brings others.
 
 use super::{Lines, List, Look};
-use crate::{Backend, Rect, Ui};
+use crate::Ui;
+use native_surface::{Backend, Rect};
 use std::hash::Hash;
 
 /// Lays out the row with a name, and returns how high it is.
@@ -76,7 +77,7 @@ impl<W> Wanted<W> {
     }
 
     /// What comes into view, where the person scrolls or doesn't.
-    pub(super) fn unless_scrolled(self, is_scrolled: bool) -> Option<W> {
+    pub(crate) fn unless_scrolled(self, is_scrolled: bool) -> Option<W> {
         match self {
             Self::Asked(it) => Some(it),
             Self::Moved(it) => (!is_scrolled).then_some(it),
@@ -102,7 +103,7 @@ pub type FindPart<T> = Box<dyn FnOnce(&T) -> Option<(f32, f32)>>;
 
 /// An accessibility tool, to be told of the rows of a list as they were shown. Only [`show_rows`] has one to give, once they
 /// stand where they are painted.
-pub struct Listener<'t, 'u, I>(pub(in crate::view) &'t mut Ui<'u, I>);
+pub struct Listener<'t, 'u, I>(pub(crate) &'t mut Ui<'u, I>);
 
 /// Shows a list's rows in a place, with its scroll bar at the right: follows the pointer, the wheel, a finger, the bar, and the
 /// keys that scroll the region it shows ([`Page::scrolls`](crate::Page::scrolls)), brings into view what is wanted,

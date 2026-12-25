@@ -33,7 +33,6 @@
 #[cfg(feature = "contract")]
 pub mod contract;
 mod toolkit;
-mod view;
 
 // What has left this crate stays here by its old names until the crate is gone (decision 0015, step 5).
 pub use native_interface as controls;
@@ -46,10 +45,10 @@ pub use native_surface::{
     Weight, Wheel, caret_after, taken_back, text_place,
 };
 
-pub use native_interaction::{Effect, Page, Take, Used};
+pub use native_interaction::Effect;
 pub use native_interface::{Branch, Control, Fallback, Many, Stop, Write, focus_node, node_id};
-pub use toolkit::{App, Toolkit};
-pub use view::{
-    Budget, FindPart, Groups, Hint, LayRow, Laying, Left, Lines, List, Listener, Look, Painter,
-    Popup, Row, Rows, Spot, Target, Ui, Wanted, show_rows,
+pub use native_view::{
+    Budget, FindPart, Groups, Hint, LayRow, Laying, Left, Lines, List, Listener, Look, Page,
+    Painter, Popup, Row, Rows, Spot, Take, Target, Ui, Used, Wanted, show_rows,
 };
+pub use toolkit::{App, Toolkit};

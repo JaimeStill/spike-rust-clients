@@ -4,7 +4,7 @@ use super::rows::Wanted;
 use native_interaction::Landing;
 
 /// What names what comes to a list.
-pub(super) enum What<K> {
+pub(crate) enum What<K> {
     /// A row.
     Row(K),
     /// The part that whoever shows the list [places](super::Rows::came).
@@ -17,7 +17,7 @@ pub(super) enum What<K> {
 /// place, and so does an act of theirs that goes elsewhere: the focus lands on another control, or they ask for something else
 /// in this list. What isn't there yet waits for that first, whatever they do meanwhile. Where it stands is asked for in each
 /// frame, since what is around it may move as it waits.
-pub(super) struct Coming<K>(Option<Came<K>>);
+pub(crate) struct Coming<K>(Option<Came<K>>);
 
 struct Came<K> {
     what: What<K>,

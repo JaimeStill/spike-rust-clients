@@ -2438,6 +2438,16 @@ dependencies = [
  "native-interaction",
  "native-interface",
  "native-surface",
+ "native-view",
+]
+
+[[package]]
+name = "native-view"
+version = "0.1.0"
+dependencies = [
+ "native-interaction",
+ "native-interface",
+ "native-surface",
 ]
 
 [[package]]

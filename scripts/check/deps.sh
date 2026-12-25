@@ -37,7 +37,8 @@ alone = {
     "native-surface": {"accesskit", "accesskit_consumer", "icu_properties", "native-interface", "url"},
     "native-design": {"native-surface", "native-tokens", "taffy"},
     "native-interaction": {"native-interface", "native-surface"},
-    "native-toolkit": {"native-interaction", "native-interface", "native-surface"},
+    "native-view": {"native-interaction", "native-interface", "native-surface"},
+    "native-toolkit": {"native-interaction", "native-interface", "native-surface", "native-view"},
 }
 failed = False
 for package in graph["packages"]:

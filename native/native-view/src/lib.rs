@@ -15,13 +15,16 @@ pub use list::{
     FindPart, LayRow, Laying, Lines, List, Listener, Look, Painter, Row, Rows, Spot, Target,
     Wanted, show_rows,
 };
+/// What a component declares its controls in: the names that [`native_interaction`] gives them, let through here, so that nothing
+/// above this crate reaches the rest of that.
+pub use native_interaction::{Page, Take, Used};
 pub use popup::Popup;
 #[cfg(feature = "contract")]
-pub(crate) use ui::Given;
+pub use ui::Given;
 pub use ui::Ui;
 
-use crate::Backend;
 use native_interaction::{Lent, Scene};
+use native_surface::Backend;
 use popup::OpenList;
 use std::hash::Hash;
 
@@ -30,7 +33,7 @@ use std::hash::Hash;
 /// It owns what each frame may spend on what can wait, and how the open list of a select was laid out. That one is open at
 /// all it asks in each frame.
 #[derive(Default)]
-pub(crate) struct View {
+pub struct View {
     budget: Budget,
     open: Option<OpenList>,
 }

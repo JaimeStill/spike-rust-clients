@@ -11,9 +11,11 @@ pub use rows::{FindPart, LayRow, Laying, Listener, Rows, Target, Wanted, show_ro
 
 use super::access::{Placed, Teller};
 use super::budget::Left;
-use crate::{Backend, Color, Many, Point, Rect, Ui, Wheel, node_id};
+use crate::Ui;
 use coming::{Coming, What};
 use native_interaction::{Room, Stroke, Turn};
+use native_interface::{Many, node_id};
+use native_surface::{Backend, Color, Point, Rect, Wheel};
 use std::hash::Hash;
 use std::ops::Range;
 use std::rc::Rc;
@@ -87,14 +89,14 @@ pub struct Row<K, T> {
     /// The space above and below that belongs to it, before it's scaled.
     around: (f32, f32),
     /// How many rows above it is the first that a tool reads as one with it, and of that one, how many follow.
-    pub(super) back: u32,
-    pub(super) more: u32,
+    pub(crate) back: u32,
+    pub(crate) more: u32,
     /// The looks it was measured and laid out in, counted from 1.
     measured: u64,
     drawn: u64,
     /// Whether it came in the place of another, and wasn't measured since.
     is_new: bool,
-    pub(super) placed: Option<Placed>,
+    pub(crate) placed: Option<Placed>,
 }
 
 /// What the view holds on to.
@@ -110,22 +112,22 @@ enum Anchor {
 
 /// The rows, what is known of each, and which are in view. `K` names a row, and `T` is what it's laid out as.
 pub struct List<K, T> {
-    pub(super) name: &'static str,
-    pub(super) rows: Vec<Row<K, T>>,
+    pub(crate) name: &'static str,
+    pub(crate) rows: Vec<Row<K, T>>,
     anchor: Anchor,
     /// Whether it goes back to the end when it's scrolled there.
     follows: bool,
     look: Option<(Look, u64)>,
     measure: u64,
-    pub(super) draw: u64,
+    pub(crate) draw: u64,
     /// Whether a top is out of date, and whether a height may be.
-    pub(super) moved: bool,
-    pub(super) unmeasured: bool,
+    pub(crate) moved: bool,
+    pub(crate) unmeasured: bool,
     /// From the top of everything to the bottom, and to the top of the view.
     height: f64,
     offset: f64,
-    pub(super) view: Rect,
-    pub(super) shown: Range<usize>,
+    pub(crate) view: Rect,
+    pub(crate) shown: Range<usize>,
     /// How far down the scroll bar's handle the pointer holds it.
     held: Option<f32>,
     /// Where a finger that scrolls was.
@@ -138,7 +140,7 @@ pub struct List<K, T> {
     coming: Coming<K>,
     /// How high what scrolls with the rows is, over them and under them.
     lead: (f32, f32),
-    pub(super) teller: Teller,
+    pub(crate) teller: Teller,
 }
 
 impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
@@ -284,7 +286,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
 
     /// Takes over the rows there are now, and keeps what it knows of those that stay. Rows that come or go in
     /// several places at once cost those between them too.
-    pub(super) fn sync(
+    pub(crate) fn sync(
         &mut self,
         count: usize,
         key: impl Fn(usize) -> K,
@@ -430,7 +432,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     }
 
     /// Whether there is more than the view has room for, and so a scroll bar.
-    pub(super) fn has_bar(&self) -> bool {
+    pub(crate) fn has_bar(&self) -> bool {
         self.length() > 0.0
     }
 
@@ -667,7 +669,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
 
     /// How high a view of rows this wide has to be, up to `most`: all of them where they fit in that. No more are laid out for
     /// it than show.
-    pub(super) fn fit_rows<I: Clone + PartialEq + Hash>(
+    pub(crate) fn fit_rows<I: Clone + PartialEq + Hash>(
         &mut self,
         ui: &mut Ui<'_, I>,
         most: f32,

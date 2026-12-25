@@ -1,9 +1,9 @@
 //! A window's frame: what a person did, what the program makes of it, and what it shows.
 
 use crate::adapter::Update;
-use crate::view::View;
 use crate::{Backend, Budget, Effect, Input, Page, Ui};
 use native_interaction::{Changed, Followed, Interaction, Next, Round, Wrote};
+use native_view::View;
 use std::hash::Hash;
 
 /// A program in a window.

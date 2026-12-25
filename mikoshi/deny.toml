@@ -144,6 +144,7 @@ deny = [
     "native-fixture",
     "native-surface",
     "native-interaction",
+    "native-view",
     "native-toolkit",
     "native-egui",
     "native-headless",
@@ -238,6 +239,7 @@ deny = [
   { crate = "native-surface", wrappers = [
     "native-design",
     "native-interaction",
+    "native-view",
     "native-toolkit",
     "native-egui",
     "native-headless",
@@ -248,9 +250,14 @@ deny = [
   ] },
   # native-interaction: layer 5, on the interface and the surface. What stands on it lets through what others may name.
   { crate = "native-interaction", wrappers = [
+    "native-view",
     "native-toolkit",
   ] },
-  # native-toolkit: layer 5, on the interaction.
+  # native-view: layer 5, on the interaction.
+  { crate = "native-view", wrappers = [
+    "native-toolkit",
+  ] },
+  # native-toolkit: layer 5, on the view.
   { crate = "native-toolkit", wrappers = [
     "native-egui",
     "native-headless",
