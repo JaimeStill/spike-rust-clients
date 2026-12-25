@@ -44,7 +44,7 @@ fn within(level: &Level, most: usize) -> ([usize; 2], Cow<'_, [u8]>) {
         return ([wide, high], Cow::Borrowed(&level.pixels));
     }
     let rows = level.pixels.chunks_exact(4 * wide).step_by(each);
-    let pixels = rows.flat_map(|row| row.chunks_exact(4).step_by(each).flatten());
+    let pixels = rows.flat_map(|row| row.as_chunks::<4>().0.iter().step_by(each).flatten());
     let size = [wide.div_ceil(each), high.div_ceil(each)];
     (size, pixels.copied().collect())
 }
