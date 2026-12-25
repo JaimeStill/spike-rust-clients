@@ -149,13 +149,14 @@ sys.exit(0 if found and all(found.values()) else 1)
 '
 
 # zune-jpeg's features x86 and neon build its routines of unsafe code, which native-picture never calls (decision 0011).
-# Ours leaves them out, and another crate can turn them on: on macOS arboard does, by tiff, since egui-winit asks for its
-# pictures. This holds what is built for each system; that no call uses it, native-picture asserts in its own tests.
+# hayro turns them on for every system: native-pdf runs them in a process of its own (decision 0016). On macOS arboard
+# asks for the rest too, by tiff, since egui-winit asks for its pictures. This holds what is built for each system; that
+# no picture is read by them, native-picture asserts in its own tests.
 echo "== both: which routines a JPEG's decoder is built with, for each system" >&2
 for workspace in native mikoshi; do
   for target in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc aarch64-linux-android aarch64-apple-ios \
     aarch64-apple-darwin; do
-    expected=std
+    expected=neon,std,x86
     [ "$target" != aarch64-apple-darwin ] || expected=default,neon,std,x86
     # What only tests use isn't in what is shipped, and theirs has them all, by the encoder of native-picture's.
     found=$(cd "$workspace" && cargo tree --locked --workspace --target "$target" --edges normal,build \

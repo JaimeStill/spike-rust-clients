@@ -109,8 +109,10 @@ deny = [
   { crate = "egui_kittest", wrappers = ["native-egui"] },
   # What works out a layout is native-design's own, which names it in one folder.
   { crate = "taffy", wrappers = ["native-design"] },
+  # What draws a PDF is native-pdf's own, which names it in one file and runs it in a process apart.
+  { crate = "hayro", wrappers = ["native-pdf"] },
   # Our own crates, by layer: each beneath the ones above it that may use it. A crate nothing here depends on
-  # can't be listed, since cargo-deny bans a crate with no parent: native-components, native-lifecycle.
+  # can't be listed, since cargo-deny bans a crate with no parent: native-components, native-lifecycle, native-pdf.
   # native-tokens: layer 1.
   { crate = "native-tokens", wrappers = [
     "native-http",
@@ -160,6 +162,7 @@ deny = [
   ] },
   # native-http: layer 2.
   { crate = "native-http", wrappers = [
+    "native-pdf",  # test edge: its tests run it on the bench
     "native-fixture",
     "native-egui",
     "native-headless",

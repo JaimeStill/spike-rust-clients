@@ -27,6 +27,7 @@ native-core = { path = "../native/native-core" }
 native-headless = { path = "../native/native-headless" }
 native-http = { path = "../native/native-http" }
 native-lifecycle = { path = "../native/native-lifecycle" }
+native-pdf = { path = "../native/native-pdf" }
 native-picture = { path = "../native/native-picture" }
 native-surface = { path = "../native/native-surface" }
 native-view = { path = "../native/native-view" }
