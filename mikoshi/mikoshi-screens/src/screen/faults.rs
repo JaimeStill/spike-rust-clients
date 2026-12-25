@@ -28,3 +28,42 @@ impl Faults {
         std::mem::take(&mut self.0.borrow_mut().1)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Faults, KEPT};
+    use native_components::layout::{Measure, Part, Room};
+    use native_toolkit::{Job, Laid};
+    use std::rc::Rc;
+
+    /// Knows no size, and lays out no text.
+    struct Nobody;
+
+    impl Measure<usize> for Nobody {
+        fn lay(&mut self, _: Job) -> Rc<Laid> {
+            unreachable!("no part has a text")
+        }
+
+        fn size(&mut self, _: &usize, _: Room) -> Option<(f32, f32)> {
+            None
+        }
+    }
+
+    /// A layout comes with each frame, and with the same faults.
+    #[test]
+    fn a_fault_is_handed_on_once_however_many_frames_have_it() {
+        let faults = Faults::default();
+        let left_out = |key| Part::column().lay_as_released(&[key], &mut Nobody, 100.0);
+        for _ in 0..3 {
+            faults.take_from(&left_out(1));
+        }
+        let said = "the page has 1, and the layout shows it nowhere";
+        assert_eq!(faults.take(), [said]);
+        faults.take_from(&left_out(1));
+        assert_eq!(faults.take(), [""; 0]);
+        for key in 0..2 * KEPT {
+            faults.take_from(&left_out(key));
+        }
+        assert_eq!(faults.take().len(), KEPT - 1);
+    }
+}
