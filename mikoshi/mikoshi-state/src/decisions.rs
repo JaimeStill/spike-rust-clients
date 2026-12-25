@@ -134,7 +134,7 @@ impl Choices {
             may_have_arrived: false,
         };
         change(&mut own);
-        self.held.retain(|own| own.ask.id != ask.id);
+        // One on another call that waited by the same id stays, until `keep` tells what became of it.
         self.held.push(own);
     }
 

@@ -9,7 +9,7 @@ use crate::support::{PDF, Service, pdf};
 use mikoshi_domain::events::{Events, Heard};
 use mikoshi_domain::items::IngestState;
 use mikoshi_domain::signals::{Flow, Signal};
-use mikoshi_domain::stages::{Stages, Standing, Step};
+use mikoshi_domain::stages::{Progress, Stages, Standing, Step};
 use mikoshi_fixture::answers::DIGEST;
 use mikoshi_fixture::ingest::{J1, J2, Told, told};
 use mikoshi_fixture::server::{end, open_events, resumable};
@@ -71,9 +71,9 @@ fn the_stages_follow_the_ingest() {
         Ended(Some(J1), "failed", Some("no model")),
     ];
     let cases: [(&[Told], &str, IngestState); 15] = [
-        (&[], "ppppp", IngestState::Incomplete),
-        (&[Created], "cpppp", IngestState::Incomplete),
-        (&[Queued(J1)], "ccppp", IngestState::Incomplete),
+        (&[], "ppppp", IngestState::Pending),
+        (&[Created], "cpppp", IngestState::Pending),
+        (&[Queued(J1)], "ccppp", IngestState::Pending),
         (
             &[Created, Queued(J1), Started(J1, 1)],
             "ccaap",
@@ -87,7 +87,7 @@ fn the_stages_follow_the_ingest() {
         (
             &[Queued(J1), Started(J1, 1), Queued(J2)],
             "ccppp",
-            IngestState::Incomplete,
+            IngestState::Pending,
         ),
         (
             &[Started(J1, 1), Completed(J1)],
@@ -97,11 +97,15 @@ fn the_stages_follow_the_ingest() {
         (
             &[Started(J1, 1), Completed(J1), Ingested(J1)],
             "ccccc",
-            IngestState::Completed,
+            IngestState::Pending,
         ),
-        (&[Ingested(J1)], "ccccc", IngestState::Completed),
-        (&failed, "ccfcf", IngestState::Failed),
-        (&[Ended(None, "failed", None)], "ccfcf", IngestState::Failed),
+        (&[Ingested(J1)], "ccccc", IngestState::Pending),
+        (&failed, "ccfcf", IngestState::Pending),
+        (
+            &[Ended(None, "failed", None)],
+            "ccfcf",
+            IngestState::Pending,
+        ),
         (
             &[&failed[..], &[Retried]].concat(),
             "cpppp",
@@ -130,9 +134,136 @@ fn the_stages_follow_the_ingest() {
     for (events, expected, state) in cases {
         let stages = after(events);
         assert_eq!(letters(&stages), expected, "{events:?}");
-        assert_eq!(stages.ingest(&IngestState::Incomplete), state, "{events:?}");
+        assert_eq!(stages.lifted(&IngestState::Pending), state, "{events:?}");
         assert_eq!(stages.is_over(), !expected.ends_with('p'), "{events:?}");
     }
+}
+
+/// A retry follows the same job on, or another. Bunrei's events come by a stream of their own, so one of the old job can
+/// come after the retry, and their times are of another clock. What tells which job goes on is the next event of
+/// Mikoshi's own, or another job's `queued`.
+#[test]
+fn after_a_retry_the_old_jobs_events_count_once_it_is_known_to_go_on() {
+    use Told::{Batch, Completed, Ended, Failed, Ingested, Queued, Retried, Started};
+    let ended = [
+        Queued(J1),
+        Started(J1, 1),
+        Ended(Some(J1), "failed", Some("no space")),
+        Retried,
+    ];
+    let cases: [(&[Told], &str); 9] = [
+        (&[Completed(J1)], "ppppp"),
+        (&[Failed(J1, "late")], "ppppp"),
+        (&[Started(J1, 2), Completed(J1), Queued(J2)], "ccppp"),
+        (&[Completed(J1), Queued(J2), Started(J2, 1)], "ccaap"),
+        (&[Completed(J1), Ingested(J2)], "ccccc"),
+        // The same job goes on.
+        (&[Ingested(J1)], "ccccc"),
+        (&[Started(J1, 2), Batch(J1, 3)], "ccaap"),
+        (&[Started(J1, 2), Batch(J1, 3), Completed(J1)], "cccap"),
+        (&[Completed(J1), Ended(Some(J1), "failed", None)], "ccccf"),
+    ];
+    for (events, expected) in cases {
+        let events = [&ended[..], events].concat();
+        for apart in [-5, 0, 5] {
+            let sent = told(PDF, &events).into_iter().enumerate();
+            let sent = sent.map(|(index, event)| {
+                let is_theirs = event.contains(r#""type":"bunrei"#);
+                let second = 20 + i32::try_from(index).unwrap() + if is_theirs { apart } else { 0 };
+                let time = |second: i32| format!("16:03:{second:02}Z");
+                event.replace(&time(index.try_into().unwrap()), &time(second))
+            });
+            let stages = after_sent(sent.collect());
+            assert_eq!(letters(&stages), expected, "{events:?}, {apart} s apart");
+            assert_eq!(stages.is_over(), !expected.ends_with('p'), "{events:?}");
+        }
+    }
+}
+
+/// Where the ingest had no job before the retry, there is none that could go on, so the first that is told of is the new
+/// one. So is one after a submission that was refused twice.
+#[test]
+fn after_a_retry_with_no_job_before_it_the_new_job_counts_at_once() {
+    use Told::{Completed, Created, Ended, Queued, Retried, Started};
+    let refused = [Created, Ended(None, "failed", Some("too large")), Retried];
+    for before in [refused.to_vec(), [&refused[..], &refused[1..]].concat()] {
+        let cases: [(&[Told], &str); 4] = [
+            (&[], "cpppp"),
+            (&[Queued(J2)], "ccppp"),
+            (&[Queued(J2), Started(J2, 1)], "ccaap"),
+            (&[Queued(J2), Started(J2, 1), Completed(J2)], "cccap"),
+        ];
+        for (events, expected) in cases {
+            let stages = after(&[&before[..], events].concat());
+            assert_eq!(letters(&stages), expected, "{events:?}");
+        }
+    }
+}
+
+/// The events come from the oldest on each time a file opens, so while they come they tell of a run that is long over, or
+/// that another followed. Only the read says how it ended.
+#[test]
+fn what_happened_before_the_item_was_read_does_not_change_how_it_stands() {
+    use Told::{Batch, Ended, Queued, Retried, Started};
+    let run = [Queued(J1), Started(J1, 1), Batch(J1, 1)];
+    let failed = [&run[..], &[Ended(Some(J1), "failed", None), Retried]].concat();
+    let again = [Queued(J2), Started(J2, 1), Ended(Some(J2), "failed", None)];
+    let all = [&failed[..], &again].concat();
+    for count in 0..=all.len() {
+        let stages = after(&all[..count]);
+        for read in [
+            IngestState::Completed,
+            IngestState::Failed,
+            IngestState::Incomplete,
+            IngestState::Cancelled,
+            IngestState::Running,
+        ] {
+            let now = stages.lifted(&read);
+            assert_eq!(now, read, "after {:?}", &all[..count]);
+        }
+    }
+}
+
+/// The service names the job in each of these: only an ingest that was refused, or whose content went, ends without one.
+#[test]
+fn a_step_of_no_job_is_not_taken_for_the_run_that_goes_on() {
+    let mut run = Stages::default();
+    let take = |stages: &mut Stages, job: Option<&str>, step| {
+        stages.take(Progress {
+            time: None,
+            job: job.map(str::to_owned),
+            step,
+        });
+    };
+    let started = Step::Started {
+        attempt: Some(1),
+        replica: None,
+    };
+    take(&mut run, Some(J1), started.clone());
+    for step in [
+        Step::Queued,
+        started,
+        Step::AttemptFailed(None),
+        Step::Completed,
+        Step::Failed(None),
+        Step::Cancelled,
+        Step::Committed(1),
+        Step::Ingested,
+    ] {
+        let mut stages = run.clone();
+        take(&mut stages, None, step.clone());
+        assert_eq!(stages, run, "{step:?}");
+    }
+    let outcome = IngestState::Failed;
+    take(
+        &mut run,
+        None,
+        Step::Ended {
+            outcome,
+            reason: None,
+        },
+    );
+    assert!(run.is_over());
 }
 
 #[test]

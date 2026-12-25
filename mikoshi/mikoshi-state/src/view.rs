@@ -157,9 +157,27 @@ pub struct StagesView {
     pub(crate) turn: u64,
     pub(crate) stages: Stages,
     pub(crate) live: Live,
+    /// Whether an end or a retry was told since the item was last held against them.
+    pub(crate) is_told: bool,
+    /// Whether they told that it runs since it was last read as one that waits. What becomes of that the next read says, so
+    /// it doesn't seem to wait again meanwhile.
+    pub(crate) runs: bool,
 }
 
 impl StagesView {
+    /// How the ingest goes that was read as `read`.
+    pub(crate) fn ingest(&self, read: &IngestState) -> IngestState {
+        match read {
+            IngestState::Pending if self.runs => IngestState::Running,
+            _ => self.stages.lifted(read),
+        }
+    }
+
+    /// Holds on to it where they tell that it runs.
+    pub(crate) fn note_run(&mut self, read: &IngestState) {
+        self.runs |= *read == IngestState::Pending && self.ingest(read) == IngestState::Running;
+    }
+
     /// The stages, as far as they were told.
     pub fn stages(&self) -> &Stages {
         &self.stages
@@ -335,7 +353,7 @@ impl ItemView {
     pub fn ingest(&self) -> Option<IngestState> {
         let read = &self.detail.shown()?.item.ingest;
         let stages = self.stages.as_ref();
-        Some(stages.map_or_else(|| read.clone(), |it| it.stages.ingest(read)))
+        Some(stages.map_or_else(|| read.clone(), |it| it.ingest(read)))
     }
 
     /// Whether the stages are open: while there is something to wait for, unless the person says otherwise.
