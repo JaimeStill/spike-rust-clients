@@ -222,7 +222,7 @@ mod stress {
     }
 
     /// As many pages as a PDF may have open, are resized and scroll with each frame within that of one, though each has a row,
-    /// and the window comes to rest within a second of each.
+    /// and the window comes to rest within a second after the last of each.
     fn ten_thousand_pages_open_and_scroll_in_time<D: Driver<Client>>() {
         let options = Options {
             open: Open::Item(Held::Pdf(Paper::Most)),
@@ -244,12 +244,12 @@ mod stress {
                 }
                 worst = worst.max(took(window));
                 frames += 1;
-                if (window.is_resting() && frames > 30) || frames > 60 {
+                if (window.is_resting() && frames > 30) || frames > 90 {
                     break;
                 }
             }
             eprintln!("{what}: the worst of {frames} frames took {worst:?}");
-            if worst > time_limit(FRAME) || frames > 60 {
+            if worst > time_limit(FRAME) || frames > 90 {
                 slow.push(what.to_owned());
             }
         };

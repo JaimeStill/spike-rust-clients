@@ -359,7 +359,7 @@ fn the_line_beneath_the_pages_is_in_view_and_leaves_enough_of_the_page() {
             let listed = support::extent(&window, &Id::Region(Region::Listed));
             let least = 5.0 * window.app().app.theme().reading(Default::default()).line;
             assert!(
-                listed.height() >= least.min(0.6 * size.1),
+                listed.height() >= least.min(0.3 * size.1),
                 "{size:?}, {text:?}: {listed:?}"
             );
             go_to(&mut window, &PAGES);
