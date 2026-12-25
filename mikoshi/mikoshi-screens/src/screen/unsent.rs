@@ -8,7 +8,7 @@
 //! One that was discarded keeps its place and its height until the person goes on, so that a second press on the same spot
 //! finds nothing there.
 
-use super::body::{Scrolled, Which};
+use super::body::Which;
 use super::names::is_beside;
 use super::page::Leave;
 use super::session::Placed;
@@ -18,7 +18,7 @@ use crate::follow::{self, Queued};
 use mikoshi_domain::id::SubagentId;
 use mikoshi_state::drafts::{Unsent, UnsentId};
 use mikoshi_state::focus::{Focus, InView};
-use native_components::{Theme, flow, label_size_within};
+use native_components::{Scrolled, Theme, flow, label_size_within};
 use native_surface::{Color, Job, Point, Rect};
 use native_view::{List, Page, Ui};
 
@@ -233,7 +233,7 @@ impl<F: Feed> Screen<F> {
         }
         let all = Region::Beside;
         page.open(Id::Region(all), self.region(all), Vec::new());
-        self.here.beside.list.declare(page);
+        self.here.beside.declare(page);
         self.declare_said(page, queued.iter().map(|it| (it.region, true)));
         let mut last = None;
         for at in controls {

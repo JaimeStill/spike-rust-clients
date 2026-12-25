@@ -22,7 +22,7 @@ use native_markdown::{
 };
 use native_surface::{Backend, Job, Point, Rect, Shape, Style};
 use native_view::{
-    Groups, Hint, LayRow, Laying, List, Listener, Page, Rows, Target, Ui, Wanted, show_rows,
+    Around, Groups, Hint, LayRow, Laying, List, Listener, Page, Rows, Target, Ui, Wanted, show_rows,
 };
 use pointer::Pointer;
 use rows::{around, beside, boxed, estimate, is_title, joins, room};
@@ -152,19 +152,10 @@ pub struct Sheet {
     pub under: f32,
     /// How far it is set in at each side.
     pub inset: f32,
-    /// What comes into view, such as what the keyboard has gone to.
-    pub wanted: Option<Wanted<OfSheet>>,
+    /// What of that has the focus, or that the document itself has it.
+    pub around: Around,
     /// The part that was [brought](Transcript::bring_part) last, by its top and bottom from the top of all.
     pub came: Option<(f32, f32)>,
-}
-
-/// What comes into view of a document and of what stands over it and under it.
-#[derive(Clone, Copy, Debug)]
-pub enum OfSheet {
-    /// A part of what stands over or under it, by its top and bottom from the top of all.
-    Part(f32, f32),
-    /// The document itself, unless this much of it is in view.
-    Itself(f32),
 }
 
 /// Where everything is on the screen in this frame.
@@ -638,35 +629,32 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         }
     }
 
-    /// What comes into view of its rows: the link or the title that the keyboard has just reached, or else what an
-    /// accessibility tool asks for.
+    /// What comes into view of its rows: what an accessibility tool asks for, a link or a title before a row.
     fn wanted(&self, ui: &Ui<'_, I>) -> Option<Target<Shaped>> {
-        let wanted = ui.wanted(self.name);
-        let focus = ui.focus().filter(|_| ui.has_gone());
-        let held = focus.and_then(|id| self.held(id)).or_else(|| {
-            let is_it = |it: &Held| Some(node_id(&self.name_of(it))) == wanted;
-            self.held
-                .iter()
-                .position(|it| wanted.is_some() && is_it(it))
-        });
-        if let Some(held) = held {
-            let held = &self.held[held];
-            let at = held.at();
-            let row = self.starts[at.message] + at.block;
-            let Held::Link(link, _) = held else {
-                return Some(Target::Row(row));
-            };
-            let (text, range) = (at.text, at.offset..link.end);
-            let find = move |shaped: &Shaped| {
-                let rects = shaped.rects(text, &range).into_iter();
-                rects.reduce(Rect::join).map(|it| (it.top, it.bottom))
-            };
-            return Some(Target::In(row, Box::new(find)));
+        let wanted = ui.wanted(self.name)?;
+        let is_it = |it: &Held| node_id(&self.name_of(it)) == wanted;
+        if let Some(held) = self.held.iter().position(is_it) {
+            return Some(self.target_of(held));
         }
         let mut rows = self.list.rows().iter();
-        let is_it = |key| Some(row_id(self.name, &self.conversation, key)) == wanted;
-        let row = wanted.and_then(|_| rows.position(|row| is_it(&row.key)));
-        row.map(Target::Row)
+        let is_it = |key| row_id(self.name, &self.conversation, key) == wanted;
+        rows.position(|row| is_it(&row.key)).map(Target::Row)
+    }
+
+    /// Where a link is, or a title that folds, by its place among them.
+    fn target_of(&self, held: usize) -> Target<Shaped> {
+        let held = &self.held[held];
+        let at = held.at();
+        let row = self.starts[at.message] + at.block;
+        let Held::Link(link, _) = held else {
+            return Target::Row(row);
+        };
+        let (text, range) = (at.text, at.offset..link.end);
+        let find = move |shaped: &Shaped| {
+            let rects = shaped.rects(text, &range).into_iter();
+            rects.reduce(Rect::join).map(|it| (it.top, it.bottom))
+        };
+        Target::In(row, Box::new(find))
     }
 
     fn describe(&mut self, tool: Listener<'_, '_, I>, theme: &Theme, view: View) {
@@ -959,13 +947,16 @@ impl<I: Clone + PartialEq + Hash> Rows<I> for Showing<'_, I> {
     }
 
     fn wanted(&mut self, ui: &mut Ui<'_, I>) -> Option<Wanted<Target<Shaped>>> {
-        let sheet = self.sheet.wanted.map(|it| {
-            it.map(|part| match part {
-                OfSheet::Part(top, bottom) => Target::Part(top.into(), bottom.into()),
-                OfSheet::Itself(least) => Target::Rows(least),
-            })
-        });
-        self.transcript.wanted(ui).map(Wanted::Asked).or(sheet)
+        self.transcript.wanted(ui).map(Wanted::Asked)
+    }
+
+    fn find(&mut self, id: &I) -> Option<Target<Shaped>> {
+        let own = self.transcript.held(id)?;
+        Some(self.transcript.target_of(own))
+    }
+
+    fn around(&self) -> Around {
+        self.sheet.around
     }
 
     fn came(&self) -> Option<Target<Shaped>> {

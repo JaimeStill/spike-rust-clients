@@ -1,7 +1,7 @@
 //! The main view: what holds atop it, and its controls. One with a conversation is in
 //! `session`, and a context's lists are in `sessions` and `items`.
 
-use super::body::{Scrolled, Which};
+use super::body::Which;
 use super::decisions::is_decision;
 use super::names::is_below;
 use super::page::Leave;
@@ -10,7 +10,7 @@ use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::view::View;
-use native_components::{Theme, flow, link_size};
+use native_components::{Scrolled, Theme, flow, link_size};
 use native_surface::{Color, Job, Laid, Point, Rect};
 use native_view::{Page, Ui};
 use std::rc::Rc;
@@ -35,7 +35,7 @@ impl<F: Feed> Screen<F> {
         leave: Leave<'_>,
     ) {
         let state = self.feed.state();
-        self.here.scrolled.list.declare(page);
+        self.here.scrolled.declare(page);
         self.declare_said(
             page,
             [

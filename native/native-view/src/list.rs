@@ -5,14 +5,18 @@
 //! replaces. The view holds on to a row, so it doesn't move meanwhile.
 
 mod coming;
+mod held;
 mod rows;
 
-pub use rows::{FindPart, LayRow, Laying, Listener, Rows, Target, Wanted, show_rows};
+pub use rows::{
+    Around, FindPart, Focused, LayRow, Laying, Listener, Rows, Target, Wanted, show_rows,
+};
 
 use super::access::{Placed, Teller};
 use super::budget::Left;
 use crate::{Page, Ui};
 use coming::{Coming, What};
+use held::Held;
 use native_interaction::{Room, Stroke, Turn};
 use native_interface::{Many, node_id};
 use native_surface::{Backend, Color, Point, Rect, Wheel};
@@ -138,6 +142,8 @@ pub struct List<K, T> {
     scrolled: Option<f64>,
     version: Option<u64>,
     coming: Coming<K>,
+    /// Where what has the focus is, which is kept in view.
+    kept: Held,
     /// How high what scrolls with the rows is, over them and under them.
     lead: (f32, f32),
     pub(crate) teller: Teller,
@@ -167,6 +173,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
             scrolled: None,
             version: None,
             coming: Coming::default(),
+            kept: Held::default(),
             lead: (0.0, 0.0),
             teller: Teller::default(),
         }
@@ -973,14 +980,14 @@ impl<K: Clone + PartialEq + Hash, C, T> Rows<K> for Controls<'_, K, C, T> {
     }
 
     fn wanted(&mut self, ui: &mut Ui<'_, K>) -> Option<Wanted<Target<Option<Rc<T>>>>> {
-        let focus = ui.focus().filter(|_| ui.has_gone());
-        let focus = focus.and_then(|id| self.many.index(id));
-        let row = focus.or_else(|| {
-            let node = ui.wanted(self.list.name)?;
-            let mut rows = self.list.rows.iter();
-            rows.position(|row| node_id(&row.key) == node)
-        });
-        row.map(|row| Wanted::Asked(Target::Row(row)))
+        let node = ui.wanted(self.list.name)?;
+        let mut rows = self.list.rows.iter();
+        let row = rows.position(|row| node_id(&row.key) == node)?;
+        Some(Wanted::Asked(Target::Row(row)))
+    }
+
+    fn find(&mut self, id: &K) -> Option<Target<Option<Rc<T>>>> {
+        self.many.index(id).map(Target::Row)
     }
 
     fn focused(&self, ui: &Ui<'_, K>) -> Option<K> {

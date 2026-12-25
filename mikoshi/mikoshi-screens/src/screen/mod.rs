@@ -44,7 +44,6 @@ mod view;
 
 pub use names::rows;
 
-use self::body::Body;
 use self::faults::Faults;
 use self::focus::Filling;
 
@@ -70,7 +69,7 @@ use mikoshi_state::view::View;
 use native_catalog::{Event, Themes};
 use native_components::layout::Breadth;
 use native_components::tokens::Scheme;
-use native_components::{Command as Reading, Destination, Grip, Lead, LinkKey, Theme, Tree};
+use native_components::{Body, Command as Reading, Destination, Grip, Lead, LinkKey, Theme, Tree};
 use native_frame::Effect;
 use native_surface::{Backend, Files, Input, Point, Rect};
 use native_view::{Page, Ui};
@@ -327,7 +326,7 @@ pub struct Screen<F> {
     /// What had the focus in a place that has just come back, until the toolkit is asked to give it back.
     returned: Option<Id>,
     /// What scrolls of the open dialog, or of the last one, by [which](State::dialogs) that is.
-    body: (u64, Body),
+    body: (u64, Body<Id>),
     /// What the system is to be asked, in order: of its dialog for files, and of the clipboard.
     asks: Vec<Ask>,
     /// Whether files are over the window, which a drop may bring.

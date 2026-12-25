@@ -8,7 +8,7 @@ use native_frame::{App, Effect};
 use native_interface::aria::Role;
 use native_interface::{Control, Key, Kind, Modifiers};
 use native_surface::{Backend, Point, Rect, Wheel};
-use native_view::{List, Page, Ui, Wanted};
+use native_view::{List, Page, Ui};
 
 on_each_backend!(
     a_press_on_what_was_scrolled_away_brings_it_into_view_and_the_next_one_presses_it,
@@ -109,11 +109,10 @@ impl App for Sheet {
             _ => ROOM * f32::from(id),
         };
         let look = native_components::look(&theme, view.width());
-        let focus = ui.focus().copied().filter(|_| ui.has_gone());
-        let wanted = focus.map(|id| Wanted::Asked((at(id), at(id) + ROOM)));
+        let focus = ui.focus().map(|id| (at(*id), at(*id) + ROOM));
         let came = self.came.map(|down| (down, down + ROOM));
         self.list
-            .show_one(ui, view, &look, (ALL, wanted), came, |ui, top| {
+            .show_one(ui, view, &look, (ALL, focus), came, |ui, top| {
                 let place = |id| Rect::new(20.0, top + at(id), 280.0, top + at(id) + ROOM - 10.0);
                 check(ui, &theme, &BOX, (place(BOX), "Always"));
                 choice(ui, &theme, &CHOICE, place(CHOICE));

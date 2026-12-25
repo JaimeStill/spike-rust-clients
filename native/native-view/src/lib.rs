@@ -25,8 +25,8 @@
 //!   and a debug build of `native_components::layout` over any control that it is told the page has. Neither sees a
 //!   [text to read](native_interface::Control::inert) that was placed nowhere: a tool is told of it without its place.
 //! - **A list has one name,** given to [`List::new`] and to the page: to [`Page::add_many`], and to [`Page::scrolls`] in the
-//!   region that it shows. By it the keys that scroll find the list, and a tool its rows. Nothing says so where two names
-//!   differ, and the contract doesn't either. The lists of `native-components` hold their name, and give it by `declare`.
+//!   region that it shows. By it the keys that scroll find the list, and a tool its rows. So a list
+//!   [declares itself](List::declare), and says its name once. The contract refuses a frame in which the two differ.
 //! - **A list's controls are given twice,** as [`Many`](native_interface::Many): to the page, and to [`List::show`]. Make both
 //!   from the same state, by one function. A list looks at its rows again when [`Many::version`](native_interface::Many::version)
 //!   has changed, and at no other time: a change that doesn't move it leaves the old rows standing, with their old words.
@@ -34,9 +34,11 @@
 //!   that of the view, which [`List::divide`] gives without the scroll bar's strip.
 //! - **What scrolls as one,** such as an open thing beside its list, is a `List<(), ()>` shown by [`List::show_one`]. It is told
 //!   the height, so that is laid out first, and it gives back where the top is, to paint from. Its controls are the page's own,
-//!   so whoever shows it says what is to come into view: the place of the one with the focus, from the top of it all, as
-//!   [`Wanted::Asked`] in the frame in which [`Ui::has_gone`]. Without that Tab goes to what stays out of view. To start another
-//!   thing at its top is [`List::scroll_to`].
+//!   so whoever shows it says where the one with the focus is, from the top of it all, in each frame. The list brings that into
+//!   view as the focus goes there, and as it moves. `native_components::Body` finds it by itself. To start another thing at its
+//!   top is [`List::scroll_to`].
+//! - **What the focus has gone to comes into view** by [`show_rows`] alone, for every list: a row that [`Rows::find`] finds, or
+//!   what is [around](Rows::around) the rows.
 //!
 //! # Owns, derives, keeps
 //!
@@ -79,8 +81,8 @@ pub use access::Groups;
 pub use budget::{Budget, Left};
 pub use hint::Hint;
 pub use list::{
-    FindPart, LayRow, Laying, Lines, List, Listener, Look, Painter, Row, Rows, Spot, Target,
-    Wanted, show_rows,
+    Around, FindPart, Focused, LayRow, Laying, Lines, List, Listener, Look, Painter, Row, Rows,
+    Spot, Target, Wanted, show_rows,
 };
 /// What a component declares its controls in: the names that [`native_interaction`] gives them, let through here, so that nothing
 /// above this crate reaches the rest of that.

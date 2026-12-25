@@ -6,6 +6,7 @@
 
 use super::{Lines, List, Look};
 use crate::Ui;
+use native_interface::node_id;
 use native_surface::{Backend, Rect};
 use std::hash::Hash;
 
@@ -31,8 +32,18 @@ pub trait Rows<I: Clone + PartialEq + Hash> {
     /// anything else has moved them. It may scroll the list.
     fn follow(&mut self, _: &mut Ui<'_, I>) {}
 
-    /// What is to come into view, such as what the focus has just gone to, and [whether the person asked for it](Wanted). It
-    /// comes after the wheel.
+    /// Where a control in the rows is, which the focus has just gone to: that comes into view, by [`show_rows`].
+    fn find(&mut self, _: &I) -> Option<Target<Self::Laid>> {
+        None
+    }
+
+    /// What scrolls with the rows, over them or under them, and where what has the focus is in that.
+    fn around(&self) -> Around {
+        Around::default()
+    }
+
+    /// What else is to come into view, such as what a tool asks for, and [whether the person asked for it](Wanted). It comes
+    /// after the wheel. What the focus has gone to is none of it.
     fn wanted(&mut self, _: &mut Ui<'_, I>) -> Option<Wanted<Target<Self::Laid>>> {
         None
     }
@@ -73,19 +84,47 @@ pub enum Wanted<W> {
 }
 
 impl<W> Wanted<W> {
-    /// The same, of what this makes of it.
-    pub fn map<O>(self, make: impl FnOnce(W) -> O) -> Wanted<O> {
-        match self {
-            Self::Asked(it) => Wanted::Asked(make(it)),
-            Self::Moved(it) => Wanted::Moved(make(it)),
-        }
-    }
-
     /// What comes into view, where the person scrolls or doesn't.
     pub(crate) fn unless_scrolled(self, is_scrolled: bool) -> Option<W> {
         match self {
             Self::Asked(it) => Some(it),
             Self::Moved(it) => (!is_scrolled).then_some(it),
+        }
+    }
+}
+
+/// What scrolls with a list's rows and is no row, such as the controls painted in one that scrolls as one.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Around {
+    /// How high it is. As that changes, what has the focus in it is brought into view again, where it showed.
+    pub height: f32,
+    /// What of it has the focus, in each frame in which something has. It comes into view as the focus goes there, and as it
+    /// moves where it showed, until the person scrolls away from it.
+    pub focus: Option<Focused>,
+}
+
+/// Where what has the focus is, in what scrolls with a list's rows.
+#[derive(Clone, Copy, Debug)]
+pub enum Focused {
+    /// A part of everything, by how far its top and bottom are from the top.
+    Part(f32, f32),
+    /// The rows as a whole, of which this much is to show.
+    Rows(f32),
+}
+
+impl Focused {
+    fn target<T>(self) -> Target<T> {
+        match self {
+            Self::Part(top, bottom) => Target::Part(top.into(), bottom.into()),
+            Self::Rows(least) => Target::Rows(least),
+        }
+    }
+
+    /// Where it is from the top of everything, with this much over the rows.
+    fn edges(self, over: f32) -> (f32, f32) {
+        match self {
+            Self::Part(top, bottom) => (top, bottom),
+            Self::Rows(least) => (over, over + least),
         }
     }
 }
@@ -141,7 +180,21 @@ fn show<I: Clone + PartialEq + Hash, R: Rows<I>>(
     let is_free = list.scroll(ui, rect);
     list.note_scrolled(before);
     let is_scrolled = list.scrolled().is_some();
-    let wanted = rows.wanted(ui);
+    let Around { height, focus } = rows.around();
+    let has_gone = ui.has_gone();
+    let list = rows.parts().0;
+    let edges = focus.map(|it| it.edges(list.lead.0));
+    let held = ui.focus().map(node_id).zip(edges);
+    let has_moved = list.kept.follow(height, held);
+    let gone = ui.focus().filter(|_| has_gone);
+    let wanted = match gone.and_then(|id| rows.find(id)) {
+        Some(found) => Some(Wanted::Asked(found)),
+        None => rows.wanted(ui).or(match focus.map(Focused::target) {
+            Some(own) if has_gone => Some(Wanted::Asked(own)),
+            Some(own) if has_moved => Some(Wanted::Moved(own)),
+            _ => None,
+        }),
+    };
     let (part, focused) = (rows.came(), rows.focused(ui));
     let list = rows.parts().0;
     let place = list.place_of_coming(part);
@@ -165,6 +218,9 @@ fn show<I: Clone + PartialEq + Hash, R: Rows<I>>(
     }
     settle(rows, ui, view, look);
     let list = rows.parts().0;
+    let by = list.scrolled().unwrap_or_default() as f32;
+    let top = list.on_screen(0.0);
+    list.kept.note(held, rect, (top, by), has_gone);
     if is_free {
         list.show_room(ui, rect);
     }
@@ -186,16 +242,16 @@ fn settle<I: Clone + PartialEq + Hash, R: Rows<I>>(
 }
 
 impl List<(), ()> {
-    /// Shows all that scrolls as one row, this high, in a place with its scroll bar at the right. `wanted` is the part that is
-    /// to come into view, from the top of it all. `came` is
-    /// the part that was [brought](List::bring_part) last. `paint` is given where that top is in the window; it may paint in all of the
+    /// Shows all that scrolls as one row, this high, in a place with its scroll bar at the right. `focus` is where what
+    /// has the focus is in it, from the top of it all, whether it has just gone there or not: it [comes into view](Around::focus) by
+    /// itself. `came` is the part that was [brought](List::bring_part) last. `paint` is given where that top is in the window; it may paint in all of the
     /// place, the bar's strip too.
     pub fn show_one<I: Clone + PartialEq + Hash>(
         &mut self,
         ui: &mut Ui<'_, I>,
         rect: Rect,
         look: &Look,
-        (height, wanted): (f32, Option<Wanted<(f32, f32)>>),
+        (height, focus): (f32, Option<(f32, f32)>),
         came: Option<(f32, f32)>,
         paint: impl FnOnce(&mut Ui<'_, I>, f32),
     ) {
@@ -206,7 +262,7 @@ impl List<(), ()> {
         let mut one = One {
             list: self,
             height,
-            wanted,
+            focus,
             came,
             paint: Some(paint),
         };
@@ -218,7 +274,7 @@ impl List<(), ()> {
 struct One<'a, F> {
     list: &'a mut List<(), ()>,
     height: f32,
-    wanted: Option<Wanted<(f32, f32)>>,
+    focus: Option<(f32, f32)>,
     came: Option<(f32, f32)>,
     paint: Option<F>,
 }
@@ -232,12 +288,16 @@ impl<I: Clone + PartialEq + Hash, F: FnOnce(&mut Ui<'_, I>, f32)> Rows<I> for On
         (self.list, move |_, (), ()| height)
     }
 
-    fn wanted(&mut self, _: &mut Ui<'_, I>) -> Option<Wanted<Target<()>>> {
-        self.wanted.map(|it| it.map(part))
+    fn around(&self) -> Around {
+        Around {
+            height: self.height,
+            focus: self.focus.map(|(top, bottom)| Focused::Part(top, bottom)),
+        }
     }
 
     fn came(&self) -> Option<Target<()>> {
-        self.came.map(part)
+        let (top, bottom) = self.came?;
+        Some(Target::Part(top.into(), bottom.into()))
     }
 
     fn area(&self, _: Rect, whole: Rect, _: bool) -> Rect {
@@ -252,9 +312,4 @@ impl<I: Clone + PartialEq + Hash, F: FnOnce(&mut Ui<'_, I>, f32)> Rows<I> for On
 
     /// The controls that are painted in it are told of by the page.
     fn describe(&mut self, _: Listener<'_, '_, I>) {}
-}
-
-/// A part of all that scrolls as one row.
-fn part((top, bottom): (f32, f32)) -> Target<()> {
-    Target::Part(top.into(), bottom.into())
 }

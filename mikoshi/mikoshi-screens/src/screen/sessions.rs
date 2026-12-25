@@ -53,7 +53,7 @@ impl<F: Feed> Screen<F> {
         if !rows.is_empty() {
             let listed = Region::Listed;
             page.open(Id::Region(listed), self.region(listed), Vec::new());
-            self.here.listed.list.declare(page);
+            self.here.listed.declare(page);
             self.declare_controls(page, rows, leave);
             page.close();
         }

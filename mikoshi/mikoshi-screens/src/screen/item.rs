@@ -143,7 +143,7 @@ impl<F: Feed> Screen<F> {
         if self.has_text() {
             self.here.transcript.declare_around(page);
         } else {
-            self.here.listed.list.declare(page);
+            self.here.listed.declare(page);
         }
         self.declare_controls(page, delete, leave);
         self.facts_said(page);

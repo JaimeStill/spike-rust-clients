@@ -3,7 +3,7 @@
 //! places those are ([`State::steps`](mikoshi_state::state::State::steps)), as a browser's says which pages it keeps
 //! whole for Back; this follows it, and never goes anywhere itself.
 
-use super::body::{BESIDE, Body, Held, ITEMS, LISTED, TEXT, VIEW};
+use super::body::{BESIDE, ITEMS, LISTED, TEXT, VIEW};
 use super::decisions::Cards;
 use super::{Id, Region, Screen};
 use crate::Feed;
@@ -12,7 +12,7 @@ use mikoshi_domain::id::{SessionId, SubagentId};
 use mikoshi_state::focus::InView;
 use mikoshi_state::state::State;
 use mikoshi_state::view::View;
-use native_components::{EntryList, Inside, Names, Transcript};
+use native_components::{Body, EntryList, Inside, Names, Transcript};
 use native_markdown::Document;
 use std::num::NonZeroU64;
 use std::sync::Arc;
@@ -48,19 +48,18 @@ pub(super) struct Place {
     /// Whose side of which session it shows, where it shows one.
     pub(super) side: Option<Side>,
     pub(super) transcript: Transcript<Id>,
-    /// The calls that wait at its end, and what of them is kept in view.
+    /// The calls that wait at its end.
     pub(super) cards: Cards,
-    pub(super) held: Held,
     /// What the transcript shows.
     pub(super) shown: Option<Shown>,
     /// The text of an item that it shows, where it shows one.
     pub(super) read: Option<Arc<Document>>,
     /// The main view where it scrolls as one.
-    pub(super) scrolled: Body,
+    pub(super) scrolled: Body<Id>,
     /// The sessions of a context, or an item, which scroll by themselves.
-    pub(super) listed: Body,
+    pub(super) listed: Body<Id>,
     /// The messages over the one to send.
-    pub(super) beside: Body,
+    pub(super) beside: Body<Id>,
     /// The last of those as the frame before showed it: another one after it has just come.
     pub(super) last_beside: Option<Id>,
     /// The items of a context, or the matches of a search.
@@ -95,7 +94,6 @@ impl Place {
                 None => Transcript::new(TALK, names),
             },
             cards: Cards::default(),
-            held: Held::default(),
             shown: None,
             read: None,
             scrolled: Body::new(VIEW),
