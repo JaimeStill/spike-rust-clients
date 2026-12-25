@@ -47,12 +47,15 @@ impl<I> Scrolled<'_, I> {
     }
 }
 
+/// How large a part is that isn't text, in this much room.
+pub type SizeOf<'a, I> = dyn Fn(&mut Ui<'_, I>, &I, Room) -> Option<(f32, f32)> + 'a;
+
 /// What a body shows by a layout of what the page declared in its region.
 pub struct Layout<'a, I> {
     /// Its parts, held to the [page](Contents).
     pub parts: Part<I>,
     /// How large each control is, in this much room: `None` for what the layout names and nobody knows, which is a fault.
-    pub size: &'a dyn Fn(&mut Ui<'_, I>, &I, Room) -> Option<(f32, f32)>,
+    pub size: &'a SizeOf<'a, I>,
     /// Paints a control in its place, and says where it is.
     pub paint: &'a dyn Fn(&mut Ui<'_, I>, &I, Rect),
 }
@@ -159,10 +162,7 @@ impl<I: Clone + PartialEq + Hash> Body<I> {
 }
 
 /// What lays out a layout's texts, and says how large its other parts are.
-struct Sizes<'a, 'u, 's, I>(
-    &'a mut Ui<'u, I>,
-    &'s dyn Fn(&mut Ui<'_, I>, &I, Room) -> Option<(f32, f32)>,
-);
+struct Sizes<'a, 'u, 's, I>(&'a mut Ui<'u, I>, &'s SizeOf<'s, I>);
 
 impl<I> Measure<I> for Sizes<'_, '_, '_, I> {
     fn lay(&mut self, job: Job) -> Rc<Laid> {

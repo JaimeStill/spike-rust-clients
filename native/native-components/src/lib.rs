@@ -27,7 +27,7 @@ mod table;
 mod transcript;
 mod tree;
 
-pub use body::{Body, Layout, Scrolled};
+pub use body::{Body, Layout, Scrolled, SizeOf};
 pub use busy::busy;
 pub use button::{
     Kind, button, button_saying, button_size, button_size_within, button_within, glyph_button,
