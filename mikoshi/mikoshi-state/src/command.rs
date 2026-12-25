@@ -387,7 +387,7 @@ pub enum Task {
 }
 
 /// A change to what the service holds. It says all there is to say, so it needs no dialog.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Change {
     /// Make a context.
     CreateContext(NewContext),
@@ -472,8 +472,9 @@ pub enum FilterEdit {
     Toggle(usize, String),
 }
 
-/// What names a notice.
-#[derive(Debug, Clone, PartialEq)]
+/// What names a notice: what it is about. There is one notice about one thing, so what is said of it anew is said in its place,
+/// by the same controls.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum NoticeKey {
     /// A change that failed with no dialog open to say so.
     Failed(Change),

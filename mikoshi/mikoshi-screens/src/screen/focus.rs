@@ -119,24 +119,22 @@ impl<F: Feed> Screen<F> {
     }
 
     /// Declares what the toolkit, which owns the focus, needs to keep it: the layers that open over the page and
-    /// what each focuses first; that the view's controls are new ones at each visit, a dialog's in each dialog, and
-    /// the notices' whenever they change, as the web makes them anew; where the focus goes from a control that is
-    /// gone; and what a control does as the focus lands on it.
+    /// what each focuses first; that the view's controls are new ones at each visit, and a dialog's in each dialog;
+    /// where the focus goes from a control that is gone; and what a control does as the focus lands on it.
     pub(super) fn declare_focus<'a>(&'a self, page: &mut Page<'a, Id, Command>) {
         let state = self.feed.state();
         page.generation(Id::Region(Region::View), state.visits());
         page.generation(Id::Region(Region::Dialog), state.dialogs());
-        page.generation(Id::Region(Region::Notices), state.notices().version());
         if state.has_drawer() && state.shows_contexts() {
             let tree = Id::Region(Region::Contexts);
             page.layer(Id::Region(Region::Pane), 0, Some(tree));
         }
-        let first = state.first_control().and_then(|first| name(state, &first));
+        let first = state.first_control().and_then(|first| name(&first));
         if state.dialog().is_some() {
             // Each dialog is a layer of its own, even where it takes another's place.
             page.layer(Id::Region(Region::Dialog), state.dialogs(), first);
         } else if state.shows_notices() {
-            // The list stays the same layer while notices come and go, though its controls are new ones then.
+            // The list stays the same layer while notices come and go, and each of those that stay keeps its controls.
             page.layer(Id::Region(Region::Notices), 0, first);
         }
         page.fallback = Some(fallbacks);

@@ -292,7 +292,7 @@ pub enum Act {
 }
 
 /// A control of the list of notices.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum InNotices {
     /// The link to what a notice is about.
     Follow(NoticeKey),

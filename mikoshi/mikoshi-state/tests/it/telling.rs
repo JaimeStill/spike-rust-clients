@@ -433,8 +433,28 @@ fn a_launch_that_never_connects_says_the_service_is_out_of_reach_at_once() {
     assert_eq!(state.unreachable(), None);
 }
 
+/// What is said of a thing again is said in its notice's place, whether it failed or nobody knows: the list names each by what it
+/// is about, and no two by one name.
 #[test]
-fn a_dismissal_makes_the_list_anew_and_asks_nothing_of_the_focus() {
+fn two_failures_of_one_thing_are_one_notice() {
+    let world = World::new();
+    let mut state = world.open("/");
+    let errors = [refusal(403, "no"), silence(), silence(), refusal(403, "no")];
+    for (at, error) in errors.into_iter().enumerate() {
+        let to = if at % 3 == 2 { "b" } else { "a" };
+        let change = Change::RenameContext(context(TOUR), name(to));
+        assert_eq!(state.run(Command::Change(change.clone())), Ok(()));
+        state.settle_with(|request| {
+            let is_it = matches!(request, Request::Change(..));
+            is_it.then(|| request.failed(error.clone()))
+        });
+        let held: Vec<_> = state.notices().iter().map(|(key, _)| key.clone()).collect();
+        assert_eq!(held, [NoticeKey::Failed(change)], "try {at}");
+    }
+}
+
+#[test]
+fn a_dismissal_leaves_the_list_open_and_asks_nothing_of_the_focus() {
     use mikoshi_state::focus::{Focus, InNotices};
     let world = World::new();
     let mut state = world.open("/");
@@ -455,10 +475,8 @@ fn a_dismissal_makes_the_list_anew_and_asks_nothing_of_the_focus() {
         "the list opens on its first"
     );
     state.take();
-    let version = state.notices().version();
     assert_eq!(state.run(Command::Dismiss(keys[0].clone())), Ok(()));
-    // The web makes the list anew, and the focus in it is gone: the UI takes it on, as the page declares.
-    assert_eq!(state.notices().version(), version + 1);
+    // The focus in it is gone with its control: the UI takes it on, as the page declares.
     assert_eq!(state.take().focus, None);
     assert!(state.shows_notices(), "the list stays open");
 }

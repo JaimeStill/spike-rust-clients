@@ -288,14 +288,11 @@ pub(crate) enum Seen {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Doubts {
     held: Vec<Doubt>,
-    /// How often the notices made of them have changed.
-    version: u64,
 }
 
 impl Doubts {
     /// Takes one, in place of an earlier one of the same aim.
     pub(crate) fn put(&mut self, doubt: Doubt) {
-        self.version += 1;
         let mut held = self.held.iter_mut();
         match held.find(|it| it.aim == doubt.aim) {
             Some(own) => *own = doubt,
@@ -310,15 +307,12 @@ impl Doubts {
     /// Ends the one with this aim, of which it is known now what became, and hands it back.
     pub(crate) fn end(&mut self, aim: &Aim) -> Option<Doubt> {
         let place = self.held.iter().position(|it| it.aim == *aim)?;
-        self.version += 1;
         Some(self.held.remove(place))
     }
 
     /// The person has dismissed its notice, and wants to know no more of it.
     pub(crate) fn dismiss(&mut self, key: &NoticeKey) {
-        let count = self.held.len();
         self.held.retain(|it| it.key != *key);
-        self.version += u64::from(self.held.len() != count);
     }
 
     /// Has each context that was to be deleted and that `may_be_gone` looked for.
@@ -431,9 +425,7 @@ impl Doubts {
     /// Ends every change in doubt of the rules of a context that is gone, and hands them back.
     pub(crate) fn end_rules_of(&mut self, context: ContextId) -> Vec<Doubt> {
         let is_its = |it: &mut Doubt| it.aim.ruled() == Some(context);
-        let ended: Vec<Doubt> = self.held.extract_if(.., is_its).collect();
-        self.version += u64::from(!ended.is_empty());
-        ended
+        self.held.extract_if(.., is_its).collect()
     }
 
     fn on_rules_of(&mut self, context: ContextId) -> impl Iterator<Item = &mut Doubt> {
@@ -512,16 +504,11 @@ impl Doubts {
         }
         doubt.trouble = trouble.clone();
         doubt.notice.text = doubt.to_string();
-        self.version += 1;
         Some(trouble)
     }
 
     pub(crate) fn notices(&self) -> impl Iterator<Item = (&NoticeKey, &Notice<Location>)> {
         self.held.iter().map(|it| (&it.key, &it.notice))
-    }
-
-    pub(crate) fn version(&self) -> u64 {
-        self.version
     }
 }
 

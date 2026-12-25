@@ -1,28 +1,20 @@
 //! What the state's controls are called here, and what this screen sends for them.
 
-use super::{Command, Id, InNotice, Screen};
+use super::{Command, Id, Screen};
 use crate::Feed;
 use crate::tree::Contexts;
 use mikoshi_state::command::{Command as Asked, Field};
-use mikoshi_state::focus::{Focus, InDialog, InFilter, InHeader, InNotices, InPane, InView, Offer};
+use mikoshi_state::focus::{Focus, InDialog, InFilter, InHeader, InPane, InView, Offer};
 use mikoshi_state::state::State;
 use mikoshi_state::tree::TreeId;
 
-pub(super) fn name(state: &State, focus: &Focus) -> Option<Id> {
+pub(super) fn name(focus: &Focus) -> Option<Id> {
     Some(match focus {
         Focus::Header(control) => Id::Header(*control),
         Focus::Pane(control) => Id::Pane(*control),
         Focus::View(control) => Id::View(control.clone()),
         Focus::Dialog(control) => Id::Dialog(control.clone()),
-        Focus::Notices(control) => {
-            let (InNotices::Follow(key) | InNotices::Dismiss(key)) = control;
-            let at = state.notices().iter().position(|(it, _)| it == key)?;
-            let part = match control {
-                InNotices::Follow(_) => InNotice::Follow,
-                InNotices::Dismiss(_) => InNotice::Dismiss,
-            };
-            Id::Notice(at, part)
-        }
+        Focus::Notices(control) => Id::Notice(control.clone()),
         Focus::Elsewhere => return None,
     })
 }
@@ -96,7 +88,7 @@ impl<F: Feed> Screen<F> {
     /// The controls of a region that stand there now, in order, but for rows.
     pub(super) fn ids(&self, is_it: impl Fn(&Id) -> bool) -> Vec<Id> {
         let order = self.feed.state().order().into_iter();
-        let ids = order.filter_map(|focus| name(self.feed.state(), &focus));
+        let ids = order.filter_map(|focus| name(&focus));
         ids.filter(|id| !is_tree_row(id) && is_it(id)).collect()
     }
 }

@@ -242,7 +242,7 @@ impl<F: Feed> Screen<F> {
         leave: Leave<'_>,
     ) {
         let state = self.feed.state();
-        let Some((id, control)) = name(state, at).zip(self.control(at)) else {
+        let Some((id, control)) = name(at).zip(self.control(at)) else {
             return;
         };
         let own = state.place(at).leave.map(offered);
@@ -275,10 +275,9 @@ impl<F: Feed> Screen<F> {
         controls: &'c [Focus],
         is_it: impl Fn(&Id) -> bool,
     ) -> (&'c [Focus], &'c [Focus]) {
-        let state = self.feed.state();
         let first = controls
             .iter()
-            .position(|at| name(state, at).is_some_and(|id| is_it(&id)));
+            .position(|at| name(at).is_some_and(|id| is_it(&id)));
         controls.split_at(first.unwrap_or(controls.len()))
     }
 
@@ -359,7 +358,7 @@ impl<F: Feed> Screen<F> {
             _ => (own.label, about),
         };
         let state = self.feed.state();
-        let field = name(state, at).as_ref().and_then(field_of);
+        let field = name(at).as_ref().and_then(field_of);
         let refused = if is_missing(at) {
             Some(MISSING.to_owned())
         } else if let Some(field) = field {
@@ -390,8 +389,7 @@ impl<F: Feed> Screen<F> {
             role: is_heading.then_some(Role::Heading),
             about,
             is_invalid,
-            is_current: name(self.feed.state(), at) == self.current_tab()
-                && self.current_tab().is_some(),
+            is_current: name(at) == self.current_tab() && self.current_tab().is_some(),
             is_stop,
             ..Control::new(label, own.kind.map(offered))
         })

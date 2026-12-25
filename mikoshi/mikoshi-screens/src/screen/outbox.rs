@@ -157,11 +157,10 @@ impl<F: Feed> Screen<F> {
         for event in self.feed.events() {
             match event {
                 Happened::FocusRequested(at) => {
-                    asked.extend(name(self.feed.state(), &at).map(Effect::Focus));
+                    asked.extend(name(&at).map(Effect::Focus));
                 }
                 Happened::FocusReturned { from, to } => {
-                    let state = self.feed.state();
-                    let ends = name(state, &from).zip(name(state, &to));
+                    let ends = name(&from).zip(name(&to));
                     asked.extend(ends.map(|(from, to)| Effect::Return { from, to }));
                 }
                 Happened::Reported(_) | Happened::Told(_) => {

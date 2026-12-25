@@ -39,8 +39,6 @@ impl End {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(super) struct Ended {
     held: Vec<End>,
-    /// How often the notices made of them have changed.
-    version: u64,
 }
 
 impl Ended {
@@ -50,25 +48,19 @@ impl Ended {
         if self.held.len() >= LIMIT {
             // One of those before it, and one that still has a notice last.
             let oldest = self.held.iter().position(|it| !it.is_notice());
-            let gone = self.held.remove(oldest.unwrap_or(0));
-            self.version += u64::from(gone.is_notice());
+            self.held.remove(oldest.unwrap_or(0));
         }
         self.held.push(End { key, how, said });
-        self.version += u64::from(how != How::Done);
     }
 
     /// Another download of it begins.
     pub(super) fn forget(&mut self, item: ItemId) {
-        let is_it = |it: &End| it.key == NoticeKey::Save(item);
-        let had_notice = self.notices().any(is_it);
-        self.version += u64::from(had_notice);
-        self.held.retain(|it| !is_it(it));
+        self.held.retain(|it| it.key != NoticeKey::Save(item));
     }
 
     /// The person has dismissed its notice. What is said where it was asked for stays.
     fn see(&mut self, key: &NoticeKey) {
         for end in self.held.iter_mut().filter(|it| it.key == *key) {
-            self.version += u64::from(end.is_notice());
             if let How::Failed { is_seen } = &mut end.how {
                 *is_seen = true;
             }
@@ -120,11 +112,6 @@ impl<'a> AllNotices<'a> {
     /// Whether there are none.
     pub fn is_empty(self) -> bool {
         self.len() == 0
-    }
-
-    /// How often they have changed, which a list that shows them makes anew each time, as the web does.
-    pub fn version(self) -> u64 {
-        self.own.version() + self.doubts.version() + self.ended.version
     }
 }
 

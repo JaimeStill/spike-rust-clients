@@ -1,7 +1,8 @@
 //! What lies over the rest beside the open dialog (`dialog`): the notices, and why the last thing couldn't be done.
 
-use super::{Id, InNotice, PANE, Region, Screen};
+use super::{Id, PANE, Region, Screen};
 use crate::Feed;
+use mikoshi_state::focus::InNotices;
 use native_components::button_size;
 use native_surface::{Job, Point, Rect, Style};
 use native_view::Ui;
@@ -15,8 +16,9 @@ impl<F: Feed> Screen<F> {
         let (edge, gap) = (theme.space.s, theme.space.xs);
         let inner = wide - 2.0 * edge;
         let corner = Point::new(window.right - wide - theme.space.xs, top + theme.space.xs3);
-        let count = self.feed.state().notices().len();
-        if count == 0 {
+        let state = self.feed.state();
+        let keys: Vec<_> = state.notices().iter().map(|(key, _)| key.clone()).collect();
+        if keys.is_empty() {
             let mut job = Job::new("No notices", theme.words(theme.muted));
             job.width = inner;
             let words = ui.backend.lay(job);
@@ -28,8 +30,8 @@ impl<F: Feed> Screen<F> {
         // Laid out first, to know how high the sheet is.
         let mut laid = Vec::new();
         let mut height = edge;
-        for at in 0..count {
-            let follow = Id::Notice(at, InNotice::Follow);
+        for key in keys {
+            let follow = Id::Notice(InNotices::Follow(key.clone()));
             let said = ui.control(&follow).map_or("", |it| it.name.as_str());
             let style = Style {
                 underline: true,
@@ -38,29 +40,27 @@ impl<F: Feed> Screen<F> {
             let mut job = Job::new(said, style);
             job.width = inner;
             let words = ui.backend.lay(job);
-            let dismiss = Id::Notice(at, InNotice::Dismiss);
+            let dismiss = Id::Notice(InNotices::Dismiss(key));
             let button = button_size(ui, &theme, &dismiss);
             let top = height;
             height += words.height + gap + button.1 + edge;
-            laid.push((top, words, button));
+            laid.push((top, (follow, words), (dismiss, button)));
         }
         let sheet = Rect::sized(corner, wide, height);
         self.sheet(ui, &Id::Region(Region::Notices), sheet);
         let left = corner.x + edge;
-        for (at, (top, words, button)) in laid.into_iter().enumerate() {
+        for (at, (top, (follow, words), (dismiss, button))) in laid.into_iter().enumerate() {
             if at > 0 {
                 let rule = corner.y + top - edge / 2.0;
                 let line = Rect::new(left, rule - theme.width.thin, left + inner, rule);
                 ui.backend.fill(line, 0.0, theme.rule);
             }
-            let follow = Id::Notice(at, InNotice::Follow);
             let place = Rect::sized(Point::new(left, corner.y + top), inner, words.height);
             ui.place(&follow, place);
             ui.backend.text(place.corner(), &words, None);
             if ui.is_marked(&follow) {
                 native_components::ring(ui, &theme, place);
             }
-            let dismiss = Id::Notice(at, InNotice::Dismiss);
             let corner = Point::new(left + inner - button.0, place.bottom + gap);
             self.put(ui, &dismiss, Rect::sized(corner, button.0, button.1));
         }

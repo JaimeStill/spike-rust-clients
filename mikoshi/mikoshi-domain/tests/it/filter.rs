@@ -5,6 +5,7 @@ use mikoshi_domain::contexts::FILTER_FIELDS;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::filter::{Arity, Condition, FieldKind, Filter, Op, Value};
 use mikoshi_domain::search::SEARCH_FIELDS;
+use std::collections::HashSet;
 
 #[test]
 fn every_operator_every_field_takes_survives_the_trip_through_a_parameter() {
@@ -116,4 +117,20 @@ fn a_parameter_that_is_no_filter_is_refused() {
         let made = Condition::from_param(SEARCH_FIELDS, name, "a");
         assert!(matches!(made, Err(Error::Invalid(_))), "{name}: {made:?}");
     }
+}
+
+#[test]
+fn equal_conditions_are_one_in_a_set_and_others_are_not() {
+    let fields = || FILTER_FIELDS.iter().chain(SEARCH_FIELDS);
+    let number = fields().find(|it| it.kind == FieldKind::Number).unwrap();
+    let least = |of: f64, op| Condition::new(number, op, vec![Value::Number(of)]).unwrap();
+    assert_eq!(least(0.0, Op::Ge), least(-0.0, Op::Ge));
+    let all = [
+        least(0.0, Op::Ge),
+        least(-0.0, Op::Ge),
+        least(1.0, Op::Ge),
+        least(1.0, Op::Le),
+        least(1.0, Op::Ge),
+    ];
+    assert_eq!(HashSet::from(all).len(), 3);
 }
