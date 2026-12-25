@@ -284,6 +284,7 @@ each_low_state! {
     an_answer_that_is_written: talking(PHONE, Open::Nothing, Talk::Working);
     an_answer_that_failed: talking(PHONE, Open::Nothing, Talk::Failing);
     a_huge_call: talking(PHONE, Open::Nothing, Talk::Huge);
+    decisions_that_wait_for_a_read: talking(PHONE, Open::Checking, Talk::Asking);
     decisions_that_may_have_arrived: talking(PHONE, Open::Doubted, Talk::Asking);
     sub_agents_that_all_ended: talking(PHONE, Open::Nothing, Talk::AgentsEnded);
     a_sub_agent_among_eight: talking(PHONE, Open::Agent(Shown::Summer), Talk::EightAgents);
@@ -317,7 +318,8 @@ mod stress {
 
     /// Where frames cost most, of all the states above: at the median the dialog with a filter, 0.27 ms, and in the
     /// slowest of twenty the long tree and the drawer, 0.9 ms (2026-12-22, the development laptop, in release).
-    /// With them the signal flow at its limits, of jobs and of events, which hasn't been the slowest.
+    /// The signal flow at its limits costs more than these: 1.8 ms at the median and 2.0 in the slowest of twenty with a thousand
+    /// jobs to choose from, and 2.7 and 3.0 with its events over it (2026-12-25, the same laptop, in release).
     const COSTLY: [State; 5] = [
         LONG,
         screen(WIDE, Open::Query),

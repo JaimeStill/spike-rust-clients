@@ -453,7 +453,7 @@ impl<F: Feed> Screen<F> {
     /// Shows on the button that sends that the calls are being read again: a mark within its edge, beside its name, so that
     /// nothing moves.
     pub(super) fn show_checking(&self, ui: &mut Ui<'_, Id>, theme: &Theme, button: Rect) {
-        let left = button.left + theme.width.thin + theme.space.xs3;
+        let left = button.left + theme.space.xs3 / 2.0;
         let (at, time) = (Point::new(left, button.center().y), ui.time());
         busy(ui.backend, theme, at, time);
         let so_far = self.checks_since.map(|since| self.now.since(since));

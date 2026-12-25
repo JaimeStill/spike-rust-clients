@@ -240,6 +240,7 @@ fn options() -> Result<Options, String> {
         "failing" => options.talk = Talk::Failing,
         "asking" => options.talk = Talk::Asking,
         "chosen" => (options.talk, options.open) = (Talk::Asking, Open::Chosen),
+        "checking" => (options.talk, options.open) = (Talk::Asking, Open::Checking),
         "doubted" => (options.talk, options.open) = (Talk::Asking, Open::Doubted),
         "asking-side" => (options.talk, options.open) = (Talk::Asking, Open::Side),
         "agents" => options.talk = Talk::Agents,

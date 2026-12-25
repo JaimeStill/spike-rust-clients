@@ -516,31 +516,43 @@ impl State {
             Part::View => self.view_controls().into_iter().map(Focus::View).collect(),
             Part::Dialog => self.dialog_controls(rows(TreeId::Target)),
         };
-        controls.retain(|focus| self.control(focus).is_some());
+        controls.retain(|focus| self.has(focus));
         controls
+    }
+
+    /// Whether there is such a [`control`](Self::control) now.
+    fn has(&self, focus: &Focus) -> bool {
+        match focus {
+            // It is there without a job too. Each of a thousand is an option of it, and this is asked at each frame.
+            Focus::View(InView::Job) => self.signals().is_some(),
+            _ => self.control(focus).is_some(),
+        }
     }
 
     /// What keys and clicks do at `focus`: what its [`control`](Self::control) does, and what leaves it. Under
     /// an open dialog or drawer every command is [refused](Refusal::Covered), and Escape still closes that.
     pub fn place(&self, focus: &Focus) -> Place<Offer> {
-        let has_modal = self.has_modal();
         let control = self.control(focus);
         let role = control.map_or(Kind::Inert, |control| control.kind);
-        let is_search = *focus == Focus::Header(InHeader::Search);
         Place {
             kind: if self.covers(focus) {
                 role.map(|_| Err(Refusal::Covered))
             } else {
                 role
             },
-            leave: if has_modal || self.shows_notices() {
-                Some(Ok(Command::Close))
-            } else if is_search {
-                Some(Ok(Command::LeaveSearch))
-            } else {
-                self.stop_offer().filter(Result::is_ok)
-            },
-            hears_shortcuts: !has_modal,
+            leave: self.left_by(focus),
+            hears_shortcuts: !self.has_modal(),
+        }
+    }
+
+    /// What leaves `focus`, as its [`place`](Self::place) has it.
+    pub fn left_by(&self, focus: &Focus) -> Option<Offer> {
+        if self.has_modal() || self.shows_notices() {
+            Some(Ok(Command::Close))
+        } else if *focus == Focus::Header(InHeader::Search) {
+            Some(Ok(Command::LeaveSearch))
+        } else {
+            self.stop_offer().filter(Result::is_ok)
         }
     }
 

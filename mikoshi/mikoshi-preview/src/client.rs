@@ -81,6 +81,8 @@ pub(crate) enum Open {
     Unsent,
     /// Something chosen on each call that waits: approved for always, and denied with a note.
     Chosen,
+    /// Send was pressed, and the calls are being read again before those choices go.
+    Checking,
     /// Those choices were sent, and no answer came.
     Doubted,
     /// The sub-agent's side of the session, whose call waits.
@@ -259,7 +261,7 @@ impl Client {
         let opening: &[Asked] = match options.open {
             Open::Nothing | Open::Item(_) | Open::Search(_) => &[],
             Open::CutOff | Open::Unsent | Open::Gone => &[],
-            Open::Chosen | Open::Doubted | Open::Side | Open::Agent(_) => &[],
+            Open::Chosen | Open::Checking | Open::Doubted | Open::Side | Open::Agent(_) => &[],
             Open::Signals(_) => &[],
             Open::Events(_) => &[Asked::Begin(Task::Events)],
             Open::Filters(_) => &[Asked::Begin(Task::FilterSearch)],
@@ -329,6 +331,11 @@ impl Client {
                 client.ask(Asked::Reload);
             }
             Open::Chosen | Open::Doubted => client.decide(options.open == Open::Doubted),
+            Open::Checking => {
+                client.decide(false);
+                client.screen.feed_mut().service.hold_session();
+                client.click(&Focus::View(InView::Decide));
+            }
             Open::Side => {
                 client.screen.feed_mut().settle();
                 client.click(&Focus::View(InView::Undecided));

@@ -115,14 +115,15 @@ impl State {
                 };
                 let option = |job: Job<'_>| {
                     let show = Command::ShowJob(job.id.clone());
-                    // Where there is little room the name gives way, and then the day, before the time does.
-                    let short = Short {
+                    // Where there is little room the name gives way, and then the day, before the time does. Only the one
+                    // that shows while the choice is closed needs it, of up to a thousand.
+                    let short = (job.id == shown).then(|| Short {
                         name: job.name().into_owned(),
                         after: format!(" \u{b7} {}", job.started_text(self.zone())),
                         ..Short::default()
-                    };
+                    });
                     SelectOption {
-                        short: Some(short),
+                        short,
                         ..SelectOption::new(job.option(self.zone()), self.offer(show))
                     }
                 };

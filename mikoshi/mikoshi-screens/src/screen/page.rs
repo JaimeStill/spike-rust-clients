@@ -239,7 +239,7 @@ impl<F: Feed> Screen<F> {
         let Some((id, control)) = name(at).zip(self.control(at)) else {
             return;
         };
-        let own = self.leaves(state.place(at).leave);
+        let own = self.leaves(state.left_by(at));
         match own.filter(|own| Some(own) != leave) {
             Some(own) => {
                 // Escape leaves this control otherwise than the page, as the search field does.
