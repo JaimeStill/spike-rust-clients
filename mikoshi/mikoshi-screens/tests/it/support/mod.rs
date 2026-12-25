@@ -268,13 +268,19 @@ pub fn state<F: Feed>(window: &Window<Screen<F>>) -> &State {
     window.app().app.state()
 }
 
-/// Shows a frame, and those that the window asks for after it, until it rests. It gives none that wasn't asked for: what is
-/// right only a frame later is wrong for a person, who sees no such frame.
-///
-/// While a message is sent or answered a window never rests, for its indicator moves. It is given one more then, if it asks.
+/// Shows a frame, and those that the window asks for after it, until it rests.
 #[track_caller]
 pub fn rest<F: Feed>(window: &mut Window<Screen<F>>) {
     window.frame();
+    asked(window);
+}
+
+/// Shows the frames that the window asks for, until it rests. It gives none that wasn't asked for: what is right only a
+/// frame later is wrong for a person, who sees no such frame.
+///
+/// While a message is sent or answered a window never rests, for its indicator moves. It is given one frame then, if it asks.
+#[track_caller]
+fn asked<F: Feed>(window: &mut Window<Screen<F>>) {
     let mut listens = state(window).listens().into_iter();
     if !listens.any(|it| matches!(it.source, Source::Message(..) | Source::Decisions(..))) {
         window.rest();
@@ -283,17 +289,18 @@ pub fn rest<F: Feed>(window: &mut Window<Screen<F>>) {
     }
 }
 
-/// Presses a key, and shows what comes of it.
+/// Presses a key, which takes a frame for each of its two ways, and shows what comes of it.
+#[track_caller]
 pub fn press<F: Feed>(window: &mut Window<Screen<F>>, key: Key) {
     window.press(key, Modifiers::NONE);
-    rest(window);
+    asked(window);
 }
 
 /// Has the focus at a control that Tab stops at, whatever the way there: see [`native_contract::go_to`].
 #[track_caller]
 pub fn go_to<F: Feed>(window: &mut Window<Screen<F>>, id: &Id) {
     native_contract::go_to(window, id);
-    rest(window);
+    asked(window);
 }
 
 /// Gives the focus to a control as an accessibility tool does, whether or not Tab stops at it.
