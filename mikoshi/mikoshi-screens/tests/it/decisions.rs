@@ -185,7 +185,7 @@ fn session() -> Location {
 }
 
 fn at(width: f32) -> Shown {
-    let start = start(session(), (width, 720.0), TextSize::default());
+    let start = start(session(), TextSize::default());
     open(start, service, width)
 }
 
@@ -336,7 +336,8 @@ fn nothing_is_chosen_for_a_person_and_all_goes_out_together_once() {
     let draft = Command::Write(Field::Message, "half a".to_owned());
     window.app_mut().app.ask(draft);
     rest(&mut window);
-    go_to(&mut window, &SEND);
+    // All the way by Tab, once.
+    tab_to(&mut window, &SEND);
     for _ in 0..3 {
         press(&mut window, Key::Enter);
     }
@@ -626,7 +627,7 @@ fn each_control_comes_into_view_by_tab_on_the_smallest_window() {
             queued: vec![fixture::queued(&numbered(61), "And then?")],
             ..two()
         });
-        let mut window = open(start(session(), (width, 720.0), size), service, width);
+        let mut window = open(start(session(), size), service, width);
         window.resize((width, height));
         choose(&mut window, 31, true);
         choose(&mut window, 32, false);
@@ -639,7 +640,7 @@ fn each_control_comes_into_view_by_tab_on_the_smallest_window() {
             Id::View(InView::Message),
         ];
         for id in ids {
-            tab_to(&mut window, &id, false);
+            tab_to(&mut window, &id);
             window.rest();
             in_view(&window, &id);
             if id == Id::View(InView::Always(ask(31))) {
@@ -672,7 +673,7 @@ fn the_box_that_allows_always_names_its_rule_from_the_start_however_long_that_is
                 pending: vec![pending(&numbered(31), "c1", "start_subagent", &target)],
                 ..two()
             });
-            let mut window = open(start(session(), (width, 720.0), size), service, width);
+            let mut window = open(start(session(), size), service, width);
             window.resize((width, height));
             rest(&mut window);
             choose(&mut window, 31, true);
@@ -901,7 +902,7 @@ fn a_call_that_waits_with_an_answer_under_way_is_shown_whole_and_can_t_be_decide
         children: vec![child(&agent, "c0", SHARE, "running")],
         ..Held::default()
     });
-    let mut from = start(session(), (1280.0, 720.0), TextSize::default());
+    let mut from = start(session(), TextSize::default());
     if let Location::Session { agent: side, .. } = &mut from.location {
         *side = Some(agent.parse().unwrap());
     }
@@ -1112,7 +1113,7 @@ fn a_card_that_is_kept_shows_as_one_that_is_laid_out_anew() {
         ]
     };
     let anew = |under: Under| {
-        let mut start = start(session(), (under.width, 720.0), under.size);
+        let mut start = start(session(), under.size);
         start.left.settings = look(under)
             .into_iter()
             .fold(Settings::default(), Settings::with);
@@ -1256,11 +1257,7 @@ fn a_notice_leads_to_the_call_from_its_top_where_the_session_was_left_elsewhere(
     keeps(&two());
     for id in [SEND, Id::Region(Region::Conversation)] {
         for height in [500.0, 3000.0] {
-            let mut window = open(
-                start(session(), (390.0, 720.0), TextSize::Largest),
-                service,
-                390.0,
-            );
+            let mut window = open(start(session(), TextSize::Largest), service, 390.0);
             window.resize((390.0, height));
             rest(&mut window);
             go_to(&mut window, &id);
@@ -1339,11 +1336,7 @@ fn the_names_on_a_card_show_whole_above_what_they_name_at_the_largest_text() {
         ],
         ..two()
     });
-    let mut window = open(
-        start(session(), (390.0, 720.0), TextSize::Largest),
-        service,
-        390.0,
-    );
+    let mut window = open(start(session(), TextSize::Largest), service, 390.0);
     choose(&mut window, 31, false);
     choose(&mut window, 32, false);
     let note = Id::View(InView::Note(ask(32)));

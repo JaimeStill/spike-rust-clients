@@ -12,7 +12,6 @@ use mikoshi_state::request::{Answer, Request, Source};
 use mikoshi_state::settings::{self, Setting, Settings, TextSize};
 use mikoshi_state::state::{Event, Start, State};
 use native_catalog::Themes;
-use native_components::layout::Breadth;
 use native_components::tokens::Scheme;
 use native_contract::{Driver, Mark, Painted, Watched, overlaps, shows_whole};
 use native_frame::App as _;
@@ -196,11 +195,10 @@ pub fn themes() -> Themes {
     Themes::read(Vec::new()).unwrap_or_else(|it| panic!("the shipped sets: {it}"))
 }
 
-/// A start at a place, in a window of this size, with letters of that one.
-pub fn start(location: Location, size: (f32, f32), text: TextSize) -> Start {
+/// A start at a place, with letters of this size. How wide the window is the screen tells the state itself.
+pub fn start(location: Location, text: TextSize) -> Start {
     let mut start = Start {
         location,
-        is_wide: Breadth::of(size.0) == Breadth::Wide,
         ..Start::in_zone(Zone::UTC)
     };
     start.left.settings = Settings::default().with(Setting::TextSize(text));
@@ -270,14 +268,18 @@ pub fn state<F: Feed>(window: &Window<Screen<F>>) -> &State {
     window.app().app.state()
 }
 
-/// Shows two frames, and what comes after them until the window rests: the first runs what was asked for, and the second has
-/// what the service answered to that. A window never rests while a message is sent or answered, for its indicator moves.
+/// Shows a frame, and those that the window asks for after it, until it rests. It gives none that wasn't asked for: what is
+/// right only a frame later is wrong for a person, who sees no such frame.
+///
+/// While a message is sent or answered a window never rests, for its indicator moves. It is given one more then, if it asks.
+#[track_caller]
 pub fn rest<F: Feed>(window: &mut Window<Screen<F>>) {
-    window.frame();
     window.frame();
     let mut listens = state(window).listens().into_iter();
     if !listens.any(|it| matches!(it.source, Source::Message(..) | Source::Decisions(..))) {
         window.rest();
+    } else if !window.is_resting() {
+        window.frame();
     }
 }
 
@@ -302,28 +304,28 @@ pub fn focus_on<F: Feed>(window: &mut Window<Screen<F>>, id: &Id) {
     assert_eq!(window.app().focus(), Some(id));
 }
 
-/// Goes to a control by Tab alone, or by Shift and Tab, for a test that is about the way there.
+/// Goes to a control by Tab alone, for a test that is about the way there.
 ///
 /// # Panics
 ///
 /// If more than a hundred don't come to it.
 #[track_caller]
-pub fn tab_to<F: Feed>(window: &mut Window<Screen<F>>, id: &Id, back: bool) {
-    tab_until(window, back, |at| at == id);
+pub fn tab_to<F: Feed>(window: &mut Window<Screen<F>>, id: &Id) {
+    tab_until(window, |at| at == id);
 }
 
 /// The same, to the first control that is meant. It stays where it is if that is.
 #[track_caller]
-pub fn tab_until<F: Feed>(window: &mut Window<Screen<F>>, back: bool, is_it: impl Fn(&Id) -> bool) {
+pub fn tab_until<F: Feed>(window: &mut Window<Screen<F>>, is_it: impl Fn(&Id) -> bool) {
     for _ in 0..100 {
         if window.app().focus().is_some_and(&is_it) {
             return;
         }
-        window.tab(back);
+        window.tab(false);
         rest(window);
     }
     let focus = window.app().focus();
-    panic!("Tab doesn't come there, back: {back}, and is at {focus:?}");
+    panic!("Tab doesn't come there, and is at {focus:?}");
 }
 
 /// The texts that the last frame painted, in order, but for those in fields.

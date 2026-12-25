@@ -149,7 +149,7 @@ fn at(location: &str, size: (f32, f32), text: TextSize, origin: (Value, bool)) -
         has_lost: origin.1,
     };
     let place = Location::read(&format!("/contexts/{SHARE}/{location}"));
-    open_at(start(place, size, text), service, size)
+    open_at(start(place, text), service, size)
 }
 
 fn chatting(size: (f32, f32), text: TextSize) -> Shown {
@@ -207,10 +207,10 @@ fn an_answer_is_saved_by_the_keyboard_under_the_name_that_is_typed_or_the_one_th
         support::heard(&window, &SAVED(1)).unwrap().label.unwrap(),
         "years.md"
     );
-    tab_to(&mut window, &SAVE(2), false);
+    tab_to(&mut window, &SAVE(2));
     press(&mut window, Key::Enter);
     assert_eq!(kept(&mut window)[1..], [(2, "answer-2.md".to_owned())]);
-    tab_to(&mut window, &SAVED(2), false);
+    tab_to(&mut window, &SAVED(2));
     press(&mut window, Key::Enter);
     let item = window.app().app.state().location();
     let made: ItemId = numbered(301).parse().unwrap();
@@ -551,7 +551,7 @@ fn every_link_of_an_origin_is_reached_and_in_view() {
             let page = page.filter(|id| links.contains(id));
             assert_eq!(page.collect::<Vec<_>>(), links);
             for id in links {
-                tab_to(&mut window, &id, false);
+                tab_to(&mut window, &id);
                 in_view(&window, &id);
             }
         }

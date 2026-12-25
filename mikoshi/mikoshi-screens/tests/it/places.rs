@@ -59,7 +59,7 @@ fn session(id: &str) -> Location {
 }
 
 fn at(location: Location, width: f32) -> Shown {
-    let start = start(location, (width, 720.0), TextSize::default());
+    let start = start(location, TextSize::default());
     open(start, service, width)
 }
 

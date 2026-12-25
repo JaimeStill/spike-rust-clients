@@ -122,7 +122,7 @@ pub trait Driver<A: App>: Sized {
     /// Whether two texts are one that was laid out once and kept.
     fn is_kept(one: &Laid, other: &Laid) -> bool;
 
-    /// The controls there are now, as a person uses them after the last frame: the toolkit knows which regions are stops.
+    /// The controls there are now, as a person uses them after the last frame: the [`Memory`] knows which regions are stops.
     fn used<'a>(&'a self) -> native_view::Used<'a, A::Id, A::Command>
     where
         A: 'a,

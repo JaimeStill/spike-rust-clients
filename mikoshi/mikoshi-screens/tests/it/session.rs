@@ -52,16 +52,16 @@ fn gone(request: &Request) -> Option<Answer> {
 }
 
 fn at(width: f32) -> Shown {
-    open(on_session(width), service, width)
+    open(on_session(), service, width)
 }
 
-fn on_session(width: f32) -> Start {
+fn on_session() -> Start {
     let place = Location::Session {
         context: SHARE.parse().unwrap(),
         session: SESSION.parse().unwrap(),
         agent: None,
     };
-    start(place, (width, 720.0), TextSize::default())
+    start(place, TextSize::default())
 }
 
 /// A turn whose text cites the item by `h1`.
@@ -1191,7 +1191,7 @@ fn the_message_being_written_stays_in_view_whatever_was_not_sent() {
     ] {
         for is_typing in [true, false] {
             keeps(&Held::default());
-            let mut from = on_session(width);
+            let mut from = on_session();
             from.left.settings = Settings::default().with(Setting::TextSize(size));
             let mut window = open(from, service, width);
             window.resize((width, height));

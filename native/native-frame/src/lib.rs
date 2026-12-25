@@ -43,14 +43,15 @@ pub trait App {
     fn landed(&mut self, command: Self::Command, backend: &mut dyn Backend) {
         self.run(command, backend);
     }
-    /// What it asks of the toolkit since it was last asked, oldest first, each once: its outbox. The toolkit asks
+    /// What it asks of its window since it was last asked, oldest first, each once: its outbox. [`Memory::frame`] asks
     /// after each frame begins and after each command.
     fn events(&mut self) -> Vec<Effect<Self::Id>> {
         Vec::new()
     }
 }
 
-/// What is kept of one window from frame to frame: where a person is in it, and what shows it to them. It knows the
+/// Drives the frames of one window, by what it keeps of that from one to the next: where a person is in it, and what shows it
+/// to them. It knows the
 /// order of a frame, and nothing of what anything in it means. It alone hands on what the interaction gives back: what a tool
 /// is told, and when another frame is wanted.
 ///

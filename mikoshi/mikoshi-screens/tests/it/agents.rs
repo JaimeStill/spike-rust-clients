@@ -110,7 +110,7 @@ fn at(location: Location, width: f32) -> Shown {
 }
 
 fn sized(location: Location, width: f32, text: TextSize) -> Shown {
-    open(start(location, (width, 720.0), text), service, width)
+    open(start(location, text), service, width)
 }
 
 /// What is painted in the conversation, each with its place.
@@ -919,7 +919,7 @@ fn what_a_sub_agent_cites_is_found_under_the_context_it_works_over() {
         &post,
         [says(Some(agent()), "So [h1]."), committed],
     );
-    tab_until(&mut window, false, |at| matches!(at, Id::Link(_)));
+    tab_until(&mut window, |at| matches!(at, Id::Link(_)));
     press(&mut window, Key::Enter);
     let place = Location::Item {
         context: over,

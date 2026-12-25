@@ -4,7 +4,9 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::organize::{PSYOPS, RECORDS, SHARE, TOUR, context, failed, id, numbered, page};
-use crate::support::{self, Answers, Shown, go_to, in_view, open_at, press, rest, says, state};
+use crate::support::{
+    self, Answers, Shown, go_to, in_view, open_at, press, rest, says, state, tab_to,
+};
 use mikoshi_domain::contexts::Path;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
@@ -66,7 +68,7 @@ fn service(request: &Request) -> Option<Answer> {
 fn opened(number: usize, size: (f32, f32), text: TextSize, is_read_only: bool) -> Shown {
     let start = Start {
         is_read_only,
-        ..support::start(Location::Context(id(number)), size, text)
+        ..support::start(Location::Context(id(number)), text)
     };
     open_at(start, service as Answers, size)
 }
@@ -427,7 +429,9 @@ fn dropped_files_are_looked_at_and_sent_by_the_keyboard() {
         Some(&next),
         "it goes on down the list"
     );
-    enter(&mut window, InDialog::Confirm);
+    // All the way by Tab, once: nothing between a person and what sends takes the key.
+    tab_to(&mut window, &confirm);
+    press(&mut window, Key::Enter);
     let sent: Vec<String> = names(&window).into_iter().map(|it| it.0).collect();
     assert_eq!(sent, ["one.pdf", "three.pdf"]);
     // It stays there, and so does the focus, for a second press to do nothing.

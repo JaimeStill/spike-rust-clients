@@ -22,11 +22,7 @@ use native_surface::Wheel;
 
 fn at(path: &str, service: Answers, width: f32) -> Shown {
     let place = Location::read(path);
-    open(
-        start(place, (width, 720.0), TextSize::default()),
-        service,
-        width,
-    )
+    open(start(place, TextSize::default()), service, width)
 }
 
 /// Where the sessions of a context are read, at this width.

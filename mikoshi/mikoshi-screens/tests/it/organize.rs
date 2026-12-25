@@ -228,7 +228,7 @@ fn opened(path: &str, size: (f32, f32), text: TextSize) -> Shown {
         is_silent: false,
         comes_with_a_command: false,
     };
-    open_at(start(Location::read(path), size, text), service, size)
+    open_at(start(Location::read(path), text), service, size)
 }
 
 fn at(number: usize) -> Shown {
@@ -854,7 +854,7 @@ fn a_field_says_what_is_wrong_with_it_once_a_person_has_been_there() {
         assert!(heard.ends_with(why), "{heard}");
         assert!(says(&window, why), "it is drawn as well");
         // It goes as soon as it is right.
-        tab_to(&mut window, &value, true);
+        tab_to(&mut window, &value);
         window.text("record");
         rest(&mut window);
         assert_eq!(about(&window, &value), None);
@@ -866,7 +866,7 @@ fn a_field_says_what_is_wrong_with_it_once_a_person_has_been_there() {
         window.app_mut().app.ask(op);
         rest(&mut window);
         assert!(says(&window, commas));
-        tab_to(&mut window, &NAME, true);
+        tab_to(&mut window, &NAME);
         window.text("receipts");
         rest(&mut window);
         assert_eq!(about(&window, &NAME), None);
@@ -876,7 +876,7 @@ fn a_field_says_what_is_wrong_with_it_once_a_person_has_been_there() {
         press(&mut window, Key::Enter);
         let second = dialog(InDialog::Filter(InFilter::Value(1)));
         go_to(&mut window, &second);
-        tab_to(&mut window, &NAME, true);
+        tab_to(&mut window, &NAME);
         let heard = about(&window, &second).unwrap();
         assert_eq!(heard.matches(why).count(), 1, "{heard}");
     }

@@ -858,7 +858,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         (handle, travel)
     }
 
-    /// Paints the scroll bar, where there is something to scroll, and says how far that goes, for the toolkit to know
+    /// Paints the scroll bar, where there is something to scroll, and says how far that goes, for the rules of the window to know
     /// whether the focus can reach its end.
     fn paint_bar<I: Clone + PartialEq + Hash>(&self, ui: &mut Ui<'_, I>, track: Rect) {
         let Some((look, _)) = self.look.filter(|_| self.has_bar()) else {

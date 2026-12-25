@@ -10,7 +10,7 @@ use native_surface::Input;
 use native_view::Budget;
 use std::num::NonZeroUsize;
 
-/// A program and what the toolkit keeps of it.
+/// A program and what is kept of its window.
 pub struct Program<A: App> {
     /// The program.
     pub app: A,

@@ -178,7 +178,7 @@ fn opened(rules: Vec<Rule>, size: (f32, f32), text: TextSize, is_read_only: bool
     };
     let start = Start {
         is_read_only,
-        ..start(Location::Context(id(PSYOPS)), size, text)
+        ..start(Location::Context(id(PSYOPS)), text)
     };
     open_at(start, service, size)
 }
@@ -275,7 +275,7 @@ fn a_rule_is_added_by_the_keyboard_and_said_whole_before_it_is() {
         "the select says that nothing is chosen"
     );
     // The last of the three tools is the one with a target.
-    tab_to(&mut window, &Id::Dialog(InDialog::Tool), false);
+    tab_to(&mut window, &Id::Dialog(InDialog::Tool));
     press(&mut window, Key::Enter);
     press(&mut window, Key::End);
     press(&mut window, Key::Enter);
@@ -284,7 +284,7 @@ fn a_rule_is_added_by_the_keyboard_and_said_whole_before_it_is() {
         .description;
     assert!(about.unwrap().contains("Asks when no rule decides."));
     assert!(says(&window, "Choose what becomes of its calls."));
-    tab_to(&mut window, &Id::Dialog(InDialog::Effect), false);
+    tab_to(&mut window, &Id::Dialog(InDialog::Effect));
     // The first, which the focus is at though none is chosen.
     press(&mut window, Key::Space);
     assert!(says(&window, "Allow without asking"));
@@ -308,7 +308,7 @@ fn a_rule_is_added_by_the_keyboard_and_said_whole_before_it_is() {
         said,
         "Adds allow start_subagent when target is tour on share/psyops"
     );
-    tab_to(&mut window, &CONFIRM, false);
+    tab_to(&mut window, &CONFIRM);
     press(&mut window, Key::Enter);
     // The second press comes late: the form is empty by then, and says what was done.
     let focus = window.app().focus().cloned();

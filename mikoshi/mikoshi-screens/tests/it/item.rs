@@ -63,7 +63,7 @@ fn at_letters(service: Answers, size: (f32, f32), letters: TextSize) -> Shown {
     let place = Location::read(&format!("/contexts/{SHARE}/items/{ITEM}"));
     let start = Start {
         downloads: Some("/downloads".into()),
-        ..start(place, size, letters)
+        ..start(place, letters)
     };
     open_at(start, service, size)
 }
@@ -271,7 +271,7 @@ fn a_text_stands_in_one_box_and_scrolls_with_what_is_over_it_and_under_it() {
 
         // Its end is reached by the keyboard, and so is what follows it, and what stands over it again.
         let content = Id::Region(Region::Conversation);
-        tab_to(&mut window, &content, false);
+        tab_to(&mut window, &content);
         press(&mut window, Key::End);
         let last = text_with(&window, "\"299\": 1").unwrap().rect;
         let link = support::whole(&window, &Id::View(InView::Origin(Lead::Context)));
@@ -283,9 +283,9 @@ fn a_text_stands_in_one_box_and_scrolls_with_what_is_over_it_and_under_it() {
                 .is_some_and(|it| it.top > 60.0 && it.bottom <= size.1)
         };
         assert!(!shows(&window, "Media type"), "{size:?}");
-        tab_to(&mut window, &Id::View(InView::Save), false);
+        tab_to(&mut window, &Id::View(InView::Save));
         assert!(shows(&window, "Media type"), "{size:?}");
-        tab_to(&mut window, &Id::View(InView::Origin(Lead::Context)), false);
+        tab_to(&mut window, &Id::View(InView::Origin(Lead::Context)));
         assert!(shows(&window, "\"299\": 1"), "{size:?}");
     }
 }
@@ -825,7 +825,9 @@ fn a_text_that_has_the_keyboard_comes_into_view_in_a_low_window() {
         before.is_none_or(|(_, at, _)| at.top > 380.0),
         "it is in view already"
     );
-    tab_to(&mut window, &content, true);
+    window.tab(true);
+    rest(&mut window);
+    assert_eq!(window.app().focus(), Some(&content));
     let at = support::whole(&window, &content);
     assert!(at.top < 300.0 && at.height() > 60.0, "{at:?}");
 }

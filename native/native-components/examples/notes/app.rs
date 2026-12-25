@@ -1,4 +1,5 @@
-//! A list, what is open of it beside it, and one button: the least of a screen that has all of its parts.
+//! A list, what is open of it beside it, and one button: a small screen, whole. It leaves out a field to type in, a dialog, a
+//! select, and a control that is refused, all of which `tests/it/desk.rs` has.
 //!
 //! Each frame goes round once. [`App::page`] declares what there is to use, by name; what a person does is a command, which
 //! [`App::run`] changes the state by; and [`App::show`] paints, and says of each name where it is.
@@ -10,7 +11,7 @@ use native_components::{
 use native_frame::App;
 use native_interface::aria::Role;
 use native_interface::{Control, Many};
-use native_surface::{Backend, Job, Laid, Rect};
+use native_surface::{Backend, Input, Job, Laid, Rect};
 use native_view::{List, Page, Ui, Wanted};
 use std::rc::Rc;
 
@@ -128,6 +129,11 @@ impl Measure<Id> for Sizes<'_, '_> {
 impl App for Notes {
     type Id = Id;
     type Command = Act;
+
+    /// Lengths follow how wide the window is, so the theme is made anew as that changes. Nothing else does it.
+    fn begin(&mut self, input: &Input, _: &mut dyn Backend) {
+        self.theme = self.theme.with_width(input.size.0);
+    }
 
     fn page(&self) -> Page<'_, Id, Act> {
         let mut page = Page::default();

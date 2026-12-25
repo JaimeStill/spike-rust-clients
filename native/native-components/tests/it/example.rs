@@ -14,6 +14,7 @@ use native_surface::Rect;
 
 on_each_backend!(
     the_example_keeps_the_contract,
+    the_example_s_lengths_follow_the_width_of_its_window,
     the_example_s_button_comes_into_view_is_pressed_and_is_scrolled_away_by_a_key,
 );
 
@@ -63,4 +64,15 @@ fn the_example_s_button_comes_into_view_is_pressed_and_is_scrolled_away_by_a_key
     window.press(Key::PageUp, Modifiers::NONE);
     window.rest();
     assert!(place(&window).top > before + 100.0, "{:?}", place(&window));
+}
+
+fn the_example_s_lengths_follow_the_width_of_its_window<D: Driver<Notes>>() {
+    let mut window = D::open((WIDTH, 300.0), Watched::new(notes(usual(false))));
+    for width in [WIDTH, 390.0] {
+        window.resize((width, 300.0));
+        window.frame();
+        window.rest();
+        let theme = &window.app().app.theme;
+        assert_eq!(theme.space, usual(false).with_width(width).space);
+    }
 }

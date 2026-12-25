@@ -1,4 +1,4 @@
-//! Files from outside, by a drop and by picking, beside a field to paste into: a small program on the toolkit alone,
+//! Files from outside, by a drop and by picking, beside a field to paste into: a small program on `native-frame` alone,
 //! which `mise run look:files` drives in a compositor of its own. It says on its output what it is told, with the number
 //! of the frame, so that a dialog that holds the frames up is seen.
 //! `cargo run -p native-egui --example files`

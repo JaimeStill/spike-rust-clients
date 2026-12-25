@@ -28,13 +28,13 @@ use native_surface::{Point, Rect, Wheel};
 const WIDE: (f32, f32) = (1280.0, 720.0);
 const PHONE: (f32, f32) = (390.0, 844.0);
 
-fn starting_at(terms: &str, size: (f32, f32), text: TextSize) -> Start {
+fn starting_at(terms: &str, text: TextSize) -> Start {
     let place = Location::read(&format!("/contexts/{SHARE}/search{terms}"));
-    start(place, size, text)
+    start(place, text)
 }
 
 fn at(terms: &str, service: Answers, size: (f32, f32)) -> Shown {
-    open_at(starting_at(terms, size, TextSize::default()), service, size)
+    open_at(starting_at(terms, TextSize::default()), service, size)
 }
 
 /// The match with this number, of `name`, in this part of a text.
@@ -289,7 +289,7 @@ fn the_filters_are_counted_and_summed_up_on_a_line_that_moves_nothing() {
 fn a_time_in_a_filter_says_utc_where_the_zone_cannot_be_read() {
     let filters = "?q=ghost&created_at%5Bge%5D=2026-01-01T05:00:00Z&duration%5Bgt%5D=1000";
     for lacks_zone in [true, false] {
-        let mut start = starting_at(filters, WIDE, TextSize::default());
+        let mut start = starting_at(filters, TextSize::default());
         if lacks_zone {
             start.zone = Err(Error::Invalid("a parser's words".to_owned()));
         }
@@ -419,10 +419,10 @@ fn the_head_stays_while_the_matches_scroll() {
 #[test]
 fn in_a_low_window_at_the_largest_text_each_match_comes_into_view() {
     let size = (390.0, 500.0);
-    let start = starting_at("?q=ghost", size, TextSize::Largest);
+    let start = starting_at("?q=ghost", TextSize::Largest);
     let mut window = open_at(start, lengthy as Answers, size);
     for number in [1, 2, 3, 20] {
-        tab_to(&mut window, &row(number), false);
+        tab_to(&mut window, &row(number));
         rest(&mut window);
         in_view(&window, &row(number));
         let own = support::shows(&window, &row(number));
@@ -433,7 +433,7 @@ fn in_a_low_window_at_the_largest_text_each_match_comes_into_view() {
         let is_in_view = name.top >= view.top && name.bottom <= view.bottom;
         assert!(is_in_view, "{number}: {name:?} in {view:?}");
     }
-    tab_to(&mut window, &Id::View(InView::Filters), true);
+    tab_to(&mut window, &Id::View(InView::Filters));
     rest(&mut window);
     let own = window.app().whole(&Id::View(InView::Filters));
     assert!(own.is_some());

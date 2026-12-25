@@ -422,7 +422,7 @@ fn tab_reaches_the_warnings_and_shows_their_first_line_at_the_largest_text_and_t
     let mut window = open_with(start, silent, 390.0, themes_in(folder));
     press(&mut window, Key::Char('s'));
     let warnings = Id::Dialog(InDialog::Warnings);
-    tab_to(&mut window, &warnings, false);
+    tab_to(&mut window, &warnings);
     // Its first line is brought into the dialog's view.
     let shown = window.screen().into_iter().any(|out| {
         let Ink::Letters(letters) = out.what else {

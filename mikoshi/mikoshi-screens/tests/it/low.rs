@@ -80,7 +80,7 @@ fn opened(path: &str, height: f32, is_read_only: bool) -> Shown {
     let start = Start {
         is_read_only,
         downloads: Some("/downloads".into()),
-        ..start(Location::read(path), size, TextSize::Largest)
+        ..start(Location::read(path), TextSize::Largest)
     };
     open_at(start, service as Answers, size)
 }
@@ -100,7 +100,10 @@ fn each_control_that_the_focus_comes_to_shows_whole() {
     ] {
         let whole = at(&path, 3000.0);
         for height in [676.0, 620.0, 500.0, 440.0] {
-            let mut window = at(&path, height);
+            // Made lower by a person, as a window mostly comes to be.
+            let mut window = at(&path, 720.0);
+            window.resize((390.0, height));
+            rest(&mut window);
             let mut seen = Vec::new();
             for _ in 0..60 {
                 window.tab(false);
@@ -154,7 +157,7 @@ fn a_banner_stays_unless_it_would_take_more_than_half_of_the_room() {
         let mut window = at(&format!("/contexts/{SHARE}"), height);
         let before = support::whole(&window, &banner);
         assert!(before.height() > 100.0, "{height}: it says so at first");
-        tab_to(&mut window, &Id::View(InView::PageNumber), false);
+        tab_to(&mut window, &Id::View(InView::PageNumber));
         let after = window.app().whole(&banner);
         assert_eq!(
             after == Some(before),
@@ -175,7 +178,7 @@ fn what_is_typed_brings_the_field_into_view_and_the_wheel_alone_does_not() {
     for typed in ["", "x", &format!("{}x", "words\n".repeat(12))] {
         for height in [500.0, 440.0] {
             let mut window = opened(&path, height, false);
-            tab_to(&mut window, &message, false);
+            tab_to(&mut window, &message);
             window.text("one ");
             rest(&mut window);
             let view = support::whole(&window, &Id::Region(Region::View));
@@ -262,7 +265,7 @@ fn a_session_opened_from_the_list_arrives_with_its_conversation() {
     for height in [620.0, 500.0] {
         let mut window = at(&format!("/contexts/{SHARE}/chat"), height);
         let first = Id::View(InView::Session(chat(1).parse().unwrap()));
-        tab_to(&mut window, &first, false);
+        tab_to(&mut window, &first);
         press(&mut window, Key::Enter);
         assert_eq!(window.app().focus(), Some(&Id::View(InView::Top)));
         let shown = support::shows(&window, &talk);
@@ -284,16 +287,15 @@ fn the_focus_shows_after_a_delete_that_the_keyboard_confirms() {
         tab_to(
             &mut window,
             &Id::View(InView::Item(numbered(12).parse().unwrap())),
-            false,
         );
         assert!(
             support::is_away(&window, &top),
             "{height}: the path is away"
         );
         press(&mut window, Key::Enter);
-        tab_to(&mut window, &Id::View(InView::Delete), false);
+        tab_to(&mut window, &Id::View(InView::Delete));
         press(&mut window, Key::Enter);
-        tab_to(&mut window, &Id::Dialog(InDialog::Confirm), false);
+        tab_to(&mut window, &Id::Dialog(InDialog::Confirm));
         press(&mut window, Key::Enter);
         let state = window.app().app.state();
         assert!(state.dialog().is_none(), "{height}: it is deleted");
@@ -331,7 +333,7 @@ fn the_focus_shows_after_a_dialog_whose_opener_is_gone_is_closed_by_a_key() {
         for is_deleted in [false, true] {
             let mut window = opened(&path, height, false);
             crate::telling::lose(&mut window, "connection refused");
-            tab_to(&mut window, &last, false);
+            tab_to(&mut window, &last);
             assert!(support::is_away(&window, &top), "{height}: it is away");
             let before = support::whole(&window, &last);
             press(&mut window, Key::Char('s'));

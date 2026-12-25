@@ -22,7 +22,7 @@ use native_interface::{Key, Kind, Modifiers};
 use native_surface::{Rect, Wheel};
 
 fn at(path: &str, service: Answers, size: (f32, f32)) -> Shown {
-    let start = start(Location::read(path), size, TextSize::default());
+    let start = start(Location::read(path), TextSize::default());
     open_at(start, service, size)
 }
 
@@ -198,7 +198,7 @@ fn a_low_window_scrolls_as_one_and_each_control_comes_into_view() {
         Id::View(InView::PageSize),
         Id::View(InView::NextPage),
     ] {
-        tab_to(&mut window, &id, false);
+        tab_to(&mut window, &id);
         rest(&mut window);
         let shown = support::whole(&window, &id);
         let high = support::whole(&whole, &id).height();
@@ -287,7 +287,7 @@ fn each_item_of_uneven_ones_comes_whole_into_view_and_tab_passes_what_cant_be_re
         // With room for all, each is as high as it is of itself.
         let all = list(uneven, (size.0, 8000.0));
         let mut window = list(uneven, size);
-        tab_to(&mut window, &row(1), false);
+        tab_to(&mut window, &row(1));
         let foot = support::whole(&window, &Id::View(InView::PageSize)).top;
         let readable = (1..40).filter(|it| (it - 1) % 7 != 4);
         let is_whole = |at: Rect, number| {
@@ -317,7 +317,7 @@ fn a_line_of_text_at_the_end_of_the_items_is_reached_by_the_keyboard() {
     let last = "can't read an entry: no size, in place 39";
     assert_eq!(painted(&window, last), None);
     let list = Id::Region(Region::Listed);
-    tab_to(&mut window, &list, false);
+    tab_to(&mut window, &list);
     press(&mut window, Key::End);
     let at = painted(&window, last).unwrap();
     assert!(at.bottom < support::whole(&window, &Id::View(InView::PageSize)).top);
@@ -486,7 +486,7 @@ fn a_number_typed_and_left_for_an_item_comes_back_to_the_page_that_showed() {
         },
         (1280.0, 720.0),
     );
-    tab_to(&mut window, &Id::View(InView::PageNumber), false);
+    tab_to(&mut window, &Id::View(InView::PageNumber));
     window.text("3");
     window.click(support::whole(&window, &row(19)).center());
     rest(&mut window);
@@ -539,14 +539,14 @@ fn a_page_is_stepped_to_typed_or_sized() {
     assert!(painted(&window, "/ 3").is_some());
 
     // The field has what it held selected, so what is typed takes its place.
-    tab_to(&mut window, &field, false);
+    tab_to(&mut window, &field);
     window.text("0");
     rest(&mut window);
     assert_eq!(number(&window), 2, "before Enter");
     press(&mut window, Key::Enter);
     assert_eq!(number(&window), 1, "the first is the nearest to 0");
-    tab_to(&mut window, &Id::View(InView::PageSize), false);
-    tab_to(&mut window, &field, false);
+    tab_to(&mut window, &Id::View(InView::PageSize));
+    tab_to(&mut window, &field);
     window.text("9");
     press(&mut window, Key::Enter);
     assert_eq!(number(&window), 3, "the last is the nearest to 9");
@@ -556,8 +556,8 @@ fn a_page_is_stepped_to_typed_or_sized() {
     );
 
     // Left, it holds too.
-    tab_to(&mut window, &Id::View(InView::PageSize), false);
-    tab_to(&mut window, &field, false);
+    tab_to(&mut window, &Id::View(InView::PageSize));
+    tab_to(&mut window, &field);
     window.text("1");
     window.tab(true);
     rest(&mut window);
@@ -577,7 +577,7 @@ fn the_page_s_size_stops_at_its_first_and_its_last() {
         Some(Answer::Covered(Ok(list)))
     };
     let mut window = list(sized, (1280.0, 720.0));
-    tab_to(&mut window, &Id::View(InView::PageSize), false);
+    tab_to(&mut window, &Id::View(InView::PageSize));
     let size = |window: &Shown| {
         let View::Context(view) = window.app().app.state().view() else {
             panic!("no context shows");

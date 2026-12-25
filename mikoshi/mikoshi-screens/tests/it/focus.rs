@@ -42,7 +42,7 @@ fn tab_goes_through_the_page_in_the_states_order_and_comes_round() {
             .filter_map(named)
             .collect();
         assert!(stops.len() > 3, "at {width}: {stops:?}");
-        tab_to(&mut window, &stops[0], false);
+        tab_to(&mut window, &stops[0]);
         let mut seen = vec![stops[0].clone()];
         for _ in 1..stops.len() {
             tab(&mut window, false);
@@ -72,7 +72,7 @@ fn a_dialog_opens_on_its_first_control_and_gives_the_focus_back_to_what_had_it()
     let settings = Id::Header(InHeader::Settings);
     let palette = Id::Dialog(InDialog::Palette);
     // From its button.
-    tab_to(&mut window, &settings, false);
+    tab_to(&mut window, &settings);
     press(&mut window, Key::Enter);
     assert_eq!(
         window.app().focus(),
@@ -84,7 +84,7 @@ fn a_dialog_opens_on_its_first_control_and_gives_the_focus_back_to_what_had_it()
     assert_eq!(window.app().focus(), Some(&settings), "back to its button");
     // From its key, elsewhere: back to where the focus was, as the web's dialog gives it.
     let help = Id::Header(InHeader::Help);
-    tab_to(&mut window, &help, false);
+    tab_to(&mut window, &help);
     press(&mut window, Key::Char('s'));
     assert_eq!(window.app().focus(), Some(&palette));
     press(&mut window, Key::Escape);
@@ -108,10 +108,10 @@ fn the_pane_that_closes_gives_its_focus_to_the_button_that_closed_it() {
     let contexts = Id::Header(InHeader::Contexts);
     let in_pane = |id: &Id| matches!(id, Id::Pane(_) | Id::Region(Region::Contexts));
     let mut window = open(Start::in_zone(Zone::UTC), silent, 1280.0);
-    tab_to(&mut window, &contexts, false);
+    tab_to(&mut window, &contexts);
     let mut seen = 0;
     for ahead in 1..40 {
-        tab_to(&mut window, &contexts, false);
+        tab_to(&mut window, &contexts);
         for _ in 0..ahead {
             tab(&mut window, false);
         }
