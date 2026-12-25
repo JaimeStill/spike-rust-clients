@@ -92,7 +92,9 @@ pub struct AllNotices<'a> {
 }
 
 impl<'a> AllNotices<'a> {
-    /// Each with its key.
+    /// Each with its key, and no key twice: a change's notice is one of the first two, since what became of an earlier try is
+    /// forgotten as the next is known (`learn_of`), and none is set beside a doubt of the same (`State::failed`). The third
+    /// has keys of its own. The contract sees two of one name wherever a state shows both (N10).
     pub fn iter(self) -> impl Iterator<Item = (&'a NoticeKey, &'a Notice<Location>)> {
         let ended = self.ended.notices().map(|it| (&it.key, &it.said));
         self.own.iter().chain(self.doubts.notices()).chain(ended)

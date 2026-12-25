@@ -166,9 +166,9 @@ fn a_notice_that_moves_is_dismissed_by_what_names_it_and_the_next_in_its_place_n
     }
 }
 
-/// Enter is for what has the focus as it comes, which is the first notice's link by then: it follows that.
+/// Nor does it follow one: Enter is for the first notice's link only once a frame has shown that it has the focus.
 #[test]
-fn a_press_on_a_notice_that_has_gone_dismisses_no_other() {
+fn a_press_on_a_notice_that_has_gone_does_nothing_to_another() {
     let own = Id::Notice(InNotices::Dismiss(failed(1)));
     for by in WAYS {
         for is_shown in [false, true] {
@@ -178,6 +178,42 @@ fn a_press_on_a_notice_that_has_gone_dismisses_no_other() {
             });
             let left = [NoticeKey::Look, failed(2)];
             assert_eq!(keys(&window), left, "{by:?}, {is_shown}");
+            let follows = window.app().app.state().dialog().is_some();
+            assert_eq!(follows, by == By::Key && is_shown, "{by:?}, {is_shown}");
+        }
+    }
+}
+
+/// What it says now has to be read first. The link leads where it did.
+#[test]
+fn a_notice_that_says_something_else_by_then_is_followed_and_not_dismissed() {
+    let said = |window: &Shown| {
+        let notices = window.app().app.state().notices();
+        notices.get(&NoticeKey::Look).map(|it| it.text.clone())
+    };
+    let changes = |window: &mut Shown| tell_of_look(window, "b.toml: not TOML");
+    for by in WAYS {
+        for is_shown in [false, true] {
+            let case = format!("{by:?}, {is_shown}");
+            let mut window = listed();
+            let dismiss = Id::Notice(InNotices::Dismiss(NoticeKey::Look));
+            press(&mut window, by, &dismiss, is_shown, changes);
+            // A key and a tool press at once, and by then a frame had shown it.
+            let is_read = is_shown && matches!(by, By::Key | By::Tool);
+            let left = (!is_read).then(|| "b.toml: not TOML".to_owned());
+            assert_eq!(said(&window), left, "{case}");
+            if !is_read {
+                // A tool presses without it.
+                let has_focus = window.app().focus() == Some(&dismiss);
+                assert_eq!(has_focus, by != By::Tool, "{case}");
+                press(&mut window, by, &dismiss, is_shown, |_| {});
+                assert_eq!(said(&window), None, "{case}: read");
+            }
+            let mut window = listed();
+            let follow = Id::Notice(InNotices::Follow(NoticeKey::Look));
+            press(&mut window, by, &follow, is_shown, changes);
+            let dialog = window.app().app.state().dialog();
+            assert_eq!(dialog.map(|it| it.title()), Some("Settings"), "{case}");
         }
     }
 }
