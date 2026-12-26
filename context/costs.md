@@ -89,22 +89,25 @@ crates. Measured from the agents' logs as above, on 2026-12-25.
 | Verdicts of the review | 2, then the lead read the last mend | 3 | |
 | Rounds of use | 1 | 3: F2 and F5 failed, then F5, then none | |
 
-**Did the foundation pay? Not in tokens or hours a row, so far.** A row cost about what one of Add files did (100k), more
-than one of Search (85k), and less than one of Work with the agent (143k). The rows aren't alike, and the wait for the
-build lanes, 5 to 10 minutes a run by each report, was longer than in any checkpoint before.
+**Did the foundation pay? Not in tokens or hours a row, so far.** With its groundwork a row cost 132k, near Work with the
+agent (143k) and above Search (85k) and Add files (100k). With the three slices named below, which the two screens gave rise
+to, it was about 213k, the dearest of all. The hours leave out the groundwork, about three the day before. The rows aren't alike, and
+the wait for the build lanes, 5 to 10 minutes a run by the engineers' reports, was longer than in any checkpoint before.
 
 **Where it showed is who found the faults.** Of the 35 that were counted while the signal flow was built, 26 were stopped by
 the compiler, Clippy or the contract, most of them slips that no person would have met, 4 were seen by eye, 3 met by the slice's own
 tests, 1 by an older test and 1 by the measure of frames. After that the review found 4 that had to be mended and the tester 2 that failed a row, both
-about what moves while events arrive. No check of ours sees that kind: `arriving` and `holding` try it now.
+about what moves while events arrive. No check of ours saw that kind; `arriving` and `holding` try it now.
 
 **What the two screens found beneath them is worth more than their rows:** a page that moved what a person read (225), a
 control that changed its meaning under a press (226), a change of a person's own that was told wrongly, "it wasn't renamed"
 of a rename that went through (232), and "Nothing was changed" where that wasn't known (231). Each has one owner now.
-These cost 126k, 280k and about 236k more, which the table leaves out.
+These cost 642k, which the table leaves out: 126k for 225, whose review is in the stages' figure, 280k for
+226 with its review, and 236k for the builder of 231 and 232 together, whose review isn't in it.
 
-**Lines without tests:** `signals.rs` 271 and `events.rs` 462, `stages.rs` 243; older screens of like reach are `search.rs` 424,
-`rules.rs` 484 and `uploads.rs` 559. Not smaller by much, as they do more by themselves: they count, follow and hold still.
+**Lines without tests:** the signal flow takes 733 (`signals.rs` 271, `events.rs` 462), more than any older screen of like
+reach (`search.rs` 424, `rules.rs` 484, `uploads.rs` 559); the stages take 243, fewer than any of those. So the crates haven't made a
+screen shorter by themselves.
 
 **What it is judged by** (Jaime, 2026-12-25, on these numbers): that it scales, can be maintained, and lets further applications be built
 in one consistent manner is well worth the little that it gave at once. Nothing measured here shows those three yet. What
