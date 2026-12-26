@@ -573,3 +573,12 @@ impl native_frame::App for Shell {
         self.screen.as_mut().map(Screen::events).unwrap_or_default()
     }
 }
+
+/// Ends the process now, with `status`, and runs none of what a library registered for its end. To return from `main` does.
+///
+/// Threads may still run by then: the client's are let go of and not waited for, and those that a late subsystem needs go
+/// on by design. aws-lc frees at the end what its random numbers come from, and a thread that asks for its first ones
+/// just after, as for a new TLS connection, aborts the process (aws-lc 0.48, issue 246).
+pub fn leave(status: i32) -> ! {
+    signal_hook::low_level::exit(status)
+}

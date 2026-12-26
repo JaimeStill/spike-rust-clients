@@ -8,7 +8,7 @@ use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use mikoshi_app::root::{Keeper, Opened, Shell, Threads};
+use mikoshi_app::root::{Keeper, Opened, Shell, Threads, leave};
 use mikoshi_fixture::server::Service as Server;
 use mikoshi_screens::Screen;
 use mikoshi_state::app::App;
@@ -176,8 +176,41 @@ fn the_last_choices_are_kept_however_the_window_ends() {
     }
 }
 
+/// Says so if it is dropped, as `exit` drops what its thread holds on Linux, before the libraries' own ends run.
+struct Told;
+
+impl Drop for Told {
+    fn drop(&mut self) {
+        eprintln!("{AT_THE_END}");
+    }
+}
+
+const AT_THE_END: &str = "something ran as the process ended";
+
+/// It runs in a process of its own, whose end is part of what is tested: the client's threads still run then.
 #[test]
 fn a_window_that_keeps_the_state_is_a_failure_and_not_a_quiet_end() {
+    const CHILD: &str = "MIKOSHI_TEST_KEPT_CHILD";
+    /// No end but its own has it.
+    const LEFT: i32 = 7;
+    thread_local!(static TOLD: Told = const { Told });
+    if std::env::var_os(CHILD).is_some() {
+        keep_the_state();
+        TOLD.with(|_| {});
+        leave(LEFT);
+    }
+    let name = "shutdown::a_window_that_keeps_the_state_is_a_failure_and_not_a_quiet_end";
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", name, "--nocapture"])
+        .env(CHILD, "1")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&child.stderr);
+    assert_eq!(child.status.code(), Some(LEFT), "{said}");
+    assert!(!said.contains(AT_THE_END), "{said}");
+}
+
+fn keep_the_state() {
     let server = Server::routed(|_| (404, String::new()));
     let folders = folders("shutdown-kept");
     let Ok(Ended::Ran(Ok(()), failures)) =
