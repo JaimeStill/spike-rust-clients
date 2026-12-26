@@ -13,6 +13,8 @@ on_each_backend!(
     a_press_is_for_what_has_stood_where_it_is,
     a_key_is_for_what_has_stood_too,
     who_scrolls_to_it_has_aimed_at_it,
+    what_shows_as_more_of_the_view_does_has_just_come,
+    who_scrolls_by_less_than_what_shows_has_not_aimed_at_it,
     what_another_takes_the_place_of_is_another,
     what_lay_over_it_was_pressed_and_not_it,
     a_tool_names_what_it_means,
@@ -32,6 +34,8 @@ struct Asks {
     meaning: u64,
     /// How far down it all it stands.
     top: f32,
+    /// How high the view is that it scrolls in.
+    high: f32,
     /// Whether something is told over the page there, or a dialog open, which a press on it ends.
     told: bool,
     dialog: bool,
@@ -41,6 +45,8 @@ struct Asks {
     asks: bool,
     list: List<(), ()>,
     approved: Vec<u64>,
+    /// How often the other button was pressed, which can be taken back.
+    before: usize,
 }
 
 impl App for Asks {
@@ -76,6 +82,7 @@ impl App for Asks {
     fn run(&mut self, (id, meaning): (u8, u64), _backend: &mut dyn Backend) {
         match id {
             APPROVE => self.approved.push(meaning),
+            FIELD => self.before += 1,
             OVER => (self.told, self.dialog) = (false, false),
             _ => {}
         }
@@ -107,8 +114,12 @@ impl App for Asks {
                 });
             }
         };
+        let view = Rect {
+            bottom: VIEW.top + self.high,
+            ..VIEW
+        };
         self.list
-            .show_one(ui, VIEW, &look, (600.0, None), (None, |_, _| None), paint);
+            .show_one(ui, view, &look, (600.0, None), (None, |_, _| None), paint);
         if self.told || self.dialog {
             let from = self.over;
             button(ui, &theme, Kind::Plain, &OVER, |_, _| Point::new(from, at));
@@ -122,12 +133,14 @@ fn open<D: Driver<Asks>>() -> D {
         has_button: false,
         meaning: 1,
         top: 100.0,
+        high: VIEW.height(),
         told: false,
         dialog: false,
         over: 20.0,
         asks: true,
         list: List::new("asks", false),
         approved: Vec::new(),
+        before: 0,
     };
     let mut window = D::open((300.0, 200.0), Watched::new(asks));
     window.frame();
@@ -225,6 +238,68 @@ fn who_scrolls_to_it_has_aimed_at_it<D: Driver<Asks>>() {
     }
 }
 
+/// Only what showed less than half of itself, and only where a press can't be taken back.
+fn what_shows_as_more_of_the_view_does_has_just_come<D: Driver<Asks>>() {
+    // The button is from 100 to 130 points down.
+    for (high, is_new) in [
+        (90.0, true),
+        (101.0, true),
+        (113.0, true),
+        (116.0, false),
+        (VIEW.height(), false),
+    ] {
+        let mut window: D = open();
+        window.app_mut().app.high = high;
+        window.stand();
+        window.app_mut().app.high = VIEW.height();
+        window.frame();
+        assert_eq!(press(&mut window, AT, false).is_empty(), is_new, "{high}");
+    }
+    // Nor where it comes bit by bit, by less in each frame than a place is rounded by.
+    let mut window: D = open();
+    window.app_mut().app.high = 114.0;
+    window.stand();
+    for _ in 0..4 {
+        window.app_mut().app.high += 0.5;
+        window.frame();
+    }
+    let at = Point::new(AT.x, 105.0);
+    assert_eq!(press(&mut window, at, false), [], "bit by bit");
+    // The other one is from 10 down.
+    let mut window: D = open();
+    window.app_mut().app.high = 5.0;
+    window.stand();
+    window.app_mut().app.high = VIEW.height();
+    window.frame();
+    press(&mut window, Point::new(170.0, 20.0), false);
+    assert_eq!(window.app().app.before, 1, "that one takes it at once");
+}
+
+/// A wheel that still glides by a point as a desktop makes the window larger brought no more than that point into view.
+fn who_scrolls_by_less_than_what_shows_has_not_aimed_at_it<D: Driver<Asks>>() {
+    // The button is from 100 to 130 points down, and none of it, or the first 12 points, showed.
+    for (high, by, is_new) in [
+        (90.0, 1.0, true),
+        (112.0, 1.0, true),
+        (90.0, 40.0, false),
+        (112.0, 18.0, false),
+    ] {
+        let mut window: D = open();
+        window.app_mut().app.high = high;
+        window.stand();
+        window.point(Point::new(AT.x, 50.0));
+        window.wheel(Wheel {
+            points: -by,
+            ..Wheel::default()
+        });
+        window.app_mut().app.high = VIEW.height();
+        window.frame();
+        let at = Point::new(AT.x, 115.0 - by);
+        let approved = press(&mut window, at, false);
+        assert_eq!(approved.is_empty(), is_new, "{high}, {by}");
+    }
+}
+
 fn what_another_takes_the_place_of_is_another<D: Driver<Asks>>() {
     let mut window: D = open();
     window.stand();
@@ -280,10 +355,10 @@ fn looks_ready<D: Driver<Asks>>(window: &D) -> Option<bool> {
 /// Something that has the button come or move, and what it is.
 type Change<D> = (&'static str, fn(&mut D));
 
-/// In each frame after it came, after it was moved, after something on it went, and as a person scrolls: a press right after
+/// In each frame after it came, after it was moved, after something on it went, after more of the view shows, and as a person scrolls: a press right after
 /// that frame does as the frame showed. The frame in which it is ready comes by itself.
 fn it_looks_as_the_next_press_finds_it<D: Driver<Asks>>() {
-    let changes: [Change<D>; 4] = [
+    let changes: [Change<D>; 5] = [
         ("it came", |_| {}),
         ("it moved", |window| {
             window.stand();
@@ -294,6 +369,12 @@ fn it_looks_as_the_next_press_finds_it<D: Driver<Asks>>() {
             window.app_mut().app.told = true;
             window.stand();
             window.app_mut().app.told = false;
+            window.frame();
+        }),
+        ("the view was made higher", |window| {
+            window.app_mut().app.high = 90.0;
+            window.stand();
+            window.app_mut().app.high = VIEW.height();
             window.frame();
         }),
         ("a dialog closed by a press there", |window| {

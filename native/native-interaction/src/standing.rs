@@ -17,8 +17,9 @@ const SLACK: f32 = 1.0;
 
 /// Which [final](native_interface::Control::is_final) controls of a page take a press.
 ///
-/// It owns since when each stands where it is: since it came to the page, came from under something, or was last moved by
-/// anything but the person, who aims at it by scrolling there or going there by Tab. Whoever paints a
+/// It owns since when each stands where it is: since it came to the page, came from under something, came into view by anything
+/// but the person, as in a window that a desktop makes larger, or was last moved so. They aim at it by scrolling there or
+/// going there by Tab. Whoever paints a
 /// control asks it how that is to [look](Self::looks_ready), and what they were told is the answer for every press until the next
 /// frame is shown: none looks ready and refuses, or looks disabled and acts. A tool that names the control that it means isn't held by this.
 pub(crate) struct Standing<I> {
@@ -35,6 +36,8 @@ struct Stands<I> {
     since: f64,
     /// Where it is, as far as the person's own movement says. None is known until it was drawn, and while something lies on it.
     place: Option<Rect>,
+    /// How much of its height showed in the last frame ([`height_in_view`]).
+    showed: f32,
     /// Whether whoever painted it in the last frame was told that it takes a press.
     is_ready: bool,
 }
@@ -64,6 +67,15 @@ fn is_near(one: &Rect, other: &Rect) -> bool {
     edges.iter().all(|by| by.abs() <= SLACK)
 }
 
+/// How much of a control's height is in view.
+fn height_in_view<I>(drawn: &Drawn<I>) -> f32 {
+    if drawn.is_seen() {
+        drawn.shown.height()
+    } else {
+        0.0
+    }
+}
+
 impl<I: Clone + PartialEq + Hash> Standing<I> {
     /// Takes in the page that is shown now. What a layer covers can't be pressed, so it comes as that closes.
     pub(crate) fn follow<C: Clone>(&mut self, page: &Used<'_, I, C>, now: f64) {
@@ -84,6 +96,7 @@ impl<I: Clone + PartialEq + Hash> Standing<I> {
                     id,
                     since: now,
                     place: None,
+                    showed: 0.0,
                     is_ready: false,
                 });
             }
@@ -108,7 +121,7 @@ impl<I: Clone + PartialEq + Hash> Standing<I> {
             return false;
         };
         let stays = own.expected(&by_hand).zip(drawn);
-        stays.is_some_and(|(was, is)| is_near(&was, &is.rect))
+        stays.is_some_and(|(was, is)| is_near(&was, &is.rect) && !own.is_revealed(is, &by_hand))
             && now - own.since >= STOOD
             && self.second_of(own, drawn, now).is_none()
     }
@@ -138,8 +151,10 @@ impl<I: Clone + PartialEq + Hash> Standing<I> {
             let expected = own.expected(&by_hand);
             let is_seen = drawn.shows(&own.id);
             let is_under = drawn.is_under(&own.id);
+            let is_revealed = part.is_some_and(|it| own.is_revealed(it, &by_hand));
             let own = &mut self.all[index];
-            let has_come = place.is_some_and(|is| !expected.is_some_and(|was| is_near(&was, &is)));
+            let has_moved = place.is_some_and(|is| !expected.is_some_and(|was| is_near(&was, &is)));
+            let has_come = has_moved || is_revealed;
             if has_come {
                 own.since = now;
             } else if let Some(then) = second_of {
@@ -147,6 +162,7 @@ impl<I: Clone + PartialEq + Hash> Standing<I> {
             }
             // Out of view, it may come back to where it was.
             own.place = place.or(expected).filter(|_| !is_under);
+            own.showed = part.map_or(0.0, height_in_view);
             own.is_ready = is_ready;
             if !is_ready && is_seen && !is_under {
                 // A little more than that, so that the time is past then.
@@ -175,5 +191,15 @@ impl<I> Stands<I> {
     fn expected(&self, by_hand: impl Fn(&[&'static str]) -> f64) -> Option<Rect> {
         let by = by_hand(&self.lists) as f32;
         self.place.map(|it| it.moved(0.0, -by))
+    }
+
+    /// Whether half of it shows where less did, and more of it came than the person's own scrolling brought.
+    fn is_revealed(&self, drawn: &Drawn<I>, by_hand: impl Fn(&[&'static str]) -> f64) -> bool {
+        let (shows, half) = (height_in_view(drawn), drawn.rect.height() / 2.0);
+        let brought = match by_hand(&self.lists).abs() as f32 {
+            0.0 => 0.0,
+            by => by + SLACK,
+        };
+        shows >= half && self.showed < half && shows - self.showed > brought
     }
 }

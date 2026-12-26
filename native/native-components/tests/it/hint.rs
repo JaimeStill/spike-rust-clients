@@ -270,7 +270,8 @@ fn a_hidden_name_stays_so_until_the_pointer_and_the_focus_have_both_left<D: Driv
         assert_eq!(frames(&mut window), None);
         window.app_mut().app.places = places;
         assert_eq!(frames(&mut window), None, "though the glyph went and came");
-        for back in [false, true] {
+        // The first shows where the focus is, on the glyph.
+        for back in [false, false, true] {
             window.tab(back);
             window.frame();
         }

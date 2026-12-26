@@ -1,7 +1,7 @@
 //! The focus, as the DOM's is on the web: where it is, and where it goes as controls and layers come and go.
 
 use crate::Used;
-use native_interface::{Key, Press, Which};
+use native_interface::{Key, Kind, Press, Which};
 use native_surface::Event;
 use std::hash::Hash;
 
@@ -55,8 +55,9 @@ pub struct Focus<I> {
     is_marked: bool,
     /// Whether the last thing a person did was on the keyboard.
     is_by_keyboard: bool,
-    /// Whether the window put it where it is, for want of any other place, and no person has met it there: a browser has it on
-    /// nothing then. So the first Tab only comes to that control, as does a key that would press it.
+    /// Whether the window put it where it is, for want of any other place, and no person has met it there: as the window opened,
+    /// or where a key would now press what it [fell to unseen](Self::falls_unseen). A browser has it on nothing then. So the first
+    /// Tab only comes to that control, as does a key that would press it.
     is_put: bool,
     /// Whether it is to come into view: it has just gone somewhere that may be out of it, or was typed in there.
     is_due: bool,
@@ -379,6 +380,24 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
         }
     }
 
+    /// Whether nothing shows a person that a key now presses what the focus falls to, as from a button that they clicked and that
+    /// is gone by that. It isn't so of three:
+    ///
+    /// - What takes [turns](native_interface::Page::alternate) with the control before, as the Pause that comes for a Play. To
+    ///   press that is to go on with it.
+    /// - What takes text: the caret shows there.
+    /// - What is only read. A key presses nothing there.
+    fn falls_unseen<C: Clone>(&self, page: &Used<'_, I, C>, to: Option<&I>) -> bool {
+        let Some((to, control)) = to.and_then(|to| Some((to, page.find(to)?))) else {
+            return false;
+        };
+        let is_next = self.id().is_some_and(|from| page.take_turns(from, to));
+        !self.is_marked
+            && !is_next
+            && !control.kind.takes_text()
+            && !matches!(control.kind, Kind::Inert)
+    }
+
     /// Moves the focus from a control that is gone or covered to its fallback, else to the first control of the
     /// top layer, else to the one that now stands where it did; and notes where it would fall back to from here. On one that
     /// means something else by now it stays, and lands there anew. Says what it fell from.
@@ -405,7 +424,9 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
             }
             // Another control, even of the same id: its region is of a new generation then.
             from.clone_from(&self.on);
-            let is_put = self.is_put || self.landing == Landing::default();
+            let is_put = self.is_put
+                || self.landing == Landing::default()
+                || self.falls_unseen(page, found.as_ref());
             self.set(None);
             self.set(found);
             self.is_put = is_put;

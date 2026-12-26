@@ -199,25 +199,83 @@ impl Recorder {
     }
 }
 
-/// Where this is heard, from a frame on, at this volume.
-fn find(heard: &[[f32; 2]], from: usize, sound: &[[f32; 2]], volume: f32) -> Option<usize> {
-    let is_same = |at: usize| {
-        sound.iter().zip(&heard[at..]).all(|(a, b)| {
+/// The frames that the server takes at a time while the recorder listens.
+const CYCLE: usize = 512;
+/// More of these missed one after the other are a silence that the server isn't forgiven, and far less than a pause here.
+const MOST_MISSED: usize = 8;
+
+/// Whether each of these frames is heard as it is in the sound.
+fn is_same(heard: &[[f32; 2]], sound: &[[f32; 2]], volume: f32) -> bool {
+    heard.len() >= sound.len()
+        && sound.iter().zip(heard).all(|(a, b)| {
             (a[0] * volume - b[0]).abs() < 1e-6 && (a[1] * volume - b[1]).abs() < 1e-6
         })
-    };
-    (from..heard.len() - sound.len()).find(|&at| is_same(at))
 }
 
-/// How many frames on from here are heard as they are in the sound.
-fn alike(heard: &[[f32; 2]], sound: &[[f32; 2]], volume: f32) -> usize {
-    sound
-        .iter()
-        .zip(heard)
-        .take_while(|(a, b)| {
-            (a[0] * volume - b[0]).abs() < 1e-6 && (a[1] * volume - b[1]).abs() < 1e-6
-        })
-        .count()
+/// Where the sound begins to be heard, from a frame on, at this volume. Its first cycles may be ones that the server missed.
+fn find(heard: &[[f32; 2]], from: usize, sound: &[[f32; 2]], volume: f32) -> Option<usize> {
+    const ENOUGH: usize = 480;
+    (0..MOST_MISSED).find_map(|missed| {
+        let missed = missed * CYCLE;
+        let sound = &sound.get(missed..missed + ENOUGH)?;
+        let at = (from + missed..heard.len()).find(|&at| is_same(&heard[at..], sound, volume))?;
+        Some(at - missed)
+    })
+}
+
+/// How far on in the sound it is heard as it is there.
+///
+/// The sandbox's server has no priority over what else the machine does, as a person's has, and on a busy one it is late for a
+/// cycle now and then. That is silence of whole cycles, after which the sound goes on: in its time, as only the recorder missed
+/// it, or from where it was. `pacat` is recorded with the same gaps. What the player does wrong looks otherwise: a frame that it
+/// leaves out leaves no silence, and one that it is late with has the server run dry, which [`dry`] counts.
+fn followed(heard: &[[f32; 2]], sound: &[[f32; 2]], volume: f32) -> usize {
+    let (mut at, mut own) = (0, 0);
+    loop {
+        let same = sound[own..].iter().zip(&heard[at..]);
+        let same = same.take_while(|(a, b)| is_same(&[**b], &[**a], volume));
+        let same = same.count();
+        (at, own) = (at + same, own + same);
+        let silent = heard[at..].iter().take_while(|it| **it == [0.0; 2]);
+        let silent = silent.count() / CYCLE * CYCLE;
+        let goes_on = |from: usize| {
+            let next = sound.get(from..).unwrap_or_default();
+            let next = &next[..next.len().min(100)];
+            !next.is_empty() && is_same(&heard[at + silent..], next, volume)
+        };
+        // Of the cycles that are silent some may have been missed by the recorder, and some by the way out.
+        let missed = (0..=silent).rev().step_by(CYCLE);
+        let on = missed.map(|it| own + it).find(|it| goes_on(*it));
+        let Some(on) = on.filter(|_| (1..=MOST_MISSED * CYCLE).contains(&silent)) else {
+            println!("followed to {own}, and then {silent} frames of silence");
+            return own;
+        };
+        own = on;
+        println!("the server missed {silent} frames at {own}");
+        at += silent;
+    }
+}
+
+/// How often an end is played. After the last cycle nothing shows whether the server missed it, and it misses few: a player that
+/// leaves something out does so each time.
+const TRIES: usize = 3;
+
+/// Whether one of the times that it was played is heard to its very last frame.
+fn is_heard_whole(heard: &[[f32; 2]], sound: &[[f32; 2]], volume: f32) -> bool {
+    let mut from = 0;
+    (0..TRIES).any(|_| {
+        let Some(at) = find(heard, from, sound, volume) else {
+            return false;
+        };
+        from = at + sound.len();
+        followed(&heard[at..], sound, volume) == sound.len()
+    })
+}
+
+/// How often the server had no more to play of a stream that it was to play.
+fn dry() -> usize {
+    let said = std::fs::read_to_string("/tmp/pulse.log").unwrap();
+    said.lines().filter(|it| it.contains("UNDERFLOW")).count()
 }
 
 fn frame(place: Duration) -> usize {
@@ -243,26 +301,33 @@ fn a_recorder_hears_each_sample_from_the_place_that_the_player_tells() {
             assert_eq!(player.now().place, paused);
             player.play();
             past(&player, 1_700);
+            assert_eq!(dry(), 0, "the server had to wait for the player");
             player.seek(Duration::from_secs(3));
+            // To seek empties the server, so it may run dry until the first of what follows is there.
+            past(&player, 3_300);
+            let sought = dry();
             past(&player, 3_500);
             player.volume(0.5);
             past(&player, 4_000);
             player.pause();
+            assert_eq!(dry(), sought, "the server had to wait for the player");
             thread::sleep(Duration::from_millis(400));
             let halved = player.now().place;
-            player.seek(Duration::from_millis(4_600));
-            player.play();
-            assert_eq!(events.recv_timeout(PATIENCE), Ok(Event::Ended));
-            let now = player.now();
-            assert_eq!(
-                (now.state, now.place),
-                (State::Ended, Duration::from_secs(5))
-            );
+            for _ in 0..TRIES {
+                player.seek(Duration::from_millis(4_600));
+                player.play();
+                assert_eq!(events.recv_timeout(PATIENCE), Ok(Event::Ended));
+                let now = player.now();
+                assert_eq!(
+                    (now.state, now.place),
+                    (State::Ended, Duration::from_secs(5))
+                );
+            }
             let heard = recorder.stop();
 
             // From the first sample to the pause, each one, and the place that was told is where it stopped.
-            let begin = find(&heard, 0, &sound[..500], 1.0).unwrap();
-            let first = alike(&heard[begin..], sound, 1.0);
+            let begin = find(&heard, 0, sound, 1.0).unwrap();
+            let first = followed(&heard[begin..], sound, 1.0);
             println!("paused at frame {}, heard {first}", frame(paused));
             assert!(
                 first.abs_diff(frame(paused)) <= NEAR,
@@ -270,29 +335,25 @@ fn a_recorder_hears_each_sample_from_the_place_that_the_player_tells() {
             );
             // It goes on from there: nothing is lost by the pause, nor heard twice.
             let on = first + NEAR;
-            let again = find(&heard, begin + first, &sound[on..on + 500], 1.0).unwrap();
+            let again = find(&heard, begin + first, &sound[on..], 1.0).unwrap();
             let silence = again - (begin + on);
             assert!(
                 (24_000..96_000).contains(&silence),
                 "{silence} frames between"
             );
             // The first sample after the seek is the one that was asked for.
-            let sought = find(&heard, again, &sound[144_000..144_500], 1.0).unwrap();
-            assert!(alike(&heard[sought..], &sound[144_000..], 1.0) > 20_000);
+            let sought = find(&heard, again, &sound[144_000..], 1.0).unwrap();
+            assert!(followed(&heard[sought..], &sound[144_000..], 1.0) > 20_000);
             // At a half, each sample is half, until where the player said that it paused.
-            let quiet = find(&heard, sought, &sound[180_000..180_500], 0.5).unwrap();
-            let last = 180_000 + alike(&heard[quiet..], &sound[180_000..], 0.5);
+            let quiet = find(&heard, sought, &sound[180_000..], 0.5).unwrap();
+            let last = 180_000 + followed(&heard[quiet..], &sound[180_000..], 0.5);
             println!("paused at frame {}, heard {last}", frame(halved));
             assert!(
                 last.abs_diff(frame(halved)) <= NEAR,
                 "{last} heard, and told {halved:?}"
             );
             // And after the last seek, to the very last.
-            let end = find(&heard, quiet, &sound[220_800..221_300], 0.5).unwrap();
-            assert_eq!(
-                alike(&heard[end..], &sound[220_800..], 0.5),
-                sound.len() - 220_800
-            );
+            assert!(is_heard_whole(&heard[quiet..], &sound[220_800..], 0.5));
         },
     );
 }
@@ -304,12 +365,15 @@ fn a_sound_of_fifty_milliseconds_is_heard_whole_and_ends() {
         || {
             let recorder = Recorder::start();
             let (player, events, samples) = play_for(48_000, 2_400);
-            assert_eq!(events.recv_timeout(PATIENCE), Ok(Event::Ended));
-            assert_eq!(player.now().place, Duration::from_millis(50));
+            for again in 1..=TRIES {
+                assert_eq!(events.recv_timeout(PATIENCE), Ok(Event::Ended));
+                assert_eq!(player.now().place, Duration::from_millis(50));
+                if again < TRIES {
+                    player.play();
+                }
+            }
             let sound = samples.as_chunks::<2>().0;
-            let heard = recorder.stop();
-            let begin = find(&heard, 0, &sound[..500], 1.0).unwrap();
-            assert_eq!(alike(&heard[begin..], sound, 1.0), sound.len());
+            assert!(is_heard_whole(&recorder.stop(), sound, 1.0));
         },
     );
 }

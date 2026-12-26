@@ -37,8 +37,8 @@ use native_interface::{
 };
 use native_surface::adapter::Update;
 use native_surface::{
-    Backend, Color, Doing, Edited, Field, FileList, Files, Input, Job, Laid, Line, NoFiles, Paint,
-    Path, Picture, Point, Rect, Shape, Style, WebAddress, Wheel,
+    Backend, Color, Doing, Edited, Event, Field, FileList, Files, Input, Job, Laid, Line, NoFiles,
+    Paint, Path, Picture, Point, Rect, Shape, Style, WebAddress, Wheel,
 };
 use native_view::{Budget, Page, Pressing, Ui};
 use std::collections::HashSet;
@@ -550,7 +550,7 @@ fn shows_as_anew<A: App<Id: Debug>>(window: &mut impl Driver<A>, after: &str) {
 }
 
 /// Where the focus is, which must be somewhere: on a control there is, and a tool has been told so. Or that it is on the window,
-/// where nothing is marked and the program never asked for the focus: the window alone may have put it there then.
+/// where nobody has met it on that control yet, and nowhere else. When that may be so [each frame](Watched::meets) is held to.
 fn focus<A: App<Id: Debug>>(window: &impl Driver<A>, after: &str) -> A::Id {
     let app = window.app();
     let Some(focus) = &app.focus else {
@@ -564,13 +564,14 @@ fn focus<A: App<Id: Debug>>(window: &impl Driver<A>, after: &str) -> A::Id {
     let told = window.told(|heard| heard.focus);
     let control = window.used().find(focus);
     let due = match &app.active {
+        // It is met as it is marked.
+        _ if app.is_put && !app.is_marked => ROOT,
         // It is on the active option of an open list.
         Some((id, active)) if id == focus => option_id(id, *active),
         _ => focus_node(focus, control.as_ref()),
     };
-    let may_be_unmet = !app.is_marked && app.wants == 0;
     assert!(
-        told == Some(due) || told == Some(ROOT) && may_be_unmet,
+        told == Some(due),
         "focus: on {focus:?}, and a tool is told {told:?}, after {after}"
     );
     focus.clone()
@@ -653,6 +654,26 @@ fn the_first_key_shows_where_the_focus_is<D: Driver<A>, A: App<Id: Debug>>(open:
         // Which holds the tool to it, as it is marked.
         focus(&window, &what);
     }
+}
+
+/// Where a click took its own control away, nothing shows where the focus fell. So Enter or Space marks that and sends nothing.
+fn a_key_shows_where_it_fell<D: Driver<A>, A: App<Id: Debug>>(window: &mut D, on: &A::Id) {
+    let page = window.used();
+    let is_field = page.find(on).is_some_and(|it| it.kind.takes_text());
+    let acts = |key: &Key| own::<A>(&page, on, &(*key).into()).is_some_and(|it| it > 0);
+    let key = [Key::Enter, Key::Space].into_iter().find(acts);
+    drop(page);
+    let Some(key) = key.filter(|_| !is_field) else {
+        return;
+    };
+    let ran = window.app().ran;
+    window.press(key, Modifiers::NONE);
+    settle(window);
+    let app = window.app();
+    assert!(
+        app.ran == ran && app.focus.as_ref() == Some(on) && app.is_marked,
+        "{key:?} pressed {on:?}, to which the focus fell by a click, and nothing showed that"
+    );
 }
 
 /// Back, Tab stops once at each stop, against the order they are declared in, and comes round. Forward, it goes
@@ -1136,6 +1157,7 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
         // What the click made anew, as a view that opens, has the focus no more.
         let which = page.which(&hit.id);
         let turns = page.takes_turns(&hit.id);
+        let layers = page.layers().len();
         drop(page);
         let takes_focus = control.takes_focus();
         if control.is_stop || turns {
@@ -1181,7 +1203,21 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
             "focus: a {what} on {:?} marks {now:?}, as a key would",
             hit.id
         );
+        assert!(
+            is_moved || !takes_focus || !app.is_put,
+            "focus: a {what} took it to {now:?}, and a tool is told that nobody did"
+        );
         sent += ran;
+        let page = window.used();
+        let has_fallen = takes_focus
+            && window.app().wants == before.1
+            && page.place(&hit.id).is_none()
+            && page.layers().len() == layers
+            && !page.take_turns(&hit.id, &now);
+        drop(page);
+        if has_fallen {
+            a_key_shows_where_it_fell(&mut window, &now);
+        }
     }
     for part in 0..24_u8 {
         let (column, row) = (f32::from(part % 4), f32::from(part / 4));
@@ -1617,6 +1653,14 @@ pub struct Watched<A: App> {
     wants: usize,
     focus: Option<A::Id>,
     is_marked: bool,
+    /// Whether the window put it there, and nobody has met it yet.
+    is_put: bool,
+    /// Whether the last that a person did was by a key or a tool, and whether that was so before this frame too: what fell before
+    /// the first key of a frame came was by none.
+    is_by_key: bool,
+    was_by_key: bool,
+    /// Where the program last sent the focus since a frame was shown.
+    asked: Option<A::Id>,
     /// The active option of the select whose list is open.
     active: Option<(A::Id, usize)>,
     /// The lists that had more than they showed in the last frame, and so a scroll bar.
@@ -1687,6 +1731,10 @@ impl<A: App> Watched<A> {
             wants: 0,
             focus: None,
             is_marked: false,
+            is_put: false,
+            is_by_key: false,
+            was_by_key: false,
+            asked: None,
             active: None,
             scrolled: Vec::new(),
             drawn: Vec::new(),
@@ -1697,6 +1745,18 @@ impl<A: App> Watched<A> {
             started: Instant::now(),
             took: Duration::ZERO,
         }
+    }
+
+    /// Holds that a tool is told of the window only where the focus may be unmet: not where the program sent it itself, nor where
+    /// it went by a key or a tool's act that wasn't the first after the pointer. It goes by what was done and asked for, and not by
+    /// what the toolkit makes of that.
+    fn meets(&mut self, now: Option<&A::Id>, is_unmet: bool) {
+        let is_asked = self.asked.take().as_ref().is_some_and(|it| Some(it) == now);
+        let has_gone = self.focus.is_some() && self.focus.as_ref() != now;
+        assert!(
+            !is_unmet || !is_asked && !(has_gone && self.is_by_key && self.was_by_key),
+            "focus: a key took it where it is, or the program did, and a tool is told that nobody met it there"
+        );
     }
 
     /// How long the last frame took.
@@ -1769,6 +1829,19 @@ impl<A: App> App for Watched<A> {
 
     fn begin(&mut self, input: &Input, pressing: Pressing, backend: &mut dyn Backend) {
         self.started = Instant::now();
+        let by_key = |event: &Event| match event {
+            Event::Key(_) | Event::Tab { .. } | Event::Asked(..) | Event::AskedValue(..) => {
+                Some(true)
+            }
+            Event::Travel { by_key, .. } => Some(*by_key),
+            Event::Down { .. } => Some(false),
+            _ => None,
+        };
+        let mut acts = input.events.iter().filter_map(by_key).peekable();
+        self.was_by_key = self.is_by_key;
+        if acts.peek().is_some() {
+            self.is_by_key = acts.all(|it| it);
+        }
         self.app.begin(input, pressing, backend);
     }
 
@@ -1807,8 +1880,10 @@ impl<A: App> App for Watched<A> {
         self.shape = eyes.shape;
         self.took = self.started.elapsed();
         self.due = view.edits;
+        self.meets(view.focus, view.is_put && !view.is_marked);
         self.focus = view.focus.cloned();
         self.is_marked = view.is_marked;
+        self.is_put = view.is_put;
         self.active = view.active.map(|(id, active)| (id.clone(), active));
         self.scrolled = view.scrolled;
         let place = |it: &&Drawn<A::Id>| Seen {
@@ -1835,6 +1910,11 @@ impl<A: App> App for Watched<A> {
         let mut events = self.app.events();
         self.wants += events.len();
         events.extend(self.goes.take().map(Effect::Focus));
+        let asked = events.iter().rev().find_map(|it| match it {
+            Effect::Focus(id) | Effect::Restore(id) => Some(id.clone()),
+            Effect::Return { .. } => None,
+        });
+        self.asked = asked.or(self.asked.take());
         events
     }
 }
