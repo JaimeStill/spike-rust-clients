@@ -1203,13 +1203,16 @@ enum Step {
     Covers(f64),
 }
 
+/// A choice, where it stands, and since when.
+type Stood = (Id, Rect, f64);
+
 /// What a person sees of what decides, and since when it stands there. It is worked out from what each frame drew, and
 /// knows nothing of how the client guards it.
 #[derive(Default)]
 struct Watch {
     now: f64,
     /// Each with its place, and since when that is.
-    stands: Vec<(Id, Rect, f64)>,
+    stands: Vec<Stood>,
     /// What the person scrolled out of view, and since when it had stood: they find it again by scrolling back.
     away: Vec<(Id, f64)>,
     /// All that is on the page, and since when: what came out of view a person finds by scrolling there.
@@ -1218,7 +1221,7 @@ struct Watch {
     /// which the calls changed as well: nothing that comes moves that one.
     is_mixed: bool,
     /// What had stood in each frame of the last half second, since the person last moved anything.
-    past: Vec<(f64, Vec<(Id, Rect, f64)>)>,
+    past: Vec<(f64, Vec<Stood>)>,
 }
 
 impl Watch {
@@ -1275,7 +1278,7 @@ impl Watch {
             .into_iter()
             .map(|(id, place)| {
                 let was = before.iter().find(|it| it.0 == id);
-                let near = |it: &&(Id, Rect, f64)| {
+                let near = |it: &&Stood| {
                     (it.1.top + by - place.top).abs() <= 1.0
                         && (it.1.left - place.left).abs() <= 1.0
                 };
@@ -1296,7 +1299,7 @@ impl Watch {
     }
 
     /// Whether it had stood for a moment before this frame.
-    fn of_long(&self, before: &[(Id, Rect, f64)], id: &Id) -> bool {
+    fn of_long(&self, before: &[Stood], id: &Id) -> bool {
         let own = before.iter().find(|it| it.0 == *id);
         own.is_some_and(|it| self.now - it.2 > 0.1)
     }
@@ -1310,13 +1313,13 @@ impl Watch {
         self.past.clear();
     }
 
-    fn of(&self, id: &Id) -> Option<&(Id, Rect, f64)> {
+    fn of(&self, id: &Id) -> Option<&Stood> {
         self.stands.iter().find(|it| it.0 == *id)
     }
 }
 
 /// No choice of a call stands where another call's did before, unless the person moved it there.
-fn no_other_took_a_place(before: &[(Id, Rect, f64)], now: &[(Id, Rect)]) {
+fn no_other_took_a_place(before: &[Stood], now: &[(Id, Rect)]) {
     let call = |id: &Id| match id {
         Id::View(InView::Verdict(call)) => Some(*call),
         _ => None,
@@ -1333,7 +1336,7 @@ fn no_other_took_a_place(before: &[(Id, Rect, f64)], now: &[(Id, Rect)]) {
 }
 
 /// The first choice that had stood and is still there stands where it did, however little it moves with each frame.
-fn the_first_stays(before: &[(Id, Rect, f64)], now: &[(Id, Rect)]) {
+fn the_first_stays(before: &[Stood], now: &[(Id, Rect)]) {
     let is_verdict = |id: &Id| matches!(id, Id::View(InView::Verdict(_)));
     let mut choices = before.iter().filter(|it| is_verdict(&it.0));
     let first = choices.find_map(|(id, was, _)| Some((was, now.iter().find(|it| it.0 == *id)?)));
