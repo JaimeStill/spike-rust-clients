@@ -305,7 +305,16 @@ fn an_archive_is_read_by_its_last_end_alone() {
             file.extend([comment, 0]);
             file
         };
+        let as_many = [bytes[end + 10]; 2];
         let cases = [
+            (
+                "as many parts and no directory",
+                ended([0; 2], as_many, 0, 0),
+            ),
+            (
+                "as many, none in its directory",
+                ended([0; 2], as_many, 22, 0),
+            ),
             ("of nothing", ended([0; 2], [0; 2], 0, 0)),
             ("another disk", ended([1, 0], [0; 2], 0, 0)),
             ("another disk's directory", ended([0, 1], [0; 2], 0, 0)),
@@ -350,9 +359,13 @@ fn an_archive_is_read_by_its_last_end_alone() {
     let mut end = two.split_off(two.len() - 22);
     end[4..12].copy_from_slice(&[1, 0, 0, 0, 2, 0, 2, 0]);
     end[12] += 22;
-    let hidden = [two, three, end].concat();
-    let said = asked(&folder, "a.docx", DOCX, &hidden);
-    assert_eq!(said, Err(Answer::Refused));
+    let mut unmarked = end.clone();
+    (unmarked[0], unmarked[4]) = (b'p', 0);
+    for end in [end, unmarked] {
+        let hidden = [&two[..], &three, &end].concat();
+        let said = asked(&folder, "a.docx", DOCX, &hidden);
+        assert_eq!(said, Err(Answer::Refused));
+    }
 }
 
 #[test]
