@@ -20,6 +20,8 @@
 #   SECONDS bounds the command once the lock is held, 1800 unless given; the wait for the lock, an hour, is apart.
 #   Called by a command it already bounds, it runs the new one as it is, so that a wrapped script may use it too.
 #   --help prints this, and waits for nothing.
+#   Each run adds a line to mikoshi-runs.tsv beside the locks: when it asked, its lane, the seconds it waited, the
+#   seconds it ran, or nothing where it never did, and its exit.
 #   exit 75: it didn't run, for the lock was held or too little memory was free. 124: the time ran out.
 #   Otherwise the command's own; 137 when the command itself was killed, mostly for its memory.
 set -euo pipefail
@@ -47,6 +49,13 @@ policy="continue"
 locks="$(git rev-parse --path-format=absolute --git-common-dir)"
 lock="$locks/mikoshi-build.lock" other="$locks/mikoshi-light.lock"
 [ "$lane" != light ] || { lock="$locks/mikoshi-light.lock" other="$locks/mikoshi-build.lock"; }
+asked=$EPOCHSECONDS began=
+note() {
+  local code=$?
+  printf '%s\t%s\t%s\t%s\t%s\n' "$asked" "$lane" $((${began:-$EPOCHSECONDS} - asked)) "${began:+$((EPOCHSECONDS - began))}" "$code" \
+    >>"$locks/mikoshi-runs.tsv" || true
+}
+trap note EXIT
 refuse() { echo "bounded: $1; it didn't run" >&2; exit 75; }
 exec 9>"$lock"
 flock -w 3600 9 || refuse "$(basename "$lock") stayed held for an hour"
@@ -62,7 +71,7 @@ unit_of() { echo "mikoshi-build-$(sha256sum <<<"$1" | cut -c1-12).scope"; }
 unit=$(unit_of "$lock")
 end() { timeout 20 systemctl --user stop "$unit" 2>/dev/null || true; }
 end
-trap end EXIT
+trap 'note; end' EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 
@@ -96,6 +105,7 @@ done
 # systemd would put its own values for each $NAME, and $ for $$, in the command it is given: it is told not to.
 # A shell starts such a job deaf to INT and QUIT, so env gives them back.
 export BOUNDED=1
+began=$EPOCHSECONDS
 ulimit -c 0
 systemd-run --user --scope --quiet --collect --expand-environment=no --unit="$unit" -p MemoryMax="${memory}G" -p MemorySwapMax=0 \
   -p OOMPolicy="$policy" -p RuntimeMaxSec=$((limit + 20)) -p TimeoutStopSec=10 \

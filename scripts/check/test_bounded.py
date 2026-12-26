@@ -178,6 +178,21 @@ class Bounded(unittest.TestCase):
         self.has_free(3)
         self.assertEqual(self.bounds()[0], 0)
 
+    def test_each_run_leaves_how_long_it_waited_and_ran(self):
+        first = self.start()
+        self.assertTrue(self.has_begun(first, 10))
+        second = self.start()
+        self.assertFalse(self.has_begun(second, 1.2))
+        first.communicate(None, 10)
+        self.assertTrue(self.has_begun(second, 10))
+        second.communicate(None, 10)
+        self.has_free(0)
+        self.assertEqual(self.bounds("--light")[0], 75)
+        runs = [line.split("\t")[1:] for line in (self.top / ".git/mikoshi-runs.tsv").read_text().splitlines()]
+        self.assertEqual([(lane, code) for lane, _, _, code in runs], [("build", "0"), ("build", "0"), ("light", "75")])
+        self.assertGreaterEqual(int(runs[1][1]), 1, "it waited for the first")
+        self.assertEqual([ran.isdigit() for _, _, ran, _ in runs], [True, True, False])
+
     def test_no_answer_from_systemd_lets_nothing_in(self):
         self.shown.write_text("\n")
         self.assertEqual(self.bounds(), (75, ""))
