@@ -74,7 +74,8 @@ pub fn select_size<I: Clone + PartialEq + Hash>(
         name + needs
     };
     // Where it stands beneath, all the room there is is the select's to divide.
-    let wide = whole.min(width);
+    // A layout puts each edge on a whole point, and only a width of whole points stays as it is by that.
+    let wide = whole.ceil().min(width);
     (wide, select_height(ui, theme, id, (wide, label)))
 }
 
