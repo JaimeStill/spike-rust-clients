@@ -986,8 +986,8 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                 let lies_over = |(id, shown, _): (&Id, Rect, _)| {
                     matches!(id, Id::Notice(_) | Id::Region(Region::Notices)) && shown.contains(on)
                 };
-                if window.app().app.state().dialog().is_some() {
-                    // The press would be on the dialog, which a key opened over the page.
+                if window.used().covers(&next) {
+                    // The press would be on the dialog or the drawer that a key opened over the page.
                     continue;
                 }
                 if window.app().places().any(lies_over) {
