@@ -979,6 +979,42 @@ fn what_is_chosen_stays_beside_the_button_that_moves_there() {
     }
 }
 
+/// Each click in the dialog's tree is for the row that a person sees there (N15): what is chosen may take one line or two
+/// beside the button, and the dialog, which stands in the window's middle, is as high with either.
+#[test]
+fn whatever_is_chosen_to_move_into_the_dialog_s_rows_keep_their_places() {
+    let long = "a very long name ".repeat(5);
+    for (size, text) in [
+        ((1280.0, 720.0), TextSize::default()),
+        ((1280.0, 720.0), TextSize::Largest),
+        ((390.0, 1200.0), TextSize::default()),
+        ((390.0, 1200.0), TextSize::Largest),
+    ] {
+        let path = format!("/contexts/{}", numbered(TAPES));
+        let mut window = opened(&path, size, text);
+        let held = &mut window.app_mut().app.feed_mut().answer.held;
+        held.rename(&numbered(TOUR), long.trim()).unwrap();
+        window.app_mut().app.ask(Command::Reload);
+        rest(&mut window);
+        window.app_mut().app.ask(Command::Begin(Task::MoveContext));
+        rest(&mut window);
+        let all = [0, SHARE, TOUR];
+        let row = |number| match number {
+            0 => dialog(InDialog::Row(RowKey::Context(ContextId::ROOT))),
+            _ => row(number),
+        };
+        let places = |window: &Shown| all.map(|it| support::extent(window, &row(it)));
+        let before = places(&window);
+        for number in all {
+            window.click(support::shows(&window, &row(number)).center());
+            rest(&mut window);
+            let chosen = support::words(&window, Region::Chosen).unwrap();
+            assert!(!chosen.contains("none"), "{chosen}");
+            assert_eq!(places(&window), before, "{chosen} at {size:?}, {text:?}");
+        }
+    }
+}
+
 /// What another client did, which the client hears of as it connects again.
 fn another(window: &mut Shown, what: impl FnOnce(&mut Contexts)) {
     let feed = window.app_mut().app.feed_mut();

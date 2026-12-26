@@ -2,13 +2,14 @@
 
 use super::names::rows;
 use super::page::Leave;
+use super::picker::nearest;
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
-use mikoshi_state::command::{Command as Asked, Refusal, Task};
-use mikoshi_state::focus::{Focus, InPane};
+use mikoshi_state::command::Task;
+use mikoshi_state::focus::{Focus, InPane, PANE_TASKS};
 use mikoshi_state::tree::RowKey;
 use native_components::glyph::octicons;
-use native_components::{Theme, glyph_button, glyph_button_size};
+use native_components::{Theme, glyph_button, glyph_button_size, hint_all};
 use native_surface::{Job, Point, Rect, Segment};
 use native_view::{Page, Ui};
 
@@ -106,20 +107,32 @@ impl<F: Feed> Screen<F> {
         rule.bottom
     }
 
-    /// Shows the selected context's path over its actions, and what there is to say of those, and returns the bottom.
+    /// Shows the selected context's path over its actions, and returns the bottom. That is the same whatever is chosen: the
+    /// tree under it is what a person chooses in, and each click is for the row that they see there. So the path has one
+    /// line, and why an action can't be used is its hint alone.
     fn pane_head(&self, ui: &mut Ui<'_, Id>, theme: &Theme, inside: Rect) -> f32 {
         let space = theme.space;
         let style = theme.reading(theme.ink).weighing(theme.strong);
-        // A line's room is there while the path is read, so that nothing moves as it comes.
         let mut top = inside.top + style.line;
-        if let Some(path) = self.feed.state().path_said() {
-            let mut job = Job::new(&path, style);
-            job.width = inside.width().max(1.0);
-            let words = ui.backend.lay(job);
-            let place = Rect::sized(inside.corner(), words.width, words.height);
-            ui.place(&Id::Region(Region::Selected), place);
+        let state = self.feed.state();
+        if let Some(path) = state.path_said() {
+            let names: Vec<&str> = match state.path().shown() {
+                Some(path) => path.names().map(|it| it.as_str()).collect(),
+                None => path.split('/').collect(),
+            };
+            let width = inside.width().max(1.0);
+            let shown = nearest(&path, &names, |shown| {
+                let words = ui.words(shown, style.clone());
+                words.width <= width && words.lines().len() <= 1
+            });
+            let id = Id::Region(Region::Selected);
+            let words = ui.words(&shown, style.clone());
+            let place = Rect::sized(inside.corner(), words.width, style.line);
+            ui.place(&id, place);
             ui.backend.text(inside.corner(), &words, None);
-            top = place.bottom.max(top);
+            if shown != path {
+                hint_all(ui, theme, &id, place);
+            }
         }
         top += space.xs3;
         let ids = self.ids(|id| matches!(id, Id::Pane(InPane::Begin(_))));
@@ -127,6 +140,7 @@ impl<F: Feed> Screen<F> {
         // A row at the end of the pane, or as many as it takes where the letters are large.
         let step = size.0 + space.xs3;
         let across = (((inside.width() + space.xs3) / step).floor() as usize).max(1);
+        let first = top;
         for row in ids.chunks(across) {
             let wide = row.len() as f32 * step - space.xs3;
             let mut left = (inside.right - wide).max(inside.left).round();
@@ -142,16 +156,8 @@ impl<F: Feed> Screen<F> {
             }
             top += size.1 + space.xs3;
         }
-        top -= space.xs3;
-        let create = Asked::Begin(Task::CreateContext);
-        if let Err(leaf @ Refusal::HoldsNone) = self.feed.state().check(&create) {
-            let mut job = Job::new(leaf.to_string(), theme.small(theme.muted));
-            job.width = inside.width().max(1.0);
-            let words = ui.backend.lay(job);
-            let at = Point::new(inside.left, top + space.xs2);
-            ui.backend.text(at, &words, None);
-            top = at.y + words.height;
-        }
-        top
+        // The root has fewer of them, and the room of all.
+        let rows = PANE_TASKS.len().div_ceil(across);
+        first + rows as f32 * (size.1 + space.xs3) - space.xs3
     }
 }
