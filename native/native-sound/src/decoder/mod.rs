@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use symphonia::core::errors::{Error, SeekErrorKind};
 use symphonia::core::formats::probe::Hint;
-use symphonia::core::formats::well_known::FORMAT_ID_MKV;
+use symphonia::core::formats::well_known::{FORMAT_ID_ISOMP4, FORMAT_ID_MKV};
 use symphonia::core::formats::{FormatReader, SeekMode, SeekTo, Track, TrackType};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::packet::Packet;
@@ -94,7 +94,7 @@ impl Decoder {
     }
 
     fn read_head(file: File, length: u64) -> Result<Self, Fault> {
-        let (mut bounded, left) = Bounded::new(file, length);
+        let (mut bounded, left, is_mp4) = Bounded::new(file, length);
         left.set(READ_AT_ONCE);
         bounded
             .skip_tags()
@@ -109,6 +109,7 @@ impl Decoder {
                 Fault::Codec(_) => Fault::UnknownKind,
                 fault => fault,
             })?;
+        is_mp4.set(reader.format_info().format == FORMAT_ID_ISOMP4);
         let has_picture = reader
             .tracks()
             .iter()

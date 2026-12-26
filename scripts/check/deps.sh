@@ -17,6 +17,7 @@
 # - a file in native/ naming mikoshi/ by a path, include!, #[path], or a link;
 # - a build in which what opens a link would open a file too;
 # - a JPEG's decoder built with other routines than decision 0011 says, for each system;
+# - a sound file's reader built with its reader of ID3 tags;
 # - an advisory on a crate that is patched here, which cargo-deny doesn't look for, since it comes from no registry.
 # A wrapper that no crate uses yet is allowed: each list names every crate its layer admits, not only today's.
 set -euo pipefail
@@ -184,6 +185,18 @@ for workspace in native mikoshi; do
       exit 1
     fi
   done
+done
+
+# symphonia's reader of ID3 tags follows chapters in chapters without an end: a full stack ends the app, and nothing catches
+# that (decision 0012). Its `aiff` would turn it on too.
+echo "== both: what reads a sound file reads no ID3" >&2
+for workspace in native mikoshi; do
+  found=$(cd "$workspace" && cargo tree --locked --workspace --target all --edges normal,build,dev --prefix none \
+    --format '{p} {f}' | grep -E '^symphonia-metadata .*[ ,]id3v2(,| |$)' | sort -u || true)
+  if [ -n "$found" ]; then
+    printf 'deps: %s builds symphonia with its reader of ID3 tags:\n%s\n' "$workspace" "$found" >&2
+    exit 1
+  fi
 done
 
 # On Linux sound goes to the person's sound server over its socket, and a system without ALSA's library still starts the

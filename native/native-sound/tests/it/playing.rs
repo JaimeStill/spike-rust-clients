@@ -604,6 +604,72 @@ fn still_answers(player: &Player, fault: Fault) {
     );
 }
 
+/// A source that has nothing until it is let go.
+struct Dry(Receiver<()>);
+
+impl Source for Dry {
+    fn shape(&self) -> Shape {
+        Shape::new(1_000, 1).unwrap()
+    }
+    fn length(&self) -> Option<Duration> {
+        None
+    }
+    fn seek(&mut self, _: u32, _: Duration) -> Result<(), Fault> {
+        Ok(())
+    }
+    fn read(&mut self) -> Result<Read, Fault> {
+        Ok(match self.0.try_recv() {
+            Ok(()) => Read::Piece(Piece {
+                number: 0,
+                at: 0,
+                samples: vec![0.0; 100],
+            }),
+            Err(_) => Read::Later,
+        })
+    }
+}
+
+#[test]
+fn a_sound_that_waits_for_its_file_says_so_until_there_is_more() {
+    let (gives, given) = mpsc::channel();
+    let bench = bench(Dry(given));
+    bench.has_room(50);
+    let begin = Instant::now();
+    bench.player.play();
+    assert!(!bench.player.now().is_waiting);
+    eventually("it waits", || bench.player.now().is_waiting);
+    assert!(begin.elapsed() >= Duration::from_secs(1));
+    assert_eq!(bench.player.now().state, State::Playing);
+    bench.player.pause();
+    assert!(
+        !bench.player.now().is_waiting,
+        "it stands since it was asked to"
+    );
+    bench.player.play();
+    gives.send(()).unwrap();
+    bench.until(&Heard::Run(true));
+    // It is shown a moment after it is done, and holds.
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(!bench.player.now().is_waiting, "there is more");
+}
+
+#[test]
+fn a_sound_that_is_shorter_than_the_output_holds_is_heard_whole() {
+    let (bytes, whole) = wav(48_000, 2_400);
+    let bench = bench(Decoder::at(&written("short.wav", &bytes)).unwrap());
+    bench.has_room(9_600);
+    bench.player.play();
+    let told = bench.until(&Heard::Run(true));
+    assert_eq!(samples(&told), whole);
+    assert!(
+        told.contains(&Heard::Finish),
+        "it is told that no more comes"
+    );
+    bench.ears.recv_timeout(PATIENCE).unwrap().drained(0);
+    assert_eq!(bench.event(), Event::Ended);
+    assert_eq!(bench.player.now().place, Duration::from_millis(50));
+}
+
 /// A source that works until it is let go, at a seek or at its samples.
 struct Endless {
     seeks: bool,
@@ -661,6 +727,7 @@ fn a_source_that_never_returns_is_told_of_and_a_few_of_them_are_the_most() {
         player.play();
         // It is at work, and what a person asks for is still done.
         player.pause();
+        assert!(!player.now().is_waiting, "not yet");
         eventually("it paused", || player.now().state == State::Paused);
         player.play();
         assert_eq!(
@@ -672,12 +739,23 @@ fn a_source_that_never_returns_is_told_of_and_a_few_of_them_are_the_most() {
         still_answers(&player, Fault::TooSlow);
         // Nothing is left of the sound server.
         while heard.recv_timeout(PATIENCE).unwrap() != Heard::Dropped {}
-        drop(player);
-        held.push(lets_go);
+        held.push((lets_go, player));
     }
-    // Each is at it still, with nobody who waits for it.
+    // Each is at it still. They count though somebody holds on to their players, and once though those go.
     let refused = || matches!(start(false).0, Err(Fault::Stuck));
-    eventually("they count", refused);
+    assert!(refused());
+    drop(held.pop());
+    eventually("one ended", || !refused());
+    let (player, lets_go, events, _heard) = start(false);
+    let player = player.unwrap();
+    player.play();
+    assert_eq!(
+        events.recv_timeout(PATIENCE),
+        Ok(Event::Failed(Fault::TooSlow))
+    );
+    held.push((lets_go, player));
+    let mut held: Vec<_> = held.into_iter().map(|(lets_go, _)| lets_go).collect();
+    assert!(refused());
     // One that comes to its end after all makes room.
     drop(held.pop());
     eventually("there is room", || !refused());

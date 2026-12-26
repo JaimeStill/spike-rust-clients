@@ -12,6 +12,8 @@ pub const ASKED_EVERY: Duration = Duration::from_millis(100);
 pub const GOES_ON: Duration = Duration::from_millis(500);
 /// How long an output that is asked may stay silent before it counts as gone.
 pub const SILENT: Duration = Duration::from_secs(3);
+/// How long a source may have nothing before it is said that the sound waits. What was read ahead is heard by then.
+pub const WAITING: Duration = Duration::from_secs(1);
 /// How soon a source that had nothing is asked again, where it doesn't say before that it has something.
 pub const LATER: Duration = Duration::from_millis(100);
 
@@ -57,6 +59,8 @@ pub struct Transport {
     to: Option<u64>,
     is_out: bool,
     asked_later: Option<Duration>,
+    /// Since when it has nothing.
+    lacks: Option<Duration>,
     /// What was read and isn't given yet: its place, and its frames.
     held: (u64, usize),
     /// The output's side.
@@ -94,6 +98,7 @@ impl Transport {
             to: None,
             is_out: false,
             asked_later: None,
+            lacks: None,
             held: (0, 0),
             is_open: false,
             is_dead: false,
@@ -155,6 +160,7 @@ impl Transport {
         self.is_out = false;
         self.is_finished = false;
         self.asked_later = None;
+        self.lacks = None;
         self.held = (to, 0);
         self.is_stale = self.is_open && !self.is_dead;
         self.laid = Laid::default();
@@ -172,6 +178,7 @@ impl Transport {
             return false;
         }
         self.asked_later = None;
+        self.lacks = None;
         self.held = (at, frames);
         true
     }
@@ -182,6 +189,7 @@ impl Transport {
             return;
         }
         self.is_out = true;
+        self.lacks = None;
         if let Some(end) = at {
             self.length = Some(end);
             self.place = self.place.min(end);
@@ -191,6 +199,7 @@ impl Transport {
     /// It has nothing yet.
     pub fn later(&mut self, now: Duration) {
         self.asked_later = Some(now);
+        self.lacks.get_or_insert(now);
     }
 
     /// It has something now.
@@ -394,6 +403,12 @@ impl Transport {
             None if self.wants => State::Playing,
             None => State::Paused,
         }
+    }
+
+    /// Whether it plays in name alone: the source has had nothing for [`WAITING`].
+    pub fn is_waiting(&self, now: Duration) -> bool {
+        let lacks = self.lacks.map(|since| now.saturating_sub(since));
+        self.state() == State::Playing && lacks.is_some_and(|lacks| lacks >= WAITING)
     }
 
     /// The number of the last seek.

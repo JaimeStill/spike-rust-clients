@@ -140,7 +140,8 @@ struct Shared {
 /// and waits for nothing.
 pub(crate) struct Feed {
     shared: Arc<Shared>,
-    alive: Arc<()>,
+    /// Held until its thread is left at its work, which is counted once.
+    alive: Option<Arc<()>>,
     seen: u64,
     patience: Patience,
 }
@@ -167,7 +168,7 @@ impl Feed {
         })?;
         Ok(Self {
             shared,
-            alive,
+            alive: Some(alive),
             seen: 0,
             patience: Patience::new(slowest),
         })
@@ -200,9 +201,19 @@ impl Feed {
             self.seen = began;
             self.patience.sign();
         } else if self.patience.is_over() {
+            // Counted now, since who shows this may keep it for as long as they like.
+            self.leave();
             return Err(Fault::TooSlow);
         }
         given.unwrap_or(Ok(Read::Later))
+    }
+}
+
+impl Feed {
+    fn leave(&mut self) {
+        if let Some(alive) = self.alive.take() {
+            leave(&alive, self.patience.waited);
+        }
     }
 }
 
@@ -210,11 +221,12 @@ impl Drop for Feed {
     fn drop(&mut self) {
         let mut slots = open(&self.shared.slots);
         slots.is_closed = true;
-        if slots.is_working {
-            leave(&self.alive, self.patience.waited);
-        }
+        let is_working = slots.is_working;
         drop(slots);
         self.shared.bell.notify_all();
+        if is_working {
+            self.leave();
+        }
     }
 }
 

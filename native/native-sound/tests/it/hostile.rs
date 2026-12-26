@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use native_sound::{Decoder, Fault, LONGEST, Piece, Read, Source};
 
-use crate::support::{Written, file, off, rest, wav, wav_head, written};
+use crate::support::{Written, after, file, off, rest, wav, wav_head, written};
 
 #[test]
 fn what_is_no_file_or_too_long_is_not_read() {
@@ -407,6 +407,109 @@ fn boxes_in_boxes_ten_thousand_deep_are_refused() {
         let segment = element(&[0x18, 0x53, 0x80, 0x67], &deep);
         let file = [head.to_vec(), segment].concat();
         assert!(Decoder::at(&written("deep.mka", &file)).is_err());
+    }
+}
+
+/// An atom of MP4 of this kind that holds these.
+fn atom(kind: &[u8; 4], parts: &[&[u8]]) -> Vec<u8> {
+    let body = parts.concat();
+    let size = u32::try_from(body.len() + 8).unwrap().to_be_bytes();
+    [&size[..], kind, &body].concat()
+}
+
+fn words(words: &[u32]) -> Vec<u8> {
+    words.iter().flat_map(|it| it.to_be_bytes()).collect()
+}
+
+/// The sweep, whose movie says that fragments follow, and then this many of them that hold nothing but their names and what
+/// is put `beside` those.
+fn fragmented(count: usize, beside: &[u8]) -> Vec<u8> {
+    let mut bytes = fs::read(file("sweep.mp4")).unwrap();
+    let at = bytes.windows(4).position(|it| it == b"moov").unwrap() - 4;
+    let size = u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap());
+    let each = atom(b"trex", &[&words(&[0, 1, 1, 1, 1, 0])]);
+    let says = atom(b"mvex", &[&each]);
+    let end = at + size as usize;
+    bytes.splice(end..end, says.iter().copied());
+    let size = size + u32::try_from(says.len()).unwrap();
+    bytes[at..at + 4].copy_from_slice(&size.to_be_bytes());
+    let track = atom(b"traf", &[&atom(b"tfhd", &[&words(&[0x2_0000, 1])])]);
+    let head = atom(
+        b"moof",
+        &[&atom(b"mfhd", &[&words(&[0, 1])]), &track, beside],
+    );
+    let fragment = [head, atom(b"mdat", &[])].concat();
+    bytes.extend(fragment.repeat(count));
+    bytes
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_of_nothing_but_fragments_ends_before_it_takes_much_memory() {
+    // Each is kept while the file is open, at seven times its size.
+    let few = written("few.mp4", &fragmented(1_000, &[]));
+    let mut decoder = Decoder::at(&few).unwrap();
+    let far = Duration::from_secs(3_000);
+    decoder.seek(1, far).unwrap();
+    assert_eq!(all(&mut decoder).1, Ok(()));
+    let many = written("many.mp4", &fragmented(4_000_000, &[]));
+    // What the test itself took to write it isn't counted.
+    fs::write("/proc/self/clear_refs", "5").unwrap();
+    let before = heaviest();
+    let mut decoder = Decoder::at(&many).unwrap();
+    let sought = decoder.seek(1, far).and_then(|()| all(&mut decoder).1);
+    let took = heaviest() - before;
+    assert_eq!(sought, Err(Fault::Damaged));
+    assert!(took < 500, "{took} MB");
+}
+
+/// The sweep some times over, each time in a fragment of its own, whose head has as many bytes `beside` its facts.
+fn in_fragments(times: usize, beside: usize) -> Vec<u8> {
+    let whole = fs::read(file("sweep.mp4")).unwrap();
+    let sizes = whole.windows(4).position(|it| it == b"stsz").unwrap() + 12;
+    let count = u32::from_be_bytes(whole[sizes..sizes + 4].try_into().unwrap());
+    let sizes = &whole[sizes + 4..][..count as usize * 4];
+    let sound = &whole[44..36 + 75_086];
+    let mut bytes = fragmented(0, &[]);
+    let beside = atom(b"free", &[&vec![0; beside]]);
+    for number in 0..times {
+        // Each packet has 1,024 frames, from its own fragment on.
+        let facts = atom(b"tfhd", &[&words(&[0x2_0008, 1, 1_024])]);
+        let head = |offset: usize| {
+            let offset = u32::try_from(offset).unwrap();
+            let run = atom(b"trun", &[&words(&[0x201, count, offset]), sizes]);
+            let numbered = atom(b"mfhd", &[&words(&[0, u32::try_from(number).unwrap()])]);
+            atom(
+                b"moof",
+                &[&numbered, &atom(b"traf", &[&facts, &run]), &beside],
+            )
+        };
+        bytes.extend(head(head(0).len() + 8));
+        bytes.extend(atom(b"mdat", &[sound]));
+    }
+    bytes
+}
+
+#[test]
+fn a_file_in_fragments_plays_on_however_often_a_person_goes_elsewhere_in_it() {
+    // Their heads take 30 MB, which is half of what they may: so none may count twice.
+    let times = 30;
+    let path = written("fragments.mp4", &in_fragments(times, 1 << 20));
+    let mut decoder = Decoder::at(&path).unwrap();
+    let each = 87 * 1_024;
+    let from = 86 * 1_024 + 136;
+    for turn in 0..60_u32 {
+        // To the end of one, where the next one's head is read too, forth and back.
+        let part = u64::from(turn) * 17 % 28;
+        let to = Duration::from_secs_f64(
+            f64::from(u32::try_from(from + part * each + 40_000).unwrap()) / 44_100.0,
+        );
+        let (at, samples) = after(&mut decoder, turn + 1, to, 60_000);
+        assert!(samples.len() >= 120_000, "{turn}: it ends at {at}");
+        // It is the sweep's own sound of that place.
+        let within = i64::try_from((at - from) % each).unwrap();
+        let (lag, error) = off(&samples[..8_000], u64::try_from(within).unwrap(), 44_100);
+        assert!(lag == 0 && error < 0.01, "{turn}: {lag}, {error}");
     }
 }
 

@@ -60,9 +60,13 @@ is held:
   can't hold much, but one that fills the 64 MiB with titles would hold some 480 MB, by that ratio, until it is open. Two places
   took a file's word: a Vorbis code book, told in some 40 bytes and made into up to 16 MB, up to 256 times over, is now counted before
   one is made; and what MP4 says of a packet's length isn't handed on.
+- **What a file makes it keep has an end.** `symphonia` keeps the head of each fragment of an MP4 for as long as the file is open, and
+  one seek walks past them all: a file of 224 MB with nothing else took 2 GB, so one of 1 GB would take 9. Their heads may take
+  64 MB in all now, and that file stops at 300 MB. They are counted by their place, once, so no number of seeks adds to them, nor does
+  what a film's picture takes. An hour of sound has 1 MB of them. By reading, Matroska, Ogg, MP3, FLAC and WAV keep nothing as they go.
 - **Nothing nests without an end.** A stack that is full ends the app, and nothing catches it. `symphonia` follows MP4's boxes 32
   deep and Matroska's 16, but the chapters in an ID3 tag as deep as they go, and there a small file could end the app. That reader is behind its
-  feature `id3v2`, which is off here and must stay so: we use no tags, and one before the sound is left out by its length.
+  feature `id3v2`, which is off here, and `scripts/check/deps.sh` holds that it stays so: we use no tags, and one before the sound is left out by its length.
 - **Time:** nothing can stop a thread, and of 13,500 changed files in the probe the slowest took 92 ms. The file is read on a thread
   of its own, and one piece of work that takes over 20 seconds is told as a file that took too long. One that found a loop without an
   end costs a core until the app ends; the fourth such file isn't begun.
