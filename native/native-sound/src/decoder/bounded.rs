@@ -12,18 +12,18 @@ use symphonia::core::io::MediaSource;
 const TAG_HEAD: usize = 10;
 const MOST_TAGS: usize = 8;
 
-/// The most bytes that the heads of an MP4's fragments take, all together. `symphonia` keeps each for as long as the file is
-/// open, and up to seven bytes for one of them, some 450 MB then. An hour of sound has 1 MB of them, and at the very most, with
-/// a fragment for each packet, 20.
+/// The most that the heads of an MP4's fragments take, all together, in bytes of the file. `symphonia` keeps each for as
+/// long as the file is open, and up to seven bytes for one of them, some 450 MB then. An hour of sound has 1 MB of them,
+/// and at the very most, with a fragment for each packet, 20.
 const MOST_FRAGMENTS: u64 = 64 << 20;
-/// What a fragment's head is counted as beside its own bytes.
-const EACH_FRAGMENT: u64 = 64;
-/// The name of such a head, after four bytes for its size and before four for the size of what is first in it.
+/// What a fragment's head is counted as beside what it says of tracks.
+const EACH_FRAGMENT: u64 = 96;
+/// The name of such a head, after four bytes for its size, and of what is in it for each track.
 const FRAGMENT: &[u8; 4] = b"moof";
-/// What a movie names that has fragments. Those of one that doesn't are refused by `symphonia`, before it keeps any.
-const HAS_FRAGMENTS: &[u8; 4] = b"mvex";
-/// The bytes of a head's beginning but for the last: what may lie at the end of one read and belong to the next.
-const TAIL: usize = 11;
+const OF_A_TRACK: &[u8; 4] = b"traf";
+/// The bytes of a box's size and name, and of a size too long for them.
+const BOX_HEAD: usize = 8;
+const LONG_HEAD: usize = 16;
 
 /// How many bytes may still be read before the next piece of work.
 #[derive(Debug, Clone)]
@@ -49,59 +49,49 @@ impl IsMp4 {
 /// that a person does adds to them.
 ///
 /// They are found by their name in the bytes themselves, since `symphonia` can't keep one whose name it hasn't read. The
-/// same four bytes may stand in a sound by chance: in every fourth file of 1 GB. They count only where the movie has
-/// fragments, their size ends within the file, and so does what is first in them, since `symphonia` keeps no other.
+/// same four bytes may stand in a sound by chance, in every fourth file of 1 GB, so a head counts by what is in it: what it
+/// says of tracks, which is all that is kept. Such a chance has none, whatever size stands before it.
 #[derive(Debug, Default)]
 struct Fragments {
     seen: HashSet<u64>,
     bytes: u64,
-    is_fragmented: bool,
-    /// The last bytes that were read, fewer than [`TAIL`] at the beginning, and the place after them.
+    /// The last bytes that were read, fewer than a [`BOX_HEAD`], and the place after them.
     tail: (Vec<u8>, u64),
 }
 
 impl Fragments {
-    /// Looks through what was read at this place of a file that is so long. `false` once there are too many.
-    fn look(&mut self, bytes: &[u8], place: u64, length: u64) -> bool {
+    /// The places of the heads in what was read at this place, that weren't seen before.
+    fn found(&mut self, bytes: &[u8], place: u64) -> Vec<u64> {
+        const TAIL: usize = BOX_HEAD - 1;
         let (mut both, end) = std::mem::take(&mut self.tail);
         if end != place {
             both.clear();
         }
         let before = both.len();
         both.extend(bytes.iter().take(TAIL));
-        self.count(&both, place - before as u64, length);
-        self.count(bytes, place, length);
+        let mut found = Vec::new();
+        for (bytes, place) in [(&both[..], place - before as u64), (bytes, place)] {
+            for (at, head) in (place..).zip(bytes.windows(BOX_HEAD)) {
+                if head.ends_with(FRAGMENT) && self.seen.insert(at) {
+                    found.push(at);
+                }
+            }
+        }
         // What is shorter than a tail is whole in `both`.
         let last = if bytes.len() > TAIL { bytes } else { &both };
         self.tail = (
             last[last.len().saturating_sub(TAIL)..].to_vec(),
             place + bytes.len() as u64,
         );
-        !self.is_fragmented || self.bytes <= MOST_FRAGMENTS
+        found
     }
+}
 
-    fn count(&mut self, bytes: &[u8], place: u64, length: u64) {
-        for (at, head) in (place..).zip(bytes.windows(TAIL + 1)) {
-            let (words, _) = head.as_chunks::<4>();
-            let &[size, name, first] = words else {
-                continue;
-            };
-            self.is_fragmented |= name == *HAS_FRAGMENTS;
-            if name != *FRAGMENT {
-                continue;
-            }
-            let rest = length.saturating_sub(at);
-            // The two least sizes say "to the end" and "further on".
-            let size = match u32::from_be_bytes(size) {
-                0 | 1 => rest,
-                size => size.into(),
-            };
-            let is_kept = size <= rest && u64::from(u32::from_be_bytes(first)) <= size;
-            if is_kept && self.seen.insert(at) {
-                self.bytes += size + EACH_FRAGMENT;
-            }
-        }
-    }
+/// A box of an MP4: where what is in it begins, and where it ends.
+struct Atom {
+    name: [u8; 4],
+    inside: u64,
+    end: u64,
 }
 
 /// A file, read by its own place in it, so that nobody else's reading of the same descriptor moves it.
@@ -131,6 +121,55 @@ impl Bounded {
             fragments: Fragments::default(),
         };
         (bounded, left, is_mp4)
+    }
+
+    /// Counts the heads of fragments in what was read here. `false` once there are too many.
+    fn count(&mut self, bytes: &[u8]) -> io::Result<bool> {
+        for at in self.fragments.found(bytes, self.place) {
+            self.fragments.bytes += EACH_FRAGMENT;
+            let Some(head) = self.atom(at, self.length)? else {
+                continue;
+            };
+            // As `symphonia` goes through it: past what is in it, up to what makes no sense.
+            let mut at = head.inside;
+            while let Some(inner) = self.atom(at, head.end)? {
+                if inner.name == *OF_A_TRACK {
+                    self.fragments.bytes += inner.end - at;
+                }
+                at = inner.end;
+                // Looking takes from the allowance too, so that this has an end.
+                let left = self.left.0.load(Ordering::Relaxed);
+                self.left.set(left.saturating_sub(LONG_HEAD as u64));
+                if left == 0 {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(self.fragments.bytes <= MOST_FRAGMENTS)
+    }
+
+    /// The box at this place, if it is one that ends by there.
+    fn atom(&self, at: u64, by: u64) -> io::Result<Option<Atom>> {
+        let mut head = [0; LONG_HEAD];
+        let count = read_at(&self.file, &mut head, self.start + at)?;
+        if count < BOX_HEAD {
+            return Ok(None);
+        }
+        let [a, b, c, d, name @ .., _, _, _, _, _, _, _, _] = head;
+        let [_, _, _, _, _, _, _, _, long @ ..] = head;
+        let (inside, size) = match u32::from_be_bytes([a, b, c, d]) {
+            // To the end, and further on.
+            0 => (BOX_HEAD, by.saturating_sub(at)),
+            1 => (LONG_HEAD, u64::from_be_bytes(long)),
+            size => (BOX_HEAD, size.into()),
+        };
+        let end = at.checked_add(size).filter(|end| *end <= by);
+        let inside = inside as u64;
+        Ok(end.filter(|_| size >= inside).map(|end| Atom {
+            name,
+            inside: at + inside,
+            end,
+        }))
     }
 
     /// Begins after the ID3 tags that stand before most MP3s. A reader that looks for the sound gives up after 1 MB, and the
@@ -183,15 +222,12 @@ impl Read for Bounded {
         let most = bytes.len().min(usize::try_from(rest).unwrap_or(usize::MAX));
         let count = read_at(&self.file, &mut bytes[..most], self.start + self.place)?;
         let is_mp4 = self.is_mp4.0.load(Ordering::Relaxed);
-        if is_mp4
-            && !self
-                .fragments
-                .look(&bytes[..count], self.place, self.length)
-        {
+        if is_mp4 && !self.count(&bytes[..count])? {
             return Err(ErrorKind::QuotaExceeded.into());
         }
         let read = u64::try_from(count).unwrap_or(u64::MAX);
         self.place = self.place.saturating_add(read);
+        let left = self.left.0.load(Ordering::Relaxed);
         self.left.set(left.saturating_sub(read));
         Ok(count)
     }

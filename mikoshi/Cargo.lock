@@ -2820,6 +2820,9 @@ version = "0.1.0"
 [[package]]
 name = "native-lifecycle"
 version = "0.1.0"
+dependencies = [
+ "libc",
+]
 
 [[package]]
 name = "native-markdown"
@@ -2835,6 +2838,7 @@ version = "0.1.0"
 dependencies = [
  "hayro",
  "libc",
+ "native-lifecycle",
  "rustix 1.1.6",
 ]
 
