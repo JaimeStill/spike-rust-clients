@@ -17,6 +17,7 @@ use mikoshi_state::request::{Answer as Read, Heard, Listen, Request, Source};
 use mikoshi_state::settings::TextSize;
 use native_contract::Driver;
 use native_core::error::Error as ServiceError;
+use native_interface::{Key, Modifiers};
 use native_surface::Rect;
 use std::fs::File;
 
@@ -248,6 +249,23 @@ fn a_double_click_opens_one_copy() {
     wait(&mut window);
     window.click(at);
     assert_eq!(opens(&window).len(), 1, "a press of its own opens it again");
+}
+
+/// By the keyboard as well a second press at once is for nothing.
+#[test]
+fn a_second_enter_at_once_stops_no_copy() {
+    for (frames, stops) in [(1, false), (10, true)] {
+        let mut window = opened(WORD, SIZES[0], TextSize::default());
+        support::go_to(&mut window, &OPEN);
+        window.press(Key::Enter, Modifiers::NONE);
+        window.frame();
+        assert_eq!(opens(&window).len(), 1);
+        for _ in 0..frames {
+            window.frame();
+        }
+        window.press(Key::Enter, Modifiers::NONE);
+        assert_eq!(opens(&window).is_empty(), stops, "{frames} frames");
+    }
 }
 
 /// Each says why, and what helps. A copy that the person changed before is named by where it lies.

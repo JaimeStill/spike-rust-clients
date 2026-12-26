@@ -282,8 +282,14 @@ fn the_picture_stays_and_words_stand_over_it_where_there_are_any() {
 fn a_video_without_its_sound_plays_and_says_why() {
     for size in SIZES {
         let made = film(SHAPES[0]).lacking(missing());
-        let (window, own) = played((size.0, 2_400.0), TextSize::default(), made);
+        let (mut window, own) = played((size.0, 2_400.0), TextSize::default(), made);
         assert_eq!(own.now().state, Stands::Playing);
+        // The note came with the bar, and what is beneath it stands from then on.
+        let save = support::whole(&window, &SAVE);
+        for _ in 0..60 {
+            window.frame();
+        }
+        assert_eq!(support::whole(&window, &SAVE), save, "{size:?}");
         let (whole, _) = played((size.0, 2_400.0), TextSize::default(), film(SHAPES[0]));
         let stand = |window: &Shown| [&PICTURE, &BAR].map(|it| support::whole(window, it));
         assert_eq!(stand(&window), stand(&whole), "{size:?}");
@@ -332,6 +338,63 @@ fn a_video_without_its_picture_says_why_where_that_would_be() {
         assert!(words.bottom <= bar.top, "{size:?}");
         assert!(support::is_gone(&window, &NOTE), "it is said once");
         support::apart(&window, "no picture");
+    }
+}
+
+/// Its bar and what is beneath it are where they are with a picture. Only where the words don't fit in the picture's place, as on
+/// a narrow phone or with the largest letters, are they lower, by what the words take.
+#[test]
+fn a_video_without_its_picture_has_its_bar_where_one_with_it_does() {
+    for size in SIZES.map(|it| (it.0, 2_400.0)) {
+        for text in [TextSize::default(), *TextSize::ALL.last().unwrap()] {
+            let stands = |made: Made| {
+                let (window, _) = played(size, text, made);
+                support::apart(&window, "its bar");
+                if support::heard(&window, &MORE).is_some()
+                {
+                    let words = support::whole(&window, &MORE);
+                    assert!(words.bottom <= support::whole(&window, &BAR).top);
+                }
+                [&BAR, &SAVE, &CARD].map(|it| support::whole(&window, it))
+            };
+            let bare = stands(Made::sound(LONG).lacking(missing()));
+            let whole = stands(film(SHAPES[0]));
+            if size.0 > 1_000.0 || (size.0 > 350.0 && text == TextSize::default()) {
+                assert_eq!(bare, whole, "{size:?}, {text:?}");
+                continue;
+            }
+            let lower = bare[0].top - whole[0].top;
+            assert!((0.0..200.0).contains(&lower), "{size:?}: {lower}");
+            assert!((bare[1].top - whole[1].top - lower).abs() < 0.01);
+        }
+    }
+}
+
+/// The words over a picture stand on a ground of their own, which leaves the card's edge whole.
+#[test]
+fn the_words_over_a_picture_leave_the_cards_edge() {
+    for size in SIZES.map(|it| (it.0, 2_400.0)) {
+        for text in [TextSize::default(), *TextSize::ALL.last().unwrap()] {
+            let (window, _) = played(size, text, film(SHAPES[0]).fails(Unwatched::Lost));
+            let (card, words) = (
+                support::whole(&window, &CARD),
+                support::whole(&window, &MORE),
+            );
+            let mut grounds = window.app().marks().iter().filter_map(|it| match it {
+                Mark::Fill(at, ..)
+                    if at.contains(words.center()) && !at.contains(card.corner()) =>
+                {
+                    Some(*at)
+                }
+                _ => None,
+            });
+            let ground = grounds.next_back().expect("a ground of their own");
+            let inside = card.inset(1.0, 1.0);
+            assert!(
+                ground.left > inside.left && ground.top > inside.top && ground.right < inside.right,
+                "{size:?}, {text:?}: {ground:?} in {card:?}"
+            );
+        }
     }
 }
 

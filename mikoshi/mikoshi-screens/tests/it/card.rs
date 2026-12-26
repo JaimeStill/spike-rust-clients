@@ -240,8 +240,10 @@ fn each_file_that_can_t_show_says_what_it_is_and_is_handed_over() {
             let room = word.left - save.left;
             assert!(room > save.right - word.right + 10.0, "{name}: no icon");
             // It says nothing twice, and promises nothing that isn't there.
+            let offers = support::painted(&window, "Open a copy").is_some();
+            assert_eq!(offers, !["crane.dat", "tape.xyz", "all.zip"].contains(&name), "{name}");
             assert_eq!(support::declared(&window, Region::Standing), None);
-            for word in ["Open a copy", "Play", "yet", "Changes to a copy"] {
+            for word in ["Play", "yet", "Changes to a copy"] {
                 let shown = support::texts(&window).any(|it| it.text.contains(word));
                 assert!(!shown, "{name}: {word}");
             }

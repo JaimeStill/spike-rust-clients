@@ -38,6 +38,22 @@ and the length is the service's until what decodes the file knows its own. So a 
 **The longest wait for a fault** is 40 seconds: an ask that hangs is ended after 20, and the video behind it on the bench after 20 of its own
 (`content::a_helper_that_hangs_holds_up_a_video_for_two_of_its_times_at_the_most`, by a shorter time).
 
+**What its tester found with a real film** and what was done (the test each):
+
+- **Out of sight, the sound ended after 40 seconds and the picture came back 11 seconds late.** Pictures left the queue only as they were
+  drawn. A queue that nobody drew from filled up, the helper reads sound and pictures from the file in one order, and so the sound waited too, until the
+  limit of 10 seconds called that a fault. What reads the helper now lets each picture go as its time is over, by the place that is heard
+  (`playing::a_video_that_nobody_looks_at_goes_on_and_is_at_its_place_when_one_does`).
+- **Play after a fault began at 0:00** under a bar that showed the old place. It goes on from there
+  (`sound::a_recording_that_stopped_goes_on_from_its_place`), and a person may move the bar before, as past a place that ends the helper each time
+  (`wrong::a_helper_that_ends_hangs_or_finds_damage_ends_its_video_alone`).
+- **What is missing had other names after the fetch than before.** The helper says what the picture lacks and what the sound lacks, and one function
+  names the packages of both (`link::tests::what_a_file_lacks_is_the_same_before_it_is_fetched_and_after`).
+- **Why there is no picture stood beneath Download,** out of view. It stands in the picture's place now, and what is missing of the sound right beneath
+  the bar, so Download is lower by that note in such a video. On a phone with the largest letters the sentence takes more than the picture's place, and
+  the bar is lower by that (`film::a_video_without_its_picture_has_its_bar_where_one_with_it_does`).
+- **"No Quicktime demuxer"** is "no reader of MP4 and MOV files".
+
 **The planted faults** are on the branch `m3-video-card-faults`, which is not to be merged.
 
 **The preview's player is made up** (`content::made::Made`), with no thread and no clock. It replaces the one that waited for the sound's thread within

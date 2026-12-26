@@ -300,7 +300,7 @@ fn every_command_says_whether_it_writes_and_a_client_that_only_reads_refuses_eac
 }
 
 /// What stops something, so that the second press of a double click leaves it, however it came to stand in the place of what
-/// started it.
+/// started it. And what opens a copy, which that press would open twice.
 #[test]
 fn every_command_says_whether_it_stops_what_was_started() {
     let world = World::new();
@@ -311,6 +311,7 @@ fn every_command_says_whether_it_stops_what_was_started() {
         Command::Stop(_),
         Command::Pause(_),
         Command::StopFetching,
+        Command::OpenCopy(_),
         Command::StopOpening(_),
         Command::StopSaving(_),
     ] = &stops[..]

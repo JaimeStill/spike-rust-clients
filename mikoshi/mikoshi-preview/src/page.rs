@@ -428,7 +428,7 @@ fn what_is_said_is_heard_where_it_belongs_among_the_controls() {
 type Case = (&'static str, Client, Part, Vec<Id>);
 
 fn cases() -> Vec<Case> {
-    use InView::{Chat, Context, Filters, Message, Reload, Save, Send, Top};
+    use InView::{Chat, Context, Filters, Message, OpenCopy, Reload, Save, Send, Top};
     use Region as Said;
     let said = Id::Region;
     let view = Id::View;
@@ -1078,6 +1078,7 @@ fn cases() -> Vec<Case> {
                 [said(Said::Listed), view(InView::Delete)]
                     .into_iter()
                     .chain(facts())
+                    .chain([view(OpenCopy), said(Said::Copied)])
                     .chain([view(Save), said(Said::Picture)])
                     .collect(),
             ),
