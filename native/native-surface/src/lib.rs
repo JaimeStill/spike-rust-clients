@@ -14,7 +14,8 @@
 //!
 //! - **To paint with:** [`Point`], [`Rect`] and [`Color`]; a text as a [`Job`] and as it was [`Laid`] out, in a [`Style`]; a
 //!   [`Path`] and its [`Paint`]; a [`Picture`].
-//! - **What a person did:** [`Input`], with each [`Event`], and the [`Wheel`].
+//! - **What a person did:** [`Input`], with each [`Event`], and the [`Wheel`]; and [`Fingers`], by which every backend tells
+//!   two of them alike.
 //! - **A field to edit:** [`Field`], [`Doing`] and [`Edited`], with [`text_place`], [`taken_back`] and [`caret_after`], by
 //!   which every backend's field does alike.
 //! - **What a tool is told:** [`adapter`], the one module that names AccessKit. It makes the
@@ -25,7 +26,7 @@
 //!
 //! It owns the words above, and what each promises: [`Backend`]'s documentation is what a backend has to do. It derives an
 //! accessibility tree's update from nodes in ARIA's terms ([`Update::root`](adapter::Update::root) is the node that all are in), the address of a web page from a link, and a path's outlines from
-//! its segments. It keeps nothing between frames. A [`Picking`] is a value that a backend holds, one for each window.
+//! its segments. It keeps nothing between frames. A [`Picking`] and [`Fingers`] are values that a backend holds, one each for each window.
 //!
 //! # Queries, commands, events, reactors
 //!
@@ -53,6 +54,7 @@ pub mod adapter;
 mod address;
 mod backend;
 mod files;
+mod fingers;
 mod geometry;
 mod input;
 mod path;
@@ -64,6 +66,7 @@ mod typing;
 pub use address::WebAddress;
 pub use backend::{Backend, Doing, Edited, Field, Shape};
 pub use files::{FileList, Files, NoFiles, Refused, Unfit};
+pub use fingers::{Fingers, Pinch};
 pub use geometry::{Color, Point, Rect};
 pub use input::{Drag, Event, Input, Own, Wheel};
 pub use path::{FillRule, Outline, Paint, Path, Segment, Stroke};

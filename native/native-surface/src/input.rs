@@ -14,6 +14,8 @@ pub struct Input {
     pub events: Vec<Event>,
     /// How far the wheel turned, or two fingers moved.
     pub wheel: Wheel,
+    /// The same to the side, as a wheel does with Shift. To the right is less than 0.
+    pub across: Wheel,
     /// Whether the pointer's main button is down.
     pub held: bool,
     /// The time, in seconds.
@@ -34,6 +36,14 @@ pub struct Wheel {
     pub lines: f32,
     /// In logical units, where fingers move it. A list moves with them at once.
     pub points: f32,
+}
+
+impl Wheel {
+    /// How many times as large what is under the pointer is to show, where the wheel turns with the key that a command is held
+    /// with: up is larger. A line is a tenth, and 30 units are a line, as in pdf.js.
+    pub fn zoom(self) -> f32 {
+        1.1_f32.powf(self.lines + self.points / 30.0)
+    }
 }
 
 /// One thing that happened.
@@ -71,10 +81,18 @@ pub enum Event {
     },
     /// It went up.
     Up(Point),
+    /// What is there is to show so many times as large, and stay there: the wheel turned with the key that a command is held
+    /// with, or two fingers went apart.
+    Zoom {
+        /// How many times.
+        by: f32,
+        /// The pointer, or the middle between the fingers. Where that moved meanwhile, the wheel says how far, which comes after.
+        at: Point,
+    },
     /// The pointer left the window.
     Left,
-    /// Whether the button is still down can't be known any more, such as since another window is in front. What
-    /// it did ends without a click.
+    /// Whether the button is still down can't be known any more, such as since another window is in front, or a second
+    /// [finger](crate::Fingers) came. What it did ends without a click.
     Lost,
     /// Files come from outside, by a drop or as the answer to [`Backend::pick`](crate::Backend::pick).
     Files(Files),

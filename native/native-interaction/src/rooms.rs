@@ -15,6 +15,8 @@ pub struct Rooms {
     lent: Vec<(&'static str, Rect)>,
     /// The lists that have more than they show, each with how low a stop has to end for its reveal to show the list's end.
     ends: Vec<(&'static str, f32)>,
+    /// The lists with something wider than they are, each with how much of it is out of view at the left and at the right.
+    beside: Vec<(&'static str, (f64, f64))>,
 }
 
 /// Where a list was, and how much there is above and below what it showed.
@@ -52,6 +54,18 @@ impl Rooms {
         lent.find(|(_, rect)| rect.contains(at)).map(|it| it.0)
     }
 
+    /// Takes in how much of what a list shows is out of view at its left and at its right.
+    pub fn add_beside(&mut self, list: &'static str, beside: (f64, f64)) {
+        self.beside.push((list, beside));
+    }
+
+    /// Whether what this list shows could be moved to the side, to see more at its right, or at its left.
+    pub fn has_beside(&self, list: &str, is_right: bool) -> bool {
+        let left = |(at_left, at_right): (f64, f64)| if is_right { at_right } else { at_left };
+        let mut beside = self.beside.iter();
+        beside.any(|(own, it)| *own == list && left(*it) >= 1.0)
+    }
+
     /// Takes in that a list has more than it shows, and how low a stop has to end for its reveal to show the list's end.
     pub fn add_end(&mut self, list: &'static str, least: f32) {
         self.ends.push((list, least));
@@ -69,10 +83,11 @@ impl Rooms {
         lists.iter().any(|list| self.cramped.contains(list))
     }
 
-    /// Whether a place is in this list, as far as is known: one that wasn't shown may be anywhere.
+    /// Whether a place is in this list, or lent to it, as far as is known: one that wasn't shown may be anywhere.
     pub fn may_hold(&self, list: &str, at: Option<Point>) -> bool {
         let room = self.rooms.iter().find(|it| it.list == list);
-        room.is_none_or(|it| at.is_some_and(|at| it.rect.contains(at)))
+        let is_there = |it: &Room, at| it.rect.contains(at) || self.lent_to(at) == Some(list);
+        room.is_none_or(|it| at.is_some_and(|at| is_there(it, at)))
     }
 
     /// Whether this list could be scrolled down, or up.
