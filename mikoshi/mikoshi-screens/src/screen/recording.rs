@@ -265,11 +265,19 @@ impl<F: Feed> Screen<F> {
         is_hdr.then(|| "It was made for a brighter screen, so its colors are off here.".to_owned())
     }
 
-    /// How high the place of a video's picture is, where a card has this much room across: by the window and the shape that most
-    /// have, so that it is known before the first picture comes, and stays whatever that turns out to be.
-    pub(super) fn picture_height(&self, width: f32) -> Option<f32> {
+    /// How high a video's picture may be in a card as wide as this, of which so much shows at once: a part of the window, and no
+    /// more than leaves its bar in view. It is known before the first picture comes, and stays whatever that turns out to be.
+    pub(super) fn most_watched(
+        &self,
+        ui: &mut Ui<'_, Id>,
+        theme: &Theme,
+        (width, room): (f32, f32),
+    ) -> Option<f32> {
         let has = self.is_recording() && self.is_video();
-        has.then(|| (width * 9.0 / 16.0).min(self.high * STAGE).round())
+        has.then(|| {
+            let beneath = self.bar_height(ui, width) + theme.space.s + 2.0 * theme.focus_reach;
+            (room - beneath).min(self.high * STAGE).max(1.0)
+        })
     }
 
     /// Shows the picture for this moment, and asks for the frame that shows the next.

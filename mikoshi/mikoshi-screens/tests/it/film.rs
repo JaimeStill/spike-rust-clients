@@ -22,7 +22,7 @@ use native_components::InPlayer;
 use native_contract::{Driver, Mark};
 use native_interface::aria::{Action, Role};
 use native_interface::node_id;
-use native_surface::Rect;
+use native_surface::{Rect, Wheel};
 use std::time::Duration;
 
 const ITEM: &str = "01a28f30-0000-7000-8000-000000000001";
@@ -93,6 +93,7 @@ fn unasked(size: (f32, f32), text: TextSize) -> Shown {
 /// It is open, and was asked to play.
 fn played(size: (f32, f32), text: TextSize, made: Made) -> (Shown, Recording) {
     let mut window = unasked(size, text);
+    go_to(&mut window, &PLAY);
     window.click(support::whole(&window, &PLAY).center());
     let film = Recording::made(made);
     let heard = Heard::Preview(Preview::Recording(film.clone()));
@@ -177,12 +178,23 @@ fn a_picture_leaves_room_for_its_bar_in_every_window() {
                 let (mut window, _) = played(size, text, film(shape));
                 let place = support::extent(&window, &PICTURE);
                 assert!(place.height() <= size.1 / 2.0 + 0.5, "{case}: {place:?}");
-                go_to(&mut window, &OWN);
-                for _ in 0..90 {
-                    window.frame();
+                // It asks for frames as it plays, so nobody waits for it to rest.
+                let settle = |window: &mut Shown| (0..90).for_each(|_| window.frame());
+                window.ask(Action::Focus, node_id(&OWN));
+                settle(&mut window);
+                // As a person scrolls until the picture's top shows.
+                let view = support::shows(&window, &Id::Region(Region::Listed));
+                let top = support::extent(&window, &PICTURE).top;
+                window.point(view.center());
+                window.wheel(Wheel {
+                    points: view.top - top,
+                    ..Wheel::default()
+                });
+                settle(&mut window);
+                for id in [&BAR, &PICTURE] {
+                    let whole = native_contract::shows_whole(&window, id);
+                    assert_eq!(whole, Ok(()), "{case}: {id:?}");
                 }
-                support::in_view(&window, &OWN);
-                support::in_view(&window, &PICTURE);
                 let (place, bar) = (
                     support::extent(&window, &PICTURE),
                     support::extent(&window, &BAR),
