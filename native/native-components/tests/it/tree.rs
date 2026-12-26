@@ -3,7 +3,9 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::reading;
-use crate::reading::{ANSWER, Id, Transcript, Window, change, frames, open, painted, shown, usual};
+use crate::reading::{
+    ANSWER, Id, Transcript, Window, arrive, change, frames, open, painted, shown, usual,
+};
 use egui::{Context, FullOutput, Plugin};
 use native_contract::{Driver, Heard};
 use native_egui::testing::Contract;
@@ -251,9 +253,10 @@ fn tab(reading: &mut impl Driver<Window>, back: bool) {
 fn tab_reaches_every_link_and_back<D: Driver<Window>>() {
     for split in [false, true] {
         let mut reading = open::<D>(SIZE, written(COPIES, split));
-        // The focus is never nowhere.
-        assert_eq!(focused(&reading).0, "Conversation");
+        // The first key shows where the focus is, and it is never nowhere from then on.
         reading.press(Key::Home, Modifiers::NONE);
+        reading.frame();
+        assert_eq!(focused(&reading).0, "Conversation");
         for copy in 0..COPIES {
             tab(&mut reading, false);
             let (words, target) = focused(&reading);
@@ -316,6 +319,7 @@ fn a_link_with_the_focus_stays_in_view_while_more_arrives<D: Driver<Window>>() {
             if by_click {
                 reading.click(at);
             } else {
+                arrive(&mut reading);
                 reading.tab(false);
                 reading.frame();
             }
@@ -347,6 +351,7 @@ fn a_link_opens_by_a_click_and_not_by_a_drag<D: Driver<Window>>() {
 
 fn escape_lets_go_of_the_selection_and_keeps_the_keyboard<D: Driver<Window>>() {
     let mut reading = open::<D>(SIZE, written(2, false));
+    arrive(&mut reading);
     reading.select_all();
     assert!(shown(&reading).transcript.selected().is_some());
     reading.press(Key::Escape, Modifiers::NONE);
@@ -356,6 +361,7 @@ fn escape_lets_go_of_the_selection_and_keeps_the_keyboard<D: Driver<Window>>() {
 
 fn a_link_opens_once_while_its_key_is_held<D: Driver<Window>>() {
     let mut reading = open::<D>(SIZE, written(2, false));
+    arrive(&mut reading);
     tab(&mut reading, false);
     for _ in 0..3 {
         reading.key(Key::Enter, Modifiers::NONE, true);

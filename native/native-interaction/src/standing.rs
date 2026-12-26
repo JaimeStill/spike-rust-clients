@@ -36,8 +36,8 @@ struct Stands<I> {
     since: f64,
     /// Where it is, as far as the person's own movement says. None is known until it was drawn, and while something lies on it.
     place: Option<Rect>,
-    /// Whether any of it showed in the last frame.
-    is_seen: bool,
+    /// How much of its height showed in the last frame ([`height_in_view`]).
+    showed: f32,
     /// Whether whoever painted it in the last frame was told that it takes a press.
     is_ready: bool,
 }
@@ -67,6 +67,16 @@ fn is_near(one: &Rect, other: &Rect) -> bool {
     edges.iter().all(|by| by.abs() <= SLACK)
 }
 
+/// How much of a control's height is in view, where half of its width is: with less than that nobody sees what it is.
+fn height_in_view<I>(drawn: &Drawn<I>) -> f32 {
+    let is_wide = drawn.shown.width() >= drawn.rect.width() / 2.0;
+    if is_wide {
+        drawn.shown.height().max(0.0)
+    } else {
+        0.0
+    }
+}
+
 impl<I: Clone + PartialEq + Hash> Standing<I> {
     /// Takes in the page that is shown now. What a layer covers can't be pressed, so it comes as that closes.
     pub(crate) fn follow<C: Clone>(&mut self, page: &Used<'_, I, C>, now: f64) {
@@ -87,7 +97,7 @@ impl<I: Clone + PartialEq + Hash> Standing<I> {
                     id,
                     since: now,
                     place: None,
-                    is_seen: false,
+                    showed: 0.0,
                     is_ready: false,
                 });
             }
@@ -153,7 +163,7 @@ impl<I: Clone + PartialEq + Hash> Standing<I> {
             }
             // Out of view, it may come back to where it was.
             own.place = place.or(expected).filter(|_| !is_under);
-            own.is_seen = part.is_some_and(Drawn::is_seen);
+            own.showed = part.map_or(0.0, height_in_view);
             own.is_ready = is_ready;
             if !is_ready && is_seen && !is_under {
                 // A little more than that, so that the time is past then.
@@ -184,8 +194,10 @@ impl<I> Stands<I> {
         self.place.map(|it| it.moved(0.0, -by))
     }
 
-    /// Whether it shows where nothing of it did, and the person didn't scroll there.
+    /// Whether half of it shows where less did, and more of it came than the person's own scrolling brought.
     fn is_revealed(&self, drawn: &Drawn<I>, by_hand: impl Fn(&[&'static str]) -> f64) -> bool {
-        drawn.is_seen() && !self.is_seen && by_hand(&self.lists) == 0.0
+        let (shows, half) = (height_in_view(drawn), drawn.rect.height() / 2.0);
+        let brought = by_hand(&self.lists).abs() as f32;
+        shows >= half && self.showed < half && shows - self.showed > brought + SLACK
     }
 }

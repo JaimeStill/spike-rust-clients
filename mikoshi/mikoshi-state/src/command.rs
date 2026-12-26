@@ -3,7 +3,7 @@
 use std::fmt;
 use std::num::{NonZeroU16, NonZeroU64};
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use mikoshi_domain::chat::{Decided, NewMessage, Pending};
 use mikoshi_domain::content::pdf::Sight;
@@ -156,6 +156,8 @@ pub enum Command {
     SeePages(Sight, Instant),
     /// Draw this page of the PDF again, which couldn't be drawn.
     TryPage(usize),
+    /// Do this with the sound of the item that shows.
+    Sound(Playing),
     /// Show the stages of the item's ingest, or hide them.
     ShowStages(bool),
     /// Show this job of the signal flow from now on, in place of the latest.
@@ -166,6 +168,11 @@ pub enum Command {
     Save(Box<Item>, PathBuf),
     /// Stop that.
     StopSaving(ItemId),
+    /// Open a copy of the content of the item that shows, in the program that the person's system has for it. What they
+    /// change in it doesn't come back.
+    OpenCopy(ItemId),
+    /// Stop that, for as long as no program has it.
+    StopOpening(ItemId),
     /// Change what the service holds.
     Change(Change),
     /// Take back the last change that can be.
@@ -259,11 +266,14 @@ impl Command {
             | Self::StopFetching
             | Self::SeePages(..)
             | Self::TryPage(_)
+            | Self::Sound(_)
             | Self::ShowStages(_)
             | Self::ShowJob(_)
             | Self::TogglePrompt
             | Self::Save(..)
-            | Self::StopSaving(_) => false,
+            | Self::StopSaving(_)
+            | Self::OpenCopy(_)
+            | Self::StopOpening(_) => false,
         }
     }
 
@@ -327,6 +337,7 @@ impl Command {
             Self::SeePages(..) => node_id(&kind),
             // Another page may be the one that is read by then.
             Self::TryPage(page) => node_id(&(kind, page)),
+            Self::Sound(playing) => node_id(&(kind, std::mem::discriminant(playing))),
             // The stages open and close by themselves too.
             Self::SetWide(way) | Self::ShowStages(way) => node_id(&(kind, way)),
             Self::Expand(tree, context)
@@ -354,7 +365,9 @@ impl Command {
             | Self::Cancel(upload)
             | Self::Clear(upload) => node_id(&(kind, upload)),
             Self::ShowJob(job) => node_id(&(kind, job)),
-            Self::StopSaving(item) => node_id(&(kind, item)),
+            Self::StopSaving(item) | Self::OpenCopy(item) | Self::StopOpening(item) => {
+                node_id(&(kind, item))
+            }
         };
         Some(meaning.0)
     }
@@ -363,7 +376,12 @@ impl Command {
     /// going. Every command answers, so a new one decides.
     pub fn stops(&self) -> bool {
         match self {
-            Self::Stop(_) | Self::Pause(_) | Self::StopFetching | Self::StopSaving(_) => true,
+            Self::Stop(_)
+            | Self::Pause(_)
+            | Self::StopFetching
+            | Self::StopSaving(_)
+            | Self::StopOpening(_)
+            | Self::Sound(Playing::Pause) => true,
             Self::Change(_)
             | Self::Undo
             | Self::Say(..)
@@ -423,10 +441,12 @@ impl Command {
             | Self::Fetch
             | Self::SeePages(..)
             | Self::TryPage(_)
+            | Self::Sound(_)
             | Self::ShowStages(_)
             | Self::ShowJob(_)
             | Self::TogglePrompt
-            | Self::Save(..) => false,
+            | Self::Save(..)
+            | Self::OpenCopy(_) => false,
         }
     }
 
@@ -442,6 +462,8 @@ impl Command {
             | Self::Pause(_)
             | Self::StopFetching
             | Self::StopSaving(_)
+            | Self::OpenCopy(_)
+            | Self::StopOpening(_)
             | Self::Undo
             | Self::Say(..)
             | Self::SendAgain(_)
@@ -496,6 +518,7 @@ impl Command {
             | Self::Cancel(_)
             | Self::Clear(_)
             | Self::Fetch
+            | Self::Sound(_)
             | Self::SeePages(..)
             | Self::TryPage(_)
             | Self::ShowStages(_)
@@ -504,6 +527,21 @@ impl Command {
             | Self::Save(..) => false,
         }
     }
+}
+
+/// What a person does with a sound.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Playing {
+    /// Fetch it where it isn't here yet, and play it: on from its place, or from the beginning after its end.
+    Play,
+    /// Stop at its place.
+    Pause,
+    /// Go to this place, playing or paused as it is.
+    Seek(Duration),
+    /// Make it this loud, from 0 to 1, and every sound after it. It ends a mute.
+    Volume(f32),
+    /// Silence it, and every sound after it, or give them back how loud they were.
+    Mute(bool),
 }
 
 /// What the system's own dialog is to ask a person for.
@@ -806,6 +844,10 @@ pub enum Refusal {
     Unreadable,
     /// The item is on its way to the disk already.
     Saving,
+    /// A copy of the item is on its way to the person's system already.
+    Opening,
+    /// It isn't of a kind of which a copy is opened.
+    NotOpened,
     /// The answer was saved here already. The service would make another analysis of it.
     IsSaved,
     /// The rule isn't on the context any more, though its row still says what it was.
@@ -859,6 +901,10 @@ impl fmt::Display for Refusal {
             }
             Self::Unreadable => "The context couldn't be read, so no file is uploaded into it.",
             Self::Saving => "It is being saved already.",
+            Self::Opening => "A copy of it is being opened already.",
+            Self::NotOpened => {
+                "Mikoshi opens no files of this kind, since they may do more than show something. Download it to open it yourself."
+            }
             Self::ReadOnly => "This client only reads at this service, and changes nothing there.",
             Self::OnlyCondition => {
                 "A query context needs a condition, and this is the only one. Change it, or add another first."

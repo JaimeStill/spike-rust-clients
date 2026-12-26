@@ -46,7 +46,7 @@ impl fmt::Display for Fault {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unreadable(kind) => write!(f, "the file can't be read: {kind}"),
-            Self::TooLong => f.write_str("the file is too long"),
+            Self::TooLong => f.write_str("the file is too large"),
             Self::UnknownKind => f.write_str("the file is of no known kind"),
             Self::NoSound => f.write_str("the file has no sound"),
             Self::Codec(Some(name)) => write!(f, "{name} isn't played"),

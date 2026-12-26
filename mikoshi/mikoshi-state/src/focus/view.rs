@@ -2,7 +2,6 @@
 
 use std::num::{NonZeroU16, NonZeroU64};
 
-use mikoshi_domain::content::Preview;
 use mikoshi_domain::signals::Job;
 
 use super::{Control, InView, path_label};
@@ -13,7 +12,7 @@ use crate::request::Names;
 use crate::signals::{NO_JOB, SignalsView};
 use crate::state::Live;
 use crate::state::State;
-use crate::view::{ItemView, Lead, SearchView, View};
+use crate::view::{ContentView, ItemView, Lead, SearchView, View};
 
 impl State {
     pub(super) fn view_controls(&self) -> Vec<InView> {
@@ -36,11 +35,10 @@ impl State {
             View::Item(view) => {
                 // Beneath a PDF there is a line that stays, with what there is to do of it.
                 let is_pdf = self.pdf().is_some();
-                let content = view.content().and_then(|it| it.shown().shown());
                 // What can't be shown is handed over first, and what is known of its ingest stands beneath that.
                 controls.push(InView::Delete);
-                if content.is_some_and(Preview::is_unshown) {
-                    controls.extend([InView::Save, InView::Stages, InView::Retry]);
+                if view.content().is_some_and(ContentView::has_card) {
+                    controls.extend([InView::Play, InView::Save, InView::Stages, InView::Retry]);
                 } else {
                     controls.extend([InView::Stages, InView::Retry]);
                     controls.extend((!is_pdf).then_some(InView::Save));
@@ -231,6 +229,7 @@ impl State {
             InView::Save
             | InView::SaveBelow
             | InView::Stages
+            | InView::Play
             | InView::TryPage
             | InView::Fetch
             | InView::FetchBelow => self.content_control(view, control)?,

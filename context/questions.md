@@ -13,6 +13,28 @@ Each has the default the work proceeds on. An answer moves to a decision record.
 | A26 | How large a PDF loads by itself? By your rule for texts, at or below a size it loads, and above it the person chooses | Up to 32 MB by itself, up to 64 by "Load the content", and above that the file alone, as for pictures: its bytes lie on the disk, where a text's take many times their size in memory | 2026-12-25 |
 | A27 | Where do the page's number and Download stand? Every other item has its download over what it holds | On a line beneath the pages that stays in view, since thousands of pages scroll by. In a low window it stands over the pages and all of it scrolls as one | 2026-12-25 |
 
+## Decided in Jaime's absence, for Jaime to undo
+
+On 2026-12-25 Jaime left the questions of product and order to the lead. Each of these stands until Jaime says otherwise, and none waits
+for an answer.
+
+| # | Decision | Why | Date |
+|---|----------|-----|------|
+| A29 | A call that is gone keeps its place, with "This call no longer waits.", and the one that comes next stands beneath it. A press on the gone card itself does nothing; it goes by "Next call", by scrolling, or by a press or a key elsewhere | Another call that slid into its place could be approved by a press meant for the first | 2026-12-26 |
+| A30 | The half second in which a button takes no press (A28) holds for Approve, Deny, their Send, and "Always allow"; not for what can be taken back | None of these can be taken back once sent. Deleting can't either, but asks in a dialog of its own first | 2026-12-25 |
+| A31 | A list, a conversation or a page that couldn't be read again keeps what it showed, and "Not updating" stands where its title does. What a person was writing stays in every case | Old words with a sign are worth more than an empty page | 2026-12-26 |
+| A32 | A session that was deleted, or that the service now refuses, leaves the page, all but what was being written. The words of a deleted one could also stay until the person leaves, if Jaime prefers that | They are no longer the person's to read | 2026-12-26 |
+| A33 | Until a person acts, the focus isn't told to be anywhere: the first Tab comes to the first one, and Return or Space at launch only shows where the focus is | A key must not press what nothing showed | 2026-12-26 |
+| A34 | Leaving a recording stops it, and coming back starts at its beginning. How loud it is, and whether it is muted, hold for the next one until the app closes | One sound with one place to stop it | 2026-12-25 |
+| A35 | No choice of speed for a recording in M3 | The browser's own player has it in a menu; it's on the list of differences (issue 110) | 2026-12-26 |
+| A36 | On Linux a recording in AAC plays by the video helper, with the system's own codecs, and the card names the package where one is missing. On macOS and Windows it is saved | By A16 to A19 the helper may use them, and most `.m4a` files are AAC | 2026-12-26 |
+| A37 | "Open a copy" hands a read-only copy, kept in the client's own folder, to the program that the system names for it. It goes after 7 days or beyond 2 GB, never within its first day, and never once it was changed; one that was changed is not handed out again | The person's own program is the best view of a file that this client can't show, and work saved into a copy must not be lost | 2026-12-26 |
+| A38 | Only kinds on a list are opened so, and only where name, type and bytes agree. The old Word, Excel and PowerPoint kinds are on it, as LibreOffice ran no macro of theirs when tried | Anybody who may upload can send a file | 2026-12-26 |
+| A39 | A copy stays for its 7 days after its item is deleted, or refused by the service, but is opened only from an item that shows as readable | The person was given it, as with Download | 2026-12-26 |
+| A40 | Of files larger than an eighth of the cache, only the newest is kept, beside the cache's room; for the rest, what was used longest ago goes first | One long recording pushed out nearly all else. Chromium and Firefox bound a single file at an eighth | 2026-12-26 |
+| A41 | A certificate that the system doesn't trust is refused, with no way round it in the app | A way round it would be used where it does harm; a private authority belongs in the system's own list | 2026-12-25 |
+| A42 | After a rename or a move, a line in the context's own view says so, with Undo, and Ctrl+Z works only while that line shows. One step back, no pop-up and no timer, and none for deleting | What Undo takes back must be in sight: an hour later it would have renamed a context that isn't on the screen | 2026-12-26 |
+
 ## Answered
 
 Answered by Jaime on 2026-12-25:
@@ -32,12 +54,12 @@ Answered by Jaime on 2026-12-25:
   press by pointer, finger or key once they have stood where they are for half a second, and look disabled until then. A call that
   came just before a press was approved unseen, by a double click on another, and by a single one a second later. It narrows
   "Each click acts on what is under it", for what can't be taken back. The time is that of Chrome's `InputEventActivationProtector`
-  and of Firefox's `security.notification_enable_delay`. It counts from when the choice came to the page, or came into view
-  or was last moved by anything but the person, as in a window that a desktop makes larger: their own scrolling, and going there by Tab, neither hold nor dim it. An accessibility tool isn't held,
+  and of Firefox's `security.notification_enable_delay`. It counts from when the choice came to the page, or was last moved by
+  anything but the person: their own scrolling, and going there by Tab, neither hold nor dim it. An accessibility tool isn't held,
   since it names the control that it means, so it isn't told that one is disabled. It counts from when a control can be used, too, and
   "Always allow" is held as well (`Command::is_final`). Half a second is too short a sign that another call stands there, so none
   comes to: a call in view that goes keeps its room, and "This call no longer waits." stands where its choice was. It stays until the person
-  scrolls it away, leaves, or presses something else, since a press on it is of somebody who tries that choice again; by a press it goes only where the next call is in view too, or none waits, so that
+  scrolls it away, leaves, or presses something; by a press it goes only where the next call is in view too, or none waits, so that
   nothing comes up under the pointer. What they decided themselves goes without the words.
 - **A14: may the video helper on Linux use a system's own FFmpeg that was built with GPL parts?** (Jaime, 2026-12-23.) Yes.
   On Linux we standardize on the system's own components, installed apart from the app, with guidance to see that each

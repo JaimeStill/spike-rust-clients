@@ -25,7 +25,7 @@ The test of a call of 26,000 lines passed on the code before this in a window th
 later. So the second is what 267 saw, as far as a test can tell.
 
 **A call that is gone stays under a press on itself,** and under a key while the focus is in it. It goes by a press or a key elsewhere, by
-"Next call", and by scrolling on ([A28](../questions.md)).
+"Next call", and by scrolling on ([A29](../questions.md)).
 
 **What the long walk found** (300 orders of 60 steps, `joining::stress`), once it looked back over half a second, not one frame:
 
@@ -33,7 +33,7 @@ later. So the second is what 267 saw, as far as a test can tell.
 - *368, a hole in `Standing`:* a call that stood under the window's edge was in the page for long, so as the window was made larger its Approve took
   a press in the very frame that showed it. A desktop that tiles does that with no act of the person's. What comes into view by
   anything but their hand has just come, now, for every control that is final, and for no other. Who scrolls to it waits for nothing, by the wheel,
-  the keys or the bar, and one that showed in part has stood.
+  the keys or the bar, and one that showed by half has stood.
 
 **What was tried and taken out:** that a list holds on to a part under its rows as it brings it into view, and that what a list brings isn't
 counted as the person's own movement. No test needed either.
@@ -41,9 +41,14 @@ counted as the person's own movement. No test needed either.
 **What the kept controls cost** (`keep_controls`, at every frame that settles, release, the mean of 1000 in each frame): 3 to 4 µs with one call,
 7 to 8 with five, about 150 with fifty, in a session of few messages.
 
-**The walk's counts.** Seeds 147 and 174 fail on the code before this, and none of 100 to 399 here. Over those it chooses 49 times and
-presses for nothing 362 times; before this, 49 and 371. The stress test asked for over 100 of each, which neither reaches, so it asks for what the
-walk reaches: over 30 and over 200.
+**After the review** (at 0ba687df), three mends, each on the side of a press for nothing, since an approval can't be taken back:
+
+- One point of a control in view counted as seen. Half of it has to have been.
+- A wheel still gliding by a point, as the desktop made the window larger, excused whatever that brought into view. The person's
+  own scrolling excuses now as much as it brought, and no more.
+- `fit` took a call of which a line showed at the lower edge for one that is read, and moved the text that was. It takes one that was in view.
+
+@@COUNTS@@
 
 **Planted faults,** each seen: the turned calls kept as a person comes back; a refusal not seen; the call brought a frame late; `fit` never;
 as much of the title as the end of a view shows; a press, and a key, on what is gone counted as elsewhere; an answer of somebody else's taken for

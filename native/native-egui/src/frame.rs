@@ -174,6 +174,15 @@ fn note(ctx: &Context, id: Id, text: &str) {
     });
 }
 
+/// Has egui blend the letters of the next pass on for this color behind them: it does so for the whole window, by whether they are
+/// light on dark.
+pub fn blend_for(ctx: &Context, ground: Color) {
+    let [red, green, blue, _] = ground.parts();
+    let light = u16::from(red) + u16::from(green) + u16::from(blue);
+    let is_dark = light < 3 * 128;
+    ctx.set_theme(if is_dark { Theme::Dark } else { Theme::Light });
+}
+
 impl Backend for Frame<'_> {
     fn lay(&mut self, job: Job) -> Rc<Laid> {
         Rc::new(shaped::lay(self.ui.ctx(), job))
@@ -193,13 +202,8 @@ impl Backend for Frame<'_> {
 
     fn fill(&mut self, rect: Rect, round: f32, ink: Color) {
         let rect = area(rect);
-        let [red, green, blue, alpha] = ink.parts();
-        if alpha == 255 && rect.contains_rect(self.ui.ctx().content_rect()) {
-            // egui blends every letter in the window by whether it is light on dark.
-            let light = u16::from(red) + u16::from(green) + u16::from(blue);
-            let is_dark = light < 3 * 128;
-            let theme = if is_dark { Theme::Dark } else { Theme::Light };
-            self.ui.ctx().set_theme(theme);
+        if ink.parts()[3] == 255 && rect.contains_rect(self.ui.ctx().content_rect()) {
+            blend_for(self.ui.ctx(), ink);
         }
         self.painter.rect_filled(rect, round, color(ink));
     }

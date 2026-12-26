@@ -3,7 +3,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::reading::usual;
+use crate::reading::{arrive, usual};
 use native_components::{Kind, button};
 use native_contract::{Driver, Watched};
 use native_frame::App;
@@ -122,6 +122,7 @@ fn what_an_edge_cuts_is_not_told_as_whole<D: Driver<Cut>>() {
 fn tab_passes_what_there_is_no_room_for<D: Driver<Cut>>() {
     let mut window = D::open((300.0, 200.0), Watched::new(Cut));
     window.frame();
+    arrive(&mut window);
     let mut stops = Vec::new();
     for _ in 0..PLACES.len() {
         stops.extend(window.app().focus().copied());

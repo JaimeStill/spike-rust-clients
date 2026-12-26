@@ -76,7 +76,7 @@ pub(super) struct Cards {
     places: Vec<(CallNumber, Rect)>,
     /// Those that were in view. One that has just come is among neither until it has its place.
     seen: Vec<CallNumber>,
-    /// The first whose top showed in the last frame.
+    /// The first whose top showed in the last frame, with enough of it to be [in view](SEEN).
     begins: Option<CallNumber>,
     /// What all of it was laid out by in the last frame, and the view that they had by that.
     room: Option<(LaidBy, Rect)>,
@@ -132,7 +132,7 @@ impl Cards {
     }
 
     /// Takes in what all of it is laid out by now and the view that leaves, and says whether a call is to be brought into view
-    /// by that: one whose top showed still shows it. What stands over the view may be higher then, or have come out of what scrolls,
+    /// by that: one whose title was in view still shows it. What stands over the view may be higher then, or have come out of what scrolls,
     /// and would lie over its title.
     pub(super) fn fit(&mut self, by: LaidBy, view: Rect, has_come: bool) -> bool {
         let was = self.room.replace((by, view));
@@ -184,10 +184,11 @@ impl Cards {
             };
             self.places.push((call, across.cut(&view)));
             let shows = place.bottom.min(view.bottom) - place.top.max(view.top);
-            if begins.is_none() && place.top >= view.top - 0.5 && shows > 0.0 {
-                begins = Some(call);
-            }
             if shows >= least.min(place.height()) {
+                // Of one that shows no more than a line at the edge nobody has begun to read.
+                if begins.is_none() && place.top >= view.top - 0.5 {
+                    begins = Some(call);
+                }
                 seen.push(call);
             } else if !seen.is_empty() || place.top >= view.top {
                 after.push(call);

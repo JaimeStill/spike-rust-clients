@@ -5,7 +5,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use mikoshi_domain::chat::{Reply, Sessions};
+use mikoshi_domain::content::copy::{Desk, Handed};
 use mikoshi_domain::content::pdf::Pdfs;
+use mikoshi_domain::content::sound::Sounds;
 use mikoshi_domain::contexts::{Context, Contexts, Name, Path};
 use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
@@ -23,6 +25,7 @@ use native_http::client::Client;
 use native_http::file::Claim;
 use native_http::gather::gather;
 use native_http::upload::{self, Ticket};
+use native_open::opener::{self, Opener};
 
 use crate::command::{Address, Change};
 use crate::disk::Disk;
@@ -61,12 +64,21 @@ pub struct Options {
     pub upload: upload::Options,
     /// What draws PDFs. Without it none shows, though each can be saved.
     pub pdfs: Option<Pdfs>,
+    /// What opens copies of files in the person's own programs. Without it none is opened, as in a test that isn't to reach
+    /// the desktop of whoever runs it.
+    pub opener: Option<Opener>,
+    /// What plays sounds. Without it none plays, though each can be saved.
+    pub sounds: Option<Sounds>,
 }
+
+/// What a client says that has no folder for copies, or nothing to open them.
+const NO_DESK: &str = "Copies can't be opened here.";
 
 const AT_ONCE: NonZeroUsize = NonZeroUsize::new(4096).unwrap();
 
 impl Default for Options {
-    /// Twice more, after half a second and after two, a quarter of a second of calm, 4096 pieces at once, and no PDFs.
+    /// Twice more, after half a second and after two, a quarter of a second of calm, 4096 pieces at once, no PDFs, no sounds and no
+    /// copies.
     fn default() -> Self {
         Self {
             pauses: vec![Duration::from_millis(500), Duration::from_secs(2)],
@@ -75,6 +87,8 @@ impl Default for Options {
             at_once: AT_ONCE,
             upload: upload::Options::default(),
             pdfs: None,
+            opener: None,
+            sounds: None,
         }
     }
 }
@@ -93,6 +107,7 @@ pub struct Service {
     events: Events,
     uploads: Uploads,
     disk: Disk,
+    desk: Option<Desk>,
     noted: Known<UploadId, Reached>,
     reconnect: Reconnect,
     pauses: Arc<[Duration]>,
@@ -105,12 +120,16 @@ impl Service {
         Self {
             client: client.clone(),
             contexts: Contexts::new(client.clone()),
-            items: Items::new(client.clone()).drawing(options.pdfs),
+            items: Items::new(client.clone())
+                .drawing(options.pdfs)
+                .playing(options.sounds),
             searches: Searches::new(client.clone()),
             sessions: Sessions::new(client.clone()),
             rules: Rules::new(client.clone()),
             events: Events::new(client.clone()),
             uploads: Uploads::new(client.clone(), options.upload),
+            desk: (options.opener.zip(disk.copies.clone()))
+                .map(|(opener, copies)| Desk { copies, opener }),
             disk,
             noted: Known::default(),
             reconnect: options.reconnect,
@@ -132,8 +151,11 @@ impl Service {
         }
     }
 
-    /// Removes what programs that crashed left half written where a person saves.
+    /// Removes what programs that crashed left half written where a person saves, and the copies whose time is over.
     pub async fn tidy(&self) {
+        if let Some(copies) = &self.disk.copies {
+            copies.clear().await;
+        }
         if let Some(leftovers) = &self.disk.leftovers {
             leftovers.clear().await;
         }
@@ -312,6 +334,10 @@ impl Service {
                 sink.send(Heard::Page(came)).await;
                 return sink;
             }
+            Source::Sound(sound) => {
+                sink.send(Heard::Sound(sound.told().await)).await;
+                return sink;
+            }
             Source::Save(item, to) => {
                 let slot = sink.slot();
                 let written = |written| slot.show(Heard::Read(written));
@@ -326,6 +352,21 @@ impl Service {
                 };
                 let saved = saved.map_or_else(Heard::Failed, Heard::Saved);
                 sink.send(saved).await;
+                return sink;
+            }
+            Source::Copy(item) => {
+                let slot = sink.slot();
+                let told = |step| slot.show(Heard::Copy(step));
+                let cache = self.disk.cache.as_ref();
+                let handed = match &self.desk {
+                    Some(desk) => self.items.open_copy(&item, desk, cache, told).await,
+                    None => Ok(Handed {
+                        answer: opener::Answer::Failed(NO_DESK.to_owned()),
+                        changed: Vec::new(),
+                    }),
+                };
+                let handed = handed.map_or_else(Heard::Failed, Heard::Handed);
+                sink.send(handed).await;
                 return sink;
             }
             Source::Signals => {

@@ -428,6 +428,42 @@ fn a_call_low_in_view_shows_its_title_in_a_lower_window_too() {
     }
 }
 
+/// Of a call that shows a line at the lower edge nobody has begun to read: what they do read stays as the window is made
+/// lower.
+#[test]
+fn what_a_person_reads_stays_in_a_lower_window_with_a_line_of_a_call_at_its_edge() {
+    for width in [1280.0, 390.0] {
+        with(&[lasting(31, "c1", 60), lasting(32, "c2", 60)]);
+        let mut window = opened((width, 900.0, TextSize::Regular));
+        window.stand();
+        let [first, second] = [31, 32].map(|it| Id::Region(Region::Ask(call(&window, it))));
+        let inside = view(&window);
+        window.point(inside.center());
+        for _ in 0..200 {
+            let left = support::extent(&window, &second).top - (inside.bottom - 12.0);
+            if left < 1.0 {
+                break;
+            }
+            window.wheel(Wheel {
+                points: -left.min(20.0),
+                lines: 0.0,
+            });
+            window.frame();
+        }
+        window.stand();
+        let shows = inside.bottom - support::extent(&window, &second).top;
+        assert!((5.0..20.0).contains(&shows), "{width}: {shows} of it show");
+        let top = support::extent(&window, &first).top;
+        assert!(top < inside.top, "{width}: they read on in the first");
+        window.resize((width, 740.0));
+        for frame in 0..40 {
+            window.frame();
+            let is = support::extent(&window, &first).top;
+            assert!((is - top).abs() <= 1.0, "{width}, {frame}: {top} to {is}");
+        }
+    }
+}
+
 /// Who comes back to a side by a press finds its calls at once, while that press is on: none of them takes it, nor its end, nor
 /// any other before it has stood there for half a second.
 #[test]
@@ -1382,8 +1418,16 @@ fn is_known(window: &Shown, number: u32) -> bool {
     chat.waits_with(ask(number)).is_some()
 }
 
-/// How often a press chose, and how often one was for nothing since the choice hadn't stood there.
-type Count = (usize, usize);
+/// What the walks met, so that a test can say that they met it.
+#[derive(Debug, Default)]
+struct Count {
+    /// How often a press chose.
+    chose: usize,
+    /// How often one was for nothing, since the choice hadn't stood there.
+    for_nothing: usize,
+    /// How often the notices lay over what leads to the next call.
+    covered: usize,
+}
 
 fn walk(seed: u64, steps: usize, count: &mut Count) {
     let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
@@ -1566,8 +1610,13 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                 let lies_over = |(id, shown, _): (&Id, Rect, _)| {
                     matches!(id, Id::Notice(_) | Id::Region(Region::Notices)) && shown.contains(on)
                 };
+                if window.used().covers(&next) {
+                    // The press would be on the dialog or the drawer that a key opened over the page.
+                    continue;
+                }
                 if window.app().places().any(lies_over) {
                     // The press would be on the list of notices, which is open over the page.
+                    count.covered += 1;
                     continue;
                 }
                 window.click(on);
@@ -1670,8 +1719,8 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                             chose = true;
                         }
                     }
-                    count.0 += usize::from(chose);
-                    count.1 += usize::from(is_for_nothing && !chose);
+                    count.chose += usize::from(chose);
+                    count.for_nothing += usize::from(is_for_nothing && !chose);
                 }
             }
             _ => unreachable!("{step:?}"),
@@ -1683,22 +1732,28 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
 /// second as a person saw it; and nothing that comes moves the first call in view that is still there.
 #[test]
 fn no_press_in_any_order_approves_what_had_not_stood_there() {
-    let mut count = (0, 0);
-    // In 173 the notices lie over what leads to the next call. In 358 a press follows on that, half a second after. In 368 the window is made
-    // larger, and a call comes into view by that. In 147 a person comes back to a side by a press, whose calls
-    // moved by 42 px as that was over.
-    let seeds = (0..40).chain([147, 173, 358, 368]);
+    let mut count = Count::default();
+    // In 173 and 112 the notices lie over what leads to the next call, and in 217 the drawer of contexts. In 358 a press
+    // follows on that, half a second after. In 368 the window is made larger, and a call comes into view by that. In 147 a
+    // person comes back to a side by a press, whose calls moved by 42 px as that was over.
+    let seeds = (0..40).chain([112, 147, 173, 217, 358, 368]);
     seeds.for_each(|seed| walk(seed, 60, &mut count));
-    assert!(count.0 > 5 && count.1 > 5, "{count:?}");
+    assert!(count.chose > 5 && count.for_nothing > 5, "{count:?}");
+    assert!(
+        count.covered > 0,
+        "no walk met the notices over it: {count:?}"
+    );
 }
 
 mod stress {
     #[test]
     #[ignore = "a stress test: it takes minutes"]
     fn no_press_in_far_more_orders_approves_what_had_not_stood_there() {
-        let mut count = (0, 0);
+        let mut count = super::Count::default();
         (100..400).for_each(|seed| super::walk(seed, 60, &mut count));
-        println!("chose {}, for nothing {}", count.0, count.1);
-        assert!(count.0 > 30 && count.1 > 200, "{count:?}");
+        println!("chose {}, for nothing {}", count.chose, count.for_nothing);
+        // These least counts keep the walk from passing where it does nothing, and say no more: how often it chooses is no
+        // measure of the client.
+        assert!(count.chose > 30 && count.for_nothing > 200, "{count:?}");
     }
 }

@@ -1,7 +1,7 @@
 //! That what a person or a tool does is for the very control it was meant for, and not for another of the same name that has
 //! taken its place since: in a region of a new generation, or with another meaning.
 
-use crate::reading::usual;
+use crate::reading::{arrive, usual};
 use native_components::{Kind, button};
 use native_contract::{Driver, Watched};
 use native_frame::App;
@@ -71,7 +71,8 @@ impl App for Views {
         page.open(Id::View, Control::inert("View", Role::Main), Vec::new());
         page.generation(Id::View, self.generation);
         if self.takes_turns {
-            page.alternates = vec![vec![Id::In, Id::Then], vec![Id::Out, Id::Never]];
+            page.alternate([Id::In, Id::Then]);
+            page.alternate([Id::Out, Id::Never]);
         }
         if self.has_button {
             let is_on = self.starts && self.meaning > 0;
@@ -125,6 +126,7 @@ fn open<D: Driver<Views>>() -> D {
     let mut window = D::open((300.0, 200.0), Watched::new(app));
     window.frame();
     window.rest();
+    arrive(&mut window);
     window
 }
 

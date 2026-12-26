@@ -6,6 +6,7 @@ use crate::Feed;
 use mikoshi_state::command::{Command as Asked, Field};
 use mikoshi_state::focus::{InDialog, InFilter, InHeader, InPane, InView};
 use mikoshi_state::tree::TreeId;
+use native_components::InPlayer;
 use native_view::{Page, Pressing};
 use std::time::Duration;
 
@@ -60,6 +61,10 @@ fn fallbacks(id: &Id) -> Vec<Id> {
         Id::Dialog(InDialog::SavedAs(seq)) => vec![Id::Dialog(InDialog::AnswerName(*seq))],
         // Once all of the text is there, which was asked for by it.
         Id::View(InView::Fetch | InView::FetchBelow) => vec![Id::Region(Region::Conversation)],
+        // The bar has its place once the sound is here.
+        Id::View(InView::Play) => vec![Id::Player(InPlayer::Play)],
+        // How loud it is goes where the window has no room for it.
+        Id::Player(_) => vec![Id::Player(InPlayer::Play), Id::View(InView::Play)],
         // The page is drawn again.
         Id::View(InView::TryPage) => vec![Id::Region(Region::Pages)],
         // As the ingest starts again, how it goes opens there. A second press on the same key is to do nothing: not to hide it.
@@ -144,7 +149,7 @@ impl<F: Feed> Screen<F> {
             // The list stays the same layer while notices come and go, and each of those that stay keeps its controls.
             page.layer(Id::Region(Region::Notices), 0, first);
         }
-        page.alternates = vec![vec![Id::View(InView::Send), Id::View(InView::Stop)]];
+        page.alternate([Id::View(InView::Send), Id::View(InView::Stop)]);
         page.fallback = Some(fallbacks);
         page.on_focus = Some(|id, from| Some(Command::Focused(id.clone(), from.cloned())));
     }

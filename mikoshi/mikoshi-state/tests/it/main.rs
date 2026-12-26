@@ -5,6 +5,7 @@ mod answers;
 mod app;
 mod chat;
 mod content;
+mod copying;
 #[cfg(test)]
 mod deciding;
 mod decisions;
@@ -30,6 +31,7 @@ mod service;
 mod settings;
 #[cfg(test)]
 mod signals;
+mod sound;
 mod state;
 #[cfg(test)]
 mod support;

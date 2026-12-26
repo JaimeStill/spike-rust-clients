@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Refuses a push from the wrong GitHub account, to another repository, with private details, or while a check runs on the work.
+# Refuses a push from the wrong GitHub account, to another repository, with private details, with a stale
+# Cargo.lock, or while a check runs on the work.
 set -euo pipefail
 url="${2:-}"
 case "$url" in
@@ -16,4 +17,8 @@ if [ "$login" != "JaimeStill" ]; then
 fi
 top="$(git rev-parse --show-toplevel)"
 "$top/scripts/at-rest.sh" "$top"
+# A line for each ref: its name and commit here, then there. One that is deleted has a commit of zeros.
+while read -r _ sha _; do
+  [[ $sha =~ ^0+$ ]] || "$top/scripts/locks.sh" "$sha" </dev/null
+done
 exec "$top/scripts/lint-private.sh"

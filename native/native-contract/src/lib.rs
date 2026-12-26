@@ -30,7 +30,7 @@ pub use screen::{Area, Ink, Letters, Out};
 
 use native_frame::{App, Effect, Memory};
 use native_interaction::{Drawn, Part};
-use native_interface::aria::{Action, NodeId};
+use native_interface::aria::{Action, NodeId, ROOT};
 use native_interface::{
     Control, Entry, Key, Kind, Many, Modifiers, Place, Press, Stop, focus_node, node_id, option_id,
     route,
@@ -391,6 +391,7 @@ where
 {
     let open = Open { app: &open, width };
     let mut used = Used::default();
+    the_first_key_shows_where_the_focus_is::<D, A>(&open);
     tab_goes_round::<D, A>(&open);
     used.sent += keys_send_once::<D, A>(&open);
     fields_take_text::<D, A>(&open);
@@ -548,7 +549,8 @@ fn shows_as_anew<A: App<Id: Debug>>(window: &mut impl Driver<A>, after: &str) {
     );
 }
 
-/// Where the focus is, which must be somewhere: on a control there is, and a tool has been told so.
+/// Where the focus is, which must be somewhere: on a control there is, and a tool has been told so. Or that it is on the window,
+/// where nothing is marked and the program never asked for the focus: the window alone may have put it there then.
 fn focus<A: App<Id: Debug>>(window: &impl Driver<A>, after: &str) -> A::Id {
     let app = window.app();
     let Some(focus) = &app.focus else {
@@ -566,8 +568,9 @@ fn focus<A: App<Id: Debug>>(window: &impl Driver<A>, after: &str) -> A::Id {
         Some((id, active)) if id == focus => option_id(id, *active),
         _ => focus_node(focus, control.as_ref()),
     };
+    let may_be_unmet = !app.is_marked && app.wants == 0;
     assert!(
-        told == Some(due),
+        told == Some(due) || told == Some(ROOT) && may_be_unmet,
         "focus: on {focus:?}, and a tool is told {told:?}, after {after}"
     );
     focus.clone()
@@ -612,6 +615,43 @@ pub fn names_are_one<I: Clone + PartialEq + Hash + Debug, C: Clone>(page: &Page<
             Entry::List(_, many) => (0..many.count()).for_each(|index| hold(&many.id(index))),
             Entry::Close | Entry::Scrolls(_) => {}
         }
+    }
+}
+
+/// Where a window opens with the focus where no person, program or dialog put it, nothing shows that. So the first Tab marks that
+/// very control, as a browser's goes to the first, and Enter or Space marks it and sends nothing. A tool hears so as it is marked,
+/// and until then that the focus is on the window.
+fn the_first_key_shows_where_the_focus_is<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
+    for key in [None, Some(Key::Enter), Some(Key::Space)] {
+        let mut window = start::<D, A>(open);
+        if window.app().wants > 0 || !window.used().layers().is_empty() {
+            return;
+        }
+        let first = focus(&window, "it opened");
+        let acts =
+            |key: Key| own::<A>(&window.used(), &first, &key.into()).is_some_and(|it| it > 0);
+        if key.is_some_and(|key| !acts(key)) {
+            continue;
+        }
+        assert!(!window.app().is_marked, "it opened with {first:?} marked");
+        let told = window.told(|heard| heard.focus);
+        assert_eq!(told, Some(ROOT), "a tool is told that nobody has met yet");
+        match key {
+            Some(key) => window.press(key, Modifiers::NONE),
+            None => window.tab(false),
+        }
+        settle(&mut window);
+        let app = window.app();
+        let what = key.map_or("Tab".to_owned(), |key| format!("{key:?}"));
+        assert!(
+            app.focus.as_ref() == Some(&first) && app.is_marked && app.ran == 0,
+            "the first {what} sent {} commands, and left the focus on {:?}, marked: {}, and not on {first:?}",
+            app.ran,
+            app.focus,
+            app.is_marked
+        );
+        // Which holds the tool to it, as it is marked.
+        focus(&window, &what);
     }
 }
 
@@ -1723,6 +1763,10 @@ impl<A: App> App for Watched<A> {
     type Id = A::Id;
     type Command = A::Command;
 
+    fn ground(&self) -> Option<Color> {
+        self.app.ground()
+    }
+
     fn begin(&mut self, input: &Input, pressing: Pressing, backend: &mut dyn Backend) {
         self.started = Instant::now();
         self.app.begin(input, pressing, backend);
@@ -1752,6 +1796,14 @@ impl<A: App> App for Watched<A> {
         named.are_shown(&view.lists);
         self.marks = eyes.marks;
         self.window = window;
+        if let Some(ground) = self.app.ground() {
+            let is_ground = |mark: &Mark| matches!(mark, Mark::Fill(rect, color) if *rect == window && *color == ground);
+            let has_ground = self.marks.iter().any(is_ground);
+            assert!(
+                has_ground,
+                "ground: it says that it fills the window with {ground:?}, and doesn't"
+            );
+        }
         self.shape = eyes.shape;
         self.took = self.started.elapsed();
         self.due = view.edits;

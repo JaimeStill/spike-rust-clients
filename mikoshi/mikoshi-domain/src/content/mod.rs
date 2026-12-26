@@ -3,12 +3,16 @@
 //! The service sends content whole and reads no ranges of it, so what is played is fetched into a file first.
 //! Whatever is written is checked against the length and the digest that the item promises.
 //!
+//! [`copy`] opens a copy of it in a program of the person's own.
+//!
 //! [`kind`] says what content is shown as, and [`json`] lays it out where it is JSON. Both take what they are given and
 //! know nothing of items.
 
+pub mod copy;
 pub mod json;
 pub mod kind;
 pub mod pdf;
+pub mod sound;
 
 use std::fs::File;
 use std::io::Read as _;
@@ -29,6 +33,7 @@ use crate::items::{Item, Items, size_in_words};
 use json::{Unlaid, format_json, format_json_start};
 use kind::{Kind, decode, sniff};
 use pdf::{Pdf, Pdfs};
+use sound::Sound;
 
 /// The longest text that is shown whole by itself, by the size of its file: what opens in every shape before a person
 /// notices (`docs/foundation-proof.md`).
@@ -65,6 +70,10 @@ pub enum Preview {
     Picture(Picture),
     /// A PDF, whose pages are drawn as they come into view.
     Pdf(Box<Pdf>),
+    /// A recording that plays. Nothing of it is fetched until a person asks for it.
+    Playable(Kind),
+    /// A sound that a person asked for, whole and open.
+    Sound(Sound),
     /// A kind that this client doesn't show yet, though it will. Nothing of it is fetched. It can be saved.
     NotYet(Kind),
     /// Too large to fetch without being asked to.
@@ -184,9 +193,22 @@ impl Items {
         if kind == Kind::Closed {
             return Ok(Preview::Unshown(None));
         }
-        let has_none = kind == Kind::Pdf && self.pdfs().is_none();
-        if has_none || matches!(kind, Kind::Audio | Kind::Video) {
+        let has_none = match kind {
+            Kind::Pdf => self.pdfs().is_none(),
+            Kind::Audio => self.sounds().is_none(),
+            Kind::Video => true,
+            _ => false,
+        };
+        if has_none {
             return Ok(Preview::NotYet(kind));
+        }
+        if kind == Kind::Audio {
+            if let Some(why) = sound::refused(&item.media_type, item.size) {
+                return Ok(Preview::Unshown(Some(why.to_string())));
+            }
+            if asked == Asked::ByNobody {
+                return Ok(Preview::Playable(kind));
+            }
         }
         let Some(cache) = cache else {
             let detail = "there is no folder to fetch it into".to_owned();
@@ -214,9 +236,10 @@ impl Items {
 
     /// What is in the file, by its kind.
     async fn opened(&self, kind: Kind, path: PathBuf) -> Result<Preview, Error> {
-        match self.pdfs().filter(|_| kind == Kind::Pdf) {
-            Some(pdfs) => pages_of(pdfs.clone(), path).await,
-            None => self.decoded(path).await,
+        match (kind, self.pdfs(), self.sounds()) {
+            (Kind::Pdf, Some(pdfs), _) => pages_of(pdfs.clone(), path).await,
+            (Kind::Audio, _, Some(sounds)) => sounds.open(path).await,
+            _ => self.decoded(path).await,
         }
     }
 

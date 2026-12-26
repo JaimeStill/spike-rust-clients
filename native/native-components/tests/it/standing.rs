@@ -14,6 +14,7 @@ on_each_backend!(
     a_key_is_for_what_has_stood_too,
     who_scrolls_to_it_has_aimed_at_it,
     what_shows_as_more_of_the_view_does_has_just_come,
+    who_scrolls_by_less_than_what_shows_has_not_aimed_at_it,
     what_another_takes_the_place_of_is_another,
     what_lay_over_it_was_pressed_and_not_it,
     a_tool_names_what_it_means,
@@ -237,10 +238,16 @@ fn who_scrolls_to_it_has_aimed_at_it<D: Driver<Asks>>() {
     }
 }
 
-/// Only what showed nothing, and only where a press can't be taken back.
+/// Only what showed less than half of itself, and only where a press can't be taken back.
 fn what_shows_as_more_of_the_view_does_has_just_come<D: Driver<Asks>>() {
     // The button is from 100 to 130 points down.
-    for (high, is_new) in [(90.0, true), (115.0, false), (VIEW.height(), false)] {
+    for (high, is_new) in [
+        (90.0, true),
+        (101.0, true),
+        (113.0, true),
+        (116.0, false),
+        (VIEW.height(), false),
+    ] {
         let mut window: D = open();
         window.app_mut().app.high = high;
         window.stand();
@@ -256,6 +263,31 @@ fn what_shows_as_more_of_the_view_does_has_just_come<D: Driver<Asks>>() {
     window.frame();
     press(&mut window, Point::new(170.0, 20.0), false);
     assert_eq!(window.app().app.before, 1, "that one takes it at once");
+}
+
+/// A wheel that still glides by a point as a desktop makes the window larger brought no more than that point into view.
+fn who_scrolls_by_less_than_what_shows_has_not_aimed_at_it<D: Driver<Asks>>() {
+    // The button is from 100 to 130 points down, and none of it, or the first 12 points, showed.
+    for (high, by, is_new) in [
+        (90.0, 1.0, true),
+        (112.0, 1.0, true),
+        (90.0, 40.0, false),
+        (112.0, 18.0, false),
+    ] {
+        let mut window: D = open();
+        window.app_mut().app.high = high;
+        window.stand();
+        window.point(Point::new(AT.x, 50.0));
+        window.wheel(Wheel {
+            points: -by,
+            ..Wheel::default()
+        });
+        window.app_mut().app.high = VIEW.height();
+        window.frame();
+        let at = Point::new(AT.x, 115.0 - by);
+        let approved = press(&mut window, at, false);
+        assert_eq!(approved.is_empty(), is_new, "{high}, {by}");
+    }
 }
 
 fn what_another_takes_the_place_of_is_another<D: Driver<Asks>>() {
