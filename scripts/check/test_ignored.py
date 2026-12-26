@@ -8,6 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ignored import forgotten  # noqa: E402
 
 LOOKS = "run where_everything_stands"
+STEPS = {"trust.sh": "nextest run -E 'test(=trust::one)'"}
 
 
 def test(reason, name="one"):
@@ -23,6 +24,7 @@ ALLOWED = [
     ("tests/it/live.rs", test(' = "mise run live runs it"')),
     ("tests/it/live_ask.rs", test(' = "mise run live runs it"')),
     ("src/places.rs", test(' = "it writes what look:places compares"', "where_everything_stands")),
+    ("tests/it/a.rs", test(' = "scripts/check/trust.sh runs it"')),
     ("tests/it/zone.rs", "fn opened_with() {}\n" + test(' = "`opened_with` runs it"')),
     ("tests/it/a.rs", "//! #[ignore]\nconst A: &str = \"#[ignore]\";\n"),
 ]
@@ -34,6 +36,8 @@ REFUSED = [
     ("tests/it/a.rs", "#[cfg_attr(windows, ignore)]\nfn one() {}\n"),
     ("tests/it/a.rs", test(' = "mise run live runs it"')),
     ("src/places.rs", test(' = "it writes what look:places compares"', "another")),
+    ("tests/it/a.rs", test(' = "scripts/check/trust.sh runs it"', "another")),
+    ("tests/it/a.rs", test(' = "scripts/check/gone.sh runs it"')),
     ("tests/it/zone.rs", test(' = "`opened_with` runs it"')),
     ("tests/it/zone.rs", test(' = "`one` runs it"')),
 ]
@@ -43,13 +47,13 @@ class Ignored(unittest.TestCase):
     def test_what_something_runs_is_let_by(self):
         for path, text in ALLOWED:
             with self.subTest(path=path, text=text):
-                self.assertEqual(forgotten(path, text, LOOKS), [])
+                self.assertEqual(forgotten(path, text, LOOKS, STEPS), [])
 
     def test_whatever_else_is_refused_by_its_line(self):
         for path, text in REFUSED:
             with self.subTest(path=path, text=text):
                 line = next(n for n, it in enumerate(text.splitlines(), 1) if it.startswith("#[") and "ignore" in it)
-                self.assertEqual(forgotten(path, text, LOOKS), [line])
+                self.assertEqual(forgotten(path, text, LOOKS, STEPS), [line])
 
 
 if __name__ == "__main__":
