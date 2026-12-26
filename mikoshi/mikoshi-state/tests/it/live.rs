@@ -19,7 +19,6 @@ use crate::support::live::{
     in_pieces, new_context, relayed, run,
 };
 use mikoshi_domain::chat::Sessions;
-use mikoshi_domain::content::recording::video::Helper;
 use mikoshi_domain::content::recording::{Now, Recordings, State as Playable};
 use mikoshi_domain::content::{Part, Preview};
 use mikoshi_domain::contexts::{Move, Name, NewContext};
@@ -716,6 +715,7 @@ fn a_recording_is_fetched_as_a_person_plays_it_and_stops_as_they_leave() {
 #[test]
 #[ignore = "mise run live runs it, on this experiment's own Mikoshi"]
 fn a_video_is_watched_and_its_program_ends_as_they_leave() {
+    use mikoshi_domain::content::recording::video;
     let top = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
     let helper = Path::new(env!("CARGO_TARGET_TMPDIR")).join("../debug/native-video-helper");
     assert!(helper.is_file(), "it is built by: mise run build --video");
@@ -737,7 +737,7 @@ fn a_video_is_watched_and_its_program_ends_as_they_leave() {
     println!("item {item}");
     let _cleanup_item = ItemCleanup(item);
 
-    let recordings = Recordings::new(Quiet::still).watched_by(Helper::at(helper));
+    let recordings = Recordings::new(Quiet::still).watched_by(video::Helper::at(helper));
     let options = Options {
         recordings: Some(recordings),
         ..Options::default()
