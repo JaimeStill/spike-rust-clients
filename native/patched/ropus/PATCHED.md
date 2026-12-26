@@ -1,8 +1,8 @@
 # ropus, patched to hold no unsafe code
 
 What decodes Opus, of [ropus](https://crates.io/crates/ropus) 0.14.0, a port of `libopus` to Rust, under its own
-license, BSD-3 ([LICENSE](LICENSE)). Each workspace that plays sound builds it in place of the published one, by
-`[patch.crates-io]` in its own manifest. `native-sound` is its one caller.
+license, BSD-3 ([LICENSE](LICENSE)). `native-sound` is its one caller, and names it by its
+path, so that no workspace can build the published one by leaving a patch out.
 
 **What is ours:** the commit that first adds this file is the whole patch, over the commit before it, which holds the
 published source without its encoder, its multistream decoder, the high-level interface over both, and its tests.

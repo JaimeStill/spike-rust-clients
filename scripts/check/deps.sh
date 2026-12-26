@@ -167,3 +167,15 @@ for workspace in native mikoshi; do
     fi
   done
 done
+
+# On Linux sound goes to the person's sound server over its socket, and a system without ALSA's library still starts the
+# app (decision 0012). cpal, which is for macOS and Windows, would link it.
+echo "== both: no ALSA in what is built for Linux" >&2
+for workspace in native mikoshi; do
+  found=$(cd "$workspace" && cargo tree --locked --workspace --target x86_64-unknown-linux-gnu --edges normal,build,dev \
+    --prefix none --format '{p}' | grep -E '^(alsa|alsa-sys|cpal) ' | sort -u || true)
+  if [ -n "$found" ]; then
+    printf 'deps: %s builds for Linux what links ALSA:\n%s\n' "$workspace" "$found" >&2
+    exit 1
+  fi
+done

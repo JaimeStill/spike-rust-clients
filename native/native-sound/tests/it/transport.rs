@@ -1,5 +1,7 @@
 //! The rules of playing, with no file, no output and no clock: each test says what happened, when, and what is next.
 
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
 use std::time::Duration;
 
 use native_sound::transport::{ASKED_EVERY, Do, GOES_ON, SILENT, Transport};

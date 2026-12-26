@@ -7,6 +7,8 @@ resolver = "3"
 # whenever a crate's dependencies changed, and only CI's phone builds saw it. What they depend on is for Android and iOS
 # alone, so a desktop build builds nothing of it.
 members = ["native-*", "../bakeoff/egui-android", "../bakeoff/egui-ios"]
+# Others' crates with a change of ours, held to their own rules: see each one's PATCHED.md.
+exclude = ["patched"]
 
 [workspace.package]
 edition = "2024"
@@ -77,8 +79,9 @@ hayro = "0.10.0"
 # What a sound file holds, for native-sound alone. Never its `aac`: a royalty is asked of who ships a decoder.
 # See docs/decisions/0012-media.md
 symphonia = { version = "0.6.1", default-features = false, features = ["flac", "isomp4", "mkv", "mp3", "ogg", "pcm", "vorbis", "wav"] }
-# Opus, which symphonia doesn't decode. Patched below to hold no unsafe code.
-ropus = "0.14.0"
+# Opus, which symphonia doesn't decode: ours, with every index checked. By its path and not by a patch, so that a workspace
+# that forgets the patch doesn't build the published one. See patched/ropus/PATCHED.md
+ropus = { path = "patched/ropus" }
 # The sound server's protocol, of which native-sound uses the messages alone, and macOS's and Windows' own sound.
 pulseaudio = "0.3.2"
 cpal = { version = "0.18.2", default-features = false }
@@ -115,8 +118,6 @@ tokio = { version = "1.54.2", default-features = false, features = ["net", "rt-m
 # See patched/smithay-clipboard/PATCHED.md
 [patch.crates-io]
 smithay-clipboard = { path = "patched/smithay-clipboard" }
-# Opus with every index checked. See patched/ropus/PATCHED.md
-ropus = { path = "patched/ropus" }
 
 [workspace.lints.rust]
 missing_docs = "deny"

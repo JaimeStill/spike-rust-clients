@@ -1,13 +1,79 @@
-//! Sound.
+//! A sound file decoded and played: its place, its pause, its seeks and its volume, with no interface.
+//!
+//! # Purpose
+//!
+//! It opens a file, says how long it is and what is in it, and plays it on what the system plays sound by: a platform
+//! service (layer 2 of `docs/layers.md`). A file is a stranger's: one that lies, is damaged, or is made to do harm ends its
+//! own sound by a [`Fault`], and nothing else. What it is built from, and why, is in `docs/decisions/0012-media.md`.
+//!
+//! # Owns, derives, keeps
+//!
+//! A [`Player`] owns one sound from its beginning until it is dropped: a thread, the file, and its connection to the sound
+//! server, made at the first play. It derives the place that is heard from what the server says that it played. It keeps
+//! nothing on the disk.
+//!
+//! The rules are [`transport::Transport`]'s, which does nothing itself: it is told what happened and the time, and says
+//! what to do next. The player's thread does that, with a [`Source`] and an [`Output`].
+//!
+//! # Queries, commands, events, reactors
+//!
+//! - **Queries:** [`Decoder::at`] or [`Decoder::open`] read a file's head, off the thread that draws. [`Player::now`] is
+//!   asked for each frame that shows it.
+//! - **Commands:** [`Player::play`], [`Player::pause`], [`Player::seek`] and [`Player::volume`]. Each returns at once, and
+//!   [`Player::now`] shows it from then on.
+//! - **Events:** [`Event::Ended`] and [`Event::Failed`], told once each from the player's own thread, to wake who looks.
+//!   [`Player::now`] says the same for as long as it holds.
+//!
+//! # How a video joins
+//!
+//! What plays takes its samples from a [`Source`], of which [`Decoder`] is one. A video's helper program is to be another:
+//! its samples are pieces that carry the number of the seek that they answer and the place of their first frame, and
+//! [`Read::Later`] is said while none has come. The picture then follows [`Player::now`], since sound leads. The number of
+//! a seek is given to [`Source::seek`], and is the one that the helper's pictures carry too.
+//!
+//! # Lets through
+//!
+//! Nothing: no type of a decoder's or a sound server's is in its interface.
+//!
+//! # Limits
+//!
+//! | What | At the most | What a person meets past it |
+//! |---|---|---|
+//! | A file | [`LONGEST`], 1 GB | It isn't opened: [`Fault::TooLong`] |
+//! | Kinds | MP3, FLAC of up to 24 bits, WAV, Vorbis and Opus, by themselves or in Ogg, Matroska, WebM or MP4 | [`Fault::Codec`] by its name, AAC and ALAC among them, or [`Fault::UnknownKind`] |
+//! | Rates and channels | 1,000 to 384,000 a second; up to 8, played as 2 | [`Fault::Shape`] |
+//! | Read for one piece | 64 MiB of the file, and for a seek twice the file and that | [`Fault::Damaged`] |
+//! | A Vorbis file's code books | 4 million numbers in all | [`Fault::Damaged`], before they are made |
+//! | Failures in a row | 1,000 packets that give no sound | [`Fault::Damaged`]; fewer are left out |
+//! | A length that is told | 1,000 hours | It is taken as unknown |
+//! | Sound ahead of the ear | 200 ms on Linux, 250 ms elsewhere, and never a second | |
+//! | What the server may take | 3 seconds to open, for each answer, and to take what is written | [`Fault::ServerGone`] |
+//! | The place between two answers | 500 ms by the system's clock | It stands |
+//!
+//! **A dropped player** returns at once, and its thread ends by itself after the piece of work it is in: milliseconds, or
+//! those 3 seconds where the server hangs.
+//!
+//! **A panic** in a decoder is [`Fault::Damaged`], and one elsewhere on the player's thread [`Fault::Broken`]. This rests on
+//! unwinding, so a program that is built with `panic = "abort"` may not use this crate. No sound is ever louder than the
+//! file's loudest can be, whatever numbers the file holds.
+//!
+//! On macOS and Windows a person is still to hear it: `docs/decisions/0012-media.md` has the five minutes that takes.
+
+#[cfg(panic = "abort")]
+compile_error!("a damaged sound is held to itself by unwinding: build with panic = \"unwind\"");
+
 mod decoder;
 mod desk;
 mod fault;
+mod fit;
 mod gain;
 mod laid;
 mod output;
 mod player;
 #[cfg(target_os = "linux")]
 mod pulse;
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
+mod ring;
 mod shape;
 mod source;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -17,6 +83,7 @@ pub mod transport;
 pub use decoder::Decoder;
 pub use desk::{Ear, Now};
 pub use fault::Fault;
+pub use fit::Fit;
 pub use output::{Output, Speaker};
 pub use player::Player;
 #[cfg(target_os = "linux")]

@@ -1,5 +1,7 @@
 //! Files that are damaged, that lie, or that were made to do harm.
 
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
 use std::fs::{self, File};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -140,6 +142,7 @@ fn a_rate_or_channels_that_no_sound_has_are_refused() {
     }
 }
 
+#[cfg(target_os = "linux")]
 /// A page of Ogg that holds these packets, each shorter than 64 KB.
 fn page(flags: u8, sequence: u32, packets: &[&[u8]]) -> Vec<u8> {
     let mut lace = Vec::new();
@@ -167,10 +170,12 @@ fn page(flags: u8, sequence: u32, packets: &[&[u8]]) -> Vec<u8> {
     page
 }
 
+#[cfg(target_os = "linux")]
 /// Bits, the lowest of each byte first, as Vorbis writes them.
 #[derive(Default)]
 struct Bits(Vec<bool>);
 
+#[cfg(target_os = "linux")]
 impl Bits {
     fn put(&mut self, value: u64, count: u32) {
         self.0
@@ -187,6 +192,7 @@ impl Bits {
     }
 }
 
+#[cfg(target_os = "linux")]
 /// A Vorbis file of so many code books, each told in 40 bytes and made into 2 to this power of vectors of 64 bytes.
 fn heavy(books: u64, power: u32) -> Vec<u8> {
     let mut bits = Bits::default();

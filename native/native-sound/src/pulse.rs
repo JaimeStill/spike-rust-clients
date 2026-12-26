@@ -21,7 +21,7 @@ use pulseaudio::protocol::{
 
 use crate::{Ear, Fault, Output, Shape, Speaker};
 
-/// The longest that the server may take to answer while a stream is opened, and to take what is written.
+/// The longest that the server may take to open a stream, all its answers together, and to take what is written.
 const PATIENCE: Duration = Duration::from_secs(3);
 /// How much sound lies at the server: long enough for a busy machine, and short enough for a volume to be heard at once.
 const AHEAD: Duration = Duration::from_millis(200);
@@ -138,7 +138,6 @@ impl Stream {
         ear: Ear,
     ) -> Result<Self, Fault> {
         let io = |_: io::Error| Fault::ServerGone;
-        socket.set_read_timeout(Some(PATIENCE)).map_err(io)?;
         socket.set_write_timeout(Some(PATIENCE)).map_err(io)?;
         let mut answers = BufReader::new(socket.try_clone().map_err(io)?);
         let mut stream = Self {
@@ -149,9 +148,11 @@ impl Stream {
             bytes: Vec::new(),
             reader: None,
         };
+        let until = Instant::now() + PATIENCE;
 
         let auth: AuthReply = stream.answer(
             &mut answers,
+            until,
             &Command::Auth(AuthParams {
                 version: pa::MAX_VERSION,
                 supports_shm: false,
@@ -165,10 +166,17 @@ impl Stream {
         stream.version = auth.version.min(pa::MAX_VERSION);
         let mut about = pa::Props::new();
         // A name with a zero in it has no end.
-        about.set(pa::Prop::ApplicationName, CString::new(name).unwrap_or_default());
-        let _: SetClientNameReply = stream.answer(&mut answers, &Command::SetClientName(about))?;
-        let made: CreatePlaybackStreamReply =
-            stream.answer(&mut answers, &Command::CreatePlaybackStream(wanted(shape)))?;
+        about.set(
+            pa::Prop::ApplicationName,
+            CString::new(name).unwrap_or_default(),
+        );
+        let _: SetClientNameReply =
+            stream.answer(&mut answers, until, &Command::SetClientName(about))?;
+        let made: CreatePlaybackStreamReply = stream.answer(
+            &mut answers,
+            until,
+            &Command::CreatePlaybackStream(wanted(shape)),
+        )?;
         stream.channel = made.channel;
 
         // From here on silence is no fault: a paused stream has nothing to say. The core counts how long an answer is out.
@@ -197,11 +205,18 @@ impl Stream {
     fn answer<T: CommandReply>(
         &mut self,
         answers: &mut BufReader<UnixStream>,
+        until: Instant,
         command: &Command,
     ) -> Result<T, Fault> {
         self.send(Asked::Nothing, command)?;
         for _ in 0..MOST_BESIDE {
-            let message = message(answers).map_err(|_| Fault::ServerGone)?;
+            // No time left is an error of its own, as a timeout of zero is.
+            let left = until.saturating_duration_since(Instant::now());
+            let message = self
+                .socket
+                .set_read_timeout(Some(left))
+                .and_then(|()| message(answers))
+                .map_err(|_| Fault::ServerGone)?;
             let mut rest = Cursor::new(message.as_slice());
             match Command::read_tag_prefixed(&mut rest, self.version) {
                 Ok((_, Command::Reply)) => {
@@ -414,6 +429,7 @@ impl Told {
         let taken = u64::try_from(at.read_offset.saturating_sub(start)).unwrap_or(0) / self.frame;
         // What the server has taken isn't heard until it is through the device.
         let late = self.shape.frames(Duration::from_micros(at.sink_usec));
-        self.ear.heard(run, taken.saturating_sub(late), Instant::now());
+        self.ear
+            .heard(run, taken.saturating_sub(late), Instant::now());
     }
 }

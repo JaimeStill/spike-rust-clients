@@ -1,5 +1,7 @@
 //! A [`Player`] as a screen has it, over an output and a source of the test's: nothing here makes a sound.
 
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};

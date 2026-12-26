@@ -4,6 +4,8 @@
 //! It needs `bwrap`, `pipewire`, `wireplumber`, `pipewire-pulse`, `pactl`, `pacat`, `parec`, `dbus-daemon` and `pkill`. Where one is missing, as on CI's machines,
 //! each test says so and shows nothing: there, `server` holds what a server may do, by a server of our own.
 
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
 use std::fs::File;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -169,7 +171,9 @@ impl Recorder {
         let bytes = std::fs::read("/tmp/heard").unwrap();
         let sample = |bytes: &[u8]| f32::from_le_bytes(bytes.try_into().unwrap());
         bytes
-            .chunks_exact(8)
+            .as_chunks::<8>()
+            .0
+            .iter()
             .map(|frame| [sample(&frame[..4]), sample(&frame[4..])])
             .collect()
     }
@@ -210,10 +214,7 @@ fn a_recorder_hears_each_sample_from_the_place_that_the_player_tells() {
         || {
             let recorder = Recorder::start();
             let (player, events, samples) = play(48_000);
-            let sound: Vec<[f32; 2]> = samples
-                .chunks_exact(2)
-                .map(|frame| [frame[0], frame[1]])
-                .collect();
+            let sound = samples.as_chunks::<2>().0;
             past(&player, 1_000);
             player.pause();
             thread::sleep(Duration::from_millis(400));
@@ -241,7 +242,7 @@ fn a_recorder_hears_each_sample_from_the_place_that_the_player_tells() {
 
             // From the first sample to the pause, each one, and the place that was told is where it stopped.
             let begin = find(&heard, 0, &sound[..500], 1.0).unwrap();
-            let first = alike(&heard[begin..], &sound, 1.0);
+            let first = alike(&heard[begin..], sound, 1.0);
             println!("paused at frame {}, heard {first}", frame(paused));
             assert!(
                 first.abs_diff(frame(paused)) <= NEAR,

@@ -1,6 +1,8 @@
 //! What a sound server may do to a player, by one that the test is: it speaks the protocol, and lies where it is told to.
 //! That the real ones are understood is `pipewire`'s to show.
 
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
 use std::io::{BufReader, Read as _, Write as _};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
@@ -25,6 +27,7 @@ struct Server {
 
 /// What a player sends.
 #[derive(Debug)]
+#[expect(clippy::large_enum_variant, reason = "one lives at a time")]
 enum Sent {
     Sound(Vec<u8>),
     Command(u32, pa::Command),
@@ -221,6 +224,28 @@ fn a_server_that_never_answers_is_gone_within_seconds_whenever_it_falls_silent()
     }
     assert_eq!(full.event(), Event::Failed(Fault::ServerGone));
     assert!(begin.elapsed() >= Duration::from_secs(2));
+}
+
+#[test]
+fn a_server_that_talks_of_other_things_instead_of_answering_has_no_longer() {
+    let begin = Instant::now();
+    let bench = bench(None, move |server| {
+        server.greet();
+        // Its last word is far later than it may take, and none is later after the one before than a silence may last.
+        for _ in 0..40 {
+            server.say(&pa::Command::PlaybackStreamKilled(3));
+            thread::sleep(Duration::from_millis(500));
+            if begin.elapsed() > Duration::from_secs(18) {
+                break;
+            }
+        }
+    });
+    assert_eq!(bench.event(), Event::Failed(Fault::ServerGone));
+    assert!(
+        begin.elapsed() < Duration::from_secs(15),
+        "{:?}",
+        begin.elapsed()
+    );
 }
 
 #[test]

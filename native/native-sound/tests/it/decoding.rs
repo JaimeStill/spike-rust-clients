@@ -1,5 +1,7 @@
 //! What a file holds, and that each sample is from the place it is told to be from, at the beginning and after a seek.
 
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
 use std::time::Duration;
 
 use native_sound::{Decoder, Fault, Source};

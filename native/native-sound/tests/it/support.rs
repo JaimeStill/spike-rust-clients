@@ -1,5 +1,7 @@
 //! What the tests share: a sound whose every moment is known, and files that hold it.
 
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
