@@ -8,6 +8,7 @@ import select
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -62,10 +63,10 @@ class Bounded(unittest.TestCase):
     def has_free(self, gib):
         self.meminfo.write_text(f"MemTotal: 1 kB\nMemAvailable: {gib << 20} kB\n")
 
-    def start(self, *words):
+    def start(self, *words, stderr=None):
         """A run that says `on` once it has its lane, and goes on until its input ends."""
         run = subprocess.Popen([str(ASKED), *words, "bash", "-c", "echo on; read -r _ || true"], cwd=self.top,
-                               env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+                               env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr)
         self.runs.append(run)
         return run
 
@@ -158,6 +159,37 @@ class Bounded(unittest.TestCase):
 
     def test_a_shorter_limit_holds_in_the_light_lane(self):
         self.assertIn("--kill-after=10 30 true", self.bounds("--light", "--limit", "30")[1])
+
+    def test_a_long_run_belongs_elsewhere_where_there_is_an_elsewhere(self):
+        long = ("--limit", "1801")
+        self.assertEqual(self.bounds(*long)[0], 0, "no other machine is named")
+        named = self.top / ".agent/remote-host"
+        named.parent.mkdir()
+        named.write_text("other\n")
+        self.said.write_text("")
+        self.assertEqual(self.bounds(*long), (2, ""))
+        for words in (("--limit", "1800"), ("--alone", *long), ("--light", *long)):
+            self.assertEqual(self.bounds(*words)[0], 0, words)
+        self.env["BOUNDED"] = "1"
+        self.assertEqual(self.bounds(*long)[0], 0, "one inside another keeps that one's time")
+
+    def test_the_run_in_the_lane_is_told_once_that_others_wait(self):
+        self.env["BOUNDED_PATIENCE"] = "2"
+        told = self.top / "told"
+        with told.open("w") as stderr:
+            first = self.start(stderr=stderr)
+        self.assertTrue(self.has_begun(first, 10))
+        time.sleep(3)
+        self.assertEqual(told.read_text(), "", "nobody waits")
+        for _ in range(2):
+            self.start()
+        end = time.monotonic() + 20
+        while not told.read_text():
+            self.assertLess(time.monotonic(), end)
+            time.sleep(0.1)
+        self.assertRegex(told.read_text(), r"^bounded: waiting for this lane: 2, the first for [2-9] s;")
+        time.sleep(2.5)
+        self.assertEqual(len(told.read_text().splitlines()), 1)
 
     def test_what_the_other_lane_may_still_take_is_no_free_memory(self):
         # The run asks for 1 with 2 to spare, and the other's 4 may take 3 more: 6 at the least, with a rounding up.
