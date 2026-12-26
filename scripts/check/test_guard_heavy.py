@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import pathlib
+import re
 import subprocess
 import unittest
 
@@ -41,11 +42,22 @@ REFUSED = {
     "cargo build \\\n  --release": "cargo build",
     "cat <<'E' >note\nwords\nE\ncargo test": "cargo test",
     "# it's a note\ncargo test": "cargo test",
+    ".agent/scripts/bounded.sh cargo test": "cargo test",
+    "timeout 170 ../.agent/scripts/bounded.sh --light --limit 60 cargo test -q -p x --test it one:: 2>&1 | tail": "cargo test",
+    ".agent/scripts/bounded.sh --alone env A=1 cargo t": "cargo test",
+    ".agent/scripts/bounded.sh bash -c 'cd native && cargo clippy && cargo test -- --doc'": "cargo test",
+    "bash .agent/scripts/bounded.sh cargo test": "cargo test",
+    "cargo test --doc": "cargo test --doc",
+    ".agent/scripts/remote.sh --limit 900 cargo test -p x": "cargo test",
 }
 ALLOWED = [
-    ".agent/scripts/bounded.sh cargo test",
+    ".agent/scripts/bounded.sh cargo test --doc -p x",
+    ".agent/scripts/bounded.sh --limit 900 cargo test --no-run",
+    ".agent/scripts/bounded.sh --light mise run check",
+    ".agent/scripts/remote.sh mise run check",
+    ".agent/scripts/bounded.sh scripts/check/test.sh",
     "cd native && timeout 900 ../.agent/scripts/bounded.sh --limit 600 cargo nextest run",
-    ".agent/scripts/bounded.sh bash -c 'cd native && cargo test'",
+    ".agent/scripts/bounded.sh bash -c 'cd native && cargo nextest run'",
     "MISE_ENV=agent mise run check:fast",
     "mise run mutants",
     "cargo fmt --all && cargo metadata --format-version 1",
@@ -79,6 +91,13 @@ class Guard(unittest.TestCase):
         for line in ALLOWED:
             with self.subTest(line=line):
                 self.assertIsNone(GUARD.heavy(line))
+
+    def test_the_refusal_says_the_command_that_ends_a_test_that_hangs(self):
+        call = json.dumps({"tool_input": {"command": ".agent/scripts/bounded.sh --light cargo test -p x"}})
+        ran = subprocess.run(["python3", "-I", str(SOURCE)], input=call, capture_output=True, text=True, timeout=10, check=True)
+        said = json.loads(ran.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
+        config = re.search(r"cargo nextest run --config-file (\S+) ", said)[1]
+        self.assertIn("terminate-after", pathlib.Path(config).read_text())
 
     def test_the_hook_refuses_and_lets_all_through_where_its_script_is_missing(self):
         top = SOURCE.parents[2]

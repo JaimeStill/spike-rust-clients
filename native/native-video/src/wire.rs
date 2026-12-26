@@ -5,6 +5,7 @@
 //! it is taken, and [`Said::of`] all that makes no sense.
 
 use std::io::{self, Write};
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::{Colours, Frame, Matrix, Turn};
@@ -173,6 +174,11 @@ impl Head {
         (head.length() <= longest).then_some(head)
     }
 
+    /// Whether a picture follows it.
+    pub fn is_picture(&self) -> bool {
+        self.kind == PICTURE
+    }
+
     /// How many bytes follow it.
     pub fn length(&self) -> usize {
         self.length as usize
@@ -269,7 +275,7 @@ fn put_track(track: &Track, to: &mut Vec<u8>) {
 
 impl Said {
     /// Reads one from its head and all the bytes that its head named.
-    pub fn of(head: Head, mut body: Vec<u8>) -> Option<Self> {
+    pub fn of(head: Head, mut body: Arc<Vec<u8>>) -> Option<Self> {
         if body.len() != head.length() {
             return None;
         }
@@ -290,7 +296,8 @@ impl Said {
                 })
             }
             PICTURE => {
-                let facts = body.split_off(body.len().checked_sub(FACTS)?);
+                let own = Arc::get_mut(&mut body)?;
+                let facts = own.split_off(own.len().checked_sub(FACTS)?);
                 let mut words = Words(&facts);
                 let size = (words.u32()?, words.u32()?);
                 let pixel = (words.u32()?, words.u32()?);

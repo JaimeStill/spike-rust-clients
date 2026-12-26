@@ -104,5 +104,7 @@ screens.
 - `.agent/repos/capstone-mikoshi` at `ce3a365`, the parity baseline, and beside it
   `.agent/repos/capstone-data-intelligence`, whose tooling loads the demo tree. Run `mise trust` and `mise install` in
   each, and in the first one's `web/`. The gateway keys come from the clone's own fnox setup.
+- `.agent/remote-host`, the name of the machine that `.agent/scripts/remote.sh` runs whole checks on, with a container there
+  as its other side, `remote-side.sh`, says. Without it all goes by `bounded.sh`.
 - `.agent/private-patterns.txt`, one regular expression per private name, and `.agent/private-allowed.txt`, the lines
   that match by chance.

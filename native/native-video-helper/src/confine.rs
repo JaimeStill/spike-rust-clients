@@ -226,7 +226,8 @@ mod tests {
     use std::io::{ErrorKind, Write as _};
     use std::net::{TcpListener, TcpStream, UdpSocket};
     use std::os::fd::AsRawFd as _;
-    use std::os::unix::net::{UnixDatagram, UnixStream};
+    use std::os::linux::net::SocketAddrExt as _;
+    use std::os::unix::net::{SocketAddr, UnixDatagram, UnixStream};
     use std::os::unix::process::ExitStatusExt as _;
     use std::path::Path;
     use std::process::Command;
@@ -371,25 +372,22 @@ mod tests {
 
     #[test]
     fn a_socket_of_its_own_writes_to_none_that_has_a_name() {
-        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
-        std::fs::create_dir_all(&folder).unwrap();
-        // A socket's whole name may have 107 bytes.
-        std::env::set_current_dir(folder).unwrap();
-        let name = format!("{}-named", std::process::id());
-        let named = UnixDatagram::bind(&name).unwrap();
+        // A name that is no file's, so that none is left behind.
+        let name = format!("native-video-helper-{}", std::process::id());
+        let name = SocketAddr::from_abstract_name(name).unwrap();
+        let named = UnixDatagram::bind_addr(&name).unwrap();
         named.set_nonblocking(true).unwrap();
         let (by, _other) = UnixDatagram::pair().unwrap();
         let refused = held(|| {
-            let sent = by.send_to(b"held", &name).map_err(|it| it.kind());
+            let sent = by.send_to_addr(b"held", &name).map_err(|it| it.kind());
             let pair = UnixDatagram::pair().map(drop).map_err(|it| it.kind());
             (sent, pair)
         });
         let mut heard = [0; 8];
         let came = named.recv(&mut heard).map_err(|it| it.kind());
         // Without the list it arrives.
-        by.send_to(b"free", &name).unwrap();
+        by.send_to_addr(b"free", &name).unwrap();
         assert_eq!(named.recv(&mut heard).unwrap(), 4);
-        std::fs::remove_file(&name).unwrap();
         let no = ErrorKind::PermissionDenied;
         let refusals = (Err(no), Err(no));
         assert_eq!((refused, came), (refusals, Err(ErrorKind::WouldBlock)));

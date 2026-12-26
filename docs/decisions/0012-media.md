@@ -169,7 +169,21 @@ socket.
 | The graphics card, from RGBA that the helper made | 24% | 56% |
 | Software, from either | 200% | 45 to 60% |
 
-By software 588 of 600 frames were still shown. The app's other window, `native-headless`, draws no picture yet.
+By software 588 of 600 frames were still shown.
+
+**Built as** a second kind of `Picture` in `native-surface`: a `Film`, whose pixels are the helper's message itself, with how its colors are
+read and how it is turned. A screen hands it to `Backend::picture`, the one way a picture is painted, and the place that it gives says the
+shape of a pixel. `native-surface` doesn't name `native-video`: a screen puts one's words into the other's.
+
+- **`native-egui` has the card paint it,** from three textures that the next picture of the same size takes again, and by numbers that the
+  processor worked out: the shader holds no standard. A picture that isn't painted for a frame lets go of its textures.
+- **Where there is no card of wgpu's,** or the picture or its place is larger than the card takes, `Film::level` makes red, green and blue of it, once for
+  each picture. This is the slow way of the table above.
+- **A later picture is read into the memory of an earlier one** that nobody holds, seven of them at the most (`link.rs`). It matters where the app has
+  glibc give large memory back at once, as a PDF's pages want it: 15% of a core without this, and 9% with it, as without that setting.
+- **`native-headless` paints no pixels** of any picture: it writes down that one was painted, and where.
+- Whether the card's colors are right is tested on a real card, against `Film::level`, and that against the standards' numbers. On CI that is
+  Mesa's card in software (`scripts/ci/linux.sh`). On macOS and Windows nobody has seen it paint.
 
 **It is confined by the kernel** before it loads GStreamer: Landlock (`landlock` 0.4.8, MIT or Apache-2.0) and a
 filter of system calls (`seccompiler` 0.5.0, Apache-2.0 or BSD-3). It reads `/usr` and the one file. From within it,
@@ -185,7 +199,7 @@ what an address points to.
 | For | Calls | Why, and what it leaves open |
 |---|---|---|
 | Memory | `brk`, `madvise`, `mmap`, `mprotect`, *`mremap`*, `munmap` | `mmap` of a file, or of its own: memory that is shared and of no file isn't counted by the limit. A decoder makes machine code for the processor it finds (Orc, in GStreamer's converters), and a library's own code is mapped: so memory may be made executable |
-| Files | `close`, *`faccessat`*, *`faccessat2`*, `fstat`, `lseek`, `newfstatat`, `openat`, *`pread64`*, `read`, *`readlinkat`*, `statx` | The one file, the libraries, the loader's list. Which files are opened is Landlock's to say, not this list's. Neither hides that a file is there, its size and its times, from who knows its name |
+| Files | `close`, *`faccessat`*, *`faccessat2`*, `fstat`, `lseek`, `newfstatat`, `openat`, *`pread64`*, `read`, *`readlinkat`*, `statx` | The one file, the libraries, the loader's list. Which files are opened is Landlock's to say, not this list's. Neither hides that a file is there, its size and its times, nor where a link points, from who knows its name |
 | Descriptors | *`fcntl`* | By five commands: whether one is closed when a program starts, a second number for it, and its flags, without the one that asks for a signal (`O_ASYNC`). The others could have a signal sent to any process of the person's |
 | The socket | `recvfrom`, `sendto`, `write`, *`writev`* | What is said and asked. `sendto` only without an address: by one it could write to the system's log and to the session's manager |
 | Threads | `clone`, `exit`, *`exit_group`*, `futex`, `gettid`, `rseq`, `sched_getaffinity`, *`sched_yield`*, `set_robust_list` | Decoders run on several. `clone` is let through for a thread and never for a process. The filter can't look into what `clone3` points to, so that is answered as by a kernel without it, and the C library takes `clone` |
@@ -200,7 +214,7 @@ what an address points to.
 `process_vm_readv` and all others are refused.
 
 **What a helper that was taken over can still do,** on any kernel from 5.13, where Landlock begins: read its file and what is under `/usr`, learn of any file
-whose name it knows that it is there and how large it is, and show or play what it likes in the video's place, or nothing. It can take the processor, start threads
+whose name it knows that it is there, how large it is and, of a link, where it points (`readlinkat`), and show or play what it likes in the video's place, or nothing. It can take the processor, start threads
 without a number, and hold more than its 1 GB, by filling memory and then giving up the right to write to it: that limit is for a decoder that asks for too much. It
 ends with its video, and is the first that the kernel ends where memory runs short, before a person's programs (`oom_score_adj`). It can't write a file, start a program, reach a network, a socket that has a name or another process, by a signal neither: the list
 holds these by itself, where Landlock learned some of them later (6.7 and 6.12). What was left open to it, it closes

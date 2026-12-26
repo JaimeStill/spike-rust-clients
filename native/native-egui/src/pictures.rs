@@ -1,26 +1,30 @@
 //! The pictures that are on the graphics card.
 
 use eframe::egui::{ColorImage, Context, TextureHandle, TextureId, TextureOptions};
-use native_surface::Level;
+use native_surface::{Film, Level};
 use std::borrow::Cow;
 use std::sync::Arc;
 
 /// Each picture that was painted in the last frame or this one, by its pixels, and whether this one has. It is sent to
 /// the card once, and taken from it by the frame after the last that paints it.
 #[derive(Default)]
-pub struct Textures(Vec<(Arc<[u8]>, TextureHandle, bool)>);
+pub struct Textures {
+    stills: Vec<(Arc<[u8]>, TextureHandle, bool)>,
+    /// Those of videos, where the card doesn't paint them by itself ([`Films`](crate::films::Films)).
+    films: Vec<(Film, TextureHandle, bool)>,
+}
 
 impl Textures {
     /// Lets go of what the last frame didn't paint.
     pub fn start_frame(&mut self) {
-        self.0
-            .retain_mut(|(_, _, is_painted)| std::mem::take(is_painted));
+        self.stills.retain_mut(|(.., it)| std::mem::take(it));
+        self.films.retain_mut(|(.., it)| std::mem::take(it));
     }
 
     /// The texture of a picture. It holds the pixels too, so that no other picture can have their address.
     /// One with a side longer than `most`, which the card doesn't take, is sent smaller.
     pub fn of(&mut self, ctx: &Context, level: &Level, most: usize) -> TextureId {
-        let known = self.0.iter_mut();
+        let known = self.stills.iter_mut();
         let mut known = known.filter(|(pixels, ..)| Arc::ptr_eq(pixels, &level.pixels));
         if let Some((_, texture, is_painted)) = known.next() {
             *is_painted = true;
@@ -30,7 +34,29 @@ impl Textures {
         let image = ColorImage::from_rgba_premultiplied(size, &pixels);
         let texture = ctx.load_texture("picture", image, TextureOptions::LINEAR);
         let id = texture.id();
-        self.0.push((level.pixels.clone(), texture, true));
+        self.stills.push((level.pixels.clone(), texture, true));
+        id
+    }
+
+    /// The texture of a video's picture, which takes the place of the one before it.
+    pub fn of_film(&mut self, ctx: &Context, film: &Film, most: usize) -> TextureId {
+        let mut films = self.films.iter();
+        if let Some(at) = films.position(|(own, ..)| own == film) {
+            self.films[at].2 = true;
+            return self.films[at].1.id();
+        }
+        let level = film.level();
+        let (size, pixels) = within(&level, most);
+        let image = ColorImage::from_rgba_premultiplied(size, &pixels);
+        let free = self.films.iter_mut().find(|(.., is_painted)| !is_painted);
+        if let Some((own, texture, is_painted)) = free {
+            texture.set(image, TextureOptions::LINEAR);
+            (*own, *is_painted) = (film.clone(), true);
+            return texture.id();
+        }
+        let texture = ctx.load_texture("film", image, TextureOptions::LINEAR);
+        let id = texture.id();
+        self.films.push((film.clone(), texture, true));
         id
     }
 }
