@@ -384,6 +384,10 @@ where
         }
     }
     for (id, at, is_drag) in places {
+        // One that is let go tells the program where, which one that ends unheard doesn't. So it is held to itself: it stays
+        // where it is as the pointer moves on.
+        let is_slider =
+            (window.used().find(&id)).is_some_and(|it| matches!(it.kind, Kind::Slider(_)));
         let [lost, heard] = [true, false].map(|is_lost| {
             let mut window = start::<D, A>(open);
             window.point(at);
@@ -392,14 +396,19 @@ where
             let on = at.moved(-30.0, 10.0);
             window.point(on);
             window.frame();
-            if is_lost {
+            if is_lost || is_slider {
                 window.lose();
             } else {
                 window.button(on, false, false);
             }
             window.frame();
-            window.point(at.moved(40.0, 30.0));
-            window.frame();
+            if is_lost && is_slider {
+                window.point(at.moved(80.0, 30.0));
+                window.frame();
+            } else {
+                window.point(at.moved(40.0, 30.0));
+                window.frame();
+            }
             if is_drag {
                 window.rest();
             } else {
@@ -422,9 +431,15 @@ where
         window.frame();
         window.lose();
         window.frame();
+        // A slider may tell of the press itself, as it goes there.
+        let before = if is_slider {
+            window.app().sent.len()
+        } else {
+            0
+        };
         window.button(at, false, false);
         settle(&mut window);
-        let sent = &window.app().sent;
+        let sent = &window.app().sent[before..];
         assert!(
             sent.is_empty(),
             "lost: {id:?} sent {sent:?} for a release that came late"
