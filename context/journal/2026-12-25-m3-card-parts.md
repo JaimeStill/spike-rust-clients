@@ -25,7 +25,8 @@ What rests on where a line begins, asked before anything was built:
 - The spaces that hang past a line's end don't count. Those before a line break of the text's own do, in both.
 
 `lines_stand_in_the_middle` keeps it on both backends: the same breaks, width and letters as from the start, and as much room before
-each line as after it, for every text that the breaking of lines is kept with. A capture shows a selection's boxes and a link's rule.
+each line as after it, for every text that the breaking of lines is kept with. A capture shows the boxes that
+`Line::spread` gives for a range, and a link's rule. No transcript centers a text yet, so that its selection follows was read, not tried.
 
 ## What a button shows is apart from how it is filled
 
