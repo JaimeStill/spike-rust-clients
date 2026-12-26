@@ -228,7 +228,7 @@ impl State {
                 chat.thread = Load::Ready(thread.clone());
                 chat.stale = Some(error);
             }
-            (Err(error), thread) => *thread = Load::Failed(error),
+            (Err(error), thread) => *thread = Load::Failed(error, None),
         }
         if chat.thread.error().is_some_and(Error::is_gone) {
             self.strand(session, &names);

@@ -129,7 +129,7 @@ impl State {
             Some(rest) => *rest != Remainder::Reading,
             None => matches!(
                 content.shown,
-                Load::Failed(_) | Load::Ready(Preview::Large(_))
+                Load::Failed(..) | Load::Ready(Preview::Large(_))
             ),
         };
         is_missing.then_some(()).ok_or(Refusal::NotThere)
