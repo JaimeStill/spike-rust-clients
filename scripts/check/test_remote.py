@@ -44,6 +44,7 @@ class Remote(unittest.TestCase):
         self.work, self.far = self.top / "work", self.top / "far"
         self.env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
         self.env |= {"PATH": f"{self.top}/bin:{os.environ['PATH']}", "TOP": str(self.top), "REFUSED": "none", "REMOTE_PAUSE": "0",
+                     "REMOTE_FREE_MIB": "0",
                      "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null"}
         for who in ("AUTHOR", "COMMITTER"):
             self.env |= {f"GIT_{who}_NAME": "a", f"GIT_{who}_EMAIL": "a@example.test"}
@@ -171,28 +172,50 @@ class Remote(unittest.TestCase):
         self.assertIn("kept", said)
         self.assertNotIn("state", said)
 
-    def test_of_the_targets_the_oldest_goes_and_none_in_use(self):
-        self.env["REMOTE_KEPT_MIB"] = "4"
+    def fill(self, *paths):
+        for path in paths:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"x" * (3 << 20))
+
+    def test_a_target_over_its_limit_loses_the_incremental_state_first_and_then_all(self):
+        self.env["REMOTE_KEPT_MIB"] = "7"
         (self.far / "slots").mkdir()
         (self.far / "slots/w2.branch").write_text("main\n")
-        targets = [self.far / slot / "target" for slot in ("w1", "w2")]
-        beside = [self.far / "target/file", self.far / "home/target/file", self.top / "outside/target/file"]
-        for path in beside:
-            path.parent.mkdir(parents=True)
-            path.write_bytes(b"x" * (3 << 20))
-        for in_use, left in ((False, [False, True]), (True, [True, False])):
-            with self.subTest(in_use=in_use), open(self.far / "slots/w1.lock", "w") as lock:
-                for target in targets:
-                    target.mkdir(exist_ok=True)
-                    (target / "file").write_bytes(b"x" * (3 << 20))
-                if in_use:
-                    fcntl.flock(lock, fcntl.LOCK_EX)
-                self.assertIn(" in w2,", self.remote("true")[1])
-                # It sweeps once it has said its end, and lets its slot go after that.
-                with open(self.far / "slots/w2.lock") as own:
-                    fcntl.flock(own, fcntl.LOCK_EX)
-                self.assertEqual([target.exists() for target in targets], left)
+        own, other = self.far / "w2/target", self.far / "w1/target"
+        beside = [other / "debug/incremental/a", other / "debug/build/a", other / "debug/build/b", self.far / "target/file",
+                  self.far / "home/target/file", self.top / "outside/target/file"]
+        self.fill(*beside)
+        built, more = own / "debug/build/a", own / "debug/build/b"
+        state = [own / "debug/incremental/a", own / "some-target/debug/incremental/a"]
+        for files, stay, says in (
+            ([built, state[0]], [built, state[0]], None),
+            ([built, *state], [built], "the incremental state is cleared and"),
+            ([built, more, own / "debug/build/c"], [], "it is cleared; the next check there is cold"),
+        ):
+            with self.subTest(says=says):
+                self.fill(*files)
+                code, said, _ = self.remote("sh", "-c", "find .. -path '../w2/target/*' -type f | sort")
+                lines = said.splitlines()
+                self.assertEqual(code, 0)
+                if says:
+                    self.assertIn(says, lines.pop(0))
+                self.assertIn(" in w2,", lines.pop(0))
+                self.assertEqual(lines, sorted(f"../{path.relative_to(self.far)}" for path in stay))
         self.assertTrue(all(path.exists() for path in beside))
+
+    def test_what_a_run_leaves_over_the_limit_goes_at_its_end_and_its_code_stays(self):
+        self.env["REMOTE_KEPT_MIB"] = "4"
+        code, said, _ = self.remote("sh", "-c", "mkdir -p target/debug/build; head -c 6M /dev/zero >target/debug/build/a; exit 7")
+        self.assertEqual(code, 7)
+        self.assertIn("it is cleared", said.splitlines()[-1])
+        self.assertEqual([slot for slot in ("w1", "w2") if (self.far / slot / "target").exists()], [])
+
+    def test_with_too_little_free_disk_nothing_starts(self):
+        self.env["REMOTE_FREE_MIB"] = str(1 << 40)
+        code, said, _ = self.remote("touch", str(self.top / "made"))
+        self.assertEqual(code, 75)
+        self.assertIn("are free on the disk there", said)
+        self.assertFalse((self.top / "made").exists())
 
     def test_a_third_waits_for_a_slot(self):
         (self.far / "slots").mkdir()
