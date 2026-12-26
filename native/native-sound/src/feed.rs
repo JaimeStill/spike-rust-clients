@@ -285,7 +285,7 @@ mod tests {
         let mut held = Vec::new();
         for _ in 0..MOST_STUCK {
             let (lets_go, goes_on) = channel::<()>();
-            let never = move || Ok(drop(goes_on.recv()));
+            let never = move || goes_on.recv().map_err(|_| Fault::Broken);
             assert_eq!(within(slowest, never), Err(Fault::TooSlow));
             held.push(lets_go);
         }
