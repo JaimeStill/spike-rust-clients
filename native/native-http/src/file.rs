@@ -295,9 +295,15 @@ pub(crate) fn is_partial(path: &Path, to: Option<&Path>) -> bool {
     })
 }
 
-/// Takes the lock on `path`, which is made when there is none, and waits for it as long as `patience` says. It
+/// How long a lock is waited for. Each is held for one change, or while one program opens: a few milliseconds, and once more
+/// than a second, for the last of eight that opened together on a machine with much else to do. The system lets go of it as its
+/// holder ends, however that ends, so a longer wait is for one that is stuck. To wait costs a person a moment, some of it before
+/// there is a window, and to give up costs them that what they do goes unnoted.
+const PATIENCE: Duration = Duration::from_secs(5);
+
+/// Takes the lock on `path`, which is made when there is none, and waits for it as long as [`PATIENCE`] says. It
 /// is let go of with the file, however the program ends.
-pub(crate) fn lock(path: &Path, patience: Duration) -> Result<File, Error> {
+pub(crate) fn lock(path: &Path) -> Result<File, Error> {
     let mut options = OpenOptions::new();
     let options = options.create(true).truncate(false).write(true);
     let file = options
@@ -307,7 +313,7 @@ pub(crate) fn lock(path: &Path, patience: Duration) -> Result<File, Error> {
     loop {
         match file.try_lock() {
             Ok(()) => return Ok(file),
-            Err(TryLockError::WouldBlock) if since.elapsed() < patience => {
+            Err(TryLockError::WouldBlock) if since.elapsed() < PATIENCE => {
                 std::thread::sleep(Duration::from_millis(5));
             }
             Err(TryLockError::WouldBlock) => return Err(Error::Timeout),

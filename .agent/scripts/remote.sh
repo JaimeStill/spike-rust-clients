@@ -65,11 +65,17 @@ got=$(mktemp "$top/.agent/tmp/remote.XXXXXX")
 id="$(date +%s)-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')" run=
 # shellcheck disable=SC2329 # by the trap
 finish() {
+  last=
   [ -z "$run" ] || far 3 stop "$id" >/dev/null 2>&1 || echo "remote: it couldn't be told to end; it does so by itself in five minutes" >&2
   rm -f "$got" "$got.told"
 }
+last=
+# What the call that failed wrote on stderr. A log is kept, and the machine's name and address aren't for it.
+told_without_name() {
+  sed -E "s/$(sed 's/[][\\.*^$+?(){}|/]/\\&/g' <<<"${host#*@}")/that machine/g; s/[0-9]+(\.[0-9]+){3}|[0-9a-fA-F]*(:[0-9a-fA-F]*){3,}/that address/g" "$got.told" >&2
+}
 # Calls the other side; what it answers goes to $got. The one place that ssh is called from. That it is refused, 255, or
-# gives no answer, 124, says nothing of the run: it is asked again, `$1` times in all.
+# gives no answer, 124, says nothing of the run: it is asked again, `$1` times in all, and not once $last has passed.
 far() {
   local tries=$1 try=1 pause code words why
   shift
@@ -78,14 +84,18 @@ far() {
     code=0
     timeout 60 ssh -o BatchMode=yes -o ConnectTimeout=10 -- "$host" \
       "docker exec -i -u 1000 spike-build bash -s -- $words" <"$here/remote-side.sh" >"$got" 2>"$got.told" || code=$?
-    case "$code" in 124 | 255) ;; *) cat "$got.told" >&2; return "$code" ;; esac
-    # ssh's own words may name the machine, which isn't for a log that is kept.
+    [ "$code" -ne 0 ] || return 0
+    case "$code" in 124 | 255) ;; *) told_without_name; return "$code" ;; esac
     why="gave no answer" pause=5
     if grep -q "Permission denied" "$got.told"; then
       why="was refused, permission denied"
       [ "$try" -gt 5 ] || pause=1
     fi
-    [ "$try" -lt "$tries" ] || { echo "remote: ssh $why, the last of $tries tries" >&2; return "$code"; }
+    if [ "$try" -ge "$tries" ] || [ "$SECONDS" -gt "${last:-$SECONDS}" ]; then
+      told_without_name
+      echo "remote: ssh $why, the last of $try tries" >&2
+      return "$code"
+    fi
     [ "$try" -gt 1 ] || echo "remote: ssh $why; it is asked again, and a run there goes on" >&2
     try=$((try + 1))
     sleep "${REMOTE_PAUSE:-$pause}"
@@ -100,7 +110,7 @@ far 12 start "$id" "$sha" "$branch" "$prefix" "$seconds" "$gib" "${command[@]}" 
   { echo "remote: the run couldn't be started; if it began all the same, it ends by itself in five minutes" >&2; exit 75; }
 offset=0 state=running
 # The hour for a slot, the command's own time, and half an hour for what comes before and after it.
-last=$((SECONDS + 3600 + seconds + 1800))
+last=$((SECONDS + seconds + ${REMOTE_AROUND:-5400}))
 while [[ $state != ended* ]]; do
   [ "$SECONDS" -le "$last" ] || { echo "remote: it went on for longer than all its limits together" >&2; exit 75; }
   far 60 follow "$id" "$offset" ||

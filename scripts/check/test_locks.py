@@ -64,6 +64,17 @@ class Locks(unittest.TestCase):
         self.assertIn("isn't known", told)
         self.assertNotIn("isn't up to date", told)
 
+    def test_no_answer_in_time_is_no_stale_lock_and_no_bad_manifest(self):
+        slow = self.top.parent / "bin/timeout"
+        slow.parent.mkdir()
+        slow.write_text("#!/bin/sh\nexit 124\n")
+        slow.chmod(0o755)
+        self.env["PATH"] = f"{slow.parent}:{self.env['PATH']}"
+        code, told = self.ask()
+        self.assertEqual(code, 0)
+        self.assertIn("isn't known", told)
+        self.assertNotIn("can't read", told)
+
     def test_a_manifest_that_cargo_cannot_read_is_refused(self):
         self.write("native/Cargo.toml", "[package\n")
         code, told = self.ask()
