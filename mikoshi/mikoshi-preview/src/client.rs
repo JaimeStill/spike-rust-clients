@@ -18,7 +18,7 @@ use mikoshi_domain::time::{Timestamp, Zone};
 use mikoshi_fixture::chat::called;
 use mikoshi_screens::Feed;
 use mikoshi_screens::screen::rows;
-pub use mikoshi_screens::screen::{Command, Id, Region};
+pub use mikoshi_screens::screen::{Command, Id, Leaf, Region};
 use mikoshi_state::command::{Choice, Command as Asked, Field, FilterEdit, Refusal, Task};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog, InView};
@@ -29,7 +29,7 @@ use mikoshi_state::state::{Event as Happened, Start, State};
 use mikoshi_state::tree::RowKey;
 use mikoshi_state::view::View;
 use native_catalog::{Source as Whose, Themes};
-use native_components::Scroll;
+use native_components::{Enlarge, Scroll};
 #[cfg(test)]
 use native_components::{Theme, Transcript};
 use native_core::error::Error as ServiceError;
@@ -634,6 +634,20 @@ impl Client {
             Asked::Close
         });
         self.state().dialog().is_some() == opens
+    }
+
+    /// Has the pages of a PDF as large as they can be, or as they fit.
+    pub(crate) fn enlarge(&mut self, is_larger: bool, backend: &mut dyn Backend) -> bool {
+        let steps = if is_larger { 5 } else { 1 };
+        for _ in 0..steps {
+            let to = if is_larger {
+                Enlarge::Larger
+            } else {
+                Enlarge::Fit
+            };
+            native_frame::App::run(self, Command::Pages(Leaf::Enlarge(to)), backend);
+        }
+        self.state().pdf().is_some()
     }
 
     /// The same of the drawer.

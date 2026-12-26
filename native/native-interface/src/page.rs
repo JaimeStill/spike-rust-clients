@@ -725,9 +725,12 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
             // A key that is the control's own means nothing else, also while it's held or can't be used.
             return own(control.kind, press).filter(|_| control.refused.is_none());
         }
-        // A field uses all but Escape itself.
+        // A field uses all but Escape itself, and a sign that is held with the key of a command, which types nothing.
+        let held = press.modifiers;
+        let is_sign = matches!(press.key, Key::Char(it) if !it.is_alphabetic());
+        let is_command = is_sign && held.control && !held.alt;
         if !press.composed
-            && (!is_text || press.key == Key::Escape)
+            && (!is_text || press.key == Key::Escape || is_command)
             && let Some(command) = self.heard(id, press)
         {
             return Some(command);

@@ -14,7 +14,7 @@ use eframe::egui::{
 };
 use egui_kittest::Harness;
 use native_catalog::{Feed, Fonts};
-use native_contract::{Area, Driver, Heard, Ink, Letters, Out, Watched};
+use native_contract::{Area, Driver, Heard, Ink, Letters, Out, Touch, Watched};
 use native_frame::{App, Memory};
 use native_interface::Key;
 use native_interface::aria::{Action, NodeId};
@@ -100,6 +100,8 @@ pub struct Contract<A: App, const MAC: bool = { cfg!(target_os = "macos") }> {
     /// What the program asked of the system's dialog, as the window's loop takes it, and every ask that opened one.
     picks: Vec<Option<String>>,
     asks: Vec<AskId>,
+    /// The finger that is a pointer too.
+    finger: Option<u64>,
 }
 
 /// Hears what egui hands on to accessibility tools.
@@ -145,6 +147,17 @@ fn known(key: Key) -> Option<egui::Key> {
     })
 }
 
+/// What is held, as egui-winit says it.
+fn modifiers<const MAC: bool>(held: native_interface::Modifiers) -> Modifiers {
+    Modifiers {
+        alt: held.alt,
+        ctrl: held.control,
+        shift: held.shift,
+        mac_cmd: MAC && held.meta,
+        command: if MAC { held.meta } else { held.control },
+    }
+}
+
 impl<A: App, const MAC: bool> Contract<A, MAC> {
     /// Adds to what the next frame gets. egui's harness would show a frame for each event.
     fn event(&mut self, event: Event) {
@@ -185,6 +198,7 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
             is_closed: false,
             picks: Vec::new(),
             asks: Vec::new(),
+            finger: None,
         }
     }
 
@@ -217,13 +231,7 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
     fn key(&mut self, key: Key, held: native_interface::Modifiers, is_down: bool) {
         // As egui-winit says it.
         let is_command = if MAC { held.meta } else { held.control };
-        let modifiers = Modifiers {
-            alt: held.alt,
-            ctrl: held.control,
-            shift: held.shift,
-            mac_cmd: MAC && held.meta,
-            command: is_command,
-        };
+        let modifiers = modifiers::<MAC>(held);
         let meant = match key {
             Key::Char('c') if is_command => Some(Event::Copy),
             Key::Char('x') if is_command => Some(Event::Cut),
@@ -354,29 +362,40 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
         self.event(Event::WindowFocused(false));
     }
 
-    fn finger(&mut self, at: Point, is_down: bool) {
+    fn touch(&mut self, finger: u64, touch: Touch) {
+        let (phase, at) = match touch {
+            Touch::Down(at) => (TouchPhase::Start, at),
+            Touch::Moved(at) => (TouchPhase::Move, at),
+            Touch::Up(at) => (TouchPhase::End, at),
+        };
         self.event(Event::Touch {
             device_id: TouchDeviceId(0),
-            id: TouchId(0),
-            phase: if is_down {
-                TouchPhase::Start
-            } else {
-                TouchPhase::End
-            },
+            id: TouchId(finger),
+            phase,
             pos: pos(at),
             force: None,
         });
-        // It sends what a pointer would do beside it.
-        if is_down {
-            self.point(at);
+        // It sends what a pointer would do beside it, for one finger: the first, or once that is up whichever does something.
+        if self.finger.is_some_and(|it| it != finger) {
+            return;
         }
-        self.button(at, false, is_down);
-        if !is_down {
-            self.event(Event::PointerGone);
+        match touch {
+            Touch::Down(_) => {
+                self.finger = Some(finger);
+                self.point(at);
+                self.button(at, false, true);
+            }
+            Touch::Moved(_) => self.point(at),
+            Touch::Up(_) => {
+                self.finger = None;
+                self.button(at, false, false);
+                self.event(Event::PointerGone);
+            }
         }
     }
 
-    fn wheel(&mut self, by: Wheel) {
+    fn wheel_with(&mut self, by: Wheel, held: native_interface::Modifiers) {
+        let modifiers = modifiers::<MAC>(held);
         for (unit, by) in [
             (MouseWheelUnit::Line, by.lines),
             (MouseWheelUnit::Point, by.points),
@@ -386,7 +405,7 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
                 delta: Vec2::new(0.0, by),
                 phase: TouchPhase::Move,
                 source: MouseWheelSource::Wheel,
-                modifiers: Modifiers::NONE,
+                modifiers,
             });
         }
     }

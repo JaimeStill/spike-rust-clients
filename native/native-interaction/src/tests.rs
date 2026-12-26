@@ -187,3 +187,18 @@ fn a_region_that_became_a_stop_stays_one_and_the_window_rests() {
     );
     assert_eq!((wanted(), wanted()), (None, None));
 }
+
+#[test]
+fn a_list_under_the_pointer_is_told_to_show_what_is_in_it_larger_but_not_where_it_is_covered() {
+    let zoom = Event::Zoom { by: 2.0, at: AT };
+    let told = Stroke::Zoom { by: 2.0, at: AT };
+    let mut own = Interaction::default();
+    frame(&mut own, (0.0, vec![Event::Moved(AT)]), (false, false));
+    let (strokes, _) = frame(&mut own, (1.0, vec![zoom.clone()]), (false, false));
+    assert!(strokes.unwrap().contains(&told));
+    let (strokes, _) = frame(&mut own, (2.0, vec![zoom.clone()]), (true, false));
+    assert_eq!(strokes, None);
+    let away = Event::Moved(Point::new(500.0, 500.0));
+    let (strokes, _) = frame(&mut own, (3.0, vec![away, zoom]), (false, false));
+    assert!(!strokes.unwrap().contains(&told));
+}

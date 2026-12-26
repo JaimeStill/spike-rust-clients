@@ -305,8 +305,8 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
                 take.and_then(|take| take(files, on.as_deref()))
                     .map(Outcome::Command)
             }
-            // The field takes them when it's shown.
-            Event::Text(_) | Event::Own(_) => None,
+            // The field takes them when it's shown, and a list that can show what is in it larger.
+            Event::Text(_) | Event::Own(_) | Event::Zoom { .. } => None,
         };
         found.unwrap_or(Outcome::Nothing)
     }

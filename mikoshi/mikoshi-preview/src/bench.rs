@@ -37,6 +37,8 @@ pub enum Measure {
     Items,
     /// The same, and the way back to the conversation as it was left.
     Back,
+    /// The pages of a PDF as large as they can be, and as they fit. What draws them is made up, and draws each size once.
+    Sizes,
     /// An accessibility tool that starts to listen. None may when the run begins.
     Connect,
 }
@@ -52,6 +54,7 @@ impl Client {
             Measure::Drawer => bench.open_and_close(|is_open| self.open_drawer(is_open)),
             Measure::Items => bench.open_and_close(|is_open| self.open_items(is_open, false)),
             Measure::Back => bench.open_and_close(|is_open| self.open_items(is_open, true)),
+            Measure::Sizes => bench.open_and_close(|is_open| self.enlarge(is_open, backend)),
             Measure::Scroll => bench.scroll(|way| self.scroll(way, backend)),
             Measure::Changes => bench.change(self, is_resized),
             Measure::Connect => bench.lacks(),

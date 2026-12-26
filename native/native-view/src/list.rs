@@ -30,12 +30,12 @@ use std::rc::Rc;
 const ROUNDING: f64 = 0.01;
 
 /// How wide the scroll bar is, with the space around it.
-const BAR: f32 = 12.0;
+pub(crate) const BAR: f32 = 12.0;
 /// What an arrow key scrolls by.
-const STEP: f64 = 60.0;
+pub(crate) const STEP: f64 = 60.0;
 /// What one of a wheel's lines scrolls by, and how much of the way is left after a time, in seconds.
-const LINE: f64 = 40.0;
-const GLIDE: (f64, f64) = (0.1, 0.1);
+pub(crate) const LINE: f64 = 40.0;
+pub(crate) const GLIDE: (f64, f64) = (0.1, 0.1);
 /// Around what is brought into view, and over what is higher than the view: the ring of what has the focus reaches so far at
 /// the most.
 const SPACE: f32 = 24.0;
@@ -671,6 +671,46 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         }
     }
 
+    /// Gives every row the height it has now, by whoever knows them all beforehand, as where what is in them shows larger. What
+    /// is at this height in the window stays there, as far as the ends of everything let it: as far down its row, as a share of
+    /// that.
+    ///
+    /// It holds nothing itself. It [moves the view](Self::scroll_to), once, and what holds the view from there on is what always
+    /// does, the row at its top. So what comes or goes over the rows in the same frame is counted after it, and what stayed here
+    /// stays by both.
+    pub fn resize(&mut self, high: impl Fn(&K) -> f32, at: f32) {
+        self.place();
+        let down = f64::from(at - self.view.top);
+        let y = self.aimed() + down;
+        let ends = |row: &Row<K, T>| row.top + f64::from(row.height) <= y;
+        let index = self.rows.partition_point(ends);
+        let index = index.min(self.rows.len().saturating_sub(1));
+        let Some(own) = self.rows.get(index) else {
+            return;
+        };
+        // Between two rows, or over them all, it is as far from the next as it was.
+        let part = (y - own.top).clamp(0.0, own.height.into());
+        let rest = y - own.top - part;
+        let share = part / f64::from(own.height.max(1.0));
+        for row in &mut self.rows {
+            row.height = high(&row.key);
+            (row.measured, row.drawn) = (self.measure, 0);
+            if let Some(placed) = &mut row.placed {
+                placed.has_parts = false;
+            }
+        }
+        self.moved = true;
+        self.place();
+        let own = &self.rows[index];
+        self.scroll_to(own.top + share * f64::from(own.height) + rest - down);
+    }
+
+    /// [Moves the view](Self::scroll_to) at a person's word, as they name a place. What the wheel still had to glide over ends.
+    pub fn jump_to(&mut self, offset: f64) {
+        self.glide = 0.0;
+        self.scroll_to(offset);
+    }
+
     /// Whether it follows its end by the rule of a list of controls ([`Tended`]).
     fn tends(&self) -> bool {
         self.tended.is_on && self.follows
@@ -971,6 +1011,8 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
                         Turn::Pages(count) => self.scroll_pages(count),
                         Turn::Start => self.scroll_to(0.0),
                         Turn::End => self.scroll_to(f64::MAX),
+                        // `Across` does what is done to the side.
+                        Turn::Across(_) => {}
                     }
                 }
                 Stroke::Down { at, scrolls } => {
@@ -995,6 +1037,8 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
                     }
                 }
                 Stroke::Up => (self.held, self.finger) = (None, None),
+                // Whoever knows how large what is in it is does this, and `Across` the other.
+                Stroke::Zoom { .. } | Stroke::Across(_) => {}
             }
         }
         true
@@ -1167,7 +1211,7 @@ impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
         // What they do in this frame, they do to what they saw.
         let does_nothing = |it: &Stroke| match it {
             Stroke::Wheel(wheel) => *wheel == Wheel::default(),
-            Stroke::Moved { .. } | Stroke::Up => true,
+            Stroke::Moved { .. } | Stroke::Up | Stroke::Zoom { .. } | Stroke::Across(_) => true,
             Stroke::Down { .. } | Stroke::Turn(_) => false,
         };
         let acts = strokes.is_some_and(|it| !it.iter().all(does_nothing));

@@ -15,8 +15,8 @@ use mikoshi_state::state::State;
 use native_components::glyph::octicons;
 use native_components::{
     Content, Kind, Label, Prompt, Theme, button_saying, button_within, check, check_size, choice,
-    choice_height, field, glyph_button, label_size_within, named_height, select, select_height,
-    select_size, select_width, stepper, stepper_height, stepper_inline,
+    choice_height, field, field_height, glyph_button, label_size_within, named_height, select,
+    select_height, select_size, select_width, stepper, stepper_height, stepper_inline,
 };
 use native_interface::Kind as Does;
 use native_surface::{Job, Point, Rect, Style};
@@ -79,6 +79,15 @@ fn label_at(ui: &mut Ui<'_, Id>, theme: &Theme, id: &Id, width: f32) -> Label {
 fn note(state: &State, call: CallNumber) -> String {
     let chat = state.shown_chat();
     chat.map(|chat| chat.chosen(call).note).unwrap_or_default()
+}
+
+/// How wide and high a field is for a number: for this one, or for three digits.
+pub(super) fn number_size(ui: &mut Ui<'_, Id>, theme: &Theme, number: &str) -> (f32, f32) {
+    let digits = ui.words(number, theme.control(theme.ink)).width;
+    let digit = ui.words("0", theme.control(theme.ink)).width;
+    let around = 2.0 * (theme.space.xs2 + theme.width.thin) + 2.0;
+    let wide = digits.max(3.0 * digit) + around;
+    (wide.ceil(), field_height(theme, 1, false))
 }
 
 impl<F: Feed> Screen<F> {
@@ -180,6 +189,14 @@ impl<F: Feed> Screen<F> {
             Does::Button(()) if matches!(id, Id::Dialog(InDialog::RemoveRule(_))) => {
                 glyph_button(ui, &theme, id, (octicons::TRASH, None), rect);
             }
+            Does::Button(()) if matches!(id, Id::Larger | Id::Smaller) => {
+                let sign = if *id == Id::Larger {
+                    octicons::PLUS
+                } else {
+                    octicons::DASH
+                };
+                glyph_button(ui, &theme, id, (sign, None), rect);
+            }
             Does::Button(()) if removes(id) => {
                 glyph_button(ui, &theme, id, (octicons::X, None), rect);
             }
@@ -272,8 +289,24 @@ impl<F: Feed> Screen<F> {
         }
     }
 
-    /// Shows a field with the state's text in it.
+    /// Shows a field with its text in it: the state's, but for the page of a PDF.
     fn edit(&self, ui: &mut Ui<'_, Id>, id: &Id, rect: Rect) {
+        if *id == Id::PageNumber {
+            let prompt = Prompt {
+                words: "",
+                name: None,
+                key: None,
+                is_centered: true,
+            };
+            field(
+                ui,
+                &self.theme,
+                id,
+                rect,
+                (&self.page_number(), Some(prompt)),
+            );
+            return;
+        }
         let Some(which) = field_of(id) else {
             return;
         };

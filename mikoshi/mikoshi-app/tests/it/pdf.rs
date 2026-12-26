@@ -75,7 +75,7 @@ fn a_pdf_of_the_services_is_opened_and_its_page_drawn_by_the_apps_own_program() 
         read: Some(0),
         room: Room {
             wide: 20,
-            scale: 1.0,
+            ..Room::default()
         },
     };
     pdf.see(sight, Instant::now());

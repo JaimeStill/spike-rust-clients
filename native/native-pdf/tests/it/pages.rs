@@ -41,7 +41,11 @@ fn all(pages: &mut Pages, page: &Drawn) -> Vec<usize> {
 /// A view this wide, on a display so fine that a page is never as large as it may be.
 fn room(wide: u32) -> Room {
     let scale = 1000.0;
-    Room { wide, scale }
+    Room {
+        wide,
+        scale,
+        ..Room::default()
+    }
 }
 
 /// Shows these, with a width that has settled.

@@ -823,7 +823,10 @@ fn sees(seen: std::ops::Range<usize>, wide: u32) -> Sight {
     Sight {
         read: Some(seen.start),
         seen,
-        room: Room { wide, scale: 1.0 },
+        room: Room {
+            wide,
+            ..Room::default()
+        },
     }
 }
 

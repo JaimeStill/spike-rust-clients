@@ -3,14 +3,14 @@
 use crate::field::Edit;
 use crate::frame::{Frame, Kit};
 use crate::text::Fonts;
-use native_contract::{Driver, Heard, Out, Watched};
+use native_contract::{Driver, Heard, Out, Touch, Watched};
 use native_frame::{App, Memory};
 use native_interface::aria::{Action, NodeId, ROOT};
 use native_interface::{Key, Modifiers, Press};
 use native_surface::adapter::{Update, accesskit_id};
 use native_surface::{
-    Ask, AskId, Event, FileList, Files, Input, Laid, NoFiles, Own, Picking, Point, Rect, Shape,
-    Wheel,
+    Ask, AskId, Event, FileList, Files, Fingers, Input, Laid, NoFiles, Own, Picking, Pinch, Point,
+    Rect, Shape, Wheel,
 };
 use native_view::Budget;
 use std::collections::HashMap;
@@ -29,6 +29,9 @@ pub struct Window<A: App, const MAC: bool = { cfg!(target_os = "macos") }> {
     input: Input,
     /// The keys that are down.
     down: Vec<Key>,
+    fingers: Fingers,
+    /// Where the pointer is.
+    at: Point,
     heard: Heard,
     /// The titles of the dialogs that were opened to pick files, with `None` for each that was closed, and every ask that
     /// opened one.
@@ -89,6 +92,8 @@ impl<A: App, const MAC: bool> Driver<A> for Window<A, MAC> {
                 ..Input::default()
             },
             down: Vec::new(),
+            fingers: Fingers::default(),
+            at: Point::ZERO,
             heard: Heard::default(),
             picks: Vec::new(),
             asks: Vec::new(),
@@ -100,9 +105,14 @@ impl<A: App, const MAC: bool> Driver<A> for Window<A, MAC> {
     fn frame(&mut self) {
         self.input.time += f64::from(STEP);
         self.input.events.extend(self.kit.picking.answers());
+        for Pinch { by, at, moved } in self.fingers.take() {
+            self.input.across.points += moved.0;
+            self.input.wheel.points += moved.1;
+            self.happens(Event::Zoom { by, at });
+        }
         let input = self.input.clone();
         self.input.events.clear();
-        self.input.wheel = Wheel::default();
+        (self.input.wheel, self.input.across) = (Wheel::default(), Wheel::default());
         self.kit.start_frame();
         let mut frame = Frame {
             clip: Rect::sized(Point::ZERO, input.size.0, input.size.1),
@@ -193,10 +203,12 @@ impl<A: App, const MAC: bool> Driver<A> for Window<A, MAC> {
     }
 
     fn point(&mut self, at: Point) {
+        self.at = at;
         self.happens(Event::Moved(at));
     }
 
     fn button(&mut self, at: Point, shift: bool, is_down: bool) {
+        self.at = at;
         self.input.held = is_down;
         self.happens(if is_down {
             let touch = false;
@@ -210,19 +222,47 @@ impl<A: App, const MAC: bool> Driver<A> for Window<A, MAC> {
         self.happens(Event::Lost);
     }
 
-    fn finger(&mut self, at: Point, is_down: bool) {
-        self.input.held = is_down;
-        if is_down {
-            let (shift, touch) = (false, true);
-            self.happens(Event::Down { at, shift, touch });
-        } else {
-            self.happens(Event::Up(at));
-            self.happens(Event::Left);
+    fn touch(&mut self, finger: u64, touch: Touch) {
+        match touch {
+            Touch::Down(at) => {
+                if self.fingers.down(finger, at) {
+                    self.input.held = false;
+                    self.happens(Event::Lost);
+                } else if !self.fingers.are_two() {
+                    self.at = at;
+                    self.input.held = true;
+                    let (shift, touch) = (false, true);
+                    self.happens(Event::Down { at, shift, touch });
+                }
+            }
+            Touch::Moved(at) => {
+                self.fingers.go(finger, at);
+                if !self.fingers.are_two() {
+                    self.point(at);
+                }
+            }
+            Touch::Up(at) => {
+                let were_two = self.fingers.are_two();
+                if !were_two {
+                    self.input.held = false;
+                    self.happens(Event::Up(at));
+                }
+                if self.fingers.up(finger) || !were_two {
+                    self.happens(Event::Left);
+                }
+            }
         }
     }
 
-    fn wheel(&mut self, by: Wheel) {
-        self.input.wheel = by;
+    fn wheel_with(&mut self, by: Wheel, held: Modifiers) {
+        if if MAC { held.meta } else { held.control } {
+            let (by, at) = (by.zoom(), self.at);
+            self.happens(Event::Zoom { by, at });
+        } else if held.shift {
+            self.input.across = by;
+        } else {
+            self.input.wheel = by;
+        }
     }
 
     fn ask(&mut self, action: Action, node: NodeId) {

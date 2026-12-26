@@ -55,10 +55,11 @@ impl<A: App> Program<A> {
         let ctx = ui.ctx().clone();
         let is_heard = ctx.accesskit_node_builder(Id::unique("toolkit"), |_| {});
         let listener = is_heard.map(|()| window::times_tree_requested(&ctx));
-        let (events, wheel) = bridge::with(&ctx, |bridge| bridge.start_frame(&ctx));
+        let (events, [wheel, across]) = bridge::with(&ctx, |bridge| bridge.start_frame(&ctx));
         let input = ctx.input(|input| Input {
             events,
             wheel,
+            across,
             held: input.pointer.primary_down(),
             time: input.time,
             step: input.stable_dt.min(0.1),

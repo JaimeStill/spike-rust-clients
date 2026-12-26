@@ -44,7 +44,7 @@ pub use field::{Prompt, area_height, field, field_height, named_height};
 pub use flow::flow;
 pub use grips::{Grip, declare_grips, show_grips};
 pub use kbd::{kbd, kbd_size};
-pub use leaves::{Leaf, LeafRoom, Leaves, Sheaf};
+pub use leaves::{Enlarge, Leaf, LeafRoom, Leaves, MOST, Sheaf};
 pub use line::{hint_all, line};
 pub use link::{link, link_size};
 pub use look::look;

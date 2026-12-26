@@ -2,8 +2,8 @@
 //! they are said to read.
 
 use crate::reading::usual;
-use native_components::{Leaf, LeafRoom, Leaves, Over, Sheaf, Sheet, Theme};
-use native_contract::{Driver, Mark, Watched, go_to};
+use native_components::{Enlarge, Leaf, LeafRoom, Leaves, Over, Sheaf, Sheet, Theme};
+use native_contract::{Driver, Mark, Touch, Watched, go_to};
 use native_frame::App;
 use native_interface::aria::Role;
 use native_interface::{Control, Key, Modifiers};
@@ -22,6 +22,16 @@ on_each_backend!(
     one_that_is_narrower_than_the_view_stands_in_its_middle,
     what_a_leaf_says_stands_where_it_is_seen,
     one_that_takes_long_says_so_and_a_tool_is_told_once_a_person_stays,
+    each_can_be_gone_to_and_is_the_one_that_is_read_then,
+    who_goes_to_one_as_the_wheel_still_turns_them_comes_to_that_one,
+    two_fingers_draw_them_along_and_the_wheel_with_a_key_does_not,
+    larger_by_any_way_leaves_what_a_person_points_at_where_it_is,
+    what_comes_over_them_as_they_get_larger_moves_nothing_of_it,
+    what_is_wider_than_the_view_goes_to_each_side_by_every_way,
+    the_sizes_go_step_by_step_to_the_largest_that_a_leaf_can_have,
+    another_width_leaves_the_size_and_the_middle_and_another_document_begins_as_it_fits,
+    what_a_leaf_says_shows_whole_wherever_it_is_moved_to,
+    a_size_is_told_once_a_person_stays_at_it,
 );
 
 /// The region that scrolls, what stands over the leaves in it, and the leaves.
@@ -39,6 +49,8 @@ struct Reader {
     shapes: Vec<f32>,
     /// How wide one is at the most.
     widest: f32,
+    /// How many times as large as it fits one can show.
+    most: f32,
     head: f32,
     /// How high what stands over the head is.
     first: f32,
@@ -78,8 +90,10 @@ impl App for Reader {
         ui.place(&ALL, view);
         let shapes = self.shapes.clone();
         let widest = self.widest;
-        let shape = move |index: usize, (wide, scale): LeafRoom| {
-            let wide = wide.min((widest * scale) as u32);
+        let most = self.most;
+        let shape = move |index: usize, room: LeafRoom| {
+            let wide = room.wide.min((widest * room.scale) as u32);
+            let wide = (wide as f32 * room.size.min(most)).round() as u32;
             (wide, (wide as f32 * shapes[index]).round() as u32)
         };
         self.leaves.set(self.of, self.shapes.len(), shape);
@@ -139,6 +153,7 @@ fn opening<D: Driver<Reader>>(shapes: Vec<f32>) -> D {
             of: 0,
             shapes,
             widest: f32::MAX,
+            most: f32::MAX,
             head: 50.0,
             first: 0.0,
             words: 0.0,
@@ -407,12 +422,12 @@ fn one_that_takes_long_says_so_and_a_tool_is_told_once_a_person_stays<D: Driver<
 #[test]
 fn each_stands_on_the_displays_own_pixels() {
     let mut window = open::<native_headless::Window<Reader>>(vec![1.3; 9]);
-    assert_eq!(reader(&window).leaves.room().0, 400);
+    assert_eq!(reader(&window).leaves.room().wide, 400);
     for scale in [1.25_f32, 1.5, 2.0, 1.0] {
         window.move_to_scale(scale);
         window.frame();
         turn(&mut window, 33.0);
-        assert_eq!(reader(&window).leaves.room().0, (400.0 * scale) as u32);
+        assert_eq!(reader(&window).leaves.room().wide, (400.0 * scale) as u32);
         let marks = window.app().marks().iter();
         let edges = marks.filter_map(|mark| match mark {
             Mark::Edge(rect, ..) => Some([rect.left, rect.top, rect.right, rect.bottom]),
@@ -423,4 +438,390 @@ fn each_stands_on_the_displays_own_pixels() {
         let is_on_one = |it: &f32| (it - it.round()).abs() < 0.01;
         assert!(edges.iter().all(is_on_one), "{scale}: {edges:?}");
     }
+}
+
+fn each_can_be_gone_to_and_is_the_one_that_is_read_then<D: Driver<Reader>>() {
+    // Higher than the view; several in one view; both, with a low one at the end; and all of them in one view.
+    let mixed = vec![1.4, 0.2, 0.2, 1.4, 0.3, 0.2];
+    for shapes in [vec![1.4; 9], vec![0.2; 40], mixed, vec![0.1; 3]] {
+        let count = shapes.len();
+        let mut window: D = open(shapes.clone());
+        for index in (0..count).chain((0..count).rev()) {
+            window.app_mut().app.leaves.go_to(index);
+            window.frame();
+            window.rest();
+            let leaves = &reader(&window).leaves;
+            // Where all of them are in view nothing moves, and the first is read.
+            let is_read = leaves.read() == Some(index) || shapes.len() == 3;
+            assert!(is_read, "{index} of {shapes:?}");
+            assert!(leaves.shown().contains(&index), "{index} of {shapes:?}");
+            if shapes[index] > 1.0 {
+                let (first, down) = place(&window);
+                assert!(first == index && down.abs() < 0.01, "{down} of {index}");
+            }
+        }
+        // There is none after the last.
+        window.app_mut().app.leaves.go_to(count);
+        window.frame();
+        window.rest();
+        assert_eq!(reader(&window).leaves.read(), Some(0));
+    }
+}
+
+fn who_goes_to_one_as_the_wheel_still_turns_them_comes_to_that_one<D: Driver<Reader>>() {
+    let mut window: D = open(vec![1.4; 40]);
+    window.point(Point::new(100.0, 100.0));
+    window.wheel(Wheel {
+        lines: -30.0,
+        points: 0.0,
+    });
+    window.frame();
+    window.frame();
+    window.app_mut().app.leaves.go_to(7);
+    window.frame();
+    window.rest();
+    let (first, down) = place(&window);
+    assert_eq!(reader(&window).leaves.read(), Some(7));
+    assert!(first == 7 && down.abs() < 0.01, "{down} of {first}");
+}
+
+fn two_fingers_draw_them_along_and_the_wheel_with_a_key_does_not<D: Driver<Reader>>() {
+    let mut window: D = open(vec![1.4; 40]);
+    turn(&mut window, 1000.0);
+    window.rest();
+    let (before, _) = reader(&window).leaves.span();
+    let (left, right) = (Point::new(100.0, 200.0), Point::new(200.0, 200.0));
+    window.touch(0, Touch::Down(left));
+    window.touch(1, Touch::Down(right));
+    for (finger, at) in [(0, left), (1, right)] {
+        window.touch(finger, Touch::Moved(at.moved(0.0, -40.0)));
+        window.frame();
+    }
+    window.touch(0, Touch::Up(left));
+    window.touch(1, Touch::Up(right));
+    window.rest();
+    let (drawn, _) = reader(&window).leaves.span();
+    assert!((before - 40.0 - drawn).abs() < 1.0, "{before} {drawn}");
+    let shift = Modifiers {
+        shift: true,
+        ..Modifiers::NONE
+    };
+    for held in [D::COMMAND, shift] {
+        window.point(left);
+        let (lines, points) = (-3.0, -50.0);
+        window.wheel_with(Wheel { lines, points }, held);
+        window.rest();
+        assert_eq!(reader(&window).leaves.span().0, drawn, "{held:?}");
+    }
+}
+
+/// The leaves in view, each with where it is.
+fn papers<D: Driver<Reader>>(window: &D) -> Vec<(usize, Rect)> {
+    let marks = window.app().marks().iter();
+    let edges = marks.filter_map(|mark| match mark {
+        Mark::Edge(rect, ..) => Some(*rect),
+        _ => None,
+    });
+    reader(window).leaves.shown().zip(edges).collect()
+}
+
+/// Which leaf is at a place, and which part of it, as shares of how wide and high it is.
+fn spot<D: Driver<Reader>>(window: &D, at: Point) -> (usize, f32, f32) {
+    let papers = papers(window);
+    let is_there = |(_, it): &&(usize, Rect)| it.top <= at.y && at.y < it.bottom;
+    let Some((index, it)) = papers.iter().find(is_there) else {
+        panic!("no leaf is at {at:?}: {papers:?}");
+    };
+    let share = (at.x - it.left) / it.width();
+    (*index, share, (at.y - it.top) / it.height())
+}
+
+/// How wide the leaves show.
+fn wide<D: Driver<Reader>>(window: &D) -> f32 {
+    papers(window)[0].1.width()
+}
+
+#[track_caller]
+fn is_same_spot(now: (usize, f32, f32), before: (usize, f32, f32), what: &str) {
+    assert_eq!(now.0, before.0, "{what}");
+    // A pixel or two of a leaf that is 400 wide or more: each place is rounded to the display's own.
+    let near = |one: f32, other: f32| (one - other).abs() < 0.006;
+    let is_near = near(now.1, before.1) && near(now.2, before.2);
+    assert!(is_near, "{what}: {now:?}, and it was {before:?}");
+}
+
+/// Has two fingers go apart around a place, by so many times.
+fn pinch<D: Driver<Reader>>(window: &mut D, at: Point, by: f32) {
+    for (finger, side) in [(0, -40.0), (1, 40.0)] {
+        window.touch(finger, Touch::Down(at.moved(side, 0.0)));
+        window.frame();
+    }
+    for (finger, side) in [(0, -40.0), (1, 40.0)] {
+        window.touch(finger, Touch::Moved(at.moved(side * by, 0.0)));
+    }
+    window.frame();
+    for finger in [0, 1] {
+        window.touch(finger, Touch::Up(at));
+    }
+    window.rest();
+}
+
+fn enlarge<D: Driver<Reader>>(window: &mut D, to: Enlarge) {
+    window.app_mut().app.leaves.enlarge(to);
+    window.frame();
+    window.rest();
+}
+
+fn larger_by_any_way_leaves_what_a_person_points_at_where_it_is<D: Driver<Reader>>() {
+    let at = Point::new(90.0, 210.0);
+    let mut window: D = open(vec![1.4; 40]);
+    turn(&mut window, 3000.0);
+    window.rest();
+    window.point(at);
+    let before = spot(&window, at);
+    for lines in [1.0, 5.0, 2.0, -3.0] {
+        let was = wide(&window);
+        window.wheel_with(Wheel { lines, points: 0.0 }, D::COMMAND);
+        window.frame();
+        is_same_spot(spot(&window, at), before, "the wheel");
+        assert_eq!(wide(&window) > was, lines > 0.0, "{lines}");
+    }
+    pinch(&mut window, at, 1.5);
+    assert!(wide(&window) > 700.0);
+    is_same_spot(spot(&window, at), before, "two fingers");
+    pinch(&mut window, at, 0.6);
+    is_same_spot(spot(&window, at), before, "two fingers together");
+    // By a key or a button there is no such place, and it is what is in the middle.
+    let middle = Point::new(200.0, 144.0);
+    let before = spot(&window, middle);
+    enlarge(&mut window, Enlarge::Larger);
+    is_same_spot(spot(&window, middle), before, "a step");
+    enlarge(&mut window, Enlarge::Smaller);
+    is_same_spot(spot(&window, middle), before, "a step back");
+    enlarge(&mut window, Enlarge::Fit);
+    assert_eq!(wide(&window), 400.0);
+    let (index, ..) = spot(&window, middle);
+    assert_eq!(index, before.0);
+    assert_eq!(
+        papers(&window)[0].1.left,
+        0.0,
+        "as it fits it stands in the middle"
+    );
+}
+
+fn what_comes_over_them_as_they_get_larger_moves_nothing_of_it<D: Driver<Reader>>() {
+    let at = Point::new(90.0, 210.0);
+    for head in [250.0, 20.0] {
+        let mut window: D = open(vec![1.4; 40]);
+        turn(&mut window, 3000.0);
+        window.rest();
+        window.point(at);
+        let before = spot(&window, at);
+        window.app_mut().app.head = head;
+        let (lines, points) = (4.0, 0.0);
+        window.wheel_with(Wheel { lines, points }, D::COMMAND);
+        for frame in 0..3 {
+            window.frame();
+            assert!(wide(&window) > 500.0);
+            is_same_spot(spot(&window, at), before, &format!("{head}, {frame}"));
+        }
+    }
+}
+
+fn what_is_wider_than_the_view_goes_to_each_side_by_every_way<D: Driver<Reader>>() {
+    let mut window: D = open(vec![1.4; 40]);
+    turn(&mut window, 3000.0);
+    window.rest();
+    let left = |window: &D| papers(window)[0].1.left;
+    let shift = Modifiers {
+        shift: true,
+        ..Modifiers::NONE
+    };
+    let to_side = |window: &mut D, lines: f32, points: f32| {
+        window.point(Point::new(90.0, 100.0));
+        window.wheel_with(Wheel { lines, points }, shift);
+        window.frame();
+        window.rest();
+    };
+    to_side(&mut window, 0.0, -100.0);
+    assert_eq!(left(&window), 0.0, "there is nowhere to go");
+    enlarge(&mut window, Enlarge::Larger);
+    enlarge(&mut window, Enlarge::Larger);
+    enlarge(&mut window, Enlarge::Larger);
+    // 800 wide in a view of 400, by its middle.
+    let top = papers(&window)[0].1.top;
+    assert_eq!(left(&window), -200.0);
+    to_side(&mut window, 0.0, -50.0);
+    assert_eq!(left(&window), -250.0, "a touchpad, to the right");
+    to_side(&mut window, 1.0, 0.0);
+    assert_eq!(left(&window), -210.0, "a wheel, to the left");
+    to_side(&mut window, 0.0, 900.0);
+    assert_eq!(left(&window), 0.0, "no further than its edge");
+    to_side(&mut window, 0.0, -900.0);
+    assert_eq!(left(&window), -400.0, "nor than the other");
+    assert_eq!(papers(&window)[0].1.top, top, "and not down");
+    go_to(&mut window, &LEAVES);
+    let before = left(&window);
+    press(&mut window, Key::Left);
+    assert_eq!(left(&window), before + 60.0);
+    press(&mut window, Key::Right);
+    assert_eq!(left(&window), before);
+    // A finger draws them both ways at once.
+    let top = papers(&window)[0].1.top;
+    window.finger(Point::new(100.0, 100.0), true);
+    window.frame();
+    window.point(Point::new(180.0, 70.0));
+    window.frame();
+    window.finger(Point::new(180.0, 70.0), false);
+    window.rest();
+    let now = papers(&window)[0].1;
+    assert_eq!((now.left, now.top), (before + 80.0, top - 30.0));
+    // The bar beneath, from one end to the other, which scrolls nothing down.
+    let bar = VIEW.1 - 6.0;
+    window.drag(Point::new(200.0, bar), Point::new(2.0, bar));
+    window.rest();
+    assert_eq!(left(&window), 0.0);
+    window.button(Point::new(395.0, bar), false, true);
+    window.frame();
+    window.button(Point::new(395.0, bar), false, false);
+    window.rest();
+    assert_eq!(left(&window), -400.0);
+    assert_eq!(papers(&window)[0].1.top, now.top);
+    // The wheel over it turns them down, as beside it.
+    window.point(Point::new(200.0, bar));
+    window.wheel(Wheel {
+        points: -20.0,
+        ..Wheel::default()
+    });
+    window.frame();
+    window.rest();
+    assert_eq!(papers(&window)[0].1.top, now.top - 20.0);
+}
+
+fn the_sizes_go_step_by_step_to_the_largest_that_a_leaf_can_have<D: Driver<Reader>>() {
+    for (most, sizes) in [
+        (f32::MAX, vec![1.25, 1.5, 2.0, 3.0, 4.0]),
+        (2.5, vec![1.25, 1.5, 2.0, 2.5]),
+        (1.0, vec![]),
+    ] {
+        let mut window: D = opening(vec![1.4; 9]);
+        window.app_mut().app.most = most;
+        // They are another's, which their shape is asked for anew.
+        window.app_mut().app.of = 1;
+        window.frame();
+        window.rest();
+        let size = |window: &D| reader(window).leaves.room().size;
+        let can = |window: &D, to| reader(window).leaves.can(to);
+        assert!(!can(&window, Enlarge::Smaller) && !can(&window, Enlarge::Fit));
+        for next in &sizes {
+            assert!(can(&window, Enlarge::Larger));
+            enlarge(&mut window, Enlarge::Larger);
+            assert_eq!(size(&window), *next, "of {most}");
+            assert_eq!(wide(&window), 400.0 * next);
+        }
+        assert!(!can(&window, Enlarge::Larger), "{most}");
+        enlarge(&mut window, Enlarge::Larger);
+        // Nor does the wheel take them any further.
+        window.point(Point::new(90.0, 100.0));
+        let (lines, points) = (9.0, 0.0);
+        window.wheel_with(Wheel { lines, points }, D::COMMAND);
+        window.frame();
+        assert_eq!(size(&window), sizes.last().copied().unwrap_or(1.0));
+        for next in sizes.iter().rev().skip(1).chain([&1.0]).take(sizes.len()) {
+            enlarge(&mut window, Enlarge::Smaller);
+            assert_eq!(size(&window), *next);
+        }
+        assert!(!can(&window, Enlarge::Smaller));
+        // Two presses in one frame are two steps.
+        if sizes.len() > 1 {
+            window.app_mut().app.leaves.enlarge(Enlarge::Larger);
+            enlarge(&mut window, Enlarge::Larger);
+            assert_eq!(size(&window), sizes[1]);
+        }
+    }
+}
+
+fn another_width_leaves_the_size_and_the_middle_and_another_document_begins_as_it_fits<
+    D: Driver<Reader>,
+>() {
+    let mut window: D = open(vec![1.4; 40]);
+    turn(&mut window, 3000.0);
+    for _ in 0..3 {
+        enlarge(&mut window, Enlarge::Larger);
+    }
+    window.point(Point::new(90.0, 100.0));
+    let shift = Modifiers {
+        shift: true,
+        ..Modifiers::NONE
+    };
+    let points = -100.0;
+    window.wheel_with(Wheel { lines: 0.0, points }, shift);
+    window.frame();
+    window.rest();
+    let middle = |window: &D, width: f32| {
+        let (index, it) = papers(window)[0];
+        (index, ((width - 12.0) / 2.0 - it.left) / it.width())
+    };
+    let before = middle(&window, 412.0);
+    for width in [612.0, 300.0, 412.0] {
+        window.resize((width, VIEW.1));
+        window.frame();
+        window.rest();
+        assert_eq!(wide(&window), 2.0 * (width - 12.0));
+        let now = middle(&window, width);
+        assert_eq!(now.0, before.0);
+        assert!((now.1 - before.1).abs() < 0.005, "{now:?} {before:?}");
+    }
+    window.app_mut().app.of = 1;
+    window.frame();
+    window.rest();
+    assert_eq!(papers(&window)[0].1.width(), 400.0);
+    assert_eq!(papers(&window)[0].1.left, 0.0);
+}
+
+fn what_a_leaf_says_shows_whole_wherever_it_is_moved_to<D: Driver<Reader>>() {
+    let mut window: D = open(vec![1.4; 40]);
+    window.app_mut().app.leaf =
+        Leaf::Words("It is torn, and none of it can be shown to anybody who asks.");
+    turn(&mut window, 3000.0);
+    for to in [
+        Enlarge::Fit,
+        Enlarge::Larger,
+        Enlarge::Larger,
+        Enlarge::Larger,
+    ] {
+        enlarge(&mut window, to);
+        let marks = window.app().marks().iter();
+        let words = marks.filter_map(|mark| match mark {
+            Mark::Text(it) if it.text.starts_with("It is torn") => Some(it),
+            _ => None,
+        });
+        let words: Vec<_> = words.collect();
+        assert!(!words.is_empty());
+        for it in words {
+            let (rect, clip) = (it.rect, it.clip);
+            assert!(
+                rect.left >= clip.left && rect.right <= clip.right,
+                "{rect:?} in {clip:?}"
+            );
+        }
+    }
+}
+
+fn a_size_is_told_once_a_person_stays_at_it<D: Driver<Reader>>() {
+    let mut window: D = open(vec![1.4; 40]);
+    window.point(Point::new(90.0, 100.0));
+    let told = |window: &D| reader(window).leaves.rests_size();
+    let mut all = Vec::new();
+    for _ in 0..12 {
+        let (lines, points) = (1.0, 0.0);
+        window.wheel_with(Wheel { lines, points }, D::COMMAND);
+        window.frame();
+        all.push(told(&window));
+    }
+    assert!(all.iter().all(|it| *it == 1.0), "{all:?}");
+    window.rest();
+    let size = reader(&window).leaves.room().size;
+    assert!(size > 3.0);
+    assert_eq!(told(&window), size);
 }

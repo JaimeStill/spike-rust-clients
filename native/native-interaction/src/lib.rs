@@ -59,7 +59,7 @@ use focus::{Before, Focus};
 use hint::Hints;
 use native_interface::aria::{Node, NodeId};
 use native_interface::{Control, Entry};
-use native_surface::{Files, Input, Wheel};
+use native_surface::{Event, Files, Input, Wheel};
 use places::Layers;
 use pointer::Pointer;
 use scroll::Scroll;
@@ -312,7 +312,9 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
 
     /// Has the wheel turn what the pointer rests on.
     fn aim_wheel(&mut self) {
-        if self.input.wheel == Wheel::default() {
+        let is_zoom = |it: &Event| matches!(it, Event::Zoom { .. });
+        let turns = [self.input.wheel, self.input.across];
+        if turns == [Wheel::default(); 2] && !self.input.events.iter().any(is_zoom) {
             return;
         }
         let lists = self.pointer.lists().map(<[_]>::to_vec);
