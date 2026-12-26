@@ -167,11 +167,12 @@ impl Cards {
 }
 
 /// What of what is placed there waits for a person: each call.
-pub(super) fn waiting(placed: &Placed) -> Vec<Waiting> {
+pub(super) fn waiting(theme: &Theme, placed: &Placed) -> Vec<Waiting> {
     let calls = placed.calls();
     let calls = calls.map(|(call, place)| Waiting {
         key: node_id(&call),
         place: (place.top, place.bottom),
+        least: theme.em(SEEN),
     });
     calls.collect()
 }

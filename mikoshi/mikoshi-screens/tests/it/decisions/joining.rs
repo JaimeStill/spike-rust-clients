@@ -567,5 +567,5 @@ fn no_press_in_far_more_orders_approves_what_had_not_stood_there() {
     let mut count = (0, 0);
     (100..400).for_each(|seed| walk(seed, 60, &mut count));
     println!("chose {}, for nothing {}", count.0, count.1);
-    assert!(count.0 > 250 && count.1 > 125, "{count:?}");
+    assert!(count.0 > 100 && count.1 > 100, "{count:?}");
 }

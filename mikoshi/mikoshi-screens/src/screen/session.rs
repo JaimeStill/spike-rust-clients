@@ -1014,7 +1014,7 @@ impl<F: Feed> Screen<F> {
         let focus = focus.map(|it| Focused::Part(over + it.top - reach, over + it.bottom + reach));
         let came = self.here.cards.brought(decisions, (under, view.height()));
         let came = came.map(|(top, bottom)| (over + top, over + bottom));
-        let waits = waiting(decisions);
+        let waits = waiting(theme, decisions);
         let transcript = &mut self.here.transcript;
         if has_come {
             transcript.bring_part();
@@ -1101,7 +1101,7 @@ impl<F: Feed> Screen<F> {
         // What they type in has its place instead.
         let waits = match self.is_typing() {
             true => Vec::new(),
-            false => waiting(under),
+            false => waiting(theme, under),
         };
         let focus = ui.focus().filter(|id| !self.is_left_among_calls(id));
         let whole = (&TALK, (top, bottom));

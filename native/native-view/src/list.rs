@@ -153,16 +153,17 @@ pub struct Waiting {
     pub key: NodeId,
     /// Where it starts and ends, from the end of the rows.
     pub place: (f32, f32),
+    /// How much of it has to show for a person to see it there, where it is as high as that.
+    pub least: f32,
 }
 
 impl Waiting {
     /// Whether it shows in a view this high, whose top is this far from the end of the rows.
     fn shows(&self, from: f64, height: f32) -> bool {
-        let (top, bottom) = (
-            f64::from(self.place.0) - from,
-            f64::from(self.place.1) - from,
-        );
-        bottom >= 1.0 && top <= f64::from(height) - 1.0
+        let (top, bottom) = self.place;
+        let within = |it: f32| (f64::from(it) - from).clamp(0.0, height.into());
+        let least = self.least.min(bottom - top).max(1.0);
+        within(bottom) - within(top) >= f64::from(least)
     }
 }
 
