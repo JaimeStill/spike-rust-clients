@@ -346,9 +346,11 @@ fn it_looks_as_the_next_press_finds_it<D: Driver<Asks>>() {
 fn a_press_finds_what_the_paint_was_told_and_nothing_else<D: Driver<Asks>>() {
     let mut window: D = open();
     window.app_mut().app.asks = false;
+    window.frame();
     window.stand();
     assert_eq!(press(&mut window, AT, false), []);
     window.app_mut().app.asks = true;
+    window.frame();
     window.stand();
     assert_eq!(press(&mut window, AT, false), [1]);
 }
