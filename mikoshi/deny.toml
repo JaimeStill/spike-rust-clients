@@ -245,7 +245,7 @@ deny = [
   ] },
   # What hands a file to another program, and what looks into an office document for it, are native-open's own.
   { crate = "opener", wrappers = ["native-open"] },
-  { crate = "zip", wrappers = ["native-open"] },
+  { crate = "rawzip", wrappers = ["native-open"] },
   # native-pdf: layer 2. What it draws with is named there alone.
   { crate = "hayro", wrappers = ["native-pdf"] },
   { crate = "native-pdf", wrappers = [

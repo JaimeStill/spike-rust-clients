@@ -1,4 +1,5 @@
-//! What an archive that lies takes of memory. A binary of its own, since it counts what the whole process allocates.
+//! How much memory an archive that lies has asked for in one request. A binary of its own, since it looks at what the whole
+//! process allocates.
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
@@ -18,7 +19,7 @@ struct Counting;
 #[global_allocator]
 static ALL: Counting = Counting;
 
-/// The largest that was asked for at once.
+/// The largest that was asked for in one request.
 static LARGEST: AtomicUsize = AtomicUsize::new(0);
 
 #[expect(
@@ -42,7 +43,7 @@ unsafe impl GlobalAlloc for Counting {
 /// An archive's last end tells of nothing, and an earlier one, as far from the end as a reader that goes back may look, has
 /// the larger record before it, which tells of more than a million parts.
 #[test]
-fn an_archive_that_tells_of_a_million_parts_takes_no_room_for_them() {
+fn an_archive_that_tells_of_a_million_parts_asks_for_no_room_for_them_in_one_request() {
     /// Of 64 MiB, none of which is written.
     const LENGTH: u64 = 64 << 20;
     /// How far before the file's end `zip` 9.10.1 looks for an end, the most of any reader known here.
@@ -83,6 +84,6 @@ fn an_archive_that_tells_of_a_million_parts_takes_no_room_for_them() {
     assert_eq!(told.recv().unwrap(), Answer::Refused);
     drop(asking);
     let largest = LARGEST.load(Ordering::Relaxed);
-    assert!(largest <= 1 << 20, "{largest} bytes at once");
+    assert!(largest <= 1 << 20, "{largest} bytes in one request");
     fs::remove_file(path).unwrap();
 }

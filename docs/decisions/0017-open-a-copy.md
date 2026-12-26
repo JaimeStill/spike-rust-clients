@@ -78,7 +78,7 @@ location, a publisher that the person trusts, and a policy. The mark is kept onl
 
 - **A document may fetch or embed.** A template by a link, or a file within a document, is up to the program that shows it.
 - **A fault in that program.** A picture or a font that breaks its decoder does so as it would from Download.
-- **An archive that two programs read differently.** The list is read by the crate `zip`. Office reads its own way.
+- **An archive that two programs read differently.** The list is read by the crate `rawzip`. Office reads its own way.
 
 An archive is read by `rawzip`, which walks its directory part by part, in 64 KiB that we give it, and sets nothing aside by what a file declares. It
 is under the MIT license, has no dependencies and no unsafe code, is from January 2025, and gitoxide writes its archives by it. The `zip` crate was

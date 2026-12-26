@@ -133,7 +133,8 @@ deny = [
   { crate = "hayro", wrappers = ["native-pdf"] },
   # What hands a file to another program, and what looks into an office document for it, are native-open's own.
   { crate = "opener", wrappers = ["native-open"] },
-  { crate = "zip", wrappers = ["native-open"] },
+  { crate = "rawzip", wrappers = ["native-open"] },
+  { crate = "zip", wrappers = ["native-open"] },  # what its tests make their archives by
   # What decodes a sound, and what plays it, are native-sound's own, which names each in one place.
   { crate = "symphonia", wrappers = ["native-sound"] },
   { crate = "ropus", wrappers = ["native-sound"] },

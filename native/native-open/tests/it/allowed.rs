@@ -317,10 +317,16 @@ fn an_archive_is_read_by_its_last_end_alone() {
             .unwrap();
         as_comment[last + 32] = 76;
         as_comment[end + 76 + 12] += 76;
-        // It counts only where the end's own numbers are at their most.
-        let mut called_for = as_comment.clone();
+        // It counts only where one of the end's own numbers is at its most. Here that is how many parts there are, and the
+        // record, which lies between the directory and the end, tells of this very document.
+        let mut called_for = located.clone();
+        let size = (called_for.len() - 22) as u32 - start;
+        for (at, number) in [(24, 2), (32, 2), (40, size), (48, start)] {
+            called_for[end + at..end + at + 4].copy_from_slice(&number.to_le_bytes());
+        }
         let at = called_for.len() - 22;
-        called_for[at + 8..at + 20].fill(0xFF);
+        called_for[at + 8..at + 12].fill(0xFF);
+        called_for[at + 12..at + 16].copy_from_slice(&size.to_le_bytes());
         let said = asked(&folder, name, media_type, &as_comment);
         assert_eq!(said, Ok(()), "{name}");
         // A second end after the whole, with these fields: the number of this disk, of the directory's, the parts here and

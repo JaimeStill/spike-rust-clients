@@ -300,15 +300,18 @@ fn part_of<R: Read + Seek>(
     file.read_exact(&mut end).ok()?;
     let u32_at = |at: usize| Some(u64::from(u32::from_le_bytes(*end[at..].first_chunk()?)));
     let (size, start) = (u32_at(12)?, u32_at(16)?);
+    // A number at its most calls for the larger record, for more than 65,534 parts or 4 GB.
+    let is_large =
+        end[8..10] == [0xFF; 2] || end[10..12] == [0xFF; 2] || size.max(start) == u32::MAX.into();
+    if is_large || start + size != from {
+        return None;
+    }
 
     let mut block = vec![0; BLOCK];
     let file = Bounded(RefCell::new((file, READ)));
     let locator = ZipLocator::new().max_search_space(END as u64);
     let archive = locator.locate_in_reader(file, &mut block, from + END as u64);
     let archive = archive.ok()?;
-    if start + size != from {
-        return None;
-    }
     let (mut parts, mut count, mut found) = (archive.entries(&mut block), 0, None);
     while let Some(part) = parts.next_entry().ok()? {
         count += 1;
