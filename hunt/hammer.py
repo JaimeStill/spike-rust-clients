@@ -11,7 +11,7 @@ def hammer(name, line):
     ends, words = collections.Counter(), set()
     for i in range(n):
         try:
-            ran = subprocess.run([exe, *line(i)], capture_output=True, timeout=20)
+            ran = subprocess.run([exe, *line(i)], capture_output=True, timeout=20, creationflags=0x04000000 if sys.platform == "win32" else 0)
             ends[hex(ran.returncode & 0xFFFFFFFF)] += 1
             if ran.returncode:
                 words.add(ran.stderr.decode(errors="replace")[-600:])
@@ -21,7 +21,11 @@ def hammer(name, line):
 
 
 if what == "test":
-    hammer("test", lambda i: ["--exact", TEST, "--nocapture"])
+    # The default error mode, set above, lets Windows write dumps; Git Bash's own children don't have it.
+    hammer("kept", lambda i: ["--exact", TEST, "--nocapture"])
+    listed = subprocess.run([exe, "--list"], capture_output=True, text=True).stdout.splitlines()
+    for name in [it.removesuffix(": test") for it in listed if it.startswith("shutdown::") and TEST not in it]:
+        hammer(name, lambda i, name=name: ["--exact", name, "--nocapture"])
 else:
     for how in ("closed", "kept"):
         for end in ("return", "exit"):
