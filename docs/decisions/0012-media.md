@@ -239,7 +239,10 @@ then goes to memory.
 
 **Which plugins, and their licenses.** The helper turns GStreamer's own search off and loads plugin files by a list in
 our code (`plugins.rs`). What isn't on the list is never in the process, and no cache is written. Where nothing decodes a file, the
-person is told the kind, and the package that has it on Arch, Debian and Fedora and what is made from them.
+person is told the kind, and every package that such a file takes there at once, on Arch, Debian and Fedora and what is made from them.
+None is named where that wouldn't do: Red Hat's own have nothing for H.264. Fedora's FFmpeg is built without H.264, so there it is `openh264` with the bad set,
+whose parser makes the stream that it takes; for H.265 Fedora has nothing. These are from each system's package lists of 2026-12-26; none but
+Arch's was tried.
 
 **A second executor, `futures-executor`,** comes with `glib` 0.22, whose defaults `gstreamer` 0.25 takes. Nothing of ours runs on it, and
 `native/deny.toml` allows it there alone.

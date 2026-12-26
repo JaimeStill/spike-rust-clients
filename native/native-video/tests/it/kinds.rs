@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use native_video::{Answer, Kind, Kinds, Missing, Outlook, Trouble};
+use native_video::{Answer, Kind, Kinds, Missing, Outlook, Trouble, packages};
 
 const ARCH: &str = "ID=arch";
 
@@ -106,18 +106,54 @@ fn a_media_types_case_and_parameters_dont_count_and_one_that_isnt_known_is_likel
     }
 }
 
+/// All of them at once, each once: a person who installs one and then reads of the next has tried in vain.
 #[test]
-fn what_is_missing_has_its_package_by_the_system() {
-    let of = |release| missing(Kinds::new(&[Kind::Mp4], release).of("video/mp4"));
-    let arch = of(ARCH);
-    assert_eq!(
-        (&*arch.kind, arch.package),
-        ("video/x-h264", Some("gst-libav"))
-    );
-    assert_eq!(of("ID=debian").package, Some("gstreamer1.0-libav"));
-    assert_eq!(of("ID=own").package, None);
+fn what_is_missing_has_every_package_that_such_a_file_takes_by_the_system() {
+    let of = |release, has: &[Kind]| missing(Kinds::new(has, release).of("video/mp4"));
+    let (debian, fedora) = ("ID=debian", "ID=fedora");
+    let shut = of(ARCH, &[]);
+    assert_eq!(shut.kind, "video/quicktime");
+    assert_eq!(shut.packages, ["gst-plugins-good", "gst-libav"]);
+    let undecoded = of(ARCH, &[Kind::Mp4]);
+    assert_eq!(undecoded.kind, "video/x-h264");
+    assert_eq!(undecoded.packages, ["gst-libav"]);
+    let good = "gstreamer1.0-plugins-good";
+    assert_eq!(of(debian, &[]).packages, [good, "gstreamer1.0-libav"]);
+    // Its FFmpeg has no H.264. Another package has it, which takes a stream that a third one makes.
+    let h264 = ["gstreamer1-plugin-openh264", "gstreamer1-plugins-bad-free"];
+    assert_eq!(of(fedora, &[Kind::Mp4, Kind::Aac]).packages, h264);
+    let both = [h264[0], h264[1], "gstreamer1-plugin-libav"];
+    assert_eq!(of(fedora, &[Kind::Mp4]).packages, both);
+    assert_eq!(of("ID=own", &[]).packages, [""; 0]);
+    // It has a package for the reader, and none for H.264: with the one a person would read of the other.
+    assert_eq!(of("ID=rhel", &[]).packages, [""; 0]);
+    let opened = missing(Kinds::new(&[], "ID=rhel").of("video/webm"));
+    assert_eq!(opened.packages, ["gstreamer1-plugins-good"]);
+    // What is there already isn't named: this opens and has its picture, and only the reader is missing.
+    let unopened = of(ARCH, &[Kind::H264, Kind::Aac]);
+    assert_eq!(unopened.packages, ["gst-plugins-good"]);
     let aac = missing(Kinds::new(&[], ARCH).of("audio/aac"));
-    assert_eq!((&*aac.kind, aac.package), ("audio/mpeg", Some("gst-libav")));
+    assert_eq!(
+        (&*aac.kind, &*aac.packages),
+        ("audio/mpeg", &["gst-libav"][..])
+    );
+}
+
+#[test]
+fn a_system_without_the_library_has_all_that_a_file_takes_named_with_it() {
+    let arch = |media_type| packages::all(ARCH, media_type);
+    let mp4 = ["gst-plugins-base", "gst-plugins-good", "gst-libav"];
+    assert_eq!(arch("Video/MP4; codecs=\"avc1\""), mp4);
+    assert_eq!(arch("video/webm"), mp4[..2]);
+    assert_eq!(arch("audio/aac"), [mp4[0], mp4[2]]);
+    // Nobody knows what else this takes, and it plays nowhere without the library.
+    assert_eq!(arch("video/x-own"), mp4[..1]);
+    assert_eq!(arch("video/x-msvideo"), [""; 0]);
+    assert_eq!(packages::all("ID=own", "video/mp4"), [""; 0]);
+    assert_eq!(packages::all("ID=rhel", "video/mp4"), [""; 0]);
+    let debian = packages::all("ID=ubuntu\nID_LIKE=debian", "video/webm");
+    let base = ["gstreamer1.0-plugins-base", "gstreamer1.0-plugins-good"];
+    assert_eq!(debian, base);
 }
 
 #[cfg(target_os = "linux")]

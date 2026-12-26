@@ -209,17 +209,22 @@ fn what_is_missing_is_named_as_the_persons_system_names_it() {
     let ubuntu = "ID=ubuntu\nID_LIKE=debian\n";
     let mint = "ID=linuxmint\nID_LIKE=\"ubuntu debian\"\n";
     let fedora = "ID=fedora\n";
-    assert_eq!(packages::library(arch), Some("gstreamer"));
+    assert_eq!(packages::library(arch), Some("gst-plugins-base"));
     assert_eq!(packages::library(fedora), Some("gstreamer1-plugins-base"));
     let decoder = |release| packages::decoder(release, "video/x-h264");
-    assert_eq!(decoder(arch), Some("gst-libav"));
-    assert_eq!(decoder(ubuntu), Some("gstreamer1.0-libav"));
-    assert_eq!(decoder(mint), Some("gstreamer1.0-libav"));
-    assert_eq!(decoder(fedora), Some("gstreamer1-plugin-libav"));
+    assert_eq!(decoder(arch), ["gst-libav"]);
+    assert_eq!(decoder(ubuntu), ["gstreamer1.0-libav"]);
+    assert_eq!(decoder(mint), ["gstreamer1.0-libav"]);
+    let openh264 = ["gstreamer1-plugin-openh264", "gstreamer1-plugins-bad-free"];
+    assert_eq!(decoder(fedora), openh264);
+    // It is no Fedora, though it is like one, and has none of this.
+    let rocky = "ID=\"rocky\"\nID_LIKE=\"rhel centos fedora\"\n";
+    assert_eq!(decoder(rocky), [""; 0]);
+    assert_eq!(packages::decoder(rocky, "audio/mpeg").len(), 1);
     let good = packages::decoder(arch, "video/x-vp9");
-    assert_eq!(good, Some("gst-plugins-good"));
+    assert_eq!(good, ["gst-plugins-good"]);
     // What isn't known isn't guessed.
-    assert_eq!(packages::decoder(arch, "video/x-av1"), None);
+    assert_eq!(packages::decoder(arch, "video/x-av1"), [""; 0]);
     for release in ["", "ID=plan9", "SOME_ID=arch"] {
         assert_eq!(packages::library(release), None, "{release}");
     }
