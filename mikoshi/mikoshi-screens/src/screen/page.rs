@@ -652,9 +652,9 @@ impl<F: Feed> Screen<F> {
             Region::Altered => {
                 let said = self.feed.state().altered().unwrap_or_default();
                 return Control {
-                    // Undo's key leads here.
+                    // Undo's key leads here. Text that takes the focus has no name of its own, and a tool would say nothing.
                     stop: Stop::Program,
-                    ..Control::inert(said.to_owned(), Role::Text)
+                    ..Control::inert(said.to_owned(), Role::Group)
                 };
             }
             Region::Theme => (THEME.to_owned(), Role::Heading),
