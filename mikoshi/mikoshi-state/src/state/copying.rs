@@ -171,17 +171,22 @@ impl State {
 
 /// What a person is told of it as it ends.
 fn said(name: &str, ended: &Result<Handed, Error>) -> String {
-    let answer = match ended {
-        Ok(handed) => &handed.answer,
+    let handed = match ended {
+        Ok(handed) => handed,
         Err(error) => return format!("{name} wasn't opened. {error}"),
     };
-    match answer {
+    let said = match &handed.answer {
         Answer::Opened => format!("Your system has a copy of {name} to open."),
         Answer::Dismissed => format!("No program was opened for {name}."),
         Answer::NoProgram => format!("Your system has no program for {name}."),
         Answer::Refused => {
             format!("{name} holds something else than its name says, so it isn't opened.")
         }
+        Answer::Macro => format!("{name} holds a macro, so it isn't opened."),
         Answer::Unable(why) | Answer::Failed(why) => format!("{name} wasn't opened. {why}"),
+    };
+    match handed.kept() {
+        Some(kept) => format!("{said} {kept}"),
+        None => said,
     }
 }

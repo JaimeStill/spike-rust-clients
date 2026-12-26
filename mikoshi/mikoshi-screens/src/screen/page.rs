@@ -60,7 +60,7 @@ const NOWHERE: &str = "Nothing in the app lives at this address.";
 const KEPT: &str = "What you wrote stays, to copy.";
 /// What is said of a session that is gone, and of one that may not be read before why; and where to go from there.
 const SESSION_GONE: &str = "This session is gone.";
-const SESSION_REFUSED: &str = "This session can\u{2019}t be shown.";
+const SESSION_REFUSED: &str = "This session can't be shown.";
 const OTHER_SESSIONS: &str = "The others of this context are under Chat.";
 /// What a tool is told the calls that wait for a person are.
 const DECISIONS: &str = "Decisions";

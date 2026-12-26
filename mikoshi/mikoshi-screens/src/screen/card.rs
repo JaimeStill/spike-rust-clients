@@ -64,7 +64,7 @@ impl Card {
                     _ => "Videos",
                 };
                 (
-                    format!("{many} don\u{2019}t play in Mikoshi"),
+                    format!("{many} don't play in Mikoshi"),
                     format!("{open} in a program that plays it."),
                 )
             }
@@ -79,7 +79,7 @@ impl Card {
                 };
                 let why = sentence(why);
                 (
-                    format!("This {what} can\u{2019}t be {done}"),
+                    format!("This {what} can't be {done}"),
                     format!("{why} {open} in another program."),
                 )
             }
@@ -88,13 +88,13 @@ impl Card {
                     let such = called.opened_by.map(|it| format!(", such as {it}"));
                     let such = such.unwrap_or_default();
                     (
-                        format!("{} don\u{2019}t show in Mikoshi", called.many),
+                        format!("{} don't show in Mikoshi", called.many),
                         format!("{open} in a program that reads it{such}."),
                     )
                 }
                 // Mikoshi may well have read it: it is this client that has no word for its kind.
                 None => (
-                    "Files of this kind don\u{2019}t show in Mikoshi".to_owned(),
+                    "Files of this kind don't show in Mikoshi".to_owned(),
                     "Download it if you know what opens it.".to_owned(),
                 ),
             },
@@ -154,12 +154,12 @@ impl Sign {
 /// Where the reading isn't whole, what that means for who searches. Nothing of a state that this client doesn't know.
 fn reading(state: &IngestState) -> Option<&'static str> {
     Some(match state {
-        IngestState::Pending => "Mikoshi hasn\u{2019}t begun to read this file.",
+        IngestState::Pending => "Mikoshi hasn't begun to read this file.",
         IngestState::Running => {
             "Mikoshi is still reading this file. A search finds all of it once that is done."
         }
         IngestState::Failed => {
-            "Mikoshi couldn\u{2019}t read all of this file, so a search may miss what is in it."
+            "Mikoshi couldn't read all of this file, so a search may miss what is in it."
         }
         IngestState::Incomplete => {
             "Mikoshi read only part of this file, so a search may miss some of it."

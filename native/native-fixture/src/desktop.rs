@@ -124,11 +124,23 @@ impl Desktop {
     /// Answers the request of this name, as the portal does: 0 where it opened, 1 where the person closed its question. Each
     /// ask is answered or [passed over](Self::pass) in its turn.
     pub fn answer(&self, request: &str, code: u32) {
-        let bus = self.bus.recv_timeout(BOUND).unwrap();
         let signal = Message::signal(request, "org.freedesktop.portal.Request", "Response");
         let signal = signal.unwrap().sender(PORTAL).unwrap();
         let results: HashMap<&str, Value<'_>> = HashMap::new();
-        bus.send(&signal.build(&(code, results)).unwrap()).unwrap();
+        self.tell(&signal.build(&(code, results)).unwrap());
+    }
+
+    /// The portal goes, as the bus says of it, and an ask that is open has no answer. It takes the place of one.
+    pub fn end_portal(&self) {
+        const BUS: &str = "org.freedesktop.DBus";
+        let signal = Message::signal("/org/freedesktop/DBus", BUS, "NameOwnerChanged");
+        let signal = signal.unwrap().sender(BUS).unwrap();
+        self.tell(&signal.build(&(DESKTOP, PORTAL, "")).unwrap());
+    }
+
+    fn tell(&self, signal: &Message) {
+        let bus = self.bus.recv_timeout(BOUND).unwrap();
+        bus.send(signal).unwrap();
         // It lasts until the other side leaves.
         thread::spawn(move || zbus::blocking::MessageIterator::from(&bus).last());
     }

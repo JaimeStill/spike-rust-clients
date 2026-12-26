@@ -19,10 +19,9 @@ use native_view::Ui;
 pub(super) const OPEN: Id = Id::View(InView::OpenCopy);
 pub(super) const COPIED: Id = Id::Region(Region::Copied);
 
-const BEFORE: &str =
-    "Opens a copy in another program. Changes there don\u{2019}t come back to Mikoshi.";
+const BEFORE: &str = "Opens a copy in another program. Changes there don't come back to Mikoshi.";
 const HANDED: &str = "Your system has it now, and may ask which program opens it.";
-const OPENED: &str = "Your system took the copy. Changes there don\u{2019}t come back to Mikoshi.";
+const OPENED: &str = "Your system took the copy. Changes there don't come back to Mikoshi.";
 /// Where another try may go well.
 const AGAIN: &str = " Press Open a copy to try again.";
 /// All that its button may do.
@@ -79,20 +78,18 @@ impl<F: Feed> Screen<F> {
                         "No program here opens it. Download it to open it yourself.".to_owned(),
                     ),
                     Answer::Refused => trouble(
-                        "It holds something else than its name says, so it isn\u{2019}t opened."
+                        "It holds something else than its name says, so it isn't opened."
                             .to_owned(),
                     ),
+                    Answer::Macro => trouble("It holds a macro, so it isn't opened.".to_owned()),
                     Answer::Unable(why) => trouble(why.clone()),
                     Answer::Failed(why) => trouble(format!("{why}{AGAIN}")),
                 };
-                match it.changed.first() {
-                    Some(path) => {
-                        let path = path.display();
-                        let more = format!("{said} A copy that was changed before is kept: {path}");
-                        (more, is_trouble)
-                    }
-                    None => (said, is_trouble),
-                }
+                let said = match it.kept() {
+                    Some(kept) => format!("{said} {kept}"),
+                    None => said,
+                };
+                (said, is_trouble)
             }
         })
     }

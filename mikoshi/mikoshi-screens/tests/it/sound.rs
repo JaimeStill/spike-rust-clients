@@ -357,7 +357,7 @@ fn what_went_wrong_says_why_and_what_helps() {
         hear(&mut window, Heard::Failed(lost.clone()));
         rest(&mut window);
         let (head, more) = card(&window);
-        assert_eq!(head, "This recording couldn\u{2019}t be played");
+        assert_eq!(head, "This recording couldn't be played");
         assert_eq!(more, Some(lost.to_string()));
         let own = support::heard(&window, &Id::Region(Region::CardMore)).unwrap();
         assert_eq!((own.role, own.live), (Role::Alert, Some(Live::Assertive)));
@@ -404,7 +404,7 @@ fn what_went_wrong_says_why_and_what_helps() {
             let refused = Preview::Unshown(Some(Trouble::from(why).to_string()));
             let window = opened(size, TextSize::default(), refused);
             let (head, said) = card(&window);
-            assert_eq!(head, "This recording can\u{2019}t be played");
+            assert_eq!(head, "This recording can't be played");
             let said = said.unwrap();
             assert!(said.starts_with(more), "{said}");
             assert!(support::is_gone(&window, &PLAY) && support::is_gone(&window, &BAR));

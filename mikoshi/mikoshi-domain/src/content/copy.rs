@@ -47,6 +47,14 @@ pub struct Handed {
     pub changed: Vec<PathBuf>,
 }
 
+impl Handed {
+    /// What a person is told of the latest copy that was changed, wherever they are told what came of it.
+    pub fn kept(&self) -> Option<String> {
+        let path = self.changed.first()?.display();
+        Some(format!("A copy that was changed before is kept: {path}"))
+    }
+}
+
 impl Item {
     /// Whether a copy of its content may be opened, by what the service says of it. Its bytes may still turn out to be
     /// something else.

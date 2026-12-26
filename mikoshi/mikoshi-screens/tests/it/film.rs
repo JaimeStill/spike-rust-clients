@@ -484,7 +484,7 @@ fn a_length_that_nobody_decoded_yet_is_the_services() {
 /// person stops that.
 #[test]
 fn a_video_that_probably_wont_play_says_so_beside_play() {
-    let more = "Most videos of this kind won\u{2019}t play here: this system has no MPEG-4 AAC decoder. Install the package \
+    let more = "Most videos of this kind won't play here: this system has no MPEG-4 AAC decoder. Install the package \
                 gst-libav, then press Play. Play fetches all of it first: 48.2\u{a0}MB.";
     for size in SIZES {
         let mut window = opened((size.0, 2_400.0), TextSize::default());

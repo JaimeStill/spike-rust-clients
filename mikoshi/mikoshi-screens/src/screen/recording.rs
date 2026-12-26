@@ -46,7 +46,7 @@ fn unasked(all: &str) -> String {
 
 /// What speaks against one of these before anybody has it, and what may help.
 fn doubted(why: &Trouble, what: &str) -> String {
-    let said = format!("Most {what}s of this kind won\u{2019}t play here: {why}.");
+    let said = format!("Most {what}s of this kind won't play here: {why}.");
     let named = match &why.helps {
         Helps::Installing(packages) => named(packages),
         _ => None,
@@ -206,7 +206,7 @@ impl<F: Feed> Screen<F> {
         let all = size_in_words(size);
         let (name, what) = self.called();
         let (heading, more) = if let Some(error) = content.shown().error() {
-            let heading = format!("This {what} couldn\u{2019}t be played");
+            let heading = format!("This {what} couldn't be played");
             let more = match error {
                 Error::Unplayed(why) => helped(why, "Press the button", opens),
                 error => error.to_string(),

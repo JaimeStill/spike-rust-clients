@@ -69,6 +69,15 @@ fn answered(answer: Result<portal::Answer, Trouble>) -> Answer {
             eprintln!("the portal failed to open a file: {why}");
             Answer::Failed("The desktop's portal failed.".to_owned())
         }
-        Err(Trouble::Failed(why)) => Answer::Failed(format!("It wasn't opened: {why}.")),
+        Err(Trouble::Failed(why)) => {
+            // The reason alone, as each of the others is: who shows it says that nothing was opened.
+            let mut letters = why.chars();
+            let first = letters.next().into_iter().flat_map(char::to_uppercase);
+            Answer::Failed(format!(
+                "{}{}.",
+                first.collect::<String>(),
+                letters.as_str()
+            ))
+        }
     }
 }

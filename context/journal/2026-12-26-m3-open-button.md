@@ -34,6 +34,11 @@ Upload opened no second dialog, but was told that one is open already. A row tha
 (`keeping::tests::two_quick_clicks_leave_the_session_as_it_was`, on both backends). The contract refuses anything but a button or a link that says it starts
 something. While the first click is being sent the box is refused, as every change is, so a second click within that time turns nothing.
 
+**What a tester stumbled over in the words, mended:** a portal that went away was told of twice ("wasn't opened. It wasn't opened: …"); what is
+announced says, as the card does, where a copy that was changed is kept; and a document that says that it holds a macro is told apart from
+one that isn't what its name says (`Answer::Macro`). An apostrophe is the straight one in all of the client's words, as in the web client's and the
+service's: 24 lines had the curly one, and `scripts/check/apostrophes.sh` refuses it in the code.
+
 **Over a PDF on a phone** the button takes no row of its own, and its line of words stands beneath the row.
 
 **Differs from the web client:** it has no such button. A browser opens a download by itself, or its person does.
