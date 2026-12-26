@@ -274,14 +274,17 @@ impl Placed {
         region(Region::Sending, self.sending.as_ref().or(status));
         region(Region::Picture, self.picture.as_ref().map(|it| &it.0));
         region(Region::Beside, self.beside.as_ref().map(|it| &it.0));
-        if let Some(place) = &self.player {
-            say(&Id::Player(InPlayer::Bar), place);
-        }
         let listed = self.listed.as_ref().map(|it| &it.0);
         let listed = listed.or(self.around.as_ref().map(|it| &it.0));
         region(Region::Listed, listed.or(self.items.as_ref()));
         if let Some(place) = listed {
             say(&Id::View(InView::Top), place);
+        }
+        if let Some(place) = &self.player {
+            // Whoever is on a part of it sees all of it.
+            let parts = [InPlayer::Bar, InPlayer::Play, InPlayer::Place];
+            let parts = parts.into_iter().chain([InPlayer::Mute, InPlayer::Volume]);
+            parts.for_each(|part| say(&Id::Player(part), place));
         }
     }
 

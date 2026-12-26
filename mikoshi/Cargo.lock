@@ -2487,6 +2487,7 @@ dependencies = [
  "native-http",
  "native-lifecycle",
  "native-pdf",
+ "native-sound",
  "native-surface",
  "native-view",
  "serde_json",
