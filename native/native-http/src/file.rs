@@ -231,6 +231,20 @@ fn read_at(file: &File, mut bytes: &mut [u8], mut at: u64) -> io::Result<()> {
     Ok(())
 }
 
+/// Sets a file's time to now, for what is cleared by when it was used. That takes no right to write into it.
+pub(crate) fn note_use(path: &Path) -> io::Result<()> {
+    let mut options = File::options();
+    #[cfg(not(windows))]
+    options.read(true);
+    #[cfg(windows)]
+    {
+        /// `FILE_WRITE_ATTRIBUTES`.
+        const ATTRIBUTES: u32 = 0x100;
+        std::os::windows::fs::OpenOptionsExt::access_mode(&mut options, ATTRIBUTES);
+    }
+    options.open(path)?.set_modified(SystemTime::now())
+}
+
 /// The end of a file's name while it is half written.
 const PARTIAL: &str = ".part";
 
