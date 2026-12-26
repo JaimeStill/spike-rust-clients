@@ -88,13 +88,14 @@ fn main() -> ExitCode {
         stop,
         token,
     };
-    match root::run(entry) {
-        Outcome::Closed | Outcome::HandedOver => ExitCode::SUCCESS,
+    let status = match root::run(entry) {
+        Outcome::Closed | Outcome::HandedOver => 0,
         Outcome::Failed(why) => {
             eprintln!("mikoshi: {why}");
-            ExitCode::FAILURE
+            1
         }
-    }
+    };
+    root::leave(status)
 }
 
 /// Answers the host's requests to stop, as closing the window: SIGTERM, SIGINT, and SIGHUP, which a log-out sends.
