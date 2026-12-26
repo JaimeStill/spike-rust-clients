@@ -14,6 +14,7 @@ mod records;
 mod settings;
 #[cfg(test)]
 mod support;
+#[cfg(test)]
 mod tls;
 mod upload;
 mod writes;

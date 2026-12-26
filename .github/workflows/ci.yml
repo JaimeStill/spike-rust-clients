@@ -105,6 +105,11 @@ jobs:
         run: scripts/check/layered.sh lint "$RUNNER_TEMP/plan"
       - if: env.WORK == 'true'
         run: scripts/check/layered.sh test "$RUNNER_TEMP/plan" --no-fail-fast
+      # Adds an authority to what the runner trusts, and takes it out again. A tool of the system's that waits for a person
+      # is ended here.
+      - if: env.WORK == 'true'
+        timeout-minutes: 10
+        run: scripts/check/trust.sh "$RUNNER_TEMP/plan"
       - if: env.WORK == 'true'
         run: scripts/check/layered.sh docs "$RUNNER_TEMP/plan"
 

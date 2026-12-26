@@ -2997,6 +2997,8 @@ version = "0.1.0"
 dependencies = [
  "native-core",
  "native-http",
+ "rcgen",
+ "rustls",
  "serde_json",
 ]
 
@@ -3038,7 +3040,6 @@ dependencies = [
  "hyper-util",
  "native-core",
  "native-fixture",
- "rcgen",
  "rustls",
  "serde",
  "serde_json",
