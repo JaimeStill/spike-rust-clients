@@ -44,7 +44,9 @@ fi
 
 mkdir -p "$top/.agent/tmp"
 got=$(mktemp "$top/.agent/tmp/remote.XXXXXX")
-id="$(date +%s)-$$" run=
+# The time first, since the runs wait in the order of their names. What follows is by chance: another caller, elsewhere, may
+# have this process's number in the same second, and would be told of this run as its own.
+id="$(date +%s)-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')" run=
 # shellcheck disable=SC2329 # by the trap
 finish() {
   [ -z "$run" ] || far 3 stop "$id" >/dev/null 2>&1 || echo "remote: it couldn't be told to end; it does so by itself in five minutes" >&2
