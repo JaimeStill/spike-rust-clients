@@ -148,33 +148,34 @@ impl Claim {
     /// The folder for it is made where it isn't there, as a browser makes the one it downloads into, but none around that:
     /// what is missing then is a disk, more likely.
     pub async fn of(path: PathBuf) -> Result<Self, Error> {
+        blocking(move || Self::now(&path)).await
+    }
+
+    /// The same, on a thread that may wait.
+    pub(crate) fn now(path: &Path) -> Result<Self, Error> {
         /// How many names are tried. After those it is told as a folder that is full.
         const MOST: u32 = 1000;
-        blocking(move || {
-            if let Some(folder) = path.parent().filter(|it| !it.is_dir())
-                && let Err(error) = fs::create_dir(folder)
-                && error.kind() != io::ErrorKind::AlreadyExists
-            {
-                return Err(failed("make the folder", folder, &error));
+        if let Some(folder) = path.parent().filter(|it| !it.is_dir())
+            && let Err(error) = fs::create_dir(folder)
+            && error.kind() != io::ErrorKind::AlreadyExists
+        {
+            return Err(failed("make the folder", folder, &error));
+        }
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+        let ending = path.extension().map(|it| format!(".{}", it.display()));
+        let ending = ending.unwrap_or_default();
+        let numbered = (1..=MOST).map(|it| path.with_file_name(format!("{stem} ({it}){ending}")));
+        for name in std::iter::once(path.to_owned()).chain(numbered) {
+            match fs::File::create_new(&name) {
+                Ok(_) => return Ok(Self { path: Some(name) }),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(failed("make", &name, &error)),
             }
-            let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-            let ending = path.extension().map(|it| format!(".{}", it.display()));
-            let ending = ending.unwrap_or_default();
-            let numbered =
-                (1..=MOST).map(|it| path.with_file_name(format!("{stem} ({it}){ending}")));
-            for name in std::iter::once(path.clone()).chain(numbered) {
-                match fs::File::create_new(&name) {
-                    Ok(_) => return Ok(Self { path: Some(name) }),
-                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-                    Err(error) => return Err(failed("make", &name, &error)),
-                }
-            }
-            Err(Error::File(format!(
-                "{} is there {MOST} times",
-                path.display()
-            )))
-        })
-        .await
+        }
+        Err(Error::File(format!(
+            "{} is there {MOST} times",
+            path.display()
+        )))
     }
 
     /// Where it is.
@@ -398,6 +399,26 @@ impl Drop for Partial {
             _ = fs::remove_file(&self.path);
         }
     }
+}
+
+/// Copies the file at `from` to `to`, whole or not at all, as [`Partial`] writes one.
+pub async fn copy_whole(from: &Path, to: &Path) -> Result<(), Error> {
+    let (from, to) = (from.to_owned(), to.to_owned());
+    blocking(move || {
+        let failed = |error| failed("read", &from, &error);
+        let mut source = File::open(&from).map_err(failed)?;
+        let mut partial = Partial::create(&to)?;
+        let mut block = vec![0; BLOCK];
+        loop {
+            match io::Read::read(&mut source, &mut block) {
+                Ok(0) => return partial.keep(),
+                Ok(read) => partial.write(&block[..read])?,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(failed(error)),
+            }
+        }
+    })
+    .await
 }
 
 /// Writes `bytes` as the whole of the file at `path`, as [`Partial`] does, and makes its folder if it has

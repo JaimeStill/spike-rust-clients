@@ -103,7 +103,7 @@ impl App for Hall {
             (self.bar).declare(&mut page, &self.player, Id::In, Do::Act, makes_way);
             if !self.takes_turns {
                 // A group of its own, which is nothing to the bar's.
-                page.alternates.push(vec![Id::Start]);
+                page.alternate([Id::Start]);
             }
         } else {
             page.add(Id::Start, Control::button("Start it", Do::Start));

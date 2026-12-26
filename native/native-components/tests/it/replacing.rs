@@ -3,7 +3,9 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::reading::{self, ANSWER, Id, Transcript, Window, change, frames, open, painted, shown};
+use crate::reading::{
+    self, ANSWER, Id, Transcript, Window, arrive, change, frames, open, painted, shown,
+};
 use native_components::{Command, LinkKey, Scroll};
 use native_contract::{Driver, Ink, Mark};
 use native_interface::aria::{Action, Role};
@@ -518,6 +520,7 @@ fn a_title_folds_a_step_by_key_click_and_tool<D: Driver<Window>>() {
     session(&mut transcript);
     let mut reading: D = wake(transcript);
     assert_eq!(reading.app().focus(), Some(&Id::Whole));
+    arrive(&mut reading);
     reading.tab(false);
     reading.frame();
     assert_eq!(reading.app().focus(), Some(&Id::Fold(1)));

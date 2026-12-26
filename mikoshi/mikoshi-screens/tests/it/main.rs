@@ -23,6 +23,7 @@ mod session;
 mod sessions;
 mod settings;
 mod signals;
+mod sound;
 mod stages;
 #[cfg(test)]
 mod support;

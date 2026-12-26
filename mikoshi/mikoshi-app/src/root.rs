@@ -29,6 +29,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use mikoshi_domain::content::pdf::{Pdfs, Program};
+use mikoshi_domain::content::sound::Sounds;
 use mikoshi_domain::time::Zone;
 use mikoshi_screens::screen::Command as ScreenCommand;
 use mikoshi_state::app::App;
@@ -57,6 +58,7 @@ use native_lifecycle::lifecycle::{
     Ended, Failure, Late, Lifecycle, Need, Part, Shutdown, Start, Subsystem,
 };
 use native_lifecycle::orders::{Inbox, orders};
+use native_open::opener::Opener;
 
 /// This experiment's own Mikoshi: the one service the app may write to, until a person's keys and consent exist.
 /// A development address, which a shipped program must not fall back on.
@@ -416,6 +418,9 @@ impl Start for Keeper {
         let options = mikoshi_state::service::Options {
             // This very program, which is asked for a page before all else in its `main`.
             pdfs: Some(Pdfs::new(Program::own())),
+            opener: Some(Opener::new()),
+            // It looks for the sound server only as something is first played.
+            sounds: Some(Sounds::new(|| native_sound::System::new("Mikoshi"))),
             ..Default::default()
         };
         self.out

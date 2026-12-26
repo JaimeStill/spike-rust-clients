@@ -3,6 +3,7 @@
 use std::num::{NonZeroU16, NonZeroU64};
 
 use mikoshi_domain::chat::Session;
+use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::{Asked as AskedFor, Part, Preview};
 use mikoshi_domain::digest::Sha256;
 use mikoshi_domain::entry::Entry;
@@ -129,6 +130,25 @@ impl ContentView {
     /// How many of the item's bytes have come, while a file of it is fetched, or all of a text is read.
     pub fn read(&self) -> u64 {
         self.read
+    }
+
+    /// How many of its bytes have come, where it is a recording that a person asked to play.
+    pub fn coming(&self) -> Option<u64> {
+        (self.plays() && self.shown.is_reading()).then_some(self.read)
+    }
+
+    /// Whether it is a recording that a person asked to play, whatever has come of that.
+    pub fn plays(&self) -> bool {
+        let is_recording = matches!(Kind::of(&self.of.media_type), Kind::Audio | Kind::Video);
+        is_recording && self.asked == AskedFor::ByPerson
+    }
+
+    /// Whether a card stands for it: it can't be shown, or it is for a person to play.
+    pub fn has_card(&self) -> bool {
+        let is_carded = |it: &Preview| {
+            it.is_unshown() || matches!(it, Preview::Playable(_) | Preview::Sound(_))
+        };
+        self.plays() || self.shown.shown().is_some_and(is_carded)
     }
 
     /// How all of it stands, where the text that shows is the beginning of one that a person can ask for all of.

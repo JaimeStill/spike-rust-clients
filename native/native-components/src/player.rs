@@ -213,7 +213,7 @@ impl PlayerBar {
         }
         page.close();
         let alternates = alternates.into_iter().map(name);
-        page.alternates.push(alternates.chain(makes_way).collect());
+        page.alternate(alternates.chain(makes_way));
     }
 
     /// How high it is in a place as wide as this.
