@@ -189,7 +189,8 @@ impl State {
         let Some(undo) = self.undo.as_mut().filter(|undo| undo.is_offered) else {
             return;
         };
-        // It is as the undo was to make it: by that one, whose answer was lost, or nobody can tell by whom.
+        // It is as the undo was to make it: by that one, whose answer was lost, or by someone else, and nobody can tell by whom.
+        // The line's words say what is so, and not who did it.
         if undo.change.is_done(&now) {
             undo.end();
         } else if (now.parent(), now.name()) != (undo.left.parent(), undo.left.name()) {
