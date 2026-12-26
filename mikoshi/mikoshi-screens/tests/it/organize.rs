@@ -626,7 +626,7 @@ fn kind(window: &Shown) -> Option<Kind> {
 }
 
 /// As in a file manager: what is typed takes the place of the old name. Never later, as when what the service refused is to be
-/// mended, or as the window comes to the front again.
+/// mended, or as a person clicks in it again.
 #[test]
 fn rename_opens_with_the_old_name_selected_and_only_then() {
     let mut window = at(SHARE);
@@ -649,6 +649,15 @@ fn rename_opens_with_the_old_name_selected_and_only_then() {
     window.text("s");
     rest(&mut window);
     assert_eq!(name(&window).as_deref(), Some("tours"));
+    window.tab(false);
+    rest(&mut window);
+    assert_ne!(window.app().focus(), Some(&NAME));
+    window.click(support::whole(&window, &NAME).center());
+    rest(&mut window);
+    assert_eq!(window.app().focus(), Some(&NAME));
+    window.text("s");
+    rest(&mut window);
+    assert_eq!(name(&window).as_deref(), Some("tourss"), "they came back");
 }
 
 /// What the service refuses is said in the dialog, which stays with what was typed; the name can then be changed, and the
