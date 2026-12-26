@@ -72,7 +72,7 @@ impl Kind {
             ),
             Self::Aac => ("audio/mpeg, mpegversion=(int)4", "MPEG-4 AAC decoder"),
             Self::AacStream => (
-                "audio/mpeg, mpegversion=(int)4, stream-format=(string)adts",
+                "audio/mpeg, mpegversion=(int)4, stream-format=(string)adts, framed=(boolean)false",
                 "reader of AAC by itself",
             ),
         };

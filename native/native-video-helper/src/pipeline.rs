@@ -150,11 +150,18 @@ fn run(talk: &Arc<Talk>, pipeline: &gst::Pipeline) -> Result<Why, gst::glib::Boo
 /// person hears of it: GStreamer's own would name the profile too, such as "H.264 (High Profile) decoder".
 fn lack(said: &gst::StructureRef) -> Lack {
     let caps = said.get::<gst::Caps>("detail").ok();
-    let is_it = |kind: &Kind| {
+    let is_it = |kind: &Kind, is_close: fn(&gst::Caps, &gst::Caps) -> bool| {
         let own = kind.named().caps.parse::<gst::Caps>();
-        own.is_ok_and(|own| caps.as_ref().is_some_and(|it| it.can_intersect(&own)))
+        own.is_ok_and(|own| caps.as_ref().is_some_and(|it| is_close(it, &own)))
     };
-    let known = Kind::ALL.iter().find(|it| is_it(it));
+    // All of a stream that nobody has cut yet is AAC too, so the one that says more goes before.
+    let mut last_first = Kind::ALL.iter().rev();
+    let known = last_first
+        .find(|it| is_it(it, |said, own| said.is_subset(own)))
+        .or_else(|| {
+            let mut all = Kind::ALL.iter();
+            all.find(|it| is_it(it, |said, own| said.can_intersect(own)))
+        });
     let name = known.map(|it| it.named().words.to_owned());
     let kind = caps
         .as_ref()
@@ -531,6 +538,15 @@ mod tests {
             assert_eq!(lack.name, named.words);
             assert_eq!(lack.kind, named.caps.split(',').next().unwrap());
         }
+        // What cuts the stream is missing until it is cut, and from then on it is the decoder.
+        let adts = "audio/mpeg, mpegversion=(int)4, stream-format=(string)adts";
+        let cut = |by: &str| said(&format!("{adts}{by}")).name;
+        assert_eq!(
+            cut(", framed=(boolean)false"),
+            Kind::AacStream.named().words
+        );
+        assert_eq!(cut(", framed=(boolean)true"), Kind::Aac.named().words);
+        assert_eq!(cut(""), Kind::Aac.named().words);
         for other in [
             "audio/x-ac3",
             "audio/mpeg, mpegversion=(int)1, layer=(int)3",
