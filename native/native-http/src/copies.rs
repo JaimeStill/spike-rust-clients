@@ -18,7 +18,7 @@ use std::time::{Duration, SystemTime};
 
 use crate::digest::{Digest, Hasher};
 use crate::download::Promise;
-use crate::file::{BLOCK, Claim, entries, failed, is_partial, safe_name};
+use crate::file::{BLOCK, Claim, entries, failed, is_partial, note_use, safe_name};
 use crate::runtime::blocking;
 use native_core::error::Error;
 
@@ -266,20 +266,6 @@ fn digest_of(path: &Path) -> Result<Digest, Error> {
             Err(error) => return Err(failed(error)),
         }
     }
-}
-
-/// Sets a copy's time to now, by which it is cleared. Its bytes are only for reading, and its time isn't.
-fn note_use(path: &Path) -> io::Result<()> {
-    let mut options = File::options();
-    #[cfg(not(windows))]
-    options.read(true);
-    #[cfg(windows)]
-    {
-        /// `FILE_WRITE_ATTRIBUTES`.
-        const ATTRIBUTES: u32 = 0x100;
-        std::os::windows::fs::OpenOptionsExt::access_mode(&mut options, ATTRIBUTES);
-    }
-    options.open(path)?.set_modified(SystemTime::now())
 }
 
 /// Makes the folder, and those around it, for this user alone where the system has users.
