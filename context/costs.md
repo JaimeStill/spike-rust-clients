@@ -105,3 +105,7 @@ These cost 126k, 280k and about 236k more, which the table leaves out.
 
 **Lines without tests:** `signals.rs` 271 and `events.rs` 462, `stages.rs` 243; older screens of like reach are `search.rs` 424,
 `rules.rs` 484 and `uploads.rs` 559. Not smaller by much, as they do more by themselves: they count, follow and hold still.
+
+**What it is judged by** (Jaime, 2026-12-25, on these numbers): that it scales, can be maintained, and lets further applications be built
+in one consistent manner is well worth the little that it gave at once. Nothing measured here shows those three yet. What
+would: a second application on the same crates, and what a change costs in a few months.
