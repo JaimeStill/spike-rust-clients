@@ -24,6 +24,10 @@ use crate::presence::{Presence, Rest};
 use crate::runtime::within;
 use crate::transport::{Answer, Taken, Transport};
 
+/// Whether a client goes by what the system trusted as it was made, so that an authority added since counts only for the
+/// next client: on Linux. Elsewhere the system is asked at every connection.
+pub const TRUST_IS_READ_ONCE: bool = crate::transport::TRUST_IS_READ_ONCE;
+
 /// How long a client waits, how much it reads, and whether it goes without TLS.
 #[derive(Debug, Clone, Copy)]
 pub struct Options {
