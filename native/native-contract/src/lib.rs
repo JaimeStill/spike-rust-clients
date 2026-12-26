@@ -726,6 +726,21 @@ fn has_ring<A: App>(app: &Watched<A>, id: &A::Id) -> bool {
     })
 }
 
+/// Where a key's command took the focus from one control to another, that one shows it: also one that Tab never comes to, such as a
+/// region. Where it was given back out of view, as what closes gives it, there is nothing to see until a person goes there.
+fn leads_to_a_ring<A: App<Id: Debug>>(window: &impl Driver<A>, from: &A::Id, what: &str) {
+    let app = window.app();
+    let Some(now) = app.focus.as_ref().filter(|now| *now != from) else {
+        return;
+    };
+    let mut own = app.drawn.iter().filter(|it| it.id == *now);
+    let is_in_view = own.any(|it| it.shown.width() > 1.0 && it.shown.height() > 1.0);
+    assert!(
+        !is_in_view || app.is_marked && has_ring(app, now),
+        "focus: {what} took it to {now:?}, and nothing on the screen shows that"
+    );
+}
+
 /// How many commands a press sends to the control with the focus, or `None` if the key isn't its own.
 fn own<A: App>(page: &Page<'_, A::Id, A::Command>, focus: &A::Id, press: &Press) -> Option<usize> {
     let control = page.find(focus)?;
@@ -871,6 +886,7 @@ fn key_sends_once<A: App<Id: Debug>>(window: &mut impl Driver<A>, key: Key) -> u
         );
         focus(window, &format!("{what} {key:?} on {now:?}"));
         if ran > 0 {
+            leads_to_a_ring(window, &now, &format!("{what} {key:?} on {now:?}"));
             shows_as_anew(window, &format!("{what} {key:?} on {now:?}"));
         }
         sent += ran;
@@ -902,6 +918,7 @@ fn letters_that_are_commands_type_nothing<D: Driver<A>, A: App<Id: Debug>>(open:
         }
         held_with_another_key_a_letter_is_no_command(&mut window, letter);
         let before = window.app().ran;
+        let from = window.app().focus.clone();
         for _ in 0..3 {
             window.key(Key::Char(letter), Modifiers::NONE, true);
             settle(&mut window);
@@ -913,6 +930,9 @@ fn letters_that_are_commands_type_nothing<D: Driver<A>, A: App<Id: Debug>>(open:
             (ran, edits) == (1, 0),
             "keys: {letter:?} sent {ran} commands, and was typed {edits} times"
         );
+        if let Some(from) = from {
+            leads_to_a_ring(&window, &from, &format!("the letter {letter:?}"));
+        }
         window = start::<D, A>(open);
     }
 }

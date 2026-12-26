@@ -312,6 +312,64 @@ fn another_width_and_what_opens_over_the_pages_leave_the_page_that_is_read() {
     assert_eq!((read(&window), pictures(&window)), (before, places));
 }
 
+/// The line goes over the pages and back beneath them on the way, and what a person reads stays where it is in them.
+#[test]
+fn a_window_that_is_dragged_low_and_high_again_leaves_the_place_in_the_page_that_is_read() {
+    let line = Id::Region(Region::PageRead);
+    let place = |window: &Shown| {
+        let listed = support::extent(window, &Id::Region(Region::Listed));
+        let picture = pictures(window).first().map(|it| it.top - listed.top);
+        (read(window), picture.map(f32::round))
+    };
+    let down = [560.0, 480.0, 420.0, 400.0, 340.0];
+    let up = down.iter().rev().copied();
+    let starts_high: Vec<f32> = down.into_iter().chain(up.clone()).collect();
+    let starts_low: Vec<f32> = up.chain(down).collect();
+    for heights in [starts_high, starts_low] {
+        for by in [500.0, 3000.0] {
+            let mut window = open(41, (390.0, heights[0]), WHOLE);
+            // In the low window the pane is scrolled first, then the item's head, and the pages come into view.
+            let pane = support::extent(&window, &Id::Region(Region::View));
+            window.point(Point::new(234.0, pane.top + 30.0));
+            for points in std::iter::once(-5000.0).chain([-60.0; 20]) {
+                if !support::is_away(&window, &PAGES) {
+                    break;
+                }
+                window.frame();
+                window.wheel(Wheel {
+                    points,
+                    ..Wheel::default()
+                });
+                rest(&mut window);
+            }
+            turn(&mut window, by);
+            draw(&mut window, WHOLE);
+            let before = place(&window);
+            assert!(
+                before.1.is_some_and(|top| top < 0.0),
+                "{before:?}: it was scrolled"
+            );
+            let mut was_over = [false, false];
+            for height in &heights {
+                window.resize((390.0, *height));
+                rest(&mut window);
+                draw(&mut window, WHOLE);
+                // The number is of the page that shows most, which in a higher window may be the next.
+                let now = place(&window);
+                assert_eq!(now.1, before.1, "{by}, at {height} of {heights:?}: {now:?}");
+                let is_over = support::extent(&window, &line).top
+                    < support::extent(&window, &Id::Region(Region::Listed)).top;
+                was_over[usize::from(is_over)] = true;
+            }
+            assert_eq!(
+                was_over,
+                [true, true],
+                "{heights:?}: it went over the bound"
+            );
+        }
+    }
+}
+
 /// The first page and no other can't be drawn, for its own reason.
 const TORN: Comes = |page| match page {
     0 => Err(PageError::Shapeless),
@@ -414,14 +472,20 @@ fn the_wheel_over_the_line_beneath_the_pages_turns_them() {
 #[test]
 fn in_a_low_window_the_pages_have_all_of_it_once_a_person_has_scrolled_to_them() {
     let largest = *TextSize::ALL.last().unwrap();
-    for size in [(390.0, 360.0), (1280.0, 300.0)] {
-        let mut window = empty(size, largest);
+    // The pages say why they can't be shown, in fewer points where the text is small: fewer turns are past them.
+    for (size, text, turns) in [
+        ((390.0, 360.0), largest, 40),
+        ((1280.0, 300.0), largest, 40),
+        ((390.0, 380.0), TextSize::default(), 12),
+    ] {
+        let mut window = empty(size, text);
         give(&mut window, pages(9));
         // Near the top of the pane, so that what they are in is scrolled before them.
         let main = support::extent(&window, &Id::Region(Region::View));
         window.point(Point::new(0.6 * size.0, main.top + 30.0));
         // To the end of the pane at once, and then through the pages.
-        for points in [-5000.0].into_iter().chain([-60.0; 40]) {
+        let turns = std::iter::repeat_n(-60.0, turns);
+        for points in std::iter::once(-5000.0).chain(turns) {
             window.frame();
             window.wheel(Wheel {
                 points,
@@ -550,6 +614,35 @@ fn the_line_beneath_the_pages_is_in_view_and_leaves_enough_of_the_page() {
             go_to(&mut window, &PAGES);
             let pages = support::shows(&window, &PAGES);
             assert!(pages.height() > 20.0, "{size:?}, {text:?}: {pages:?}");
+        }
+    }
+}
+
+/// Whatever the window's height, the line is whole at first where it stands beneath the pages, or it stands over them.
+#[test]
+fn the_line_beneath_the_pages_is_never_cut_as_they_open() {
+    let line = Id::Region(Region::PageRead);
+    for width in [390.0, 1280.0] {
+        for text in [TextSize::default(), *TextSize::ALL.last().unwrap()] {
+            let mut stood = [0, 0];
+            for height in (300_u16..=900).step_by(20).map(f32::from) {
+                let mut window = empty((width, height), text);
+                give(&mut window, pages(9));
+                draw(&mut window, WHOLE);
+                let at = support::extent(&window, &line);
+                let is_beneath = at.top > support::extent(&window, &PAGES).top;
+                stood[usize::from(is_beneath)] += 1;
+                if is_beneath {
+                    for id in [&line, &SAVE] {
+                        let shows = shows_whole(&window, id).map(|_| ());
+                        assert_eq!(shows, Ok(()), "{width} by {height}, {text:?}: {id:?}");
+                    }
+                }
+            }
+            assert!(
+                stood.iter().all(|it| *it > 0),
+                "{width}, {text:?}: {stood:?}"
+            );
         }
     }
 }
