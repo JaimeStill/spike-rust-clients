@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use native_sound::Speaker;
-use native_video::{Helper, Kinds, Now, Trouble};
+use native_video::{Answer, Helper, Now, Trouble};
 use std::path::Path;
 
 use crate::support::{Bench, ms, said};
@@ -15,7 +15,7 @@ pub fn open(words: &str, speaker: impl Speaker + 'static) -> Result<Bench, Troub
 }
 
 /// What the fake helper says of the kinds, by the name that it is started by.
-pub fn kinds(does: &str) -> Result<Kinds, Trouble> {
+pub fn kinds(does: &str) -> Answer {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR"));
     let path = folder.join(format!("{}-{does}", std::process::id()));
     _ = std::fs::remove_file(&path);

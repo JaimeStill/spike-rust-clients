@@ -109,9 +109,11 @@ impl Shared {
 
 impl Video {
     /// Opens a file from its beginning, wherever its descriptor stands, by a helper of its own. It is to be open read-only: what
-    /// the descriptor may do the helper may too, whatever the kernel holds it to otherwise. This blocks its thread until
-    /// it is known what the file has: some 100 milliseconds, and [`SLOWEST`](crate::SLOWEST) at the most for each of the
-    /// helper's first two words. The system's sound server is asked for nothing before the first play.
+    /// the descriptor may do the helper may too, whatever the kernel holds it to otherwise.
+    ///
+    /// **It blocks, for up to 20 seconds, so a worker calls it** and never the thread that draws. It returns once it is known
+    /// what the file has: mostly after some 100 milliseconds, and after [`SLOWEST`](crate::SLOWEST) at the most for each of
+    /// the helper's first two words. The system's sound server is asked for nothing before the first play.
     ///
     /// `wake` is called, from other threads, when [`now`](Self::now) has something new that it couldn't say a time for. It
     /// must return at once, and may not ask the video itself.

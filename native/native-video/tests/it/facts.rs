@@ -71,6 +71,7 @@ fn what_the_helper_says_is_read_as_it_was_said() {
         Said::Failed(Why::Damaged),
         Said::Failed(Why::TooLarge),
         Said::Failed(Why::NoDecoder(lack())),
+        Said::Failed(Why::NotPlayed),
         Said::Kinds(vec![]),
         Said::Kinds(vec![Kind::Mp4, Kind::Vp9, Kind::Aac]),
         Said::Kinds(Kind::ALL.to_vec()),

@@ -11,7 +11,7 @@ use std::time::Duration;
 use crate::{Colours, Frame, Kind, Matrix, Turn};
 
 /// The version of all this. Both sides are built together, and one that says another isn't talked to.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 /// What the helper is started with where it is only to say which kinds it decodes, and there is no file.
 pub const KINDS: &str = "kinds";
 /// The bytes before each message's own.
@@ -80,6 +80,8 @@ pub enum Why {
     TooLarge,
     /// Neither picture nor sound has a decoder.
     NoDecoder(Lack),
+    /// It has no reader for such a file, whatever the system has.
+    NotPlayed,
 }
 
 /// What the helper says. All but the first two carry the number of the seek that they answer, zero before the first.
@@ -355,6 +357,7 @@ impl Said {
                     2 => Why::UnknownKind,
                     3 => Why::Damaged,
                     4 => Why::NoDecoder(words.lack()?),
+                    6 => Why::NotPlayed,
                     5 => Why::TooLarge,
                     _ => return None,
                 }))
@@ -429,6 +432,7 @@ impl Said {
                     Why::UnknownKind => body.push(2),
                     Why::Damaged => body.push(3),
                     Why::TooLarge => body.push(5),
+                    Why::NotPlayed => body.push(6),
                     Why::NoDecoder(lack) => {
                         body.push(4);
                         put_lack(lack, &mut body);
