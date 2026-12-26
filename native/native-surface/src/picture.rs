@@ -3,12 +3,20 @@
 use std::fmt;
 use std::sync::Arc;
 
-/// A picture that was decoded elsewhere, at one or more sizes. A copy of it is the same picture, and costs next to
-/// nothing.
-#[derive(Clone, PartialEq, Eq)]
-pub struct Picture {
-    size: (u32, u32),
-    levels: Arc<[Level]>,
+use crate::Film;
+
+/// A picture that was decoded elsewhere: at one or more sizes, or as a video has it. A copy of it is the same picture, and
+/// costs next to nothing.
+#[derive(Clone, PartialEq)]
+pub struct Picture(Kind);
+
+#[derive(Clone, PartialEq)]
+enum Kind {
+    Still {
+        size: (u32, u32),
+        levels: Arc<[Level]>,
+    },
+    Film(Film),
 }
 
 /// A picture at one size.
@@ -29,7 +37,8 @@ impl fmt::Debug for Level {
 
 impl fmt::Debug for Picture {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Picture({} x {})", self.size.0, self.size.1)
+        let (wide, high) = self.size();
+        write!(f, "Picture({wide} x {high})")
     }
 }
 
@@ -42,25 +51,45 @@ impl Picture {
             let pixels = u64::from(it.size.0) * u64::from(it.size.1);
             pixels > 0 && pixels.checked_mul(4) == u64::try_from(it.pixels.len()).ok()
         };
-        (!levels.is_empty() && levels.iter().all(is_whole)).then_some(Self { size, levels })
+        let is_whole = !levels.is_empty() && levels.iter().all(is_whole);
+        is_whole.then_some(Self(Kind::Still { size, levels }))
     }
 
-    /// How many pixels it is wide and high of itself.
+    /// One picture of a video. `None` where it has more or fewer bytes than its size says.
+    pub fn of_film(film: Film) -> Option<Self> {
+        film.is_whole().then_some(Self(Kind::Film(film)))
+    }
+
+    /// How many pixels it is wide and high of itself, turned as it is shown.
     pub fn size(&self) -> (u32, u32) {
-        self.size
+        match &self.0 {
+            Kind::Still { size, .. } => *size,
+            Kind::Film(film) => film.shown(),
+        }
+    }
+
+    /// It as a video has it, where it is one's.
+    pub fn film(&self) -> Option<&Film> {
+        match &self.0 {
+            Kind::Film(film) => Some(film),
+            Kind::Still { .. } => None,
+        }
     }
 
     /// The one to paint this many pixels wide: the smallest that is no smaller, so that none of its pixels is passed
     /// over, among those with no side longer than `most`, which is as large as a graphics card takes one. Where all are
-    /// longer it is the smallest, which whoever paints it has to make smaller. `None` is no picture's.
+    /// longer it is the smallest, which whoever paints it has to make smaller. `None` for a video's, which has none.
     pub fn level(&self, wide: f32, most: usize) -> Option<&Level> {
+        let Kind::Still { levels, .. } = &self.0 else {
+            return None;
+        };
         let is_taken = |it: &&Level| {
             let (across, down) = it.size;
             usize::try_from(across.max(down)).is_ok_and(|side| side <= most)
         };
-        let mut taken = self.levels.iter().filter(is_taken);
+        let mut taken = levels.iter().filter(is_taken);
         let Some(first) = taken.next() else {
-            return self.levels.last();
+            return levels.last();
         };
         let small = taken.take_while(|it| it.size.0 as f32 >= wide);
         Some(small.last().unwrap_or(first))

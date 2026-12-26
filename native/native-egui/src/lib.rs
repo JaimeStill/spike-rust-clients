@@ -10,6 +10,7 @@
 mod activation;
 mod bridge;
 mod files;
+mod films;
 mod fonts;
 mod frame;
 mod letters;

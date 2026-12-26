@@ -526,6 +526,8 @@ fn read(shape: &Shape, families: &Families, add: &mut impl FnMut(Ink)) {
         Shape::Vec(all) => all.iter().for_each(|shape| read(shape, families, add)),
         // The shade at the end of what a field scrolls: egui's own, and no path, whose triangles have one color each.
         Shape::Mesh(mesh) if !mesh.vertices.chunks(4).all(is_one_color) => {}
+        // A video's picture, by the card.
+        Shape::Callback(it) => add(Ink::Picture(rect(it.rect))),
         // Letters and paths are drawn from the texture that egui keeps for them.
         Shape::Mesh(mesh) if mesh.texture_id != TextureId::default() => {
             add(Ink::Picture(rect(mesh.calc_bounds())));
