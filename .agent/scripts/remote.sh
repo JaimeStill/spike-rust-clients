@@ -10,8 +10,10 @@
 #   `mise run check` leaves the private details out there, since what they are is known here alone: that step runs here
 #   first. Where the branch touches native-sound, its tests on a sound server run here after it, in the light lane;
 #   otherwise it says that they were left out.
+#   A tree's target folder is held to 45 GiB, before the command and after it: over that, Cargo's incremental state goes,
+#   and the whole folder if that isn't enough. The log says which. With under 60 GiB free on that disk nothing starts.
 #   Ended here, by a signal, the run is ended there too; and so it is when nobody asks after it for five minutes.
-#   exit 75: it didn't run, or how it ended isn't known: no other machine is named, it couldn't be reached, or what comes
+#   exit 75: it didn't run, or how it ended isn't known: no other machine is named, it couldn't be reached, its disk is too full, or what comes
 #   before the command failed there, by the name that it says. 2: the work isn't clean or isn't pushed. 124: the time ran out. 137: the memory. Otherwise the command's own.
 #
 # The machine's name is private: it is read from .agent/remote-host in the main folder, which git ignores. Without that
