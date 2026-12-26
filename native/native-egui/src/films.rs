@@ -3,8 +3,6 @@
 //! egui paints from one texture of red, green and blue. To make that from a video's planes for each picture costs three
 //! times the processor, so the card does it, by a shader of our own among egui's painting.
 
-use std::sync::Arc;
-
 use eframe::egui::{PaintCallback, PaintCallbackInfo, Rect};
 use eframe::egui_wgpu::{Callback, CallbackResources, CallbackTrait, RenderState};
 use eframe::wgpu;
@@ -232,7 +230,8 @@ impl Card {
             self.queue
                 .write_texture(texture.as_image_copy(), plane, layout, texture.size());
         }
-        self.queue.write_buffer(&set.said, 0, &said(&set.film, self.is_linear));
+        self.queue
+            .write_buffer(&set.said, 0, &said(&set.film, self.is_linear));
     }
 }
 
@@ -261,7 +260,14 @@ impl CallbackTrait for Paints {
     ) {
         // Not egui's own viewport, which it cuts at the window's edges: a picture half scrolled away would be squeezed.
         let place = info.viewport * info.pixels_per_point;
-        pass.set_viewport(place.min.x, place.min.y, place.width(), place.height(), 0.0, 1.0);
+        pass.set_viewport(
+            place.min.x,
+            place.min.y,
+            place.width(),
+            place.height(),
+            0.0,
+            1.0,
+        );
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.bound, &[]);
         pass.draw(0..4, 0..1);
@@ -271,6 +277,8 @@ impl CallbackTrait for Paints {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "a test fails where one does")]
 mod tests {
+    use std::sync::Arc;
+
     use eframe::egui::pos2;
     use native_surface::{Colors, Turn};
 
@@ -296,8 +304,10 @@ mod tests {
     fn films(on: wgpu::TextureFormat) -> Films {
         let instance = wgpu::Instance::default();
         let adapter = done(instance.request_adapter(&wgpu::RequestAdapterOptions::default()));
-        let adapter = adapter.expect("no graphics card: Mesa's lavapipe is one, mesa-vulkan-drivers");
-        let (device, queue) = done(adapter.request_device(&wgpu::DeviceDescriptor::default())).unwrap();
+        let adapter =
+            adapter.expect("no graphics card: Mesa's lavapipe is one, mesa-vulkan-drivers");
+        let (device, queue) =
+            done(adapter.request_device(&wgpu::DeviceDescriptor::default())).unwrap();
         Films {
             card: Some(Card::new(&device, &queue, on)),
             sets: Vec::new(),
@@ -305,7 +315,12 @@ mod tests {
     }
 
     /// Paints it on black, and gives the pixels.
-    fn painted(films: &mut Films, film: &Film, place: Rect, on: wgpu::TextureFormat) -> Vec<[u8; 4]> {
+    fn painted(
+        films: &mut Films,
+        film: &Film,
+        place: Rect,
+        on: wgpu::TextureFormat,
+    ) -> Vec<[u8; 4]> {
         films.start_frame();
         films.paint(film, place, 1.0).unwrap();
         let set = films.sets.iter().find(|it| it.is_painted).unwrap();
@@ -332,7 +347,9 @@ mod tests {
             mapped_at_creation: false,
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = card.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        let mut encoder = card
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &view,
@@ -371,8 +388,11 @@ mod tests {
             size,
         );
         card.queue.submit([encoder.finish()]);
-        read.slice(..).map_async(wgpu::MapMode::Read, |it| it.unwrap());
-        card.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        read.slice(..)
+            .map_async(wgpu::MapMode::Read, |it| it.unwrap());
+        card.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
         let bytes = read.slice(..).get_mapped_range().unwrap().to_vec();
         bytes.as_chunks::<4>().0.to_vec()
     }
@@ -505,7 +525,13 @@ mod tests {
         let place = |side: f32| Rect::from_min_max(pos2(0.0, 0.0), pos2(side, side));
         assert!(Films::default().paint(&film, place(9.0), 1.0).is_none());
         let mut films = films(wgpu::TextureFormat::Rgba8Unorm);
-        let most = films.card.as_ref().unwrap().device.limits().max_texture_dimension_2d;
+        let most = films
+            .card
+            .as_ref()
+            .unwrap()
+            .device
+            .limits()
+            .max_texture_dimension_2d;
         assert!(films.paint(&film, place(9.0), most as f32).is_none());
         let long = Film {
             size: (most + 1, 1),

@@ -76,7 +76,12 @@ impl Colors {
         let (of_red, of_blue) = (2.0 * (1.0 - self.red), 2.0 * (1.0 - self.blue));
         let row = |blue: f32, red: f32| {
             let (light, blue, red) = (255.0 / light, blue * 255.0 / wide, red * 255.0 / wide);
-            [light, blue, red, -(light * dark + (blue + red) * 128.0) / 255.0]
+            [
+                light,
+                blue,
+                red,
+                -(light * dark + (blue + red) * 128.0) / 255.0,
+            ]
         };
         [
             row(0.0, of_red),

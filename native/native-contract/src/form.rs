@@ -4,13 +4,14 @@ use super::{Driver, Ink, Keys, Open, Watched, fields_take_text, settle};
 use native_frame::App;
 use native_interface::{Control, Key, Kind, Modifiers, node_id};
 use native_surface::{
-    Backend, Color, Family, Field, FileList, Files, FillRule, Generic, Job, Laid, Level, NoFiles,
-    Paint, Path, Picture, Point, Rect, Segment, Shape, Stroke, Style, TextAlign, WebAddress,
-    Weight,
+    Backend, Color, Colors, Family, Field, FileList, Files, FillRule, Film, Generic, Job, Laid,
+    Level, NoFiles, Paint, Path, Picture, Point, Rect, Segment, Shape, Stroke, Style, TextAlign,
+    Turn, WebAddress, Weight,
 };
 use native_view::{Page, Ui};
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// A field and a button, to keep [`keep_backend`] with.
@@ -1414,16 +1415,30 @@ fn circle(middle: Point, radius: f32) -> Path {
         .close()
 }
 
-/// A picture comes out in its box, inside the clip and over what was painted before it, frame after frame.
+/// A picture comes out in its box, inside the clip and over what was painted before it, frame after frame: a still one,
+/// and a video's, each of which is another.
 fn pictures_come_out<D: Driver<Form>>() {
     let mut window = form::<D>(None);
     let level = Level {
         size: (2, 1),
         pixels: [255, 0, 0, 255, 0, 0, 255, 255].into(),
     };
-    let picture = Picture::new((2, 1), [level]);
-    window.app_mut().app.picture = picture;
-    for _ in 0..3 {
+    let still = Picture::new((2, 1), [level]);
+    let film = |light: u8| {
+        Picture::of_film(Film {
+            size: (2, 1),
+            turn: Turn::default(),
+            colors: Colors {
+                red: 0.2126,
+                blue: 0.0722,
+                is_full: false,
+            },
+            pixels: Arc::new([light, light, 128, 128]),
+        })
+    };
+    for picture in [still.clone(), still, film(40), film(80), film(120)] {
+        assert!(picture.is_some());
+        window.app_mut().app.picture = picture;
         window.frame();
         super::look(&window, "with pictures");
     }

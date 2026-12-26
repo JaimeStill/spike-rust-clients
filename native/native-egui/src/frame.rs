@@ -10,9 +10,9 @@ use eframe::egui::style::ScrollAnimation;
 use eframe::egui::text::{CCursor, CCursorRange, LayoutJob};
 use eframe::egui::text_edit::TextEditState;
 use eframe::egui::{
-    Align2, Color32, Context, CursorIcon, Event, Frame as Around, Id, ImeEvent, Key,
-    KeyboardShortcut, Margin, Modifiers, OpenUrl, Painter, Pos2, Rect as Box2, ScrollArea, Sense,
-    Stroke, StrokeKind, TextBuffer, TextEdit, Theme, Ui, UiBuilder, ViewportCommand, pos2,
+    Align2, Context, CursorIcon, Event, Frame as Around, Id, ImeEvent, Key, KeyboardShortcut,
+    Margin, Modifiers, OpenUrl, Painter, Pos2, Rect as Box2, ScrollArea, Sense, Stroke, StrokeKind,
+    TextBuffer, TextEdit, Theme, Ui, UiBuilder, ViewportCommand, pos2,
 };
 use native_interface::aria::NodeId;
 use native_surface::adapter::{Update, accesskit_id};
