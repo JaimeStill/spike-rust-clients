@@ -204,12 +204,13 @@ fn a_call_that_takes_another_s_place_stands_beneath_it_and_no_press_on_that_is_f
 #[test]
 fn a_call_that_is_gone_says_so_where_its_choice_was_until_a_person_goes_on() {
     const WORDS: &str = "This call no longer waits.";
-    // By a press, by a key, by scrolling it out of view, and by leaving.
-    for leaves in 0..4 {
+    // By a press, by a key, by scrolling it out of view, by an accessibility tool, and by leaving.
+    for leaves in 0..5 {
         for size in sizes() {
             let case = format!("{size:?}, {leaves}");
             let (mut window, at) = aimed(size, &[lasting(31, "c1", 2)], 31);
-            choose(&mut window, 31, true);
+            // With what allows always beneath it, or the note, whose room it keeps too.
+            choose(&mut window, 31, leaves % 2 == 0);
             window.stand();
             let first = call(&window, 31);
             let choice = verdict(&window, 31);
@@ -241,6 +242,7 @@ fn a_call_that_is_gone_says_so_where_its_choice_was_until_a_person_goes_on() {
                         window.frame();
                     }
                 }
+                3 => window.ask(Action::Click, node_id(&Id::View(InView::Chat))),
                 _ => {
                     let screen = &mut window.app_mut().app;
                     screen.ask(Command::Open(Location::Context(SHARE.parse().unwrap())));
@@ -321,6 +323,11 @@ fn what_leads_to_the_next_call_leads_to_its_top() {
                 );
                 assert!(all.top - view.top < 60.0, "{case}: {all:?} in {view:?}");
                 assert_eq!(window.app().focus(), Some(&ask), "{case}");
+                window.told(|heard| {
+                    assert_eq!(heard.focus, Some(node_id(&ask)), "{case}");
+                    let name = heard.nodes[&node_id(&ask)].label.clone().unwrap();
+                    assert!(name.ends_with("The main agent"), "{case}: {name}");
+                });
                 // The next key goes on from there.
                 window.tab(false);
                 window.frame();
@@ -550,6 +557,8 @@ enum Step {
     Meanwhile(Option<f32>),
     /// They go to the other side of the session: the sub-agent's, or back.
     Sides,
+    /// They press what leads to the next call, where there is one out of view.
+    Leads,
     /// A dialog lies over it all for this long.
     Covers(f64),
 }
@@ -714,6 +723,7 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
             18..=19 => Step::Meanwhile([None, Some(-90.0), Some(60.0), Some(600.0)][dice.roll(4)]),
             20 if dice.roll(2) == 0 => Step::Sides,
             21 if dice.roll(2) == 0 => Step::Covers([0.05, 0.4, 1.0][dice.roll(3)]),
+            22 => Step::Leads,
             _ => Step::Presses(ALL[dice.roll(ALL.len())]),
         };
         trail.push(step);
@@ -858,6 +868,30 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                 for _ in 0..3 {
                     watch.frame(&mut window, true);
                 }
+            }
+            Step::Leads => {
+                let next = Id::Region(Region::NextCall);
+                if !is_there(&window, &next) || support::is_away(&window, &next) {
+                    continue;
+                }
+                window.click(support::shows(&window, &next).center());
+                // By the person's own hand, but to where they saw nothing yet.
+                watch.frame(&mut window, true);
+                watch.frame(&mut window, true);
+                watch.uncover();
+                let led = window.app().focus().cloned();
+                let Some(led @ Id::Region(Region::Ask(_))) = led else {
+                    panic!("it leads to {led:?}: {}", case());
+                };
+                let (all, shows) = (
+                    support::extent(&window, &led),
+                    support::shows(&window, &led),
+                );
+                assert!(
+                    (all.top - shows.top).abs() <= 1.0,
+                    "it leads to {shows:?} of {all:?}: {}",
+                    case()
+                );
             }
             Step::Covers(seconds) => {
                 window.app_mut().app.ask(Command::ShowHelp);

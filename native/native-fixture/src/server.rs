@@ -201,6 +201,11 @@ impl Service {
         format!("http://{}/api", self.address)
     }
 
+    /// Where it listens.
+    pub fn address(&self) -> SocketAddr {
+        self.address
+    }
+
     /// A client that may write, with the default options.
     pub fn client(&self) -> Client {
         self.client_with(Access::ReadWrite, Options::default())

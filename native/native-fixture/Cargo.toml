@@ -11,6 +11,8 @@ publish.workspace = true
 [dependencies]
 native-core.workspace = true
 native-http.workspace = true
+rcgen.workspace = true
+rustls.workspace = true
 serde_json.workspace = true
 
 [lints]

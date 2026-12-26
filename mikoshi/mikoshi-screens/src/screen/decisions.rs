@@ -13,7 +13,7 @@ use super::page::{Leave, refusal};
 use super::session::{Measures, Placed};
 use super::{AskedPart, Command, Id, Region, Screen};
 use crate::Feed;
-use mikoshi_domain::chat::{Decision, Pending};
+use mikoshi_domain::chat::{Decided, Decision, Pending};
 use mikoshi_domain::error::sentence;
 use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::legible;
@@ -21,10 +21,11 @@ use mikoshi_state::chat::Standing;
 use mikoshi_state::command::Refusal;
 use mikoshi_state::focus::{Focus, InView, NOTE};
 use mikoshi_state::numbers::CallNumber;
+use mikoshi_state::request::Source;
 use mikoshi_state::view::View;
 use native_components::layout::{Length, Measure, Part, Room};
 use native_components::{Contents, Theme, busy, check_size, choice_height_of, named_height, said};
-use native_interface::aria::Role;
+use native_interface::aria::{Action, Role};
 use native_interface::{Control, Stop, Text, node_id};
 use native_surface::{Event, Input, Job, Laid, Point, Rect, Style};
 use native_view::{Page, Ui, Waiting, width_inside};
@@ -272,7 +273,15 @@ impl Asks {
 
     /// Takes in what a person does, which ends the stay of what says that it is gone.
     pub(super) fn see(&mut self, input: &Input) {
-        let is_act = |it: &Event| matches!(it, Event::Down { .. } | Event::Key(_) | Event::Text(_));
+        let is_act = |it: &Event| {
+            matches!(
+                it,
+                Event::Down { .. }
+                    | Event::Key(_)
+                    | Event::Text(_)
+                    | Event::Asked(Action::Click, _)
+            )
+        };
         if input.events.iter().any(is_act) {
             self.leave();
         }
@@ -556,8 +565,8 @@ impl<F: Feed> Screen<F> {
         *id == Id::Region(Region::Decisions) && self.here.transcript.shows_waiting()
     }
 
-    /// Notes which of those that show are answered by what the person sent: decisions are on all that wait, and a message denies
-    /// them all. The calls go as the answer to that starts.
+    /// Notes which of those that show are answered by what the person sent: decisions say which, and a message denies them all.
+    /// The calls go as the answer to that starts.
     pub(super) fn note_answers(&mut self) {
         let state = self.feed.state();
         let View::Session(view) = state.view() else {
@@ -566,9 +575,18 @@ impl<F: Feed> Screen<F> {
         let standing = state.standing(view.session);
         let goes_on = matches!(standing, Standing::Sending | Standing::Answering);
         let live: Vec<CallNumber> = self.cards().0.iter().map(|it| it.0).collect();
+        let listens = match goes_on {
+            true => state.listens(),
+            false => Vec::new(),
+        };
+        let decided = listens.iter().find_map(|it| match &it.source {
+            Source::Decisions(_, session, decided) if *session == view.session => Some(decided),
+            _ => None,
+        });
         for own in &mut self.here.turned.asks.calls {
             if goes_on || live.contains(&own.call) {
-                own.is_answered = goes_on;
+                let is_among = |it: &Vec<Decided>| it.iter().any(|it| it.ask == own.ask.id);
+                own.is_answered = goes_on && decided.is_none_or(is_among);
             }
         }
     }

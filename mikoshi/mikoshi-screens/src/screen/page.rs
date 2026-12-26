@@ -567,12 +567,16 @@ impl<F: Feed> Screen<F> {
                 // The one place that shows what the library said of it, after what that means. A tool finds it here, and isn't
                 // told it by itself.
                 let why = self.feed.state().unreachable();
+                // Nothing that this client tries by itself helps with a certificate, so what does is said instead, and once.
+                let said = why.filter(|it| it.is_untrusted()).map(ToString::to_string);
+                let is_said = said.is_some();
                 return Control {
                     about: why.map(|error| match error.technical() {
+                        Some(detail) if is_said => super::pdf::why(&detail),
                         Some(detail) => super::pdf::why(&format!("{error} {detail}")),
                         None => super::pdf::why(&error.to_string()),
                     }),
-                    ..Control::inert(STOPPED, Role::Alert)
+                    ..Control::inert(said.unwrap_or_else(|| STOPPED.to_owned()), Role::Alert)
                 };
             }
             Region::ReadOnly => (READ_ONLY.to_owned(), Role::Status),
