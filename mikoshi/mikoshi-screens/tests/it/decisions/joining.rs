@@ -232,8 +232,11 @@ fn a_call_that_is_gone_says_so_where_its_choice_was_until_a_person_goes_on() {
             }
             // Not by a press on itself, or by a key where the focus was left as it went.
             window.press(Key::Char('x'), Modifiers::NONE);
+            window.stand();
+            assert!(shows(&window, first), "{case}: it goes by a key there");
             window.click(at);
             window.stand();
+            assert!(shows(&window, first), "{case}: it goes by a press on it");
             assert_eq!(support::extent(&window, &ask), stood, "{case}: it goes");
             match leaves {
                 0 => window.click(Point::new(2.0, 2.0)),
@@ -382,13 +385,17 @@ fn the_press_that_leads_back_to_a_side_is_for_no_call_there() {
                 assert_eq!(chosen(&window, 31), None, "{case}: a key at once");
             } else {
                 for _ in 0..3 {
+                    if support::is_away(&window, &own) {
+                        // In a low window its lines fill the view.
+                        break;
+                    }
                     window.click(approve(&window, 31));
                     window.frame();
                     assert_eq!(chosen(&window, 31), None, "{case}: it just came");
                     pass(&mut window, 0.08);
                 }
             }
-            window.stand();
+            go_to(&mut window, &own);
             window.click(approve(&window, 31));
             window.frame();
             assert_eq!(chosen(&window, 31), Some(true), "{case}: it stood");
@@ -471,7 +478,6 @@ fn a_session_that_lets_a_person_in_again_shows_no_call_under_their_press() {
         for clicks in [1, 2] {
             let case = format!("{size:?}, {clicks}");
             let (mut window, at) = aimed(size, &[lasting(31, "c1", 2)], 31);
-            let first = call(&window, 31);
             let answers = [
                 (|it| no_session_or(it, support::barred)) as support::Answers,
                 service,
@@ -484,13 +490,13 @@ fn a_session_that_lets_a_person_in_again_shows_no_call_under_their_press() {
             };
             reads(&mut window, answers[0]);
             window.stand();
-            assert!(!shows(&window, first), "{case}: refused");
+            assert!(calls_at(&window).is_empty(), "{case}: refused");
             window.button(at, false, true);
             window.frame();
             reads(&mut window, answers[1]);
             for _ in 0..40 {
                 window.frame();
-                assert!(!shows(&window, first), "{case}: under a held press");
+                assert!(calls_at(&window).is_empty(), "{case}: under a held press");
             }
             window.button(at, false, false);
             window.frame();
@@ -498,18 +504,15 @@ fn a_session_that_lets_a_person_in_again_shows_no_call_under_their_press() {
                 window.click(at);
             }
             window.frame();
-            assert!(!shows(&window, first), "{case}: a second may come");
+            assert!(calls_at(&window).is_empty(), "{case}: a second may come");
             let mut frames = 0;
-            while !shows(&window, first) {
+            while calls_at(&window).is_empty() {
                 window.frame();
                 frames += 1;
                 assert!(frames < 60, "{case}: it never shows");
             }
-            let ask = Id::Region(Region::Ask(first));
-            let (all, shown) = (
-                support::extent(&window, &ask),
-                support::shows(&window, &ask),
-            );
+            let (ask, all) = calls_at(&window).remove(0);
+            let shown = support::shows(&window, &ask);
             assert!(
                 (all.top - shown.top).abs() <= 1.0,
                 "{case}: {shown:?} of {all:?}"
@@ -659,27 +662,33 @@ fn a_press_on_a_call_that_just_moved_approves_nothing() {
     }
 }
 
-/// While what a person sent is under way, a call that isn't among it and that somebody else decides says that it is gone.
+/// Somebody else decides one of two calls while the person holds the button that sends both: only the other goes out, and the
+/// one that isn't among what was sent says that it is gone.
 #[test]
 fn a_call_that_somebody_else_decides_as_the_person_s_choices_go_out_says_so() {
     for size in sizes() {
-        let (own, other) = (lasting(31, "c1", 1), lasting(32, "c2", 1));
-        let (mut window, _) = aimed(size, std::slice::from_ref(&own), 31);
+        let calls = [lasting(31, "c1", 1), lasting(32, "c2", 1)];
+        let (mut window, _) = aimed(size, &calls, 31);
         choose(&mut window, 31, true);
+        choose(&mut window, 32, true);
         go_to(&mut window, &SEND);
-        press(&mut window, Key::Enter);
-        assert_eq!(posts(&window).len(), 1, "{size:?}");
-        let mine = call(&window, 31);
-        become_now(&mut window, &[own.clone(), other]);
+        let (own, other) = (call(&window, 31), call(&window, 32));
+        let send = support::shows(&window, &SEND).center();
+        window.button(send, false, true);
+        window.frame();
+        become_now(&mut window, &calls[..1]);
+        window.button(send, false, false);
+        window.frame();
+        let [(post, decided)] = &posts(&window)[..] else {
+            panic!("{size:?}: it sends");
+        };
+        assert_eq!(decided.len(), 1, "{size:?}: what still waits");
+        let feed = window.app_mut().app.feed_mut();
+        feed.state.hear(post, Heard::Started);
         pass(&mut window, 1.0);
-        let theirs = call(&window, 32);
-        support::go_to(&mut window, &Id::Region(Region::Ask(theirs)));
-        window.stand();
-        become_now(&mut window, &[]);
-        window.stand();
         let says = |it| is_there(&window, &Id::Region(Region::AskedPart(it, AskedPart::Gone)));
-        assert!(says(theirs), "{size:?}: theirs");
-        assert!(!says(mine), "{size:?}: the person's own");
+        assert!(says(other), "{size:?}: somebody else's");
+        assert!(!shows(&window, own), "{size:?}: the person's own");
     }
 }
 

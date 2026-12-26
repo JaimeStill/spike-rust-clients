@@ -755,6 +755,12 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         self.hold_row(row.min(self.rows.len().saturating_sub(1)), offset);
     }
 
+    /// Holds on to what stands under the rows, wherever those end as they are measured.
+    fn hold_under_rows(&mut self, follows: bool) {
+        let from = self.aimed() - self.end_of_rows();
+        self.anchor = Anchor::Under { from, follows };
+    }
+
     /// Holds on to a row, wherever it stands to a view that starts at an offset.
     fn hold_row(&mut self, row: usize, offset: f64) {
         if let Some(own) = self.rows.get(row) {
@@ -828,8 +834,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
                             Anchor::Under { follows, .. } => follows,
                             own => own == Anchor::End,
                         };
-                        let from = self.aimed() - end;
-                        self.anchor = Anchor::Under { from, follows };
+                        self.hold_under_rows(follows);
                     }
                     if self.is_down && self.anchor == Anchor::Start {
                         self.was_at_start = true;
@@ -976,10 +981,13 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     }
 
     /// Brings a part of everything into view, by how far its top and bottom are from the top, with some space around it:
-    /// one over the rows or under them.
+    /// one over the rows or under them. One under them stays in view as the rows that come into view with it are measured.
     fn reveal_part(&mut self, part: (f64, f64)) {
         if let Some(offset) = self.offset_for(part, self.anchored()) {
             self.scroll_to(offset);
+            if self.lead.1 > 0.0 && part.0 >= self.end_of_rows() - 0.5 {
+                self.hold_under_rows(false);
+            }
         }
     }
 
