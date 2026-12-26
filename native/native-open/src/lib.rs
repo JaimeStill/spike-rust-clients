@@ -25,9 +25,9 @@
 //!
 //! - [`opener::Answer::Opened`] says that the system took the file. Whether a program then showed it, nothing tells.
 //! - A file is checked as it is handed over. A program of the person's that changes it in that moment is past the check.
-//! - Of an archive, as an office document is one, 5 MiB are read at the most, by its directory of some 50,000 parts mostly, which
-//!   is held in memory. One that has more isn't opened. Nor is one with a comment or anything else after its end, with a
-//!   directory elsewhere than its end tells, with two parts of one name, or with the record for more than 65,534 parts or 4 GB.
+//! - Of an archive, as an office document is one, 5 MiB are read at the most, by its directory of some 50,000 parts mostly, and
+//!   64 KiB of that are held at once. One that has more isn't opened. Nor is one with a comment or anything else after its end,
+//!   with a directory elsewhere than its end tells, or with the record for more than 65,534 parts or 4 GB.
 //! - Of an office document, what it says it holds is read, up to 1 MiB of it, and the names of its parts. A Word, Excel or
 //!   PowerPoint file from before 2007 may hold a macro, and any document may lead to others by a link: what runs or fetches
 //!   them is the program that shows it, and what holds it back is that program's own settings.

@@ -67,8 +67,10 @@ rfd = { version = "0.18.0", default-features = false }
 # Opens a file in the program a person's system has for it, on macOS and Windows alone: on Linux it would run a script
 # that isn't asked by the portal. See docs/decisions/0017-open-a-copy.md
 opener = { version = "0.9.0", default-features = false }
-# What an office document says it holds, for native-open, which reads one part of it. Deflate alone, by flate2 in Rust, which
-# is in the tree through image.
+# What an office document says it holds, for native-open, which reads one part of it: rawzip walks its directory and sets no
+# room aside by what a file declares, and flate2, in Rust and in the tree through image, unpacks it. zip only makes the
+# archives of the tests.
+rawzip = "0.5.3"
 flate2 = { version = "1.1.10", default-features = false, features = ["rust_backend"] }
 zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2"] }
 # The clipboard that egui-winit uses on Wayland, patched below to hear of dropped files.

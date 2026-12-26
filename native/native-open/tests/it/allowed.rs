@@ -231,6 +231,8 @@ fn with_parts(bytes: &[u8], parts: usize, length: usize) -> Vec<u8> {
         entry[..6].copy_from_slice(b"PK\x01\x02\x14\0");
         entry[6..8].copy_from_slice(&[20, 0]);
         entry[28..30].copy_from_slice(&u16::try_from(name).unwrap().to_le_bytes());
+        // Where it lies, which is not where the first one does.
+        entry[42] = 1;
         entry[46..54].copy_from_slice(format!("{part:08}").as_bytes());
         file.extend(entry);
     }
@@ -245,8 +247,16 @@ fn with_parts(bytes: &[u8], parts: usize, length: usize) -> Vec<u8> {
     file
 }
 
-/// All of a directory is held in memory, so of one that is too long no more is read than may be, whatever is told of its
-/// length.
+/// The same with one part more, and an end that tells of as many as before.
+fn with_parts_untold(bytes: &[u8]) -> Vec<u8> {
+    let mut file = with_parts(bytes, 1, 100);
+    let at = file.len() - 22 + 8;
+    file[at] -= 1;
+    file[at + 2] -= 1;
+    file
+}
+
+/// Of a directory that is too long no more is read than may be, whatever is told of its length.
 #[test]
 fn an_archive_with_a_directory_too_long_isn_t_read() {
     let folder = Folder::new("directory");
@@ -270,8 +280,8 @@ fn archives() -> [(&'static str, &'static str, Vec<u8>); 2] {
     ]
 }
 
-/// What is looked at is what the last end tells of, and nothing else is opened: each of these but the first holds an allowed
-/// document that a reader may find.
+/// What is looked at is what the last end tells of, and nothing else is opened: each of these holds an allowed document that
+/// a reader may find.
 #[test]
 fn an_archive_is_read_by_its_last_end_alone() {
     let folder = Folder::new("ends");
@@ -282,16 +292,37 @@ fn an_archive_is_read_by_its_last_end_alone() {
             bytes[end + at..end + at + to.len()].copy_from_slice(to);
             bytes
         };
-        // The larger record's place, as the last part's comment or on its own, where a reader looks for it.
+        // The larger record and its place, as the last part's comment, where a reader looks for it. It tells of the same
+        // archive's directory, but for a part that is before it.
+        let start = u32::from_le_bytes(bytes[end + 16..end + 20].try_into().unwrap());
+        let mut record = [
+            &b"PK\x06\x06"[..],
+            &44_u64.to_le_bytes(),
+            &[45, 0, 45, 0],
+            &[0; 8],
+        ]
+        .concat();
+        for number in [0, 0, 0, u64::from(start) - 1] {
+            record.extend(number.to_le_bytes());
+        }
+        record.extend(b"PK\x06\x07\0\0\0\0");
+        record.extend((end as u64).to_le_bytes());
+        record.extend(1_u32.to_le_bytes());
         let mut located = bytes.clone();
-        located.splice(end..end, [&b"PK\x06\x07"[..], &[0; 16]].concat());
+        located.splice(end..end, record.iter().copied());
         let mut as_comment = located.clone();
         let last = bytes
             .windows(4)
             .rposition(|it| it == b"PK\x01\x02")
             .unwrap();
-        as_comment[last + 32] = 20;
-        as_comment[end + 20 + 12] += 20;
+        as_comment[last + 32] = 76;
+        as_comment[end + 76 + 12] += 76;
+        // It counts only where the end's own numbers are at their most.
+        let mut called_for = as_comment.clone();
+        let at = called_for.len() - 22;
+        called_for[at + 8..at + 20].fill(0xFF);
+        let said = asked(&folder, name, media_type, &as_comment);
+        assert_eq!(said, Ok(()), "{name}");
         // A second end after the whole, with these fields: the number of this disk, of the directory's, the parts here and
         // in all, the directory's length and place, and how long a comment is to come.
         let ended = |disks: [u8; 2], parts: [u8; 2], size: usize, comment: u8| {
@@ -327,7 +358,8 @@ fn an_archive_is_read_by_its_last_end_alone() {
             ("a length that isn't so", changed(12, &[1, 0, 0, 0])),
             ("a place that isn't so", changed(16, &[1, 0, 0, 0])),
             ("the larger record's place", located),
-            ("the same in a comment", as_comment),
+            ("the larger record, which its end calls for", called_for),
+            ("a part more than its end tells", with_parts_untold(&bytes)),
             ("no end", bytes[..end].to_vec()),
             ("cut", bytes[..30].to_vec()),
         ];
@@ -336,21 +368,34 @@ fn an_archive_is_read_by_its_last_end_alone() {
             assert_eq!(said, Err(Answer::Refused), "{name}: {what}");
         }
     }
+    // A part that says it lies where the one lies that names the type.
+    let mut first = with_parts(&named(ODT), 1, 100);
+    let at = first.len() - 22 - 100 + 42;
+    first[at] = 0;
+    assert_eq!(asked(&folder, "a.odt", ODT, &first), Err(Answer::Refused));
     // As a document with a chart holds the chart's table.
     let within = office(&main_of(XLSX));
     let list = listed(&main_of(DOCX), "");
     let parts = [("[Content_Types].xml", &*list), ("word/a.xlsx", &within)];
     let holds = archive(&parts, false);
     assert_eq!(asked(&folder, "a.docx", DOCX, &holds), Ok(()));
-    // One name twice is two parts to some readers and one to others.
+    // Two lists of what it holds: a program may go by the other, and case doesn't count.
+    let macros = listed(DOCM_MAIN, "");
+    for second in ["[Content_Types].xm_", "[CONTENT_TYPES].xm_"] {
+        let mut lists = archive(&[parts[0], (second, &macros)], false);
+        let last = lists.len() - 22 - 1;
+        lists[last] = if second.contains("CON") { b'L' } else { b'l' };
+        let said = asked(&folder, "a.docx", DOCX, &lists);
+        assert_eq!(said, Err(Answer::Refused), "{second}");
+    }
     let mut twice = archive(&[parts[0], ("b", b"b"), ("c", b"c")], false);
     let last = twice
         .windows(4)
         .rposition(|it| it == b"PK\x01\x02")
         .unwrap();
     twice[last + 46] = b'b';
-    let said = asked(&folder, "a.docx", DOCX, &twice);
-    assert_eq!(said, Err(Answer::Refused));
+    // Two of any other name are nothing to what is looked for.
+    assert_eq!(asked(&folder, "a.docx", DOCX, &twice), Ok(()));
     // The same, where the last end tells of two parts and is another disk's, and the whole three stand in an earlier end,
     // which is the last part's comment. A reader that turns to that one has two names, from the same place.
     let (mut two, mut three) = (twice.clone(), twice.split_off(twice.len() - 22));

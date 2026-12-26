@@ -80,10 +80,14 @@ location, a publisher that the person trusts, and a policy. The mark is kept onl
 - **A fault in that program.** A picture or a font that breaks its decoder does so as it would from Download.
 - **An archive that two programs read differently.** The list is read by the crate `zip`. Office reads its own way.
 
-`zip` holds an archive's directory in memory whole. So no more than 5 MiB are read of an archive, about 50,000 parts, by a reader of ours beneath
-it that fails past that, whatever the file says of its lengths. And what `zip` read has to be what the archive's last end tells of, by its place and
-its count, since it may turn to an earlier end. An archive is refused with something after its end, with a directory elsewhere, with one name twice, and
-with the record for more than 65,534 parts or 4 GB, for which `zip` makes room before it reads.
+An archive is read by `rawzip`, which walks its directory part by part, in 64 KiB that we give it, and sets nothing aside by what a file declares. It
+is under the MIT license, has no dependencies and no unsafe code, is from January 2025, and gitoxide writes its archives by it. The `zip` crate was
+tried first: it goes back to an earlier end for reasons of its own, and makes room for as many parts as a file tells of, so each fence around it
+had a gap. It makes the archives of our tests now. No more than 5 MiB are read of an archive, about 50,000 parts, which bounds the time.
+
+An archive has one directory: the one that its last end tells of, right before that end. It is refused with something after its end, with a
+directory elsewhere, with more or fewer parts than are told, with two lists of what it holds, and with the larger record for more than 65,534 parts
+or 4 GB.
 
 A second end by itself is no reason: 5 of 241 archives of Office, LibreOffice and others that were looked at have one in reach,
 as a chart has whose table is a workbook within. Of the 166 files among what was found whose kind is on the list, 156 are handed over. The other

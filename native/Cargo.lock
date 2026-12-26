@@ -3092,6 +3092,7 @@ dependencies = [
  "getrandom 0.4.4",
  "native-fixture",
  "opener",
+ "rawzip",
  "rustix 1.1.6",
  "zbus",
  "zip",
@@ -4280,6 +4281,12 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
 ]
+
+[[package]]
+name = "rawzip"
+version = "0.5.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ebe3170012078772481d436f07d89252ed3334a1173de1ea99247459a2931313"
 
 [[package]]
 name = "rcgen"
