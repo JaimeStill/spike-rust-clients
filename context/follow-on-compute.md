@@ -12,7 +12,9 @@ completion; has associated outputs, metadata, and artifacts)."
 
 **Language:** Go or Rust. Jaime leans towards Rust.
 
-## The parts, as the lead proposes them
+Everything below is the lead's proposal.
+
+## The parts
 
 Each is a closed system with a public interface (C15).
 
@@ -29,8 +31,9 @@ Each is a closed system with a public interface (C15).
 - What was tested, on which commit and with what result, passes from agent to agent by hand, as hashes and paths of logs.
 - More machines help only as far as somebody can direct and review the work.
 
-**To measure first:** how long a build waits for its turn, against how long it runs. No figure exists yet; engineers' reports name the
-queue again and again.
+**To measure first:** how long a build waits for its turn, against how long it runs, by the script itself. What exists is engineers' own
+notes ([costs](costs.md)): two waited about 71 of 100 and 100 of 115 minutes; with a light lane and one builder at work, 26 heavy runs
+waited 50 s in all; with two builders, one reckoned 20 to 30 minutes in two hours.
 
 ## Build little
 
@@ -41,7 +44,8 @@ we know of none is the layer for agents: who asked for a run, which claim it pro
 Stages, each useful by itself:
 
 1. One kind of task, one remote Linux machine, and the record.
-2. A target by role: macOS, which iOS builds need, and Windows, where GitHub's runners take 25 to 40 minutes a round today.
+2. A target by role: macOS, which iOS builds need, and Windows, where the test job on GitHub's runners
+   takes 13 to 21 minutes (`gh run view`, six runs that passed, 2026-12-25).
 3. More kinds of task, and several projects on the same targets, when a second project needs it.
 
 **The risk** is a factory that builds nothing. A stage begins only for a project that waits for it: the first may be the
