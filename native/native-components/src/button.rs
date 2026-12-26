@@ -18,6 +18,8 @@ pub enum Kind {
     /// One that destroys something: the design's `danger` role. It shows an icon too, so that it isn't told apart by color
     /// alone (WCAG 1.4.1).
     Danger,
+    /// One that says that something is amiss and leads to it, in the colors of the notice that it leads to.
+    Notice,
 }
 
 /// What a button shows, in this order, whatever its [`Kind`] is. Words alone are content too: `"Open".into()`.
@@ -122,6 +124,15 @@ fn show<I: Clone + PartialEq + Hash>(
         Kind::Primary if is_usable => (theme.primary.solid, theme.primary.solid, theme.primary.on),
         Kind::Link if is_usable => (theme.bg.base, theme.bg.base, theme.primary.ink),
         Kind::Danger if is_usable => (theme.danger.solid, theme.danger.solid, theme.danger.on),
+        Kind::Notice if is_usable => {
+            let is_under = ui.pointer_on(id).is_some();
+            let fill = if is_under {
+                theme.bg.hover
+            } else {
+                theme.warning.tint
+            };
+            (fill, theme.warning.stroke, theme.ink)
+        }
         _ => plain(theme, is_usable, ui.pointer_on(id).is_some()),
     };
     let (round, thin) = (theme.radius.s, theme.width.thin);
@@ -239,6 +250,49 @@ pub fn button_saying<'a, I: Clone + PartialEq + Hash>(
     };
     show(ui, theme, (kind, id), (rect, left), &row);
     rect
+}
+
+/// The words of a button that stands among other words, in the smallest size.
+fn small_row<'a, I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    words: &str,
+) -> Row<'a> {
+    let mut style = theme.small(theme.ink);
+    style.size = theme.size.xs;
+    let words = ui.words(words, style);
+    Row {
+        icon: None,
+        width: words.width,
+        words: Some(words),
+        key: None,
+    }
+}
+
+/// How wide a button of [`small_button`] is at the least to say this.
+pub fn small_button_width<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    words: &str,
+) -> f32 {
+    (small_row(ui, theme, words).width + 2.0 * theme.space.xs3).ceil()
+}
+
+/// Shows a control of the page as a button with its name in the smallest size, in the middle of a place that it fills: one
+/// that takes the place of other words, as a title's, and is to need no more room than those.
+pub fn small_button<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    kind: Kind,
+    id: &I,
+    rect: Rect,
+) {
+    let Some(control) = ui.control(id) else {
+        return;
+    };
+    let row = small_row(ui, theme, &control.name);
+    let left = rect.center().x - row.width / 2.0;
+    show(ui, theme, (kind, id), (rect, left), &row);
 }
 
 /// The ground, the edge and the ink of a plain button, by whether it can be used and the pointer is on it. One that

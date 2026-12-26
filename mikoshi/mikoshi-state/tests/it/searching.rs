@@ -324,7 +324,7 @@ impl Life {
         let stands = view.asked().map(|it| match it.found {
             Load::Reading(_) => Stands::Reading,
             Load::Ready(_) => Stands::Ready,
-            Load::Failed(_) => Stands::Failed,
+            Load::Failed(..) => Stands::Failed,
         });
         assert_eq!(stands, self.here.asked.map(|(_, it)| it), "{done:?}");
     }

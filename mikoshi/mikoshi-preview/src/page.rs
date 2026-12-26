@@ -246,6 +246,7 @@ fn whatever_is_open_the_page_has_each_part_and_each_control_once_in_the_states_o
         Open::CutOff,
         Open::Unsent,
         Open::Gone,
+        Open::Barred,
         Open::Kept,
         Open::Upload(Adding::Listed),
         Open::Upload(Adding::Going),
@@ -971,7 +972,7 @@ fn cases() -> Vec<Case> {
             within(vec![
                 said(Said::Standing),
                 said(Said::Listed),
-                view(first),
+                view(first.clone()),
                 view(InView::PageSize),
                 view(InView::NextPage),
             ]),
@@ -993,6 +994,9 @@ fn cases() -> Vec<Case> {
             cut_off(vec![
                 said(Said::Unlisted),
                 view(Reload),
+                // As they were read before.
+                said(Said::Listed),
+                view(first),
                 view(InView::PageSize),
             ]),
         ),

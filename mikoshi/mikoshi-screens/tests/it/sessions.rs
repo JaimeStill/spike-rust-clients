@@ -262,6 +262,52 @@ fn a_message_whose_context_is_gone_stays_and_says_why_it_cannot_be_sent() {
     assert_eq!(window.app().app.state().draft(), "Who was there?");
 }
 
+/// What was refused or is gone doesn't show on, unmarked, beside why. What a person was writing does, and why it can't be
+/// sent. Let in again, they find it all.
+#[test]
+fn a_session_that_is_refused_or_gone_shows_no_more_but_for_what_is_being_written() {
+    let path = format!("/contexts/{SHARE}/chat/{}", numbered(1));
+    let mut window = at(&path, cites, 390.0);
+    let message = Id::View(InView::Message);
+    go_to(&mut window, &message);
+    window.text("Who was there?");
+    window.frame();
+    let shows = |window: &Shown| painted(window, "b").is_some();
+    assert!(shows(&window));
+    let mut read = |service: Answers| {
+        let feed = window.app_mut().app.feed_mut();
+        feed.answer = service;
+        feed.state.run(Command::Reload).unwrap();
+        feed.state.settle_with(service);
+        rest(&mut window);
+        let why = support::declared(&window, Region::Failure);
+        let send = window.app().page().find(&Id::View(InView::Send)).unwrap();
+        assert_eq!(window.app().app.state().draft(), "Who was there?");
+        (shows(&window), why, send.refused)
+    };
+    let said = "The session couldn't be read, so nothing is sent to it.";
+    let (is_there, why, send) = read(support::barred);
+    let why = why.unwrap();
+    assert!(!is_there && why.contains("this key may not read it") && why.ends_with("under Chat."));
+    assert_eq!(send.as_deref(), Some(said));
+    assert_eq!(read(cites), (true, None, None));
+
+    let mut window = at(&path, cites, 390.0);
+    assert!(shows(&window));
+    let feed = window.app_mut().app.feed_mut();
+    feed.state.run(Command::Reload).unwrap();
+    feed.state.settle_with(support::deleted);
+    rest(&mut window);
+    assert!(!shows(&window));
+    let why = support::declared(&window, Region::Failure).unwrap();
+    assert_eq!(
+        why,
+        "This session is gone. The others of this context are under Chat."
+    );
+    support::shows(&window, &Id::Region(Region::Failure));
+    assert_eq!(window.app().page().find(&Id::View(InView::Message)), None);
+}
+
 const LONG: &str =
     "a-very-long-name-of-a-file-that-goes-on-and-on-and-on-to-the-end-of-the-line.pdf";
 

@@ -766,6 +766,10 @@ pub enum Refusal {
     NotThere,
     /// The selected context hasn't been read yet.
     NotRead,
+    /// The chat session hasn't been read yet.
+    SessionNotRead,
+    /// The chat session couldn't be read, so what is written may not fit what it holds.
+    SessionUnread,
     /// A query context holds no other contexts.
     HoldsNone,
     /// The root can't be renamed, moved, or deleted. A view may hide the control.
@@ -838,6 +842,8 @@ impl fmt::Display for Refusal {
             Self::Covered => "Close what is open on top first.",
             Self::NotThere => "That isn't there.",
             Self::NotRead => "The context is still being read.",
+            Self::SessionNotRead => "The session is still being read.",
+            Self::SessionUnread => "The session couldn't be read, so nothing is sent to it.",
             Self::HoldsNone => "A query context holds no other contexts.",
             Self::Root => "The root can't be renamed, moved, or deleted.",
             Self::Busy => "Another change is still being sent.",
