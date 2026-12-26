@@ -12,7 +12,7 @@ use super::{Command, Id, Screen};
 use crate::Feed;
 use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::recording::video::Frame;
-use mikoshi_domain::content::recording::{Film, Helps, Recording, State as Stands, Trouble};
+use mikoshi_domain::content::recording::{Film, Helps, Now, Recording, State as Stands, Trouble};
 use mikoshi_domain::error::{Error, sentence};
 use mikoshi_domain::items::size_in_words;
 use mikoshi_state::command::{Command as Asked, Playing};
@@ -277,6 +277,13 @@ impl<F: Feed> Screen<F> {
     }
 
     /// The recording as its bar shows it.
+    /// How long it is: as what decodes it knows, at its end where it ended, and until either is known as the service says.
+    fn length(&self, now: &Now) -> Option<Duration> {
+        let ended = (now.state == Stands::Ended).then_some(now.place);
+        let told = || self.detail()?.item.duration;
+        now.length.or(ended).or_else(told)
+    }
+
     fn player(&self) -> Option<Player> {
         let (now, loudness) = (self.stands.as_ref()?, self.feed.state().loudness());
         let refused = match &now.state {
@@ -288,7 +295,7 @@ impl<F: Feed> Screen<F> {
         Some(Player {
             plays: now.state == Stands::Playing,
             at: now.place.as_secs_f64(),
-            length: now.length.map(|it| it.as_secs_f64()),
+            length: self.length(now).map(|it| it.as_secs_f64()),
             volume: loudness.volume.into(),
             is_muted: loudness.is_muted,
             refused,

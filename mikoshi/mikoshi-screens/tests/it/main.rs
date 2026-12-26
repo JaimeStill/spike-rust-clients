@@ -5,6 +5,7 @@ mod allocated;
 mod card;
 mod chrome;
 mod decisions;
+mod film;
 mod focus;
 mod item;
 mod items;

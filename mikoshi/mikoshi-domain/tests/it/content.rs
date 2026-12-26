@@ -9,12 +9,15 @@ use crate::support::uploads::folder;
 use mikoshi_domain::content::json::Unlaid;
 use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::pdf::{Pdfs, Program};
+use mikoshi_domain::content::recording::Recordings;
+use mikoshi_domain::content::recording::video::Helper;
 use mikoshi_domain::content::{
     Asked, BEGINNING, FETCHED_BY_ITSELF, MEMORY_LIMIT, PICTURE_LIMIT, Part, Preview, Text,
     WHOLE_AT_MOST, WHOLE_BY_ITSELF,
 };
 use mikoshi_domain::items::{Item, Items};
 use mikoshi_fixture::server::reply;
+use mikoshi_fixture::speaker::Quiet;
 use mikoshi_fixture::store::Store;
 use native_core::error::Error as ServiceError;
 use native_http::cache::Cache;
@@ -441,4 +444,118 @@ fn saving_says_how_far_it_is() {
         "{told:?}"
     );
     assert_eq!(fs::metadata(to).unwrap().len(), 600_000);
+}
+
+/// Items whose videos this program would decode. Nothing here opens a speaker.
+fn playing(shelf: &Shelf, program: &std::path::Path) -> Items {
+    let recordings = Recordings::new(Quiet::still).watched_by(Helper::at(program));
+    Items::new(shelf.service.client()).playing(Some(recordings))
+}
+
+/// What nothing here plays is refused before any of it is fetched, and a person who asks again has the system asked again. An
+/// ask that went wrong is no answer: it takes Play from nobody.
+#[cfg(unix)]
+#[test]
+fn a_kind_that_nothing_plays_is_refused_unfetched_until_the_system_plays_it() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let shelf = shelf("content-refused");
+    let folder = folder("content-refused-programs");
+    let (program, log) = (folder.join("helper"), folder.join("asked"));
+    let items = playing(&shelf, &program);
+    let show = |item: &Item, asked| {
+        let shown = items.preview(item, Some(&shelf.cache), asked, |_| {});
+        shelf.service.wait(shown)
+    };
+    let (sound, film) = (shelf.item("audio/aac", b"a"), shelf.item("video/mp4", b"b"));
+    let refused = |why: &str| Ok(Preview::Unshown(Some(why.to_owned())));
+    for asked in [Asked::ByNobody, Asked::ByPerson] {
+        assert_eq!(show(&sound, asked), refused("AAC isn't played"));
+        assert_eq!(show(&film, asked), refused("nothing here plays it"));
+    }
+    let ogg = shelf.item("audio/ogg", b"c");
+    assert_eq!(
+        show(&ogg, Asked::ByNobody),
+        Ok(Preview::Playable(Kind::Audio)),
+        "what needs no helper"
+    );
+
+    // One that notes each start, and ends without a word.
+    let script = format!("#!/bin/sh\necho asked >> '{}'\n", log.display());
+    fs::write(&program, script).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    let starts = || fs::read_to_string(&log).map_or(0, |it| it.lines().count());
+    assert_eq!(
+        show(&film, Asked::ByNobody),
+        refused("nothing here plays it")
+    );
+    assert_eq!(starts(), 0, "nobody asked for it again");
+    assert!(shelf.service.arrived().is_empty(), "it is fetched");
+    // Asked anew, and then tried.
+    assert!(show(&film, Asked::ByPerson).is_err());
+    assert!(starts() >= 1);
+    assert_eq!(shelf.service.arrived().len(), 1);
+}
+
+/// A system that takes long to say what it plays keeps nobody waiting, and Play stands meanwhile.
+#[cfg(unix)]
+#[test]
+fn a_system_that_doesnt_say_what_it_plays_leaves_play() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let shelf = shelf("content-unsaid");
+    let program = folder("content-unsaid-programs").join("helper");
+    fs::write(&program, "#!/bin/sh\nexec sleep 5\n").unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    let items = playing(&shelf, &program);
+    let film = shelf.item("video/mp4", b"b");
+    let begun = std::time::Instant::now();
+    let shown = items.preview(&film, None, Asked::ByNobody, |_| {});
+    assert_eq!(
+        shelf.service.wait(shown),
+        Ok(Preview::Playable(Kind::Video))
+    );
+    assert!(begun.elapsed() < std::time::Duration::from_secs(4));
+}
+
+/// An MP4 with one sound, described before the sound itself, whose encoding has this number.
+fn mp4(encoding: u8) -> Vec<u8> {
+    let boxed = |kind: &[u8; 4], body: &[u8]| {
+        let length = u32::try_from(body.len() + 8).unwrap_or(0).to_be_bytes();
+        [&length[..], kind, body].concat()
+    };
+    let settings = [4, 13, encoding, 0x15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let esds = [&[0, 0, 0, 0, 3, 18, 0, 0, 0][..], &settings].concat();
+    let entry = [&[0; 28][..], &boxed(b"esds", &esds)].concat();
+    let mut body = [&[0; 8][..], &boxed(b"mp4a", &entry)].concat();
+    for kind in [b"stsd", b"stbl", b"minf", b"mdia", b"trak", b"moov"] {
+        body = boxed(kind, &body);
+    }
+    [
+        boxed(b"ftyp", b"M4A \0\0\0\0"),
+        body,
+        boxed(b"mdat", &[0; 300_000]),
+    ]
+    .concat()
+}
+
+/// Its type doesn't say so, and its beginning does.
+#[test]
+fn an_m4a_in_aac_that_nothing_plays_is_not_fetched_whole() {
+    let shelf = shelf("content-m4a");
+    let items = playing(&shelf, std::path::Path::new("/nowhere/at/all"));
+    let (aac, mp3) = (0x40, 0x6B);
+    for (encoding, fetches) in [(aac, 1), (mp3, 2)] {
+        let item = shelf.item("audio/mp4", &mp4(encoding));
+        let show = |asked| {
+            let shown = items.preview(&item, Some(&shelf.cache), asked, |_| {});
+            shelf.service.wait(shown)
+        };
+        assert_eq!(show(Asked::ByNobody), Ok(Preview::Playable(Kind::Audio)));
+        assert!(shelf.service.arrived().is_empty());
+        let shown = show(Asked::ByPerson);
+        assert_eq!(shelf.service.arrived().len(), fetches, "{shown:?}");
+        if encoding == aac {
+            let why = "AAC isn't played".to_owned();
+            assert_eq!(shown, Ok(Preview::Unshown(Some(why))));
+        }
+    }
 }
