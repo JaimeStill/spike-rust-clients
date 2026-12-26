@@ -2,8 +2,8 @@
 
 use crate::Used;
 use crate::places::{Drawn, Layers, Part};
-use crate::pressing::AGAIN;
 use native_interface::{Control, Entry, Kind, Text, Which};
+use native_surface::DOUBLE_CLICK;
 use native_surface::{Point, Rect};
 use std::hash::Hash;
 use std::time::Duration;
@@ -168,7 +168,7 @@ impl<I: Clone + PartialEq + Hash> Standing<I> {
     /// When something else was pressed where it shows, such as what lay on it, so that a press now would be one more of that.
     fn second_of(&self, own: &Stands<I>, drawn: Option<&Drawn<I>>, now: f64) -> Option<f64> {
         let (at, on, then) = self.pressed.as_ref()?;
-        let is_second = on.as_ref() != Some(&own.id) && now - then <= AGAIN;
+        let is_second = on.as_ref() != Some(&own.id) && now - then <= DOUBLE_CLICK;
         (is_second && drawn?.shown.contains(*at)).then_some(*then)
     }
 

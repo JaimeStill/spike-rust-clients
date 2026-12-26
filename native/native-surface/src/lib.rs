@@ -71,7 +71,7 @@ pub use files::{FileList, Files, NoFiles, Refused, Unfit};
 pub use film::{Colors, Film, Turn};
 pub use fingers::{Fingers, Pinch};
 pub use geometry::{Color, Point, Rect};
-pub use input::{Drag, Event, Input, Own, Wheel};
+pub use input::{DOUBLE_CLICK, Drag, Event, Input, Own, Wheel};
 pub use path::{FillRule, Outline, Paint, Path, Segment, Stroke};
 pub use picking::{Ask, AskId, Picking};
 pub use picture::{Level, Picture};

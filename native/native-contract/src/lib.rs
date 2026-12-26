@@ -1120,14 +1120,23 @@ fn fields_take_text<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
     }
 }
 
-/// After how many frames a press is no longer the second of a double click.
-const DOUBLE: usize = 30;
+/// How many frames of a sixtieth of a second a double click takes on the system that this runs on.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "it is some 30"
+)]
+const DOUBLE: usize = (native_surface::DOUBLE_CLICK * 60.0) as usize;
+/// A press that comes this many frames after a click is just still the second of a double click.
+pub const WITHIN: usize = DOUBLE - 3;
+/// A press that comes this many frames after a click is just no longer the second of a double click.
+pub const PAST: usize = DOUBLE + 2;
 /// After how many frames a control that can't be undone has stood long enough to be pressed.
 const STOOD: usize = 32;
 
 /// Shows frames until a press is neither the second of a double click, nor for what stood there before.
 fn wait<A: App>(window: &mut impl Driver<A>) {
-    for _ in 0..DOUBLE {
+    for _ in 0..PAST {
         window.frame();
     }
 }

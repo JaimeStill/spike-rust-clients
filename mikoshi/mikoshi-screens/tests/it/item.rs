@@ -21,7 +21,7 @@ use mikoshi_state::settings::TextSize;
 use mikoshi_state::state::Start;
 use mikoshi_state::tree::RowKey;
 use mikoshi_state::view::Lead;
-use native_contract::{Driver, Mark};
+use native_contract::{Driver, Mark, PAST, WITHIN};
 use native_core::error::Error as ServiceError;
 use native_frame::App;
 use native_interface::aria::{Action, Role};
@@ -479,7 +479,7 @@ fn a_double_click_on_the_button_reads_all_of_a_text() {
 #[test]
 fn a_click_stops_a_save_once_it_is_no_double_click() {
     for size in SIZES {
-        for (frames, stops) in [(0, false), (60, true)] {
+        for (frames, stops) in [(0, false), (WITHIN, false), (PAST, true)] {
             let mut window = holding(answer::<0>, size, Heard::Preview(Preview::Unshown(None)));
             let at = support::whole(&window, &Id::View(InView::Save)).center();
             window.click(at);
@@ -516,7 +516,7 @@ fn a_double_click_saves_a_small_file_once() {
         let save = listens.find(|it| matches!(it.source, Source::Save(..)));
         let state = &mut window.app_mut().app.feed_mut().state;
         state.hear(&save.unwrap(), Heard::Saved("/downloads/notes.md".into()));
-        for _ in 0..15 {
+        for _ in 0..WITHIN {
             window.frame();
         }
         window.click(at);

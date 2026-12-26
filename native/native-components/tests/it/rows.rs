@@ -2,7 +2,7 @@
 
 use crate::reading::usual;
 use native_components::{Kind, button};
-use native_contract::{Driver, Watched};
+use native_contract::{Driver, PAST, WITHIN, Watched};
 use native_frame::App;
 use native_interface::{Control, node_id};
 use native_surface::{Backend, Point};
@@ -196,7 +196,7 @@ fn a_double_click_starts_once_though_that_is_over_by_then<D: Driver<Starts>>() {
         for is_on in [false, true] {
             for starts in [true, false] {
                 // A frame takes a sixtieth of a second.
-                for (frames, is_double) in [(1, true), (8, true), (17, true), (20, false)] {
+                for (frames, is_double) in [(1, true), (8, true), (WITHIN, true), (PAST, false)] {
                     let app = Starts {
                         is_on,
                         starts,

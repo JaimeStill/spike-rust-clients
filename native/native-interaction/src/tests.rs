@@ -7,6 +7,7 @@ use super::{Acting, Changed, Followed, Interaction, Next, Over, Rested, Round, T
 use crate::{Page, Pressing};
 use native_interface::aria::Role;
 use native_interface::{Control, Key, Press};
+use native_surface::DOUBLE_CLICK;
 use native_surface::{Event, Input, Point, Rect};
 use std::time::Duration;
 
@@ -241,11 +242,11 @@ fn a_press_that_ends_out_of_the_window_ends_there_too() {
         assert!(
             ended
                 .left()
-                .is_some_and(|it| it < Duration::from_millis(302))
+                .is_some_and(|it| it <= Duration::from_secs_f64(DOUBLE_CLICK + 0.002))
         );
-        let then = pressing(&mut own, (10.2, held), Vec::new());
+        let then = pressing(&mut own, (10.0 + DOUBLE_CLICK - 0.01, held), Vec::new());
         assert!(then.is_on() && then.left() < ended.left(), "{case}");
-        let after = pressing(&mut own, (10.31, held), Vec::new());
+        let after = pressing(&mut own, (10.0 + DOUBLE_CLICK + 0.01, held), Vec::new());
         assert_eq!((after.is_on(), after.left()), (false, None), "{case}");
     }
 }
@@ -256,7 +257,8 @@ fn a_press_within_one_frame_lasts_as_long_as_a_second_can_come() {
     let mut own = Interaction::default();
     let tap = pressing(&mut own, (1.0, false), vec![down(), Event::Up(AT)]);
     assert!(tap.is_on() && tap.left().is_some());
-    assert!(!pressing(&mut own, (1.31, false), Vec::new()).is_on());
+    assert!(pressing(&mut own, (1.0 + DOUBLE_CLICK - 0.01, false), Vec::new()).is_on());
+    assert!(!pressing(&mut own, (1.0 + DOUBLE_CLICK + 0.01, false), Vec::new()).is_on());
 }
 
 /// Whoever gets about by the keyboard has left the pointer. A letter, a key that was down all along and a press that isn't over

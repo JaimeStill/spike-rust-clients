@@ -5,7 +5,7 @@
 
 use crate::reading::usual;
 use native_components::{InPlayer, Kind, Player, PlayerAct, PlayerBar, Theme, button, look, ring};
-use native_contract::{Driver, Look, Mark, Watched, keep, keep_low};
+use native_contract::{Driver, Look, Mark, PAST, WITHIN, Watched, keep, keep_low};
 use native_frame::App;
 use native_interface::aria::{Action, Role};
 use native_interface::{Control, Key, Modifiers, node_id};
@@ -162,7 +162,7 @@ fn opened<D: Driver<Hall>>(player: Player) -> D {
 
 /// Waits until what came last has its place, and no press is one of a double click.
 fn settle<D: Driver<Hall>>(window: &mut D) {
-    for _ in 0..40 {
+    for _ in 0..PAST {
         window.frame();
     }
 }
@@ -594,7 +594,7 @@ fn a_wheel_over_a_slider_and_a_finger_on_a_refused_one_scroll_the_page<D: Driver
 
 fn the_second_press_of_a_double_click_does_nothing_on_the_bar_that_came<D: Driver<Hall>>() {
     for is_finger in [false, true] {
-        for (frames, takes_turns) in [(1, true), (12, true), (12, false), (40, true)] {
+        for (frames, takes_turns) in [(1, true), (WITHIN, true), (WITHIN, false), (PAST, true)] {
             let mut window: D = opened(ready());
             let app = &mut window.app_mut().app;
             (app.is_open, app.takes_turns) = (false, takes_turns);
@@ -614,7 +614,7 @@ fn the_second_press_of_a_double_click_does_nothing_on_the_bar_that_came<D: Drive
             hold(&mut window, start, is_finger, false);
             window.frame();
             // By the page's word alone, and not for longer than a double click takes.
-            let is_for_it = !takes_turns || frames == 40;
+            let is_for_it = !takes_turns || frames == PAST;
             let case = format!("{frames}, {takes_turns}, finger: {is_finger}");
             assert_eq!(did(&mut window).len(), usize::from(is_for_it), "{case}");
         }
