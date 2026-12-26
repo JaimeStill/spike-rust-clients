@@ -724,7 +724,6 @@ impl CeltDecoder {
         })
     }
 
-
     /// Reset all dynamic decoder state. Configuration is preserved.
     pub fn reset(&mut self) {
         self.rng = 0;
@@ -2094,7 +2093,6 @@ impl CeltDecoder {
         Ok(())
     }
 
-
     /// Set the first band to decode (0 for full, 17 for hybrid high-band).
     pub fn set_start_band(&mut self, band: i32) -> Result<(), i32> {
         if band < 0 || band >= self.mode.nb_ebands {
@@ -2121,8 +2119,6 @@ impl CeltDecoder {
         self.stream_channels = channels;
         Ok(())
     }
-
-
 
     /// Get the last detected pitch period.
     pub fn get_pitch(&self) -> i32 {

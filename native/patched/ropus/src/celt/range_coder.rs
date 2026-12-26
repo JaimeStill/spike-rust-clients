@@ -205,7 +205,6 @@ impl<'a> RangeEncoder<'a> {
         self.rng
     }
 
-
     /// Reference to the output buffer.
     #[inline(always)]
     pub fn buffer(&self) -> &[u8] {
@@ -218,13 +217,11 @@ impl<'a> RangeEncoder<'a> {
         self.error != 0
     }
 
-
     /// Bits "used" so far (conservative, rounds up).
     #[inline(always)]
     pub fn tell(&self) -> i32 {
         self.nbits_total - ec_ilog(self.rng)
     }
-
 
     /// Adjust nbits_total by a delta. Used by the CELT encoder to mark
     /// the remaining budget as consumed (e.g. for silence frames).
@@ -621,8 +618,6 @@ impl<'a> RangeDecoder<'a> {
         dec
     }
 
-
-
     /// Whether a decoding error occurred.
     #[inline(always)]
     pub fn error(&self) -> bool {
@@ -648,7 +643,6 @@ impl<'a> RangeDecoder<'a> {
         self.rng
     }
 
-
     /// Adjust nbits_total by a delta. Used for silence frames where we
     /// need to pretend all remaining bits were consumed.
     /// Matches C: `dec->nbits_total += delta`.
@@ -656,7 +650,6 @@ impl<'a> RangeDecoder<'a> {
     pub fn add_nbits_total(&mut self, delta: i32) {
         self.nbits_total += delta;
     }
-
 
     // ---- Internal helpers ----
 

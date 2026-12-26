@@ -286,7 +286,6 @@ impl SilkDecoderState {
     pub fn new() -> Self {
         Self::try_new().expect("SILK decoder state allocation failed")
     }
-
 }
 
 /// Top-level decoder super-struct.
@@ -309,7 +308,6 @@ impl SilkDecoder {
             prev_decode_only_middle: false,
         })
     }
-
 
     pub fn init(&mut self) {
         self.s_stereo = StereoDecState::default();
@@ -335,7 +333,6 @@ pub struct SilkDecControl {
 // ===========================================================================
 // PLC Reset / CNG Reset
 // ===========================================================================
-
 
 fn silk_cng_reset(dec: &mut SilkDecoderState) {
     let lpc_order = if dec.lpc_order > 0 { dec.lpc_order } else { 10 };

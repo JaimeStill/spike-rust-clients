@@ -29,7 +29,6 @@ fn failpoint_trips() -> bool {
     })
 }
 
-
 /// Move a staged value into heap storage.
 pub fn try_box<T>(value: T) -> Result<Box<T>, ()> {
     if failpoint_trips() {

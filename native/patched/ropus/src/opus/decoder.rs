@@ -1584,7 +1584,6 @@ impl OpusDecoder {
         self.celt_dec.get_complexity()
     }
 
-
     /// Get the pitch period of the last decoded frame (samples at 48 kHz).
     pub fn get_pitch(&self) -> i32 {
         if self.prev_mode == MODE_CELT_ONLY {

@@ -121,7 +121,6 @@ pub fn silk_ror32(a32: i32, rot: i32) -> i32 {
     (a32 as u32).rotate_right(rot as u32) as i32
 }
 
-
 // ===========================================================================
 // Sigmoid
 // ===========================================================================
@@ -374,7 +373,6 @@ pub fn silk_sum_sqr_shift(x: &[i16]) -> (i32, i32) {
     (nrg, shft)
 }
 
-
 // ===========================================================================
 // Inner product
 // ===========================================================================
@@ -387,7 +385,6 @@ pub fn silk_inner_prod16(x: &[i16], y: &[i16], len: usize) -> i32 {
     }
     sum as i32
 }
-
 
 // ===========================================================================
 // LPC analysis filter (whitening)
@@ -424,7 +421,6 @@ pub(crate) fn silk_lpc_analysis_filter(
         out[j] = 0;
     }
 }
-
 
 // ===========================================================================
 // LPC inverse prediction gain (stability check)
@@ -944,7 +940,6 @@ pub fn silk_add_rshift32(a: i32, b: i32, shift: i32) -> i32 {
     a + (b >> shift)
 }
 
-
 /// `silk_SMMUL(a, b)`: upper 32 bits of 64-bit product `(a * b) >> 32`.
 #[inline(always)]
 pub fn silk_smmul(a: i32, b: i32) -> i32 {
@@ -1022,7 +1017,6 @@ pub fn silk_lshift32(a: i32, shift: i32) -> i32 {
     shl32(a, shift)
 }
 
-
 /// `silk_RSHIFT64(a, shift)`.
 #[inline(always)]
 pub fn silk_rshift64(a: i64, shift: i32) -> i64 {
@@ -1076,8 +1070,6 @@ pub fn silk_sat16(a: i32) -> i32 {
 pub fn silk_div32_16(a: i32, b: i32) -> i32 {
     a / b
 }
-
-
 
 /// `silk_CLZ64(x)`: count leading zeros in i64.
 #[inline(always)]

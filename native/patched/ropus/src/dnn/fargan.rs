@@ -827,7 +827,6 @@ impl FarganState {
         Self::try_new_with_model(FarganModel::default())
     }
 
-
     fn try_new_with_model(model: FarganModel) -> Result<Self, ()> {
         Ok(Self {
             model,
@@ -842,11 +841,6 @@ impl FarganState {
             last_period: 0,
         })
     }
-
-
-
-
-
 
     /// Prime state from known PCM history and feature vectors.
     ///

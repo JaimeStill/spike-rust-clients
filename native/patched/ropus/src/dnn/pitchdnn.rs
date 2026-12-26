@@ -246,7 +246,6 @@ pub fn init_pitchdnn(arrays: &[WeightArray]) -> Result<PitchDnn, ()> {
 // ===========================================================================
 
 impl PitchDnnState {
-
     /// Fallibly create a state without loading weights.
     pub fn try_new_empty() -> Result<Self, ()> {
         Self::try_new_with_model(PitchDnn::default())
@@ -260,8 +259,6 @@ impl PitchDnnState {
             xcorr_mem2: try_vec_with_len(XCORR_MEM2_SIZE, 0.0)?,
         })
     }
-
-
 
     /// Zero the GRU and xcorr memories, keeping the model. C `pitchdnn_init`
     /// clears them with `OPUS_CLEAR`.
@@ -279,7 +276,6 @@ impl PitchDnnState {
         self.model = model;
         Ok(())
     }
-
 
     // =======================================================================
     // Inference

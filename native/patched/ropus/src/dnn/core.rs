@@ -6,7 +6,6 @@
 //! All computation is IEEE 754 single-precision float. No fixed-point
 //! arithmetic in this module (unlike CELT/SILK core).
 
-
 use crate::allocation;
 
 // ===========================================================================
@@ -35,9 +34,6 @@ const MAX_ACTIVATIONS: usize = 4096;
 const MAX_INPUTS: usize = 2048;
 
 // NNDSP constants (matches nndsp.h)
-
-
-
 
 // ===========================================================================
 // Tansig lookup table (matches tansig_table.h)
@@ -116,19 +112,9 @@ pub struct WeightArray {
     pub data: Vec<u8>,
 }
 
-
-
-
-
-
-
 // ===========================================================================
 // C math compatibility helpers (private)
 // ===========================================================================
-
-
-
-
 
 // ===========================================================================
 // Approximation functions (matches vec.h, common.h)
@@ -192,10 +178,6 @@ pub fn lpcnet_exp2(x: f32) -> f32 {
 pub fn lpcnet_exp(x: f32) -> f32 {
     lpcnet_exp2(x * 1.44269504)
 }
-
-
-
-
 
 // ===========================================================================
 // Vector operations (private, in-place)
@@ -535,9 +517,6 @@ pub fn compute_glu(layer: &LinearLayer, output: &mut [f32], input: &[f32]) {
         output[i] = input[i] * act2[i];
     }
 }
-
-
-
 
 /// Causal 1D convolution.
 /// Matches C `compute_generic_conv1d` from nnet.c.
@@ -1037,24 +1016,17 @@ pub fn conv2d_init(
 // NNDSP helpers (matches nndsp.c)
 // ===========================================================================
 
-
-
-
-
 // ===========================================================================
 // NNDSP — Adaptive convolution (matches nndsp.c)
 // ===========================================================================
-
 
 // ===========================================================================
 // NNDSP — Adaptive comb filter (matches nndsp.c)
 // ===========================================================================
 
-
 // ===========================================================================
 // NNDSP — Adaptive waveform shaping (matches nndsp.c)
 // ===========================================================================
-
 
 // ===========================================================================
 // Tests

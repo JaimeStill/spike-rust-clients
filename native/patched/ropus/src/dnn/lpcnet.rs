@@ -62,8 +62,6 @@ const FIND_LPC_COND_FAC: f64 = 1e-5_f32 as f64;
 // KISS99 PRNG (matches kiss99.c)
 // ===========================================================================
 
-
-
 // ===========================================================================
 // Complex number type
 // ===========================================================================
@@ -748,7 +746,6 @@ fn lpc_from_bands(lpc: &mut [f32], ex: &[f32]) -> f32 {
     lpcn_lpc(lpc, &mut rc, &ac, LPC_ORDER)
 }
 
-
 pub fn lpc_from_cepstrum(lpc: &mut [f32], cepstrum: &[f32]) -> f32 {
     let mut ex = [0.0f32; NB_BANDS];
     let mut tmp = [0.0f32; NB_BANDS];
@@ -1029,12 +1026,6 @@ fn biquad(y: &mut [f32], mem: &mut [f32; 2], x: &[f32], b: &[f32; 2], a: &[f32; 
 // Model layer types
 // ===========================================================================
 
-
-
-
-
-
-
 /// PLC prediction model weights.
 #[derive(Clone, Debug, Default)]
 pub struct PLCModel {
@@ -1242,7 +1233,6 @@ impl PitchDNNState {
         Self::try_new_empty()
     }
 
-
     /// Fallibly load a model and publish it only after the complete model is
     /// built. The compatibility `load_model` method below maps this to -1.
     pub fn try_load_model(&mut self, data: &[u8]) -> Result<(), ()> {
@@ -1297,8 +1287,6 @@ impl FARGANState {
         })
     }
 
-
-
     /// Build the inner `FarganModel` from pre-parsed arrays without
     /// mutating state. Caller commits via `apply_loaded_model`.
     /// Enables atomic multi-sub-model loads from a single parse.
@@ -1322,12 +1310,6 @@ impl FARGANState {
 // ===========================================================================
 // LPCNet-specific compute functions
 // ===========================================================================
-
-
-
-
-
-
 
 // ===========================================================================
 // LPCNetEncState — Encoder / Feature Extractor (matches lpcnet_enc.c)
@@ -1608,7 +1590,6 @@ impl LPCNetEncState {
         0
     }
 
-
     pub fn compute_single_frame_features_float(
         &mut self,
         pcm: &[f32],
@@ -1623,8 +1604,6 @@ impl LPCNetEncState {
 // ===========================================================================
 // LPCNetState — Synthesis Core (matches lpcnet.c)
 // ===========================================================================
-
-
 
 // ===========================================================================
 // LPCNetPLCState — Packet Loss Concealment (matches lpcnet_plc.c)
@@ -1694,8 +1673,6 @@ impl LPCNetPLCState {
             plc_bak,
         })
     }
-
-
 
     /// Drop the per-stream runtime history, preserving loaded model
     /// weights and the `loaded` gate.
