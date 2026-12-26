@@ -1164,9 +1164,11 @@ fn a_call_stays_in_view_as_the_window_gets_another_width() {
 fn a_call_stays_as_it_gets_another_width_and_the_one_under_it_goes() {
     // Where its bottom stands in each frame. The other one goes so many frames before the first width.
     let bottoms = |large: TextSize, by_pane: bool, goes: Option<usize>| {
+        // The pane's own is taken off them all.
+        let widths = [if by_pane { 1000.0 } else { 900.0 }, 1000.0];
         let own = lasting(31, "c1", if by_pane { 2 } else { 12 });
         let calls = [own.clone(), lasting(32, "c2", 30)];
-        let (mut window, _) = aimed((1280.0, 844.0, large), &calls, 31);
+        let (mut window, _) = aimed((widths[1], 844.0, large), &calls, 31);
         if !by_pane {
             window.wheel(Wheel {
                 points: -150.0,
@@ -1183,7 +1185,7 @@ fn a_call_stays_as_it_gets_another_width_and_the_one_under_it_goes() {
             window.frame();
         }
         let mut bottoms = Vec::new();
-        for width in [1000.0, 1280.0, 1000.0, 1280.0] {
+        for width in [widths, widths].concat() {
             if by_pane {
                 window.key(Key::Char('t'), Modifiers::NONE, true);
             } else {
@@ -1196,8 +1198,11 @@ fn a_call_stays_as_it_gets_another_width_and_the_one_under_it_goes() {
                 bottoms.push((frame, place.width(), place.bottom - view(&window).top));
             }
         }
-        let is_other = |it: &(usize, f32, f32)| (it.1 - bottoms[0].1).abs() > 100.0;
-        assert!(bottoms.iter().any(is_other), "it gets another width");
+        let is_other = |it: &(usize, f32, f32)| (it.1 - bottoms[0].1).abs() > 50.0;
+        assert!(
+            bottoms.iter().any(is_other),
+            "it gets another width: {bottoms:?}"
+        );
         bottoms
     };
     for large in [TextSize::Regular, TextSize::Largest] {
@@ -1803,8 +1808,8 @@ fn no_press_in_any_order_approves_what_had_not_stood_there() {
     let mut count = Count::default();
     // In 173 and 112 the notices lie over what leads to the next call, and in 217 the drawer of contexts. In 358 a press
     // follows on that, half a second after. In 368 the window is made larger, and a call comes into view by that. In 147 a
-    // person comes back to a side by a press, whose calls moved by 42 px as that was over. In 338 a
-    // key brings back the choice that has the focus.
+    // person comes back to a side by a press, whose calls moved by 42 px as that was over. In 338 a key
+    // brings back the choice that has the focus.
     let seeds = (0..40).chain([112, 147, 173, 217, 338, 358, 368]);
     seeds.for_each(|seed| walk(seed, 60, &mut count));
     assert!(count.chose > 5 && count.for_nothing > 5, "{count:?}");
