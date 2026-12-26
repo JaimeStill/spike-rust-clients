@@ -32,11 +32,13 @@ mod lent;
 mod outcome;
 mod places;
 mod pointer;
+mod pressing;
 mod rooms;
 mod scene;
 mod scroll;
 mod select;
 mod slide;
+mod standing;
 mod telling;
 #[cfg(test)]
 mod tests;
@@ -45,7 +47,7 @@ mod typed;
 pub use focus::{Effect, Landing};
 pub use lent::{InField, Lent, Opened, Over};
 pub use places::{Drawn, Part};
-pub use pointer::AGAIN;
+pub use pressing::Pressing;
 pub use rooms::Room;
 pub use scene::Scene;
 pub use scroll::{Stroke, Turn};
@@ -67,6 +69,7 @@ use pointer::Pointer;
 use scroll::Scroll;
 use select::Select;
 use slide::Slide;
+use standing::Standing;
 use std::hash::Hash;
 use std::time::Duration;
 use telling::{Shown, Telling};
@@ -89,8 +92,10 @@ pub struct Interaction<I> {
     focus: Focus<I>,
     select: Select<I>,
     pointer: Pointer<I>,
+    pressing: Pressing,
     alternates: Alternates<I>,
     slide: Slide<I>,
+    standing: Standing<I>,
     typed: Typed,
     scroll: Scroll,
     ends: Ends,
@@ -114,8 +119,10 @@ impl<I> Default for Interaction<I> {
             focus: Focus::default(),
             select: Select::default(),
             pointer: Pointer::default(),
+            pressing: Pressing::default(),
             alternates: Alternates::default(),
             slide: Slide::default(),
+            standing: Standing::default(),
             typed: Typed::default(),
             scroll: Scroll::default(),
             ends: Ends::default(),
@@ -266,6 +273,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
     pub fn begin(&mut self, input: Input) -> Round<'_, I, Changed<Acting>> {
         self.input = input;
         self.typed.start_frame(&mut self.input.events);
+        self.pressing.note(&self.input);
         self.telling.start_frame(self.input.listener);
         self.pointer.start_frame();
         self.scroll.start_frame();
@@ -310,6 +318,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         let drawn = Layers::new(&self.last.places, None);
         let was_seen = |id: &I| drawn.shows(id);
         self.alternates.follow(page, was_seen, self.input.time);
+        self.standing.follow(page, self.input.time);
         self.controls = declared(page);
         if !self.select.is_open(&self.focus) {
             self.hints.follow(&self.pointer, &self.focus);
@@ -357,6 +366,11 @@ impl<I: Clone + PartialEq + Hash> Round<'_, I, Changed<Acting>> {
     /// What happened, with what waited, for the program to look at as the frame begins.
     pub fn input(&self) -> &Input {
         &self.own.input
+    }
+
+    /// How a press stands by then.
+    pub fn pressing(&self) -> Pressing {
+        self.own.pressing
     }
 }
 
@@ -441,6 +455,14 @@ impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Rested> {
         }
         own.focus.shown();
         own.last = scene;
+        let drawn = Layers::new(&own.last.places, own.select.places(&own.focus));
+        let by_hand = |lists: &[&'static str]| own.last.rooms.by_hand(lists);
+        if let Some(left) = own
+            .standing
+            .shown(&drawn, (&own.last.told, by_hand), own.input.time)
+        {
+            again.after(left);
+        }
         let step = Seen(again);
         Round { own, step }
     }

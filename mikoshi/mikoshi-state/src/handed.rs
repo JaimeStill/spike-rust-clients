@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 
 use mikoshi_domain::hidden::marked;
 
+use crate::uploads::UploadId;
+
 /// How many rows show of a list of files, and how many more each time a person asks for more: a frame costs by what shows.
 pub const ROWS: usize = 100;
 /// How many letters show at most of the name of something that isn't taken. No file system names a file in more, and what
@@ -233,6 +235,7 @@ impl Listed {
             is_nothing: false,
             is_refused,
             first: self.files.get(first).map(ListedFile::id),
+            begun: None,
         };
         (count, came)
     }
@@ -272,7 +275,7 @@ impl Listed {
     }
 }
 
-/// What has just come to a list, for the UI to bring into view.
+/// What has just come to a list, or gone on from it as an upload, for the UI to bring into view.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Came {
     /// Whether nothing came, and the dialog says why.
@@ -281,6 +284,8 @@ pub struct Came {
     pub is_refused: bool,
     /// The first file that is new to the list, if one is.
     pub first: Option<ListedId>,
+    /// The upload whose row stands over the others that have just begun, if any has.
+    pub begun: Option<UploadId>,
 }
 
 /// A name that is longer than any file's, by its start and its end, which has what kind of file it says it is.

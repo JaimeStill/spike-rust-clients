@@ -13,7 +13,6 @@ Each has the default the work proceeds on. An answer moves to a decision record.
 | A26 | How large a PDF loads by itself? By your rule for texts, at or below a size it loads, and above it the person chooses | Up to 32 MB by itself, up to 64 by "Load the content", and above that the file alone, as for pictures: its bytes lie on the disk, where a text's take many times their size in memory | 2026-12-25 |
 | A27 | Where do the page's number and Download stand? Every other item has its download over what it holds | On a line beneath the pages that stays in view, since thousands of pages scroll by. In a low window it stands over the pages and all of it scrolls as one | 2026-12-25 |
 
-
 ## Answered
 
 Answered by Jaime on 2026-12-25:
@@ -28,7 +27,18 @@ Answered by Jaime on 2026-12-25:
 - **A16 to A19, playing sound and video:** the defaults stand. The helper may use a system's own `fdkaac` for AAC, whose license isn't the
   GPL and grants no patents, and we ship none of it. A video whose sound can't be played shows its picture, with a note. A file is fetched on
   Play, up to 1 GB, and a larger one is only saved. On macOS and Windows sound plays, and a video is saved, in M3.
-
+- **A28: does an approval take a press as soon as it shows?** No: "Ok, we should have a disabled state that
+  visually indicates when the element cannot be interacted with so it's not confusing." Approve, Deny and Send decisions take a
+  press by pointer, finger or key once they have stood where they are for half a second, and look disabled until then. A call that
+  came just before a press was approved unseen, by a double click on another, and by a single one a second later. It narrows
+  "Each click acts on what is under it", for what can't be taken back. The time is that of Chrome's `InputEventActivationProtector`
+  and of Firefox's `security.notification_enable_delay`. It counts from when the choice came to the page, or was last moved by
+  anything but the person: their own scrolling, and going there by Tab, neither hold nor dim it. An accessibility tool isn't held,
+  since it names the control that it means, so it isn't told that one is disabled. It counts from when a control can be used, too, and
+  "Always allow" is held as well (`Command::is_final`). Half a second is too short a sign that another call stands there, so none
+  comes to: a call in view that goes keeps its room, and "This call no longer waits." stands where its choice was. It stays until the person
+  scrolls it away, leaves, or presses something; by a press it goes only where the next call is in view too, or none waits, so that
+  nothing comes up under the pointer. What they decided themselves goes without the words.
 - **A14: may the video helper on Linux use a system's own FFmpeg that was built with GPL parts?** (Jaime, 2026-12-23.) Yes.
   On Linux we standardize on the system's own components, installed apart from the app, with guidance to see that each
   is there and a fallback where it isn't ([0010](../docs/decisions/0010-system-libraries.md)). We ship none of it, and

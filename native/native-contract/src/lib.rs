@@ -40,7 +40,7 @@ use native_surface::{
     Backend, Color, Doing, Edited, Field, FileList, Files, Input, Job, Laid, Line, NoFiles, Paint,
     Path, Picture, Point, Rect, Shape, Style, WebAddress, Wheel,
 };
-use native_view::{Budget, Page, Ui};
+use native_view::{Budget, Page, Pressing, Ui};
 use std::collections::HashSet;
 use std::fmt::Debug;
 use std::hash::Hash;
@@ -171,6 +171,13 @@ pub trait Driver<A: App>: Sized {
             self.frame();
         }
         panic!("rest: it still asks for frames after {PATIENCE}");
+    }
+    /// Shows frames until what shows has stood for so long that a press is for it, where that
+    /// [can't be taken back](native_interface::Control::is_final).
+    fn stand(&mut self) {
+        for _ in 0..STOOD {
+            self.frame();
+        }
     }
     /// Presses a key and lets go of it, with a frame after each.
     fn press(&mut self, key: Key, modifiers: Modifiers) {
@@ -480,7 +487,21 @@ fn start<D: Driver<A>, A: App>(open: &Open<'_, A>) -> D {
     let app = Watched::new((open.app)(Look::default()));
     let mut window = D::open((open.width, HEIGHT), app);
     settle(&mut window);
+    stand(&mut window);
     window
+}
+
+/// Has what shows stand, where a press there could be for nothing else.
+fn stand<A: App>(window: &mut impl Driver<A>) {
+    let page = window.used();
+    let has_final = page.entries().any(|(entry, _)| match entry {
+        Entry::Open(_, it) | Entry::One(_, it) => it.is_final,
+        _ => false,
+    });
+    drop(page);
+    if has_final {
+        window.stand();
+    }
 }
 
 /// Shows frames until the window rests for two in a row, and four at most: a list goes on for longer with what can wait.
@@ -828,8 +849,12 @@ fn key_sends_once<A: App<Id: Debug>>(window: &mut impl Driver<A>, key: Key) -> u
             // The press before may have put this in the place of another, and one on it is for nothing at first.
             wait(window);
         }
-        let before = window.app().ran;
         let due = own::<A>(&window.used(), &now, &press);
+        if due.is_some() && window.used().find(&now).is_some_and(|it| it.is_final) {
+            // It may have moved as the key before this one was heard.
+            window.stand();
+        }
+        let before = window.app().ran;
         // A key that isn't the control's own may be heard around it. Held, it goes on only where that is declared.
         let most = {
             let page = window.used();
@@ -992,6 +1017,8 @@ fn fields_take_text<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
 
 /// After how many frames a press is no longer the second of a double click.
 const DOUBLE: usize = 30;
+/// After how many frames a control that can't be undone has stood long enough to be pressed.
+const STOOD: usize = 32;
 
 /// Shows frames until a press is neither the second of a double click, nor for what stood there before.
 fn wait<A: App>(window: &mut impl Driver<A>) {
@@ -1054,6 +1081,9 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
         if control.is_stop || turns {
             // The click before may have started what this one stops, and a double click leaves that going.
             wait(&mut window);
+        }
+        if control.is_final {
+            window.stand();
         }
         let app = window.app();
         let before = (app.ran, app.wants, focus(&window, "it opened"));
@@ -1228,6 +1258,7 @@ fn everything_fits<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>, worn: Lo
         let wants = window.app().wants;
         window.resize((width, HEIGHT));
         settle(&mut window);
+        stand(&mut window);
         fits(&window, width, &format!("{worn:?} at {width}"));
         // Where there is less room it may be gone, or under what opens then, which the program knows.
         let now = focus(&window, "a new width");
@@ -1261,7 +1292,7 @@ fn fits<A: App<Id: Debug>>(window: &impl Driver<A>, width: f32, when: &str) {
     let refused = app.drawn.iter().filter(|it| {
         let control = page.find(&it.id);
         // What a person wrote in a field is theirs to read, whether or not they can change it now.
-        control.is_some_and(|it| it.refused.is_some() && !it.kind.takes_text())
+        it.is_held || control.is_some_and(|it| it.refused.is_some() && !it.kind.takes_text())
     });
     let refused: Vec<Rect> = refused.map(|it| it.rect).collect();
     drop(page);
@@ -1282,7 +1313,8 @@ fn fits<A: App<Id: Debug>>(window: &impl Driver<A>, width: f32, when: &str) {
         ..
     } in texts
     {
-        if rect.top > clip.bottom || rect.bottom < clip.top {
+        // Of less than this no letter shows, only the room over a line or under it.
+        if rect.cut(clip).height() < 4.0 {
             continue;
         }
         let is_inside = rect.left >= clip.left - 1.0 && rect.right <= clip.right + 1.0;
@@ -1296,7 +1328,7 @@ fn fits<A: App<Id: Debug>>(window: &impl Driver<A>, width: f32, when: &str) {
             let found = contrast(*ink, *behind);
             assert!(
                 found >= least,
-                "{when}: {text:?} has a contrast of {found:.1}, {ink:?} on {behind:?}"
+                "{when}: {text:?} has a contrast of {found:.1}, {ink:?} on {behind:?}, at {rect:?} in {clip:?}"
             );
         }
     }
@@ -1464,6 +1496,9 @@ struct Seen<I> {
     shown: Rect,
     part: Part,
     drags: bool,
+    /// Whether it takes no press yet, and is to look so, since what it does [can't be taken
+    /// back](native_interface::Control::is_final).
+    is_held: bool,
 }
 
 /// Something that was painted.
@@ -1668,9 +1703,9 @@ impl<A: App> App for Watched<A> {
     type Id = A::Id;
     type Command = A::Command;
 
-    fn begin(&mut self, input: &Input, backend: &mut dyn Backend) {
+    fn begin(&mut self, input: &Input, pressing: Pressing, backend: &mut dyn Backend) {
         self.started = Instant::now();
-        self.app.begin(input, backend);
+        self.app.begin(input, pressing, backend);
     }
 
     fn page(&self) -> Page<'_, A::Id, A::Command> {
@@ -1710,8 +1745,13 @@ impl<A: App> App for Watched<A> {
             shown: it.shown,
             part: it.part,
             drags: it.drags,
+            is_held: false,
         };
         self.drawn = view.drawn.iter().map(place).collect();
+        for it in &mut self.drawn {
+            let is_final = ui.control(&it.id).is_some_and(|it| it.is_final);
+            it.is_held = is_final && !ui.is_told_ready(&it.id);
+        }
     }
 
     fn landed(&mut self, command: A::Command, backend: &mut dyn Backend) {

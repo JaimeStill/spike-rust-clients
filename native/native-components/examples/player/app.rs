@@ -6,7 +6,7 @@ use native_frame::App;
 use native_interface::Control;
 use native_interface::aria::Role;
 use native_surface::{Backend, Input, Point, Rect};
-use native_view::{List, Page, Ui};
+use native_view::{List, Page, Pressing, Ui};
 
 /// A name for each bar's parts, by its place among them, and for its title.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -113,7 +113,7 @@ impl App for Players {
     type Id = Id;
     type Command = (usize, PlayerAct);
 
-    fn begin(&mut self, input: &Input, _backend: &mut dyn Backend) {
+    fn begin(&mut self, input: &Input, _pressing: Pressing, _backend: &mut dyn Backend) {
         let step = input.time - std::mem::replace(&mut self.time, input.time);
         // The clock stands in for a sound: whoever has one says where that is.
         for (_, player, _) in self.all.iter_mut().filter(|it| it.1.plays) {

@@ -438,6 +438,82 @@ impl Command {
             | Self::Save(..) => false,
         }
     }
+
+    /// Whether it acts for the person where it can't be taken back: what they decide on a call that waits, an approval for
+    /// always included, and what sends that. A press for it is for what they have [seen to stand
+    /// there](native_interface::Control::is_final). Every command and every [change](Change) answers, so a new one decides. A
+    /// setting can be set back, and what is picked is only named by it.
+    pub fn is_final(&self) -> bool {
+        match self {
+            Self::Choose(..) | Self::Decide(..) => true,
+            Self::Change(change) => change.is_final(),
+            Self::Stop(_)
+            | Self::Pause(_)
+            | Self::StopFetching
+            | Self::StopSaving(_)
+            | Self::Undo
+            | Self::Say(..)
+            | Self::SendAgain(_)
+            | Self::EditUnsent(_)
+            | Self::HoldDraft
+            | Self::Discard(_)
+            | Self::PutBack(_)
+            | Self::SendAnew(_)
+            | Self::CopyUnsent(_)
+            | Self::Pick(_)
+            | Self::Upload(..)
+            | Self::Take(_)
+            | Self::LeaveOut(_)
+            | Self::LeaveAllOut
+            | Self::ClearRefused
+            | Self::ShowMoreFiles
+            | Self::ShowMoreUploads
+            | Self::GoOn(_)
+            | Self::ChooseKind(_)
+            | Self::ChooseParent(_)
+            | Self::ChooseTarget(_)
+            | Self::EditRule(_)
+            | Self::Write(..)
+            | Self::Begin(_)
+            | Self::Open(_)
+            | Self::OpenMatch(..)
+            | Self::Back
+            | Self::Forward
+            | Self::Reload
+            | Self::ToggleContexts
+            | Self::ToggleNotices
+            | Self::Dismiss(_)
+            | Self::ShowHelp
+            | Self::ShowSettings
+            | Self::GoToSetting(_)
+            | Self::GoToMissing
+            | Self::Settings(_)
+            | Self::SetWide(_)
+            | Self::EditSearch
+            | Self::LeaveSearch
+            | Self::Expand(..)
+            | Self::Collapse(..)
+            | Self::ReadMore(..)
+            | Self::GoToRow(..)
+            | Self::ShowPage(_)
+            | Self::ShowTypedPage
+            | Self::ShowPageSize(_)
+            | Self::Close
+            | Self::Leave(_)
+            | Self::EditFilter(_)
+            | Self::ReadOlder
+            | Self::Cancel(_)
+            | Self::Clear(_)
+            | Self::Fetch
+            | Self::Sound(_)
+            | Self::SeePages(..)
+            | Self::TryPage(_)
+            | Self::ShowStages(_)
+            | Self::ShowJob(_)
+            | Self::TogglePrompt
+            | Self::Save(..) => false,
+        }
+    }
 }
 
 /// What a person does with a sound.
@@ -573,6 +649,23 @@ pub enum Change {
 }
 
 impl Change {
+    /// Its part of [`Command::is_final`].
+    fn is_final(&self) -> bool {
+        match self {
+            // It asks in a dialog of its own, which nothing else brings up, and which says what goes with it.
+            Self::DeleteContext { .. } | Self::DeleteItem(_) => false,
+            // The person fills it in, in a dialog, or it can be made undone from there.
+            Self::CreateContext(_)
+            | Self::RenameContext(..)
+            | Self::MoveContext(..)
+            | Self::SaveAnswer { .. }
+            | Self::AddRule(..)
+            | Self::RemoveRule(..) => false,
+            // It is undone by the same button, or does the same again.
+            Self::SaveSession(..) | Self::RetryIngest(_) => false,
+        }
+    }
+
     /// Its part of a command's [meaning](Command::meaning): what it is done to, and how, but for what the person wrote or chose
     /// in the dialog that it is sent from, which changes only by them.
     fn meaning(&self) -> u64 {

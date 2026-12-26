@@ -1,7 +1,7 @@
 //! A file arrives whole, whatever happens on the way, or isn't said to have arrived.
 
 use std::fs;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::support::uploading::{
     Case, Change, MIB, PATH, arrived, bytes, changed_by, paused, quick, uploads,
@@ -347,20 +347,23 @@ fn what_is_not_a_file_cannot_be_opened() {
 
 #[test]
 fn a_piece_nobody_answers_is_given_up_in_time() {
-    let wait = Duration::from_millis(50);
+    // The first piece alone is held back. The last has the time that a busy machine may take to answer.
+    let last = Duration::from_secs(30);
     let options = Options {
         patience: Patience {
-            piece: wait,
-            last: wait,
+            piece: Duration::from_millis(50),
+            last,
         },
         ..quick()
     };
     let (uploads, _release) = uploads(MIB).holds("PATCH", 1);
     let case = Case::new("silent", &uploads, 2 * MIB);
     let mut upload = case.upload_with(options);
+    let began = Instant::now();
     let (answer, told) = case.send(&mut upload);
     assert!(told.contains(&Progress::Waiting(Error::Timeout)));
     assert_eq!(answer, Ok(arrived(2 * MIB)));
+    assert!(began.elapsed() < last, "by the last piece's patience");
 }
 
 #[test]

@@ -482,12 +482,7 @@ fn a_shared_text_is_equal_to_one_with_the_same_words() {
     assert!(std::ptr::eq(text.as_str(), copy.as_str()), "none is copied");
 }
 
-/// A page with one slider, for which it may have a command.
-fn slides(
-    refused: Option<String>,
-    slide: Option<native_interface::Slide<&'static str, &'static str>>,
-) {
-    let mut page = Page::default();
+fn slider() -> Control<&'static str> {
     let slider = Slider {
         now: 1.0,
         ends: (0.0, 2.0),
@@ -497,7 +492,16 @@ fn slides(
         runs: false,
         tells: Tells::LetGo,
     };
-    let slider = Control::new("Volume", Kind::Slider(slider));
+    Control::new("Volume", Kind::Slider(slider))
+}
+
+/// A page with one slider, for which it may have a command.
+fn slides(
+    refused: Option<String>,
+    slide: Option<native_interface::Slide<&'static str, &'static str>>,
+) {
+    let mut page = Page::default();
+    let slider = slider();
     page.add("volume", Control { refused, ..slider });
     page.slide = slide;
     let _ = page.used(&[]);
@@ -525,4 +529,52 @@ fn a_page_whose_command_is_for_other_sliders_is_a_mistake() {
 fn a_slider_needs_a_command_only_where_it_can_be_used() {
     slides(None, Some(|_, _| Some("turned")));
     slides(Some("It is being read".to_owned()), None);
+}
+
+/// A list whose one row is a slider.
+struct Mixer;
+
+impl Many<&'static str, &'static str> for Mixer {
+    fn count(&self) -> usize {
+        1
+    }
+    fn id(&self, _index: usize) -> &'static str {
+        "volume"
+    }
+    fn index(&self, id: &&'static str) -> Option<usize> {
+        (*id == "volume").then_some(0)
+    }
+    fn control(&self, _index: usize) -> Control<&'static str> {
+        slider()
+    }
+    fn version(&self) -> u64 {
+        0
+    }
+    fn stop(&self) -> Option<usize> {
+        Some(0)
+    }
+}
+
+/// The page as it is used doesn't make the rows to ask them, so it is found as a person moves it.
+#[test]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "a slider that can be used sends nothing")
+)]
+fn a_slider_in_a_row_without_a_command_is_a_mistake_as_it_is_moved() {
+    let mut page = Page::default();
+    page.add_many("mixer", Mixer);
+    page.slid(&"volume", 2.0);
+}
+
+#[test]
+fn a_group_that_takes_turns_leaves_those_before_it() {
+    let mut page = Page::default();
+    page.alternate(["send", "stop"]);
+    page.alternate(["play", "place"]);
+    for id in ["send", "stop", "play", "place"] {
+        assert!(page.takes_turns(&id), "{id}");
+    }
+    assert!(page.take_turns(&"send", &"stop") && page.take_turns(&"place", &"play"));
+    assert!(!page.take_turns(&"stop", &"play"));
 }

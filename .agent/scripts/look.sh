@@ -471,7 +471,7 @@ sandbox() {
 }
 
 collect() {
-  local from="$work/session/shots" mark file
+  local from="$work/session/shots" mark file missed=0
   if [ -L "$from" ] || ! [ -d "$from" ]; then
     echo "look: the program replaced the captures' directory, so nothing was taken from it" >&2
     return 1
@@ -480,10 +480,11 @@ collect() {
     is_name "x$mark" || continue
     for file in "$1-$2$mark".{png,tree.txt,log}; do
       if [ -f "$from/$file" ] && ! [ -L "$from/$file" ]; then
-        mv -T "$from/$file" "$work/shots/$file"
+        mv -T "$from/$file" "$work/shots/$file" || { echo "look: the capture $file couldn't be kept" >&2; missed=1; }
       fi
     done
   done
+  return "$missed"
 }
 
 target() {
