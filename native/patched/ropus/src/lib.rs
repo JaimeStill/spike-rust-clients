@@ -76,6 +76,9 @@
 
 // Fail the -D warnings gate if a public item exposes a crate-private type.
 #![warn(unnameable_types)]
+#![forbid(unsafe_code)]
+// What only the encoder used.
+#![allow(dead_code, unused_imports, unused_macros, unused_parens)]
 // Clippy allows for C-to-Rust codec port patterns.
 // This is a bit-exact port of xiph/opus; these patterns are intentional.
 #![allow(
@@ -137,21 +140,11 @@ pub use opus::decoder::{
     OPUS_INTERNAL_ERROR, OPUS_INVALID_PACKET, OPUS_OK, OPUS_UNIMPLEMENTED, OpusDecoder,
 };
 
-// Unchecked-indexing hot-path macros.
-//
-// Used in provably-safe tight inner loops that the C reference has hand-tuned
-// with SSE intrinsics:
-//   - celt/fft.rs, celt/mdct.rs — FFT butterflies + MDCT rotations
-//   - silk/encoder.rs, silk/common.rs — SILK inner loops (NSQ LPC, Burg,
-//     autocorrelation, LPC analysis filter) for encoder performance
-// Every call site operates under statically-known iteration bounds against
-// a slice whose length is at least that bound, and has been fuzzed +
-// differential-tested against the C reference with no OOB findings.
-// See "2026.04.18 - JRN - restore-unchecked-indexing.md" and the
-// encoder-perf follow-up journal.
+// Indexing in the hot loops. As published these are unchecked, in `unsafe` blocks; here each index is checked, so that a
+// file made to do harm can end a decoding by a panic at the most. See PATCHED.md.
 macro_rules! uc {
     ($slice:expr, $idx:expr) => {
-        unsafe { *$slice.get_unchecked($idx) }
+        $slice[$idx]
     };
 }
 
@@ -159,13 +152,13 @@ macro_rules! uc_set {
     ($slice:expr, $idx:expr, $val:expr) => {{
         let uc_idx = $idx;
         let uc_val = $val;
-        unsafe { *$slice.get_unchecked_mut(uc_idx) = uc_val }
+        $slice[uc_idx] = uc_val
     }};
 }
 
 macro_rules! uc_mut {
     ($slice:expr, $idx:expr) => {
-        unsafe { $slice.get_unchecked_mut($idx) }
+        (&mut $slice[$idx])
     };
 }
 

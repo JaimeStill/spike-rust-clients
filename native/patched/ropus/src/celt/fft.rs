@@ -486,36 +486,6 @@ pub(crate) fn opus_fft(st: &KissFftState, fin: &[KissFftCpx], fout: &mut [KissFf
     opus_fft_impl(st, fout, scale_shift);
 }
 
-/// Inverse FFT. Out-of-place (fin must not alias fout).
-/// Uses the conjugate-FFT-conjugate trick: no 1/N scaling.
-///
-/// # Safety
-///
-/// `st` must be a valid codec FFT state. `fin` and `fout` must each contain at
-/// least `st.nfft` elements, and every entry in `st.bitrev[..st.nfft]` must be
-/// a valid index into `fout`. The factor and twiddle tables in `st` must satisfy
-/// the invariants documented by [`KissFftState`].
-#[cfg(any(test, feature = "unstable-internals"))]
-pub unsafe fn opus_ifft(st: &KissFftState, fin: &[KissFftCpx], fout: &mut [KissFftCpx]) {
-    let nfft = st.nfft as usize;
-    assert!(
-        fin.len() >= nfft && fout.len() >= nfft && st.bitrev.len() >= nfft,
-        "opus_ifft: buffer shorter than nfft"
-    );
-    let bitrev = st.bitrev;
-    for i in 0..st.nfft as usize {
-        let rev = uc!(bitrev, i) as usize;
-        uc_set!(fout, rev, uc!(fin, i));
-    }
-    for i in 0..st.nfft as usize {
-        uc_mut!(fout, i).i = -uc!(fout, i).i;
-    }
-    opus_fft_impl(st, fout, 0);
-    for i in 0..st.nfft as usize {
-        uc_mut!(fout, i).i = -uc!(fout, i).i;
-    }
-}
-
 // =========================================================================
 // Static tables — 48kHz mode (N=1920, FFT sizes 480/240/120/60)
 // =========================================================================

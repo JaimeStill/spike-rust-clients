@@ -1,4 +1,5 @@
 [package]
+# See PATCHED.md
 name = "ropus"
 version = "0.14.0"
 edition = "2024"
