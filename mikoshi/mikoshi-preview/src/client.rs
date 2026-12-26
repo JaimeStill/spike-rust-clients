@@ -36,7 +36,7 @@ use native_components::{Theme, Transcript};
 use native_core::error::Error as ServiceError;
 use native_frame::Effect;
 use native_interface::{Key, Many as _};
-use native_surface::{Backend, Input};
+use native_surface::{Backend, Color, Input};
 use native_view::{Page, Pressing, Ui};
 
 /// What is open when it starts.
@@ -800,6 +800,10 @@ impl Client {
 impl native_frame::App for Client {
     type Id = Id;
     type Command = Command;
+
+    fn ground(&self) -> Option<Color> {
+        self.screen.ground()
+    }
 
     fn begin(&mut self, input: &Input, pressing: Pressing, backend: &mut dyn Backend) {
         // What a bench hears, the screen takes in at the start of this frame.

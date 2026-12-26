@@ -1,7 +1,7 @@
 //! One of the toolkit's programs, shown by egui.
 
 use crate::bridge::{self, Bridge};
-use crate::frame::Frame;
+use crate::frame::{Frame, blend_for};
 use crate::{fonts, window};
 use eframe::egui::{self, Context, Id, Ui};
 use native_catalog::Feed;
@@ -37,6 +37,11 @@ impl<A: App> Program<A> {
             // pointer from 5 pixels beside it.
             style.interaction.interact_radius = 0.0;
         });
+        // Else egui would blend the first pass for a dark window. A light one would have its letters too bold until the second is laid
+        // out, which on a long page takes seconds.
+        if let Some(ground) = app.ground() {
+            blend_for(ctx, ground);
+        }
         Self {
             app,
             memory: Memory::default(),

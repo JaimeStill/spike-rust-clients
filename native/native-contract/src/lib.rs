@@ -1756,6 +1756,10 @@ impl<A: App> App for Watched<A> {
     type Id = A::Id;
     type Command = A::Command;
 
+    fn ground(&self) -> Option<Color> {
+        self.app.ground()
+    }
+
     fn begin(&mut self, input: &Input, pressing: Pressing, backend: &mut dyn Backend) {
         self.started = Instant::now();
         self.app.begin(input, pressing, backend);
@@ -1785,6 +1789,14 @@ impl<A: App> App for Watched<A> {
         named.are_shown(&view.lists);
         self.marks = eyes.marks;
         self.window = window;
+        if let Some(ground) = self.app.ground() {
+            let is_ground = |mark: &Mark| matches!(mark, Mark::Fill(rect, color) if *rect == window && *color == ground);
+            let has_ground = self.marks.iter().any(is_ground);
+            assert!(
+                has_ground,
+                "ground: it says that it fills the window with {ground:?}, and doesn't"
+            );
+        }
         self.shape = eyes.shape;
         self.took = self.started.elapsed();
         self.due = view.edits;

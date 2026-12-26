@@ -15,7 +15,7 @@
 
 use native_interaction::{Changed, Followed, Interaction, Next, Pressing, Round, Wrote};
 use native_surface::adapter::Update;
-use native_surface::{Backend, Input};
+use native_surface::{Backend, Color, Input};
 use native_view::{Budget, Page, Ui, View};
 use std::hash::Hash;
 
@@ -28,6 +28,13 @@ pub trait App {
     type Id: Clone + PartialEq + Hash;
     /// What a person can ask for.
     type Command: Clone;
+
+    /// The color that it fills its window with, where it knows that before it has shown anything. A backend that draws letters
+    /// otherwise on a dark color than on a light one asks for it as the window opens, so that the first frame's are right. It is the
+    /// color that [`show`](Self::show) fills the window with, which `native-contract` holds it to.
+    fn ground(&self) -> Option<Color> {
+        None
+    }
 
     /// Called as each frame starts, before anything a person did is looked at, with how a press [stands](Pressing) by then.
     fn begin(&mut self, _input: &Input, _pressing: Pressing, _backend: &mut dyn Backend) {}
