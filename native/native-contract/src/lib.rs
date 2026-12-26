@@ -1787,7 +1787,10 @@ impl Backend for Eyes<'_> {
     }
     fn text(&mut self, at: Point, laid: &Laid, color: Option<Color>) {
         let rect = Rect::sized(at, laid.width, laid.height);
-        let first = Point::new(at.x + 1.0, at.y + laid.height.min(16.0) / 2.0);
+        // At its first letter, and where that is cut off, at what shows of it: what is behind it is cut off alike.
+        let middle = at.y + laid.height.min(16.0) / 2.0;
+        let shown = rect.cut(&self.clip);
+        let first = Point::new(at.x + 1.0, middle.min(shown.bottom - 0.1).max(shown.top));
         let behind = behind(&self.marks, first);
         let styles = laid.job.styles.iter();
         let inks = styles.map(|(_, style)| color.unwrap_or(style.color));

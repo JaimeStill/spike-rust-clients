@@ -564,14 +564,15 @@ impl<I: Clone + PartialEq + Hash, D> Rows<I> for Showing<'_, '_, I, D> {
             if let Some(words) = words {
                 let pad = theme.space.s;
                 let mut job = Job::new(words, theme.reading(ink));
-                job.width = (wide - 2.0 * pad).max(1.0);
+                let shows = place.cut(&view);
+                job.width = (shows.width() - 2.0 * pad).max(1.0);
                 let words = ui.backend.lay(job);
-                // At the top of what shows of it, so that a person at its middle reads them too.
+                // At the top left of what shows of it, so that a person at its middle reads them too.
                 let last = place.bottom - pad - words.height;
                 if corner.y + pad <= last {
                     let top = (corner.y.max(view.top) + pad).min(last);
                     ui.backend
-                        .text(Point::new(corner.x + pad, top), &words, None);
+                        .text(Point::new(shows.left + pad, top), &words, None);
                 }
             }
             ui.backend.edge(place, 0.0, theme.width.thin, theme.rule);

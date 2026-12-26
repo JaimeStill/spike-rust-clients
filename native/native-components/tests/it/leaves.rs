@@ -30,6 +30,7 @@ on_each_backend!(
     what_is_wider_than_the_view_goes_to_each_side_by_every_way,
     the_sizes_go_step_by_step_to_the_largest_that_a_leaf_can_have,
     another_width_leaves_the_size_and_the_middle_and_another_document_begins_as_it_fits,
+    what_a_leaf_says_shows_whole_wherever_it_is_moved_to,
     a_size_is_told_once_a_person_stays_at_it,
 );
 
@@ -776,6 +777,35 @@ fn another_width_leaves_the_size_and_the_middle_and_another_document_begins_as_i
     window.rest();
     assert_eq!(papers(&window)[0].1.width(), 400.0);
     assert_eq!(papers(&window)[0].1.left, 0.0);
+}
+
+fn what_a_leaf_says_shows_whole_wherever_it_is_moved_to<D: Driver<Reader>>() {
+    let mut window: D = open(vec![1.4; 40]);
+    window.app_mut().app.leaf =
+        Leaf::Words("It is torn, and none of it can be shown to anybody who asks.");
+    turn(&mut window, 3000.0);
+    for to in [
+        Enlarge::Fit,
+        Enlarge::Larger,
+        Enlarge::Larger,
+        Enlarge::Larger,
+    ] {
+        enlarge(&mut window, to);
+        let marks = window.app().marks().iter();
+        let words = marks.filter_map(|mark| match mark {
+            Mark::Text(it) if it.text.starts_with("It is torn") => Some(it),
+            _ => None,
+        });
+        let words: Vec<_> = words.collect();
+        assert!(!words.is_empty());
+        for it in words {
+            let (rect, clip) = (it.rect, it.clip);
+            assert!(
+                rect.left >= clip.left && rect.right <= clip.right,
+                "{rect:?} in {clip:?}"
+            );
+        }
+    }
 }
 
 fn a_size_is_told_once_a_person_stays_at_it<D: Driver<Reader>>() {
