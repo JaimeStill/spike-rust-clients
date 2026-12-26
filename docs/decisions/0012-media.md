@@ -62,9 +62,9 @@ is held:
   took a file's word: a Vorbis code book, told in some 40 bytes and made into up to 16 MB, up to 256 times over, is now counted before
   one is made; and what MP4 says of a packet's length isn't handed on.
 - **What a file makes it keep has an end.** `symphonia` keeps the head of each fragment of an MP4 for as long as the file is open, and
-  one seek walks past them all: a file of 224 MB with nothing else took 2 GB, so one of 1 GB would take 9. Their heads may take
-  64 MB in all now, and that file stops at 300 MB. They are counted by their place, once, so no number of seeks adds to them, nor does
-  what a film's picture takes. An hour of sound has 1 MB of them. By reading, Matroska, Ogg, MP3, FLAC and WAV keep nothing as they go.
+  one seek walks past them all: a file of 224 MB with nothing else took 2 GB, so one of 1 GB would take 9. What
+  their heads say of tracks may take 64 MB in all now, and that file stops at 280 MB. Each is counted by its place, once, so no number of
+  seeks adds to them. A head's name may stand in a sound by chance, with any size before it: it says nothing of tracks, and costs 96 bytes. An hour of sound has 1 MB of them. By reading, Matroska, Ogg, MP3, FLAC and WAV keep nothing as they go.
 - **Nothing nests without an end.** A stack that is full ends the app, and nothing catches it. `symphonia` follows MP4's boxes 32
   deep and Matroska's 16, but the chapters in an ID3 tag as deep as they go, and there a small file could end the app. That reader is behind its
   feature `id3v2`, which is off here, and `scripts/check/deps.sh` holds that it stays so: we use no tags, and one before the sound is left out by its length.
@@ -176,6 +176,28 @@ filter of system calls (`seccompiler` 0.5.0, Apache-2.0 or BSD-3). It reads `/us
 reading `/home`, `/etc/passwd` and `/tmp`, TCP, UDP, starting a program and writing a file were each refused; without
 the confinement each went through, but for TCP, where nothing listened. Where the kernel can't confine it, it doesn't
 play. Built, both sides of each are a test, TCP's too, and so is a kernel without Landlock.
+
+**The system calls that it may make,** and why. Those in *italics* weren't seen on the development laptop, by `strace` over nine files and a
+seek in each; they are there for another version of the C library, of GLib or of the kernel. What isn't here is answered "not allowed",
+and doesn't end it.
+
+| For | Calls | Why, and what it leaves open |
+|---|---|---|
+| Memory | `brk`, `madvise`, `mmap`, `mprotect`, *`mremap`*, `munmap` | A decoder makes machine code for the processor it finds (Orc, in GStreamer's converters), and a library's own code is mapped: so memory may be made executable |
+| Files | `close`, *`faccessat`*, *`faccessat2`*, *`fcntl`*, `fstat`, `lseek`, `newfstatat`, `openat`, *`pread64`*, `read`, *`readlinkat`*, `statx` | The one file, the libraries, the loader's list. Which files is Landlock's to say, not this list's |
+| The socket | `recvfrom`, `sendto`, `write`, *`writev`* | What is said and asked. `sendto` could name an address, but no socket can be made or named: only the pair that it was given, and pairs of its own |
+| Threads | `clone`, `exit`, *`exit_group`*, `futex`, `gettid`, `rseq`, `sched_getaffinity`, *`sched_yield`*, `set_robust_list` | Decoders run on several. `clone` is let through for a thread and never for a process. The filter can't look into what `clone3` points to, so that is answered as by a kernel without it, and the C library takes `clone` |
+| Waking | *`eventfd2`*, *`pipe2`*, `ppoll`, `socketpair` | GStreamer's bus wakes who waits by a pair of sockets, GLib by an `eventfd` or a pipe |
+| Time | *`clock_getres`*, *`clock_gettime`*, *`clock_nanosleep`*, *`nanosleep`*, *`restart_syscall`* | Mostly read without a call; where the machine has no such way, by these |
+| Signals | `rt_sigaction`, `rt_sigprocmask`, *`rt_sigreturn`*, `sigaltstack` | Its own handlers. It can send one to nobody else: `kill` isn't there, and `tgkill` is for its own number alone |
+| The machine | `getpid`, `getrandom`, `prctl`, *`sysinfo`*, `uname` | `prctl` names a thread; it can't take back `no_new_privs` or a filter |
+| The same on an older x86 | *`open`*, *`poll`*, `readlink`, *`stat`* | Files as above, and waiting |
+| With its own number alone | *`tgkill`*, *`prlimit64`* | `abort`, and a library that asks for the size of its stack. A limit can be lowered and never raised |
+
+`execve`, `socket`, `connect`, `ptrace`, `kill`, `ioctl`, `unlink`, `rename`, `mount`, `setsid`, `io_uring_setup`, `bpf`, `userfaultfd`,
+`process_vm_readv` and all others are refused. On the way it was seen to try, and to be refused by Landlock: `/proc/self/cmdline`,
+`/proc/stat`, two files of the processor's under `/sys`, a library's settings under `/etc`, and a file under `/tmp` for Orc's machine code, which
+then goes to memory.
 
 **What the app does:**
 

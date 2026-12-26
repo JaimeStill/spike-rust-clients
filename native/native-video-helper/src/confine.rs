@@ -1,6 +1,7 @@
 //! What the kernel is asked to hold this program to, before it loads anything that reads the file: Landlock for the files,
 //! and a list of system calls for the rest.
 
+use std::collections::BTreeMap;
 use std::os::fd::AsFd;
 
 use landlock::{
@@ -55,74 +56,68 @@ fn files(file: impl AsFd) -> Result<bool, RulesetError> {
     Ok(status.ruleset != RulesetStatus::NotEnforced && status.no_new_privs)
 }
 
-/// What decoding was seen to call, and what the C library calls on other machines. All else is answered with "not
-/// allowed": among it are `execve`, `connect`, `socket`, `ptrace`, `kill` and `ioctl`.
+/// What decoding calls. All else is answered with "not allowed", so that a library that only tries goes on: among it are
+/// `execve`, `connect`, `socket`, `ptrace`, `kill` and `ioctl`. `docs/decisions/0012-media.md` says which of these were seen.
 const CALLS: &[libc::c_long] = &[
+    // Memory. A decoder's own tables of machine code are made by `mmap` and `mprotect` too, and so is a library's code.
     libc::SYS_brk,
-    libc::SYS_clock_getres,
-    libc::SYS_clock_gettime,
-    libc::SYS_clock_nanosleep,
-    libc::SYS_clone,
-    libc::SYS_clone3,
-    libc::SYS_close,
-    libc::SYS_dup,
-    libc::SYS_eventfd2,
-    libc::SYS_exit,
-    libc::SYS_exit_group,
-    libc::SYS_faccessat,
-    libc::SYS_faccessat2,
-    libc::SYS_fcntl,
-    libc::SYS_fstat,
-    libc::SYS_futex,
-    libc::SYS_get_mempolicy,
-    libc::SYS_getcwd,
-    libc::SYS_getdents64,
-    libc::SYS_getegid,
-    libc::SYS_geteuid,
-    libc::SYS_getgid,
-    libc::SYS_getpid,
-    libc::SYS_getrandom,
-    libc::SYS_getrusage,
-    libc::SYS_gettid,
-    libc::SYS_getuid,
-    libc::SYS_lseek,
     libc::SYS_madvise,
-    libc::SYS_membarrier,
     libc::SYS_mmap,
     libc::SYS_mprotect,
     libc::SYS_mremap,
     libc::SYS_munmap,
-    libc::SYS_nanosleep,
+    // The file, the libraries and what the system says of itself, each held by Landlock to where it lies.
+    libc::SYS_close,
+    libc::SYS_faccessat,
+    libc::SYS_faccessat2,
+    libc::SYS_fcntl,
+    libc::SYS_fstat,
+    libc::SYS_lseek,
     libc::SYS_newfstatat,
     libc::SYS_openat,
-    libc::SYS_pipe2,
-    libc::SYS_ppoll,
-    libc::SYS_prctl,
     libc::SYS_pread64,
     libc::SYS_read,
     libc::SYS_readlinkat,
-    libc::SYS_readv,
+    libc::SYS_statx,
+    // The socket to the program that started it, and `/dev/null`.
     libc::SYS_recvfrom,
-    libc::SYS_restart_syscall,
+    libc::SYS_sendto,
+    libc::SYS_write,
+    libc::SYS_writev,
+    // Threads. `clone` is let through for a thread alone, below. The filter can't look into what `clone3` is given, so that is
+    // answered as by a kernel without it, and the C library then takes the first.
+    libc::SYS_clone3,
+    libc::SYS_exit,
+    libc::SYS_exit_group,
+    libc::SYS_futex,
+    libc::SYS_gettid,
     libc::SYS_rseq,
+    libc::SYS_sched_getaffinity,
+    libc::SYS_sched_yield,
+    libc::SYS_set_robust_list,
+    // GStreamer's and GLib's waking of one thread by another: which of these, is by their version.
+    libc::SYS_eventfd2,
+    libc::SYS_pipe2,
+    libc::SYS_ppoll,
+    libc::SYS_socketpair,
+    // The time, and waiting for it.
+    libc::SYS_clock_getres,
+    libc::SYS_clock_gettime,
+    libc::SYS_clock_nanosleep,
+    libc::SYS_nanosleep,
+    libc::SYS_restart_syscall,
+    // Signals: a library asks which are handled, and Rust sees by one that a stack is full.
     libc::SYS_rt_sigaction,
     libc::SYS_rt_sigprocmask,
     libc::SYS_rt_sigreturn,
-    libc::SYS_sched_getaffinity,
-    libc::SYS_sched_yield,
-    libc::SYS_sendto,
-    libc::SYS_set_mempolicy,
-    libc::SYS_set_robust_list,
     libc::SYS_sigaltstack,
-    // GStreamer's bus wakes who waits by a pair of its own.
-    libc::SYS_socketpair,
-    libc::SYS_statx,
+    // What a library asks of the machine: a thread's name, chance for a table's keys, the processor and the memory.
+    libc::SYS_getpid,
+    libc::SYS_getrandom,
+    libc::SYS_prctl,
     libc::SYS_sysinfo,
     libc::SYS_uname,
-    libc::SYS_write,
-    libc::SYS_writev,
-    #[cfg(target_arch = "x86_64")]
-    libc::SYS_access,
+    // The same, as older libraries of an x86 call it.
     #[cfg(target_arch = "x86_64")]
     libc::SYS_open,
     #[cfg(target_arch = "x86_64")]
@@ -140,13 +135,36 @@ fn calls() -> Option<()> {
         let is = SeccompCondition::new(0, SeccompCmpArgLen::Dword, SeccompCmpOp::Eq, to);
         SeccompRule::new(vec![is.ok()?]).ok()
     };
-    let mut rules: std::collections::BTreeMap<_, _> =
-        CALLS.iter().map(|&call| (call, vec![])).collect();
+    let mut rules: BTreeMap<_, _> = CALLS.iter().map(|&call| (call, vec![])).collect();
+    let thread = u64::from(libc::CLONE_THREAD.unsigned_abs());
+    let is_thread = SeccompCondition::new(
+        0,
+        SeccompCmpArgLen::Dword,
+        SeccompCmpOp::MaskedEq(thread),
+        thread,
+    );
+    let is_thread = SeccompRule::new(vec![is_thread.ok()?]).ok()?;
+    rules.insert(libc::SYS_clone, vec![is_thread]);
     rules.insert(libc::SYS_tgkill, vec![is(own)?]);
     rules.insert(libc::SYS_prlimit64, vec![is(own)?, is(0)?]);
-    let refuse = SeccompAction::Errno(libc::EPERM.unsigned_abs());
+    let not_allowed = SeccompAction::Errno(libc::EPERM.unsigned_abs());
+    let not_there = SeccompAction::Errno(libc::ENOSYS.unsigned_abs());
+    // Both hold, and the one that refuses counts.
+    filter(
+        [(libc::SYS_clone3, vec![])].into(),
+        SeccompAction::Allow,
+        not_there,
+    )?;
+    filter(rules, not_allowed, SeccompAction::Allow)
+}
+
+fn filter(
+    rules: BTreeMap<libc::c_long, Vec<SeccompRule>>,
+    others: SeccompAction,
+    these: SeccompAction,
+) -> Option<()> {
     let arch = std::env::consts::ARCH.try_into().ok()?;
-    let filter = SeccompFilter::new(rules, refuse, SeccompAction::Allow, arch).ok()?;
+    let filter = SeccompFilter::new(rules, others, these, arch).ok()?;
     let program: BpfProgram = filter.try_into().ok()?;
     apply_filter(&program).ok()
 }
@@ -203,6 +221,16 @@ mod tests {
         went.collect()
     }
 
+    #[expect(unsafe_code, reason = "only the C library forks without a program")]
+    fn forks() -> bool {
+        // SAFETY: the second process, if there is one, ends at once and touches nothing.
+        match unsafe { libc::fork() } {
+            // SAFETY: as above.
+            0 => unsafe { libc::_exit(0) },
+            number => number > 0,
+        }
+    }
+
     /// The thread is confined, and with it only what it starts: so each test may be.
     #[test]
     fn it_reads_its_file_and_the_systems_libraries_and_nothing_else() {
@@ -223,6 +251,9 @@ mod tests {
         File::open(format!("/proc/self/fd/{number}")).unwrap();
         File::open("/usr/bin/true").unwrap();
         UnixStream::pair().unwrap();
+        // Threads go on, and no process of its own.
+        assert!(std::thread::spawn(|| true).join().unwrap());
+        assert!(!forks());
         assert!(rustix::process::kill_process(parent, rustix::process::Signal::CONT).is_err());
     }
 

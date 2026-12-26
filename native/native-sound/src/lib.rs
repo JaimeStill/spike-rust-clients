@@ -44,7 +44,7 @@
 //! | Kinds | MP3, FLAC of up to 24 bits, WAV, Vorbis and Opus, by themselves or in Ogg, Matroska, WebM or MP4 | [`Fault::Codec`] by its name, AAC and ALAC among them, or [`Fault::UnknownKind`] |
 //! | Rates and channels | 1,000 to 384,000 a second; up to 8, played as 2 | [`Fault::Shape`] |
 //! | Read for one piece | 64 MiB of the file, and for a seek twice the file and that | [`Fault::Damaged`] |
-//! | The heads of an MP4's fragments | 64 MB in all | [`Fault::Damaged`]; they are counted once, however often they are read |
+//! | What the heads of an MP4's fragments say of tracks | 64 MB in all | [`Fault::Damaged`]; they are counted once, however often they are read |
 //! | A Vorbis file's code books | 4 million numbers in all | [`Fault::Damaged`], before they are made |
 //! | One piece of work with a file: to open it, a seek, the next samples | [`SLOWEST`], 20 seconds | [`Fault::TooSlow`] |
 //! | Without a sample, though it plays | 1 second | `is_waiting` in [`Now`], until there is one or it fails |

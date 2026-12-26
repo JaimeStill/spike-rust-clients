@@ -3,8 +3,8 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use std::fs::{self, File};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use native_sound::{Decoder, Fault, LONGEST, Piece, Read, Source};
