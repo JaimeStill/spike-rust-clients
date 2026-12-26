@@ -11,6 +11,7 @@ ALLOWED = [
     "use native_surface::{Event, Files, Point};",
     "use native_surface::{\n    Event,\n    Rect,\n};",
     "use native_surface::Rect;",
+    "use native_surface::{DOUBLE_CLICK, Event};",
     "/// Where it was [drawn](native_surface::Rect), a part of the [frame](crate::scene::Scene).",
     "use native_interface::{Kind, aria::NodeId};",
     "use crate::{Page, Used};",

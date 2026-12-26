@@ -40,9 +40,10 @@ impl State {
                 // What can't be shown is handed over first, and what is known of its ingest stands beneath that.
                 controls.push(InView::Delete);
                 if view.content().is_some_and(ContentView::has_card) {
-                    controls.extend([InView::Play, InView::Save, InView::Stages, InView::Retry]);
-                } else {
+                    controls.extend([InView::Play, InView::Save, InView::OpenCopy]);
                     controls.extend([InView::Stages, InView::Retry]);
+                } else {
+                    controls.extend([InView::Stages, InView::OpenCopy, InView::Retry]);
                     controls.extend((!is_pdf).then_some(InView::Save));
                 }
                 controls.push(InView::Reload);
@@ -231,6 +232,7 @@ impl State {
         Some(match control {
             InView::Save
             | InView::SaveBelow
+            | InView::OpenCopy
             | InView::Stages
             | InView::Play
             | InView::TryPage

@@ -12,7 +12,7 @@ use crate::kit::controls::{Key, Kind, OwnKey};
 use crate::kit::load::Load;
 use crate::location::Location;
 use crate::settings::{self, CodeLines, Scheme, SetName, Setting, TextSize};
-use crate::state::State;
+use crate::state::{Opens, State};
 use crate::uploads::{Stage, Upload, UploadId};
 use crate::view::{ItemView, Playback, Remainder};
 
@@ -345,6 +345,17 @@ impl State {
             InView::Save | InView::SaveBelow => {
                 let saves = self.saving(item);
                 self.button(format!("Download {}", item.name), saves)
+            }
+            InView::OpenCopy if !self.may_be_opened(item) => return None,
+            InView::OpenCopy => {
+                let open = Command::OpenCopy(item.id);
+                match self.opens(item.id) {
+                    Opens::Stops => self.button("Stop opening", Command::StopOpening(item.id)),
+                    // Under a name of its own, so that the second press of a double click, which the system may have answered
+                    // before, doesn't open it twice.
+                    Opens::Again => self.button(format!("Open again: {}", item.name), open),
+                    Opens::First => self.button(format!("Open a copy of {}", item.name), open),
+                }
             }
             InView::Play => match view.content()?.playback()? {
                 Playback::Unasked => {

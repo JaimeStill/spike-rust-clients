@@ -21,7 +21,7 @@ use mikoshi_state::settings::TextSize;
 use mikoshi_state::state::Start;
 use mikoshi_state::tree::RowKey;
 use mikoshi_state::view::Lead;
-use native_contract::{Driver, Mark};
+use native_contract::{Driver, Mark, PAST, WITHIN};
 use native_core::error::Error as ServiceError;
 use native_frame::App;
 use native_interface::aria::{Action, Role};
@@ -469,9 +469,7 @@ fn a_double_click_on_the_button_reads_all_of_a_text() {
     assert_eq!(name(&window), "Stop reading");
     window.click(at);
     assert_eq!(name(&window), "Stop reading");
-    for _ in 0..60 {
-        window.frame();
-    }
+    support::let_click_pass(&mut window);
     window.click(at);
     assert!(name(&window).starts_with("Show all of it"));
 }
@@ -481,7 +479,7 @@ fn a_double_click_on_the_button_reads_all_of_a_text() {
 #[test]
 fn a_click_stops_a_save_once_it_is_no_double_click() {
     for size in SIZES {
-        for (frames, stops) in [(0, false), (60, true)] {
+        for (frames, stops) in [(0, false), (WITHIN, false), (PAST, true)] {
             let mut window = holding(answer::<0>, size, Heard::Preview(Preview::Unshown(None)));
             let at = support::whole(&window, &Id::View(InView::Save)).center();
             window.click(at);
@@ -493,6 +491,37 @@ fn a_click_stops_a_save_once_it_is_no_double_click() {
             assert_eq!(says(&window, "Stop saving"), !stops);
             assert_eq!(says(&window, "Stopped saving notes.md."), stops);
         }
+    }
+}
+
+/// A small file is saved before the second press of a double click, which saves it no second time.
+#[test]
+fn a_double_click_saves_a_small_file_once() {
+    let mut window = holding(
+        answer::<0>,
+        SIZES[0],
+        Heard::Preview(Preview::Unshown(None)),
+    );
+    let at = support::whole(&window, &Id::View(InView::Save)).center();
+    let saves = |window: &Shown| {
+        let listens = window.app().app.state().listens().into_iter();
+        listens
+            .filter(|it| matches!(it.source, Source::Save(..)))
+            .count()
+    };
+    for _ in 0..2 {
+        window.click(at);
+        assert_eq!(saves(&window), 1, "a press of its own saves it");
+        let mut listens = window.app().app.state().listens().into_iter();
+        let save = listens.find(|it| matches!(it.source, Source::Save(..)));
+        let state = &mut window.app_mut().app.feed_mut().state;
+        state.hear(&save.unwrap(), Heard::Saved("/downloads/notes.md".into()));
+        for _ in 0..WITHIN {
+            window.frame();
+        }
+        window.click(at);
+        assert_eq!(saves(&window), 0, "it is saved twice");
+        support::let_click_pass(&mut window);
     }
 }
 
@@ -783,7 +812,7 @@ fn a_download_says_how_far_it_is_and_how_it_ended_where_it_was_asked_for() {
                 ),
             ] {
                 let save = Id::View(InView::Save);
-                support::let_turn(&mut window);
+                support::let_click_pass(&mut window);
                 window.click(support::whole(&window, &save).center());
                 rest(&mut window);
                 let listens = window.app().app.state().listens().into_iter();
@@ -808,7 +837,7 @@ fn a_download_says_how_far_it_is_and_how_it_ended_where_it_was_asked_for() {
                 assert!(ended.starts_with(said), "{ended}");
             }
             // Two clicks in one place would be a double one, whose second stops nothing.
-            support::let_turn(&mut window);
+            support::let_click_pass(&mut window);
             window.click(support::whole(&window, &Id::View(InView::Save)).center());
             support::let_turn(&mut window);
             press(&mut window, Key::Enter);

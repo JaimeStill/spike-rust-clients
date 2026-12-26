@@ -17,6 +17,7 @@ mod answers;
 mod body;
 mod card;
 mod controls;
+mod copying;
 mod decisions;
 mod dialog;
 mod events;
@@ -178,6 +179,8 @@ pub enum Region {
     Sessions,
     /// The items, the sessions or the matches themselves, which scroll beneath all that stands over them.
     Listed,
+    /// What is to be known of a copy of the item's file that opens in another program, and how that stands.
+    Copied,
     /// That a message is on its way.
     Sending,
     /// Why the items or the sessions, or more of these, can't be read, or a search failed.

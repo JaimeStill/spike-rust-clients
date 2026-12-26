@@ -451,7 +451,7 @@ fn saving_says_how_far_it_is() {
 }
 
 #[cfg(target_os = "linux")]
-const NO_VIDEO: &str = "Mikoshi doesn\u{2019}t play videos on this system";
+const NO_VIDEO: &str = "Mikoshi doesn't play videos on this system";
 
 /// A helper in this folder that does as this script says.
 #[cfg(target_os = "linux")]

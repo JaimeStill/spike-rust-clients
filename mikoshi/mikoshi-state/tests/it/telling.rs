@@ -3,7 +3,7 @@
 
 use std::num::{NonZeroU16, NonZeroU64};
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::support::Frame;
 use crate::support::chat::{
@@ -14,8 +14,10 @@ use crate::support::{
 };
 use mikoshi_domain::chat::{Decided, Decision};
 use mikoshi_domain::content::pdf::Sight;
+use mikoshi_domain::contexts::{Move, NewContext};
 use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::id::ContextId;
+use mikoshi_domain::rules::{Effect, NewRule};
 use mikoshi_domain::time::Zone;
 use mikoshi_domain::uploads::{Order, Reached};
 use mikoshi_state::command::{
@@ -310,6 +312,7 @@ fn every_command_says_whether_it_stops_what_was_started() {
     let [
         Command::Stop(_),
         Command::Pause(_),
+        Command::Cancel(_),
         Command::StopFetching,
         Command::StopOpening(_),
         Command::StopSaving(_),
@@ -317,6 +320,109 @@ fn every_command_says_whether_it_stops_what_was_started() {
     else {
         panic!("{stops:?}");
     };
+}
+
+/// What starts something by itself, which the second press of a double click would do twice. Nothing else may say it: a box, a
+/// stepper or a page would lose the second of two quick clicks.
+#[test]
+fn every_command_says_whether_it_starts_what_goes_on_by_itself() {
+    let world = World::new();
+    let state = read_only(&world, left_an_upload());
+    let all = every_command(&state).into_iter().map(|(it, _)| it);
+    let starts: Vec<_> = all.filter(Command::starts).collect();
+    let [
+        Command::Reload,
+        Command::ReadOlder,
+        Command::Say(..),
+        Command::SendAgain(_),
+        Command::SendAnew(_),
+        Command::Decide(..),
+        Command::Pick(Pick::Files(_)),
+        Command::Pick(Pick::Place(_)),
+        Command::Upload(..),
+        Command::GoOn(_),
+        Command::Fetch,
+        Command::TryPage(_),
+        Command::OpenCopy(_),
+        Command::Save(..),
+        Command::Recording(Playing::Play),
+        Command::Change(Change::RenameContext(..)),
+        Command::Change(Change::RetryIngest(_)),
+        Command::Undo,
+    ] = &starts[..]
+    else {
+        panic!("{starts:?}");
+    };
+    for other in [
+        Playing::Seek(Duration::ZERO),
+        Playing::Volume(1.0),
+        Playing::Mute(true),
+    ] {
+        assert!(!Command::Recording(other).starts());
+    }
+}
+
+/// Every change that is sent, by what sends it: a button starts it, and the one that a check box sends is turned back by the
+/// next click.
+#[test]
+fn every_change_starts_but_the_one_that_a_check_box_sends() {
+    let (one, held) = (context(TOUR), item(FAILED));
+    let rule = NewRule {
+        tool: "relay".to_owned(),
+        only: None,
+        effect: Effect::Deny,
+    };
+    let changes = [
+        Change::CreateContext(NewContext {
+            parent: one,
+            name: name("a"),
+            filter: None,
+        }),
+        Change::RenameContext(one, name("a")),
+        Change::MoveContext(
+            one,
+            Move {
+                parent: one,
+                name: None,
+            },
+        ),
+        Change::DeleteContext {
+            context: one,
+            descendants: 0,
+        },
+        Change::DeleteItem(held),
+        Change::RetryIngest(held),
+        Change::SaveSession(one, quiet(), true),
+        Change::SaveSession(one, quiet(), false),
+        Change::SaveAnswer {
+            context: one,
+            session: quiet(),
+            seq: 1,
+            name: None,
+        },
+        Change::AddRule(one, rule),
+        Change::RemoveRule(one, "01a28f50-0000-7000-8000-000000000001".parse().unwrap()),
+    ];
+    for change in changes {
+        // Exhaustive, so that a new change can't pass unlisted.
+        let starts = match &change {
+            Change::CreateContext(_)
+            | Change::RenameContext(..)
+            | Change::MoveContext(..)
+            | Change::DeleteContext { .. }
+            | Change::DeleteItem(_)
+            | Change::RetryIngest(_)
+            | Change::SaveAnswer { .. }
+            | Change::AddRule(..)
+            | Change::RemoveRule(..) => true,
+            Change::SaveSession(..) => false,
+        };
+        assert_eq!(
+            Command::Change(change.clone()).starts(),
+            starts,
+            "{change:?}"
+        );
+    }
 }
 
 /// A press means one thing done to one thing. Two that differ mean the same only where the person made the difference, or where

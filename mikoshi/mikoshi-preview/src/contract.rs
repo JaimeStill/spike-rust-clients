@@ -8,6 +8,7 @@
 
 use crate::client::{self, Client, Open, Shown, Since};
 use crate::contexts::Stock;
+use crate::copying::{Copied, Copy, Of};
 use crate::item::{Held, Shows};
 use crate::keeping::{Keeping, Made};
 use crate::paper::Paper;
@@ -207,6 +208,9 @@ each_state! {
     a_video_that_is_paused_on_a_phone: screen(PHONE, Open::Item(Held::Film(Tape::Paused, WIDE_PICTURE))), |it| it.alike > 5, |it| it.controls > 5;
     a_video_that_ended: screen(PHONE, Open::Item(Held::Film(Tape::Ended, WIDE_PICTURE))), |it| it.alike > 5, |it| it.controls > 5;
     a_video_that_stopped: screen(PHONE, Open::Item(Held::Film(Tape::Stopped, WIDE_PICTURE))), |it| it.alike > 5, |it| it.controls > 5;
+    a_copy_that_is_fetched: screen(PHONE, Open::Item(Held::Copied(Copy { of: Of::Word, stands: Copied::Coming }))), |it| it.alike > 5, |it| it.controls > 5;
+    a_copy_of_a_picture_that_failed: screen(PHONE, Open::Item(Held::Copied(Copy { of: Of::Picture, stands: Copied::Failed }))), |it| it.alike > 5, |it| it.controls > 5;
+    a_copy_of_a_pdf_that_the_system_took: screen(PHONE, Open::Item(Held::Copied(Copy { of: Of::Pdf, stands: Copied::Taken }))), |it| it.alike > 5, |it| it.controls > 5;
     a_video_without_its_picture: screen(PHONE, Open::Item(Held::Film(Tape::Unseen, WIDE_PICTURE))), |it| it.alike > 5, |it| it.controls > 5;
     a_video_that_probably_wont_play: screen(PHONE, Open::Item(Held::Film(Tape::Doubted, WIDE_PICTURE))), |it| it.alike > 5, |it| it.controls > 5;
     a_video_without_its_sound: screen(PHONE, Open::Item(Held::Film(Tape::Silent, WIDE_PICTURE))), |it| it.alike > 5, |it| it.controls > 5;

@@ -30,6 +30,8 @@ use crate::view::{ContentView, History, Remainder, StagesView, View};
 const QUIET: Duration = Duration::from_millis(500);
 /// The longest that this may take, for an ingest that never pauses so long.
 const WHOLE: Duration = Duration::from_secs(5);
+/// A recording that stopped so near its end has nothing left to play.
+const AT_END: Duration = Duration::from_millis(500);
 
 /// An item's content on its way to the disk.
 #[derive(Debug, Clone, PartialEq)]
@@ -173,7 +175,10 @@ impl State {
             content.read = 0;
             // One that doesn't open leaves the place for the next try.
             if let Load::Ready(Preview::Recording(recording)) = &content.shown {
-                content.resumes = Some(recording.now().place);
+                let now = recording.now();
+                // At its end there is nothing to go on to, so it begins anew, as one that ended does.
+                let is_at_end = now.length.is_some_and(|it| now.place + AT_END >= it);
+                content.resumes = (!is_at_end).then_some(now.place);
             }
             if matches!(
                 content.shown,
@@ -208,7 +213,7 @@ impl State {
         {
             if content.is_coming() {
                 let kind = Kind::of(&content.of.media_type);
-                content.shown = Load::Ready(Preview::Playable(kind, content.doubt.clone()));
+                content.shown = Load::Ready(Preview::Playable(kind, None));
             }
             content.rest = Remainder::Unasked;
             content.resumes = None;
@@ -520,7 +525,7 @@ impl State {
         let Some(content) = &mut view.content else {
             return;
         };
-        let shown = match heard {
+        let mut shown = match heard {
             Heard::Read(read) => {
                 content.read = read;
                 return;
@@ -530,8 +535,8 @@ impl State {
             Heard::Lost => Err(ServiceError::Ended.into()),
             _ => return,
         };
-        if let Ok(Preview::Playable(_, doubt)) = &shown {
-            content.doubt.clone_from(doubt);
+        if let Ok(Preview::Playable(_, doubt)) = &mut shown {
+            content.doubt = doubt.take();
         }
         let is_rest = content.rest() == Some(&Remainder::Reading);
         // Nobody else asks for one: it was fetched since a person pressed Play, and goes on from that.

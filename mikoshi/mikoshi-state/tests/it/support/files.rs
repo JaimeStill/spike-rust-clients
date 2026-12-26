@@ -195,6 +195,7 @@ impl Place {
         };
         let (disk, left) = Disk::open(&self.folders(), client.clone());
         let start = Start {
+            opens_copies: true,
             location: Location::read(path),
             is_live: false,
             left,

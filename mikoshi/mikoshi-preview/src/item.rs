@@ -1,5 +1,6 @@
 //! An item of the made-up service's, by what is in it.
 
+use crate::copying::Copy;
 use crate::keeping::Made;
 use crate::paper::Paper;
 use crate::stages::Ingest;
@@ -37,6 +38,8 @@ pub(crate) enum Held {
     Unshown,
     /// A Word document, whose ingest stands like this, or is complete.
     Word(Option<Ingest>),
+    /// A file of which a copy was asked for, for another program.
+    Copied(Copy),
     /// A file of a kind that there are no words for.
     Strange,
     /// A sound, with which a person is this far.
@@ -84,6 +87,9 @@ impl Held {
 
     /// What its own read gives.
     pub fn detail(self) -> Option<ItemDetail> {
+        if let Self::Copied(copy) = self {
+            return copy.held().detail();
+        }
         let (name, media) = match self {
             Self::Markdown | Self::Unread | Self::Long(_) | Self::Ingest(_) => {
                 ("keeping.md", "text/markdown")
@@ -96,6 +102,7 @@ impl Held {
             ),
             Self::Unshown => ("goods.xlsx", "application/vnd.ms-excel"),
             Self::Word(_) => ("harbor-plan.docx", media_type_of("harbor-plan.docx")),
+            Self::Copied(_) => return None,
             Self::Strange => ("crane-log.dat", "application/octet-stream"),
             Self::Tape(_) | Self::Film(..) => self.reel()?.named(),
             Self::Analysis(_) => ("Retention.md", "text/markdown"),
@@ -143,6 +150,7 @@ impl Held {
             Self::Pdf(paper) => return paper.preview(),
             Self::Unshown | Self::Word(_) | Self::Strange => Preview::Unshown(None),
             Self::Tape(_) | Self::Film(..) => return self.reel()?.preview(),
+            Self::Copied(copy) => return copy.held().preview(),
             Self::Unread => return None,
             Self::Analysis(_) => text(Kind::Markdown, KEPT.to_owned()).ok()?,
         })

@@ -13,6 +13,7 @@ use native_view::{List, Page, Ui};
 on_each_backend!(
     a_page_and_a_frame_that_name_different_lists_end_the_test,
     rows_that_say_other_words_after_a_command_need_another_version,
+    a_row_that_stops_something_ends_the_test,
 );
 
 /// A region, the list that the page says it scrolls by, and the list that shows in it.
@@ -86,18 +87,21 @@ struct Counted {
     pressed: usize,
     /// Whether the version goes up with that.
     is_counted: bool,
+    /// Which row stops something.
+    stop: Option<usize>,
 }
 
 /// The name of the region, which no row has.
 const AROUND: usize = 9;
 
-/// The rows as they are now: how often one was pressed, in which color, and their version.
-struct Now(usize, native_surface::Color, u64);
+/// The rows as they are now: how often one was pressed, in which color, their version, and which stops
+/// something.
+struct Now(usize, native_surface::Color, u64, Option<usize>);
 
 impl Counted {
     fn now(&self) -> Now {
         let version = if self.is_counted { self.pressed } else { 0 };
-        Now(self.pressed, self.theme.ink, version as u64)
+        Now(self.pressed, self.theme.ink, version as u64, self.stop)
     }
 }
 
@@ -112,7 +116,10 @@ impl Many<usize, ()> for Now {
         (*id < 3).then_some(*id)
     }
     fn control(&self, index: usize) -> Control<()> {
-        Control::button(format!("Row {index}"), ())
+        Control {
+            is_stop: self.3 == Some(index),
+            ..Control::button(format!("Row {index}"), ())
+        }
     }
     fn version(&self) -> u64 {
         self.2
@@ -164,6 +171,7 @@ fn rows_that_say_other_words_after_a_command_need_another_version<D: Driver<Coun
                 list: EntryList::new("rows"),
                 pressed: 0,
                 is_counted,
+                stop: None,
             })
         });
         match kept {
@@ -174,5 +182,27 @@ fn rows_that_say_other_words_after_a_command_need_another_version<D: Driver<Coun
                 assert!(!is_counted && is_it, "{is_counted}: {told}");
             }
         }
+    }
+}
+
+/// In any window that is watched, and once it is shown.
+fn a_row_that_stops_something_ends_the_test<D: Driver<Counted>>() {
+    for stop in [None, Some(0), Some(2)] {
+        let kept = std::panic::catch_unwind(|| {
+            let app = Watched::new(Counted {
+                theme: usual(false),
+                list: EntryList::new("rows"),
+                pressed: 0,
+                is_counted: true,
+                stop,
+            });
+            D::open((WIDTH, 300.0), app).frame();
+        });
+        let told = kept
+            .err()
+            .and_then(|it| it.downcast_ref::<String>().cloned());
+        let is_it = |told: &String| told.contains("of the list \"rows\" stops something");
+        assert_eq!(told.as_ref().is_some_and(is_it), stop.is_some(), "{told:?}");
+        assert_eq!(told.is_some(), stop.is_some(), "{told:?}");
     }
 }

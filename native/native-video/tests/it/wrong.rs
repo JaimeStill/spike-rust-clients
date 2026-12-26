@@ -94,6 +94,12 @@ fn fails(words: &str) -> Trouble {
     let again = bench.video.now();
     assert_eq!(again.state, now.state, "it failed for good");
     assert_eq!(again.frame, now.frame);
+    // Whoever opens it once more goes on from the place that a person chooses meanwhile.
+    bench.video.seek(ms(700));
+    let there = bench.until("it is at the place", |now| now.place == ms(700));
+    assert_eq!(there.last().unwrap().state, now.state);
+    std::thread::sleep(ms(60));
+    assert_eq!(bench.video.now().place, ms(700), "{words}: it stands");
     why
 }
 
@@ -111,6 +117,7 @@ fn a_helper_that_ends_hangs_or_finds_damage_ends_its_video_alone() {
     assert_eq!(fails("damaged 1000"), Trouble::Damaged);
     assert_eq!(fails("hangs 1000"), Trouble::TooSlow);
     assert_eq!(fails("half 1000"), Trouble::TooSlow);
+    assert_eq!(fails("stops 1000"), Trouble::TooSlow);
 }
 
 #[test]

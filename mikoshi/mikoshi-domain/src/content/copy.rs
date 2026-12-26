@@ -11,10 +11,13 @@ use native_http::copies::Copies;
 use native_http::file::{copy_whole, safe_name};
 use native_http::runtime::called;
 use native_open::kind::may_open;
-use native_open::opener::{Answer, Opener};
+use native_open::opener::Opener;
 
 use crate::error::Error;
 use crate::items::{Item, Items};
+
+/// What the system says, for who names no other crate for it.
+pub use native_open::opener::Answer;
 
 /// Where copies lie, and what opens them.
 #[derive(Debug, Clone)]
@@ -42,6 +45,14 @@ pub struct Handed {
     /// Copies of the same content that were changed since they were opened, the latest first. None of them was opened, and
     /// each stays where it is, since it may be the person's work.
     pub changed: Vec<PathBuf>,
+}
+
+impl Handed {
+    /// What a person is told of the latest copy that was changed, wherever they are told what came of it.
+    pub fn kept(&self) -> Option<String> {
+        let path = self.changed.first()?.display();
+        Some(format!("A copy that was changed before is kept: {path}"))
+    }
 }
 
 impl Item {

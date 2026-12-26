@@ -29,6 +29,17 @@ pub enum Copying {
     Ended(Result<Handed, Error>),
 }
 
+/// What the one button for a copy of an item does now, by which it is named wherever it stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Opens {
+    /// It has a copy opened.
+    First,
+    /// It stops the one that is on its way.
+    Stops,
+    /// The system took one, and it has it opened again.
+    Again,
+}
+
 /// One item's.
 #[derive(Debug, Clone, PartialEq)]
 struct Entry {
@@ -56,6 +67,15 @@ impl State {
         held.find(|it| it.item.id == item).map(|it| &it.now)
     }
 
+    /// What the button for a copy of this item does now.
+    pub fn opens(&self, item: ItemId) -> Opens {
+        match self.copying_of(item) {
+            Some(Copying::Fetching(_) | Copying::Handed) => Opens::Stops,
+            Some(Copying::Ended(Ok(it))) if it.answer == Answer::Opened => Opens::Again,
+            _ => Opens::First,
+        }
+    }
+
     /// The item, where it is the one that shows, as the service last gave it to this person. One that was refused since, or is
     /// gone, doesn't show, so no copy of it is handed out again though one may lie on the disk.
     fn readable(&self, item: ItemId) -> Option<&Item> {
@@ -72,7 +92,13 @@ impl State {
             return Err(Refusal::Opening);
         }
         let item = self.readable(item).ok_or(Refusal::NotThere)?;
-        item.may_be_opened().then_some(()).ok_or(Refusal::NotOpened)
+        let may = self.may_be_opened(item);
+        may.then_some(()).ok_or(Refusal::NotOpened)
+    }
+
+    /// Whether a copy of its file may be opened in another program, by what it is and by what this system does.
+    pub fn may_be_opened(&self, item: &Item) -> bool {
+        self.opens_copies && item.may_be_opened()
     }
 
     pub(super) fn open_copy(&mut self, item: ItemId) {
@@ -145,17 +171,22 @@ impl State {
 
 /// What a person is told of it as it ends.
 fn said(name: &str, ended: &Result<Handed, Error>) -> String {
-    let answer = match ended {
-        Ok(handed) => &handed.answer,
+    let handed = match ended {
+        Ok(handed) => handed,
         Err(error) => return format!("{name} wasn't opened. {error}"),
     };
-    match answer {
+    let said = match &handed.answer {
         Answer::Opened => format!("Your system has a copy of {name} to open."),
         Answer::Dismissed => format!("No program was opened for {name}."),
         Answer::NoProgram => format!("Your system has no program for {name}."),
         Answer::Refused => {
             format!("{name} holds something else than its name says, so it isn't opened.")
         }
-        Answer::Failed(why) => format!("{name} wasn't opened. {why}"),
+        Answer::Macro => format!("{name} holds a macro, so it isn't opened."),
+        Answer::Unable(why) | Answer::Failed(why) => format!("{name} wasn't opened. {why}"),
+    };
+    match handed.kept() {
+        Some(kept) => format!("{said} {kept}"),
+        None => said,
     }
 }

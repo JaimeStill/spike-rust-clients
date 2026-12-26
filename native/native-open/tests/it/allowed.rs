@@ -206,9 +206,23 @@ fn an_office_document_with_macros_is_refused_whatever_it_is_called() {
         ("another document's", office(&main_of(XLSX))),
         ("no archive", b"PK\x03\x04 and nothing".into()),
     ];
+    // What says plainly that it holds one is told apart from what may only hide it.
+    let plainly = [
+        "its main part",
+        "a type beside",
+        "a part alone",
+        "a part in capitals",
+        "both of them",
+        "a comment alone",
+    ];
     for (what, bytes) in cases {
         let said = asked(&folder, "a.docx", DOCX, &bytes);
-        assert_eq!(said, Err(Answer::Refused), "{what}");
+        let why = if plainly.contains(&what) {
+            Answer::Macro
+        } else {
+            Answer::Refused
+        };
+        assert_eq!(said, Err(why), "{what}");
     }
     // The same without any of it is handed over.
     assert_eq!(asked(&folder, "a.docx", DOCX, &of(&plain, "a")), Ok(()));

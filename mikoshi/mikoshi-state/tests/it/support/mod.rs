@@ -374,6 +374,7 @@ impl World {
     /// A state at `path`, with every read answered.
     pub fn open(&self, path: &str) -> State {
         self.open_as(Start {
+            opens_copies: true,
             location: Location::read(path),
             ..Start::in_zone(Zone::UTC)
         })

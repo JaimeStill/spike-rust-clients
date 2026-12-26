@@ -903,6 +903,7 @@ fn an_enter_for_pause_clears_no_row_as_its_file_arrives() {
     assert!(state(&window).upload(half).is_some());
     let clear = Id::Dialog(InDialog::Cancel(half));
     assert_eq!(window.app().focus(), Some(&clear));
+    support::let_turn(&mut window);
     press(&mut window, Key::Enter);
     assert_eq!(state(&window).upload(half), None);
 }
@@ -923,6 +924,26 @@ fn a_second_enter_at_once_leaves_an_upload_paused() {
         let is_stopped = state(&window).upload(half).unwrap().is_stopped();
         assert_eq!(is_stopped, !goes_on, "{frames} frames");
     }
+}
+
+/// Cancel becomes Clear as the upload ends, by itself.
+#[test]
+fn an_enter_for_cancel_clears_no_row_as_its_file_arrives() {
+    let mut window = at(PSYOPS);
+    let [half, ..] = sending(&mut window, &["half.pdf", "failed.pdf", "there.pdf"]);
+    support::go_to(&mut window, &Id::Dialog(InDialog::Cancel(half)));
+    let placed = Placed {
+        item: numbered(78).parse().unwrap(),
+        was_there: false,
+    };
+    hear(&mut window, 0, Heard::Sent(Sent::Placed(placed)));
+    // It has shown for two frames.
+    window.frame();
+    press(&mut window, Key::Enter);
+    assert!(state(&window).upload(half).is_some());
+    support::let_turn(&mut window);
+    press(&mut window, Key::Enter);
+    assert_eq!(state(&window).upload(half), None);
 }
 
 /// Pause becomes "Try again" as the upload fails.

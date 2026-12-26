@@ -1,6 +1,7 @@
 //! The upload dialog: what goes where, the place to drop files, those that wait for the person's word, and how each
 //! upload stands. And what comes from the system's dialog for files, on its way back to the state.
 
+use super::card::SAVES;
 use super::dialog::{Inside, Part};
 use super::page::Leave;
 use super::{Command, Id, Region, Screen};
@@ -230,12 +231,9 @@ impl<F: Feed> Screen<F> {
         let control = match id {
             // The item's name stands over its pages, and over the card.
             Id::View(InView::Save) if self.pdf().is_some() || self.has_card() => {
-                return Some(if self.is_saving() {
-                    "Stop saving"
-                } else {
-                    "Download"
-                });
+                return Some(if self.is_saving() { SAVES[1] } else { SAVES[0] });
             }
+            Id::View(InView::OpenCopy) => return self.opens(),
             Id::View(InView::Play) if self.playback() == Some(Playback::Unasked) => {
                 return Some("Play");
             }
