@@ -35,8 +35,8 @@ struct Asks {
     meaning: u64,
     /// Whether it is a box instead, checked or not. What a press on it means then says which way it turns.
     checked: Option<bool>,
-    /// The call that takes its place as it is pressed, whose box isn't turned by that.
-    next: Option<u64>,
+    /// The call that takes its place as it is pressed, and whether its box is turned then too.
+    next: Option<(u64, bool)>,
     /// How far down it all it stands.
     top: f32,
     /// How high the view is that it scrolls in.
@@ -67,6 +67,7 @@ impl App for Asks {
             let command = (APPROVE, self.meaning);
             let mut approve = Control::button("Approve", command);
             if let Some(checked) = self.checked {
+                approve.name = format!("Always {}", self.meaning).into();
                 approve.kind = native_interface::Kind::Check {
                     checked,
                     toggle: command,
@@ -96,10 +97,9 @@ impl App for Asks {
         match id {
             APPROVE => {
                 self.approved.push(meaning);
-                match self.next.take() {
-                    Some(next) => self.meaning = next,
-                    None => self.checked = self.checked.map(|it| !it),
-                }
+                let (meaning, turns) = self.next.take().unwrap_or((self.meaning, true));
+                self.meaning = meaning;
+                self.checked = self.checked.map(|it| it != turns);
             }
             FIELD => self.before += 1,
             OVER => (self.told, self.dialog) = (false, false),
@@ -483,10 +483,12 @@ fn a_box_that_the_person_turned_takes_the_next_press_at_once<D: Driver<Asks>>() 
         window.frame();
         assert_eq!(press(&mut window), [], "{how}: by itself");
         window.stand();
-        window.app_mut().app.next = Some(2);
-        assert_eq!(press(&mut window), [1], "{how}");
-        assert_eq!(press(&mut window), [], "{how}: another");
-        window.stand();
-        assert_eq!(press(&mut window), [2], "{how}");
+        for (call, turns) in [(2, false), (3, true)] {
+            window.app_mut().app.next = Some((call, turns));
+            assert_eq!(press(&mut window), [call - 1], "{how}");
+            assert_eq!(press(&mut window), [], "{how}: another, {call}");
+            window.stand();
+        }
+        assert_eq!(press(&mut window), [3], "{how}");
     }
 }

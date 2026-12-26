@@ -405,7 +405,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
 
     fn note_use<C: Clone>(&mut self, id: &I, page: &Used<'_, I, C>) {
         if let Some(control) = page.find(id) {
-            self.standing.used(id, &control.kind);
+            self.standing.used(id, control);
         }
     }
 

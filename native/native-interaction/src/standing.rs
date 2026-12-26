@@ -3,7 +3,7 @@
 use crate::Used;
 use crate::places::{Drawn, Layers, Part};
 use crate::pressing::AGAIN;
-use native_interface::{Entry, Kind, Which};
+use native_interface::{Control, Entry, Kind, Text, Which};
 use native_surface::{Point, Rect};
 use std::hash::Hash;
 use std::time::Duration;
@@ -26,9 +26,17 @@ pub(crate) struct Standing<I> {
     all: Vec<Stands<I>>,
     /// The last press: where, on what, and when. One right after it, there, is a second of the same.
     pressed: Option<(Point, Option<I>, f64)>,
-    /// The box that the person has just turned, and whether it is to be checked by that. A press on it means the opposite
-    /// from then on, and yet it is the one that they saw turn, so they may turn it back at once.
-    turned: Option<(I, bool)>,
+    turned: Option<Turned<I>>,
+}
+
+/// The box that the person has just turned. A press on it means the opposite from then on, and yet it is the one that they saw
+/// turn, so they may turn it back at once.
+struct Turned<I> {
+    id: I,
+    /// Whether it is to be checked by that.
+    to: bool,
+    /// What it says that it is for. Saying anything else, it is one that they haven't read.
+    says: (Text, Option<String>),
 }
 
 struct Stands<I> {
@@ -99,8 +107,10 @@ impl<I: Clone + PartialEq + Hash> Standing<I> {
         });
         let there: Vec<I> = there.collect();
         // Turned by anything else, as by the program that takes it back, it is another.
-        if let Some((id, to)) = self.turned.take() {
-            let is_so = page.find(&id).and_then(|it| is_checked(&it.kind)) == Some(to);
+        if let Some(Turned { id, to, says }) = self.turned.take() {
+            let is_so = page
+                .find(&id)
+                .is_some_and(|it| is_checked(&it.kind) == Some(to) && (it.name, it.about) == says);
             let own = self.all.iter_mut().find(|it| it.id == id);
             if let Some(own) = own.filter(|it| is_so && page.has_regions_of(&it.which)) {
                 own.which = page.which(&id);
@@ -124,8 +134,12 @@ impl<I: Clone + PartialEq + Hash> Standing<I> {
     }
 
     /// Takes in that the person used this control, as a box that they turn.
-    pub(crate) fn used<C>(&mut self, id: &I, kind: &Kind<C>) {
-        self.turned = is_checked(kind).map(|it| (id.clone(), !it));
+    pub(crate) fn used<C>(&mut self, id: &I, control: Control<C>) {
+        self.turned = is_checked(&control.kind).map(|it| Turned {
+            id: id.clone(),
+            to: !it,
+            says: (control.name, control.about),
+        });
     }
 
     /// Takes in a press at a place, on what is there.

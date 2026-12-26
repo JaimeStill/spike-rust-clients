@@ -1266,6 +1266,32 @@ fn an_always_that_would_add_something_else_than_was_said_is_taken_back_and_not_s
     }
 }
 
+/// The rule stays the same where a context is called something else, but not what a person reads of it and agrees to.
+#[test]
+fn a_press_on_always_means_another_thing_once_it_says_something_else() {
+    let world = World::new();
+    let mut state = world.open(&chat_path(waiting()));
+    let side = calls()[1];
+    run(&mut state, [approve(side)]);
+    let always = Command::Choose(waiting(), ask_of(side), Choice::Always(true));
+    let at = Focus::View(InView::Always(number(&state, side)));
+    let (said, meant) = (adds(&state, side), state.meaning(&at, &always));
+    assert!(meant.is_some());
+    world.run(&mut state, Command::Reload);
+    assert_eq!(state.meaning(&at, &always), meant, "it says the same");
+    let tour = context(TOUR).to_string();
+    world.store.contexts.rename(&tour, "theirs").unwrap();
+    let renamed = Happening::ContextPut {
+        context: context(TOUR),
+        parent: None,
+        how: Put::Renamed,
+    };
+    state.hear(&the_events(&state), happened(renamed));
+    world.settle(&mut state);
+    assert_ne!(adds(&state, side), said);
+    assert_ne!(state.meaning(&at, &always), meant);
+}
+
 /// What can't be read for now isn't otherwise, so the choice stays, and goes nowhere until it is known.
 #[test]
 fn an_always_whose_rule_cannot_be_read_now_stays_and_is_not_sent() {

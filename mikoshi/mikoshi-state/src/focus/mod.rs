@@ -482,6 +482,13 @@ impl State {
                 let draft = self.dialog()?.filter()?.drafts().get(*index);
                 draft.map(|it| format!("{} {} {}", it.field().name, it.op().as_str(), it.text()))
             }
+            // It is all that a person agrees to: that a context is called something else is other words for one rule, and yet
+            // they haven't read them.
+            Focus::View(InView::Always(call)) => {
+                let says = self.control(focus).map(|it| it.label);
+                says.zip(self.allows(*call))
+                    .map(|(says, adds)| format!("{says} {adds}"))
+            }
             _ => None,
         };
         Some(node_id(&(command.meaning()?, on)).0)
