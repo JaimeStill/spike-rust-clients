@@ -9,12 +9,15 @@ use crate::support::uploads::folder;
 use mikoshi_domain::content::json::Unlaid;
 use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::pdf::{Pdfs, Program};
+#[cfg(target_os = "linux")]
+use mikoshi_domain::content::recording::Helps;
+use mikoshi_domain::content::recording::Recordings;
 use mikoshi_domain::content::recording::video::Helper;
-use mikoshi_domain::content::recording::{Helps, Recordings};
 use mikoshi_domain::content::{
     Asked, BEGINNING, FETCHED_BY_ITSELF, MEMORY_LIMIT, PICTURE_LIMIT, Part, Preview, Text,
     WHOLE_AT_MOST, WHOLE_BY_ITSELF,
 };
+#[cfg(target_os = "linux")]
 use mikoshi_domain::error::Error;
 use mikoshi_domain::items::{Item, Items};
 use mikoshi_fixture::server::reply;
@@ -447,6 +450,7 @@ fn saving_says_how_far_it_is() {
     assert_eq!(fs::metadata(to).unwrap().len(), 600_000);
 }
 
+#[cfg(target_os = "linux")]
 const NO_VIDEO: &str = "Mikoshi doesn\u{2019}t play videos on this system";
 
 /// A helper in this folder that does as this script says.
