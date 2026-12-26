@@ -533,6 +533,18 @@ fn a_paused_player_asks_for_nothing() {
 
 #[test]
 fn a_file_that_makes_the_decoder_panic_is_a_failed_sound_and_the_player_still_answers() {
+    a_panic_is_a_failed_sound();
+}
+
+mod stress {
+    /// In release, which is what a person has, since all of it rests on how a panic is built there.
+    #[test]
+    fn a_file_that_makes_the_decoder_panic_is_a_failed_sound_in_release_too() {
+        super::a_panic_is_a_failed_sound();
+    }
+}
+
+fn a_panic_is_a_failed_sound() {
     static WORDS: AtomicUsize = AtomicUsize::new(0);
     std::panic::set_hook(Box::new(|_| {
         WORDS.fetch_add(1, Ordering::Relaxed);

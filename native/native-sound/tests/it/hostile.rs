@@ -267,10 +267,11 @@ fn a_small_file_that_asks_for_much_memory_is_refused_before_it_gets_any() {
     assert!(after - before < 64, "{before} MB, then {after} MB");
 }
 
-/// Changes some bytes of each file, so many times, and opens, plays and seeks what comes of it. Gives how often the decoder
-/// panicked, which nobody outside may see.
-fn change(times: u32) -> usize {
+/// Changes some bytes of each file, so many times, and opens, plays and seeks what comes of it. Gives how many still
+/// opened, and how often a decoder panicked, which nobody outside may see.
+fn change(times: u32) -> (usize, usize) {
     let panics = counted();
+    let mut opened = 0;
     let mut seed = 1_u64;
     let mut below = |most: usize| {
         seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
@@ -290,19 +291,21 @@ fn change(times: u32) -> usize {
         let whole = fs::read(file(name)).unwrap();
         for time in 0..times {
             let mut bytes = whole.clone();
-            let most = if time % 2 == 0 { 512 } else { bytes.len() };
+            // What a file says of itself is near its beginning, some of it behind longer tables.
+            let most = [512, 1_024, bytes.len()][time as usize % 3].min(bytes.len());
             for _ in 0..=below(6) {
                 let at = below(most);
                 bytes[at] = [0, 255, 127, 128, 1, u8::try_from(below(256)).unwrap()][below(6)];
             }
             if let Ok(mut decoder) = Decoder::at(&written(name, &bytes)) {
+                opened += 1;
                 let _ = rest(&mut decoder);
                 let _ = decoder.seek(1, Duration::from_secs(1));
                 let _ = rest(&mut decoder);
             }
         }
     }
-    panics.load(Ordering::Relaxed)
+    (opened, panics.load(Ordering::Relaxed))
 }
 
 /// Counts the panics of this process, and says nothing of them. nextest gives each test a process of its own.
@@ -340,15 +343,16 @@ fn a_decoder_that_panics_is_a_damaged_file_and_nothing_more() {
 
 #[test]
 fn files_with_changed_bytes_end_nothing() {
-    change(40);
+    let (opened, _) = change(40);
+    assert!(opened > 80, "{opened} opened, so little was decoded");
 }
 
 mod stress {
-    /// In release, where a sum that overflows still panics.
+    /// In release, where a sum that overflows panics as it does in a test's build.
     #[test]
     fn thousands_of_changed_files_end_nothing() {
-        let panics = super::change(1_500);
-        println!("12,000 changed files: {panics} panics, all caught");
-        assert!(panics > 0, "no file made it panic, so this shows nothing");
+        let (opened, panics) = super::change(1_500);
+        println!("12,000 changed files: {opened} opened, {panics} panics, all caught");
+        assert!(opened > 3_000, "{opened} opened, so little was decoded");
     }
 }

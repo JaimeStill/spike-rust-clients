@@ -95,6 +95,7 @@ fn sandboxed(name: &str, body: impl FnOnce()) {
     sandbox.args(["/own/inside.sh", "/it", "--exact", &test, "--nocapture"]);
     let output = sandbox.stdin(Stdio::null()).output().unwrap();
     let said = String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
+    println!("{said}");
     assert!(
         output.status.success() && said.contains("1 passed"),
         "{said}"
