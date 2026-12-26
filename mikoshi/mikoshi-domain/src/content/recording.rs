@@ -6,7 +6,7 @@
 //!
 //! **Its limit in time:** files are opened, and the system is asked what it decodes, one after the other on one bench. So a video
 //! may wait behind a helper that hangs, for up to 20 seconds, and then take as long itself before its fault is told. Nobody waits
-//! on the thread that draws, and an ask holds up no Play for longer than a second.
+//! on the thread that draws, and a page waits for an ask no longer than a second before it offers Play.
 
 use std::borrow::Cow;
 use std::fmt;

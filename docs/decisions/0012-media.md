@@ -308,7 +308,8 @@ with no sound runs by the system's clock.
 | Ready, playing, paused, ended | The place, the length, the volume |
 | Starting or seeking | 12 to 200 ms, so mostly nothing need show |
 | The library is missing | Video on Linux: GStreamer, by the package's name. Known before the file is fetched, by `Helper::asks`; asked again as a person tries again |
-| A decoder is missing | By one name whenever it is told, such as "MPEG-4 AAC decoder"; the package for it, where we know it. Of the kinds that are usual, known before the file is fetched, by its media type alone |
+| A decoder is missing | By one name whenever it is told, such as "MPEG-4 AAC decoder"; the package for it, where we know it. Of the kinds that are usual, known before the file is fetched, by its media type alone: that is said beside Play, which stays, since this file may hold another |
+| The plugins aren't where the helper looks | Three folders (`plugins::folder`): that they weren't found, and no package, since the system may well have them |
 | The library is too old | The helper doesn't start, and the loader's words would say why; untried |
 | The picture plays and its sound can't, or the other way | Which of the two is missing |
 | No sound server, or it went away | On Linux; a video can go on by the system's clock |
