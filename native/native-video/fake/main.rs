@@ -76,6 +76,7 @@ mod fake {
         match does {
             "unconfined" => say(Said::Failed(Why::Unconfined)),
             "bare" => say(Said::Failed(Why::NoPlugins)),
+            "elsewhere" => say(Said::Failed(Why::NotFound)),
             "dies" => exit(1),
             "hangs" => std::thread::sleep(Duration::from_secs(60)),
             "strays" => say(Said::PicturesEnd(0)),
@@ -120,6 +121,7 @@ mod fake {
             let failed = match does {
                 "unconfined" => Some(Why::Unconfined),
                 "bare" => Some(Why::NoPlugins),
+                "elsewhere" => Some(Why::NotFound),
                 "unknown" => Some(Why::UnknownKind),
                 _ => None,
             };

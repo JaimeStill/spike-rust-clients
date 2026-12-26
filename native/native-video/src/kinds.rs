@@ -26,6 +26,8 @@ pub enum Kind {
     Mpeg4,
     /// AAC.
     Aac,
+    /// AAC that is packed in nothing, as something has to cut it for its decoder.
+    AacStream,
 }
 
 /// How one is called. A person is told the same words whether it was asked for or was missed by a file.
@@ -39,7 +41,7 @@ pub struct Named {
 
 impl Kind {
     /// All that is asked for. The helper answers by their order.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Mp4,
         Self::Matroska,
         Self::WebM,
@@ -50,6 +52,7 @@ impl Kind {
         Self::Vp8,
         Self::Mpeg4,
         Self::Aac,
+        Self::AacStream,
     ];
 
     /// Its names.
@@ -68,6 +71,10 @@ impl Kind {
                 "MPEG-4 Video decoder",
             ),
             Self::Aac => ("audio/mpeg, mpegversion=(int)4", "MPEG-4 AAC decoder"),
+            Self::AacStream => (
+                "audio/mpeg, mpegversion=(int)4, stream-format=(string)adts",
+                "reader of AAC by itself",
+            ),
         };
         Named { caps, words }
     }
@@ -77,7 +84,7 @@ impl Kind {
         Missing {
             kind: kind.to_owned(),
             name: self.named().words.to_owned(),
-            packages: packages::decoder(release, kind).to_vec(),
+            packages: packages::of(release, self).to_vec(),
         }
     }
 
@@ -93,6 +100,8 @@ pub(crate) struct Shape {
     types: &'static [&'static str],
     packed: Kind,
     usual: Kind,
+    /// Whether nothing else is ever in one.
+    is_only: bool,
     /// The sound beside a picture, of the kinds that are asked for.
     pub(crate) sound: Option<Kind>,
 }
@@ -125,18 +134,21 @@ static SHAPES: [Shape; 5] = [
         types: &["video/mp4", "video/quicktime", "video/x-m4v"],
         packed: Kind::Mp4,
         usual: Kind::H264,
+        is_only: false,
         sound: Some(Kind::Aac),
     },
     Shape {
         types: &["video/webm"],
         packed: Kind::WebM,
         usual: Kind::Vp9,
+        is_only: false,
         sound: None,
     },
     Shape {
         types: &["video/x-matroska", "video/matroska"],
         packed: Kind::Matroska,
         usual: Kind::H264,
+        is_only: false,
         sound: Some(Kind::Aac),
     },
     // What else is in one, such as ALAC, isn't asked for: `native-sound` knows that itself.
@@ -144,12 +156,14 @@ static SHAPES: [Shape; 5] = [
         types: &["audio/mp4", "audio/x-m4a", "audio/m4a"],
         packed: Kind::Mp4,
         usual: Kind::Aac,
+        is_only: false,
         sound: None,
     },
     Shape {
         types: &["audio/aac", "audio/aacp", "audio/x-aac"],
-        packed: Kind::Aac,
+        packed: Kind::AacStream,
         usual: Kind::Aac,
+        is_only: true,
         sound: None,
     },
 ];
@@ -174,9 +188,12 @@ impl From<Result<Kinds, Trouble>> for Answer {
     fn from(said: Result<Kinds, Trouble>) -> Self {
         match said {
             Ok(kinds) => Self::Plays(kinds),
-            Err(why @ (Trouble::NotHere | Trouble::NoLibrary { .. } | Trouble::Unconfined)) => {
-                Self::Never(why)
-            }
+            Err(
+                why @ (Trouble::NotHere
+                | Trouble::NoLibrary { .. }
+                | Trouble::NotFound
+                | Trouble::Unconfined),
+            ) => Self::Never(why),
             // Of a file, which there was none of, or of this one try.
             Err(
                 why @ (Trouble::NoDecoder(_)
@@ -245,7 +262,10 @@ impl Kinds {
         if let Some(missing) = self.lack(shape.packed) {
             return Outlook::Never(Trouble::NoDecoder(with_all(missing)));
         }
-        let missing = self.lack(shape.usual);
-        missing.map_or(Outlook::Likely, |it| Outlook::Unlikely(with_all(it)))
+        match self.lack(shape.usual).map(with_all) {
+            None => Outlook::Likely,
+            Some(missing) if shape.is_only => Outlook::Never(Trouble::NoDecoder(missing)),
+            Some(missing) => Outlook::Unlikely(missing),
+        }
     }
 }

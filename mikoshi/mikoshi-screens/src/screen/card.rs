@@ -90,7 +90,7 @@ impl Card {
             | Preview::Picture(_)
             | Preview::Pdf(_)
             | Preview::Large(_)
-            | Preview::Playable(_)
+            | Preview::Playable(..)
             | Preview::Recording(_) => return None,
         };
         let icon = match preview {
@@ -287,14 +287,16 @@ impl<F: Feed> Screen<F> {
         if let Some(more) = has(Region::CardMore) {
             told = told.with([more_of(&card.more).key(more)]);
         }
-        told = told.align_items(Align::Center);
-        told = told.with(self.lay_button(theme, page.ids()));
+        // As high as the highest of what may stand there, so that the button beneath keeps its place.
         let sayings = self.recording_sayings().into_iter();
         let others = sayings.map(|(head, more)| {
             let other = Part::column().with([over(), middle_of(&head, title()), more_of(&more)]);
-            other.with(self.button_room(ui, theme)).hidden(true)
+            other.hidden(true)
         });
-        let others: Vec<_> = others.collect();
+        let words_all = Part::stack().with([told]).with(others);
+        let button = self.lay_button(ui, theme, page.ids());
+        let told = Part::column().align_items(Align::Center);
+        let told = told.with([words_all]).with(button);
         // Over the picture of a video, whose place is as high as all that is said there.
         let stage = self.picture_height(inner);
         let watched = has(Region::Picture).map(Part::open);
@@ -304,8 +306,7 @@ impl<F: Feed> Screen<F> {
             .width(inner)
             .with([place])
             .with(watched)
-            .with([told])
-            .with(others);
+            .with([told]);
         own = own.with([parts]);
         own = own.with(self.lay_playing(ui, theme, page.ids(), inner));
         let save = page.ids().contains(&SAVE);

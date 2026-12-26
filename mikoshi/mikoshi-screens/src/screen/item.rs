@@ -330,7 +330,7 @@ impl<F: Feed> Screen<F> {
             Some(
                 Preview::NotYet(_)
                 | Preview::Unshown(_)
-                | Preview::Playable(_)
+                | Preview::Playable(..)
                 | Preview::Recording(_),
             ) => return None,
             Some(Preview::Large(_)) => says(

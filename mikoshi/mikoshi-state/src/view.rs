@@ -4,6 +4,7 @@ use std::num::{NonZeroU16, NonZeroU64};
 
 use mikoshi_domain::chat::Session;
 use mikoshi_domain::content::kind::Kind;
+use mikoshi_domain::content::recording::Trouble;
 use mikoshi_domain::content::{Asked as AskedFor, Part, Preview};
 use mikoshi_domain::digest::Sha256;
 use mikoshi_domain::entry::Entry;
@@ -101,6 +102,8 @@ pub struct ContentView {
     pub(crate) read: u64,
     pub(crate) shown: Load<Preview, Error>,
     pub(crate) rest: Remainder,
+    /// What spoke against a recording before it was asked for. It stays while that is fetched, which a person may stop.
+    pub(crate) doubt: Option<Trouble>,
 }
 
 /// How a person who wants to play a recording stands with it.
@@ -145,10 +148,15 @@ impl ContentView {
         self.read
     }
 
+    /// Why a recording probably won't play, where that was known before it was fetched.
+    pub fn doubt(&self) -> Option<&Trouble> {
+        self.doubt.as_ref()
+    }
+
     /// How a person stands with it who wants to play it, where it is a recording that plays here, or may.
     pub fn playback(&self) -> Option<Playback> {
         match &self.shown {
-            Load::Ready(Preview::Playable(_)) => Some(Playback::Unasked),
+            Load::Ready(Preview::Playable(..)) => Some(Playback::Unasked),
             Load::Ready(Preview::Recording(_)) => Some(Playback::Open),
             Load::Reading(_) if self.is_played() => Some(Playback::Coming(self.read)),
             // It may be known before anybody asks that the system lacks what plays it.

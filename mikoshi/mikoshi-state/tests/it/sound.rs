@@ -48,7 +48,7 @@ fn unasked(world: &World) -> State {
     state.settle_with(|it| answer(world, it));
     state.told();
     let listen = content(&state).unwrap();
-    let it = Heard::Preview(Preview::Playable(Kind::Audio));
+    let it = Heard::Preview(Preview::Playable(Kind::Audio, None));
     hear(&mut state, &listen, [it]);
     state
 }
@@ -177,7 +177,7 @@ fn the_volume_and_a_mute_hold_for_the_next_sound() {
     let other = Location::read(&of_item(FAILED));
     go(&world, &mut state, Command::Open(other));
     let listen = content(&state).unwrap();
-    let it = Heard::Preview(Preview::Playable(Kind::Audio));
+    let it = Heard::Preview(Preview::Playable(Kind::Audio, None));
     hear(&mut state, &listen, [it]);
     let next = tone(Quiet::still());
     play(&mut state, &next);

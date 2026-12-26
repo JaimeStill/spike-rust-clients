@@ -77,7 +77,13 @@ fn it_says_which_kinds_this_system_decodes() {
     let Answer::Plays(kinds) = helper().asks() else {
         panic!("it plays none");
     };
-    for media_type in ["video/mp4", "video/webm", "video/x-matroska", "audio/mp4"] {
+    for media_type in [
+        "video/mp4",
+        "video/webm",
+        "video/x-matroska",
+        "audio/mp4",
+        "audio/aac",
+    ] {
         assert_eq!(kinds.of(media_type), Outlook::Likely, "{media_type}");
     }
 }

@@ -109,8 +109,8 @@ fn past_the_end_there_is_only_the_end_and_the_way_back_is_open() {
 #[test]
 fn what_is_not_played_is_named() {
     for (name, fault) in [
-        ("sweep.m4a", Fault::Codec(Some("AAC"))),
-        ("sweep.aac", Fault::Codec(Some("AAC"))),
+        ("sweep.m4a", Fault::AAC),
+        ("sweep.aac", Fault::AAC),
         ("alac.m4a", Fault::Codec(Some("ALAC"))),
         ("silent.webm", Fault::NoSound),
     ] {
@@ -129,7 +129,10 @@ fn an_mp4_says_by_its_beginning_that_aac_is_in_it() {
     let led = |name: &str| {
         let whole = std::fs::read(file(name)).unwrap();
         let at = whole.windows(4).position(|it| it == b"moov").unwrap() - 4;
-        assert!(!native_sound::is_aac_in(&whole[..at]), "{name}: not reached");
+        assert!(
+            !native_sound::is_aac_in(&whole[..at]),
+            "{name}: not reached"
+        );
         [&whole[..28], &whole[at..], &whole[28..at]].concat()
     };
     let aac = led("sweep.m4a");

@@ -67,7 +67,7 @@ fn hear(window: &mut Shown, heard: Heard) {
 
 /// Nobody asked to play it yet.
 fn unasked(size: (f32, f32), text: TextSize) -> Shown {
-    opened(size, text, Preview::Playable(Kind::Audio))
+    opened(size, text, Preview::Playable(Kind::Audio, None))
 }
 
 /// The item, of which this is known before anybody asks.
@@ -388,7 +388,7 @@ fn what_went_wrong_says_why_and_what_helps() {
         }
 
         for (why, more) in [
-            (Fault::Codec(Some("AAC")), "AAC isn't played."),
+            (Fault::AAC, "AAC isn't played."),
             (
                 Fault::TooLong,
                 "It is larger than the 1\u{a0}GB that are played.",

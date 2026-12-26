@@ -3,6 +3,10 @@
 //! What decodes and plays it is `native-sound`'s and `native-video`'s, whose pages say what each plays, and its limits. Here
 //! is what of the service's is one, the client's own words for how it stands and why not, and [`Recording`], the hold of it
 //! that a state keeps: it plays for no longer than somebody holds it.
+//!
+//! **Its limit in time:** files are opened, and the system is asked what it decodes, one after the other on one bench. So a video
+//! may wait behind a helper that hangs, for up to 20 seconds, and then take as long itself before its fault is told. Nobody waits
+//! on the thread that draws, and an ask holds up no Play for longer than a second.
 
 use std::borrow::Cow;
 use std::fmt;
@@ -165,18 +169,26 @@ impl From<native_video::Trouble> for Trouble {
     fn from(trouble: native_video::Trouble) -> Self {
         use native_video::Trouble as Why;
         let (said, helps): (Cow<'static, str>, _) = match trouble {
-            Why::NotHere => ("nothing here plays it".into(), Helps::Nothing),
+            Why::NotHere => (
+                "Mikoshi doesn\u{2019}t play videos on this system".into(),
+                Helps::Nothing,
+            ),
+            Why::NotFound => {
+                let why =
+                    "Mikoshi didn\u{2019}t find the plugins of this system\u{2019}s GStreamer";
+                (why.into(), Helps::Nothing)
+            }
             Why::NoLibrary { package } => (
                 "it takes GStreamer, which this system lacks".into(),
                 Helps::Installing(package.into_iter().collect()),
             ),
             Why::NoDecoder(missing) => return missing.into(),
             Why::NotPlayed => (
-                "files of its kind aren\u{2019}t played here".into(),
+                "Mikoshi doesn\u{2019}t play videos of this kind".into(),
                 Helps::Nothing,
             ),
             Why::Unconfined => {
-                let why = "this system can\u{2019}t keep apart what reads the file";
+                let why = "Mikoshi can\u{2019}t open videos safely on this system";
                 (why.into(), Helps::Nothing)
             }
             Why::Unreadable => ("the file can\u{2019}t be read".into(), Helps::Opening),
@@ -245,26 +257,26 @@ impl Recordings {
         Self { helper, ..self }
     }
 
-    /// What is to be expected of a file, by its media type and its length, before any of it is fetched. What the system lacks is
-    /// asked for once, and again where a person wants to play what was refused, since they may have installed it.
-    pub(super) async fn outlook(&self, file: &Typed<'_>, asked: Asked) -> Result<(), Refused> {
+    /// What is to be expected of a file, by its media type and its length, before any of it is fetched: why it doesn't play, or
+    /// what speaks against it though it may. What the system lacks is asked for once, and again where a person wants to play what
+    /// was refused, since they may have installed it.
+    pub(super) async fn outlook(
+        &self,
+        file: &Typed<'_>,
+        asked: Asked,
+    ) -> Result<Option<Trouble>, Trouble> {
         if file.length > LONGEST {
-            return Err(Refused::All(Fault::TooLong.into()));
+            return Err(Fault::TooLong.into());
         }
         let holds = Holds::of(file);
         if holds == Holds::Sound {
-            return Ok(());
+            return Ok(None);
         }
         let known = lock(&self.answer).clone();
-        let known = known.map(|answer| refusal(&answer, file, holds));
-        let why = match known {
-            Some(why) if asked == Asked::ByNobody || why.is_none() => why,
-            _ => refusal(&self.asked().await, file, holds),
-        };
-        match (why, holds) {
-            (None, _) => Ok(()),
-            (Some(why), Holds::MayBeAac) => Err(Refused::Aac(why)),
-            (Some(why), _) => Err(Refused::All(why)),
+        let known = known.map(|answer| judged(&answer, file, holds));
+        match known {
+            Some(told) if asked == Asked::ByNobody || told == Ok(None) => told,
+            _ => judged(&self.asked().await, file, holds),
         }
     }
 
@@ -295,7 +307,7 @@ impl Recordings {
         let opened = self.bench.run(move |_| {
             let sound = Decoder::at(&path);
             // A sound in AAC is a video without a picture.
-            let is_watched = is_video || matches!(sound, Err(Fault::Codec(Some("AAC"))));
+            let is_watched = is_video || sound.as_ref().is_err_and(|it| it.is_aac());
             Ok(match (helper.filter(|_| is_watched), sound) {
                 (Some(helper), sound) => match Recording::of_video(&helper, &path, speaker) {
                     Err(why) if why == native_video::Trouble::NotHere.into() => {
@@ -320,14 +332,6 @@ pub(super) struct Typed<'a> {
     pub media_type: &'a str,
     pub length: u64,
     pub is_video: bool,
-}
-
-/// Why a file isn't to be fetched.
-pub(super) enum Refused {
-    /// Whatever is in it.
-    All(Trouble),
-    /// If AAC is in it, which its beginning may say.
-    Aac(Trouble),
 }
 
 /// What may be in a file of its type, by what plays that.
@@ -358,26 +362,34 @@ impl Holds {
     }
 }
 
-/// Why nothing of such a file plays, where that is known. An ask that went wrong says nothing against it, and a video that has
-/// a part which plays is opened for that.
-fn refusal(answer: &Answer, file: &Typed<'_>, holds: Holds) -> Option<Trouble> {
-    let why = match answer {
+/// What is to be expected of such a file by this answer. An ask that went wrong says nothing against it, and what most of its
+/// kind hold is no word on this one.
+fn judged(answer: &Answer, file: &Typed<'_>, holds: Holds) -> Result<Option<Trouble>, Trouble> {
+    use native_video::Trouble as Why;
+    let (why, may_play) = match answer {
         Answer::Plays(kinds) => match kinds.of(file.media_type) {
-            Outlook::Unlikely(missing) if holds == Holds::MayBeAac => return Some(missing.into()),
-            Outlook::Likely | Outlook::Unlikely(_) => return None,
-            Outlook::Never(why) => why,
+            Outlook::Likely => return Ok(None),
+            Outlook::Unlikely(missing) => (Why::NoDecoder(missing), true),
+            Outlook::Never(why) => (why, false),
         },
-        Answer::Never(why) => why.clone(),
-        Answer::Unsaid(_) => return None,
+        Answer::Never(why) => (why.clone(), false),
+        Answer::Unsaid(_) => return Ok(None),
     };
-    Some(match why {
-        native_video::Trouble::NotHere if !file.is_video => Fault::Codec(Some("AAC")).into(),
+    let why = match why {
+        // No video, so nothing is said of those.
+        Why::NotHere | Why::Unconfined if !file.is_video => Fault::AAC.into(),
         // All that such a file takes, so that nobody installs one to be told of the next.
-        why @ native_video::Trouble::NoLibrary { .. } => {
+        why @ Why::NoLibrary { .. } => {
             Trouble::from(why).taking(native_video::packages::here(file.media_type))
         }
         why => why.into(),
-    })
+    };
+    // What isn't in AAC there `native-sound` plays.
+    if may_play || holds == Holds::MayBeAac {
+        Ok(Some(why))
+    } else {
+        Err(why)
+    }
 }
 
 /// What comes of it in this time.

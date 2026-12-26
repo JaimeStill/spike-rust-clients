@@ -34,8 +34,11 @@ fn open<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 fn begin(talk: &Talk) {
-    if gst::init().is_err() || !plugins::load() {
+    if gst::init().is_err() {
         talk.fail(Why::NoPlugins);
+    }
+    if let Err(why) = plugins::load() {
+        talk.fail(why);
     }
 }
 
@@ -45,7 +48,17 @@ pub fn kinds(talk: &Talk) -> ! {
     begin(talk);
     let of = gst::ElementFactoryType::DECODER | gst::ElementFactoryType::DEMUXER;
     let found = gst::ElementFactory::factories_with_type(of, gst::Rank::MARGINAL);
+    let cuts = gst::ElementFactory::factories_with_type(
+        gst::ElementFactoryType::PARSER,
+        gst::Rank::MARGINAL,
+    );
     let is_there = |kind: &Kind| {
+        // What cuts a stream takes the caps of its decoder too, and decodes nothing.
+        let found = if *kind == Kind::AacStream {
+            &cuts
+        } else {
+            &found
+        };
         let caps = kind.named().caps.parse::<gst::Caps>();
         caps.is_ok_and(|caps| found.iter().any(|it| it.can_sink_any_caps(&caps)))
     };
