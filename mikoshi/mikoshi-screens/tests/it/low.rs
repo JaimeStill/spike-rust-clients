@@ -415,9 +415,9 @@ fn the_header_says_that_nothing_updates_and_leads_to_why() {
         (&list, (1280.0, 800.0), TextSize::default(), false),
         ("/signals", (390.0, 844.0), TextSize::default(), false),
         (&own, (390.0, 844.0), TextSize::default(), false),
-        (&own, (390.0, 500.0), TextSize::Largest, true),
+        (&own, (390.0, 500.0), TextSize::Largest, false),
         (&talk, (390.0, 844.0), TextSize::default(), false),
-        (&talk, (390.0, 500.0), TextSize::Largest, true),
+        (&talk, (390.0, 500.0), TextSize::Largest, false),
     ] {
         let case = format!("{path:?} at {size:?}, {text:?}");
         let mut window = open_at(start(Location::read(path), text), service as Answers, size);
@@ -471,25 +471,6 @@ fn the_header_says_that_nothing_updates_and_leads_to_why() {
         }
         assert_eq!(places(&window), before, "{case}: the header moved back");
         assert!(support::says(&window, "Mikoshi"), "{case}");
-    }
-}
-
-/// Where nothing was read yet nothing shows that could be old, so the header doesn't say that it isn't updated: also while a
-/// certificate that is refused is why. What it says needs no more room than the title at any size.
-#[test]
-fn at_a_first_start_that_never_connects_the_header_says_so() {
-    let sign = Id::Region(Region::NotUpdating);
-    for (width, text) in [(390.0, TextSize::Largest), (1280.0, TextSize::default())] {
-        let begin = || start(Location::read("/"), text);
-        let before = support::open_at(begin(), support::silent as Answers, (width, 844.0));
-        let header = support::whole(&before, &Id::Region(Region::Header));
-        let mut window = support::open_at(begin(), support::silent as Answers, (width, 844.0));
-        crate::telling::distrust(&mut window);
-        assert!(support::says(&window, "Not connected"), "at {width}");
-        assert_eq!(support::whole(&window, &Id::Region(Region::Header)), header);
-        let place = support::whole(&window, &sign);
-        let words = support::painted(&window, "Not connected").unwrap();
-        assert!(words.left >= place.left && words.right <= place.right);
     }
 }
 

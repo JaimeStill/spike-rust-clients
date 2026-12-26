@@ -35,10 +35,7 @@ pub(super) type Leave<'l> = Option<&'l Command>;
 const STOPPED: &str =
     "Live updates have stopped. The client tries again by itself; what shows may be out of date.";
 /// The same in the header, and what pressing that does, as a tool is told it: the alert says the rest once.
-pub(super) const SIGNS: [&str; 2] = [NOT_UPDATING, NOT_CONNECTED];
-const NOT_UPDATING: &str = "Not updating";
-/// The same where nothing was read yet, so that nothing shows that could be old.
-const NOT_CONNECTED: &str = "Not connected";
+pub(super) const NOT_UPDATING: &str = "Not updating";
 const SHOW_WHY: &str = "Shows why.";
 /// What a banner says while the client only reads.
 const READ_ONLY: &str = "Read only: this client looks at this service, and changes nothing there.";
@@ -593,16 +590,9 @@ impl<F: Feed> Screen<F> {
                 };
             }
             Region::NotUpdating => {
-                // Every place has a way down to it, so where that wasn't read nothing was.
-                let has_read = self.feed.state().path().shown().is_some();
-                let sign = if has_read {
-                    NOT_UPDATING
-                } else {
-                    NOT_CONNECTED
-                };
                 return Control {
                     about: Some(SHOW_WHY.to_owned()),
-                    ..Control::button(sign, Command::ShowUnreachable)
+                    ..Control::button(NOT_UPDATING, Command::ShowUnreachable)
                 };
             }
             Region::ReadOnly => (READ_ONLY.to_owned(), Role::Status),

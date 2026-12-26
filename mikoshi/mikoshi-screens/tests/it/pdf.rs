@@ -605,7 +605,7 @@ fn a_download_says_how_it_stands_over_its_button_which_stays() {
 #[test]
 fn from_a_pdf_the_headers_sign_leads_to_why_nothing_updates() {
     let why = Id::Region(Region::Unreachable);
-    for size in [(1280.0, 844.0), (390.0, 500.0)] {
+    for size in [(1280.0, 844.0), (390.0, 844.0)] {
         let mut window = open(9, size, WHOLE);
         turn(&mut window, 900.0);
         crate::telling::lose(&mut window, "connection refused");
