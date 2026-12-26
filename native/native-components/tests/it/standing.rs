@@ -490,5 +490,14 @@ fn a_box_that_the_person_turned_takes_the_next_press_at_once<D: Driver<Asks>>() 
             window.stand();
         }
         assert_eq!(press(&mut window), [3], "{how}");
+        // A key that is held turns it once.
+        for _ in 0..40 {
+            window.key(Key::Space, Modifiers::NONE, true);
+            window.frame();
+        }
+        window.key(Key::Space, Modifiers::NONE, false);
+        window.frame();
+        let turned = std::mem::take(&mut window.app_mut().app.approved);
+        assert_eq!(turned, [3], "{how}: held");
     }
 }
