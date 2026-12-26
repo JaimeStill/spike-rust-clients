@@ -583,6 +583,9 @@ impl native_frame::App for Shell {
 /// the threads instead isn't sure: one may be looking up a name, or be stuck, and can't be ended from outside.
 ///
 /// So whatever has to be done by the end is a subsystem's, in its shutdown, and nothing waits for the process's.
+///
+/// The call is C's `_exit`. `std::process::exit` won't do, since on Unix it is C's `exit`, which runs those handlers. It
+/// comes from signal-hook, which the app has for its signals, because that offers `_exit` as a safe function on every system.
 #[expect(clippy::disallowed_methods, reason = "this is the one way out")]
 pub fn leave(status: i32) -> ! {
     signal_hook::low_level::exit(status)
