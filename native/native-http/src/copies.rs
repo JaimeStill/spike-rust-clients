@@ -83,7 +83,7 @@ impl Copies {
         let name = safe_name(name, "file");
         let folder = self.folder.join(promise.digest.hex());
         let (own, at) = (self.clone(), folder.join(&name));
-        let (found, changed) = blocking(move || own.find(&at, &promise)).await?;
+        let (found, changed) = blocking(move || Ok(own.find(&at, &promise))).await?;
         if let Some(path) = found {
             return Ok(Copy { path, changed });
         }
@@ -112,7 +112,7 @@ impl Copies {
     }
 
     /// The copy that is still what was promised, of those called as `at` is, and those that aren't any more.
-    fn find(&self, at: &Path, promise: &Promise) -> Result<(Option<PathBuf>, Vec<PathBuf>), Error> {
+    fn find(&self, at: &Path, promise: &Promise) -> (Option<PathBuf>, Vec<PathBuf>) {
         let _turn = self.turn.lock().unwrap_or_else(PoisonError::into_inner);
         let (mut found, mut changed) = (None, Vec::new());
         for path in entries(at.parent().unwrap_or(at)) {
@@ -123,7 +123,9 @@ impl Copies {
             if held.length == 0 {
                 continue;
             }
-            let is_same = held.length == promise.length && digest_of(&path)? == promise.digest;
+            // One that can't be read isn't known to be the same, and holds up no fresh one.
+            let is_same =
+                held.length == promise.length && digest_of(&path).ok() == Some(promise.digest);
             if !is_same {
                 changed.push((held.since, path));
             } else if found.is_none() && lock(&path).and_then(|()| note_use(&path)).is_ok() {
@@ -132,7 +134,7 @@ impl Copies {
         }
         changed.sort_by(|a, b| b.cmp(a));
         let changed = changed.into_iter().map(|(_, path)| path).collect();
-        Ok((found, changed))
+        (found, changed)
     }
 
     fn clear_now(&self) {

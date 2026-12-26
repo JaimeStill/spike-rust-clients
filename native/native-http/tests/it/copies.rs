@@ -150,6 +150,26 @@ fn a_changed_copy_is_never_handed_out_and_is_named_beside_a_fresh_one() {
     assert_eq!(fs::read(&first.path).unwrap(), b"more words");
 }
 
+/// Such as one that a program left without a right to read it.
+#[cfg(unix)]
+#[test]
+fn a_copy_that_can_t_be_read_holds_up_no_fresh_one() {
+    use std::os::unix::fs::PermissionsExt;
+    let place = Place::new("copies-unreadable");
+    let (first, _) = place.give("a.docx", b'a');
+    save_over(&first.path, &[b'!'; 100]);
+    fs::set_permissions(&first.path, fs::Permissions::from_mode(0o000)).unwrap();
+    let (second, is_fetched) = place.give("a.docx", b'a');
+    assert!(is_fetched);
+    assert_eq!(second.changed, std::slice::from_ref(&first.path));
+    // It isn't known to be nobody's work either.
+    fs::set_permissions(&first.path, fs::Permissions::from_mode(0o600)).unwrap();
+    date(&first.path, 400 * DAY);
+    fs::set_permissions(&first.path, fs::Permissions::from_mode(0o000)).unwrap();
+    place.clear();
+    assert!(first.path.exists());
+}
+
 #[test]
 fn what_is_fetched_wrong_or_not_to_its_end_leaves_nothing() {
     let place = Place::new("copies-failed");
