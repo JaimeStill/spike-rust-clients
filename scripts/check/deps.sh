@@ -16,13 +16,32 @@
 # - a platform crate reaching a crate of this repository outside native/, by a path a manifest writes;
 # - a file in native/ naming mikoshi/ by a path, include!, #[path], or a link;
 # - a build in which what opens a link would open a file too;
-# - a JPEG's decoder built with other routines than decision 0011 says, for each system.
+# - a JPEG's decoder built with other routines than decision 0011 says, for each system;
+# - a sound file's reader built with its reader of ID3 tags;
+# - an advisory on a crate that is patched here, which cargo-deny doesn't look for, since it comes from no registry.
 # A wrapper that no crate uses yet is allowed: each list names every crate its layer admits, not only today's.
 set -euo pipefail
 # shellcheck source=scripts/check/workspaces.sh
 source "$(dirname "$0")/workspaces.sh"
 mkdir -p .state/deny
 each_workspace cargo deny --locked check -A unused-wrapper
+
+# By the advisories that cargo-deny has just fetched. One that is answered is named in the crate's PATCHED.md.
+echo "== native: no advisory on a crate that is patched here" >&2
+advisories=("${CARGO_HOME:-$HOME/.cargo}"/advisory-dbs/*/crates)
+if [ ! -d "${advisories[0]}" ]; then
+  echo "deps: cargo-deny's advisories aren't where they were: ${advisories[0]}" >&2
+  exit 1
+fi
+for patched in native/patched/*/; do
+  for advisory in "${advisories[@]/%//$(basename "$patched")}"/*.md; do
+    id=$(basename "$advisory" .md)
+    if [ -e "$advisory" ] && ! grep -qw "$id" "$patched/PATCHED.md"; then
+      echo "deps: $id is on $(basename "$patched"), which is patched here: mend it, and say so in its PATCHED.md" >&2
+      exit 1
+    fi
+  done
+done
 
 # Only the app's graph: it holds every platform crate the app builds on and their normal dependencies, and in the
 # platform's own graph a crate that only tests use has no parent left, which cargo-deny refuses.
@@ -166,4 +185,28 @@ for workspace in native mikoshi; do
       exit 1
     fi
   done
+done
+
+# symphonia's reader of ID3 tags follows chapters in chapters without an end: a full stack ends the app, and nothing catches
+# that (decision 0012). Its `aiff` would turn it on too.
+echo "== both: what reads a sound file reads no ID3" >&2
+for workspace in native mikoshi; do
+  found=$(cd "$workspace" && cargo tree --locked --workspace --target all --edges normal,build,dev --prefix none \
+    --format '{p} {f}' | grep -E '^symphonia-metadata .*[ ,]id3v2(,| |$)' | sort -u || true)
+  if [ -n "$found" ]; then
+    printf 'deps: %s builds symphonia with its reader of ID3 tags:\n%s\n' "$workspace" "$found" >&2
+    exit 1
+  fi
+done
+
+# On Linux sound goes to the person's sound server over its socket, and a system without ALSA's library still starts the
+# app (decision 0012). cpal, which is for macOS and Windows, would link it.
+echo "== both: no ALSA in what is built for Linux" >&2
+for workspace in native mikoshi; do
+  found=$(cd "$workspace" && cargo tree --locked --workspace --target x86_64-unknown-linux-gnu --edges normal,build,dev \
+    --prefix none --format '{p}' | grep -E '^(alsa|alsa-sys|cpal) ' | sort -u || true)
+  if [ -n "$found" ]; then
+    printf 'deps: %s builds for Linux what links ALSA:\n%s\n' "$workspace" "$found" >&2
+    exit 1
+  fi
 done

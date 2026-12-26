@@ -43,7 +43,9 @@ allow-wildcard-paths = true
 deny = [
   # One executor, Tokio, as candidate C8 in STANDARDS.md asks.
   "async-std",
-  "futures-executor",
+  # pulseaudio brings it for a client of its own, which native-sound doesn't use. Nothing of ours runs on it.
+  { crate = "futures-executor", wrappers = ["futures"] },
+  { crate = "futures", wrappers = ["pulseaudio"] },
   # eframe alone may use it, to wait for the graphics card as the window opens. Nothing of ours runs on it.
   { crate = "pollster", wrappers = ["eframe"] },
   "smol",
@@ -128,8 +130,16 @@ deny = [
   { crate = "taffy", wrappers = ["native-design"] },
   # What draws a PDF is native-pdf's own, which names it in one file and runs it in a process apart.
   { crate = "hayro", wrappers = ["native-pdf"] },
+  # What decodes a sound, and what plays it, are native-sound's own, which names each in one place.
+  { crate = "symphonia", wrappers = ["native-sound"] },
+  { crate = "ropus", wrappers = ["native-sound"] },
+  { crate = "pulseaudio", wrappers = ["native-sound"] },
+  { crate = "cpal", wrappers = ["native-sound"] },
+  # cpal's on Linux, where nothing of ours builds cpal: scripts/check/deps.sh holds that no ALSA is linked there.
+  { crate = "alsa", wrappers = ["cpal"] },
   # Our own crates, by layer: each beneath the ones above it that may use it. A crate nothing here depends on
-  # can't be listed, since cargo-deny bans a crate with no parent: native-components, native-lifecycle, native-pdf.
+  # can't be listed, since cargo-deny bans a crate with no parent: native-components, native-lifecycle, native-pdf,
+  # native-sound.
   # native-tokens: layer 1.
   { crate = "native-tokens", wrappers = [
     "native-http",
