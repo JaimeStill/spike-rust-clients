@@ -1757,17 +1757,26 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                             .any(|it| it.0 == *id && it.2 + FRAME * 1.5 >= STOOD)
                     };
                     let is_for_nothing = on.iter().any(|it| is_down(&it.0) && !seen(&it.0));
+                    let does = |id: &Id, key| {
+                        let page = window.app().page();
+                        page.find(id).is_some_and(|it| {
+                            it.refused.is_none()
+                                && it.kind.acts_on(&native_interface::Press::from(key))
+                        })
+                    };
+                    let brings_back = match (by, &focus) {
+                        (By::Key(key), Some(id)) => does(id, key) && support::is_away(&window, id),
+                        _ => false,
+                    };
+                    let is_region = matches!(focus, Some(Id::Region(_)));
+                    let scrolls = by == By::Key(Key::Space) && is_region;
                     match by {
                         By::Key(key) => window.key(key, Modifiers::NONE, true),
                         By::Finger => window.finger(at, true),
                         _ => window.button(at, false, true),
                     }
-                    // Space scrolls the region that has the focus. And the first key for a control that is scrolled away brings that
-                    // back.
-                    let is_away = |id: &Id| support::is_away(&window, id);
-                    let is_key = matches!(by, By::Key(_));
-                    let brings_back = is_key && focus.as_ref().is_some_and(is_away);
-                    let scrolls = is_key && matches!(focus, Some(Id::Region(_)));
+                    // Space scrolls the region that has the focus. And the first key that does something to a control that is
+                    // scrolled away brings that back. A key that does nothing there, as Enter on a choice, brings nothing.
                     watch.frame(&mut window, scrolls || brings_back);
                     if brings_back {
                         // Or the frame would be excused for nothing.
