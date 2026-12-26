@@ -226,8 +226,12 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
                     // As if the focus came there now: it comes into view, and the next press is for what the person sees.
                     return Outcome::Focus(id.clone(), true);
                 }
-                if is_press(&press) && id.as_ref().is_some_and(|id| self.alternates.holds(id, now))
-                {
+                let is_held = |id: &I| {
+                    is_press(&press) && self.alternates.holds(id, now)
+                        || self.standing.holds_key(id, now)
+                            && page.find(id).is_some_and(|it| it.kind.acts_on(&press))
+                };
+                if id.as_ref().is_some_and(is_held) {
                     return Outcome::Nothing;
                 }
                 if let Some(own) = self.select.press(&self.focus, &press, now, page) {
@@ -339,11 +343,15 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
             return Some(Outcome::Focus(id, false));
         }
         let (id, part) = hit?;
-        if self.alternates.holds(&id, self.input.time) {
+        if self.alternates.holds(&id, self.input.time) || self.standing.holds(&id, time) {
+            return None;
+        }
+        let control = page.find(&id);
+        // The second press of a double click that began on what stood over it, as on a dialog that this closed, isn't for it.
+        if down.began_elsewhere(&id) && control.as_ref().is_some_and(|it| it.is_final) {
             return None;
         }
         self.hush_at(id.clone());
-        let control = page.find(&id);
         let takes_focus = control.as_ref().is_some_and(Control::takes_focus);
         let around = (&self.last.places, &*around.unwrap_or_default());
         self.pointer

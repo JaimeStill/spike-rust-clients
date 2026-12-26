@@ -150,6 +150,13 @@ pub trait Driver<A: App>: Sized {
         }
         panic!("rest: it still asks for frames after {PATIENCE}");
     }
+    /// Shows frames until what shows has stood for so long that a press is for it, where that
+    /// [can't be taken back](native_interface::Control::is_final).
+    fn stand(&mut self) {
+        for _ in 0..STOOD {
+            self.frame();
+        }
+    }
     /// Presses a key and lets go of it, with a frame after each.
     fn press(&mut self, key: Key, modifiers: Modifiers) {
         for is_down in [true, false] {
@@ -458,7 +465,19 @@ fn start<D: Driver<A>, A: App>(open: &Open<'_, A>) -> D {
     let app = Watched::new((open.app)(Look::default()));
     let mut window = D::open((open.width, HEIGHT), app);
     settle(&mut window);
+    stand(&mut window);
     window
+}
+
+/// Has what shows stand, where a press there could be for nothing else.
+fn stand<A: App>(window: &mut impl Driver<A>) {
+    let page = window.used();
+    let is_final = |(entry, _): (Entry<'_, A::Id, A::Command>, _)| matches!(entry, Entry::Open(_, it) | Entry::One(_, it) if it.is_final);
+    let has_final = page.entries().any(is_final);
+    drop(page);
+    if has_final {
+        window.stand();
+    }
 }
 
 /// Shows frames until the window rests for two in a row, and four at most: a list goes on for longer with what can wait.
@@ -958,6 +977,8 @@ fn fields_take_text<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
 
 /// After how many frames a press is no longer the second of a double click.
 const DOUBLE: usize = 30;
+/// After how many frames a control that can't be undone has stood long enough to be pressed.
+const STOOD: usize = 32;
 
 /// A click, and a finger's tap, send what the control on top declares, once, and wherever they land, the focus is
 /// somewhere.
@@ -1014,6 +1035,9 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
             for _ in 0..DOUBLE {
                 window.frame();
             }
+        }
+        if control.is_final {
+            window.stand();
         }
         let app = window.app();
         let before = (app.ran, app.wants, focus(&window, "it opened"));

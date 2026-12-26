@@ -1078,6 +1078,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
             rect,
             above: offset,
             below: self.length() - offset,
+            scrolled: self.scrolled.unwrap_or_default(),
         });
     }
 

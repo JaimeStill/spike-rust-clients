@@ -37,6 +37,7 @@ mod rooms;
 mod scene;
 mod scroll;
 mod select;
+mod standing;
 mod telling;
 #[cfg(test)]
 mod tests;
@@ -65,6 +66,7 @@ use places::Layers;
 use pointer::Pointer;
 use scroll::Scroll;
 use select::Select;
+use standing::Standing;
 use std::hash::Hash;
 use std::time::Duration;
 use telling::{Shown, Telling};
@@ -89,6 +91,7 @@ pub struct Interaction<I> {
     pointer: Pointer<I>,
     pressing: Pressing,
     alternates: Alternates<I>,
+    standing: Standing<I>,
     typed: Typed,
     scroll: Scroll,
     ends: Ends,
@@ -114,6 +117,7 @@ impl<I> Default for Interaction<I> {
             pointer: Pointer::default(),
             pressing: Pressing::default(),
             alternates: Alternates::default(),
+            standing: Standing::default(),
             typed: Typed::default(),
             scroll: Scroll::default(),
             ends: Ends::default(),
@@ -300,6 +304,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         self.scroll.follow(page);
         self.select.settle(&self.focus, page);
         self.alternates.follow(page, self.input.time);
+        self.standing.follow(page, self.input.time);
         self.controls = declared(page);
         if !self.select.is_open(&self.focus) {
             self.hints.follow(&self.pointer, &self.focus);
@@ -430,6 +435,8 @@ impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Rested> {
         }
         own.focus.shown();
         own.last = scene;
+        let drawn = Layers::new(&own.last.places, own.select.places(&own.focus));
+        own.standing.shown(&drawn, &own.last.rooms, own.input.time);
         let step = Seen(again);
         Round { own, step }
     }

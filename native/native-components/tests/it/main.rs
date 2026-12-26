@@ -34,6 +34,7 @@ mod rows;
 mod same;
 mod scroller;
 mod select;
+mod standing;
 mod stepper;
 mod table;
 mod telling;
