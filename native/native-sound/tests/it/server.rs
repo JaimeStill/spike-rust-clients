@@ -92,6 +92,59 @@ impl Server {
         cookie
     }
 
+    /// Sends a message of so many bytes, which says nothing.
+    fn junk(&mut self, length: u32) {
+        let head = pa::Descriptor {
+            length,
+            channel: u32::MAX,
+            offset: 0,
+            flags: pa::DescriptorFlags::empty(),
+        };
+        pa::write_descriptor(&mut self.socket, &head).unwrap();
+        let bytes = vec![0; usize::try_from(length).unwrap()];
+        self.socket.write_all(&bytes).unwrap();
+    }
+
+    /// Asks for ever more until all has come, after so many bytes that were asked for before, and gives what came.
+    fn play(&mut self, mut asked: usize) -> Vec<u8> {
+        let mut heard = Vec::new();
+        let mut more = 3;
+        loop {
+            self.say(&pa::Command::Request(pa::Request {
+                channel: 7,
+                length: more,
+            }));
+            // Another stream's, and not to be counted.
+            self.say(&pa::Command::Request(pa::Request {
+                channel: 3,
+                length: 1 << 20,
+            }));
+            asked += usize::try_from(more).unwrap();
+            more = 7_777;
+            loop {
+                match self.next().unwrap() {
+                    Sent::Sound(bytes) => {
+                        heard.extend(bytes);
+                        assert!(heard.len() <= asked, "{} of {asked}", heard.len());
+                        break;
+                    }
+                    Sent::Command(tag, pa::Command::DrainPlaybackStream(7)) => {
+                        pa::write_ack_message(&mut self.socket, tag).unwrap();
+                        self.wait();
+                        return heard;
+                    }
+                    Sent::Command(tag, pa::Command::GetPlaybackLatency(_)) => {
+                        let at = i64::try_from(heard.len()).unwrap();
+                        self.reply(tag, &latency(at / 2, at));
+                    }
+                    Sent::Command(tag, _) => {
+                        pa::write_ack_message(&mut self.socket, tag).unwrap();
+                    }
+                }
+            }
+        }
+    }
+
     /// Says nothing more, and waits until the player is gone.
     fn wait(&mut self) {
         while self.next().is_some() {}
@@ -260,63 +313,26 @@ fn a_player_is_dropped_at_once_though_the_server_is_silent() {
 }
 
 #[test]
-fn a_message_without_an_end_is_not_waited_for_nor_kept() {
-    let bench = bench(None, |server| {
-        server.open(9_600);
-        let head = pa::Descriptor {
-            length: u32::MAX,
-            channel: u32::MAX,
-            offset: 0,
-            flags: pa::DescriptorFlags::empty(),
-        };
-        pa::write_descriptor(&mut server.socket, &head).unwrap();
-        server.wait();
-    });
-    assert_eq!(bench.event(), Event::Failed(Fault::ServerGone));
+fn a_message_that_is_longer_than_any_is_not_taken_though_all_of_it_comes() {
+    let ends = |length: u32| {
+        let bench = bench(None, move |server| {
+            server.open(5);
+            server.junk(length);
+            // Else all is as it should be, so that nothing but the message can be the reason.
+            server.play(5);
+        });
+        bench.event()
+    };
+    assert_eq!(ends(1 << 20), Event::Ended);
+    assert_eq!(ends((1 << 20) + 1), Event::Failed(Fault::ServerGone));
 }
 
 #[test]
 fn what_is_asked_comes_byte_for_byte_and_never_more_of_it() {
     let bench = bench(None, |server| {
-        // Neither a whole frame, nor a message that is known, throws it off.
-        server.open(1_003);
-        let junk = pa::Descriptor {
-            length: 5,
-            channel: u32::MAX,
-            offset: 0,
-            flags: pa::DescriptorFlags::empty(),
-        };
-        pa::write_descriptor(&mut server.socket, &junk).unwrap();
-        server.socket.write_all(&[1, 2, 3, 4, 5]).unwrap();
-        let mut heard: Vec<u8> = Vec::new();
-        let mut asked = 1_003;
-        let mut drained = None;
-        while drained.is_none() {
-            match server.next().unwrap() {
-                Sent::Sound(bytes) => {
-                    heard.extend(bytes);
-                    assert!(heard.len() <= asked, "{} of {asked}", heard.len());
-                    asked += 7_777;
-                    server.say(&pa::Command::Request(pa::Request {
-                        channel: 3,
-                        length: 1 << 20,
-                    }));
-                    server.say(&pa::Command::Request(pa::Request {
-                        channel: 7,
-                        length: 7_777,
-                    }));
-                }
-                Sent::Command(tag, pa::Command::DrainPlaybackStream(7)) => drained = Some(tag),
-                Sent::Command(tag, pa::Command::GetPlaybackLatency(_)) => {
-                    let at = i64::try_from(heard.len()).unwrap();
-                    server.reply(tag, &latency(at / 2, at));
-                }
-                Sent::Command(tag, _) => pa::write_ack_message(&mut server.socket, tag).unwrap(),
-            }
-        }
-        pa::write_ack_message(&mut server.socket, drained.unwrap()).unwrap();
-        server.wait();
-        heard
+        // Five bytes and then three: neither is a frame, and both are one.
+        server.open(5);
+        server.play(5)
     });
     assert_eq!(bench.event(), Event::Ended);
     assert_eq!(bench.player.now().state, State::Ended);
