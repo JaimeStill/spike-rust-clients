@@ -476,7 +476,8 @@ fn an_undo_leaves_what_someone_else_has_changed_since() {
     }
     assert_eq!(lines(&service).len(), 1);
     assert_eq!(app.run(Command::Undo), Ok(()));
-    assert_eq!(finished(&mut app, SOON).told[0], LEFT);
+    let told = finished(&mut app, SOON).told;
+    assert_eq!(told, ["Renamed tour to mine.", LEFT]);
     assert_eq!(lines(&service), [""; 0]);
     assert_eq!(app.run(Command::Undo), Err(Refusal::NothingToUndo));
 }

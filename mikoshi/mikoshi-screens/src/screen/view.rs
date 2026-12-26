@@ -88,7 +88,9 @@ impl<F: Feed> Screen<F> {
                 (Region::Altered, state.altered().is_some()),
             ],
         );
-        let (top, rest) = self.before(controls, |id| *id != Id::View(InView::Top));
+        let (top, rest) = self.before(controls, |id| {
+            !matches!(id, Id::View(InView::Undo | InView::Top))
+        });
         self.declare_controls(page, top, leave);
         let is_in_a_context = !matches!(state.view(), View::Signals(_) | View::Unknown(_));
         self.declare_said(

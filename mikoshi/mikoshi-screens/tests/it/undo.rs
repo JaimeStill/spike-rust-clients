@@ -2,13 +2,12 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::organize::{Shown, TAPES, TOUR, another, at, begin, id, numbered, opened};
+use crate::organize::{Shown, TAPES, TOUR, another, at, begin, numbered, opened};
 use crate::support::{focus_on, go_to, heard, press, rest, shows, state, whole, words};
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::Task;
 use mikoshi_state::focus::{Bound, InDialog, InHeader, InView};
 use mikoshi_state::settings::{Command as Setting, TextSize};
-use mikoshi_state::tree::RowKey;
 use native_contract::Driver;
 use native_interface::{Key, Modifiers};
 use native_surface::Rect;
@@ -136,11 +135,9 @@ fn the_key_stays_on_while_the_shortcuts_of_one_character_are_off() {
 fn a_move_says_where_to_and_is_taken_back() {
     let mut window = at(TAPES);
     begin(&mut window, Task::MoveContext);
-    go_to(
-        &mut window,
-        &Id::Dialog(InDialog::Row(RowKey::Context(id(TOUR)))),
-    );
-    press(&mut window, Key::Enter);
+    for key in [Key::Down, Key::Down, Key::Enter] {
+        press(&mut window, key);
+    }
     go_to(&mut window, &Id::Dialog(InDialog::Confirm));
     press(&mut window, Key::Enter);
     rest(&mut window);
@@ -171,8 +168,18 @@ fn an_undo_that_another_client_overtook_says_so_where_it_stood() {
 /// Over a low window, with a long name in the largest text, the button can be come to, and is whole.
 #[test]
 fn the_button_can_be_reached_in_a_low_window_with_a_long_name_and_large_text() {
+    for signals in [false, true] {
+        in_a_low_window(signals);
+    }
+}
+
+fn in_a_low_window(signals: bool) {
     let path = format!("/contexts/{}", numbered(TOUR));
     let mut window = opened(&path, (1280.0, 720.0), TextSize::Largest);
+    if signals {
+        go_to(&mut window, &Id::Header(InHeader::Signals));
+        press(&mut window, Key::Enter);
+    }
     let long = "The agreements with every warehouse between the harbor and the border";
     rename(&mut window, long);
     window.resize((390.0, 400.0));

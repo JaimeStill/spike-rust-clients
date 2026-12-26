@@ -1063,8 +1063,7 @@ fn an_undo_is_kept_only_while_it_may_still_be_done() {
         };
         assert_eq!(line(&state), says(&said, is_kept));
         // What may have been done has a notice until it is known.
-        let is_open = matches!(trouble, Trouble::Unsure(_))
-            || is_kept && !matches!(trouble, Trouble::NotSent(_));
+        let is_open = matches!(trouble, Trouble::Unsure(_));
         assert_eq!(state.notices().is_empty(), !is_open, "{trouble:?}");
     }
 }
