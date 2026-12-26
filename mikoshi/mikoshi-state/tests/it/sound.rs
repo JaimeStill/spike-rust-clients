@@ -254,21 +254,28 @@ fn a_recording_that_stopped_goes_on_from_its_place() {
     }
 }
 
-/// A person moves the bar of a video that stopped, as past the place that stops it each time, and Play goes on from there.
+/// A person moves the bar of a video that stopped, as past the place that stops it each time, and Play goes on from there. From
+/// its end it begins anew.
 #[test]
 fn a_video_that_stopped_goes_on_from_where_its_bar_was_moved_to() {
     let world = World::new();
-    let mut state = unasked(&world);
-    let film = || Made::sound(LONG).watched((16, 9));
-    play(&mut state, &Recording::made(film().fails(Unwatched::Lost)));
-    run(&mut state, [Command::Recording(Playing::Seek(LONG / 2))]);
-    run(&mut state, [Command::Recording(Playing::Play)]);
-    let next = Recording::made(film());
-    let listen = content(&state).unwrap();
-    let it = Heard::Preview(Preview::Recording(next.clone()));
-    hear(&mut state, &listen, [it]);
-    let now = next.now();
-    assert_eq!((now.state, now.place), (Stands::Playing, LONG / 2));
+    for (to, from) in [
+        (LONG / 2, LONG / 2),
+        (LONG, Duration::ZERO),
+        (LONG - Duration::from_millis(200), Duration::ZERO),
+    ] {
+        let mut state = unasked(&world);
+        let film = || Made::sound(LONG).watched((16, 9));
+        play(&mut state, &Recording::made(film().fails(Unwatched::Lost)));
+        run(&mut state, [Command::Recording(Playing::Seek(to))]);
+        run(&mut state, [Command::Recording(Playing::Play)]);
+        let next = Recording::made(film());
+        let listen = content(&state).unwrap();
+        let it = Heard::Preview(Preview::Recording(next.clone()));
+        hear(&mut state, &listen, [it]);
+        let now = next.now();
+        assert_eq!((now.state, now.place), (Stands::Playing, from));
+    }
 }
 
 /// None of these has a sound to act on.

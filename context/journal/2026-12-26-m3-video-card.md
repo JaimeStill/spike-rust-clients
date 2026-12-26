@@ -52,6 +52,9 @@ and the length is the service's until what decodes the file knows its own. So a 
 - **Why there is no picture stood beneath Download,** out of view. It stands in the picture's place now, and what is missing of the sound right beneath
   the bar, so Download is lower by that note in such a video. On a phone with the largest letters the sentence takes more than the picture's place, and
   the bar is lower by that (`film::a_video_without_its_picture_has_its_bar_where_one_with_it_does`).
+- **A film's sound never came back with the sound server.** The player that was left is kept while the server is away, and Play tries it once more from
+  where the pictures are (`playing::play_brings_the_sound_back_once_its_server_is_there`). While the film plays on in silence that takes a Pause first.
+- **A film that broke at its end** was opened again there, with nothing to show. It begins anew, as one that ended does.
 - **"No Quicktime demuxer"** is "no reader of MP4 and MOV files".
 
 **The planted faults** are on the branch `m3-video-card-faults`, which is not to be merged.

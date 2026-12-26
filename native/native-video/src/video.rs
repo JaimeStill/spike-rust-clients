@@ -23,6 +23,10 @@ pub struct Video {
     shared: Arc<Shared>,
     /// What plays its sound, while that leads.
     player: Option<Player>,
+    /// The same, while the sound server is away: the next play tries it again.
+    resting: Option<Player>,
+    /// Where it was tried again. Until more is heard than that, nothing says that there is sound.
+    tried: Option<Duration>,
     /// What a person asked for last.
     is_playing: bool,
     volume: f32,
@@ -214,6 +218,8 @@ impl Video {
         let mut video = Self {
             shared: Arc::clone(&shared),
             player: None,
+            resting: None,
+            tried: None,
             is_playing: false,
             volume: 1.0,
             length,
@@ -259,6 +265,7 @@ impl Video {
             shared: Arc::clone(&self.shared),
             shape: Shape::new(wire::RATE, 2).ok_or(Fault::Shape)?,
             length: self.length,
+            asked: 0,
         };
         let wakes = Arc::clone(&self.shared);
         Player::new(track, speaker, move |_| (wakes.wake)())
@@ -276,10 +283,30 @@ impl Video {
         self.shared.ask(&mut inner, asked);
         inner.leader = Leader::System(Clock::new(place, self.is_playing, Instant::now()));
         drop(inner);
-        self.player = None;
+        self.tried = None;
+        self.resting = self.player.take().filter(|_| fault.is_passing());
     }
 
-    /// Plays on from the place, or from the beginning after the end.
+    /// The sound leads again, from the place where the pictures are, if its server is back. Else it is left once more.
+    fn return_to(&mut self, player: Player) {
+        let now = Instant::now();
+        let mut inner = self.shared.lock();
+        let place = match inner.clock() {
+            Some(clock) if !clock.is_ended(now) => clock.place(now),
+            _ => Duration::ZERO,
+        };
+        inner.is_left = false;
+        inner.held.unmute();
+        player.volume(self.volume);
+        player.seek(place);
+        player.play();
+        inner.leader = Leader::Sound(player.watch());
+        drop(inner);
+        self.tried = Some(place);
+        self.player = Some(player);
+    }
+
+    /// Plays on from the place, or from the beginning after the end. It tries a sound server again that was away.
     pub fn play(&mut self) {
         if self.shared.lock().trouble.is_some() {
             return;
@@ -287,6 +314,10 @@ impl Video {
         self.is_playing = true;
         if let Some(player) = &self.player {
             player.play();
+            return;
+        }
+        if let Some(player) = self.resting.take() {
+            self.return_to(player);
             return;
         }
         let now = Instant::now();
@@ -347,6 +378,12 @@ impl Video {
             && let Heard::Failed(fault) = heard.state
         {
             self.leave(heard.place, fault);
+        }
+        if let Some(heard) = &heard
+            && self.tried.is_some_and(|from| heard.place > from)
+        {
+            self.tried = None;
+            self.sound = Sound::Plays;
         }
         let now = Instant::now();
         let mut inner = self.shared.lock();

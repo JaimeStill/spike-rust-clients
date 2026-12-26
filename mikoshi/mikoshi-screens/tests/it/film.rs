@@ -350,8 +350,7 @@ fn a_video_without_its_picture_has_its_bar_where_one_with_it_does() {
             let stands = |made: Made| {
                 let (window, _) = played(size, text, made);
                 support::apart(&window, "its bar");
-                if support::heard(&window, &MORE).is_some()
-                {
+                if support::heard(&window, &MORE).is_some() {
                     let words = support::whole(&window, &MORE);
                     assert!(words.bottom <= support::whole(&window, &BAR).top);
                 }

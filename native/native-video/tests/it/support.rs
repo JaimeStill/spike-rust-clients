@@ -29,6 +29,7 @@ struct Pipe {
     run: u32,
     runs: bool,
     is_finished: bool,
+    is_away: bool,
 }
 
 /// A way out that takes 200 ms ahead. Its sound is written down as it would be heard.
@@ -54,6 +55,11 @@ impl Room {
             .gone(Fault::ServerGone);
     }
 
+    /// The server may be asked for, or not.
+    pub fn is_away(&self, is_away: bool) {
+        self.0.lock().unwrap().is_away = is_away;
+    }
+
     fn beat(&self, frames: u64) {
         let mut pipe = self.0.lock().unwrap();
         let Some(ear) = pipe.ear.clone().filter(|_| pipe.runs) else {
@@ -74,8 +80,18 @@ impl Room {
 impl Speaker for Room {
     fn open(&mut self, shape: Shape, ear: Ear) -> Result<Box<dyn Output>, Fault> {
         assert_eq!((shape.rate(), shape.channels()), (48_000, 2));
+        let mut pipe = self.0.lock().unwrap();
+        if pipe.is_away {
+            return Err(Fault::NoServer);
+        }
+        // Each opening is of its own.
+        *pipe = Pipe {
+            heard: std::mem::take(&mut pipe.heard),
+            ..Pipe::default()
+        };
         ear.wants(AHEAD);
-        self.0.lock().unwrap().ear = Some(ear);
+        pipe.ear = Some(ear);
+        drop(pipe);
         let room = self.clone();
         thread::spawn(move || {
             let mut last = Instant::now();

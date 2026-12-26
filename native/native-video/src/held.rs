@@ -266,6 +266,11 @@ impl Held {
         self.pieces.clear();
     }
 
+    /// Somebody hears it again, from the next seek on.
+    pub fn unmute(&mut self) {
+        self.is_mute = false;
+    }
+
     /// What the helper is to be told that it may send, for what was taken since the last time.
     pub fn owed(&mut self) -> Option<Asked> {
         let of = |it: &mut Coming| {

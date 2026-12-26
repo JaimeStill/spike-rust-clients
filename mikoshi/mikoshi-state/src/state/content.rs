@@ -30,6 +30,8 @@ use crate::view::{ContentView, History, Remainder, StagesView, View};
 const QUIET: Duration = Duration::from_millis(500);
 /// The longest that this may take, for an ingest that never pauses so long.
 const WHOLE: Duration = Duration::from_secs(5);
+/// A recording that stopped so near its end has nothing left to play.
+const AT_END: Duration = Duration::from_millis(500);
 
 /// An item's content on its way to the disk.
 #[derive(Debug, Clone, PartialEq)]
@@ -173,7 +175,10 @@ impl State {
             content.read = 0;
             // One that doesn't open leaves the place for the next try.
             if let Load::Ready(Preview::Recording(recording)) = &content.shown {
-                content.resumes = Some(recording.now().place);
+                let now = recording.now();
+                // At its end there is nothing to go on to, so it begins anew, as one that ended does.
+                let is_at_end = now.length.is_some_and(|it| now.place + AT_END >= it);
+                content.resumes = (!is_at_end).then_some(now.place);
             }
             if matches!(
                 content.shown,
