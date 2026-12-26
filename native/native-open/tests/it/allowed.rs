@@ -271,15 +271,34 @@ fn an_archive_with_a_directory_too_long_isn_t_read() {
             .unwrap();
         as_comment[last + 32] = 20;
         as_comment[end + 20 + 12] += 20;
+        // A reader that can't use the last end looks for one before it, which here is one with a directory too long.
+        let ended = |parts: u8, start: u32, comment: u8| {
+            let mut file = long(70);
+            let start = if start == 0 {
+                u32::try_from(file.len()).unwrap()
+            } else {
+                start
+            };
+            file.extend(b"PK\x05\x06\0\0\0\0");
+            file.extend([parts, 0, parts, 0, 0, 0, 0, 0]);
+            file.extend(start.to_le_bytes());
+            file.extend([comment, 0]);
+            file
+        };
+        let mut short = long(70);
+        let at = short.len() - 22 + 12;
+        short[at..at + 4].copy_from_slice(&1000_u32.to_le_bytes());
         let cases = [
             ("too long", long(70)),
+            ("too long, and said to be short", short),
             ("a comment", [&changed(20, &[1, 0])[..], b"a"].concat()),
             ("something after it", [&bytes[..], b"a"].concat()),
-            ("a count for the larger record", changed(10, &[0xFF; 2])),
             ("a start elsewhere", changed(16, &[1, 0, 0, 0])),
             ("a start for the larger record", changed(16, &[0xFF; 4])),
             ("a place for the larger record", located),
             ("the same in a comment", as_comment),
+            ("another end, that is none", ended(1, 1, 0)),
+            ("another end, with a comment to come", ended(0, 0, 1)),
             ("cut", bytes[..30].to_vec()),
         ];
         for (what, bytes) in cases {

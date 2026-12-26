@@ -275,11 +275,10 @@ fn opened<R: Read + Seek>(mut file: R) -> Option<ZipArchive<R>> {
     let (before, record) = end.split_at(20);
     let u16_at = |at: usize| u16::from_le_bytes([record[at], record[at + 1]]);
     let u32_at = |at: usize| u64::from(u16_at(at)) | u64::from(u16_at(at + 2)) << 16;
-    let (parts, size, start, comment) = (u16_at(10), u32_at(12), u32_at(16), u16_at(20));
+    let (size, start, comment) = (u32_at(12), u32_at(16), u16_at(20));
     let is_plain = record.starts_with(b"PK\x05\x06")
         && !before.starts_with(b"PK\x06\x07")
         && comment == 0
-        && parts != u16::MAX
         && start + size + record.len() as u64 == length;
     if !is_plain || size > DIRECTORY {
         return None;

@@ -299,7 +299,9 @@ fn a_changed_copy_isn_t_read_through_again_as_the_rest_is_cleared() {
     assert!(!copy.path.exists());
 }
 
-/// A program saves in the moment in which its copy is cleared: before, between or after, what it saved is there.
+/// A program saves in the moment in which its copy is cleared: before, between or after, what it saved is there. Windows holds
+/// a program off from a file that is being removed, so the order doesn't come about there.
+#[cfg(unix)]
 #[test]
 fn what_is_saved_as_a_copy_is_cleared_stays() {
     let place = Place::new("copies-race");
@@ -314,8 +316,6 @@ fn what_is_saved_as_a_copy_is_cleared_stays() {
                 for _ in 0..round * 16 {
                     std::hint::spin_loop();
                 }
-                #[cfg(windows)]
-                let _ = fs::remove_file(&path);
                 fs::rename(&beside, &path).unwrap();
             });
             place.clear();
