@@ -11,9 +11,10 @@ their own systems trust. The client went by the system's trust before this. What
 - **What the library says** may hold the service's address. It shows once, under the banner's "Why:", and `in_log` and `Debug` leave
   it out. The verifier writes its own words by the `log` crate, for which this program installs no logger.
 - **It is no lost connection.** A stream tells of it at once, with no "Reconnecting…" before it, and rests as long as
-  after its last try. The banner says the reason in place of "Live updates have stopped". A write that meets one is said
+  its longest delay, 30 s. The banner says the reason in place of "Live updates have stopped". A write that meets one is said
   not to have been done. Once the certificate is renewed, Try again, or the next try, reads on in the same client.
-  On Linux an unknown authority stops the tries by the clock, since only a new start helps there; Try again stays.
+  Another authority that answers for the service a while, as a hotel's page does, isn't the end: the stream comes back
+  by itself.
 - **Nothing switches the check off, or adds to it.** The refusal test on each system holds that. Beside it, each `deny.toml`
   refuses rustls, and what carries it, to any crate but `native-http` and the fixture, and Clippy refuses in `native-http` the
   calls that say whom to trust.
@@ -70,8 +71,8 @@ technical words lost (`error::every_error_of_the_service_*`). The test on the ru
 
 Refused by the check, each by its own reason: rustls, hyper-rustls or tokio-rustls added to `native-catalog` and to
 `mikoshi-domain` (cargo-deny); a root store or a WebPKI verifier of one's own, and a configuration made elsewhere, in
-`native-http` (Clippy). And seen by its test: the clock's tries left on after an unknown authority
-(`presence::no_clock_ends_a_rest_*`), and the address left in `Debug` (`tls::a_service_nobody_vouches_for_*`).
+`native-http` (Clippy). And seen by its test: a refused certificate's rest as short as after any last try
+(`tls::a_stream_tells_of_*`), a rest that only a person ends (`trust::an_authority_in_the_store_*`), and the address left in `Debug` (`tls::a_service_nobody_vouches_for_*`).
 
 ## What stays open
 

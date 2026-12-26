@@ -171,7 +171,13 @@ impl Follow {
             }
             // A new read is asked for at once where the service forgot the cursor.
             if !matches!(failure, Error::UnknownCursor(_)) {
-                let wait = self.reconnect.wait(self.failures);
+                // What refuses a certificate may last, as an authority nobody trusts, or be gone in a minute, as a
+                // hotel's page that answers for every address.
+                let wait = if is_refused {
+                    longest_delay
+                } else {
+                    self.reconnect.wait(self.failures)
+                };
                 self.waiting = Some(self.client.rest(&failure, wait, delay));
             }
             if is_over {

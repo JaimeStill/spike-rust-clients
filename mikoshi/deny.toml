@@ -71,6 +71,11 @@ deny = [
     "wasm-bindgen-futures",
     "native-http",
   ] },
+  # One TLS stack, rustls, so that nothing connects by another's trust.
+  "curl",
+  "native-tls",
+  "openssl",
+  "ureq",
   # What decides whom a connection trusts is native-http's alone, which asks the system: rustls, and what re-exports it,
   # takes it as a setting, or could be given roots of one's own (docs/hosts.md). The fixture's relay shows certificates.
   { crate = "rustls", wrappers = [

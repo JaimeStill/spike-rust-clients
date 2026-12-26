@@ -6,11 +6,11 @@ use std::sync::atomic::{AtomicU16, Ordering};
 use std::task::Poll;
 use std::time::{Duration, Instant};
 
-use native_core::error::{Distrust, Error, Unlogged};
+use native_core::error::Error;
 use native_core::events::{Reconnect, Step};
 use native_core::problem::Problem;
 use native_fixture::server::{Service, end, open_events, reply, respond, runtime, wait_for_close};
-use native_http::client::{Client, TRUST_IS_READ_ONCE};
+use native_http::client::Client;
 use native_http::presence::{LONGEST_ASKED, Rest};
 use native_http::runtime::{Runtime, pause};
 
@@ -328,34 +328,4 @@ fn many_reads_of_a_service_that_comes_and_goes_stay_within_their_limit() {
     drop(tasks);
     // So the return did wake them.
     assert!(whole < 127, "{tried} in {whole}");
-}
-
-/// An authority added since counts for the next client alone where trust is read once. A person's word, or an answer to
-/// something else, still ends the rest: the service may show another certificate by then.
-#[test]
-fn no_clock_ends_a_rest_where_only_a_new_start_has_the_authority_trusted() {
-    let (service, runtime) = (by_path(), runtime());
-    let client = service.client();
-    let refused = |why| Error::Untrusted {
-        why,
-        detail: Unlogged(String::new()),
-    };
-    let rest = |why| client.rest(&refused(why), Duration::from_millis(1), Duration::ZERO);
-
-    let mut expired = rest(Distrust::Expired);
-    assert!(is_over(&runtime, &client, &mut expired, SOON));
-
-    let mut unknown = rest(Distrust::UnknownAuthority);
-    let within = if TRUST_IS_READ_ONCE { MOMENT } else { SOON };
-    let over = is_over(&runtime, &client, &mut unknown, within);
-    assert_eq!(over, !TRUST_IS_READ_ONCE);
-
-    let mut unknown = rest(Distrust::UnknownAuthority);
-    client.try_again();
-    assert!(is_over(&runtime, &client, &mut unknown, SOON));
-
-    _ = ask(&runtime, &client, SILENT);
-    let mut unknown = rest(Distrust::UnknownAuthority);
-    ask(&runtime, &client, 200).unwrap();
-    assert!(is_over(&runtime, &client, &mut unknown, SOON));
 }
