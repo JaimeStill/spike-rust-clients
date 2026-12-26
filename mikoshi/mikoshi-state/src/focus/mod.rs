@@ -475,7 +475,13 @@ impl State {
     /// What a person means by a press on a control that sends this command, as a number, or none where it only says what is
     /// lacking: what the command does, and to what, where the control names that by its place alone.
     pub fn meaning(&self, focus: &Focus, command: &Command) -> Option<u64> {
-        let on = match focus {
+        Some(node_id(&(command.meaning()?, self.said_at(focus))).0)
+    }
+
+    /// What a control is on, or what a person agrees to by it, in words that its command lacks. Where that isn't known the command
+    /// alone says what a press means.
+    fn said_at(&self, focus: &Focus) -> Option<String> {
+        match focus {
             // It takes away what is said.
             Focus::Notices(InNotices::Dismiss(key)) => {
                 self.notices().get(key).map(|it| it.text.clone())
@@ -495,8 +501,7 @@ impl State {
                 ))
             }
             _ => None,
-        };
-        Some(node_id(&(command.meaning()?, on)).0)
+        }
     }
 
     /// The control `focus` names, or `None` when there is none now. It offers what it would with nothing open
