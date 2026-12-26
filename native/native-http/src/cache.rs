@@ -25,6 +25,9 @@ use native_core::error::Error;
 /// How old a half-written file is before nobody can still be writing it.
 const LEFT: Duration = Duration::from_secs(24 * 60 * 60);
 
+/// How far ahead a file's time may be and still be of now: another machine that holds the folder has a clock of its own.
+const SLACK: Duration = Duration::from_secs(60);
+
 /// The part of the room above which a file is a large one. Were it to count, one recording would push out all the rest.
 const LARGE: u64 = 8;
 
@@ -53,9 +56,12 @@ impl Cache {
         if source.length() != promise.length {
             return Ok(None);
         }
-        let print = source.print(|_| {}).await?;
-        if print.whole != promise.digest {
-            return Ok(None);
+        // Its digest alone says whether it is that. Its time doesn't, since another window that finds it sets that.
+        match source.print_as_read(|_| {}).await {
+            Ok(print) if print.whole == promise.digest => {}
+            // It was made shorter as it was read.
+            Ok(_) | Err(Error::FileChanged) => return Ok(None),
+            Err(error) => return Err(error),
         }
         blocking(move || {
             // Another window may have cleared it while it was read. Where its time can't be set, it only goes sooner.
@@ -105,10 +111,9 @@ impl Cache {
             Some((since, metadata.len(), entry.path()))
         });
         let mut held: Vec<(SystemTime, u64, PathBuf)> = held.collect();
-        // Looked at after the files, so that none that was used meanwhile is of a time to come.
-        let now = SystemTime::now();
+        let to_come = SystemTime::now() + SLACK;
         // One of a time to come was used before the clock was set back, and so before all the others.
-        held.sort_by_key(|(since, _, path)| (path == kept, *since <= now, *since));
+        held.sort_by_key(|(since, _, path)| (path == kept, *since < to_come, *since));
         // What a crash left half written has no other end.
         held.retain(|(since, _, path)| {
             let is_left = is_partial(path, None) && since.elapsed().is_ok_and(|age| age > LEFT);

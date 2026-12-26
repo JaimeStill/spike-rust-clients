@@ -3,8 +3,11 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use std::fs::{self, File};
+use std::future::poll_fn;
 use std::io::Read;
 use std::path::PathBuf;
+use std::pin::{Pin, pin};
+use std::task::Poll;
 use std::time::{Duration, SystemTime};
 
 use crate::support::{Service, folder};
@@ -195,6 +198,71 @@ fn in_no_room_at_all_the_last_one_stays() {
     shelf.put('b', 10);
     assert_eq!(shelf.held(), "b");
     assert!(shelf.find('b', 10).is_some());
+}
+
+/// Has `first` go on until it was woken so many times, and gives what came of it, if it ended.
+async fn go_on<T>(first: &mut Pin<&mut impl Future<Output = T>>, wakes: usize) -> Option<T> {
+    let mut left = wakes;
+    poll_fn(|context| match first.as_mut().poll(context) {
+        Poll::Ready(came) => Poll::Ready(Some(came)),
+        Poll::Pending if left == 0 => Poll::Ready(None),
+        Poll::Pending => {
+            left -= 1;
+            Poll::Pending
+        }
+    })
+    .await
+}
+
+/// Two windows on one item, or one that shows it and has a copy opened: the use that the one notes is none of the other's
+/// business, wherever in its reading it is.
+#[test]
+fn one_that_is_found_twice_at_once_is_found_by_both() {
+    const LONG: usize = 20 << 20;
+    let shelf = Shelf::new("cache-both", 800);
+    let path = shelf.put('x', LONG);
+    let promise = promise('x', LONG);
+    for damage in [false, true] {
+        for wakes in 0.. {
+            date(&path, ago(1));
+            let ended = shelf.service.wait(async {
+                let mut first = pin!(shelf.cache.find(&promise));
+                let ended = go_on(&mut first, wakes).await;
+                if damage {
+                    File::create(&path).unwrap();
+                } else {
+                    let second = shelf.cache.find(&promise).await;
+                    assert_eq!(second, Ok(Some(path.clone())), "{wakes}");
+                }
+                if ended.is_none() {
+                    let first = first.await.unwrap();
+                    // What became empty as it was read isn't found, or was read by then.
+                    assert!(damage || first.is_some(), "{wakes}");
+                }
+                ended.is_some()
+            });
+            if damage {
+                fs::write(&path, vec![b'x'; LONG]).unwrap();
+            }
+            if ended {
+                assert!(wakes > 1, "the two never overlapped");
+                break;
+            }
+        }
+    }
+}
+
+/// A share's server stamps by its own clock.
+#[test]
+fn one_whose_time_is_a_moment_ahead_is_the_newest_and_not_the_first_to_go() {
+    let shelf = Shelf::new("cache-ahead", 80);
+    for letter in 'a'..='h' {
+        date(&shelf.put(letter, 10), ago(1));
+    }
+    let ahead = SystemTime::now() + Duration::from_secs(20);
+    date(&shelf.put('a', 10), ahead);
+    shelf.put('i', 10);
+    assert!(shelf.held().contains('a'), "{}", shelf.held());
 }
 
 /// As a recording that plays while another window fetches one: the two have one folder.
