@@ -150,8 +150,8 @@ impl Drop for Played {
 
 /// How many samples a second a [`Tone`] has, on one channel.
 const RATE: u32 = 8_000;
-/// How many frames it gives at once.
-const PIECE: u64 = 800;
+/// How many frames it gives at once: five seconds, so that a long one is soon through.
+const PIECE: u64 = 40_000;
 
 /// A sound of this length with nothing in it, that comes from no file.
 #[derive(Debug, Clone)]

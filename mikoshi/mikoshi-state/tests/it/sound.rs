@@ -168,7 +168,8 @@ fn the_volume_and_a_mute_hold_for_the_next_sound() {
     let loudness = state.loudness();
     assert_eq!((loudness.volume, loudness.is_muted), (0.4, true));
 
-    go(&world, &mut state, Command::Reload);
+    let other = Location::read(&of_item(FAILED));
+    go(&world, &mut state, Command::Open(other));
     let listen = content(&state).unwrap();
     let it = Heard::Preview(Preview::Playable(Kind::Audio));
     hear(&mut state, &listen, [it]);

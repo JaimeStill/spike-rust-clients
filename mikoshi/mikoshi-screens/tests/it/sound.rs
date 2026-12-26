@@ -121,7 +121,7 @@ fn from_play_to_the_bar_the_card_stands_still_and_holds_it_all() {
             assert_eq!(card(&window).0, "Recording", "{case}");
             assert_eq!(
                 card(&window).1.as_deref(),
-                Some("Play fetches all of it first: 3.2 MB."),
+                Some("Play fetches all of it first: 3.2\u{a0}MB."),
                 "{case}"
             );
             assert!(says(&window, "Play") && says(&window, "Download"), "{case}");
@@ -142,7 +142,7 @@ fn from_play_to_the_bar_the_card_stands_still_and_holds_it_all() {
             window.click(play.center());
             assert_eq!(card(&window).0, "Fetching the recording", "{case}");
             hear(&mut window, Heard::Read(1_210_000));
-            assert!(says(&window, "1.2 MB of 3.2 MB."), "{case}");
+            assert!(says(&window, "1.2\u{a0}MB of 3.2\u{a0}MB."), "{case}");
             assert!(says(&window, "Stop"), "{case}");
             assert_eq!(places(&window), before, "{case}: as it comes");
             support::apart(&window, &case);
@@ -210,6 +210,10 @@ fn it_is_played_by_the_keyboard_alone() {
             give(&mut window, &sound);
             window.frame();
             assert_eq!(window.app().focus(), Some(&OWN), "{case}");
+            // A key as quick as the second press of a double click would be for nothing.
+            for _ in 0..60 {
+                window.frame();
+            }
             window.key(Key::Space, native_interface::Modifiers::NONE, true);
             window.key(Key::Space, native_interface::Modifiers::NONE, false);
             window.frame();
@@ -282,10 +286,10 @@ fn a_tool_hears_how_it_stands_and_not_each_moment() {
     assert_eq!(told(&window, &more).2, None);
     window.click(support::whole(&window, &PLAY).center());
     for (read, said) in [
-        (10_000, "The file has 3.2 MB."),
-        (900_000, "A quarter of 3.2 MB is here."),
-        (1_100_000, "A quarter of 3.2 MB is here."),
-        (SIZE, "All 3.2 MB are here, and are being opened."),
+        (10_000, "The file has 3.2\u{a0}MB."),
+        (900_000, "A quarter of 3.2\u{a0}MB is here."),
+        (1_100_000, "A quarter of 3.2\u{a0}MB is here."),
+        (SIZE, "All 3.2\u{a0}MB are here, and are being opened."),
     ] {
         hear(&mut window, Heard::Read(read));
         let own = told(&window, &more);

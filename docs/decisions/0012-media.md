@@ -1,6 +1,7 @@
 # 0012: How sound and video are played
 
-**Sound is built** (2026-12-26), in `native-sound`, and no screen uses it yet. **Video is a plan,** from the media probe of
+**Sound is built** (2026-12-26), in `native-sound`, and a recording plays from its item's card, where a
+person asks for it. **Video is a plan,** from the media probe of
 2026-12-23. Jaime answered the questions at the end.
 
 **Nobody has heard the sound on macOS or Windows.** It is built for both and checked there without ears:
