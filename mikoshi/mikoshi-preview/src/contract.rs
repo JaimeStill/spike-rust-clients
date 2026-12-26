@@ -6,7 +6,7 @@
 //! `native-components`' program with every kind of control, on each; and by each state here on egui, which people use,
 //! among the stress tests, since a fault may need both that backend and one screen.
 
-use crate::client::{self, Client, Open, Shown};
+use crate::client::{self, Client, Open, Shown, Since};
 use crate::contexts::Stock;
 use crate::copying::{Copied, Copy, Of};
 use crate::item::{Held, Shows};
@@ -169,6 +169,11 @@ each_state! {
     a_new_tool_rule: screen(WIDE, Open::Rules(Ruling::Written)), |it| it.alike > 2, |it| it.controls > 2 && it.lists > 2;
     a_filter_that_was_refused: screen(PHONE, Open::Refused), |it| it.alike > 2, |it| it.controls > 2 && it.lists > 2;
     a_context_to_rename: screen(PHONE, Open::Rename), |it| it.sent > 0, |it| it.controls > 0;
+    a_context_that_was_renamed: screen(WIDE, Open::Renamed(Since::Nothing)), |it| it.alike > 20, |it| it.controls > 20;
+    a_context_that_was_renamed_on_a_phone: screen(PHONE, Open::Renamed(Since::Nothing)), |it| it.alike > 5, |it| it.controls > 5;
+    a_rename_that_was_undone: screen(PHONE, Open::Renamed(Since::Undone)), |it| it.alike > 5, |it| it.controls > 5;
+    an_undo_with_no_answer: screen(PHONE, Open::Renamed(Since::Failed)), |it| it.alike > 5, |it| it.controls > 5;
+    a_rename_that_was_overtaken: screen(PHONE, Open::Renamed(Since::Overtaken)), |it| it.alike > 5, |it| it.controls > 5;
     a_context_to_move: screen(WIDE, Open::Move), |it| it.alike > 2, |it| it.controls > 2;
     a_context_to_move_on_a_phone: screen(PHONE, Open::Move), |it| it.alike > 2, |it| it.controls > 2;
     a_context_to_delete: screen(PHONE, Open::Delete), |it| it.sent > 0, |it| it.controls > 0;
@@ -206,6 +211,7 @@ each_state! {
     a_copy_that_is_fetched: screen(PHONE, Open::Item(Held::Copied(Copy { of: Of::Word, stands: Copied::Coming }))), |it| it.alike > 5, |it| it.controls > 5;
     a_copy_of_a_picture_that_failed: screen(PHONE, Open::Item(Held::Copied(Copy { of: Of::Picture, stands: Copied::Failed }))), |it| it.alike > 5, |it| it.controls > 5;
     a_copy_of_a_pdf_that_the_system_took: screen(PHONE, Open::Item(Held::Copied(Copy { of: Of::Pdf, stands: Copied::Taken }))), |it| it.alike > 5, |it| it.controls > 5;
+    a_video_without_its_picture: screen(PHONE, Open::Item(Held::Film(Tape::Unseen, WIDE_PICTURE))), |it| it.alike > 5, |it| it.controls > 5;
     a_video_that_probably_wont_play: screen(PHONE, Open::Item(Held::Film(Tape::Doubted, WIDE_PICTURE))), |it| it.alike > 5, |it| it.controls > 5;
     a_video_without_its_sound: screen(PHONE, Open::Item(Held::Film(Tape::Silent, WIDE_PICTURE))), |it| it.alike > 5, |it| it.controls > 5;
     a_video_whose_package_is_missing: screen(PHONE, Open::Item(Held::Film(Tape::NoLibrary, WIDE_PICTURE))), |it| it.alike > 5, |it| it.controls > 5;

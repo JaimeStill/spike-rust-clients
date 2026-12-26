@@ -177,13 +177,17 @@ const UNREAD: &str = "video/x-msvideo";
 
 /// Why nothing goes on, before anything plays and after.
 fn why(error: &gst::glib::Error, lacks: Vec<Lack>, is_ready: bool) -> Why {
-    let first = lacks.into_iter().next();
+    // The picture's goes before the sound's, as before there was a file, in whatever order they were found missing.
+    let (sounds, others): (Vec<_>, Vec<_>) = lacks
+        .into_iter()
+        .partition(|it| it.kind.starts_with("audio/"));
+    let mut lacks = others.into_iter().take(1).chain(sounds);
     // Nothing plays since that is missing, whatever else came of it: a reader that nobody takes from fails too.
-    if let Some(lack) = first.filter(|_| !is_ready) {
+    if let Some(lack) = lacks.next().filter(|_| !is_ready) {
         return if lack.kind == UNREAD {
             Why::NotPlayed
         } else {
-            Why::NoDecoder(lack)
+            Why::NoDecoder(lack, lacks.next())
         };
     }
     match error.kind::<gst::StreamError>() {

@@ -1,6 +1,7 @@
 //! What the main pane shows at each place.
 
 use std::num::{NonZeroU16, NonZeroU64};
+use std::time::Duration;
 
 use mikoshi_domain::chat::Session;
 use mikoshi_domain::content::kind::Kind;
@@ -104,6 +105,8 @@ pub struct ContentView {
     pub(crate) rest: Remainder,
     /// What spoke against a recording before it was asked for. It stays while that is fetched, which a person may stop.
     pub(crate) doubt: Option<Trouble>,
+    /// Where a recording stopped that is opened once more: it goes on from there, as its bar showed it.
+    pub(crate) resumes: Option<Duration>,
 }
 
 /// How a person who wants to play a recording stands with it.

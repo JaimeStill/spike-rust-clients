@@ -99,7 +99,7 @@ pub use fault::Fault;
 pub use feed::{MOST_STUCK, SLOWEST};
 pub use fit::Fit;
 pub use output::{Output, Speaker};
-pub use player::Player;
+pub use player::{Player, Watch};
 #[cfg(target_os = "linux")]
 pub use pulse::System;
 pub use shape::Shape;

@@ -285,6 +285,7 @@ impl State {
     /// have its own.
     fn go(&mut self, context: Option<ContextId>, view: View) {
         self.leave_doubt();
+        let from = self.location();
         let left = self.here().map(|(address, _)| address);
         if let Some(context) = context
             && context != self.selected
@@ -294,6 +295,9 @@ impl State {
             self.tree.go_to(RowKey::Context(context));
         }
         self.view = view;
+        if self.location() != from {
+            self.undo = None;
+        }
         self.begin_signals();
         if self.here().map(|(address, _)| address) != left {
             self.drafts.forget_discarded();
@@ -341,6 +345,7 @@ impl State {
     /// shows. It closes nothing that is open over it, and what is typed in the search stays there. A view that
     /// [holds a person's words](Self::holds_words) stays with them instead, and says that they can't be sent from there.
     pub(super) fn find_nowhere(&mut self, is_context: bool) {
+        self.undo = None;
         self.view = View::Unknown(self.location().lost());
         if is_context {
             // What acts on the selected context has one that is there.
@@ -449,6 +454,7 @@ impl State {
         }
         let is_gone = path.as_ref().is_err_and(Error::is_gone);
         self.path.settle(path);
+        self.see_undo();
         if let Some(name) = self.path_shown() {
             let context = self.selected;
             self.was_called = Some(Called { context, name });
@@ -461,6 +467,7 @@ impl State {
             .is_some_and(|it| it != ContextId::ROOT);
         if is_gone && is_in_one {
             if self.holds_words() {
+                self.undo_is_gone();
                 // What else it shows was read while the context was there.
                 self.view.read_again();
             } else {

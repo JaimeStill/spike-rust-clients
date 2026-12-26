@@ -71,7 +71,8 @@ fn what_the_helper_says_is_read_as_it_was_said() {
         Said::Failed(Why::UnknownKind),
         Said::Failed(Why::Damaged),
         Said::Failed(Why::TooLarge),
-        Said::Failed(Why::NoDecoder(lack())),
+        Said::Failed(Why::NoDecoder(lack(), None)),
+        Said::Failed(Why::NoDecoder(lack(), Some(lack()))),
         Said::Failed(Why::NotPlayed),
         Said::Kinds(vec![]),
         Said::Kinds(vec![Kind::Mp4, Kind::Vp9, Kind::Aac]),
@@ -100,8 +101,8 @@ fn a_name_is_cut_within_its_length_and_holds_no_marks_that_steer_a_screen() {
         // Its bytes don't end where the most of them do.
         name: "é".repeat(LONGEST_NAME) + "x",
     };
-    let Some(Said::Failed(Why::NoDecoder(lack))) =
-        read(&written(&Said::Failed(Why::NoDecoder(long))))
+    let Some(Said::Failed(Why::NoDecoder(lack, None))) =
+        read(&written(&Said::Failed(Why::NoDecoder(long, None))))
     else {
         panic!("it isn't read");
     };

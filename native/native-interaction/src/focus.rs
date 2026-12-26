@@ -202,7 +202,7 @@ impl<I> Focus<I> {
             _ => self.is_by_keyboard,
         };
         if let Event::Key(press) = event {
-            self.is_marked |= shows_focus(press);
+            self.is_marked |= gets_about(press);
         }
         // Who types sees where that goes.
         self.is_put &= !matches!(event, Event::Text(_));
@@ -448,7 +448,7 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
 
 /// Whether a person who presses this uses the keyboard to get about, and has to see where the focus is. Escape and
 /// what types a letter or is held with another key are for wherever it is.
-fn shows_focus(press: &Press) -> bool {
+pub fn gets_about(press: &Press) -> bool {
     let modifiers = press.modifiers;
     let is_held = modifiers.control || modifiers.alt || modifiers.meta;
     !is_held && !matches!(press.key, Key::Char(_) | Key::Escape)

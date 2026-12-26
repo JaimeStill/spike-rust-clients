@@ -17,7 +17,7 @@ use mikoshi_state::always::Allows;
 use mikoshi_state::chat::Standing;
 use mikoshi_state::command::{Command as Asked, Field, Refusal};
 use mikoshi_state::focus::{
-    BINDINGS, Focus, InDialog, InFilter, InHeader, InNotices, InView, Offer, Part,
+    Bound, Focus, InDialog, InFilter, InHeader, InNotices, InView, Offer, Part,
 };
 use mikoshi_state::kit::list::Rest;
 use mikoshi_state::request::Covered;
@@ -177,6 +177,19 @@ impl<F: Feed> Screen<F> {
         page.cover(None);
         page.title = TITLE.to_owned();
         page.hear(quit, Command::Quit);
+        // Only while there is its line, which says what it takes back. Where that is scrolled out of view the key leads to it, and
+        // does no more: nobody takes back what they weren't told.
+        if state.altered().is_some() {
+            let takes = match state.check(&Asked::Undo) {
+                Ok(()) if !self.sees_altered.get() => Command::ShowAltered,
+                checked => offered(checked.map(|()| Asked::Undo)),
+            };
+            let undo = Press {
+                modifiers: control,
+                ..Key::Char('z').into()
+            };
+            page.hear(undo, takes);
+        }
         page.back = self.travel(Asked::Back);
         page.forward = self.travel(Asked::Forward);
         page.files = Some(take);
@@ -355,8 +368,19 @@ impl<F: Feed> Screen<F> {
             Focus::View(InView::Unsent(id, _)) => Some(self.unsent_text(*id)?),
             // Its key isn't drawn beside it: the hint has it.
             Focus::Header(way @ (InHeader::Back | InHeader::Forward)) => {
-                let binding = BINDINGS.iter().find(|it| it.control == *way);
-                binding.map(|it| it.key())
+                Bound::Header(*way).binding().map(|it| it.key())
+            }
+            // The line says what it takes back, which whoever comes to the button alone has not heard.
+            Focus::View(InView::Undo) => {
+                let key = Bound::Undo.binding().map(|it| it.key());
+                let said = self.feed.state().altered().map(str::to_owned);
+                Some(
+                    [said, key]
+                        .into_iter()
+                        .flatten()
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                )
             }
             Focus::View(InView::Filters) => match self.filters_applied() {
                 0 => None,
@@ -629,6 +653,15 @@ impl<F: Feed> Screen<F> {
                 };
             }
             Region::ReadOnly => (READ_ONLY.to_owned(), Role::Status),
+            // What happened is told as it does, wherever the person is, so this is no status.
+            Region::Altered => {
+                let said = self.feed.state().altered().unwrap_or_default();
+                return Control {
+                    // Undo's key leads here. Text that takes the focus has no name of its own, and a tool would say nothing.
+                    stop: Stop::Program,
+                    ..Control::inert(said.to_owned(), Role::Group)
+                };
+            }
             Region::Theme => (THEME.to_owned(), Role::Heading),
             Region::Keyboard => (KEYBOARD.to_owned(), Role::Heading),
             // The help, the items, the stages, the lanes and the calls that wait declare their own, with what is in them.

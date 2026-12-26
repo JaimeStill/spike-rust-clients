@@ -42,6 +42,22 @@ pub fn missing(lack: Lack) -> Missing {
     }
 }
 
+/// What a file lacks of which nothing plays, by the name of the first, with all that it takes: whoever installs only the one is
+/// told of the other next.
+pub fn missing_both(first: Lack, sound: Option<Lack>) -> Missing {
+    both(&packages::release(), first, sound)
+}
+
+fn both(release: &str, first: Lack, sound: Option<Lack>) -> Missing {
+    let sound = sound.map(|it| packages::decoder(release, &it.kind));
+    let picture = packages::decoder(release, &first.kind);
+    Missing {
+        packages: packages::together(&[picture], sound.unwrap_or_default()),
+        kind: first.kind,
+        name: first.name,
+    }
+}
+
 /// Why the helper gave up, as it is told on.
 pub fn trouble(why: Why) -> Trouble {
     match why {
@@ -53,7 +69,7 @@ pub fn trouble(why: Why) -> Trouble {
         Why::UnknownKind => Trouble::UnknownKind,
         Why::Damaged => Trouble::Damaged,
         Why::TooLarge => Trouble::TooLarge,
-        Why::NoDecoder(lack) => Trouble::NoDecoder(missing(lack)),
+        Why::NoDecoder(first, sound) => Trouble::NoDecoder(missing_both(first, sound)),
         Why::NotPlayed => Trouble::NotPlayed,
     }
 }
@@ -201,6 +217,31 @@ impl Pixels {
 #[allow(clippy::unwrap_used, reason = "a test fails where one does")]
 mod tests {
     use super::*;
+    use crate::{Kind, Outlook};
+
+    /// A person who is told what to install after the fetch reads what they read before it.
+    #[test]
+    fn what_a_file_lacks_is_the_same_before_it_is_fetched_and_after() {
+        for (release, count) in [
+            ("ID=arch", 1),
+            ("ID=debian", 1),
+            ("ID=fedora", 3),
+            ("ID=rhel", 0),
+            ("ID=own", 0),
+        ] {
+            let before = match Kinds::new(&[Kind::Mp4], release).of("video/mp4") {
+                Outlook::Unlikely(missing) => missing,
+                other => panic!("{other:?}"),
+            };
+            let lack = |kind: Kind| Lack {
+                kind: kind.called().to_owned(),
+                name: kind.named().words.to_owned(),
+            };
+            let after = both(release, lack(Kind::H264), Some(lack(Kind::Aac)));
+            assert_eq!(after, before, "{release}");
+            assert_eq!(after.packages.len(), count, "{release}");
+        }
+    }
 
     #[test]
     fn a_picture_is_read_into_what_nobody_holds_and_never_into_what_one_does() {

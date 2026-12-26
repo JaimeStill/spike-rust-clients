@@ -235,11 +235,11 @@ impl<F: Feed> Screen<F> {
         let (play, save) = self.before(save, |id| *id == SAVE);
         self.declare_controls(page, play, leave);
         self.declare_bar(page);
+        self.declare_said(page, [(Region::CardNote, self.recording_note().is_some())]);
         self.declare_controls(page, save, leave);
         let is_told = self.copying_said(Far::Exact).is_some();
         self.declare_said(page, [(Region::Copied, is_told)]);
         self.declare_said(page, [(Region::Saved, self.saving_said().is_some())]);
-        self.declare_said(page, [(Region::CardNote, self.recording_note().is_some())]);
         page.close();
         for region in [
             Region::FoundBy,
@@ -343,6 +343,10 @@ impl<F: Feed> Screen<F> {
             .with([told]);
         own = own.with([parts]);
         own = own.with(self.lay_playing(ui, theme, page.ids(), inner));
+        // Beside what it is of. It comes with the bar, or as the sound server goes, and only then moves the download.
+        let quiet = theme.small(theme.muted);
+        let note = has(Region::CardNote).map(|id| middle(ui, &id, quiet, words));
+        own = own.with(note.map(|it| it.margin_top(space.xs)));
         own = own.with([self.lay_handing(ui, theme, page.ids(), inner)]);
         let copied = has(Region::Copied).and_then(|_| {
             let told = self.lay_copying(theme, (words, TextAlign::Center))?;
@@ -355,10 +359,6 @@ impl<F: Feed> Screen<F> {
             // Clear of the ring around what was pressed.
             own = own.with([saved.margin_top(theme.focus_reach)]);
         }
-        // Last, so that nothing a person may press moves as it comes.
-        let quiet = theme.small(theme.muted);
-        let note = has(Region::CardNote).map(|id| middle(ui, &id, quiet, words));
-        own = own.with(note.map(|it| it.margin_top(space.s)));
 
         let quote = theme.width.thick + space.s;
         let passage = self.passage();

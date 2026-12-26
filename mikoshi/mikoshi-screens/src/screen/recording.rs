@@ -78,6 +78,17 @@ fn helped(why: &Trouble, by: &str) -> String {
     format!("{said} {then}")
 }
 
+/// What half of a recording takes that doesn't play, after why.
+fn takes(why: &Trouble) -> String {
+    let named = match &why.helps {
+        Helps::Installing(packages) => named(packages),
+        _ => None,
+    };
+    named
+        .map(|it| format!(" It takes {it}."))
+        .unwrap_or_default()
+}
+
 /// These packages in words, where there are any.
 fn named(packages: &[&str]) -> Option<String> {
     let (last, others) = packages.split_last()?;
@@ -215,6 +226,10 @@ impl<F: Feed> Screen<F> {
                     ("No sound can be heard".to_owned(), helped(why, PRESS))
                 }
                 Stands::Failed(why) => (format!("The {what} stopped"), helped(why, PRESS)),
+                _ if let Some(why) = self.unseen() => {
+                    let more = sentence(&why.to_string()) + &takes(why);
+                    ("It plays without its picture".to_owned(), more)
+                }
                 _ => (name.to_owned(), String::new()),
             }
         } else {
@@ -231,6 +246,14 @@ impl<F: Feed> Screen<F> {
         })
     }
 
+    /// Why a video that is open has no picture, which is said where that would be.
+    fn unseen(&self) -> Option<&Trouble> {
+        let now = self.stands.as_ref()?;
+        now.lacks
+            .as_ref()
+            .filter(|_| self.is_video() && now.film.is_none())
+    }
+
     /// What is said of one that nobody asked for.
     fn untouched(&self, all: &str) -> String {
         let fetches = unasked(all);
@@ -241,24 +264,20 @@ impl<F: Feed> Screen<F> {
         }
     }
 
-    /// What is to be known of it as it plays: that it has no sound, or no picture, and why, or that its colors are for another
+    /// What is to be known of it beside its bar as it plays: that it has no sound and why, or that its colors are for another
     /// screen.
     pub(super) fn recording_note(&self) -> Option<String> {
         let now = self.stands.as_ref()?;
+        if self.unseen().is_some() {
+            return None;
+        }
         if let Some(why) = &now.lacks {
             let what = if now.film.is_some() {
                 "It plays without sound"
             } else {
                 "It plays without its picture"
             };
-            let named = match &why.helps {
-                Helps::Installing(packages) => named(packages),
-                _ => None,
-            };
-            let takes = named
-                .map(|it| format!(" It takes {it}."))
-                .unwrap_or_default();
-            return Some(format!("{what}: {why}.{takes}"));
+            return Some(format!("{what}: {why}.{}", takes(why)));
         }
         let is_hdr = |it: &Arc<Frame>| it.colours.is_hdr;
         let is_hdr = now.film.as_ref()?.frame.as_ref().is_some_and(is_hdr);
@@ -324,6 +343,7 @@ impl<F: Feed> Screen<F> {
         match self.playback() {
             Some(Playback::Lost) => Role::Alert,
             Some(Playback::Coming(_)) => Role::Status,
+            Some(Playback::Open) if self.unseen().is_some() => Role::Status,
             _ => Role::Text,
         }
     }
@@ -354,6 +374,11 @@ impl<F: Feed> Screen<F> {
             // The bar doubles it.
             which: node_id(&self.detail()?.item.id).0 >> 1,
         })
+    }
+
+    /// Whether a recording is open, which has a bar.
+    pub(super) fn has_bar(&self) -> bool {
+        self.player().is_some()
     }
 
     /// Declares the bar, where a recording is open.

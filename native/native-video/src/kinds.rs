@@ -58,9 +58,9 @@ impl Kind {
     /// Its names.
     pub fn named(self) -> Named {
         let (caps, words) = match self {
-            Self::Mp4 => ("video/quicktime", "Quicktime demuxer"),
-            Self::Matroska => ("video/x-matroska", "Matroska demuxer"),
-            Self::WebM => ("video/webm", "WebM demuxer"),
+            Self::Mp4 => ("video/quicktime", "reader of MP4 and MOV files"),
+            Self::Matroska => ("video/x-matroska", "reader of Matroska files"),
+            Self::WebM => ("video/webm", "reader of WebM files"),
             Self::H264 => ("video/x-h264", "H.264 decoder"),
             Self::H265 => ("video/x-h265", "H.265 decoder"),
             Self::Av1 => ("video/x-av1", "AV1 decoder"),

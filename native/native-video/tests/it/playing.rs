@@ -96,6 +96,29 @@ fn a_pause_holds_picture_and_place_and_a_seek_shows_the_picture_there() {
     );
 }
 
+/// A window that isn't in view draws nothing, and a picture that is scrolled away isn't asked for. The sound goes on, past
+/// the pictures that are sent ahead and past the time that a helper may hang, and who comes back sees the picture of that
+/// place at once.
+#[test]
+fn a_video_that_nobody_looks_at_goes_on_and_is_at_its_place_when_one_does() {
+    // Led by the sound, and by the system's clock.
+    for words in ["in-order 60000", "silent 60000"] {
+        let room = Room::default();
+        let mut bench = open(words, room.clone()).unwrap();
+        bench.begins();
+        bench.video.play();
+        std::thread::sleep(ms(4_000));
+        let now = bench.video.now();
+        assert_eq!(now.state, State::Playing, "{words}");
+        assert!(now.place > ms(3_000), "{words}: {:?}", now.place);
+        let behind = now.place.saturating_sub(now.frame.as_ref().unwrap().at);
+        assert!(behind < ms(300), "{words}: {behind:?} behind");
+        if words.starts_with("in-order") {
+            assert!(room.heard().len() > 3 * 96_000, "{}", room.heard().len());
+        }
+    }
+}
+
 /// Plays it all, so many milliseconds, from its beginning, and once more from near its end.
 fn plays_alone(bench: &mut Bench, long: u64) {
     bench.begins();

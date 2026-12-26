@@ -277,7 +277,7 @@ fn the_picture_stays_and_words_stand_over_it_where_there_are_any() {
     }
 }
 
-/// What doesn't play of it is said at the card's end while the rest goes on, and moves nothing.
+/// Without its sound it says so beneath its bar, and the picture and the bar stand as they do with it.
 #[test]
 fn a_video_without_its_sound_plays_and_says_why() {
     for size in SIZES {
@@ -285,8 +285,8 @@ fn a_video_without_its_sound_plays_and_says_why() {
         let (window, own) = played((size.0, 2_400.0), TextSize::default(), made);
         assert_eq!(own.now().state, Stands::Playing);
         let (whole, _) = played((size.0, 2_400.0), TextSize::default(), film(SHAPES[0]));
-        let save = |window: &Shown| support::whole(window, &SAVE);
-        assert_eq!(save(&window), save(&whole), "{size:?}");
+        let stand = |window: &Shown| [&PICTURE, &BAR].map(|it| support::whole(window, it));
+        assert_eq!(stand(&window), stand(&whole), "{size:?}");
         let said = support::heard(&window, &NOTE).unwrap().label.unwrap();
         assert_eq!(
             said,
@@ -300,7 +300,38 @@ fn a_video_without_its_sound_plays_and_says_why() {
             note.top >= bar.bottom && painted(&window).is_some(),
             "{size:?}"
         );
+        assert!(
+            note.bottom <= support::whole(&window, &SAVE).top,
+            "{size:?}"
+        );
         support::apart(&window, "a note");
+    }
+}
+
+/// One without its picture says so in the picture's place, over the bar that its sound is heard by.
+#[test]
+fn a_video_without_its_picture_says_why_where_that_would_be() {
+    for size in [(1280.0, 900.0), SIZES[1]] {
+        let why = Missing {
+            kind: "video/x-vp9".to_owned(),
+            name: "VP9 decoder".to_owned(),
+            packages: vec!["gst-plugins-good"],
+        };
+        let (window, own) = played(size, TextSize::default(), Made::sound(LONG).lacking(why));
+        assert_eq!(own.now().state, Stands::Playing);
+        assert!(says(&window, "It plays without its picture"), "{size:?}");
+        let told = support::heard(&window, &MORE).unwrap();
+        assert_eq!(
+            told.label.as_deref(),
+            Some("This system has no VP9 decoder. It takes the package gst-plugins-good.")
+        );
+        let (words, bar) = (
+            support::whole(&window, &MORE),
+            support::whole(&window, &BAR),
+        );
+        assert!(words.bottom <= bar.top, "{size:?}");
+        assert!(support::is_gone(&window, &NOTE), "it is said once");
+        support::apart(&window, "no picture");
     }
 }
 
@@ -391,6 +422,7 @@ fn a_video_that_probably_wont_play_says_so_beside_play() {
         for turn in ["before", "stopped"] {
             assert!(says(&window, more), "{size:?}, {turn}");
             assert!(says(&window, "Play") && says(&window, "Download"));
+            support::let_turn(&mut window);
             window.click(support::whole(&window, &PLAY).center());
             assert_eq!(reads(&mut window).map(|it| it.1), Some(Asked::ByPerson));
             for _ in 0..60 {

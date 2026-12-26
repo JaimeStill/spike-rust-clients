@@ -54,6 +54,8 @@ pub(crate) enum Tape {
     Stopped,
     /// It plays, and nothing here decodes its sound.
     Silent,
+    /// It plays without its picture, which nothing here decodes.
+    Unseen,
     /// It was made for a brighter screen.
     Bright,
     /// Nobody knows how long it is.
@@ -98,6 +100,7 @@ impl Reel {
             "damaged" => Tape::Damaged,
             "stopped" => Tape::Stopped,
             "silent" => Tape::Silent,
+            "unseen" => Tape::Unseen,
             "bright" => Tape::Bright,
             "unmeasured" => Tape::Unmeasured,
             "no-library" => Tape::NoLibrary,
@@ -183,8 +186,8 @@ impl Reel {
     fn recording(self) -> Option<Recording> {
         let made = Made::sound(LONG);
         let made = match self.picture {
-            Some(size) => made.watched(size),
-            None => made,
+            Some(size) if self.tape != Tape::Unseen => made.watched(size),
+            _ => made,
         };
         Some(Recording::made(match self.tape {
             Tape::Playing | Tape::Paused => made,
@@ -195,6 +198,7 @@ impl Reel {
             Tape::Damaged => made.fails(Fault::Damaged),
             Tape::Stopped => made.fails(Unwatched::Lost),
             Tape::Silent => made.lacking(missing(vec!["gst-libav"])),
+            Tape::Unseen => made.lacking(missing(Vec::new())),
             Tape::Bright => made.bright(),
             Tape::Unmeasured => made.unmeasured(),
             Tape::Unasked
@@ -241,7 +245,7 @@ impl Reel {
             client.ask(Asked::Recording(Playing::Seek(AT)));
         }
         // What says something of its own stands still, so that it can be read and drawn once.
-        if matches!(self.tape, Tape::Paused | Tape::Silent) {
+        if matches!(self.tape, Tape::Paused | Tape::Silent | Tape::Unseen) {
             client.ask(Asked::Recording(Playing::Pause));
         }
     }

@@ -8,7 +8,7 @@ use crate::{Event, Fault, Shape, State};
 
 /// How often the output is asked how much was heard.
 pub const ASKED_EVERY: Duration = Duration::from_millis(100);
-/// How long the place goes on by the system's clock after the output last told it.
+/// How long the place goes on by the system's clock after the output last told it, at most.
 pub const GOES_ON: Duration = Duration::from_millis(500);
 /// How long an output that is asked may stay silent before it counts as gone.
 pub const SILENT: Duration = Duration::from_secs(3);
@@ -432,7 +432,9 @@ impl Transport {
     /// The place now, and until when it moves on by itself from here.
     pub fn moving(&self, now: Duration) -> (Duration, Option<Duration>) {
         let moves = self.moves && self.runs;
-        let until = self.told.saturating_add(GOES_ON);
+        // Nothing past what the output was given can have been heard.
+        let left = self.laid.given().saturating_sub(self.heard);
+        let until = self.told.saturating_add(self.shape.time(left).min(GOES_ON));
         let since = if moves {
             now.min(until).saturating_sub(self.told)
         } else {

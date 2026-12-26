@@ -101,41 +101,51 @@ pub enum InHeader {
     Settings,
 }
 
-/// A key of the page: what does from anywhere what a control of the header does.
+/// What a key of the page does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bound {
+    /// What a control of the header does.
+    Header(InHeader),
+    /// Takes the last rename or move back, as [`InView::Undo`] does, and only while that shows.
+    Undo,
+}
+
+/// A key of the page: what does from anywhere what one control does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Binding {
     /// The character, as [`Shortcut::character`] writes it, or none where the key is the system's own for it, which
-    /// is heard in a field too and can't be turned off.
+    /// can't be turned off.
     pub character: Option<char>,
-    /// The control.
-    pub control: InHeader,
+    /// What it does.
+    pub does: Bound,
 }
 
-/// Every key of the page, in the header's order: the one list that the page hears, the header shows beside each
-/// control, and the help lists.
-pub const BINDINGS: [Binding; 9] = {
+/// Every key of the page, those of the header first and in its order: the one list that the page hears, the header shows
+/// beside each control, and the help lists.
+pub const BINDINGS: [Binding; 10] = {
     const fn on(character: char, control: InHeader) -> Binding {
         Binding {
             character: Some(character),
-            control,
+            does: Bound::Header(control),
         }
     }
-    const fn own(control: InHeader) -> Binding {
+    const fn own(does: Bound) -> Binding {
         Binding {
             character: None,
-            control,
+            does,
         }
     }
     [
         on('t', InHeader::Contexts),
-        own(InHeader::Back),
-        own(InHeader::Forward),
+        own(Bound::Header(InHeader::Back)),
+        own(Bound::Header(InHeader::Forward)),
         on('/', InHeader::Search),
         on('u', InHeader::Upload),
         on('n', InHeader::Notices),
         on('f', InHeader::Signals),
         on('?', InHeader::Help),
         on('s', InHeader::Settings),
+        own(Bound::Undo),
     ]
 };
 
@@ -143,12 +153,44 @@ impl Binding {
     /// The key as a keyboard names it, which is what a person looks for there.
     pub fn key(self) -> String {
         let is_mac = cfg!(target_os = "macos");
-        match (self.character, self.control) {
+        match (self.character, self.does) {
             (Some(character), _) => character.to_uppercase().to_string(),
-            (None, InHeader::Forward) if is_mac => "\u{2318}+]".to_owned(),
-            (None, InHeader::Forward) => "Alt+\u{2192}".to_owned(),
+            (None, Bound::Undo) if is_mac => "\u{2318}+Z".to_owned(),
+            (None, Bound::Undo) => "Ctrl+Z".to_owned(),
+            (None, Bound::Header(InHeader::Forward)) if is_mac => "\u{2318}+]".to_owned(),
+            (None, Bound::Header(InHeader::Forward)) => "Alt+\u{2192}".to_owned(),
             (None, _) if is_mac => "\u{2318}+[".to_owned(),
             (None, _) => "Alt+\u{2190}".to_owned(),
+        }
+    }
+}
+
+impl Bound {
+    /// The key that does it, where it has one.
+    pub fn binding(self) -> Option<Binding> {
+        BINDINGS.into_iter().find(|it| it.does == self)
+    }
+
+    /// The control of the header that does the same.
+    pub fn in_header(self) -> Option<InHeader> {
+        match self {
+            Self::Header(control) => Some(control),
+            Self::Undo => None,
+        }
+    }
+
+    /// What it is called.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Header(control) => control.name(),
+            Self::Undo => "Undo a rename or a move",
+        }
+    }
+
+    fn does(self) -> Command {
+        match self {
+            Self::Header(control) => control.opens(),
+            Self::Undo => Command::Undo,
         }
     }
 }
@@ -201,6 +243,8 @@ pub enum InPane {
 pub enum InView {
     /// The view's heading, where a view opens.
     Top,
+    /// The button that takes the last rename or move back, in the line that says what that was.
+    Undo,
     /// The link to the context's items.
     Context,
     /// The button that reads again what couldn't be read.
@@ -504,7 +548,7 @@ impl State {
     fn controls_in(&self, part: Part, rows: impl Fn(TreeId) -> Vec<Focus>) -> Vec<Focus> {
         let mut controls: Vec<Focus> = match part {
             Part::Header => {
-                let header = BINDINGS.iter().map(|binding| binding.control);
+                let header = BINDINGS.iter().filter_map(|it| it.does.in_header());
                 header.map(Focus::Header).collect()
             }
             Part::Notices => {
@@ -569,7 +613,7 @@ impl State {
             return Vec::new();
         }
         let shortcuts = BINDINGS.into_iter().filter_map(|binding| {
-            let command = binding.control.opens();
+            let command = binding.does.does();
             Some(Shortcut {
                 character: binding.character?,
                 command: self.check(&command).map(|()| command),

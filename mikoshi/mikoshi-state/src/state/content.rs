@@ -116,6 +116,7 @@ impl State {
                 asked: Asked::ByNobody,
                 read: 0,
                 doubt: None,
+                resumes: None,
                 shown: Load::Reading(None),
                 rest: if view.lost_whole {
                     Remainder::LetGo
@@ -170,6 +171,10 @@ impl State {
         {
             content.turn = turn;
             content.read = 0;
+            // One that doesn't open leaves the place for the next try.
+            if let Load::Ready(Preview::Recording(recording)) = &content.shown {
+                content.resumes = Some(recording.now().place);
+            }
             if matches!(
                 content.shown,
                 Load::Ready(_) | Load::Failed(Error::Unplayed(_), _)
@@ -206,6 +211,7 @@ impl State {
                 content.shown = Load::Ready(Preview::Playable(kind, None));
             }
             content.rest = Remainder::Unasked;
+            content.resumes = None;
             let text = format!("Stopped reading {}.", content.of.name);
             self.tell(text);
         }
@@ -530,6 +536,10 @@ impl State {
         let is_rest = content.rest() == Some(&Remainder::Reading);
         // Nobody else asks for one: it was fetched since a person pressed Play, and goes on from that.
         let is_to_play = matches!(shown, Ok(Preview::Recording(_)));
+        let from = content.resumes.filter(|_| is_to_play);
+        if is_to_play {
+            content.resumes = None;
+        }
         match shown {
             Err(error) if is_rest => content.rest = Remainder::Failed(error),
             Ok(preview) if is_rest => {
@@ -545,6 +555,9 @@ impl State {
         }
         if is_to_play && let Some(recording) = self.recording() {
             recording.volume(self.loudness.heard());
+            if let Some(from) = from {
+                recording.seek(from);
+            }
             recording.play();
         }
         self.hold_less();

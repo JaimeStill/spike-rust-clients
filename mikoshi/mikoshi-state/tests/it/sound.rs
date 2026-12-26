@@ -215,6 +215,43 @@ fn the_end_of_a_sound_and_a_fault_are_told() {
     }
 }
 
+/// One that stopped, and is opened once more by Play, goes on from the place that its bar showed: also where it takes two
+/// tries. Who stops the fetching begins anew.
+#[test]
+fn a_recording_that_stopped_goes_on_from_its_place() {
+    let world = World::new();
+    let middle = LONG / 2;
+    for (tries, is_stopped) in [(1, false), (2, false), (1, true)] {
+        let mut state = unasked(&world);
+        let first = tone(Quiet::refusing(Fault::Broken));
+        first.seek(middle);
+        play(&mut state, &first);
+        until(|| matches!(first.now().state, Stands::Failed(_)));
+        assert_eq!(first.now().place, middle);
+        for _ in 1..tries {
+            run(&mut state, [Command::Recording(Playing::Play)]);
+            let listen = content(&state).unwrap();
+            hear(&mut state, &listen, [Heard::Failed(silence())]);
+            assert_eq!(label(&state).as_deref(), Some("Try again"));
+            run(&mut state, [Command::Fetch]);
+        }
+        if is_stopped {
+            run(&mut state, [Command::Recording(Playing::Play)]);
+            run(&mut state, [Command::StopFetching]);
+        }
+        if tries == 1 {
+            run(&mut state, [Command::Recording(Playing::Play)]);
+        }
+        let next = tone(Quiet::still());
+        let listen = content(&state).unwrap();
+        let it = Heard::Preview(Preview::Recording(next.clone()));
+        hear(&mut state, &listen, [it]);
+        let now = next.now();
+        let from = if is_stopped { Duration::ZERO } else { middle };
+        assert_eq!((now.state, now.place), (Stands::Playing, from), "{tries}");
+    }
+}
+
 /// None of these has a sound to act on.
 #[test]
 fn what_isn_t_open_takes_no_command() {

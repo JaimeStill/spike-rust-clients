@@ -45,6 +45,10 @@
 //! **What is asked before there is a file** is which decoders are there, and not whether they work: a [`Kind`] that is there may
 //! still fail with a file, and then [`Video::open`] says so.
 //!
+//! **A video that nobody looks at** goes on: a window that isn't in view draws nothing and asks for no picture. The thread that
+//! reads the helper keeps the pictures at the place that is heard, and drops those that are past, so [`Video::now`] has the right one
+//! at once when somebody looks again. They are decoded all the same.
+//!
 //! **A dropped video** returns at once. Its helper is ended within milliseconds, by the thread that reads it; one whose
 //! program was killed ends by itself, since its socket closes.
 //!
