@@ -414,8 +414,12 @@ fn the_wheel_over_the_line_beneath_the_pages_turns_them() {
 #[test]
 fn in_a_low_window_the_pages_have_all_of_it_once_a_person_has_scrolled_to_them() {
     let largest = *TextSize::ALL.last().unwrap();
-    for size in [(390.0, 360.0), (1280.0, 300.0)] {
-        let mut window = empty(size, largest);
+    for (size, text) in [
+        ((390.0, 360.0), largest),
+        ((1280.0, 300.0), largest),
+        ((390.0, 480.0), TextSize::default()),
+    ] {
+        let mut window = empty(size, text);
         give(&mut window, pages(9));
         // Near the top of the pane, so that what they are in is scrolled before them.
         let main = support::extent(&window, &Id::Region(Region::View));
