@@ -231,7 +231,12 @@ pub fn button_saying<'a, I: Clone + PartialEq + Hash>(
 ) -> Rect {
     let (row, (width, height)) = sized(ui, theme, content.into(), most);
     let rect = Rect::sized(place(width, height), width, height);
-    let left = rect.center().x - row.width / 2.0;
+    // An icon stands on a whole pixel, and the words as far from it wherever the button is.
+    let left = if row.icon.is_some() {
+        (rect.left + theme.space.xs).round()
+    } else {
+        rect.center().x - row.width / 2.0
+    };
     show(ui, theme, (kind, id), (rect, left), &row);
     rect
 }
