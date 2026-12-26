@@ -7,7 +7,8 @@
 //! `LOOK_SCREEN` names what is open or how the service is, a long text's states among them (`beginning`,
 //! `reading`, `unread-rest` and `too-long`), a PDF's (`pdf`, `pdf-letters`, `pdf-slow`, `pdf-failed`, `pdf-damaged`, `pdf-awaited`, `pdf-most`,
 //! `pdf-locked` and `pdf-large`), a recording's (`tape`, `tape-coming`, `tape-lost`, `tape-playing`, `tape-waiting`, `tape-paused`,
-//! `tape-ended`, `tape-unheard`, `tape-damaged`, `tape-aac` and `tape-too-large`), none of which is ever heard, and a search's
+//! `tape-ended`, `tape-unheard`, `tape-damaged` and `tape-too-large`), none of which is ever heard, a video's (the same with `film`,
+//! `film-tall`, `film-tiny`, `film-doubted` and all else that `tape::Reel::of` reads), and a search's
 //! (`results`, `most`, `prompt`, `none`, `searching`,
 //! `refused-search`, `filters` and `refused-filters`), or `cut-off`, a message whose context is gone, or `not-updating`,
 //! what shows as the service goes away, or `refused-session`, one that is refused since a message was begun in it, or `kept`, a

@@ -90,7 +90,7 @@ impl Card {
             | Preview::Picture(_)
             | Preview::Pdf(_)
             | Preview::Large(_)
-            | Preview::Playable(_)
+            | Preview::Playable(..)
             | Preview::Recording(_) => return None,
         };
         let icon = match preview {
@@ -255,7 +255,7 @@ impl<F: Feed> Screen<F> {
         &self,
         ui: &mut Ui<'_, Id>,
         theme: &Theme,
-        width: f32,
+        (width, room): (f32, f32),
     ) -> Option<Placed> {
         let card = self.file_card()?;
         let space = theme.space;
@@ -287,16 +287,19 @@ impl<F: Feed> Screen<F> {
         if let Some(more) = has(Region::CardMore) {
             told = told.with([more_of(&card.more).key(more)]);
         }
-        told = told.align_items(Align::Center);
-        told = told.with(self.lay_button(theme, page.ids()));
+        // As high as the highest of what may stand there, so that the button beneath keeps its place.
         let sayings = self.recording_sayings().into_iter();
         let others = sayings.map(|(head, more)| {
             let other = Part::column().with([over(), middle_of(&head, title()), more_of(&more)]);
-            other.with(self.button_room(ui, theme)).hidden(true)
+            other.hidden(true)
         });
-        let others: Vec<_> = others.collect();
+        let words_all = Part::stack().with([told]).with(others);
+        let button = self.lay_button(ui, theme, page.ids());
+        let told = Part::column().align_items(Align::Center);
+        let told = told.with([words_all]).with(button);
         // Over the picture of a video, whose place is as high as all that is said there.
-        let stage = self.picture_height(inner);
+        let most = self.most_watched(ui, theme, (inner, room));
+        let stage = most.map(|it| (inner * 9.0 / 16.0).min(it).round());
         let watched = has(Region::Picture).map(Part::open);
         let place = Part::column().height(stage.unwrap_or_default());
         let told = told.align_self(Align::Center);
@@ -304,8 +307,7 @@ impl<F: Feed> Screen<F> {
             .width(inner)
             .with([place])
             .with(watched)
-            .with([told])
-            .with(others);
+            .with([told]);
         own = own.with([parts]);
         own = own.with(self.lay_playing(ui, theme, page.ids(), inner));
         let save = page.ids().contains(&SAVE);
@@ -350,7 +352,9 @@ impl<F: Feed> Screen<F> {
         if let Some(place) = places.get(&CARD) {
             placed.signs = vec![(place, Sign::Card)];
         }
-        placed.film = places.get(&Id::Region(Region::Picture));
+        if let Some(most) = most {
+            placed.keep_film(most);
+        }
         if let Some(head) = places.get(&Id::Region(Region::CardHead)) {
             let left = (head.center().x - icon / 2.0).round();
             let at = Point::new(left, head.top - space.xs - icon);

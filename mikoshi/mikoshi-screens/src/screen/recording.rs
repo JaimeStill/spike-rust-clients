@@ -36,9 +36,25 @@ const BAR: Id = Id::Player(InPlayer::Bar);
 const STAGE: f32 = 0.5;
 const ENLARGED: f32 = 4.0;
 
+/// What the bar of a recording is tried again by.
+const PRESS: &str = "Press Play";
+
 /// What is said before anybody asks for it, by how large it is.
 fn unasked(all: &str) -> String {
     format!("Play fetches all of it first: {all}.")
+}
+
+/// What speaks against one of these before anybody has it, and what may help.
+fn doubted(why: &Trouble, what: &str) -> String {
+    let said = format!("Most {what}s of this kind won\u{2019}t play here: {why}.");
+    let named = match &why.helps {
+        Helps::Installing(packages) => named(packages),
+        _ => None,
+    };
+    match named {
+        Some(it) => format!("{said} Install {it}, then press Play."),
+        None => said,
+    }
 }
 
 /// What is said once all of it was read.
@@ -46,11 +62,11 @@ fn opening(all: &str) -> String {
     format!("All {all} are here. Opening\u{2026}")
 }
 
-/// What to do about a trouble, after why.
-fn helped(why: &Trouble) -> String {
+/// What to do about a trouble, after why, where a person tries again by this.
+fn helped(why: &Trouble, by: &str) -> String {
     let said = sentence(&why.to_string());
     let then = match &why.helps {
-        Helps::Play | Helps::Opening => "Press Play to try again.".to_owned(),
+        Helps::Play | Helps::Opening => format!("{by} to try again."),
         Helps::Installing(packages) => {
             let what = named(packages).unwrap_or_else(|| "it".to_owned());
             format!(
@@ -181,7 +197,7 @@ impl<F: Feed> Screen<F> {
         let (heading, more) = if let Some(error) = content.shown().error() {
             let heading = format!("This {what} couldn\u{2019}t be played");
             let more = match error {
-                Error::Unplayed(why) if matches!(why.helps, Helps::Installing(_)) => helped(why),
+                Error::Unplayed(why) => helped(why, "Press the button"),
                 error => error.to_string(),
             };
             (heading, more)
@@ -196,13 +212,13 @@ impl<F: Feed> Screen<F> {
             match &now.state {
                 _ if now.is_waiting => (name.to_owned(), "Waiting\u{2026}".to_owned()),
                 Stands::Failed(why) if why.helps == Helps::Play => {
-                    ("No sound can be heard".to_owned(), helped(why))
+                    ("No sound can be heard".to_owned(), helped(why, PRESS))
                 }
-                Stands::Failed(why) => (format!("The {what} stopped"), helped(why)),
+                Stands::Failed(why) => (format!("The {what} stopped"), helped(why, PRESS)),
                 _ => (name.to_owned(), String::new()),
             }
         } else {
-            (name.to_owned(), unasked(&all))
+            (name.to_owned(), self.untouched(&all))
         };
         Some(Card {
             icon: if self.is_video() {
@@ -213,6 +229,16 @@ impl<F: Feed> Screen<F> {
             heading,
             more,
         })
+    }
+
+    /// What is said of one that nobody asked for.
+    fn untouched(&self, all: &str) -> String {
+        let fetches = unasked(all);
+        let doubt = self.own_content().and_then(ContentView::doubt);
+        match doubt.map(|why| doubted(why, self.called().1)) {
+            Some(doubt) => format!("{doubt} {fetches}"),
+            None => fetches,
+        }
     }
 
     /// What is to be known of it as it plays: that it has no sound, or no picture, and why, or that its colors are for another
@@ -239,11 +265,19 @@ impl<F: Feed> Screen<F> {
         is_hdr.then(|| "It was made for a brighter screen, so its colors are off here.".to_owned())
     }
 
-    /// How high the place of a video's picture is, where a card has this much room across: by the window and the shape that most
-    /// have, so that it is known before the first picture comes, and stays whatever that turns out to be.
-    pub(super) fn picture_height(&self, width: f32) -> Option<f32> {
+    /// How high a video's picture may be in a card as wide as this, of which so much shows at once: a part of the window, and no
+    /// more than leaves its bar in view. It is known before the first picture comes, and stays whatever that turns out to be.
+    pub(super) fn most_watched(
+        &self,
+        ui: &mut Ui<'_, Id>,
+        theme: &Theme,
+        (width, room): (f32, f32),
+    ) -> Option<f32> {
         let has = self.is_recording() && self.is_video();
-        has.then(|| (width * 9.0 / 16.0).min(self.high * STAGE).round())
+        has.then(|| {
+            let beneath = self.bar_height(ui, width) + theme.space.s + 2.0 * theme.focus_reach;
+            (room - beneath).min(self.high * STAGE).max(1.0)
+        })
     }
 
     /// Shows the picture for this moment, and asks for the frame that shows the next.
@@ -277,7 +311,7 @@ impl<F: Feed> Screen<F> {
             let (name, what) = self.called();
             let fetching = format!("Fetching the {what}");
             vec![
-                (name.to_owned(), unasked(&all)),
+                (name.to_owned(), self.untouched(&all)),
                 (fetching.clone(), far),
                 (fetching, opening(&all)),
             ]
@@ -365,17 +399,17 @@ impl<F: Feed> Screen<F> {
         Some(place.height(high).margin_top(theme.space.s).with(own))
     }
 
-    /// The button that plays a video, beneath what is said in the place of its picture.
-    pub(super) fn lay_button(&self, theme: &Theme, ids: &[Id]) -> Option<Piece> {
-        let has = self.is_video() && ids.contains(&PLAY);
-        has.then(|| Part::named(PLAY).margin_top(theme.space.s))
-    }
-
-    /// The room for that button, where it isn't.
-    pub(super) fn button_room(&self, ui: &mut Ui<'_, Id>, theme: &Theme) -> Option<Piece> {
+    /// The button that plays a video, in a place that is there all along: beneath what is said where its picture will be.
+    pub(super) fn lay_button(
+        &self,
+        ui: &mut Ui<'_, Id>,
+        theme: &Theme,
+        ids: &[Id],
+    ) -> Option<Piece> {
         let high = native_components::label_size(ui, theme, "Play").1;
-        let room = || Part::column().height(high).margin_top(theme.space.s);
-        self.is_video().then(room)
+        let place = Part::column().height(high).margin_top(theme.space.s);
+        let own = ids.contains(&PLAY).then(|| Part::named(PLAY));
+        self.is_video().then(|| place.with(own))
     }
 
     /// Shows the bar.

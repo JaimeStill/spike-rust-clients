@@ -33,6 +33,8 @@ pub(crate) struct Reel {
 pub(crate) enum Tape {
     /// Nobody asked to play it yet.
     Unasked,
+    /// The same, and most of its kind need what the system lacks.
+    Doubted,
     /// Some of it is here.
     Coming,
     /// The connection was lost on the way.
@@ -84,6 +86,7 @@ impl Reel {
         };
         let tape = match how {
             "" => Tape::Unasked,
+            "doubted" => Tape::Doubted,
             "coming" => Tape::Coming,
             "lost" => Tape::Lost,
             "playing" | "tall" | "tiny" => Tape::Playing,
@@ -143,7 +146,7 @@ impl Reel {
     fn refused(self) -> Option<Trouble> {
         Some(match self.tape {
             Tape::NotHere if self.picture.is_some() => Unwatched::NotHere.into(),
-            Tape::NotHere => Fault::Codec(Some("AAC")).into(),
+            Tape::NotHere => Fault::AAC.into(),
             Tape::TooLarge => Fault::TooLong.into(),
             Tape::NoLibrary => {
                 let packages = vec!["gst-plugins-base", "gst-plugins-good", "gst-libav"];
@@ -151,6 +154,15 @@ impl Reel {
             }
             Tape::NoDecoder => missing(Vec::new()).into(),
             _ => return None,
+        })
+    }
+
+    /// What speaks against it before anybody asks, though it may play.
+    fn doubt(self) -> Option<Trouble> {
+        (self.tape == Tape::Doubted).then(|| {
+            let mut missing = missing(vec!["gst-libav"]);
+            missing.name = "H.264 decoder".to_owned();
+            missing.into()
         })
     }
 
@@ -164,7 +176,7 @@ impl Reel {
         match self.refused() {
             Some(why) if why.may_pass() => None,
             Some(why) => Some(Preview::Unshown(Some(why.to_string()))),
-            None => Some(Preview::Playable(kind)),
+            None => Some(Preview::Playable(kind, self.doubt())),
         }
     }
 
@@ -186,6 +198,7 @@ impl Reel {
             Tape::Bright => made.bright(),
             Tape::Unmeasured => made.unmeasured(),
             Tape::Unasked
+            | Tape::Doubted
             | Tape::Coming
             | Tape::Lost
             | Tape::NoLibrary
@@ -197,7 +210,7 @@ impl Reel {
 
     /// Brings the client so far, as a person does.
     pub fn play(self, client: &mut Client) {
-        if self.tape == Tape::Unasked {
+        if matches!(self.tape, Tape::Unasked | Tape::Doubted) {
             return;
         }
         if let Some(why) = self.refused() {

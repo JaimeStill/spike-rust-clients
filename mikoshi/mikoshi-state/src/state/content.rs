@@ -115,6 +115,7 @@ impl State {
                 turn,
                 asked: Asked::ByNobody,
                 read: 0,
+                doubt: None,
                 shown: Load::Reading(None),
                 rest: if view.lost_whole {
                     Remainder::LetGo
@@ -201,7 +202,8 @@ impl State {
             && let Some(content) = &mut view.content
         {
             if content.is_coming() {
-                content.shown = Load::Ready(Preview::Playable(Kind::of(&content.of.media_type)));
+                let kind = Kind::of(&content.of.media_type);
+                content.shown = Load::Ready(Preview::Playable(kind, content.doubt.clone()));
             }
             content.rest = Remainder::Unasked;
             let text = format!("Stopped reading {}.", content.of.name);
@@ -278,7 +280,7 @@ impl State {
             return false;
         };
         match view.content.as_ref().map(|it| &it.shown) {
-            Some(Load::Ready(Preview::Playable(_))) => true,
+            Some(Load::Ready(Preview::Playable(..))) => true,
             Some(Load::Ready(Preview::Recording(recording))) => matches!(
                 recording.now().state,
                 Stands::Failed(why) if why.helps == Helps::Opening
@@ -522,6 +524,9 @@ impl State {
             Heard::Lost => Err(ServiceError::Ended.into()),
             _ => return,
         };
+        if let Ok(Preview::Playable(_, doubt)) = &shown {
+            content.doubt.clone_from(doubt);
+        }
         let is_rest = content.rest() == Some(&Remainder::Reading);
         // Nobody else asks for one: it was fetched since a person pressed Play, and goes on from that.
         let is_to_play = matches!(shown, Ok(Preview::Recording(_)));

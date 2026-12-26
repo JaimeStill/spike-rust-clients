@@ -13,6 +13,8 @@ pub enum Trouble {
         /// [`packages::here`](crate::packages::here).
         package: Option<&'static str>,
     },
+    /// The system has GStreamer, and its plugins are in no folder that the helper knows.
+    NotFound,
     /// Neither its picture nor its sound has a decoder.
     NoDecoder(Missing),
     /// It is a kind of file that nothing here opens, such as AVI, whatever a person installs.
@@ -63,6 +65,7 @@ impl fmt::Display for Trouble {
                     package.unwrap_or("no package known")
                 )
             }
+            Self::NotFound => f.write_str("GStreamer's plugins weren't found"),
             Self::NoDecoder(missing) => write!(f, "no decoder for {}", missing.kind),
             Self::NotPlayed => f.write_str("nothing here opens such a file"),
             Self::Unconfined => f.write_str("the helper can't be confined"),

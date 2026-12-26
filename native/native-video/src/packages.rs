@@ -3,7 +3,7 @@
 use crate::Kind;
 use crate::kinds::{Shape, is_unread};
 
-/// The packages of one family of systems.
+/// The packages of one family of systems, as a person is told of them.
 struct Family {
     /// As `ID` or `ID_LIKE` name it.
     names: &'static [&'static str],
@@ -35,12 +35,12 @@ const FAMILIES: [Family; 4] = [
         h264: &["gstreamer1.0-libav"],
         h265: &["gstreamer1.0-libav"],
     },
-    // What is made from Fedora has these too, but for OpenH264.
+    // What is made from Fedora has these too, but for OpenH264. FFmpeg's comes from a collection beside the system's own.
     Family {
         names: &["rhel"],
         library: "gstreamer1-plugins-base",
         good: &["gstreamer1-plugins-good"],
-        ffmpeg: &["gstreamer1-plugin-libav"],
+        ffmpeg: &["gstreamer1-plugin-libav (in EPEL)"],
         h264: &[],
         h265: &[],
     },
@@ -89,6 +89,14 @@ pub fn library(release: &str) -> Option<&'static str> {
     family(release).map(|it| it.library)
 }
 
+/// The packages that a system of these words takes for this.
+pub(crate) fn of(release: &str, kind: Kind) -> &'static [&'static str] {
+    match kind {
+        Kind::AacStream => family(release).map_or(&[], |it| it.good),
+        _ => decoder(release, kind.called()),
+    }
+}
+
 /// The packages that together decode this kind there. None where that isn't known, or nothing there does.
 pub fn decoder(release: &str, kind: &str) -> &'static [&'static str] {
     let Some(family) = family(release) else {
@@ -109,7 +117,7 @@ pub fn all(release: &str, media_type: &str) -> Vec<&'static str> {
     if is_unread(media_type) {
         return Vec::new();
     }
-    let named = |kind: Kind| decoder(release, kind.called());
+    let named = |kind| of(release, kind);
     let library = library(release).as_slice().to_vec();
     let Some(shape) = Shape::of(media_type) else {
         return library;

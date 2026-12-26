@@ -110,7 +110,7 @@ impl Decoder {
         let reader = probe
             .probe(&Hint::new(), stream, Default::default(), Default::default())
             .map_err(|error| match fault(&error) {
-                Fault::Codec(_) | Fault::Damaged if is_aac => Fault::Codec(Some("AAC")),
+                Fault::Codec(_) | Fault::Damaged if is_aac => Fault::AAC,
                 Fault::Codec(_) => Fault::UnknownKind,
                 fault => fault,
             })?;

@@ -19,9 +19,15 @@ pub struct Helper {
 impl Helper {
     /// The one that stands beside the program that runs now. Whether it does is known when it is started.
     pub fn beside() -> Self {
-        let own = std::env::current_exe().unwrap_or_default();
+        Self::next_to(std::env::current_exe().ok())
+    }
+
+    /// The one in this program's folder. Where that isn't known there is none, and no name is left that the search for programs
+    /// would answer.
+    fn next_to(own: Option<PathBuf>) -> Self {
         let name = format!("native-video-helper{}", std::env::consts::EXE_SUFFIX);
-        Self::at(own.with_file_name(name))
+        let own = own.filter(|it| it.is_absolute());
+        Self::at(own.map(|it| it.with_file_name(name)).unwrap_or_default())
     }
 
     /// The one in the file at `path`.
@@ -53,5 +59,24 @@ impl Helper {
         return crate::link::kinds(self).into();
         #[cfg(not(target_os = "linux"))]
         return Err(crate::Trouble::NotHere).into();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Helper;
+    use crate::{Answer, Trouble};
+    use std::path::PathBuf;
+
+    #[test]
+    fn a_program_that_doesnt_know_its_own_folder_has_no_helper() {
+        for own in [None, Some(PathBuf::from("client"))] {
+            let helper = Helper::next_to(own);
+            assert_eq!(helper.path, PathBuf::new());
+            assert_eq!(helper.asks(), Answer::Never(Trouble::NotHere));
+        }
+        let own = std::env::current_exe().unwrap_or_default();
+        let helper = Helper::next_to(Some(own.clone()));
+        assert_eq!(helper.path.parent(), own.parent());
     }
 }

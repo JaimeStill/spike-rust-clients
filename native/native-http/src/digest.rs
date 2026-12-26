@@ -29,6 +29,17 @@ impl Digest {
         self.0.iter().map(|byte| format!("{byte:02x}")).collect()
     }
 
+    /// The one that [`hex`](Self::hex) writes so.
+    pub(crate) fn from_hex(text: &str) -> Option<Self> {
+        let mut bytes = [0; 32];
+        let is_whole = text.len() == 64 && text.is_ascii();
+        for (at, byte) in bytes.iter_mut().enumerate().filter(|_| is_whole) {
+            *byte = u8::from_str_radix(&text[2 * at..2 * at + 2], 16).ok()?;
+        }
+        // As it writes them: small letters, and no sign, which the standard library would read.
+        Some(Self(bytes)).filter(|it| is_whole && it.hex() == text)
+    }
+
     /// The digest as RFC 9530's `Content-Digest` and `Repr-Digest` write it.
     pub(crate) fn field(&self) -> String {
         format!("sha-256=:{}:", base64(&self.0))

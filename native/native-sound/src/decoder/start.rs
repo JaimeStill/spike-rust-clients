@@ -15,7 +15,7 @@ const WAY: [(&[u8; 4], usize); 6] = [
 /// [opened](super::Decoder::at) here. Where they don't reach what says so, as in a file that has it at its end, this is
 /// `false`.
 pub fn is_aac_in(start: &[u8]) -> bool {
-    inside(start, &WAY).is_some_and(|entry| is_aac(entry))
+    inside(start, &WAY).is_some_and(is_aac)
 }
 
 /// The first box of a sound at the end of this way.

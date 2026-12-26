@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use gstreamer as gst;
+use native_video::wire::Why;
 
 /// Without all of these nothing plays.
 const NEEDED: [&str; 6] = [
@@ -71,12 +72,11 @@ fn file(folder: &Path, name: &str) -> PathBuf {
     folder.join(format!("libgst{name}.so"))
 }
 
-/// Loads what the system has of them. `false` where that isn't enough to play anything.
-pub fn load() -> bool {
-    let Some(folder) = folder() else {
-        return false;
-    };
+/// Loads what the system has of them, or says why nothing plays: they aren't where a system keeps them, or aren't enough.
+pub fn load() -> Result<(), Why> {
+    let folder = folder().ok_or(Why::NotFound)?;
     let is_loaded = |name: &&str| gst::Plugin::load_file(file(&folder, name)).is_ok();
     let has_all = NEEDED.iter().all(&is_loaded);
-    has_all && OTHERS.iter().filter(|it| is_loaded(it)).count() > 0
+    let has_some = has_all && OTHERS.iter().filter(|it| is_loaded(it)).count() > 0;
+    has_some.then_some(()).ok_or(Why::NoPlugins)
 }

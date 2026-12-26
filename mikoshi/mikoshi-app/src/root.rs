@@ -49,7 +49,7 @@ use native_frame::Effect;
 use native_http::client::Client;
 use native_http::folders::Folders;
 use native_http::runtime::Runtime;
-use native_surface::{Backend, Input};
+use native_surface::{Backend, Color, Input};
 use native_view::{Page, Pressing, Ui};
 
 use crate::claim;
@@ -59,6 +59,7 @@ use native_lifecycle::lifecycle::{
     Ended, Failure, Late, Lifecycle, Need, Part, Shutdown, Start, Subsystem,
 };
 use native_lifecycle::orders::{Inbox, orders};
+use native_open::opener::Opener;
 
 /// This experiment's own Mikoshi: the one service the app may write to, until a person's keys and consent exist.
 /// A development address, which a shipped program must not fall back on.
@@ -418,6 +419,7 @@ impl Start for Keeper {
         let options = mikoshi_state::service::Options {
             // This very program, which is asked for a page before all else in its `main`.
             pdfs: Some(Pdfs::new(Program::own())),
+            opener: Some(Opener::new()),
             // It looks for the sound server only as something is first played.
             recordings: Some(
                 Recordings::new(|| native_sound::System::new("Mikoshi"))
@@ -489,7 +491,7 @@ fn open(
         _ = kept.set(waker.clone());
         stop.opened(waker);
         is_open.store(true, Ordering::Release);
-        Shell::new(Screen::new(app, themes, scheme), inbox, home)
+        Shell::new((app, themes, scheme), inbox, home)
     });
     front.is_open.store(false, Ordering::Release);
     drop(shell.map_err(|it| it.to_string())?);
@@ -516,15 +518,29 @@ pub fn keep_last(app: &mut App, limit: Duration) -> bool {
 /// to its keeper, so that the keeper's shutdown can write what the person chose.
 pub struct Shell {
     screen: Option<Screen>,
+    /// The orders that had come before it was made.
+    early: Vec<Order>,
     inbox: Inbox<Order>,
     home: Late<App>,
 }
 
 impl Shell {
-    /// The window's program: `screen`, its orders from `inbox`, and `home`, where its app goes back.
-    pub fn new(screen: Screen, inbox: Inbox<Order>, home: Late<App>) -> Self {
+    /// The window's program: the screen of an app and the themes, its orders from `inbox`, and `home`, where its app goes back.
+    /// It is in the scheme that the system has said by now to prefer, else in the one given, so that the first frame's
+    /// [ground](native_frame::App::ground) is right wherever the system was quicker than the window.
+    pub fn new(
+        (app, themes, scheme): (App, Themes, Scheme),
+        inbox: Inbox<Order>,
+        home: Late<App>,
+    ) -> Self {
+        let early = inbox.take();
+        let said = early.iter().rev().find_map(|order| match order {
+            Order::Prefer(scheme) => Some(*scheme),
+            Order::ReadSets => None,
+        });
         Self {
-            screen: Some(screen),
+            screen: Some(Screen::new(app, themes, said.unwrap_or(scheme))),
+            early,
             inbox,
             home,
         }
@@ -543,9 +559,14 @@ impl native_frame::App for Shell {
     type Id = <Screen as native_frame::App>::Id;
     type Command = <Screen as native_frame::App>::Command;
 
+    fn ground(&self) -> Option<Color> {
+        self.screen.as_ref().and_then(Screen::ground)
+    }
+
     fn begin(&mut self, input: &Input, pressing: Pressing, backend: &mut dyn Backend) {
         // An order is run as a key or a click is, through `run`.
-        for order in self.inbox.take() {
+        let orders = std::mem::take(&mut self.early);
+        for order in orders.into_iter().chain(self.inbox.take()) {
             let command = match order {
                 Order::ReadSets => ScreenCommand::ReadSets,
                 Order::Prefer(scheme) => ScreenCommand::Prefer(scheme),

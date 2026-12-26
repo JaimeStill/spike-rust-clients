@@ -67,6 +67,7 @@ fn what_the_helper_says_is_read_as_it_was_said() {
         Said::SoundEnd(u32::MAX),
         Said::Failed(Why::Unconfined),
         Said::Failed(Why::NoPlugins),
+        Said::Failed(Why::NotFound),
         Said::Failed(Why::UnknownKind),
         Said::Failed(Why::Damaged),
         Said::Failed(Why::TooLarge),

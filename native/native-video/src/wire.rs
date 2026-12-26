@@ -11,7 +11,7 @@ use std::time::Duration;
 use crate::{Colours, Frame, Kind, Matrix, Turn};
 
 /// The version of all this. Both sides are built together, and one that says another isn't talked to.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 /// What the helper is started with where it is only to say which kinds it decodes, and there is no file.
 pub const KINDS: &str = "kinds";
 /// The bytes before each message's own.
@@ -72,6 +72,8 @@ pub enum Why {
     Unconfined,
     /// GStreamer's own set of plugins isn't there.
     NoPlugins,
+    /// They are in no folder that it knows.
+    NotFound,
     /// It knows no such file.
     UnknownKind,
     /// What it reads makes no sense.
@@ -358,6 +360,7 @@ impl Said {
                     3 => Why::Damaged,
                     4 => Why::NoDecoder(words.lack()?),
                     6 => Why::NotPlayed,
+                    7 => Why::NotFound,
                     5 => Why::TooLarge,
                     _ => return None,
                 }))
@@ -433,6 +436,7 @@ impl Said {
                     Why::Damaged => body.push(3),
                     Why::TooLarge => body.push(5),
                     Why::NotPlayed => body.push(6),
+                    Why::NotFound => body.push(7),
                     Why::NoDecoder(lack) => {
                         body.push(4);
                         put_lack(lack, &mut body);

@@ -3,9 +3,12 @@
 //! The service sends content whole and reads no ranges of it, so what is played is fetched into a file first.
 //! Whatever is written is checked against the length and the digest that the item promises.
 //!
+//! [`copy`] opens a copy of it in a program of the person's own.
+//!
 //! [`kind`] says what content is shown as, and [`json`] lays it out where it is JSON. Both take what they are given and
 //! know nothing of items.
 
+pub mod copy;
 pub mod json;
 pub mod kind;
 #[cfg(feature = "testing")]
@@ -32,7 +35,7 @@ use crate::items::{Item, Items, size_in_words};
 use json::{Unlaid, format_json, format_json_start};
 use kind::{Kind, decode, sniff};
 use pdf::{Pdf, Pdfs};
-use recording::{Recording, Refused, Typed};
+use recording::{Recording, Trouble, Typed};
 
 /// The longest text that is shown whole by itself, by the size of its file: what opens in every shape before a person
 /// notices (`docs/foundation-proof.md`).
@@ -69,8 +72,9 @@ pub enum Preview {
     Picture(Picture),
     /// A PDF, whose pages are drawn as they come into view.
     Pdf(Box<Pdf>),
-    /// A recording that plays. Nothing of it is fetched until a person asks for it.
-    Playable(Kind),
+    /// A recording that plays, or may, and what speaks against it by its media type, where something does. Nothing of it is
+    /// fetched until a person asks for it.
+    Playable(Kind, Option<Trouble>),
     /// A recording that a person asked for, whole and open.
     Recording(Recording),
     /// A kind that this client doesn't show yet, though it will. Nothing of it is fetched. It can be saved.
@@ -206,16 +210,15 @@ impl Items {
                 length: item.size,
                 is_video: kind == Kind::Video,
             };
-            let refused = match recordings.outlook(&file, asked).await {
-                Err(Refused::All(why)) => return why.shown(),
-                Err(Refused::Aac(why)) => Some(why),
-                Ok(()) => None,
+            let doubt = match recordings.outlook(&file, asked).await {
+                Ok(doubt) => doubt,
+                Err(why) => return why.shown(),
             };
             if asked == Asked::ByNobody {
-                return Ok(Preview::Playable(kind));
+                return Ok(Preview::Playable(kind, doubt));
             }
-            // All of it would be fetched for nothing.
-            if let Some(why) = refused {
+            // Of a sound the beginning may say so. All of it would be fetched for nothing.
+            if let Some(why) = doubt.filter(|_| kind == Kind::Audio) {
                 let (start, _) = self.open(item).await?.start(BEGINNING).await?;
                 if native_sound::is_aac_in(&start) {
                     return why.shown();

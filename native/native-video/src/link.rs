@@ -49,6 +49,7 @@ pub fn trouble(why: Why) -> Trouble {
         Why::NoPlugins => Trouble::NoLibrary {
             package: packages::library(&packages::release()),
         },
+        Why::NotFound => Trouble::NotFound,
         Why::UnknownKind => Trouble::UnknownKind,
         Why::Damaged => Trouble::Damaged,
         Why::TooLarge => Trouble::TooLarge,

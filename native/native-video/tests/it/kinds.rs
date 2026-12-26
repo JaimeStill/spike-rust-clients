@@ -38,14 +38,17 @@ fn a_file_is_judged_by_what_it_is_packed_as_and_what_most_such_hold() {
         assert!(matches!(never, Outlook::Never(_)), "{media_type}");
         assert_eq!(missing(never).name, packed.named().words, "{media_type}");
     }
-    // AAC as it is, which nothing is packed around.
-    let none = Kinds::new(&[Kind::Mp4], ARCH);
+    // AAC as it is, which nothing is packed around: it takes both, and nothing else is ever in one.
     for media_type in ["audio/aac", "audio/aacp"] {
         assert_eq!(all.of(media_type), Outlook::Likely, "{media_type}");
-        assert!(
-            matches!(none.of(media_type), Outlook::Never(_)),
-            "{media_type}"
-        );
+        for (has, lacks) in [
+            (Kind::Aac, &["gst-plugins-good"]),
+            (Kind::AacStream, &["gst-libav"]),
+        ] {
+            let never = Kinds::new(&[has], ARCH).of(media_type);
+            assert!(matches!(never, Outlook::Never(_)), "{media_type}");
+            assert_eq!(missing(never).packages, lacks, "{media_type}");
+        }
     }
 }
 
@@ -59,13 +62,14 @@ fn no_package_is_named_for_avi_which_nothing_here_opens() {
     }
 }
 
-/// What a person installs changes the first three alone. The rest is of that one try, or of a file, and there was none.
+/// None of these four is of one try. The rest is of that one try, or of a file, and there was none.
 #[test]
 fn only_what_is_settled_says_that_video_never_plays_here() {
     let lack = missing(Kinds::new(&[], ARCH).of("audio/aac"));
     let settled = [
         Trouble::NotHere,
         Trouble::NoLibrary { package: None },
+        Trouble::NotFound,
         Trouble::Unconfined,
     ];
     let unsaid = [
@@ -135,7 +139,7 @@ fn what_is_missing_has_every_package_that_such_a_file_takes_by_the_system() {
     let aac = missing(Kinds::new(&[], ARCH).of("audio/aac"));
     assert_eq!(
         (&*aac.kind, &*aac.packages),
-        ("audio/mpeg", &["gst-libav"][..])
+        ("audio/mpeg", &["gst-plugins-good", "gst-libav"][..])
     );
 }
 
@@ -145,7 +149,9 @@ fn a_system_without_the_library_has_all_that_a_file_takes_named_with_it() {
     let mp4 = ["gst-plugins-base", "gst-plugins-good", "gst-libav"];
     assert_eq!(arch("Video/MP4; codecs=\"avc1\""), mp4);
     assert_eq!(arch("video/webm"), mp4[..2]);
-    assert_eq!(arch("audio/aac"), [mp4[0], mp4[2]]);
+    assert_eq!(arch("audio/aac"), mp4);
+    let rhel = packages::all("ID=\"rhel\"", "audio/aac");
+    assert_eq!(rhel[2], "gstreamer1-plugin-libav (in EPEL)");
     // Nobody knows what else this takes, and it plays nowhere without the library.
     assert_eq!(arch("video/x-own"), mp4[..1]);
     assert_eq!(arch("video/x-msvideo"), [""; 0]);
@@ -178,6 +184,7 @@ mod asked {
         let cases = [
             ("older", Answer::Never(Trouble::NotHere)),
             ("unconfined", Answer::Never(Trouble::Unconfined)),
+            ("elsewhere", Answer::Never(Trouble::NotFound)),
             ("mute", Answer::Unsaid(Trouble::TooSlow)),
             ("hangs", Answer::Unsaid(Trouble::TooSlow)),
             ("dies", Answer::Unsaid(Trouble::Lost)),

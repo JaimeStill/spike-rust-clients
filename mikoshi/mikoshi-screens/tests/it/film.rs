@@ -3,7 +3,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::support::{self, Answers, Shown, open_at, rest, says, start, state};
+use crate::support::{self, Answers, Shown, go_to, open_at, rest, says, start, state};
 use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::made::Made;
 use mikoshi_domain::content::recording::video::{Missing, Trouble as Unwatched};
@@ -20,12 +20,14 @@ use mikoshi_state::request::{Answer, Heard, Request, Source};
 use mikoshi_state::settings::TextSize;
 use native_components::InPlayer;
 use native_contract::{Driver, Mark};
-use native_interface::aria::Role;
-use native_surface::Rect;
+use native_interface::aria::{Action, Role};
+use native_interface::node_id;
+use native_surface::{Rect, Wheel};
 use std::time::Duration;
 
 const ITEM: &str = "01a28f30-0000-7000-8000-000000000001";
 const NAME: &str = "night-loading.mp4";
+const SIZE: u64 = 48_228_201;
 const LONG: Duration = Duration::from_secs(235);
 const PLAY: Id = Id::View(InView::Play);
 const SAVE: Id = Id::View(InView::Save);
@@ -50,7 +52,7 @@ fn answer(request: &Request) -> Option<Answer> {
     };
     let own = item(ITEM, NAME).replace("application/pdf", "video/mp4");
     let mut detail: ItemDetail = serde_json::from_str(&own).unwrap();
-    detail.item.size = 48_228_201;
+    detail.item.size = SIZE;
     detail.item.duration = Some(LONG);
     Some(Answer::Item(Box::new(Ok(detail))))
 }
@@ -80,7 +82,10 @@ fn opened(size: (f32, f32), text: TextSize) -> Shown {
 
 fn unasked(size: (f32, f32), text: TextSize) -> Shown {
     let mut window = opened(size, text);
-    hear(&mut window, Heard::Preview(Preview::Playable(Kind::Video)));
+    hear(
+        &mut window,
+        Heard::Preview(Preview::Playable(Kind::Video, None)),
+    );
     rest(&mut window);
     window
 }
@@ -88,6 +93,7 @@ fn unasked(size: (f32, f32), text: TextSize) -> Shown {
 /// It is open, and was asked to play.
 fn played(size: (f32, f32), text: TextSize, made: Made) -> (Shown, Recording) {
     let mut window = unasked(size, text);
+    go_to(&mut window, &PLAY);
     window.click(support::whole(&window, &PLAY).center());
     let film = Recording::made(made);
     let heard = Heard::Preview(Preview::Recording(film.clone()));
@@ -102,7 +108,7 @@ fn film(shape: (u32, u32)) -> Made {
 
 /// The picture of the video, as it was painted.
 fn painted(window: &Shown) -> Option<Rect> {
-    let within = support::whole(window, &PICTURE);
+    let within = support::extent(window, &PICTURE);
     let mut marks = window.app().marks().iter();
     marks.find_map(|it| match it {
         Mark::Picture(at, ..) if within.contains(at.center()) => Some(*at),
@@ -110,32 +116,89 @@ fn painted(window: &Shown) -> Option<Rect> {
     })
 }
 
-/// The place of the picture is known before it comes, whatever its shape turns out to be: nothing moves from Play to its end,
-/// and the picture is whole in it, in its own shape.
+/// The place of the picture is known before it comes, whatever its shape turns out to be: nothing moves from Play to the
+/// picture, in any window, and the picture is whole in it, in its own shape. Play, and Stop after it, stay where they are for as
+/// long as they are there, whatever is said over them.
 #[test]
 fn from_play_to_the_picture_nothing_moves_whatever_its_shape() {
     for size in SIZES {
         for text in [TextSize::default(), *TextSize::ALL.last().unwrap()] {
-            for shape in SHAPES {
-                let case = format!("{size:?}, {text:?}, {shape:?}");
-                let mut window = unasked((size.0, 2_400.0), text);
-                let places = |window: &Shown| [&CARD, &SAVE].map(|id| support::whole(window, id));
+            for (shape, doubt) in SHAPES
+                .map(|it| (it, None))
+                .into_iter()
+                .chain([(SHAPES[0], Some(missing().into()))])
+            {
+                let case = format!("{size:?}, {text:?}, {shape:?}, {doubt:?}");
+                let mut window = opened(size, text);
+                let playable = Preview::Playable(Kind::Video, doubt);
+                hear(&mut window, Heard::Preview(playable));
+                rest(&mut window);
+                // Where they are in the page, however little of it shows.
+                let places = |window: &Shown| [&CARD, &SAVE].map(|id| support::extent(window, id));
                 let before = places(&window);
-                window.click(support::whole(&window, &PLAY).center());
-                assert_eq!(places(&window), before, "{case}: as it comes");
+                let play = support::extent(&window, &PLAY);
+                window.ask(Action::Click, node_id(&PLAY));
+                window.frame();
+                let ours = places(&window);
+                for read in [None, Some(9_000), Some(47_000_000), Some(SIZE)] {
+                    if let Some(read) = read {
+                        hear(&mut window, Heard::Read(read));
+                    }
+                    let now = support::extent(&window, &PLAY);
+                    // It says Stop now, which is narrower.
+                    assert_eq!(
+                        (now.top, now.center().x),
+                        (play.top, play.center().x),
+                        "{case}, {read:?}"
+                    );
+                    assert_eq!(places(&window), ours, "{case}, {read:?}");
+                    assert_eq!(ours, before, "{case}, {read:?}");
+                }
                 support::apart(&window, &case);
                 let own = Recording::made(film(shape).unseen());
                 hear(&mut window, Heard::Preview(Preview::Recording(own)));
                 window.frame();
                 assert_eq!(places(&window), before, "{case}: before its first picture");
                 assert_eq!(painted(&window), None, "{case}");
+            }
+        }
+    }
+}
 
-                let (window, _) = played((size.0, 2_400.0), text, film(shape));
-                assert_eq!(places(&window), before, "{case}: once it plays");
-                support::apart(&window, &case);
-                let place = support::whole(&window, &PICTURE);
-                let bar = support::whole(&window, &BAR);
-                assert!(place.width() > before[0].width() * 0.8, "{case}: {place:?}");
+/// The picture takes half the window at the most, and its bar is in view with it, so that a person who watches can stop it.
+#[test]
+fn a_picture_leaves_room_for_its_bar_in_every_window() {
+    for size in SIZES
+        .into_iter()
+        .chain([(1_920.0, 1_080.0), (2_560.0, 600.0)])
+    {
+        for text in [TextSize::default(), *TextSize::ALL.last().unwrap()] {
+            for shape in SHAPES {
+                let case = format!("{size:?}, {text:?}, {shape:?}");
+                let (mut window, _) = played(size, text, film(shape));
+                let place = support::extent(&window, &PICTURE);
+                assert!(place.height() <= size.1 / 2.0 + 0.5, "{case}: {place:?}");
+                // It asks for frames as it plays, so nobody waits for it to rest.
+                let settle = |window: &mut Shown| (0..90).for_each(|_| window.frame());
+                window.ask(Action::Focus, node_id(&OWN));
+                settle(&mut window);
+                // As a person scrolls until the picture's top shows.
+                let view = support::shows(&window, &Id::Region(Region::Listed));
+                let top = support::extent(&window, &PICTURE).top;
+                window.point(view.center());
+                window.wheel(Wheel {
+                    points: view.top - top,
+                    ..Wheel::default()
+                });
+                settle(&mut window);
+                for id in [&BAR, &PICTURE] {
+                    let whole = native_contract::shows_whole(&window, id);
+                    assert_eq!(whole, Ok(()), "{case}: {id:?}");
+                }
+                let (place, bar) = (
+                    support::extent(&window, &PICTURE),
+                    support::extent(&window, &BAR),
+                );
                 assert!(place.bottom <= bar.top, "{case}");
                 let at = painted(&window).unwrap();
                 let is_in = at.left >= place.left - 0.5
@@ -300,4 +363,41 @@ fn a_length_that_nobody_decoded_yet_is_the_services() {
         let said = place.value.unwrap_or_default();
         assert!(said.ends_with(told), "{said}");
     }
+}
+
+/// What most videos of its kind need and the system lacks is said before the fetch, and Play stands. It is said again where a
+/// person stops that.
+#[test]
+fn a_video_that_probably_wont_play_says_so_beside_play() {
+    let more = "Most videos of this kind won\u{2019}t play here: this system has no MPEG-4 AAC decoder. Install the package \
+                gst-libav, then press Play. Play fetches all of it first: 48.2\u{a0}MB.";
+    for size in SIZES {
+        let mut window = opened((size.0, 2_400.0), TextSize::default());
+        let playable = Preview::Playable(Kind::Video, Some(missing().into()));
+        hear(&mut window, Heard::Preview(playable));
+        rest(&mut window);
+        for turn in ["before", "stopped"] {
+            assert!(says(&window, more), "{size:?}, {turn}");
+            assert!(says(&window, "Play") && says(&window, "Download"));
+            window.click(support::whole(&window, &PLAY).center());
+            assert_eq!(reads(&mut window).map(|it| it.1), Some(Asked::ByPerson));
+            for _ in 0..60 {
+                window.frame();
+            }
+            assert!(says(&window, "Stop"), "{size:?}, {turn}");
+            window.click(support::whole(&window, &PLAY).center());
+            rest(&mut window);
+        }
+    }
+}
+
+/// Where another try may help the words say so too.
+#[test]
+fn what_couldnt_be_opened_now_says_that_another_try_may_help() {
+    let mut window = opened((390.0, 2_400.0), TextSize::default());
+    let why = Trouble::from(Unwatched::Lost);
+    hear(&mut window, Heard::Failed(Error::Unplayed(why)));
+    rest(&mut window);
+    let more = "The program that reads the file ended. Press the button to try again.";
+    assert!(says(&window, more) && says(&window, "Try again"));
 }

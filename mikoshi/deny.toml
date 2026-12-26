@@ -231,6 +231,21 @@ deny = [
     "mikoshi-app",
     "mikoshi-preview",
   ] },
+  # native-open: layer 2.
+  { crate = "native-open", wrappers = [
+    "native-egui",  # its file dialog, by the same portal
+    "native-headless",
+    "native-components",
+    "mikoshi-domain",
+    "mikoshi-fixture",
+    "mikoshi-state",
+    "mikoshi-screens",
+    "mikoshi-app",
+    "mikoshi-preview",
+  ] },
+  # What hands a file to another program, and what looks into an office document for it, are native-open's own.
+  { crate = "opener", wrappers = ["native-open"] },
+  { crate = "rawzip", wrappers = ["native-open"] },
   # native-pdf: layer 2. What it draws with is named there alone.
   { crate = "hayro", wrappers = ["native-pdf"] },
   { crate = "native-pdf", wrappers = [
@@ -284,6 +299,7 @@ deny = [
   # native-fixture: layer 2, test support.
   { crate = "native-fixture", wrappers = [
     "native-http",  # test edge: its tests run against it
+    "native-open",  # test edge: its tests ask its made-up desktop
     "native-egui",
     "native-headless",
     "native-components",

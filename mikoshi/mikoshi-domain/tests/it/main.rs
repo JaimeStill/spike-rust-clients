@@ -3,6 +3,7 @@
 mod chat;
 mod content;
 mod contexts;
+mod copy;
 mod error;
 mod events;
 mod filter;
