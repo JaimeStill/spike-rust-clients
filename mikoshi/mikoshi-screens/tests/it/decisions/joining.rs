@@ -1765,10 +1765,13 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                     // back.
                     let is_away = |id: &Id| support::is_away(&window, id);
                     let is_key = matches!(by, By::Key(_));
-                    let scrolls = is_key
-                        && (matches!(focus, Some(Id::Region(_)))
-                            || focus.as_ref().is_some_and(is_away));
-                    watch.frame(&mut window, scrolls);
+                    let brings_back = is_key && focus.as_ref().is_some_and(is_away);
+                    let scrolls = is_key && matches!(focus, Some(Id::Region(_)));
+                    watch.frame(&mut window, scrolls || brings_back);
+                    if brings_back {
+                        // Where that is they hadn't seen, so what stands there does from this frame on.
+                        watch.uncover();
+                    }
                     match by {
                         By::Key(key) => window.key(key, Modifiers::NONE, false),
                         By::Finger => window.finger(at, false),
