@@ -532,7 +532,20 @@ mod tests {
             .device
             .limits()
             .max_texture_dimension_2d;
-        assert!(films.paint(&film, place(9.0), most as f32).is_none());
+        // Its own size as a place is taken; a longer one isn't, nor one as far away.
+        let side = most as f32;
+        let across = |from: f32, to: f32| Rect::from_min_max(pos2(from, 0.0), pos2(to, 9.0));
+        assert!(
+            films
+                .paint(&film, across(-0.6 * side, 0.6 * side), 1.0)
+                .is_none()
+        );
+        assert!(
+            films
+                .paint(&film, across(1.1 * side, 1.2 * side), 1.0)
+                .is_none()
+        );
+        assert!(films.paint(&film, across(0.0, 9.0), side).is_none());
         let long = Film {
             size: (most + 1, 1),
             pixels: Arc::new(vec![0; most as usize * 2 + 3]),
