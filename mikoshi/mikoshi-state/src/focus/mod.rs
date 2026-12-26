@@ -759,8 +759,8 @@ pub(crate) fn path_label(path: &Path) -> String {
     }
 }
 
-/// The side pane's actions, in order.
-const PANE_TASKS: [Task; 5] = [
+/// The side pane's actions, in order: all that a context can have. The root has fewer.
+pub const PANE_TASKS: [Task; 5] = [
     Task::CreateContext,
     Task::RenameContext,
     Task::MoveContext,

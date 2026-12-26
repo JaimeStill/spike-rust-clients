@@ -120,33 +120,45 @@ impl<I: Clone + PartialEq + Hash, C, R: Rows<I, C>> Painter<I> for Drawer<'_, R,
     fn lay(&self, backend: &mut dyn Backend, index: usize) -> (Rc<Laid>, f32) {
         let (theme, branch) = (self.theme, self.rows.branch(index));
         let Words { name, note, tone } = self.rows.words(index);
-        let mut style = theme.reading(match tone {
+        let style = theme.reading(match tone {
             Tone::Thing => theme.ink,
             Tone::More => theme.primary.ink,
             Tone::Note => theme.muted,
             Tone::Trouble => theme.danger.ink,
         });
-        if branch.is_chosen {
-            style.weight = theme.strong;
-        }
         let line = style.line;
         let family = style.family.clone();
-        let mut job = Job::new(&*name, style);
-        if !note.is_empty() {
-            let quiet = theme.notes();
-            job.push(
-                &format!("  {note}"),
+        let left = self.indent(&branch) + theme.em(MARKER);
+        let width = (self.width - left - theme.space.xs2).max(1.0);
+        let mut lay = |weight| {
+            let mut job = Job::new(
+                &*name,
                 Style {
-                    line,
-                    family,
-                    ..quiet
+                    weight,
+                    ..style.clone()
                 },
             );
-        }
-        let left = self.indent(&branch) + theme.em(MARKER);
-        job.width = (self.width - left - theme.space.xs2).max(1.0);
-        let laid = backend.lay(job);
-        let height = (laid.height + 2.0 * theme.space.xs3).ceil();
+            if !note.is_empty() {
+                let quiet = theme.notes();
+                let family = family.clone();
+                job.push(
+                    &format!("  {note}"),
+                    Style {
+                        line,
+                        family,
+                        ..quiet
+                    },
+                );
+            }
+            job.width = width;
+            backend.lay(job)
+        };
+        // Its name is wider once it is chosen, and may take a line more. The row has room for either, so that choosing one
+        // moves none of those under it, where the next click is to go.
+        let (plain, strong) = (lay(style.weight), lay(theme.strong));
+        let high = plain.height.max(strong.height);
+        let laid = if branch.is_chosen { strong } else { plain };
+        let height = (high + 2.0 * theme.space.xs3).ceil();
         (laid, height)
     }
 
