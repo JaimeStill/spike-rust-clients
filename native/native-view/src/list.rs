@@ -1228,14 +1228,26 @@ impl<K: Clone + PartialEq + Hash, C, T> Rows<K> for Controls<'_, K, C, T> {
 
     fn paint(&mut self, ui: &mut Ui<'_, K>, area: Rect) {
         let inset = self.painter.inset();
+        let place = |index: usize| {
+            let at = Point::new(area.left + inset, self.list.top(index));
+            Rect::sized(at, self.width - 2.0 * inset, self.list.rows[index].height)
+        };
+        // The one with the keyboard is painted over the others, since its ring reaches out of its place.
+        let mut marked = None;
         for index in self.list.shown() {
             let row = &self.list.rows[index];
-            let at = Point::new(area.left + inset, self.list.top(index));
-            let rect = Rect::sized(at, self.width - 2.0 * inset, row.height);
-            ui.place(&row.key, rect);
-            if let Some(laid) = &row.laid {
-                self.painter.paint(ui, index, rect, laid);
+            ui.place(&row.key, place(index));
+            let Some(laid) = &row.laid else {
+                continue;
+            };
+            if ui.is_marked(&row.key) {
+                marked = Some((index, laid));
+            } else {
+                self.painter.paint(ui, index, place(index), laid);
             }
+        }
+        if let Some((index, laid)) = marked {
+            self.painter.paint(ui, index, place(index), laid);
         }
     }
 
