@@ -24,7 +24,7 @@ use mikoshi_state::uploads::{Stage, UploadId};
 use native_contract::{Driver, Mark};
 use native_core::error::Error as ServiceError;
 use native_interface::aria::Action;
-use native_interface::{Key, node_id};
+use native_interface::{Key, Modifiers, node_id};
 use native_surface::{FileList, Files, NoFiles, Point, Refused, Unfit, Wheel};
 use std::path::PathBuf;
 
