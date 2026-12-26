@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use std::fs;
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -23,12 +24,29 @@ pub fn file(name: &str) -> PathBuf {
         .join(name)
 }
 
-/// A file of these bytes, gone with the test's build folder.
-pub fn written(name: &str, bytes: &[u8]) -> PathBuf {
+/// A file that is gone once this is dropped.
+pub struct Written(PathBuf);
+
+impl Deref for Written {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Written {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+/// A file of these bytes.
+pub fn written(name: &str, bytes: &[u8]) -> Written {
     let path =
         Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{}-{name}", std::process::id()));
     fs::write(&path, bytes).unwrap();
-    path
+    Written(path)
 }
 
 /// A WAV file's 44 bytes of head, true or not, for samples of 16 bits.

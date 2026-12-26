@@ -724,14 +724,6 @@ impl CeltDecoder {
         })
     }
 
-    /// Allocate and initialize a new CELT decoder.
-    ///
-    /// This compatibility wrapper preserves the historical error-code API for
-    /// callers outside fallible C API construction.
-    #[cfg(any(test, feature = "unstable-internals"))]
-    pub fn new(sampling_rate: i32, channels: i32) -> Result<Self, i32> {
-        Self::try_new(sampling_rate, channels)
-    }
 
     /// Reset all dynamic decoder state. Configuration is preserved.
     pub fn reset(&mut self) {
@@ -2102,11 +2094,6 @@ impl CeltDecoder {
         Ok(())
     }
 
-    /// Get current complexity setting.
-    #[cfg(any(test, feature = "unstable-internals"))]
-    pub fn get_complexity(&self) -> i32 {
-        self.complexity
-    }
 
     /// Set the first band to decode (0 for full, 17 for hybrid high-band).
     pub fn set_start_band(&mut self, band: i32) -> Result<(), i32> {
@@ -2135,19 +2122,7 @@ impl CeltDecoder {
         Ok(())
     }
 
-    /// Get and clear the sticky error flag.
-    #[cfg(any(test, feature = "unstable-internals"))]
-    pub fn get_and_clear_error(&mut self) -> i32 {
-        let err = self.error;
-        self.error = 0;
-        err
-    }
 
-    /// Get the decoder lookahead in output samples.
-    #[cfg(any(test, feature = "unstable-internals"))]
-    pub fn get_lookahead(&self) -> i32 {
-        self.overlap / self.downsample
-    }
 
     /// Get the last detected pitch period.
     pub fn get_pitch(&self) -> i32 {

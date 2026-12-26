@@ -76,7 +76,8 @@ unicode-segmentation = "1.14.0"
 # A PDF's pages as pixels, for native-pdf alone, in a process of its own.
 # See docs/decisions/0016-pdf.md
 hayro = "0.10.0"
-# What a sound file holds, for native-sound alone. Never its `aac`: a royalty is asked of who ships a decoder.
+# What a sound file holds, for native-sound alone. Never its `aac`: a royalty is asked of who ships a decoder. Never its
+# `id3v2`: that follows chapters in chapters without an end, and a full stack ends the app.
 # See docs/decisions/0012-media.md
 symphonia = { version = "0.6.1", default-features = false, features = ["flac", "isomp4", "mkv", "mp3", "ogg", "pcm", "vorbis", "wav"] }
 # Opus, which symphonia doesn't decode: ours, with every index checked. By its path and not by a patch, so that a workspace

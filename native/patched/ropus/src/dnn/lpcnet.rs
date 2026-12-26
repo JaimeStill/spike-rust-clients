@@ -12,11 +12,6 @@ use super::core::{
     ACTIVATION_LINEAR, ACTIVATION_TANH, LinearLayer, WeightArray, compute_generic_dense,
     compute_generic_gru, linear_init, parse_weights,
 };
-#[cfg(any(test, feature = "unstable-internals"))]
-use super::core::{
-    ACTIVATION_SIGMOID, compute_activation, compute_generic_conv1d, compute_linear, lin2ulaw,
-    lpcnet_exp, ulaw2lin,
-};
 
 // ===========================================================================
 // Constants
@@ -50,14 +45,8 @@ pub const PITCH_IF_FEATURES: usize = 3 * PITCH_IF_MAX_FREQ - 2;
 pub const PLC_MAX_FEC: usize = 104;
 pub const CONT_VECTORS: usize = 5;
 pub const PLC_BUF_SIZE: usize = (CONT_VECTORS + 10) * FRAME_SIZE;
-#[cfg(any(test, feature = "unstable-internals"))]
-pub const FEATURES_DELAY: usize = 1;
-#[cfg(any(test, feature = "unstable-internals"))]
-pub const MAX_FEATURE_BUFFER_SIZE: usize = 4;
 pub const FARGAN_CONT_SAMPLES: usize = 320;
 
-#[cfg(any(test, feature = "unstable-internals"))]
-const PREEMPH: f32 = 0.85;
 const FFT_SCALE: f32 = 1.0 / WINDOW_SIZE as f32;
 
 // Keep the low-level FEC staging errors aligned with the public Opus error
@@ -73,74 +62,7 @@ const FIND_LPC_COND_FAC: f64 = 1e-5_f32 as f64;
 // KISS99 PRNG (matches kiss99.c)
 // ===========================================================================
 
-/// KISS99 PRNG state. Suitable for simulations, not cryptographic use.
-#[derive(Clone, Debug, Default)]
-#[cfg(any(test, feature = "unstable-internals"))]
-pub struct Kiss99Ctx {
-    pub z: u32,
-    pub w: u32,
-    pub jsr: u32,
-    pub jcong: u32,
-}
 
-#[cfg(any(test, feature = "unstable-internals"))]
-impl Kiss99Ctx {
-    pub fn srand(&mut self, data: &[u8]) {
-        self.z = 362436069;
-        self.w = 521288629;
-        self.jsr = 123456789;
-        self.jcong = 380116160;
-        let ndata = data.len();
-        let mut i: usize = 3;
-        while i < ndata {
-            self.z ^= data[i - 3] as u32;
-            self.w ^= data[i - 2] as u32;
-            self.jsr ^= data[i - 1] as u32;
-            self.jcong ^= data[i] as u32;
-            self.rand();
-            i += 4;
-        }
-        if i - 3 < ndata {
-            self.z ^= data[i - 3] as u32;
-        }
-        if i - 2 < ndata {
-            self.w ^= data[i - 2] as u32;
-        }
-        if i - 1 < ndata {
-            self.jsr ^= data[i - 1] as u32;
-        }
-        // Fix potential short cycles (Rose 2018).
-        if self.z == 0 || self.z == 0x9068FFFF {
-            self.z += 1;
-        }
-        if self.w == 0 || self.w == 0x464FFFFF {
-            self.w += 1;
-        }
-        if self.jsr == 0 {
-            self.jsr += 1;
-        }
-    }
-
-    pub fn rand(&mut self) -> u32 {
-        let znew = 36969u32
-            .wrapping_mul(self.z & 0xFFFF)
-            .wrapping_add(self.z >> 16);
-        let wnew = 18000u32
-            .wrapping_mul(self.w & 0xFFFF)
-            .wrapping_add(self.w >> 16);
-        let mwc = (znew << 16).wrapping_add(wnew);
-        // Swapped 13/17 from original 1999 to match KISS11 single maximal cycle.
-        let mut shr3 = self.jsr ^ (self.jsr << 13);
-        shr3 ^= shr3 >> 17;
-        shr3 ^= shr3 << 5;
-        let cong = 69069u32.wrapping_mul(self.jcong).wrapping_add(1234567);
-        self.z = znew;
-        self.w = wnew;
-        self.jsr = shr3;
-        self.jcong = cong;
-        (mwc ^ cong).wrapping_add(shr3)
-    }
-}
 
 // ===========================================================================
 // Complex number type
@@ -826,14 +748,6 @@ fn lpc_from_bands(lpc: &mut [f32], ex: &[f32]) -> f32 {
     lpcn_lpc(lpc, &mut rc, &ac, LPC_ORDER)
 }
 
-#[cfg(any(test, feature = "unstable-internals"))]
-pub fn lpc_weighting(lpc: &mut [f32], gamma: f32) {
-    let mut gi = gamma;
-    for i in 0..LPC_ORDER {
-        lpc[i] *= gi;
-        gi *= gamma;
-    }
-}
 
 pub fn lpc_from_cepstrum(lpc: &mut [f32], cepstrum: &[f32]) -> f32 {
     let mut ex = [0.0f32; NB_BANDS];
@@ -1115,82 +1029,11 @@ fn biquad(y: &mut [f32], mem: &mut [f32; 2], x: &[f32], b: &[f32; 2], a: &[f32; 
 // Model layer types
 // ===========================================================================
 
-/// 1D convolutional layer wrapping a LinearLayer.
-#[derive(Clone, Debug, Default)]
-#[cfg(any(test, feature = "unstable-internals"))]
-pub struct Conv1dLayer {
-    pub input_weights: LinearLayer,
-    pub feature_size: usize,
-    pub kernel_size: usize,
-    pub activation: i32,
-}
 
-/// Embedding lookup table.
-#[derive(Clone, Debug, Default)]
-#[cfg(any(test, feature = "unstable-internals"))]
-pub struct EmbeddingLayer {
-    pub weights: Vec<f32>,
-    pub dim: usize,
-}
 
-#[cfg(any(test, feature = "unstable-internals"))]
-impl EmbeddingLayer {
-    pub fn compute(&self, output: &mut [f32], idx: usize) {
-        let start = idx * self.dim;
-        if start + self.dim <= self.weights.len() {
-            output[..self.dim].copy_from_slice(&self.weights[start..start + self.dim]);
-        } else {
-            output[..self.dim].fill(0.0);
-        }
-    }
 
-    pub fn accum(&self, output: &mut [f32], idx: usize) {
-        let start = idx * self.dim;
-        if start + self.dim <= self.weights.len() {
-            for i in 0..self.dim {
-                output[i] += self.weights[start + i];
-            }
-        }
-    }
-}
 
-/// Dual FC layer for probabilistic sampling.
-#[derive(Clone, Debug, Default)]
-#[cfg(any(test, feature = "unstable-internals"))]
-pub struct MDenseLayer {
-    pub fc1: LinearLayer,
-    pub fc2: LinearLayer,
-}
 
-/// Full LPCNet model weights.
-#[derive(Clone, Debug, Default)]
-#[cfg(any(test, feature = "unstable-internals"))]
-pub struct LPCNetModel {
-    pub embed_pitch: EmbeddingLayer,
-    pub feature_conv1: Conv1dLayer,
-    pub feature_conv2: Conv1dLayer,
-    pub feature_dense1: LinearLayer,
-    pub feature_dense2: LinearLayer,
-    pub gru_a_dense_feature: LinearLayer,
-    pub gru_b_dense_feature: LinearLayer,
-    pub gru_a_embed_sig: EmbeddingLayer,
-    pub gru_a_embed_pred: EmbeddingLayer,
-    pub gru_a_embed_exc: EmbeddingLayer,
-    pub sparse_gru_a: LinearLayer,
-    pub gru_b_recurrent: LinearLayer,
-    pub gru_b_input_dense: LinearLayer,
-    pub dual_fc: MDenseLayer,
-}
-
-/// Runtime neural network state (conv + GRU layers).
-#[derive(Clone, Debug, Default)]
-#[cfg(any(test, feature = "unstable-internals"))]
-pub struct NNetState {
-    pub feature_conv1_state: Vec<f32>,
-    pub feature_conv2_state: Vec<f32>,
-    pub gru_a_state: Vec<f32>,
-    pub gru_b_state: Vec<f32>,
-}
 
 /// PLC prediction model weights.
 #[derive(Clone, Debug, Default)]
@@ -1399,11 +1242,6 @@ impl PitchDNNState {
         Self::try_new_empty()
     }
 
-    #[cfg(feature = "unstable-internals")]
-    pub fn init(&mut self) {
-        // `new_empty()` already produces the equivalent of C
-        // `pitchdnn_init` in the `USE_WEIGHTS_FILE` path.
-    }
 
     /// Fallibly load a model and publish it only after the complete model is
     /// built. The compatibility `load_model` method below maps this to -1.
@@ -1413,13 +1251,6 @@ impl PitchDNNState {
         Ok(())
     }
 
-    #[cfg(feature = "unstable-internals")]
-    pub fn load_model(&mut self, data: &[u8]) -> i32 {
-        match self.try_load_model(data) {
-            Ok(()) => 0,
-            Err(()) => -1,
-        }
-    }
     /// Zero the runtime memories, keeping the loaded model.
     pub fn reset_state(&mut self) {
         self.inner.reset_state();
@@ -1466,25 +1297,8 @@ impl FARGANState {
         })
     }
 
-    #[cfg(feature = "unstable-internals")]
-    pub fn init(&mut self) {
-        self.inner.init();
-    }
 
-    /// Fallibly load a model and publish it only after the complete model is
-    /// built. The compatibility `load_model` method below maps this to -1.
-    #[cfg(feature = "unstable-internals")]
-    pub fn try_load_model(&mut self, data: &[u8]) -> Result<(), ()> {
-        self.inner.try_load_model(data)
-    }
 
-    #[cfg(feature = "unstable-internals")]
-    pub fn load_model(&mut self, data: &[u8]) -> i32 {
-        match self.try_load_model(data) {
-            Ok(()) => 0,
-            Err(()) => -1,
-        }
-    }
     /// Build the inner `FarganModel` from pre-parsed arrays without
     /// mutating state. Caller commits via `apply_loaded_model`.
     /// Enables atomic multi-sub-model loads from a single parse.
@@ -1509,133 +1323,11 @@ impl FARGANState {
 // LPCNet-specific compute functions
 // ===========================================================================
 
-#[cfg(any(test, feature = "unstable-internals"))]
-fn compute_conv1d_layer(layer: &Conv1dLayer, output: &mut [f32], mem: &mut [f32], input: &[f32]) {
-    compute_generic_conv1d(
-        &layer.input_weights,
-        output,
-        mem,
-        input,
-        layer.feature_size,
-        layer.activation,
-    );
-}
 
-/// Dense layer with tanh activation. Matches C `_lpcnet_compute_dense`.
-#[cfg(any(test, feature = "unstable-internals"))]
-fn lpcnet_compute_dense(layer: &LinearLayer, output: &mut [f32], input: &[f32]) {
-    compute_generic_dense(layer, output, input, ACTIVATION_TANH);
-}
 
-/// Sparse GRU: input is pre-computed 3*N, only recurrent weights applied here.
-#[cfg(any(test, feature = "unstable-internals"))]
-fn compute_sparse_gru(recurrent: &LinearLayer, state: &mut [f32], input: &[f32]) {
-    let n = recurrent.nb_inputs;
-    let mut zrh = vec![0.0f32; 3 * n];
-    let mut recur = vec![0.0f32; 3 * n];
-    zrh[..3 * n].copy_from_slice(&input[..3 * n]);
-    compute_linear(recurrent, &mut recur, state);
-    for i in 0..2 * n {
-        zrh[i] += recur[i];
-    }
-    compute_activation(&mut zrh, 2 * n, ACTIVATION_SIGMOID);
-    for i in 0..n {
-        zrh[2 * n + i] += recur[2 * n + i] * zrh[n + i];
-    }
-    compute_activation(&mut zrh[2 * n..], n, ACTIVATION_TANH);
-    for i in 0..n {
-        state[i] = zrh[i] * state[i] + (1.0 - zrh[i]) * zrh[2 * n + i];
-    }
-}
 
-/// GRU-B with extra input from GRU-A state.
-#[cfg(any(test, feature = "unstable-internals"))]
-fn compute_gru_b(
-    recurrent: &LinearLayer,
-    input_dense: &LinearLayer,
-    gru_input: &mut [f32],
-    state: &mut [f32],
-    extra: &[f32],
-) {
-    let n = recurrent.nb_inputs;
-    let mut recur = vec![0.0f32; 3 * n];
-    compute_linear(recurrent, &mut recur, state);
-    for i in 0..2 * n {
-        gru_input[i] += recur[i];
-    }
-    compute_activation(gru_input, 2 * n, ACTIVATION_SIGMOID);
-    for i in 0..n {
-        gru_input[2 * n + i] += recur[2 * n + i] * gru_input[n + i];
-    }
-    // Add dense transform of extra input to candidate h.
-    let mut dense_out = vec![0.0f32; n];
-    compute_linear(input_dense, &mut dense_out, extra);
-    for i in 0..n {
-        gru_input[2 * n + i] += dense_out[i];
-    }
-    compute_activation(&mut gru_input[2 * n..], n, ACTIVATION_TANH);
-    for i in 0..n {
-        state[i] = gru_input[i] * state[i] + (1.0 - gru_input[i]) * gru_input[2 * n + i];
-    }
-}
 
-/// Assemble GRU-A input: condition + three embedding lookups.
-#[cfg(any(test, feature = "unstable-internals"))]
-fn compute_gru_a_input(
-    output: &mut [f32],
-    condition: &[f32],
-    size: usize,
-    embed_sig: &EmbeddingLayer,
-    last_sig: usize,
-    embed_pred: &EmbeddingLayer,
-    pred: usize,
-    embed_exc: &EmbeddingLayer,
-    last_exc: usize,
-) {
-    output[..3 * size].copy_from_slice(&condition[..3 * size]);
-    embed_sig.accum(output, last_sig);
-    embed_pred.accum(output, pred);
-    embed_exc.accum(output, last_exc);
-}
 
-/// Dual FC sampling. Returns mu-law index 0..255.
-#[cfg(any(test, feature = "unstable-internals"))]
-fn sample_mdense(
-    layer: &MDenseLayer,
-    state: &[f32],
-    logit_table: &[f32; 256],
-    rng: &mut Kiss99Ctx,
-) -> i32 {
-    let mut out1 = vec![0.0f32; 256];
-    let mut out2 = vec![0.0f32; 256];
-    compute_linear(&layer.fc1, &mut out1, state);
-    compute_linear(&layer.fc2, &mut out2, state);
-    for i in 0..256 {
-        out1[i] += logit_table[i];
-        out2[i] += logit_table[i];
-    }
-    // Softmax (element-wise exp then normalize).
-    for i in 0..256 {
-        out1[i] = lpcnet_exp(out1[i]);
-    }
-    for i in 0..256 {
-        out2[i] = lpcnet_exp(out2[i]);
-    }
-    let sum1: f32 = out1.iter().sum();
-    let sum2: f32 = out2.iter().sum();
-    let inv1 = if sum1 > 0.0 { 1.0 / sum1 } else { 0.0 };
-    let inv2 = if sum2 > 0.0 { 1.0 / sum2 } else { 0.0 };
-    // Average the two distributions and sample.
-    let r = (rng.rand() as f64 + 0.5) / 4294967296.0;
-    let mut cdf = 0.0f64;
-    for i in 0..256 {
-        cdf += 0.5 * (out1[i] * inv1 + out2[i] * inv2) as f64;
-        if r < cdf {
-            return i as i32;
-        }
-    }
-    255
-}
 
 // ===========================================================================
 // LPCNetEncState — Encoder / Feature Extractor (matches lpcnet_enc.c)
@@ -1657,10 +1349,6 @@ pub struct LPCNetEncState {
     pub lp_mem: [f32; 2],
     pub lpc: [f32; LPC_ORDER],
     pub features: [f32; NB_TOTAL_FEATURES],
-    #[cfg(feature = "unstable-internals")]
-    pub sig_mem: [f32; LPC_ORDER],
-    #[cfg(feature = "unstable-internals")]
-    pub burg_cepstrum: [f32; 2 * NB_BANDS],
 }
 
 impl Default for LPCNetEncState {
@@ -1690,10 +1378,6 @@ impl LPCNetEncState {
             lp_mem: [0.0; 2],
             lpc: [0.0; LPC_ORDER],
             features: [0.0; NB_TOTAL_FEATURES],
-            #[cfg(feature = "unstable-internals")]
-            sig_mem: [0.0; LPC_ORDER],
-            #[cfg(feature = "unstable-internals")]
-            burg_cepstrum: [0.0; 2 * NB_BANDS],
         })
     }
 
@@ -1924,18 +1608,6 @@ impl LPCNetEncState {
         0
     }
 
-    #[cfg(any(test, feature = "unstable-internals"))]
-    pub fn compute_single_frame_features(
-        &mut self,
-        pcm: &[i16],
-        features: &mut [f32; NB_TOTAL_FEATURES],
-    ) -> i32 {
-        let mut x = [0.0f32; FRAME_SIZE];
-        for i in 0..FRAME_SIZE {
-            x[i] = pcm[i] as f32;
-        }
-        self.compute_single_frame_features_impl(&mut x, features)
-    }
 
     pub fn compute_single_frame_features_float(
         &mut self,
@@ -1952,310 +1624,7 @@ impl LPCNetEncState {
 // LPCNetState — Synthesis Core (matches lpcnet.c)
 // ===========================================================================
 
-#[derive(Clone, Debug)]
-#[cfg(any(test, feature = "unstable-internals"))]
-pub struct LPCNetState {
-    pub model: LPCNetModel,
-    pub nnet: NNetState,
-    // Fields preserved across reset:
-    pub sampling_logit_table: [f32; 256],
-    // Fields cleared on reset:
-    pub frame_count: i32,
-    pub feature_buffer_fill: i32,
-    pub feature_buffer: [f32; MAX_FEATURE_BUFFER_SIZE * NB_FEATURES],
-    pub gru_a_condition: Vec<f32>,
-    pub gru_b_condition: Vec<f32>,
-    pub lpc: [f32; LPC_ORDER],
-    pub last_sig: [f32; LPC_ORDER],
-    pub last_exc: i32,
-    pub deemph_mem: f32,
-    pub rng: Kiss99Ctx,
-    pub old_lpc: [[f32; LPC_ORDER]; FEATURES_DELAY],
-}
 
-#[cfg(any(test, feature = "unstable-internals"))]
-impl LPCNetState {
-    pub fn new() -> Self {
-        let mut st = Self {
-            model: LPCNetModel::default(),
-            nnet: NNetState::default(),
-            sampling_logit_table: [0.0; 256],
-            frame_count: 0,
-            feature_buffer_fill: 0,
-            feature_buffer: [0.0; MAX_FEATURE_BUFFER_SIZE * NB_FEATURES],
-            gru_a_condition: Vec::new(),
-            gru_b_condition: Vec::new(),
-            lpc: [0.0; LPC_ORDER],
-            last_sig: [0.0; LPC_ORDER],
-            last_exc: 0,
-            deemph_mem: 0.0,
-            rng: Kiss99Ctx::default(),
-            old_lpc: [[0.0; LPC_ORDER]; FEATURES_DELAY],
-        };
-        st.init();
-        st
-    }
-
-    pub fn init(&mut self) {
-        for i in 0..256 {
-            let prob = 0.025f32 + 0.95 * i as f32 / 255.0;
-            self.sampling_logit_table[i] = -((1.0 - prob) / prob).ln();
-        }
-        self.reset();
-    }
-
-    pub fn reset(&mut self) {
-        self.frame_count = 0;
-        self.feature_buffer_fill = 0;
-        self.feature_buffer.fill(0.0);
-        self.gru_a_condition.fill(0.0);
-        self.gru_b_condition.fill(0.0);
-        self.lpc = [0.0; LPC_ORDER];
-        self.last_sig = [0.0; LPC_ORDER];
-        self.last_exc = lin2ulaw(0.0);
-        self.deemph_mem = 0.0;
-        self.old_lpc = [[0.0; LPC_ORDER]; FEATURES_DELAY];
-        self.nnet.gru_a_state.fill(0.0);
-        self.nnet.gru_b_state.fill(0.0);
-        self.rng.srand(b"LPCNet");
-    }
-
-    pub fn reset_signal(&mut self) {
-        self.deemph_mem = 0.0;
-        self.last_exc = lin2ulaw(0.0);
-        self.last_sig = [0.0; LPC_ORDER];
-        self.nnet.gru_a_state.fill(0.0);
-        self.nnet.gru_b_state.fill(0.0);
-    }
-
-    /// Parse-only stub. Returns `Ok` (0) when the blob is structurally
-    /// valid, `Err` (-1) otherwise. The arrays are discarded and
-    /// `self.model` stays at its default (zero) values.
-    ///
-    /// **Population is Stage 7b.1.5 scope.** The C reference's generated
-    /// `lpcnet_load_model` maps each weight record by name onto
-    /// `self.model.*` fields (feature_conv1, gru_a_*, mdense, ...) —
-    /// porting that mapping is mechanical but out of scope for 7b.1,
-    /// which ships the plumbing + honest gap. Callers must gate on a
-    /// `loaded` flag maintained at the enclosing state (e.g.
-    /// `LPCNetPLCState.loaded`) rather than treating `Ok(0)` as
-    /// "weights are live".
-    pub fn load_model(&mut self, data: &[u8]) -> i32 {
-        match parse_weights(data) {
-            Ok(_list) => 0,
-            Err(_) => -1,
-        }
-    }
-
-    pub fn run_frame_network(&mut self, features: &[f32]) {
-        let embed_dim = self.model.embed_pitch.dim;
-        let conv1_out_size = self.model.feature_conv1.input_weights.nb_outputs;
-        let conv2_out_size = self.model.feature_conv2.input_weights.nb_outputs;
-        let dense1_out_size = self.model.feature_dense1.nb_outputs;
-        let dense2_out_size = self.model.feature_dense2.nb_outputs;
-        let gru_a_cond_size = self.model.gru_a_dense_feature.nb_outputs;
-        let gru_b_cond_size = self.model.gru_b_dense_feature.nb_outputs;
-
-        // Pitch embedding lookup.
-        let pitch = (0.1 + 50.0 * features[NB_BANDS] + 100.0).floor() as i32;
-        let pitch = pitch.max(33).min(255) as usize;
-
-        let frame_input_size = NB_FEATURES + embed_dim;
-        let mut frame_in = vec![0.0f32; frame_input_size];
-        frame_in[..NB_FEATURES].copy_from_slice(&features[..NB_FEATURES]);
-        self.model
-            .embed_pitch
-            .compute(&mut frame_in[NB_FEATURES..], pitch);
-
-        // Feature conditioning network.
-        let mut conv1_out = vec![0.0f32; conv1_out_size.max(1)];
-        compute_conv1d_layer(
-            &self.model.feature_conv1,
-            &mut conv1_out,
-            &mut self.nnet.feature_conv1_state,
-            &frame_in,
-        );
-        if self.frame_count < self.model.feature_conv1.kernel_size as i32 - 1 {
-            conv1_out.fill(0.0);
-        }
-
-        let mut conv2_out = vec![0.0f32; conv2_out_size.max(1)];
-        compute_conv1d_layer(
-            &self.model.feature_conv2,
-            &mut conv2_out,
-            &mut self.nnet.feature_conv2_state,
-            &conv1_out,
-        );
-        if (self.frame_count as usize) < FEATURES_DELAY {
-            conv2_out.fill(0.0);
-        }
-
-        let mut dense1_out = vec![0.0f32; dense1_out_size.max(1)];
-        lpcnet_compute_dense(&self.model.feature_dense1, &mut dense1_out, &conv2_out);
-
-        let mut condition = vec![0.0f32; dense2_out_size.max(1)];
-        lpcnet_compute_dense(&self.model.feature_dense2, &mut condition, &dense1_out);
-
-        // GRU conditioning.
-        self.gru_a_condition.resize(gru_a_cond_size, 0.0);
-        lpcnet_compute_dense(
-            &self.model.gru_a_dense_feature,
-            &mut self.gru_a_condition,
-            &condition,
-        );
-        self.gru_b_condition.resize(gru_b_cond_size, 0.0);
-        lpcnet_compute_dense(
-            &self.model.gru_b_dense_feature,
-            &mut self.gru_b_condition,
-            &condition,
-        );
-
-        // LPC from cepstrum with delay line.
-        if FEATURES_DELAY > 0 {
-            self.lpc.copy_from_slice(&self.old_lpc[FEATURES_DELAY - 1]);
-            for d in (1..FEATURES_DELAY).rev() {
-                self.old_lpc[d] = self.old_lpc[d - 1];
-            }
-            lpc_from_cepstrum(&mut self.old_lpc[0], features);
-        } else {
-            lpc_from_cepstrum(&mut self.lpc, features);
-        }
-
-        if self.frame_count < 1000 {
-            self.frame_count += 1;
-        }
-    }
-
-    pub fn run_frame_network_deferred(&mut self, features: &[f32]) {
-        let max_buf = self.model.feature_conv1.kernel_size + self.model.feature_conv2.kernel_size;
-        let max_buf = max_buf.saturating_sub(2);
-        let max_buf = max_buf.min(MAX_FEATURE_BUFFER_SIZE);
-        if self.feature_buffer_fill == max_buf as i32 {
-            let src = NB_FEATURES;
-            let len = (max_buf - 1) * NB_FEATURES;
-            self.feature_buffer.copy_within(src..src + len, 0);
-        } else {
-            self.feature_buffer_fill += 1;
-        }
-        let offset = (self.feature_buffer_fill as usize - 1) * NB_FEATURES;
-        self.feature_buffer[offset..offset + NB_FEATURES].copy_from_slice(&features[..NB_FEATURES]);
-    }
-
-    pub fn run_frame_network_flush(&mut self) {
-        let fill = self.feature_buffer_fill as usize;
-        for i in 0..fill {
-            let offset = i * NB_FEATURES;
-            let features: Vec<f32> = self.feature_buffer[offset..offset + NB_FEATURES].to_vec();
-            self.run_frame_network(&features);
-        }
-        self.feature_buffer_fill = 0;
-    }
-
-    fn run_sample_network(&mut self, last_exc: i32, last_sig_ulaw: i32, pred_ulaw: i32) -> i32 {
-        let gru_a_size = self.nnet.gru_a_state.len();
-        if gru_a_size == 0 {
-            return 128;
-        }
-        let mut gru_a_input = vec![0.0f32; 3 * gru_a_size];
-        compute_gru_a_input(
-            &mut gru_a_input,
-            &self.gru_a_condition,
-            gru_a_size,
-            &self.model.gru_a_embed_sig,
-            last_sig_ulaw as usize,
-            &self.model.gru_a_embed_pred,
-            pred_ulaw as usize,
-            &self.model.gru_a_embed_exc,
-            last_exc as usize,
-        );
-        compute_sparse_gru(
-            &self.model.sparse_gru_a,
-            &mut self.nnet.gru_a_state,
-            &gru_a_input,
-        );
-        let gru_b_size = self.nnet.gru_b_state.len();
-        let in_b: Vec<f32> = self.nnet.gru_a_state.clone();
-        let mut gru_b_input = self.gru_b_condition.clone();
-        gru_b_input.resize(3 * gru_b_size, 0.0);
-        compute_gru_b(
-            &self.model.gru_b_recurrent,
-            &self.model.gru_b_input_dense,
-            &mut gru_b_input,
-            &mut self.nnet.gru_b_state,
-            &in_b,
-        );
-        sample_mdense(
-            &self.model.dual_fc,
-            &self.nnet.gru_b_state,
-            &self.sampling_logit_table,
-            &mut self.rng,
-        )
-    }
-
-    pub fn synthesize_tail_impl(&mut self, output: &mut [i16], n: usize, preload: usize) {
-        if self.frame_count <= FEATURES_DELAY as i32 {
-            for s in output[..n].iter_mut() {
-                *s = 0;
-            }
-            return;
-        }
-        for i in 0..n {
-            let mut pred = 0.0f32;
-            for j in 0..LPC_ORDER {
-                pred -= self.last_sig[j] * self.lpc[j];
-            }
-            let last_sig_ulaw = lin2ulaw(self.last_sig[0]);
-            let pred_ulaw = lin2ulaw(pred);
-            let exc = self.run_sample_network(self.last_exc, last_sig_ulaw, pred_ulaw);
-            let (exc_val, pcm_val);
-            if i < preload {
-                let out_f = output[i] as f32;
-                exc_val = lin2ulaw(out_f - PREEMPH * self.deemph_mem - pred);
-                pcm_val = out_f - PREEMPH * self.deemph_mem;
-            } else {
-                exc_val = exc;
-                pcm_val = pred + ulaw2lin(exc as f32);
-            }
-            // Shift signal history right by 1.
-            self.last_sig.copy_within(..LPC_ORDER - 1, 1);
-            self.last_sig[0] = pcm_val;
-            self.last_exc = exc_val;
-            let pcm_out = pcm_val + PREEMPH * self.deemph_mem;
-            self.deemph_mem = pcm_out;
-            // Asymmetric clip [-32767, 32767] with rounding.
-            let clipped = if pcm_out < -32767.0 {
-                -32767.0
-            } else if pcm_out > 32767.0 {
-                32767.0
-            } else {
-                pcm_out
-            };
-            if i >= preload {
-                output[i] = (0.5 + clipped).floor() as i16;
-            }
-        }
-    }
-
-    pub fn synthesize_impl(
-        &mut self,
-        features: &[f32],
-        output: &mut [i16],
-        n: usize,
-        preload: usize,
-    ) {
-        self.run_frame_network(features);
-        self.synthesize_tail_impl(output, n, preload);
-    }
-
-    pub fn synthesize(&mut self, features: &[f32], output: &mut [i16], n: usize) {
-        self.synthesize_impl(features, output, n, 0);
-    }
-
-    pub fn synthesize_blend(&mut self, pcm_in: &[i16], output: &mut [i16], n: usize) {
-        output[..n].copy_from_slice(&pcm_in[..n]);
-        self.synthesize_tail_impl(output, n, n);
-    }
-}
 
 // ===========================================================================
 // LPCNetPLCState — Packet Loss Concealment (matches lpcnet_plc.c)
@@ -2267,8 +1636,6 @@ pub struct LPCNetPLCState {
     pub fargan: FARGANState,
     pub enc: LPCNetEncState,
     pub loaded: bool,
-    #[cfg(feature = "unstable-internals")]
-    pub arch: i32,
     // Reset-start marker: everything below cleared on reset.
     pub fec: Vec<[f32; NB_FEATURES]>,
     pub analysis_gap: bool,
@@ -2311,8 +1678,6 @@ impl LPCNetPLCState {
             fargan,
             enc,
             loaded: false,
-            #[cfg(feature = "unstable-internals")]
-            arch: 0,
             fec,
             analysis_gap: true,
             fec_read_pos: 0,
@@ -2330,18 +1695,7 @@ impl LPCNetPLCState {
         })
     }
 
-    #[cfg(any(test, feature = "unstable-internals"))]
-    pub fn new() -> Self {
-        Self::try_new().expect("LPCNet PLC state allocation failed")
-    }
 
-    #[cfg(feature = "unstable-internals")]
-    pub fn init(&mut self) {
-        self.fargan.init();
-        self.enc = LPCNetEncState::new();
-        self.loaded = false;
-        self.reset();
-    }
 
     /// Drop the per-stream runtime history, preserving loaded model
     /// weights and the `loaded` gate.

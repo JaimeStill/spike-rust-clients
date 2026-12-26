@@ -29,26 +29,6 @@ fn failpoint_trips() -> bool {
     })
 }
 
-/// Test-only controls exposed through a hidden module so the C API's unit
-/// tests can inject failures into the `ropus` dependency as well as its own
-/// wrapper allocations.  The failpoint is disabled by default and has no
-/// observable effect on normal callers.
-#[cfg(any(test, feature = "unstable-internals"))]
-#[doc(hidden)]
-pub mod test_support {
-    use super::{FAIL_AFTER, FAILPOINT_DISABLED};
-
-    /// Allow `allowed_allocations` fallible allocation attempts, then fail the
-    /// next attempt on this thread.
-    pub fn fail_after(allowed_allocations: usize) {
-        FAIL_AFTER.with(|remaining| remaining.set(allowed_allocations));
-    }
-
-    /// Disable allocation-failure injection on this thread.
-    pub fn clear_failpoint() {
-        FAIL_AFTER.with(|remaining| remaining.set(FAILPOINT_DISABLED));
-    }
-}
 
 /// Move a staged value into heap storage.
 pub fn try_box<T>(value: T) -> Result<Box<T>, ()> {

@@ -12,8 +12,6 @@
 
 use crate::allocation::try_vec_with_len;
 
-#[cfg(any(test, feature = "unstable-internals"))]
-use super::core::parse_weights;
 use super::core::{
     ACTIVATION_LINEAR, ACTIVATION_SIGMOID, ACTIVATION_TANH, LinearLayer, WeightArray,
     compute_generic_conv1d, compute_generic_dense, compute_generic_gru, compute_glu, linear_init,
@@ -829,12 +827,6 @@ impl FarganState {
         Self::try_new_with_model(FarganModel::default())
     }
 
-    /// Fallibly create a state with model weights loaded from weight arrays.
-    #[cfg(any(test, feature = "unstable-internals"))]
-    pub fn try_new(arrays: &[WeightArray]) -> Result<Self, ()> {
-        let model = init_fargan(arrays)?;
-        Self::try_new_with_model(model)
-    }
 
     fn try_new_with_model(model: FarganModel) -> Result<Self, ()> {
         Ok(Self {
@@ -851,59 +843,10 @@ impl FarganState {
         })
     }
 
-    /// Create a new state with model weights loaded from weight arrays.
-    ///
-    /// Equivalent to C's `fargan_init` (non-`USE_WEIGHTS_FILE` path).
-    /// Zeros all state, loads model weights.
-    #[cfg(any(test, feature = "unstable-internals"))]
-    pub fn new(arrays: &[WeightArray]) -> Result<Self, ()> {
-        Self::try_new(arrays)
-    }
 
-    /// Create a new empty state (no model weights).
-    ///
-    /// Used when weights will be loaded separately via `load_model`.
-    #[cfg(any(test, feature = "unstable-internals"))]
-    pub fn new_empty() -> Self {
-        Self::try_new_empty().expect("FARGAN state allocation failed")
-    }
 
-    /// Initialize/reset state.
-    ///
-    /// Matches C `fargan_init`: zeros everything except arch and model.
-    #[cfg(any(test, feature = "unstable-internals"))]
-    pub fn init(&mut self) {
-        self.cont_initialized = false;
-        self.deemph_mem = 0.0;
-        self.pitch_buf.fill(0.0);
-        self.cond_conv1_state.fill(0.0);
-        self.fwc0_mem.fill(0.0);
-        self.gru1_state.fill(0.0);
-        self.gru2_state.fill(0.0);
-        self.gru3_state.fill(0.0);
-        self.last_period = 0;
-    }
 
-    /// Load model weights from a binary blob.
-    ///
-    /// Matches C `fargan_load_model`.
-    /// Returns 0 on success, -1 on failure.
-    #[cfg(any(test, feature = "unstable-internals"))]
-    pub fn load_model(&mut self, data: &[u8]) -> i32 {
-        match self.try_load_model(data) {
-            Ok(()) => 0,
-            Err(()) => -1,
-        }
-    }
 
-    /// Fallibly load model weights without publishing a partial model.
-    #[cfg(any(test, feature = "unstable-internals"))]
-    pub fn try_load_model(&mut self, data: &[u8]) -> Result<(), ()> {
-        let arrays = parse_weights(data).map_err(|_| ())?;
-        let model = init_fargan(&arrays)?;
-        self.model = model;
-        Ok(())
-    }
 
     /// Prime state from known PCM history and feature vectors.
     ///

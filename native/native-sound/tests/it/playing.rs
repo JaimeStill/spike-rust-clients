@@ -604,6 +604,85 @@ fn still_answers(player: &Player, fault: Fault) {
     );
 }
 
+/// A source that works until it is let go, at a seek or at its samples.
+struct Endless {
+    seeks: bool,
+    goes_on: Receiver<()>,
+}
+
+impl Source for Endless {
+    fn shape(&self) -> Shape {
+        Shape::new(1_000, 1).unwrap()
+    }
+    fn length(&self) -> Option<Duration> {
+        None
+    }
+    fn seek(&mut self, _: u32, _: Duration) -> Result<(), Fault> {
+        if self.seeks {
+            let _ = self.goes_on.recv();
+        }
+        Ok(())
+    }
+    fn read(&mut self) -> Result<Read, Fault> {
+        let _ = self.goes_on.recv();
+        Ok(Read::Later)
+    }
+}
+
+#[test]
+fn a_source_that_never_returns_is_told_of_and_a_few_of_them_are_the_most() {
+    const SLOWEST: Duration = Duration::from_millis(300);
+    let start = |seeks| {
+        let (lets_go, goes_on) = mpsc::channel();
+        let (tell, events) = mpsc::channel();
+        let (told, heard) = mpsc::channel();
+        let (ears, _) = mpsc::channel();
+        let speaker = Fake {
+            told,
+            ears,
+            refuses: Arc::default(),
+            room: Arc::default(),
+        };
+        speaker.room.store(1_000, Ordering::Relaxed);
+        let source = Endless { seeks, goes_on };
+        let player = Player::within(SLOWEST, source, speaker, move |event| {
+            let _ = tell.send(event);
+        });
+        (player, lets_go, events, heard)
+    };
+    let mut held = Vec::new();
+    for turn in 0..native_sound::MOST_STUCK {
+        let (player, lets_go, events, heard) = start(turn == 1);
+        let player = player.unwrap();
+        if turn == 1 {
+            player.seek(Duration::from_secs(1));
+        }
+        let begin = Instant::now();
+        player.play();
+        // It is at work, and what a person asks for is still done.
+        player.pause();
+        eventually("it paused", || player.now().state == State::Paused);
+        player.play();
+        assert_eq!(
+            events.recv_timeout(PATIENCE),
+            Ok(Event::Failed(Fault::TooSlow))
+        );
+        assert!(begin.elapsed() >= SLOWEST);
+        assert_eq!(player.now().state, State::Failed(Fault::TooSlow));
+        still_answers(&player, Fault::TooSlow);
+        // Nothing is left of the sound server.
+        while heard.recv_timeout(PATIENCE).unwrap() != Heard::Dropped {}
+        drop(player);
+        held.push(lets_go);
+    }
+    // Each is at it still, with nobody who waits for it.
+    let refused = || matches!(start(false).0, Err(Fault::Stuck));
+    eventually("they count", refused);
+    // One that comes to its end after all makes room.
+    drop(held.pop());
+    eventually("there is room", || !refused());
+}
+
 #[test]
 fn a_player_and_its_parts_may_go_to_other_threads() {
     fn may<T: Send + Sync>() {}

@@ -230,7 +230,7 @@ fn a_cookie_is_always_of_256_bytes() {
         (Some(written("whole", &whole)), whole.clone()),
         (Some(written("long", &long)), whole.clone()),
     ] {
-        let bench = bench(file, |server| server.greet().1);
+        let bench = bench(file.as_deref().map(Into::into), |server| server.greet().1);
         assert_eq!(bench.server.join().unwrap(), sent);
     }
 }
@@ -386,7 +386,7 @@ fn a_dropped_player_closes_its_connection_and_leaves_no_thread_playing_or_paused
             }
         });
         played.recv_timeout(PATIENCE).unwrap();
-        assert_eq!(threads().len(), 2);
+        assert_eq!(threads().len(), 3, "its own, its file's and the server's");
         if is_paused {
             bench.player.pause();
             played.recv_timeout(PATIENCE).unwrap();

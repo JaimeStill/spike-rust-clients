@@ -20,6 +20,11 @@ pub enum Fault {
     Shape,
     /// The file is damaged, or was made to do harm.
     Damaged,
+    /// The file took longer than [`SLOWEST`](crate::SLOWEST) over one piece of work. Whether it is the file's fault, or a
+    /// disk's, isn't known.
+    TooSlow,
+    /// [`MOST_STUCK`](crate::MOST_STUCK) files are at such work still, and nothing can stop them but the program's end.
+    Stuck,
     /// No sound server answers. On macOS and Windows, there is no device to play on.
     NoServer,
     /// The sound server went away, or stopped answering, or ended this sound.
@@ -48,6 +53,8 @@ impl fmt::Display for Fault {
             Self::Codec(None) => f.write_str("the sound's codec isn't played"),
             Self::Shape => f.write_str("the sound's rate or channels aren't played"),
             Self::Damaged => f.write_str("the file is damaged"),
+            Self::TooSlow => f.write_str("the file took too long"),
+            Self::Stuck => f.write_str("too many files are stuck"),
             Self::NoServer => f.write_str("there is no sound server"),
             Self::ServerGone => f.write_str("the sound server went away"),
             Self::Refused => f.write_str("the sound server refused"),

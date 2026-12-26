@@ -7,6 +7,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use symphonia::core::io::MediaSource;
 
+/// The bytes at the head of an ID3 tag, and the most tags that are left out.
+const TAG_HEAD: usize = 10;
+const MOST_TAGS: usize = 8;
+
 /// How many bytes may still be read before the next piece of work.
 #[derive(Debug, Clone)]
 pub(super) struct Allowance(Arc<AtomicU64>);
@@ -21,6 +25,8 @@ impl Allowance {
 #[derive(Debug)]
 pub(super) struct Bounded {
     file: File,
+    /// Where in the file its readers' beginning is, and how long it is from there.
+    start: u64,
     place: u64,
     length: u64,
     left: Allowance,
@@ -31,11 +37,40 @@ impl Bounded {
         let left = Allowance(Arc::default());
         let bounded = Self {
             file,
+            start: 0,
             place: 0,
             length,
             left: left.clone(),
         };
         (bounded, left)
+    }
+
+    /// Begins after the ID3 tags that stand before most MP3s. A reader that looks for the sound gives up after 1 MB, and the
+    /// picture in a tag may be larger; and the crate's own reader of tags follows chapters in chapters without an end, so
+    /// it isn't built.
+    pub fn skip_tags(&mut self) -> io::Result<()> {
+        for _ in 0..MOST_TAGS {
+            let mut head = [0; TAG_HEAD];
+            let count = self.read(&mut head)?;
+            self.place = 0;
+            let [b'I', b'D', b'3', _, _, flags, size @ ..] = head else {
+                break;
+            };
+            // Four times seven bits, of which the eighth is never set.
+            if count < TAG_HEAD || size.iter().any(|byte| byte & 0x80 != 0) {
+                break;
+            }
+            let size = size.iter().fold(0, |sum, &byte| sum << 7 | u64::from(byte));
+            let foot = if flags & 0x10 == 0 { 0 } else { 10 };
+            let tag = size + 10 + foot;
+            // One that says it is longer than the file is no reason to find nothing in it.
+            if tag >= self.length {
+                break;
+            }
+            self.start += tag;
+            self.length -= tag;
+        }
+        Ok(())
     }
 }
 
@@ -58,7 +93,7 @@ impl Read for Bounded {
         // What was added to the file since it was opened is no part of it.
         let rest = left.min(self.length.saturating_sub(self.place));
         let most = bytes.len().min(usize::try_from(rest).unwrap_or(usize::MAX));
-        let count = read_at(&self.file, &mut bytes[..most], self.place)?;
+        let count = read_at(&self.file, &mut bytes[..most], self.start + self.place)?;
         let read = u64::try_from(count).unwrap_or(u64::MAX);
         self.place = self.place.saturating_add(read);
         self.left.set(left.saturating_sub(read));

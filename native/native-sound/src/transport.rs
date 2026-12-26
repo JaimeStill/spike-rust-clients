@@ -12,8 +12,8 @@ pub const ASKED_EVERY: Duration = Duration::from_millis(100);
 pub const GOES_ON: Duration = Duration::from_millis(500);
 /// How long an output that is asked may stay silent before it counts as gone.
 pub const SILENT: Duration = Duration::from_secs(3);
-/// How soon a source that had nothing is asked again.
-pub const LATER: Duration = Duration::from_millis(5);
+/// How soon a source that had nothing is asked again, where it doesn't say before that it has something.
+pub const LATER: Duration = Duration::from_millis(100);
 
 /// One thing to do, now. Its outcome is told before the next is asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -193,6 +193,11 @@ impl Transport {
         self.asked_later = Some(now);
     }
 
+    /// It has something now.
+    pub fn fed(&mut self) {
+        self.asked_later = None;
+    }
+
     // What the output did.
 
     /// It is open, paused and empty.
@@ -326,8 +331,9 @@ impl Transport {
             self.is_finished = true;
             return Some(Do::Finish);
         }
-        // An output that asks for nothing while it is paused is let go on all the same, or it never would ask.
-        if !self.runs && (self.laid.given() > 0 || self.is_finished || self.room == 0) {
+        // It begins once the output is full, or with all there is: with less, a source that is slow for a moment is heard. An
+        // output that asks for nothing while it is paused is full too, or it never would ask.
+        if !self.runs && (self.is_finished || self.room == 0) {
             self.runs = true;
             self.asked = None;
             return Some(Do::Run(true));

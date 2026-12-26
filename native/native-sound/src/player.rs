@@ -1,4 +1,5 @@
-//! [`Player`]: what a person holds of one sound, and the thread behind it that does what [`Transport`] says.
+//! [`Player`]: what a person holds of one sound, and the thread behind it that does what [`Transport`] says. The source has
+//! another, by its [`Feed`], so that nothing it does keeps this one from answering.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
@@ -6,6 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::desk::{Desk, News, Seen};
+use crate::feed::{Feed, SLOWEST};
 use crate::gain::Gain;
 use crate::transport::{Do, Transport};
 use crate::{Event, Fault, Now, Output, Read, Shape, Source, Speaker, State};
@@ -22,20 +24,33 @@ pub struct Player {
 
 impl Player {
     /// Plays this source on this speaker. Nothing is opened until the first [`play`](Self::play). Each [`Event`] is told
-    /// from the player's own thread, which `tell` may not hold up: it is for waking whoever looks.
+    /// from the player's own thread: `tell` must return at once, and is for waking whoever looks.
     ///
-    /// Fails where the system gives no thread.
+    /// Fails where the system gives no thread, or too many are stuck: [`Fault::Stuck`].
     pub fn new(
         source: impl Source + 'static,
         speaker: impl Speaker + 'static,
         tell: impl FnMut(Event) + Send + 'static,
     ) -> Result<Self, Fault> {
+        Self::within(SLOWEST, source, speaker, tell)
+    }
+
+    /// It, with less time for each piece of the source's work than [`SLOWEST`].
+    pub fn within(
+        slowest: Duration,
+        source: impl Source + 'static,
+        speaker: impl Speaker + 'static,
+        tell: impl FnMut(Event) + Send + 'static,
+    ) -> Result<Self, Fault> {
         let desk = Desk::new(source.length());
+        let (shape, length) = (source.shape(), source.length());
+        let fed = Arc::clone(&desk);
+        let source = Feed::new(Box::new(source), slowest.min(SLOWEST), move || fed.feed())?;
         let driver = Driver {
             desk: Arc::clone(&desk),
-            transport: Transport::new(source.shape(), source.length()),
-            shape: source.shape(),
-            source: Box::new(source),
+            transport: Transport::new(shape, length),
+            shape,
+            source,
             speaker: Box::new(speaker),
             held: Vec::new(),
             gain: Gain::default(),
@@ -88,7 +103,7 @@ struct Driver {
     desk: Arc<Desk>,
     transport: Transport,
     shape: Shape,
-    source: Box<dyn Source>,
+    source: Feed,
     speaker: Box<dyn Speaker>,
     /// The samples that were read and aren't written yet.
     held: Vec<f32>,
@@ -101,7 +116,7 @@ impl Driver {
     fn drive(mut self) {
         let desk = Arc::clone(&self.desk);
         let start = self.start;
-        // A source that isn't ours may panic, and so may `tell`. That ends this sound, and never the program.
+        // `tell` may panic, and so may a speaker that isn't ours. That ends this sound, and never the program.
         let ended = catch_unwind(AssertUnwindSafe(|| self.go_on()));
         if ended.is_ok() || desk.is_closed() {
             return;
@@ -158,6 +173,9 @@ impl Driver {
 
     fn hear(&mut self, news: &News) {
         self.gain.set(news.volume);
+        if news.is_fed {
+            self.transport.fed();
+        }
         let told = news.told;
         self.transport.wants(told.wants);
         if let Some((run, frames, at)) = told.heard {
@@ -204,7 +222,7 @@ impl Driver {
             (Do::Close, _) => *open = None,
             (Do::Seek { number, to }, _) => {
                 self.held.clear();
-                self.source.seek(number, self.shape.time(to))?;
+                self.source.seek(number, self.shape.time(to));
             }
             (Do::Read, _) => self.read()?,
             (Do::Write(frames), Some(output)) => {

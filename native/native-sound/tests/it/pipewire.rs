@@ -1,12 +1,14 @@
 //! A player on a real sound server: PipeWire, in a sandbox with a way out that plays to nobody, and a recorder at it. The
 //! sandbox has no sound device, no network and none of the person's sockets, so nothing here is ever heard.
 //!
-//! It needs `bwrap`, `pipewire`, `wireplumber`, `pipewire-pulse`, `pactl`, `pacat`, `parec`, `dbus-daemon` and `pkill`. Where one is missing, as on CI's machines,
-//! each test says so and shows nothing: there, `server` holds what a server may do, by a server of our own.
+//! It needs the programs in [`TOOLS`]. Where one is missing, as on CI's machines, each test says so and shows nothing, and the
+//! check counts it as left out: there, `server` holds what a server may do, by a server of our own. Where all are there, a
+//! sandbox that doesn't start is a failed test.
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use std::fs::File;
+use std::fs::{File, OpenOptions};
+use std::io::Write as _;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
@@ -22,28 +24,41 @@ const PATIENCE: Duration = Duration::from_secs(30);
 /// Set within the sandbox.
 const INSIDE: &str = "NATIVE_SOUND_INSIDE";
 
+const TOOLS: [&str; 9] = [
+    "bwrap",
+    "dbus-daemon",
+    "pacat",
+    "pactl",
+    "parec",
+    "pipewire",
+    "pipewire-pulse",
+    "pkill",
+    "wireplumber",
+];
+
+/// Says that this test showed nothing: here, and in the file that the check counts by.
+fn left_out(name: &str, why: &str) {
+    eprintln!("not run, and nothing shown: {why}");
+    if let Some(to) = std::env::var_os("CHECK_LEFT_OUT") {
+        let mut to = OpenOptions::new().append(true).open(to).unwrap();
+        to.write_all(format!("{name}: {why}\n").as_bytes()).unwrap();
+    }
+}
+
 /// Runs this test's body in the sandbox: once out here, which starts it there, and once in there.
 fn sandboxed(name: &str, body: impl FnOnce()) {
     if std::env::var_os(INSIDE).is_some() {
         return body();
     }
-    let tools = [
-        "bwrap",
-        "dbus-daemon",
-        "pactl",
-        "parec",
-        "pipewire",
-        "pipewire-pulse",
-        "pkill",
-        "wireplumber",
-    ];
-    let missing: Vec<_> = tools
+    let missing: Vec<_> = TOOLS
         .into_iter()
         .filter(|tool| !Path::new("/usr/bin").join(tool).exists())
         .collect();
     if !missing.is_empty() {
-        eprintln!("not run, and nothing shown: {missing:?} is missing");
-        return;
+        return left_out(
+            &format!("native-sound pipewire::{name}"),
+            &format!("{missing:?} is missing"),
+        );
     }
     let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pipewire");
     let mut sandbox = Command::new("/usr/bin/bwrap");

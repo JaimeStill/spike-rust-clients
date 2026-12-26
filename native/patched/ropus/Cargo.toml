@@ -8,6 +8,3 @@ license = "BSD-3-Clause"
 publish = false
 [dependencies]
 wide = "0.7"
-[features]
-unstable-internals = []
-trace-silk-encode = []

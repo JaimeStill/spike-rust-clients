@@ -9,10 +9,6 @@
 //!
 //! Port of `celt/cwrs.c` (table-lookup path) from the xiph/opus C reference.
 
-#[cfg(any(test, feature = "unstable-internals"))]
-use crate::celt::range_coder::{RangeDecoder, RangeEncoder};
-#[cfg(any(test, feature = "unstable-internals"))]
-use crate::types::ec_ilog;
 use crate::types::mac16_16;
 
 // ============================================================================
@@ -238,22 +234,6 @@ pub(crate) fn icwrs(n: i32, y: &[i32]) -> u32 {
     i
 }
 
-/// Encode a pulse vector into the bitstream.
-///
-/// Computes the combinatorial index of `y` within the PVQ codebook of size
-/// `V(n, k)`, then writes it as a uniform integer via the range encoder.
-///
-/// # Panics (debug)
-/// - `k` must be > 0
-/// - `y.len()` must be >= `n`
-/// - `sum(|y[i]|)` must equal `k`
-#[cfg(any(test, feature = "unstable-internals"))]
-pub fn encode_pulses(y: &[i32], n: i32, k: i32, enc: &mut RangeEncoder) {
-    debug_assert!(k > 0);
-    let index = icwrs(n, y);
-    let total = celt_pvq_v(n, k);
-    enc.encode_uint(index, total);
-}
 
 // ============================================================================
 // Decoding: codebook index → pulse vector
@@ -367,82 +347,12 @@ pub(crate) fn cwrsi(mut n: i32, mut k: i32, mut i: u32, y: &mut [i32]) -> i32 {
     yy
 }
 
-/// Decode a pulse vector from the bitstream, returning `sum(y[j]^2)`.
-///
-/// Reads a uniform integer from the range decoder, then reconstructs the
-/// pulse vector via combinatorial decoding.
-///
-/// # Panics (debug)
-/// - `k` must be > 0
-/// - `n` must be > 1
-/// - `y.len()` must be >= `n`
-#[cfg(any(test, feature = "unstable-internals"))]
-pub fn decode_pulses(y: &mut [i32], n: i32, k: i32, dec: &mut RangeDecoder) -> i32 {
-    debug_assert!(k > 0);
-    let total = celt_pvq_v(n, k);
-    let index = dec.decode_uint(total);
-    cwrsi(n, k, index, y)
-}
 
 // ============================================================================
 // Bit allocation helpers (corresponds to CUSTOM_MODES in C reference)
 // ============================================================================
 
-/// Conservative (always rounds up) binary logarithm with `frac` fractional bits.
-///
-/// Maximum overestimation is 0.06254 bits at `frac=4` (tested for all u32 inputs).
-/// Uses an iterative squaring method that normalizes to 16-bit precision then
-/// extracts fractional bits one at a time from MSB to LSB.
-#[cfg(any(test, feature = "unstable-internals"))]
-pub fn log2_frac(mut val: u32, mut frac: i32) -> i32 {
-    let mut l = ec_ilog(val);
-    // Check if val is an exact power of 2
-    if val & (val - 1) != 0 {
-        // Not a power of 2: normalize to [0x8000, 0xFFFF] range
-        if l > 16 {
-            // Round up to avoid losing precision. This is (val >> (l-16)) rounded up,
-            // but avoids overflow that adding a bias before shifting could cause.
-            val = ((val - 1) >> (l - 16)) + 1;
-        } else {
-            val <<= 16 - l;
-        }
-        l = (l - 1) << frac;
-        // Extract fractional bits via iterative squaring.
-        // Each iteration determines one fractional bit (MSB to LSB).
-        loop {
-            // b = 1 if val overflows 16 bits, 0 otherwise
-            let b = (val >> 16) as i32;
-            l += b << frac;
-            // Normalize: divide by 2 if overflow occurred
-            val = (val + b as u32) >> (b as u32);
-            // Square and scale back to 16-bit range
-            val = (val * val + 0x7FFF) >> 15;
-            if frac <= 0 {
-                break;
-            }
-            frac -= 1;
-        }
-        // If val is not exactly 0x8000, round up the remainder
-        l + if val > 0x8000 { 1 } else { 0 }
-    } else {
-        // Exact power of 2: no fractional bits needed
-        (l - 1) << frac
-    }
-}
 
-/// Compute the number of bits needed to encode V(N,K) codewords for K in [0, maxk].
-///
-/// Sets `bits[k] = ceil(log2(V(n, k)))` in Q`frac` format. `bits[0]` is always 0.
-/// Used by rate.c for bit allocation tables.
-#[cfg(any(test, feature = "unstable-internals"))]
-pub fn get_required_bits(bits: &mut [i16], n: i32, maxk: i32, frac: i32) {
-    debug_assert!(maxk > 0);
-    debug_assert!(bits.len() > maxk as usize);
-    bits[0] = 0;
-    for k in 1..=maxk {
-        bits[k as usize] = log2_frac(celt_pvq_v(n, k), frac) as i16;
-    }
-}
 
 // ============================================================================
 // Tests

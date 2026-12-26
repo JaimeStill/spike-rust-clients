@@ -15,12 +15,6 @@
 //! These follow semver. The codec internals (`celt`, `silk`, `dnn`, `types` and
 //! `opus::analysis`) are private to the crate.
 //!
-//! The `unstable-internals` Cargo feature makes them public again. It exists for
-//! this repository's own crates (the C ABI shim and the differential harnesses)
-//! and is unsupported: it carries no semver guarantee, and anything behind it may
-//! change or vanish in any release. If you need something that only it exposes,
-//! open an issue describing the use.
-//!
 //! # Example
 //!
 //! Encode 20 ms of silence at 48 kHz mono in VOIP mode and decode it back:

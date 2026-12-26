@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use native_sound::transport::{ASKED_EVERY, Do, GOES_ON, SILENT, Transport};
+use native_sound::transport::{ASKED_EVERY, Do, GOES_ON, LATER, SILENT, Transport};
 use native_sound::{Event, Fault, Shape, State};
 
 const RATE: usize = 1_000;
@@ -338,7 +338,7 @@ fn an_output_that_stays_silent_when_asked_is_gone_but_a_program_that_slept_waits
 }
 
 #[test]
-fn a_source_with_nothing_yet_is_asked_again_soon_and_the_place_stands_meanwhile() {
+fn a_source_with_nothing_yet_is_asked_again_once_it_has_and_nothing_is_heard_of_half_a_beginning() {
     let mut transport = transport();
     transport.play();
     assert_eq!(transport.next(ms(0)), Some(Do::Open));
@@ -347,10 +347,20 @@ fn a_source_with_nothing_yet_is_asked_again_soon_and_the_place_stands_meanwhile(
     assert_eq!(transport.next(ms(0)), Some(Do::Read));
     transport.later(ms(0));
     assert_eq!(transport.next(ms(1)), None);
-    assert_eq!(transport.due(), Some(ms(5)));
-    assert_eq!(transport.next(ms(5)), Some(Do::Read));
+    transport.fed();
+    assert_eq!(transport.next(ms(1)), Some(Do::Read));
     assert!(transport.piece(0, 0, 50));
-    assert_eq!(transport.next(ms(5)), Some(Do::Write(50)));
+    assert_eq!(transport.next(ms(1)), Some(Do::Write(50)));
+    assert_eq!(transport.next(ms(1)), Some(Do::Read));
+    transport.later(ms(1));
+    // It holds 50 of 200, and doesn't begin.
+    assert_eq!(transport.next(ms(2)), None);
+    // One that never says that it has something is asked all the same.
+    assert_eq!(transport.due(), Some(ms(1) + LATER));
+    assert_eq!(transport.next(ms(1) + LATER), Some(Do::Read));
+    transport.ended(0, Some(50));
+    let done = [(); 2].map(|()| transport.next(ms(200)));
+    assert_eq!(done, [Some(Do::Finish), Some(Do::Run(true))]);
 }
 
 #[test]

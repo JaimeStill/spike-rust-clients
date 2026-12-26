@@ -1584,11 +1584,6 @@ impl OpusDecoder {
         self.celt_dec.get_complexity()
     }
 
-    /// Debug: borrow the SILK decoder (read-only) for state inspection.
-    #[cfg(feature = "unstable-internals")]
-    pub fn debug_silk_dec(&self) -> &crate::silk::decoder::SilkDecoder {
-        &self.silk_dec
-    }
 
     /// Get the pitch period of the last decoded frame (samples at 48 kHz).
     pub fn get_pitch(&self) -> i32 {

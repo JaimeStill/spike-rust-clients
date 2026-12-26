@@ -54,11 +54,18 @@ is held:
 - **A panic is a damaged file.** `symphonia` panics on some damaged files, by sums that overflow, in release too. It is caught on
   the sound's own thread, the decoder is dropped, no lock is left closed, and a person is told of a fault in the screen's own words.
   This needs unwinding, so the crate refuses to be built without.
-- **Memory is asked for by what the file has, and not by what it says.** One piece of work reads 64 MiB at the most. Two places
+- **Memory is asked for by what the file has, and not by what it says.** One piece of work reads 64 MiB at the most: that is
+  our limit, and `symphonia` has none, so what it makes of those bytes is looked at anew with each version of it. Of six MP4 files made
+  to hold much, of 7 to 57 MB, tables of 55 MB held 74 MB while it opened, and 7 MB of titles held 53 MB. So a small file
+  can't hold much, but one that fills the 64 MiB with titles would hold some 480 MB, by that ratio, until it is open. Two places
   took a file's word: a Vorbis code book, told in some 40 bytes and made into up to 16 MB, up to 256 times over, is now counted before
   one is made; and what MP4 says of a packet's length isn't handed on.
-- **Time has no limit of its own,** and nothing can stop a thread. Of 13,500 changed files in the probe the slowest took 92 ms.
-  One that found a loop without an end would cost a core until the app ends, and no more.
+- **Nothing nests without an end.** A stack that is full ends the app, and nothing catches it. `symphonia` follows MP4's boxes 32
+  deep and Matroska's 16, but the chapters in an ID3 tag as deep as they go, and there a small file could end the app. That reader is behind its
+  feature `id3v2`, which is off here and must stay so: we use no tags, and one before the sound is left out by its length.
+- **Time:** nothing can stop a thread, and of 13,500 changed files in the probe the slowest took 92 ms. The file is read on a thread
+  of its own, and one piece of work that takes over 20 seconds is told as a file that took too long. One that found a loop without an
+  end costs a core until the app ends; the fourth such file isn't begun.
 
 A child process, as the PDF has, would hold time too. It would cost a way for samples between two programs, on three systems.
 

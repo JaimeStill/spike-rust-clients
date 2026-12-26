@@ -42,6 +42,8 @@ pub(crate) struct News {
     pub told: Told,
     pub volume: f32,
     pub is_closed: bool,
+    /// Whether the source has something since then.
+    pub is_fed: bool,
     /// How many wishes there were by then, which [`Desk::show`] is given back.
     pub count: u64,
 }
@@ -68,6 +70,7 @@ struct Slots {
     opening: u32,
     volume: f32,
     is_closed: bool,
+    is_fed: bool,
     is_new: bool,
     seen: Seen,
     /// The furthest place shown since the last seek.
@@ -92,6 +95,7 @@ impl Desk {
                 opening: 0,
                 volume: 1.0,
                 is_closed: false,
+                is_fed: false,
                 is_new: false,
                 seen: Seen {
                     number: 0,
@@ -133,6 +137,10 @@ impl Desk {
         self.change(|slots| slots.volume = volume);
     }
 
+    pub fn feed(&self) {
+        self.change(|slots| slots.is_fed = true);
+    }
+
     pub fn close(&self) {
         self.change(|slots| slots.is_closed = true);
     }
@@ -160,6 +168,7 @@ impl Desk {
             told: std::mem::take(&mut slots.told),
             volume: slots.volume,
             is_closed: slots.is_closed,
+            is_fed: std::mem::take(&mut slots.is_fed),
             count: slots.count,
         }
     }

@@ -188,9 +188,6 @@ static CACHE_CAPS50: [u8; 168] = [
 /// Pre-computed bit costs for encoding each band at each pulse count,
 /// for all `(LM, band)` combinations.
 pub struct PulseCache {
-    /// Total number of entries in the `bits` table.
-    #[cfg(feature = "unstable-internals")]
-    pub size: i32,
     /// Index table mapping (LM, band) to offset in `bits`.
     /// Length: `nbEBands * (maxLM + 2)`.
     pub index: &'static [i16],
@@ -228,9 +225,6 @@ pub struct CELTMode {
     pub ebands: &'static [i16],
     /// Maximum LM value (log2 of max number of short blocks per frame).
     pub max_lm: i32,
-    /// Number of short MDCTs in a frame at maximum LM: `1 << max_lm`.
-    #[cfg(any(test, feature = "unstable-internals"))]
-    pub nb_short_mdcts: i32,
     /// Size of one short MDCT in samples (frequency bins per short block).
     pub short_mdct_size: i32,
     /// Number of rows in the allocation matrix (always BITALLOC_SIZE = 11).
@@ -267,56 +261,24 @@ pub static MODE_48000_960_120: CELTMode = CELTMode {
     preemph: [27853, 0, 4096, 8192],
     ebands: &EBAND5MS,
     max_lm: 3,
-    #[cfg(any(test, feature = "unstable-internals"))]
-    nb_short_mdcts: 8,
     short_mdct_size: 120,
     nb_alloc_vectors: 11,
     alloc_vectors: &BAND_ALLOCATION,
     log_n: &LOG_N400,
     window: &WINDOW120,
     cache: PulseCache {
-        #[cfg(feature = "unstable-internals")]
-        size: 392,
         index: &CACHE_INDEX50,
         bits: &CACHE_BITS50,
         caps: &CACHE_CAPS50,
     },
 };
 
-/// List of all compiled-in static modes.
-#[cfg(any(test, feature = "unstable-internals"))]
-static STATIC_MODE_LIST: [&CELTMode; TOTAL_MODES] = [&MODE_48000_960_120];
 
-/// Number of static modes available.
-#[cfg(any(test, feature = "unstable-internals"))]
-const TOTAL_MODES: usize = 1;
 
 // ===========================================================================
 // Mode creation — static lookup (from modes.c)
 // ===========================================================================
 
-/// Look up a pre-computed static mode for the given sample rate and frame size.
-///
-/// Matches the C `opus_custom_mode_create()` static path. Returns `None` if
-/// no matching mode is found (equivalent to `OPUS_BAD_ARG` in the C reference).
-///
-/// The `j` loop allows one static mode to serve four frame sizes: for 48 kHz
-/// with `shortMdctSize=120` and `nbShortMdcts=8`:
-/// - j=0: frame_size=960 (20 ms, LM=3)
-/// - j=1: frame_size=480 (10 ms, LM=2)
-/// - j=2: frame_size=240 (5 ms, LM=1)
-/// - j=3: frame_size=120 (2.5 ms, LM=0)
-#[cfg(any(test, feature = "unstable-internals"))]
-pub fn mode_create(fs: i32, frame_size: i32) -> Option<&'static CELTMode> {
-    for mode in STATIC_MODE_LIST.iter() {
-        for j in 0..4i32 {
-            if fs == mode.fs && (frame_size << j) == mode.short_mdct_size * mode.nb_short_mdcts {
-                return Some(mode);
-            }
-        }
-    }
-    None
-}
 
 // ===========================================================================
 // Resampling factor (from celt.c)

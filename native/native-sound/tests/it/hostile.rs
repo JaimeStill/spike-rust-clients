@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use native_sound::{Decoder, Fault, LONGEST, Piece, Read, Source};
 
-use crate::support::{file, off, rest, wav, wav_head, written};
+use crate::support::{Written, file, off, rest, wav, wav_head, written};
 
 #[test]
 fn what_is_no_file_or_too_long_is_not_read() {
@@ -22,12 +22,11 @@ fn what_is_no_file_or_too_long_is_not_read() {
     );
 
     let long = written("long", &wav_head(44_100, 2, 4));
-    let sparse = File::options().write(true).open(&long).unwrap();
+    let sparse = File::options().write(true).open(&*long).unwrap();
     sparse.set_len(LONGEST + 1).unwrap();
     assert_eq!(Decoder::at(&long).unwrap_err(), Fault::TooLong);
     sparse.set_len(LONGEST).unwrap();
     assert!(Decoder::at(&long).is_ok());
-    fs::remove_file(long).unwrap();
 }
 
 #[cfg(unix)]
@@ -307,6 +306,110 @@ fn a_small_file_that_asks_for_much_memory_is_refused_before_it_gets_any() {
     assert!(after - before < 64, "{before} MB, then {after} MB");
 }
 
+/// An ID3 tag that holds this.
+fn tagged(frames: &[u8]) -> Vec<u8> {
+    let size = u32::try_from(frames.len()).unwrap();
+    let mut tag = b"ID3\x03\0\0".to_vec();
+    tag.extend([21, 14, 7, 0].map(|by| u8::try_from(size >> by & 0x7F).unwrap()));
+    tag.extend(frames);
+    tag
+}
+
+#[test]
+fn a_tag_before_the_sound_is_left_out_however_large_and_however_deep() {
+    let sound = fs::read(file("sweep.mp3")).unwrap();
+    let flac = fs::read(file("sweep.flac")).unwrap();
+    // A picture of 3 MB, full of what looks like the beginning of a sound.
+    let picture = tagged(&[0xFF, 0xFB, 0x90, 0x44].repeat(3 << 18));
+    // Chapters in chapters.
+    let mut deep = Vec::new();
+    for _ in 0..10_000 {
+        let mut outer = b"CHAP".to_vec();
+        outer.extend(u32::try_from(deep.len() + 17).unwrap().to_be_bytes());
+        outer.extend([0; 2 + 17]);
+        outer.extend(&deep);
+        deep = outer;
+    }
+    let deep = tagged(&deep);
+    let plain = heard(&sound);
+    assert_eq!(heard(&[picture.clone(), sound.clone()].concat()), plain);
+    assert_eq!(
+        heard(&[deep.clone(), picture, sound.clone()].concat()),
+        plain
+    );
+    assert_eq!(
+        heard(&[tagged(&[0; 99]), flac.clone()].concat()),
+        heard(&flac)
+    );
+    // Where no tag may be, it is no tag.
+    let _ = Decoder::at(&written("junk.mp3", &[b"?".to_vec(), deep, sound].concat()));
+    // A tag that is longer than the file, and nothing but tags.
+    for bytes in [tagged(&[0; 200])[..100].to_vec(), tagged(b"").repeat(100)] {
+        assert_eq!(
+            Decoder::at(&written("tags", &bytes)).unwrap_err(),
+            Fault::UnknownKind
+        );
+    }
+}
+
+/// All that comes of it, and the length that it says.
+fn heard(bytes: &[u8]) -> (Option<Duration>, Vec<Piece>) {
+    let mut decoder = Decoder::at(&written("tagged", bytes)).unwrap();
+    let (pieces, ended) = all(&mut decoder);
+    assert_eq!(ended, Ok(()));
+    (decoder.length(), pieces)
+}
+
+#[test]
+fn boxes_in_boxes_ten_thousand_deep_are_refused() {
+    let whole = fs::read(file("sweep.mp4")).unwrap();
+    for kind in [b"moov", b"trak", b"udta", b"meta", b"wave"] {
+        let mut deep = Vec::new();
+        for _ in 0..10_000 {
+            let mut outer = u32::try_from(deep.len() + 8)
+                .unwrap()
+                .to_be_bytes()
+                .to_vec();
+            outer.extend(kind);
+            outer.extend(&deep);
+            deep = outer;
+        }
+        // Within the movie, and in its place.
+        let mut within = u32::try_from(deep.len() + 8)
+            .unwrap()
+            .to_be_bytes()
+            .to_vec();
+        within.extend(b"moov");
+        within.extend(&deep);
+        for boxes in [deep, within] {
+            let file = [whole[..28].to_vec(), boxes].concat();
+            assert!(Decoder::at(&written("deep.mp4", &file)).is_err());
+        }
+    }
+    // Matroska: a segment, its tags, and simple tags in simple tags; and chapters likewise.
+    let element = |id: &[u8], body: &[u8]| {
+        let size = u32::try_from(body.len()).unwrap() | 0x1000_0000;
+        [id.to_vec(), size.to_be_bytes().to_vec(), body.to_vec()].concat()
+    };
+    let head = &fs::read(file("sweep.mka")).unwrap()[..40];
+    let around: [(&[u8], &[&[u8]]); 2] = [
+        (&[0x67, 0xC8], &[&[0x73, 0x73], &[0x12, 0x54, 0xC3, 0x67]]),
+        (&[0xB6], &[&[0x45, 0xB9], &[0x10, 0x43, 0xA7, 0x70]]),
+    ];
+    for (inner, outer) in around {
+        let mut deep = Vec::new();
+        for _ in 0..10_000 {
+            deep = element(inner, &deep);
+        }
+        for id in outer {
+            deep = element(id, &deep);
+        }
+        let segment = element(&[0x18, 0x53, 0x80, 0x67], &deep);
+        let file = [head.to_vec(), segment].concat();
+        assert!(Decoder::at(&written("deep.mka", &file)).is_err());
+    }
+}
+
 /// Changes some bytes of each file, so many times, and opens, plays and seeks what comes of it. Gives how many still
 /// opened, and how often a decoder panicked, which nobody outside may see.
 fn change(times: u32) -> (usize, usize) {
@@ -358,7 +461,7 @@ fn counted() -> &'static AtomicUsize {
 }
 
 /// A file on which the decoder of FLAC panics, by a sum that overflows.
-pub fn that_panics() -> std::path::PathBuf {
+pub fn that_panics() -> Written {
     let mut bytes = fs::read(file("sweep.mp4")).unwrap();
     bytes[945..949].fill(255);
     written("panics.mp4", &bytes)

@@ -205,11 +205,6 @@ impl<'a> RangeEncoder<'a> {
         self.rng
     }
 
-    /// Returns the current low end of the coding interval (debug).
-    #[cfg(feature = "unstable-internals")]
-    pub fn get_val(&self) -> u32 {
-        self.val
-    }
 
     /// Reference to the output buffer.
     #[inline(always)]
@@ -223,19 +218,6 @@ impl<'a> RangeEncoder<'a> {
         self.error != 0
     }
 
-    /// Debug: returns (val, offs, end_offs, storage, nend_bits, rem, ext).
-    #[cfg(any(test, feature = "unstable-internals"))]
-    pub fn debug_state(&self) -> (u32, u32, u32, u32, i32, i32, u32) {
-        (
-            self.val,
-            self.offs,
-            self.end_offs,
-            self.storage,
-            self.nend_bits,
-            self.rem,
-            self.ext,
-        )
-    }
 
     /// Bits "used" so far (conservative, rounds up).
     #[inline(always)]
@@ -243,11 +225,6 @@ impl<'a> RangeEncoder<'a> {
         self.nbits_total - ec_ilog(self.rng)
     }
 
-    /// Debug accessor for nbits_total.
-    #[cfg(any(test, feature = "unstable-internals"))]
-    pub fn nbits_total(&self) -> i32 {
-        self.nbits_total
-    }
 
     /// Adjust nbits_total by a delta. Used by the CELT encoder to mark
     /// the remaining budget as consumed (e.g. for silence frames).
@@ -644,19 +621,7 @@ impl<'a> RangeDecoder<'a> {
         dec
     }
 
-    /// Number of range-coded bytes read so far.
-    #[inline(always)]
-    #[cfg(any(test, feature = "unstable-internals"))]
-    pub fn range_bytes(&self) -> u32 {
-        self.offs
-    }
 
-    /// Reference to the input buffer.
-    #[inline(always)]
-    #[cfg(feature = "unstable-internals")]
-    pub fn buffer(&self) -> &[u8] {
-        self.buf
-    }
 
     /// Whether a decoding error occurred.
     #[inline(always)]
@@ -683,21 +648,6 @@ impl<'a> RangeDecoder<'a> {
         self.rng
     }
 
-    /// Debug: get val
-    #[cfg(any(test, feature = "unstable-internals"))]
-    pub fn debug_val(&self) -> u32 {
-        self.val
-    }
-    /// Debug: get ext
-    #[cfg(any(test, feature = "unstable-internals"))]
-    pub fn debug_ext(&self) -> u32 {
-        self.ext
-    }
-    /// Debug: get nbits_total
-    #[cfg(any(test, feature = "unstable-internals"))]
-    pub fn debug_nbits_total(&self) -> i32 {
-        self.nbits_total
-    }
 
     /// Adjust nbits_total by a delta. Used for silence frames where we
     /// need to pretend all remaining bits were consumed.
@@ -707,12 +657,6 @@ impl<'a> RangeDecoder<'a> {
         self.nbits_total += delta;
     }
 
-    /// Returns the internal error flag as raw integer.
-    #[inline(always)]
-    #[cfg(any(test, feature = "unstable-internals"))]
-    pub fn get_error(&self) -> i32 {
-        self.error
-    }
 
     // ---- Internal helpers ----
 

@@ -20,8 +20,6 @@ pub const MAX_FRAME_LENGTH_MS: usize = 20;
 pub const LTP_MEM_LENGTH_MS: usize = 20;
 pub const DECODER_NUM_CHANNELS: usize = 2;
 pub const MAX_FRAMES_PER_PACKET: usize = 3;
-#[cfg(feature = "unstable-internals")]
-pub const MAX_API_FS_KHZ: usize = 48;
 
 pub const SHELL_CODEC_FRAME_LENGTH: usize = 16;
 pub const LOG2_SHELL_CODEC_FRAME_LENGTH: usize = 4;
@@ -31,8 +29,6 @@ pub const SILK_MAX_PULSES: i32 = 16;
 pub const N_RATE_LEVELS: usize = 10;
 
 pub const NLSF_QUANT_MAX_AMPLITUDE: i32 = 4;
-#[cfg(feature = "unstable-internals")]
-pub const NLSF_QUANT_LEVEL_ADJ: f64 = 0.1;
 pub const MAX_LPC_STABILIZE_ITERATIONS: usize = 16;
 
 pub const TYPE_NO_VOICE_ACTIVITY: i32 = 0;
@@ -125,16 +121,6 @@ pub fn silk_ror32(a32: i32, rot: i32) -> i32 {
     (a32 as u32).rotate_right(rot as u32) as i32
 }
 
-/// Count leading zeros of a 64-bit value.
-#[inline(always)]
-#[cfg(any(test, feature = "unstable-internals"))]
-pub fn silk_clz64(x: i64) -> i32 {
-    if x == 0 {
-        64
-    } else {
-        (x as u64).leading_zeros() as i32
-    }
-}
 
 // ===========================================================================
 // Sigmoid
@@ -388,22 +374,6 @@ pub fn silk_sum_sqr_shift(x: &[i16]) -> (i32, i32) {
     (nrg, shft)
 }
 
-/// Compute sum of squares of i32 buffer with shift.
-#[cfg(any(test, feature = "unstable-internals"))]
-pub fn silk_sum_sqr_shift_i32(x: &[i32], scale: i32) -> (i32, i32) {
-    let mut nrg: i64 = 0;
-    for &s in x.iter() {
-        let val = s as i64 >> scale;
-        nrg += val * val;
-    }
-    // Bring into i32 range
-    let mut shift = 0;
-    while nrg > i32::MAX as i64 && shift < 32 {
-        nrg >>= 2;
-        shift += 2;
-    }
-    (nrg as i32, shift)
-}
 
 // ===========================================================================
 // Inner product
@@ -418,15 +388,6 @@ pub fn silk_inner_prod16(x: &[i16], y: &[i16], len: usize) -> i32 {
     sum as i32
 }
 
-/// Inner product of two i32 slices (result = sum(x[i]*y[i]>>scale)).
-#[cfg(any(test, feature = "unstable-internals"))]
-pub fn silk_inner_prod_aligned(x: &[i32], y: &[i32], len: usize) -> i32 {
-    let mut sum: i64 = 0;
-    for i in 0..len {
-        sum += x[i] as i64 * y[i] as i64;
-    }
-    sum as i32
-}
 
 // ===========================================================================
 // LPC analysis filter (whitening)
@@ -464,29 +425,6 @@ pub(crate) fn silk_lpc_analysis_filter(
     }
 }
 
-/// LPC analysis filter operating on mixed buffers. `s_in` provides history
-/// before the start of the output region.
-#[cfg(any(test, feature = "unstable-internals"))]
-pub fn silk_lpc_analysis_filter_with_history(
-    out: &mut [i32],
-    s: &[i16],
-    s_offset: usize, // index into s where output region starts
-    a_q12: &[i16],
-    len: usize,
-    d: usize,
-) {
-    for n in 0..len {
-        let idx = s_offset + n;
-        let mut sum_q12: i64 = 0;
-        for k in 0..d {
-            let s_idx = idx as i64 - k as i64 - 1;
-            if s_idx >= 0 {
-                sum_q12 += a_q12[k] as i64 * s[s_idx as usize] as i64;
-            }
-        }
-        out[n] = s[idx] as i32 - (sum_q12 >> 12) as i32;
-    }
-}
 
 // ===========================================================================
 // LPC inverse prediction gain (stability check)
@@ -1006,12 +944,6 @@ pub fn silk_add_rshift32(a: i32, b: i32, shift: i32) -> i32 {
     a + (b >> shift)
 }
 
-/// `silk_SUB_RSHIFT32(a, b, shift)`: `a - (b >> shift)`.
-#[inline(always)]
-#[cfg(any(test, feature = "unstable-internals"))]
-pub fn silk_sub_rshift32(a: i32, b: i32, shift: i32) -> i32 {
-    a - (b >> shift)
-}
 
 /// `silk_SMMUL(a, b)`: upper 32 bits of 64-bit product `(a * b) >> 32`.
 #[inline(always)]
@@ -1090,12 +1022,6 @@ pub fn silk_lshift32(a: i32, shift: i32) -> i32 {
     shl32(a, shift)
 }
 
-/// `silk_RSHIFT32(a, shift)` alias.
-#[inline(always)]
-#[cfg(any(test, feature = "unstable-internals"))]
-pub fn silk_rshift32(a: i32, shift: i32) -> i32 {
-    a >> shift
-}
 
 /// `silk_RSHIFT64(a, shift)`.
 #[inline(always)]
@@ -1151,31 +1077,7 @@ pub fn silk_div32_16(a: i32, b: i32) -> i32 {
     a / b
 }
 
-/// `silk_RSHIFT_ROUND(a, shift)`. See `silk_rshift_round` for rationale.
-#[inline(always)]
-#[cfg(any(test, feature = "unstable-internals"))]
-pub fn silk_rshift_round_fn(a: i32, shift: i32) -> i32 {
-    if shift <= 0 {
-        a
-    } else if shift == 1 {
-        (a >> 1) + (a & 1)
-    } else {
-        ((a >> (shift - 1)) + 1) >> 1
-    }
-}
 
-/// `silk_RSHIFT_ROUND64(a, shift)`. See `silk_rshift_round` for rationale.
-#[inline(always)]
-#[cfg(any(test, feature = "unstable-internals"))]
-pub fn silk_rshift_round64(a: i64, shift: i32) -> i64 {
-    if shift <= 0 {
-        a
-    } else if shift == 1 {
-        (a >> 1) + (a & 1)
-    } else {
-        ((a >> (shift - 1)) + 1) >> 1
-    }
-}
 
 /// `silk_CLZ64(x)`: count leading zeros in i64.
 #[inline(always)]

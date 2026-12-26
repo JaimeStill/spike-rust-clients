@@ -8,12 +8,13 @@
 //!
 //! # Owns, derives, keeps
 //!
-//! A [`Player`] owns one sound from its beginning until it is dropped: a thread, the file, and its connection to the sound
+//! A [`Player`] owns one sound from its beginning until it is dropped: two threads, the file, and its connection to the sound
 //! server, made at the first play. It derives the place that is heard from what the server says that it played. It keeps
 //! nothing on the disk.
 //!
 //! The rules are [`transport::Transport`]'s, which does nothing itself: it is told what happened and the time, and says
-//! what to do next. The player's thread does that, with a [`Source`] and an [`Output`].
+//! what to do next. The player's thread does that, with an [`Output`]. The [`Source`] has the other thread, one piece ahead, so
+//! that a file which holds it up for ever holds up nothing else.
 //!
 //! # Queries, commands, events, reactors
 //!
@@ -27,8 +28,8 @@
 //! # How a video joins
 //!
 //! What plays takes its samples from a [`Source`], of which [`Decoder`] is one. A video's helper program is to be another:
-//! its samples are pieces that carry the number of the seek that they answer and the place of their first frame, and
-//! [`Read::Later`] is said while none has come. The picture then follows [`Player::now`], since sound leads. The number of
+//! its samples are pieces that carry the number of the seek that they answer and the place of their first frame.
+//! [`Source::read`] may wait a moment for one, and says [`Read::Later`] while none has come. The picture then follows [`Player::now`], since sound leads. The number of
 //! a seek is given to [`Source::seek`], and is the one that the helper's pictures carry too.
 //!
 //! # Lets through
@@ -44,14 +45,21 @@
 //! | Rates and channels | 1,000 to 384,000 a second; up to 8, played as 2 | [`Fault::Shape`] |
 //! | Read for one piece | 64 MiB of the file, and for a seek twice the file and that | [`Fault::Damaged`] |
 //! | A Vorbis file's code books | 4 million numbers in all | [`Fault::Damaged`], before they are made |
+//! | One piece of work with a file: to open it, a seek, the next samples | [`SLOWEST`], 20 seconds | [`Fault::TooSlow`] |
+//! | Files that are stuck at such work | [`MOST_STUCK`], 3 | [`Fault::Stuck`] for any other, until the program ends |
 //! | Failures in a row | 1,000 packets that give no sound | [`Fault::Damaged`]; fewer are left out |
 //! | A length that is told | 1,000 hours | It is taken as unknown |
 //! | Sound ahead of the ear | 200 ms on Linux, 250 ms elsewhere, and never a second | |
 //! | What the server may take | 3 seconds to open, for each answer, and to take what is written | [`Fault::ServerGone`] |
 //! | The place between two answers | 500 ms by the system's clock | It stands |
 //!
-//! **A dropped player** returns at once, and its thread ends by itself after the piece of work it is in: milliseconds, or
-//! those 3 seconds where the server hangs.
+//! **A dropped player** returns at once. Its threads end by themselves after the piece of work that each is in: milliseconds,
+//! or those 3 seconds where the server hangs. **A decoder that never returns can't be stopped:** its thread, its file and what
+//! it takes of the processor stay until the program ends. A person is told after 20 seconds, and the fourth isn't begun.
+//!
+//! **Those 20 seconds are looked at** ten times a second, and a look that comes late counts as a tenth of one: a computer that
+//! slept isn't a file that took long, on any system. A disk that gives nothing for 20 seconds is told as the same fault,
+//! which so blames neither.
 //!
 //! **A panic** in a decoder is [`Fault::Damaged`], and one elsewhere on the player's thread [`Fault::Broken`]. This rests on
 //! unwinding, so a program that is built with `panic = "abort"` may not use this crate. No sound is ever louder than the
@@ -65,6 +73,7 @@ compile_error!("a damaged sound is held to itself by unwinding: build with panic
 mod decoder;
 mod desk;
 mod fault;
+mod feed;
 mod fit;
 mod gain;
 mod laid;
@@ -83,6 +92,7 @@ pub mod transport;
 pub use decoder::Decoder;
 pub use desk::{Ear, Now};
 pub use fault::Fault;
+pub use feed::{MOST_STUCK, SLOWEST};
 pub use fit::Fit;
 pub use output::{Output, Speaker};
 pub use player::Player;

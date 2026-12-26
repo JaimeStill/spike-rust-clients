@@ -21,7 +21,8 @@ use symphonia::core::io::MediaSourceStream;
 use symphonia::core::packet::Packet;
 use symphonia::core::units::{Time, TimeBase};
 
-use crate::{Fault, LONGEST, Piece, Read, Shape, Source};
+use crate::feed::within;
+use crate::{Fault, LONGEST, Piece, Read, SLOWEST, Shape, Source};
 use bounded::{Allowance, Bounded};
 use codec::Codec;
 
@@ -60,18 +61,26 @@ impl fmt::Debug for Decoder {
 }
 
 impl Decoder {
-    /// Opens the file at this path. It reads the disk, so it is called off the thread that draws, as is [`open`](Self::open).
+    /// Opens the file at this path. It holds its caller for [`SLOWEST`] at the most, so it is called off the thread that
+    /// draws, as is [`open`](Self::open).
     pub fn at(path: &Path) -> Result<Self, Fault> {
-        let unreadable = |error: std::io::Error| Fault::Unreadable(error.kind());
-        // Looked at first, since to open a pipe is to wait for its other end.
-        if !std::fs::metadata(path).map_err(unreadable)?.is_file() {
-            return Err(Fault::Unreadable(ErrorKind::InvalidInput));
-        }
-        Self::open(File::open(path).map_err(unreadable)?)
+        let path = path.to_owned();
+        within(SLOWEST, move || {
+            let unreadable = |error: std::io::Error| Fault::Unreadable(error.kind());
+            // Looked at first, since to open a pipe is to wait for its other end.
+            if !std::fs::metadata(&path).map_err(unreadable)?.is_file() {
+                return Err(Fault::Unreadable(ErrorKind::InvalidInput));
+            }
+            Self::of(File::open(&path).map_err(unreadable)?)
+        })
     }
 
     /// Reads what an open file says of its sound, from the file's beginning, wherever its descriptor stands.
     pub fn open(file: File) -> Result<Self, Fault> {
+        within(SLOWEST, move || Self::of(file))
+    }
+
+    fn of(file: File) -> Result<Self, Fault> {
         let about = file
             .metadata()
             .map_err(|error| Fault::Unreadable(error.kind()))?;
@@ -87,6 +96,9 @@ impl Decoder {
     fn read_head(file: File, length: u64) -> Result<Self, Fault> {
         let (mut bounded, left) = Bounded::new(file, length);
         left.set(READ_AT_ONCE);
+        bounded
+            .skip_tags()
+            .map_err(|error| fault(&Error::IoError(error)))?;
         let is_aac = is_adts(&mut bounded).map_err(|error| fault(&Error::IoError(error)))?;
         let stream = MediaSourceStream::new(Box::new(bounded), Default::default());
         let probe = symphonia::default::get_probe();

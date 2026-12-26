@@ -6,8 +6,6 @@
 //! All computation is IEEE 754 single-precision float. No fixed-point
 //! arithmetic in this module (unlike CELT/SILK core).
 
-#[cfg(any(test, feature = "unstable-internals"))]
-use std::f32::consts::PI;
 
 use crate::allocation;
 
@@ -25,18 +23,8 @@ pub const ACTIVATION_SWISH: i32 = 5;
 pub const ACTIVATION_EXP: i32 = 6;
 
 // Weight types (matches nnet.h)
-#[cfg(any(test, feature = "unstable-internals"))]
-pub const WEIGHT_TYPE_FLOAT: i32 = 0;
-#[cfg(any(test, feature = "unstable-internals"))]
-pub const WEIGHT_TYPE_INT: i32 = 1;
-#[cfg(feature = "unstable-internals")]
-pub const WEIGHT_TYPE_QWEIGHT: i32 = 2;
-#[cfg(any(test, feature = "unstable-internals"))]
-pub const WEIGHT_TYPE_INT8: i32 = 3;
 
 // Weight blob constants
-#[cfg(any(test, feature = "unstable-internals"))]
-pub const WEIGHT_BLOB_VERSION: i32 = 0;
 pub const WEIGHT_BLOCK_SIZE: usize = 64;
 const SPARSE_BLOCK_SIZE: usize = 32;
 
@@ -47,31 +35,9 @@ const MAX_ACTIVATIONS: usize = 4096;
 const MAX_INPUTS: usize = 2048;
 
 // NNDSP constants (matches nndsp.h)
-#[cfg(any(test, feature = "unstable-internals"))]
-pub const ADACONV_MAX_KERNEL_SIZE: usize = 32;
-#[cfg(any(test, feature = "unstable-internals"))]
-pub const ADACONV_MAX_INPUT_CHANNELS: usize = 3;
-#[cfg(any(test, feature = "unstable-internals"))]
-pub const ADACONV_MAX_OUTPUT_CHANNELS: usize = 3;
-#[cfg(any(test, feature = "unstable-internals"))]
-pub const ADACONV_MAX_FRAME_SIZE: usize = 240;
-#[cfg(any(test, feature = "unstable-internals"))]
-pub const ADACONV_MAX_OVERLAP_SIZE: usize = 120;
 
-#[cfg(any(test, feature = "unstable-internals"))]
-pub const ADACOMB_MAX_LAG: usize = 300;
-#[cfg(any(test, feature = "unstable-internals"))]
-pub const ADACOMB_MAX_KERNEL_SIZE: usize = 16;
-#[cfg(any(test, feature = "unstable-internals"))]
-pub const ADACOMB_MAX_FRAME_SIZE: usize = 80;
 
-#[cfg(any(test, feature = "unstable-internals"))]
-pub const ADASHAPE_MAX_INPUT_DIM: usize = 512;
-#[cfg(any(test, feature = "unstable-internals"))]
-pub const ADASHAPE_MAX_FRAME_SIZE: usize = 240;
 
-#[cfg(any(test, feature = "unstable-internals"))]
-const LOG256: f32 = 5.5451774445;
 
 // ===========================================================================
 // Tansig lookup table (matches tansig_table.h)
@@ -146,115 +112,23 @@ pub struct Conv2dLayer {
 #[derive(Clone, Debug)]
 pub struct WeightArray {
     pub name: String,
-    #[cfg(any(test, feature = "unstable-internals"))]
-    pub weight_type: i32,
     pub size: usize,
     pub data: Vec<u8>,
 }
 
-/// Adaptive convolution state. Matches C `AdaConvState`.
-#[derive(Clone, Debug)]
-#[cfg(any(test, feature = "unstable-internals"))]
-pub struct AdaConvState {
-    pub history: Vec<f32>,
-    pub last_kernel: Vec<f32>,
-    #[cfg(feature = "unstable-internals")]
-    pub last_gain: f32,
-}
 
-#[cfg(any(test, feature = "unstable-internals"))]
-impl AdaConvState {
-    pub fn new() -> Self {
-        Self {
-            history: vec![0.0; ADACONV_MAX_KERNEL_SIZE * ADACONV_MAX_INPUT_CHANNELS],
-            last_kernel: vec![
-                0.0;
-                ADACONV_MAX_KERNEL_SIZE
-                    * ADACONV_MAX_INPUT_CHANNELS
-                    * ADACONV_MAX_OUTPUT_CHANNELS
-            ],
-            #[cfg(feature = "unstable-internals")]
-            last_gain: 0.0,
-        }
-    }
-}
 
-/// Adaptive comb filter state. Matches C `AdaCombState`.
-#[derive(Clone, Debug)]
-#[cfg(any(test, feature = "unstable-internals"))]
-pub struct AdaCombState {
-    pub history: Vec<f32>,
-    pub last_kernel: Vec<f32>,
-    pub last_global_gain: f32,
-    pub last_pitch_lag: usize,
-}
 
-#[cfg(any(test, feature = "unstable-internals"))]
-impl AdaCombState {
-    pub fn new() -> Self {
-        Self {
-            history: vec![0.0; ADACOMB_MAX_KERNEL_SIZE + ADACOMB_MAX_LAG],
-            last_kernel: vec![0.0; ADACOMB_MAX_KERNEL_SIZE],
-            last_global_gain: 0.0,
-            last_pitch_lag: 0,
-        }
-    }
-}
 
-/// Adaptive waveform shaping state. Matches C `AdaShapeState`.
-#[derive(Clone, Debug)]
-#[cfg(any(test, feature = "unstable-internals"))]
-pub struct AdaShapeState {
-    pub conv_alpha1f_state: Vec<f32>,
-    pub conv_alpha1t_state: Vec<f32>,
-    pub conv_alpha2_state: Vec<f32>,
-    pub interpolate_state: [f32; 1],
-}
 
-#[cfg(any(test, feature = "unstable-internals"))]
-impl AdaShapeState {
-    pub fn new() -> Self {
-        Self {
-            conv_alpha1f_state: vec![0.0; ADASHAPE_MAX_INPUT_DIM],
-            conv_alpha1t_state: vec![0.0; ADASHAPE_MAX_INPUT_DIM],
-            conv_alpha2_state: vec![0.0; ADASHAPE_MAX_FRAME_SIZE],
-            interpolate_state: [0.0],
-        }
-    }
-}
 
 // ===========================================================================
 // C math compatibility helpers (private)
 // ===========================================================================
 
-/// Match C `exp()` — double precision with float argument/result.
-#[inline(always)]
-#[cfg(any(test, feature = "unstable-internals"))]
-fn exp_dp(x: f32) -> f32 {
-    (x as f64).exp() as f32
-}
 
-/// Match C `cos()` — double precision.
-#[inline(always)]
-#[cfg(any(test, feature = "unstable-internals"))]
-fn cos_dp(x: f64) -> f64 {
-    x.cos()
-}
 
-/// Match C `sqrt()` — double precision with float argument/result.
-#[inline(always)]
-#[cfg(any(test, feature = "unstable-internals"))]
-fn sqrt_dp(x: f32) -> f32 {
-    (x as f64).sqrt() as f32
-}
 
-/// Match C `(float)log(x)` — double precision log, result truncated to float.
-/// Used for `celt_log` in the float API path.
-#[inline(always)]
-#[cfg(any(test, feature = "unstable-internals"))]
-fn celt_log_f(x: f32) -> f32 {
-    (x as f64).ln() as f32
-}
 
 // ===========================================================================
 // Approximation functions (matches vec.h, common.h)
@@ -319,56 +193,9 @@ pub fn lpcnet_exp(x: f32) -> f32 {
     lpcnet_exp2(x * 1.44269504)
 }
 
-/// Fast log2(x) approximation using IEEE 754 bit extraction.
-/// Matches C `log2_approx` from common.h.
-#[inline]
-#[cfg(any(test, feature = "unstable-internals"))]
-pub fn log2_approx(x: f32) -> f32 {
-    let bits = x.to_bits() as i32;
-    let integer = (bits >> 23) - 127;
-    // Remove exponent, leaving mantissa in [1.0, 2.0)
-    let mantissa_bits = (bits - (integer << 23)) as u32;
-    let mantissa = f32::from_bits(mantissa_bits);
-    let frac = mantissa - 1.5;
-    let frac = -0.41445418 + frac * (0.95909232 + frac * (-0.33951290 + frac * 0.16541097));
-    1.0 + integer as f32 + frac
-}
 
-/// Fast ln(x) approximation. Matches C `log_approx` macro from common.h.
-#[inline]
-#[cfg(any(test, feature = "unstable-internals"))]
-pub fn log_approx(x: f32) -> f32 {
-    0.69315 * log2_approx(x)
-}
 
-/// Convert mu-law encoded value to linear PCM.
-/// Matches C `ulaw2lin` from common.h.
-#[cfg(any(test, feature = "unstable-internals"))]
-pub fn ulaw2lin(u: f32) -> f32 {
-    let scale_1: f32 = 32768.0 / 255.0;
-    let u = u - 128.0;
-    let s = if u >= 0.0 { 1.0f32 } else { -1.0f32 };
-    let u = u.abs();
-    // C uses double-precision exp: exp((double)(u/128.) * LOG256)
-    // u/128. promotes to double (128. is double literal in C)
-    let arg = (u as f64 / 128.0) * LOG256 as f64;
-    s * scale_1 * (arg.exp() as f32 - 1.0)
-}
 
-/// Convert linear PCM to mu-law encoded value.
-/// Matches C `lin2ulaw` from common.h.
-#[cfg(any(test, feature = "unstable-internals"))]
-pub fn lin2ulaw(x: f32) -> i32 {
-    let scale: f32 = 255.0 / 32768.0;
-    let s = if x >= 0.0 { 1 } else { -1 };
-    let x = x.abs();
-    // All float arithmetic (log_approx returns float)
-    let u = (s as f32) * (128.0 * log_approx(1.0 + scale * x) / LOG256);
-    let u = 128.0 + u;
-    let u = if u < 0.0 { 0.0 } else { u };
-    let u = if u > 255.0 { 255.0 } else { u };
-    (0.5 + u).floor() as i32
-}
 
 // ===========================================================================
 // Vector operations (private, in-place)
@@ -709,52 +536,8 @@ pub fn compute_glu(layer: &LinearLayer, output: &mut [f32], input: &[f32]) {
     }
 }
 
-/// In-place GLU: data = data * sigmoid(W * data + bias).
-/// Matches C `compute_glu` from nnet.c (output == input case).
-#[cfg(any(test, feature = "unstable-internals"))]
-pub fn compute_glu_inplace(layer: &LinearLayer, data: &mut [f32]) {
-    let n = layer.nb_outputs;
-    debug_assert_eq!(layer.nb_inputs, n);
-    let mut act2 = vec![0.0f32; n];
-    compute_linear(layer, &mut act2, &data[..n]);
-    compute_activation(&mut act2, n, ACTIVATION_SIGMOID);
-    for i in 0..n {
-        data[i] *= act2[i];
-    }
-}
 
-/// Gated activation: output = input * activation(W * input + bias).
-/// Like GLU but with caller-specified activation instead of hardcoded sigmoid.
-/// Matches C `compute_gated_activation` declaration in nnet.h.
-#[cfg(any(test, feature = "unstable-internals"))]
-pub fn compute_gated_activation(
-    layer: &LinearLayer,
-    output: &mut [f32],
-    input: &[f32],
-    activation: i32,
-) {
-    let n = layer.nb_outputs;
-    debug_assert_eq!(layer.nb_inputs, n);
-    let mut act2 = vec![0.0f32; n];
-    compute_linear(layer, &mut act2, input);
-    compute_activation(&mut act2, n, activation);
-    for i in 0..n {
-        output[i] = input[i] * act2[i];
-    }
-}
 
-/// In-place gated activation.
-#[cfg(any(test, feature = "unstable-internals"))]
-pub fn compute_gated_activation_inplace(layer: &LinearLayer, data: &mut [f32], activation: i32) {
-    let n = layer.nb_outputs;
-    debug_assert_eq!(layer.nb_inputs, n);
-    let mut act2 = vec![0.0f32; n];
-    compute_linear(layer, &mut act2, &data[..n]);
-    compute_activation(&mut act2, n, activation);
-    for i in 0..n {
-        data[i] *= act2[i];
-    }
-}
 
 /// Causal 1D convolution.
 /// Matches C `compute_generic_conv1d` from nnet.c.
@@ -1032,8 +815,6 @@ fn parse_record(data: &[u8], offset: &mut usize) -> Result<WeightArray, i32> {
     }
     let base = *offset;
     let _version = read_i32_ne(data, base + 4);
-    #[cfg(any(test, feature = "unstable-internals"))]
-    let weight_type = read_i32_ne(data, base + 8);
     let size = read_i32_ne(data, base + 12);
     let block_size = read_i32_ne(data, base + 16);
 
@@ -1064,8 +845,6 @@ fn parse_record(data: &[u8], offset: &mut usize) -> Result<WeightArray, i32> {
 
     Ok(WeightArray {
         name,
-        #[cfg(any(test, feature = "unstable-internals"))]
-        weight_type,
         size: size as usize,
         data: array_data,
     })
@@ -1258,444 +1037,24 @@ pub fn conv2d_init(
 // NNDSP helpers (matches nndsp.c)
 // ===========================================================================
 
-/// Cross-correlation: xcorr[i] = sum_{j=0}^{len-1} x[j] * y[i+j].
-/// Matches the float-API C `celt_pitch_xcorr_c` from pitch.c.
-///
-/// This is a local implementation used by AdaConv/AdaComb until the CELT
-/// pitch module is ported.
-#[cfg(any(test, feature = "unstable-internals"))]
-fn pitch_xcorr(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, max_pitch: usize) {
-    for i in 0..max_pitch {
-        let mut sum = 0.0f32;
-        for j in 0..len {
-            sum += x[j] * y[i + j];
-        }
-        xcorr[i] = sum;
-    }
-}
 
-/// Compute raised-cosine overlap window: w[n] = 0.5 + 0.5 * cos(π(n+0.5)/N).
-/// Matches C `compute_overlap_window` from nndsp.c.
-#[cfg(any(test, feature = "unstable-internals"))]
-pub fn compute_overlap_window(window: &mut [f32], overlap_size: usize) {
-    for i in 0..overlap_size {
-        // M_PI is defined as 3.141592653589793f (float) in C nndsp.c.
-        // The float multiplication then promotes to double for cos().
-        let arg = PI * (i as f32 + 0.5) / overlap_size as f32;
-        let cos_val = cos_dp(arg as f64);
-        window[i] = (0.5_f64 + 0.5_f64 * cos_val) as f32;
-    }
-}
 
-/// Normalize kernel per output channel: kernel *= gain / ||kernel||_2.
-/// Matches C `scale_kernel` from nndsp.c.
-#[cfg(any(test, feature = "unstable-internals"))]
-fn scale_kernel(
-    kernel: &mut [f32],
-    in_channels: usize,
-    out_channels: usize,
-    kernel_size: usize,
-    gain: &[f32],
-) {
-    for i_out in 0..out_channels {
-        let mut norm = 0.0f32;
-        for i_in in 0..in_channels {
-            for i_k in 0..kernel_size {
-                let idx = (i_out * in_channels + i_in) * kernel_size + i_k;
-                norm += kernel[idx] * kernel[idx];
-            }
-        }
-        // C: norm = 1.f / (1e-6f + sqrt(norm))
-        // sqrt promotes to double in C
-        norm = 1.0 / (1e-6_f32 + sqrt_dp(norm));
-        for i_in in 0..in_channels {
-            for i_k in 0..kernel_size {
-                let idx = (i_out * in_channels + i_in) * kernel_size + i_k;
-                kernel[idx] *= norm * gain[i_out];
-            }
-        }
-    }
-}
 
-/// Transform raw gains: gain = exp(a * gain + b).
-/// Matches C `transform_gains` from nndsp.c.
-#[cfg(any(test, feature = "unstable-internals"))]
-fn transform_gains(gains: &mut [f32], num_gains: usize, filter_gain_a: f32, filter_gain_b: f32) {
-    for i in 0..num_gains {
-        // C exp() promotes float arg to double
-        gains[i] = exp_dp(filter_gain_a * gains[i] + filter_gain_b);
-    }
-}
 
 // ===========================================================================
 // NNDSP — Adaptive convolution (matches nndsp.c)
 // ===========================================================================
 
-/// Adaptive convolution: feature-conditioned FIR filter with overlap-add crossfading.
-/// Matches C `adaconv_process_frame` from nndsp.c.
-#[allow(clippy::too_many_arguments)]
-#[cfg(any(test, feature = "unstable-internals"))]
-pub fn adaconv_process_frame(
-    state: &mut AdaConvState,
-    x_out: &mut [f32],
-    x_in: &[f32],
-    features: &[f32],
-    kernel_layer: &LinearLayer,
-    gain_layer: &LinearLayer,
-    _feature_dim: usize,
-    frame_size: usize,
-    overlap_size: usize,
-    in_channels: usize,
-    out_channels: usize,
-    kernel_size: usize,
-    left_padding: usize,
-    filter_gain_a: f32,
-    filter_gain_b: f32,
-    _shape_gain: f32,
-    window: &[f32],
-) {
-    debug_assert_eq!(left_padding, kernel_size - 1);
-    debug_assert!(kernel_size < frame_size);
-
-    let mut output_buffer = vec![0.0f32; ADACONV_MAX_FRAME_SIZE * ADACONV_MAX_OUTPUT_CHANNELS];
-    let total_kernel = kernel_size * in_channels * out_channels;
-    let mut kernel_buffer = vec![0.0f32; total_kernel];
-    let mut input_buffer = vec![
-        0.0f32;
-        ADACONV_MAX_INPUT_CHANNELS
-            * (ADACONV_MAX_FRAME_SIZE + ADACONV_MAX_KERNEL_SIZE)
-    ];
-    let mut gain_buffer = vec![0.0f32; out_channels];
-
-    // Prepare input: prepend history per channel
-    for ic in 0..in_channels {
-        let ib_off = ic * (kernel_size + frame_size);
-        let hist_off = ic * kernel_size;
-        input_buffer[ib_off..ib_off + kernel_size]
-            .copy_from_slice(&state.history[hist_off..hist_off + kernel_size]);
-        let xin_off = frame_size * ic;
-        input_buffer[ib_off + kernel_size..ib_off + kernel_size + frame_size]
-            .copy_from_slice(&x_in[xin_off..xin_off + frame_size]);
-    }
-
-    // Predict kernel and gain from features
-    compute_generic_dense(
-        kernel_layer,
-        &mut kernel_buffer,
-        features,
-        ACTIVATION_LINEAR,
-    );
-    compute_generic_dense(gain_layer, &mut gain_buffer, features, ACTIVATION_TANH);
-    transform_gains(&mut gain_buffer, out_channels, filter_gain_a, filter_gain_b);
-    scale_kernel(
-        &mut kernel_buffer,
-        in_channels,
-        out_channels,
-        kernel_size,
-        &gain_buffer,
-    );
-
-    // Overlap-add crossfading between last frame's kernel and new kernel
-    let mut kernel0 = vec![0.0f32; ADACONV_MAX_KERNEL_SIZE];
-    let mut kernel1 = vec![0.0f32; ADACONV_MAX_KERNEL_SIZE];
-    let mut channel_buffer0 = vec![0.0f32; ADACONV_MAX_OVERLAP_SIZE];
-    let mut channel_buffer1 = vec![0.0f32; ADACONV_MAX_FRAME_SIZE];
-
-    for i_out in 0..out_channels {
-        for i_in in 0..in_channels {
-            // Zero and copy kernels
-            for v in kernel0.iter_mut() {
-                *v = 0.0;
-            }
-            for v in kernel1.iter_mut() {
-                *v = 0.0;
-            }
-            let ki = (i_out * in_channels + i_in) * kernel_size;
-            kernel0[..kernel_size].copy_from_slice(&state.last_kernel[ki..ki + kernel_size]);
-            kernel1[..kernel_size].copy_from_slice(&kernel_buffer[ki..ki + kernel_size]);
-
-            // p_input for this channel, offset by -left_padding
-            let p_base = kernel_size + i_in * (frame_size + kernel_size);
-            let y_start = p_base - left_padding;
-
-            // Cross-correlate last kernel with input (overlap zone)
-            pitch_xcorr(
-                &kernel0,
-                &input_buffer[y_start..],
-                &mut channel_buffer0,
-                ADACONV_MAX_KERNEL_SIZE,
-                overlap_size,
-            );
-            // Cross-correlate new kernel with input (full frame)
-            pitch_xcorr(
-                &kernel1,
-                &input_buffer[y_start..],
-                &mut channel_buffer1,
-                ADACONV_MAX_KERNEL_SIZE,
-                frame_size,
-            );
-
-            // Overlap zone: crossfade
-            for s in 0..overlap_size {
-                let ob = s + i_out * frame_size;
-                output_buffer[ob] += window[s] * channel_buffer0[s];
-                output_buffer[ob] += (1.0 - window[s]) * channel_buffer1[s];
-            }
-            // Remaining: new kernel only
-            for s in overlap_size..frame_size {
-                output_buffer[s + i_out * frame_size] += channel_buffer1[s];
-            }
-        }
-    }
-
-    x_out[..out_channels * frame_size].copy_from_slice(&output_buffer[..out_channels * frame_size]);
-
-    // Update state: save history tail and current kernel
-    for ic in 0..in_channels {
-        let p_base = kernel_size + ic * (frame_size + kernel_size);
-        let hist_src = p_base + frame_size - kernel_size;
-        let hist_dst = ic * kernel_size;
-        state.history[hist_dst..hist_dst + kernel_size]
-            .copy_from_slice(&input_buffer[hist_src..hist_src + kernel_size]);
-    }
-    state.last_kernel[..total_kernel].copy_from_slice(&kernel_buffer[..total_kernel]);
-}
 
 // ===========================================================================
 // NNDSP — Adaptive comb filter (matches nndsp.c)
 // ===========================================================================
 
-/// Adaptive comb filter: pitch-conditioned filtering with overlap-add crossfading.
-/// Matches C `adacomb_process_frame` from nndsp.c.
-#[allow(clippy::too_many_arguments)]
-#[cfg(any(test, feature = "unstable-internals"))]
-pub fn adacomb_process_frame(
-    state: &mut AdaCombState,
-    x_out: &mut [f32],
-    x_in: &[f32],
-    features: &[f32],
-    kernel_layer: &LinearLayer,
-    gain_layer: &LinearLayer,
-    global_gain_layer: &LinearLayer,
-    pitch_lag: usize,
-    _feature_dim: usize,
-    frame_size: usize,
-    overlap_size: usize,
-    kernel_size: usize,
-    left_padding: usize,
-    filter_gain_a: f32,
-    filter_gain_b: f32,
-    log_gain_limit: f32,
-    window: &[f32],
-) {
-    let mut output_buffer = vec![0.0f32; ADACOMB_MAX_FRAME_SIZE];
-    let mut output_buffer_last = vec![0.0f32; ADACOMB_MAX_FRAME_SIZE];
-    let mut kernel_buffer = [0.0f32; ADACOMB_MAX_KERNEL_SIZE];
-    let hist_len = kernel_size + ADACOMB_MAX_LAG;
-    let input_len = ADACOMB_MAX_FRAME_SIZE + ADACOMB_MAX_LAG + ADACOMB_MAX_KERNEL_SIZE;
-    let mut input_buffer = vec![0.0f32; input_len];
-    let mut gain = 0.0f32;
-    let mut global_gain = 0.0f32;
-
-    // Prepare input
-    input_buffer[..hist_len].copy_from_slice(&state.history[..hist_len]);
-    input_buffer[hist_len..hist_len + frame_size].copy_from_slice(&x_in[..frame_size]);
-    // p_input points to start of current frame
-    let p_input = kernel_size + ADACOMB_MAX_LAG;
-
-    // Predict kernel, gain, global gain
-    compute_generic_dense(
-        kernel_layer,
-        &mut kernel_buffer[..kernel_size],
-        features,
-        ACTIVATION_LINEAR,
-    );
-    compute_generic_dense(
-        gain_layer,
-        std::slice::from_mut(&mut gain),
-        features,
-        ACTIVATION_RELU,
-    );
-    compute_generic_dense(
-        global_gain_layer,
-        std::slice::from_mut(&mut global_gain),
-        features,
-        ACTIVATION_TANH,
-    );
-
-    // C: gain = exp(log_gain_limit - gain)
-    gain = exp_dp(log_gain_limit - gain);
-    // C: global_gain = exp(filter_gain_a * global_gain + filter_gain_b)
-    global_gain = exp_dp(filter_gain_a * global_gain + filter_gain_b);
-    scale_kernel(
-        &mut kernel_buffer[..kernel_size],
-        1,
-        1,
-        kernel_size,
-        &[gain],
-    );
-
-    // Padded kernels for xcorr (ADACOMB_MAX_KERNEL_SIZE elements)
-    let mut kernel = vec![0.0f32; ADACOMB_MAX_KERNEL_SIZE];
-    let mut last_kernel = vec![0.0f32; ADACOMB_MAX_KERNEL_SIZE];
-    kernel[..kernel_size].copy_from_slice(&kernel_buffer[..kernel_size]);
-    last_kernel[..kernel_size].copy_from_slice(&state.last_kernel[..kernel_size]);
-
-    // Cross-correlate last kernel at last pitch lag (overlap zone)
-    let y_last = p_input - left_padding - state.last_pitch_lag;
-    pitch_xcorr(
-        &last_kernel,
-        &input_buffer[y_last..],
-        &mut output_buffer_last,
-        ADACOMB_MAX_KERNEL_SIZE,
-        overlap_size,
-    );
-
-    // Cross-correlate new kernel at current pitch lag (full frame)
-    let y_new = p_input - left_padding - pitch_lag;
-    pitch_xcorr(
-        &kernel,
-        &input_buffer[y_new..],
-        &mut output_buffer,
-        ADACOMB_MAX_KERNEL_SIZE,
-        frame_size,
-    );
-
-    // Overlap zone: crossfade comb output + input
-    for s in 0..overlap_size {
-        output_buffer[s] = state.last_global_gain * window[s] * output_buffer_last[s]
-            + global_gain * (1.0 - window[s]) * output_buffer[s];
-    }
-    for s in 0..overlap_size {
-        output_buffer[s] += (window[s] * state.last_global_gain + (1.0 - window[s]) * global_gain)
-            * input_buffer[p_input + s];
-    }
-
-    // Remaining: comb + input scaled by global gain
-    for s in overlap_size..frame_size {
-        output_buffer[s] = global_gain * (output_buffer[s] + input_buffer[p_input + s]);
-    }
-
-    x_out[..frame_size].copy_from_slice(&output_buffer[..frame_size]);
-
-    // Update state
-    state.last_kernel[..kernel_size].copy_from_slice(&kernel_buffer[..kernel_size]);
-    let hist_src = p_input + frame_size - kernel_size - ADACOMB_MAX_LAG;
-    state.history[..hist_len].copy_from_slice(&input_buffer[hist_src..hist_src + hist_len]);
-    state.last_pitch_lag = pitch_lag;
-    state.last_global_gain = global_gain;
-}
 
 // ===========================================================================
 // NNDSP — Adaptive waveform shaping (matches nndsp.c)
 // ===========================================================================
 
-/// Adaptive waveform shaping: time-varying gain envelope from features.
-/// Matches C `adashape_process_frame` from nndsp.c.
-#[allow(clippy::too_many_arguments)]
-#[cfg(any(test, feature = "unstable-internals"))]
-pub fn adashape_process_frame(
-    state: &mut AdaShapeState,
-    x_out: &mut [f32],
-    x_in: &[f32],
-    features: &[f32],
-    alpha1f: &LinearLayer,
-    alpha1t: &LinearLayer,
-    alpha2: &LinearLayer,
-    feature_dim: usize,
-    frame_size: usize,
-    avg_pool_k: usize,
-    interpolate_k: usize,
-) {
-    debug_assert_eq!(frame_size % avg_pool_k, 0);
-    debug_assert_eq!(frame_size % interpolate_k, 0);
-
-    let hidden_dim = frame_size / interpolate_k;
-    let tenv_size = frame_size / avg_pool_k;
-    let f = 1.0f32 / avg_pool_k as f32;
-
-    debug_assert!(feature_dim + tenv_size + 1 < ADASHAPE_MAX_INPUT_DIM);
-
-    // Build in_buffer = [features | tenv | mean]
-    let in_buf_len = feature_dim + tenv_size + 1;
-    let mut in_buffer = vec![0.0f32; in_buf_len.max(hidden_dim)];
-    in_buffer[..feature_dim].copy_from_slice(&features[..feature_dim]);
-
-    // Compute temporal envelope
-    let tenv_start = feature_dim;
-    let mut mean = 0.0f32;
-    for i in 0..tenv_size {
-        let mut acc = 0.0f32;
-        for k in 0..avg_pool_k {
-            acc += x_in[i * avg_pool_k + k].abs();
-        }
-        // celt_log = (float)log(x) — double precision
-        in_buffer[tenv_start + i] = celt_log_f(acc * f + 1.52587890625e-05);
-        mean += in_buffer[tenv_start + i];
-    }
-    mean /= tenv_size as f32;
-    for i in 0..tenv_size {
-        in_buffer[tenv_start + i] -= mean;
-    }
-    in_buffer[tenv_start + tenv_size] = mean;
-
-    // Temporal weights: two parallel conv1d paths
-    let mut out_buffer = vec![0.0f32; frame_size];
-    let mut tmp_buffer = vec![0.0f32; frame_size];
-
-    compute_generic_conv1d(
-        alpha1f,
-        &mut out_buffer,
-        &mut state.conv_alpha1f_state,
-        &in_buffer[..feature_dim],
-        feature_dim,
-        ACTIVATION_LINEAR,
-    );
-    compute_generic_conv1d(
-        alpha1t,
-        &mut tmp_buffer,
-        &mut state.conv_alpha1t_state,
-        &in_buffer[tenv_start..tenv_start + tenv_size + 1],
-        tenv_size + 1,
-        ACTIVATION_LINEAR,
-    );
-
-    // Leaky ReLU (slope = 0.2) combining the two paths
-    for i in 0..hidden_dim {
-        let tmp = out_buffer[i] + tmp_buffer[i];
-        // C: 0.2 is double — promotes tmp to double, result truncated to float
-        in_buffer[i] = if tmp >= 0.0 {
-            tmp
-        } else {
-            (0.2_f64 * tmp as f64) as f32
-        };
-    }
-
-    compute_generic_conv1d(
-        alpha2,
-        &mut tmp_buffer,
-        &mut state.conv_alpha2_state,
-        &in_buffer[..hidden_dim],
-        hidden_dim,
-        ACTIVATION_LINEAR,
-    );
-
-    // Upsample by linear interpolation
-    for i in 0..hidden_dim {
-        for k in 0..interpolate_k {
-            let alpha = (k + 1) as f32 / interpolate_k as f32;
-            out_buffer[i * interpolate_k + k] =
-                alpha * tmp_buffer[i] + (1.0 - alpha) * state.interpolate_state[0];
-        }
-        state.interpolate_state[0] = tmp_buffer[i];
-    }
-
-    // Apply exponential gain
-    compute_activation(&mut out_buffer, frame_size, ACTIVATION_EXP);
-    for i in 0..frame_size {
-        x_out[i] = out_buffer[i] * x_in[i];
-    }
-}
 
 // ===========================================================================
 // Tests

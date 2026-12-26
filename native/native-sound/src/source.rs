@@ -16,9 +16,13 @@ pub trait Source: Send {
     fn length(&self) -> Option<Duration>;
 
     /// Go on from this place: from now on [`read`](Self::read) answers this number. It may return before it is there.
+    ///
+    /// Both this and [`read`](Self::read) are called on a thread that is the source's alone, and each has
+    /// [`SLOWEST`](crate::SLOWEST) to return in.
     fn seek(&mut self, number: u32, to: Duration) -> Result<(), Fault>;
 
-    /// The next piece. It doesn't wait for one: it says [`Read::Later`], and is asked again within milliseconds.
+    /// The next piece. One that comes from elsewhere may be waited for, a tenth of a second at the most, since a seek waits
+    /// for this to return. Then it is [`Read::Later`], and this is asked again within milliseconds.
     fn read(&mut self) -> Result<Read, Fault>;
 }
 

@@ -16,13 +16,31 @@
 # - a platform crate reaching a crate of this repository outside native/, by a path a manifest writes;
 # - a file in native/ naming mikoshi/ by a path, include!, #[path], or a link;
 # - a build in which what opens a link would open a file too;
-# - a JPEG's decoder built with other routines than decision 0011 says, for each system.
+# - a JPEG's decoder built with other routines than decision 0011 says, for each system;
+# - an advisory on a crate that is patched here, which cargo-deny doesn't look for, since it comes from no registry.
 # A wrapper that no crate uses yet is allowed: each list names every crate its layer admits, not only today's.
 set -euo pipefail
 # shellcheck source=scripts/check/workspaces.sh
 source "$(dirname "$0")/workspaces.sh"
 mkdir -p .state/deny
 each_workspace cargo deny --locked check -A unused-wrapper
+
+# By the advisories that cargo-deny has just fetched. One that is answered is named in the crate's PATCHED.md.
+echo "== native: no advisory on a crate that is patched here" >&2
+advisories=("${CARGO_HOME:-$HOME/.cargo}"/advisory-dbs/*/crates)
+if [ ! -d "${advisories[0]}" ]; then
+  echo "deps: cargo-deny's advisories aren't where they were: ${advisories[0]}" >&2
+  exit 1
+fi
+for patched in native/patched/*/; do
+  for advisory in "${advisories[@]/%//$(basename "$patched")}"/*.md; do
+    id=$(basename "$advisory" .md)
+    if [ -e "$advisory" ] && ! grep -qw "$id" "$patched/PATCHED.md"; then
+      echo "deps: $id is on $(basename "$patched"), which is patched here: mend it, and say so in its PATCHED.md" >&2
+      exit 1
+    fi
+  done
+done
 
 # Only the app's graph: it holds every platform crate the app builds on and their normal dependencies, and in the
 # platform's own graph a crate that only tests use has no parent left, which cargo-deny refuses.

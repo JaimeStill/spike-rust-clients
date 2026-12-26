@@ -161,8 +161,6 @@ pub enum ResamplerCoefs {
     Ratio1_3,
     Ratio1_4,
     Ratio1_6,
-    #[cfg(feature = "unstable-internals")]
-    LowQuality2_3,
 }
 
 /// Resampler function selector constants.
@@ -289,19 +287,6 @@ impl SilkDecoderState {
         Self::try_new().expect("SILK decoder state allocation failed")
     }
 
-    /// Reset decoder state (preserves OSCE state).
-    #[cfg(any(test, feature = "unstable-internals"))]
-    pub fn reset(&mut self) {
-        self.prev_gain_q16 = 65536;
-        self.exc_q14.iter_mut().for_each(|x| *x = 0);
-        self.s_lpc_q14_buf = [0; MAX_LPC_ORDER];
-        self.out_buf.iter_mut().for_each(|x| *x = 0);
-        self.first_frame_after_reset = true;
-        self.loss_cnt = 0;
-        self.prev_signal_type = TYPE_NO_VOICE_ACTIVITY;
-        silk_cng_reset(self);
-        silk_plc_reset(self);
-    }
 }
 
 /// Top-level decoder super-struct.
@@ -325,11 +310,6 @@ impl SilkDecoder {
         })
     }
 
-    /// Allocate a top-level decoder using the historical infallible API.
-    #[cfg(any(test, feature = "unstable-internals"))]
-    pub fn new() -> Self {
-        Self::try_new().expect("SILK decoder allocation failed")
-    }
 
     pub fn init(&mut self) {
         self.s_stereo = StereoDecState::default();
@@ -356,19 +336,6 @@ pub struct SilkDecControl {
 // PLC Reset / CNG Reset
 // ===========================================================================
 
-#[cfg(any(test, feature = "unstable-internals"))]
-fn silk_plc_reset(dec: &mut SilkDecoderState) {
-    let frame_len = if dec.frame_length > 0 {
-        dec.frame_length as i32
-    } else {
-        320
-    };
-    dec.s_plc = SilkPlcState::default();
-    dec.s_plc.pitch_l_q8 = frame_len << 7;
-    dec.s_plc.prev_gain_q16 = [1 << 16, 1 << 16];
-    dec.s_plc.subfr_length = 20;
-    dec.s_plc.nb_subfr = 2;
-}
 
 fn silk_cng_reset(dec: &mut SilkDecoderState) {
     let lpc_order = if dec.lpc_order > 0 { dec.lpc_order } else { 10 };
@@ -1899,8 +1866,6 @@ fn get_down_fir_coefs(c: ResamplerCoefs) -> &'static [i16] {
         ResamplerCoefs::Ratio1_3 => &SILK_RESAMPLER_1_3_COEFS,
         ResamplerCoefs::Ratio1_4 => &SILK_RESAMPLER_1_4_COEFS,
         ResamplerCoefs::Ratio1_6 => &SILK_RESAMPLER_1_6_COEFS,
-        #[cfg(feature = "unstable-internals")]
-        ResamplerCoefs::LowQuality2_3 => &SILK_RESAMPLER_2_3_COEFS_LQ,
         ResamplerCoefs::None => &SILK_RESAMPLER_1_3_COEFS, // fallback
     }
 }
