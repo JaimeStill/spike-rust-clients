@@ -291,6 +291,11 @@ impl Life {
         assert_eq!(waits, reads.map(|(it, _)| it), "{done:?}");
         let View::Search(view) = self.state.view() else {
             assert_eq!(self.here.asked, None, "{done:?}");
+            // What brought a person here is what the place behind shows.
+            let found = self.state.found_by();
+            let says = found.map(|(_, it)| it.matches.found[0].snippet.clone());
+            let shown = self.back.last().and_then(|it| it.shows);
+            assert_eq!(says, shown.map(|it| format!("{it:?}")), "{done:?}");
             return;
         };
         let found = view.found();

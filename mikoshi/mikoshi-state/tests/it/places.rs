@@ -649,6 +649,43 @@ fn a_search_comes_back_with_what_it_found_and_is_asked_again_only_where_that_fai
     }
 }
 
+/// An item knows the search that led to it for as long as that is kept whole, and no other way leads to one.
+#[test]
+fn an_item_knows_the_search_that_led_to_it_while_that_is_kept() {
+    let world = World::new();
+    let search = format!("{}/search?q=ghost", at(PSYOPS));
+    let by = |state: &State| {
+        let found = state.found_by();
+        found.map(|(step, it)| (step, it.query.as_str().to_owned()))
+    };
+    let mut state = world.open(&search);
+    let step = state.step();
+    let brought = Some((step, "ghost".to_owned()));
+    assert_eq!(by(&state), None, "it is no item");
+    go(&world, &mut state, &of_item(PLAIN));
+    assert_eq!(by(&state), brought);
+    world.run(&mut state, Command::Reload);
+    assert_eq!(by(&state), brought, "read again");
+    for (away, is_kept) in [(4, true), (5, false)] {
+        for place in 0..away {
+            go(&world, &mut state, &format!("/nowhere/{place}"));
+            assert_eq!(by(&state), None);
+        }
+        for _ in 0..away {
+            world.run(&mut state, Command::Back);
+        }
+        assert_eq!(by(&state).is_some(), is_kept, "{away} steps away");
+    }
+    // It is there again once the search is.
+    world.run(&mut state, Command::Back);
+    world.run(&mut state, Command::Forward);
+    assert_eq!(by(&state), brought);
+    // From another item, and as the client starts at one.
+    go(&world, &mut state, &of_item(FAILED));
+    assert_eq!(by(&state), None);
+    assert_eq!(by(&world.open(&of_item(PLAIN))), None);
+}
+
 #[test]
 fn whether_a_person_opened_the_stages_comes_back_with_the_item() {
     for steps in [1, 6] {

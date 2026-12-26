@@ -16,7 +16,7 @@ use crate::doubt::Keep;
 use crate::focus::{Focus, InView};
 use crate::kit::load::Load;
 use crate::location::Location;
-use crate::request::{Covered, Pace, Request, Wait};
+use crate::request::{Covered, Found, Pace, Request, Wait};
 use crate::tree::RowKey;
 use crate::view::{SearchView, View};
 
@@ -146,6 +146,19 @@ impl State {
         if let Some(to) = self.history.forward(self.leave()) {
             self.let_go_of_far();
             self.come_back(to);
+        }
+    }
+
+    /// What the search found that a person came to the item from which shows, and the step that it shows at: the place just
+    /// behind, as it was left. `None` where they came another way, or what was found was let go of since.
+    pub fn found_by(&self) -> Option<(u64, &Found)> {
+        let View::Item(_) = &self.view else {
+            return None;
+        };
+        let step = self.history.last()?;
+        match &step.view {
+            View::Search(search) => Some((step.number, search.found()?)),
+            _ => None,
         }
     }
 
