@@ -1770,6 +1770,12 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                     let scrolls = is_key && matches!(focus, Some(Id::Region(_)));
                     watch.frame(&mut window, scrolls || brings_back);
                     if brings_back {
+                        // Or the frame would be excused for nothing.
+                        let is_out = |id: &Id| {
+                            !support::is_gone(&window, id) && support::is_away(&window, id)
+                        };
+                        let is_out = focus.as_ref().is_some_and(is_out);
+                        assert!(!is_out, "the key doesn't bring {focus:?} back: {}", case());
                         // Where that is they hadn't seen, so what stands there does from this frame on.
                         watch.uncover();
                     }
