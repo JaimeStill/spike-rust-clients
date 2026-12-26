@@ -3,5 +3,10 @@
 # See docs/decisions/0008-foundation-corrections.md
 set -euo pipefail
 for step in private scripts format lint targets test docs deps; do
+  # remote.sh runs this one by itself, where the list of private names is.
+  if [ "$step" = private ] && [ "${CHECK_APART:-}" = private ]; then
+    echo "== left out here: the private details, which are checked where their list is"
+    continue
+  fi
   "scripts/check/$step.sh"
 done

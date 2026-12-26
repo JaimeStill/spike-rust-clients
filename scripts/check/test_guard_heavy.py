@@ -47,11 +47,13 @@ REFUSED = {
     ".agent/scripts/bounded.sh bash -c 'cd native && cargo clippy && cargo test -- --doc'": "cargo test",
     "bash .agent/scripts/bounded.sh cargo test": "cargo test",
     "cargo test --doc": "cargo test --doc",
+    ".agent/scripts/remote.sh --limit 900 cargo test -p x": "cargo test",
 }
 ALLOWED = [
     ".agent/scripts/bounded.sh cargo test --doc -p x",
     ".agent/scripts/bounded.sh --limit 900 cargo test --no-run",
     ".agent/scripts/bounded.sh --light mise run check",
+    ".agent/scripts/remote.sh mise run check",
     ".agent/scripts/bounded.sh scripts/check/test.sh",
     "cd native && timeout 900 ../.agent/scripts/bounded.sh --limit 600 cargo nextest run",
     ".agent/scripts/bounded.sh bash -c 'cd native && cargo nextest run'",

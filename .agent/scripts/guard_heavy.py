@@ -75,7 +75,7 @@ def heavy_words(words, bounded=False):
         while rest and FILLER.fullmatch(rest[0]):
             rest = rest[2 if rest[0] in WRAPPER_VALUES else 1:]
         return heavy_words(rest[1:] if name == "flock" else rest, bounded)  # flock's own argument is the lock.
-    if name == "bounded.sh":
+    if name in {"bounded.sh", "remote.sh"}:
         while rest and rest[0].startswith("--"):
             rest = rest[2 if rest[0] in BOUNDED_VALUES else 1:]
         return heavy_words(rest, bounded=True)
