@@ -75,7 +75,9 @@ impl Decoder {
         })
     }
 
-    /// Reads what an open file says of its sound, from the file's beginning, wherever its descriptor stands.
+    /// Reads what an open file says of its sound, from the file's beginning, wherever its descriptor stands. Each read names
+    /// its place, so whoever else moves the descriptor meanwhile changes nothing here. On Windows such a read moves it too:
+    /// whoever reads the same file by where it stands opens one of their own, since a cloned one stands where this does.
     pub fn open(file: File) -> Result<Self, Fault> {
         within(SLOWEST, move || Self::of(file))
     }
