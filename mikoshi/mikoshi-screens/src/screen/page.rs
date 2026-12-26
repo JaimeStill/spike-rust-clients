@@ -546,7 +546,7 @@ impl<F: Feed> Screen<F> {
             | Region::ReadingRules
             | Region::Unruled => return self.region_of_rules(region),
             Region::Unreachable => {
-                // The one place that shows what the library said of it. A tool finds it here, and isn't told it by itself.
+                // What the library said of it shows here. A tool finds it, and isn't told it by itself.
                 let why = self.feed.state().unreachable();
                 let why = why.map(|it| it.technical().unwrap_or_else(|| it.to_string()));
                 let is_answered = self.feed.state().is_answered();

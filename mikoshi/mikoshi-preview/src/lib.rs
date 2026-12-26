@@ -5,7 +5,7 @@
 //! [`client::Fixture`] answers at once from made-up contexts and a made-up conversation.
 //!
 //! `LOOK_SCREEN` names what is open or how the service is, a long text's states among them (`beginning`,
-//! `reading`, `unread-rest` and `too-long`), a PDF's (`pdf`, `pdf-letters`, `pdf-slow`, `pdf-awaited`, `pdf-most`,
+//! `reading`, `unread-rest` and `too-long`), a PDF's (`pdf`, `pdf-letters`, `pdf-slow`, `pdf-failed`, `pdf-awaited`, `pdf-most`,
 //! `pdf-locked` and `pdf-large`) and a search's (`results`, `most`, `prompt`, `none`, `searching`,
 //! `refused-search`, `filters` and `refused-filters`), or `cut-off`, a message whose context is gone, or `kept`, a
 //! new context whose place is, or calls that wait for a decision (`asking`, `chosen`, `doubted`, `asking-side`,
@@ -173,6 +173,7 @@ fn options() -> Result<Options, String> {
         "pdf" => options.open = Open::Item(Held::Pdf(Paper::Drawn)),
         "pdf-letters" => options.open = Open::Item(Held::Pdf(Paper::Lacking)),
         "pdf-slow" => options.open = Open::Item(Held::Pdf(Paper::Slow)),
+        "pdf-failed" => options.open = Open::Item(Held::Pdf(Paper::Failed)),
         "pdf-awaited" => options.open = Open::Item(Held::Pdf(Paper::Awaited)),
         "pdf-most" => options.open = Open::Item(Held::Pdf(Paper::Most)),
         "pdf-locked" => options.open = Open::Item(Held::Pdf(Paper::Locked)),

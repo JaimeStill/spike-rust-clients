@@ -16,6 +16,8 @@ pub(crate) enum Paper {
     Lacking,
     /// The same, but for the first, which takes too long.
     Slow,
+    /// The same, but for the first, whose program failed.
+    Failed,
     /// No page has come yet.
     Awaited,
     /// It has as many pages as are shown, 10,000.
@@ -43,7 +45,7 @@ impl Paper {
             }
             Self::Large => return Some(Preview::Large(Kind::Pdf)),
             Self::Most => 10_000,
-            Self::Drawn | Self::Lacking | Self::Slow | Self::Awaited => 41,
+            Self::Drawn | Self::Lacking | Self::Slow | Self::Failed | Self::Awaited => 41,
         };
         let size = |index| match index {
             2 => Size::new(792.0, 612.0),
@@ -61,6 +63,10 @@ impl Paper {
         Some(match self {
             Self::Awaited => return None,
             Self::Slow if is_first => page.came(Err(PageError::TooSlow)),
+            Self::Failed if is_first => {
+                let why = "No such file or directory (os error 2)";
+                page.came(Err(PageError::Failed(why.to_owned())))
+            }
             _ => {
                 let drawn = lines(page.ask().pixels());
                 let lacks_letters = self == Self::Lacking && is_first;

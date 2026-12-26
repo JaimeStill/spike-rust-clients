@@ -284,8 +284,11 @@ impl Items {
 /// person may ask for again.
 async fn pages_of(Pdfs { program, bench }: Pdfs, path: PathBuf) -> Result<Preview, Error> {
     let opened = bench.run(move |wanted| {
-        let failed = |error: std::io::Error| ServiceError::File(error.to_string());
-        let file = Arc::new(File::open(path).map_err(failed)?);
+        let file = File::open(path).map_err(|_| {
+            let detail = "the file that was fetched can't be read any more";
+            ServiceError::File(detail.to_owned())
+        })?;
+        let file = Arc::new(file);
         let sizes = program.sizes(Arc::clone(&file), || wanted.is_so());
         Ok(sizes.map(|sizes| Pdf::new(file, sizes)))
     });
