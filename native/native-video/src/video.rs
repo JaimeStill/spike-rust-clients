@@ -13,7 +13,7 @@ use rustix::net::{SendFlags, send};
 
 use crate::clock::Clock;
 use crate::held::Held;
-use crate::link::{Link, missing, trouble};
+use crate::link::{Link, missing, missing_both, trouble};
 use crate::track::Track;
 use crate::wire::{self, Asked, Said};
 use crate::{Helper, Now, Picture, Sound, State, Trouble};
@@ -190,6 +190,9 @@ impl Video {
         let has = (picture == wire::Track::Plays, sound == wire::Track::Plays);
         if has == (false, false) {
             return Err(match (picture, sound) {
+                (wire::Track::Lacks(first), wire::Track::Lacks(sound)) => {
+                    Trouble::NoDecoder(missing_both(first, Some(sound)))
+                }
                 (wire::Track::Lacks(lack), _) | (_, wire::Track::Lacks(lack)) => {
                     Trouble::NoDecoder(missing(lack))
                 }

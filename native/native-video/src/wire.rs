@@ -11,7 +11,7 @@ use std::time::Duration;
 use crate::{Colours, Frame, Kind, Matrix, Turn};
 
 /// The version of all this. Both sides are built together, and one that says another isn't talked to.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 /// What the helper is started with where it is only to say which kinds it decodes, and there is no file.
 pub const KINDS: &str = "kinds";
 /// The bytes before each message's own.
@@ -81,7 +81,8 @@ pub enum Why {
     /// Its picture is larger than [`LARGEST`](crate::LARGEST).
     TooLarge,
     /// Neither picture nor sound has a decoder.
-    NoDecoder(Lack),
+    /// Nothing of it plays: this is missing for its picture, or for all of it, and this for its sound.
+    NoDecoder(Lack, Option<Lack>),
     /// It has no reader for such a file, whatever the system has.
     NotPlayed,
 }
@@ -358,7 +359,15 @@ impl Said {
                     1 => Why::NoPlugins,
                     2 => Why::UnknownKind,
                     3 => Why::Damaged,
-                    4 => Why::NoDecoder(words.lack()?),
+                    4 => {
+                        let first = words.lack()?;
+                        let sound = match words.u8()? {
+                            0 => None,
+                            1 => Some(words.lack()?),
+                            _ => return None,
+                        };
+                        Why::NoDecoder(first, sound)
+                    }
                     6 => Why::NotPlayed,
                     7 => Why::NotFound,
                     5 => Why::TooLarge,
@@ -437,9 +446,13 @@ impl Said {
                     Why::TooLarge => body.push(5),
                     Why::NotPlayed => body.push(6),
                     Why::NotFound => body.push(7),
-                    Why::NoDecoder(lack) => {
+                    Why::NoDecoder(first, sound) => {
                         body.push(4);
-                        put_lack(lack, &mut body);
+                        put_lack(first, &mut body);
+                        body.push(u8::from(sound.is_some()));
+                        if let Some(sound) = sound {
+                            put_lack(sound, &mut body);
+                        }
                     }
                 }
                 with(Head::new(FAILED, 0), &body, to)
