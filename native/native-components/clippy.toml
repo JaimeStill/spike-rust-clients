@@ -6,3 +6,7 @@ allow-expect-in-tests = true
 path = "native_design::layout::Part::lay"
 reason = "it takes a list of ids that was written by hand, which forgets what the page has now"
 replacement = "native_components::Contents::lay"
+
+[[disallowed-methods]]
+path = "std::process::exit"
+reason = "it runs what libraries registered for the end while threads still run, which can abort (issue 246)"

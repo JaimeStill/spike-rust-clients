@@ -1,0 +1,25 @@
+# See STANDARDS.md
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+
+# The fixture shows certificates and never reads by one: a client made here could trust what the system doesn't
+# (docs/hosts.md).
+[[disallowed-methods]]
+path = "rustls::ClientConfig::builder"
+reason = "a client's connections are native-http's, which asks the system whom to trust"
+
+[[disallowed-methods]]
+path = "rustls::ClientConfig::builder_with_provider"
+reason = "a client's connections are native-http's, which asks the system whom to trust"
+
+[[disallowed-methods]]
+path = "rustls::ClientConfig::builder_with_protocol_versions"
+reason = "a client's connections are native-http's, which asks the system whom to trust"
+
+[[disallowed-methods]]
+path = "rustls::ClientConfig::builder_with_details"
+reason = "a client's connections are native-http's, which asks the system whom to trust"
+
+[[disallowed-methods]]
+path = "std::process::exit"
+reason = "it runs what libraries registered for the end while threads still run, which can abort (issue 246)"

@@ -22,8 +22,6 @@ native-lifecycle.workspace = true
 native-pdf.workspace = true
 native-surface.workspace = true
 native-view.workspace = true
-
-[target.'cfg(unix)'.dependencies]
 signal-hook.workspace = true
 
 [dev-dependencies]

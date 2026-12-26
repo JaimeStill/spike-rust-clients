@@ -8,8 +8,8 @@ so. How the screen shows a file that can only be downloaded is worked out with J
 | Kind | In the app | By | Greatest risk |
 |---|---|---|---|
 | PDF | Shows, by `native-pdf` ([0016](decisions/0016-pdf.md)) | `hayro` 0.10, MIT or Apache-2.0, pure Rust, `unsafe` forbidden in its own crate, not beneath it | A file made to do harm: so each page is drawn in a process of its own |
-| MP3, FLAC, WAV, Vorbis | Decodes, by a trial; playing it is untried | `symphonia` 0.6, MPL-2.0, without its `aac` feature; to play, `cpal`, Apache-2.0 | `cpal` links ALSA into the app on Linux, which then wouldn't start without it ([0010](decisions/0010-system-libraries.md)) |
-| Opus | Decodes, by a trial; playing it is untried | `symphonia-adapter-libopus` 0.3, MIT or Apache-2.0, over C's `libopus`, BSD-3, built with the app | It needs CMake and a C compiler on every system CI builds for |
+| MP3, FLAC, WAV, Vorbis | Plays, by `native-sound` ([0012](decisions/0012-media.md)); no screen has it yet, and nobody has heard it on macOS or Windows | `symphonia` 0.6, MPL-2.0, without its `aac` feature; on Linux the messages of `pulseaudio`, MIT, and elsewhere `cpal`, Apache-2.0 | A damaged file on which the decoder panics: caught, which rests on unwinding |
+| Opus | The same | `ropus` 0.14, BSD-3, pure Rust, [patched](../native/patched/ropus/PATCHED.md) to hold no unsafe code | It is young, and the patch is ours to keep |
 | AAC, M4A | Download; on Linux by the system's GStreamer, a proposal | | A royalty: the licensor asks one of who ships a decoder |
 | Video | Download, or the system's own player; in the app where the system has GStreamer, a proposal | | H.264 and AAC royalties, if we shipped a decoder; on Linux the library may be missing ([0010](decisions/0010-system-libraries.md)) |
 
@@ -41,7 +41,7 @@ files, and one of them made into MP3, FLAC, WAV and Opus, each compared with ffm
 - Opus by `libopus`: 680 to 1,030 times real time, and right. By the pure Rust `opus-decoder`, 7 times in mono, and the
   stereo file wasn't done in 20 s: refused. The trial's program was then changed to
   `libopus`, so that figure can't be run again as it stands.
-- Playing it is untried.
+- Playing it was untried then: it is built since ([0012](decisions/0012-media.md)), with `ropus` in the place of `libopus`.
 
 **The demo's audio and video,** by `ffprobe`: both Ogg files are Vorbis, which plays; the MP4 is H.264 with AAC, and the
 Matroska file MPEG-4 with MP3, which don't.

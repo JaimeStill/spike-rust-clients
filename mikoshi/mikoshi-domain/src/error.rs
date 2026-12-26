@@ -1,15 +1,17 @@
 //! Everything that can go wrong in an operation, and the one place that says it to a person.
 //!
 //! What an [`Error`] shows is one or more whole sentences, each with a capital and a stop, so whoever says more puts its own
-//! sentence before or after. They say what happened. What a person can do is for the place that knows what they were at:
+//! sentence before or after. They say what happened. What a person can do is for the place that knows what they were at,
+//! but for a certificate that the system refuses, whose remedy is the same wherever it is met:
 //! beside a read that failed stands Try again, and a write that got no answer says that it may have been done. The
 //! libraries' own words are in [`Error::technical`] alone, for the one place where someone looks for them.
 
 use std::borrow::Cow;
 use std::fmt;
 
-use native_core::error::Error as ServiceError;
+use native_core::error::{Distrust, Error as ServiceError};
 use native_core::problem::Problem;
+use native_http::client::TRUST_IS_READ_ONCE;
 
 use crate::content::pdf::PageError;
 use crate::items::IngestState;
@@ -65,6 +67,11 @@ impl Error {
             if problem.status == 404 && problem.member::<String>("instance").is_some())
     }
 
+    /// Whether the system refused the service's certificate, so that nothing was asked.
+    pub fn is_untrusted(&self) -> bool {
+        matches!(self, Self::Service(ServiceError::Untrusted { .. }))
+    }
+
     /// Whether the service refused it for how things are there now, such as a name that another context has.
     pub fn is_conflict(&self) -> bool {
         matches!(self, Self::Service(ServiceError::Refused(problem)) if problem.status == 409)
@@ -102,6 +109,7 @@ impl Error {
             _ => return None,
         };
         match error {
+            ServiceError::Untrusted { detail, .. } => Some(detail.0.clone()),
             ServiceError::Network(_)
             | ServiceError::Setup(_)
             | ServiceError::Request(_)
@@ -142,6 +150,7 @@ pub fn sentence(text: &str) -> String {
 fn told(error: &ServiceError) -> Cow<'static, str> {
     match error {
         ServiceError::Network(_) => "The connection to the service failed.",
+        ServiceError::Untrusted { why, .. } => return refused(*why).into(),
         ServiceError::Timeout => "The service took too long to answer.",
         ServiceError::Ended => "The work for it ended early.",
         ServiceError::Refused(problem) if problem.is_bare() => {
@@ -166,6 +175,38 @@ fn told(error: &ServiceError) -> Cow<'static, str> {
         ServiceError::Request(_) => "The request couldn't be made.",
     }
     .into()
+}
+
+/// What a person is told of a certificate that the system refused, and what they can do, as far as the system says why.
+fn refused(why: Distrust) -> String {
+    let again = if TRUST_IS_READ_ONCE {
+        ", and then start this client again"
+    } else {
+        ""
+    };
+    match why {
+        Distrust::UnknownAuthority => {
+            return format!(
+                "This system doesn't trust the authority that signed the service's certificate, so this client didn't connect. Ask whoever runs the service, or your own IT, to have that authority added to this system{again}."
+            );
+        }
+        Distrust::WrongName => {
+            "The certificate that was shown is for another address than the one this client was given, so it didn't connect. The address may be mistyped, or somebody else may be answering."
+        }
+        Distrust::Expired => {
+            "The service's certificate has expired, so this client didn't connect. Ask whoever runs the service to renew it, or see whether this system's clock is right."
+        }
+        Distrust::NotYetValid => {
+            "The service's certificate isn't valid yet, so this client didn't connect. See whether this system's clock is right, or ask whoever runs the service."
+        }
+        Distrust::OutOfDate => {
+            "The service's certificate has expired or isn't valid yet, so this client didn't connect. Ask whoever runs the service to renew it, or see whether this system's clock is right."
+        }
+        Distrust::Other => {
+            "This system doesn't accept the service's certificate, so this client didn't connect. Ask whoever runs the service, or your own IT."
+        }
+    }
+    .to_owned()
 }
 
 /// The conditions a refusal names by their numbers.

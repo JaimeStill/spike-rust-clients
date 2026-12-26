@@ -23,4 +23,6 @@ mod stages;
 mod support;
 mod thread;
 mod time;
+#[cfg(test)]
+mod trust;
 mod uploads;

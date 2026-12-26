@@ -5,6 +5,7 @@
 
 use std::convert::Infallible;
 use std::error::Error as StdError;
+use std::io;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
@@ -17,8 +18,9 @@ use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
 use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::{TokioExecutor, TokioTimer};
+use rustls::CertificateError;
 
-use native_core::error::Error;
+use native_core::error::{Distrust, Error, Unlogged};
 use native_core::request::{Request, Verb};
 
 /// How much of a body is handed over at once, and so how finely its progress is told.
@@ -60,6 +62,14 @@ impl Body for Content {
         SizeHint::with_exact(self.rest.len() as u64)
     }
 }
+
+/// Whether what the system trusts is read once, as a client is made, so that an authority added since counts only for the
+/// next. Elsewhere the system itself is asked at every connection.
+pub(crate) const TRUST_IS_READ_ONCE: bool = cfg!(all(
+    unix,
+    not(target_vendor = "apple"),
+    not(target_os = "android")
+));
 
 #[derive(Debug)]
 pub(crate) struct Transport {
@@ -190,6 +200,12 @@ fn media_type(value: Option<&HeaderValue>) -> String {
 
 /// Why a request got no answer, by whether the service was reached.
 fn unanswered(error: hyper_util::client::legacy::Error) -> Error {
+    if let Some(refused) = refused_certificate(&error) {
+        return Error::Untrusted {
+            why: distrust(refused),
+            detail: Unlogged(format!("invalid peer certificate: {}", words(refused))),
+        };
+    }
     let what = if error.is_connect() {
         "can't connect to the service"
     } else {
@@ -201,6 +217,61 @@ fn unanswered(error: hyper_util::client::legacy::Error) -> Error {
         error.source().map(ToString::to_string),
         error.source(),
     )
+}
+
+/// What the system's verifier said of the service's certificate, where that is why there is no connection. An I/O error
+/// gives the causes of what it wraps and not that itself, so each is looked into.
+fn refused_certificate<'e>(error: &'e (dyn StdError + 'static)) -> Option<&'e CertificateError> {
+    if let Some(rustls::Error::InvalidCertificate(why)) = error.downcast_ref() {
+        return Some(why);
+    }
+    let wrapped = error
+        .downcast_ref::<io::Error>()
+        .and_then(io::Error::get_ref);
+    let cause = match wrapped {
+        Some(wrapped) => wrapped as &(dyn StdError + 'static),
+        None => error.source()?,
+    };
+    refused_certificate(cause)
+}
+
+/// What the library says, or the system where the library only passes that on.
+fn words(why: &CertificateError) -> String {
+    match why {
+        CertificateError::Other(said) => said.to_string(),
+        _ => why.to_string(),
+    }
+}
+
+fn distrust(why: &CertificateError) -> Distrust {
+    match why {
+        CertificateError::UnknownIssuer => Distrust::UnknownAuthority,
+        CertificateError::NotValidForName | CertificateError::NotValidForNameContext { .. } => {
+            Distrust::WrongName
+        }
+        // Windows has one code for both sides (CERT_E_EXPIRED), and macOS says that it expired of both.
+        CertificateError::Expired | CertificateError::ExpiredContext { .. } if cfg!(windows) => {
+            Distrust::OutOfDate
+        }
+        CertificateError::Expired | CertificateError::ExpiredContext { .. } => Distrust::Expired,
+        CertificateError::NotValidYet | CertificateError::NotValidYetContext { .. } => {
+            Distrust::NotYetValid
+        }
+        CertificateError::Other(said) => apples(&said.to_string()),
+        _ => Distrust::Other,
+    }
+}
+
+/// Security.framework's reasons that rustls-platform-verifier gives no type to: it ends its words with the system's code.
+/// See `SecBase.h`: errSecNotTrusted, errSecCertificateExpired and errSecCertificateNotValidYet. macOS 26 gives the second
+/// for a certificate that isn't valid yet too, so it doesn't say which.
+fn apples(said: &str) -> Distrust {
+    match said.rsplit(": ").next() {
+        Some("-67843") => Distrust::UnknownAuthority,
+        Some("-67818") => Distrust::OutOfDate,
+        Some("-67819") => Distrust::NotYetValid,
+        _ => Distrust::Other,
+    }
 }
 
 /// Why an answer broke off.

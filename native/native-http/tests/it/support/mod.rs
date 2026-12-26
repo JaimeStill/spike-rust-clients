@@ -1,7 +1,6 @@
 //! What the SDK's tests add to `native-fixture`'s service: following it, and work polled by hand.
 
 pub mod saving;
-pub mod tls;
 pub mod uploading;
 
 use std::future::{Future, poll_fn};
