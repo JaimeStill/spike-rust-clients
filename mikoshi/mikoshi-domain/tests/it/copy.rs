@@ -1,5 +1,6 @@
 //! A copy of an item is opened in another program: only what may be, fetched once, and never one that was changed.
 #![cfg(target_os = "linux")]
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use std::fs;
 use std::future::poll_fn;
