@@ -104,10 +104,10 @@ impl State {
         })
     }
 
+    /// Takes what is heard of one that is under way: of another, [`State::hear`] takes nothing.
     pub(super) fn hear_copy(&mut self, listen: &Listen, heard: Heard) {
         let mut held = self.copies.held.iter_mut();
-        // An answer that comes once it was stopped, or for one before, is nobody's.
-        let Some(entry) = held.find(|it| it.turn == listen.turn && it.is_going()) else {
+        let Some(entry) = held.find(|it| it.turn == listen.turn) else {
             return;
         };
         let ended = match heard {

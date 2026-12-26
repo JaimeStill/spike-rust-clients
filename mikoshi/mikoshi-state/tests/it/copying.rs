@@ -101,6 +101,23 @@ fn a_copy_goes_on_elsewhere_and_its_answer_is_kept_and_told_once() {
     assert_eq!(state.copying_of(held.id), Some(&Copying::Fetching(0)));
 }
 
+#[test]
+fn two_at_once_are_told_apart() {
+    let mut state = World::new().open(&of_item(PLAIN));
+    let (first, second) = (pdf(1, "a.pdf"), pdf(2, "b.pdf"));
+    run(
+        &mut state,
+        [&first, &second].map(|it| Command::OpenCopy(it.clone())),
+    );
+    let listens = opens(&state);
+    hear(&mut state, &listens[1], [Heard::Copy(Step::Handed)]);
+    hear(&mut state, &listens[0], [Heard::Copy(Step::Fetched(5))]);
+    assert_eq!(state.copying_of(second.id), Some(&Copying::Handed));
+    assert_eq!(state.copying_of(first.id), Some(&Copying::Fetching(5)));
+    run(&mut state, [Command::StopOpening(first.id)]);
+    assert_eq!(opens(&state), listens[1..]);
+}
+
 /// Stopped before anything came, as it is fetched, and while the system asks: nobody listens to it any more, which is what
 /// ends it, and a late answer changes nothing, though another try is under way by then.
 #[test]
