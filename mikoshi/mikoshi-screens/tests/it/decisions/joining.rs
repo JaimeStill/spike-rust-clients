@@ -1187,7 +1187,7 @@ fn a_call_stays_as_it_gets_another_width_and_the_one_under_it_goes() {
         let mut bottoms = Vec::new();
         for width in [widths, widths].concat() {
             if by_pane {
-                window.key(Key::Char('t'), Modifiers::NONE, true);
+                window.app_mut().app.ask(Command::ToggleContexts);
             } else {
                 window.resize((width, 844.0));
             }
