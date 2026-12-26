@@ -31,16 +31,18 @@ fn last(within: &[u8], what: &[u8]) -> Option<usize> {
 }
 
 /// Whether an object begins or ends here: `12 0 obj`, or `endobj`.
+///
+/// The blanks before a word are looked at for that word alone, and end at the word before, so no byte is met more than a few
+/// times, however long this is.
 fn has_objects(rest: &[u8]) -> bool {
     let word = b"obj";
-    let mut places = rest.windows(word.len()).enumerate();
-    places.any(|(at, it)| {
+    let places = rest.windows(word.len()).enumerate();
+    let mut words = places.filter(|(_, it)| it == word).map(|(at, _)| at);
+    words.any(|at| {
         let (before, after) = (&rest[..at], rest.get(at + word.len()));
         let number = before.trim_ascii_end();
         let begins = number.len() < before.len() && number.last().is_some_and(u8::is_ascii_digit);
-        it == word
-            && (begins || before.ends_with(b"end"))
-            && !after.is_some_and(u8::is_ascii_alphanumeric)
+        (begins || before.ends_with(b"end")) && !after.is_some_and(u8::is_ascii_alphanumeric)
     })
 }
 
@@ -104,9 +106,13 @@ pub(crate) fn is_lost(page: &Page<'_>) -> bool {
     if !has_all {
         return true;
     }
+    // Each is unpacked once, however often the page has it.
+    let mut met = HashSet::new();
     let mut does = page.typed_operations();
     while let Some(it) = does.next() {
-        if let TypedInstruction::XObject(it) = it {
+        if let TypedInstruction::XObject(it) = it
+            && met.insert(it.0.as_ref().to_vec())
+        {
             let own = page.resources().get_x_object(it.0);
             if !own.as_ref().is_some_and(is_sound) {
                 return true;
@@ -128,9 +134,11 @@ fn is_sound(stream: &Stream<'_>) -> bool {
         Ok(bytes) => {
             let is_zlib = stream.filters().as_slice() == [Filter::FlateDecode]
                 && !stream.dict().contains_key("DecodeParms");
-            let sum = adler(&bytes).to_be_bytes();
             let end = &raw[raw.len().saturating_sub(NOTHING)..];
-            !is_zlib || end.windows(sum.len()).any(|it| it == sum)
+            !is_zlib || {
+                let sum = adler(&bytes).to_be_bytes();
+                end.windows(sum.len()).any(|it| it == sum)
+            }
         }
     }
 }

@@ -129,13 +129,18 @@ fn a_page_shows_as_wide_as_its_room_and_no_larger_than_a_quarter_over_its_size_o
     assert_eq!(Size::new(612.0, 792.0).unwrap().wide_in(plain), 100);
 }
 
-/// Packed as `zlib` does, by a block that is only stored: its bytes, and the sum over them.
+/// Packed as `zlib` does, by blocks that are only stored: their bytes, and the sum over all.
 fn packed(bytes: &[u8]) -> Vec<u8> {
-    let long = u16::try_from(bytes.len()).unwrap();
-    let mut all = vec![0x78, 0x01, 1];
-    all.extend(long.to_le_bytes());
-    all.extend((!long).to_le_bytes());
-    all.extend(bytes);
+    let mut all = vec![0x78, 0x01];
+    for block in bytes.chunks(usize::from(u16::MAX)) {
+        let long = u16::try_from(block.len()).unwrap();
+        all.push(0);
+        all.extend(long.to_le_bytes());
+        all.extend((!long).to_le_bytes());
+        all.extend(block);
+    }
+    // The last, with nothing in it.
+    all.extend([1, 0, 0, 0xff, 0xff]);
     let (mut one, mut two) = (1_u32, 0_u32);
     for byte in bytes {
         one = (one + u32::from(*byte)) % 65_521;
@@ -233,6 +238,36 @@ fn a_file_that_is_whole_and_untidy_is_not_called_damaged() {
         assert!(!is_damaged(&file), "{name}");
         assert_eq!(sizes(&file).unwrap().len(), 1, "{name}");
     }
+}
+
+/// Each would take the program longer than it has, were what stands after the end gone through more than a few times.
+#[test]
+fn what_stands_after_the_end_may_be_long() {
+    let whole = plain();
+    let blanks = " ".repeat(1000);
+    for (name, what, long) in [
+        ("spaces", " ", 1 << 20),
+        ("newlines", "\n", 1 << 20),
+        ("words", " obj", 8 << 20),
+        ("numbers and words", "1 objects ", 8 << 20),
+        ("words far apart", &format!("{blanks}obj"), 8 << 20),
+        ("digits", "1", 8 << 20),
+    ] {
+        let tail = what.repeat(long / what.len());
+        let file = [&whole[..], tail.as_bytes()].concat();
+        let outline = program().sizes(Kept::of(&file).open(), || true);
+        assert_eq!(outline.map(|it| it.is_damaged), Ok(false), "{name}");
+    }
+}
+
+/// The page would take the program longer than it has, were 16 MB unpacked for each time that it names them.
+#[test]
+fn what_a_blank_page_names_many_times_is_looked_through_once() {
+    let says = format!("{SMALL}/Resources<</XObject<</X 5 0 R>>>>");
+    // Of no kind that is drawn, so it costs the drawing nothing.
+    let named = stream(ZLIB, &packed(&vec![b' '; 16 << 20]));
+    let file = one(&says, stream("", &b"/X Do ".repeat(20_000)), vec![named]);
+    assert!(draw(&file, 0, 100).is_ok());
 }
 
 #[test]
