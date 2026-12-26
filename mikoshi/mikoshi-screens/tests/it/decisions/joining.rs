@@ -1785,8 +1785,6 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                         };
                         let is_out = focus.as_ref().is_some_and(is_out);
                         assert!(!is_out, "the key doesn't bring {focus:?} back: {}", case());
-                        // Where that is they hadn't seen, so what stands there does from this frame on.
-                        watch.uncover();
                     }
                     match by {
                         By::Key(key) => window.key(key, Modifiers::NONE, false),
