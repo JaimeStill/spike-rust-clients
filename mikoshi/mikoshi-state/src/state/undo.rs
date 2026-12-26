@@ -35,6 +35,30 @@ impl Undo {
     fn changed(&self) -> String {
         format!("Someone else has changed {} since.", self.left.name())
     }
+
+    /// Says that it is taken back.
+    fn end(&mut self) {
+        self.said.clone_from(&self.undone);
+        self.is_offered = false;
+    }
+
+    /// Says why it isn't, or may not be. What was done stays beside that for as long as it can be taken back: who tries again
+    /// sees what they do.
+    fn fail(&mut self, trouble: &Trouble) {
+        let why = match trouble {
+            Trouble::Changed { .. } => self.changed(),
+            Trouble::Gone => {
+                let name = self.left.name().to_string();
+                Trouble::NoPlace { name }.to_string()
+            }
+            trouble => trouble.to_string(),
+        };
+        self.said = if self.is_offered {
+            format!("{} {why}", self.did)
+        } else {
+            why
+        };
+    }
 }
 
 impl State {
@@ -120,41 +144,37 @@ impl State {
         }
     }
 
-    /// Notes that it was taken back.
-    pub(super) fn undone(&mut self, change: &Change) {
-        if let Some(undo) = self.undo.as_mut().filter(|undo| undo.change == *change) {
-            undo.said.clone_from(&undo.undone);
-            undo.is_offered = false;
-        }
+    /// Notes that it was taken back, and says whether there is a line that says so.
+    pub(super) fn undone(&mut self, change: &Change) -> bool {
+        let undo = self.undo.as_mut().filter(|undo| undo.change == *change);
+        undo.map(Undo::end).is_some()
     }
 
     /// Notes why taking it back failed, or may have. It is offered on only where trying again may do it. It says whether
     /// there is a line to say so.
     pub(super) fn undo_failed(&mut self, trouble: &Trouble) -> bool {
-        self.say_of_undo(trouble);
-        if let Some(undo) = &mut self.undo {
+        let undo = self.undo.as_mut();
+        undo.map(|undo| {
             undo.is_offered = trouble.may_pass();
-        }
-        self.undo.is_some()
+            undo.fail(trouble);
+        })
+        .is_some()
     }
 
-    /// Says on the line what became of taking it back.
+    /// Says on the line what is known since of taking it back.
     pub(super) fn say_of_undo(&mut self, trouble: &Trouble) {
         if let Some(undo) = &mut self.undo {
-            undo.said = match trouble {
-                Trouble::Changed { .. } => undo.changed(),
-                Trouble::Gone => {
-                    let name = undo.left.name().to_string();
-                    Trouble::NoPlace { name }.to_string()
-                }
-                trouble => trouble.to_string(),
-            };
+            undo.fail(trouble);
         }
     }
 
     /// Notes that the context was deleted, where the view stays for what a person wrote there.
     pub(super) fn undo_is_gone(&mut self) {
+        let was_offered = self.undo.as_ref().is_some_and(|undo| undo.is_offered);
         self.undo_failed(&Trouble::Gone);
+        if was_offered {
+            self.tell_of_undo();
+        }
     }
 
     /// Notes what was read of the context since: where someone else has changed it, there is nothing to take back.
@@ -163,14 +183,29 @@ impl State {
         if self.sending().is_some() {
             return;
         }
-        let now = self.on_path(self.selected());
-        let now = now.map(|now| (now.parent(), now.name().clone()));
-        if let (Some(undo), Some((parent, name))) = (&mut self.undo, now)
-            && undo.is_offered
-            && (parent, &name) != (undo.left.parent(), undo.left.name())
-        {
-            undo.said = undo.changed();
+        let Some(now) = self.on_path(self.selected()).cloned() else {
+            return;
+        };
+        // An undo without an answer may be what is read, before the look that is made for it. It may also be older than that.
+        self.see_altered(&now, true);
+        let Some(undo) = self.undo.as_mut().filter(|undo| undo.is_offered) else {
+            return;
+        };
+        if undo.change.is_done(&now) {
+            undo.end();
+        } else if (now.parent(), now.name()) != (undo.left.parent(), undo.left.name()) {
             undo.is_offered = false;
+            undo.said = undo.changed();
+        } else {
+            return;
+        }
+        self.tell_of_undo();
+    }
+
+    /// Tells what the line says, as it comes to say something else by itself.
+    pub(super) fn tell_of_undo(&mut self) {
+        if let Some(said) = self.altered().map(str::to_owned) {
+            self.tell(said);
         }
     }
 }

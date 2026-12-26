@@ -775,19 +775,101 @@ fn an_undo_is_offered_no_more_once_it_is_read_that_someone_else_changed_the_cont
     }
 }
 
+/// What it would take back stays said beside why it wasn't, for as long as it is offered.
 #[test]
 fn an_undo_that_is_refused_is_dropped_and_one_with_no_answer_is_kept() {
     let world = World::new();
     let mut state = world.open(&at(PSYOPS).to_string());
     let rename = Change::RenameContext(context(PSYOPS), name("ops"));
     world.run(&mut state, Command::Change(rename));
-    for (error, after) in [(silence(), Ok(())), (gone(), Err(Refusal::NothingToUndo))] {
-        assert_eq!(state.run(Command::Undo), Ok(()));
-        state.settle_with(|request| Some(request.failed(error.clone())));
-        assert_eq!(state.check(&Command::Undo), after);
-    }
-    assert_eq!(line(&state), says("ops is gone: it was deleted.", false));
+    assert_eq!(state.told(), ["Renamed psyops to ops."]);
+    assert_eq!(state.run(Command::Undo), Ok(()));
+    state.settle_with(|request| Some(request.failed(silence())));
+    let (said, is_offered) = line(&state);
+    let said = said.unwrap();
+    assert!(is_offered);
+    let (did, why) = said.split_at("Renamed psyops to ops. ".len());
+    assert_eq!(did, "Renamed psyops to ops. ");
+    assert!(why.contains("may have been done"), "{why}");
+    assert_eq!(state.told(), [said], "once");
+    assert_eq!(state.run(Command::Undo), Ok(()));
+    state.settle_with(|request| Some(request.failed(gone())));
+    let gone = "ops is gone: it was deleted.";
+    assert_eq!(line(&state), says(gone, false));
+    assert_eq!(state.told(), [gone], "once");
     assert!(state.notices().is_empty(), "the line says it");
+}
+
+/// Each time the line comes to say something, by the person's own act or by itself, that is told, once.
+#[test]
+fn what_the_line_comes_to_say_is_told_once() {
+    let renamed = || {
+        let world = World::new();
+        let mut state = world.open(&at(TOUR).to_string());
+        let rename = Change::RenameContext(context(TOUR), name("new"));
+        world.run(&mut state, Command::Change(rename));
+        assert_eq!(state.told(), ["Renamed tour to new."]);
+        (world, state)
+    };
+    let (world, mut state) = renamed();
+    world.run(&mut state, Command::Undo);
+    assert_eq!(state.told(), ["Renamed back to tour."]);
+    world.run(&mut state, Command::Reload);
+    assert_eq!(state.told(), [""; 0]);
+    let changed = "Someone else has changed new since.";
+    // Read by itself, and found as it is to be taken back.
+    for is_read in [true, false] {
+        let (world, mut state) = renamed();
+        let theirs = held(context(TOUR), ROOT, "theirs");
+        world.store.contexts.put(theirs);
+        if is_read {
+            world.run(&mut state, Command::Reload);
+        } else {
+            world.run(&mut state, Command::Undo);
+        }
+        assert_eq!(line(&state), says(changed, false), "{is_read}");
+        assert_eq!(state.told(), [changed], "{is_read}");
+        world.run(&mut state, Command::Reload);
+        assert_eq!(state.told(), [""; 0], "{is_read}");
+    }
+}
+
+/// The way down may be read before the look that is made for an undo without an answer: the person's own undo isn't somebody
+/// else's change.
+#[test]
+fn an_undo_without_an_answer_that_was_done_is_nobody_else_s() {
+    // The notice of it may be gone by then, and with it all that is known of the undo.
+    for is_dismissed in [false, true] {
+        let world = World::new();
+        let mut state = world.open(&at(TOUR).to_string());
+        let rename = Change::RenameContext(context(TOUR), name("new"));
+        world.run(&mut state, Command::Change(rename));
+        let is_change = |wait: &Wait| matches!(wait.request, Request::Change(..));
+        let is_way = |wait: &Wait| matches!(wait.request, Request::Path(it) if it == context(TOUR));
+        assert_eq!(state.run(Command::Undo), Ok(()));
+        let undo = state.waits_for().into_iter().find(is_change).unwrap();
+        world.answer(&undo.request).unwrap();
+        state.answer(&undo, undo.request.failed(silence()));
+        assert!(line(&state).1);
+        if is_dismissed {
+            let keys = state.notices().iter().map(|(key, _)| key.clone());
+            for key in keys.collect::<Vec<_>>() {
+                assert_eq!(state.run(Command::Dismiss(key)), Ok(()));
+            }
+        }
+        _ = state.told();
+        if state.waits_for().iter().all(|it| !is_way(it)) {
+            assert_eq!(state.run(Command::Reload), Ok(()));
+        }
+        let way = state.waits_for().into_iter().find(is_way).unwrap();
+        state.answer(&way, world.answer(&way.request).unwrap());
+        let back = "Renamed back to tour.";
+        assert_eq!(line(&state), says(back, false), "{is_dismissed}");
+        world.settle(&mut state);
+        assert_eq!(line(&state), says(back, false), "{is_dismissed}");
+        assert_eq!(state.told(), [back], "{is_dismissed}");
+        assert!(state.notices().is_empty());
+    }
 }
 
 #[test]
@@ -1072,6 +1154,8 @@ fn an_undo_is_kept_only_while_it_may_still_be_done() {
         let theirs = "Someone else has changed new since.";
         let said = match &trouble {
             Trouble::Changed { .. } => theirs.to_owned(),
+            // Who tries again sees what they do.
+            trouble if is_kept => format!("Renamed tour to new. {trouble}"),
             trouble => trouble.to_string(),
         };
         assert_eq!(line(&state), says(&said, is_kept));

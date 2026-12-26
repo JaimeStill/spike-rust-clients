@@ -256,10 +256,13 @@ impl State {
             Ok(outcome) => self.done(&sending, outcome),
             Err(trouble) => self.failed(&sending, trouble),
         }
+        let is_undo = sending.is_undo();
+        let said = self.altered().filter(|_| is_undo).map(str::to_owned);
         let report = Report {
             change: sending.change,
             result,
             name: sending.name,
+            said,
         };
         if sending.from == Origin::Dialog && report.result.is_ok() {
             self.note_of_rules(report.to_string());

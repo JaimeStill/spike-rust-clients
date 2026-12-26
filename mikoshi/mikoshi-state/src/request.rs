@@ -440,10 +440,15 @@ pub struct Report {
     pub result: Result<Outcome, Trouble>,
     /// What it is about, by name, where that is known.
     pub name: Option<String>,
+    /// What the line says of it that offered to take a change back, where this did so and the line shows still.
+    pub said: Option<String>,
 }
 
 impl fmt::Display for Report {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(said) = &self.said {
+            return f.write_str(said);
+        }
         match &self.result {
             Ok(Outcome::Created(context)) => write!(f, "Created {}.", context.name()),
             Ok(Outcome::Altered { before, after }) if before.name() != after.name() => {

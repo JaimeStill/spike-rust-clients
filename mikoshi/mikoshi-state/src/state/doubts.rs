@@ -181,13 +181,8 @@ impl State {
         }
         match path {
             Ok(path) => {
-                let now = path.contexts().iter().find(|it| it.id() == id);
-                match now.and_then(|now| self.doubts.see(now, is_old).map(|seen| (now, seen))) {
-                    Some((now, Seen::Done(doubt))) => self.was_altered(now, &doubt),
-                    Some((_, Seen::NotYet(Some(trouble)))) => {
-                        self.say_of_doubt(&Aim::Alter(id), trouble);
-                    }
-                    Some((_, Seen::NotYet(None))) | None => {}
+                if let Some(now) = path.contexts().iter().find(|it| it.id() == id) {
+                    self.see_altered(now, is_old);
                 }
             }
             Err(error) if error.is_gone() => {
@@ -198,14 +193,23 @@ impl State {
         }
     }
 
+    /// Takes a context as it was read, which may say what became of a change of it in doubt. One that `is_old` can say that it
+    /// was done, and not that it wasn't.
+    pub(super) fn see_altered(&mut self, now: &Context, is_old: bool) {
+        match self.doubts.see(now, is_old) {
+            Some(Seen::Done(doubt)) => self.was_altered(now, &doubt),
+            Some(Seen::NotYet(Some(trouble))) => self.say_of_doubt(&Aim::Alter(now.id()), trouble),
+            Some(Seen::NotYet(None)) | None => {}
+        }
+    }
+
     /// Shows a context that was altered as was asked, by a change whose answer was lost, as its answer would have.
     fn was_altered(&mut self, now: &Context, doubt: &Doubt) {
         let before = doubt.before().cloned();
         let before = before.filter(|it| (it.parent(), it.name()) != (now.parent(), now.name()));
+        let mut is_said = false;
         if doubt.is_undo() {
-            if let Some(change) = doubt.change() {
-                self.undone(change);
-            }
+            is_said = doubt.change().is_some_and(|change| self.undone(change));
         } else if let Some(before) = &before {
             self.keep_undo(before, now);
         }
@@ -215,6 +219,10 @@ impl State {
             self.close();
         }
         self.tree.put(now);
+        if is_said {
+            self.tell_of_undo();
+            return;
+        }
         let told = match before {
             Some(before) if before.name() != now.name() => {
                 format!("Renamed {} to {}.", before.name(), now.name())

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use mikoshi_domain::chat::{Decided, NewMessage, Pending};
 use mikoshi_domain::content::pdf::Sight;
-use mikoshi_domain::contexts::{Move, Name, NewContext};
+use mikoshi_domain::contexts::{Context, Move, Name, NewContext};
 use mikoshi_domain::digest::Sha256;
 use mikoshi_domain::filter::Op;
 use mikoshi_domain::id::{ContextId, ItemId, RuleId, SessionId, SubagentId};
@@ -649,6 +649,18 @@ pub enum Change {
 }
 
 impl Change {
+    /// Whether a context is as this was to make it: a rename or a move of it.
+    pub(crate) fn is_done(&self, now: &Context) -> bool {
+        match self {
+            Self::RenameContext(_, name) => now.name() == name,
+            Self::MoveContext(_, to) => {
+                let is_named = to.name.as_ref().is_none_or(|name| now.name() == name);
+                now.parent() == Some(to.parent) && is_named
+            }
+            _ => false,
+        }
+    }
+
     /// Its part of [`Command::is_final`].
     fn is_final(&self) -> bool {
         match self {

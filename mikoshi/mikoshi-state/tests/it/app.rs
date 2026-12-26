@@ -459,7 +459,7 @@ fn a_dropped_app_hangs_up() {
     assert_eq!(hangs_up.recv_timeout(SOON), Ok(()));
 }
 
-const LEFT: &str = "Someone else has changed theirs since, so it was left as it is.";
+const LEFT: &str = "Someone else has changed mine since.";
 
 #[test]
 fn an_undo_leaves_what_someone_else_has_changed_since() {
