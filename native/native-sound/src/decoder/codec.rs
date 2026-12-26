@@ -16,7 +16,7 @@ const MOST_CHANNELS: usize = 8;
 
 enum By {
     Symphonia(Box<dyn AudioDecoder>),
-    Opus { decoder: Opus, early: u64 },
+    Opus { decoder: Box<Opus>, early: u64 },
 }
 
 /// The decoder of one track.
@@ -57,7 +57,7 @@ impl Codec {
         let head = params.extra_data.as_deref();
         let by = if is_opus {
             By::Opus {
-                decoder: Opus::new(count, head)?,
+                decoder: Box::new(Opus::new(count, head)?),
                 early: u64::from(Opus::skip(head)),
             }
         } else {

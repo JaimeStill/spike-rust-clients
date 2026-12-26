@@ -2,4 +2,8 @@
 
 mod decoding;
 mod hostile;
+mod playing;
+#[cfg(target_os = "linux")]
+mod server;
 mod support;
+mod transport;
