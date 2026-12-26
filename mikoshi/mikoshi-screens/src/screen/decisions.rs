@@ -24,9 +24,9 @@ use mikoshi_state::view::View;
 use native_components::layout::{Length, Measure, Part, Room};
 use native_components::{Contents, Theme, busy, check_size, named_height, said};
 use native_interface::aria::Role;
-use native_interface::{Control, Text};
+use native_interface::{Control, Stop, Text, node_id};
 use native_surface::{Job, Laid, Point, Rect, Style};
-use native_view::{Page, Ui, width_inside};
+use native_view::{Page, Ui, Waiting, width_inside};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -50,6 +50,8 @@ const LINES: u16 = 2;
 const CHECKS: Duration = Duration::from_secs(1);
 /// How much of the view the first call takes at least as it comes: the words before it stay beside it.
 const COMES: f32 = 0.5;
+/// How much of a call has to show, in em, for a person to know that it is there.
+pub(super) const SEEN: f32 = 3.0;
 
 /// What of the calls that wait showed in the last frame.
 #[derive(Default)]
@@ -61,8 +63,12 @@ pub(super) struct Cards {
     is_due: bool,
     /// Whether a person has just come here by a link, as a notice is.
     has_arrived: bool,
-    /// Whether the focus is to go to the calls.
-    takes_focus: bool,
+    /// The one that a person has just asked for, which the focus is to go to.
+    takes_to: Option<CallNumber>,
+    /// The one that was brought into view last, where that isn't the first.
+    brought: Option<CallNumber>,
+    /// Those that were out of view in the last frame, from the next one on.
+    away: Vec<CallNumber>,
     /// Whether the end of the last of them was in view, where more of the session stands under it.
     pub(super) shows_end: bool,
 }
@@ -72,46 +78,102 @@ impl Cards {
     /// conversation: a place that is kept at its end would show the end of the last call.
     pub(super) fn arrive(&mut self) {
         self.has_arrived = true;
+        self.brought = None;
     }
 
-    /// Leads a person who asks for it to the first call that waits, with the focus, which is before what they choose there.
-    pub(super) fn lead(&mut self) {
-        self.arrive();
-        self.takes_focus = true;
+    /// Leads a person who asks for it to this call, with the focus, which is before what they choose there.
+    pub(super) fn lead(&mut self, call: CallNumber) {
+        self.has_arrived = true;
+        self.brought = Some(call);
+        self.takes_to = Some(call);
     }
 
     /// Where the focus is to go, once.
     pub(super) fn takes_to(&mut self) -> Option<Id> {
-        let takes = std::mem::take(&mut self.takes_focus);
-        takes.then_some(Id::Region(Region::Decisions))
+        let call = self.takes_to.take()?;
+        Some(Id::Region(Region::Ask(call)))
     }
 
-    /// Takes in the first call that waits now, where the conversation `was_at_end`. Says whether the first is to
-    /// be brought into view, once, and whether the conversation goes on without them, which is
-    /// followed as before.
-    pub(super) fn turn_to(&mut self, first: Option<CallNumber>, was_at_end: bool) -> (bool, bool) {
+    /// Takes in the first call that waits now, where the conversation `was_at_end`, and whether another `shows`, which stays
+    /// where it is. Says whether one is to be brought into view, once, and whether the conversation goes on without them, which
+    /// is followed as before.
+    pub(super) fn turn_to(
+        &mut self,
+        first: Option<CallNumber>,
+        (was_at_end, shows): (bool, bool),
+    ) -> (bool, bool) {
         let is_new = self.first != first;
         self.first = first;
         let has_arrived = std::mem::take(&mut self.has_arrived);
         if is_new || has_arrived {
+            if !has_arrived {
+                self.brought = None;
+            }
             // Whoever is led to it has it from the top of the view, of which a low window may show no more than a strip.
             let share = if has_arrived { 1.0 } else { COMES };
-            self.share = first.filter(|_| was_at_end || has_arrived).map(|_| share);
+            let comes = has_arrived || was_at_end && !shows;
+            self.share = first.filter(|_| comes).map(|_| share);
             self.is_due = self.share.is_some();
             return (false, is_new && was_at_end && first.is_none());
         }
         (std::mem::take(&mut self.is_due), false)
     }
 
-    /// How much of the view the first takes, where it was brought into it, or is still to be.
-    pub(super) fn share(&self) -> Option<f32> {
-        self.share
+    /// Where the one is that was brought into view, or is still to be, from the top of them all, and how much of it is to show
+    /// there: they are `under` high, in a view this high.
+    pub(super) fn brought(&self, placed: &Placed, (under, high): (f32, f32)) -> Option<(f32, f32)> {
+        let most = high * self.share?;
+        let own = self.brought.map(|it| Id::Region(Region::Ask(it)));
+        let top = own
+            .and_then(|it| placed.place(&it))
+            .map_or(0.0, |it| it.top);
+        Some((top, top + (under - top).min(most)))
+    }
+
+    /// Takes in where they came to stand in the `view`, whose top of them all is at `top`: one is in view where at `least` so
+    /// much of it shows.
+    pub(super) fn note(
+        &mut self,
+        ui: &mut Ui<'_, Id>,
+        placed: &Placed,
+        (top, view): (f32, Rect),
+        least: f32,
+    ) {
+        let (mut before, mut after) = (Vec::new(), Vec::new());
+        let mut has_shown = false;
+        for (call, place) in placed.calls() {
+            let place = place.moved(0.0, top);
+            let shows = place.bottom.min(view.bottom) - place.top.max(view.top);
+            if shows >= least.min(place.height()) {
+                has_shown = true;
+            } else if has_shown || place.top >= view.top {
+                after.push(call);
+            } else {
+                before.push(call);
+            }
+        }
+        after.extend(before);
+        if after != self.away {
+            self.away = after;
+            // What leads to them is another control now.
+            ui.backend.wake();
+        }
     }
 
     /// Whether another frame has to come.
     pub(super) fn is_due(&self) -> bool {
         self.is_due
     }
+}
+
+/// What of what is placed there waits for a person: each call.
+pub(super) fn waiting(placed: &Placed) -> Vec<Waiting> {
+    let calls = placed.calls();
+    let calls = calls.map(|(call, place)| Waiting {
+        key: node_id(&call),
+        place: (place.top, place.bottom),
+    });
+    calls.collect()
 }
 
 /// Whether a control is of the calls that wait.
@@ -369,7 +431,14 @@ impl<F: Feed> Screen<F> {
         };
         let shown = shown.into_iter();
         let numbered = shown.filter_map(|ask| Some((chat.number(ask)?, ask)));
-        (numbered.collect(), is_open)
+        let mut calls: Vec<_> = numbered.collect();
+        // Those that show keep their order, and what comes stands beneath them, whichever the service names first.
+        let before = &self.here.turned.asks.calls;
+        calls.sort_by_key(|(call, _)| {
+            let place = before.iter().position(|it| it.call == *call);
+            place.unwrap_or(before.len())
+        });
+        (calls, is_open)
     }
 
     /// How one of the [cards](Self::cards) stands, where they are open or not.
@@ -380,6 +449,21 @@ impl<F: Feed> Screen<F> {
             true if chat.is_some_and(|chat| chat.takes_choices(ask)) => Stands::Open,
             true => Stands::Twice,
         }
+    }
+
+    /// The next call that a person has nothing chosen on, where it is out of view.
+    pub(super) fn next_call(&self) -> Option<CallNumber> {
+        let chat = self.feed.state().shown_chat()?;
+        let shown = &self.here.turned.asks;
+        let waits = |call: &CallNumber| {
+            shown.shown(*call).is_some() && chat.chosen(*call).approves.is_none()
+        };
+        self.here.cards.away.iter().copied().find(waits)
+    }
+
+    /// Whether the focus was left on them all as one of them went, while others show: it is wherever they are.
+    pub(super) fn is_left_among_calls(&self, id: &Id) -> bool {
+        *id == Id::Region(Region::Decisions) && self.here.transcript.shows_waiting()
     }
 
     /// The calls as they are to show now.
@@ -558,7 +642,11 @@ impl<F: Feed> Screen<F> {
             call, title, said, ..
         } in &asks.calls
         {
-            let own = Control::inert(format!("{}, {}", title.0, title.1), Role::Group);
+            // The focus goes there from what leads to it.
+            let own = Control {
+                stop: Stop::Program,
+                ..Control::inert(format!("{}, {}", title.0, title.1), Role::Group)
+            };
             page.open(Id::Region(Region::Ask(*call)), own, Vec::new());
             let part = |part| Id::Region(Region::AskedPart(*call, part));
             let said = said.iter().map(|(of, text)| (part(*of), text.clone()));

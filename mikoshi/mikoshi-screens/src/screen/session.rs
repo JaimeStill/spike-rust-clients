@@ -8,7 +8,7 @@
 
 use super::body::Which;
 use super::controls::count;
-use super::decisions::is_decision;
+use super::decisions::{SEEN, is_decision, waiting};
 use super::names::{is_below, is_beside};
 use super::page::Leave;
 use super::page::is_row;
@@ -17,12 +17,13 @@ use super::{Command, Id, Region, Screen, unsent};
 use crate::Feed;
 use mikoshi_state::chat::Standing;
 use mikoshi_state::focus::{Focus, InView};
+use mikoshi_state::numbers::CallNumber;
 use mikoshi_state::view::View;
 use native_components::glyph::octicons;
 use native_components::layout::{Align, Measure, Outline, Part, Places, Room, outline};
 use native_components::{
     Contents, Over, Scrolled, Sheet, StepMark, Theme, area_height, busy, field_height,
-    glyph_button, glyph_button_size, link, link_size, mark_button, ring, said, step,
+    glyph_button, glyph_button_size, link, mark_button, ring, said, step,
 };
 use native_interface::{Control, Kind as Does};
 use native_surface::{Job, Laid, Picture, Point, Rect, Segment};
@@ -40,8 +41,8 @@ const HIGH: f32 = 24.0;
 /// What a conversation, or the text in an item, is called.
 const TALK: Id = Id::Region(Region::Conversation);
 /// What leads to the calls that wait, and what it says.
-const TO_CALLS: Id = Id::Region(Region::ToCalls);
-const GO: &str = "Go to the call";
+const NEXT_CALL: Id = Id::Region(Region::NextCall);
+const NEXT: &str = "Next call";
 /// The main view, with all that is in it.
 const VIEW: Id = Id::Region(Region::View);
 /// Why the last message wasn't sent, or the last answer ended before its time.
@@ -75,6 +76,11 @@ fn is_tab(id: &Id) -> bool {
     matches!(id, Id::View(InView::Context | InView::Chat))
 }
 
+/// Whether it stands on their row: they, or what leads to the next call.
+fn is_by_tabs(id: &Id) -> bool {
+    is_tab(id) || *id == NEXT_CALL
+}
+
 /// A part of a layout in this client, found by what is there.
 pub(super) type Piece = Part<Id>;
 
@@ -106,14 +112,13 @@ impl<F: Feed> Measure<Id> for Measures<'_, '_, F> {
                 (0.0, words.height.ceil().max(theme.small(theme.muted).line))
             }
             _ if ui.control(id).is_none() => return None,
-            &TO_CALLS => link_size(ui, theme, id, width),
             Id::View(InView::Message) => {
                 let fits = |lines: &u16| field_height(theme, *lines, false) <= self.most;
                 let lines = (1..=LINES).rev().find(fits).unwrap_or(1);
                 let draft = screen.feed.state().draft();
                 (0.0, area_height(ui, theme, draft, width, lines))
             }
-            _ if is_tab(id) => {
+            _ if is_by_tabs(id) => {
                 let name = ui.control(id).map_or("", |it| it.name.as_str());
                 let words = ui.words(name, theme.reading(theme.ink));
                 let under = 2.0 * theme.space.xs3 + theme.width.thick;
@@ -201,9 +206,8 @@ impl Placed {
                 Id::Region(
                     Region::Conversation | Region::Beside | Region::Standing | Region::Sending,
                 ) => continue,
-                &TO_CALLS => &mut placed.links,
                 Id::Region(_) => &mut placed.regions,
-                id if is_tab(id) => &mut placed.tabs,
+                id if is_by_tabs(id) => &mut placed.tabs,
                 id if icon(id, false).is_some() => &mut placed.glyphs,
                 _ => &mut placed.controls,
             };
@@ -249,6 +253,14 @@ impl Placed {
             place.top = words.max(highest).min(place.top);
         }
         Some(place)
+    }
+
+    /// The calls among it, each with its place.
+    pub(super) fn calls(&self) -> impl Iterator<Item = (CallNumber, Rect)> {
+        self.regions.iter().filter_map(|(id, place)| match id {
+            Id::Region(Region::Ask(call)) => Some((*call, *place)),
+            _ => None,
+        })
     }
 
     /// Says each piece of it that has a name, with its edges `down` from its top.
@@ -334,7 +346,10 @@ impl Placed {
     fn part(&self, id: &Id) -> Option<Rect> {
         if let Some(talk) = self.talk {
             let is_talk = *id == TALK || matches!(id, Id::Link(_) | Id::Fold(_));
-            if is_talk || is_decision(id) || *id == Id::Region(Region::Decisions) {
+            if is_talk
+                || is_decision(id)
+                || matches!(id, Id::Region(Region::Decisions | Region::Ask(_)))
+            {
                 return Some(talk);
             }
             if *id == Id::View(InView::Top) {
@@ -377,6 +392,12 @@ impl<F: Feed> Screen<F> {
         let (decisions, composer) = self.before(rest, is_below);
         let (tabs, tools) = self.before(tools, |id| !is_tab(id) && *id != Id::View(InView::Top));
         self.declare_controls(page, tabs, leave);
+        if let Some(call) = self.next_call() {
+            page.add(
+                NEXT_CALL,
+                Control::new(NEXT, Does::Link(Command::ToCall(call))),
+            );
+        }
         let is_whole = self.is_whole();
         if is_whole {
             let listed = Region::Listed;
@@ -404,9 +425,6 @@ impl<F: Feed> Screen<F> {
                 (Region::EndedSide, !self.ended_side().is_empty()),
             ],
         );
-        if self.leads_to_calls() {
-            page.add(TO_CALLS, Control::new(GO, Does::Link(Command::ToCalls)));
-        }
         let (beside, composer) = self.before(composer, |id| !is_beside(id));
         // Why a session can't be read stands by what reads it again, over the messages.
         let failure = [(Region::Failure, self.failure().is_some())];
@@ -516,6 +534,10 @@ impl<F: Feed> Screen<F> {
         });
         let tabs = tabs.into_iter().map(Part::named);
         let tabs = Part::row().gap(theme.space.xs).with(tabs);
+        // At the row's end, so that it comes and goes and moves nothing.
+        let next = Part::named(NEXT_CALL).shrink(0.0);
+        let next = Part::row().flex_share(1.0).justify_end().with([next]);
+        let tabs = tabs.with(self.next_call().map(|_| next));
         Part::column().gap(theme.space.xs).with(path).with([tabs])
     }
 
@@ -529,7 +551,7 @@ impl<F: Feed> Screen<F> {
     ) -> (Placed, Vec<Id>) {
         let (tabs, rest): (Vec<_>, _) = tools.into_iter().partition(is_tab);
         let mast = self.mast(path_of(ui), tabs);
-        let page = Contents::of(ui, &VIEW).only(is_tab);
+        let page = Contents::of(ui, &VIEW).only(is_by_tabs);
         let places = self.laid(
             mast,
             &page,
@@ -649,7 +671,8 @@ impl<F: Feed> Screen<F> {
         let beside = self.arrange_beside(ui, theme, width);
         let whole = beside.as_ref().map(|it| it.bottom);
         let page = Contents::of(ui, &VIEW);
-        let page = page.only(|id| *id == FAILURE || tools.contains(id) || is_composer(id));
+        let page = page
+            .only(|id| [FAILURE, NEXT_CALL].contains(id) || tools.contains(id) || is_composer(id));
         let failure = page.ids().contains(&FAILURE);
         let failure = failure.then(|| said(ui, &FAILURE, theme.reading(theme.danger.ink)));
         let parts = self.declare_places((path_of(ui), tools), (whole, failure), high);
@@ -700,9 +723,7 @@ impl<F: Feed> Screen<F> {
 
         let calls = self.arrange_decisions(ui, theme, width);
         let beside = self.arrange_beside(ui, theme, width);
-        let own =
-            Contents::of(ui, &page).only(|id| *id == FAILURE || *id == TO_CALLS || is_composer(id));
-        let leads = own.ids().contains(&TO_CALLS);
+        let own = Contents::of(ui, &page).only(|id| *id == FAILURE || is_composer(id));
         let status = Id::Region(self.standing_region());
         let waiting = beside.as_ref().map(|it| {
             let part = Part::open(BESIDE).height(it.bottom);
@@ -718,8 +739,6 @@ impl<F: Feed> Screen<F> {
             Part::open(TALK).height(in_box).margin_bottom(close),
             Part::named(status.clone()).margin_bottom(close),
         ]);
-        let lead = Part::named(TO_CALLS).align_self(Align::Start);
-        let rest = rest.with(leads.then(|| lead.margin_bottom(gap)));
         let rest = rest.with(waiting).with(failure);
         let rest = rest.with([self.compose(self.composer_ids())]);
         let measures = (across, room - 2.0 * reach);
@@ -919,8 +938,8 @@ impl<F: Feed> Screen<F> {
     }
 
     /// Takes in which calls wait at the conversation's end, as it is shown. Where a person reads on at the end the first of those
-    /// comes into view as it comes, from its top, and they find what it asks before what answers it. Says whether it is to come
-    /// now.
+    /// comes into view as it comes, from its top, and they find what it asks before what answers it. Not where another is in view
+    /// already, which nothing moves. Says whether it is to come now.
     fn turn_to_calls(&mut self, ui: &mut Ui<'_, Id>) -> bool {
         // Until the session is read nobody knows which calls wait, and one that waits for the end of a press is still to come.
         let chat = self.feed.state().shown_chat();
@@ -929,7 +948,10 @@ impl<F: Feed> Screen<F> {
         let first = self.first_card();
         let was_at_end = self.here.transcript.is_at_end() || self.here.cards.shows_end;
         let (has_come, goes_on) = match is_known {
-            true => self.here.cards.turn_to(first, was_at_end),
+            true => {
+                let shows = self.here.transcript.shows_waiting();
+                self.here.cards.turn_to(first, (was_at_end, shows))
+            }
             false => (false, false),
         };
         if goes_on {
@@ -959,11 +981,12 @@ impl<F: Feed> Screen<F> {
         let (top, bottom) = self.here.transcript.span();
         let over = bottom - top;
         let reach = theme.focus_reach;
-        let focus = ui.focus();
+        let focus = ui.focus().filter(|id| !self.is_left_among_calls(id));
         let focus = focus.and_then(|id| decisions.place_to_read(id, reach, view.height()));
         let focus = focus.map(|it| Focused::Part(over + it.top - reach, over + it.bottom + reach));
-        let share = self.here.cards.share();
-        let came = share.map(|share| (over, over + under.min(view.height() * share)));
+        let came = self.here.cards.brought(decisions, (under, view.height()));
+        let came = came.map(|(top, bottom)| (over + top, over + bottom));
+        let waits = waiting(decisions);
         let transcript = &mut self.here.transcript;
         if has_come {
             transcript.bring_part();
@@ -975,9 +998,12 @@ impl<F: Feed> Screen<F> {
                 focus,
             },
             came,
+            waits,
             ..Sheet::default()
         };
         let (_, bottom) = transcript.show_in(ui, theme, view, sheet, None);
+        let least = theme.em(SEEN);
+        self.here.cards.note(ui, decisions, (bottom, view), least);
         ui.within(view, |ui| {
             self.show_session(ui, theme, decisions, (view, bottom));
         });
@@ -1039,12 +1065,18 @@ impl<F: Feed> Screen<F> {
         }
         let (top, bottom) = self.here.transcript.span();
         let over_calls = over.bottom + bottom - top;
-        let share = self.here.cards.share();
-        let came = share.map(|share| {
-            let high = under.in_box.min(view.height() * share);
-            (over_calls, over_calls + high)
-        });
-        let focus = ui.focus().and_then(|id| {
+        let came = self
+            .here
+            .cards
+            .brought(under, (under.in_box, view.height()));
+        let came = came.map(|(top, bottom)| (over_calls + top, over_calls + bottom));
+        // What they type in has its place instead.
+        let waits = match self.is_typing() {
+            true => Vec::new(),
+            false => waiting(under),
+        };
+        let focus = ui.focus().filter(|id| !self.is_left_among_calls(id));
+        let focus = focus.and_then(|id| {
             if *id == TALK {
                 // Its first lines are enough.
                 return Some(Focused::Rows(FIRST));
@@ -1065,6 +1097,7 @@ impl<F: Feed> Screen<F> {
                 focus,
             },
             came,
+            waits,
         };
         let pieces = |each: &mut dyn FnMut(&Id, (f32, f32))| over.each(0.0, each);
         let held = Over {
@@ -1077,6 +1110,8 @@ impl<F: Feed> Screen<F> {
         let (within, _) = divide(view);
         let end = bottom + under.in_box;
         self.here.cards.shows_end = under.in_box > 0.0 && end <= view.bottom;
+        let least = theme.em(SEEN);
+        self.here.cards.note(ui, under, (bottom, view), least);
         ui.within(view, |ui| {
             let place = Rect::new(view.left + reach, top, within.right - reach, end);
             let (round, thin) = (theme.radius.s, theme.width.thin);

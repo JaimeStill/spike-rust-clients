@@ -4,7 +4,7 @@
 //! added is that a row has no height until its text is laid out, so what comes into view is found by rows that lie where the
 //! wheel left them, and they are laid out again where that brings others.
 
-use super::{Anchor, Lines, List, Look, Seen, Went, divide};
+use super::{Anchor, Lines, List, Look, Seen, Waiting, Went, divide};
 use crate::Ui;
 use native_interaction::Stroke;
 use native_interface::node_id;
@@ -47,6 +47,11 @@ pub trait Rows<I: Clone + PartialEq + Hash> {
     /// How high what scrolls with the rows is, over them and under them. Whoever shows the list paints it, by [`List::span`].
     fn lead(&self) -> (f32, f32) {
         (0.0, 0.0)
+    }
+
+    /// What under the rows waits for the person to answer it, which nothing moves away from them.
+    fn waits(&self) -> Vec<Waiting> {
+        Vec::new()
     }
 
     /// What scrolls with the rows, over them or under them, and where what has the focus is in that.
@@ -174,8 +179,8 @@ pub fn show_rows<I: Clone + PartialEq + Hash, R: Rows<I>>(
     if let Some(went) = rows.went(ui, &seen) {
         rows.parts().0.go_with(went);
     }
-    let lead = rows.lead();
-    rows.parts().0.set_lead(lead);
+    let (lead, waits) = (rows.lead(), rows.waits());
+    rows.parts().0.set_lead(ui, lead, waits);
     show(rows, ui, (rect, strokes), look);
     let (list, mut lay) = rows.parts();
     if list.measure(ui.budget(), &mut lay) {
@@ -198,14 +203,16 @@ fn show<I: Clone + PartialEq + Hash, R: Rows<I>>(
     let is_free = list.scroll(ui, rect, strokes);
     list.note_scrolled(before);
     let is_scrolled = list.scrolled().is_some();
+    let follows = list.is_followed();
     let Around { height, focus } = rows.around();
     let has_gone = ui.has_gone();
     let list = rows.parts().0;
     let edges = focus.map(|it| it.edges(list.lead.0));
     let held = ui.focus().map(node_id).zip(edges);
-    // What is under a press is where the person wants it.
-    let is_pressed = matches!(list.anchor, Anchor::Under { .. });
-    let stays = std::mem::take(&mut list.stays) || is_pressed;
+    // What is under a press is where the person wants it, and what waits for them stays where they read it.
+    let is_held = matches!(list.anchor, Anchor::Under { .. });
+    let is_pressed = is_held && ui.pressing().is_on();
+    let stays = std::mem::take(&mut list.stays) || is_held;
     let has_moved = list.kept.follow(height, held) && !stays;
     let gone = ui.focus().filter(|_| has_gone);
     let wanted = match gone.and_then(|id| rows.find(id)) {
@@ -239,6 +246,7 @@ fn show<I: Clone + PartialEq + Hash, R: Rows<I>>(
     }
     settle(rows, ui, view, look);
     let list = rows.parts().0;
+    list.hold_what_waits(follows || list.anchor == Anchor::End);
     let by = list.scrolled().unwrap_or_default() as f32;
     let top = list.on_screen(0.0);
     list.kept.note(held, rect, (top, by), has_gone);

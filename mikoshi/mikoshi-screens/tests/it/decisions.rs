@@ -181,6 +181,8 @@ fn verdict(window: &Shown, number: u32) -> Id {
 fn go_to_verdict(window: &mut Shown, number: u32) {
     let verdict = verdict(window, number);
     go_to(window, &verdict);
+    // A press right after it came into view would be for what stood there.
+    window.stand();
 }
 
 const SEND: Id = Id::View(InView::Decide);
@@ -212,7 +214,9 @@ fn session() -> Location {
 
 fn at(width: f32) -> Shown {
     let start = start(session(), TextSize::default());
-    open(start, service, width)
+    let mut window = open(start, service, width);
+    window.stand();
+    window
 }
 
 /// Where the conversation scrolls: what shows of its words, and of the calls under them.

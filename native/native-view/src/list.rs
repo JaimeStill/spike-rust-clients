@@ -20,6 +20,7 @@ use coming::{Coming, What};
 use end::Tended;
 use held::Held;
 use native_interaction::{Room, Stroke, Turn};
+use native_interface::aria::NodeId;
 use native_interface::{Many, node_id};
 use native_surface::{Backend, Color, Point, Rect, Wheel};
 use std::hash::Hash;
@@ -138,9 +139,31 @@ enum Anchor {
     Row(usize, f32),
     /// How far the view's top is from the top of everything, until it is known what stands there.
     Part(f64),
-    /// How far the view's top is from the end of the rows, whatever comes to them: what stands under them is pressed. It is
-    /// over with the [press](Pressing), and `follows` says whether the end was followed before.
+    /// How far the view's top is from the end of the rows, whatever comes to them: what stands under them is pressed, or
+    /// [waits for the person](Waiting). It is over with the [press](Pressing) and once none of that shows, and `follows` says
+    /// whether the person follows the end, which this pauses.
     Under { from: f64, follows: bool },
+}
+
+/// Something under the rows that waits for the person to answer it. While any of it shows, what comes or goes leaves it where it
+/// is on the screen, and the end isn't followed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Waiting {
+    /// What tells it from others.
+    pub key: NodeId,
+    /// Where it starts and ends, from the end of the rows.
+    pub place: (f32, f32),
+}
+
+impl Waiting {
+    /// Whether it shows in a view this high, whose top is this far from the end of the rows.
+    fn shows(&self, from: f64, height: f32) -> bool {
+        let (top, bottom) = (
+            f64::from(self.place.0) - from,
+            f64::from(self.place.1) - from,
+        );
+        bottom >= 1.0 && top <= f64::from(height) - 1.0
+    }
 }
 
 /// The rows, what is known of each, and which are in view. `K` names a row, and `T` is what it's laid out as.
@@ -193,6 +216,8 @@ pub struct List<K, T> {
     kept: Held,
     /// How high what scrolls with the rows is, over them and under them.
     lead: (f32, f32),
+    /// What of that waits for the person.
+    waits: Vec<Waiting>,
     pub(crate) teller: Teller,
 }
 
@@ -231,6 +256,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
             coming: Coming::default(),
             kept: Held::default(),
             lead: (0.0, 0.0),
+            waits: Vec::new(),
             teller: Teller::default(),
         }
     }
@@ -702,6 +728,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     /// Goes to the end, and stays there as more arrives.
     pub fn follow(&mut self) {
         self.anchor = Anchor::End;
+        self.room = 0.0;
     }
 
     /// Has what shows stay where it is in the window as it is shown next, where the view stands higher or lower then: as where
@@ -738,13 +765,17 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         ui: &mut Ui<'_, I>,
         rect: Rect,
     ) -> (Option<Vec<Stroke>>, Seen) {
-        self.hold_what_is_under(ui);
-        if std::mem::take(&mut self.outstays)
-            && let Anchor::Row(row, shift) = &mut self.anchor
-        {
-            // Over the first row there is nothing to show.
-            let top = self.rows.get(*row).map_or(0.0, |it| it.top as f32);
-            *shift = (*shift + divide(rect).0.top - self.view.top).max(-top);
+        if std::mem::take(&mut self.outstays) {
+            let by = divide(rect).0.top - self.view.top;
+            match &mut self.anchor {
+                Anchor::Row(row, shift) => {
+                    // Over the first row there is nothing to show.
+                    let top = self.rows.get(*row).map_or(0.0, |it| it.top as f32);
+                    *shift = (*shift + by).max(-top);
+                }
+                Anchor::Under { from, .. } => *from += f64::from(by),
+                _ => {}
+            }
         }
         let strokes = self.hear_press(ui, rect, false);
         let from = self.aimed();
@@ -841,9 +872,68 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         }
     }
 
-    /// Gives what isn't a row, and scrolls with them all, room over and under them.
-    fn set_lead(&mut self, lead: (f32, f32)) {
+    /// Gives what isn't a row, and scrolls with them all, room over and under them, and takes in what of it waits for the
+    /// person. The first of that which showed and is still there stays where it was. Where nothing holds what stands under the
+    /// rows any more, the view goes back to the end if that is followed, and else stays.
+    fn set_lead<I: Clone + PartialEq + Hash>(
+        &mut self,
+        ui: &mut Ui<'_, I>,
+        lead: (f32, f32),
+        waits: Vec<Waiting>,
+    ) {
         self.moved |= std::mem::replace(&mut self.lead, lead) != lead;
+        let before = std::mem::replace(&mut self.waits, waits);
+        let Anchor::Under { from, follows } = &mut self.anchor else {
+            return;
+        };
+        let (follows, high) = (*follows, self.view.height());
+        let mut shown = before.iter().filter(|it| it.shows(*from, high));
+        let stays = shown.find_map(|was| {
+            let now = self.waits.iter().find(|it| it.key == was.key)?;
+            Some(now.place.0 - was.place.0)
+        });
+        *from += f64::from(stays.unwrap_or_default());
+        let from = *from;
+        // As much as it takes, where less stands under it now.
+        self.room = f64::INFINITY;
+        let pressing = ui.pressing();
+        if pressing.is_on() {
+            if let Some(left) = pressing.left() {
+                ui.backend.wake_after(left);
+            }
+        } else if !self.waits.iter().any(|it| it.shows(from, high)) {
+            if follows {
+                self.follow();
+            } else {
+                self.place();
+                self.hold_at(self.aimed());
+            }
+        }
+    }
+
+    /// Holds on to what [waits](Waiting) for the person, as soon as any of it shows, however the view came there.
+    fn hold_what_waits(&mut self, follows: bool) {
+        let from = self.offset - self.end_of_rows();
+        let high = self.view.height();
+        if self.waits.iter().any(|it| it.shows(from, high)) {
+            self.anchor = Anchor::Under { from, follows };
+        }
+    }
+
+    /// Whether any of what waits for the person shows.
+    pub fn shows_waiting(&self) -> bool {
+        let from = self.offset - self.end_of_rows();
+        self.waits
+            .iter()
+            .any(|it| it.shows(from, self.view.height()))
+    }
+
+    /// Whether the person follows the end, also where that is paused.
+    fn is_followed(&self) -> bool {
+        matches!(
+            self.anchor,
+            Anchor::End | Anchor::Under { follows: true, .. }
+        )
     }
 
     /// Where the rows start and end on the screen, with the space around them.
@@ -855,21 +945,6 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     /// Where the rows end and what stands under them begins, from the top of everything.
     fn end_of_rows(&self) -> f64 {
         self.height - f64::from(self.lead.1)
-    }
-
-    /// Holds on to what stands under the rows where that is what was pressed, so that rows that come or go over it leave it
-    /// where it is, and lets go of it once the press is over.
-    fn hold_what_is_under<I: Clone + PartialEq + Hash>(&mut self, ui: &mut Ui<'_, I>) {
-        if let Anchor::Under { follows, .. } = self.anchor {
-            match ui.pressing() {
-                it if !it.is_on() && follows => self.anchor = Anchor::End,
-                it if !it.is_on() => self.hold_at(self.aimed()),
-                it => it
-                    .left()
-                    .into_iter()
-                    .for_each(|it| ui.backend.wake_after(it)),
-            }
-        }
     }
 
     /// Brings a part of everything into view, by how far its top and bottom are from the top, with some space around it:

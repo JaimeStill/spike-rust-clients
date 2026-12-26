@@ -22,8 +22,6 @@ pub(super) struct Turned {
     /// Whether it was read, so that it is known how it stands.
     is_known: bool,
     is_whole: bool,
-    /// Whether a person was typing as the first call came, so that they weren't led to it.
-    has_passed: bool,
     /// The calls that show.
     pub(super) asks: Asks,
     /// What is said between them and the message to send, of what went wrong and of how the session stands: it takes room.
@@ -59,18 +57,12 @@ impl<F: Feed> Screen<F> {
         }
         let asks = self.wanted_asks();
         let is_whole = asks.is_any() && self.is_low();
-        let has_come = asks.first().is_some() && asks.first() != self.first_card();
-        let has_passed = match has_come {
-            true => self.is_typing(),
-            false => self.here.turned.has_passed && asks.first().is_some(),
-        };
         if self.here.turned.is_whole != is_whole {
             self.here.transcript.outstay();
         }
         self.here.turned = Turned {
             is_known: true,
             is_whole,
-            has_passed,
             asks,
             failure: self.fails_now(),
             standing: self.stands_now(),
@@ -100,11 +92,6 @@ impl<F: Feed> Screen<F> {
     pub(super) fn is_typing(&self) -> bool {
         let message = Id::View(InView::Message);
         self.here.focus == Some(message) && !self.feed.state().draft().is_empty()
-    }
-
-    /// Whether something is to lead to the calls: where they scroll with the message that a person was writing as they came.
-    pub(super) fn leads_to_calls(&self) -> bool {
-        self.is_whole() && self.here.turned.has_passed
     }
 
     /// Whether what is said beneath the calls stays as it was, for as long as a press goes on.

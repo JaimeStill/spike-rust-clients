@@ -30,7 +30,7 @@ fn fallbacks(id: &Id) -> Vec<Id> {
             | InView::Undecided
             | InView::Decide,
         )
-        | Id::Region(Region::Decisions) => vec![
+        | Id::Region(Region::Decisions | Region::Ask(_) | Region::NextCall) => vec![
             Id::Region(Region::Decisions),
             Id::Region(Region::Conversation),
         ],

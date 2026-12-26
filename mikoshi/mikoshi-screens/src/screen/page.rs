@@ -352,6 +352,8 @@ impl<F: Feed> Screen<F> {
         let click = own.kind.click();
         let meaning = click.and_then(|it| self.feed.state().meaning(at, it.as_ref().ok()?));
         let is_stop = matches!(click, Some(Ok(command)) if command.stops());
+        // What a person decides on a call acts for them. What only adds to an approval is there by that alone.
+        let is_final = matches!(at, Focus::View(InView::Verdict(_) | InView::Decide));
         // A button's label is one line: a reason given with Try again is said beside it, and is its description.
         let (label, about) = match own.label.split_once(". ") {
             Some((again, why)) if again == TRY_AGAIN => {
@@ -390,6 +392,7 @@ impl<F: Feed> Screen<F> {
             is_invalid,
             is_current: name(at) == self.current_tab() && self.current_tab().is_some(),
             is_stop,
+            is_final,
             meaning,
             ..Control::new(label, own.kind.map(offered))
         })
@@ -560,7 +563,7 @@ impl<F: Feed> Screen<F> {
             | Region::Axis
             | Region::Lane(_)
             | Region::LanePart(..)
-            | Region::ToCalls
+            | Region::NextCall
             | Region::Ask(..)
             | Region::Asked(..)
             | Region::AskedPart(..) => (String::new(), Role::Text),

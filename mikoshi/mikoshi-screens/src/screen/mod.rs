@@ -147,8 +147,8 @@ pub enum Region {
     ReadingSide,
     /// That the sub-agent whose side shows has ended. Each of these three is told by itself, as it comes to be so.
     EndedSide,
-    /// What leads a person who was typing as a call came to that, which moved nothing.
-    ToCalls,
+    /// What leads to the next call that waits, out of view: what comes moves nothing that a person reads.
+    NextCall,
     /// What is said of a text of which only the beginning shows, at its end.
     Below,
     /// By which filters a search was asked.
@@ -359,8 +359,8 @@ pub enum Command {
     Files(Files),
     /// Ends telling why the last thing couldn't be done.
     EndRefusal,
-    /// Leads to the first call that waits. Sending it twice is safe.
-    ToCalls,
+    /// Leads to this call, which waits out of view. Sending it twice is safe.
+    ToCall(CallNumber),
     /// Closes the window.
     Quit,
     /// Reads the sets again and offers what is there now, as when a file of them changed. Sending it twice is safe.
@@ -637,7 +637,7 @@ impl<F: Feed> native_frame::App for Screen<F> {
             Command::Event(act) => self.act_on_events(act),
             Command::Files(files) => self.take_files(files),
             Command::EndRefusal => self.refusal.clear(),
-            Command::ToCalls => self.here.cards.lead(),
+            Command::ToCall(call) => self.here.cards.lead(call),
             Command::Quit => backend.close(),
             Command::ReadSets => self.read_sets(),
             Command::Prefer(scheme) => self.prefer(scheme),

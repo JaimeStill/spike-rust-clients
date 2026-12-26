@@ -271,8 +271,8 @@ fn a_call_that_comes_while_a_person_types_leaves_them_their_field_and_says_so() 
         assert!(says(&window, said), "{size:?}");
         let standing = support::whole(&window, &Id::Region(Region::Standing));
         assert!(standing.bottom <= support::whole(&window, &MESSAGE).top);
-        // Once they have stopped, what stands under that leads them to it, by the keyboard too.
-        let to_calls = Id::Region(Region::ToCalls);
+        // Once they have stopped, what stands beside the tabs leads them to it, by the keyboard too.
+        let to_calls = Id::Region(Region::NextCall);
         for by_key in [false, true] {
             go_to(&mut window, &MESSAGE);
             window.rest();
@@ -280,9 +280,7 @@ fn a_call_that_comes_while_a_person_types_leaves_them_their_field_and_says_so() 
                 go_to(&mut window, &to_calls);
                 press(&mut window, Key::Enter);
             } else {
-                let at = support::whole(&window, &to_calls);
-                assert!(standing.bottom <= at.top, "{size:?}");
-                window.click(at.center());
+                window.click(support::whole(&window, &to_calls).center());
             }
             window.rest();
             let first = Id::Region(Region::Ask(call(&window, 31)));
@@ -290,7 +288,7 @@ fn a_call_that_comes_while_a_person_types_leaves_them_their_field_and_says_so() 
             assert!(listed.contains(support::extent(&window, &first).corner()));
             assert_eq!(
                 window.app().focus(),
-                Some(&Id::Region(Region::Decisions)),
+                Some(&first),
                 "{size:?}, {by_key}: before what they choose"
             );
             assert_eq!(chosen(&window, 31), None);
