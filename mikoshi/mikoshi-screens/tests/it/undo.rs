@@ -158,7 +158,7 @@ fn an_undo_that_another_client_overtook_says_so_where_it_stood() {
         another(&mut window, |held| {
             held.rename(&numbered(TOUR), "theirs").unwrap();
         });
-        let said = "Someone else has changed new since, so it was left as it is.";
+        let said = "Someone else has changed new since.";
         assert_eq!(line(&window), (said.to_owned(), place, under), "{size:?}");
         undo(&mut window);
         assert_eq!(name(&mut window, TOUR), "theirs");

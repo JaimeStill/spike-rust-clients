@@ -33,8 +33,7 @@ pub(super) struct Undo {
 impl Undo {
     /// What the line says once someone else has changed the context: by the name that the person knows.
     fn changed(&self) -> String {
-        let now = self.left.clone();
-        Trouble::Changed { now }.to_string()
+        format!("Someone else has changed {} since.", self.left.name())
     }
 }
 

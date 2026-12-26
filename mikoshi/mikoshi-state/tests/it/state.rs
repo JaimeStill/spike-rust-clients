@@ -4,7 +4,7 @@ use crate::support;
 
 use std::num::{NonZeroU16, NonZeroU64};
 
-use crate::support::chat::{agent, happened, quiet, said, the_events};
+use crate::support::chat::{agent, chat_path, happened, here, message, quiet, said, the_events};
 use crate::support::states::run;
 use crate::support::{
     ANALYSIS, FAILED, PLAIN, PSYOPS, ROOT, SHARE, TAPES, TOUR, VIEWS, World, ZULU, conditions,
@@ -736,6 +736,19 @@ fn an_undo_is_offered_until_something_else_is_done_or_the_person_goes_elsewhere(
     assert_eq!(state.run(Command::Undo), Err(Refusal::NothingToUndo));
 }
 
+/// A message isn't something to take back, so Undo doesn't go on to what was done before it.
+#[test]
+fn an_undo_is_offered_no_more_once_a_message_is_sent() {
+    let world = World::new();
+    let mut state = world.open(&chat_path(quiet()));
+    let rename = Change::RenameContext(context(PSYOPS), name("ops"));
+    world.run(&mut state, Command::Change(rename));
+    assert_eq!(line(&state), says("Renamed psyops to ops.", true));
+    let say = Command::Say(here(quiet()), message("go"));
+    assert_eq!(state.run(say), Ok(()));
+    assert_eq!(line(&state), says("Renamed psyops to ops.", false));
+}
+
 /// Nothing is offered of a context that doesn't show: nothing would say what it takes back.
 #[test]
 fn an_undo_is_offered_in_the_view_of_its_context_alone() {
@@ -756,7 +769,7 @@ fn an_undo_is_offered_no_more_once_it_is_read_that_someone_else_changed_the_cont
         world.run(&mut state, Command::Change(rename));
         world.store.contexts.put(held(context(TOUR), parent, text));
         world.run(&mut state, Command::Reload);
-        let said = "Someone else has changed new since, so it was left as it is.";
+        let said = "Someone else has changed new since.";
         assert_eq!(line(&state), says(said, false));
         assert!(state.altered_may_say().iter().any(|it| it == said));
     }
@@ -1056,7 +1069,7 @@ fn an_undo_is_kept_only_while_it_may_still_be_done() {
         assert_eq!(left.name(), &name("new"));
         state.answer(&wait, Answer::Change(Err(trouble.clone())));
         assert_eq!(state.check(&Command::Undo).is_ok(), is_kept, "{trouble:?}");
-        let theirs = "Someone else has changed new since, so it was left as it is.";
+        let theirs = "Someone else has changed new since.";
         let said = match &trouble {
             Trouble::Changed { .. } => theirs.to_owned(),
             trouble => trouble.to_string(),
