@@ -6,7 +6,7 @@ use native_view::{Hint, Ui};
 use std::hash::Hash;
 use std::rc::Rc;
 
-/// How much a button asks to be pressed.
+/// How much a button asks to be pressed: its fill, its edge and its ink, whatever it shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     /// The one to press.
@@ -15,6 +15,122 @@ pub enum Kind {
     Plain,
     /// One that goes somewhere, as a link in a text does.
     Link,
+    /// One that destroys something: the design's `danger` role. It shows an icon too, so that it isn't told apart by color
+    /// alone (WCAG 1.4.1).
+    Danger,
+}
+
+/// What a button shows, in this order, whatever its [`Kind`] is. Words alone are content too: `"Open".into()`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Content<'a> {
+    /// The icon.
+    pub icon: Option<&'a [Segment]>,
+    /// The words, which break onto lines where they have no room.
+    pub words: Option<&'a str>,
+    /// The key that does the same.
+    pub key: Option<&'a str>,
+}
+
+impl<'a> From<&'a str> for Content<'a> {
+    fn from(words: &'a str) -> Self {
+        Self {
+            words: Some(words),
+            ..Self::default()
+        }
+    }
+}
+
+/// What a button shows, laid out in a row.
+struct Row<'a> {
+    icon: Option<&'a [Segment]>,
+    words: Option<Rc<Laid>>,
+    key: Option<&'a str>,
+    /// How wide the row is, without what is around it.
+    width: f32,
+}
+
+impl<'a> Row<'a> {
+    /// Lays content out, its words broken onto lines to keep the row at most `most` wide.
+    fn new<I: Clone + PartialEq + Hash>(
+        ui: &mut Ui<'_, I>,
+        theme: &Theme,
+        content: Content<'a>,
+        most: f32,
+    ) -> Self {
+        let Content { icon, words, key } = content;
+        let icon_wide = icon.map(|_| theme.size.m);
+        let key_wide = key.map(|key| kbd_size(ui, theme, key).0);
+        let beside = [icon_wide, key_wide].into_iter().flatten();
+        let gap = theme.space.xs3;
+        let words = words.map(|words| {
+            let mut job = Job::new(words, theme.words(theme.ink));
+            let taken: f32 = beside.clone().map(|wide| wide + gap).sum();
+            // A little over, so that a name laid out at its own width isn't broken by rounding.
+            job.width = (most - taken + 0.5).max(1.0);
+            ui.backend.lay(job)
+        });
+        let all = beside.chain(words.as_ref().map(|it| it.width));
+        let (sum, count) = all.fold((0.0, 0), |(sum, count), wide| (sum + wide, count + 1));
+        Self {
+            icon,
+            words,
+            key,
+            width: sum + gap * (count as f32 - 1.0).max(0.0),
+        }
+    }
+
+    /// Paints it from `left` on, in the middle of a place from top to bottom.
+    fn paint<I: Clone + PartialEq + Hash>(
+        &self,
+        ui: &mut Ui<'_, I>,
+        theme: &Theme,
+        (mut left, middle): (f32, f32),
+        ink: Color,
+    ) {
+        let gap = theme.space.xs3;
+        if let Some(icon) = self.icon {
+            let size = theme.size.m;
+            let at = Point::new(left.round(), (middle - size / 2.0).round());
+            glyph(ui.backend, icon, at, size, ink);
+            left += size + gap;
+        }
+        if let Some(words) = &self.words {
+            let at = Point::new(left, middle - words.height / 2.0);
+            ui.backend.text(at, words, Some(ink));
+            left += words.width + gap;
+        }
+        if let Some(key) = self.key {
+            let high = kbd_size(ui, theme, key).1;
+            let at = Point::new(left.round(), (middle - high / 2.0).round());
+            kbd(ui, theme, key, at, ink);
+        }
+    }
+}
+
+/// Shows a control as a button of a kind in a place, with its row from `left` on.
+fn show<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    (kind, id): (Kind, &I),
+    (rect, left): (Rect, f32),
+    row: &Row<'_>,
+) {
+    ui.place(id, rect);
+    // One that isn't on the page can't be used.
+    let is_usable = ui.control(id).is_some_and(|it| it.refused.is_none());
+    let (fill, edge, ink) = match kind {
+        Kind::Primary if is_usable => (theme.primary.solid, theme.primary.solid, theme.primary.on),
+        Kind::Link if is_usable => (theme.bg.base, theme.bg.base, theme.primary.ink),
+        Kind::Danger if is_usable => (theme.danger.solid, theme.danger.solid, theme.danger.on),
+        _ => plain(theme, is_usable, ui.pointer_on(id).is_some()),
+    };
+    let (round, thin) = (theme.radius.s, theme.width.thin);
+    ui.backend.fill(rect, round, fill);
+    ui.backend.edge(rect, round, thin, edge);
+    row.paint(ui, theme, (left, rect.center().y), ink);
+    if ui.is_marked(id) {
+        ring(ui, theme, rect);
+    }
 }
 
 /// How wide and high a control is as a button.
@@ -37,46 +153,43 @@ pub fn button_size_within<I: Clone + PartialEq + Hash>(
     label_size_within(ui, theme, name, most)
 }
 
-/// A button's name, broken onto lines to keep the button at most `most` wide.
-fn label<I: Clone + PartialEq + Hash>(
+/// What a button with words shows at most `most` wide, laid out, and how wide and high it is with what is around it.
+fn sized<'a, I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
-    name: &str,
+    content: Content<'a>,
     most: f32,
-) -> Rc<Laid> {
-    let mut job = Job::new(name, theme.words(theme.ink));
-    // A little over, so that a name laid out at its own width isn't broken by rounding.
-    job.width = (most - 2.0 * theme.space.xs + 0.5).max(1.0);
-    ui.backend.lay(job)
-}
-
-/// How wide and high a button with this name is, shown or not, as for the room kept for one that may come.
-pub fn label_size<I: Clone + PartialEq + Hash>(
-    ui: &mut Ui<'_, I>,
-    theme: &Theme,
-    name: &str,
-) -> (f32, f32) {
-    let words = ui.words(name, theme.words(theme.ink));
-    size(theme, &words)
-}
-
-/// The same of one that is at most `most` wide, its name broken onto lines for that.
-pub fn label_size_within<I: Clone + PartialEq + Hash>(
-    ui: &mut Ui<'_, I>,
-    theme: &Theme,
-    name: &str,
-    most: f32,
-) -> (f32, f32) {
-    let words = label(ui, theme, name, most);
-    size(theme, &words)
-}
-
-fn size(theme: &Theme, words: &Laid) -> (f32, f32) {
+) -> (Row<'a>, (f32, f32)) {
     let (across, down) = (theme.space.xs, theme.space.xs3);
-    (
-        (words.width + 2.0 * across).ceil(),
-        (words.height + 2.0 * down).ceil(),
-    )
+    let row = Row::new(ui, theme, content, most - 2.0 * across);
+    let words = row.words.as_ref().map_or(0.0, |it| it.height);
+    let icon = row.icon.map_or(0.0, |_| theme.size.m);
+    let key = row.key.map_or(0.0, |key| kbd_size(ui, theme, key).1);
+    let high = words.max(icon).max(key);
+    let size = (
+        (row.width + 2.0 * across).ceil(),
+        (high + 2.0 * down).ceil(),
+    );
+    (row, size)
+}
+
+/// How wide and high a button that shows this is, shown or not, as for the room kept for one that may come.
+pub fn label_size<'a, I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    content: impl Into<Content<'a>>,
+) -> (f32, f32) {
+    label_size_within(ui, theme, content, f32::INFINITY)
+}
+
+/// The same of one that is at most `most` wide, its words broken onto lines for that.
+pub fn label_size_within<'a, I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    content: impl Into<Content<'a>>,
+    most: f32,
+) -> (f32, f32) {
+    sized(ui, theme, content.into(), most).1
 }
 
 /// Shows a control of the page as a button. `place` says where its top left corner goes, given how wide and
@@ -105,38 +218,21 @@ pub fn button_within<I: Clone + PartialEq + Hash>(
     button_saying(ui, theme, kind, (id, name), most, place)
 }
 
-/// Shows a control of the page as a button that says less than its name does, where what stands beside it says the rest:
-/// `Pause` on the row of the file that it pauses. A tool is told the name, which has to hold these words as they are, so
-/// that who speaks to the machine can say what they see (WCAG 2.5.3).
-pub fn button_saying<I: Clone + PartialEq + Hash>(
+/// Shows a control of the page as a button with [content](Content) of its own: an icon before its name, or fewer words than its
+/// name has, where what stands beside it says the rest: `Pause` on the row of the file that it pauses. A tool is told the
+/// name, which has to hold these words as they are, so that who speaks to the machine can say what they see (WCAG 2.5.3).
+pub fn button_saying<'a, I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
     kind: Kind,
-    (id, said): (&I, &str),
+    (id, content): (&I, impl Into<Content<'a>>),
     most: f32,
     place: impl FnOnce(f32, f32) -> Point,
 ) -> Rect {
-    // One that isn't on the page can't be used.
-    let control = ui.control(id);
-    let words = label(ui, theme, said, most);
-    let (width, height) = size(theme, &words);
+    let (row, (width, height)) = sized(ui, theme, content.into(), most);
     let rect = Rect::sized(place(width, height), width, height);
-    ui.place(id, rect);
-    let is_usable = control.is_some_and(|control| control.refused.is_none());
-    let (fill, edge, ink) = match kind {
-        Kind::Primary if is_usable => (theme.primary.solid, theme.primary.solid, theme.primary.on),
-        Kind::Link if is_usable => (theme.bg.base, theme.bg.base, theme.primary.ink),
-        _ => plain(theme, is_usable, ui.pointer_on(id).is_some()),
-    };
-    ui.backend.fill(rect, theme.radius.s, fill);
-    ui.backend
-        .edge(rect, theme.radius.s, theme.width.thin, edge);
-    let middle = rect.center();
-    let at = middle.moved(-words.width / 2.0, -words.height / 2.0);
-    ui.backend.text(at, &words, Some(ink));
-    if ui.is_marked(id) {
-        ring(ui, theme, rect);
-    }
+    let left = rect.center().x - row.width / 2.0;
+    show(ui, theme, (kind, id), (rect, left), &row);
     rect
 }
 
@@ -158,10 +254,15 @@ pub fn glyph_button_size<I: Clone + PartialEq + Hash>(
 ) -> (f32, f32) {
     let (across, down) = (theme.space.xs2, theme.space.xs3);
     let thin = theme.width.thin;
-    let wide = key.map_or(0.0, |key| theme.space.xs3 + kbd_size(ui, theme, key).0);
-    let mark = theme.size.m;
+    // Any glyph is as wide.
+    let content = Content {
+        icon: Some(&[]),
+        key,
+        ..Content::default()
+    };
+    let row = Row::new(ui, theme, content, f32::INFINITY);
     (
-        (mark + wide + 2.0 * (across + thin)).ceil(),
+        (row.width + 2.0 * (across + thin)).ceil(),
         (theme.control(theme.ink).line + 2.0 * (down + thin)).ceil(),
     )
 }
@@ -178,29 +279,15 @@ pub fn glyph_button<I: Clone + PartialEq + Hash>(
     let Some(control) = ui.control(id) else {
         return;
     };
-    ui.place(id, rect);
-    let is_under = ui.pointer_on(id).is_some();
-    let (fill, edge, ink) = plain(theme, control.refused.is_none(), is_under);
-    let (round, thin) = (theme.radius.s, theme.width.thin);
-    ui.backend.fill(rect, round, fill);
-    ui.backend.edge(rect, round, thin, edge);
-    let size = theme.size.m;
-    let left = rect.left + thin + theme.space.xs2;
-    let middle = rect.center().y;
-    let at = Point::new(left.round(), (middle - size / 2.0).round());
-    glyph(ui.backend, icon, at, size, ink);
-    if let Some(key) = key {
-        let high = kbd_size(ui, theme, key).1;
-        let at = Point::new(
-            (left + size + theme.space.xs3).round(),
-            (middle - high / 2.0).round(),
-        );
-        kbd(ui, theme, key, at, ink);
-    }
-    if ui.is_marked(id) {
-        ring(ui, theme, rect);
-    }
-    if is_under || ui.is_marked(id) {
+    let content = Content {
+        icon: Some(icon),
+        key,
+        ..Content::default()
+    };
+    let row = Row::new(ui, theme, content, f32::INFINITY);
+    let left = rect.left + theme.width.thin + theme.space.xs2;
+    show(ui, theme, (Kind::Plain, id), (rect, left), &row);
+    if ui.pointer_on(id).is_some() || ui.is_marked(id) {
         // What has no room beside the glyph, such as the name of a chord, stands with the name.
         let about = control.about.as_ref().filter(|_| key.is_none());
         let said = match about {
@@ -268,25 +355,14 @@ pub fn mark_button<I: Clone + PartialEq + Hash>(
     let Some(control) = ui.control(id) else {
         return;
     };
-    ui.place(id, rect);
-    let is_under = ui.pointer_on(id).is_some();
-    let (fill, edge, ink) = plain(theme, control.refused.is_none(), is_under);
-    ui.backend.fill(rect, theme.radius.s, fill);
-    ui.backend
-        .edge(rect, theme.radius.s, theme.width.thin, edge);
-    let size = theme.size.m;
-    let at = rect.center().moved(-size / 2.0, -size / 2.0);
-    glyph(
-        ui.backend,
-        icon,
-        Point::new(at.x.round(), at.y.round()),
-        size,
-        ink,
-    );
-    if ui.is_marked(id) {
-        ring(ui, theme, rect);
-    }
-    if is_under || ui.is_marked(id) {
+    let content = Content {
+        icon: Some(icon),
+        ..Content::default()
+    };
+    let row = Row::new(ui, theme, content, f32::INFINITY);
+    let left = rect.center().x - row.width / 2.0;
+    show(ui, theme, (Kind::Plain, id), (rect, left), &row);
+    if ui.pointer_on(id).is_some() || ui.is_marked(id) {
         hint(ui, theme, id, (&control.name, rect));
     }
 }
