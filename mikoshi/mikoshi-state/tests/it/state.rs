@@ -834,8 +834,7 @@ fn what_the_line_comes_to_say_is_told_once() {
     }
 }
 
-/// The way down may be read before the look that is made for an undo without an answer: the person's own undo isn't somebody
-/// else's change.
+/// What is read then is the person's own undo and nobody else's change, whether or not the doubt of it is still there to say so.
 #[test]
 fn an_undo_without_an_answer_that_was_done_is_nobody_else_s() {
     // The notice of it may be gone by then, and with it all that is known of the undo.

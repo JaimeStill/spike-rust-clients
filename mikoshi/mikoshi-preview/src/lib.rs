@@ -165,6 +165,7 @@ fn options() -> Result<Options, String> {
         "rename" => options.open = Open::Rename,
         "renamed" => options.open = Open::Renamed(Since::Nothing),
         "undone" => options.open = Open::Renamed(Since::Undone),
+        "unanswered" => options.open = Open::Renamed(Since::Failed),
         "overtaken" => options.open = Open::Renamed(Since::Overtaken),
         "move" => options.open = Open::Move,
         "delete" => options.open = Open::Delete,

@@ -171,6 +171,7 @@ each_state! {
     a_context_that_was_renamed: screen(WIDE, Open::Renamed(Since::Nothing)), |it| it.alike > 20, |it| it.controls > 20;
     a_context_that_was_renamed_on_a_phone: screen(PHONE, Open::Renamed(Since::Nothing)), |it| it.alike > 5, |it| it.controls > 5;
     a_rename_that_was_undone: screen(PHONE, Open::Renamed(Since::Undone)), |it| it.alike > 5, |it| it.controls > 5;
+    an_undo_with_no_answer: screen(PHONE, Open::Renamed(Since::Failed)), |it| it.alike > 5, |it| it.controls > 5;
     a_rename_that_was_overtaken: screen(PHONE, Open::Renamed(Since::Overtaken)), |it| it.alike > 5, |it| it.controls > 5;
     a_context_to_move: screen(WIDE, Open::Move), |it| it.alike > 2, |it| it.controls > 2;
     a_context_to_move_on_a_phone: screen(PHONE, Open::Move), |it| it.alike > 2, |it| it.controls > 2;

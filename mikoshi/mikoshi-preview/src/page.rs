@@ -249,6 +249,7 @@ fn whatever_is_open_the_page_has_each_part_and_each_control_once_in_the_states_o
         Open::Barred,
         Open::Kept,
         Open::Renamed(Since::Nothing),
+        Open::Renamed(Since::Failed),
         Open::Renamed(Since::Overtaken),
         Open::Upload(Adding::Listed),
         Open::Upload(Adding::Going),

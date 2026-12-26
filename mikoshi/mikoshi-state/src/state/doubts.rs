@@ -181,8 +181,13 @@ impl State {
         }
         match path {
             Ok(path) => {
-                if let Some(now) = path.contexts().iter().find(|it| it.id() == id) {
-                    self.see_altered(now, is_old);
+                let now = path.contexts().iter().find(|it| it.id() == id);
+                match now.and_then(|now| self.doubts.see(now, is_old).map(|seen| (now, seen))) {
+                    Some((now, Seen::Done(doubt))) => self.was_altered(now, &doubt),
+                    Some((_, Seen::NotYet(Some(trouble)))) => {
+                        self.say_of_doubt(&Aim::Alter(id), trouble);
+                    }
+                    Some((_, Seen::NotYet(None))) | None => {}
                 }
             }
             Err(error) if error.is_gone() => {
@@ -190,16 +195,6 @@ impl State {
                 _ = self.is_gone_now(Target::Context(id));
             }
             Err(_) => {}
-        }
-    }
-
-    /// Takes a context as it was read, which may say what became of a change of it in doubt. One that `is_old` can say that it
-    /// was done, and not that it wasn't.
-    pub(super) fn see_altered(&mut self, now: &Context, is_old: bool) {
-        match self.doubts.see(now, is_old) {
-            Some(Seen::Done(doubt)) => self.was_altered(now, &doubt),
-            Some(Seen::NotYet(Some(trouble))) => self.say_of_doubt(&Aim::Alter(now.id()), trouble),
-            Some(Seen::NotYet(None)) | None => {}
         }
     }
 

@@ -25,7 +25,7 @@ use mikoshi_state::command::{Choice, Command as Asked, Field, FilterEdit, Playin
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog, InView};
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Heard, Listen, Source, Trouble};
+use mikoshi_state::request::{Heard, Listen, Request, Source, Trouble};
 use mikoshi_state::settings::{self, Scheme, Setting, Settings, TextSize};
 use mikoshi_state::state::{Event as Happened, Start, State};
 use mikoshi_state::tree::RowKey;
@@ -47,6 +47,8 @@ pub(crate) enum Since {
     Nothing,
     /// It was taken back.
     Undone,
+    /// No answer came as it was taken back, and it wasn't: it can be tried again.
+    Failed,
     /// Another client changed the context too.
     Overtaken,
 }
@@ -640,6 +642,15 @@ impl Client {
         match since {
             Since::Nothing => {}
             Since::Undone => self.ask(Asked::Undo),
+            Since::Failed => {
+                self.ask(Asked::Undo);
+                let state = &mut self.screen.feed_mut().state;
+                let mut waits = state.waits_for().into_iter();
+                if let Some(wait) = waits.find(|it| matches!(it.request, Request::Change(..))) {
+                    let silence = ServiceError::Timeout.into();
+                    state.answer(&wait, wait.request.failed(silence));
+                }
+            }
             Since::Overtaken => {
                 let renamed = self.state().selected();
                 if let Ok(name) = mikoshi_domain::contexts::Name::new("Port") {

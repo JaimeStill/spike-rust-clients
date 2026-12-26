@@ -186,11 +186,10 @@ impl State {
         let Some(now) = self.on_path(self.selected()).cloned() else {
             return;
         };
-        // An undo without an answer may be what is read, before the look that is made for it. It may also be older than that.
-        self.see_altered(&now, true);
         let Some(undo) = self.undo.as_mut().filter(|undo| undo.is_offered) else {
             return;
         };
+        // It is as the undo was to make it: by that one, whose answer was lost, or nobody can tell by whom.
         if undo.change.is_done(&now) {
             undo.end();
         } else if (now.parent(), now.name()) != (undo.left.parent(), undo.left.name()) {
