@@ -96,16 +96,16 @@ fn a_pause_holds_picture_and_place_and_a_seek_shows_the_picture_there() {
     );
 }
 
-/// Plays it from its beginning, and once more from near its end.
-fn plays_alone(bench: &mut Bench) {
+/// Plays it all, so many milliseconds, from its beginning, and once more from near its end.
+fn plays_alone(bench: &mut Bench, long: u64) {
     bench.begins();
     let begin = Instant::now();
     bench.video.play();
     let looks = bench.ends();
-    assert!(begin.elapsed() >= ms(580), "{:?}", begin.elapsed());
+    assert!(begin.elapsed() >= ms(long - 20), "{:?}", begin.elapsed());
     in_time(&looks);
     assert!(seen(&looks) > 7, "{}", seen(&looks));
-    assert_eq!(looks.last().unwrap().place, ms(600));
+    assert_eq!(looks.last().unwrap().place, ms(long));
     bench.video.seek(ms(400));
     let now = bench.until("it is back", |now| number(now) == 10).pop();
     assert_eq!(now.unwrap().state, State::Paused, "the end stopped it");
@@ -122,7 +122,7 @@ fn plays_alone(bench: &mut Bench) {
 fn a_video_without_sound_plays_by_the_systems_clock() {
     let mut bench = open("silent 600", Room::default()).unwrap();
     assert_eq!(bench.video.now().sound, Sound::None);
-    plays_alone(&mut bench);
+    plays_alone(&mut bench, 600);
 }
 
 #[test]
@@ -135,7 +135,7 @@ fn a_video_whose_sound_nothing_decodes_plays_and_says_what_is_missing() {
         (&*missing.kind, &*missing.name),
         ("audio/mpeg", "a decoder")
     );
-    plays_alone(&mut bench);
+    plays_alone(&mut bench, 600);
 }
 
 #[test]
@@ -154,7 +154,7 @@ fn a_video_whose_picture_nothing_decodes_is_heard_alone() {
 fn where_no_sound_server_answers_the_picture_plays_alone_and_says_so() {
     // Longer than the sound that is sent ahead, which has to be let go for more pictures to come.
     let mut bench = open("plays 4200", Nowhere).unwrap();
-    plays_alone(&mut bench);
+    plays_alone(&mut bench, 4_200);
     assert_eq!(bench.video.now().sound, Sound::Silent(Fault::NoServer));
 }
 

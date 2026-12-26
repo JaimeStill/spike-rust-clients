@@ -4,6 +4,7 @@
 
 use std::fs::{self, File};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::path::Path;
 use std::time::Duration;
 
 use native_sound::{Decoder, Fault, LONGEST, Piece, Read, Source};
@@ -422,7 +423,7 @@ fn words(words: &[u32]) -> Vec<u8> {
 }
 
 /// The sweep, whose movie says that fragments follow, and then this many of them that hold nothing but their names and what
-/// is put `beside` those.
+/// is put `beside` what they say of their track.
 fn fragmented(count: usize, beside: &[u8]) -> Vec<u8> {
     let mut bytes = fs::read(file("sweep.mp4")).unwrap();
     let at = bytes.windows(4).position(|it| it == b"moov").unwrap() - 4;
@@ -452,19 +453,30 @@ fn a_file_of_nothing_but_fragments_ends_before_it_takes_much_memory() {
     let far = Duration::from_secs(3_000);
     decoder.seek(1, far).unwrap();
     assert_eq!(all(&mut decoder).1, Ok(()));
-    let many = written("many.mp4", &fragmented(4_000_000, &[]));
+    let many = fragmented(4_000_000, &[]);
+    // And few, each of which says much.
+    let track = atom(b"traf", &[&atom(b"tfhd", &[&words(&[0x2_0000, 1])])]);
+    let large = fragmented(20, &track.repeat(300_000));
+    for (name, bytes) in [("many.mp4", many), ("large.mp4", large)] {
+        ends_before_it_takes_much(&written(name, &bytes), far);
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn ends_before_it_takes_much(many: &Path, far: Duration) {
     // What the test itself took to write it isn't counted.
     fs::write("/proc/self/clear_refs", "5").unwrap();
     let before = heaviest();
-    let mut decoder = Decoder::at(&many).unwrap();
+    let mut decoder = Decoder::at(many).unwrap();
     let sought = decoder.seek(1, far).and_then(|()| all(&mut decoder).1);
     let took = heaviest() - before;
     assert_eq!(sought, Err(Fault::Damaged));
     assert!(took < 500, "{took} MB");
 }
 
-/// The sweep some times over, each time in a fragment of its own, whose head has as many bytes `beside` its facts.
-fn in_fragments(times: usize, beside: usize) -> Vec<u8> {
+/// The sweep some times over, each time in a fragment of its own, whose head has as many bytes `beside` its
+/// facts. The last of the sound is followed by `chance`.
+fn in_fragments(times: usize, beside: usize, chance: &[u8]) -> Vec<u8> {
     let whole = fs::read(file("sweep.mp4")).unwrap();
     let sizes = whole.windows(4).position(|it| it == b"stsz").unwrap() + 12;
     let count = u32::from_be_bytes(whole[sizes..sizes + 4].try_into().unwrap());
@@ -481,11 +493,11 @@ fn in_fragments(times: usize, beside: usize) -> Vec<u8> {
             let numbered = atom(b"mfhd", &[&words(&[0, u32::try_from(number).unwrap()])]);
             atom(
                 b"moof",
-                &[&numbered, &atom(b"traf", &[&facts, &run]), &beside],
+                &[&numbered, &atom(b"traf", &[&facts, &run, &beside])],
             )
         };
         bytes.extend(head(head(0).len() + 8));
-        bytes.extend(atom(b"mdat", &[sound]));
+        bytes.extend(atom(b"mdat", &[sound, chance]));
     }
     bytes
 }
@@ -494,7 +506,7 @@ fn in_fragments(times: usize, beside: usize) -> Vec<u8> {
 fn a_file_in_fragments_plays_on_however_often_a_person_goes_elsewhere_in_it() {
     // Their heads take 30 MB, which is half of what they may: so none may count twice.
     let times = 30;
-    let path = written("fragments.mp4", &in_fragments(times, 1 << 20));
+    let path = written("fragments.mp4", &in_fragments(times, 1 << 20, &[]));
     let mut decoder = Decoder::at(&path).unwrap();
     let each = 87 * 1_024;
     let from = 86 * 1_024 + 136;
@@ -511,6 +523,23 @@ fn a_file_in_fragments_plays_on_however_often_a_person_goes_elsewhere_in_it() {
         let (lag, error) = off(&samples[..8_000], u64::try_from(within).unwrap(), 44_100);
         assert!(lag == 0 && error < 0.01, "{turn}: {lag}, {error}");
     }
+}
+
+#[test]
+fn a_sound_that_has_a_fragments_name_in_it_by_chance_plays_on() {
+    // Each says that 40 MB of a fragment's head follow, as the bytes before the name may, and begins with what may be a box.
+    let chance = [&words(&[40 << 20])[..], b"moof", &words(&[16]), b"mfhd"].concat();
+    let played = |chance| {
+        let mut bytes = in_fragments(8, 0, chance);
+        bytes.extend(atom(b"free", &[&vec![0; 41 << 20]]));
+        let mut decoder = Decoder::at(&written("chance.mp4", &bytes)).unwrap();
+        let (pieces, end) = all(&mut decoder);
+        assert_eq!(end, Ok(()));
+        pieces
+    };
+    let sound = played(&chance);
+    assert_eq!(sound.len(), 8 * 87);
+    assert!(sound == played(&[]), "it is the same sound");
 }
 
 /// Changes some bytes of each file, so many times, and opens, plays and seeks what comes of it. Gives how many still

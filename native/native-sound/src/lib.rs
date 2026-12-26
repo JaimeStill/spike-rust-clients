@@ -48,7 +48,7 @@
 //! | A Vorbis file's code books | 4 million numbers in all | [`Fault::Damaged`], before they are made |
 //! | One piece of work with a file: to open it, a seek, the next samples | [`SLOWEST`], 20 seconds | [`Fault::TooSlow`] |
 //! | Without a sample, though it plays | 1 second | `is_waiting` in [`Now`], until there is one or it fails |
-//! | Files that are stuck at such work | [`MOST_STUCK`], 3 | [`Fault::Stuck`] for any other, until the program ends |
+//! | Files that are stuck at such work | [`MOST_STUCK`], 3 | [`Fault::Stuck`] for any other. A file that is stuck counts until its work ends, and until its player is dropped too, though the work ended late |
 //! | Failures in a row | 1,000 packets that give no sound | [`Fault::Damaged`]; fewer are left out |
 //! | A length that is told | 1,000 hours | It is taken as unknown |
 //! | Sound ahead of the ear | 200 ms on Linux, 250 ms elsewhere, and never a second | |
