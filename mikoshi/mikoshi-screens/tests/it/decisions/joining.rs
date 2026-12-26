@@ -323,6 +323,34 @@ fn no_call_can_be_decided_in_a_session_that_is_refused_or_gone() {
     }
 }
 
+/// Where the session can't be read for now alone, its call stays where it is, with what is chosen on it.
+#[test]
+fn a_call_stays_with_its_choice_while_its_session_can_t_be_read_for_now() {
+    for size in sizes() {
+        let case = format!("{size:?}");
+        let (mut window, _) = aimed(size, &[lasting(31, "c1", 2)], 31);
+        choose(&mut window, 31, true);
+        window.stand();
+        let ids = [verdict(&window, 31), SEND];
+        let ask = Id::Region(Region::Ask(call(&window, 31)));
+        let stood = support::extent(&window, &ask);
+
+        let feed = window.app_mut().app.feed_mut();
+        feed.answer = |it| no_session_or(it, support::busy);
+        feed.state.run(Command::Reload).unwrap();
+        window.stand();
+        window.rest();
+        let chat = window.app().app.state().shown_chat().unwrap();
+        assert!(chat.stale().is_some(), "{case}: it was read");
+        assert_eq!(support::extent(&window, &ask), stood, "{case}");
+        assert_eq!(chosen(&window, 31), Some(true), "{case}");
+        for id in &ids {
+            assert!(is_there(&window, id), "{case}: {id:?} is gone");
+        }
+        assert_eq!(posts(&window), [], "{case}");
+    }
+}
+
 /// What the person sent needs no word that it no longer waits.
 #[test]
 fn a_call_that_the_person_decided_goes_as_the_service_has_it() {

@@ -1416,7 +1416,8 @@ fn a_card_that_is_kept_shows_as_one_that_is_laid_out_anew() {
             support::themes_in(folder.clone()),
         )
     };
-    // So high that all of it shows, wherever a view would have scrolled to.
+    // So high that all of it shows, and from its top: the window that was opened at one height and made higher keeps the call
+    // that it was scrolled to at its place, with room under it.
     let come_to = |window: &mut Shown, under: Under| {
         window.resize((under.width, 6000.0));
         if let Some(is_approved) = under.chosen {
@@ -1425,6 +1426,15 @@ fn a_card_that_is_kept_shows_as_one_that_is_laid_out_anew() {
         for _ in 0..4 {
             rest(window);
         }
+        window.point(view(window).center());
+        window.wheel(Wheel {
+            points: 1.0e6,
+            lines: 0.0,
+        });
+        rest(window);
+        let conversation = support::shows(window, &Id::Region(Region::Conversation));
+        let all = support::shows(window, &Id::Region(Region::Decisions));
+        assert!(conversation.top < all.top, "{under:?}: it isn't at its top");
     };
     keeps(&two());
     let first = Under {

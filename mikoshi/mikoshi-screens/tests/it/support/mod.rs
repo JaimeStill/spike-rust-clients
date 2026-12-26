@@ -450,7 +450,7 @@ pub fn a_press_is_for_what_it_did<S: Service>(
     assert!(wrong.is_empty(), "{id:?}: {wrong:#?}");
 }
 
-/// The service, which no more shows any session.
+/// The service, which shows no session.
 fn no_session(request: &Request, status: u16, why: &str) -> Option<Answer> {
     let (_, body) = problem(status, why, "");
     let error = Error::Service(ServiceError::Refused(serde_json::from_str(&body).unwrap()));
@@ -463,4 +463,9 @@ pub fn barred(request: &Request) -> Option<Answer> {
 
 pub fn deleted(request: &Request) -> Option<Answer> {
     no_session(request, 404, "there is no such session")
+}
+
+/// The same for now alone.
+pub fn busy(request: &Request) -> Option<Answer> {
+    no_session(request, 503, "it is being restarted")
 }
