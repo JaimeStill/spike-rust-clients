@@ -1165,7 +1165,10 @@ fn a_call_stays_as_the_window_gets_another_width_and_the_one_under_it_goes() {
             let case = format!("{large:?}, gone {first} frames before");
             let own = lasting(31, "c1", 2);
             let calls = [own.clone(), lasting(32, "c2", 30)];
-            let (mut window, _) = aimed((1280.0, 844.0, large), &calls, 31);
+            let (mut window, _) = aimed((1300.0, 844.0, large), &calls, 31);
+            // The first other width gives the call that begins there the space over it that its title is to have.
+            window.resize((1280.0, 844.0));
+            window.rest();
             let top = |window: &Shown| {
                 let ask = Id::Region(Region::Ask(call(window, 31)));
                 support::extent(window, &ask).top - view(window).top

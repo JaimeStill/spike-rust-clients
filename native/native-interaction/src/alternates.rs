@@ -70,7 +70,7 @@ impl<I: Clone + PartialEq + Hash> Alternates<I> {
 
     /// Takes in what the page declares, with what it did `before`: a control that is or was a stop, and that means something
     /// else than it did, took its own place. What isn't one, as a check box, is for a press at once. The rows of a list aren't
-    /// among them.
+    /// among them, since a page makes only those that show: the first row that stops something has to be seen here too.
     pub(crate) fn turn(&mut self, before: &[Declared<I>], there: &[Declared<I>], now: f64) {
         // Nearly all of them stand where they did.
         let of = |all: &[Declared<I>], at: usize, id: &I| {
