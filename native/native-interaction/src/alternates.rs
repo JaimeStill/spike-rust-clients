@@ -16,8 +16,17 @@ pub(crate) struct Alternates<I> {
     /// Those that are there, or were when any of their group was last, each with what a press on it means: one that comes to
     /// mean something else, as Pause that becomes Play when a sound ends, took its own place.
     there: Vec<(I, Option<u64>)>,
-    /// Those whose group has just changed, or that did themselves, and when that was.
+    /// Those whose group has just changed, and when that was.
     since: Vec<(I, f64)>,
+    turned: Vec<Turned<I>>,
+}
+
+/// A control that is or was a stop, and has come to mean something else.
+struct Turned<I> {
+    id: I,
+    /// When it first did, since it last stood still or took a press.
+    since: f64,
+    last: f64,
 }
 
 impl<I> Default for Alternates<I> {
@@ -25,6 +34,7 @@ impl<I> Default for Alternates<I> {
         Self {
             there: Vec::new(),
             since: Vec::new(),
+            turned: Vec::new(),
         }
     }
 }
@@ -69,32 +79,48 @@ impl<I: Clone + PartialEq + Hash> Alternates<I> {
     }
 
     /// Takes in what the page declares, with what it did `before`: a control that is or was a stop, and that means something
-    /// else than it did, took its own place. What isn't one, as a check box, is for a press at once. The rows of a list aren't
-    /// among them, since a page makes only those that show: the first row that stops something has to be seen here too.
+    /// else than it did, took its own place, whoever had it do so. What isn't one, as a check box, is for a press at once. The rows
+    /// of a list aren't among them, since a page makes only those that show, and the contract refuses one that is a stop.
+    ///
+    /// One that turns again and again is held once and no more until a press on it gets through, or it has stood still as long: a
+    /// stop never goes dead.
     pub(crate) fn turn(&mut self, before: &[Declared<I>], there: &[Declared<I>], now: f64) {
-        // Nearly all of them stand where they did.
-        let of = |all: &[Declared<I>], at: usize, id: &I| {
-            let own = all.get(at).filter(|it| it.id == *id);
-            let own = own.or_else(|| all.iter().find(|it| it.id == *id));
-            own.and_then(|it| it.control.meaning)
-        };
-        let stops = |all: &[Declared<I>], others: &[Declared<I>]| {
-            let stops = all.iter().enumerate().filter(|(_, it)| it.control.is_stop);
-            let turned = stops.filter(|(at, it)| {
-                let both = it.control.meaning.zip(of(others, *at, &it.id));
-                both.is_some_and(|(own, other)| own != other)
-            });
-            turned
-                .map(|(_, it)| (it.id.clone(), now))
-                .collect::<Vec<_>>()
-        };
-        self.since.extend(stops(there, before));
-        self.since.extend(stops(before, there));
+        self.turned.retain(|it| now - it.last < SETTLES);
+        for (all, others) in [(there, before), (before, there)] {
+            for (at, own) in all.iter().enumerate() {
+                if !own.control.is_stop {
+                    continue;
+                }
+                // Nearly all of them stand where they did.
+                let other = others.get(at).filter(|it| it.id == own.id);
+                let other = other.or_else(|| others.iter().find(|it| it.id == own.id));
+                let other = other.and_then(|it| it.control.meaning);
+                let both = own.control.meaning.zip(other);
+                if !both.is_some_and(|(own, other)| own != other) {
+                    continue;
+                }
+                match self.turned.iter_mut().find(|it| it.id == own.id) {
+                    Some(it) => it.last = now,
+                    None => self.turned.push(Turned {
+                        id: own.id.clone(),
+                        since: now,
+                        last: now,
+                    }),
+                }
+            }
+        }
     }
 
-    /// Whether a press on this control now is for nothing.
-    pub(crate) fn holds(&self, id: &I, now: f64) -> bool {
+    /// Takes a press on this control now, and says whether it is for nothing. One that isn't is the person's own turn: what comes
+    /// of it is held anew.
+    pub(crate) fn refuses(&mut self, id: &I, now: f64) -> bool {
         let mut since = self.since.iter();
-        since.any(|(own, since)| own == id && now - since < SETTLES)
+        let has_turned = |it: &Turned<I>| it.id == *id && now - it.since < SETTLES;
+        let is_held = since.any(|(own, since)| own == id && now - since < SETTLES)
+            || self.turned.iter().any(has_turned);
+        if !is_held {
+            self.turned.retain(|it| it.id != *id);
+        }
+        is_held
     }
 }

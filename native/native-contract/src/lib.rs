@@ -619,6 +619,22 @@ pub fn names_are_one<I: Clone + PartialEq + Hash + Debug, C: Clone>(page: &Page<
     }
 }
 
+/// Holds that no row that shows stops something. A press on what has just come to stop something is for nothing at first, and
+/// the toolkit sees that of no row.
+fn rows_stop_nothing<A: App>(page: &Page<'_, A::Id, A::Command>, drawn: &[Seen<A::Id>]) {
+    for (entry, _) in page.entries() {
+        let Entry::List(name, many) = entry else {
+            continue;
+        };
+        let mut rows = drawn.iter().filter_map(|it| many.index(&it.id));
+        if let Some(row) = rows.find(|row| many.control(*row).is_stop) {
+            panic!(
+                "stops: row {row} of the list {name:?} stops something, and a second press on it isn't held"
+            );
+        }
+    }
+}
+
 /// Where a window opens with the focus where no person, program or dialog put it, nothing shows that. So the first Tab marks that
 /// very control, as a browser's goes to the first, and Enter or Space marks it and sends nothing. A tool hears so as it is marked,
 /// and until then that the focus is on the window.
@@ -1910,6 +1926,7 @@ impl<A: App> App for Watched<A> {
             let is_final = ui.control(&it.id).is_some_and(|it| it.is_final);
             it.is_held = is_final && !ui.is_told_ready(&it.id);
         }
+        rows_stop_nothing::<A>(&self.app.page(), &self.drawn);
     }
 
     fn landed(&mut self, command: A::Command, backend: &mut dyn Backend) {

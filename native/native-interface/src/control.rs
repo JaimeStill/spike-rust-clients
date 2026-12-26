@@ -36,7 +36,7 @@ pub struct Control<C> {
     /// Whether it stops what the same control started, under another name. The second press of a double click that started it
     /// is no wish to stop it. Where the second would undo the first either way, as on Play and Pause, both names say so. And for a
     /// moment after a frame has shown that a control became a stop, or was one and [means](Self::meaning) something else now, a
-    /// press on it does nothing, by a key either.
+    /// press on it does nothing, by a key either. Not for a row of a list, of which that isn't seen: the contract refuses it.
     pub is_stop: bool,
     /// Whether what a press on it asks for acts for the person and can't be taken back, as an approval. Then a press does nothing
     /// until it has stood where it is for as long as it takes to see it: one that comes sooner was for what stood there before.

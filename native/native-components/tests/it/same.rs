@@ -19,6 +19,7 @@ on_each_backend!(
     a_press_as_another_takes_its_place_is_for_nothing,
     a_double_click_is_never_for_both_that_take_turns,
     what_stops_what_it_started_is_for_nothing_at_first_though_no_page_names_it,
+    a_stop_that_turns_all_the_time_takes_a_press_all_the_same,
 );
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -394,6 +395,44 @@ fn what_stops_what_it_started_is_for_nothing_at_first_though_no_page_names_it<D:
                 let case = format!("{starts}, from {from} by {by}, {frames} frames");
                 assert_eq!(window.app().app.did, Vec::from_iter(due), "{case}");
             }
+        }
+    }
+}
+
+/// It turns by itself in every other frame, and a press comes in each frame between. The first is held for 120 ms and no longer,
+/// though it never stands still that long; and once one gets through, what comes of that is held for as long again.
+fn a_stop_that_turns_all_the_time_takes_a_press_all_the_same<D: Driver<Views>>() {
+    let (_, at) = PLACES[0];
+    for by_key in [false, true] {
+        let mut window: D = open();
+        window.app_mut().app.starts = true;
+        stay(&mut window, 20);
+        let mut acted = Vec::new();
+        for frame in 0..60 {
+            if frame % 2 == 0 {
+                let meaning = window.app().app.meaning;
+                window.app_mut().app.meaning = 1 - meaning;
+            } else if by_key {
+                window.key(Key::Enter, Modifiers::NONE, true);
+                window.key(Key::Enter, Modifiers::NONE, false);
+            } else {
+                half(&mut window, at, false, true);
+                half(&mut window, at, false, false);
+            }
+            let before = window.app().app.did.len();
+            window.frame();
+            if window.app().app.did.len() > before {
+                acted.push(frame);
+            }
+        }
+        assert!(acted.len() >= 5, "by a key: {by_key}: {acted:?}");
+        let mut last = 0;
+        for frame in &acted {
+            assert!(
+                (8..=10).contains(&(frame - last)),
+                "by a key: {by_key}: {acted:?}"
+            );
+            last = *frame;
         }
     }
 }
