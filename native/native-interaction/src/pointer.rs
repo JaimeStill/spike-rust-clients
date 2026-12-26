@@ -308,9 +308,7 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
         if !is_on_it || !page.is_same(&pressed.id, &pressed.which) {
             return None;
         }
-        let does = page
-            .find(&pressed.id)
-            .is_some_and(|it| it.refused.is_none());
+        let does = page.clicked(&pressed.id).is_some();
         self.clicked = does.then(|| pressed.id.clone());
         Some((pressed.id, pressed.part))
     }
