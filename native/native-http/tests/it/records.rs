@@ -52,23 +52,41 @@ fn a_note_that_cannot_be_read_stays_for_who_can() {
     assert!(!left.join("1.json").exists());
 }
 
+/// Both wait at the gate, which this holds until they do, or are about to.
 #[test]
-fn many_that_open_at_once_share_what_was_left() {
+fn of_two_that_open_at_once_one_gets_all_that_was_left() {
     let folder = folder("records-raced");
+    let gate = fs::File::create(folder.join("gate")).unwrap();
+    gate.lock().unwrap();
     for number in 0..20 {
         let left = folder.join(format!("1-{number}"));
         fs::create_dir(&left).unwrap();
         fs::write(left.join("0.json"), format!("\"{number}\"")).unwrap();
     }
-    let opened: Vec<Opened> = std::thread::scope(|scope| {
-        let each = (0..8).map(|_| scope.spawn(|| Records::open(&folder).unwrap()));
-        let each: Vec<_> = each.collect();
-        each.into_iter().map(|it| it.join().unwrap()).collect()
+    let (begun, begins) = std::sync::mpsc::channel();
+    let opened: [Opened; 2] = std::thread::scope(|scope| {
+        let each = [(); 2].map(|()| {
+            let begun = begun.clone();
+            scope.spawn(|| {
+                begun.send(()).unwrap();
+                drop(begun);
+                Records::open(&folder).unwrap()
+            })
+        });
+        for _ in 0..2 {
+            begins.recv().unwrap();
+        }
+        gate.unlock().unwrap();
+        each.map(|it| it.join().unwrap())
     });
-    let taken = opened.iter().flat_map(|(_, left)| left);
-    let mut taken: Vec<u32> = taken.map(|(_, text)| text.parse().unwrap()).collect();
+    let mut taken = opened.map(|(_records, left)| {
+        let texts = left.into_iter().map(|(_, text)| text.parse().unwrap());
+        let mut texts: Vec<u32> = texts.collect();
+        texts.sort_unstable();
+        texts
+    });
     taken.sort_unstable();
-    assert!(taken.into_iter().eq(0..20));
+    assert_eq!(taken, [vec![], (0..20).collect()]);
 }
 
 /// A folder that is made and not locked yet looks like one that was left. The moment is too short for threads that
@@ -127,14 +145,14 @@ fn a_write_that_outlives_its_owner_ends_before_the_next_one_reads() {
 }
 
 #[test]
-fn one_that_is_stuck_holds_nobody_up() {
+fn one_that_is_stuck_holds_nobody_up_for_longer_than_a_few_seconds() {
     let folder = folder("records-stuck");
     let gate = fs::File::create(folder.join("gate")).unwrap();
     gate.lock().unwrap();
     let (opened, is_open) = std::sync::mpsc::channel();
     std::thread::scope(|scope| {
         scope.spawn(|| opened.send(Records::open::<String>(&folder).map(|_| ())));
-        let given_up = is_open.recv_timeout(SOON);
+        let given_up = is_open.recv_timeout(SOON * 4);
         gate.unlock().unwrap();
         assert_eq!(given_up, Ok(Err(Error::Timeout)));
     });

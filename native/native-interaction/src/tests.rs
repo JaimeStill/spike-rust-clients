@@ -271,6 +271,9 @@ fn no_second_press_comes_once_a_person_gets_about_by_the_keyboard() {
     let cases = [
         ("Tab", vec![tab()], false),
         ("an arrow", vec![key(Key::Down, false)], false),
+        ("Enter", vec![key(Key::Enter, false)], false),
+        ("Space", vec![key(Key::Space, false)], false),
+        ("Escape", vec![key(Key::Escape, false)], true),
         ("a letter", vec![key(Key::Char('a'), false)], true),
         ("an arrow held", vec![key(Key::Down, true)], true),
         (
