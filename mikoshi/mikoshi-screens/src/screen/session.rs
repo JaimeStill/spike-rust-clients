@@ -424,7 +424,7 @@ impl<F: Feed> Screen<F> {
         self.show_body(Which::View, ui, &theme, place, scrolled, |it, ui, top| {
             let top = top + reach;
             if over > 0.0 {
-                it.show_banners(ui, banners, inside, top);
+                it.show_banners(ui, banners, Rect { top, ..inside });
             }
             let top = top + over;
             it.show_session(ui, &theme, &placed, (inside, top));
@@ -861,10 +861,10 @@ impl<F: Feed> Screen<F> {
     fn show_standing(&self, ui: &mut Ui<'_, Id>, theme: &Theme, line: Rect) {
         let state = self.feed.state();
         let is_busy = match state.view() {
-            View::Session(view) => matches!(
-                state.standing(view.session),
-                Standing::Sending | Standing::Answering
-            ),
+            View::Session(view) => {
+                let stands = state.standing(view.session);
+                matches!(stands, Standing::Sending | Standing::Answering) || self.checks_long()
+            }
             _ => false,
         };
         // They are one text on the line, so each stands on all of it.

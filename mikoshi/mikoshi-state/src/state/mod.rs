@@ -561,6 +561,7 @@ impl State {
             Command::Begin(Task::Upload) => Ok(()),
             Command::Begin(Task::Citations) => self.check_begin_citations(),
             Command::Begin(Task::Answers) => self.check_begin_answers(),
+            Command::Begin(Task::Events) => self.check_begin_events(),
             Command::Write(Field::Name | Field::AnswerName(_) | Field::Condition(_), _)
             | Command::Leave(_)
             | Command::ChooseKind(_)
@@ -660,6 +661,7 @@ impl State {
             Command::Begin(Task::Upload) => self.begin_upload(),
             Command::Begin(Task::Citations) => self.begin_citations(),
             Command::Begin(Task::Answers) => self.ask(Dialog::Answers { tried: None }),
+            Command::Begin(Task::Events) => self.ask(Dialog::Events),
             Command::Write(Field::Search, text) => self.write_query(text),
             Command::Write(Field::Page, text) => self.write_page(text),
             Command::Write(Field::Name, text) => self.write_name(text),
@@ -734,8 +736,8 @@ impl State {
         if let Some(report) = self.take(wait, answer) {
             self.outbox.push(Event::Reported(Box::new(report)));
         }
-        if let Some(topic) = again {
-            self.touch(&[topic]);
+        if !again.is_empty() {
+            self.touch(&again);
         }
         self.settled();
     }

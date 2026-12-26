@@ -14,6 +14,7 @@ use crate::paper::Paper;
 use crate::rules::Ruling;
 use crate::search::{Texts, Went};
 use crate::session::Talk;
+use crate::signals::Relay;
 use crate::stages::Ingest;
 use crate::upload::Adding;
 use mikoshi_state::location::Location;
@@ -201,6 +202,15 @@ each_state! {
     an_ingest_retried_with_no_job_before: screen(PHONE, Open::Item(Held::Ingest(Ingest::RetriedNew))), |it| it.alike > 5, |it| it.controls > 5;
     an_ingest_that_isnt_heard: screen(PHONE, Open::Item(Held::Ingest(Ingest::Lost))), |it| it.alike > 5, |it| it.controls > 5;
     an_ingest_of_which_nothing_is_kept: screen(PHONE, Open::Item(Held::Ingest(Ingest::Unkept))), |it| it.alike > 5, |it| it.controls > 5;
+    the_signals: screen(WIDE, Open::Signals(Relay::Busy)), |it| it.alike > 20, |it| it.controls > 20 && it.lists > 2;
+    the_signals_on_a_phone: screen(PHONE, Open::Signals(Relay::Retried)), |it| it.alike > 5, |it| it.controls > 5 && it.lists > 2;
+    signals_that_connect: screen(PHONE, Open::Signals(Relay::Unread)), |it| it.alike > 5, |it| it.controls > 5;
+    signals_with_no_job: screen(PHONE, Open::Signals(Relay::Quiet)), |it| it.alike > 5, |it| it.controls > 5;
+    signals_that_are_lost: screen(PHONE, Open::Signals(Relay::Lost)), |it| it.alike > 5, |it| it.controls > 5;
+    signals_whose_read_broke_down: screen(PHONE, Open::Signals(Relay::Ended)), |it| it.alike > 5, |it| it.controls > 5;
+    the_events_read: screen(WIDE, Open::Events(Relay::Retried)), |it| it.alike > 1, |it| it.controls > 2;
+    the_events_on_a_phone: screen(PHONE, Open::Events(Relay::Retried)), |it| it.alike > 1, |it| it.controls > 2;
+    no_events_read: screen(PHONE, Open::Events(Relay::Quiet)), |it| it.sent > 0, |it| it.controls > 0;
     a_search: screen(WIDE, Open::Search(Went::Found(Texts::Dozen))), |it| it.alike > 20, |it| it.controls > 20;
     a_search_on_a_phone: screen(PHONE, Open::Search(Went::Found(Texts::Dozen))), |it| it.alike > 5, |it| it.controls > 5;
     a_search_not_asked_yet: screen(PHONE, Open::Search(Went::Unasked)), |it| it.alike > 5, |it| it.controls > 5;
@@ -255,6 +265,8 @@ macro_rules! each_low_state {
 // differs is how much there is of them. The most files that may be added aren't among them: Tab stops at each, which takes
 // 20 seconds and shows no more than a few do. Nor is a tree of hundreds, whose rows are like a small one's.
 each_low_state! {
+    more_jobs_than_are_kept: screen(PHONE, Open::Signals(Relay::Many));
+    more_events_than_show: screen(PHONE, Open::Events(Relay::Many));
     a_text_whose_rest_failed: screen(PHONE, Open::Item(Held::Long(Shows::Failed)));
     a_text_that_is_too_long: screen(PHONE, Open::Item(Held::Long(Shows::TooLong)));
     the_most_that_a_search_finds: screen(PHONE, Open::Search(Went::Found(Texts::Most)));
@@ -280,6 +292,7 @@ each_low_state! {
     an_answer_that_is_written: talking(PHONE, Open::Nothing, Talk::Working);
     an_answer_that_failed: talking(PHONE, Open::Nothing, Talk::Failing);
     a_huge_call: talking(PHONE, Open::Nothing, Talk::Huge);
+    decisions_that_wait_for_a_read: talking(PHONE, Open::Checking, Talk::Asking);
     decisions_that_may_have_arrived: talking(PHONE, Open::Doubted, Talk::Asking);
     sub_agents_that_all_ended: talking(PHONE, Open::Nothing, Talk::AgentsEnded);
     a_sub_agent_among_eight: talking(PHONE, Open::Agent(Shown::Summer), Talk::EightAgents);
@@ -302,7 +315,8 @@ fn a_long_tree_is_drawn_and_told<D: Driver<Client>>() {
 /// Speed and scale: stress tests (STANDARDS C10), run in release by `mise run stress`.
 mod stress {
     use super::{
-        Client, Driver, Headless, Open, PHONE, State, Stock, Talk, WIDE, screen, talking, tree,
+        Client, Driver, Headless, Open, PHONE, Relay, State, Stock, Talk, WIDE, screen, talking,
+        tree,
     };
     use native_contract::{FRAME, Look, Watched, keep_pace, time_limit};
     use native_surface::{Point, Wheel};
@@ -312,7 +326,15 @@ mod stress {
 
     /// Where frames cost most, of all the states above: at the median the dialog with a filter, 0.27 ms, and in the
     /// slowest of twenty the long tree and the drawer, 0.9 ms (2026-12-22, the development laptop, in release).
-    const COSTLY: [State; 3] = [LONG, screen(WIDE, Open::Query), screen(PHONE, Open::Drawer)];
+    /// The signal flow at its limits costs more than these: 1.8 ms at the median and 2.0 in the slowest of twenty with a thousand
+    /// jobs to choose from, and 2.7 and 3.0 with its events over it (2026-12-25, the same laptop, in release).
+    const COSTLY: [State; 5] = [
+        LONG,
+        screen(WIDE, Open::Query),
+        screen(PHONE, Open::Drawer),
+        screen(WIDE, Open::Signals(Relay::Many)),
+        screen(WIDE, Open::Events(Relay::Many)),
+    ];
 
     #[test]
     fn a_tree_of_five_thousand_keeps_the_page_s_rules() {

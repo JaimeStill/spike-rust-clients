@@ -9,6 +9,10 @@
 //! lies under it gets neither a press nor the wheel. How it looks, how far it is scrolled and where it lies are for whoever
 //! shows it, who hands back where it and its options came to stand.
 //!
+//! An open list stands as it was when it opened, as a system's does: what comes meanwhile shows at the next opening, and what
+//! goes can't be chosen, and is [said to be gone](Offer::is_gone). So nothing moves under a pointer, and each press means the
+//! option that a person sees there. What it does is asked of the page as it is by then.
+//!
 //! A press elsewhere closes the list and does what it does without one, since each press acts on what is under it. One on
 //! the select itself only closes it. The list closes too where its select is gone, can't be used, is covered, or loses the
 //! focus, and where the window loses it.
@@ -20,19 +24,23 @@ use super::places::{Part, Places};
 use crate::Used;
 use native_interface::aria::{Action, Bounds, Node, NodeId, Role};
 use native_interface::{
-    Control, Kind, Press, Selected, Selecting, node_id, opens, option_id, place_of,
+    Control, Kind, Press, SelectOption, Selected, Selecting, node_id, opens, option_id,
 };
 use native_surface::Point;
+use std::collections::HashSet;
 use std::hash::Hash;
 
 /// The name of the list, of which one is open at most.
 pub const LIST: &str = "options of a select";
 
+/// What is said of an option that is gone, on the screen and to a tool.
+pub const GONE: &str = "Gone";
+
 /// The list of a select, of which one is open at most.
 ///
-/// It owns whether a list is open, where a person has come to in it, and where it was shown last. It derives which select the
+/// It owns whether a list is open, how it stood as it opened, where a person has come to in it, and where it was shown last. It derives which select the
 /// list is of, and whether it is open still, from the [`Focus`], which it asks and never moves: what an event means for that
-/// it [says](Outcome). It derives the options from the [page](Used). It keeps their names as they were shown.
+/// it [says](Outcome). It derives from the [page](Used) which of the options are gone, and what one of them does.
 pub struct Select<I> {
     list: Option<Open<I>>,
     /// How many were opened.
@@ -45,23 +53,24 @@ struct Open<I> {
     /// Which opening this is, for whoever shows it to tell it from the one before.
     opening: u64,
     selecting: Selecting,
-    /// The names of the options as they were shown last.
-    names: Vec<String>,
+    /// The options as it opened, and which of them was chosen.
+    offers: Vec<Offer>,
+    chosen: Option<usize>,
     /// Where the last frame has shown it, and its options, if it has.
     places: Places<I>,
-    /// The name of the option that the pointer went down on. Where another stands there as it goes up, none is chosen.
-    pressed: Option<String>,
-    /// Why the active option is to come into view, where it is.
-    due: Option<Due>,
+    /// The option that the pointer went down on.
+    pressed: Option<usize>,
+    /// Whether the active option is to come into view: the person opened the list, or moved in it.
+    is_due: bool,
 }
 
-/// Why the active option of an open list is to come into view.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Due {
-    /// The person opened the list, or moved in it.
-    Asked,
-    /// The options changed around it, and it stands elsewhere among them.
-    Moved,
+/// An option of an open list, as it was when that opened.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Offer {
+    /// The option.
+    pub option: SelectOption<()>,
+    /// Whether it is no option of the select any more, and so can't be chosen.
+    pub is_gone: bool,
 }
 
 /// What came of the button that went up on a select.
@@ -73,10 +82,29 @@ pub(crate) enum Released<C> {
 }
 
 impl<I> Open<I> {
-    /// Where the option is now that was at a place as the list was shown last, by its name: a person's press and a tool's
-    /// ask mean the one they were shown and told of, and none where that is gone.
-    fn now(&self, index: usize, names: &[&str]) -> Option<usize> {
-        place_of(self.names.get(index)?, index, names)
+    /// Where the option of the list is among those that the select has now, and `None` where it has gone.
+    fn now<C>(&self, index: usize, control: &Control<C>) -> Option<usize> {
+        let id = self.offers.get(index)?.option.id();
+        let Kind::Select { options, .. } = &control.kind else {
+            return None;
+        };
+        if options.get(index).is_some_and(|it| it.id() == id) {
+            return Some(index);
+        }
+        options.iter().position(|it| it.id() == id)
+    }
+
+    fn names(&self) -> Vec<&str> {
+        let offers = self.offers.iter();
+        offers.map(|it| it.option.name.as_str()).collect()
+    }
+
+    /// Does something to where the person is in it, by its names.
+    fn select<T>(&mut self, act: impl FnOnce(&mut Selecting, &[&str]) -> T) -> T {
+        let mut selecting = std::mem::take(&mut self.selecting);
+        let done = act(&mut selecting, &self.names());
+        self.selecting = selecting;
+        done
     }
 }
 
@@ -89,18 +117,14 @@ impl<I> Default for Select<I> {
     }
 }
 
-/// The names of a select's options, unless the control is no select.
-fn names<C>(control: &Control<C>) -> Option<Vec<&str>> {
+/// The options of a select that can have a list, and the one that is chosen: it can be used, and has options.
+fn openable<C>(control: &Control<C>) -> Option<(&[SelectOption<C>], Option<usize>)> {
     match &control.kind {
-        Kind::Select { options, .. } => Some(options.iter().map(|it| it.name.as_str()).collect()),
+        Kind::Select { options, chosen } if control.refused.is_none() && !options.is_empty() => {
+            Some((options, *chosen))
+        }
         _ => None,
     }
-}
-
-/// The same where the select can have a list: it can be used, and has options.
-fn openable<C>(control: &Control<C>) -> Option<Vec<&str>> {
-    let names = names(control)?;
-    (control.refused.is_none() && !names.is_empty()).then_some(names)
 }
 
 impl<I: Clone + PartialEq + Hash> Select<I> {
@@ -139,33 +163,22 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
         self.open(focus).map(|(_, open)| &open.places)
     }
 
-    /// The list that is open, as it is to be shown, with the options that its `control` has.
-    pub fn opened<'a>(
-        &'a self,
-        focus: &'a Focus<I>,
-        control: impl FnOnce(&I) -> Option<&'a Control<()>>,
-    ) -> Option<Opened<'a, I>> {
+    /// The list that is open, as it is to be shown.
+    pub fn opened<'a>(&'a self, focus: &'a Focus<I>) -> Option<Opened<'a, I>> {
         let (id, open) = self.open(focus)?;
-        let Kind::Select { options, .. } = &control(id)?.kind else {
-            return None;
-        };
         Some(Opened {
             id,
             opening: open.opening,
-            options,
+            offers: &open.offers,
+            chosen: open.chosen,
             active: open.selecting.active(),
-            due: open.due,
+            is_due: open.is_due,
         })
     }
 
-    /// Takes in where a frame has shown the list, by its select as that was then. Closes it where the frame had no place for
-    /// it: nobody would see what the keys do. Says whether it did.
-    pub fn shown(
-        &mut self,
-        focus: &Focus<I>,
-        places: Places<I>,
-        control: Option<&Control<()>>,
-    ) -> bool {
+    /// Takes in where a frame has shown the list. Closes it where the frame had no place for it: nobody would see what the keys
+    /// do. Says whether it did.
+    pub fn shown(&mut self, focus: &Focus<I>, places: Places<I>) -> bool {
         let Some(open) = self.open_mut(focus) else {
             return false;
         };
@@ -173,11 +186,7 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
             self.close();
             return true;
         }
-        let names = control.and_then(names).unwrap_or_default();
-        if open.names != names {
-            open.names = names.into_iter().map(str::to_owned).collect();
-        }
-        (open.places, open.due) = (places, None);
+        (open.places, open.is_due) = (places, false);
         false
     }
 
@@ -195,29 +204,40 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
 
     /// Opens the list of the select that has the focus, by a press where one did, if it is [openable].
     fn begin<C>(&mut self, focus: &Focus<I>, control: &Control<C>, by: Option<(&Press, f64)>) {
-        let Kind::Select { chosen, .. } = control.kind else {
-            return;
-        };
-        let Some(names) = openable(control) else {
+        let Some((options, chosen)) = openable(control) else {
             return;
         };
         let (press, now) = by.unzip();
         self.opened += 1;
+        let names: Vec<_> = options.iter().map(|it| it.name.as_str()).collect();
+        let offers = options.iter().map(|it| Offer {
+            option: it.without_command(),
+            is_gone: false,
+        });
         self.list = Some(Open {
             landing: focus.landing(),
             opening: self.opened,
             selecting: Selecting::open(press, now.unwrap_or_default(), &names, chosen),
-            names: Vec::new(),
+            offers: offers.collect(),
+            chosen,
             places: Places::default(),
             pressed: None,
-            due: Some(Due::Asked),
+            is_due: true,
         });
     }
 
-    /// Closes the list and chooses the option at a place. Says the command for it, if it wasn't chosen already.
-    fn choose<C: Clone>(&mut self, control: &Control<C>, index: Option<usize>) -> Option<C> {
+    /// Chooses the option at a place of the open list, by the select as it is now, and closes the list. One that is gone chooses
+    /// nothing, and the list stays. Says the command for it, if it wasn't chosen already.
+    fn choose<C: Clone>(
+        &mut self,
+        focus: &Focus<I>,
+        control: &Control<C>,
+        index: Option<usize>,
+    ) -> Option<C> {
+        let (_, open) = self.open(focus)?;
+        let now = open.now(index?, control)?;
         self.close();
-        control.kind.pick(index?).cloned()
+        control.kind.pick(now).cloned()
     }
 
     /// Chooses the active option of the list that is open, as Tab does before it goes on.
@@ -229,39 +249,31 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
         let (id, open) = self.open(focus)?;
         let active = open.selecting.active();
         let control = page.find(id)?;
-        self.choose(&control, active)
+        self.choose(focus, &control, active)
     }
 
-    /// Keeps the list to its select as the page is now: closes it where that can't have one any more, and else follows the
-    /// options.
+    /// Closes the list where its select can't have one any more.
     pub fn follow<C: Clone>(&mut self, focus: &Focus<I>, page: &Used<'_, I, C>) {
-        self.follow_by(focus, page, Selecting::follow);
-    }
-
-    /// Has one option active before the list is shown, where the active one has gone.
-    pub fn settle<C: Clone>(&mut self, focus: &Focus<I>, page: &Used<'_, I, C>) {
-        self.follow_by(focus, page, Selecting::settle);
-    }
-
-    fn follow_by<C: Clone>(
-        &mut self,
-        focus: &Focus<I>,
-        page: &Used<'_, I, C>,
-        follow: impl Fn(&mut Selecting, &[&str]),
-    ) {
         let Some((id, _)) = self.open(focus) else {
             return;
         };
         let control = page.find(id);
-        let names = control.as_ref().and_then(openable);
-        if let (Some(names), Some(open)) = (names, self.open_mut(focus)) {
-            let before = open.selecting.active();
-            follow(&mut open.selecting, &names);
-            if open.selecting.active() != before {
-                open.due = open.due.or(Some(Due::Moved));
-            }
-        } else {
+        if control.as_ref().and_then(openable).is_none() {
             self.close();
+        }
+    }
+
+    /// Takes in which options of the list are gone, before it is shown. The list stands as it opened all the same.
+    pub fn settle<C: Clone>(&mut self, focus: &Focus<I>, page: &Used<'_, I, C>) {
+        self.follow(focus, page);
+        let control = focus.id().and_then(|id| page.find(id));
+        let now = control.as_ref().and_then(openable);
+        let (Some((options, _)), Some(open)) = (now, self.open_mut(focus)) else {
+            return;
+        };
+        let there: HashSet<NodeId> = options.iter().map(SelectOption::id).collect();
+        for offer in &mut open.offers {
+            offer.is_gone = !there.contains(&offer.option.id());
         }
     }
 
@@ -275,7 +287,9 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
         page: &Used<'_, I, C>,
     ) -> Option<Outcome<I, C>> {
         let control = page.find(focus.id()?)?;
-        let names = names(&control)?;
+        if !matches!(control.kind, Kind::Select { .. }) {
+            return None;
+        }
         let Some(open) = self.open_mut(focus) else {
             let first = Press {
                 repeated: false,
@@ -289,12 +303,12 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
             // Held down, it means nothing else.
             return opens(&first).then_some(Outcome::Nothing);
         };
-        let done = open.selecting.press(press, now, &names);
-        open.due = Some(Due::Asked);
+        let done = open.select(|it, names| it.press(press, now, names));
+        open.is_due = true;
         let active = open.selecting.active();
         let command = match done {
             Selected::Stays => None,
-            Selected::Chooses => self.choose(&control, active),
+            Selected::Chooses => self.choose(focus, &control, active),
             Selected::Closes | Selected::Passes => {
                 self.close();
                 None
@@ -310,7 +324,7 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
         let own = own.map(|(_, part)| part);
         match (self.open_mut(focus), own) {
             (Some(open), Some(Part::Option(index))) => {
-                open.pressed = open.names.get(index).cloned();
+                open.pressed = Some(index);
             }
             (Some(open), Some(Part::List)) => open.pressed = None,
             _ => self.close(),
@@ -329,8 +343,13 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
         match part {
             Part::Whole if !is_open && focus.id() == Some(id) => self.begin(focus, control, None),
             Part::Option(index) if is_open => {
-                if let Some(now) = self.released_on(focus, index, control) {
-                    return Released::Chose(self.choose(control, Some(now)));
+                let pressed = self.open_mut(focus).and_then(|it| it.pressed.take());
+                let is_there = pressed == Some(index)
+                    && self
+                        .open(focus)
+                        .is_some_and(|(_, it)| it.now(index, control).is_some());
+                if is_there {
+                    return Released::Chose(self.choose(focus, control, pressed));
                 }
             }
             _ => {}
@@ -338,31 +357,11 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
         Released::Nothing
     }
 
-    /// Where the option is now on which the button went down and up, by its place as the list was shown.
-    fn released_on<C>(
-        &mut self,
-        focus: &Focus<I>,
-        index: usize,
-        control: &Control<C>,
-    ) -> Option<usize> {
-        let open = self.open_mut(focus)?;
-        let pressed = open.pressed.take()?;
-        // Another may have come to stand there since.
-        let is_there = open.names.get(index) == Some(&pressed);
-        open.now(index, &names(control)?).filter(|_| is_there)
-    }
-
     /// Makes the option at a place active, as the pointer passes over it.
-    pub fn point_at<C: Clone>(&mut self, focus: &Focus<I>, at: Point, page: &Used<'_, I, C>) {
-        let Some(Part::Option(index)) = self.places(focus).and_then(|it| Some(it.hit(at)?.part))
-        else {
-            return;
-        };
-        let control = focus.id().and_then(|id| page.find(id));
-        if let (Some(names), Some(open)) = (control.as_ref().and_then(names), self.open_mut(focus))
-            && let Some(now) = open.now(index, &names)
-        {
-            open.selecting.go(now, &names);
+    pub fn point_at(&mut self, focus: &Focus<I>, at: Point) {
+        let hit = self.places(focus).and_then(|it| Some(it.hit(at)?.part));
+        if let (Some(Part::Option(index)), Some(open)) = (hit, self.open_mut(focus)) {
+            open.select(|it, names| it.go(index, names));
         }
     }
 
@@ -377,25 +376,25 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
     ) -> Option<Outcome<I, C>> {
         let id = page.named(node).filter(|id| !page.covers(id))?;
         let control = page.find(&id)?;
-        let names = names(&control)?;
+        let Kind::Select { options, .. } = &control.kind else {
+            return None;
+        };
         if control.refused.is_some() {
             return (action != Action::Focus).then_some(Outcome::Nothing);
         }
-        let index = (0..names.len()).find(|index| option_id(&id, *index) == node);
         let open = self.open(focus).filter(|(own, _)| **own == id);
         let is_open = open.is_some();
-        let now = open
-            .zip(index)
-            .and_then(|((_, it), index)| it.now(index, &names));
+        let count = open.map_or(options.len(), |(_, it)| it.offers.len());
+        let index = (0..count).find(|index| option_id(&id, *index) == node);
         match (action, index) {
             (Action::Click, Some(_)) if is_open => {
-                let command = now.and_then(|now| self.choose(&control, Some(now)));
+                let command = self.choose(focus, &control, index);
                 return Some(command.map_or(Outcome::Nothing, Outcome::Command));
             }
-            (Action::Focus, Some(_)) if is_open => {
-                if let (Some(open), Some(now)) = (self.open_mut(focus), now) {
-                    open.selecting.go(now, &names);
-                    open.due = Some(Due::Asked);
+            (Action::Focus, Some(index)) if is_open => {
+                if let Some(open) = self.open_mut(focus) {
+                    open.select(|it, names| it.go(index, names));
+                    open.is_due = true;
                 }
             }
             (Action::Click, _) if is_open => self.close(),
@@ -416,24 +415,36 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
         let Kind::Select { chosen, options } = &control.kind else {
             return Vec::new();
         };
-        let open = self.places(focus).filter(|_| self.is_open_on(focus, id));
-        let bounds = |part: Part| open.and_then(|it| it.of(id, part)).map(Bounds::from);
+        let open = self.open(focus).filter(|(own, _)| *own == id);
+        let open = open.map(|(_, open)| open);
+        let bounds = |part: Part| open.and_then(|it| it.places.of(id, part)).map(Bounds::from);
         let mut list = Node::new(Role::Listbox);
         list.label = Some(control.name.clone());
-        list.size = Some(options.len());
+        list.size = Some(open.map_or(options.len(), |it| it.offers.len()));
         list.bounds = bounds(Part::List);
         let mut told = Vec::new();
-        for (index, option) in options.iter().enumerate() {
-            let is_chosen = *chosen == Some(index);
-            if open.is_none() && !is_chosen {
-                continue;
+        let shown: Vec<(usize, String, bool)> = match open {
+            Some(open) => {
+                let offers = open.offers.iter().enumerate();
+                let offers = offers.map(|(index, it)| (index, it.option.said(), it.is_gone));
+                offers.collect()
             }
+            None => {
+                let own = chosen.and_then(|index| Some((index, options.get(index)?)));
+                own.map(|(index, it)| (index, it.said(), false))
+                    .into_iter()
+                    .collect()
+            }
+        };
+        let chosen = open.map_or(*chosen, |it| it.chosen);
+        for (index, said, is_gone) in shown {
             let mut node = Node::new(Role::Option);
-            node.label = Some(option.said().into());
-            node.selected = Some(is_chosen);
+            node.label = Some(said.into());
+            node.description = is_gone.then(|| GONE.to_owned());
+            node.selected = Some(chosen == Some(index));
             // Counted from 1, as ARIA counts. The size is the list's.
             node.position = Some(index + 1);
-            node.disabled = control.refused.is_some();
+            node.disabled = control.refused.is_some() || is_gone;
             if !node.disabled {
                 node.actions = vec![Action::Click, Action::Focus];
             }

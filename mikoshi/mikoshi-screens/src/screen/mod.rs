@@ -17,6 +17,7 @@ mod body;
 mod controls;
 mod decisions;
 mod dialog;
+mod events;
 mod faults;
 mod filter;
 mod focus;
@@ -39,13 +40,16 @@ mod rules;
 mod search;
 mod session;
 mod sessions;
+mod signals;
 mod stages;
 mod unsent;
 mod uploads;
 mod view;
 
+pub use events::Act;
 pub use names::rows;
 
+use self::events::EventLog;
 use self::faults::Faults;
 use self::focus::Filling;
 
@@ -59,6 +63,8 @@ use self::search::Results;
 use crate::{Feed, follow};
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::id::{ContextId, MessageId, RuleId};
+use mikoshi_domain::signals::LaneKind;
+use mikoshi_domain::time::Timestamp;
 use mikoshi_state::command::{Command as Asked, Refusal};
 use mikoshi_state::drafts::UnsentId;
 use mikoshi_state::focus::{InDialog, InHeader, InNotices, InPane, InView, Offer};
@@ -106,6 +112,8 @@ pub enum Id {
     Fold(u64),
     /// A row of the help's table of keys, by its place there, or one of its cells, by its column.
     Key(usize, Option<usize>),
+    /// An event of the signal flow, by its number among all that were read.
+    Event(u64),
     /// What selects by touch.
     Grip(Grip),
     /// What happened last, told to an accessibility tool and drawn nowhere; each is another, so that the same
@@ -167,6 +175,24 @@ pub enum Region {
     Stage(usize),
     /// A part of that.
     StagePart(usize, StagePart),
+    /// How the read of the signal flow stands. It is told as that changes.
+    Reading,
+    /// How many events it read, which is told where it stands and never by itself.
+    Counted,
+    /// The name of the job's file whose lanes show.
+    File,
+    /// How many jobs wait, and for how long.
+    Queue,
+    /// What was tried again.
+    Retries,
+    /// The lanes of the job.
+    Lanes,
+    /// The axis over them, which a tool isn't told of: each lane says when it was.
+    Axis,
+    /// One of the lanes. It is told as one text.
+    Lane(LaneKind),
+    /// A part of that.
+    LanePart(LaneKind, LanePart),
     /// The heading over where the analysis that shows came from.
     Origin,
     /// What is said of that, by its row there and its place in the row. The first of a row names it.
@@ -211,6 +237,10 @@ pub enum Region {
     ReadOnly,
     /// The open dialog.
     Dialog,
+    /// That the signal flow read no event yet.
+    NoEvents,
+    /// How many it read, under the list of them.
+    EventsRead,
     /// The part of the open dialog between its header and its foot, which scrolls.
     Body,
     /// What the open dialog is about, and why it couldn't go ahead.
@@ -294,6 +324,17 @@ pub enum StagePart {
     Reason,
 }
 
+/// What there is to read of a lane of the signal flow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LanePart {
+    /// What it is called.
+    Name,
+    /// Its track, whose text says when what is on it was.
+    Track,
+    /// What it comes to.
+    Summary,
+}
+
 /// What there is to read of a call that waits for a decision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AskedPart {
@@ -316,6 +357,8 @@ pub enum Command {
     Mikoshi(Box<Offer>),
     /// Something in the conversation.
     Conversation(Reading),
+    /// Something among the events.
+    Event(Act),
     /// Files that came from outside: dropped, or picked in the system's dialog.
     Files(Files),
     /// Ends telling why the last thing couldn't be done.
@@ -388,6 +431,12 @@ pub struct Screen<F> {
     /// What the calls that show were given, set out and laid out once for each.
     given: RefCell<Vec<Rc<Given>>>,
     faults: Faults,
+    /// Since when the calls that wait are read again before the decisions on them go.
+    checks_since: Option<Timestamp>,
+    /// The events in their dialog, or in the last one.
+    events: EventLog,
+    /// The moment that the frame is of, from its start.
+    now: Timestamp,
 }
 
 impl<F: Feed> Screen<F> {
@@ -404,6 +453,7 @@ impl<F: Feed> Screen<F> {
             let _ = feed.run(tell_of_look(told));
         }
         let here = Place::new(feed.state());
+        let now = feed.now();
         let mut client = Self {
             feed,
             began: Instant::now(),
@@ -433,6 +483,9 @@ impl<F: Feed> Screen<F> {
             results: RefCell::new(None),
             given: RefCell::default(),
             faults: Faults::default(),
+            checks_since: None,
+            events: EventLog::new(0),
+            now,
         };
         client.settle();
         client
@@ -517,6 +570,7 @@ impl<F: Feed> Screen<F> {
     fn follow(&mut self) {
         self.follow_step();
         self.follow_picker();
+        self.follow_events();
         let here = &mut self.here;
         let state = self.feed.state();
         if let View::Item(view) = state.view() {
@@ -555,6 +609,10 @@ impl<F: Feed> native_frame::App for Screen<F> {
         self.press_on(input);
         self.say_of_left();
         self.settle();
+        self.now = self.feed.now();
+        self.checks_since = self
+            .is_checking()
+            .then(|| self.checks_since.unwrap_or(self.now));
     }
 
     fn page(&self) -> Page<'_, Id, Command> {
@@ -576,6 +634,7 @@ impl<F: Feed> native_frame::App for Screen<F> {
                     self.open(&lead, backend);
                 }
             }
+            Command::Event(act) => self.act_on_events(act),
             Command::Files(files) => self.take_files(files),
             Command::EndRefusal => self.refusal.clear(),
             Command::Quit => backend.close(),

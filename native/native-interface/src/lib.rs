@@ -85,5 +85,5 @@ pub use page::{
     Entry, Fallback, Layer, OnFocus, Page, Take, Used, Which, Write, focus_node, node_id, option_id,
 };
 pub use route::{Place, Shortcut, route};
-pub use select::{SelectOption, Selected, Selecting, Short, opens, place_of};
+pub use select::{SelectOption, Selected, Selecting, Short, opens};
 pub use text::Text;

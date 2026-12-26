@@ -427,8 +427,10 @@ fn in_a_low_window_at_the_largest_text_each_match_comes_into_view() {
         in_view(&window, &row(number));
         let own = support::shows(&window, &row(number));
         let view = support::whole(&window, &Id::Region(Region::Listed));
-        // What is placed is the part that shows, which is all there is room for.
-        assert!(own.height() > view.height() - 1.0, "{own:?} in {view:?}");
+        // What is placed is the part that shows, which is all there is room for under the top of its ring.
+        let over = own.top - view.top;
+        assert!((4.0..6.0).contains(&over), "{own:?} in {view:?}");
+        assert!(own.bottom > view.bottom - 1.0, "{own:?} in {view:?}");
         let name = painted(&window, &format!("ghost-{number}.pdf")).unwrap();
         let is_in_view = name.top >= view.top && name.bottom <= view.bottom;
         assert!(is_in_view, "{number}: {name:?} in {view:?}");

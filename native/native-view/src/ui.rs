@@ -3,7 +3,7 @@
 use super::budget::{Left, Spending};
 use super::hint::Hint;
 use super::popup::{OpenList, Popup};
-use native_interaction::{Drawn, Landing, Lent, Over, Part, Room, Scene, Stroke, ToldIn};
+use native_interaction::{Drawn, Landing, Lent, Opened, Over, Part, Room, Scene, Stroke, ToldIn};
 use native_interface::aria::{Node, NodeId};
 use native_interface::{Control, Key, node_id};
 use native_surface::{Backend, Drag, Field, Job, Laid, Point, Rect, Style};
@@ -189,10 +189,9 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         self.given.lent.is_open(id)
     }
 
-    /// The place of the active option in a select's open list: what a person has come to, and hasn't chosen yet.
-    pub fn active_option(&self, id: &I) -> Option<usize> {
-        let (own, active) = self.given.lent.active()?;
-        (own == id).then_some(active)
+    /// A select's open list, to say how it [looks](Self::options): its options as they were when it opened.
+    pub fn opened(&self, id: &I) -> Option<Opened<'a, I>> {
+        self.given.lent.opened().filter(|it| it.id == id)
     }
 
     /// Says how the list of a select looks, which shows over everything where it [is open](Self::is_open).

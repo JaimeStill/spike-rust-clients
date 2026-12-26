@@ -133,6 +133,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (Command::Begin(Task::Upload), false),
         (Command::Begin(Task::Citations), false),
         (Command::Begin(Task::Answers), true),
+        (Command::Begin(Task::Events), false),
         (Command::Close, false),
         (Command::Leave(Field::Name), false),
         (Command::Write(Field::Search, "x".to_owned()), false),

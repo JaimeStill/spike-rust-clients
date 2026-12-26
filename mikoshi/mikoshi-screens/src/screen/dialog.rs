@@ -214,8 +214,15 @@ impl<F: Feed> Screen<F> {
         let has_beside = beside >= theme.em(CHOSEN);
         let across = if has_beside { beside } else { inner };
         let is_steady = self.has_rules();
+        let is_log = self.has_events();
         let mut said = if is_steady {
             self.foot_drawn(ui, across)
+        } else if let Some(read) = self.events_read() {
+            let words = self.lines(ui, &read, theme.small(theme.muted), inner);
+            Beside {
+                lines: vec![(Some(Region::EventsRead), words)],
+                ..Beside::default()
+            }
         } else {
             let chosen = self.chosen_beside(ui, across).into_iter();
             Beside {
@@ -226,6 +233,8 @@ impl<F: Feed> Screen<F> {
         let foot_of = |said: &Beside| {
             let words = said.height().max(said.least);
             match (has_confirm, has_beside || words == 0.0) {
+                // Only a log says something there that goes ahead with nothing.
+                (false, _) if is_log => words + theme.space.m,
                 (false, _) => 0.0,
                 (true, true) => button.1.max(words) + theme.space.m,
                 (true, false) => button.1 + theme.space.xs2 + words + theme.space.m,
@@ -260,7 +269,11 @@ impl<F: Feed> Screen<F> {
             inside.end_with(region, words, theme.space.xs);
         }
         let height = inside.height + 2.0 * reach;
-        let shown = if is_steady { room } else { height.min(room) };
+        let shown = if is_steady || is_log {
+            room
+        } else {
+            height.min(room)
+        };
         let high = 2.0 * edge + head + theme.space.m + foot + shown - 2.0 * reach;
         let corner = window.center().moved(-width / 2.0, -high / 2.0);
         let top = kept
@@ -308,6 +321,10 @@ impl<F: Feed> Screen<F> {
         let view = Rect::sized(Point::new(sheet.left, top), width, shown);
         let body = Id::Region(Region::Body);
         ui.place(&body, view);
+        if is_log {
+            self.show_events(ui, view, within.left);
+            return;
+        }
         let edges = theme.width.thin + theme.focus_reach;
         let place = (&body, view, edges);
         self.show_inside(ui, &theme, &inside, place, (within.left, reach));
@@ -645,6 +662,12 @@ impl<F: Feed> Screen<F> {
         self.declare_controls(page, head, leave);
         let around = Region::Body;
         page.open(Id::Region(around), self.region(around), Vec::new());
+        if self.has_events() {
+            self.declare_events(page);
+            page.close();
+            self.declare_said(page, [(Region::EventsRead, true)]);
+            return;
+        }
         self.body.1.declare(page);
         if self.has_rules() {
             self.declare_rules(page, body, leave);

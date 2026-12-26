@@ -42,7 +42,7 @@ fn labels(nodes: &[HeardNode]) -> Vec<String> {
 /// Where no view says how it stands, so that what is heard is told of what happened alone.
 fn quiet() -> Start {
     Start {
-        location: Location::Signals,
+        location: Location::read("/nowhere/at/all"),
         ..Start::in_zone(Zone::UTC)
     }
 }

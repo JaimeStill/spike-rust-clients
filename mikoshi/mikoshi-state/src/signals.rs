@@ -26,15 +26,15 @@ use std::time::Duration;
 use mikoshi_domain::digest::Sha256;
 use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::id::ItemId;
-use mikoshi_domain::signals::{Axis, Flow, Job, JobId, Pressure, Signal, Waterfall};
-use mikoshi_domain::time::{Timestamp, Zone};
+use mikoshi_domain::signals::{Axis, Flow, Job, Pressure, Signal, Waterfall};
+use mikoshi_domain::time::Timestamp;
 
 use crate::state::Live;
 
 /// How many names are asked for at once, so that a hundred jobs under way as the view opens are no burst of reads.
 const NAMES_AT_ONCE: usize = 4;
 
-/// What stands where there is no job to choose or to show.
+/// What stands where there is no job to choose or to show, as the one option of the choice of a job.
 pub const NO_JOB: &str = "No job read yet";
 
 /// The signal-flow view.
@@ -48,6 +48,8 @@ pub struct SignalsView {
     /// Since when the relay can't be read, while it can't.
     lost_at: Option<Timestamp>,
     gaps: u32,
+    /// Goes up with each thing that was heard of what was read.
+    edition: u64,
 }
 
 impl SignalsView {
@@ -56,7 +58,13 @@ impl SignalsView {
         &self.flow
     }
 
+    /// Goes up whenever what the flow says may have changed: an event, a name, or a job that a person chose.
+    pub fn edition(&self) -> u64 {
+        self.edition
+    }
+
     pub(crate) fn flow_mut(&mut self) -> &mut Flow {
+        self.edition += 1;
         &mut self.flow
     }
 
@@ -70,26 +78,30 @@ impl SignalsView {
         self.gaps
     }
 
-    /// What its line says of the read: how many events there were, or what is wrong.
-    pub fn status(&self) -> String {
+    /// How the read stands, which changes seldom, so that a tool is told of it as it does.
+    pub fn standing(&self) -> String {
+        match &self.live {
+            Live::Waiting => "Connecting\u{2026}".to_owned(),
+            Live::Connected => "Reading live".to_owned(),
+            Live::Reconnecting => "Reconnecting\u{2026}".to_owned(),
+            Live::Lost(error) => {
+                format!("The events can't be read now, which is tried again. {error}")
+            }
+            Live::Ended => "The reading of the events broke down.".to_owned(),
+        }
+    }
+
+    /// How many events there were, which changes with each of them, so that no tool is told of it by itself.
+    pub fn counted(&self) -> String {
         let mut counted = self.flow.counted();
         if self.gaps > 0 {
             counted += "; some between may be missing";
         }
-        match &self.live {
-            Live::Waiting => "Connecting\u{2026}".to_owned(),
-            Live::Connected => counted,
-            Live::Reconnecting => format!("Reconnecting\u{2026} {counted}."),
-            Live::Lost(error) => {
-                format!("The events can't be read now, which is tried again. {error} {counted}.")
-            }
-            Live::Ended => {
-                format!("The reading of the events broke down. Reload to go on. {counted}.")
-            }
-        }
+        counted
     }
 
     pub(crate) fn hear(&mut self, heard: Told<Signal>, at: Timestamp) {
+        self.edition += 1;
         match heard {
             Told::Connected { missed } => {
                 if missed && self.has_connected {
@@ -103,12 +115,18 @@ impl SignalsView {
                 self.lost_at = None;
             }
             Told::Event(event) => self.flow.take(event, at),
+            // It isn't told between two losses, and wouldn't be news then.
             Told::Reconnecting => {
-                self.live = Live::Reconnecting;
+                if !matches!(self.live, Live::Lost(_)) {
+                    self.live = Live::Reconnecting;
+                }
                 self.lost_at.get_or_insert(at);
             }
             Told::Lost(error) => {
-                self.live = Live::Lost(error);
+                // Each try may fail in other words, and a person was told that it is tried again.
+                if !matches!(self.live, Live::Lost(_)) {
+                    self.live = Live::Lost(error);
+                }
                 self.lost_at.get_or_insert(at);
             }
         }
@@ -116,6 +134,7 @@ impl SignalsView {
 
     /// Takes the end of the work that reads, which never ends by itself. The next read begins at the relay's end.
     pub(crate) fn break_down(&mut self) {
+        // No job is known to wait from here on, so nothing is counted either.
         self.flow.miss();
         self.live = Live::Ended;
     }
@@ -150,8 +169,6 @@ pub struct Shown<'a> {
     /// How long to leave all of this as it is while no event comes: until the queue's line changes, within a second, where a
     /// job waits, and with that a bar grows, or `None` where time alone changes nothing.
     pub stays: Option<Duration>,
-    flow: &'a Flow,
-    zone: &'a Zone,
 }
 
 /// A job's lanes, and the axis they share.
@@ -163,21 +180,11 @@ pub struct Chart<'a> {
     pub axis: Axis,
 }
 
-/// One of the jobs to choose from.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct JobOption<'a> {
-    /// The job, for [`ShowJob`](crate::command::Command::ShowJob).
-    pub id: &'a JobId,
-    /// Its file's name, and when it started by the person's clock.
-    pub text: String,
-}
-
 impl<'a> Shown<'a> {
     /// What `view` shows at `now`. While the relay can't be read, nothing goes on from the moment that it was lost.
     pub(crate) fn at(
         view: &'a SignalsView,
         now: Timestamp,
-        zone: &'a Zone,
         uploads: impl IntoIterator<Item = (ItemId, Timestamp)>,
     ) -> Self {
         let flow = &view.flow;
@@ -199,18 +206,7 @@ impl<'a> Shown<'a> {
             chart,
             pressure,
             stays,
-            flow,
-            zone,
         }
-    }
-
-    /// The jobs to choose from, the latest first. Each is made as it is asked for.
-    pub fn options(&self) -> impl Iterator<Item = JobOption<'a>> + use<'a> {
-        let zone = self.zone;
-        self.flow.jobs().map(|job| JobOption {
-            id: job.id,
-            text: job.option(zone),
-        })
     }
 
     /// What the lanes are called.

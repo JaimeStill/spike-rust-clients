@@ -45,8 +45,8 @@
 //!
 //! # To add a view
 //!
-//! In this order, each step with its test. A search is one to read beside it for the state, the page and the tests. How it is
-//! shown is the older way, each place worked out by hand: don't start from that.
+//! In this order, each step with its test. The signal flow (`screen/signals.rs`) is one to read beside it, whole. The older
+//! views work out each place by hand: don't start from how they are shown.
 //!
 //! 1. **The state** (`mikoshi-state`) says what there is: a `Location` for the way there, a `View` for what is read, an
 //!    `InView` for each control by name, with its `Command`, its label, its place in the order and why it is refused
@@ -57,7 +57,10 @@
 //!    declares is placed, by a layout that names its parts, in a [`Body`](native_components::Body) that scrolls:
 //!    [`Body::lay`](native_components::Body::lay) paints the texts, brings what has the focus into view, and ends a debug build
 //!    over what was left out. `native-components/examples/notes` is one to start from. Rows by the hundred are a list's, on
-//!    `native-view`'s page.
+//!    `native-view`'s page. What is one line whatever it says is painted by [`line`](native_components::line).
+//!    A dialog that holds such a list, as the events' (`screen/events.rs`), shows it in place of the dialog's own body.
+//!    What grows with time goes by [`Feed::now`], and the state says until when all of it stays as it is: the view asks for a
+//!    frame then, and for none otherwise.
 //! 4. **Its tests** stand in `tests/it/`, over `support`: a service that answers, `open_at`, `go_to` and `press`, `says`. One goes
 //!    by Tab alone to what sends or deletes.
 //! 5. **The preview** gets a state for each way that it can look (`mikoshi-preview`: `Open` in `client.rs`, and a line in
@@ -98,6 +101,7 @@ pub mod tree;
 
 pub use screen::Screen;
 
+use mikoshi_domain::time::Timestamp;
 use mikoshi_state::command::{Command, Refusal};
 use mikoshi_state::state::{Event, State};
 use native_components::tokens::Scheme;
@@ -114,6 +118,8 @@ pub trait Feed {
     fn settle(&mut self);
     /// What happened since this was last asked, oldest first, each once: the state's outbox.
     fn events(&mut self) -> Vec<Event>;
+    /// What time it is, for what grows as time goes by. The screen asks once a frame, so that all of a frame is of one moment.
+    fn now(&self) -> Timestamp;
 }
 
 impl Feed for mikoshi_state::app::App {
@@ -131,6 +137,10 @@ impl Feed for mikoshi_state::app::App {
 
     fn events(&mut self) -> Vec<Event> {
         Self::events(self)
+    }
+
+    fn now(&self) -> Timestamp {
+        Timestamp::now()
     }
 }
 

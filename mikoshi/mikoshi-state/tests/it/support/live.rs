@@ -1,8 +1,9 @@
 //! This experiment's own Mikoshi, and an app on it.
 
 use native_fixture::server::once;
+use std::io::ErrorKind::{TimedOut, WouldBlock};
 use std::io::{Read, Write};
-use std::net::TcpStream;
+use std::net::{Shutdown, TcpStream};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -84,10 +85,8 @@ pub fn run(app: &mut App, command: Command) -> Vec<String> {
     finish(app)
 }
 
-/// This experiment's own Mikoshi's answer to `request`, byte for byte, which it is handed as it came. The service
-/// has [`LONG`] for all of it.
-fn passed_on(request: &Received) -> Vec<u8> {
-    let until = Instant::now() + LONG;
+/// The connection on which `request` went to this experiment's own Mikoshi, as it came.
+fn sent_on(request: &Received) -> TcpStream {
     let address = own().parse().unwrap();
     let mut upstream = TcpStream::connect_timeout(&address, LONG).unwrap();
     upstream.set_write_timeout(Some(LONG)).unwrap();
@@ -100,6 +99,14 @@ fn passed_on(request: &Received) -> Vec<u8> {
     head.push_str("connection: close\r\n\r\n");
     upstream.write_all(head.as_bytes()).unwrap();
     upstream.write_all(&request.bytes).unwrap();
+    upstream
+}
+
+/// This experiment's own Mikoshi's answer to `request`, byte for byte, which it is handed as it came. The service
+/// has [`LONG`] for all of it.
+fn passed_on(request: &Received) -> Vec<u8> {
+    let until = Instant::now() + LONG;
+    let mut upstream = sent_on(request);
     let mut answer = Vec::new();
     let mut part = vec![0; 1 << 16];
     loop {
@@ -126,6 +133,34 @@ pub fn breaking(cut: impl Into<String>) -> Service {
             return;
         }
         write(stream, answer);
+    })
+}
+
+/// A way to this experiment's own Mikoshi on which what the relay sends comes as it is sent, and only while `is_open`: once
+/// that ends the connection breaks, and each that is tried breaks too. Everything else passes through as it is.
+pub fn relayed(is_open: Arc<AtomicBool>) -> Service {
+    /// How long until it is seen that the way was closed.
+    const LOOK: Duration = Duration::from_millis(50);
+    Service::handled(move |request, stream| {
+        if !request.line.starts_with("GET /api/events") {
+            write(stream, passed_on(request));
+            return;
+        }
+        let until = Instant::now() + 10 * LONG;
+        let mut upstream = is_open.load(Ordering::SeqCst).then(|| sent_on(request));
+        let mut part = vec![0; 1 << 16];
+        while let Some(from) = &mut upstream {
+            from.set_read_timeout(Some(LOOK)).unwrap();
+            let is_over = match from.read(&mut part) {
+                Ok(0) => true,
+                Ok(count) => stream.write_all(&part[..count]).is_err(),
+                Err(error) => !matches!(error.kind(), WouldBlock | TimedOut),
+            };
+            if is_over || !is_open.load(Ordering::SeqCst) || Instant::now() > until {
+                upstream = None;
+            }
+        }
+        _ = stream.shutdown(Shutdown::Both);
     })
 }
 

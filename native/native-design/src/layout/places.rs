@@ -66,6 +66,12 @@ impl<K> Places<K> {
         shown.filter_map(|it| Some((it.key.as_ref()?, it.rect)))
     }
 
+    /// The same, each with whether it is a text, which [`words`](Self::words) has laid out.
+    pub fn keyed_texts(&self) -> impl Iterator<Item = (&K, Rect, bool)> {
+        let shown = self.all.iter().filter(|it| !it.is_hidden);
+        shown.filter_map(|it| Some((it.key.as_ref()?, it.rect, it.words.is_some())))
+    }
+
     /// The texts that show, laid out as wide as their places, each at its corner.
     pub fn words(&self) -> impl Iterator<Item = (Point, Rc<Laid>)> {
         let shown = self.all.iter().filter(|it| !it.is_hidden);

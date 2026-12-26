@@ -60,7 +60,8 @@ pub struct Layout<'a, I> {
     pub parts: Part<I>,
     /// How large each control is, in this much room: `None` for what the layout names and nobody knows, which is a fault.
     pub size: &'a SizeOf<'a, I>,
-    /// Paints a control in its place, and says where it is.
+    /// Paints a part in its place that isn't text, and of a control says where it is. Where a part that does nothing is, such as
+    /// a picture's, is said by the body.
     pub paint: &'a dyn Fn(&mut Ui<'_, I>, &I, Rect),
 }
 
@@ -167,13 +168,14 @@ impl<I: Clone + PartialEq + Hash> Body<I> {
                     ui.backend.text(at.moved(view.left, top), &words, None);
                 }
                 // Each is placed whether it shows or not: the page has it, and Tab goes there.
-                for (id, place) in places.keyed() {
+                for (id, place, is_text) in places.keyed_texts() {
                     let place = place.moved(view.left, top);
                     let does_nothing =
                         |id| matches!(ui.control(id), Some(it) if matches!(it.kind, Kind::Inert));
                     if does_nothing(id) {
                         ui.place(id, place);
-                    } else {
+                    }
+                    if !is_text {
                         paint(ui, id, place);
                     }
                 }

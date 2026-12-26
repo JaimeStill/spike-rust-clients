@@ -165,6 +165,9 @@ impl<F: Feed> Screen<F> {
         self.filling.go_to(filled_in(id));
         self.say_of_left();
         self.note_focus(id);
+        if let Id::Event(number) = id {
+            self.events.note(*number);
+        }
         let row = match id {
             Id::Pane(InPane::Row(key)) => Some((TreeId::Side, *key)),
             Id::Dialog(InDialog::Row(key)) => Some((TreeId::Target, *key)),

@@ -21,6 +21,7 @@ mod search;
 mod session;
 mod sessions;
 mod settings;
+mod signals;
 mod stages;
 #[cfg(test)]
 mod support;

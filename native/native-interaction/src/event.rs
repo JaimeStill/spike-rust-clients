@@ -50,6 +50,8 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
             acting.before = Some(self.focus.hear(event));
             if self.moves_on(event, page) {
                 acting.goes();
+                // It comes into view also where that is where it is already, as End does on the last row that is scrolled away.
+                self.focus.bring();
             }
             match self.take(event, page) {
                 Outcome::Nothing => {}
@@ -252,7 +254,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
             }
             Event::Moved(at) => {
                 if self.pointer.go(at) {
-                    self.select.point_at(&self.focus, at, page);
+                    self.select.point_at(&self.focus, at);
                 }
                 None
             }

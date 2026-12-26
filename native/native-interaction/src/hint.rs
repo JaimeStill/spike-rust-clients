@@ -67,6 +67,14 @@ impl<I: PartialEq> Hints<I> {
         shown.map(|it| it.id)
     }
 
+    /// The control whose hint a frame showed.
+    #[cfg(feature = "contract")]
+    pub fn shown_in(&self, frame: u64) -> Option<&I> {
+        let rested = self.rested.as_ref();
+        let shown = rested.filter(|it| it.shows && it.frame == frame);
+        shown.map(|it| &it.id)
+    }
+
     /// Hides the hint of a control that stands here, whether it shows yet or not, until the person has left that.
     pub fn hush(&mut self, id: I, place: Rect) {
         self.hushed.retain(|it| it.id != id);
