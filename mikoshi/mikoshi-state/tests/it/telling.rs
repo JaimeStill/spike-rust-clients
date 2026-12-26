@@ -195,6 +195,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
     for (command, _) in &table {
         match command {
             Command::Open(_)
+            | Command::OpenMatch(..)
             | Command::Back
             | Command::Forward
             | Command::Reload

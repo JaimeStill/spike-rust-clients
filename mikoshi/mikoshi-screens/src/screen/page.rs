@@ -470,6 +470,18 @@ impl<F: Feed> Screen<F> {
                 let said = self.page_note().map(|it| it.0);
                 (said.unwrap_or_default(), Role::Status)
             }
+            Region::Card => (self.file_said(&region).unwrap_or_default(), Role::Group),
+            Region::CardHead | Region::FoundBy => {
+                (self.file_said(&region).unwrap_or_default(), Role::Heading)
+            }
+            Region::Passage => (
+                self.file_said(&region).unwrap_or_default(),
+                Role::Blockquote,
+            ),
+            // How the ingest stands is a status already.
+            Region::CardMore | Region::AsRead | Region::Unwhole => {
+                (self.file_said(&region).unwrap_or_default(), Role::Text)
+            }
             Region::Picture => (self.item_name(), Role::Image),
             // It says what is told over the text already, so this is no status.
             Region::Below => (self.below_told().unwrap_or_default(), Role::Text),

@@ -20,6 +20,48 @@ words! {
     }
 }
 
+/// Which source a text that stands in several of an item's is said to be from: the one that says most of what the file itself
+/// holds.
+const FIRST: [SourceKind; 4] = [
+    SourceKind::Output,
+    SourceKind::Transcript,
+    SourceKind::Vision,
+    SourceKind::Metadata,
+];
+
+/// What a person is told of a text by its source. Only two of them are the file's own words, and of one that this client
+/// doesn't know nothing is claimed but that the service has it.
+impl SourceKind {
+    /// The one to tell of, where a text is from these.
+    pub(crate) fn told<'a>(sources: impl Iterator<Item = &'a Self>) -> Self {
+        let place = |it: &&Self| FIRST.iter().position(|own| own == *it);
+        let told = sources.min_by_key(|it| place(it).unwrap_or(FIRST.len()));
+        told.cloned().unwrap_or_else(|| String::new().into())
+    }
+
+    /// Where a match is, beside its name in a list.
+    pub fn place(&self) -> &'static str {
+        match self {
+            Self::Output => "in content",
+            Self::Metadata => "in details",
+            Self::Vision => "in description",
+            Self::Transcript => "in transcript",
+            Self::Unknown(_) => "in index",
+        }
+    }
+
+    /// Whose words a passage is, over it.
+    pub fn whose(&self) -> &'static str {
+        match self {
+            Self::Output => "As Mikoshi read it in this file.",
+            Self::Metadata => "From what Mikoshi keeps about this file.",
+            Self::Vision => "As Mikoshi describes it.",
+            Self::Transcript => "As Mikoshi heard it in this file.",
+            Self::Unknown(_) => "From what Mikoshi has on this file.",
+        }
+    }
+}
+
 /// One place a text occurs.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize)]
 pub struct Occurrence {

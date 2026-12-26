@@ -9,6 +9,7 @@ use super::places::Shows;
 use super::session::{Placed, fit};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
+use mikoshi_domain::content::kind::name_of;
 use mikoshi_domain::id::ItemId;
 use mikoshi_domain::items::{IngestState, Item, size_in_words};
 use mikoshi_domain::time::Zone;
@@ -48,7 +49,7 @@ pub(super) struct Listing {
     edition: u64,
     /// The place of each.
     at: HashMap<ItemId, usize>,
-    /// Beside the name of each and how it stands: its size, its media type with where it is placed below this context,
+    /// Beside the name of each and how it stands: its size, its kind with where it is placed below this context,
     /// and when it was made. Nothing of one that can't be read.
     parts: Vec<Vec<String>>,
 }
@@ -62,7 +63,7 @@ impl Listing {
                 return Vec::new();
             };
             at.insert(item.id, index);
-            let mut media_type = item.media_type.clone();
+            let mut media_type = name_of(&item.media_type);
             if let Some(below) = covered.below.get(index).and_then(Option::as_ref) {
                 let names: Vec<_> = below.iter().map(ToString::to_string).collect();
                 media_type = format!("{media_type} \u{b7} in {}", names.join("/"));

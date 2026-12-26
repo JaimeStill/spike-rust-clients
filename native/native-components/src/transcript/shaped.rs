@@ -4,7 +4,7 @@ use super::lead::leads;
 use super::title;
 use crate::Theme;
 use native_markdown::{Align, Block, Kind, Longest, Look, Piece, Speaker, Text};
-use native_surface::{Backend, Job, Laid, Line, Point, Rect, Style};
+use native_surface::{Backend, Job, Laid, Line, Point, Rect, Style, TextAlign};
 use native_view::{Lines, Spot};
 use std::ops::Range;
 use std::rc::Rc;
@@ -638,6 +638,7 @@ impl<'a> Base<'a> {
             text: String::with_capacity(letters.len()),
             styles: Vec::with_capacity(text.spans().len() + 1),
             width,
+            align: TextAlign::Start,
         };
         let mut at = 0;
         let links = leads(text);
