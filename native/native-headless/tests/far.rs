@@ -4,7 +4,7 @@ use native_contract::{Driver as _, Ink, Watched};
 use native_frame::App;
 use native_headless::Window;
 use native_surface::{Backend, Color, FillRule, Input, Job, Paint, Path, Point, Rect, Style};
-use native_view::{Page, Ui};
+use native_view::{Page, Pressing, Ui};
 
 const SIZE: (f32, f32) = (300.0, 200.0);
 
@@ -15,7 +15,7 @@ impl App for Far {
     type Id = u8;
     type Command = ();
 
-    fn begin(&mut self, _input: &Input, _backend: &mut dyn Backend) {}
+    fn begin(&mut self, _input: &Input, _pressing: Pressing, _backend: &mut dyn Backend) {}
 
     fn page(&self) -> Page<'_, u8, ()> {
         Page::default()
@@ -112,7 +112,7 @@ impl App for Line {
     type Id = u8;
     type Command = ();
 
-    fn begin(&mut self, _input: &Input, _backend: &mut dyn Backend) {}
+    fn begin(&mut self, _input: &Input, _pressing: Pressing, _backend: &mut dyn Backend) {}
 
     fn page(&self) -> Page<'_, u8, ()> {
         Page::default()
@@ -147,7 +147,7 @@ impl App for Word {
     type Id = u8;
     type Command = ();
 
-    fn begin(&mut self, _input: &Input, _backend: &mut dyn Backend) {}
+    fn begin(&mut self, _input: &Input, _pressing: Pressing, _backend: &mut dyn Backend) {}
 
     fn page(&self) -> Page<'_, u8, ()> {
         Page::default()

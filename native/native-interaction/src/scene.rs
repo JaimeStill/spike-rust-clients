@@ -5,6 +5,7 @@ use super::hint::Due;
 use super::places::{Drawn, Places};
 use super::rooms::{Room, Rooms};
 use super::slide::Track;
+use super::standing::is_told_ready;
 use super::telling::Described;
 use native_interface::aria::{Node, NodeId};
 use native_interface::node_id;
@@ -28,6 +29,8 @@ pub struct Scene<I> {
     pub(crate) described: Described,
     /// Where the open list of a select and its options stand, over the page.
     pub(crate) list: Places<I>,
+    /// Whether each control takes a press, as whoever paints it was told.
+    pub(crate) told: Vec<(I, bool)>,
     /// The hint that was due.
     pub(crate) due: Option<Due<I>>,
 }
@@ -42,6 +45,7 @@ impl<I> Scene<I> {
             rooms: Rooms::default(),
             described: Described::default(),
             list: Places::default(),
+            told: Vec::new(),
             due: None,
         }
     }
@@ -63,6 +67,15 @@ impl<I> Scene<I> {
     {
         let own = self.tracks.iter().find(|(own, _)| own == id);
         own.map(|(_, track)| *track)
+    }
+
+    /// Whether whoever painted a [final](native_interface::Control::is_final) control was told that it takes a press, which the
+    /// next one finds: not where nobody asked. It asks nothing itself.
+    pub fn is_told_ready(&self, id: &I) -> bool
+    where
+        I: PartialEq,
+    {
+        is_told_ready(&self.told, id)
     }
 
     /// Says where a part of the open list of a select is drawn, over all of the page.

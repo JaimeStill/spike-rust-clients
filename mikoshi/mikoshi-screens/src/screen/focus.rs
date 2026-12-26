@@ -6,13 +6,15 @@ use crate::Feed;
 use mikoshi_state::command::{Command as Asked, Field};
 use mikoshi_state::focus::{InDialog, InFilter, InHeader, InPane, InView};
 use mikoshi_state::tree::TreeId;
-use native_view::Page;
+use native_view::{Page, Pressing};
+use std::time::Duration;
 
 /// Where the focus goes from a control once it is gone or covered, in order. A row goes to its tree's current
 /// one, and from the pane that is closed to the button that closed it; what acts on an answer to the message
-/// being written, which comes next; what decides on a call to the calls, else to the conversation they were in; what reads all of a text to the text; what starts an ingest again to its stages, and those to the button that opens them; what is
-/// done with a message that wasn't sent to that message, else to all of them; a notice to the list, else to the bell; and everything else to the heading of the
-/// dialog or the view it was in.
+/// being written, which comes next; what decides on a call to the calls, else to the conversation they were in; what reads all of
+/// a text to the text; what starts an ingest again to its stages, and those to the button that opens them; what is done with a
+/// message that wasn't sent to that message, else to all of them; a notice to the list, else to the bell; and everything else
+/// to the heading of the dialog or the view it was in.
 fn fallbacks(id: &Id) -> Vec<Id> {
     let mut hints = match id {
         Id::Pane(InPane::Row(_)) => {
@@ -29,7 +31,7 @@ fn fallbacks(id: &Id) -> Vec<Id> {
             | InView::Undecided
             | InView::Decide,
         )
-        | Id::Region(Region::Decisions) => vec![
+        | Id::Region(Region::Decisions | Region::Ask(_) | Region::NextCall) => vec![
             Id::Region(Region::Decisions),
             Id::Region(Region::Conversation),
         ],
@@ -85,21 +87,15 @@ fn filled_in(id: &Id) -> Option<Field> {
 
 /// Which field of the open dialog the person fills in, and which they have left.
 ///
-/// What a field then says takes room, so it waits while the pointer's button is down: a press on something else is what
-/// left the field, and that must still be under the pointer as it ends.
+/// What a field then says takes room, so it waits for the end of a [press](Pressing): one on something else is what left the
+/// field, and that must still be under the pointer.
 #[derive(Default)]
 pub(super) struct Filling {
     at: Option<Field>,
     left: Option<Field>,
-    is_pressing: bool,
 }
 
 impl Filling {
-    /// Takes whether the pointer's button is down.
-    pub(super) fn press(&mut self, is_pressing: bool) {
-        self.is_pressing = is_pressing;
-    }
-
     /// Takes where the focus has gone, and says whether that left a field.
     fn go_to(&mut self, field: Option<Field>) -> bool {
         let before = std::mem::replace(&mut self.at, field);
@@ -109,15 +105,20 @@ impl Filling {
     }
 
     /// The field that was left, once, when nothing is pressed.
-    fn take_left(&mut self) -> Option<Field> {
-        self.left.take_if(|_| !self.is_pressing)
+    fn take_left(&mut self, pressing: Pressing) -> Option<Field> {
+        self.left.take_if(|_| !pressing.is_on())
+    }
+
+    /// In how long that is to be asked again.
+    pub(super) fn says_in(&self, pressing: Pressing) -> Option<Duration> {
+        self.left.and_then(|_| pressing.left())
     }
 }
 
 impl<F: Feed> Screen<F> {
     /// Has the field that was left say what is wrong with it, once nothing is pressed.
     pub(super) fn say_of_left(&mut self) {
-        if let Some(left) = self.filling.take_left() {
+        if let Some(left) = self.filling.take_left(self.pressing) {
             // The dialog may have closed since, or hold still while it sends: then there is nothing to say of it.
             let _ = self.feed.run(Asked::Leave(left));
             self.settle();

@@ -26,4 +26,6 @@ adb install "$apks"/ime/build/outputs/apk/release/ime-release.apk
 selected=0
 timeout 600 python3 "$(dirname "$0")/select.py" "$out" || selected=$?
 python3 "$(dirname "$0")/drive.py" "$out"
+# A screen that couldn't be captured leaves an empty file, and the upload only warns when there is none.
+[ -n "$(find "$out" -name '*.png' -size +0 -print -quit)" ] || { echo "fail: no capture was made" >&2; exit 1; }
 exit "$selected"

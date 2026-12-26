@@ -4,7 +4,7 @@
 use super::dialog::{Inside, Part};
 use super::{Id, Screen};
 use crate::Feed;
-use mikoshi_state::command::Field;
+use mikoshi_state::command::{Field, Refusal};
 use mikoshi_state::filter::Purpose;
 use mikoshi_state::focus::{InDialog, InFilter};
 use native_components::glyph_button_size;
@@ -133,6 +133,7 @@ impl<F: Feed> Screen<F> {
         width: f32,
     ) {
         let theme = &self.theme;
+        let filter = self.feed.state().dialog().and_then(|it| it.filter());
         let number = ui.words(&format!("{}.", index + 1), theme.notes());
         let gap = theme.space.xs3;
         // Room for the bar that marks a refused one is there before, so that nothing moves as it comes.
@@ -178,12 +179,15 @@ impl<F: Feed> Screen<F> {
             inside.put(id.clone(), place);
         }
         inside.grow(bottom);
-        let hint = self.condition_hint(index);
+        // Its button says so to a tool alone.
+        let is_only = filter.is_some_and(|it| !it.can_remove());
+        let only = is_only.then(|| Refusal::OnlyCondition.to_string());
+        let hints: Vec<String> = self.condition_hint(index).into_iter().chain(only).collect();
         let problem = self.condition_problem(index);
         let is_wrong = problem.is_some();
-        let hint = hint.map(|it| (it, theme.muted));
+        let hints = hints.into_iter().map(|it| (it, theme.muted));
         let problem = problem.map(|it| (it, theme.danger.ink));
-        for (said, ink) in hint.into_iter().chain(problem) {
+        for (said, ink) in hints.chain(problem) {
             let words = self.lines(ui, &said, theme.small(ink), room);
             let at = Point::new(first, inside.next(gap));
             let place = Rect::sized(at, words.width.ceil(), words.height);

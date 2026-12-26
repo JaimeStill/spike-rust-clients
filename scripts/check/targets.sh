@@ -11,7 +11,7 @@ set -euo pipefail
 source "$(dirname "$0")/workspaces.sh"
 (cd native && cargo check -p native-tokens -p native-core -p native-picture -p native-interface --target wasm32-unknown-unknown --locked)
 cargo check --manifest-path bakeoff/egui-ios/Cargo.toml --target aarch64-apple-ios-sim --locked
-[ -z "${CI:-}" ] || exit 0
+[ -z "${CI:-}" ] || { echo "targets: CI skips the lint for macOS and Windows here, since their own jobs lint"; exit 0; }
 for target in aarch64-apple-darwin x86_64-pc-windows-msvc; do
   for tool in CC CXX AR; do export "${tool}_${target//-/_}=$PWD/scripts/check/no_c.sh"; done
   each_workspace cargo clippy --workspace --all-targets --locked --target "$target" -- -D warnings
