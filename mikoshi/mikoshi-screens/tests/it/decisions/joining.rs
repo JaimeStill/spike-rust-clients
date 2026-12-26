@@ -1156,40 +1156,44 @@ fn a_call_stays_in_view_as_the_window_gets_another_width() {
     }
 }
 
-/// Nor does it jump where the one under it goes before that, or by the same frame: the room that this leaves is kept in every
-/// width.
+/// Nor does it matter to it whether the one under it goes before that, or by the same frame: the room that this leaves is kept in
+/// every width, so the call stands where it would if that one were still there.
 #[test]
 fn a_call_stays_as_the_window_gets_another_width_and_the_one_under_it_goes() {
-    for large in [TextSize::Regular, TextSize::Largest] {
-        for first in [0, 1, 6] {
-            let case = format!("{large:?}, gone {first} frames before");
-            let own = lasting(31, "c1", 2);
-            let calls = [own.clone(), lasting(32, "c2", 30)];
-            let (mut window, _) = aimed((1300.0, 844.0, large), &calls, 31);
-            // The first other width gives the call that begins there the space over it that its title is to have.
-            window.resize((1280.0, 844.0));
-            window.rest();
-            let top = |window: &Shown| {
-                let ask = Id::Region(Region::Ask(call(window, 31)));
-                support::extent(window, &ask).top - view(window).top
-            };
-            let before = top(&window);
+    // Where its top stands in each frame. The other one goes so many frames before the first width.
+    let tops = |large: TextSize, goes: Option<usize>| {
+        let own = lasting(31, "c1", 2);
+        let calls = [own.clone(), lasting(32, "c2", 30)];
+        let (mut window, _) = aimed((1280.0, 844.0, large), &calls, 31);
+        if goes.is_some() {
             with(std::slice::from_ref(&own));
-            let feed = window.app_mut().app.feed_mut();
-            feed.state.run(Command::Reload).unwrap();
-            for _ in 0..first {
+        }
+        let feed = window.app_mut().app.feed_mut();
+        feed.state.run(Command::Reload).unwrap();
+        for _ in 0..goes.unwrap_or_default() {
+            window.frame();
+        }
+        let mut tops = Vec::new();
+        for width in [1000.0, 1280.0, 390.0, 1280.0] {
+            window.resize((width, 844.0));
+            for frame in 0..4 {
                 window.frame();
+                let ask = Id::Region(Region::Ask(call(&window, 31)));
+                let top = support::extent(&window, &ask).top - view(&window).top;
+                tops.push((width, frame, top));
             }
-            for width in [1000.0, 1280.0, 390.0, 1280.0] {
-                window.resize((width, 844.0));
-                for frame in 0..4 {
-                    window.frame();
-                    let now = top(&window);
-                    assert!(
-                        (now - before).abs() <= 1.0,
-                        "{case}, {width}, {frame}: from {before} to {now}"
-                    );
-                }
+        }
+        tops
+    };
+    for large in [TextSize::Regular, TextSize::Largest] {
+        let stays = tops(large, None);
+        for first in [0, 1, 6] {
+            for (was, is) in stays.iter().zip(tops(large, Some(first))) {
+                let is_same = (was.2 - is.2).abs() <= 1.0;
+                assert!(
+                    is_same,
+                    "{large:?}, gone {first} frames before: {is:?}, not {was:?}"
+                );
             }
         }
     }
