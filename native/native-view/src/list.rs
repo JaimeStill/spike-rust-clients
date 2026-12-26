@@ -877,14 +877,19 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     }
 
     /// Gives what isn't a row, and scrolls with them all, room over and under them, and takes in what of it waits for the
-    /// person. The first of that which showed and is still there stays where it was. Where nothing holds what stands under the
+    /// person. The first of that which showed and is still there stays where it was; and laid out for another `look`, which
+    /// makes it higher or lower, as far down it as the view was. Where nothing holds what stands under the
     /// rows any more, the view goes back to the end if that is followed, and else stays.
     fn set_lead<I: Clone + PartialEq + Hash>(
         &mut self,
         ui: &mut Ui<'_, I>,
         lead: (f32, f32),
         waits: Vec<Waiting>,
+        look: &Look,
     ) {
+        let is_reflowed = self.look.is_some_and(|(it, _)| {
+            (it.width, it.scale, it.letters) != (look.width, look.scale, look.letters)
+        });
         self.moved |= std::mem::replace(&mut self.lead, lead) != lead;
         let before = std::mem::replace(&mut self.waits, waits);
         let Anchor::Under { from, follows } = &mut self.anchor else {
@@ -894,12 +899,19 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         let mut shown = before.iter().filter(|it| it.shows(*from, high));
         let stays = shown.find_map(|was| {
             let now = self.waits.iter().find(|it| it.key == was.key)?;
-            Some(now.place.0 - was.place.0)
+            let [had, has] = [was, now].map(|it| f64::from(it.place.1 - it.place.0).max(1.0));
+            let within = (*from - f64::from(was.place.0)).max(0.0);
+            let grown = if is_reflowed {
+                within * (has / had - 1.0)
+            } else {
+                0.0
+            };
+            Some(f64::from(now.place.0 - was.place.0) + grown)
         });
-        *from += f64::from(stays.unwrap_or_default());
+        *from += stays.unwrap_or_default();
         let from = *from;
-        // As much as it takes, where less stands under it now.
-        self.room = f64::INFINITY;
+        // As much as it takes, where less stands under it now. Laid out anew it has another place anyway.
+        self.room = if is_reflowed { 0.0 } else { f64::INFINITY };
         let pressing = ui.pressing();
         if pressing.is_on() {
             if let Some(left) = pressing.left() {

@@ -247,6 +247,45 @@ fn who_followed_the_end_follows_it_again_once_no_call_waits() {
     }
 }
 
+/// Another width makes a call lower or higher: a person reads on as far down it as they were, from the first frame on.
+#[test]
+fn a_call_stays_in_view_as_the_window_gets_another_width() {
+    let clause = "word for word ".repeat(400);
+    let given = format!(r#"{{"clause":"{clause}"}}"#);
+    let long = pending(&numbered(31), "c1", "extract", &given);
+    for large in [TextSize::Regular, TextSize::Largest] {
+        with(&[long.clone(), lasting(32, "c2", 2)]);
+        let mut window = opened((390.0, 844.0, large));
+        go_to_verdict(&mut window, 31);
+        window.rest();
+        window.wheel(native_surface::Wheel {
+            points: 200.0,
+            lines: 0.0,
+        });
+        window.rest();
+        let ask = Id::Region(Region::Ask(call(&window, 31)));
+        // How far down it the top of what shows of it is.
+        let down = |window: &Shown| {
+            let (all, shows) = (support::extent(window, &ask), support::shows(window, &ask));
+            assert!(shows.height() >= 48.0, "{large:?}: {shows:?} of {all:?}");
+            (shows.top - all.top) / all.height()
+        };
+        let before = down(&window);
+        assert!(before > 0.5, "{before}");
+        for width in [1280.0, 600.0, 390.0] {
+            window.resize((width, 844.0));
+            for frame in 0..6 {
+                window.frame();
+                let now = down(&window);
+                assert!(
+                    (now - before).abs() < 0.1,
+                    "{large:?}, {width}, {frame}: {now}"
+                );
+            }
+        }
+    }
+}
+
 /// What leads to a call that is out of view takes the room at the end of the tabs' row: it moves neither those nor anything
 /// beneath them as it comes, nor as it goes.
 #[test]

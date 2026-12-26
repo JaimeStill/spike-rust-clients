@@ -213,7 +213,7 @@ pub fn show_rows<I: Clone + PartialEq + Hash, R: Rows<I>>(
         rows.parts().0.go_with(went);
     }
     let (lead, waits) = (rows.lead(), rows.waits());
-    rows.parts().0.set_lead(ui, lead, waits);
+    rows.parts().0.set_lead(ui, lead, waits, look);
     show(rows, ui, (rect, strokes), (look, Some(had)));
     let (list, mut lay) = rows.parts();
     if list.measure(ui.budget(), &mut lay) {
