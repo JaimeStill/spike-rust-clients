@@ -34,6 +34,9 @@ pub(super) type Leave<'l> = Option<&'l Command>;
 /// while that holds, so that it is told once; why is its description.
 const STOPPED: &str =
     "Live updates have stopped. The client tries again by itself; what shows may be out of date.";
+/// The same in the header, and what pressing that does, as a tool is told it: the alert says the rest once.
+pub(super) const NOT_UPDATING: &str = "Not updating";
+const SHOW_WHY: &str = "Shows why.";
 /// What a banner says while the client only reads.
 const READ_ONLY: &str = "Read only: this client looks at this service, and changes nothing there.";
 /// What reads again what failed.
@@ -109,6 +112,10 @@ pub(super) fn place_of(at: &Occurrence) -> String {
 /// are none, at all or on this page.
 fn counted(view: &ContextView) -> String {
     let covered = view.covered();
+    if covered.error().is_some() {
+        // Why they can't be read stands here.
+        return String::new();
+    }
     let shown = covered.shown();
     let range = shown.and_then(Covered::range);
     let range = range.map(|(first, last, all)| format!("Showing {first}\u{2013}{last} of {all}"));
@@ -211,7 +218,20 @@ impl<F: Feed> Screen<F> {
         };
         page.open(Id::Region(region), self.region(region), Vec::new());
         match part {
-            Part::Header | Part::Notices => self.declare_controls(page, &controls, leave),
+            Part::Header => {
+                // After the ways, where the title stands.
+                let is_way = |id: &Id| {
+                    matches!(
+                        id,
+                        Id::Header(InHeader::Contexts | InHeader::Back | InHeader::Forward)
+                    )
+                };
+                let (ways, rest) = self.before(&controls, |id| !is_way(id));
+                self.declare_controls(page, ways, leave);
+                self.declare_said(page, [(Region::NotUpdating, state.unreachable().is_some())]);
+                self.declare_controls(page, rest, leave);
+            }
+            Part::Notices => self.declare_controls(page, &controls, leave),
             Part::Pane => self.declare_pane(page, &controls, leave),
             Part::View => self.declare_view(page, &controls, leave),
             Part::Dialog => self.declare_dialog(page, &controls, leave),
@@ -561,8 +581,16 @@ impl<F: Feed> Screen<F> {
                 let why = self.feed.state().unreachable();
                 let why = why.map(|it| it.technical().unwrap_or_else(|| it.to_string()));
                 return Control {
+                    // The header's sign of it leads here.
+                    stop: Stop::Program,
                     about: why.as_deref().map(super::pdf::why),
                     ..Control::inert(STOPPED, Role::Alert)
+                };
+            }
+            Region::NotUpdating => {
+                return Control {
+                    about: Some(SHOW_WHY.to_owned()),
+                    ..Control::button(NOT_UPDATING, Command::ShowUnreachable)
                 };
             }
             Region::ReadOnly => (READ_ONLY.to_owned(), Role::Status),

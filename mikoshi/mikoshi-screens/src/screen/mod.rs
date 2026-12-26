@@ -252,6 +252,8 @@ pub enum Region {
     Notices,
     /// That the service can't be reached now, atop the main view.
     Unreachable,
+    /// The same in a word, in the header, where it shows however the view is scrolled. It leads to what is said atop the view.
+    NotUpdating,
     /// That the client only reads at this service, atop the main view.
     ReadOnly,
     /// The open dialog.
@@ -382,6 +384,8 @@ pub enum Command {
     Files(Files),
     /// Ends telling why the last thing couldn't be done.
     EndRefusal,
+    /// Goes to why what shows isn't kept up to date, atop the main view.
+    ShowUnreachable,
     /// Closes the window.
     Quit,
     /// Reads the sets again and offers what is there now, as when a file of them changed. Sending it twice is safe.
@@ -417,6 +421,8 @@ pub struct Screen<F> {
     shows_boxes: bool,
     /// What had the focus in a place that has just come back, until the toolkit is asked to give it back.
     returned: Option<Id>,
+    /// Whether the focus goes to what holds atop the view, as the header's sign of it was pressed.
+    goes_atop: bool,
     /// What scrolls of the open dialog, or of the last one, by [which](State::dialogs) that is.
     body: (u64, Body<Id>),
     /// What the system is to be asked, in order: of its dialog for files, and of the clipboard.
@@ -486,6 +492,7 @@ impl<F: Feed> Screen<F> {
             places: Vec::new(),
             shows_boxes: false,
             returned: None,
+            goes_atop: false,
             body: (0, Body::new(body::BODY)),
             asks: Vec::new(),
             is_over: false,
@@ -662,6 +669,7 @@ impl<F: Feed> native_frame::App for Screen<F> {
             Command::Event(act) => self.act_on_events(act),
             Command::Files(files) => self.take_files(files),
             Command::EndRefusal => self.refusal.clear(),
+            Command::ShowUnreachable => self.goes_atop = true,
             Command::Quit => backend.close(),
             Command::ReadSets => self.read_sets(),
             Command::Prefer(scheme) => self.prefer(scheme),

@@ -1,12 +1,13 @@
 //! The header, across the top: the web client's controls in its order, each a glyph with its key, around the search.
 
 use super::controls::count;
+use super::page::NOT_UPDATING;
 use super::{Id, Region, Screen, TITLE};
 use crate::Feed;
 use mikoshi_state::focus::{BINDINGS, Binding, InHeader};
 use native_components::glyph::octicons;
 use native_components::layout::Breadth;
-use native_components::{Theme, field_height, glyph_button, glyph_button_size};
+use native_components::{Theme, field_height, glyph_button, glyph_button_size, ring};
 use native_surface::{Point, Rect, Segment};
 use native_view::Ui;
 
@@ -54,7 +55,8 @@ impl Row {
 impl<F: Feed> Screen<F> {
     /// Shows the header, and returns its bottom. In a wide window it is one row, the search as wide as there is
     /// room; in a narrow one the search has a row of its own below, and the actions theirs where they don't fit
-    /// beside the title.
+    /// beside the title. While what shows isn't kept up to date that is said in the title's place, as messengers say there
+    /// that they connect: it always shows, and the header keeps room for either, so nothing moves as it comes or goes.
     pub(super) fn header(&mut self, ui: &mut Ui<'_, Id>, window: Rect) -> f32 {
         let theme = self.theme.clone();
         let search_id = Id::Header(InHeader::Search);
@@ -67,6 +69,12 @@ impl<F: Feed> Screen<F> {
         let inside = window.inset(gutter, theme.space.xs2);
         let (gap, close) = (theme.space.xs, theme.space.xs2);
         let title = ui.words(TITLE, theme.title(theme.size.xl));
+        // Small enough to stand where the title does, so that this makes room for nothing more.
+        let mut quiet = theme.small(theme.ink);
+        quiet.size = theme.size.xs;
+        let sign = ui.words(NOT_UPDATING, quiet);
+        let about = 2.0 * theme.space.xs3;
+        let named = title.width.max(sign.width + about).ceil();
         let mut all: Vec<Button> = Vec::new();
         for binding in BINDINGS {
             if let Some(icon) = icon(binding.control) {
@@ -100,11 +108,11 @@ impl<F: Feed> Screen<F> {
             let place = row.next(each.size, if is_last { gap } else { theme.space.xs3 });
             buttons.push((each, place));
         }
-        if row.left + title.width.ceil() > inside.right {
+        if row.left + named > inside.right {
             row.top += row.height + close;
             row.left = inside.left;
         }
-        let name = row.next((title.width.ceil(), title.height), gap);
+        let name = row.next((named, high.max(title.height)), gap);
         let least = theme.em(10.0);
         let is_one_row = is_wide && inside.right - row.left - wide - gap >= least;
         let mut search_place = None;
@@ -148,7 +156,30 @@ impl<F: Feed> Screen<F> {
         for (each, place) in buttons {
             self.glyph(ui, &theme, each, place);
         }
-        ui.backend.text(name.corner(), &title, None);
+        let not_updating = Id::Region(Region::NotUpdating);
+        if ui.control(&not_updating).is_some() {
+            // In the colors of what it leads to.
+            ui.place(&not_updating, name);
+            let is_under = ui.pointer_on(&not_updating).is_some();
+            let ground = if is_under {
+                theme.bg.hover
+            } else {
+                theme.warning.tint
+            };
+            ui.backend.fill(name, theme.radius.s, ground);
+            let thin = theme.width.thin;
+            ui.backend
+                .edge(name, theme.radius.s, thin, theme.warning.stroke);
+            let middle = name.center();
+            let at = Point::new(middle.x - sign.width / 2.0, middle.y - sign.height / 2.0);
+            ui.backend.text(at, &sign, None);
+            if ui.is_marked(&not_updating) {
+                ring(ui, &theme, name);
+            }
+        } else {
+            let at = Point::new(name.left, name.center().y - title.height / 2.0);
+            ui.backend.text(at, &title, None);
+        }
         self.put(ui, &search_id, search_place);
         ui.backend.fill(line, 0.0, theme.rule);
         line.bottom

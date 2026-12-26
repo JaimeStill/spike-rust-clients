@@ -973,7 +973,7 @@ fn cases() -> Vec<Case> {
             within(vec![
                 said(Said::Standing),
                 said(Said::Listed),
-                view(first),
+                view(first.clone()),
                 view(InView::PageSize),
                 view(InView::NextPage),
             ]),
@@ -995,6 +995,9 @@ fn cases() -> Vec<Case> {
             cut_off(vec![
                 said(Said::Unlisted),
                 view(Reload),
+                // As they were read before.
+                said(Said::Listed),
+                view(first),
                 view(InView::PageSize),
             ]),
         ),

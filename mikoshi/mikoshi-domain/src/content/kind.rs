@@ -61,7 +61,8 @@ impl Kind {
     }
 }
 
-/// Whether what `application/` is followed by names a kind whose bytes are no text. One that isn't here is looked into.
+/// Whether what `application/` is followed by names a kind whose bytes are no text. One that isn't here is looked into,
+/// as `vnd.ms-excel` is, since a CSV can come under that name.
 fn is_closed(name: &str) -> bool {
     let is_office = name.starts_with("vnd.openxmlformats-officedocument.")
         || name.starts_with("vnd.oasis.opendocument.") && !name.ends_with("-flat-xml");
@@ -69,7 +70,6 @@ fn is_closed(name: &str) -> bool {
         || matches!(
             name,
             "msword"
-                | "vnd.ms-excel"
                 | "vnd.ms-powerpoint"
                 | "vnd.ms-outlook"
                 | "vnd.ms-outlook-pst"

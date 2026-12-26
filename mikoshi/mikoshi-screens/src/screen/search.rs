@@ -248,7 +248,7 @@ impl<F: Feed> Screen<F> {
             ),
             Load::Ready(found) => counted(found),
             // Why is told as what failed.
-            Load::Failed(_) => String::new(),
+            Load::Failed(..) => String::new(),
         }
     }
 

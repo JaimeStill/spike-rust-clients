@@ -29,7 +29,7 @@ use crate::support::files::{Place, share};
 use crate::support::finished;
 use crate::support::states::{at, of_item};
 use crate::support::{
-    ANALYSIS, FAILED, PLAIN, PSYOPS, ROOT, SHARE, World, context, gone, item, silence,
+    ANALYSIS, FAILED, PLAIN, PSYOPS, ROOT, SHARE, World, context, gone, item, refusal, silence,
 };
 
 fn go(world: &World, state: &mut State, path: &str) {
@@ -65,6 +65,58 @@ fn a_list_comes_back_at_its_page_at_once_and_is_read_again() {
     go(&world, &mut state, &format!("/contexts/{ROOT}"));
     assert_eq!(page(&state).0, 1);
     assert!(state.step() > step);
+}
+
+/// Its rows stay where the service can't be asked, beside why, and are let go of where it refuses them, or where another page
+/// was asked for, which these rows aren't.
+#[test]
+fn a_list_come_back_to_keeps_its_rows_while_the_service_is_away_alone() {
+    let world = World::new();
+    for (why, stays) in [
+        (silence(), true),
+        (refusal(503, "it restarts"), true),
+        (gone(), false),
+        (refusal(403, "not yours"), false),
+        (refusal(401, "who are you"), false),
+    ] {
+        let mut state = world.open(&format!("/contexts/{ROOT}"));
+        let rows = page(&state).1;
+        go(&world, &mut state, &of_item(PLAIN));
+        state.run(Command::Back).unwrap();
+        let fails = |request: &Request| {
+            matches!(request, Request::Covered(..)).then(|| request.failed(why.clone()))
+        };
+        state.settle_with(fails);
+        let shown = |state: &State| {
+            let View::Context(view) = state.view() else {
+                panic!("{:?}", state.view());
+            };
+            let covered = view.covered();
+            assert_eq!(covered.error(), Some(&why));
+            covered.shown().map(|it| it.page.items.len())
+        };
+        assert_eq!(shown(&state), stays.then_some(rows), "{why}");
+        // It can be read again by hand, and what fails again keeps them again.
+        let again = Focus::View(InView::Reload);
+        assert!(state.control(&again).is_some(), "{why}");
+        state.run(Command::Reload).unwrap();
+        state.settle_with(fails);
+        assert_eq!(shown(&state), stays.then_some(rows), "{why}: again");
+        // Those say nothing of what is there now, so whatever happens reads them again, also to a content that isn't among them.
+        let digest = "f".repeat(64).parse().unwrap();
+        let event = happened(Happening::Ingest(digest));
+        state.hear(&the_events(&state), event);
+        let is_list = |it: Wait| matches!(it.request, Request::Covered(..));
+        assert!(
+            state.waits_for().into_iter().any(is_list),
+            "{why}: an event"
+        );
+        state.settle_with(fails);
+        let second = Command::ShowPage(NonZeroU64::new(2).unwrap());
+        state.run(second).unwrap();
+        state.settle_with(fails);
+        assert_eq!(shown(&state), None, "{why}: another page");
+    }
 }
 
 #[test]

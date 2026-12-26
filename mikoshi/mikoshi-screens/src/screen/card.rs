@@ -79,7 +79,11 @@ impl Card {
                     "Download it if you know what opens it.".to_owned(),
                 ),
             },
-            _ => return None,
+            Preview::Empty
+            | Preview::Text(_)
+            | Preview::Picture(_)
+            | Preview::Pdf(_)
+            | Preview::Large(_) => return None,
         };
         let icon = match preview {
             Preview::NotYet(Kind::Video) => octicons::VIDEO,

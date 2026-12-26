@@ -283,6 +283,17 @@ fn lose_by(window: &mut Shown, error: ServiceError) {
     rest(window);
 }
 
+/// The listening has the service again, and missed nothing.
+pub fn find_again(window: &mut Shown) {
+    let state = &mut window.app_mut().app.feed_mut().state;
+    let mut listens = state.listens().into_iter();
+    let events = listens.find(|it| it.source == Source::Events);
+    let events = events.unwrap_or_else(|| panic!("nothing listens"));
+    let back = Told::Connected { missed: false };
+    state.hear(&events, Listened::Events(back));
+    rest(window);
+}
+
 /// The nodes of a role with their name, politeness, and description.
 fn told_of(window: &Shown, role: Role) -> Vec<(String, Option<Live>, Option<String>)> {
     window.told(|heard| {
