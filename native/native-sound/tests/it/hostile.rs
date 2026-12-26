@@ -39,6 +39,19 @@ fn a_pipe_is_refused_and_not_waited_for() {
         Decoder::open(pipe).unwrap_err(),
         Fault::Unreadable(std::io::ErrorKind::InvalidInput)
     );
+    // By its path, where to open it alone would wait for a writer that never comes.
+    let path = std::env::temp_dir().join(format!("pipe-{}", std::process::id()));
+    let made = std::process::Command::new("mkfifo").arg(&path).status();
+    assert!(made.unwrap().success());
+    let (tell, told) = std::sync::mpsc::channel();
+    let by = path.clone();
+    std::thread::spawn(move || tell.send(Decoder::at(&by).unwrap_err()));
+    let refused = told.recv_timeout(Duration::from_secs(20));
+    fs::remove_file(path).unwrap();
+    assert_eq!(
+        refused,
+        Ok(Fault::Unreadable(std::io::ErrorKind::InvalidInput))
+    );
 }
 
 #[test]
@@ -68,11 +81,17 @@ fn a_file_that_was_cut_plays_as_far_as_it_goes() {
 #[test]
 fn noise_in_the_middle_costs_what_it_covers_and_the_rest_keeps_its_place() {
     // An MP3 tells no places, so its own shift by what was lost.
-    for (name, rate) in [("sweep.flac", 44_100), ("sweep.opus", 48_000)] {
+    for (name, rate) in [
+        ("sweep.flac", 44_100),
+        ("sweep.opus", 48_000),
+        ("sweep.ogg", 44_100),
+    ] {
         let mut bytes = fs::read(file(name)).unwrap();
-        let from = bytes.len() * 4 / 10;
+        // Past the code books, which are half of the shortest file.
+        let from = bytes.len() * 6 / 10;
         bytes[from..from + 300].fill(0xA5);
-        let mut decoder = Decoder::at(&written(name, &bytes)).unwrap();
+        let mut decoder =
+            Decoder::at(&written(name, &bytes)).unwrap_or_else(|fault| panic!("{name}: {fault}"));
         let (pieces, ended) = all(&mut decoder);
         assert_eq!(ended, Ok(()), "{name}");
         let last = pieces.last().unwrap();
@@ -91,6 +110,16 @@ fn noise_in_the_middle_costs_what_it_covers_and_the_rest_keeps_its_place() {
             lag.abs() <= 1 && error < 0.1,
             "{name}: {lag} frames, {error}"
         );
+    }
+    // Matroska has no mark by which a reader finds its way again: it plays as far as the noise, and says that it is damaged.
+    for name in ["sweep.mka", "sweep.webm"] {
+        let mut bytes = fs::read(file(name)).unwrap();
+        let from = bytes.len() * 6 / 10;
+        bytes[from..from + 300].fill(0xA5);
+        let (pieces, ended) = all(&mut Decoder::at(&written(name, &bytes)).unwrap());
+        let last = pieces.last().unwrap();
+        assert!(last.at > 20_000, "{name}: {}", last.at);
+        assert_eq!(ended, Err(Fault::Damaged), "{name}");
     }
 }
 

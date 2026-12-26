@@ -40,8 +40,10 @@ fn each_kind_says_what_is_in_it_and_plays_from_its_first_sample_to_its_last() {
         assert_eq!(decoder.shape().channels(), 2);
         assert!(!decoder.has_picture());
         let told = decoder.length().unwrap();
+        // Matroska's length is of whole packets.
+        let off_by = Duration::from_millis(if near > 1 { 15 } else { 1 });
         assert!(
-            told.abs_diff(Duration::from_secs(2)) <= Duration::from_millis(15),
+            told.abs_diff(Duration::from_secs(2)) <= off_by,
             "{name}: {told:?}"
         );
 
