@@ -33,7 +33,7 @@ const BAR: Id = Id::Player(InPlayer::Bar);
 
 /// How much of the window's height the place of a video's picture may take, so that its bar stands in the window with it, and
 /// how many times as large as it is a picture is drawn at the most.
-const STAGE: f32 = 0.6;
+const STAGE: f32 = 0.5;
 const ENLARGED: f32 = 4.0;
 
 /// What is said before anybody asks for it, by how large it is.
@@ -322,7 +322,8 @@ impl<F: Feed> Screen<F> {
         self.here.bar.height(ui, &self.theme, &player, width)
     }
 
-    /// The button that plays it, or the bar, in a place as high as the bar, so that nothing beneath moves as that comes.
+    /// The button that plays it, or the bar, in a place as high as the bar, so that nothing beneath moves as that comes. The
+    /// button of a video stands [over it](Self::lay_button), where the picture will.
     pub(super) fn lay_playing(
         &self,
         ui: &mut Ui<'_, Id>,
@@ -333,10 +334,23 @@ impl<F: Feed> Screen<F> {
         let own = ids.iter().find(|id| is_playing(id))?.clone();
         let high = self.bar_height(ui, width);
         let is_bar = own == BAR;
-        let own = Part::named(own);
-        let own = if is_bar { own.width(width) } else { own };
+        let own = (is_bar || !self.is_video()).then(|| Part::named(own));
+        let own = own.map(|it| if is_bar { it.width(width) } else { it });
         let place = Part::column().align_items(Align::Center).width(width);
-        Some(place.height(high).margin_top(theme.space.s).with([own]))
+        Some(place.height(high).margin_top(theme.space.s).with(own))
+    }
+
+    /// The button that plays a video, beneath what is said in the place of its picture.
+    pub(super) fn lay_button(&self, theme: &Theme, ids: &[Id]) -> Option<Piece> {
+        let has = self.is_video() && ids.contains(&PLAY);
+        has.then(|| Part::named(PLAY).margin_top(theme.space.s))
+    }
+
+    /// The room for that button, where it isn't.
+    pub(super) fn button_room(&self, ui: &mut Ui<'_, Id>, theme: &Theme) -> Option<Piece> {
+        let high = native_components::label_size(ui, theme, "Play").1;
+        let room = || Part::column().height(high).margin_top(theme.space.s);
+        self.is_video().then(room)
     }
 
     /// Shows the bar.

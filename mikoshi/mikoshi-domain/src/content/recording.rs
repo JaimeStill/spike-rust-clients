@@ -236,39 +236,52 @@ impl Recordings {
 
     /// What is to be expected of a file, by its media type and its length, before any of it is fetched. What the system lacks is
     /// asked for once, and again where a person wants to play what was refused, since they may have installed it.
-    pub(super) async fn outlook(&self, file: &Typed<'_>, asked: Asked) -> Result<(), Trouble> {
+    pub(super) async fn outlook(&self, file: &Typed<'_>, asked: Asked) -> Result<(), Refused> {
         if file.length > LONGEST {
-            return Err(Fault::TooLong.into());
+            return Err(Refused::All(Fault::TooLong.into()));
         }
-        if !file.is_video && !is_aac(file.media_type) {
+        let holds = Holds::of(file);
+        if holds == Holds::Sound {
             return Ok(());
         }
         let known = lock(&self.kinds).clone();
-        let said = |kinds: Result<Kinds, native_video::Trouble>| match kinds?.of(file.media_type) {
-            Outlook::Likely | Outlook::Unlikely(_) => Ok(()),
-            Outlook::Never(why) => Err(why),
-        };
-        let kinds = match (known, &self.helper) {
-            (_, None) => Err(native_video::Trouble::NotHere),
-            (Some(known), _) if asked == Asked::ByNobody || said(known.clone()).is_ok() => known,
-            (_, Some(helper)) => {
-                let (helper, kept) = (helper.clone(), Arc::clone(&self.kinds));
-                let asks = self.bench.run(move |_| {
-                    let kinds = helper.asks();
-                    *lock(&kept) = Some(kinds.clone());
-                    Ok(kinds)
-                });
-                match within(ASKED_FOR, asks).await {
-                    Some(Ok(kinds)) => kinds,
-                    // It isn't known, so nothing speaks against it.
-                    Some(Err(_)) | None => return Ok(()),
-                }
+        let why = match known {
+            Some(known) if asked == Asked::ByNobody || refusal(&known, file).is_none() => {
+                refusal(&known, file)
             }
+            _ => refusal(&self.asked().await, file),
         };
-        said(kinds).map_err(|why| match why {
+        let Some(why) = why else {
+            return Ok(());
+        };
+        let why = match why {
             native_video::Trouble::NotHere if !file.is_video => Fault::Codec(Some("AAC")).into(),
             why => why.into(),
+        };
+        Err(match holds {
+            Holds::MayBeAac => Refused::Aac(why),
+            Holds::Sound | Holds::Video | Holds::Aac => Refused::All(why),
         })
+    }
+
+    /// What this system decodes, asked for off the thread that draws. The answer is kept for the next, which may come before it
+    /// is here; one that didn't come isn't.
+    async fn asked(&self) -> Result<Kinds, native_video::Trouble> {
+        let Some(helper) = self.helper.clone() else {
+            return Err(native_video::Trouble::NotHere);
+        };
+        let kept = Arc::clone(&self.kinds);
+        let asks = self.bench.run(move |_| {
+            let kinds = helper.asks();
+            if !matches!(&kinds, Err(why) if !is_for_good(why)) {
+                *lock(&kept) = Some(kinds.clone());
+            }
+            Ok(kinds)
+        });
+        match within(ASKED_FOR, asks).await {
+            Some(Ok(kinds)) => kinds,
+            Some(Err(_)) | None => Err(native_video::Trouble::TooSlow),
+        }
     }
 
     /// The one in the file, paused at its beginning. What may do better another time is an error, which a person may ask for
@@ -305,11 +318,60 @@ pub(super) struct Typed<'a> {
     pub is_video: bool,
 }
 
-/// Whether nothing but AAC is in a file of this type.
-fn is_aac(media_type: &str) -> bool {
-    let essence = media_type.split(';').next().unwrap_or_default().trim();
-    let aac = ["audio/aac", "audio/aacp", "audio/x-aac"];
-    aac.iter().any(|aac| essence.eq_ignore_ascii_case(aac))
+/// Why a file isn't to be fetched.
+pub(super) enum Refused {
+    /// Whatever is in it.
+    All(Trouble),
+    /// If AAC is in it, which its beginning may say.
+    Aac(Trouble),
+}
+
+/// What may be in a file of its type, by what plays that.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Holds {
+    /// What `native-sound` plays, or knows for itself that it doesn't.
+    Sound,
+    Video,
+    /// A sound in AAC, which the helper of videos plays.
+    Aac,
+    /// Mostly that.
+    MayBeAac,
+}
+
+impl Holds {
+    fn of(file: &Typed<'_>) -> Self {
+        let essence = file.media_type.split(';').next().unwrap_or_default().trim();
+        let is_one_of = |types: &[&str]| types.iter().any(|it| essence.eq_ignore_ascii_case(it));
+        if file.is_video {
+            Self::Video
+        } else if is_one_of(&["audio/aac", "audio/aacp", "audio/x-aac"]) {
+            Self::Aac
+        } else if is_one_of(&["audio/mp4", "audio/x-m4a", "audio/m4a"]) {
+            Self::MayBeAac
+        } else {
+            Self::Sound
+        }
+    }
+}
+
+/// Why nothing of such a file plays, where that is known. An ask that failed says nothing against it.
+fn refusal(
+    kinds: &Result<Kinds, native_video::Trouble>,
+    file: &Typed<'_>,
+) -> Option<native_video::Trouble> {
+    match kinds {
+        Ok(kinds) => match kinds.of(file.media_type) {
+            Outlook::Likely | Outlook::Unlikely(_) => None,
+            Outlook::Never(why) => Some(why),
+        },
+        Err(why) => is_for_good(why).then(|| why.clone()),
+    }
+}
+
+/// Whether the helper says by this that this system plays none, and not that it couldn't be asked.
+fn is_for_good(why: &native_video::Trouble) -> bool {
+    use native_video::Trouble as Why;
+    matches!(why, Why::NotHere | Why::NoLibrary { .. } | Why::Unconfined)
 }
 
 /// What comes of it in this time.

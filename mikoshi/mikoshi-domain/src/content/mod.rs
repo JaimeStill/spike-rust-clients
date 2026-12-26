@@ -32,7 +32,7 @@ use crate::items::{Item, Items, size_in_words};
 use json::{Unlaid, format_json, format_json_start};
 use kind::{Kind, decode, sniff};
 use pdf::{Pdf, Pdfs};
-use recording::{Recording, Typed};
+use recording::{Recording, Refused, Typed};
 
 /// The longest text that is shown whole by itself, by the size of its file: what opens in every shape before a person
 /// notices (`docs/foundation-proof.md`).
@@ -206,11 +206,20 @@ impl Items {
                 length: item.size,
                 is_video: kind == Kind::Video,
             };
-            if let Err(why) = recordings.outlook(&file, asked).await {
-                return why.shown();
-            }
+            let refused = match recordings.outlook(&file, asked).await {
+                Err(Refused::All(why)) => return why.shown(),
+                Err(Refused::Aac(why)) => Some(why),
+                Ok(()) => None,
+            };
             if asked == Asked::ByNobody {
                 return Ok(Preview::Playable(kind));
+            }
+            // All of it would be fetched for nothing.
+            if let Some(why) = refused {
+                let (start, _) = self.open(item).await?.start(BEGINNING).await?;
+                if native_sound::is_aac_in(&start) {
+                    return why.shown();
+                }
             }
         }
         let Some(cache) = cache else {

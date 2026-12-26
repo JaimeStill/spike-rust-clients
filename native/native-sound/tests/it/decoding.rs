@@ -123,6 +123,31 @@ fn what_is_not_played_is_named() {
     assert_eq!(Decoder::at(&text).unwrap_err(), Fault::UnknownKind);
 }
 
+/// Where what describes the sound comes first, as in a file that is made to play as it is fetched. MP3 has the same name there.
+#[test]
+fn an_mp4_says_by_its_beginning_that_aac_is_in_it() {
+    let led = |name: &str| {
+        let whole = std::fs::read(file(name)).unwrap();
+        let at = whole.windows(4).position(|it| it == b"moov").unwrap() - 4;
+        assert!(!native_sound::is_aac_in(&whole[..at]), "{name}: not reached");
+        [&whole[..28], &whole[at..], &whole[28..at]].concat()
+    };
+    let aac = led("sweep.m4a");
+    assert!(native_sound::is_aac_in(&aac));
+    assert!(native_sound::is_aac_in(&aac[..1200]));
+    for cut in 0..500 {
+        assert!(!native_sound::is_aac_in(&aac[..cut]), "{cut}");
+    }
+    for other in ["alac.m4a", "sweep.mp4"] {
+        assert!(!native_sound::is_aac_in(&led(other)), "{other}");
+    }
+    let mut mp3 = aac;
+    let at = mp3.windows(4).position(|it| it == b"esds").unwrap();
+    let told = mp3[at..].iter().position(|it| *it == 0x40).unwrap();
+    mp3[at + told] = 0x6B;
+    assert!(!native_sound::is_aac_in(&mp3));
+}
+
 #[test]
 fn the_sound_of_a_film_plays_and_its_picture_is_told_of() {
     let mut film = Decoder::at(&file("film.webm")).unwrap();

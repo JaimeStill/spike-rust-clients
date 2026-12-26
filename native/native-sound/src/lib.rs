@@ -32,6 +32,8 @@
 //! [`Source::read`] may wait a moment for one, and says [`Read::Later`] while none has come. The picture then follows [`Player::now`], since sound leads. The number of
 //! a seek is given to [`Source::seek`], and is the one that the helper's pictures carry too.
 //!
+//! [`is_aac_in`] tells by a file's first bytes that it wouldn't be opened, so that nobody fetches the rest.
+//!
 //! # Lets through
 //!
 //! Nothing: no type of a decoder's or a sound server's is in its interface.
@@ -91,7 +93,7 @@ mod source;
 mod system;
 pub mod transport;
 
-pub use decoder::Decoder;
+pub use decoder::{Decoder, is_aac_in};
 pub use desk::{Ear, Now};
 pub use fault::Fault;
 pub use feed::{MOST_STUCK, SLOWEST};

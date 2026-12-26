@@ -92,21 +92,20 @@ impl Download {
     }
 
     /// Writes it to the file `to`, which is replaced once everything has arrived and is what `promise` says,
-    /// and left as it was otherwise. `written` is told how many bytes have been. Cancelling it leaves nothing
-    /// behind.
+    /// and left as it was otherwise. `came` is told how many bytes have come. Cancelling it leaves nothing behind.
     pub async fn save(
         self,
         to: &Path,
         promise: Promise,
         leftovers: Option<&Leftovers>,
-        written: impl Fn(u64),
+        came: impl Fn(u64),
     ) -> Result<(), Error> {
         let path = beside(to)?;
         let Some(leftovers) = leftovers else {
-            return self.write(path, to, promise, written).await;
+            return self.write(path, to, promise, came).await;
         };
         let noted = leftovers.note(&path).await;
-        let saved = self.write(path.clone(), to, promise, written).await;
+        let saved = self.write(path.clone(), to, promise, came).await;
         if let Some(noted) = noted {
             leftovers.settle(noted, path).await;
         }
@@ -118,7 +117,7 @@ impl Download {
         path: PathBuf,
         to: &Path,
         promise: Promise,
-        written: impl Fn(u64),
+        came: impl Fn(u64),
     ) -> Result<(), Error> {
         let promised = promise.length.to_string();
         if let Some(length) = self.answer.header("content-length")
@@ -144,12 +143,13 @@ impl Download {
                     is_over = true;
                     break;
                 };
+                length += chunk.len() as u64;
+                if length > promise.length {
+                    let detail = format!("more than its {promised} bytes arrived");
+                    return Err(Error::Corrupt(detail));
+                }
                 piece.extend_from_slice(&chunk);
-            }
-            length += piece.len() as u64;
-            if length > promise.length {
-                let detail = format!("more than its {promised} bytes arrived");
-                return Err(Error::Corrupt(detail));
+                came(length);
             }
             (partial, hasher) = blocking(move || {
                 partial.write(&piece)?;
@@ -157,7 +157,6 @@ impl Download {
                 Ok((partial, hasher))
             })
             .await?;
-            written(length);
         }
         if length != promise.length {
             let detail = format!("{length} of its {promised} bytes arrived");
