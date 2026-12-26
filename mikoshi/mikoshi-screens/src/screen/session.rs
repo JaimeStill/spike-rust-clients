@@ -978,10 +978,11 @@ impl<F: Feed> Screen<F> {
     /// comes into view as it comes, from its top, and they find what it asks before what answers it. Not where another is in view
     /// already, which nothing moves. Says whether it is to come now.
     fn turn_to_calls(&mut self, ui: &mut Ui<'_, Id>) -> bool {
-        // Until the session is read nobody knows which calls wait, and one that waits for the end of a press is still to come.
+        // Until the session is read nobody knows which calls wait, and one that waits for the end of a press is still to come. One
+        // that they were just led to shows already, and the press was for it.
         let chat = self.feed.state().shown_chat();
         let is_read = chat.is_some_and(|chat| chat.thread().shown().is_some());
-        let is_known = is_read && self.shows_all();
+        let is_known = is_read && (self.shows_all() || self.here.cards.is_led());
         let first = self.first_card();
         let was_at_end = self.here.transcript.is_at_end() || self.here.cards.shows_end;
         let (has_come, goes_on) = match is_known {

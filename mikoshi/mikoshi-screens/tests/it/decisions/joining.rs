@@ -876,13 +876,16 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                 }
                 window.click(support::shows(&window, &next).center());
                 // By the person's own hand, but to where they saw nothing yet.
-                watch.frame(&mut window, true);
-                watch.frame(&mut window, true);
+                for _ in 0..4 {
+                    watch.frame(&mut window, true);
+                }
                 watch.uncover();
                 let led = window.app().focus().cloned();
                 let Some(led @ Id::Region(Region::Ask(_))) = led else {
                     panic!("it leads to {led:?}: {}", case());
                 };
+                let is_out = support::is_gone(&window, &led) || support::is_away(&window, &led);
+                assert!(!is_out, "it leads out of view: {}", case());
                 let (all, shows) = (
                     support::extent(&window, &led),
                     support::shows(&window, &led),

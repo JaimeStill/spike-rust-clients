@@ -94,6 +94,11 @@ impl Cards {
         self.takes_to = Some(call);
     }
 
+    /// Whether they were just led to a call, which isn't brought into view yet.
+    pub(super) fn is_led(&self) -> bool {
+        self.has_arrived && self.brought.is_some()
+    }
+
     /// Where the focus is to go, once.
     pub(super) fn takes_to(&mut self) -> Option<Id> {
         let call = self.takes_to.take()?;
