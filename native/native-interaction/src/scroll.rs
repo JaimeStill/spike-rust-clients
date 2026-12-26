@@ -240,9 +240,9 @@ where
         _ => return None,
     };
     let control = page.find(id)?;
-    // A field's keys are its own, and Space is a choice's, which it leaves as it is.
-    let is_choice = matches!(control.kind, Kind::Choice { .. });
-    if control.kind.takes_text() || is_choice && press.key == Key::Space {
+    // A field's keys are its own, and Space is a choice's and a slider's, which it leaves as they are.
+    let has_space = matches!(control.kind, Kind::Choice { .. } | Kind::Slider(_));
+    if control.kind.takes_text() || has_space && press.key == Key::Space {
         return None;
     }
     if control.kind.acts_on(press) {

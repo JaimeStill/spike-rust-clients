@@ -16,7 +16,7 @@ use native_components::glyph::octicons;
 use native_components::{
     Content, Kind, Label, Prompt, Theme, button_saying, button_within, check, check_size, choice,
     choice_height, field, field_height, glyph_button, label_size_within, named_height, select,
-    select_height, select_size, select_width, stepper, stepper_height, stepper_inline,
+    select_height, select_size, select_width, slider, stepper, stepper_height, stepper_inline,
 };
 use native_interface::Kind as Does;
 use native_surface::{Job, Point, Rect, Style};
@@ -221,6 +221,7 @@ impl<F: Feed> Screen<F> {
             Does::Check { .. } => {
                 check(ui, &theme, id, (rect, label_of(id, &control.name)));
             }
+            Does::Slider(_) => slider(ui, &theme, id, (rect, false)),
             Does::Choice { .. } if is_row(id) => stepper(ui, &theme, id, rect),
             Does::Choice { .. } if *id == Id::View(InView::PageSize) => {
                 stepper_inline(ui, &theme, id, rect);

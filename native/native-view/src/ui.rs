@@ -4,7 +4,7 @@ use super::budget::{Left, Spending};
 use super::hint::Hint;
 use super::popup::{OpenList, Popup};
 use native_interaction::{
-    Drawn, Landing, Lent, Opened, Over, Part, Pressing, Room, Scene, Stroke, ToldIn,
+    Drawn, Landing, Lent, Opened, Over, Part, Pressing, Room, Scene, Stroke, ToldIn, Track,
 };
 use native_interface::aria::{Node, NodeId};
 use native_interface::{Control, Key, node_id};
@@ -142,6 +142,23 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
             handle: true,
             ..drawn
         });
+    }
+
+    /// Says where a slider is drawn, and where its thumb goes in that. A press anywhere in the box takes it, a finger's too,
+    /// and the page doesn't scroll by that finger.
+    pub fn place_slider(&mut self, id: &I, rect: Rect, track: Track) {
+        if self.control(id).is_some_and(|it| it.refused.is_some()) {
+            // A finger on what does nothing scrolls the page.
+            self.place(id, rect);
+            return;
+        }
+        self.place_handle(id, rect);
+        self.given.scene.add_track(id.clone(), track);
+    }
+
+    /// The value of a slider while a person holds it, which is where the thumb is then, whatever the program says of it.
+    pub fn slid(&self, id: &I) -> Option<f64> {
+        self.given.lent.slid(id)
     }
 
     /// What was dragged on a control since the last frame, in order. A finger scrolls instead, but for a

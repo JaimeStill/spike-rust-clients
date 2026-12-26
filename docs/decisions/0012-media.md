@@ -283,7 +283,8 @@ with no sound runs by the system's clock.
   reads the answers.
 - **An accessibility tool is told** a button named Play or Pause; a slider for the place, whose value is said as "1
   minute 5 seconds of 3 minutes"; a slider for the volume; and the picture as a video with the file's name. The place
-  isn't announced as it moves; the end and a failure are. None of it is built, and our toolkit has no slider yet.
+  isn't announced as it moves; the end and a failure are. The button, the sliders and what is told of them are built, as `native-components`' `PlayerBar`, which knows no
+  sound (2026-12-26). The rest isn't.
 
 ## The states a person can meet
 

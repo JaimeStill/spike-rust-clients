@@ -106,6 +106,8 @@ pub trait Driver<A: App>: Sized {
     fn wheel_with(&mut self, by: Wheel, held: Modifiers);
     /// An accessibility tool asks for something to be done with a node.
     fn ask(&mut self, action: Action, node: NodeId);
+    /// It asks for a value of a node, as of a slider.
+    fn ask_value(&mut self, node: NodeId, value: f64);
     /// Backspace is pressed, or Delete, or either with the key that means a whole word.
     fn erase(&mut self, back: bool, word: bool);
     /// The program.
@@ -728,6 +730,11 @@ fn has_ring<A: App>(app: &Watched<A>, id: &A::Id) -> bool {
 fn own<A: App>(page: &Page<'_, A::Id, A::Command>, focus: &A::Id, press: &Press) -> Option<usize> {
     let control = page.find(focus)?;
     let is_refused = control.refused.is_some();
+    if let Kind::Slider(slider) = &control.kind {
+        // At an end it has nowhere to go, and the key is its own all the same.
+        let value = slider.after(press)?;
+        return Some(usize::from(!is_refused && value != slider.now));
+    }
     let place = Place {
         kind: control.kind,
         leave: None,
@@ -815,8 +822,10 @@ fn keys_send_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usize 
         let mut window = start_at::<D, A>(open, stop);
         for key in KEYS {
             // The same window goes on while the page has the same stops, and the focus can go back to this one.
+            // A key that isn't its own may have scrolled it away, as Space does, and the next would only bring it back.
+            let is_there = |it: &Seen<A::Id>| it.id == *stop && it.shown.height() > 0.0;
             let is_same = window.app().focus.as_ref() == Some(stop) || go(&mut window, stop);
-            if !is_same || stops(&window) != all {
+            if !is_same || !window.app().drawn.iter().any(is_there) || stops(&window) != all {
                 window = start_at(open, stop);
             }
             sent += key_sends_once(&mut window, key);
@@ -835,6 +844,11 @@ fn key_sends_once<A: App<Id: Debug>>(window: &mut impl Driver<A>, key: Key) -> u
             repeated,
             ..key.into()
         };
+        let turns = window.used().takes_turns(&now);
+        if turns && !repeated {
+            // The press before may have put this in the place of another, and one on it is for nothing at first.
+            wait(window);
+        }
         let due = own::<A>(&window.used(), &now, &press);
         if due.is_some() && window.used().find(&now).is_some_and(|it| it.is_final) {
             // It may have moved as the key before this one was heard.
@@ -1006,6 +1020,13 @@ const DOUBLE: usize = 30;
 /// After how many frames a control that can't be undone has stood long enough to be pressed.
 const STOOD: usize = 32;
 
+/// Shows frames until a press is neither the second of a double click, nor for what stood there before.
+fn wait<A: App>(window: &mut impl Driver<A>) {
+    for _ in 0..DOUBLE {
+        window.frame();
+    }
+}
+
 /// A click, and a finger's tap, send what the control on top declares, once, and wherever they land, the focus is
 /// somewhere.
 fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usize {
@@ -1054,13 +1075,12 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
         };
         // What the click made anew, as a view that opens, has the focus no more.
         let which = page.which(&hit.id);
+        let turns = page.takes_turns(&hit.id);
         drop(page);
         let takes_focus = control.takes_focus();
-        if control.is_stop {
+        if control.is_stop || turns {
             // The click before may have started what this one stops, and a double click leaves that going.
-            for _ in 0..DOUBLE {
-                window.frame();
-            }
+            wait(&mut window);
         }
         if control.is_final {
             window.stand();

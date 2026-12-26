@@ -225,6 +225,11 @@ impl<'a, I: Clone + PartialEq + Hash> Lent<'a, I> {
         self.own.pointer.drags(id)
     }
 
+    /// The value of a slider that a person holds, which it has whatever the program says of it.
+    pub fn slid(&self, id: &I) -> Option<f64> {
+        self.own.slide.value(id)
+    }
+
     /// Whether the list of a select is open.
     pub fn is_open(&self, id: &I) -> bool {
         self.own.select.is_open_on(&self.own.focus, id)

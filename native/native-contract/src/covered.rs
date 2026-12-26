@@ -1,7 +1,9 @@
 //! The rules for a screen: that a click and a key are two ways to the same, and that something that covers others
 //! keeps everything a person does from them.
 
-use super::{Driver, Heard, LINES, Mark, Open, Seen, controls, focus, is_shown_by, settle, start};
+use super::{
+    Driver, Heard, LINES, Mark, Open, Seen, controls, focus, is_shown_by, settle, start, wait,
+};
 use native_frame::App;
 use native_interaction::Part;
 use native_interface::aria::{Action, Node, NodeId, ROOT, Role};
@@ -65,6 +67,11 @@ where
     drop(page);
     for (at, it, key) in &pairs {
         let mut clicked = start::<D, A>(open);
+        // What stands beside it may have come in the frame before.
+        let turns = clicked.used().takes_turns(&it.id);
+        if turns {
+            wait(&mut clicked);
+        }
         clicked.click(*at);
         settle(&mut clicked);
         let mut pressed = start::<D, A>(open);
@@ -75,6 +82,9 @@ where
             "keys: {:?} can't have the focus",
             it.id
         );
+        if turns {
+            wait(&mut pressed);
+        }
         pressed.press(*key, Modifiers::NONE);
         settle(&mut pressed);
         let (click, press) = (&clicked.app().sent, &pressed.app().sent);
@@ -384,6 +394,10 @@ where
         }
     }
     for (id, at, is_drag) in places {
+        // One that is let go tells the program where, which one that ends unheard doesn't. So it is held to itself: it stays
+        // where it is as the pointer moves on.
+        let is_slider =
+            (window.used().find(&id)).is_some_and(|it| matches!(it.kind, Kind::Slider(_)));
         let [lost, heard] = [true, false].map(|is_lost| {
             let mut window = start::<D, A>(open);
             window.point(at);
@@ -392,14 +406,19 @@ where
             let on = at.moved(-30.0, 10.0);
             window.point(on);
             window.frame();
-            if is_lost {
+            if is_lost || is_slider {
                 window.lose();
             } else {
                 window.button(on, false, false);
             }
             window.frame();
-            window.point(at.moved(40.0, 30.0));
-            window.frame();
+            if is_lost && is_slider {
+                window.point(at.moved(80.0, 30.0));
+                window.frame();
+            } else {
+                window.point(at.moved(40.0, 30.0));
+                window.frame();
+            }
             if is_drag {
                 window.rest();
             } else {
@@ -422,9 +441,15 @@ where
         window.frame();
         window.lose();
         window.frame();
+        // A slider may tell of the press itself, as it goes there.
+        let before = if is_slider {
+            window.app().sent.len()
+        } else {
+            0
+        };
         window.button(at, false, false);
         settle(&mut window);
-        let sent = &window.app().sent;
+        let sent = &window.app().sent[before..];
         assert!(
             sent.is_empty(),
             "lost: {id:?} sent {sent:?} for a release that came late"

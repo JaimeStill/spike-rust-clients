@@ -4,7 +4,7 @@ use crate::fonts::{self, Families};
 use crate::shaped::Text;
 use crate::window::note_meta;
 use crate::{Program, bridge, files, lines};
-use eframe::egui::accesskit::{ActionRequest, TreeId};
+use eframe::egui::accesskit::{self, ActionRequest, TreeId};
 use eframe::egui::os::OperatingSystem;
 use eframe::egui::{
     self, Color32, Context, CursorIcon, Event, FullOutput, ImeEvent, Modifiers, MouseWheelSource,
@@ -416,6 +416,15 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
             target_tree: TreeId::ROOT,
             target_node: accesskit_id(node),
             data: None,
+        }));
+    }
+
+    fn ask_value(&mut self, node: NodeId, value: f64) {
+        self.event(Event::AccessKitActionRequest(ActionRequest {
+            action: accesskit::Action::SetValue,
+            target_tree: TreeId::ROOT,
+            target_node: accesskit_id(node),
+            data: Some(accesskit::ActionData::NumericValue(value)),
         }));
     }
 

@@ -186,7 +186,7 @@ impl<I> Focus<I> {
             is_tab: matches!(event, Event::Tab { .. }),
         };
         self.is_by_keyboard = match event {
-            Event::Key(_) | Event::Tab { .. } | Event::Asked(..) => true,
+            Event::Key(_) | Event::Tab { .. } | Event::Asked(..) | Event::AskedValue(..) => true,
             Event::Travel { by_key, .. } => *by_key,
             Event::Down { .. } => false,
             _ => self.is_by_keyboard,

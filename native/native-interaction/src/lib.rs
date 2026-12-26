@@ -37,6 +37,7 @@ mod rooms;
 mod scene;
 mod scroll;
 mod select;
+mod slide;
 mod standing;
 mod telling;
 #[cfg(test)]
@@ -51,6 +52,7 @@ pub use rooms::Room;
 pub use scene::Scene;
 pub use scroll::{Stroke, Turn};
 pub use select::{GONE, LIST, Offer};
+pub use slide::Track;
 pub use telling::{ToldIn, content_id};
 
 use again::Again;
@@ -66,6 +68,7 @@ use places::Layers;
 use pointer::Pointer;
 use scroll::Scroll;
 use select::Select;
+use slide::Slide;
 use standing::Standing;
 use std::hash::Hash;
 use std::time::Duration;
@@ -91,6 +94,7 @@ pub struct Interaction<I> {
     pointer: Pointer<I>,
     pressing: Pressing,
     alternates: Alternates<I>,
+    slide: Slide<I>,
     standing: Standing<I>,
     typed: Typed,
     scroll: Scroll,
@@ -117,6 +121,7 @@ impl<I> Default for Interaction<I> {
             pointer: Pointer::default(),
             pressing: Pressing::default(),
             alternates: Alternates::default(),
+            slide: Slide::default(),
             standing: Standing::default(),
             typed: Typed::default(),
             scroll: Scroll::default(),
@@ -298,12 +303,21 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
             // It ended where we weren't told.
             self.pointer.let_go(None);
         }
+        if self.slide.follow(page) {
+            // The hand is still down, and holds nothing.
+            self.pointer.let_go(None);
+        }
         self.pointer.follow(page);
+        if !self.pointer.is_dragged() {
+            self.slide.lose();
+        }
         self.pointer.rest_on(self.reach(page));
         self.aim_wheel();
         self.scroll.follow(page);
         self.select.settle(&self.focus, page);
-        self.alternates.follow(page, self.input.time);
+        let drawn = Layers::new(&self.last.places, None);
+        let was_seen = |id: &I| drawn.shows(id);
+        self.alternates.follow(page, was_seen, self.input.time);
         self.standing.follow(page, self.input.time);
         self.controls = declared(page);
         if !self.select.is_open(&self.focus) {
@@ -479,6 +493,7 @@ impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Seen> {
             select: &own.select,
             places: &own.last.places,
             fields: &own.last.fields,
+            moved: own.slide.take_moved(),
         };
         let listener = own.input.listener;
         if own.telling.tell(&page, described, &shown, listener, hand) {
