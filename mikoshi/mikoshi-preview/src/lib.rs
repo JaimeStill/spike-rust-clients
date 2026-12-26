@@ -7,7 +7,8 @@
 //! `LOOK_SCREEN` names what is open or how the service is, a long text's states among them (`beginning`,
 //! `reading`, `unread-rest` and `too-long`), a PDF's (`pdf`, `pdf-letters`, `pdf-slow`, `pdf-failed`, `pdf-damaged`, `pdf-awaited`, `pdf-most`,
 //! `pdf-locked` and `pdf-large`) and a search's (`results`, `most`, `prompt`, `none`, `searching`,
-//! `refused-search`, `filters` and `refused-filters`), or `cut-off`, a message whose context is gone, or `kept`, a
+//! `refused-search`, `filters` and `refused-filters`), or `cut-off`, a message whose context is gone, or `not-updating`,
+//! what shows as the service goes away, or `kept`, a
 //! new context whose place is, or calls that wait for a decision (`asking`, `chosen`, `doubted`, `asking-side`,
 //! `strange` and `huge`), or sub-agents (`agents`, `eight-agents`, `eight-agents-long` with a long name's side,
 //! `eight-agents-summer` and `eight-agents-winter` with those of two called alike but for a word, `agent-ended`,
@@ -252,6 +253,7 @@ fn options() -> Result<Options, String> {
         "events" => options.open = Open::Events(Relay::Busy),
         "no-events" => options.open = Open::Events(Relay::Quiet),
         "cut-off" => options.open = Open::CutOff,
+        "not-updating" => options.open = Open::Away,
         "unsent" => options.open = Open::Unsent,
         "gone" => options.open = Open::Gone,
         "kept" => options.open = Open::Kept,

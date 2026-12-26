@@ -11,7 +11,7 @@ use crate::Feed;
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::view::View;
 use native_components::layout::Part;
-use native_components::{Scrolled, Theme, flow, link_size};
+use native_components::{Scrolled, Theme, flow, link_size, ring};
 use native_surface::{Color, Job, Laid, Point, Rect};
 use native_view::{Page, Ui, width_inside};
 use std::rc::Rc;
@@ -44,6 +44,21 @@ pub(super) fn each_banner(banners: &[Banner], mut top: f32, each: &mut dyn FnMut
         each(&Id::Region(banner.region), (top, top + banner.height));
         top += banner.height;
     }
+}
+
+/// The place of the banner that has the focus, `reach` beneath the top of what it scrolls with.
+pub(super) fn focused_banner(
+    ui: &Ui<'_, Id>,
+    banners: &[Banner],
+    reach: f32,
+) -> Option<(f32, f32)> {
+    let mut found = None;
+    each_banner(banners, reach, &mut |id, (top, bottom)| {
+        if ui.focus() == Some(id) {
+            found = Some((top - reach, bottom + reach));
+        }
+    });
+    found
 }
 
 impl<F: Feed> Screen<F> {
@@ -196,6 +211,7 @@ impl<F: Feed> Screen<F> {
                 over + places[index].bottom + 2.0 * reach,
             )
         });
+        let focus = focus.or_else(|| focused_banner(ui, banners, reach));
         let main = Id::Region(Region::View);
         ui.place(&main, shown);
         let left = inside.left;
@@ -316,6 +332,9 @@ impl<F: Feed> Screen<F> {
                 ..rect
             };
             ui.backend.fill(mark, 0.0, banner.scale.1);
+            if ui.is_marked(&Id::Region(banner.region)) {
+                ring(ui, theme, rect);
+            }
             let mut at = Point::new(mark.right + edge, rect.top + edge);
             for words in &banner.words {
                 ui.backend.text(at, words, None);

@@ -9,13 +9,14 @@ use mikoshi_fixture::answers::{SHARE, item, occurrence};
 use mikoshi_fixture::chat::{Held, answered, asked, numbered as chat, session, transcript, turn};
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::Change;
-use mikoshi_state::focus::{InDialog, InView};
+use mikoshi_state::focus::{BINDINGS, InDialog, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Covered, Heard as Listened, Names, Outcome, Request, Source};
 use mikoshi_state::settings::TextSize;
 use mikoshi_state::state::Start;
 use native_contract::{Driver, Ink};
 use native_core::page::Page;
+use native_interface::aria::Role;
 use native_interface::{Key, Modifiers};
 use native_surface::Wheel;
 
@@ -388,5 +389,106 @@ fn what_tab_goes_to_shows_though_the_wheel_turns_in_that_frame() {
             }
             assert!(seen.len() > 10, "{path}: only {seen:?}");
         }
+    }
+}
+
+/// The service goes away under a person who has scrolled down, by the keyboard, to where why it did doesn't show. The header
+/// says it in the title's place, wherever they are and as large as text gets, and nothing in it moves by that. Enter on it
+/// brings the whole reason into view, and it is gone as the service is back.
+#[test]
+fn the_header_says_that_nothing_updates_and_leads_to_why() {
+    let sign = Id::Region(Region::NotUpdating);
+    let why = Id::Region(Region::Unreachable);
+    let header = [Id::Region(Region::Header)].into_iter();
+    let header = header.chain(BINDINGS.iter().map(|it| Id::Header(it.control)));
+    let header: Vec<Id> = header.collect();
+    let last = Id::View(InView::NextPage);
+    for (path, size, text, is_away) in [
+        ("", (390.0, 844.0), TextSize::Largest, false),
+        ("", (390.0, 500.0), TextSize::Largest, true),
+        ("", (390.0, 844.0), TextSize::default(), false),
+        ("", (1280.0, 800.0), TextSize::default(), false),
+        ("/signals", (390.0, 844.0), TextSize::default(), false),
+    ] {
+        let case = format!("{path:?} at {size:?}, {text:?}");
+        let list = format!("/contexts/{SHARE}");
+        let path = if path.is_empty() { &list } else { path };
+        let mut window = open_at(start(Location::read(path), text), service as Answers, size);
+        if path == list {
+            tab_to(&mut window, &last);
+        }
+        let places = |window: &Shown| -> Vec<_> {
+            let all = header.iter();
+            all.map(|id| window.app().whole(id)).collect()
+        };
+        let before = places(&window);
+        assert!(before.iter().all(Option::is_some), "{case}: {before:?}");
+        assert!(support::is_gone(&window, &sign), "{case}");
+        assert!(support::says(&window, "Mikoshi"), "{case}");
+
+        crate::telling::lose(&mut window, "connection refused");
+        assert_eq!(places(&window), before, "{case}: the header moved");
+        assert_eq!(support::is_away(&window, &why), is_away, "{case}");
+        support::in_view(&window, &sign);
+        assert!(support::says(&window, "Not updating"), "{case}");
+        assert!(!support::says(&window, "Mikoshi"), "{case}: over the title");
+        let own = support::whole(&window, &sign);
+        for id in header.iter().skip(1) {
+            let other = support::whole(&window, id);
+            let is_beside = own.cut(&other).width() <= 0.0 || own.cut(&other).height() <= 0.0;
+            assert!(is_beside, "{case}: {own:?} lies on {id:?} at {other:?}");
+        }
+        // The banner alone is told by itself.
+        let told = support::heard(&window, &sign).unwrap();
+        assert_eq!((told.role, told.live), (Role::Button, None), "{case}");
+
+        tab_to(&mut window, &sign);
+        press(&mut window, Key::Enter);
+        assert_eq!(window.app().focus(), Some(&why), "{case}");
+        support::whole(&window, &why);
+
+        crate::telling::find_again(&mut window);
+        assert!(support::is_gone(&window, &sign), "{case}");
+        assert_eq!(places(&window), before, "{case}: the header moved back");
+        assert!(support::says(&window, "Mikoshi"), "{case}");
+    }
+}
+
+/// A press under way as the service goes away, or comes back, does what it was for or nothing: the banner moves what stands
+/// beneath it, so another row may be under the pointer as the press ends.
+#[test]
+fn a_press_as_a_banner_comes_or_goes_opens_no_other_row() {
+    let list = format!("/contexts/{SHARE}");
+    let row = |it: usize| Id::View(InView::Item(numbered(it).parse().unwrap()));
+    for (size, comes) in [
+        (390.0, true),
+        (390.0, false),
+        (1280.0, true),
+        (1280.0, false),
+    ] {
+        let case = format!("{size}, it comes: {comes}");
+        let begin = start(Location::read(&list), TextSize::default());
+        let mut window = open_at(begin, service as Answers, (size, 844.0));
+        if !comes {
+            crate::telling::lose(&mut window, "connection refused");
+        }
+        let pressed = support::whole(&window, &row(3));
+        let at = pressed.center();
+        window.point(at);
+        window.button(at, false, true);
+        window.frame();
+        if comes {
+            crate::telling::lose(&mut window, "connection refused");
+        } else {
+            crate::telling::find_again(&mut window);
+        }
+        let moved = support::extent(&window, &row(3)).top - pressed.top;
+        assert!(moved.abs() > pressed.height(), "{case}: {moved}");
+        window.button(at, false, false);
+        rest(&mut window);
+        let now = support::state(&window).location();
+        let opened = format!("/contexts/{SHARE}/items/{}", numbered(3));
+        let is_right = now == Location::read(&list) || now == Location::read(&opened);
+        assert!(is_right, "{case}: {now:?}");
     }
 }
