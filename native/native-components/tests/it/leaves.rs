@@ -10,7 +10,6 @@ use native_interface::{Control, Key, Modifiers};
 use native_surface::{Backend, Level, Picture, Point, Rect, Wheel};
 use native_view::{Around, Focused, Page, Ui};
 use std::cell::RefCell;
-use std::sync::Arc;
 
 on_each_backend!(
     by_the_keyboard_alone_each_end_of_ten_thousand_is_there_and_few_are_asked_for,
@@ -18,6 +17,8 @@ on_each_backend!(
     what_grows_over_them_moves_none_that_is_read,
     each_is_read_at_some_place_and_words_about_it_make_it_no_other,
     the_same_leaves_again_change_nothing,
+    anothers_leaves_start_at_the_top_however_alike,
+    the_wheel_over_what_stands_beneath_them_turns_them,
     one_that_takes_long_says_so_and_a_tool_is_told_once_a_person_stays,
 );
 
@@ -30,8 +31,10 @@ const VIEW: (f32, f32) = (412.0, 300.0);
 
 struct Reader {
     theme: Theme,
-    leaves: Leaves<u8>,
-    shapes: Arc<[f32]>,
+    leaves: Leaves<u8, u8>,
+    /// Whose they are, and how high each is for its width.
+    of: u8,
+    shapes: Vec<f32>,
     head: f32,
     /// How high what stands over the head is.
     first: f32,
@@ -55,7 +58,7 @@ impl App for Reader {
         page.add(FIRST, Control::inert("First", Role::Paragraph));
         page.add(HEAD, Control::inert("Head", Role::Paragraph));
         let whole = Control::inert("Leaves", Role::Region);
-        self.leaves.declare(&mut page, LEAVES, whole);
+        self.leaves.declare(&mut page, whole);
         page.close();
         page
     }
@@ -69,7 +72,9 @@ impl App for Reader {
             ..window
         };
         ui.place(&ALL, view);
-        self.leaves.set(&self.shapes);
+        let shapes = self.shapes.clone();
+        let high = move |index: usize, wide| (wide as f32 * shapes[index]).round() as u32;
+        self.leaves.set(self.of, self.shapes.len(), high);
         let asked = RefCell::new(Vec::new());
         let leaf = |index| {
             asked.borrow_mut().push(index);
@@ -78,8 +83,11 @@ impl App for Reader {
         let (first, over) = (self.first, self.first + self.head);
         let focus = (ui.focus() == Some(&LEAVES)).then_some(Focused::Rows(100.0));
         let sheaf = Sheaf {
-            whole: &LEAVES,
             room: window.height(),
+            foot: Some(Rect {
+                top: view.bottom,
+                ..window
+            }),
             leaf: &leaf,
             sheet: Sheet {
                 around: Around {
@@ -107,20 +115,21 @@ impl App for Reader {
 }
 
 /// Leaves of these shapes, under a head of 50, in a view that has 400 for a leaf's width, at rest.
-fn open<D: Driver<Reader>>(shapes: impl Into<Arc<[f32]>>) -> D {
+fn open<D: Driver<Reader>>(shapes: Vec<f32>) -> D {
     let mut window = opening::<D>(shapes);
     window.rest();
     window
 }
 
 /// The same in its first frame.
-fn opening<D: Driver<Reader>>(shapes: impl Into<Arc<[f32]>>) -> D {
+fn opening<D: Driver<Reader>>(shapes: Vec<f32>) -> D {
     let mut window = D::open(
         VIEW,
         Watched::new(Reader {
             theme: usual(false),
-            leaves: Leaves::new("leaves"),
-            shapes: shapes.into(),
+            leaves: Leaves::new("leaves", LEAVES),
+            of: 0,
+            shapes,
             head: 50.0,
             first: 0.0,
             words: 0.0,
@@ -273,13 +282,36 @@ fn the_same_leaves_again_change_nothing<D: Driver<Reader>>() {
     window.rest();
     let before = place(&window);
     // They were read anew, as where a person comes back.
-    window.app_mut().app.shapes = vec![2.0; 40].into();
+    window.app_mut().app.shapes = vec![2.0; 40];
     window.frame();
     assert_eq!(place(&window), before);
-    window.app_mut().app.shapes = vec![2.0; 2].into();
+}
+
+fn anothers_leaves_start_at_the_top_however_alike<D: Driver<Reader>>() {
+    let mut window = open::<D>(vec![2.0; 40]);
+    turn(&mut window, 3000.0);
+    window.rest();
+    assert_ne!(reader(&window).leaves.read(), Some(0));
+    window.app_mut().app.of = 1;
     window.frame();
     window.rest();
-    assert_eq!(reader(&window).leaves.read(), Some(1), "there are fewer");
+    assert_eq!(reader(&window).leaves.read(), Some(0));
+    assert_eq!(reader(&window).leaves.span().0, 50.0);
+}
+
+/// What stands beneath them has nothing of its own to scroll.
+fn the_wheel_over_what_stands_beneath_them_turns_them<D: Driver<Reader>>() {
+    let mut window = open::<D>(vec![2.0; 40]);
+    window.app_mut().app.words = 90.0;
+    window.frame();
+    window.rest();
+    window.point(Point::new(250.0, VIEW.1 - 45.0));
+    window.wheel(Wheel {
+        points: -70.0,
+        ..Wheel::default()
+    });
+    window.frame();
+    assert_eq!(reader(&window).leaves.span().0, 50.0 - 70.0);
 }
 
 fn texts<D: Driver<Reader>>(window: &D) -> Vec<String> {

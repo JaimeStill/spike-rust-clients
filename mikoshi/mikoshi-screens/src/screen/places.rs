@@ -8,7 +8,8 @@ use super::decisions::Cards;
 use super::{Id, Region, Screen};
 use crate::Feed;
 use crate::follow::Shown;
-use mikoshi_domain::id::{SessionId, SubagentId};
+use mikoshi_domain::digest::Sha256;
+use mikoshi_domain::id::{ItemId, SessionId, SubagentId};
 use mikoshi_state::focus::InView;
 use mikoshi_state::state::State;
 use mikoshi_state::view::View;
@@ -57,7 +58,7 @@ pub(super) struct Place {
     /// The text of an item that it shows, where it shows one.
     pub(super) read: Option<Arc<Document>>,
     /// The pages of the PDF in an item, where it has one.
-    pub(super) leaves: Leaves<Id>,
+    pub(super) leaves: Leaves<Id, (ItemId, Sha256)>,
     /// The main view where it scrolls as one.
     pub(super) scrolled: Body<Id>,
     /// The sessions of a context, or an item, which scroll by themselves.
@@ -100,7 +101,7 @@ impl Place {
             cards: Cards::default(),
             shown: None,
             read: None,
-            leaves: Leaves::new(PAGES),
+            leaves: Leaves::new(PAGES, Id::Region(Region::Pages)),
             scrolled: Body::new(VIEW),
             listed: Body::new(LISTED),
             beside: Body::new(BESIDE),

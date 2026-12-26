@@ -58,16 +58,29 @@ impl Size {
         self.is_known
     }
 
+    /// How many pixels high it is where it is this many wide, which is how high it has to show, too, to stand as it was drawn.
+    pub fn high_at(&self, wide: u32) -> u32 {
+        let high = f64::from(wide) * self.shape();
+        (high.round() as u32).max(1)
+    }
+
+    /// How high it is for its width.
+    fn shape(&self) -> f64 {
+        f64::from(self.high) / f64::from(self.wide)
+    }
+
     /// How many pixels it is drawn with where it is wanted `wide` pixels wide: that many, or as many fewer as its shape
     /// needs to keep within [`KEPT`].
     pub(crate) fn pixels(&self, wide: u32) -> (u32, u32) {
-        let shape = f64::from(self.high) / f64::from(self.wide);
+        let shape = self.shape();
         let across = f64::from(wide.max(1))
             .min((KEPT as f64 / shape).sqrt())
             .min(SIDE)
             .min(SIDE / shape);
-        let side = |it: f64| (it.floor() as u32).max(1);
-        (side(across), side(across * shape))
+        let across = (across.floor() as u32).max(1);
+        // One that is as large as it may be is no higher than that by its rounding.
+        let most = (KEPT / u64::from(across)).min(SIDE as u64);
+        (across, self.high_at(across).min(most as u32))
     }
 }
 

@@ -11,6 +11,7 @@
 
 use std::collections::BTreeMap;
 use std::ops::Range;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::{Ask, Drawn, Error, Size};
@@ -28,7 +29,7 @@ pub const TRIES: usize = 2;
 /// A PDF's pages, for one view of it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pages {
-    sizes: Vec<Size>,
+    sizes: Arc<[Size]>,
     /// Those in view.
     seen: Range<usize>,
     /// How many pixels wide they are drawn.
@@ -44,7 +45,7 @@ impl Pages {
     /// The pages of these sizes, with none of them in view.
     pub fn new(sizes: Vec<Size>) -> Self {
         Self {
-            sizes,
+            sizes: sizes.into(),
             seen: 0..0,
             wide: 0,
             coming: None,
@@ -54,7 +55,7 @@ impl Pages {
     }
 
     /// How large each is, by which it has its place before it is drawn.
-    pub fn sizes(&self) -> &[Size] {
+    pub fn sizes(&self) -> &Arc<[Size]> {
         &self.sizes
     }
 

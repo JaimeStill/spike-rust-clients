@@ -552,7 +552,7 @@ impl<F: Feed> Screen<F> {
                 let is_answered = self.feed.state().is_answered();
                 let said = if is_answered { UNTOLD } else { UNREACHABLE };
                 return Control {
-                    about: why.map(|why| format!("Why: {why}")),
+                    about: why.as_deref().map(super::pdf::why),
                     ..Control::inert(said, Role::Alert)
                 };
             }
@@ -584,10 +584,15 @@ impl<F: Feed> Screen<F> {
         } else {
             Stop::Never
         };
-        let about = (region == Region::File).then(|| self.signals_which());
+        let about = match region {
+            Region::File => self.signals_which(),
+            Region::PageNote => self.page_why(),
+            Region::Failure => self.content_why(),
+            _ => None,
+        };
         Control {
             stop,
-            about: about.flatten(),
+            about,
             ..Control::inert(label, access)
         }
     }

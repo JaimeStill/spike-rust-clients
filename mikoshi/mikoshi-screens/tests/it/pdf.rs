@@ -6,9 +6,10 @@
 use crate::support::{self, Answers, Shown, go_to, open_at, press, rest, says, start, state};
 use mikoshi_domain::content::pdf::{Drawn, PageError, Pdf, Size};
 use mikoshi_domain::content::{Preview, kind::Kind};
+use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::items::ItemDetail;
-use mikoshi_fixture::answers::{SHARE, item};
+use mikoshi_fixture::answers::{DIGEST, SHARE, item};
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::focus::{InHeader, InPane, InView};
 use mikoshi_state::location::Location;
@@ -21,6 +22,7 @@ use native_frame::App as _;
 use native_interface::Key;
 use native_interface::aria::Role;
 use native_surface::{Rect, Wheel};
+use std::cell::RefCell;
 use std::fs::File;
 
 const ITEM: &str = "01a28f30-0000-7000-8000-000000000001";
@@ -29,11 +31,20 @@ const PAGES: Id = Id::Region(Region::Pages);
 const SAVE: Id = Id::View(InView::Save);
 const TRY: Id = Id::View(InView::TryPage);
 
+thread_local! {
+    /// What the item's content sums up to, once that isn't what it was.
+    static CHANGED: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
 fn answer(request: &Request) -> Option<Answer> {
     let Request::Item(_) = request else {
         return None;
     };
     let own = item(ITEM, "the bill of lading of the harbor's warehouse.pdf");
+    let own = CHANGED.with_borrow(|it| match it {
+        Some(digest) => own.replace(DIGEST, digest),
+        None => own,
+    });
     let detail: ItemDetail = serde_json::from_str(&own).unwrap();
     Some(Answer::Item(Box::new(Ok(detail))))
 }
@@ -254,12 +265,29 @@ fn a_person_who_comes_back_finds_the_page_they_left() {
         assert_eq!(listen(&window, |it| matches!(it, Source::Page(_))), None);
         window.travel(true, true);
         rest(&mut window);
-        // It is another file by then, with the same pages.
+        // It is read again by then, with the same pages.
         give(&mut window, pages(41));
         draw(&mut window, WHOLE);
         assert_eq!(read(&window), before, "by keyboard: {by_keyboard}");
         assert_eq!(pictures(&window), places, "by keyboard: {by_keyboard}");
     }
+}
+
+#[test]
+fn another_content_with_as_many_pages_starts_at_the_first() {
+    let mut window = open(41, SIZES[0], WHOLE);
+    turn(&mut window, 9000.0);
+    draw(&mut window, WHOLE);
+    assert_ne!(read(&window), "Page 1 of 41");
+    let root = Id::Pane(InPane::Row(RowKey::Context(ContextId::ROOT)));
+    window.click(support::whole(&window, &root).center());
+    rest(&mut window);
+    CHANGED.set(Some("0".repeat(64)));
+    window.travel(true, true);
+    rest(&mut window);
+    give(&mut window, pages(41));
+    draw(&mut window, WHOLE);
+    assert_eq!(read(&window), "Page 1 of 41");
 }
 
 #[test]
@@ -326,6 +354,76 @@ fn a_page_that_took_too_long_is_tried_again_where_a_person_asks_and_the_focus_st
     assert_eq!(asked.iter().map(|it| it.0).collect::<Vec<_>>(), [0]);
     assert!(!says(&window, "can't be shown"));
     assert_eq!(support::whole(&window, &SAVE), save, "the button moved");
+}
+
+/// A program that is missing, and a page that one couldn't draw.
+#[test]
+fn why_a_program_failed_is_told_to_who_looks_closer_and_isnt_in_the_words() {
+    let failed: Comes = |page| match page {
+        0 => Err(PageError::Failed("os error 2".to_owned())),
+        _ => Ok(false),
+    };
+    let mut page = open(9, SIZES[0], failed);
+    let mut file = empty(SIZES[0], TextSize::default());
+    let content = listen(&file, |it| matches!(it, Source::Content(..))).unwrap();
+    let error = Error::Undrawn(PageError::Failed("os error 2".to_owned()));
+    let state = &mut file.app_mut().app.feed_mut().state;
+    state.hear(&content, Heard::Failed(error));
+    rest(&mut file);
+    for (window, region) in [(&mut page, Region::PageNote), (&mut file, Region::Failure)] {
+        let id = Id::Region(region);
+        assert!(says(window, "The program that draws it failed."));
+        assert!(!says(window, "os error 2"));
+        let told = support::heard(window, &id).unwrap();
+        assert_eq!(told.description.as_deref(), Some("Why: os error 2"));
+        // Who has no such tool rests the pointer on it.
+        window.point(support::whole(window, &id).center());
+        rest(window);
+        assert!(says(window, "Why: os error 2"), "{region:?}");
+    }
+}
+
+/// In a low window what the pages stand in scrolls, too: one turn moves one of the two.
+#[test]
+fn the_wheel_over_the_line_beneath_the_pages_turns_them() {
+    let foot = |window: &Shown| support::whole(window, &Id::Region(Region::PageRead));
+    let down = |window: &Shown| {
+        let foot = foot(window).top;
+        (foot, pictures(window)[0].top - foot)
+    };
+    for size in [SIZES[0], SIZES[1], (700.0, 330.0)] {
+        // On the words, and where there is nothing.
+        for beside in [0.0, 90.0] {
+            let mut window = open(9, size, WHOLE);
+            // In the low one the pages are past what is told of the item, and the line is further down.
+            go_to(&mut window, &PAGES);
+            for _ in 0..3 {
+                press(&mut window, Key::PageDown);
+            }
+            go_to(&mut window, &SAVE);
+            draw(&mut window, WHOLE);
+            let mut pages_went = false;
+            for _ in 0..6 {
+                let before = down(&window);
+                window.point(foot(&window).center().moved(beside, 0.0));
+                window.frame();
+                window.wheel(Wheel {
+                    points: -60.0,
+                    ..Wheel::default()
+                });
+                rest(&mut window);
+                draw(&mut window, WHOLE);
+                let now = down(&window);
+                let went = (
+                    (now.0 - before.0).abs() > 0.5,
+                    (now.1 - before.1).abs() > 0.5,
+                );
+                assert_ne!(went, (true, true), "{size:?}, {beside}");
+                pages_went |= went.1;
+            }
+            assert!(pages_went, "{size:?}, {beside}");
+        }
+    }
 }
 
 #[test]

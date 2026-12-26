@@ -20,7 +20,7 @@ use native_components::glyph::octicons;
 use native_components::layout::{Align, Measure, Outline, Part, Places, Room, outline};
 use native_components::{
     Contents, Over, Scrolled, Sheet, StepMark, Theme, area_height, busy, field_height,
-    glyph_button, glyph_button_size, link, mark_button, ring, said, step,
+    glyph_button, glyph_button_size, hint_all, link, mark_button, ring, said, step,
 };
 use native_interface::Kind as Does;
 use native_surface::{Job, Laid, Picture, Point, Rect, Segment};
@@ -434,7 +434,12 @@ impl<F: Feed> Screen<F> {
                 let view = place.moved(inside.left, top);
                 if it.pdf().is_some() {
                     let room = place.height().max(inside.height() - place.top);
-                    it.show_pages(ui, &theme, (view, room), parts);
+                    let foot = Rect {
+                        top: view.bottom,
+                        bottom: top + placed.bottom,
+                        ..view
+                    };
+                    it.show_pages(ui, &theme, (view, room, foot), parts);
                 } else {
                     it.show_text(ui, &theme, view, parts);
                 }
@@ -693,6 +698,12 @@ impl<F: Feed> Screen<F> {
             // The one of them that takes the focus, from Retry.
             if *id == Id::Region(Region::Stages) && ui.is_marked(id) {
                 ring(ui, theme, at(place));
+            }
+            // Technical words are no part of what shows.
+            if matches!(id, Id::Region(Region::PageNote | Region::Failure))
+                && ui.control(id).is_some_and(|it| it.about.is_some())
+            {
+                hint_all(ui, theme, id, at(place));
             }
         }
         for place in &placed.boxes {

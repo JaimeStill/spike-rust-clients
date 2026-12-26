@@ -168,6 +168,11 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         self.given.scene.show_room(room);
     }
 
+    /// Says that the wheel turns a list here too, where the list isn't.
+    pub(crate) fn lend_wheel(&mut self, list: &'static str, rect: Rect) {
+        self.given.scene.lend_wheel(list, rect.cut(&self.clip));
+    }
+
     /// Says that a list is shown where it has no room.
     pub(crate) fn cramp(&mut self, list: &'static str) {
         self.given.scene.cramp(list);

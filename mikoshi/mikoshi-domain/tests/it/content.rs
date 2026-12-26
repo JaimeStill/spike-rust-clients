@@ -131,6 +131,8 @@ fn a_pdf_is_fetched_by_its_size_and_one_that_cant_be_opened_now_can_be_asked_for
     let mut item = shelf.item("application/pdf", b"%PDF-1.7");
     let error = show(&item, Asked::ByNobody).unwrap_err();
     assert_eq!(error.to_string(), "The program that draws it failed.");
+    let technical = error.technical().unwrap();
+    assert!(!technical.is_empty() && !error.to_string().contains(&technical));
     assert_eq!(shelf.service.arrived().len(), 1);
     // The file is there by then.
     assert!(show(&item, Asked::ByPerson).is_err());

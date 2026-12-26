@@ -47,7 +47,6 @@ pub struct Sight {
 pub struct Pdf {
     /// It is held open, so that it stays whatever becomes of the cache.
     file: Arc<File>,
-    shapes: Arc<[f32]>,
     pages: Pages,
     sight: Sight,
 }
@@ -63,18 +62,17 @@ impl PartialEq for Pdf {
 
 impl Pdf {
     /// The one in this file, whose pages are this large.
-    pub fn new(file: File, sizes: Vec<Size>) -> Self {
+    pub fn new(file: impl Into<Arc<File>>, sizes: Vec<Size>) -> Self {
         Self {
-            file: Arc::new(file),
-            shapes: sizes.iter().map(|it| it.high() / it.wide()).collect(),
+            file: file.into(),
             pages: Pages::new(sizes),
             sight: Sight::default(),
         }
     }
 
-    /// How high each page is for its width, one and the same for as long as it is this PDF.
-    pub fn shapes(&self) -> &Arc<[f32]> {
-        &self.shapes
+    /// How large its pages are.
+    pub fn sizes(&self) -> &Arc<[Size]> {
+        self.pages.sizes()
     }
 
     /// What was said last to show of it.
@@ -167,12 +165,7 @@ impl Items {
             return failed("this program draws none".to_owned());
         };
         let (file, ask) = (Arc::clone(&page.file), page.ask);
-        let drawn = bench.run(move |wanted| {
-            Ok(match file.try_clone() {
-                Ok(file) => program.draw(file, ask, || wanted.is_so()),
-                Err(error) => Err(PageError::Failed(error.to_string())),
-            })
-        });
+        let drawn = bench.run(move |wanted| Ok(program.draw(file, ask, || wanted.is_so())));
         match drawn.await {
             Ok(what) => page.came(what),
             Err(error) => failed(error.in_log().to_string()),

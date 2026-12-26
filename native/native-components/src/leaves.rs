@@ -19,13 +19,13 @@ use crate::{Over, Sheet, Theme, look, ring};
 use native_interface::{Control, Stop};
 use native_surface::{Backend, Job, Picture, Point, Rect};
 use native_view::{
-    Around, LayRow, Laying, List, Listener, Page, Row, Rows, Seen, Target, Ui, Went, divide,
+    Around, LayRow, Laying, List, Listener, Look, Page, Row, Rows, Seen, Target, Ui, Went, divide,
     show_rows,
 };
 use std::fmt::Debug;
 use std::hash::Hash;
 use std::ops::Range;
-use std::sync::Arc;
+use std::rc::Rc;
 use std::time::Duration;
 
 /// The space between two leaves, before it is scaled.
@@ -49,11 +49,11 @@ pub enum Leaf {
 
 /// What the leaves are shown with in a frame.
 pub struct Sheaf<'a, I> {
-    /// What names them as one: the region that takes the keyboard, by [`Leaves::declare`].
-    pub whole: &'a I,
     /// How high the view is where nothing takes of it. By this it is told which leaf is [read](Leaves::read), so that words
     /// about that leaf, which take some of the view, don't make it another.
     pub room: f32,
+    /// Where something stands beneath the view and stays, over which the wheel turns the leaves all the same.
+    pub foot: Option<Rect>,
     /// What shows on one, by its number from 0. It is asked for those in view alone.
     pub leaf: &'a dyn Fn(usize) -> Leaf,
     /// What stands with them.
@@ -62,11 +62,16 @@ pub struct Sheaf<'a, I> {
     pub over: Over<'a, I>,
 }
 
-/// Leaves of paper that scroll, and where a person is among them.
-pub struct Leaves<I> {
+/// How many pixels high a leaf is, by its number and how many it is wide.
+type High = Rc<dyn Fn(usize, u32) -> u32>;
+
+/// Leaves of paper that scroll, and where a person is among them. `D` is what tells one document from another.
+pub struct Leaves<I, D> {
     list: List<usize, ()>,
-    /// How high each is for its width.
-    shapes: Arc<[f32]>,
+    /// What names them as one: the region that takes the keyboard.
+    whole: I,
+    /// Whose they are, and how high each is.
+    of: Option<(D, High)>,
     over: Pieces<I>,
     read: Option<usize>,
     /// The last that a person stayed at, and since when they are at the one they read.
@@ -77,12 +82,13 @@ pub struct Leaves<I> {
     wide: u32,
 }
 
-impl<I: Clone + PartialEq + Hash> Leaves<I> {
-    /// None yet. `name` tells them from other lists in the same window.
-    pub fn new(name: &'static str) -> Self {
+impl<I: Clone + PartialEq + Hash, D: PartialEq> Leaves<I, D> {
+    /// None yet. `name` tells them from other lists in the same window, and `whole` names them as one on the page.
+    pub fn new(name: &'static str, whole: I) -> Self {
         Self {
             list: List::new(name, false),
-            shapes: Arc::new([]),
+            whole,
+            of: None,
             over: Pieces::default(),
             read: None,
             rests: (None, 0.0),
@@ -91,22 +97,31 @@ impl<I: Clone + PartialEq + Hash> Leaves<I> {
         }
     }
 
-    /// Says how many there are and how high each is for its width. The same ones again change nothing: a person who comes back
-    /// finds them where they left them.
-    pub fn set(&mut self, shapes: &Arc<[f32]>) {
-        if Arc::ptr_eq(&self.shapes, shapes) {
+    /// Says whose they are, how many, and how many pixels high each is for a width in pixels. That is asked of whoever draws
+    /// them, so that a picture has its place to the pixel. Those of the same document again change nothing: a person who comes
+    /// back finds them where they left them. Another's start at the top, however alike they are.
+    pub fn set(&mut self, of: D, count: usize, high: impl Fn(usize, u32) -> u32 + 'static) {
+        if self.of.as_ref().is_some_and(|(own, _)| *own == of) {
             return;
         }
-        if self.shapes != *shapes {
-            let width = self.list.width().unwrap_or(700.0);
-            let last = shapes.len().saturating_sub(1);
-            let rows = shapes.iter().enumerate().map(|(index, shape)| {
-                let under = if index == last { 0.0 } else { APART };
-                (index, width * shape, (0.0, under))
-            });
-            self.list.replace(0..self.shapes.len(), rows.collect(), 0);
-        }
-        self.shapes = Arc::clone(shapes);
+        // Until they are shown, by a width that is usual.
+        let wide = if self.wide == 0 { 700 } else { self.wide };
+        let last = count.saturating_sub(1);
+        let rows = (0..count).map(|index| {
+            let under = if index == last { 0.0 } else { APART };
+            (index, high(index, wide) as f32, (0.0, under))
+        });
+        self.list = List::new(self.list.name(), false);
+        self.list.replace(0..0, rows.collect(), 0);
+        self.of = Some((of, Rc::new(high)));
+        self.over = Pieces::default();
+        (self.read, self.rests) = (None, (None, 0.0));
+        self.awaited.clear();
+    }
+
+    /// What names them as one on the page.
+    pub fn whole(&self) -> &I {
+        &self.whole
     }
 
     /// Declares that the region that is open scrolls with them, for what stands over them and under them.
@@ -116,9 +131,9 @@ impl<I: Clone + PartialEq + Hash> Leaves<I> {
 
     /// Declares them as one region, a stop of its own from which the toolkit's keys scroll. A tool is told what `control`
     /// says, and nothing of each leaf.
-    pub fn declare<C: Clone>(&self, page: &mut Page<'_, I, C>, id: I, control: Control<C>) {
+    pub fn declare<C: Clone>(&self, page: &mut Page<'_, I, C>, control: Control<C>) {
         let stop = Stop::Tab;
-        page.open(id, Control { stop, ..control }, Vec::new());
+        page.open(self.whole.clone(), Control { stop, ..control }, Vec::new());
         self.list.declare(page);
         page.close();
     }
@@ -177,14 +192,23 @@ impl<I: Clone + PartialEq + Hash> Leaves<I> {
             place: (rect, left, width, scale),
             sheaf,
         };
-        show_rows(&mut showing, ui, outer, &look(theme, width));
+        let usual = look(theme, width);
+        let look = Look {
+            // They are whole pixels high, so another display's scale has them measured anew, as other letters have a text.
+            letters: usual.letters.wrapping_add(scale.to_bits().into()),
+            ..usual
+        };
+        show_rows(&mut showing, ui, outer, &look);
         let own = showing.own();
         let page = ui.inside(sheaf.over.region).map(|(id, _)| id);
-        let page = page.take_while(|id| *id != sheaf.whole);
+        let page = page.take_while(|id| **id != self.whole);
         self.over.hold_to(self.list.name(), ui, page);
-        if ui.is_marked(sheaf.whole) {
+        if ui.is_marked(&self.whole) {
             // Its sides stand beside the paper, on which the ring of a dark theme would hardly show.
             ring(ui, theme, own.inset(0.0, 4.0));
+        }
+        if let Some(foot) = sheaf.foot {
+            self.list.turn_over(ui, foot);
         }
         self.note(ui, (rect.top, sheaf.room));
         self.list.span()
@@ -238,15 +262,15 @@ fn snapped(at: f32, scale: f32) -> f32 {
 }
 
 /// Leaves in one place, as their list asks for them.
-struct Showing<'a, 's, I> {
-    leaves: &'a mut Leaves<I>,
+struct Showing<'a, 's, I, D> {
+    leaves: &'a mut Leaves<I, D>,
     theme: &'a Theme,
     /// The view without the scroll bar, where each leaf starts in it, how wide it is, and the display's scale.
     place: (Rect, f32, f32, f32),
     sheaf: &'a Sheaf<'s, I>,
 }
 
-impl<I: Clone + PartialEq + Hash> Showing<'_, '_, I> {
+impl<I: Clone + PartialEq + Hash, D> Showing<'_, '_, I, D> {
     /// As much of the view as is the leaves' own.
     fn own(&self) -> Rect {
         let (rect, left, width, _) = self.place;
@@ -256,16 +280,16 @@ impl<I: Clone + PartialEq + Hash> Showing<'_, '_, I> {
     }
 }
 
-impl<I: Clone + PartialEq + Hash> Rows<I> for Showing<'_, '_, I> {
+impl<I: Clone + PartialEq + Hash, D> Rows<I> for Showing<'_, '_, I, D> {
     type Key = usize;
     type Laid = ();
 
     fn parts(&mut self) -> Laying<'_, usize, (), impl LayRow<usize, ()>> {
-        let (_, _, width, scale) = self.place;
-        let shapes = Arc::clone(&self.leaves.shapes);
+        let (wide, scale) = (self.leaves.wide, self.place.3);
+        let high = self.leaves.of.as_ref().map(|(_, high)| Rc::clone(high));
         let lay = move |_: &mut dyn Backend, index: &usize, (): &mut ()| {
-            let shape = shapes.get(*index).copied().unwrap_or_default();
-            snapped(width * shape, scale).max(1.0)
+            let high = high.as_ref().map_or(1, |high| high(*index, wide));
+            high as f32 / scale
         };
         (&mut self.leaves.list, lay)
     }
@@ -290,7 +314,7 @@ impl<I: Clone + PartialEq + Hash> Rows<I> for Showing<'_, '_, I> {
     }
 
     fn paint(&mut self, ui: &mut Ui<'_, I>, _: Rect) {
-        ui.place(self.sheaf.whole, self.own());
+        ui.place(&self.leaves.whole, self.own());
         let (theme, (_, left, width, scale)) = (self.theme, self.place);
         let (ground, ink) = theme.paper;
         let now = ui.time();

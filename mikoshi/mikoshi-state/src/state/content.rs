@@ -82,8 +82,8 @@ impl State {
             return;
         };
         let item = &detail.item;
-        let is_same = |of: &Item| (of.id, of.sha256) == (item.id, item.sha256);
-        if !view.content.as_ref().is_some_and(|it| is_same(&it.of)) {
+        let of = (item.id, item.sha256);
+        if view.content.as_ref().is_none_or(|it| it.of() != of) {
             view.content = Some(ContentView {
                 of: Box::new(item.clone()),
                 turn,
@@ -179,8 +179,8 @@ impl State {
         let View::Item(view) = &self.view else {
             return None;
         };
-        match view.content()?.shown().shown()? {
-            Preview::Pdf(pdf) => Some(pdf),
+        match &view.content.as_ref()?.shown {
+            Load::Ready(Preview::Pdf(pdf)) => Some(pdf),
             _ => None,
         }
     }

@@ -130,10 +130,11 @@ pub enum Error {
     Shapeless,
     /// It took longer than [`SLOWEST`].
     TooSlow,
-    /// The process ended by itself: mostly since it needed more than [`HEAVIEST`].
+    /// The process was ended by the system, or ended itself without an answer, as one does that needs more than
+    /// [`HEAVIEST`].
     TooHeavy,
     /// The process couldn't be started, or what it said made no sense, for this reason, which is the system's or for whoever
-    /// works on this, and which [`fmt::Display`] leaves out.
+    /// works on this: [`technical`](Self::technical) has it, and [`fmt::Display`] leaves it out.
     Failed(String),
     /// It wasn't wanted any more before it was done.
     Unwanted,
@@ -144,6 +145,14 @@ impl Error {
     /// couldn't be started.
     pub fn may_pass(&self) -> bool {
         matches!(self, Self::TooSlow | Self::Failed(_))
+    }
+
+    /// The reason where the words for a person leave one out.
+    pub fn technical(&self) -> Option<&str> {
+        match self {
+            Self::Failed(why) => Some(why),
+            _ => None,
+        }
     }
 
     /// Whether it is so of the file or the page itself, however large that is drawn.
@@ -184,7 +193,10 @@ impl fmt::Display for Error {
             }
             Self::TooHeavy => {
                 let most = HEAVIEST >> 20;
-                write!(f, "It can't be drawn within {most} MB of memory.")
+                write!(
+                    f,
+                    "The program that draws it ended early, as it does where {most} MB of memory aren't enough."
+                )
             }
             Self::Failed(_) => f.write_str("The program that draws it failed."),
             Self::Unwanted => f.write_str("It wasn't wanted any more."),

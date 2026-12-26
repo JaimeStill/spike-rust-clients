@@ -2,9 +2,10 @@
 //! gone.
 
 use std::fs::File;
-use std::io::{self, Read as _, Seek as _, Write as _};
+use std::io::{self, Read, Write as _};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -53,20 +54,32 @@ impl Program {
     }
 
     /// How large each page of `file` is, for as long as `is_wanted` says that it is. This blocks its thread for
-    /// [`SLOWEST`] at the most. The file is read from its start, wherever it stands.
-    pub fn sizes(&self, file: File, is_wanted: impl Fn() -> bool) -> Result<Vec<Size>, Error> {
-        self.run(Work::Sizes, file, is_wanted, read_sizes)
+    /// [`SLOWEST`] at the most. The file is read by position, from its start: where it stands is nobody's, so any number may
+    /// read it at once.
+    pub fn sizes(
+        &self,
+        file: impl Into<Arc<File>>,
+        is_wanted: impl Fn() -> bool,
+    ) -> Result<Vec<Size>, Error> {
+        self.run(Work::Sizes, file.into(), is_wanted, read_sizes)
     }
 
     /// The page of `file` that is asked for, with exactly [`Ask::pixels`]. The rest is as for [`sizes`](Self::sizes).
-    pub fn draw(&self, file: File, ask: Ask, is_wanted: impl Fn() -> bool) -> Result<Drawn, Error> {
-        self.run(Work::Draw(ask), file, is_wanted, |it| read_drawn(ask, it))
+    pub fn draw(
+        &self,
+        file: impl Into<Arc<File>>,
+        ask: Ask,
+        is_wanted: impl Fn() -> bool,
+    ) -> Result<Drawn, Error> {
+        self.run(Work::Draw(ask), file.into(), is_wanted, |it| {
+            read_drawn(ask, it)
+        })
     }
 
     fn run<T>(
         &self,
         work: Work,
-        mut file: File,
+        file: Arc<File>,
         is_wanted: impl Fn() -> bool,
         read: impl Fn(&[u8]) -> Option<Result<T, Error>>,
     ) -> Result<T, Error> {
@@ -78,7 +91,6 @@ impl Program {
         if length > LONGEST {
             return Err(Error::TooLong(length));
         }
-        file.rewind().map_err(|error| failed(&error))?;
         let mut process = Process::start(self, work)?;
         let answer = process.converse(work, file, length)?;
         let answer = loop {
@@ -131,6 +143,23 @@ fn failed(error: &io::Error) -> Error {
     Error::Failed(error.to_string())
 }
 
+/// A file as it is read from its start by its positions alone, whoever else reads it.
+struct FromStart {
+    file: Arc<File>,
+    at: u64,
+}
+
+impl Read for FromStart {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        #[cfg(unix)]
+        let count = std::os::unix::fs::FileExt::read_at(&*self.file, bytes, self.at)?;
+        #[cfg(windows)]
+        let count = std::os::windows::fs::FileExt::seek_read(&*self.file, bytes, self.at)?;
+        self.at += count as u64;
+        Ok(count)
+    }
+}
+
 /// A process that was started for a PDF. It is gone once this is dropped.
 struct Process {
     child: Child,
@@ -168,7 +197,7 @@ impl Process {
     fn converse(
         &mut self,
         work: Work,
-        file: File,
+        file: Arc<File>,
         length: u64,
     ) -> Result<Receiver<Vec<u8>>, Error> {
         let pipes = self.child.stdin.take().zip(self.child.stdout.take());
@@ -180,7 +209,9 @@ impl Process {
             // A process that ended reads no more, and why it did is known by its end.
             _ = input.write_all(&length.to_le_bytes());
             // One that came up short would be waited for. It isn't, once the input closes.
-            if io::copy(&mut file.take(length), &mut input).is_ok_and(|it| it == length) {
+            if io::copy(&mut FromStart { file, at: 0 }.take(length), &mut input)
+                .is_ok_and(|it| it == length)
+            {
                 _ = sent.send(input);
             }
         };

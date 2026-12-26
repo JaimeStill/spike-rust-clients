@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use native_pdf::{Error, KEPT, LONGEST};
+use native_pdf::{Ask, Error, KEPT, LONGEST, Size};
 
 use crate::support::{Kept, SMALL, at, draw, head, one, pdf, plain, program, sizes, stream};
 
@@ -79,7 +79,37 @@ fn a_page_is_drawn_within_the_limit_whatever_it_and_the_view_say() {
     assert!(u64::from(page.size().0) * u64::from(page.size().1) <= KEPT);
     assert_eq!(draw(&vast, 0, 0).unwrap().size(), (1, 1));
     let long = one("/MediaBox[0 0 100 10000]", stream("", b""), vec![]);
-    assert_eq!(draw(&long, 0, 5000).unwrap().size(), (163, 16_384));
+    assert_eq!(draw(&long, 0, 5000).unwrap().size(), (163, 16_300));
+}
+
+/// Whoever shows a page asks how high it is where it is so wide, and gets the height that it is drawn with.
+#[test]
+fn a_page_is_drawn_as_high_as_it_shows() {
+    for (wide, high) in [
+        (595.0, 842.0),
+        (612.0, 792.0),
+        (841.9, 595.3),
+        (400.0, 601.0),
+    ] {
+        let size = Size::new(wide, high).unwrap();
+        for wide in 1..2000 {
+            let (across, down) = Ask::new(0, &size, wide).pixels();
+            assert_eq!((across, down), (wide, size.high_at(wide)));
+            let exact = wide as f32 * size.high() / size.wide();
+            assert!(
+                (down as f32 - exact).abs() <= 0.51 || down == 1,
+                "{exact}: {down}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_failure_keeps_its_detail_for_who_looks_closer() {
+    let failed = Error::Failed("no such file".to_owned());
+    assert!(!failed.to_string().contains("no such file"));
+    assert_eq!(failed.technical(), Some("no such file"));
+    assert_eq!(Error::TooSlow.technical(), None);
 }
 
 #[test]

@@ -9,7 +9,7 @@ use crate::Feed;
 use mikoshi_domain::content::json::Unlaid;
 use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::{Part, Preview, Text, WHOLE_AT_MOST};
-use mikoshi_domain::error::sentence;
+use mikoshi_domain::error::{Error, sentence};
 use mikoshi_domain::items::{ItemDetail, ItemType, size_in_words};
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::state::Saving;
@@ -239,6 +239,14 @@ impl<F: Feed> Screen<F> {
     pub(super) fn below_told(&self) -> Option<String> {
         let told = || self.content_told(false).or_else(|| self.content_told(true));
         self.is_cut().then(told).flatten()
+    }
+
+    /// Why the program that opens the content failed, for who looks closer. What the connection's errors leave out is said
+    /// where that is told.
+    pub(super) fn content_why(&self) -> Option<String> {
+        let error = self.item()?.content()?.shown().error()?;
+        let technical = matches!(error, Error::Undrawn(_)).then(|| error.technical());
+        technical.flatten().as_deref().map(super::pdf::why)
     }
 
     /// What is said of the content, in the web client's words where it has the same to say. How far it is read is said as

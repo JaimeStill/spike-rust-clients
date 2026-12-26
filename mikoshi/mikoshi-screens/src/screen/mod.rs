@@ -83,6 +83,7 @@ use native_surface::{Backend, Files, Input, Point, Rect};
 use native_view::{Page, Ui};
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Instant;
 
 /// What the client is called: the window's title, its frame's name for a tool, and the header's name.
@@ -574,13 +575,15 @@ impl<F: Feed> Screen<F> {
         let here = &mut self.here;
         let state = self.feed.state();
         if let View::Item(view) = state.view() {
-            let content = view.content().and_then(|it| it.shown().shown());
-            match content {
-                Some(Preview::Text(text)) => {
-                    follow::read(text, &mut here.read, &mut here.transcript);
-                }
-                Some(Preview::Pdf(pdf)) => here.leaves.set(pdf.shapes()),
-                _ => {}
+            let content = view.content();
+            if let Some((pdf, content)) = state.pdf().zip(content) {
+                let sizes = Arc::clone(pdf.sizes());
+                let high =
+                    move |page: usize, wide| sizes.get(page).map_or(1, |it| it.high_at(wide));
+                here.leaves.set(content.of(), pdf.sizes().len(), high);
+            }
+            if let Some(Preview::Text(text)) = content.and_then(|it| it.shown().shown()) {
+                follow::read(text, &mut here.read, &mut here.transcript);
             }
         } else {
             follow::follow(state, &mut here.shown, &mut here.transcript);

@@ -285,13 +285,13 @@ impl Items {
 async fn pages_of(Pdfs { program, bench }: Pdfs, path: PathBuf) -> Result<Preview, Error> {
     let opened = bench.run(move |wanted| {
         let failed = |error: std::io::Error| ServiceError::File(error.to_string());
-        let file = File::open(path).map_err(failed)?;
-        let sizes = program.sizes(file.try_clone().map_err(failed)?, || wanted.is_so());
+        let file = Arc::new(File::open(path).map_err(failed)?);
+        let sizes = program.sizes(Arc::clone(&file), || wanted.is_so());
         Ok(sizes.map(|sizes| Pdf::new(file, sizes)))
     });
     match opened.await? {
         Ok(pdf) => Ok(Preview::Pdf(Box::new(pdf))),
-        Err(why) if why.may_pass() => Err(ServiceError::File(why.to_string()).into()),
+        Err(why) if why.may_pass() => Err(Error::Undrawn(why)),
         Err(why) => Ok(Preview::Unshown(Some(why.to_string()))),
     }
 }

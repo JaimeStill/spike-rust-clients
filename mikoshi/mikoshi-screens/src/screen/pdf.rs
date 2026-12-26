@@ -71,7 +71,7 @@ impl<F: Feed> Screen<F> {
 
     /// Which page this is, of how many.
     fn page_said(&self, page: Option<usize>) -> String {
-        let all = self.pdf().map_or(0, |it| it.shapes().len());
+        let all = self.pdf().map_or(0, |it| it.sizes().len());
         match page {
             Some(page) => format!("Page {} of {all}", page + 1),
             None if all == 1 => "1 page".to_owned(),
@@ -100,12 +100,16 @@ impl<F: Feed> Screen<F> {
         drawn.lacks_letters().then(|| (LACKS.to_owned(), false))
     }
 
+    /// Why the program that draws the page that is read failed, for who looks closer.
+    pub(super) fn page_why(&self) -> Option<String> {
+        let (pdf, page) = (self.pdf()?, self.here.leaves.read()?);
+        pdf.failed(page)?.technical().map(why)
+    }
+
     /// Declares the pages, as one: there is nothing in them to use.
     pub(super) fn declare_pages(&self, page: &mut Page<'_, Id, Command>) {
         if self.pdf().is_some() {
-            let pages = Region::Pages;
-            let leaves = &self.here.leaves;
-            leaves.declare(page, Id::Region(pages), self.region(pages));
+            self.here.leaves.declare(page, self.region(Region::Pages));
         }
     }
 
@@ -171,13 +175,13 @@ impl<F: Feed> Screen<F> {
         &mut self,
         ui: &mut Ui<'_, Id>,
         theme: &Theme,
-        (view, room): (Rect, f32),
+        (view, room, foot): (Rect, f32, Rect),
         [over, under]: &[Placed; 2],
     ) {
         let listed = Id::Region(Region::Listed);
-        let whole = Id::Region(Region::Pages);
         ui.place(&listed, view);
-        let span = self.here.leaves.span();
+        let leaves = &self.here.leaves;
+        let (whole, span) = (leaves.whole().clone(), leaves.span());
         let sheet: Sheet = super::session::sheet(ui, theme, (&whole, span), [over, under]);
         let pieces = |each: &mut dyn FnMut(&Id, (f32, f32))| over.each(0.0, each);
         let state = self.feed.state();
@@ -190,8 +194,8 @@ impl<F: Feed> Screen<F> {
                 .map_or(Leaf::Awaited(DRAWING), Leaf::Picture)
         };
         let sheaf = Sheaf {
-            whole: &whole,
             room,
+            foot: Some(foot),
             leaf: &leaf,
             sheet,
             over: Over {
@@ -220,6 +224,11 @@ impl<F: Feed> Screen<F> {
             ui.backend.wake_after(at.saturating_duration_since(now));
         }
     }
+}
+
+/// What the technical words of an error are told as.
+pub(super) fn why(technical: &str) -> String {
+    format!("Why: {technical}")
 }
 
 /// A page as it was drawn last, as the toolkit takes it.

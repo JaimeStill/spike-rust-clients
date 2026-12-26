@@ -66,7 +66,7 @@ fn a_pdf_of_the_services_is_opened_and_its_page_drawn_by_the_apps_own_program() 
     let Ok(Preview::Pdf(mut pdf)) = service.wait(shown) else {
         panic!("it isn't shown");
     };
-    assert_eq!(pdf.shapes()[..], [0.5]);
+    assert_eq!(pdf.sizes()[0].high_at(200), 100);
     let sight = Sight {
         seen: 0..1,
         read: Some(0),

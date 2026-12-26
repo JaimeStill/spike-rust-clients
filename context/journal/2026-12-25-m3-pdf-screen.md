@@ -43,7 +43,8 @@ edge, so that the first and the last page are each read somewhere. Read at the t
   `Command` and `Id` that some `match` had no answer for, which is what those are exhaustive for.
 
 **What was done by hand that a crate should do:** the screen divides its height for the line beneath the pages itself (`arrange_page_read`,
-`screen/pdf.rs`), as the composer's does. And the pages' names stand twice, for the page (`Leaves::declare`) and for the drawing (`Sheaf::whole`).
+`screen/pdf.rs`), as the composer's does. The height is an issue to
+come; the pages' name, which stood twice, is `Leaves`' own since the review.
 
 **Lines** added, code and then tests: `native-components` 337 and 354 (`Leaves`), the other platform crates 152 and 62, with tests of
 their own within; `mikoshi-domain` 235 and 29; `mikoshi-state` 124 and 127; `mikoshi-screens` 374 and 436, of which `screen/pdf.rs` 233; the
@@ -68,9 +69,21 @@ demo's files, one of 412 pages: `.state/shots/app/pdf-{decision,fm,sailing,scans
 Beside main the older screens' frames take as long (`look:frames`: `item` at 1280 416 µs, 427 before; a PDF 441), and nothing on them has
 moved in 1,200 windows (`look:places`).
 
+**Mended after the review** (`m3-pdf-mends`), each with a test that failed before or over a planted fault:
+
+- One file's position had two users: a page that was dropped could take a piece of the file from under the next, which then "failed". The file is
+  read by position (`program.rs`), which leaves no order to keep.
+- `Leaves` told documents apart by their shapes, so another PDF of as many pages of the same sizes opened where the last one stood. It asks
+  whose they are: the item's id and what its content sums up to.
+- A page was drawn as high as `floor` said and shown as high as `round` did. `Size::high_at` says both.
+- `Failed`'s detail reached nobody. `Error::Undrawn` keeps it for a file, and "Why:" tells it. `TooHeavy` claimed the cause; it says now what is known.
+- `State::pdf` and `pdf_mut` read the same content in two ways, and the screen in a third. No order of events shows a difference.
+- The tests that count processes count those of their own thread, so they hold beside each other in one process.
+- The wheel over the line beneath the pages turns them: a list may be lent the wheel over what stands beside it (`List::turn_over`). A press or a finger there
+  is not lent, and what scrolls there itself goes first.
+
 **What stays open:**
 
 - A page is drawn after the one before it. One that takes its ten seconds holds up the next, though none that is drawn.
 - **At 390 wide a page of A4 can't be read:** its letters are about 4 points high. Without a zoom, a phone has Download alone.
-- The wheel over the line beneath the pages scrolls nothing. In a low window that line is a good part of the view.
 - A tool is told of no page's text; what it would take is in 0016, "Left out".
