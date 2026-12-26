@@ -41,7 +41,7 @@ impl Textures {
     /// The texture of a video's picture, which takes the place of the one before it.
     pub fn of_film(&mut self, ctx: &Context, film: &Film, most: usize) -> TextureId {
         let mut films = self.films.iter();
-        if let Some(at) = films.position(|(own, ..)| own.is(&film.pixels)) {
+        if let Some(at) = films.position(|(own, ..)| own == film) {
             self.films[at].2 = true;
             return self.films[at].1.id();
         }

@@ -63,7 +63,7 @@ impl Films {
         if film.size.0.max(film.size.1) > most || !is_near || !is_small {
             return None;
         }
-        let known = self.sets.iter().position(|set| set.film.is(&film.pixels));
+        let known = self.sets.iter().position(|set| set.film == *film);
         let at = known.unwrap_or_else(|| {
             // The textures of the picture before it, which this frame doesn't paint any more.
             let free = |set: &Set| !set.is_painted && set.film.size == film.size;

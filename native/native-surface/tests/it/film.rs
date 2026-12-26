@@ -138,4 +138,14 @@ fn a_copy_is_the_same_picture_and_one_that_looks_alike_is_another() {
     assert_eq!(one.clone(), one);
     assert_ne!(of(), one);
     assert!(one.level(1.0, 4_096).is_none());
+    // The same pixels, shown otherwise.
+    let turn = Turn {
+        quarters: 1,
+        is_mirrored: false,
+    };
+    let turned = Film {
+        turn,
+        ..one.film().unwrap().clone()
+    };
+    assert_ne!(Picture::of_film(turned), Some(one));
 }

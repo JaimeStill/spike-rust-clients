@@ -42,7 +42,7 @@ pub struct Colors {
 impl PartialEq for Film {
     /// Whether they are the same picture, and not whether they look alike.
     fn eq(&self, other: &Self) -> bool {
-        self.is(&other.pixels)
+        std::ptr::addr_eq(Arc::as_ptr(&self.pixels), Arc::as_ptr(&other.pixels))
             && (self.size, self.turn, self.colors) == (other.size, other.turn, other.colors)
     }
 }
@@ -114,11 +114,6 @@ impl Film {
         let (light, colors) = all.split_at(whole.min(all.len()));
         let (blue, red) = colors.split_at(colors.len() / 2);
         [light, blue, red]
-    }
-
-    /// Whether these are its pixels: the very same, and not such as are alike.
-    pub fn is(&self, pixels: &Arc<dyn AsRef<[u8]> + Send + Sync>) -> bool {
-        std::ptr::addr_eq(Arc::as_ptr(&self.pixels), Arc::as_ptr(pixels))
     }
 
     /// Whether it has a pixel, and as many bytes as its size says.
