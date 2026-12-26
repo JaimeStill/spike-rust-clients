@@ -284,18 +284,27 @@ fn a_double_click_opens_one_copy() {
     assert_eq!(opens(&window), [], "a press of its own stops it");
     assert!(says(&window, "Open a copy"));
 
-    wait(&mut window);
-    window.click(at);
-    hear(&mut window, handed(Answer::Opened, &[]));
-    // Longer than any press is held for, and still within a double click.
-    for _ in 0..15 {
-        window.frame();
+    // Of each the button says another thing, or the same as before: "Open again" the second time that the system took it.
+    for answer in [
+        Answer::Opened,
+        Answer::Opened,
+        Answer::Dismissed,
+        Answer::Dismissed,
+        Answer::NoProgram,
+        Answer::Failed("The portal failed.".to_owned()),
+        Answer::Failed("The portal failed.".to_owned()),
+    ] {
+        wait(&mut window);
+        window.click(at);
+        assert_eq!(opens(&window).len(), 1, "a press of its own opens it");
+        hear(&mut window, handed(answer.clone(), &[]));
+        // Longer than any press is held for, and still within a double click.
+        for _ in 0..15 {
+            window.frame();
+        }
+        window.click(at);
+        assert_eq!(opens(&window), [], "it is opened twice after {answer:?}");
     }
-    window.click(at);
-    assert_eq!(opens(&window), [], "it is opened twice");
-    wait(&mut window);
-    window.click(at);
-    assert_eq!(opens(&window).len(), 1, "a press of its own opens it again");
 }
 
 /// By the keyboard as well a second press at once is for nothing.

@@ -3,7 +3,7 @@
 
 use std::num::{NonZeroU16, NonZeroU64};
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::support::Frame;
 use crate::support::chat::{
@@ -300,7 +300,7 @@ fn every_command_says_whether_it_writes_and_a_client_that_only_reads_refuses_eac
 }
 
 /// What stops something, so that the second press of a double click leaves it, however it came to stand in the place of what
-/// started it. And what opens a copy, which that press would open twice.
+/// started it.
 #[test]
 fn every_command_says_whether_it_stops_what_was_started() {
     let world = World::new();
@@ -312,13 +312,52 @@ fn every_command_says_whether_it_stops_what_was_started() {
         Command::Pause(_),
         Command::Cancel(_),
         Command::StopFetching,
-        Command::OpenCopy(_),
         Command::StopOpening(_),
         Command::StopSaving(_),
     ] = &stops[..]
     else {
         panic!("{stops:?}");
     };
+}
+
+/// What starts something by itself, which the second press of a double click would do twice. Nothing else may say it: a box, a
+/// stepper or a page would lose the second of two quick clicks.
+#[test]
+fn every_command_says_whether_it_starts_what_goes_on_by_itself() {
+    let world = World::new();
+    let state = read_only(&world, left_an_upload());
+    let all = every_command(&state).into_iter().map(|(it, _)| it);
+    let starts: Vec<_> = all.filter(Command::starts).collect();
+    let [
+        Command::Reload,
+        Command::ReadOlder,
+        Command::Say(..),
+        Command::SendAgain(_),
+        Command::SendAnew(_),
+        Command::Decide(..),
+        Command::Pick(Pick::Files(_)),
+        Command::Pick(Pick::Place(_)),
+        Command::Upload(..),
+        Command::GoOn(_),
+        Command::Fetch,
+        Command::TryPage(_),
+        Command::OpenCopy(_),
+        Command::Save(..),
+        Command::Recording(Playing::Play),
+        Command::Change(Change::RenameContext(..)),
+        Command::Change(Change::RetryIngest(_)),
+        Command::Undo,
+    ] = &starts[..]
+    else {
+        panic!("{starts:?}");
+    };
+    for other in [
+        Playing::Seek(Duration::ZERO),
+        Playing::Volume(1.0),
+        Playing::Mute(true),
+    ] {
+        assert!(!Command::Recording(other).starts());
+    }
 }
 
 /// A press means one thing done to one thing. Two that differ mean the same only where the person made the difference, or where

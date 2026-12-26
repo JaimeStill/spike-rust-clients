@@ -496,6 +496,39 @@ fn a_click_stops_a_save_once_it_is_no_double_click() {
     }
 }
 
+/// A small file is saved before the second press of a double click, which saves it no second time.
+#[test]
+fn a_double_click_saves_a_small_file_once() {
+    let mut window = holding(
+        answer::<0>,
+        SIZES[0],
+        Heard::Preview(Preview::Unshown(None)),
+    );
+    let at = support::whole(&window, &Id::View(InView::Save)).center();
+    let saves = |window: &Shown| {
+        let listens = window.app().app.state().listens().into_iter();
+        listens
+            .filter(|it| matches!(it.source, Source::Save(..)))
+            .count()
+    };
+    for _ in 0..2 {
+        window.click(at);
+        assert_eq!(saves(&window), 1, "a press of its own saves it");
+        let mut listens = window.app().app.state().listens().into_iter();
+        let save = listens.find(|it| matches!(it.source, Source::Save(..)));
+        let state = &mut window.app_mut().app.feed_mut().state;
+        state.hear(&save.unwrap(), Heard::Saved("/downloads/notes.md".into()));
+        for _ in 0..15 {
+            window.frame();
+        }
+        window.click(at);
+        assert_eq!(saves(&window), 0, "it is saved twice");
+        for _ in 0..60 {
+            window.frame();
+        }
+    }
+}
+
 /// The same by the keyboard, for a much shorter time: nobody means to stop at once what they have just asked for. In it a
 /// second Enter is for nothing.
 #[test]

@@ -406,6 +406,7 @@ impl<F: Feed> Screen<F> {
         };
         let click = own.kind.click();
         let meaning = click.and_then(|it| self.feed.state().meaning(at, it.as_ref().ok()?));
+        let starts = matches!(click, Some(Ok(command)) if command.starts());
         let is_stop = matches!(click, Some(Ok(command)) if command.stops());
         // Of a choice the first option says it for them all.
         let first = click.or_else(|| own.kind.pick(0));
@@ -447,6 +448,7 @@ impl<F: Feed> Screen<F> {
             about,
             is_invalid,
             is_current: name(at) == self.current_tab() && self.current_tab().is_some(),
+            starts,
             is_stop,
             is_final,
             meaning,
