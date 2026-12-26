@@ -8,11 +8,15 @@
 #   Two run at once, each in its own tree with its own target folder; a third waits, for an hour at most.
 #   SECONDS bounds the command once it has a slot, 1800 unless given. It may hold 20 GiB, which is counted each second.
 #   `mise run check` leaves the private details out there, since what they are is known here alone: that step runs here
-#   first. Where the branch touches native-sound, its tests on a sound server run here after it, in the light lane;
-#   otherwise it says that they were left out.
+#   first. So do native-sound's tests on a sound server, in the light lane, where the branch touches native-sound;
+#   otherwise it says that they were left out. If the folder changes under them, nothing is asked there: exit 2.
 #   A tree's target folder is held to 45 GiB, before the command and after it: over that, Cargo's incremental state goes,
 #   and the whole folder if that isn't enough. The log says which. With under 60 GiB free on that disk nothing starts.
 #   Ended here, by a signal, the run is ended there too; and so it is when nobody asks after it for five minutes.
+#   ssh that is refused, or doesn't answer, is asked again: 12 tries to begin the run, which begins once whatever their
+#   number, and 60 each time it is asked after, which is while it waits, as it runs and for its end. It goes on there
+#   meanwhile. The tries are five seconds apart, but the first five after "Permission denied" are one second apart, since
+#   that comes now and then and has passed by the next. After the last try this says so, and ends with 75.
 #   exit 75: it didn't run, or how it ended isn't known: no other machine is named, it couldn't be reached, its disk is too full, or what comes
 #   before the command failed there, by the name that it says. 2: the work isn't clean or isn't pushed. 124: the time ran out. 137: the memory. Otherwise the command's own.
 #
@@ -41,6 +45,16 @@ is_check=
 command=("$@")
 if [ -n "$is_check" ]; then
   "$top/scripts/check/private.sh"
+  # Before the other machine's part: after it, the folder may hold another commit than the one that was checked.
+  has_sound=1
+  if git diff --quiet "origin/main...$sha" -- "$top/native/native-sound"; then has_sound=; fi
+  if [ -n "$has_sound" ]; then
+    echo "remote: the tests on a sound server, here" >&2
+    (cd "$top/native" && "$here/bounded.sh" --light cargo nextest run --config-file "$top/.config/nextest.toml" --locked \
+      -p native-sound --test it pipewire::)
+  fi
+  [ "$(git rev-parse HEAD)" = "$sha" ] && [ -z "$(git -C "$top" status --porcelain)" ] ||
+    { echo "remote: the folder changed while its part ran here, which so says nothing of ${sha:0:8}" >&2; exit 2; }
   command=(env CHECK_APART=private "$@")
 fi
 
@@ -52,22 +66,29 @@ id="$(date +%s)-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')" run=
 # shellcheck disable=SC2329 # by the trap
 finish() {
   [ -z "$run" ] || far 3 stop "$id" >/dev/null 2>&1 || echo "remote: it couldn't be told to end; it does so by itself in five minutes" >&2
-  rm -f "$got"
+  rm -f "$got" "$got.told"
 }
-# Calls the other side; what it answers goes to $got. ssh is refused now and then, and ends with 255: it is asked again,
-# `$1` times in all, for that says nothing of the run.
+# Calls the other side; what it answers goes to $got. The one place that ssh is called from. That it is refused, 255, or
+# gives no answer, 124, says nothing of the run: it is asked again, `$1` times in all.
 far() {
-  local tries=$1 code words
+  local tries=$1 try=1 pause code words why
   shift
   printf -v words '%q ' "$@"
   while :; do
     code=0
     timeout 60 ssh -o BatchMode=yes -o ConnectTimeout=10 -- "$host" \
-      "docker exec -i -u 1000 spike-build bash -s -- $words" <"$here/remote-side.sh" >"$got" || code=$?
-    case "$code" in 124 | 255) ;; *) return "$code" ;; esac
-    tries=$((tries - 1))
-    [ "$tries" -gt 0 ] || return "$code"
-    sleep "${REMOTE_PAUSE:-5}"
+      "docker exec -i -u 1000 spike-build bash -s -- $words" <"$here/remote-side.sh" >"$got" 2>"$got.told" || code=$?
+    case "$code" in 124 | 255) ;; *) cat "$got.told" >&2; return "$code" ;; esac
+    # ssh's own words may name the machine, which isn't for a log that is kept.
+    why="gave no answer" pause=5
+    if grep -q "Permission denied" "$got.told"; then
+      why="was refused, permission denied"
+      [ "$try" -gt 5 ] || pause=1
+    fi
+    [ "$try" -lt "$tries" ] || { echo "remote: ssh $why, the last of $tries tries" >&2; return "$code"; }
+    [ "$try" -gt 1 ] || echo "remote: ssh $why; it is asked again, and a run there goes on" >&2
+    try=$((try + 1))
+    sleep "${REMOTE_PAUSE:-$pause}"
   done
 }
 trap finish EXIT
@@ -76,13 +97,14 @@ trap 'exit 130' INT
 
 run=$id
 far 12 start "$id" "$sha" "$branch" "$prefix" "$seconds" "$gib" "${command[@]}" ||
-  { echo "remote: the run couldn't be started there" >&2; exit 75; }
+  { echo "remote: the run couldn't be started; if it began all the same, it ends by itself in five minutes" >&2; exit 75; }
 offset=0 state=running
 # The hour for a slot, the command's own time, and half an hour for what comes before and after it.
 last=$((SECONDS + 3600 + seconds + 1800))
 while [[ $state != ended* ]]; do
   [ "$SECONDS" -le "$last" ] || { echo "remote: it went on for longer than all its limits together" >&2; exit 75; }
-  far 24 follow "$id" "$offset" || { echo "remote: the run can't be asked after any more" >&2; exit 75; }
+  far 60 follow "$id" "$offset" ||
+    { echo "remote: the run can't be asked after any more, so how the command ended isn't known; there it ends by itself in five minutes" >&2; exit 75; }
   read -r state <"$got" || true
   [[ $state =~ ^(running|ended\ [0-9]+)$ ]] || { echo "remote: it answered what makes no sense: $state" >&2; exit 75; }
   tail -c "+$((${#state} + 2))" "$got"
@@ -91,12 +113,7 @@ done
 run=
 code=${state#ended }
 
-if [ -n "$is_check" ] && git diff --quiet origin/main...HEAD -- "$top/native/native-sound"; then
+[ -z "$is_check" ] || [ -n "$has_sound" ] ||
   echo "remote: native-sound's tests on a sound server were left out: the branch doesn't touch it" >&2
-elif [ -n "$is_check" ] && [ "$code" -eq 0 ]; then
-  echo "remote: the tests on a sound server, here" >&2
-  (cd "$top/native" && "$here/bounded.sh" --light cargo nextest run --config-file "$top/.config/nextest.toml" --locked \
-    -p native-sound --test it pipewire::) || code=$?
-fi
 echo "remote: ${sha:0:8} ended with $code" >&2
 exit "$code"
