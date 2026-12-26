@@ -89,7 +89,8 @@ A child process, as the PDF has, would hold time too. It would cost a way for sa
 
 ### What isn't played
 
-- **AAC:** `symphonia`'s feature `aac` is off. A royalty is asked of who ships a decoder. It is named, as ALAC is.
+- **AAC:** `symphonia`'s feature `aac` is off. A royalty is asked of who ships a decoder. It is named, as ALAC is. On Linux the client has the
+  helper of videos play it, by the person's own GStreamer.
 - **FLAC of 32 bits,** named too: the difference of its two channels takes 33, on which the decoder panics.
 - **Matroska, WebM and MP4 that are cut short:** their readers refuse them at the opening. With noise in the middle, Matroska and WebM leave
   out a block or two, or play as far as that and then say that they are damaged. The others play as far as they go, and leave out what is damaged.
@@ -284,7 +285,7 @@ with no sound runs by the system's clock.
 - **An accessibility tool is told** a button named Play or Pause; a slider for the place, whose value is said as "1
   minute 5 seconds of 3 minutes"; a slider for the volume; and the picture as a video with the file's name. The place
   isn't announced as it moves; the end and a failure are. The button, the sliders and what is told of them are built, as `native-components`' `PlayerBar`, which knows no
-  sound (2026-12-26). The rest isn't.
+  sound (2026-12-26). The picture is told as an image with the file's name, since `native-interface` has no role for a video.
 
 ## The states a person can meet
 

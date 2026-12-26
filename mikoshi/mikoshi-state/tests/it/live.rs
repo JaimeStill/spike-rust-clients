@@ -19,6 +19,7 @@ use crate::support::live::{
     in_pieces, new_context, relayed, run,
 };
 use mikoshi_domain::chat::Sessions;
+use mikoshi_domain::content::recording::video::Helper;
 use mikoshi_domain::content::recording::{Now, Recordings, State as Playable};
 use mikoshi_domain::content::{Part, Preview};
 use mikoshi_domain::contexts::{Move, Name, NewContext};
@@ -707,4 +708,81 @@ fn a_recording_is_fetched_as_a_person_plays_it_and_stops_as_they_leave() {
         std::thread::sleep(Duration::from_millis(5));
     }
     println!("silent {:?} after it was left", begin.elapsed());
+}
+
+/// A video of this repository's, sent up, fetched whole and played by the helper as a person watches it, over a speaker that
+/// takes no device: its pictures come, a place is gone to, and the helper's program ends as a person goes elsewhere.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "mise run live runs it, on this experiment's own Mikoshi"]
+fn a_video_is_watched_and_its_program_ends_as_they_leave() {
+    let top = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let helper = Path::new(env!("CARGO_TARGET_TMPDIR")).join("../debug/native-video-helper");
+    assert!(helper.is_file(), "it is built by: mise run build --video");
+    let made = format!("mikoshi-state-video-{}", std::process::id());
+    let into = new_context(&made);
+    println!("context {into}");
+    let _cleanup = Cleanup(into);
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("live-video");
+    _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("a film of the test.mp4");
+    let film = format!("{top}/native/native-video-helper/tests/files/steps.mp4");
+    fs::copy(film, &path).unwrap();
+    let mut sends = app_in(&folder, client(Access::ReadWrite));
+    run(&mut sends, Command::Open(Location::Context(into)));
+    send(&mut sends, [path]);
+    sends.wait_until(SOON, |state| state.uploads()[0].is_over());
+    let item = sends.state().uploads()[0].item().unwrap();
+    println!("item {item}");
+    let _cleanup_item = ItemCleanup(item);
+
+    let recordings = Recordings::new(Quiet::still).watched_by(Helper::at(helper));
+    let options = Options {
+        recordings: Some(recordings),
+        ..Options::default()
+    };
+    let mut app = app_as(client(Access::ReadOnly), options);
+    let context = into;
+    run(&mut app, Command::Open(Location::Item { context, item }));
+    assert!(
+        app.state().recording().is_none(),
+        "nothing is fetched unasked"
+    );
+    // Each program that this one has started and that still runs.
+    let programs = || {
+        let tasks = fs::read_dir("/proc/self/task").unwrap();
+        let of = |it: fs::DirEntry| fs::read_to_string(it.path().join("children"));
+        let all = tasks.flatten().filter_map(|it| of(it).ok());
+        all.map(|it| it.split_whitespace().count()).sum::<usize>()
+    };
+    let before = programs();
+    run(&mut app, Command::Recording(Playing::Play));
+    let film = app.state().recording().unwrap().clone();
+    assert_eq!(programs(), before + 1, "{:?}", film.now());
+    let until = |what: &str, is_so: &dyn Fn(Now) -> bool| {
+        let begin = Instant::now();
+        while !is_so(film.now()) {
+            assert!(begin.elapsed() < SOON, "{what}: {:?}", film.now());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let picture = |now: &Now| now.film.as_ref().and_then(|it| it.frame.clone());
+    until("a picture", &|now| picture(&now).is_some());
+    let length = film.now().length.unwrap();
+    app.run(Command::Recording(Playing::Pause)).unwrap();
+    app.run(Command::Recording(Playing::Seek(length / 2)))
+        .unwrap();
+    let near = Duration::from_millis(500);
+    until("the picture of that place", &|now| {
+        picture(&now).is_some_and(|it| it.at.abs_diff(length / 2) < near)
+    });
+    drop(film);
+    run(&mut app, Command::Open(Location::HOME));
+    let begin = Instant::now();
+    while programs() > before {
+        assert!(begin.elapsed() < SOON, "it goes on");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    println!("ended {:?} after it was left", begin.elapsed());
 }
