@@ -35,12 +35,13 @@ impl App for Said {
     }
 }
 
-/// A letter is all that a person sees as one: here one with as many accents as make it wider than a line may be, where what
-/// lays it out counts each, and a family drawn as one.
+/// A letter is all that a person sees as one: here one with many accents, a family drawn as one, and a syllable of so many
+/// consonants that it is wider than some of the lines.
 fn words_are_cut_between_two_letters_however_long_each_is<D: Driver<Said>>() {
     let accents = format!("o{}", "\u{301}".repeat(12));
     let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}".to_owned();
-    for letter in [accents, family] {
+    let syllable = format!("{}\u{1161}", "\u{1100}".repeat(7));
+    for letter in [accents, family, syllable] {
         let mut cuts = 0;
         for width in 4..90_u8 {
             let app = Said {
@@ -61,6 +62,6 @@ fn words_are_cut_between_two_letters_however_long_each_is<D: Driver<Said>>() {
             assert_eq!(shown.len() % letter.len(), 0, "{width}: {shown:?}");
             cuts += usize::from(!shown.is_empty());
         }
-        assert!(cuts > 10, "{cuts}");
+        assert!(cuts > 10, "{letter}: {cuts}");
     }
 }

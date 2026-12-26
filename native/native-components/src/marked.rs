@@ -90,7 +90,7 @@ fn whole(text: &str, part: &Range<usize>) -> Range<usize> {
 }
 
 /// Where the letter starts that this offset is in, or the offset itself where that is between two.
-pub(crate) fn letter_at(text: &str, offset: usize) -> usize {
+fn letter_at(text: &str, offset: usize) -> usize {
     let at = text.floor_char_boundary(offset);
     // A cursor that has the whole text always answers.
     let mut cursor = GraphemeCursor::new(at, text.len(), true);
