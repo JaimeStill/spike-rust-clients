@@ -469,9 +469,7 @@ fn a_double_click_on_the_button_reads_all_of_a_text() {
     assert_eq!(name(&window), "Stop reading");
     window.click(at);
     assert_eq!(name(&window), "Stop reading");
-    for _ in 0..60 {
-        window.frame();
-    }
+    support::let_click_pass(&mut window);
     window.click(at);
     assert!(name(&window).starts_with("Show all of it"));
 }
@@ -523,9 +521,7 @@ fn a_double_click_saves_a_small_file_once() {
         }
         window.click(at);
         assert_eq!(saves(&window), 0, "it is saved twice");
-        for _ in 0..60 {
-            window.frame();
-        }
+        support::let_click_pass(&mut window);
     }
 }
 
@@ -816,7 +812,7 @@ fn a_download_says_how_far_it_is_and_how_it_ended_where_it_was_asked_for() {
                 ),
             ] {
                 let save = Id::View(InView::Save);
-                support::let_turn(&mut window);
+                support::let_click_pass(&mut window);
                 window.click(support::whole(&window, &save).center());
                 rest(&mut window);
                 let listens = window.app().app.state().listens().into_iter();
@@ -841,7 +837,7 @@ fn a_download_says_how_far_it_is_and_how_it_ended_where_it_was_asked_for() {
                 assert!(ended.starts_with(said), "{ended}");
             }
             // Two clicks in one place would be a double one, whose second stops nothing.
-            support::let_turn(&mut window);
+            support::let_click_pass(&mut window);
             window.click(support::whole(&window, &Id::View(InView::Save)).center());
             support::let_turn(&mut window);
             press(&mut window, Key::Enter);

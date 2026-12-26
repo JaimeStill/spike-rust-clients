@@ -241,9 +241,7 @@ fn the_picture_stays_and_words_stand_over_it_where_there_are_any() {
             (Role::Image, Some(NAME))
         );
         assert!(support::is_gone(&window, &Id::Region(Region::CardHead)));
-        for _ in 0..60 {
-            window.frame();
-        }
+        support::let_click_pass(&mut window);
         window.click(support::whole(&window, &OWN).center());
         assert_eq!(own.now().state, Stands::Paused);
         rest(&mut window);
@@ -286,9 +284,7 @@ fn a_video_without_its_sound_plays_and_says_why() {
         assert_eq!(own.now().state, Stands::Playing);
         // The note came with the bar, and what is beneath it stands from then on.
         let save = support::whole(&window, &SAVE);
-        for _ in 0..60 {
-            window.frame();
-        }
+        support::let_click_pass(&mut window);
         assert_eq!(support::whole(&window, &SAVE), save, "{size:?}");
         let (whole, _) = played((size.0, 2_400.0), TextSize::default(), film(SHAPES[0]));
         let stand = |window: &Shown| [&PICTURE, &BAR].map(|it| support::whole(window, it));
@@ -462,9 +458,7 @@ fn a_video_whose_program_ended_is_opened_again_by_play() {
         TextSize::default(),
         film(SHAPES[0]).fails(Unwatched::Lost),
     );
-    for _ in 0..60 {
-        window.frame();
-    }
+    support::let_click_pass(&mut window);
     window.click(support::whole(&window, &OWN).center());
     assert_eq!(reads(&mut window).map(|it| it.1), Some(Asked::ByPerson));
     let own = Recording::made(film(SHAPES[0]));
@@ -500,12 +494,10 @@ fn a_video_that_probably_wont_play_says_so_beside_play() {
         for turn in ["before", "stopped"] {
             assert!(says(&window, more), "{size:?}, {turn}");
             assert!(says(&window, "Play") && says(&window, "Download"));
-            support::let_turn(&mut window);
+            support::let_click_pass(&mut window);
             window.click(support::whole(&window, &PLAY).center());
             assert_eq!(reads(&mut window).map(|it| it.1), Some(Asked::ByPerson));
-            for _ in 0..60 {
-                window.frame();
-            }
+            support::let_click_pass(&mut window);
             assert!(says(&window, "Stop"), "{size:?}, {turn}");
             window.click(support::whole(&window, &PLAY).center());
             rest(&mut window);

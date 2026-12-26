@@ -165,7 +165,7 @@ fn each_file_that_can_t_show_says_what_it_is_and_is_handed_over() {
             "application/zip",
             Preview::Unshown(None),
             "ZIP archives don\u{2019}t show in Mikoshi",
-            "Open it in a program that reads it.",
+            "Download it to open it in a program that reads it.",
         ),
         (
             "crane.dat",
@@ -186,7 +186,7 @@ fn each_file_that_can_t_show_says_what_it_is_and_is_handed_over() {
             "audio/x-odd",
             Preview::NotYet(Kind::Audio),
             "Recordings don\u{2019}t play in Mikoshi",
-            "Open it in a program that plays it.",
+            "Download it to open it in a program that plays it.",
         ),
         (
             "bill.pdf",

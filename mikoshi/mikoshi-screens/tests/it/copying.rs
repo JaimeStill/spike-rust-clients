@@ -119,13 +119,6 @@ fn handed(answer: Answer, changed: &[&str]) -> Heard {
     })
 }
 
-/// Until the second press of a double click can't come any more.
-fn wait(window: &mut Window) {
-    for _ in 0..60 {
-        window.frame();
-    }
-}
-
 fn press(window: &mut Window) {
     support::go_to(window, &OPEN);
     window.click(support::whole(window, &OPEN).center());
@@ -279,7 +272,7 @@ fn a_double_click_opens_one_copy() {
     let at = support::whole(&window, &OPEN).center();
     window.click(at);
     assert_eq!(opens(&window).len(), 1, "it is stopped");
-    wait(&mut window);
+    support::let_click_pass(&mut window);
     window.click(at);
     assert_eq!(opens(&window), [], "a press of its own stops it");
     assert!(says(&window, "Open a copy"));
@@ -294,7 +287,7 @@ fn a_double_click_opens_one_copy() {
         Answer::Failed("The portal failed.".to_owned()),
         Answer::Failed("The portal failed.".to_owned()),
     ] {
-        wait(&mut window);
+        support::let_click_pass(&mut window);
         window.click(at);
         assert_eq!(opens(&window).len(), 1, "a press of its own opens it");
         hear(&mut window, handed(answer.clone(), &[]));
@@ -352,7 +345,7 @@ fn what_opened_nothing_says_why_and_what_helps() {
             ),
             (
                 Heard::Failed(ServiceError::File("the disk is full".to_owned()).into()),
-                "the disk is full",
+                "The disk is full.",
             ),
             (
                 Heard::Failed(ServiceError::Network("the connection was lost".to_owned()).into()),
