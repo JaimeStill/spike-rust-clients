@@ -7,8 +7,8 @@ use native_egui::testing::{Contract, Shown as _, Window, open};
 use native_frame::App;
 use native_interface::{Control, Key, Kind, Modifiers, Shortcut};
 use native_surface::{
-    Backend, Color, Family, FillRule, Generic, Level, Paint, Path, Picture, Point, Rect, Stroke,
-    Style, Weight,
+    Backend, Color, Family, Field, FillRule, Generic, Level, Paint, Path, Picture, Point, Rect,
+    Stroke, Style, Weight,
 };
 use native_view::{Hint, Page, Ui};
 use std::cell::Cell;
@@ -843,11 +843,19 @@ impl App for Search {
     fn run(&mut self, (): (), _backend: &mut dyn Backend) {}
 
     fn show(&mut self, ui: &mut Ui<'_, u8>) {
-        ui.place(&0, ui.window());
+        let field = Field {
+            text: &mut String::new(),
+            rect: ui.window(),
+            style: WORDS,
+            marks: (WORDS.color, WORDS.color),
+            lines: false,
+            is_short: false,
+        };
+        ui.edit(&0, field);
     }
 }
 
-/// egui makes the whole window larger by these keys by itself, wherever the focus is.
+/// egui makes the whole window larger by these keys by itself, where it is given them, as it is in a field.
 #[test]
 fn no_key_changes_how_large_the_window_shows_but_by_the_program() {
     let mut window = open((200.0, 100.0), Search);
