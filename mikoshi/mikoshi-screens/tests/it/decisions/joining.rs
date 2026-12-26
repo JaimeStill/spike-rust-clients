@@ -1157,14 +1157,23 @@ fn a_call_stays_in_view_as_the_window_gets_another_width() {
 }
 
 /// Nor does it matter to it whether the one under it goes before that, or by the same frame: the room that this leaves is kept in
-/// every width, so the call stands where it would if that one were still there.
+/// every width, so the call stands where it would if that one were still there. By the pane of contexts, which closes and
+/// opens beside it, and by the window's own width, for a call whose title is out of view: one whose title shows is brought
+/// into view anew then.
 #[test]
-fn a_call_stays_as_the_window_gets_another_width_and_the_one_under_it_goes() {
-    // Where its top stands in each frame. The other one goes so many frames before the first width.
-    let tops = |large: TextSize, goes: Option<usize>| {
-        let own = lasting(31, "c1", 2);
+fn a_call_stays_as_it_gets_another_width_and_the_one_under_it_goes() {
+    // Where its bottom stands in each frame. The other one goes so many frames before the first width.
+    let bottoms = |large: TextSize, by_pane: bool, goes: Option<usize>| {
+        let own = lasting(31, "c1", if by_pane { 2 } else { 12 });
         let calls = [own.clone(), lasting(32, "c2", 30)];
         let (mut window, _) = aimed((1280.0, 844.0, large), &calls, 31);
+        if !by_pane {
+            window.wheel(Wheel {
+                points: -150.0,
+                lines: 0.0,
+            });
+            window.rest();
+        }
         if goes.is_some() {
             with(std::slice::from_ref(&own));
         }
@@ -1173,27 +1182,33 @@ fn a_call_stays_as_the_window_gets_another_width_and_the_one_under_it_goes() {
         for _ in 0..goes.unwrap_or_default() {
             window.frame();
         }
-        let mut tops = Vec::new();
-        for width in [1000.0, 1280.0, 390.0, 1280.0] {
-            window.resize((width, 844.0));
+        let mut bottoms = Vec::new();
+        for width in [1000.0, 1280.0, 1000.0, 1280.0] {
+            if by_pane {
+                window.key(Key::Char('t'), Modifiers::NONE, true);
+            } else {
+                window.resize((width, 844.0));
+            }
             for frame in 0..4 {
                 window.frame();
                 let ask = Id::Region(Region::Ask(call(&window, 31)));
-                let top = support::extent(&window, &ask).top - view(&window).top;
-                tops.push((width, frame, top));
+                let place = support::extent(&window, &ask);
+                bottoms.push((frame, place.width(), place.bottom - view(&window).top));
             }
         }
-        tops
+        let is_other = |it: &(usize, f32, f32)| (it.1 - bottoms[0].1).abs() > 100.0;
+        assert!(bottoms.iter().any(is_other), "it gets another width");
+        bottoms
     };
     for large in [TextSize::Regular, TextSize::Largest] {
-        let stays = tops(large, None);
-        for first in [0, 1, 6] {
-            for (was, is) in stays.iter().zip(tops(large, Some(first))) {
-                let is_same = (was.2 - is.2).abs() <= 1.0;
-                assert!(
-                    is_same,
-                    "{large:?}, gone {first} frames before: {is:?}, not {was:?}"
-                );
+        for by_pane in [true, false] {
+            let stays = bottoms(large, by_pane, None);
+            for first in [0, 1, 6] {
+                let case = format!("{large:?}, by the pane: {by_pane}, gone {first} frames before");
+                for (was, is) in stays.iter().zip(bottoms(large, by_pane, Some(first))) {
+                    let is_same = (was.2 - is.2).abs() <= 1.0;
+                    assert!(is_same, "{case}: {is:?}, not {was:?}");
+                }
             }
         }
     }
