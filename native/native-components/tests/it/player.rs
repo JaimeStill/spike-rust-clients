@@ -231,11 +231,11 @@ fn a_place_is_dragged_past_its_ends_and_sought_once_as_it_is_let_go<D: Driver<Ha
         hold(&mut window, low, is_finger, true);
         window.frame();
         assert!(near(thumb(&window, PLACE), low), "it goes to the press");
-        for (x, y, share) in [
-            (0.75, 0.0, 0.75),
-            (1.4, 90.0, 1.0),
-            (-0.2, 200.0, 0.0),
-            (0.5, -60.0, 0.5),
+        for (x, y, share, time) in [
+            (0.75, 0.0, 0.75, "2:15"),
+            (1.4, 90.0, 1.0, "3:00"),
+            (-0.2, 200.0, 0.0, "0:00"),
+            (0.5001, -60.0, 0.5, "1:30"),
         ] {
             window.point(at(&window, PLACE, x).moved(0.0, y));
             // The sound plays on meanwhile.
@@ -245,6 +245,8 @@ fn a_place_is_dragged_past_its_ends_and_sought_once_as_it_is_let_go<D: Driver<Ha
             assert!(near(thumb(&window, PLACE), due), "finger: {is_finger}, {x}");
             window.frame();
             assert!(near(thumb(&window, PLACE), due), "finger: {is_finger}, {x}");
+            let says = |mark: &Mark| matches!(mark, Mark::Text(it) if it.text == time);
+            assert!(window.app().marks().iter().any(says), "{time}");
         }
         assert_eq!(did(&mut window), [], "nothing is sought on the way");
         assert_eq!(scrolled(&window), 0.0, "the page doesn't scroll");
