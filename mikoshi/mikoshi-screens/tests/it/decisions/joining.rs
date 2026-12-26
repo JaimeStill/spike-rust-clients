@@ -367,7 +367,7 @@ fn a_session_opens_with_the_whole_title_of_the_call_in_view() {
                 (720.0, 720.0),
                 (720.0, 844.0),
                 (720.0, 6000.0),
-                (844.0, 500.0),
+                (844.0, 600.0),
             ] {
                 let case = format!("{text:?}, {is_late}, {first}, {then}");
                 let mut window = support::opening_at(
