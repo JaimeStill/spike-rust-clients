@@ -215,7 +215,7 @@ then goes to memory.
 | The helper | The app sees | Tried |
 |---|---|---|
 | Can't start, for GStreamer is missing | It exits with 127 before *ready* | Yes: at once |
-| Finds damage | *Failed*, and it leaves at once, without taking GStreamer's pipeline down: its threads may be at work, and then two of them waited for each other for ever, in 3 to 6 of 100 starts with one damaged file on a busy machine | 800 starts with that file |
+| Finds damage | *Failed*, and it leaves at once, without taking GStreamer's pipeline down: its threads may be at work, and then two of them waited for each other for ever, in 28 of 879 starts with one damaged file on a busy machine | 800 starts with that file |
 | Dies | The socket closes | Yes |
 | Hangs, starting or playing | Nothing for 10 s though credit is out, or no sound for as long though whoever plays it waits and it has credit: it is killed. The probe took 3 s, which a slow disk may need to load it | Yes: gone in 1 to 3 ms |
 | Floods | More than its credit | By a bound on bytes: ended 16 ms after its start |
@@ -225,7 +225,7 @@ then goes to memory.
 our code (`plugins.rs`). What isn't on the list is never in the process, and no cache is written. Where nothing decodes a file, the
 person is told the kind, and the package that has it on Arch, Debian and Fedora and what is made from them.
 
-**A second executor, `futures-executor`,** comes with `glib` 0.22, which has no feature to leave it out. Nothing of ours runs on it, and
+**A second executor, `futures-executor`,** comes with `glib` 0.22, whose defaults `gstreamer` 0.25 takes. Nothing of ours runs on it, and
 `native/deny.toml` allows it there alone.
 
 **A plugin can't be asked for its license.** `libav` says LGPL here, and the FFmpeg it loads says "GPL version 3 or

@@ -291,7 +291,7 @@ mod stress {
     }
 
     /// GStreamer's threads may be at work as a file ends in an error, and wait for ever for one that takes the pipeline down.
-    /// It showed on a busy computer alone, in 3 to 6 starts of 100: so there are four at once.
+    /// On a busy computer 3 to 6 starts of 100 end so, and half of them waited: so there are four at once.
     #[test]
     fn a_file_that_fails_as_it_is_sought_in_is_told_at_once() {
         let mut bytes = read("steps.mp4");
