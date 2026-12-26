@@ -19,8 +19,8 @@ const LONG: f64 = 0.5;
 /// The pointer of a window.
 ///
 /// It owns where the pointer is, what its button is down on, the drag that goes on, how often in a row it was pressed, and
-/// which presses of a double click are for nothing: the second on what stops what the first started, or on what takes
-/// turns with what the first was on, and the second where the first chose from a list that closed by it, which would else land on what stood beneath (Jaime, 2026-12-25). Every other
+/// which presses of a double click are for nothing: the second on what the first clicked, where that starts or stops
+/// something, or on what takes turns with what the first was on, and the second where the first chose from a list that closed by it, which would else land on what stood beneath (Jaime, 2026-12-25). Every other
 /// press is for what is under it, however soon it follows the one before.
 /// It derives from the [`Places`] of the last frame what follows a drag, when a press asks for it. It keeps what it was last
 /// said to rest on, for the frame that is shown, and what the frame's drags did.
@@ -39,8 +39,8 @@ pub struct Pointer<I> {
     has_chosen: bool,
     /// What was drawn there then, whether or not that press was for it.
     on: Option<I>,
-    /// What that was on, by its name then.
-    named: Option<(I, native_interface::Text)>,
+    /// What it clicked, once it went up there and that wasn't refused.
+    clicked: Option<I>,
     /// What the frame's drags did, to which control.
     drags: Vec<(I, Drag)>,
 }
@@ -61,8 +61,8 @@ pub struct Down<I> {
     now: f64,
     is_finger: bool,
     shift: bool,
-    /// Where it follows another so soon, and so near, that it is one more of the same: what that other was on, by its name then.
-    was: Option<(I, native_interface::Text)>,
+    /// Where it follows another so soon, and so near, that it is one more of the same: what that other clicked.
+    has_clicked: Option<I>,
     /// What was drawn where that other went down.
     was_on: Option<I>,
     count: u32,
@@ -98,7 +98,7 @@ impl<I> Default for Pointer<I> {
             last: None,
             has_chosen: false,
             on: None,
-            named: None,
+            clicked: None,
             drags: Vec::new(),
         }
     }
@@ -199,7 +199,7 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
             .last
             .filter(|(then, before, _)| now - then <= AGAIN && away(at, *before) <= NEAR);
         let is_again = last.is_some();
-        let was = self.named.take().filter(|_| is_again);
+        let has_clicked = self.clicked.take().filter(|_| is_again);
         let was_on = std::mem::replace(&mut self.on, on).filter(|_| is_again);
         if std::mem::take(&mut self.has_chosen) && is_again {
             self.last = None;
@@ -212,7 +212,7 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
             now,
             is_finger,
             shift,
-            was,
+            has_clicked,
             was_on,
             count,
         })
@@ -268,13 +268,11 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
         let is_meant =
             !(down.was_on.as_ref()).is_some_and(|it| *it != id && page.take_turns(it, &id));
         is_click &= is_meant;
-        let was = down.was.as_ref().filter(|(it, _)| *it == id);
-        if let (Some((_, was)), Some(control)) = (was, &control) {
-            // The press before this one started that. Every other click is for what is under it then, the next one too: who
-            // presses on has seen it.
-            is_click &= !control.is_stop || *was == control.name;
+        if down.has_clicked.as_ref() == Some(&id) {
+            // The press before this one started that, or stopped it, and it may be over by now. Every other click is for what is
+            // under it then, the next one too: who presses on has seen it.
+            is_click &= !control.is_some_and(|it| it.starts || it.is_stop);
         }
-        self.named = control.map(|control| (id.clone(), control.name));
         self.held = drags.map(|own| Held {
             id: own.clone(),
             from: at,
@@ -307,8 +305,14 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
         self.let_go(Some(at));
         let pressed = self.pressed.take()?;
         let is_on_it = hit == Some((&pressed.id, pressed.part));
-        (is_on_it && page.is_same(&pressed.id, &pressed.which))
-            .then_some((pressed.id, pressed.part))
+        if !is_on_it || !page.is_same(&pressed.id, &pressed.which) {
+            return None;
+        }
+        let does = page
+            .find(&pressed.id)
+            .is_some_and(|it| it.refused.is_none());
+        self.clicked = does.then(|| pressed.id.clone());
+        Some((pressed.id, pressed.part))
     }
 
     /// Whether its button, which goes up here, went down close by, once, and wasn't held for long: what it did meanwhile has

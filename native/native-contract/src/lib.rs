@@ -1184,8 +1184,8 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
         let layers = page.layers().len();
         drop(page);
         let takes_focus = control.takes_focus();
-        if control.is_stop || turns {
-            // The click before may have started what this one stops, and a double click leaves that going.
+        if control.starts || control.is_stop || turns {
+            // The click before may have started what this one stops, or would start again, and a double click does neither.
             wait(&mut window);
         }
         if control.is_final {
