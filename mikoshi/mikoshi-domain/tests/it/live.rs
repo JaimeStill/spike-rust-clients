@@ -330,7 +330,7 @@ fn a_session_that_went_with_its_context_is_gone() {
         // To a context that is there, it is the session that doesn't exist, as one that went by age.
         let error = sessions.find(other, session).await.unwrap_err();
         assert!(error.is_gone(), "{error:?}");
-        assert_eq!(error.to_string(), "the session does not exist");
+        assert_eq!(error.to_string(), "Not Found: the session does not exist.");
         contexts.delete(first, 0, &once()).await.unwrap();
         let error = sessions.find(first, session).await.unwrap_err();
         assert!(error.is_gone(), "{error:?}");
