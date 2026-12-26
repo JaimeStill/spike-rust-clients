@@ -168,7 +168,9 @@ impl Held {
                 self.sound.is_ended |= number == self.number;
                 Ok(false)
             }
-            Said::Hello(_) | Said::Ready { .. } | Said::Failed(_) => Err(Trouble::Broken),
+            Said::Hello(_) | Said::Ready { .. } | Said::Failed(_) | Said::Kinds(_) => {
+                Err(Trouble::Broken)
+            }
         }
     }
 

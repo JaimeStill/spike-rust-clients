@@ -13,10 +13,10 @@ use rustix::net::{SendFlags, send};
 
 use crate::clock::Clock;
 use crate::held::Held;
-use crate::link::Link;
+use crate::link::{Link, missing, trouble};
 use crate::track::Track;
-use crate::wire::{self, Asked, Lack, Said, VERSION, Why};
-use crate::{Helper, Missing, Now, Picture, Sound, State, Trouble, packages};
+use crate::wire::{self, Asked, Said};
+use crate::{Helper, Now, Picture, Sound, State, Trouble};
 
 /// A video that is open. It begins paused, with its first picture.
 pub struct Video {
@@ -107,28 +107,6 @@ impl Shared {
     }
 }
 
-fn missing(lack: Lack) -> Missing {
-    let package = packages::decoder(&packages::release(), &lack.kind);
-    Missing {
-        package,
-        kind: lack.kind,
-        name: lack.name,
-    }
-}
-
-fn trouble(why: Why) -> Trouble {
-    match why {
-        Why::Unconfined => Trouble::Unconfined,
-        Why::NoPlugins => Trouble::NoLibrary {
-            package: packages::library(&packages::release()),
-        },
-        Why::UnknownKind => Trouble::UnknownKind,
-        Why::Damaged => Trouble::Damaged,
-        Why::TooLarge => Trouble::TooLarge,
-        Why::NoDecoder(lack) => Trouble::NoDecoder(missing(lack)),
-    }
-}
-
 impl Video {
     /// Opens a file from its beginning, wherever its descriptor stands, by a helper of its own. It is to be open read-only: what
     /// the descriptor may do the helper may too, whatever the kernel holds it to otherwise. This blocks its thread until
@@ -151,12 +129,6 @@ impl Video {
             return Err(Trouble::TooLong);
         }
         let (mut link, socket) = Link::start(helper, file)?;
-        match link.next(|| true) {
-            Ok(Said::Hello(VERSION)) => {}
-            Ok(_) | Err(Trouble::Broken) => return Err(Trouble::NotHere),
-            Err(Trouble::Lost) => return Err(link.unsaid()),
-            Err(trouble) => return Err(trouble),
-        }
         let (length, picture, sound) = match link.next(|| true)? {
             Said::Ready {
                 length,

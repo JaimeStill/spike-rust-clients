@@ -8,10 +8,12 @@ use std::io::{self, Write};
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::{Colours, Frame, Matrix, Turn};
+use crate::{Colours, Frame, Kind, Matrix, Turn};
 
 /// The version of all this. Both sides are built together, and one that says another isn't talked to.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
+/// What the helper is started with where it is only to say which kinds it decodes, and there is no file.
+pub const KINDS: &str = "kinds";
 /// The bytes before each message's own.
 pub const HEAD: usize = 32;
 /// How many pictures the helper may send ahead, and how many pieces of sound.
@@ -104,6 +106,8 @@ pub enum Said {
     SoundEnd(u32),
     /// It gives up.
     Failed(Why),
+    /// Which kinds are decoded here: the whole answer to [`KINDS`].
+    Kinds(Vec<Kind>),
 }
 
 /// What the helper is asked.
@@ -135,6 +139,7 @@ const SOUND_END: u32 = 6;
 const FAILED: u32 = 7;
 const SEEK: u32 = 8;
 const MORE: u32 = 9;
+const DECODES: u32 = 10;
 
 fn nanos(time: Duration) -> u64 {
     u64::try_from(time.as_nanos()).unwrap_or(u64::MAX)
@@ -168,7 +173,7 @@ impl Head {
             SOUND => LONGEST_PIECE * FRAME,
             READY => LONGEST_READY,
             FAILED => LONGEST_READY,
-            HELLO | PICTURES_END | SOUND_END => 0,
+            HELLO | PICTURES_END | SOUND_END | DECODES => 0,
             _ => return None,
         };
         (head.length() <= longest).then_some(head)
@@ -354,6 +359,11 @@ impl Said {
                     _ => return None,
                 }))
             }
+            DECODES => {
+                let is_there = |at: usize| number >> at & 1 == 1;
+                let has = (0..).zip(Kind::ALL).filter(|(at, _)| is_there(*at));
+                (number >> Kind::ALL.len() == 0).then(|| Self::Kinds(has.map(|it| it.1).collect()))
+            }
             _ => None,
         }
     }
@@ -425,6 +435,13 @@ impl Said {
                     }
                 }
                 with(Head::new(FAILED, 0), &body, to)
+            }
+            Self::Kinds(has) => {
+                let own = Kind::ALL.iter().map(|kind| has.contains(kind));
+                let number = own
+                    .rev()
+                    .fold(0, |all, is_there| all << 1 | u32::from(is_there));
+                with(Head::new(DECODES, number), &[], to)
             }
         }
     }

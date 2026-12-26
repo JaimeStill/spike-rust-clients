@@ -10,10 +10,10 @@ use gstreamer_app as gst_app;
 use gstreamer_video as gst_video;
 use gstreamer_video::prelude::*;
 use native_video::wire::{LONGEST_PIECE, Lack, RATE, Said, Track, Why};
-use native_video::{Colours, Frame, Matrix, Turn};
+use native_video::{Colours, Frame, Kind, Matrix, Turn};
 
 use crate::plugins;
-use crate::talk::{Kind, Talk};
+use crate::talk::{Side, Talk, leave};
 
 /// Of the messages that this program sends itself.
 const READY: &str = "ready";
@@ -26,20 +26,39 @@ struct Shared {
     /// before it has flushed.
     seeks: Mutex<Vec<(gst::Seqnum, u32)>>,
     /// Which kinds are decoded.
-    kinds: Mutex<Vec<Kind>>,
+    kinds: Mutex<Vec<Side>>,
 }
 
 fn open<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
     lock.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+fn begin(talk: &Talk) {
+    if gst::init().is_err() || !plugins::load() {
+        talk.fail(Why::NoPlugins);
+    }
+}
+
+/// Says for which kinds there is what `decodebin` would take, by the same two marks: what it is for, and a rank that isn't
+/// nothing. None is made, so one that is there and doesn't work is told as there.
+pub fn kinds(talk: &Talk) -> ! {
+    begin(talk);
+    let of = gst::ElementFactoryType::DECODER | gst::ElementFactoryType::DEMUXER;
+    let found = gst::ElementFactory::factories_with_type(of, gst::Rank::MARGINAL);
+    let is_there = |kind: &Kind| {
+        let caps = kind.named().caps.parse::<gst::Caps>();
+        caps.is_ok_and(|caps| found.iter().any(|it| it.can_sink_any_caps(&caps)))
+    };
+    let has = Kind::ALL.into_iter().filter(is_there).collect();
+    talk.say(&Said::Kinds(has));
+    leave()
+}
+
 /// Decodes this program's input, as it is asked, until its socket closes or this can't go on, and says why. The pipeline is
 /// left as it is, and never taken down: where a file ends in an error, GStreamer's own threads may be at work on it, and
 /// then two of them wait for each other without an end.
 pub fn play(talk: &Arc<Talk>) -> ! {
-    if gst::init().is_err() || !plugins::load() {
-        talk.fail(Why::NoPlugins);
-    }
+    begin(talk);
     let pipeline = gst::Pipeline::new();
     // What fails to be made isn't there.
     talk.fail(run(talk, &pipeline).unwrap_or(Why::NoPlugins))
@@ -153,8 +172,8 @@ impl Shared {
         };
         self.talk.ready(&Said::Ready {
             length: length.map(Into::into),
-            picture: track(Kind::Picture, "video/"),
-            sound: track(Kind::Sound, "audio/"),
+            picture: track(Side::Picture, "video/"),
+            sound: track(Side::Sound, "audio/"),
         });
     }
 
@@ -180,7 +199,7 @@ impl Shared {
 
 /// One of the two ends that decoded samples come to, on a thread of its own.
 struct End {
-    kind: Kind,
+    kind: Side,
     shared: Arc<Shared>,
     /// The number of the seek that what comes now answers.
     number: AtomicU32,
@@ -198,8 +217,8 @@ fn join(
     let caps = pad.current_caps().unwrap_or_else(|| pad.query_caps(None));
     let name = caps.structure(0).map_or("", |it| it.name().as_str());
     let kind = match name {
-        "video/x-raw" => Some(Kind::Picture),
-        "audio/x-raw" => Some(Kind::Sound),
+        "video/x-raw" => Some(Side::Picture),
+        "audio/x-raw" => Some(Side::Sound),
         _ => None,
     };
     let kind = kind.filter(|it| !open(&shared.kinds).contains(it));
@@ -214,8 +233,8 @@ fn join(
         ),
         Some(kind) => {
             let through: &[&str] = match kind {
-                Kind::Picture => &["videoconvert"],
-                Kind::Sound => &["audioconvert", "audioresample"],
+                Side::Picture => &["videoconvert"],
+                Side::Sound => &["audioconvert", "audioresample"],
             };
             for name in through {
                 row.push(make(name).build()?);
@@ -236,12 +255,12 @@ fn join(
     Ok(())
 }
 
-fn end(kind: Kind, shared: &Arc<Shared>) -> Result<gst_app::AppSink, gst::glib::BoolError> {
+fn end(kind: Side, shared: &Arc<Shared>) -> Result<gst_app::AppSink, gst::glib::BoolError> {
     let caps = match kind {
-        Kind::Picture => gst::Caps::builder("video/x-raw")
+        Side::Picture => gst::Caps::builder("video/x-raw")
             .field("format", "I420")
             .build(),
-        Kind::Sound => gst::Caps::builder("audio/x-raw")
+        Side::Sound => gst::Caps::builder("audio/x-raw")
             .field("format", "F32LE")
             .field("layout", "interleaved")
             .field("channels", 2)
@@ -311,8 +330,8 @@ impl End {
     fn end(&self) {
         let number = self.number();
         self.shared.talk.say(&match self.kind {
-            Kind::Picture => Said::PicturesEnd(number),
-            Kind::Sound => Said::SoundEnd(number),
+            Side::Picture => Said::PicturesEnd(number),
+            Side::Sound => Said::SoundEnd(number),
         });
     }
 
@@ -324,8 +343,8 @@ impl End {
         });
         let at = time.unwrap_or_else(|| *open(&self.next));
         match self.kind {
-            Kind::Picture => self.picture(sample, buffer, at),
-            Kind::Sound => self.sound(buffer, at),
+            Side::Picture => self.picture(sample, buffer, at),
+            Side::Sound => self.sound(buffer, at),
         }
     }
 
@@ -337,7 +356,7 @@ impl End {
     ) -> Result<gst::FlowSuccess, gst::FlowError> {
         let number = self.number();
         // Waited for before its pixels are copied, so that no more lie here than there is room for.
-        if !self.shared.talk.may(Kind::Picture, number) {
+        if !self.shared.talk.may(Side::Picture, number) {
             return Ok(gst::FlowSuccess::Ok);
         }
         let caps = sample.caps().ok_or(gst::FlowError::Error)?;
@@ -385,7 +404,7 @@ impl End {
             if piece.is_empty() {
                 break;
             }
-            if !self.shared.talk.may(Kind::Sound, number) {
+            if !self.shared.talk.may(Side::Sound, number) {
                 return Ok(gst::FlowSuccess::Ok);
             }
             let samples = piece.iter().copied().map(f32::from_le_bytes).collect();

@@ -7,10 +7,10 @@ use std::os::unix::net::UnixStream;
 use std::process::{Command, Stdio};
 use std::time::Instant;
 
-use native_video::Trouble;
+use native_video::{Outlook, Trouble};
 use seccompiler::{BpfProgram, SeccompAction, SeccompFilter, apply_filter};
 
-use crate::files::{open, read};
+use crate::files::{helper, open, read};
 use crate::support::{Nowhere, PATIENCE, ms, said};
 
 /// The one process that this one started.
@@ -64,9 +64,25 @@ fn where_the_kernel_has_no_landlock_it_refuses_to_play() {
     let refused = std::thread::spawn(move || {
         let filter: BpfProgram = filter.try_into().unwrap();
         apply_filter(&filter).unwrap();
-        open("steps.mp4", Nowhere).err()
+        (open("steps.mp4", Nowhere).err(), helper().asks().err())
     });
-    assert_eq!(refused.join().unwrap(), Some(Trouble::Unconfined));
+    let why = Some(Trouble::Unconfined);
+    assert_eq!(refused.join().unwrap(), (why.clone(), why));
+}
+
+/// By the same confinement as for a video. Every kind of the files here is found, which the other tests play.
+#[test]
+fn it_says_which_kinds_this_system_decodes() {
+    let kinds = helper().asks().unwrap();
+    for media_type in ["video/mp4", "video/webm", "video/x-matroska", "audio/mp4"] {
+        assert_eq!(kinds.of(media_type), Outlook::Likely, "{media_type}");
+    }
+    // Its reader isn't among the plugins that the helper loads.
+    let avi = kinds.of("video/x-msvideo");
+    assert!(
+        matches!(avi, Outlook::Never(Trouble::NoDecoder(_))),
+        "{avi:?}"
+    );
 }
 
 #[test]

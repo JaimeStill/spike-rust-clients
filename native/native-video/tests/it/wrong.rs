@@ -20,7 +20,7 @@ fn children() -> usize {
     count
 }
 
-fn none_is_left() {
+pub fn none_is_left() {
     let begin = Instant::now();
     while children() > 0 {
         assert!(begin.elapsed() < PATIENCE, "a helper is left");
