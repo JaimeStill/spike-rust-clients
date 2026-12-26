@@ -624,3 +624,82 @@ fn what_waits_in_a_session_with_no_sub_agent_is_for_the_main_one() {
     let unreadable = format!(r#"{{"id":"{AGENT}"}}"#);
     assert_eq!(told(vec![unreadable]), (0, 1), "it may be for that one");
 }
+
+/// An answer ends with a turn of the main agent's that calls nothing. That it said nothing is told live and after a read, and
+/// never of one that goes on, waits, or says anything at all.
+#[test]
+fn an_answer_that_ends_without_a_word_is_known_and_no_other() {
+    const THOUGHT: &str = r#"{"type":"reasoning","content":[{"type":"text","text":"Hm."}]}"#;
+    const REFUSED: &str =
+        r#"{"type":"message","role":"assistant","content":[{"type":"refusal","refusal":"No."}]}"#;
+    let call = called("call-1", "search", "{}");
+    let searched = turn(1, &[asked("go"), call.clone(), returned("call-1", "[]")]);
+    let thought = || turn(2, &[THOUGHT.to_owned()]);
+    let held = |last: String| Held {
+        turns: vec![searched.clone(), last],
+        ..Held::default()
+    };
+    let with = |change: &dyn Fn(&mut Held)| {
+        let mut held = held(thought());
+        change(&mut held);
+        held
+    };
+    let agent = |status: &str| child(AGENT, "call-1", TOUR, status);
+    let cases = [
+        ("it only thought", held(thought()), true),
+        ("nothing at all", held(turn(2, &[])), true),
+        ("spaces", held(turn(2, &[answered(" \n")])), true),
+        ("only a question", held(turn(2, &[asked("go on")])), true),
+        ("words", held(turn(2, &[answered("So.")])), false),
+        ("a refusal", held(turn(2, &[REFUSED.to_owned()])), false),
+        ("a call", held(turn(2, &[call])), false),
+        (
+            "a part of no kind known",
+            held(turn(2, &[r#"{"type":"song"}"#.to_owned()])),
+            false,
+        ),
+        ("no turn", Held::default(), false),
+        (
+            "a message waits",
+            with(&|it| it.queued.push(queued(&numbered(8), "and?"))),
+            false,
+        ),
+        (
+            "a sub-agent goes on",
+            with(&|it| it.children.push(agent("running"))),
+            false,
+        ),
+        (
+            "a sub-agent waits",
+            with(&|it| it.children.push(agent("paused"))),
+            false,
+        ),
+        (
+            "a sub-agent ended",
+            with(&|it| it.children.push(agent("finished"))),
+            true,
+        ),
+        (
+            "a call waits",
+            with(&|it| {
+                it.pending
+                    .push(pending(&numbered(9), "call-2", "search", "{}"))
+            }),
+            false,
+        ),
+    ];
+    for (what, held, is_silent) in cases {
+        let thread = Thread::new(parse(&transcript(SESSION, &held)));
+        assert_eq!(thread.ended_silent(), is_silent, "{what}");
+    }
+    // Live, once the turn is kept and nothing more comes.
+    let mut thread = opened(&Kept {
+        main: vec![searched],
+        ..Kept::default()
+    });
+    assert!(!thread.ended_silent());
+    thread.take(took(None, 8, "more"));
+    assert!(!thread.ended_silent(), "a turn is under way");
+    thread.take(committed(None));
+    assert!(thread.ended_silent());
+}

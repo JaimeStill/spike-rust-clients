@@ -1361,6 +1361,41 @@ fn stopping_keeps_the_words_and_hears_no_more() {
     assert_eq!(state.check(&Command::Stop(quiet())), Err(Refusal::NotThere));
 }
 
+/// It is told apart from one that was stopped or broke off, and nothing is asked again by itself.
+#[test]
+fn an_answer_that_ends_without_a_word_says_so_until_the_next() {
+    let world = World::new();
+    let mut state = world.open(&chat_path(quiet()));
+    run(&mut state, [say(here(quiet()), "go")]);
+    let post = posts(&state).remove(0);
+    hear(
+        &mut state,
+        &post,
+        [Heard::Started, took(61, "go"), committed()],
+    );
+    assert_eq!(state.standing(quiet()), Standing::Answering);
+    hear(&mut state, &post, [ended(Ending::Done)]);
+    assert_eq!(state.standing(quiet()), Standing::Silent);
+    let words = "The model ended without an answer. Asking again may help.";
+    assert_eq!(Standing::Silent.to_string(), words);
+    assert_eq!(posts(&state), []);
+    let kept = turn(3, &[asked("go")]);
+    world.keeps(quiet(), |held| held.turns.push(kept));
+    world.settle(&mut state);
+    assert_eq!(state.standing(quiet()), Standing::Silent, "read again");
+    let again = world.open(&chat_path(quiet()));
+    assert_eq!(again.standing(quiet()), Standing::Silent, "come back to");
+    run(&mut state, [say(here(quiet()), "again")]);
+    assert_eq!(state.standing(quiet()), Standing::Sending);
+    let post = posts(&state).remove(0);
+    hear(
+        &mut state,
+        &post,
+        [Heard::Started, took(62, "again"), ended(Ending::Cut(None))],
+    );
+    assert_eq!(state.standing(quiet()), Standing::Stopped);
+}
+
 #[test]
 fn an_answer_that_breaks_off_is_told_where_the_person_is() {
     for is_lost in [false, true] {

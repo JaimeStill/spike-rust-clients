@@ -83,6 +83,21 @@ fn said(window: &Window, region: Region) -> String {
 }
 
 #[test]
+fn a_job_that_was_cancelled_says_so_beside_its_name() {
+    for size in SIZES {
+        let run = Run::new(3, "tour.pdf", 0);
+        let mut window = read(size, &[run.made(0), run.queued(5), run.started(9, 1)]);
+        assert_eq!(said(&window, Region::File), "tour.pdf");
+        tell(
+            &mut window,
+            &[run.bunrei(700, "cancelled", "bunrei", 3, "{}")],
+        );
+        assert_eq!(said(&window, Region::File), "tour.pdf \u{b7} cancelled");
+        support::apart(&window, "a cancelled job");
+    }
+}
+
+#[test]
 fn each_lane_is_said_and_drawn_in_its_order_with_when_it_was() {
     use LaneKind::{BatchCommit, Docinfer, Docproc, ModelCalls, Queue, Relay};
     for size in SIZES {

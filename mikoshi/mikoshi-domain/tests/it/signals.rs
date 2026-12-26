@@ -1008,3 +1008,33 @@ mod stress {
         assert!(began.elapsed() < Duration::from_millis(100));
     }
 }
+
+/// Its own event and the one of the whole ingest say it. What says otherwise after it counts instead.
+#[test]
+fn a_job_that_was_cancelled_says_so_beside_its_name() {
+    let run = tape();
+    let cancelled = || run.bunrei(700, "cancelled", "bunrei", 2, "{}");
+    let ended = |ms, data: &str| run.of_content(ms, "ingest.ended", data);
+    let done = run.bunrei(900, "completed", "bunrei", 3, "{}");
+    let lines = [
+        (vec![run.started(500, 1)], TAPE.to_owned()),
+        (vec![cancelled()], format!("{TAPE} \u{b7} cancelled")),
+        (
+            vec![ended(700, r#","outcome":"cancelled""#)],
+            format!("{TAPE} \u{b7} cancelled"),
+        ),
+        (
+            vec![cancelled(), ended(750, "")],
+            format!("{TAPE} \u{b7} cancelled"),
+        ),
+        (vec![cancelled(), done], TAPE.to_owned()),
+        (vec![ended(700, r#","outcome":"failed""#)], TAPE.to_owned()),
+    ];
+    for (then, line) in lines {
+        let mut events = vec![run.made(100), run.queued(200)];
+        events.extend(then);
+        let flow = after(&events);
+        assert_eq!(flow.shown().unwrap().line(), line);
+        assert_eq!(names(&flow), [TAPE], "a list names it as before");
+    }
+}

@@ -18,6 +18,7 @@ on_each_backend!(
     a_shortcut_that_is_tried_again_and_again_is_one_after_three_seconds,
     what_is_typed_in_a_field_after_a_letter_that_was_a_command_is_all_there,
     a_tab_that_went_nowhere_selects_nothing_in_a_field_that_comes_later,
+    a_dialog_that_opens_on_a_field_selects_it_and_nothing_does_as_a_person_comes_back_to_it,
 );
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -332,6 +333,40 @@ fn a_tab_that_went_nowhere_selects_nothing_in_a_field_that_comes_later<D: Driver
     window.frame();
     let written = &window.app().app.written;
     assert!(["nax", "xna"].contains(&&**written), "{written}");
+}
+
+/// What is typed takes the place of what was there, once: from then on the field is as the person left it. In one of several
+/// lines nothing is selected, as by Tab.
+fn a_dialog_that_opens_on_a_field_selects_it_and_nothing_does_as_a_person_comes_back_to_it<
+    D: Driver<Room>,
+>() {
+    for (has_lines, kept) in [(false, ""), (true, "na")] {
+        let mut window: D = typed(At::View, At::Nowhere);
+        window.frame();
+        window.app_mut().app.sends_nothing = has_lines;
+        window.app_mut().app.at = At::Dialog;
+        window.frame();
+        assert_eq!(window.app().focus(), Some(&Id::Field));
+        for letter in ["x", "y"] {
+            window.text(letter);
+            window.frame();
+        }
+        window.frame();
+        let all = |own: &str, more: &str| [format!("{own}{more}"), format!("{more}{own}")];
+        let written = window.app().app.written.clone();
+        assert!(all(kept, "xy").contains(&written), "{has_lines}: {written}");
+        // Somebody clicks beside it, and in it again.
+        window.click(Point::new(150.0, 95.0));
+        window.frame();
+        window.click(Point::new(26.0, 116.0));
+        window.frame();
+        assert_eq!(window.app().focus(), Some(&Id::Field));
+        window.text("z");
+        window.frame();
+        window.frame();
+        let now = &window.app().app.written;
+        assert_eq!(now.len(), written.len() + 1, "{has_lines}: {now}");
+    }
 }
 
 /// The key that goes to the line's start came before the person went back, which made the field another, all in one frame. So

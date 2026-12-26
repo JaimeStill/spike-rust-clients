@@ -338,7 +338,7 @@ impl Command {
             // Another page may be the one that is read by then.
             Self::TryPage(page) => node_id(&(kind, page)),
             Self::Sound(playing) => node_id(&(kind, std::mem::discriminant(playing))),
-            // The stages open and close by themselves too.
+            // The stages open by themselves too.
             Self::SetWide(way) | Self::ShowStages(way) => node_id(&(kind, way)),
             Self::Expand(tree, context)
             | Self::Collapse(tree, context)

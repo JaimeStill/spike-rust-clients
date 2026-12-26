@@ -50,7 +50,11 @@ impl Job<'_> {
 
     /// What its line says: its name, and that it was cancelled where it was, which none of its lanes shows.
     pub fn line(&self) -> String {
-        let end = if self.is_cancelled { " \u{b7} cancelled" } else { "" };
+        let end = if self.is_cancelled {
+            " \u{b7} cancelled"
+        } else {
+            ""
+        };
         format!("{}{end}", self.name())
     }
 
@@ -154,14 +158,6 @@ impl Track {
                     | Said::Failed(_)
                     | Said::Ingested
             );
-        self.is_cancelled |= matches!(
-            signal.said,
-            Said::Cancelled
-                | Said::Ended {
-                    outcome: Some(IngestState::Cancelled),
-                    ..
-                }
-        );
         match &signal.said {
             Said::Queued(name) => {
                 self.was_queued = true;
@@ -185,7 +181,19 @@ impl Track {
             | Said::Failed(_)
             | Said::Cancelled
             | Said::Ingested
-            | Said::Ended { .. } => self.is_over = true,
+            | Said::Ended { .. } => {
+                self.is_over = true;
+                self.is_cancelled = match &signal.said {
+                    Said::Cancelled => true,
+                    Said::Ended {
+                        outcome: Some(outcome),
+                        ..
+                    } => *outcome == IngestState::Cancelled,
+                    // It doesn't say how.
+                    Said::Ended { outcome: None, .. } => self.is_cancelled,
+                    _ => false,
+                };
+            }
             Said::Inferred(Some(took)) => {
                 if let Some(to) = time
                     && let Some(from) = to.before(*took)
