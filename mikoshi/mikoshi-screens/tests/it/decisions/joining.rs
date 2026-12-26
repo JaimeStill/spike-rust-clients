@@ -168,7 +168,8 @@ fn a_call_that_takes_another_s_place_stands_beneath_it_and_no_press_on_that_is_f
                 let first = call(&window, 31);
                 let place = support::shows(&window, &verdict(&window, 31));
                 presses(&mut window, at, by, &[lasting(33, "c1", 2)], wait);
-                pass(&mut window, 0.4);
+                // While a second press can come, nothing shows of it.
+                pass(&mut window, native_surface::DOUBLE_CLICK + 0.1);
                 let there = top(&window, 33);
                 // Space scrolls by a page where nothing is left to press, and that is by the person's own hand.
                 let is_scrolled = by == By::Key(Key::Space);
@@ -977,6 +978,60 @@ fn a_press_right_after_scrolling_to_a_choice_is_for_it() {
     }
 }
 
+/// The first key for a choice that is scrolled away brings it back, to where another may have been read, and chooses nothing. A
+/// press right after that, by any means, is for nothing too: it has just come there, though by the person's own key.
+#[test]
+fn a_press_right_after_a_key_that_brings_a_choice_back_is_for_nothing() {
+    for size in sizes() {
+        for by in [By::One, By::Finger, By::Key(Key::Space)] {
+            // Frames after the key, of a sixtieth of a second each, or no key at all.
+            for (waits, chooses) in [
+                (None, true),
+                (Some(0), false),
+                (Some(10), false),
+                (Some(25), false),
+                (Some(40), true),
+            ] {
+                let case = format!("{size:?}, {by:?}, {waits:?}");
+                let calls = [lasting(31, "c1", 2), lasting(32, "c2", 40)];
+                let (mut window, _) = aimed(size, &calls, 31);
+                let own = verdict(&window, 31);
+                if let Some(waits) = waits {
+                    let mut steps = 0;
+                    while !support::is_away(&window, &own) {
+                        window.wheel(Wheel {
+                            points: -100.0,
+                            lines: 0.0,
+                        });
+                        window.frame();
+                        steps += 1;
+                        assert!(steps < 50, "{case}: it never goes out of view");
+                    }
+                    window.stand();
+                    window.press(Key::Space, Modifiers::NONE);
+                    assert!(!support::is_away(&window, &own), "{case}: it is back");
+                    assert_eq!(chosen(&window, 31), None, "{case}: by the key");
+                    for _ in 0..waits {
+                        window.frame();
+                    }
+                }
+                let at = approve(&window, 31);
+                match by {
+                    By::Finger => {
+                        window.finger(at, true);
+                        window.finger(at, false);
+                    }
+                    By::Key(key) => window.press(key, Modifiers::NONE),
+                    _ => window.click(at),
+                }
+                window.frame();
+                let is_chosen = chosen(&window, 31).is_some();
+                assert_eq!(is_chosen, chooses, "{case}");
+            }
+        }
+    }
+}
+
 /// It leads to each call that is out of view in turn, from its top, with the focus before what is chosen there.
 #[test]
 fn what_leads_to_the_next_call_leads_to_its_top() {
@@ -1438,9 +1493,27 @@ struct Count {
     covered: usize,
 }
 
+/// The steps of a walk so far, which it says with its seed where any of it fails.
+struct Trail {
+    seed: u64,
+    steps: Vec<Step>,
+}
+
+impl Drop for Trail {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            let Self { seed, steps } = self;
+            eprintln!("seed {seed}, step {}: {steps:?}", steps.len());
+        }
+    }
+}
+
 fn walk(seed: u64, steps: usize, count: &mut Count) {
     let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
-    let mut trail: Vec<Step> = Vec::new();
+    let mut trail = Trail {
+        seed,
+        steps: Vec::new(),
+    };
     let all = sizes();
     let mut calls: Vec<(u32, u32, usize)> = Vec::new();
     let mut next = 31;
@@ -1476,8 +1549,8 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
             22 => Step::Leads,
             _ => Step::Presses(ALL[dice.roll(ALL.len())]),
         };
-        trail.push(step);
-        let case = || format!("seed {seed}: {trail:?}");
+        trail.steps.push(step);
+        let case = || format!("step {}", trail.steps.len());
         if window.app().app.state().shown_chat().is_none() {
             return;
         }
@@ -1693,10 +1766,13 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                     // back.
                     let is_away = |id: &Id| support::is_away(&window, id);
                     let is_key = matches!(by, By::Key(_));
-                    let scrolls = is_key
-                        && (matches!(focus, Some(Id::Region(_)))
-                            || focus.as_ref().is_some_and(is_away));
-                    watch.frame(&mut window, scrolls);
+                    let brings_back = is_key && focus.as_ref().is_some_and(is_away);
+                    let scrolls = is_key && matches!(focus, Some(Id::Region(_)));
+                    watch.frame(&mut window, scrolls || brings_back);
+                    if brings_back {
+                        // Where that is they hadn't seen, so what stands there does from this frame on.
+                        watch.uncover();
+                    }
                     match by {
                         By::Key(key) => window.key(key, Modifiers::NONE, false),
                         By::Finger => window.finger(at, false),

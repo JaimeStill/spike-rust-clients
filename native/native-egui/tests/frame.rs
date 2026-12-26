@@ -4,7 +4,7 @@ use eframe::App as _;
 use egui::Modifiers as Held;
 use egui::{Color32, Mesh, Shape, Theme, ViewportId};
 use native_catalog::Fonts;
-use native_contract::{Driver, Watched};
+use native_contract::{Driver, Form, PAST, WITHIN, Watched};
 use native_egui::Program;
 use native_egui::testing::{Contract, Shown as _, Window, open};
 use native_frame::App;
@@ -284,6 +284,29 @@ fn a_key_of_an_input_method_goes_nowhere() {
         window.input_mut().events.extend(events);
         window.step();
         assert_eq!(window.app().0.len(), went);
+    }
+}
+
+/// egui counts a field's clicks by itself, and by the same time as the toolkit does: what is typed after a double click on a word
+/// takes the word's place, and after two clicks further apart it is put into it.
+#[test]
+fn a_double_click_takes_a_word_for_as_long_as_the_toolkit_counts_one() {
+    for (frames, takes) in [(1, true), (WITHIN, true), (PAST, false)] {
+        let form = Form::default();
+        let mut window: Contract<_> = Driver::open((400.0, 300.0), Watched::new(form));
+        window.rest();
+        window.text("word");
+        window.rest();
+        let at = Point::new(14.0, 78.0);
+        window.click(at);
+        for _ in 1..frames {
+            window.frame();
+        }
+        window.click(at);
+        window.text("x");
+        window.rest();
+        let draft = &window.app().app.draft;
+        assert_eq!(draft == "x", takes, "{frames} frames: {draft:?}");
     }
 }
 

@@ -3,7 +3,7 @@
 
 use crate::reading::{arrive, usual};
 use native_components::{Kind, button};
-use native_contract::{Driver, Watched};
+use native_contract::{Driver, PAST, WITHIN, Watched};
 use native_frame::App;
 use native_interface::aria::{Action, Role};
 use native_interface::{Control, Key, Modifiers, node_id};
@@ -322,11 +322,11 @@ fn a_double_click_is_never_for_both_that_take_turns<D: Driver<Views>>() {
     let (_, at) = PLACES[0];
     for from in [0, 1] {
         for is_unseen in [false, true] {
-            for (frames, is_double) in [(12, true), (20, false)] {
+            for (frames, is_double) in [(12, true), (WITHIN, true), (PAST, false)] {
                 let mut window: D = open();
                 let app = &mut window.app_mut().app;
                 (app.takes_turns, app.meaning) = (true, from);
-                stay(&mut window, 20);
+                stay(&mut window, PAST);
                 let mut done = Vec::new();
                 if is_unseen {
                     window.app_mut().app.meaning = 1 - from;
@@ -381,7 +381,7 @@ fn what_stops_what_it_started_is_for_nothing_at_first_though_no_page_names_it<D:
                 assert_eq!(window.app().focus(), Some(&id));
                 let app = &mut window.app_mut().app;
                 (app.starts, app.meaning) = (starts, from);
-                stay(&mut window, 20);
+                stay(&mut window, PAST);
                 window.app_mut().app.meaning = 1 - from;
                 stay(&mut window, frames);
                 if by == "a key" {
@@ -406,7 +406,7 @@ fn a_stop_that_turns_all_the_time_takes_a_press_all_the_same<D: Driver<Views>>()
     for by_key in [false, true] {
         let mut window: D = open();
         window.app_mut().app.starts = true;
-        stay(&mut window, 20);
+        stay(&mut window, PAST);
         let mut acted = Vec::new();
         for frame in 0..60 {
             if frame % 2 == 0 {

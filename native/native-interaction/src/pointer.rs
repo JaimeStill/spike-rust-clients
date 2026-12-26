@@ -1,9 +1,9 @@
 //! The pointer, or a finger: where it is, what it went down on, and what it drags.
 
 use super::places::{Part, Places};
-use super::pressing::AGAIN;
 use crate::Used;
 use native_interface::{Control, Which};
+use native_surface::DOUBLE_CLICK;
 use native_surface::{Drag, Point};
 use std::hash::Hash;
 use std::time::Duration;
@@ -197,7 +197,7 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
         self.lose();
         let last = self
             .last
-            .filter(|(then, before, _)| now - then <= AGAIN && away(at, *before) <= NEAR);
+            .filter(|(then, before, _)| now - then <= DOUBLE_CLICK && away(at, *before) <= NEAR);
         let is_again = last.is_some();
         let has_clicked = self.clicked.take().filter(|_| is_again);
         let was_on = std::mem::replace(&mut self.on, on).filter(|_| is_again);
