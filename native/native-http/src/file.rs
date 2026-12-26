@@ -65,8 +65,16 @@ impl Source {
         self.stamp.length
     }
 
-    /// Reads the file through, `read` being told how far it is after each block.
+    /// Reads the file through, `read` being told how far it is after each block. It fails where the file isn't as it was when
+    /// it was opened.
     pub(crate) async fn print(&self, read: impl Fn(u64)) -> Result<Print, Error> {
+        let print = self.print_as_read(read).await?;
+        self.check().await?;
+        Ok(print)
+    }
+
+    /// As [`print`](Self::print), for one who goes by the bytes that were read alone, whoever sets the file's time meanwhile.
+    pub(crate) async fn print_as_read(&self, read: impl Fn(u64)) -> Result<Print, Error> {
         let mut whole = Hasher::new();
         let mut blocks = Vec::new();
         for index in 0..self.length().div_ceil(BLOCK as u64) {
@@ -80,7 +88,6 @@ impl Source {
             blocks.push(block);
             read(self.length().min((index + 1) * BLOCK as u64));
         }
-        self.check().await?;
         Ok(Print {
             whole: whole.finish(),
             blocks,
@@ -232,6 +239,20 @@ fn read_at(file: &File, mut bytes: &mut [u8], mut at: u64) -> io::Result<()> {
     Ok(())
 }
 
+/// Sets a file's time to now, for what is cleared by when it was used. That takes no right to write into it.
+pub(crate) fn note_use(path: &Path) -> io::Result<()> {
+    let mut options = File::options();
+    #[cfg(not(windows))]
+    options.read(true);
+    #[cfg(windows)]
+    {
+        /// `FILE_WRITE_ATTRIBUTES`.
+        const ATTRIBUTES: u32 = 0x100;
+        std::os::windows::fs::OpenOptionsExt::access_mode(&mut options, ATTRIBUTES);
+    }
+    options.open(path)?.set_modified(SystemTime::now())
+}
+
 /// The end of a file's name while it is half written.
 const PARTIAL: &str = ".part";
 
@@ -274,9 +295,15 @@ pub(crate) fn is_partial(path: &Path, to: Option<&Path>) -> bool {
     })
 }
 
-/// Takes the lock on `path`, which is made when there is none, and waits for it as long as `patience` says. It
+/// How long a lock is waited for. Each is held for one change, or while one program opens: a few milliseconds, and once more
+/// than a second, for the last of eight that opened together on a machine with much else to do. The system lets go of it as its
+/// holder ends, however that ends, so a longer wait is for one that is stuck. To wait costs a person a moment, some of it before
+/// there is a window, and to give up costs them that what they do goes unnoted.
+const PATIENCE: Duration = Duration::from_secs(5);
+
+/// Takes the lock on `path`, which is made when there is none, and waits for it as long as [`PATIENCE`] says. It
 /// is let go of with the file, however the program ends.
-pub(crate) fn lock(path: &Path, patience: Duration) -> Result<File, Error> {
+pub(crate) fn lock(path: &Path) -> Result<File, Error> {
     let mut options = OpenOptions::new();
     let options = options.create(true).truncate(false).write(true);
     let file = options
@@ -286,7 +313,7 @@ pub(crate) fn lock(path: &Path, patience: Duration) -> Result<File, Error> {
     loop {
         match file.try_lock() {
             Ok(()) => return Ok(file),
-            Err(TryLockError::WouldBlock) if since.elapsed() < patience => {
+            Err(TryLockError::WouldBlock) if since.elapsed() < PATIENCE => {
                 std::thread::sleep(Duration::from_millis(5));
             }
             Err(TryLockError::WouldBlock) => return Err(Error::Timeout),

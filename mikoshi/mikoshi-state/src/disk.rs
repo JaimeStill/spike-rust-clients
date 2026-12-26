@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::location::Location;
 use crate::settings::{Settings, kept_in};
 
-/// How much fetched content is kept, so that a recording or two needn't come again.
+/// How much fetched content is kept, beside one recording or other file that is over an eighth of this.
 const ROOM: u64 = 1 << 30;
 
 /// The name a service's place is kept under, in its file.
