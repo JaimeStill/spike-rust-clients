@@ -117,7 +117,9 @@ fn a_copy_goes_on_elsewhere_and_its_answer_is_kept_and_told_once() {
     );
     assert_eq!(
         told(&mut state),
-        ["Your system has a copy of plan.pdf to open."]
+        [
+            "Your system has a copy of plan.pdf to open. A copy that was changed before is kept: /copies/plan.pdf"
+        ]
     );
     assert_eq!(opens(&state), []);
     // What comes after the end, or twice, is nobody's.
@@ -207,6 +209,10 @@ fn a_person_is_told_what_came_of_it_and_no_more() {
         (
             Heard::Handed(answered(Answer::Refused)),
             "a.pdf holds something else than its name says, so it isn't opened.",
+        ),
+        (
+            Heard::Handed(answered(Answer::Macro)),
+            "a.pdf holds a macro, so it isn't opened.",
         ),
         (
             Heard::Handed(answered(Answer::Failed("It broke.".to_owned()))),

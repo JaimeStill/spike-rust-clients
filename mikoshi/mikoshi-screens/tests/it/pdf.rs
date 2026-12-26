@@ -671,7 +671,7 @@ fn there_is_one_download_whether_pages_show_or_not() {
             );
             if at == 1 {
                 let said = support::declared(&window, Region::CardHead).unwrap();
-                assert_eq!(said, "This PDF can\u{2019}t be shown");
+                assert_eq!(said, "This PDF can't be shown");
             }
         }
     }

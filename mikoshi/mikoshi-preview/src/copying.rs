@@ -24,6 +24,8 @@ pub(crate) enum Copied {
     Nothing,
     /// It holds something else than its name says.
     Refused,
+    /// It holds a macro.
+    Macro,
     /// The system failed.
     Failed,
 }
@@ -61,6 +63,7 @@ impl Copy {
             "dismissed" => Copied::Dismissed,
             "nothing" => Copied::Nothing,
             "refused" => Copied::Refused,
+            "macro" => Copied::Macro,
             "failed" => Copied::Failed,
             _ => return None,
         };
@@ -99,6 +102,7 @@ impl Copy {
             Copied::Dismissed => answer(Answer::Dismissed),
             Copied::Nothing => answer(Answer::NoProgram),
             Copied::Refused => answer(Answer::Refused),
+            Copied::Macro => answer(Answer::Macro),
             Copied::Failed => answer(Answer::Unable(
                 "The system's file portal is not here.".to_owned(),
             )),

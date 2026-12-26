@@ -28,9 +28,8 @@ const SAVE: Id = Id::View(InView::Save);
 const CARD: Id = Id::Region(Region::Card);
 const COPIED: Id = Id::Region(Region::Copied);
 const SIZES: [(f32, f32); 3] = [(1280.0, 720.0), (390.0, 844.0), (320.0, 844.0)];
-const BEFORE: &str =
-    "Opens a copy in another program. Changes there don\u{2019}t come back to Mikoshi.";
-const OPENED: &str = "Your system took the copy. Changes there don\u{2019}t come back to Mikoshi.";
+const BEFORE: &str = "Opens a copy in another program. Changes there don't come back to Mikoshi.";
+const OPENED: &str = "Your system took the copy. Changes there don't come back to Mikoshi.";
 
 /// The files, each by its name and its type.
 const WORD: (&str, &str) = (
@@ -333,7 +332,11 @@ fn what_opened_nothing_says_why_and_what_helps() {
             ),
             (
                 handed(Answer::Refused, &[]),
-                "It holds something else than its name says, so it isn\u{2019}t opened.",
+                "It holds something else than its name says, so it isn't opened.",
+            ),
+            (
+                handed(Answer::Macro, &[]),
+                "It holds a macro, so it isn't opened.",
             ),
             (
                 handed(Answer::Failed(failed.to_owned()), &[]),

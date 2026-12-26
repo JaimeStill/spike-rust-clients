@@ -4,7 +4,7 @@
 //! name, so a name that lies would have it run what a person took for a document. So three have to agree: the name's
 //! ending, the media type, and what the bytes themselves begin with or hold.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::io::{self, Read, Seek, SeekFrom};
 
 use flate2::read::DeflateDecoder;
@@ -223,15 +223,27 @@ fn named(name: &str, media_type: &str) -> Option<&'static Kind> {
     allowed.find(|kind| has(kind.endings, ending) && has(kind.types, essence))
 }
 
-/// Whether what is in `file` is what its name and its media type say, and that is allowed. It fails only where the file
-/// can't be read.
-pub(crate) fn is_allowed(
-    name: &str,
-    media_type: &str,
-    mut file: impl Read + Seek,
-) -> io::Result<bool> {
+/// What a file turned out to be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Found {
+    /// What its name and its media type say, and that is allowed.
+    Allowed,
+    /// A document that says that it holds a macro.
+    Macro,
+    /// Something else, or of no kind that is allowed.
+    Other,
+}
+
+impl Found {
+    fn allowed_if(is_it: bool) -> Self {
+        if is_it { Self::Allowed } else { Self::Other }
+    }
+}
+
+/// What is in `file`, which has this name and this media type. It fails only where the file can't be read.
+pub(crate) fn look(name: &str, media_type: &str, mut file: impl Read + Seek) -> io::Result<Found> {
     let Some(kind) = named(name, media_type) else {
-        return Ok(false);
+        return Ok(Found::Other);
     };
     let mut start = Vec::with_capacity(START);
     file.by_ref().take(START as u64).read_to_end(&mut start)?;
@@ -239,20 +251,19 @@ pub(crate) fn is_allowed(
     let mut head = [0; START];
     head.copy_from_slice(&start);
     if let Body::Begins(is_it) = kind.body {
-        return Ok(is_it(&head));
+        return Ok(Found::allowed_if(is_it(&head)));
     }
     // One with something before the archive is another kind too, whose bytes come first.
     if !head.starts_with(b"PK\x03\x04") {
-        return Ok(false);
+        return Ok(Found::Other);
     }
     file.seek(SeekFrom::Start(0))?;
     // What can't be read as an archive isn't one. Should the disk fail here, the file isn't opened either.
     Ok(match kind.body {
-        Body::Office(main) => is_office(file, main),
-        Body::Named(name) => is_named(file, name),
-        Body::Begins(_) => None,
-    }
-    .unwrap_or(false))
+        Body::Office(main) => office(file, main),
+        Body::Named(name) => Found::allowed_if(is_named(file, name).unwrap_or(false)),
+        Body::Begins(_) => Found::Other,
+    })
 }
 
 /// How much is read of what an office document says it holds. One of a hundred slides has 30 KB.
@@ -347,19 +358,30 @@ fn part_of<R: Read + Seek>(
     (read.ok()? as u64 <= most).then_some(held)
 }
 
-/// Whether an office document's list of its parts has a main one of the type `main`, and no macros.
-fn is_office(file: impl Read + Seek, main: &str) -> Option<bool> {
+/// What an office document is: allowed where the list of its parts has a main one of the type `main`, and no macros.
+fn office(file: impl Read + Seek, main: &str) -> Found {
     // Where the list says nothing of it, a program might still find it.
+    let has_macro = Cell::new(false);
     let is_macro = |part: &ZipFileHeaderRecord<'_>| {
-        has_ignoring_case(part.file_path().as_ref(), b"vbaproject")
+        let is_it = has_ignoring_case(part.file_path().as_ref(), b"vbaproject");
+        has_macro.set(has_macro.get() || is_it);
+        is_it
     };
-    let list = part_of(file, "[Content_Types].xml", LISTED, is_macro)?;
-    let list = String::from_utf8(list).ok()?.to_ascii_lowercase();
+    let list = part_of(file, "[Content_Types].xml", LISTED, is_macro);
+    if has_macro.get() {
+        return Found::Macro;
+    }
+    let Some(list) = list.and_then(|it| String::from_utf8(it).ok()) else {
+        return Found::Other;
+    };
+    let list = list.to_ascii_lowercase();
+    let has = |words: [&str; 2]| words.iter().any(|it| list.contains(it));
+    if has(["macroenabled", "vbaproject"]) {
+        return Found::Macro;
+    }
     // A letter written by its number, or a comment, could hide one type or show another.
-    let hides = ["&#", "<!", "macroenabled", "vbaproject"];
-    let is_plain = !hides.iter().any(|it| list.contains(it));
     let main = format!("\"{}\"", main.to_ascii_lowercase());
-    Some(is_plain && list.contains(&main))
+    Found::allowed_if(!has(["&#", "<!"]) && list.contains(&main))
 }
 
 /// Whether an archive's first part is the one that names its type, not packed, as its standard asks, with this name in it.

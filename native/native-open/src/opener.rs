@@ -1,6 +1,6 @@
 //! [`Opener`]: hands a file to the program that a person's own system has for it.
 
-use crate::kind::is_allowed;
+use crate::kind::{Found, look};
 use crate::mark::mark;
 use std::fs::File;
 use std::io::Seek as _;
@@ -31,6 +31,8 @@ pub enum Answer {
     NoProgram,
     /// It isn't of a [kind](crate::kind) that is opened, or isn't what its name says. The system wasn't asked.
     Refused,
+    /// It is a document that says that it holds a macro, which its name doesn't. The system wasn't asked.
+    Macro,
     /// This system hands no file to a program as it is, for this reason, which a person can read. Asking again changes nothing
     /// until they do something about it.
     Unable(String),
@@ -98,8 +100,10 @@ fn checked(path: &Path, media_type: &str) -> Result<File, Answer> {
         return Err(Answer::Refused);
     }
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    if !is_allowed(&name, media_type, &file).map_err(failed)? {
-        return Err(Answer::Refused);
+    match look(&name, media_type, &file).map_err(failed)? {
+        Found::Allowed => {}
+        Found::Macro => return Err(Answer::Macro),
+        Found::Other => return Err(Answer::Refused),
     }
     // The one who gets it reads from where this left it.
     file.rewind().map_err(failed)?;

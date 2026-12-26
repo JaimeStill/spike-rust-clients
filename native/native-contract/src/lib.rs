@@ -635,6 +635,20 @@ fn rows_stop_nothing<A: App>(page: &Page<'_, A::Id, A::Command>, drawn: &[Seen<A
     }
 }
 
+/// Holds that nothing but a button or a link says that it starts something, or panics. The second press of a double click on what
+/// does is for nothing, and one on a check box turns it back.
+fn only_buttons_start<A: App>(page: &Page<'_, A::Id, A::Command>, drawn: &[Seen<A::Id>]) {
+    let shown = drawn.iter().filter_map(|it| page.find(&it.id));
+    for control in shown.filter(|it| it.starts) {
+        let is_button = matches!(control.kind, Kind::Button(_) | Kind::Link(_));
+        assert!(
+            is_button,
+            "starts: {:?} is no button, and the second of two quick clicks on it is lost",
+            control.name
+        );
+    }
+}
+
 /// Where a window opens with the focus where no person, program or dialog put it, nothing shows that. So the first Tab marks that
 /// very control, as a browser's goes to the first, and Enter or Space marks it and sends nothing. A tool hears so as it is marked,
 /// and until then that the focus is on the window.
@@ -1938,6 +1952,7 @@ impl<A: App> App for Watched<A> {
             it.is_held = is_final && !ui.is_told_ready(&it.id);
         }
         rows_stop_nothing::<A>(&self.app.page(), &self.drawn);
+        only_buttons_start::<A>(&self.app.page(), &self.drawn);
     }
 
     fn landed(&mut self, command: A::Command, backend: &mut dyn Backend) {

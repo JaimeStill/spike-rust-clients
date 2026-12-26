@@ -4,14 +4,15 @@ use crate::reading::usual;
 use native_components::{Kind, button};
 use native_contract::{Driver, PAST, WITHIN, Watched};
 use native_frame::App;
-use native_interface::{Control, node_id};
-use native_surface::{Backend, Point};
+use native_interface::{Control, Kind as Means, node_id};
+use native_surface::{Backend, Point, Rect};
 use native_view::{Page, Ui};
 
 on_each_backend!(
     a_name_that_comes_twice_is_told_of_once,
     each_of_many_fast_clicks_takes_a_row_away,
     a_double_click_that_starts_something_does_not_stop_it,
+    a_check_box_that_says_it_starts_something_ends_the_test,
     the_press_after_the_third_in_a_row_is_guarded_as_any_is,
     a_double_click_starts_once_though_that_is_over_by_then,
     the_press_after_one_that_did_nothing_starts_it,
@@ -121,6 +122,52 @@ impl App for Starts {
     fn show(&mut self, ui: &mut Ui<'_, ()>) {
         let at = |_, _| Point::new(20.0, 20.0);
         button(ui, &usual(false), Kind::Plain, &(), at);
+    }
+}
+
+/// A check box, or a slider, that says that it starts something.
+struct Says(Control<()>);
+
+impl App for Says {
+    type Id = ();
+    type Command = ();
+
+    fn page(&self) -> Page<'_, (), ()> {
+        let mut page = Page::default();
+        page.add((), self.0.clone());
+        page
+    }
+
+    fn run(&mut self, (): (), _backend: &mut dyn Backend) {}
+
+    fn show(&mut self, ui: &mut Ui<'_, ()>) {
+        ui.place(&(), Rect::new(20.0, 20.0, 60.0, 60.0));
+    }
+}
+
+/// Its second click turns it back, so what says that a press starts something is a button.
+fn a_check_box_that_says_it_starts_something_ends_the_test<D: Driver<Says>>() {
+    let check = || Means::Check {
+        checked: false,
+        toggle: (),
+    };
+    for (kind, starts, ends) in [
+        (check(), true, true),
+        (check(), false, false),
+        (Means::Button(()), true, false),
+    ] {
+        let kept = std::panic::catch_unwind(|| {
+            let control = Control {
+                starts,
+                ..Control::new("Keep it", kind.clone())
+            };
+            D::open((300.0, 200.0), Watched::new(Says(control))).frame();
+        });
+        let told = kept
+            .err()
+            .and_then(|it| it.downcast_ref::<String>().cloned());
+        assert_eq!(told.is_some(), ends, "{told:?}");
+        assert!(told.is_none_or(|it| it.starts_with("starts: ")));
     }
 }
 
