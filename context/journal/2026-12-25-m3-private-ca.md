@@ -44,7 +44,8 @@ reads on once a certificate is renewed; and is refused again once the authority 
 | macOS 26 (`macos-latest`) | `sudo security add-trusted-cert -d` | reads at once | 51892797627, passed |
 
 - **Windows' first attempt in that run failed before this test,** as another test's process ended with an abort after it had
-  passed: [issue 246](https://github.com/JaimeStill/spike-rust-clients/issues/246), its cause not known. This test passed on
+  passed: [issue 246](https://github.com/JaimeStill/spike-rust-clients/issues/246), mended by itself
+  ([its journal](2026-12-26-m3-way-out.md)). This test passed on
   Windows in run 51889079876 too.
 - **The test changes a store on a GitHub-hosted runner alone.** It asks for `GITHUB_ACTIONS`, `RUNNER_ENVIRONMENT=github-hosted`,
   and a variable that its script sets, and ends otherwise. On a person's Linux, a second test names a store for its own process.
