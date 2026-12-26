@@ -198,7 +198,7 @@ impl From<native_video::Trouble> for Trouble {
 impl From<Missing> for Trouble {
     fn from(missing: Missing) -> Self {
         Self {
-            said: format!("it takes a {}, which this system lacks", missing.name).into(),
+            said: format!("this system has no {}", missing.name).into(),
             helps: Helps::Installing(missing.package),
         }
     }

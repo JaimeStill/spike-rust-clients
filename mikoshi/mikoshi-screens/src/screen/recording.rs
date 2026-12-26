@@ -213,8 +213,11 @@ impl<F: Feed> Screen<F> {
             } else {
                 "It plays without its picture"
             };
-            let why = why.to_string();
-            return Some(format!("{what}: {why}."));
+            let has_it = match why.helps {
+                Helps::Installing(Some(package)) => format!(" The package {package} has it."),
+                _ => String::new(),
+            };
+            return Some(format!("{what}: {why}.{has_it}"));
         }
         let is_hdr = |it: &Arc<Frame>| it.colours.is_hdr;
         let is_hdr = now.film.as_ref()?.frame.as_ref().is_some_and(is_hdr);

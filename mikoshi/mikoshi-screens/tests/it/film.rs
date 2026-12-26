@@ -212,7 +212,7 @@ fn a_video_without_its_sound_plays_and_says_why() {
         let said = support::heard(&window, &NOTE).unwrap().label.unwrap();
         assert_eq!(
             said,
-            "It plays without sound: it takes a MPEG-4 AAC decoder, which this system lacks."
+            "It plays without sound: this system has no MPEG-4 AAC decoder. The package gst-libav has it."
         );
         let (note, bar) = (
             support::whole(&window, &NOTE),
