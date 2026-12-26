@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::pdf::{PageError, Pdf, Sight};
-use mikoshi_domain::content::sound::{Event, Sound};
+use mikoshi_domain::content::recording::{Event, Helps, Recording, State as Stands};
 use mikoshi_domain::content::{Asked, Part, Preview};
 use mikoshi_domain::error::{Error, sentence};
 use mikoshi_domain::events::Heard as Told;
@@ -58,7 +58,7 @@ impl Save {
     }
 }
 
-/// How loud sounds are, which a person chooses once for all of them while the client is open.
+/// How loud recordings are, which a person chooses once for all of them while the client is open.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Loudness {
     /// From 0 to 1, though it is muted.
@@ -115,6 +115,8 @@ impl State {
                 turn,
                 asked: Asked::ByNobody,
                 read: 0,
+                doubt: None,
+                resumes: None,
                 shown: Load::Reading(None),
                 rest: if view.lost_whole {
                     Remainder::LetGo
@@ -169,7 +171,14 @@ impl State {
         {
             content.turn = turn;
             content.read = 0;
-            if matches!(content.shown, Load::Ready(_)) {
+            // One that doesn't open leaves the place for the next try.
+            if let Load::Ready(Preview::Recording(recording)) = &content.shown {
+                content.resumes = Some(recording.now().place);
+            }
+            if matches!(
+                content.shown,
+                Load::Ready(_) | Load::Failed(Error::Unplayed(_), _)
+            ) {
                 content.asked = Asked::ByPerson;
             }
             if content.rest().is_some() {
@@ -186,7 +195,7 @@ impl State {
         };
         let content = view.content.as_ref();
         let is_reading = content.and_then(ContentView::rest) == Some(&Remainder::Reading);
-        let is_coming = content.is_some_and(|it| it.coming().is_some());
+        let is_coming = content.is_some_and(ContentView::is_coming);
         (is_reading || is_coming)
             .then_some(())
             .ok_or(Refusal::NotThere)
@@ -197,10 +206,12 @@ impl State {
         if let View::Item(view) = &mut self.view
             && let Some(content) = &mut view.content
         {
-            if content.coming().is_some() {
-                content.shown = Load::Ready(Preview::Playable(Kind::of(&content.of.media_type)));
+            if content.is_coming() {
+                let kind = Kind::of(&content.of.media_type);
+                content.shown = Load::Ready(Preview::Playable(kind, content.doubt.clone()));
             }
             content.rest = Remainder::Unasked;
+            content.resumes = None;
             let text = format!("Stopped reading {}.", content.of.name);
             self.tell(text);
         }
@@ -245,34 +256,43 @@ impl State {
         }
     }
 
-    /// The sound that shows, where one is open.
-    pub fn sound(&self) -> Option<&Sound> {
+    /// The recording that shows, where one is open.
+    pub fn recording(&self) -> Option<&Recording> {
         let View::Item(view) = &self.view else {
             return None;
         };
         match &view.content.as_ref()?.shown {
-            Load::Ready(Preview::Sound(sound)) => Some(sound),
+            Load::Ready(Preview::Recording(recording)) => Some(recording),
             _ => None,
         }
     }
 
-    /// How loud sounds are.
+    /// How loud recordings are.
     pub fn loudness(&self) -> Loudness {
         self.loudness
     }
 
     pub(super) fn check_playing(&self, playing: Playing) -> Result<(), Refusal> {
         let may_come = playing == Playing::Play && self.may_play();
-        let is_there = self.sound().is_some();
+        let is_there = self.recording().is_some();
         (is_there || may_come)
             .then_some(())
             .ok_or(Refusal::NotThere)
     }
 
-    /// Whether what shows is a recording that Play would fetch.
+    /// Whether what shows is a recording that Play would fetch, or open once more: from the cache, where it is there still.
     fn may_play(&self) -> bool {
-        matches!(&self.view, View::Item(view) if view.content.as_ref()
-            .is_some_and(|it| matches!(it.shown, Load::Ready(Preview::Playable(_)))))
+        let View::Item(view) = &self.view else {
+            return false;
+        };
+        match view.content.as_ref().map(|it| &it.shown) {
+            Some(Load::Ready(Preview::Playable(..))) => true,
+            Some(Load::Ready(Preview::Recording(recording))) => matches!(
+                recording.now().state,
+                Stands::Failed(why) if why.helps == Helps::Opening
+            ),
+            _ => false,
+        }
     }
 
     pub(super) fn do_playing(&mut self, playing: Playing) {
@@ -288,12 +308,12 @@ impl State {
             _ => {}
         }
         let heard = self.loudness.heard();
-        if let Some(sound) = self.sound() {
+        if let Some(recording) = self.recording() {
             match playing {
-                Playing::Play => sound.play(),
-                Playing::Pause => sound.pause(),
-                Playing::Seek(to) => sound.seek(to),
-                Playing::Volume(_) | Playing::Mute(_) => sound.volume(heard),
+                Playing::Play => recording.play(),
+                Playing::Pause => recording.pause(),
+                Playing::Seek(to) => recording.seek(to),
+                Playing::Volume(_) | Playing::Mute(_) => recording.volume(heard),
             }
         }
     }
@@ -474,11 +494,11 @@ impl State {
             });
         }
         if let Some(content) = &view.content
-            && let Some(sound) = self.sound()
+            && let Some(recording) = self.recording()
         {
             listens.push(Listen {
                 turn: content.turn,
-                source: Source::Sound(sound.clone()),
+                source: Source::Recording(recording.ear()),
             });
         }
         if let Some(stages) = &view.stages
@@ -510,7 +530,16 @@ impl State {
             Heard::Lost => Err(ServiceError::Ended.into()),
             _ => return,
         };
+        if let Ok(Preview::Playable(_, doubt)) = &shown {
+            content.doubt.clone_from(doubt);
+        }
         let is_rest = content.rest() == Some(&Remainder::Reading);
+        // Nobody else asks for one: it was fetched since a person pressed Play, and goes on from that.
+        let is_to_play = matches!(shown, Ok(Preview::Recording(_)));
+        let from = content.resumes.filter(|_| is_to_play);
+        if is_to_play {
+            content.resumes = None;
+        }
         match shown {
             Err(error) if is_rest => content.rest = Remainder::Failed(error),
             Ok(preview) if is_rest => {
@@ -524,10 +553,12 @@ impl State {
             }
             shown => content.shown.settle(shown),
         }
-        // Nobody else asks for one: it was fetched since a person pressed Play, and goes on from that.
-        if let Some(sound) = self.sound() {
-            sound.volume(self.loudness.heard());
-            sound.play();
+        if is_to_play && let Some(recording) = self.recording() {
+            recording.volume(self.loudness.heard());
+            if let Some(from) = from {
+                recording.seek(from);
+            }
+            recording.play();
         }
         self.hold_less();
     }
@@ -553,8 +584,8 @@ impl State {
         }
     }
 
-    /// Takes what a sound told. It stands as it does by itself: here is that a tool hears it, and that the next is heard.
-    pub(super) fn hear_sound(&mut self, heard: Heard) {
+    /// Takes what a recording told. It stands as it does by itself: here is that a tool hears it, and that the next is heard.
+    pub(super) fn hear_recording(&mut self, heard: Heard) {
         let turn = self.next_turn();
         if let View::Item(view) = &mut self.view
             && let Some(content) = &mut view.content
@@ -562,8 +593,8 @@ impl State {
             content.turn = turn;
             let name = &content.of.name;
             let text = match heard {
-                Heard::Sound(Event::Ended) => format!("{name} is over."),
-                Heard::Sound(Event::Failed(why)) => {
+                Heard::Recording(Event::Ended) => format!("{name} is over."),
+                Heard::Recording(Event::Failed(why)) => {
                     format!("{name} stopped. {}", sentence(&why.to_string()))
                 }
                 _ => return,
@@ -619,6 +650,8 @@ impl State {
         let View::Item(view) = &mut self.view else {
             return;
         };
+        // Sampled before the read below is asked for: the item says still that its ingest goes on, so they are open as they were.
+        view.had_stages_open = view.shows_stages();
         let (Load::Ready(detail), Some(shown)) = (&view.detail, &mut view.stages) else {
             return;
         };

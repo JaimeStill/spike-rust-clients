@@ -63,6 +63,8 @@ pub enum Talk {
     Strange,
     /// One call that was given 1 MiB.
     Huge,
+    /// A question, a call and what it gave, and then no answer.
+    Unanswered,
     /// Nothing yet.
     Empty,
     /// The service never answers.
@@ -108,6 +110,24 @@ pub const ASKS: [&str; 3] = [
     "00000000-0000-0000-0000-000000000032",
     "00000000-0000-0000-0000-000000000033",
 ];
+
+/// What a model thinks before it calls anything.
+const THOUGHT: &str =
+    r#"{"type":"reasoning","content":[{"type":"text","text":"The agreements first."}]}"#;
+
+/// A model that searched, thought once more, and ended.
+fn unanswered() -> Held {
+    let searched = [
+        asked(QUESTION),
+        THOUGHT.to_owned(),
+        called("call-1", "search", SEARCHED),
+        returned("call-1", HITS),
+    ];
+    Held {
+        turns: vec![turn(1, &searched), turn(2, &[THOUGHT.to_owned()])],
+        ..Held::default()
+    }
+}
 
 fn survey() -> Option<String> {
     let target = name_of(8)?.to_string();
@@ -370,6 +390,7 @@ pub fn read(talk: Talk) -> Option<Result<Read, Error>> {
         ],
         Talk::Working | Talk::Failing => vec![(QUESTION, FOUND)],
         Talk::Empty
+        | Talk::Unanswered
         | Talk::Asking
         | Talk::Waiting(_)
         | Talk::Passed
@@ -391,10 +412,9 @@ pub fn read(talk: Talk) -> Option<Result<Read, Error>> {
                 if answer != FOUND {
                     return turn(seq, &[asked(question), answered(answer)]);
                 }
-                let thought = r#"{"type":"reasoning","content":[{"type":"text","text":"The agreements first."}]}"#;
                 let parts = [
                     asked(question),
-                    thought.to_owned(),
+                    THOUGHT.to_owned(),
                     called("call-1", "search", SEARCHED),
                     returned("call-1", HITS),
                     answered(answer),
@@ -413,6 +433,7 @@ pub fn read(talk: Talk) -> Option<Result<Read, Error>> {
         Talk::Agents | Talk::AgentsEnded | Talk::EightAgents => told_of(talk)?,
         Talk::Strange => strange(),
         Talk::Huge => huge(),
+        Talk::Unanswered => unanswered(),
         _ => said,
     };
     let json = transcript(SESSION, &held);

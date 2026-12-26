@@ -473,7 +473,13 @@ impl State {
     /// What a person means by a press on a control that sends this command, as a number, or none where it only says what is
     /// lacking: what the command does, and to what, where the control names that by its place alone.
     pub fn meaning(&self, focus: &Focus, command: &Command) -> Option<u64> {
-        let on = match focus {
+        Some(node_id(&(command.meaning()?, self.said_at(focus))).0)
+    }
+
+    /// What a control is on, or what a person agrees to by it, in words that its command lacks. Where that isn't known the command
+    /// alone says what a press means.
+    fn said_at(&self, focus: &Focus) -> Option<String> {
+        match focus {
             // It takes away what is said.
             Focus::Notices(InNotices::Dismiss(key)) => {
                 self.notices().get(key).map(|it| it.text.clone())
@@ -482,9 +488,18 @@ impl State {
                 let draft = self.dialog()?.filter()?.drafts().get(*index);
                 draft.map(|it| format!("{} {} {}", it.field().name, it.op().as_str(), it.text()))
             }
+            // It is all that a person agrees to: that a context is called something else is other words for one rule, and yet
+            // they haven't read them.
+            Focus::View(InView::Always(call)) => {
+                let ask = self.shown_chat()?.numbered(*call)?;
+                Some(format!(
+                    "{} {}",
+                    self.always_label(ask),
+                    self.allows(*call)?
+                ))
+            }
             _ => None,
-        };
-        Some(node_id(&(command.meaning()?, on)).0)
+        }
     }
 
     /// The control `focus` names, or `None` when there is none now. It offers what it would with nothing open
@@ -759,8 +774,8 @@ pub(crate) fn path_label(path: &Path) -> String {
     }
 }
 
-/// The side pane's actions, in order.
-const PANE_TASKS: [Task; 5] = [
+/// The side pane's actions, in order: all that a context can have. The root has fewer.
+pub const PANE_TASKS: [Task; 5] = [
     Task::CreateContext,
     Task::RenameContext,
     Task::MoveContext,

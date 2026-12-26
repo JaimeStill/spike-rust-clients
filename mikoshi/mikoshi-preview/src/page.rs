@@ -11,6 +11,7 @@ use crate::search::{Texts, Went};
 use crate::session::{self, Talk};
 use crate::signals::Relay;
 use crate::stages::Ingest;
+use crate::tape::{Tape, WIDE as WIDE_PICTURE};
 use crate::upload::Adding;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::MessageId;
@@ -219,7 +220,7 @@ fn whatever_is_open_the_page_has_each_part_and_each_control_once_in_the_states_o
         Held::Word(Some(Ingest::Processing)),
         Held::Word(Some(Ingest::Failed)),
         Held::Strange,
-        Held::Video,
+        Held::Film(Tape::Unasked, WIDE_PICTURE),
         Held::Unread,
         Held::Analysis(Made::Answer),
         Held::Analysis(Made::Extraction),

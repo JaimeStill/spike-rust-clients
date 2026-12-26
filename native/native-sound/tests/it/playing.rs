@@ -634,6 +634,35 @@ impl Source for Dry {
     }
 }
 
+/// A speaker that answers once it is let go.
+struct Slow(mpsc::Receiver<()>);
+
+impl Speaker for Slow {
+    fn open(&mut self, _: Shape, _: Ear) -> Result<Box<dyn Output>, Fault> {
+        let _ = self.0.recv();
+        Err(Fault::NoServer)
+    }
+}
+
+/// Its thread is with the sound server meanwhile, and can say nothing.
+#[test]
+fn a_sound_that_waits_for_the_sound_server_says_so_until_it_answers() {
+    let (lets_go, slow) = mpsc::channel();
+    let (_gives, given) = mpsc::channel();
+    let player = Player::new(Dry(given), Slow(slow), |_| {}).unwrap();
+    let begin = Instant::now();
+    player.play();
+    assert!(!player.now().is_waiting);
+    eventually("it waits", || player.now().is_waiting);
+    assert!(begin.elapsed() >= Duration::from_secs(1));
+    assert_eq!(player.now().state, State::Playing);
+    lets_go.send(()).unwrap();
+    eventually("it answered", || {
+        player.now().state == State::Failed(Fault::NoServer)
+    });
+    assert!(!player.now().is_waiting);
+}
+
 #[test]
 fn a_sound_that_waits_for_its_file_says_so_until_there_is_more() {
     let (gives, given) = mpsc::channel();

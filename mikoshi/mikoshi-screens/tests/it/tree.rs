@@ -14,7 +14,7 @@ use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Covered, Request};
 use mikoshi_state::state::Start;
 use mikoshi_state::tree::{RowKey, TreeId};
-use native_contract::{Driver, Mark};
+use native_contract::Driver;
 use native_core::page::{At, Page};
 use native_frame::App;
 use native_interface::aria::{Action, Role};
@@ -762,32 +762,146 @@ fn open_low(start: Start, height: f32) -> Shown {
     open_at(start, answer as Answers, (1280.0, height))
 }
 
-/// [`answer`], where tour is a query's.
-fn answer_with_a_query(request: &Request) -> Option<Answer> {
-    let query = |it: Context| {
-        if it.id() != id(TOUR) {
-            return it;
-        }
-        Context::new(ContextParts {
+/// [`answer`], with each context made anew by this.
+fn answer_as(request: &Request, make: impl Fn(ContextParts) -> ContextParts) -> Option<Answer> {
+    let make = |it: Context| {
+        let parts = ContextParts {
             id: it.id(),
             parent: it.parent(),
             name: it.name().clone(),
-            contents: Contents::Query(None),
+            contents: it.contents().clone(),
             created: it.created(),
-        })
-        .unwrap_or_else(|it| panic!("{it:?}"))
+        };
+        Context::new(make(parts)).unwrap_or_else(|it| panic!("{it:?}"))
     };
     match answer(request)? {
         Answer::Children(Ok(mut page)) => {
-            page.items = page.items.into_iter().map(|it| it.map(query)).collect();
+            page.items = page.items.into_iter().map(|it| it.map(&make)).collect();
             Some(Answer::Children(Ok(page)))
         }
         Answer::Path(Ok(path)) => {
-            let own: Vec<Context> = path.contexts().iter().cloned().map(query).collect();
+            let own: Vec<Context> = path.contexts().iter().cloned().map(make).collect();
             Some(Answer::Path(Ok(Path::try_from(own).ok()?)))
         }
         other => Some(other),
     }
+}
+
+/// [`answer`], where tour is a query's.
+fn answer_with_a_query(request: &Request) -> Option<Answer> {
+    answer_as(request, |mut it| {
+        if it.id == id(TOUR) {
+            it.contents = Contents::Query(None);
+        }
+        it
+    })
+}
+
+const HARBOR: &str = "The harbor and the border";
+const SCANS: &str = "Scans";
+
+/// The same, where paths are longer than the pane is wide: by many names, whose last is short; and by one long name.
+fn answer_with_long_paths(request: &Request) -> Option<Answer> {
+    answer_as(request, |mut it| {
+        let name = match number(it.id) {
+            SHARE => "Agreements with carriers",
+            PSYOPS => HARBOR,
+            TAPES => SCANS,
+            VIEWS => "Lagervereinbarungen-und-Zusatzvereinbarungen-f\u{fc}r-Gefahrgut-im-Nordhafen",
+            TOUR => {
+                it.contents = Contents::Query(None);
+                return it;
+            }
+            _ => return it,
+        };
+        it.name = Name::new(name).unwrap_or_else(|it| panic!("{it:?}"));
+        it
+    })
+}
+
+/// Each click in the tree is for the row that a person sees there (N15), so what the head over it says of the chosen
+/// context takes no other height, as with a path of many names, one long name, a query's context, or the root, which has
+/// fewer actions. Nor does its row, whose name is wider then.
+#[test]
+fn whatever_is_chosen_the_rows_of_the_tree_keep_their_places() {
+    use mikoshi_state::settings::TextSize;
+    let all = [0, SHARE, PSYOPS, TAPES, TOUR, VIEWS];
+    let deep = Location::Context(id(TAPES));
+    // So high that no row is ever scrolled away.
+    for (size, text) in [
+        ((1280.0, 2400.0), TextSize::default()),
+        ((900.0, 2400.0), TextSize::Largest),
+        ((390.0, 2400.0), TextSize::default()),
+        ((390.0, 2400.0), TextSize::Largest),
+        // As a window of 1280 zoomed to 400 %.
+        ((320.0, 2400.0), TextSize::Largest),
+        ((200.0, 2400.0), TextSize::Largest),
+    ] {
+        let start = support::start(deep.clone(), text);
+        let mut window = open_at(start, answer_with_long_paths as Answers, size);
+        // A narrow window has the tree in a drawer, which closes as a context is chosen.
+        let show = |window: &mut Shown| {
+            let contexts = Id::Header(InHeader::Contexts);
+            if window.app().extent(&row(0)).is_none() {
+                window.ask(Action::Click, node_id(&contexts));
+                rest(window);
+            }
+        };
+        show(&mut window);
+        let places = |window: &Shown| all.map(|it| support::extent(window, &row(it)));
+        let before = places(&window);
+        for number in all {
+            let case = format!("{number} at {size:?}, {text:?}");
+            // At its end: in the narrowest one its marker, which opens it, is under its middle.
+            let own = support::shows(&window, &row(number));
+            let at = Point::new(own.right - 8.0, own.center().y);
+            window.point(at);
+            for is_down in [true, false] {
+                window.button(at, false, is_down);
+                window.frame();
+                // In the click's own frames, too, where the drawer hasn't closed by it.
+                if window.app().extent(&row(0)).is_some() {
+                    assert_eq!(places(&window), before, "{case}, as it is pressed");
+                }
+            }
+            rest(&mut window);
+            assert_eq!(window.app().app.state().selected(), id(number), "{case}");
+            show(&mut window);
+            assert_eq!(places(&window), before, "{case}");
+        }
+    }
+}
+
+/// The path over the tree gives up its beginning: its end is what is chosen. A tool is told all of it, and a person by
+/// resting on it.
+#[test]
+fn a_path_too_long_for_the_pane_keeps_the_chosen_context_s_own_name() {
+    let told = format!("Selected: Agreements with carriers/{HARBOR}/{SCANS}");
+    let at = |number| Start {
+        location: Location::Context(id(number)),
+        ..Start::in_zone(Zone::UTC)
+    };
+    let mut window = open(at(TAPES), answer_with_long_paths, 1280.0);
+    let head = Id::Region(Region::Selected);
+    let place = support::whole(&window, &head);
+    let shown = |window: &Shown| {
+        let mut texts = support::texts(window);
+        let text = texts.find(|it| it.rect.top == place.top && it.rect.left == place.left);
+        text.unwrap_or_else(|| panic!("no path")).text.clone()
+    };
+    assert_eq!(shown(&window), format!("\u{2026}/{HARBOR}/{SCANS}"));
+    let name = window.app().page().find(&head).map(|it| it.name);
+    assert_eq!(name, Some(told.as_str().into()));
+    window.point(place.center());
+    rest(&mut window);
+    assert!(support::says(&window, &told), "its hint has all of it");
+    // One name that is longer still gives up its end, and its row has all of it.
+    let window = open(at(VIEWS), answer_with_long_paths, 1280.0);
+    let shown = shown(&window);
+    assert!(
+        shown.starts_with("Lagervereinbarungen-und") && shown.ends_with('\u{2026}'),
+        "{shown}"
+    );
 }
 
 #[test]
@@ -796,15 +910,95 @@ fn a_query_context_says_so_doesn_t_open_and_offers_no_context_under_it() {
         location: Location::Context(id(TOUR)),
         ..Start::in_zone(Zone::UTC)
     };
-    let window = open(start, answer_with_a_query, 1280.0);
+    let mut window = open(start, answer_with_a_query, 1280.0);
     assert_eq!(standing(&window, TOUR), (2, (2, 3), None));
     let create = Id::Pane(InPane::Begin(Task::CreateContext));
     let why = window.app().page().find(&create).and_then(|it| it.refused);
     let why = why.unwrap_or_else(|| panic!("New context is offered"));
-    let says = |words: &str| {
-        let mut marks = window.app().marks().iter();
-        marks.any(|mark| matches!(mark, Mark::Text(text) if text.text.contains(words)))
+    assert_eq!(why, "A query context holds no other contexts.");
+    assert!(support::says(&window, "query"), "its kind doesn't show");
+    // Its hint says why, as that of anything else that can't be used now.
+    let place = support::whole(&window, &create);
+    window.point(place.center());
+    rest(&mut window);
+    assert!(support::says(&window, &why), "the pane doesn't say {why:?}");
+    window.point(Point::new(1.0, 1.0));
+    rest(&mut window);
+    assert!(!support::says(&window, &why));
+    // The keyboard goes there too, though it can't be used, and is told why.
+    support::tab_to(&mut window, &create);
+    assert!(support::says(&window, &why), "the keyboard isn't told");
+}
+
+/// What a pointer pressed is where the person looks. So a row that the tree's frame cuts, or that has little room to its edge,
+/// stays under the pointer as it is chosen: a second click there is for the same row, and one beside it for its neighbor.
+/// The keyboard brings the same row into view.
+#[test]
+fn a_click_on_a_row_that_the_frame_cuts_scrolls_nothing() {
+    let start = || Start {
+        location: Location::Context(id(PSYOPS)),
+        ..Start::in_zone(Zone::UTC)
     };
-    assert!(says(&why), "the pane doesn't say {why:?}");
-    assert!(says("query"), "its kind doesn't show");
+    let all = [0, SHARE, PSYOPS, TOUR, VIEWS];
+    let window = open(start(), answer, 1280.0);
+    let first = support::whole(&window, &row(0));
+    let high = first.height();
+    // How much of the row at the frame's edge shows: all of it, with less room to the edge than the keyboard keeps, down to a
+    // few pixels.
+    for shows in [high + 10.0, high, high - 1.0, high / 2.0, 6.0] {
+        for number in [SHARE, TOUR] {
+            let is_last = number == TOUR;
+            let case = format!("{shows} pixels of {number}");
+            // The frame ends where it is to cut tour, or a row lower than it begins to cut share, which the wheel goes to.
+            let own = support::whole(&window, &row(number));
+            let height = if is_last {
+                own.top + shows
+            } else {
+                first.top + 3.0 * high
+            };
+            let mut window = open_low(start(), height);
+            window.point(first.center());
+            window.frame();
+            let turn = |window: &mut Shown, by: f32| {
+                window.wheel(Wheel {
+                    points: by,
+                    ..Wheel::default()
+                });
+                rest(window);
+            };
+            turn(&mut window, 10_000.0);
+            if !is_last {
+                turn(&mut window, shows - 2.0 * high);
+            }
+            let place = |window: &Shown| all.map(|it| window.app().extent(&row(it)));
+            let shown = support::shows(&window, &row(number));
+            assert!(
+                (shown.height() - shows.min(high)).abs() < 1.0,
+                "{case}: {shown:?}"
+            );
+            let before = place(&window);
+            window.point(shown.center());
+            for _ in 0..2 {
+                for is_down in [true, false] {
+                    window.button(shown.center(), false, is_down);
+                    window.frame();
+                    assert_eq!(place(&window), before, "{case}, as it is pressed");
+                }
+                rest(&mut window);
+                assert_eq!(window.app().app.state().selected(), id(number), "{case}");
+                assert_eq!(place(&window), before, "{case}");
+            }
+            // An arrow away and back brings it into view, with room around it.
+            let (away, back) = if is_last {
+                (Key::Up, Key::Down)
+            } else {
+                (Key::Down, Key::Up)
+            };
+            press(&mut window, away);
+            press(&mut window, back);
+            assert_eq!(window.app().focus(), Some(&row(number)), "{case}");
+            support::whole(&window, &row(number));
+            assert_ne!(place(&window), before, "{case}: the keyboard moves it");
+        }
+    }
 }

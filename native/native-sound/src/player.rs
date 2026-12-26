@@ -90,6 +90,27 @@ impl Player {
     pub fn now(&self) -> Now {
         self.desk.now(Instant::now())
     }
+
+    /// For another thread that has to keep to the place that is heard.
+    pub fn watch(&self) -> Watch {
+        Watch {
+            desk: Arc::clone(&self.desk),
+        }
+    }
+}
+
+/// It sees what a [`Player`] does, and can't change it. It doesn't keep it either: once that is dropped, what was seen last
+/// stays.
+#[derive(Debug, Clone)]
+pub struct Watch {
+    desk: Arc<Desk>,
+}
+
+impl Watch {
+    /// As [`Player::now`].
+    pub fn now(&self) -> Now {
+        self.desk.now(Instant::now())
+    }
 }
 
 impl Drop for Player {
@@ -131,7 +152,7 @@ impl Driver {
                 at: start,
                 until: None,
                 length: now.length,
-                is_waiting: false,
+                waits_from: None,
             },
             u64::MAX,
         );
@@ -210,7 +231,7 @@ impl Driver {
             at: self.start + now,
             until: until.map(|until| self.start + until),
             length: self.transport.length(),
-            is_waiting: self.transport.is_waiting(now),
+            waits_from: self.transport.waits_from().map(|from| self.start + from),
         };
         self.desk.show(seen, count);
     }

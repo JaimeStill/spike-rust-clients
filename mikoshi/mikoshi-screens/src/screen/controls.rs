@@ -12,6 +12,7 @@ use mikoshi_state::command::Field;
 use mikoshi_state::focus::{Bound, Focus, InDialog, InHeader, InView};
 use mikoshi_state::numbers::CallNumber;
 use mikoshi_state::state::State;
+use mikoshi_state::view::Playback;
 use native_components::glyph::octicons;
 use native_components::{
     Content, Kind, Label, Prompt, Theme, button_saying, button_within, check, check_size, choice,
@@ -157,7 +158,7 @@ impl<F: Feed> Screen<F> {
     /// Whether it is the first thing to do with a file that has a card: to play it, or else to have it.
     fn is_first(&self, id: &Id) -> bool {
         match id {
-            Id::View(InView::Play) => !self.is_coming(),
+            Id::View(InView::Play) => !matches!(self.playback(), Some(Playback::Coming(_))),
             Id::View(InView::Save) => self.has_card() && !self.is_saving() && !self.is_recording(),
             _ => false,
         }
@@ -167,7 +168,7 @@ impl<F: Feed> Screen<F> {
     fn icon_of(&self, id: &Id) -> Option<&'static [Segment]> {
         match id {
             _ if self.destroys(id) => Some(octicons::TRASH),
-            Id::View(InView::Play) if !self.is_coming() && !self.is_stopped() => {
+            Id::View(InView::Play) if self.playback() == Some(Playback::Unasked) => {
                 Some(octicons::PLAY)
             }
             Id::View(InView::Save) if self.has_card() && !self.is_saving() => {

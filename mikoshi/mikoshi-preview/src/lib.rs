@@ -7,18 +7,19 @@
 //! `LOOK_SCREEN` names what is open or how the service is, a long text's states among them (`beginning`,
 //! `reading`, `unread-rest` and `too-long`), a PDF's (`pdf`, `pdf-letters`, `pdf-slow`, `pdf-failed`, `pdf-damaged`, `pdf-awaited`, `pdf-most`,
 //! `pdf-locked` and `pdf-large`), a recording's (`tape`, `tape-coming`, `tape-lost`, `tape-playing`, `tape-waiting`, `tape-paused`,
-//! `tape-ended`, `tape-unheard`, `tape-damaged`, `tape-aac` and `tape-too-large`), none of which is ever heard, and a search's
+//! `tape-ended`, `tape-unheard`, `tape-damaged` and `tape-too-large`), none of which is ever heard, a video's (the same with `film`,
+//! `film-tall`, `film-tiny`, `film-doubted` and all else that `tape::Reel::of` reads), and a search's
 //! (`results`, `most`, `prompt`, `none`, `searching`,
 //! `refused-search`, `filters` and `refused-filters`), or `cut-off`, a message whose context is gone, or `not-updating`,
 //! what shows as the service goes away, or `refused-session`, one that is refused since a message was begun in it, or `kept`, a
-//! new context whose place is, or calls that wait for a decision (`asking`, `chosen`, `doubted`, `asking-side`,
+//! new context whose place is, or `no-answer`, an answer that ended without a word, or calls that wait for a decision (`asking`, `chosen`, `doubted`, `asking-side`,
 //! `strange` and `huge`), or sub-agents (`agents`, `eight-agents`, `eight-agents-long` with a long name's side,
 //! `eight-agents-summer` and `eight-agents-winter` with those of two called alike but for a word, `agent-ended`,
 //! `agent-unread`, `agent-lost` and `agent-nobody`), or the answers to save (`answers`, `saving-answer`, `saved-answers`, `six-saved`,
 //! `refused-answer` and `lost-answer`), or an analysis by where it came from (`analysis`, `extraction`, `bound`, `gone-origin` and
 //! `unread-origin`), or the stages of a file's ingest (`untold`, `queued`, `processing`, `committing`, `attempt-2`, `worked`,
 //! `failed-ingest`, `cancelled`, `completed`, `retried-same`, `retried-other`, `retried-new`, `lost-stages` and `unkept`), or the signal
-//! flow (`signals`, `signals-over`, `signals-retried`, `signals-connecting`, `signals-quiet`, `signals-lost`, `signals-ended`,
+//! flow (`signals`, `signals-over`, `signals-retried`, `signals-cancelled`, `signals-connecting`, `signals-quiet`, `signals-lost`, `signals-ended`,
 //! `signals-many`) and its events (`events` and `no-events`), or the upload dialog (`upload`, `dropped`, `uploads`, `stuck-files`
 //! and `most-files`), `LOOK_THEME` the scheme, `PREVIEW_PALETTE` the palette set, `PREVIEW_TEXT` the text
 //! size, `PREVIEW_THEMES` the folder of a person's sets, `PREVIEW_ROWS` how many contexts there are, and
@@ -96,7 +97,7 @@ use signals::Relay;
 use stages::Ingest;
 use std::env;
 use std::process::ExitCode;
-use tape::Tape;
+use tape::Reel;
 use upload::Adding;
 
 /// Shows what the environment names, and says how that went.
@@ -188,6 +189,7 @@ fn options() -> Result<Options, String> {
         "pdf-most" => options.open = Open::Item(Held::Pdf(Paper::Most)),
         "pdf-locked" => options.open = Open::Item(Held::Pdf(Paper::Locked)),
         "pdf-large" => options.open = Open::Item(Held::Pdf(Paper::Large)),
+        name if let Some(reel) = Reel::of(name) => options.open = Open::Item(reel.held()),
         "unshown" => options.open = Open::Item(Held::Unshown),
         "word" => options.open = Open::Item(Held::Word(None)),
         "word-found" => options.open = Open::Found(Texts::Passage),
@@ -196,18 +198,6 @@ fn options() -> Result<Options, String> {
         "word-unread" => options.open = Open::Item(Held::Word(Some(Ingest::Failed))),
         "word-cancelled" => options.open = Open::Item(Held::Word(Some(Ingest::Cancelled))),
         "unknown-kind" => options.open = Open::Item(Held::Strange),
-        "video" => options.open = Open::Item(Held::Video),
-        "tape" => options.open = Open::Item(Held::Tape(Tape::Unasked)),
-        "tape-coming" => options.open = Open::Item(Held::Tape(Tape::Coming)),
-        "tape-lost" => options.open = Open::Item(Held::Tape(Tape::Lost)),
-        "tape-playing" => options.open = Open::Item(Held::Tape(Tape::Playing)),
-        "tape-waiting" => options.open = Open::Item(Held::Tape(Tape::Waiting)),
-        "tape-paused" => options.open = Open::Item(Held::Tape(Tape::Paused)),
-        "tape-ended" => options.open = Open::Item(Held::Tape(Tape::Ended)),
-        "tape-unheard" => options.open = Open::Item(Held::Tape(Tape::Unheard)),
-        "tape-damaged" => options.open = Open::Item(Held::Tape(Tape::Damaged)),
-        "tape-aac" => options.open = Open::Item(Held::Tape(Tape::Aac)),
-        "tape-too-large" => options.open = Open::Item(Held::Tape(Tape::TooLarge)),
         "unread" => options.open = Open::Item(Held::Unread),
         "results" => options.open = Open::Search(Went::Found(Texts::Dozen)),
         "most" => options.open = Open::Search(Went::Found(Texts::Most)),
@@ -264,6 +254,7 @@ fn options() -> Result<Options, String> {
         "signals" => options.open = Open::Signals(Relay::Busy),
         "signals-over" => options.open = Open::Signals(Relay::Over),
         "signals-retried" => options.open = Open::Signals(Relay::Retried),
+        "signals-cancelled" => options.open = Open::Signals(Relay::Cancelled),
         "signals-connecting" => options.open = Open::Signals(Relay::Unread),
         "signals-quiet" => options.open = Open::Signals(Relay::Quiet),
         "signals-lost" => options.open = Open::Signals(Relay::Lost),
@@ -302,6 +293,7 @@ fn options() -> Result<Options, String> {
         "agent-unread" => (options.talk, options.open) = (Talk::Agents, Open::Agent(Shown::Unread)),
         "agent-lost" => (options.talk, options.open) = (Talk::Agents, Open::Agent(Shown::Lost)),
         "agent-nobody" => (options.talk, options.open) = (Talk::Agents, Open::Agent(Shown::Nobody)),
+        "no-answer" => options.talk = Talk::Unanswered,
         "strange" => options.talk = Talk::Strange,
         "huge" => options.talk = Talk::Huge,
         "empty" => (options.stock, options.talk) = (Stock::Empty, Talk::Empty),

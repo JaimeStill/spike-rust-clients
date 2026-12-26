@@ -2,7 +2,8 @@
 //!
 //! # Purpose
 //!
-//! It is started with an open file as its input and a socket as its output, and nothing else. It confines itself, loads the
+//! It is started with an open file as its input and a socket as its output, and nothing else; or with the word
+//! `native_video::wire::KINDS` and no file, and then it says which decoders it finds, and ends. It confines itself, loads the
 //! system's GStreamer, and says what `native_video::wire` has words for. It is of layer 2 of `docs/layers.md`, as
 //! `native-video` is whose part it is, though it is a program: nothing depends on it, and it knows nothing of any client. It
 //! stands beside the program that starts it, and a person's system lacks nothing but video without it.
@@ -43,7 +44,7 @@ fn main() {}
 fn main() -> std::process::ExitCode {
     use std::process::ExitCode;
 
-    use native_video::wire::{Said, VERSION, Why};
+    use native_video::wire::{KINDS, Said, VERSION, Why};
 
     native_lifecycle::child::begin();
     let Ok(talk) = talk::Talk::take() else {
@@ -55,5 +56,8 @@ fn main() -> std::process::ExitCode {
         talk.fail(Why::Unconfined);
     }
     plugins::search_nowhere();
+    if std::env::args_os().nth(1).is_some_and(|it| it == KINDS) {
+        pipeline::kinds(&talk);
+    }
     pipeline::play(&talk)
 }

@@ -1,9 +1,11 @@
 //! What the main pane shows at each place.
 
 use std::num::{NonZeroU16, NonZeroU64};
+use std::time::Duration;
 
 use mikoshi_domain::chat::Session;
 use mikoshi_domain::content::kind::Kind;
+use mikoshi_domain::content::recording::Trouble;
 use mikoshi_domain::content::{Asked as AskedFor, Part, Preview};
 use mikoshi_domain::digest::Sha256;
 use mikoshi_domain::entry::Entry;
@@ -69,6 +71,8 @@ pub struct ItemView {
     pub(crate) stages: Option<StagesView>,
     /// Whether the person opened or closed the stages, if they did.
     pub(crate) opens_stages: Option<bool>,
+    /// Whether they were open since the item shows, so that they don't fold by themselves as the ingest ends.
+    pub(crate) had_stages_open: bool,
     /// Whether the system prompt of its origin shows.
     pub(crate) shows_prompt: bool,
     /// Whether all of a long text showed, and was let go of since.
@@ -101,6 +105,23 @@ pub struct ContentView {
     pub(crate) read: u64,
     pub(crate) shown: Load<Preview, Error>,
     pub(crate) rest: Remainder,
+    /// What spoke against a recording before it was asked for. It stays while that is fetched, which a person may stop.
+    pub(crate) doubt: Option<Trouble>,
+    /// Where a recording stopped that is opened once more: it goes on from there, as its bar showed it.
+    pub(crate) resumes: Option<Duration>,
+}
+
+/// How a person who wants to play a recording stands with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Playback {
+    /// Nobody asked for it.
+    Unasked,
+    /// It is on its way, and so many of its bytes have come.
+    Coming(u64),
+    /// It didn't come, or couldn't be opened, and may another time.
+    Lost,
+    /// It is open.
+    Open,
 }
 
 /// How all of a text stands whose beginning shows, for whoever may ask for it.
@@ -132,23 +153,37 @@ impl ContentView {
         self.read
     }
 
-    /// How many of its bytes have come, where it is a recording that a person asked to play.
-    pub fn coming(&self) -> Option<u64> {
-        (self.plays() && self.shown.is_reading()).then_some(self.read)
+    /// Why a recording probably won't play, where that was known before it was fetched.
+    pub fn doubt(&self) -> Option<&Trouble> {
+        self.doubt.as_ref()
+    }
+
+    /// How a person stands with it who wants to play it, where it is a recording that plays here, or may.
+    pub fn playback(&self) -> Option<Playback> {
+        match &self.shown {
+            Load::Ready(Preview::Playable(..)) => Some(Playback::Unasked),
+            Load::Ready(Preview::Recording(_)) => Some(Playback::Open),
+            Load::Reading(_) if self.is_played() => Some(Playback::Coming(self.read)),
+            // It may be known before anybody asks that the system lacks what plays it.
+            Load::Failed(Error::Unplayed(_), _) => Some(Playback::Lost),
+            Load::Failed(..) if self.is_played() => Some(Playback::Lost),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn is_coming(&self) -> bool {
+        matches!(self.playback(), Some(Playback::Coming(_)))
     }
 
     /// Whether it is a recording that a person asked to play, whatever has come of that.
-    pub fn plays(&self) -> bool {
+    fn is_played(&self) -> bool {
         let is_recording = matches!(Kind::of(&self.of.media_type), Kind::Audio | Kind::Video);
         is_recording && self.asked == AskedFor::ByPerson
     }
 
     /// Whether a card stands for it: it can't be shown, or it is for a person to play.
     pub fn has_card(&self) -> bool {
-        let is_carded = |it: &Preview| {
-            it.is_unshown() || matches!(it, Preview::Playable(_) | Preview::Sound(_))
-        };
-        self.plays() || self.shown.shown().is_some_and(is_carded)
+        self.playback().is_some() || self.shown.shown().is_some_and(Preview::is_unshown)
     }
 
     /// How all of it stands, where the text that shows is the beginning of one that a person can ask for all of.
@@ -408,10 +443,12 @@ impl ItemView {
     }
 
     /// Whether the stages are open: unless the person says otherwise, while there is something to wait for, and wherever a
-    /// retry is offered, since a person needs to know what went wrong first.
+    /// retry is offered, since a person needs to know what went wrong first. What was open so stays open as the ingest ends,
+    /// until the person leaves.
     pub fn shows_stages(&self) -> bool {
         let ingest = self.ingest();
-        let opens = ingest.is_some_and(|ingest| !ingest.is_ended() || ingest.is_retryable());
+        let opens = self.had_stages_open
+            || ingest.is_some_and(|ingest| !ingest.is_ended() || ingest.is_retryable());
         self.stages.is_some() && self.opens_stages.unwrap_or(opens)
     }
 
@@ -558,6 +595,7 @@ impl View {
                 lost_whole: false,
                 stages: None,
                 opens_stages: None,
+                had_stages_open: false,
                 shows_prompt: false,
             })),
             Location::Search { terms, .. } => Self::Search(SearchView {
@@ -631,7 +669,7 @@ impl View {
     pub(crate) fn put_away(&mut self) {
         match self {
             Self::Item(view) => {
-                view.stages = None;
+                (view.stages, view.had_stages_open) = (None, false);
                 // A text stays, since a person comes back to all that was read of it.
                 let is_text =
                     |it: &mut ContentView| matches!(it.shown, Load::Ready(Preview::Text(_)));

@@ -36,7 +36,7 @@ pub fn leave() -> ! {
 
 /// Which of the two is sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
+pub enum Side {
     Picture,
     Sound,
 }
@@ -87,11 +87,11 @@ impl Talk {
 
     /// Waits until one of this kind may be sent for the seek of this number, and counts it. `false` once another was asked
     /// for.
-    pub fn may(&self, kind: Kind, number: u32) -> bool {
+    pub fn may(&self, kind: Side, number: u32) -> bool {
         let is_waiting = |state: &mut State| {
             let credit = match kind {
-                Kind::Picture => state.credit.pictures,
-                Kind::Sound => state.credit.pieces,
+                Side::Picture => state.credit.pictures,
+                Side::Sound => state.credit.pieces,
             };
             state.number == number && (credit == 0 || !state.is_ready)
         };
@@ -101,8 +101,8 @@ impl Talk {
             return false;
         }
         match kind {
-            Kind::Picture => state.credit.pictures -= 1,
-            Kind::Sound => state.credit.pieces -= 1,
+            Side::Picture => state.credit.pictures -= 1,
+            Side::Sound => state.credit.pieces -= 1,
         }
         true
     }

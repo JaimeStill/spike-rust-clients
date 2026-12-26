@@ -168,12 +168,15 @@ impl Held {
                 self.sound.is_ended |= number == self.number;
                 Ok(false)
             }
-            Said::Hello(_) | Said::Ready { .. } | Said::Failed(_) => Err(Trouble::Broken),
+            Said::Hello(_) | Said::Ready { .. } | Said::Failed(_) | Said::Kinds(_) => {
+                Err(Trouble::Broken)
+            }
         }
     }
 
-    /// The picture for this place. The first after a seek is due at once, wherever it lies.
-    pub fn due(&mut self, place: Duration) -> Due {
+    /// Goes to this place, whether or not somebody looks: a picture makes room as soon as it is due, and the newest of those
+    /// stays to be shown. The first after a seek is due at once, wherever it lies.
+    pub fn pass(&mut self, place: Duration) {
         while let Some(first) = self.frames.front() {
             if self.is_there && first.at > place {
                 break;
@@ -182,6 +185,10 @@ impl Held {
             self.shown = self.frames.pop_front();
             self.pictures.owed += 1;
         }
+    }
+
+    /// What is to be shown at the place that it came to.
+    pub fn due(&mut self) -> Due {
         self.is_awaited = self.frames.is_empty() && !self.pictures.is_ended;
         Due {
             frame: self.shown.clone(),

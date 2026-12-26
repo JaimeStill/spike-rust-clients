@@ -187,7 +187,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (Command::StopOpening(item(FAILED)), false),
         (Command::Save(held, PathBuf::from("/x/c.pdf")), false),
         (Command::StopSaving(item(FAILED)), false),
-        (Command::Sound(Playing::Play), false),
+        (Command::Recording(Playing::Play), false),
         (
             Command::Change(Change::RenameContext(share, name("b"))),
             true,
@@ -258,7 +258,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             | Command::StopFetching
             | Command::SeePages(..)
             | Command::TryPage(_)
-            | Command::Sound(_)
+            | Command::Recording(_)
             | Command::ShowStages(_)
             | Command::ShowJob(_)
             | Command::TogglePrompt

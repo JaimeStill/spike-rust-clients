@@ -179,9 +179,9 @@ impl<F: Feed> Screen<F> {
         page.hear(quit, Command::Quit);
         // Only while there is its line, which says what it takes back. Where that is scrolled out of view the key leads to it, and
         // does no more: nobody takes back what they weren't told.
-        if state.altered().is_some() {
+        if let Some(edition) = state.altered_edition() {
             let takes = match state.check(&Asked::Undo) {
-                Ok(()) if !self.sees_altered.get() => Command::ShowAltered,
+                Ok(()) if self.altered_seen.get() != Some(edition) => Command::ShowAltered,
                 checked => offered(checked.map(|()| Asked::Undo)),
             };
             let undo = Press {
@@ -197,7 +197,7 @@ impl<F: Feed> Screen<F> {
             Id::PageNumber => Some(Command::Pages(Leaf::Write(text))),
             _ => Some(asked(Asked::Write(field_of(id)?, text))),
         });
-        page.slide = Some(super::sound::slid);
+        page.slide = Some(super::recording::slid);
         if let Some((count, why)) = self.refusal.paged() {
             page.add(Id::Refused(count), Control::inert(why, Role::Alert));
         }
@@ -539,8 +539,9 @@ impl<F: Feed> Screen<F> {
             ),
             Region::CardMore => (
                 self.file_said(&region).unwrap_or_default(),
-                self.sound_role(),
+                self.recording_role(),
             ),
+            Region::CardNote => (self.file_said(&region).unwrap_or_default(), Role::Status),
             // How the ingest stands is a status already.
             Region::AsRead | Region::Unwhole => {
                 (self.file_said(&region).unwrap_or_default(), Role::Text)

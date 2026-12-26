@@ -15,6 +15,8 @@ use crate::request::{Expected, Trouble};
 /// The last rename or move of the context that shows.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Undo {
+    /// Which it is of all that there were.
+    edition: u64,
     /// The change that takes it back.
     change: Change,
     /// The context as the change to take back left it. When it is otherwise now, someone else has changed it
@@ -68,6 +70,11 @@ impl State {
         self.undo.as_ref().map(|undo| undo.said.as_str())
     }
 
+    /// Which rename or move that line is of: two may say the same, of two contexts that have one name.
+    pub fn altered_edition(&self) -> Option<u64> {
+        self.undo.as_ref().map(|undo| undo.edition)
+    }
+
     /// What that line may come to say, but for why something failed: the UI keeps room for each, so that nothing under
     /// it moves as it says another.
     pub fn altered_may_say(&self) -> Vec<String> {
@@ -113,7 +120,9 @@ impl State {
             ),
             _ => return,
         };
+        let edition = self.next_turn();
         self.undo = (id == self.selected()).then(|| Undo {
+            edition,
             change,
             left: after.clone(),
             said: did.clone(),
@@ -189,7 +198,8 @@ impl State {
         let Some(undo) = self.undo.as_mut().filter(|undo| undo.is_offered) else {
             return;
         };
-        // It is as the undo was to make it: by that one, whose answer was lost, or nobody can tell by whom.
+        // It is as the undo was to make it: by that one, whose answer was lost, or by someone else, and nobody can tell by whom.
+        // The line's words say what is so, and not who did it.
         if undo.change.is_done(&now) {
             undo.end();
         } else if (now.parent(), now.name()) != (undo.left.parent(), undo.left.name()) {

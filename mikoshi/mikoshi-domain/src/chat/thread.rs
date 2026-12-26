@@ -549,6 +549,30 @@ impl Thread {
         parts.filter_map(to_another).collect()
     }
 
+    /// Whether the last answer ended with nothing said: an answer ends as the main agent calls no tool, and in the last of its
+    /// turns it said nothing either. Not while a sub-agent goes on or waits, or a message does, since more comes then; nor where
+    /// a sub-agent ended after that turn, which the main agent waited for and wasn't told of, so that answer was broken off.
+    ///
+    /// The service keeps only the calls of the model that were completed. One that was stopped, failed or was cut off leaves no
+    /// turn, and its message waits again.
+    pub fn ended_silent(&self) -> bool {
+        let Some(Ok(last)) = self.main.turns.last() else {
+            return false;
+        };
+        let goes_on = |it: &Subagent| {
+            let is_untold = it
+                .ended
+                .zip(last.created)
+                .is_some_and(|(ended, kept)| ended > kept);
+            !it.status.is_ended() || is_untold
+        };
+        last.is_silent()
+            && !self.workers.iter().any(|it| goes_on(&it.subagent))
+            && self.main.arriving.is_empty()
+            && self.queued.is_empty()
+            && self.pending.is_empty()
+    }
+
     /// Whether a message waits that a cut-off answer had taken and the service hasn't shown since. It shows
     /// again in the queue, or in a turn, once the service has noticed.
     pub fn is_unsettled(&self) -> bool {
@@ -640,6 +664,7 @@ impl Thread {
                 name,
                 status: SubagentStatus::Running,
                 item: None,
+                ended: None,
             }),
             Update::Paused { agent, calls } => {
                 if let Some(worker) = self.worker_mut(agent) {
@@ -784,6 +809,7 @@ impl Thread {
             return;
         };
         worker.subagent.status = status.clone();
+        worker.subagent.ended = None;
         worker.subagent.item = item.or(worker.subagent.item);
         worker.asks.clear();
         let has_finished = worker.subagent.status == SubagentStatus::Finished;

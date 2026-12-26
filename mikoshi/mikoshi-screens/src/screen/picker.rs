@@ -8,6 +8,7 @@ use mikoshi_state::tree::TreeId;
 use native_components::{Theme, Tree};
 use native_surface::{Laid, Rect};
 use native_view::{Page, Ui};
+use std::ops::Range;
 use std::rc::Rc;
 
 /// What the tree is called, and what is said under it of what is chosen in it, as the web client has both.
@@ -24,7 +25,7 @@ const OF_WINDOW: f32 = 0.4;
 /// client's least.
 const OVER_FILES: f32 = 12.0;
 /// How many lines what is chosen takes at most.
-const CHOSEN_LINES: usize = 2;
+const CHOSEN_LINES: f32 = 2.0;
 
 /// The tree of one dialog, which another dialog doesn't find as it was left.
 pub(super) struct Choosing {
@@ -85,34 +86,26 @@ impl<F: Feed> Screen<F> {
     /// it, and so is a person by its row.
     pub(super) fn chosen_beside(&self, ui: &mut Ui<'_, Id>, width: f32) -> Option<Rc<Laid>> {
         let whole = self.chosen_in_tree()?;
-        let mut lay = |shown: &str| {
-            let laid = ui.backend.lay(self.chosen_drawn(shown, width));
-            let most = CHOSEN_LINES + usize::from(self.names_left().is_some());
-            (laid.lines().len() <= most).then_some(laid)
-        };
-        if let Some(laid) = lay(&whole) {
-            return Some(laid);
-        }
-        let Some(Dialog::MoveContext { to, .. } | Dialog::Upload { to, .. }) =
-            self.feed.state().dialog()
-        else {
+        let state = self.feed.state();
+        let (Dialog::MoveContext { to, .. } | Dialog::Upload { to, .. }) = state.dialog()? else {
             return None;
         };
         let names = to.chosen().map(|it| it.names).unwrap_or_default();
-        for from in 1..names.len() {
-            if let Some(laid) = lay(&format!("\u{2026}/{}", names[from..].join("/"))) {
-                return Some(laid);
-            }
-        }
-        let last = names.last().map_or("", String::as_str);
-        let ends: Vec<usize> = last.char_indices().map(|(at, _)| at).collect();
-        let cut = |end: usize| format!("{}\u{2026}", last[..end].trim_end());
-        let fits = ends.partition_point(|end| lay(&cut(*end)).is_some());
-        let end = ends
-            .get(fits.saturating_sub(1))
-            .copied()
-            .unwrap_or_default();
-        Some(ui.backend.lay(self.chosen_drawn(&cut(end), width)))
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let most = self.beside_high();
+        let shown = nearest(&whole, &names, |shown| {
+            ui.backend.lay(self.chosen_drawn(shown, width)).height <= most
+        });
+        Some(ui.backend.lay(self.chosen_drawn(&shown, width)))
+    }
+
+    /// How high that is at the most, which is the room kept for it whatever is chosen, so that choosing moves no row of the
+    /// tree.
+    pub(super) fn beside_high(&self) -> f32 {
+        let theme = &self.theme;
+        let left = self.names_left().map(|_| theme.small(theme.muted).line);
+        // To the pixel above, for what is laid out is rounded.
+        (CHOSEN_LINES * theme.reading(theme.ink).line + left.unwrap_or_default()).ceil()
     }
 
     /// How high the tree's frame is, in a dialog that has this much room for it: never more, so that all of it can be in
@@ -136,5 +129,88 @@ impl<F: Feed> Screen<F> {
         }
         ui.backend
             .edge(rect, theme.radius.s, theme.width.thin, theme.rule);
+    }
+}
+
+/// As much of a path as fits, said `whole` and by its names: it gives up its beginning, name by name, for its end is what
+/// it is the path of. Where that name alone has no room it gives up its own end: its row in the tree has all of it. What it
+/// gives has been found to fit, but for a lone ellipsis, where nothing does.
+pub(super) fn nearest(whole: &str, names: &[&str], mut fits: impl FnMut(&str) -> bool) -> String {
+    if fits(whole) {
+        return whole.to_owned();
+    }
+    let from = |at: usize| format!("\u{2026}/{}", names[at..].join("/"));
+    if let Some(found) = least(1..names.len(), from, &mut fits) {
+        return found;
+    }
+    let last = names.last().copied().unwrap_or(whole);
+    let ends: Vec<usize> = last.char_indices().map(|(at, _)| at).rev().collect();
+    let cut = |less: usize| format!("{}\u{2026}", last[..ends[less]].trim_end());
+    least(0..ends.len(), cut, fits).unwrap_or_else(|| "\u{2026}".to_owned())
+}
+
+/// What is said at the first of these places at which it fits, where more is given up at each. It looks by halves, for a path
+/// can be deep and a name long. Should giving up more ever take more room, it finds a later place, and never what doesn't fit.
+fn least(
+    mut places: Range<usize>,
+    said: impl Fn(usize) -> String,
+    mut fits: impl FnMut(&str) -> bool,
+) -> Option<String> {
+    let mut found = None;
+    while !places.is_empty() {
+        let middle = places.start + places.len() / 2;
+        let here = said(middle);
+        if fits(&here) {
+            found = Some(here);
+            places.end = middle;
+        } else {
+            places.start = middle + 1;
+        }
+    }
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::nearest;
+
+    /// A letter takes one, but an `i` nothing, and a `W` three: what is longer may be narrower.
+    fn wide(shown: &str) -> usize {
+        let each = |it| match it {
+            'i' => 0,
+            'W' => 3,
+            _ => 1,
+        };
+        shown.chars().map(each).sum()
+    }
+
+    #[test]
+    fn a_path_keeps_as_many_of_its_last_names_as_fit() {
+        let names = ["share", "plans", "quiet", "harbor"];
+        let whole = names.join("/");
+        let shown = |most: usize| nearest(&whole, &names, |it| it.chars().count() <= most);
+        assert_eq!(shown(24), whole);
+        assert_eq!(shown(23), "\u{2026}/plans/quiet/harbor");
+        assert_eq!(shown(19), "\u{2026}/quiet/harbor");
+        assert_eq!(shown(8), "\u{2026}/harbor");
+        assert_eq!(shown(7), "harbo\u{2026}");
+        assert_eq!(shown(1), "\u{2026}");
+        assert_eq!(shown(0), "\u{2026}", "nothing fits");
+        assert_eq!(nearest("", &[], |_| false), "\u{2026}");
+    }
+
+    #[test]
+    fn what_a_path_is_cut_to_fits_however_wide_its_letters_are() {
+        let cases: [&[&str]; 3] = [
+            &["iiii", "WWW", "ii", "WiWi"],
+            &["\u{e9}t\u{e9}", "\u{6771}\u{4eac} W"],
+            &["WWWWiiiiWWWW"],
+        ];
+        for names in cases {
+            for most in 1..=wide(&names.join("/")) {
+                let shown = nearest(&names.join("/"), names, |it| wide(it) <= most);
+                assert!(wide(&shown) <= most, "{shown} in {most}");
+            }
+        }
     }
 }

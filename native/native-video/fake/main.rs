@@ -28,8 +28,10 @@ mod fake {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use native_video::wire::{AHEAD, Asked, Credit, HEAD, Lack, RATE, Said, Track, VERSION, Why};
-    use native_video::{Colours, Frame, Turn};
+    use native_video::wire::{
+        AHEAD, Asked, Credit, HEAD, KINDS, Lack, RATE, Said, Track, VERSION, Why,
+    };
+    use native_video::{Colours, Frame, Kind, Turn};
 
     const EACH: u64 = 40;
     /// The milliseconds of one piece of sound.
@@ -37,6 +39,9 @@ mod fake {
 
     pub fn run() {
         native_lifecycle::child::begin();
+        if std::env::args().nth(1).as_deref() == Some(KINDS) {
+            return kinds();
+        }
         let mut said = String::new();
         std::io::stdin().read_to_string(&mut said).unwrap();
         let (does, length) = said.trim().split_once(' ').unwrap();
@@ -49,6 +54,34 @@ mod fake {
             credit: AHEAD,
         };
         fake.play(does);
+    }
+
+    /// What it is to do is in the name that it was started by.
+    fn kinds() {
+        let socket = UnixStream::from(std::io::stdout().as_fd().try_clone_to_owned().unwrap());
+        let say = |said: Said| said.write(&mut &socket).unwrap();
+        let name = std::env::args().next().unwrap();
+        let does = name.rsplit('-').next().unwrap();
+        // It is given no file, and no more than for one.
+        let mut held = String::new();
+        std::io::stdin().read_to_string(&mut held).unwrap();
+        let open = std::fs::read_dir("/proc/self/fd").unwrap().count();
+        assert!(held.is_empty() && open == 5 && std::env::vars_os().count() == 0);
+        match does {
+            "unloaded" => exit(127),
+            "mute" => return std::thread::sleep(Duration::from_secs(60)),
+            "older" => return say(Said::Hello(VERSION - 1)),
+            _ => say(Said::Hello(VERSION)),
+        }
+        match does {
+            "unconfined" => say(Said::Failed(Why::Unconfined)),
+            "bare" => say(Said::Failed(Why::NoPlugins)),
+            "elsewhere" => say(Said::Failed(Why::NotFound)),
+            "dies" => exit(1),
+            "hangs" => std::thread::sleep(Duration::from_secs(60)),
+            "strays" => say(Said::PicturesEnd(0)),
+            _ => say(Said::Kinds(vec![Kind::Mp4, Kind::Av1])),
+        }
     }
 
     struct Fake {
@@ -88,6 +121,7 @@ mod fake {
             let failed = match does {
                 "unconfined" => Some(Why::Unconfined),
                 "bare" => Some(Why::NoPlugins),
+                "elsewhere" => Some(Why::NotFound),
                 "unknown" => Some(Why::UnknownKind),
                 _ => None,
             };
@@ -166,8 +200,16 @@ mod fake {
                     self.ended.1 = true;
                     self.say(&Said::SoundEnd(self.number));
                 }
-                let shows = !self.ended.0 && self.credit.pictures > 0;
-                let sounds = !self.ended.1 && self.credit.pieces > 0 && does != "soundless";
+                // One reader takes both from the file, in its order: what waits for room keeps the other back.
+                let is_in_order = does == "in-order";
+                let (next, sound) = self.at;
+                let shows = !self.ended.0
+                    && self.credit.pictures > 0
+                    && (!is_in_order || self.ended.1 || next <= sound);
+                let sounds = !self.ended.1
+                    && self.credit.pieces > 0
+                    && does != "soundless"
+                    && (!is_in_order || self.ended.0 || sound < next);
                 if shows {
                     self.credit.pictures -= 1;
                     self.picture();

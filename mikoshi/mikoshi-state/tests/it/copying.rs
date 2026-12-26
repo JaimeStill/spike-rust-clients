@@ -17,7 +17,7 @@ use mikoshi_state::command::{Command, Playing, Refusal};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer as Read, Heard, Listen, Request, Source};
 use mikoshi_state::state::{Copying, State};
-use mikoshi_state::view::View;
+use mikoshi_state::view::{Playback, View};
 use native_core::error::Error as ServiceError;
 use native_open::opener::Answer;
 
@@ -254,12 +254,12 @@ fn a_recording_that_is_played_and_copied_at_once_is_two_fetches_that_end_apart()
         ..pdf(1, "tape.ogg")
     };
     let copy = Command::OpenCopy(held.id);
-    let play = Command::Sound(Playing::Play);
+    let play = Command::Recording(Playing::Play);
     for both in [[copy.clone(), play.clone()], [play, copy]] {
         let mut state = world.open(&of_item(PLAIN));
         go(&world, &mut state, &held, None);
         let listen = content(&state).unwrap();
-        let playable = Heard::Preview(Preview::Playable(Kind::Audio));
+        let playable = Heard::Preview(Preview::Playable(Kind::Audio, None));
         hear(&mut state, &listen, [playable]);
         run(&mut state, both);
         let (copied, played) = (opens(&state).remove(0), content(&state).unwrap());
@@ -267,7 +267,10 @@ fn a_recording_that_is_played_and_copied_at_once_is_two_fetches_that_end_apart()
         hear(&mut state, &played, [Heard::Read(7)]);
         hear(&mut state, &copied, [Heard::Copy(Step::Fetched(5))]);
         let coming = |state: &State| match state.view() {
-            View::Item(view) => view.content().unwrap().coming(),
+            View::Item(view) => match view.content().unwrap().playback() {
+                Some(Playback::Coming(read)) => Some(read),
+                _ => None,
+            },
             _ => None,
         };
         let copying = |state: &State| state.copying_of(held.id).cloned();

@@ -1,4 +1,4 @@
-//! The stages of a file's ingest as a person meets them: what they say, that they open and close by themselves, and what is
+//! The stages of a file's ingest as a person meets them: what they say, that they open by themselves and fold by a person, and what is
 //! told of them; and an ingest that is started again.
 
 use crate::item::{Numbered, line_at, text, top_of};
@@ -14,7 +14,7 @@ use mikoshi_domain::items::IngestState;
 use mikoshi_domain::stages::{Progress, Step};
 use mikoshi_fixture::answers::{DIGEST, SHARE, item};
 use mikoshi_screens::screen::{Id, Region};
-use mikoshi_state::command::Change;
+use mikoshi_state::command::{Change, Command};
 use mikoshi_state::focus::InView;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Outcome, Request, Source, Trouble};
@@ -229,37 +229,49 @@ fn each_stage_says_how_it_stands_and_all_of_it_is_drawn_in_its_order() {
     }
 }
 
+/// What was open while a person watched stays, so that they see the last of it. They fold it, or leave.
 #[test]
-fn they_stand_open_while_it_runs_and_close_as_it_ends_unless_a_person_said_otherwise() {
+fn they_stand_open_as_it_ends_until_a_person_folds_them_or_leaves() {
     let end = |window: &mut Window| finish(window, IngestState::Completed, "");
     for size in SIZES {
         let mut window = running(size);
         assert!(is_open(&window), "it runs");
         end(&mut window);
-        assert!(!is_open(&window), "it ended");
+        assert!(is_open(&window), "it ended as they were watched");
+        for command in [Command::Open(Location::HOME), Command::Back] {
+            window.app_mut().app.ask(command);
+            rest(&mut window);
+        }
+        assert!(!is_open(&window), "it is over as they come back");
 
-        // The person closed them, and they stay so as more comes.
-        let mut window = running(size);
-        tab_to(&mut window, &TOGGLE);
-        press(&mut window, Key::Enter);
-        assert!(!is_open(&window));
-        tell(&mut window, [step(9, Step::Committed(1))]);
-        assert!(!is_open(&window));
-        // The person opened them, and they stay so as it ends.
-        press(&mut window, Key::Space);
-        assert!(is_open(&window));
-        end(&mut window);
-        assert!(is_open(&window));
-        assert_eq!(window.app().focus(), Some(&TOGGLE));
-        window.click(support::whole(&window, &TOGGLE).center());
-        rest(&mut window);
-        assert!(!is_open(&window));
+        // The person closed them, and they stay so as more comes, and as it ends.
+        for ends_now in [true, false] {
+            let mut window = running(size);
+            tab_to(&mut window, &TOGGLE);
+            press(&mut window, Key::Enter);
+            assert!(!is_open(&window));
+            tell(&mut window, [step(9, Step::Committed(1))]);
+            assert!(!is_open(&window));
+            if ends_now {
+                end(&mut window);
+                assert!(!is_open(&window));
+                continue;
+            }
+            press(&mut window, Key::Space);
+            assert!(is_open(&window));
+            end(&mut window);
+            assert!(is_open(&window));
+            assert_eq!(window.app().focus(), Some(&TOGGLE));
+            window.click(support::whole(&window, &TOGGLE).center());
+            rest(&mut window);
+            assert!(!is_open(&window));
+        }
     }
 }
 
-/// The button is in its place still, and would show them for good.
+/// The end comes between a press going down and up: the button is in its place still, and does what it said.
 #[test]
-fn a_press_on_hide_as_they_close_by_themselves_leaves_them_closed() {
+fn a_press_on_hide_as_the_ingest_ends_folds_them() {
     for size in SIZES {
         let mut window = running(size);
         let at = support::whole(&window, &TOGGLE).center();
@@ -329,13 +341,13 @@ fn an_ingest_that_is_over_is_told_as_it_stands_and_opens_its_stages_where_it_can
 }
 
 #[test]
-fn as_they_close_the_focus_and_what_a_person_reads_stay_where_they_are() {
+fn as_it_ends_the_focus_and_what_a_person_reads_stay_where_they_are() {
     let lines: Vec<_> = (0..200).map(|it| format!("a line <{it}>\n\n")).collect();
     for size in SIZES {
         let mut window = running(size);
         go_to(&mut window, &TOGGLE);
         finish(&mut window, IngestState::Completed, "");
-        assert!(!is_open(&window));
+        assert!(is_open(&window));
         assert_eq!(window.app().focus(), Some(&TOGGLE));
         support::in_view(&window, &TOGGLE);
 
@@ -347,9 +359,9 @@ fn as_they_close_the_focus_and_what_a_person_reads_stay_where_they_are() {
         let whole = Id::Region(Region::Stages);
         assert_eq!(window.app().focus(), Some(&whole));
         stands(&mut window, IngestState::Completed);
-        assert!(!is_open(&window));
-        assert_eq!(window.app().focus(), Some(&TOGGLE), "{size:?}");
-        support::in_view(&window, &TOGGLE);
+        assert!(is_open(&window));
+        assert_eq!(window.app().focus(), Some(&whole), "{size:?}");
+        support::in_view(&window, &whole);
 
         let mut window = running(size);
         let listens = state(&window).listens().into_iter();
@@ -367,7 +379,7 @@ fn as_they_close_the_focus_and_what_a_person_reads_stay_where_they_are() {
         rest(&mut window);
         let line: Numbered = line_at(&window, view.top + 40.0).unwrap_or_else(|| panic!("no line"));
         finish(&mut window, IngestState::Completed, "");
-        assert!(!is_open(&window));
+        assert!(is_open(&window));
         let now = top_of(&window, &line);
         assert!(
             now.is_some_and(|now| (now - line.2).abs() < 1.5),

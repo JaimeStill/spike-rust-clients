@@ -8,7 +8,7 @@ use std::time::Duration;
 use native_video::wire::{
     Asked, Credit, HEAD, Head, LONGEST_NAME, LONGEST_PIECE, Lack, Said, Track, Why,
 };
-use native_video::{Colours, Frame, Matrix, Turn, WIDEST, half, packages};
+use native_video::{Colours, Frame, Kind, Matrix, Turn, WIDEST, half, packages};
 
 fn frame() -> Frame {
     Frame {
@@ -67,10 +67,16 @@ fn what_the_helper_says_is_read_as_it_was_said() {
         Said::SoundEnd(u32::MAX),
         Said::Failed(Why::Unconfined),
         Said::Failed(Why::NoPlugins),
+        Said::Failed(Why::NotFound),
         Said::Failed(Why::UnknownKind),
         Said::Failed(Why::Damaged),
         Said::Failed(Why::TooLarge),
-        Said::Failed(Why::NoDecoder(lack())),
+        Said::Failed(Why::NoDecoder(lack(), None)),
+        Said::Failed(Why::NoDecoder(lack(), Some(lack()))),
+        Said::Failed(Why::NotPlayed),
+        Said::Kinds(vec![]),
+        Said::Kinds(vec![Kind::Mp4, Kind::Vp9, Kind::Aac]),
+        Said::Kinds(Kind::ALL.to_vec()),
     ] {
         assert_eq!(read(&written(&said)), Some(said));
     }
@@ -95,8 +101,8 @@ fn a_name_is_cut_within_its_length_and_holds_no_marks_that_steer_a_screen() {
         // Its bytes don't end where the most of them do.
         name: "é".repeat(LONGEST_NAME) + "x",
     };
-    let Some(Said::Failed(Why::NoDecoder(lack))) =
-        read(&written(&Said::Failed(Why::NoDecoder(long))))
+    let Some(Said::Failed(Why::NoDecoder(lack, None))) =
+        read(&written(&Said::Failed(Why::NoDecoder(long, None))))
     else {
         panic!("it isn't read");
     };
@@ -146,6 +152,9 @@ fn a_message_that_makes_no_sense_is_refused() {
         cut[24] = u8::try_from(length).unwrap();
         assert_eq!(read(&cut), None, "{length}");
     }
+    let mut kinds = written(&Said::Kinds(vec![]));
+    kinds[5] = 0x80;
+    assert_eq!(read(&kinds), None, "a kind that is none");
     assert_eq!(Asked::of(&[0; HEAD]), None);
 }
 
@@ -202,17 +211,22 @@ fn what_is_missing_is_named_as_the_persons_system_names_it() {
     let ubuntu = "ID=ubuntu\nID_LIKE=debian\n";
     let mint = "ID=linuxmint\nID_LIKE=\"ubuntu debian\"\n";
     let fedora = "ID=fedora\n";
-    assert_eq!(packages::library(arch), Some("gstreamer"));
+    assert_eq!(packages::library(arch), Some("gst-plugins-base"));
     assert_eq!(packages::library(fedora), Some("gstreamer1-plugins-base"));
     let decoder = |release| packages::decoder(release, "video/x-h264");
-    assert_eq!(decoder(arch), Some("gst-libav"));
-    assert_eq!(decoder(ubuntu), Some("gstreamer1.0-libav"));
-    assert_eq!(decoder(mint), Some("gstreamer1.0-libav"));
-    assert_eq!(decoder(fedora), Some("gstreamer1-plugin-libav"));
+    assert_eq!(decoder(arch), ["gst-libav"]);
+    assert_eq!(decoder(ubuntu), ["gstreamer1.0-libav"]);
+    assert_eq!(decoder(mint), ["gstreamer1.0-libav"]);
+    let openh264 = ["gstreamer1-plugin-openh264", "gstreamer1-plugins-bad-free"];
+    assert_eq!(decoder(fedora), openh264);
+    // It is no Fedora, though it is like one, and has none of this.
+    let rocky = "ID=\"rocky\"\nID_LIKE=\"rhel centos fedora\"\n";
+    assert_eq!(decoder(rocky), [""; 0]);
+    assert_eq!(packages::decoder(rocky, "audio/mpeg").len(), 1);
     let good = packages::decoder(arch, "video/x-vp9");
-    assert_eq!(good, Some("gst-plugins-good"));
+    assert_eq!(good, ["gst-plugins-good"]);
     // What isn't known isn't guessed.
-    assert_eq!(packages::decoder(arch, "video/x-av1"), None);
+    assert_eq!(packages::decoder(arch, "video/x-av1"), [""; 0]);
     for release in ["", "ID=plan9", "SOME_ID=arch"] {
         assert_eq!(packages::library(release), None, "{release}");
     }

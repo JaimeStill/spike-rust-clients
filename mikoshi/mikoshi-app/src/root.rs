@@ -29,7 +29,8 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use mikoshi_domain::content::pdf::{Pdfs, Program};
-use mikoshi_domain::content::sound::Sounds;
+use mikoshi_domain::content::recording::Recordings;
+use mikoshi_domain::content::recording::video::Helper;
 use mikoshi_domain::time::Zone;
 use mikoshi_screens::screen::Command as ScreenCommand;
 use mikoshi_state::app::App;
@@ -420,7 +421,11 @@ impl Start for Keeper {
             pdfs: Some(Pdfs::new(Program::own())),
             opener: Some(Opener::new()),
             // It looks for the sound server only as something is first played.
-            sounds: Some(Sounds::new(|| native_sound::System::new("Mikoshi"))),
+            recordings: Some(
+                Recordings::new(|| native_sound::System::new("Mikoshi"))
+                    // The program that stands beside this one, where it does.
+                    .watched_by(Helper::beside()),
+            ),
             ..Default::default()
         };
         self.out

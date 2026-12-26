@@ -7,7 +7,7 @@ use std::time::Duration;
 use mikoshi_domain::chat::{Reply, Sessions};
 use mikoshi_domain::content::copy::{Desk, Handed};
 use mikoshi_domain::content::pdf::Pdfs;
-use mikoshi_domain::content::sound::Sounds;
+use mikoshi_domain::content::recording::Recordings;
 use mikoshi_domain::contexts::{Context, Contexts, Name, Path};
 use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
@@ -67,8 +67,8 @@ pub struct Options {
     /// What opens copies of files in the person's own programs. Without it none is opened, as in a test that isn't to reach
     /// the desktop of whoever runs it.
     pub opener: Option<Opener>,
-    /// What plays sounds. Without it none plays, though each can be saved.
-    pub sounds: Option<Sounds>,
+    /// What plays recordings. Without it none plays, though each can be saved.
+    pub recordings: Option<Recordings>,
 }
 
 /// What a client says that has no folder for copies, or nothing to open them.
@@ -77,8 +77,8 @@ const NO_DESK: &str = "Copies can't be opened here.";
 const AT_ONCE: NonZeroUsize = NonZeroUsize::new(4096).unwrap();
 
 impl Default for Options {
-    /// Twice more, after half a second and after two, a quarter of a second of calm, 4096 pieces at once, no PDFs, no sounds and no
-    /// copies.
+    /// Twice more, after half a second and after two, a quarter of a second of calm, 4096 pieces at once, no PDFs, no
+    /// recordings and no copies.
     fn default() -> Self {
         Self {
             pauses: vec![Duration::from_millis(500), Duration::from_secs(2)],
@@ -88,7 +88,7 @@ impl Default for Options {
             upload: upload::Options::default(),
             pdfs: None,
             opener: None,
-            sounds: None,
+            recordings: None,
         }
     }
 }
@@ -122,7 +122,7 @@ impl Service {
             contexts: Contexts::new(client.clone()),
             items: Items::new(client.clone())
                 .drawing(options.pdfs)
-                .playing(options.sounds),
+                .playing(options.recordings),
             searches: Searches::new(client.clone()),
             sessions: Sessions::new(client.clone()),
             rules: Rules::new(client.clone()),
@@ -334,8 +334,8 @@ impl Service {
                 sink.send(Heard::Page(came)).await;
                 return sink;
             }
-            Source::Sound(sound) => {
-                sink.send(Heard::Sound(sound.told().await)).await;
+            Source::Recording(ear) => {
+                sink.send(Heard::Recording(ear.told().await)).await;
                 return sink;
             }
             Source::Save(item, to) => {

@@ -224,9 +224,13 @@ impl<F: Feed> Screen<F> {
                 ..Beside::default()
             }
         } else {
-            let chosen = self.chosen_beside(ui, across).into_iter();
+            let chosen = self.chosen_beside(ui, across);
             Beside {
-                lines: chosen.map(|it| (Some(Region::Chosen), it)).collect(),
+                least: chosen.as_ref().map_or(0.0, |_| self.beside_high()),
+                lines: chosen
+                    .map(|it| (Some(Region::Chosen), it))
+                    .into_iter()
+                    .collect(),
                 ..Beside::default()
             }
         };

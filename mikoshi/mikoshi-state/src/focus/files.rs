@@ -14,7 +14,7 @@ use crate::location::Location;
 use crate::settings::{self, CodeLines, Scheme, SetName, Setting, TextSize};
 use crate::state::State;
 use crate::uploads::{Stage, Upload, UploadId};
-use crate::view::{ItemView, Remainder};
+use crate::view::{ItemView, Playback, Remainder};
 
 /// The rows of the settings, each one value of a few, in the web client's order. The size of text is this client's
 /// own, where a browser zooms.
@@ -346,19 +346,15 @@ impl State {
                 let saves = self.saving(item);
                 self.button(format!("Download {}", item.name), saves)
             }
-            InView::Play => {
-                let content = view.content()?;
-                if content.coming().is_some() {
-                    self.button("Stop", Command::StopFetching)
-                } else if content.plays() && content.shown().error().is_some() {
-                    self.button("Try again", Command::Fetch)
-                } else if matches!(content.shown(), Load::Ready(Preview::Playable(_))) {
-                    let play = Command::Sound(Playing::Play);
+            InView::Play => match view.content()?.playback()? {
+                Playback::Unasked => {
+                    let play = Command::Recording(Playing::Play);
                     self.button(format!("Play {}", item.name), play)
-                } else {
-                    return None;
                 }
-            }
+                Playback::Coming(_) => self.button("Stop", Command::StopFetching),
+                Playback::Lost => self.button("Try again", Command::Fetch),
+                Playback::Open => return None,
+            },
             InView::TryPage => {
                 let page = self.pdf()?.sight().read?;
                 let command = Command::TryPage(page);

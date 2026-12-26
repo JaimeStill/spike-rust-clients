@@ -37,13 +37,13 @@ mod pane;
 mod pdf;
 mod picker;
 mod places;
+mod recording;
 mod removal;
 mod rules;
 mod search;
 mod session;
 mod sessions;
 mod signals;
-mod sound;
 mod stages;
 mod unsent;
 mod uploads;
@@ -67,6 +67,7 @@ use self::places::Place;
 use self::search::Results;
 use crate::{Feed, follow};
 use mikoshi_domain::content::Preview;
+use mikoshi_domain::content::recording::Now;
 use mikoshi_domain::id::{ContextId, MessageId, RuleId};
 use mikoshi_domain::signals::LaneKind;
 use mikoshi_domain::time::Timestamp;
@@ -221,6 +222,8 @@ pub enum Region {
     CardHead,
     /// What there is to do about it.
     CardMore,
+    /// What is to be known of a recording as it plays, beneath its bar.
+    CardNote,
     /// Which search led a person to that item.
     FoundBy,
     /// Whose words the passage has.
@@ -464,8 +467,9 @@ pub struct Screen<F> {
     has_trouble_come: bool,
     /// What the view said of itself in the last frame.
     was_in_place: InPlace,
-    /// Whether the person saw the line with Undo in the last frame, which its key asks. It is noted as that is painted.
-    sees_altered: Cell<bool>,
+    /// Which line with Undo the person saw in the last frame, by [its edition](State::altered_edition): its key asks by that of
+    /// the one that is there now, so that no other passes for it. It is noted as that is painted.
+    altered_seen: Cell<Option<u64>>,
     /// The field of the open dialog that the person is at.
     filling: Filling,
     /// Why the last thing that was asked for couldn't be done, until something else is asked for, a person types on, or
@@ -487,6 +491,8 @@ pub struct Screen<F> {
     faults: Faults,
     /// Since when the calls that wait are read again before the decisions on them go.
     checks_since: Option<Timestamp>,
+    /// How the recording that shows stands in this frame.
+    stands: Option<Now>,
     /// The events in their dialog, or in the last one.
     events: EventLog,
     /// The moment that the frame is of, from its start.
@@ -531,7 +537,7 @@ impl<F: Feed> Screen<F> {
             came: None,
             has_trouble_come: false,
             was_in_place: InPlace::default(),
-            sees_altered: Cell::new(false),
+            altered_seen: Cell::default(),
             foot: None,
             filling: Filling::default(),
             refusal: Told::default(),
@@ -543,6 +549,7 @@ impl<F: Feed> Screen<F> {
             given: RefCell::default(),
             faults: Faults::default(),
             checks_since: None,
+            stands: None,
             events: EventLog::new(0),
             now,
             high: f32::INFINITY,
@@ -689,6 +696,7 @@ impl<F: Feed> native_frame::App for Screen<F> {
         self.checks_since = self
             .is_checking()
             .then(|| self.checks_since.unwrap_or(self.now));
+        self.look_at_recording();
     }
 
     fn page(&self) -> Page<'_, Id, Command> {
@@ -727,6 +735,7 @@ impl<F: Feed> native_frame::App for Screen<F> {
             Command::Prefer(scheme) => self.prefer(scheme),
             Command::Focused(id, from) => self.focused(&id, from.as_ref()),
         }
+        self.look_at_recording();
     }
 
     fn events(&mut self) -> Vec<Effect<Id>> {
@@ -735,6 +744,7 @@ impl<F: Feed> native_frame::App for Screen<F> {
 
     fn show(&mut self, ui: &mut Ui<'_, Id>) {
         let window = ui.window();
+        self.altered_seen.set(None);
         self.ask_system(ui.backend);
         self.restyle(window.width());
         let theme = self.theme.clone();
