@@ -1,0 +1,21 @@
+# M3: whether video plays here, before it is fetched (I5)
+
+`native-video`'s `Helper::asks` starts the helper with one word and no file. It confines itself as for a video, looks for its decoders, says which
+of eleven kinds it has, and ends. `Kinds::of` then says of a media type: likely, unlikely for want of one decoder, or never, each with what is
+missing and its package. So a person who has no GStreamer learns it before 500 MB are fetched.
+
+**Only what is there is asked,** not whether it works, since a decoder that is made may run code of the system's driver. So a system whose H.264
+library is an empty stand-in, as some ship, is told as likely, and `Video::open` says later that it fails.
+
+**A media type says little.** `video/mp4` may hold five kinds. So "never" is said only where nothing opens the container, or all of the five are
+missing. A type that isn't known here is likely, and is judged when it is opened.
+
+**AVI is never:** the helper loads no reader for it, by the list in its `plugins`, and no package changes that.
+
+**The wire's version is 2,** so a helper of before is told as not here.
+
+**Evidence.** `kinds::*` and `facts::*` in `native-video`; `confined::it_says_which_kinds_this_system_decodes` with this system's GStreamer, and
+`confined::where_the_kernel_has_no_landlock_it_refuses_to_play`, which asks as well. 13 planted faults, each seen.
+`asks` took 74 to 82 ms in six runs one after the other, on the laptop, in the profile for tests.
+
+**Untried:** a system without GStreamer, or with only some of its decoders. The helper that decodes nothing plays those.

@@ -40,3 +40,21 @@ impl Helper {
         }
     }
 }
+
+#[cfg(target_os = "linux")]
+impl Helper {
+    /// Which kinds this system decodes, or why it plays none, without a file: the helper is confined and looks for its
+    /// decoders as it does for a video, and ends. This blocks its thread: for some 80 milliseconds, and for
+    /// [`SLOWEST`] at the most for each of the helper's two words. Where no helper is there it answers at once.
+    pub fn asks(&self) -> Result<crate::Kinds, crate::Trouble> {
+        crate::link::kinds(self)
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+impl Helper {
+    /// Answers [`Trouble::NotHere`](crate::Trouble::NotHere).
+    pub fn asks(&self) -> Result<crate::Kinds, crate::Trouble> {
+        Err(crate::Trouble::NotHere)
+    }
+}

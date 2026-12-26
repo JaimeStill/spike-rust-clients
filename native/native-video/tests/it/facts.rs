@@ -8,7 +8,7 @@ use std::time::Duration;
 use native_video::wire::{
     Asked, Credit, HEAD, Head, LONGEST_NAME, LONGEST_PIECE, Lack, Said, Track, Why,
 };
-use native_video::{Colours, Frame, Matrix, Turn, WIDEST, half, packages};
+use native_video::{Colours, Frame, Kind, Matrix, Turn, WIDEST, half, packages};
 
 fn frame() -> Frame {
     Frame {
@@ -71,6 +71,9 @@ fn what_the_helper_says_is_read_as_it_was_said() {
         Said::Failed(Why::Damaged),
         Said::Failed(Why::TooLarge),
         Said::Failed(Why::NoDecoder(lack())),
+        Said::Kinds(vec![]),
+        Said::Kinds(vec![Kind::Mp4, Kind::Vp9, Kind::Aac]),
+        Said::Kinds(Kind::ALL.to_vec()),
     ] {
         assert_eq!(read(&written(&said)), Some(said));
     }
@@ -146,6 +149,9 @@ fn a_message_that_makes_no_sense_is_refused() {
         cut[24] = u8::try_from(length).unwrap();
         assert_eq!(read(&cut), None, "{length}");
     }
+    let mut kinds = written(&Said::Kinds(vec![]));
+    kinds[5] = 0x80;
+    assert_eq!(read(&kinds), None, "a kind that is none");
     assert_eq!(Asked::of(&[0; HEAD]), None);
 }
 
