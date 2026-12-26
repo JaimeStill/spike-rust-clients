@@ -23,8 +23,8 @@ use native_markdown::{
 };
 use native_surface::{Backend, Job, Point, Rect, Shape, Style};
 use native_view::{
-    Around, Groups, Hint, LayRow, Laying, List, Listener, Page, Rows, Seen, Target, Ui, Wanted,
-    Went, divide, show_rows,
+    Around, Groups, Hint, LayRow, Laying, List, Listener, Page, Rows, Seen, Target, Ui, Waiting,
+    Wanted, Went, divide, show_rows,
 };
 use pointer::Pointer;
 use rows::{around, beside, boxed, estimate, is_title, joins, room};
@@ -148,7 +148,7 @@ pub struct Transcript<I> {
 }
 
 /// What a document stands in: it scrolls with what stands over it and under it, which who shows it paints.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Sheet {
     /// How high what stands under it is.
     pub under: f32,
@@ -158,6 +158,8 @@ pub struct Sheet {
     pub around: Around,
     /// The part that was [brought](Transcript::bring_part) last, by its top and bottom from the top of all.
     pub came: Option<(f32, f32)>,
+    /// What of what stands under it waits for the person, which nothing moves away from them.
+    pub waits: Vec<Waiting>,
 }
 
 /// What stands over a document, in the region that scrolls with it: what the page declares there before the document.
@@ -538,6 +540,17 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
     /// Has the part that the [sheet](Sheet::came) says come into view, once the person doesn't scroll: see [`List::bring_part`].
     pub fn bring_part(&mut self) {
         self.list.bring_part();
+    }
+
+    /// Has what shows stay where it is in the window as it is shown next in a place that starts higher or lower: see
+    /// [`List::outstay`].
+    pub fn outstay(&mut self) {
+        self.list.outstay();
+    }
+
+    /// Whether any of what [waits](Sheet::waits) for the person showed as it was last shown.
+    pub fn shows_waiting(&self) -> bool {
+        self.list.shows_waiting()
     }
 
     /// Whether its end, with what scrolls under it, was in view as it was last shown.
@@ -950,7 +963,7 @@ struct Showing<'a, I> {
 impl<I: Clone + PartialEq + Hash> Showing<'_, I> {
     /// As much of the view as is the transcript's own, and not of what scrolls with it.
     fn own(&self) -> Rect {
-        let (rect, sheet) = (self.view.rect, self.sheet);
+        let (rect, sheet) = (self.view.rect, &self.sheet);
         if self.over.is_none() && sheet.under <= 0.0 {
             return rect;
         }
@@ -996,6 +1009,10 @@ impl<I: Clone + PartialEq + Hash> Rows<I> for Showing<'_, I> {
 
     fn lead(&self) -> (f32, f32) {
         (self.over.map_or(0.0, |it| it.height), self.sheet.under)
+    }
+
+    fn waits(&self) -> Vec<Waiting> {
+        self.sheet.waits.clone()
     }
 
     fn around(&self) -> Around {

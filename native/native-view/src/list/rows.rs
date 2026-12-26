@@ -4,7 +4,7 @@
 //! added is that a row has no height until its text is laid out, so what comes into view is found by rows that lie where the
 //! wheel left them, and they are laid out again where that brings others.
 
-use super::{Lines, List, Look, Seen, Went, divide};
+use super::{Anchor, Lines, List, Look, Seen, Waiting, Went, divide};
 use crate::Ui;
 use native_interaction::Stroke;
 use native_interface::node_id;
@@ -47,6 +47,11 @@ pub trait Rows<I: Clone + PartialEq + Hash> {
     /// How high what scrolls with the rows is, over them and under them. Whoever shows the list paints it, by [`List::span`].
     fn lead(&self) -> (f32, f32) {
         (0.0, 0.0)
+    }
+
+    /// What under the rows waits for the person to answer it, which nothing moves away from them.
+    fn waits(&self) -> Vec<Waiting> {
+        Vec::new()
     }
 
     /// What scrolls with the rows, over them or under them, and where what has the focus is in that.
@@ -125,6 +130,21 @@ pub enum Focused {
 }
 
 impl Focused {
+    /// The same where the rows are, which `had` another height as it was placed.
+    fn moved<K: Clone + PartialEq + Hash, T: Lines>(
+        self,
+        list: &List<K, T>,
+        had: Option<f64>,
+    ) -> Self {
+        match self {
+            Self::Part(top, bottom) => {
+                let by = list.has_grown(top.into(), had) as f32;
+                Self::Part(top + by, bottom + by)
+            }
+            own @ Self::Rows(_) => own,
+        }
+    }
+
     fn target<T>(self) -> Target<T> {
         match self {
             Self::Part(top, bottom) => Target::Part(top.into(), bottom.into()),
@@ -154,6 +174,23 @@ pub enum Target<T> {
     Rows(f32),
 }
 
+impl<T> Target<T> {
+    /// The same where the rows are, which `had` another height as it was placed.
+    fn moved<K: Clone + PartialEq + Hash, L: Lines>(
+        self,
+        list: &List<K, L>,
+        had: Option<f64>,
+    ) -> Self {
+        match self {
+            Self::Part(top, bottom) => {
+                let by = list.has_grown(top, had);
+                Self::Part(top + by, bottom + by)
+            }
+            own => own,
+        }
+    }
+}
+
 /// Finds where a part of a row is in what that is laid out as.
 pub type FindPart<T> = Box<dyn FnOnce(&T) -> Option<(f32, f32)>>;
 
@@ -170,25 +207,27 @@ pub fn show_rows<I: Clone + PartialEq + Hash, R: Rows<I>>(
     rect: Rect,
     look: &Look,
 ) {
+    let had = rows.parts().0.rows_high();
     let (strokes, seen) = rows.parts().0.begin(ui, rect);
     if let Some(went) = rows.went(ui, &seen) {
         rows.parts().0.go_with(went);
     }
-    let lead = rows.lead();
-    rows.parts().0.set_lead(lead);
-    show(rows, ui, (rect, strokes), look);
+    let (lead, waits) = (rows.lead(), rows.waits());
+    rows.parts().0.set_lead(ui, lead, waits, look);
+    show(rows, ui, (rect, strokes), (look, Some(had)));
     let (list, mut lay) = rows.parts();
     if list.measure(ui.budget(), &mut lay) {
         ui.backend.wake();
     }
 }
 
-/// The same, for rows whose heights are all known.
+/// The same, for rows whose heights are all known. What stands under the rows was placed by whoever shows them where they `had`
+/// this height, and is as far from their end now.
 fn show<I: Clone + PartialEq + Hash, R: Rows<I>>(
     rows: &mut R,
     ui: &mut Ui<'_, I>,
     (rect, strokes): (Rect, Option<Vec<Stroke>>),
-    look: &Look,
+    (look, had): (&Look, Option<f64>),
 ) {
     let (view, track) = divide(rect);
     settle(rows, ui, view, look);
@@ -198,24 +237,30 @@ fn show<I: Clone + PartialEq + Hash, R: Rows<I>>(
     let is_free = list.scroll(ui, rect, strokes);
     list.note_scrolled(before);
     let is_scrolled = list.scrolled().is_some();
+    let follows = list.is_followed();
     let Around { height, focus } = rows.around();
+    let focus = focus.map(|it| it.moved(rows.parts().0, had));
     let has_gone = ui.has_gone();
     let list = rows.parts().0;
     let edges = focus.map(|it| it.edges(list.lead.0));
     let held = ui.focus().map(node_id).zip(edges);
-    let stays = std::mem::take(&mut list.stays);
+    // What is under a press is where the person wants it, and what waits for them stays where they read it.
+    let is_held = matches!(list.anchor, Anchor::Under { .. });
+    let is_pressed = is_held && ui.pressing().is_on();
+    let stays = std::mem::take(&mut list.stays) || is_held;
     let has_moved = list.kept.follow(height, held) && !stays;
     let gone = ui.focus().filter(|_| has_gone);
     let wanted = match gone.and_then(|id| rows.find(id)) {
         Some(found) => Some(Wanted::Asked(found)),
         None => rows.wanted(ui).or(match focus.map(Focused::target) {
-            Some(own) if has_gone => Some(Wanted::Asked(own)),
+            Some(own) if has_gone && !is_pressed => Some(Wanted::Asked(own)),
             Some(own) if has_moved => Some(Wanted::Moved(own)),
             _ => None,
         }),
     };
     let (part, focused) = (rows.came(), rows.focused(ui));
     let list = rows.parts().0;
+    let part = part.map(|it| it.moved(list, had));
     let place = list.place_of_coming(part);
     let wanted = list
         .coming
@@ -224,9 +269,11 @@ fn show<I: Clone + PartialEq + Hash, R: Rows<I>>(
         // They have just stopped.
         ui.backend.wake();
     }
+    list.brought = 0.0;
     if let Some(wanted) = wanted {
         // What is in view is told by where the wheel left it.
         settle(rows, ui, view, look);
+        let from = rows.parts().0.offset;
         let (list, mut lay) = rows.parts();
         match wanted {
             Target::Row(row) => list.reveal(ui.budget(), row, &mut lay, |_| None),
@@ -234,9 +281,16 @@ fn show<I: Clone + PartialEq + Hash, R: Rows<I>>(
             Target::Part(top, bottom) => list.reveal_part((top, bottom)),
             Target::Rows(least) => list.reveal_rows(least),
         }
+        drop(lay);
+        if ui.has_just_come() {
+            settle(rows, ui, view, look);
+            let list = rows.parts().0;
+            list.brought = list.offset - from;
+        }
     }
     settle(rows, ui, view, look);
     let list = rows.parts().0;
+    list.hold_what_waits(follows || list.anchor == Anchor::End);
     let by = list.scrolled().unwrap_or_default() as f32;
     let top = list.on_screen(0.0);
     list.kept.note(held, rect, (top, by), has_gone);
@@ -293,7 +347,7 @@ impl List<(), ()> {
             came,
             paint: Some(paint),
         };
-        show(&mut one, ui, (rect, strokes), look);
+        show(&mut one, ui, (rect, strokes), (look, None));
     }
 }
 

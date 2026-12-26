@@ -117,7 +117,7 @@ fn show<I: Clone + PartialEq + Hash>(
 ) {
     ui.place(id, rect);
     // One that isn't on the page can't be used.
-    let is_usable = ui.control(id).is_some_and(|it| it.refused.is_none());
+    let is_usable = ui.takes_press(id);
     let (fill, edge, ink) = match kind {
         Kind::Primary if is_usable => (theme.primary.solid, theme.primary.solid, theme.primary.on),
         Kind::Link if is_usable => (theme.bg.base, theme.bg.base, theme.primary.ink),
