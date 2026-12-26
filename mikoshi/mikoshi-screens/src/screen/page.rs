@@ -17,7 +17,8 @@ use mikoshi_state::always::Allows;
 use mikoshi_state::chat::Standing;
 use mikoshi_state::command::{Command as Asked, Field, Refusal};
 use mikoshi_state::focus::{
-    AGAIN, Bound, Focus, InDialog, InFilter, InHeader, InNotices, InView, Offer, Part, TRYING,
+    AGAIN, BEING_READ, Bound, Focus, InDialog, InFilter, InHeader, InNotices, InView, Offer, Part,
+    TRYING,
 };
 use mikoshi_state::kit::list::Rest;
 use mikoshi_state::request::Covered;
@@ -428,7 +429,9 @@ impl<F: Feed> Screen<F> {
         let about = about.filter(|it| !is_told(it));
         // How its value is typed is drawn over what is wrong with it, and told before that. What stands in an empty field is
         // told of it, as a placeholder is.
+        let tries = label == TRYING;
         let hint = match (at, field) {
+            _ if tries => Some(BEING_READ.to_owned()),
             (Focus::Dialog(InDialog::Filter(InFilter::Value(index))), _) => {
                 self.condition_hint(*index)
             }

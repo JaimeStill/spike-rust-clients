@@ -148,9 +148,9 @@ fn a_list_that_is_tried_again_says_why_until_a_read_comes_through() {
 /// Whether a request is of one kind.
 type Is = fn(&Request) -> bool;
 
-/// What reads it again stands where it stood while that is under way, says so, and does nothing.
+/// What reads it again stands where it stood while that is under way, and says so.
 #[test]
-fn what_tries_again_says_that_it_does_and_does_nothing_until_that_ends() {
+fn what_tries_again_says_that_it_does_and_a_press_then_asks_for_nothing_twice() {
     let world = World::new();
     let list = format!("/contexts/{ROOT}");
     let view = Focus::View(InView::Reload);
@@ -220,10 +220,12 @@ fn what_tries_again_says_that_it_does_and_does_nothing_until_that_ends() {
                 "{path}: {tries:?}"
             );
             assert_eq!(tries.label.contains("took"), says.contains("took"));
-            assert_eq!(
-                state.place(button).kind.click(),
-                Some(&Err(Refusal::BeingRead))
-            );
+            // It works all the same, and what is under way goes on.
+            let waits = state.waits_for();
+            let click = state.place(button).kind.click().cloned().unwrap();
+            assert_eq!(state.run(click.unwrap()), Ok(()), "{path}");
+            assert_eq!(state.waits_for(), waits, "{path}");
+            assert_eq!(own(&state), tries, "{path}");
         }
         world.settle(&mut state);
         assert_eq!(state.control(button), None, "{path}");

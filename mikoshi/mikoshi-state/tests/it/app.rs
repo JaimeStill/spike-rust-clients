@@ -23,7 +23,7 @@ use mikoshi_fixture::store::Store;
 use mikoshi_state::app::{App, hear};
 use mikoshi_state::command::{Change, Command, Field, NoticeKey, Refusal, Task};
 use mikoshi_state::disk::Disk;
-use mikoshi_state::focus::{Focus, InDialog, InPane};
+use mikoshi_state::focus::{Focus, InDialog, InPane, InView};
 use mikoshi_state::kit::bell::Bell;
 use mikoshi_state::kit::controls::{Key, Press};
 use mikoshi_state::kit::streams::{Sink, Streams};
@@ -277,6 +277,89 @@ fn a_person_who_tries_again_has_the_listening_and_every_read_that_rests_go_on() 
     let again = service.arrived();
     for line in first {
         assert!(again.iter().any(|it| it.line == line), "{line}");
+    }
+}
+
+/// What the button says then is that it tries. Who presses it all the same may know that the network is back.
+#[test]
+fn a_press_while_it_tries_ends_the_pause_and_leaves_a_request_that_is_out_alone() {
+    const UP: usize = 0;
+    const BUSY: usize = 1;
+    const CUT: usize = 2;
+    const HELD: usize = 3;
+    let mode = Arc::new(AtomicUsize::new(UP));
+    let now = Arc::clone(&mode);
+    let service = Store::usual().serve(move |request, stream| {
+        if !request.line.contains("/items") {
+            return false;
+        }
+        let since = Instant::now();
+        while now.load(Ordering::SeqCst) == HELD && since.elapsed() < SOON {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        match now.load(Ordering::SeqCst) {
+            BUSY => {
+                let (status, body) = problem(503, "busy", "");
+                respond(stream, status, &body);
+                true
+            }
+            it => it == CUT,
+        }
+    });
+    let start = Start {
+        location: Location::read(&format!("/contexts/{SHARE}")),
+        is_live: false,
+        ..Start::in_zone(Zone::UTC)
+    };
+    let options = Options {
+        pauses: vec![Duration::from_secs(3600)],
+        ..Options::default()
+    };
+    let disk = Disk::none(service.client());
+    let mut app = App::new(disk, Arc::new(runtime()), start, options, || {});
+    let again = Focus::View(InView::Reload);
+    let label = |app: &App| app.state().control(&again).map(|it| it.label);
+    let tries = Some("Trying again\u{2026}".to_owned());
+    finished(&mut app, SOON);
+    let is_list = |line: &String| line.contains("/items");
+    for (meets, presses) in [(CUT, 1), (HELD, 3)] {
+        mode.store(BUSY, Ordering::SeqCst);
+        assert_eq!(app.run(Command::Reload), Ok(()));
+        finished(&mut app, SOON);
+        assert_eq!(label(&app).as_deref(), Some("Try again"), "{meets}");
+        service.arrived();
+
+        mode.store(meets, Ordering::SeqCst);
+        assert_eq!(app.click(&again), Some(Ok(())));
+        while !is_list(&service.line()) {}
+        // It is cut off, and rests for an hour, or it is held.
+        std::thread::sleep(Duration::from_millis(200));
+        app.settle();
+        assert_eq!(label(&app), tries, "{meets}");
+        if meets == CUT {
+            mode.store(UP, Ordering::SeqCst);
+        }
+        for _ in 0..presses {
+            assert_eq!(app.click(&again), Some(Ok(())), "{meets}");
+        }
+        if meets == HELD {
+            std::thread::sleep(Duration::from_millis(200));
+            app.settle();
+            assert_eq!(label(&app), tries);
+            mode.store(UP, Ordering::SeqCst);
+        }
+        finished(&mut app, SOON);
+        assert_eq!(label(&app), None, "{meets}: it came through");
+        let more = service
+            .arrived()
+            .into_iter()
+            .filter(|it| is_list(&it.line))
+            .count();
+        assert_eq!(
+            more,
+            usize::from(meets == CUT),
+            "{meets}: how often it was sent again"
+        );
     }
 }
 

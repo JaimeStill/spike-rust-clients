@@ -139,7 +139,7 @@ impl State {
         };
         let edit = |edit| self.offer(Command::EditRule(edit));
         if control == InDialog::Reload {
-            return self.again(AGAIN, [read.tries_again()]);
+            return self.again(AGAIN, read.tries_again());
         }
         let ruled = read.shown()?;
         Some(match control {

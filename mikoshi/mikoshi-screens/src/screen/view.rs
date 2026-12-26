@@ -210,8 +210,9 @@ impl<F: Feed> Screen<F> {
         let (places, mut end) = flow(Rect::new(0.0, 0.0, width, 0.0), (gap, gap), sizes);
         let mut said = Vec::new();
         // Why the view's Try again is there, under the tools, as wide as the view.
-        let again = ui.control(&Id::View(InView::Reload));
-        if let Some(why) = again.and_then(|it| it.about.as_ref()) {
+        let has_again = ui.control(&Id::View(InView::Reload)).is_some();
+        let why = self.feed.state().path().error().filter(|_| has_again);
+        if let Some(why) = why.map(ToString::to_string) {
             let mut job = Job::new(why, theme.words(theme.danger.ink));
             job.width = width;
             let words = ui.backend.lay(job);

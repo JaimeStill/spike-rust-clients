@@ -356,12 +356,25 @@ impl State {
         self.visits += 1;
     }
 
+    /// Reads all that shows again. Where all that failed is tried again already, what is under way is let go on: whoever runs
+    /// the state ends the rest that a read may be in, and one that is out is neither cancelled nor sent twice.
     pub(super) fn reload(&mut self) {
+        let tries = match self.dialog() {
+            Some(Dialog::Rules { read, .. }) => read.tries_again(),
+            _ => self.view_tries_again(),
+        };
+        self.reload_item();
+        self.reload_signals();
+        if self.live == Live::Ended {
+            self.live = Live::Waiting;
+        }
+        // The way down is no matter of a session's button, nor of the rules', but failed alone it is read again all the same.
+        if tries == Some(true) && self.path.tries_again() != Some(false) {
+            return;
+        }
         self.path.again();
         self.tree.read_again();
         self.view.ask_again();
-        self.reload_item();
-        self.reload_signals();
         if let View::Session(view) = self.view {
             self.read_chat_again(view.session);
         }
@@ -371,9 +384,6 @@ impl State {
         let kept: Vec<Keep> = self.doubts.kept().collect();
         for keep in kept {
             self.doubts.look_at_kept(keep);
-        }
-        if self.live == Live::Ended {
-            self.live = Live::Waiting;
         }
         self.ask_anew();
     }

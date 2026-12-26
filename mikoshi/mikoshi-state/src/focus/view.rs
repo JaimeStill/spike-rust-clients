@@ -10,7 +10,6 @@ use crate::kit::controls::{Key, Kind, OwnKey, SelectOption, Short, node_id};
 use crate::location::Location;
 use crate::request::Names;
 use crate::signals::{NO_JOB, SignalsView};
-use crate::state::Live;
 use crate::state::State;
 use crate::view::{ContentView, ItemView, Lead, SearchView, View};
 
@@ -77,8 +76,8 @@ impl State {
             kind: Kind::Inert,
         };
         // The way down failing is every view's trouble too, and says why, as a tree's failed row does.
-        let reload = |tries: Option<bool>| {
-            let mut button = self.again(AGAIN, [self.path().tries_again(), tries])?;
+        let reload = || {
+            let mut button = self.again(AGAIN, self.view_tries_again())?;
             if let Some(error) = self.path().error() {
                 button.label = format!("{}. {error}", button.label);
             }
@@ -101,16 +100,12 @@ impl State {
                 let detail = view.detail().shown();
                 Some(top(detail.map_or("Item", |detail| &detail.item.name)))
             }
-            (View::Context(view), InView::Reload) => reload(view.covered().tries_again()),
-            (View::Item(view), InView::Reload) => reload(view.detail().tries_again()),
-            (View::Search(view), InView::Reload) => {
-                reload(view.asked().and_then(|asked| asked.found.tries_again()))
-            }
+            (
+                View::Context(_) | View::Item(_) | View::Search(_) | View::Signals(_),
+                InView::Reload,
+            ) => reload(),
             (View::Unknown(_), InView::Home) => {
                 Some(self.link("Go to the root context", Location::HOME))
-            }
-            (View::Signals(view), InView::Reload) => {
-                reload((*view.live() == Live::Ended).then_some(false))
             }
             (View::Signals(view), control) => self.signals_control(view, control),
             (View::Context(_), control) => self.list_control(control),

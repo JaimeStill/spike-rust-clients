@@ -496,15 +496,16 @@ pub fn busy(request: &Request) -> Option<Answer> {
     no_session(request, 503, "it is being restarted")
 }
 
-/// Holds the button that reads something again to what it says: `name`, or that it tries already, which a hint says too.
+/// Holds the button that reads something again to what it says: `name`, or that it tries already, which is told of it too. A press on it works all
+/// the same.
 #[track_caller]
 pub fn tries_again<F: Feed>(window: &Window<Screen<F>>, id: &Id, name: &str, tries: bool) {
     let page = window.app().page();
     let own = page.find(id).unwrap_or_else(|| panic!("no {id:?}"));
-    let (says, refused) = if tries {
-        ("Trying again\u{2026}", Some("It is being read again."))
-    } else {
-        (name, None)
-    };
-    assert_eq!((own.name.as_ref(), own.refused.as_deref()), (says, refused));
+    let says = if tries { "Trying again\u{2026}" } else { name };
+    assert_eq!((own.name.as_ref(), &own.refused), (says, &None));
+    let is_told = own
+        .about
+        .is_some_and(|it| it.starts_with("It is being read again."));
+    assert_eq!(is_told, tries);
 }

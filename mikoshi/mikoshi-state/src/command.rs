@@ -36,7 +36,8 @@ pub enum Command {
     Back,
     /// Go forward again.
     Forward,
-    /// Read what shows again, the tree included.
+    /// Read what shows again, the tree included. While all that failed is tried again already, this ends the rests between the
+    /// tries, and leaves a request that is out as it is.
     Reload,
     /// Show or hide the side pane.
     ToggleContexts,
@@ -854,8 +855,6 @@ pub enum Refusal {
     HoldsNoFiles,
     /// No file can be uploaded into a context that couldn't be read.
     Unreadable,
-    /// What couldn't be read is tried again already.
-    BeingRead,
     /// The item is on its way to the disk already.
     Saving,
     /// A copy of the item is on its way to the person's system already.
@@ -914,7 +913,6 @@ impl fmt::Display for Refusal {
                 "A query context's items are what its filter selects, so no file is uploaded into it."
             }
             Self::Unreadable => "The context couldn't be read, so no file is uploaded into it.",
-            Self::BeingRead => "It is being read again.",
             Self::Saving => "It is being saved already.",
             Self::Opening => "A copy of it is being opened already.",
             Self::NotOpened => {

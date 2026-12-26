@@ -13,7 +13,6 @@ use crate::command::{Change, Choice, Command, Refusal, Task};
 use crate::drafts::{Unsent, UnsentId};
 use crate::kit::controls::{Kind, SelectOption, node_id};
 use crate::kit::list::Rest;
-use crate::kit::load::Load;
 use crate::location::Location;
 use crate::state::State;
 use crate::view::{SessionView, SessionsView, View};
@@ -178,8 +177,7 @@ impl State {
     pub(super) fn session_control(&self, view: &SessionView, control: &InView) -> Option<Control> {
         let chat = self.shown_chat()?;
         if *control == InView::Reload {
-            let side = chat.side().and_then(Load::tries_again);
-            return self.again(SESSION_AGAIN, [chat.thread().tries_again(), side]);
+            return self.again(SESSION_AGAIN, self.view_tries_again());
         }
         if let InView::Unsent(id, act) = control {
             return self.unsent_control(*id, *act);
