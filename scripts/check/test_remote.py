@@ -129,6 +129,8 @@ class Remote(unittest.TestCase):
                 two.close()
                 said, told = run.communicate(timeout=60)
                 self.assertEqual((run.returncode, said.splitlines()[1:]), (7, ["one  two", "3"]))
+                # Once nothing of it is left there, so that a second one would have had its turn.
+                self.wait_for(lambda: subprocess.run(["pgrep", "-f", f"{self.far}/runs/"], stdout=subprocess.DEVNULL).returncode)
                 self.assertEqual((self.top / "made").read_text(), "x\n")
                 self.assertIn("it is asked again", told)
         # A run is told from another by chance, and not by its caller's process number alone.
