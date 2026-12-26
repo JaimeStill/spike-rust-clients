@@ -53,7 +53,11 @@ file has a macro that runs as the file opens and writes a file:
 | .docm called .docx, .xlsm called .xlsx | Nothing written | Written |
 
 The right column shows that the macros work, so the left one means something. The last row is what the content types are read for: such a
-file is refused whatever it is called. So .doc, .xls and .ppt are allowed. A .ppt with a macro wasn't tried.
+file is refused whatever it is called. So .doc and .xls are allowed.
+
+And .ppt: one with six macros by the names that run on opening, on a slide and at the end wrote nothing, opened or shown, at either setting.
+LibreOffice makes no macro of a .ppt's project: it carries the bytes along (`SeekOle` in its `svdfppt.cxx`), and they were in the file that it
+saved again, so it had found them. What a click on a shape starts wasn't tried, for .ppt, .pptx or .odp.
 
 Whoever has set that security to its lowest runs the macros of a .doc from Mikoshi as they do one from their mail.
 
