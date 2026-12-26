@@ -5,7 +5,8 @@ use native_frame::App;
 use native_interface::{Control, Key, Kind, Modifiers, node_id};
 use native_surface::{
     Backend, Color, Family, Field, FileList, Files, FillRule, Generic, Job, Laid, Level, NoFiles,
-    Paint, Path, Picture, Point, Rect, Segment, Shape, Stroke, Style, WebAddress, Weight,
+    Paint, Path, Picture, Point, Rect, Segment, Shape, Stroke, Style, TextAlign, WebAddress,
+    Weight,
 };
 use native_view::{Page, Ui};
 use std::collections::BTreeMap;
@@ -176,6 +177,7 @@ pub fn keep_backend<D: Driver<Form>>() {
     files_come_in::<D>();
     files_are_asked_for_once::<D>();
     lines_break_between_words::<D>();
+    lines_stand_in_the_middle::<D>();
     styles_come_out::<D>();
     paths_come_out::<D>();
     pictures_come_out::<D>();
@@ -1216,6 +1218,66 @@ fn lines_break_between_words<D: Driver<Form>>() {
         }
     });
     window.frame();
+}
+
+/// A text whose lines stand in the middle is broken as any other and is as wide, and each of its lines has as much room
+/// before it as after it, without the spaces that hang. Its letters, its links' rules and what is marked are where its
+/// stops are.
+fn lines_stand_in_the_middle<D: Driver<Form>>() {
+    let mut window = form::<D>(None);
+    window.app_mut().app.say = Some(|backend| {
+        let mut farthest = 0.0_f32;
+        for parts in PARTS {
+            for width in [60.0, 110.0, 170.0, f32::INFINITY] {
+                let mut job = Job::new(parts.concat(), INK);
+                job.width = width;
+                let start = backend.lay(job.clone());
+                job.align = TextAlign::Center;
+                let text = job.text.clone();
+                let laid = backend.lay(job);
+                let told = format!("text: in the middle, {text:?} in {width}");
+                let wide = (start.width, laid.width);
+                assert!((wide.0 - wide.1).abs() < 0.1, "{told} is {wide:?} wide");
+                assert_eq!(start.count, laid.count, "{told} breaks elsewhere");
+                for (own, line) in start.lines().iter().zip(laid.lines()) {
+                    let from = line.stops[0].1;
+                    farthest = farthest.max(from);
+                    let is_like = |(a, b): (&(usize, f32), &(usize, f32))| {
+                        a.0 == b.0 && (b.1 - from - a.1).abs() < 0.1
+                    };
+                    let mut pairs = own.stops.iter().zip(&line.stops);
+                    assert!(
+                        own.stops.len() == line.stops.len() && pairs.all(is_like),
+                        "{told} has other letters in a line"
+                    );
+                    let (first, last) = (line.stops[0].0, line.stops[line.stops.len() - 1].0);
+                    // Spaces before a line break of the text's own have room, and don't hang.
+                    let own = &text[first..last];
+                    let is_soft = !line.hard && last < text.len();
+                    let seen = if is_soft { own.trim_end() } else { own };
+                    let Some((left, right)) = line.spread(&(first..first + seen.len())) else {
+                        continue;
+                    };
+                    // A line is put on a whole pixel, and what is too wide starts where the text does.
+                    let off = left - (laid.width - right).max(0.0);
+                    assert!(off.abs() <= 1.1, "{told}: {seen:?} is {off} off the middle");
+                }
+            }
+        }
+        assert!(farthest > 20.0, "text: no line stands in the middle");
+        let link = Style {
+            underline: true,
+            ..INK
+        };
+        let mut job = Job::new("The words of a heading, then ", INK);
+        job.push("a link that breaks", link);
+        job.push(" too", INK);
+        (job.width, job.align) = (120.0, TextAlign::Center);
+        let laid = backend.lay(job);
+        backend.text(Point::new(210.0, 10.0), &laid, None);
+    });
+    window.frame();
+    super::look(&window, "with lines in the middle");
 }
 
 /// Nothing that a person writes is drawn as another character, as fonts for programming and some others would: an arrow for

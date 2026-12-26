@@ -10,6 +10,7 @@ use crate::rules::Ruling;
 use crate::search::{Texts, Went};
 use crate::session::{self, Talk};
 use crate::signals::Relay;
+use crate::stages::Ingest;
 use crate::upload::Adding;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::MessageId;
@@ -214,6 +215,11 @@ fn whatever_is_open_the_page_has_each_part_and_each_control_once_in_the_states_o
         Held::Pdf(Paper::Locked),
         Held::Pdf(Paper::Large),
         Held::Unshown,
+        Held::Word(None),
+        Held::Word(Some(Ingest::Processing)),
+        Held::Word(Some(Ingest::Failed)),
+        Held::Strange,
+        Held::Video,
         Held::Unread,
         Held::Analysis(Made::Answer),
         Held::Analysis(Made::Extraction),
@@ -230,6 +236,8 @@ fn whatever_is_open_the_page_has_each_part_and_each_control_once_in_the_states_o
     ];
     let mut opens = vec![
         Open::Nothing,
+        Open::Found(Texts::Passage),
+        Open::Found(Texts::Record),
         Open::Drawer,
         Open::Query,
         Open::Refused,
@@ -1041,7 +1049,8 @@ fn cases() -> Vec<Case> {
                 [said(Said::Listed), view(InView::Delete)]
                     .into_iter()
                     .chain(facts())
-                    .chain([view(InView::Stages), said(Said::Standing), view(Save)])
+                    .chain([Said::Card, Said::CardHead, Said::CardMore].map(said))
+                    .chain([view(Save), view(InView::Stages)])
                     .collect(),
             ),
         ),
