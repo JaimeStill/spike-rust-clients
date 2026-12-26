@@ -398,9 +398,9 @@ pub(super) fn apart<A: App<Id: Debug>>(window: &impl Driver<A>) -> Option<String
             (Part::Whole, Kind::Choice { .. } | Kind::Select { .. }) if is_framed(it) => {
                 return false;
             }
-            // A slider shows its thumb, and is told by its name.
+            // A slider shows its thumb, and is told by its name. It is round but for what adding its place to it rounds.
             (Part::Whole, Kind::Slider(_)) => {
-                let is_thumb = |mark: &Mark| matches!(mark, Mark::Fill(fill, ..) if is_in(fill, &it.rect) && fill.width() == fill.height());
+                let is_thumb = |mark: &Mark| matches!(mark, Mark::Fill(fill, ..) if is_in(fill, &it.rect) && (fill.width() - fill.height()).abs() < 0.01);
                 return !app.marks.iter().any(is_thumb);
             }
             (Part::Whole, Kind::Inert) | (Part::Key(_) | Part::List, _) => return false,

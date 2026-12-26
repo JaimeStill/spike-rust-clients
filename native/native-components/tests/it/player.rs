@@ -696,6 +696,9 @@ fn worn(look: Look) -> Theme {
 fn a_bar_keeps_the_contract_in_each_of_its_states<D: Driver<Hall>>() {
     for (_, player) in example::states() {
         // One that plays never comes to rest, which the contract asks for. It looks otherwise by its button's glyph alone.
+        // A program may tell files apart by a hash, which is any number.
+        let which = u64::MAX;
+        let player = Player { which, ..player };
         let hall = |look: Look| Hall::new(worn(look), player.clone());
         keep::<D, Hall>(hall);
         keep_low::<D, Hall>(hall, &[]);

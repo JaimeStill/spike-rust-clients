@@ -74,7 +74,7 @@ pub fn states() -> Vec<(&'static str, Player)> {
         (
             "An hour and more",
             Player {
-                at: 3725.0,
+                at: 3725.37,
                 length: Some(10_800.0),
                 ..paused
             },
