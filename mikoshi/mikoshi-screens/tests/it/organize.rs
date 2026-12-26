@@ -40,14 +40,14 @@ pub fn id(number: usize) -> ContextId {
 
 pub const SHARE: usize = 1;
 pub const PSYOPS: usize = 2;
-const TAPES: usize = 3;
+pub const TAPES: usize = 3;
 pub const TOUR: usize = 4;
 pub const RECORDS: usize = 5;
 const ITEM: usize = 90;
 
 /// The state over contexts that are kept, answered at once.
-struct Service {
-    held: Contexts,
+pub struct Service {
+    pub held: Contexts,
     /// The contexts that the one item is in.
     places: Vec<usize>,
     /// Which conditions are refused, whatever they are.
@@ -197,7 +197,7 @@ impl support::Service for Service {
     }
 }
 
-type Shown = support::Shown<Service>;
+pub type Shown = support::Shown<Service>;
 
 /// ```text
 /// root
@@ -207,7 +207,7 @@ type Shown = support::Shown<Service>;
 ///     records (query)
 ///   tour
 /// ```
-fn opened(path: &str, size: (f32, f32), text: TextSize) -> Shown {
+pub fn opened(path: &str, size: (f32, f32), text: TextSize) -> Shown {
     let own = |number: usize, parent: &str, name: &str| Kept::new(&numbered(number), parent, name);
     let root = ContextId::ROOT.to_string();
     let query = Kept {
@@ -231,12 +231,12 @@ fn opened(path: &str, size: (f32, f32), text: TextSize) -> Shown {
     open_at(start(Location::read(path), text), service, size)
 }
 
-fn at(number: usize) -> Shown {
+pub fn at(number: usize) -> Shown {
     let path = format!("/contexts/{}", numbered(number));
     opened(&path, (1280.0, 720.0), TextSize::default())
 }
 
-fn begin(window: &mut Shown, task: Task) {
+pub fn begin(window: &mut Shown, task: Task) {
     go_to(window, &Id::Pane(InPane::Begin(task)));
     press(window, Key::Enter);
     assert!(state(window).dialog().is_some(), "{task:?} opens");
@@ -980,7 +980,7 @@ fn what_is_chosen_stays_beside_the_button_that_moves_there() {
 }
 
 /// What another client did, which the client hears of as it connects again.
-fn another(window: &mut Shown, what: impl FnOnce(&mut Contexts)) {
+pub fn another(window: &mut Shown, what: impl FnOnce(&mut Contexts)) {
     let feed = window.app_mut().app.feed_mut();
     what(&mut feed.answer.held);
     let mut listens = feed.state.listens().into_iter();

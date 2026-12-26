@@ -401,7 +401,7 @@ fn a_held_or_second_enter_creates_once() {
 #[test]
 fn an_undo_sends_what_the_context_was_just_before() {
     let service = service(|_| None);
-    let mut app = opened(&service, "/");
+    let mut app = opened(&service, &format!("/contexts/{TOUR}"));
     let rename = Change::RenameContext(id(TOUR), name("b"));
     assert_eq!(app.run(Command::Change(rename)), Ok(()));
     assert_eq!(finished(&mut app, SOON).told[0], "Renamed tour to b.");
@@ -459,18 +459,25 @@ fn a_dropped_app_hangs_up() {
     assert_eq!(hangs_up.recv_timeout(SOON), Ok(()));
 }
 
-const LEFT: &str = "Someone else has changed theirs since, so it was left as it is.";
+const LEFT: &str = "Someone else has changed mine since.";
 
 #[test]
 fn an_undo_leaves_what_someone_else_has_changed_since() {
     let service = shared();
-    let mut app = opened(&service, "/");
+    let mut app = opened(&service, &format!("/contexts/{TOUR}"));
     let rename = Change::RenameContext(id(TOUR), name("mine"));
     assert_eq!(app.run(Command::Change(rename)), Ok(()));
-    finished(&mut app, SOON);
+    // It is taken back before the client has read what they did, so that the read before the write finds it.
+    let until = std::time::Instant::now() + SOON;
+    while app.state().sending().is_some() {
+        assert!(std::time::Instant::now() < until);
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        app.settle();
+    }
     assert_eq!(lines(&service).len(), 1);
     assert_eq!(app.run(Command::Undo), Ok(()));
-    assert_eq!(finished(&mut app, SOON).told[0], LEFT);
+    let told = finished(&mut app, SOON).told;
+    assert_eq!(told, ["Renamed tour to mine.", LEFT]);
     assert_eq!(lines(&service), [""; 0]);
     assert_eq!(app.run(Command::Undo), Err(Refusal::NothingToUndo));
 }

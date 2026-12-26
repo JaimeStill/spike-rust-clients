@@ -1,7 +1,7 @@
 //! The page the screen declares, over every state the made-up service has: each part of it once, in the state's order,
 //! and nothing twice or left out. And in a few states what a person hears in a part, in order, what is only said with it.
 
-use crate::client::{Client, Id, Open, Options, Region, Shown, shipped};
+use crate::client::{Client, Id, Open, Options, Region, Shown, Since, shipped};
 use crate::contexts::{DEEP, Stock, name_of};
 use crate::item::{Held, Shows};
 use crate::keeping::{Keeping, Made};
@@ -248,6 +248,9 @@ fn whatever_is_open_the_page_has_each_part_and_each_control_once_in_the_states_o
         Open::Gone,
         Open::Barred,
         Open::Kept,
+        Open::Renamed(Since::Nothing),
+        Open::Renamed(Since::Failed),
+        Open::Renamed(Since::Overtaken),
         Open::Upload(Adding::Listed),
         Open::Upload(Adding::Going),
         Open::Upload(Adding::Stuck),
@@ -627,6 +630,12 @@ fn cases() -> Vec<Case> {
         origin(10, 4),
     ];
 
+    let renamed: Vec<Id> = {
+        let mut ids: Vec<Id> = head().chain([said(Said::Conversation)]).collect();
+        // Over the heading, as it is drawn.
+        ids.splice(1..1, [said(Said::Altered), view(InView::Undo)]);
+        ids
+    };
     let lanes = {
         use LaneKind::{BatchCommit, Docinfer, Docproc, ModelCalls, Queue, Relay};
         [Queue, Docproc, Docinfer, ModelCalls, BatchCommit, Relay]
@@ -1090,6 +1099,12 @@ fn cases() -> Vec<Case> {
                 pane(InPane::Begin(Task::RenameContext)),
                 said(Said::Contexts),
             ],
+        ),
+        (
+            "a context that was renamed",
+            open(Open::Renamed(Since::Nothing)),
+            Part::View,
+            renamed,
         ),
         (
             "a context to move",

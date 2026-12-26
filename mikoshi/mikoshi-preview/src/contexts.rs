@@ -16,6 +16,7 @@ use mikoshi_state::request::{Answer, Covered, Outcome, Request, Trouble};
 use native_core::error::Error as ServiceError;
 use native_core::page::{At, Page};
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 
 /// How many children the service sends at once.
 const PAGE: usize = 50;
@@ -134,6 +135,8 @@ pub struct Service {
     has_agent_ended: Cell<bool>,
     /// The contexts that were made since.
     made: RefCell<Vec<Context>>,
+    /// What those that had another name before are called.
+    renamed: RefCell<BTreeMap<u64, Name>>,
 }
 
 impl Service {
@@ -160,6 +163,7 @@ impl Service {
             is_session_held: Cell::default(),
             has_agent_ended: Cell::new(false),
             made: RefCell::default(),
+            renamed: RefCell::default(),
         }
     }
 
@@ -209,6 +213,11 @@ impl Service {
     /// Deletes the context that shows, as another client would.
     pub fn lose(&self) {
         self.is_gone.set(true);
+    }
+
+    /// Gives a context another name, as another client would.
+    pub fn rename(&self, context: ContextId, name: Name) {
+        self.renamed.borrow_mut().insert(number(context), name);
     }
 
     /// What it answers, or `None` while it doesn't.
@@ -264,6 +273,12 @@ impl Service {
             }
             Request::Change(Change::CreateContext(new), _) => {
                 Some(Answer::Change(self.make(new)?.map_err(Trouble::Failed)))
+            }
+            Request::Change(Change::RenameContext(context, name), _) => {
+                let before = self.context(number(*context))?;
+                self.rename(*context, name.clone());
+                let after = self.context(number(*context))?;
+                Some(Answer::Change(Ok(Outcome::Altered { before, after })))
             }
             // It never deletes: it counts what is below, which the dialog then asks about.
             Request::Change(Change::DeleteContext { .. }, _) => {
@@ -346,6 +361,9 @@ impl Service {
     }
 
     fn name(&self, id: u64) -> String {
+        if let Some(name) = self.renamed.borrow().get(&id) {
+            return name.to_string();
+        }
         match (self.stock, id) {
             (_, 0) => "root".to_owned(),
             (Stock::Many(_), _) => format!("Context {id:04}"),
