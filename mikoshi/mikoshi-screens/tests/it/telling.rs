@@ -14,7 +14,7 @@ use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard as Listened, Request, Source};
 use mikoshi_state::state::Start;
 use native_contract::{Driver, Heard};
-use native_core::error::Error as ServiceError;
+use native_core::error::{Distrust, Error as ServiceError};
 use native_core::problem::Problem;
 use native_frame::App as _;
 use native_interface::aria::{Live, Role};
@@ -334,6 +334,29 @@ fn a_service_out_of_reach_is_told_at_once_in_the_main_pane_at_every_width() {
         let (told_before, about_before): (Vec<_>, Vec<_>) = before.into_iter().unzip();
         assert_eq!(told, told_before, "at {width}");
         assert_ne!(about, about_before, "at {width}: the reason didn't change");
+    }
+}
+
+/// It isn't a connection that broke: what the client tries by itself doesn't help, so what a person can do is said.
+#[test]
+fn a_certificate_that_the_system_refuses_is_said_with_what_to_do_whole_at_every_width() {
+    for width in [1280.0, 390.0] {
+        let mut window = open(Start::in_zone(Zone::UTC), silent, width);
+        let refused = ServiceError::Untrusted {
+            why: Distrust::UnknownAuthority,
+            detail: "invalid peer certificate: UnknownIssuer".to_owned(),
+        };
+        lose_by(&mut window, refused.clone());
+        let alerts = told_of(&window, Role::Alert);
+        let [(said, _, about)] = &alerts[..] else {
+            panic!("at {width}, alerts: {alerts:?}");
+        };
+        assert_eq!(*said, Error::Service(refused).to_string());
+        assert!(said.contains("Ask whoever runs the service"), "{said}");
+        let why = "Why: invalid peer certificate: UnknownIssuer";
+        assert_eq!(about.as_deref(), Some(why));
+        let banner = window.app().whole(&Id::Region(Region::Unreachable));
+        assert!(banner.is_some(), "it is cut at {width}");
     }
 }
 

@@ -162,7 +162,10 @@ impl Follow {
                 longest_delay,
             } = self.reconnect;
             let is_long = asked > longest_delay;
-            let is_over = !failure.is_transient() || self.failures >= attempts || is_long;
+            // A certificate that is refused is no connection that broke: the next tries, soon after, would find the same.
+            let is_refused = matches!(failure, Error::Untrusted { .. });
+            let is_over =
+                !failure.is_transient() || self.failures >= attempts || is_long || is_refused;
             if is_over {
                 self.failures = attempts;
             }

@@ -2,7 +2,7 @@
 
 use mikoshi_domain::error::{Error, sentence};
 use mikoshi_domain::items::IngestState;
-use native_core::error::Error as ServiceError;
+use native_core::error::{Distrust, Error as ServiceError};
 use native_core::problem::Problem;
 
 fn problem(json: &str) -> Problem {
@@ -24,6 +24,13 @@ fn everything() -> Vec<(ServiceError, bool)> {
     };
     vec![
         (ServiceError::Network(raw()), true),
+        (
+            ServiceError::Untrusted {
+                why: Distrust::UnknownAuthority,
+                detail: raw(),
+            },
+            true,
+        ),
         (ServiceError::Setup(raw()), true),
         (ServiceError::Request(raw()), true),
         (ServiceError::Corrupt(raw()), true),

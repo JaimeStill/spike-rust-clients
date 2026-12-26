@@ -13,8 +13,34 @@ host's published contract where none does. Candidate N8 in [STANDARDS.md](../STA
 | Single instance | lock file + socket | the system keeps one; reopen event | named mutex / lock file | the system keeps one task | the system keeps one |
 | Scheme, text size, motion | portal settings | NSAppearance, Dynamic Type n/a | registry / UISettings | Configuration | trait collection, Dynamic Type |
 | Secrets | Secret Service | Keychain | Credential Manager | Keystore | Keychain |
+| Whose certificates it trusts | The system's CA bundle, read once | Keychain trust settings, asked at each connection | The certificate store, asked at each connection | The system's store; a person's only where the app says so | The system's roots and those given full trust |
 | Opening links and files | .desktop, xdg-open | Info.plist, open events | registry, activation | intents | URL schemes, universal links |
 | Packaging | AppImage / Flatpak / .deb | .app bundle, signed | MSIX | APK / AAB | IPA, signed |
+
+## A service behind a private authority
+
+The client goes by what the system trusts, by `rustls-platform-verifier`, and has no setting, variable or button that
+switches the check off; Clippy refuses rustls's way to do so in `native-http`. Where the system refuses a certificate,
+nothing is sent after the handshake, and `mikoshi_domain::error` says why and what to do.
+
+| | An administrator adds an authority by | A client that is open |
+|---|---|---|
+| Debian, Ubuntu | a `.crt` in `/usr/local/share/ca-certificates/`, then `update-ca-certificates` | has to be started again |
+| Arch, Fedora | `trust anchor FILE` | the same |
+| macOS | a profile, or `security add-trusted-cert -d -r trustRoot`, which asks a person since macOS 11 | needs nothing |
+| Windows | group policy, or `certutil -addstore Root FILE` | needs nothing |
+
+- **`SSL_CERT_FILE` and `SSL_CERT_DIR` replace the system's bundle on Linux, and don't add to it,** as in OpenSSL: a
+  client started with them trusts what they name and nothing else. They are for one process, such as a test.
+- **What each system tells apart:** Windows has one code for a certificate that has expired and one that isn't valid yet
+  (`CERT_E_EXPIRED`), so there the client says that it is one or the other.
+- **Android (M4):** an app for Android 7 or later doesn't trust an authority that a person added, unless its
+  [network security configuration](https://developer.android.com/privacy-and-security/security-config) names
+  `<certificates src="user" />` beside `src="system"` in its trust anchors. The verifier asks Android's own trust
+  manager, so the package needs that file, and the verifier's Kotlin part ([0005](decisions/0005-transport.md)).
+- **iOS (M4):** an authority from a profile that a person installed by hand counts for TLS only once they turn it on, in
+  Settings, General, About, [Certificate Trust Settings](https://support.apple.com/en-us/102390). One that a device
+  management service installs is trusted at once. The app needs nothing of its own.
 
 Built: Unix signals, through the coordinator, and single-instance activation on Wayland (N8's evidence). M4 builds the
 rest, per platform, as a host layer beneath the entrypoint (layer 2), so each app gets them by composing it.

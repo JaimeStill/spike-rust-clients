@@ -5,7 +5,7 @@ use mikoshi_domain::error::Error;
 use mikoshi_state::command::{Change, Command};
 use mikoshi_state::request::{Answer, Request, Trouble, Wait};
 use mikoshi_state::state::State;
-use native_core::error::Error as ServiceError;
+use native_core::error::{Distrust, Error as ServiceError};
 
 use crate::support::{Frame, PSYOPS, World, ZULU, context, gave_up, name, refusal, silence};
 
@@ -36,6 +36,11 @@ fn clear() -> Vec<Error> {
         refusal(404, "gone"),
         refusal(409, "taken"),
         refusal(503, "busy"),
+        // No request goes to a service whose certificate was refused.
+        Error::Service(ServiceError::Untrusted {
+            why: Distrust::Expired,
+            detail: "expired".to_owned(),
+        }),
     ]
 }
 

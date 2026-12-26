@@ -34,6 +34,13 @@ pub enum Error {
     Corrupt(String),
     /// The connection could not be made, or broke: which, in words for a person, and why.
     Network(String),
+    /// The system refused the certificate that the service showed, so no connection was made and nothing was asked.
+    Untrusted {
+        /// What is wrong with the certificate, as far as the system says.
+        why: Distrust,
+        /// What the library says of it, which may name the service's address: for a person, and never for a log.
+        detail: String,
+    },
     /// The service took too long to answer, or a stream went silent.
     Timeout,
     /// The work for the call ended before there was an answer, as where it broke down. It may have been sent by then.
@@ -52,6 +59,23 @@ pub enum Error {
     },
 }
 
+/// Why a system refused a certificate. The systems don't all tell the same reasons apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Distrust {
+    /// The system trusts nobody who vouches for it.
+    UnknownAuthority,
+    /// It is for another name than the one that was asked for.
+    WrongName,
+    /// Its time is over.
+    Expired,
+    /// Its time hasn't begun.
+    NotYetValid,
+    /// Now is outside its time, and the system doesn't say on which side.
+    OutOfDate,
+    /// Any other reason.
+    Other,
+}
+
 impl Error {
     /// Whether the service refused a write because the resource no longer has the version the write expected
     /// (412): someone changed it meanwhile, and nothing was written over their change.
@@ -59,12 +83,12 @@ impl Error {
         matches!(self, Self::Refused(problem) if problem.status == 412)
     }
 
-    /// Whether the same request may succeed later as it is: the network, a timeout, and a service that
-    /// is busy or failing. It doesn't say that this one did nothing. A write whose answer never came
+    /// Whether the same request may succeed later as it is: the network, a timeout, a certificate that may be renewed
+    /// or come to be trusted, and a service that is busy or failing. It doesn't say that this one did nothing. A write whose answer never came
     /// may have happened.
     pub fn is_transient(&self) -> bool {
         match self {
-            Self::Network(_) | Self::Timeout | Self::Ended => true,
+            Self::Network(_) | Self::Untrusted { .. } | Self::Timeout | Self::Ended => true,
             Self::Refused(problem) => problem.status == 429 || problem.status >= 500,
             _ => false,
         }
@@ -72,9 +96,22 @@ impl Error {
 }
 
 impl Error {
-    /// It as a log has it, with the library's own words.
+    /// It as a log has it, with the library's own words, but for those that may name the service's address.
     pub fn in_log(&self) -> InLog<'_> {
         InLog(self)
+    }
+}
+
+impl Distrust {
+    fn in_log(self) -> &'static str {
+        match self {
+            Self::UnknownAuthority => "its authority isn't trusted",
+            Self::WrongName => "it is for another name",
+            Self::Expired => "it has expired",
+            Self::NotYetValid => "it isn't valid yet",
+            Self::OutOfDate => "it has expired or isn't valid yet",
+            Self::Other => "for another reason",
+        }
     }
 }
 
@@ -92,6 +129,9 @@ impl fmt::Display for InLog<'_> {
             Error::UnknownCursor(_) => f.write_str("the service no longer knows where to resume"),
             Error::UnknownUpload => f.write_str("the service no longer holds the upload"),
             Error::File(detail) | Error::Network(detail) => f.write_str(detail),
+            Error::Untrusted { why, .. } => {
+                write!(f, "the service's certificate was refused: {}", why.in_log())
+            }
             Error::FileChanged => f.write_str("the file changed while it was being sent"),
             Error::Corrupt(detail) => write!(f, "what arrived isn't what was sent: {detail}"),
             Error::Timeout => f.write_str("the service took too long"),

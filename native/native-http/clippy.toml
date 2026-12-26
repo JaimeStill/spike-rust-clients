@@ -1,0 +1,13 @@
+# See STANDARDS.md
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+
+# What the system trusts decides, and nothing can switch that off (docs/hosts.md): rustls takes a verifier of one's own by
+# these alone.
+[[disallowed-methods]]
+path = "rustls::ClientConfig::dangerous"
+reason = "it takes a verifier other than the system's, such as one that lets every certificate pass"
+
+[[disallowed-methods]]
+path = "rustls::ConfigBuilder::dangerous"
+reason = "it takes a verifier other than the system's, such as one that lets every certificate pass"
