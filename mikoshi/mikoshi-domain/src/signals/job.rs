@@ -48,14 +48,11 @@ impl Job<'_> {
         }
     }
 
-    /// What its line says: its name, and that it was cancelled where it was, which none of its lanes shows.
+    /// What its line says: its name, after that it was cancelled where it was, which none of its lanes shows. A long name is cut
+    /// at its end.
     pub fn line(&self) -> String {
-        let end = if self.is_cancelled {
-            " \u{b7} cancelled"
-        } else {
-            ""
-        };
-        format!("{}{end}", self.name())
+        let how = if self.is_cancelled { "Cancelled: " } else { "" };
+        format!("{how}{}", self.name())
     }
 
     /// What it is in a list: its name, and when it started by a clock in `zone`.

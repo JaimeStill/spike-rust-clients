@@ -92,7 +92,7 @@ fn a_job_that_was_cancelled_says_so_beside_its_name() {
             &mut window,
             &[run.bunrei(700, "cancelled", "bunrei", 3, "{}")],
         );
-        assert_eq!(said(&window, Region::File), "tour.pdf \u{b7} cancelled");
+        assert_eq!(said(&window, Region::File), "Cancelled: tour.pdf");
         support::apart(&window, "a cancelled job");
     }
 }

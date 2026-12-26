@@ -1018,14 +1018,14 @@ fn a_job_that_was_cancelled_says_so_beside_its_name() {
     let done = run.bunrei(900, "completed", "bunrei", 3, "{}");
     let lines = [
         (vec![run.started(500, 1)], TAPE.to_owned()),
-        (vec![cancelled()], format!("{TAPE} \u{b7} cancelled")),
+        (vec![cancelled()], format!("Cancelled: {TAPE}")),
         (
             vec![ended(700, r#","outcome":"cancelled""#)],
-            format!("{TAPE} \u{b7} cancelled"),
+            format!("Cancelled: {TAPE}"),
         ),
         (
             vec![cancelled(), ended(750, "")],
-            format!("{TAPE} \u{b7} cancelled"),
+            format!("Cancelled: {TAPE}"),
         ),
         (vec![cancelled(), done], TAPE.to_owned()),
         (vec![ended(700, r#","outcome":"failed""#)], TAPE.to_owned()),
