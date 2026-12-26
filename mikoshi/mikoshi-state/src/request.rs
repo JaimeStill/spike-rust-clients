@@ -9,6 +9,7 @@ use mikoshi_domain::chat::answer::Update;
 use mikoshi_domain::chat::{Decided, NewMessage, Queued, Session, SubagentTranscript, Transcript};
 use mikoshi_domain::content::copy::{Handed, Step};
 use mikoshi_domain::content::pdf::{Came, Page as Sheet};
+use mikoshi_domain::content::sound::{Event, Sound};
 use mikoshi_domain::content::{Asked, Preview};
 use mikoshi_domain::contexts::{Context, Name, Path};
 use mikoshi_domain::digest::Sha256;
@@ -103,6 +104,8 @@ pub enum Source {
     Copy(Box<Item>),
     /// The page of a PDF that is drawn next, with nothing asked of the service.
     Page(Sheet),
+    /// What a sound that is open tells next.
+    Sound(Sound),
     /// How an item's ingest goes.
     Stages(ItemId),
     /// Every event of the relay's from now on.
@@ -112,7 +115,10 @@ pub enum Source {
 impl Source {
     /// Whether it goes on for as long as someone listens, so that its end is nothing to wait for.
     pub fn is_endless(&self) -> bool {
-        matches!(self, Self::Events | Self::Stages(_) | Self::Signals)
+        matches!(
+            self,
+            Self::Events | Self::Stages(_) | Self::Signals | Self::Sound(_)
+        )
     }
 }
 
@@ -145,6 +151,8 @@ pub enum Heard {
     Preview(Preview),
     /// What came of drawing a page, and that is all.
     Page(Came),
+    /// What the sound told, and that is all.
+    Sound(Event),
     /// The content is on the disk, and that is all.
     Saved(PathBuf),
     /// How far opening a copy is. The next takes the place of one that wasn't heard yet.

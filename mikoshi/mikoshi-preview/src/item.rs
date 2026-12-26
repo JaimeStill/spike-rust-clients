@@ -3,6 +3,7 @@
 use crate::keeping::Made;
 use crate::paper::Paper;
 use crate::stages::Ingest;
+use crate::tape::Tape;
 use mikoshi_domain::content::json::format_json;
 use mikoshi_domain::content::kind::{Kind, media_type_of};
 use mikoshi_domain::content::{Part, Preview, Text};
@@ -41,6 +42,8 @@ pub(crate) enum Held {
     Strange,
     /// A video, whose length is known.
     Video,
+    /// A recording, with which a person is this far.
+    Tape(Tape),
     /// The service hasn't said yet.
     Unread,
     /// A short text that the agent made, which says where it came from.
@@ -86,6 +89,7 @@ impl Held {
             Self::Word(_) => ("harbor-plan.docx", media_type_of("harbor-plan.docx")),
             Self::Strange => ("crane-log.dat", "application/octet-stream"),
             Self::Video => ("night-loading.mp4", "video/mp4"),
+            Self::Tape(tape) => tape.named(),
             Self::Analysis(_) => ("Retention.md", "text/markdown"),
         };
         let own = item(ID, name).replace("application/pdf", media);
@@ -98,6 +102,10 @@ impl Held {
                 detail.item.ingest = ingest.read();
             }
             Self::Video => detail.item.duration = Some(Duration::from_secs(192)),
+            Self::Tape(tape) => {
+                detail.item.duration = Some(tape.duration());
+                detail.item.size = tape.size();
+            }
             Self::Analysis(made) => {
                 detail.item.item_type = ItemType::Analysis;
                 detail.item.size = 104;
@@ -127,6 +135,7 @@ impl Held {
             Self::Pdf(paper) => return paper.preview(),
             Self::Unshown | Self::Word(_) | Self::Strange => Preview::Unshown(None),
             Self::Video => Preview::NotYet(Kind::Video),
+            Self::Tape(tape) => tape.preview(),
             Self::Unread => return None,
             Self::Analysis(_) => text(Kind::Markdown, KEPT.to_owned()).ok()?,
         })

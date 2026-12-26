@@ -6,16 +6,20 @@ use std::fs;
 use std::future::poll_fn;
 use std::path::PathBuf;
 use std::pin::pin;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::{Arc, Mutex};
 use std::task::Poll;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::support;
 use crate::support::uploads::folder;
 use mikoshi_domain::content::Asked;
 use mikoshi_domain::content::copy::{Desk, Handed, Step};
+use mikoshi_domain::content::sound::Sounds;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::items::{Item, Items};
+use mikoshi_fixture::server::SOON;
+use mikoshi_fixture::speaker::Quiet;
 use mikoshi_fixture::store::Store;
 use native_core::error::Error as ServiceError;
 use native_fixture::desktop::Desktop;
@@ -37,8 +41,19 @@ struct Office {
 
 impl Office {
     fn new(test: &str) -> Self {
+        Self::holding(test, Arc::default())
+    }
+
+    /// Its service answers no request for content while `held` is.
+    fn holding(test: &str, held: Arc<AtomicBool>) -> Self {
         let store = Store::new(1, |it| it);
-        let service = store.serve(|_, _| false);
+        let service = store.serve(move |request, _| {
+            let begun = Instant::now();
+            while request.line.contains("/content") && held.load(SeqCst) && begun.elapsed() < SOON {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            false
+        });
         let folder = folder(test);
         let desktop = Desktop::new(true);
         let desk = Desk {
@@ -167,6 +182,74 @@ fn what_shows_already_is_copied_and_not_fetched_again() {
     assert_eq!(came.unwrap().answer, Answer::Opened);
     assert_eq!(asked.unwrap(), b"\x89PNG\r\n\x1A\n another");
     assert_eq!(office.fetched(), 1);
+}
+
+/// Each of the two fetches for itself, and the one that is let go of leaves the other whole.
+#[test]
+fn a_recording_that_is_fetched_to_play_and_to_copy_at_once_comes_whole_to_each_that_stays() {
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Leaves {
+        Nobody,
+        Player,
+        Copier,
+    }
+    for leaves in [Leaves::Nobody, Leaves::Player, Leaves::Copier] {
+        let held = Arc::new(AtomicBool::new(true));
+        let office = Office::holding(&format!("copy-played-{leaves:?}"), Arc::clone(&held));
+        let cache = Cache::new(office.folder.join("cache"), 1 << 20);
+        let bytes = b"OggS and no more of it";
+        let item = office.item("tape.ogg", "audio/ogg", bytes);
+        let items = Items::new(office.service.client()).playing(Some(Sounds::new(Quiet::still)));
+        let (mut copied, mut played, mut asked) = (None, None, 0);
+        office.service.wait(async {
+            let play = items.preview(&item, Some(&cache), Asked::ByPerson, |_| {});
+            let copy = items.open_copy(&item, &office.desk, Some(&cache), |_| {});
+            let (mut play, mut copy) = (Some(Box::pin(play)), Some(Box::pin(copy)));
+            let begun = Instant::now();
+            while play.is_some() || copy.is_some() {
+                assert!(begun.elapsed() < SOON, "{leaves:?}: {asked} asked for");
+                poll_fn(|context| {
+                    if let Some(Poll::Ready(it)) = play.as_mut().map(|it| it.as_mut().poll(context))
+                    {
+                        (played, play) = (Some(it), None);
+                    }
+                    if let Some(Poll::Ready(it)) = copy.as_mut().map(|it| it.as_mut().poll(context))
+                    {
+                        (copied, copy) = (Some(it), None);
+                    }
+                    Poll::Ready(())
+                })
+                .await;
+                asked += office.fetched();
+                if asked == 2 && held.swap(false, SeqCst) {
+                    match leaves {
+                        Leaves::Nobody => {}
+                        Leaves::Player => play = None,
+                        Leaves::Copier => copy = None,
+                    }
+                }
+                if let Ok(it) = office.desktop.asked.try_recv() {
+                    office.desktop.answer(&it.request, 0);
+                    assert_eq!(it.bytes, bytes, "{leaves:?}");
+                }
+                pause(Duration::from_millis(1)).await;
+            }
+        });
+        assert_eq!(asked, 2, "{leaves:?}");
+        let cached = office.service.wait(cache.find(&item.promise())).unwrap();
+        if leaves == Leaves::Player {
+            assert_eq!((played, cached), (None, None));
+        } else {
+            assert!(matches!(played, Some(Ok(_))), "{leaves:?}: {played:?}");
+            assert_eq!(fs::read(cached.unwrap()).unwrap(), bytes, "{leaves:?}");
+        }
+        if leaves == Leaves::Copier {
+            assert_eq!((copied, office.copies()), (None, Vec::new()));
+        } else {
+            assert_eq!(copied.unwrap().unwrap().answer, Answer::Opened);
+            assert_eq!(office.copies().len(), 1, "{leaves:?}");
+        }
+    }
 }
 
 #[test]

@@ -29,6 +29,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use mikoshi_domain::content::pdf::{Pdfs, Program};
+use mikoshi_domain::content::sound::Sounds;
 use mikoshi_domain::time::Zone;
 use mikoshi_screens::screen::Command as ScreenCommand;
 use mikoshi_state::app::App;
@@ -418,6 +419,8 @@ impl Start for Keeper {
             // This very program, which is asked for a page before all else in its `main`.
             pdfs: Some(Pdfs::new(Program::own())),
             opener: Some(Opener::new()),
+            // It looks for the sound server only as something is first played.
+            sounds: Some(Sounds::new(|| native_sound::System::new("Mikoshi"))),
             ..Default::default()
         };
         self.out

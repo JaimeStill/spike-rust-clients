@@ -19,7 +19,8 @@ use mikoshi_domain::id::ContextId;
 use mikoshi_domain::time::Zone;
 use mikoshi_domain::uploads::{Order, Reached};
 use mikoshi_state::command::{
-    Change, Choice, Command, Field, FilterEdit, Kind, NoticeKey, Pick, Refusal, RuleEdit, Task,
+    Change, Choice, Command, Field, FilterEdit, Kind, NoticeKey, Pick, Playing, Refusal, RuleEdit,
+    Task,
 };
 use mikoshi_state::disk::{Left, Noted};
 use mikoshi_state::focus::{Focus, InDialog, InHeader, InView};
@@ -186,6 +187,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (Command::StopOpening(item(FAILED)), false),
         (Command::Save(held, PathBuf::from("/x/c.pdf")), false),
         (Command::StopSaving(item(FAILED)), false),
+        (Command::Sound(Playing::Play), false),
         (
             Command::Change(Change::RenameContext(share, name("b"))),
             true,
@@ -256,6 +258,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             | Command::StopFetching
             | Command::SeePages(..)
             | Command::TryPage(_)
+            | Command::Sound(_)
             | Command::ShowStages(_)
             | Command::ShowJob(_)
             | Command::TogglePrompt

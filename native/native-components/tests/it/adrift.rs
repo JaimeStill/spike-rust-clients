@@ -1,6 +1,6 @@
 //! What a person types on when the field has gone from under them: it was for that field, and does nothing else.
 
-use crate::reading::usual;
+use crate::reading::{arrive, usual};
 use native_components::{Kind, button, field};
 use native_contract::{Driver, Keys, Watched};
 use native_frame::App;
@@ -298,6 +298,7 @@ fn what_is_typed_in_a_field_after_a_letter_that_was_a_command_is_all_there<D: Dr
     };
     let mut window = D::open((300.0, 200.0), Watched::new(room));
     window.frame();
+    arrive(&mut window);
     if window.app().focus() != Some(&Id::Open) {
         window.tab(false);
         window.frame();

@@ -3,7 +3,9 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::reading;
-use crate::reading::{ANSWER, Id, Transcript, Window, change, frames, open, painted, shown, usual};
+use crate::reading::{
+    ANSWER, Id, Transcript, Window, arrive, change, frames, open, painted, shown, usual,
+};
 use egui::{Context, FullOutput, Plugin};
 use native_contract::{Driver, Heard};
 use native_egui::testing::Contract;
@@ -316,6 +318,7 @@ fn a_link_with_the_focus_stays_in_view_while_more_arrives<D: Driver<Window>>() {
             if by_click {
                 reading.click(at);
             } else {
+                arrive(&mut reading);
                 reading.tab(false);
                 reading.frame();
             }
@@ -356,6 +359,7 @@ fn escape_lets_go_of_the_selection_and_keeps_the_keyboard<D: Driver<Window>>() {
 
 fn a_link_opens_once_while_its_key_is_held<D: Driver<Window>>() {
     let mut reading = open::<D>(SIZE, written(2, false));
+    arrive(&mut reading);
     tab(&mut reading, false);
     for _ in 0..3 {
         reading.key(Key::Enter, Modifiers::NONE, true);

@@ -5,15 +5,19 @@
 use std::path::PathBuf;
 
 use crate::support::chat::hear;
+use crate::support::files::content;
 use crate::support::states::{at, of_item, run};
 use crate::support::{PLAIN, PSYOPS, World, detail, gone, item, refusal, silence};
+use mikoshi_domain::content::Preview;
 use mikoshi_domain::content::copy::{Handed, Step};
+use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::items::{Item, ItemDetail};
-use mikoshi_state::command::{Command, Refusal};
+use mikoshi_state::command::{Command, Playing, Refusal};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer as Read, Heard, Listen, Request, Source};
 use mikoshi_state::state::{Copying, State};
+use mikoshi_state::view::View;
 use native_core::error::Error as ServiceError;
 use native_open::opener::Answer;
 
@@ -238,6 +242,65 @@ fn a_person_is_told_what_came_of_it_and_no_more() {
         state.copying_of(pdf(1, "").id),
         Some(Copying::Ended(Err(_)))
     ));
+}
+
+/// Playing fetches into the cache and a copy into its own folder, so the two are two fetches: one that is stopped, that a
+/// person leaves, or that ends takes nothing from the other.
+#[test]
+fn a_recording_that_is_played_and_copied_at_once_is_two_fetches_that_end_apart() {
+    let world = World::new();
+    let held = Item {
+        media_type: "audio/ogg".to_owned(),
+        ..pdf(1, "tape.ogg")
+    };
+    let copy = Command::OpenCopy(held.id);
+    let play = Command::Sound(Playing::Play);
+    for both in [[copy.clone(), play.clone()], [play, copy]] {
+        let mut state = world.open(&of_item(PLAIN));
+        go(&world, &mut state, &held, None);
+        let listen = content(&state).unwrap();
+        let playable = Heard::Preview(Preview::Playable(Kind::Audio));
+        hear(&mut state, &listen, [playable]);
+        run(&mut state, both);
+        let (copied, played) = (opens(&state).remove(0), content(&state).unwrap());
+        assert_ne!(copied.turn, played.turn);
+        hear(&mut state, &played, [Heard::Read(7)]);
+        hear(&mut state, &copied, [Heard::Copy(Step::Fetched(5))]);
+        let coming = |state: &State| match state.view() {
+            View::Item(view) => view.content().unwrap().coming(),
+            _ => None,
+        };
+        let copying = |state: &State| state.copying_of(held.id).cloned();
+        assert_eq!(coming(&state), Some(7));
+        assert_eq!(copying(&state), Some(Copying::Fetching(5)));
+        state.events();
+
+        let mut unplayed = state.clone();
+        run(&mut unplayed, [Command::StopFetching]);
+        assert_eq!(told(&mut unplayed), ["Stopped reading tape.ogg."]);
+        assert_eq!((coming(&unplayed), content(&unplayed)), (None, None));
+        assert_eq!(copying(&unplayed), Some(Copying::Fetching(5)));
+        assert_eq!(opens(&unplayed), std::slice::from_ref(&copied));
+
+        let mut uncopied = state.clone();
+        run(&mut uncopied, [Command::StopOpening(held.id)]);
+        assert_eq!(told(&mut uncopied), ["Stopped opening tape.ogg."]);
+        assert_eq!(opens(&uncopied), []);
+        assert_eq!(coming(&uncopied), Some(7));
+        assert_eq!(content(&uncopied).as_ref(), Some(&played));
+
+        let mut opened = state.clone();
+        let ended = Heard::Handed(answered(Answer::Opened));
+        hear(&mut opened, &copied, [ended]);
+        assert_eq!(coming(&opened), Some(7));
+
+        // What was to be played goes with its page, and the copy goes on.
+        go(&world, &mut state, &pdf(2, "b.pdf"), None);
+        assert!(!state.listens().contains(&played));
+        assert_eq!(opens(&state), [copied]);
+        hear(&mut state, &played, [Heard::Failed(silence())]);
+        assert_eq!(copying(&state), Some(Copying::Fetching(5)));
+    }
 }
 
 #[test]

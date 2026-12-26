@@ -1,8 +1,8 @@
 # 0012: How sound and video are played
 
-**Sound is built** (2026-12-26), in `native-sound`, and **video on Linux** too, in `native-video` and the program beside the app,
-`native-video-helper`. No screen uses either yet. Video on macOS and Windows is a plan. All began with the media probe of 2026-12-23,
-and Jaime answered the questions at the end.
+**Sound is built** (2026-12-26), in `native-sound`, and a recording plays from its item's card, where a person asks for it. **Video on
+Linux** is built too, in `native-video` and the program beside the app, `native-video-helper`, and no screen uses it yet. Video on macOS
+and Windows is a plan. All began with the media probe of 2026-12-23, and Jaime answered the questions at the end.
 
 **Nobody has heard the sound on macOS or Windows.** It is built for both and checked there without ears:
 [below](#on-macos-and-windows-unheard) is what is known, and the five minutes that a person is still to spend.

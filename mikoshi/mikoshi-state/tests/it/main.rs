@@ -31,6 +31,7 @@ mod service;
 mod settings;
 #[cfg(test)]
 mod signals;
+mod sound;
 mod state;
 #[cfg(test)]
 mod support;

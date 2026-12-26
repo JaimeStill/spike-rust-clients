@@ -418,6 +418,9 @@ fn what_leads_to_the_next_call_leads_to_its_top() {
                 );
                 assert!(all.top - view.top < 60.0, "{case}: {all:?} in {view:?}");
                 assert_eq!(window.app().focus(), Some(&ask), "{case}");
+                // As in a browser, a person who points sees none.
+                let has_ring = support::has_ring(&window, &ask);
+                assert_eq!(has_ring, by != By::One, "{case}");
                 window.told(|heard| {
                     assert_eq!(heard.focus, Some(node_id(&ask)), "{case}");
                     let name = heard.nodes[&node_id(&ask)].label.clone().unwrap();
@@ -780,8 +783,16 @@ fn is_known(window: &Shown, number: u32) -> bool {
     chat.waits_with(ask(number)).is_some()
 }
 
-/// How often a press chose, and how often one was for nothing since the choice hadn't stood there.
-type Count = (usize, usize);
+/// What the walks met, so that a test can say that they met it.
+#[derive(Debug, Default)]
+struct Count {
+    /// How often a press chose.
+    chose: usize,
+    /// How often one was for nothing, since the choice hadn't stood there.
+    for_nothing: usize,
+    /// How often the notices lay over what leads to the next call.
+    covered: usize,
+}
 
 fn walk(seed: u64, steps: usize, count: &mut Count) {
     let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
@@ -975,8 +986,13 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                 let lies_over = |(id, shown, _): (&Id, Rect, _)| {
                     matches!(id, Id::Notice(_) | Id::Region(Region::Notices)) && shown.contains(on)
                 };
+                if window.used().covers(&next) {
+                    // The press would be on the dialog or the drawer that a key opened over the page.
+                    continue;
+                }
                 if window.app().places().any(lies_over) {
                     // The press would be on the list of notices, which is open over the page.
+                    count.covered += 1;
                     continue;
                 }
                 window.click(on);
@@ -1078,8 +1094,8 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                             chose = true;
                         }
                     }
-                    count.0 += usize::from(chose);
-                    count.1 += usize::from(is_for_nothing && !chose);
+                    count.chose += usize::from(chose);
+                    count.for_nothing += usize::from(is_for_nothing && !chose);
                 }
             }
             _ => unreachable!("{step:?}"),
@@ -1091,20 +1107,24 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
 /// second as a person saw it; and nothing that comes moves the first call in view that is still there.
 #[test]
 fn no_press_in_any_order_approves_what_had_not_stood_there() {
-    let mut count = (0, 0);
-    // In the last the notices lie over what leads to the next call.
-    let seeds = (0..40).chain([173]);
+    let mut count = Count::default();
+    // In the last two the notices lie over what leads to the next call, and the drawer of contexts.
+    let seeds = (0..40).chain([112, 217]);
     seeds.for_each(|seed| walk(seed, 60, &mut count));
-    assert!(count.0 > 5 && count.1 > 5, "{count:?}");
+    assert!(count.chose > 5 && count.for_nothing > 5, "{count:?}");
+    assert!(
+        count.covered > 0,
+        "no walk met the notices over it: {count:?}"
+    );
 }
 
 mod stress {
     #[test]
     #[ignore = "a stress test: it takes minutes"]
     fn no_press_in_far_more_orders_approves_what_had_not_stood_there() {
-        let mut count = (0, 0);
+        let mut count = super::Count::default();
         (100..400).for_each(|seed| super::walk(seed, 60, &mut count));
-        println!("chose {}, for nothing {}", count.0, count.1);
-        assert!(count.0 > 100 && count.1 > 100, "{count:?}");
+        println!("chose {}, for nothing {}", count.chose, count.for_nothing);
+        assert!(count.chose > 100 && count.for_nothing > 100, "{count:?}");
     }
 }

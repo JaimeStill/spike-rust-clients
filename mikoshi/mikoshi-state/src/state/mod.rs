@@ -70,7 +70,7 @@ use places::{Called, Kept, Step};
 use posts::Post;
 use stopped::Stopped;
 
-pub use content::{Save, Saving};
+pub use content::{Loudness, Save, Saving};
 use copying::Copies;
 pub use copying::Copying;
 pub use ended::AllNotices;
@@ -213,6 +213,7 @@ pub struct State {
     settings: settings::Model,
     uploads: uploads::Model,
     saves: Vec<Save>,
+    loudness: Loudness,
     /// How the last download of each item ended.
     saved: Ended,
     /// The copies that are being opened, or were.
@@ -277,6 +278,7 @@ impl State {
             settings: settings::Model::new(settings),
             uploads,
             saves: Vec::new(),
+            loudness: Loudness::default(),
             saved: Ended::default(),
             copies: Copies::default(),
             unasked: None,
@@ -587,6 +589,7 @@ impl State {
             Command::StopFetching => self.check_stop_fetching(),
             Command::SeePages(..) => self.pdf().map(|_| ()).ok_or(Refusal::NotThere),
             Command::TryPage(page) => self.check_try_page(*page),
+            Command::Sound(playing) => self.check_playing(*playing),
             Command::ShowStages(_) => self.check_stages(),
             Command::ShowJob(job) => self.check_show_job(job),
             Command::TogglePrompt => self.check_prompt(),
@@ -703,6 +706,7 @@ impl State {
             Command::StopFetching => self.stop_fetching(),
             Command::SeePages(sight, now) => self.see_pages(sight, now),
             Command::TryPage(page) => self.try_page(page),
+            Command::Sound(playing) => self.do_playing(playing),
             Command::ShowStages(shows) => self.show_stages(shows),
             Command::ShowJob(job) => self.show_job(&job),
             Command::TogglePrompt => self.toggle_prompt(),
@@ -766,6 +770,7 @@ impl State {
             }
             (Source::Content(..), heard) => self.hear_content(heard),
             (Source::Page(..), heard) => self.hear_page(listen, heard),
+            (Source::Sound(_), heard) => self.hear_sound(heard),
             (Source::Save(..), heard) => self.hear_save(listen, heard),
             (Source::Copy(_), heard) => self.hear_copy(listen, heard),
             (Source::Stages(_), heard) => self.hear_stage(heard),

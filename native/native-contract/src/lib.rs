@@ -391,6 +391,7 @@ where
 {
     let open = Open { app: &open, width };
     let mut used = Used::default();
+    the_first_key_shows_where_the_focus_is::<D, A>(&open);
     tab_goes_round::<D, A>(&open);
     used.sent += keys_send_once::<D, A>(&open);
     fields_take_text::<D, A>(&open);
@@ -615,6 +616,38 @@ pub fn names_are_one<I: Clone + PartialEq + Hash + Debug, C: Clone>(page: &Page<
     }
 }
 
+/// Where a window opens with the focus where no person, program or dialog put it, nothing shows that. So the first Tab marks that
+/// very control, as a browser's goes to the first, and Enter or Space marks it and sends nothing.
+fn the_first_key_shows_where_the_focus_is<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
+    for key in [None, Some(Key::Enter), Some(Key::Space)] {
+        let mut window = start::<D, A>(open);
+        if window.app().wants > 0 || !window.used().layers().is_empty() {
+            return;
+        }
+        let first = focus(&window, "it opened");
+        let acts =
+            |key: Key| own::<A>(&window.used(), &first, &key.into()).is_some_and(|it| it > 0);
+        if key.is_some_and(|key| !acts(key)) {
+            continue;
+        }
+        assert!(!window.app().is_marked, "it opened with {first:?} marked");
+        match key {
+            Some(key) => window.press(key, Modifiers::NONE),
+            None => window.tab(false),
+        }
+        settle(&mut window);
+        let app = window.app();
+        let what = key.map_or("Tab".to_owned(), |key| format!("{key:?}"));
+        assert!(
+            app.focus.as_ref() == Some(&first) && app.is_marked && app.ran == 0,
+            "the first {what} sent {} commands, and left the focus on {:?}, marked: {}, and not on {first:?}",
+            app.ran,
+            app.focus,
+            app.is_marked
+        );
+    }
+}
+
 /// Back, Tab stops once at each stop, against the order they are declared in, and comes round. Forward, it goes
 /// to the next, or where the page sends it, and comes round too.
 fn tab_goes_round<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
@@ -724,6 +757,21 @@ fn has_ring<A: App>(app: &Watched<A>, id: &A::Id) -> bool {
             && !app.marks[place + 1..].iter().any(hides)
             && app.drawn.iter().any(is_around)
     })
+}
+
+/// Where a key's command took the focus from one control to another, that one shows it: also one that Tab never comes to, such as a
+/// region. Where it was given back out of view, as what closes gives it, there is nothing to see until a person goes there.
+fn leads_to_a_ring<A: App<Id: Debug>>(window: &impl Driver<A>, from: &A::Id, what: &str) {
+    let app = window.app();
+    let Some(now) = app.focus.as_ref().filter(|now| *now != from) else {
+        return;
+    };
+    let mut own = app.drawn.iter().filter(|it| it.id == *now);
+    let is_in_view = own.any(|it| it.shown.width() > 1.0 && it.shown.height() > 1.0);
+    assert!(
+        !is_in_view || app.is_marked && has_ring(app, now),
+        "focus: {what} took it to {now:?}, and nothing on the screen shows that"
+    );
 }
 
 /// How many commands a press sends to the control with the focus, or `None` if the key isn't its own.
@@ -871,6 +919,7 @@ fn key_sends_once<A: App<Id: Debug>>(window: &mut impl Driver<A>, key: Key) -> u
         );
         focus(window, &format!("{what} {key:?} on {now:?}"));
         if ran > 0 {
+            leads_to_a_ring(window, &now, &format!("{what} {key:?} on {now:?}"));
             shows_as_anew(window, &format!("{what} {key:?} on {now:?}"));
         }
         sent += ran;
@@ -902,6 +951,7 @@ fn letters_that_are_commands_type_nothing<D: Driver<A>, A: App<Id: Debug>>(open:
         }
         held_with_another_key_a_letter_is_no_command(&mut window, letter);
         let before = window.app().ran;
+        let from = window.app().focus.clone();
         for _ in 0..3 {
             window.key(Key::Char(letter), Modifiers::NONE, true);
             settle(&mut window);
@@ -913,6 +963,9 @@ fn letters_that_are_commands_type_nothing<D: Driver<A>, A: App<Id: Debug>>(open:
             (ran, edits) == (1, 0),
             "keys: {letter:?} sent {ran} commands, and was typed {edits} times"
         );
+        if let Some(from) = from {
+            leads_to_a_ring(&window, &from, &format!("the letter {letter:?}"));
+        }
         window = start::<D, A>(open);
     }
 }
