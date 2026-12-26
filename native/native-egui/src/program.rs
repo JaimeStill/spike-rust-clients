@@ -26,6 +26,9 @@ impl<A: App> Program<A> {
         ctx.options_mut(|options| {
             // A frame does what was asked for, so it can't be thrown away and shown again.
             options.max_passes = NonZeroUsize::MIN;
+            // A window's text has the size that a person set. Ctrl with plus and minus is the program's to hear, also in a field.
+            // Ctrl+Q still closes the window, as the systems' own programs do, and the program is told as by its button.
+            options.zoom_with_keyboard = false;
             options.input_options.surrender_focus_on = egui::SurrenderFocusOn::Never;
         });
         ctx.all_styles_mut(|style| {
@@ -55,10 +58,11 @@ impl<A: App> Program<A> {
         let ctx = ui.ctx().clone();
         let is_heard = ctx.accesskit_node_builder(Id::unique("toolkit"), |_| {});
         let listener = is_heard.map(|()| window::times_tree_requested(&ctx));
-        let (events, wheel) = bridge::with(&ctx, |bridge| bridge.start_frame(&ctx));
+        let (events, [wheel, across]) = bridge::with(&ctx, |bridge| bridge.start_frame(&ctx));
         let input = ctx.input(|input| Input {
             events,
             wheel,
+            across,
             held: input.pointer.primary_down(),
             time: input.time,
             step: input.stable_dt.min(0.1),

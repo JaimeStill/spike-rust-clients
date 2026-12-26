@@ -42,7 +42,15 @@ const SAID: usize = 7 * 16;
 impl Films {
     /// Has the window's own card paint them. Without one they are painted as other pictures are.
     pub fn paint_by(&mut self, card: &RenderState) {
-        self.card = Some(Card::new(&card.device, &card.queue, card.target_format));
+        *self = Self::on(&card.device, &card.queue, card.target_format);
+    }
+
+    /// None yet: textures are one card's, and go with it.
+    fn on(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+        Self {
+            card: Some(Card::new(device, queue, format)),
+            sets: Vec::new(),
+        }
     }
 
     /// Lets go of what the last frame didn't paint.
@@ -142,7 +150,7 @@ impl Card {
                 ..wgpu::PrimitiveState::default()
             },
             depth_stencil: None,
-            // As the window is opened: eframe's own choices, without more samples and without depth.
+            // As `window::open` has the window: one sample, and no depth.
             multisample: wgpu::MultisampleState::default(),
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
@@ -308,10 +316,7 @@ mod tests {
             adapter.expect("no graphics card: Mesa's lavapipe is one, mesa-vulkan-drivers");
         let (device, queue) =
             done(adapter.request_device(&wgpu::DeviceDescriptor::default())).unwrap();
-        Films {
-            card: Some(Card::new(&device, &queue, on)),
-            sets: Vec::new(),
-        }
+        Films::on(&device, &queue, on)
     }
 
     /// Paints it on black, and gives the pixels.
@@ -428,7 +433,7 @@ mod tests {
     /// The same as [`Film::level`], whose numbers are tested, in the middle of each patch.
     fn is_as_the_level(film: &Film, on: wgpu::TextureFormat, light: impl Fn(u8) -> u8) {
         let mut films = films(on);
-        let level = film.level();
+        let level = film.level(film.shown());
         let (wide, high) = level.size;
         let place = Rect::from_min_max(pos2(0.0, 0.0), pos2(wide as f32, high as f32));
         let came = painted(&mut films, film, place, on);

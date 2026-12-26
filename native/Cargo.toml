@@ -85,8 +85,9 @@ gstreamer-app = "0.25.2"
 gstreamer-video = { version = "0.25.4", features = ["v1_18"] }
 # What that program is confined by.
 landlock = "0.4.8"
-libc = "0.2"
 seccompiler = "0.5.0"
+# The system's own calls. native-pdf takes one setting of glibc's allocator from it: see its `memory.rs`.
+libc = "0.2.191"
 # A PDF's pages as pixels, for native-pdf alone, in a process of its own.
 # See docs/decisions/0016-pdf.md
 hayro = "0.10.0"

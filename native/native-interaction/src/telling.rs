@@ -44,6 +44,8 @@ pub struct Telling {
     controls: HashSet<NodeId>,
     /// What the tool asked of nodes that aren't controls.
     asked: Vec<(Action, NodeId)>,
+    /// The node with the focus, as it was last told.
+    focused: Option<NodeId>,
 }
 
 /// How a frame was shown, which the page doesn't say: where the focus is, what is open, and where all of it stands.
@@ -52,6 +54,8 @@ pub struct Shown<'a, I> {
     pub select: &'a Select<I>,
     pub places: &'a Places<I>,
     pub fields: &'a Fields<I>,
+    /// The slider that the person has just moved.
+    pub moved: Option<I>,
 }
 
 /// The frame in which a list last told of its rows, which the list keeps and only hands back.
@@ -114,6 +118,7 @@ impl Telling {
             select,
             places,
             fields,
+            ref moved,
         } = shown;
         let Described { mut nodes, lists } = described;
         let Some(is_new) = self.is_new else {
@@ -122,6 +127,12 @@ impl Telling {
         if is_new {
             self.sent.clear();
         }
+        // What the tool knows of each slider.
+        let read = self.focused.take();
+        let sent = self.sent.iter().filter(|it| it.1.role == Role::Slider);
+        let sliders: Vec<_> = sent
+            .map(|(id, it)| (*id, it.value.clone(), it.range))
+            .collect();
         // A tool's library ends the program over a node in two places, and names may come from a service.
         let mut seen = HashSet::from([ROOT]);
         let mut window = Node::new(Role::Window);
@@ -180,6 +191,19 @@ impl Telling {
                     around.push(node_id(id));
                     let mut node = node_of(places, id, control);
                     beneath(page, id, &mut node, is_hidden);
+                    if let Kind::Slider(slider) = &control.kind
+                        && slider.runs
+                        && moved.as_ref() != Some(id)
+                        && let Some((_, value, range)) =
+                            sliders.iter().find(|it| it.0 == node_id(id))
+                    {
+                        // A tool says each change of what has the focus, and this one is by nobody.
+                        let is_read = read == Some(node_id(id)) && focus.id() == Some(id);
+                        // Its number alone tells no more than the words do.
+                        if is_read || *value == node.value {
+                            (node.value, node.range) = (value.clone(), *range);
+                        }
+                    }
                     let mut inside = Vec::new();
                     for (option, node) in options(places, id, control) {
                         inside.push(option);
@@ -237,6 +261,7 @@ impl Telling {
         let active = select.active(focus);
         let focused = active.map_or(focused, |(id, active)| Some(option_id(id, active)));
         let told = root.or(focused).unwrap_or(ROOT);
+        self.focused = Some(told);
         hand(nodes, told);
         self.knows = listener;
         has_more

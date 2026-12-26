@@ -47,7 +47,7 @@ impl App for Draft {
             words: "Ask",
             name: None,
             key: None,
-            is_centered: false,
+            is_short: false,
         };
         field(ui, &self.theme, &1, self.place, (&self.text, Some(prompt)));
     }
