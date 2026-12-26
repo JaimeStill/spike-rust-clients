@@ -133,7 +133,7 @@ fn a_prompt_that_is_cut_is_its_field_s_hint_whole_until_something_is_typed<D: Dr
                 theme: usual(false),
                 prompt,
                 text: String::new(),
-                is_centered: false,
+                is_short: false,
             };
             let mut window = D::open((300.0, 200.0), Watched::new(search));
             window.frame();
