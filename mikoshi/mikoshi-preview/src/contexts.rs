@@ -123,8 +123,8 @@ pub struct Service {
     has_failed: Cell<bool>,
     /// Whether the context that shows was deleted since.
     is_gone: Cell<bool>,
-    /// Whether the session has been deleted.
-    is_session_gone: Cell<bool>,
+    /// What every read of the session is refused with.
+    no_session: Cell<Option<(u16, &'static str)>>,
     /// Whether no sub-agent's side can be read.
     is_side_lost: Cell<bool>,
     /// Whether a read of the session is left without an answer.
@@ -153,7 +153,7 @@ impl Service {
             talk,
             has_failed: Cell::new(false),
             is_gone: Cell::new(false),
-            is_session_gone: Cell::new(false),
+            no_session: Cell::default(),
             is_side_lost: Cell::new(false),
             is_session_held: Cell::default(),
             has_agent_ended: Cell::new(false),
@@ -177,7 +177,14 @@ impl Service {
 
     /// Deletes the session that shows, as the service does with one that lies idle.
     pub fn lose_session(&self) {
-        self.is_session_gone.set(true);
+        let gone = "there is no such session";
+        self.no_session.set(Some((404, gone)));
+    }
+
+    /// Lets nobody in to the session any more, as where a key's rights were taken away.
+    pub fn bar_session(&self) {
+        let barred = "this key may not read the session";
+        self.no_session.set(Some((403, barred)));
     }
 
     /// Answers no read of a session from here on, nor says that the time is over that a person's decisions wait for one.
@@ -228,9 +235,11 @@ impl Service {
             Request::Covered(..) => Some(Answer::Covered(Ok(items(self.talk)?))),
             Request::Item(_) => Some(Answer::Item(Box::new(Ok(self.held?.detail()?)))),
             Request::Search(search) => self.went?.answer(search),
-            Request::Session(..) if self.is_session_gone.get() => {
-                let gone = session::refused(404, "there is no such session");
-                Some(Answer::Session(Box::new(Err(gone))))
+            Request::Session(..) if self.no_session.get().is_some() => {
+                let (status, why) = self.no_session.get()?;
+                Some(Answer::Session(Box::new(Err(session::refused(
+                    status, why,
+                )))))
             }
             Request::Subagent(..) if self.is_side_lost.get() => {
                 let lost = session::refused(500, "the sub-agent's side couldn't be read");

@@ -97,6 +97,8 @@ pub(crate) enum Open {
     Agent(Shown),
     /// A session that was deleted while a message was written in it, and another one had come back.
     Gone,
+    /// A session that is refused since a message was begun in it.
+    Barred,
     /// The dialog that makes a context a filter fills, whose place another client has deleted as it was sent.
     Kept,
     /// The signal flow, which has read this.
@@ -293,7 +295,8 @@ impl Client {
         };
         let opening: &[Asked] = match options.open {
             Open::Nothing | Open::Item(_) | Open::Found(_) | Open::Search(_) => &[],
-            Open::CutOff | Open::Away | Open::Unsent | Open::Gone => &[],
+            Open::CutOff | Open::Away | Open::Unsent => &[],
+            Open::Gone | Open::Barred => &[],
             Open::Chosen | Open::Checking | Open::Doubted | Open::Side | Open::Agent(_) => &[],
             Open::Signals(_) | Open::Events(_) => &[],
             Open::Filters(_) => &[Asked::Begin(Task::FilterSearch)],
@@ -396,6 +399,13 @@ impl Client {
                 if let Some(at) = found.map(|it| InView::Match(it.text_sha256, it.item)) {
                     client.click(&Focus::View(at));
                 }
+            }
+            Open::Barred => {
+                client.screen.feed_mut().settle();
+                let words = "And who paid for the crates that came by sea?".to_owned();
+                client.ask(Asked::Write(Field::Message, words));
+                client.screen.feed_mut().service.bar_session();
+                client.ask(Asked::Reload);
             }
             Open::Unsent | Open::Gone => client.leave_unsent(options.open == Open::Gone),
             _ => {}

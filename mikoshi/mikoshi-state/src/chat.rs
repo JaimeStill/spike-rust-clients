@@ -307,10 +307,19 @@ impl Chat {
         }
     }
 
+    /// Its thread, or why nothing can be sent to it: it is being read, or it couldn't be.
+    pub(crate) fn read(&self) -> Result<&Thread, Refusal> {
+        let why = match self.thread.error() {
+            Some(_) => Refusal::SessionUnread,
+            None => Refusal::SessionNotRead,
+        };
+        self.thread.shown().ok_or(why)
+    }
+
     /// The decisions on every call that waits, or how many are still to be made. One that [takes no
     /// choice](Self::takes_choices) has none, also where a person chose on it before the other of its name came.
     pub fn decisions(&self) -> Result<Vec<Decided>, Refusal> {
-        let thread = self.thread.shown().ok_or(Refusal::NotRead)?;
+        let thread = self.read()?;
         if let Some(unreadable) = thread.unreadable_asks().next() {
             return Err(Refusal::Unfinished(unreadable.to_string()));
         }

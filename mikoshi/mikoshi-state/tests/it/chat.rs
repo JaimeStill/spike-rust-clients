@@ -8,7 +8,9 @@ use crate::support::chat::{
     posts, quiet, refuse, said, say, text, the_events, took, waiting, waits,
 };
 use crate::support::states::{at, run};
-use crate::support::{PSYOPS, TOUR, World, context, gave_up, gone, refusal, silence};
+use crate::support::{
+    PSYOPS, TOUR, World, context, gave_up, gone, page_of_a_proxy, refusal, silence,
+};
 use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::contexts::Name;
 use mikoshi_domain::events::Happening;
@@ -1560,6 +1562,8 @@ fn a_session_shows_on_where_the_failure_may_pass_alone_and_what_is_being_written
         (refusal(503, "it restarts"), true),
         (refusal(403, "not yours"), false),
         (refusal(401, "who are you"), false),
+        // It may be there still.
+        (page_of_a_proxy(404, "Not Found"), false),
     ] {
         let mut state = world.open(&chat_path(waiting()));
         let call = |state: &State| {
@@ -1595,7 +1599,8 @@ fn a_session_shows_on_where_the_failure_may_pass_alone_and_what_is_being_written
         let at = |it| state.control(&Focus::View(it));
         assert!(at(InView::Message).is_some(), "{why}: out of sight");
         let send = at(InView::Send).unwrap().kind.click().cloned().unwrap();
-        assert_eq!(send.is_ok(), shows, "{why}: {send:?}");
+        let refused = (!shows).then_some(Refusal::SessionUnread);
+        assert_eq!(send.err(), refused, "{why}");
         // More can be written, and a word less, and nothing of it is lost.
         run(&mut state, [write("half a word")]);
         world.run(&mut state, Command::Reload);
@@ -1603,6 +1608,13 @@ fn a_session_shows_on_where_the_failure_may_pass_alone_and_what_is_being_written
         let chosen = state.shown_chat().unwrap().chosen(call(&state));
         assert_eq!(&*chosen.note, "not now", "{why}");
     }
+    // Where the service itself says that the session is gone, there is nowhere to send it, and it is kept as not sent.
+    let mut state = world.open(&chat_path(waiting()));
+    run(&mut state, [write("half a"), Command::Reload]);
+    deleted(&world, &mut state);
+    assert_eq!(state.draft(), "");
+    let why = "The session is gone, so this wasn't sent.";
+    assert_eq!(unsent(&state), [("half a".to_owned(), why.to_owned())]);
 }
 
 #[test]

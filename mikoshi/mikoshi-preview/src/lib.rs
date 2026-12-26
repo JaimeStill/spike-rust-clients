@@ -8,7 +8,7 @@
 //! `reading`, `unread-rest` and `too-long`), a PDF's (`pdf`, `pdf-letters`, `pdf-slow`, `pdf-failed`, `pdf-damaged`, `pdf-awaited`, `pdf-most`,
 //! `pdf-locked` and `pdf-large`) and a search's (`results`, `most`, `prompt`, `none`, `searching`,
 //! `refused-search`, `filters` and `refused-filters`), or `cut-off`, a message whose context is gone, or `not-updating`,
-//! what shows as the service goes away, or `kept`, a
+//! what shows as the service goes away, or `refused-session`, one that is refused since a message was begun in it, or `kept`, a
 //! new context whose place is, or calls that wait for a decision (`asking`, `chosen`, `doubted`, `asking-side`,
 //! `strange` and `huge`), or sub-agents (`agents`, `eight-agents`, `eight-agents-long` with a long name's side,
 //! `eight-agents-summer` and `eight-agents-winter` with those of two called alike but for a word, `agent-ended`,
@@ -256,6 +256,7 @@ fn options() -> Result<Options, String> {
         "not-updating" => options.open = Open::Away,
         "unsent" => options.open = Open::Unsent,
         "gone" => options.open = Open::Gone,
+        "refused-session" => options.open = Open::Barred,
         "kept" => options.open = Open::Kept,
         "long" => options.talk = Talk::Long,
         "working" => options.talk = Talk::Working,
