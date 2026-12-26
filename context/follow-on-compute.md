@@ -32,8 +32,8 @@ Each is a closed system with a public interface (C15).
 - More machines help only as far as somebody can direct and review the work.
 
 **To measure first:** how long a build waits for its turn, against how long it runs, by the script itself. What exists is engineers' own
-notes ([costs](costs.md)): two waited about 71 of 100 and 100 of 115 minutes; with a light lane and one builder at work, 26 heavy runs
-waited 50 s in all; with two builders, one reckoned 20 to 30 minutes in two hours.
+notes ([costs](costs.md)): before the light lane, two waited about 71 of 100 and 100 of 115 minutes; with a light lane and one
+builder at work, 26 heavy runs waited 50 s in all; with two builders, one reckoned 20 to 30 minutes in two hours.
 
 ## Build little
 
