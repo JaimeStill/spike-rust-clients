@@ -4,8 +4,9 @@
 
 use crate::organize::{Shown, TAPES, TOUR, another, at, begin, numbered, opened};
 use crate::support::{focus_on, go_to, heard, is_away, press, rest, shows, state, whole, words};
+use mikoshi_domain::contexts::Name;
 use mikoshi_screens::screen::{Id, Region};
-use mikoshi_state::command::Task;
+use mikoshi_state::command::{Change, Command, Task};
 use mikoshi_state::focus::{Bound, InDialog, InHeader, InView};
 use mikoshi_state::settings::{Command as Setting, TextSize};
 use native_contract::Driver;
@@ -225,6 +226,38 @@ fn the_key_leads_to_a_line_out_of_view_before_it_takes_back() {
         undo(&mut window);
         assert_eq!(name(&mut window, TOUR), "tour", "{signals}");
     }
+}
+
+/// A line that came since the last frame wasn't seen, whatever stood there before, and also where it says the same as one that
+/// they saw earlier.
+#[test]
+fn the_key_takes_nothing_back_of_a_line_that_came_since_the_last_frame() {
+    let come = |window: &mut Shown, to: &str| {
+        let to = Name::new(to).unwrap();
+        let rename = Change::RenameContext(numbered(TOUR).parse().unwrap(), to);
+        window.app_mut().app.ask(Command::Change(rename));
+    };
+    let mut window = at(TOUR);
+    rename(&mut window, "new");
+    come(&mut window, "newer");
+    undo(&mut window);
+    assert_eq!(name(&mut window, TOUR), "newer", "another line");
+    undo(&mut window);
+    assert_eq!(name(&mut window, TOUR), "new");
+
+    let mut window = at(TOUR);
+    rename(&mut window, "new");
+    go_to(&mut window, &TAB);
+    press(&mut window, Key::Enter);
+    rest(&mut window);
+    another(&mut window, |held| {
+        held.rename(&numbered(TOUR), "tour").unwrap();
+    });
+    assert_eq!(words(&window, Region::Altered), None);
+    come(&mut window, "new");
+    assert_eq!(state(&window).altered(), Some("Renamed tour to new."));
+    undo(&mut window);
+    assert_eq!(name(&mut window, TOUR), "new", "the same words");
 }
 
 /// The drawer of contexts lies over the line in a narrow window.

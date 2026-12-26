@@ -363,7 +363,8 @@ impl<F: Feed> Screen<F> {
                 // Half of it, or of the view where that is lower.
                 let least = rect.height().min(view.height()) / 2.0;
                 let is_seen = rect.cut(&view).height() >= least;
-                self.sees_altered.set(is_seen);
+                let said = self.feed.state().altered().filter(|_| is_seen);
+                *self.altered_seen.borrow_mut() = said.map(str::to_owned);
             }
             ui.backend.fill(rect, theme.radius.s, banner.scale.0);
             let mark = Rect {
