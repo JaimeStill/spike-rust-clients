@@ -395,6 +395,7 @@ fn the_press_that_leads_back_to_a_side_is_for_no_call_there() {
                     pass(&mut window, 0.08);
                 }
             }
+            window.stand();
             go_to(&mut window, &own);
             window.click(approve(&window, 31));
             window.frame();

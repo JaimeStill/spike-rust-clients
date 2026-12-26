@@ -69,7 +69,7 @@ pub(super) struct Cards {
     brought: Option<CallNumber>,
     /// Those that were out of view in the last frame, from the next one on.
     away: Vec<CallNumber>,
-    /// Where each showed.
+    /// The strip of the view that each showed in.
     places: Vec<(CallNumber, Rect)>,
     /// Those that were in view. One that has just come is among neither until it has its place.
     seen: Vec<CallNumber>,
@@ -150,7 +150,13 @@ impl Cards {
         self.places.clear();
         for (call, place) in placed.calls() {
             let place = place.moved(0.0, top);
-            self.places.push((call, place.cut(&view)));
+            // They are as wide as the view, and how far in they stand is known where they are painted.
+            let across = Rect {
+                left: view.left,
+                right: view.right,
+                ..place
+            };
+            self.places.push((call, across.cut(&view)));
             let shows = place.bottom.min(view.bottom) - place.top.max(view.top);
             if shows >= least.min(place.height()) {
                 seen.push(call);
