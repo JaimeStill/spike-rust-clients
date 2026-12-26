@@ -495,3 +495,16 @@ pub fn deleted(request: &Request) -> Option<Answer> {
 pub fn busy(request: &Request) -> Option<Answer> {
     no_session(request, 503, "it is being restarted")
 }
+
+/// Holds the button that reads something again to what it says: `name`, or that it tries already, which a hint says too.
+#[track_caller]
+pub fn tries_again<F: Feed>(window: &Window<Screen<F>>, id: &Id, name: &str, tries: bool) {
+    let page = window.app().page();
+    let own = page.find(id).unwrap_or_else(|| panic!("no {id:?}"));
+    let (says, refused) = if tries {
+        ("Trying again\u{2026}", Some("It is being read again."))
+    } else {
+        (name, None)
+    };
+    assert_eq!((own.name.as_ref(), own.refused.as_deref()), (says, refused));
+}

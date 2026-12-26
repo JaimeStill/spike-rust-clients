@@ -31,6 +31,13 @@ use crate::view::{Lead, View};
 pub use chat::NOTE;
 pub(crate) use chat::cited;
 
+/// What the button says that reads again what couldn't be read, where why stands beside it.
+pub const AGAIN: &str = "Try again";
+/// The same over a conversation, far from what says why, so that it says itself what it tries.
+pub const SESSION_AGAIN: &str = "Read the session again";
+/// What either says while that is under way.
+pub const TRYING: &str = "Trying again\u{2026}";
+
 /// A command that can be run now, or why there is none.
 pub type Offer = Result<Command, Refusal>;
 
@@ -676,6 +683,22 @@ impl State {
             label: label.into(),
             kind: Kind::Button(self.offer(command)),
         }
+    }
+
+    /// The button that reads again what couldn't be read, or `None` where nothing is to be read again. `tries` has
+    /// [of each thing](crate::kit::load::Load::tries_again) that it reads whether that is tried already: while all that failed
+    /// is, the button says so and does nothing, and stands where it stood, so that nothing moves and the focus stays.
+    fn again<const N: usize>(&self, name: &str, tries: [Option<bool>; N]) -> Option<Control> {
+        let mut tries = tries.into_iter().flatten().peekable();
+        tries.peek()?;
+        Some(if tries.all(|it| it) {
+            Control {
+                label: TRYING.to_owned(),
+                kind: Kind::Button(Err(Refusal::BeingRead)),
+            }
+        } else {
+            self.button(name, Command::Reload)
+        })
     }
 
     fn link(&self, label: impl Into<String>, location: Location) -> Control {

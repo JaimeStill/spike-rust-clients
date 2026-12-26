@@ -41,6 +41,8 @@ struct Service {
     refuses: Option<(u16, String)>,
     /// What a read of the rules is refused with, by its status.
     unread: Option<u16>,
+    /// Whether a read of the rules is left without an answer.
+    is_silent: bool,
 }
 
 fn contexts() -> Contexts {
@@ -167,6 +169,7 @@ impl support::Service for Service {
                 page: page(Vec::new()),
                 below: Vec::new(),
             })),
+            Request::Rules(_) if self.is_silent => return None,
             Request::Rules(_) if self.unread.is_some() => request.failed(failed((
                 self.unread?,
                 r#"{"detail":"it is as it is"}"#.to_owned(),
@@ -185,6 +188,7 @@ fn opened(rules: Vec<Rule>, size: (f32, f32), text: TextSize, is_read_only: bool
         is_silent: false,
         refuses: None,
         unread: None,
+        is_silent: false,
     };
     let start = Start {
         is_read_only,
@@ -806,14 +810,23 @@ fn rules_that_can_t_be_read_again_stay_beneath_why_until_they_are_refused() {
             drop(page);
             if stays {
                 go_to(&mut window, &again);
+                support::tries_again(&window, &again, "Try again", false);
                 let (button, rule) = (extent(&window, &again), extent(&window, &first));
                 let why = extent(&window, &Id::Region(Region::Unruled));
                 assert!(
                     why.bottom <= button.top && button.bottom <= rule.top,
                     "{case}"
                 );
+                service(&mut window).is_silent = true;
                 press(&mut window, Key::Enter);
                 rest(&mut window);
+                support::tries_again(&window, &again, "Try again", true);
+                assert_eq!(extent(&window, &again), button, "{case}: as large");
+                assert_eq!(extent(&window, &first), rule, "{case}: nothing moved");
+                assert_eq!(window.app().focus(), Some(&again), "{case}");
+                service(&mut window).is_silent = false;
+                rest(&mut window);
+                support::tries_again(&window, &again, "Try again", false);
                 assert_eq!(window.app().focus(), Some(&again), "{case}");
                 assert_eq!(
                     extent(&window, &first),

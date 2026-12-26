@@ -892,9 +892,11 @@ fn an_approval_goes_by_no_session_that_is_old_whatever_try_is_under_way() {
     run(&mut state, [Command::Reload]);
     away(&mut state);
     assert!(is_old(&state) && is_offered(&state));
-    // The next try is on its way: why stands there still, and so does what tries it.
+    // The next try is on its way: why stands there still, and what tries it says so.
     run(&mut state, [Command::Reload]);
-    assert!(is_old(&state) && is_offered(&state));
+    assert!(is_old(&state) && !is_offered(&state));
+    let again = Focus::View(InView::Reload);
+    assert_eq!(state.control(&again).unwrap().label, "Trying again\u{2026}");
     run(&mut state, calls().map(approve));
     let decided = state.shown_chat().unwrap().decisions().unwrap();
     state.told();

@@ -13,7 +13,7 @@ use mikoshi_domain::content::copy::{Handed, Step};
 use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::items::{Item, ItemDetail};
-use mikoshi_state::command::{Command, Playing, Refusal};
+use mikoshi_state::command::{Command, Pick, Playing, Refusal};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer as Read, Heard, Listen, Request, Source};
 use mikoshi_state::state::{Copying, State};
@@ -365,6 +365,47 @@ fn an_item_that_doesn_t_show_any_more_hands_out_no_copy() {
     go(&world, &mut state, &pdf(2, "b.pdf"), None);
     go(&world, &mut state, &held, Some(&silence()));
     assert_eq!(state.check(&again), Err(Refusal::NotThere), "never read");
+}
+
+/// Whoever sends the command, such as a tool that read the page before, gets no more than its controls offer now.
+#[test]
+fn what_was_refused_or_is_gone_is_neither_saved_nor_played_by_whoever_asks() {
+    let world = World::new();
+    let held = Item {
+        media_type: "audio/ogg".to_owned(),
+        ..pdf(1, "tape.ogg")
+    };
+    let of = || Box::new(held.clone());
+    let play = Command::Recording(Playing::Play);
+    let pick = Command::Pick(Pick::Place(of()));
+    let save = Command::Save(of(), "a".into());
+    let all = [&play, &pick, &save];
+    let mut opened = world.open(&of_item(PLAIN));
+    go(&world, &mut opened, &held, None);
+    let listen = content(&opened).unwrap();
+    let playable = Heard::Preview(Preview::Playable(Kind::Audio, None));
+    hear(&mut opened, &listen, [playable]);
+    assert_eq!(all.map(|it| opened.check(it)), [const { Ok(()) }; 3]);
+    let refused = [refusal(403, "not yours"), refusal(401, "who"), gone()];
+    let cases = refused.map(|it| (it, Err(Refusal::NotThere)));
+    for (why, answer) in cases.into_iter().chain([(silence(), Ok(()))]) {
+        let mut state = opened.clone();
+        run(&mut state, [Command::Reload]);
+        read(&world, &mut state, &held, Some(&why));
+        for command in all {
+            let mut state = state.clone();
+            assert_eq!(state.run(command.clone()), answer, "{why:?}: {command:?}");
+            assert_eq!(
+                state.saves().len(),
+                usize::from(answer.is_ok() && *command == save)
+            );
+        }
+    }
+    // A place that was chosen in the system's own dialog comes once the person is elsewhere too, and is asked for only here.
+    go(&world, &mut opened, &pdf(2, "b.pdf"), None);
+    assert_eq!(opened.check(&save), Ok(()));
+    assert_eq!(opened.check(&pick), Err(Refusal::NotThere));
+    assert_eq!(opened.check(&play), Err(Refusal::NotThere));
 }
 
 /// Fifty are remembered, and one that is under way is never forgotten for one that has ended.

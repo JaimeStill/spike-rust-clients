@@ -252,6 +252,20 @@ pub fn button_saying<'a, I: Clone + PartialEq + Hash>(
     rect
 }
 
+/// The same in a place that it fills, with what it says in the middle: one whose words change, and which neither moves nor grows
+/// with them. Who measures the place takes the largest of what it may say.
+pub fn button_filling<'a, I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    kind: Kind,
+    (id, content): (&I, impl Into<Content<'a>>),
+    rect: Rect,
+) {
+    let row = sized(ui, theme, content.into(), rect.width()).0;
+    let left = rect.center().x - row.width / 2.0;
+    show(ui, theme, (kind, id), (rect, left), &row);
+}
+
 /// The words of a button that stands among other words, in the smallest size.
 fn small_row<'a, I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,

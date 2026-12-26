@@ -2,7 +2,7 @@
 
 use crate::reading::usual;
 use native_components::glyph::octicons;
-use native_components::{Content, Kind, Theme, button_saying, label_size_within};
+use native_components::{Content, Kind, Theme, button_filling, button_saying, label_size_within};
 use native_contract::{Driver, Ink, Mark, WIDTH, Watched, keep_drawn};
 use native_frame::App;
 use native_interface::Control;
@@ -12,6 +12,7 @@ use native_view::{Page, Ui};
 on_each_backend!(
     every_kind_shows_an_icon_words_and_a_key_in_a_row,
     a_button_with_an_icon_keeps_the_contract,
+    a_button_that_fills_its_place_has_what_it_says_in_the_middle,
 );
 
 const KINDS: [Kind; 5] = [
@@ -169,4 +170,40 @@ fn a_button_with_an_icon_keeps_the_contract<D: Driver<Rows>>() {
             sizes: Vec::new(),
         }
     });
+}
+
+/// One button in a place that is larger than it needs.
+struct Filling(Theme, Rect);
+
+impl App for Filling {
+    type Id = usize;
+    type Command = usize;
+
+    fn page(&self) -> Page<'_, usize, usize> {
+        let mut page = Page::default();
+        page.add(0, Control::button(NAME, 0));
+        page
+    }
+
+    fn run(&mut self, _command: usize, _backend: &mut dyn Backend) {}
+
+    fn show(&mut self, ui: &mut Ui<'_, usize>) {
+        button_filling(ui, &self.0, Kind::Plain, (&0, NAME), self.1);
+    }
+}
+
+fn a_button_that_fills_its_place_has_what_it_says_in_the_middle<D: Driver<Filling>>() {
+    let theme = usual(false);
+    let place = Rect::sized(Point::new(12.0, 20.0), 300.0, 60.0);
+    let mut window = D::open((400.0, 200.0), Watched::new(Filling(theme.clone(), place)));
+    window.frame();
+    let fill = Ink::Fill(place, theme.bg.control);
+    assert!(window.screen().iter().any(|it| it.what == fill));
+    let mut texts = window.app().marks().iter().filter_map(|it| match it {
+        Mark::Text(text) => Some(text.rect.center()),
+        _ => None,
+    });
+    let at = texts.next().unwrap();
+    let (off, down) = (at.x - place.center().x, at.y - place.center().y);
+    assert!(off.abs() <= 1.0 && down.abs() <= 1.0, "{at:?} in {place:?}");
 }

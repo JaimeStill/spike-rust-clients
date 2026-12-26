@@ -46,6 +46,11 @@ impl<T, E> Load<T, E> {
         }
     }
 
+    /// Whether another try is under way, or `None` where there is [nothing to try again](Self::error).
+    pub fn tries_again(&self) -> Option<bool> {
+        self.error().map(|_| self.is_reading())
+    }
+
     /// Whether it is under way.
     pub fn is_reading(&self) -> bool {
         matches!(self, Self::Reading(_) | Self::Retrying(..))

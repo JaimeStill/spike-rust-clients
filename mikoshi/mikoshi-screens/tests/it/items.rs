@@ -39,7 +39,7 @@ fn row(number: usize) -> Id {
 }
 
 /// A page of a list of 45, twenty to a page.
-fn many(request: &Request) -> Option<Answer> {
+pub(crate) fn many(request: &Request) -> Option<Answer> {
     let Request::Covered(_, page) = request else {
         return None;
     };

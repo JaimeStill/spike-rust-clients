@@ -575,7 +575,7 @@ impl State {
             Command::Choose(session, call, choice) => self.check_choose(*session, call, *choice),
             Command::Decide(session, decisions) => self.check_decide(*session, decisions),
             Command::Pick(Pick::Files(context)) => self.check_pick(*context),
-            Command::Pick(Pick::Place(item)) => self.check_save(item),
+            Command::Pick(Pick::Place(item)) => self.check_pick_place(item),
             Command::Upload(context, files) => self.check_upload(*context, files),
             Command::Take(handed) => self.check_take(handed),
             Command::LeaveOut(id) => self.check_leave_out(*id),

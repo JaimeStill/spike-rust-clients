@@ -31,6 +31,8 @@ pub(crate) enum Ruling {
     Old,
     /// The same, with a rule written.
     OldWritten,
+    /// The same, and they are tried again.
+    Trying,
     /// One of them was removed.
     Removed,
     /// A rule about a context with a long name is written.
@@ -196,7 +198,7 @@ impl Client {
                 self.ask(Asked::EditRule(RuleEdit::Tool("extract".to_owned())));
                 self.ask(Asked::EditRule(RuleEdit::Effect(Effect::Allow)));
             }
-            Ruling::Written | Ruling::Refused | Ruling::OldWritten => {
+            Ruling::Written | Ruling::Refused | Ruling::OldWritten | Ruling::Trying => {
                 let tool = RuleEdit::Tool("start_subagent".to_owned());
                 self.ask(Asked::EditRule(tool));
                 self.ask(Asked::EditRule(RuleEdit::Effect(Effect::Allow)));

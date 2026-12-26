@@ -893,16 +893,20 @@ fn an_item_that_can_t_be_read_again_says_why_beside_what_was_read_until_it_is_re
             go_to(&mut window, &again);
             window.app_mut().app.feed_mut().answer = support::silent;
             press(&mut window, Key::Enter);
-            for service in [support::silent, away] {
+            for (service, tries) in [(support::silent, true), (away, false)] {
                 window.app_mut().app.feed_mut().answer = service;
                 rest(&mut window);
                 assert_eq!(window.app().focus(), Some(&again), "{case}");
+                support::tries_again(&window, &again, "Try again", tries);
                 let whole = support::extent(&window, &listed);
                 assert!(whole.height() > 0.0, "{case}");
                 let height = |id| support::extent(&window, id).height();
+                assert_eq!(height(&failure), why.height());
+                let now_again = support::extent(&window, &again);
                 assert_eq!(
-                    (height(&failure), height(&again)),
-                    (why.height(), button.height())
+                    (now_again.left, now_again.width(), now_again.height()),
+                    (button.left, button.width(), button.height()),
+                    "{case}: it stays as large"
                 );
                 let gap =
                     support::extent(&window, place).top - support::extent(&window, &again).top;

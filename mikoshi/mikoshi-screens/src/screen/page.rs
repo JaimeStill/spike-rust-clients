@@ -17,7 +17,7 @@ use mikoshi_state::always::Allows;
 use mikoshi_state::chat::Standing;
 use mikoshi_state::command::{Command as Asked, Field, Refusal};
 use mikoshi_state::focus::{
-    Bound, Focus, InDialog, InFilter, InHeader, InNotices, InView, Offer, Part,
+    AGAIN, Bound, Focus, InDialog, InFilter, InHeader, InNotices, InView, Offer, Part, TRYING,
 };
 use mikoshi_state::kit::list::Rest;
 use mikoshi_state::request::Covered;
@@ -40,7 +40,6 @@ const SHOW_WHY: &str = "Shows why.";
 /// What a banner says while the client only reads.
 const READ_ONLY: &str = "Read only: this client looks at this service, and changes nothing there.";
 /// What reads again what failed.
-const TRY_AGAIN: &str = "Try again";
 /// What a session says in which nothing was said, as the web client has it.
 const EMPTY: &str = "No messages yet.";
 /// What it says while it is read.
@@ -412,8 +411,8 @@ impl<F: Feed> Screen<F> {
         let is_final = first.is_some_and(|it| it.as_ref().is_ok_and(Asked::is_final));
         // A button's label is one line: a reason given with Try again is said beside it, and is its description.
         let (label, about) = match own.label.split_once(". ") {
-            Some((again, why)) if again == TRY_AGAIN => {
-                (TRY_AGAIN.to_owned(), Some(why.to_owned()))
+            Some((again, why)) if again == AGAIN || again == TRYING => {
+                (again.to_owned(), Some(why.to_owned()))
             }
             _ => (own.label, about),
         };

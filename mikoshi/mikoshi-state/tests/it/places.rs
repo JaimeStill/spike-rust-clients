@@ -13,7 +13,7 @@ use mikoshi_fixture::server::{SOON, Service, runtime};
 use mikoshi_fixture::store::Store;
 use mikoshi_state::command::{Address, Change, Command, Field, FilterEdit, Refusal, Task};
 use mikoshi_state::disk::{Disk, Left};
-use mikoshi_state::focus::{Focus, InView};
+use mikoshi_state::focus::{Focus, InDialog, InView};
 use mikoshi_state::kit::controls::Kind;
 use mikoshi_state::kit::list::Rest;
 use mikoshi_state::location::Location;
@@ -27,7 +27,7 @@ use crate::support::chat::{
 };
 use crate::support::files::{Place, share};
 use crate::support::finished;
-use crate::support::states::{at, of_item};
+use crate::support::states::{at, of_item, run};
 use crate::support::{
     ANALYSIS, FAILED, PLAIN, PSYOPS, ROOT, SHARE, TOUR, World, context, gone, item, refusal,
     silence,
@@ -143,6 +143,97 @@ fn a_list_that_is_tried_again_says_why_until_a_read_comes_through() {
     assert!(covered(&turned).shown().is_some());
     world.settle(&mut state);
     assert_eq!(covered(&state).error(), None);
+}
+
+/// What reads it again stands where it stood while that is under way, says so, and does nothing.
+#[test]
+fn what_tries_again_says_that_it_does_and_does_nothing_until_that_ends() {
+    let world = World::new();
+    let list = format!("/contexts/{ROOT}");
+    let view = Focus::View(InView::Reload);
+    let rules = Focus::Dialog(InDialog::Reload);
+    let begin = Some(Command::Begin(Task::EditRules));
+    let is_path: fn(&Request) -> bool = |it| matches!(it, Request::Path(_));
+    let cases: [(&str, _, _, fn(&Request) -> bool, _); 5] = [
+        (
+            &list,
+            None,
+            &view,
+            |it| matches!(it, Request::Covered(..)),
+            "Try again",
+        ),
+        (
+            &of_item(PLAIN),
+            None,
+            &view,
+            |it| matches!(it, Request::Item(_)),
+            "Try again",
+        ),
+        (
+            &chat_path(quiet()),
+            None,
+            &view,
+            |it| matches!(it, Request::Session(..)),
+            "Read the session again",
+        ),
+        (
+            &at(PSYOPS),
+            begin,
+            &rules,
+            |it| matches!(it, Request::Rules(_)),
+            "Try again",
+        ),
+        (
+            &at(PSYOPS),
+            None,
+            &view,
+            is_path,
+            "Try again. The service took",
+        ),
+    ];
+    for (path, dialog, button, is_own, says) in cases {
+        let mut state = world.open(path);
+        if let Some(command) = dialog {
+            world.run(&mut state, command);
+        }
+        let fails = |it: &Request| match it {
+            it if is_own(it) => Some(it.failed(silence())),
+            it => world.answer(it),
+        };
+        let own = |state: &State| state.control(button).unwrap();
+        run(&mut state, [Command::Reload]);
+        for _ in 0..2 {
+            state.settle_with(fails);
+            assert!(
+                own(&state).label.starts_with(says),
+                "{path}: {:?}",
+                own(&state)
+            );
+            let click = state.place(button).kind.click().cloned().unwrap();
+            assert_eq!(state.run(click.unwrap()), Ok(()), "{path}");
+            let tries = own(&state);
+            assert!(
+                tries.label.starts_with("Trying again\u{2026}"),
+                "{path}: {tries:?}"
+            );
+            assert_eq!(tries.label.contains("took"), says.contains("took"));
+            assert_eq!(
+                state.place(button).kind.click(),
+                Some(&Err(Refusal::BeingRead))
+            );
+        }
+        world.settle(&mut state);
+        assert_eq!(state.control(button), None, "{path}");
+    }
+
+    // While one of two that failed is tried alone, the button is for the other.
+    let mut state = world.open(&list);
+    run(&mut state, [Command::Reload]);
+    state.settle_with(|it| Some(it.failed(silence())));
+    run(&mut state, [Command::Reload]);
+    state.settle_with(|it| is_path(it).then(|| it.failed(silence())));
+    let again = state.control(&view).unwrap();
+    assert!(again.label.starts_with("Try again"), "{again:?}");
 }
 
 /// What was read of an item shows on where the service is away, with all that can be done with it, also on the way back to it.

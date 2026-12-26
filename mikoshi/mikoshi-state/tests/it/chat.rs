@@ -13,6 +13,7 @@ use crate::support::{
 };
 use mikoshi_domain::chat::answer::{Ending, Reason};
 use mikoshi_domain::contexts::Name;
+use mikoshi_domain::error::Error;
 use mikoshi_domain::events::Happening;
 use mikoshi_domain::id::SessionId;
 use mikoshi_domain::time::Zone;
@@ -1716,6 +1717,46 @@ fn a_session_that_cannot_be_read_again_still_shows() {
     let other: SessionId = mikoshi_fixture::chat::numbered(999).parse().unwrap();
     let state = world.open(&chat_path(other));
     assert!(state.shown_chat().unwrap().thread().error().is_some());
+}
+
+/// An answer can be on its way to the state as that stops waiting for it.
+#[test]
+fn an_answer_that_comes_when_nothing_is_under_way_any_more_leaves_the_session_as_it_is() {
+    let world = World::new();
+    let fails = |why: &Error| {
+        let why = why.clone();
+        move |it: &Request| matches!(it, Request::Session(..)).then(|| it.failed(why.clone()))
+    };
+    for session in [plain(), waiting()] {
+        for is_old in [false, true] {
+            let mut state = world.open(&chat_path(session));
+            run(&mut state, [Command::Reload]);
+            if is_old {
+                state.settle_with(fails(&silence()));
+                run(&mut state, [Command::Reload]);
+            }
+            let is_read = |wait: &&Wait| matches!(wait.request, Request::Session(..));
+            let read = state.waits_for().iter().find(is_read).unwrap().clone();
+            // It came through, it failed, or a message took its place.
+            let mut settled = state.clone();
+            world.settle(&mut settled);
+            let mut failed = state.clone();
+            failed.settle_with(fails(&silence()));
+            let mut written = state.clone();
+            run(&mut written, [say(here(session), "next")]);
+            for (ended, before) in [("read", settled), ("failed", failed), ("written", written)] {
+                let case = format!("{session}, old: {is_old}, {ended}");
+                let whys = [silence(), refusal(403, "not yours"), gone()];
+                let answers = whys.iter().map(|why| read.request.failed(why.clone()));
+                for late in answers.chain([world.answer(&read.request).unwrap()]) {
+                    let told = format!("{case}: {late:?}");
+                    let mut state = before.clone();
+                    state.answer(&read, late);
+                    assert!(state == before, "{told}");
+                }
+            }
+        }
+    }
 }
 
 /// A read of the session is under way when a message goes out. Its answer holds what the stream told already, so it
