@@ -395,29 +395,34 @@ fn a_session_opens_with_the_whole_title_of_the_call_in_view() {
     }
 }
 
-/// A call that came as a person read on has the words before it beside it, and shows its title whole still where the window is made
-/// lower.
+/// A call whose title a person has in view low in it, under the end of another, shows that still where the window is made lower.
 #[test]
-fn a_call_that_came_shows_its_title_in_a_lower_window_too() {
-    for (width, text) in [(1280.0, TextSize::Regular), (390.0, TextSize::Regular)] {
+fn a_call_low_in_view_shows_its_title_in_a_lower_window_too() {
+    for width in [1280.0, 390.0] {
         for lower in [620.0, 660.0, 700.0, 740.0] {
             let case = format!("{width}, {lower}");
-            with(&[]);
-            let mut window = opened((width, 900.0, text));
-            window.rest();
-            become_now(&mut window, &[lasting(31, "c1", 60)]);
+            with(&[lasting(31, "c1", 12), lasting(32, "c2", 60)]);
+            let mut window = opened((width, 900.0, TextSize::Regular));
             window.stand();
-            let ask = Id::Region(Region::Ask(call(&window, 31)));
-            let top = support::extent(&window, &ask).top;
-            assert!(top > view(&window).top + 60.0, "{case}: words before it");
+            let [first, second] = [31, 32].map(|it| Id::Region(Region::Ask(call(&window, it))));
+            let inside = view(&window);
+            window.point(inside.center());
+            while support::extent(&window, &first).top >= inside.top {
+                window.wheel(Wheel {
+                    points: -20.0,
+                    lines: 0.0,
+                });
+                window.frame();
+            }
+            window.stand();
+            let top = support::extent(&window, &second).top;
+            assert!(top > inside.top + 300.0, "{case}: it is low, at {top}");
             window.resize((width, lower));
             for frame in 0..40 {
                 window.frame();
-                let shown = support::painted(&window, "extract");
-                let view = view(&window);
-                let is_whole =
-                    shown.is_some_and(|it| it.top >= view.top && it.bottom <= view.bottom);
-                assert!(is_whole, "{case}, {frame}: {shown:?} in {view:?}");
+                let (inside, top) = (view(&window), support::extent(&window, &second).top);
+                let is_whole = top >= inside.top && top + 40.0 <= inside.bottom;
+                assert!(is_whole, "{case}, {frame}: from {top} in {inside:?}");
             }
         }
     }
@@ -876,8 +881,8 @@ fn a_press_right_after_scrolling_to_a_choice_is_for_it() {
             let own = verdict(&window, 31);
             assert!(support::is_away(&window, &own), "{case}: it is out of view");
             let inside = view(&window);
-            // Where the bar is, whose thumb is as far down as the view.
-            let mut on = Point::new(inside.right - 4.0, inside.center().y);
+            // Where the bar is, whose thumb is at its top as the call opens.
+            let mut on = Point::new(inside.right - 4.0, inside.top + 16.0);
             match way {
                 "wheel" => window.point(inside.center()),
                 "keys" => {
