@@ -417,10 +417,11 @@ fn in_a_low_window_the_pages_have_all_of_it_once_a_person_has_scrolled_to_them()
         // Near the top of the pane, so that what they are in is scrolled before them.
         let main = support::extent(&window, &Id::Region(Region::View));
         window.point(Point::new(0.6 * size.0, main.top + 30.0));
-        for _ in 0..40 {
+        // To the end of the pane at once, and then through the pages.
+        for points in [-5000.0].into_iter().chain([-60.0; 40]) {
             window.frame();
             window.wheel(Wheel {
-                points: -60.0,
+                points,
                 ..Wheel::default()
             });
             rest(&mut window);

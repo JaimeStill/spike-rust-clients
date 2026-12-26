@@ -69,6 +69,7 @@ fn a_pdf_of_the_services_is_opened_and_its_page_drawn_by_the_apps_own_program() 
         panic!("it isn't shown");
     };
     assert_eq!(pdf.sizes()[0].high_at(200), 100);
+    assert!(pdf.is_damaged(), "it has no table");
     let sight = Sight {
         seen: 0..1,
         read: Some(0),

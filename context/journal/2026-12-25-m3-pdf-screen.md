@@ -1,7 +1,7 @@
 # 2026-12-25: a PDF shows in the item's view (I4)
 
-**The pages of a PDF show under each other, as wide as the pane, drawn by `native-pdf` for the display's own pixels.** Beneath them a
-line stays in view: "Page 3 of 41", and Download. How they show is in [0016](../../docs/decisions/0016-pdf.md); the choices that are
+**The pages of a PDF show under each other, as wide as the pane up to 125 % of their size on paper, drawn by `native-pdf` for the
+display's own pixels.** Beneath them a line stays in view: "Page 3 of 41", and Download. How they show is in [0016](../../docs/decisions/0016-pdf.md); the choices that are
 Jaime's to change are A25 to A27 in [questions](../questions.md).
 
 **Probe.** 16 pages of 7 of the demo's files, as the crate draws them, beside poppler's drawing, by eye: the same but for one. Where

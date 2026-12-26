@@ -32,6 +32,7 @@
 //! | A file | [`LONGEST`], 64 MiB | It isn't shown |
 //! | Pages | [`MOST_PAGES`], 10,000 | It isn't shown |
 //! | A page's size | From 1 to 1,000,000 points a side, and 200 times as long as wide, or as wide as long | The page isn't shown, and has the place of an A4 page |
+//! | A page as it shows | 125 % of its size on paper: [`Size::wide_in`] | It is narrower than the view |
 //! | A drawn page | [`KEPT`], 16 million pixels, 64 MB, and 16,384 to a side | It is less sharp than the display could show |
 //! | Memory of the process | [`HEAVIEST`], 1 GiB | The page isn't shown, or the file isn't where opening it takes that |
 //! | Time of the process | [`SLOWEST`], 10 seconds | The same |
@@ -40,6 +41,7 @@
 //!
 //! Letters of Chinese, Japanese and Korean show where the file brings their font, and else are left out:
 //! [`Drawn::lacks_letters`]. It has no links, search, or text to select, and reads no text aloud. A file that asks for a password isn't shown.
+//! One that is damaged is shown as far as it can be: [`Outline::is_damaged`], and `docs/decisions/0016-pdf.md` for what that can't notice.
 
 mod child;
 mod damage;
