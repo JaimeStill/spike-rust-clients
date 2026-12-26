@@ -265,9 +265,9 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
         self.long = long.map(|id| (id.clone(), at, now));
         // With Shift, and the second time in a row, it's a drag's alone.
         let mut is_click = drags.is_none() || !shift && count == 1;
-        let is_in_turn = |it: &I| page.alternates.contains(it) && page.alternates.contains(&id);
         // Nobody means both of two that take turns by one double click, whichever way they turned.
-        let is_meant = !(down.was_on.as_ref()).is_some_and(|it| *it != id && is_in_turn(it));
+        let is_meant =
+            !(down.was_on.as_ref()).is_some_and(|it| *it != id && page.take_turns(it, &id));
         is_click &= is_meant;
         let was = down.was.as_ref().filter(|(it, _)| *it == id);
         if let (Some((_, was)), Some(control)) = (was, &control) {

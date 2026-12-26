@@ -68,7 +68,7 @@ where
     for (at, it, key) in &pairs {
         let mut clicked = start::<D, A>(open);
         // What stands beside it may have come in the frame before.
-        let turns = clicked.used().alternates.contains(&it.id);
+        let turns = clicked.used().takes_turns(&it.id);
         if turns {
             wait(&mut clicked);
         }
