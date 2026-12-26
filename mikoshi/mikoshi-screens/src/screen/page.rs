@@ -58,6 +58,10 @@ const READING_SESSIONS: &str = "Reading the sessions\u{2026}";
 const NOWHERE: &str = "Nothing in the app lives at this address.";
 /// What is said of a message that can't be sent any more, since its context is gone, after why.
 const KEPT: &str = "What you wrote stays, to copy.";
+/// What is said of a session that is gone, and of one that may not be read before why; and where to go from there.
+const SESSION_GONE: &str = "This session is gone.";
+const SESSION_REFUSED: &str = "This session can\u{2019}t be shown.";
+const OTHER_SESSIONS: &str = "The others of this context are under Chat.";
 /// What a tool is told the calls that wait for a person are.
 const DECISIONS: &str = "Decisions";
 /// What a tool is told the items are called, as the web client has it, and what is said while they are read, where there
@@ -767,6 +771,14 @@ impl<F: Feed> Screen<F> {
         let chat = self.feed.state().shown_chat()?;
         if let Some(trouble) = self.feed.state().trouble_of_decisions(chat.id()) {
             return Some(trouble.of_decisions());
+        }
+        let refused = chat.thread().error().filter(|it| !it.is_transient());
+        if let Some(error) = refused {
+            return Some(if error.is_gone() {
+                format!("{SESSION_GONE} {OTHER_SESSIONS}")
+            } else {
+                format!("{SESSION_REFUSED} {error} {OTHER_SESSIONS}")
+            });
         }
         let side = chat.side().and_then(|side| side.error());
         if let Some(error) = chat.thread().error().or(chat.stale()).or(side) {
