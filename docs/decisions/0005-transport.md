@@ -68,8 +68,8 @@ The targets are `x86_64-unknown-linux-gnu`, `x86_64-pc-windows-msvc`, `aarch64-a
 - **Android needs a hand from its shell.** The platform verifier calls Java, so the app package includes
   its small Kotlin part, and the shell passes it the Java context before the first client is made.
   Without that, it panics. M4 builds it, and nothing here has been compiled for Android.
-- **A trusted certificate is tested on Linux only.** Each system has a verifier of its own. The test that
-  refuses an unknown certificate runs on all three desktops.
+- **Each system has a verifier of its own.** One test has each desktop system trust an authority made for the run, on
+  CI's runners (`trust` in `mikoshi-domain`'s tests, 2026-12-25). Android and iOS wait for M4 ([hosts](../hosts.md)).
 
 ## What a replacement would change
 

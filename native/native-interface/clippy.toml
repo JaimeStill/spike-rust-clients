@@ -13,6 +13,7 @@ disallowed-types = [
   { path = "std::process::Command", reason = "layer 1 has no I/O" },
 ]
 disallowed-methods = [
+  { path = "std::process::exit", reason = "a program's end is its entrypoint's" },
   { path = "std::fs::read", reason = "layer 1 has no I/O" },
   { path = "std::fs::read_to_string", reason = "layer 1 has no I/O" },
   { path = "std::fs::read_dir", reason = "layer 1 has no I/O" },
