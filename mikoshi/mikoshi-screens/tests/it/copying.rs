@@ -85,12 +85,17 @@ fn opened(file: (&'static str, &'static str), size: (f32, f32), text: TextSize) 
     let mut begin = start(place, text);
     begin.downloads = Some("/downloads".into());
     let mut window = open_at(begin, Files(file.0, file.1), size);
-    let mut listens = state(&window).listens().into_iter();
+    give(&mut window, shown(file));
+    window
+}
+
+/// Its content is read.
+fn give(window: &mut Window, it: Preview) {
+    let mut listens = state(window).listens().into_iter();
     let content = listens.find(|it| matches!(it.source, Source::Content(..)));
     let state = &mut window.app_mut().app.feed_mut().state;
-    state.hear(&content.unwrap(), Heard::Preview(shown(file)));
-    rest(&mut window);
-    window
+    state.hear(&content.unwrap(), Heard::Preview(it));
+    rest(window);
 }
 
 /// The copies that are under way.
@@ -146,6 +151,44 @@ fn a_copy_is_offered_of_what_another_program_may_open_and_of_nothing_else() {
                 let window = opened(file, size, text);
                 assert!(!says(&window, "Open a copy") && !says(&window, BEFORE));
             }
+        }
+    }
+}
+
+/// Where this system opens nothing, as a phone yet, nothing speaks of it, and the card says that a download is the way.
+#[test]
+fn a_system_that_opens_nothing_is_offered_none() {
+    let place = Location::read(&format!("/contexts/{SHARE}/items/{ITEM}"));
+    for file in [WORD, PICTURE, PAPER] {
+        let mut begin = start(place.clone(), TextSize::default());
+        begin.opens_copies = false;
+        let mut window = open_at(begin, Files(file.0, file.1), SIZES[1]);
+        give(&mut window, shown(file));
+        assert!(!says(&window, "Open a copy") && !says(&window, BEFORE));
+        assert!(support::is_gone(&window, &OPEN), "{file:?}");
+        let command = mikoshi_state::command::Command::OpenCopy(ITEM.parse().unwrap());
+        assert!(state(&window).check(&command).is_err());
+        let way = says(&window, "Download it to open it in a program that reads it");
+        assert_eq!(way, file == WORD);
+    }
+}
+
+/// It stands beside what opens the stages, over its line of words, wherever both have room.
+#[test]
+fn over_a_picture_and_pages_it_is_in_the_row_of_the_stages() {
+    for size in &SIZES[..2] {
+        for file in [PICTURE, PAPER] {
+            let window = opened(file, *size, TextSize::default());
+            let of = |id: &Id| support::whole(&window, id);
+            let (stages, own) = (of(&Id::View(InView::Stages)), of(&OPEN));
+            assert_eq!(
+                (stages.top, stages.bottom),
+                (own.top, own.bottom),
+                "{size:?}"
+            );
+            assert!(own.left > stages.right);
+            let words = of(&COPIED);
+            assert!(words.left == stages.left && words.top > stages.bottom);
         }
     }
 }
@@ -276,7 +319,7 @@ fn a_second_enter_at_once_stops_no_copy() {
 #[test]
 fn what_opened_nothing_says_why_and_what_helps() {
     for size in SIZES {
-        let failed = "The disk is full.";
+        let failed = "The portal failed.";
         for (heard, said) in [
             (
                 handed(Answer::Dismissed, &[]),
@@ -292,7 +335,15 @@ fn what_opened_nothing_says_why_and_what_helps() {
             ),
             (
                 handed(Answer::Failed(failed.to_owned()), &[]),
-                "The disk is full. Press Open a copy to try again.",
+                "The portal failed. Press Open a copy to try again.",
+            ),
+            (
+                handed(Answer::Unable("Install a portal.".to_owned()), &[]),
+                "Install a portal.",
+            ),
+            (
+                Heard::Failed(ServiceError::File("the disk is full".to_owned()).into()),
+                "the disk is full",
             ),
             (
                 Heard::Failed(ServiceError::Network("the connection was lost".to_owned()).into()),
@@ -309,6 +360,12 @@ fn what_opened_nothing_says_why_and_what_helps() {
             rest(&mut window);
             let told = support::words(&window, Region::Copied).unwrap();
             assert!(told.contains(said), "{size:?}: {told}");
+            // Only where another try may go well by itself.
+            assert_eq!(
+                told.contains("Press Open a copy"),
+                said.contains("Press"),
+                "{told}"
+            );
             support::apart(&window, said);
             assert!(says(&window, "Download"));
         }

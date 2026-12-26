@@ -2,6 +2,7 @@
 //! scrolls beneath the context's path and tabs. A text scrolls it all, since only what is in view of a long one is laid
 //! out.
 
+use super::copying::OPEN;
 use super::page::Leave;
 use super::session::{Placed, fit};
 use super::{Command, Id, Region, Screen};
@@ -150,15 +151,19 @@ impl<F: Feed> Screen<F> {
         // Within what scrolls, so that the wheel and the keys at it turn that.
         let (name, own) = self.before(own, |id| *id != Id::View(InView::Top));
         let (delete, rest) = self.before(own, |id| *id != Id::View(InView::Delete));
-        let is_ingest = |id: &Id| matches!(id, Id::View(InView::Retry | InView::Stages));
+        // The row beneath the facts. In a card the copy is with the download.
+        let is_ingest = |id: &Id| {
+            matches!(
+                id,
+                Id::View(InView::Retry | InView::Stages | InView::OpenCopy)
+            )
+        };
         // In place of what can't be shown there is a card, with the download first.
         let has_card = self.has_card();
         let (save, rest) = self.before(rest, |id| {
             !has_card || !matches!(id, Id::View(InView::Play | InView::Save | InView::OpenCopy))
         });
         let (ingest, rest) = self.before(rest, |id| !is_ingest(id));
-        // Over what is said of the content, and the download with that.
-        let (open, rest) = self.before(rest, |id| *id != Id::View(InView::OpenCopy));
         let (tools, rest) = self.before(rest, is_after);
         // The button for the rest of a text stands over it.
         let (fetch, rest) = self.before(rest, |id| *id != Id::View(InView::Fetch));
@@ -182,10 +187,9 @@ impl<F: Feed> Screen<F> {
             self.declare_file(page, (save, ingest), leave);
         } else {
             self.declare_controls(page, ingest, leave);
-            self.declare_stages(page);
-            self.declare_controls(page, open, leave);
             let is_told = self.copying_said(Far::Exact).is_some();
             self.declare_said(page, [(Region::Copied, is_told)]);
+            self.declare_stages(page);
             self.declare_controls(page, tools, leave);
             self.content_said(page);
         }
@@ -538,25 +542,29 @@ impl<F: Feed> Screen<F> {
             top += card.bottom + space.s;
         }
         // Retry stands last in its row, so that nothing to press takes its place as it goes.
-        let of_ingest = [has(InView::Stages), has(InView::Retry)];
-        let of_ingest: Vec<_> = of_ingest.into_iter().flatten().collect();
-        if !of_ingest.is_empty() && !has_card {
-            let sizes = of_ingest.iter().map(|id| self.size(ui, id, across));
+        let row_of = [InView::Stages, InView::OpenCopy, InView::Retry].map(has);
+        let row_of: Vec<_> = row_of.into_iter().flatten().collect();
+        if !row_of.is_empty() && !has_card {
+            let sizes: Vec<_> = row_of.iter().map(|id| self.size(ui, id, across)).collect();
+            // A place as wide as the widest of what it says, so that Retry stays where it is.
+            let wide = self.open_width(ui, theme, across);
+            let rooms = row_of.iter().zip(&sizes);
+            let rooms = rooms.map(|(id, size)| (if *id == OPEN { wide } else { size.0 }, size.1));
             let row = Rect::new(left, top, right, top);
-            let (places, bottom) = flow(row, (space.s, space.xs), sizes.collect::<Vec<_>>());
-            own.controls.extend(of_ingest.into_iter().zip(places));
+            let (places, bottom) = flow(row, (space.s, space.xs), rooms.collect::<Vec<_>>());
+            let places = places.into_iter().zip(&sizes);
+            let places = places.map(|(room, size)| Rect::sized(room.corner(), size.0, size.1));
+            own.controls.extend(row_of.into_iter().zip(places));
             top = bottom + space.s;
+            if let Some(told) = self.arrange_copying(ui, theme, across) {
+                let at = bottom + reach;
+                own.take_in(&told, (left, at));
+                top = at + told.bottom + space.s;
+            }
         }
         if let Some(stages) = self.arrange_stages(ui, theme, across) {
             own.take_in(&stages, (left, top));
             top += stages.bottom + space.s;
-        }
-        if let Some(copying) = self
-            .arrange_copying(ui, theme, across)
-            .filter(|_| !has_card)
-        {
-            own.take_in(&copying, (left, top));
-            top += copying.bottom + space.s;
         }
         let says = self.says(Far::Exact);
         // Where there is nothing to show, what is said of that offers the file.

@@ -4,6 +4,9 @@ use super::Answer;
 use std::fs::File;
 use std::path::Path;
 
+/// Whether this system opens a file at all.
+pub const IS_THERE: bool = false;
+
 /// Nothing waits.
 #[derive(Debug)]
 pub enum Asking {}
@@ -24,7 +27,7 @@ impl System {
         tell: impl FnOnce(Answer) + Send + 'static,
     ) -> Option<Asking> {
         let why = "This app can't open a file in another one on a phone yet.";
-        tell(Answer::Failed(why.to_owned()));
+        tell(Answer::Unable(why.to_owned()));
         None
     }
 }

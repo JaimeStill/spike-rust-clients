@@ -35,6 +35,15 @@ const CARD: Id = Id::Region(Region::Card);
 const SAVE: Id = Id::View(InView::Save);
 pub(super) const SAVES: [&str; 2] = ["Download", "Stop saving"];
 
+/// How a person gets it open in another program: at once where the button for a copy stands beside the download, or by that.
+pub(super) fn to_open(opens: bool) -> &'static str {
+    if opens {
+        "Open it"
+    } else {
+        "Download it to open it"
+    }
+}
+
 /// What the card says.
 pub(super) struct Card {
     pub icon: &'static [Segment],
@@ -43,8 +52,10 @@ pub(super) struct Card {
 }
 
 impl Card {
-    /// The card of content of this media type that shows so. Nothing where some of it shows, or could.
-    fn of(media_type: &str, preview: &Preview) -> Option<Self> {
+    /// The card of content of this media type that shows so, and that this system `opens` a copy of or not. Nothing where some of it shows, or
+    /// could.
+    fn of(media_type: &str, preview: &Preview, opens: bool) -> Option<Self> {
+        let open = to_open(opens);
         let kind = Kind::of(media_type);
         let (heading, more) = match preview {
             Preview::NotYet(kind @ (Kind::Audio | Kind::Video)) => {
@@ -54,7 +65,7 @@ impl Card {
                 };
                 (
                     format!("{many} don\u{2019}t play in Mikoshi"),
-                    "Download it to open it in a program that plays it.".to_owned(),
+                    format!("{open} in a program that plays it."),
                 )
             }
             // Its kind can be shown, and this one can't.
@@ -69,7 +80,7 @@ impl Card {
                 let why = sentence(why);
                 (
                     format!("This {what} can\u{2019}t be {done}"),
-                    format!("{why} Download it to open it in another program."),
+                    format!("{why} {open} in another program."),
                 )
             }
             Preview::NotYet(_) | Preview::Unshown(None) => match Called::of(media_type) {
@@ -78,7 +89,7 @@ impl Card {
                     let such = such.unwrap_or_default();
                     (
                         format!("{} don\u{2019}t show in Mikoshi", called.many),
-                        format!("Download it to open it in a program that reads it{such}."),
+                        format!("{open} in a program that reads it{such}."),
                     )
                 }
                 // Mikoshi may well have read it: it is this client that has no word for its kind.
@@ -175,7 +186,8 @@ impl<F: Feed> Screen<F> {
         if self.is_recording() {
             return self.recording_card(Far::Exact);
         }
-        Card::of(&item.media_type, view.content()?.shown().shown()?)
+        let opens = self.feed.state().may_be_opened(item);
+        Card::of(&item.media_type, view.content()?.shown().shown()?, opens)
     }
 
     /// Whether the item that shows has the card in place of its content.
@@ -276,7 +288,7 @@ impl<F: Feed> Screen<F> {
         if ids.contains(&OPEN) {
             let wide = self.open_width(ui, theme, width);
             widths.push(wide);
-            parts.push(self.lay_open(wide, Align::Center));
+            parts.push(self.lay_open(wide));
         }
         let fits = widths.iter().sum::<f32>() + space.xs <= width;
         let all = if fits { Part::row() } else { Part::column() };

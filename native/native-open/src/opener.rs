@@ -31,7 +31,10 @@ pub enum Answer {
     NoProgram,
     /// It isn't of a [kind](crate::kind) that is opened, or isn't what its name says. The system wasn't asked.
     Refused,
-    /// It went wrong, for this reason, which a person can read.
+    /// This system hands no file to a program as it is, for this reason, which a person can read. Asking again changes nothing
+    /// until they do something about it.
+    Unable(String),
+    /// It went wrong, for this reason, which a person can read. Another try may go well.
     Failed(String),
 }
 
@@ -50,9 +53,10 @@ pub struct Opener {
 }
 
 impl Opener {
-    /// The one that a person's desktop has.
-    pub fn new() -> Self {
-        Self::default()
+    /// The one that this system has. `None` where nothing hands a file to another program, as on a phone yet, so that nobody
+    /// offers it there.
+    pub fn here() -> Option<Self> {
+        system::IS_THERE.then(Self::default)
     }
 
     /// One that asks the portal on the bus at this D-Bus address in the place of the session's, as a test does.

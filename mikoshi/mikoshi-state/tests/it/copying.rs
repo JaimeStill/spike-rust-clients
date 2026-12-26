@@ -213,6 +213,10 @@ fn a_person_is_told_what_came_of_it_and_no_more() {
             "a.pdf wasn't opened. It broke.",
         ),
         (
+            Heard::Handed(answered(Answer::Unable("Install it.".to_owned()))),
+            "a.pdf wasn't opened. Install it.",
+        ),
+        (
             Heard::Failed(ServiceError::File("no room".to_owned()).into()),
             "a.pdf wasn't opened. No room",
         ),
@@ -412,7 +416,7 @@ mod over_a_desktop {
         finished(&mut app, SOON);
         assert_eq!(app.run(Command::OpenCopy(item(&app))), Ok(()));
         finished(&mut app, SOON);
-        let none = Answer::Failed("Copies can't be opened here.".to_owned());
+        let none = Answer::Unable("Copies can't be opened here.".to_owned());
         let none = Copying::Ended(Ok(answered(none)));
         assert_eq!(app.state().copying_of(id), Some(&none));
         drop(app);

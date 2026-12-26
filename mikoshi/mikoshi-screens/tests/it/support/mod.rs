@@ -208,6 +208,7 @@ pub fn themes() -> Themes {
 /// A start at a place, with letters of this size. How wide the window is the screen tells the state itself.
 pub fn start(location: Location, text: TextSize) -> Start {
     let mut start = Start {
+        opens_copies: true,
         location,
         ..Start::in_zone(Zone::UTC)
     };

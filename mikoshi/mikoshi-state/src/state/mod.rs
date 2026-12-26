@@ -74,7 +74,7 @@ use undo::Undo;
 
 pub use content::{Loudness, Save, Saving};
 use copying::Copies;
-pub use copying::Copying;
+pub use copying::{Copying, Opens};
 pub use ended::AllNotices;
 use ended::Ended;
 pub use fresh::Live;
@@ -103,6 +103,8 @@ pub struct Start {
     pub is_live: bool,
     /// Where what a person downloads goes, if the system says.
     pub downloads: Option<PathBuf>,
+    /// Whether this system opens a copy of a file in another program. Where it doesn't, nothing offers that.
+    pub opens_copies: bool,
     /// Whether it may only read at the service, which refuses every command that [writes](Command::writes).
     pub is_read_only: bool,
 }
@@ -118,6 +120,7 @@ impl Start {
             left: Left::default(),
             is_live: true,
             downloads: None,
+            opens_copies: false,
             is_read_only: false,
         }
     }
@@ -246,6 +249,8 @@ pub struct State {
     is_live: bool,
     is_read_only: bool,
     downloads: Option<PathBuf>,
+    /// Whether this system opens a copy of a file in another program.
+    opens_copies: bool,
     live: Live,
     pins: Vec<Pin>,
 }
@@ -304,6 +309,7 @@ impl State {
             is_live: start.is_live,
             is_read_only: start.is_read_only,
             downloads: start.downloads,
+            opens_copies: start.opens_copies,
             live: Live::default(),
             pins: Vec::new(),
         };

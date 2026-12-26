@@ -21,7 +21,7 @@ use mikoshi_state::settings::TextSize;
 use native_components::InPlayer;
 use native_contract::{Driver, Mark};
 use native_interface::aria::{Action, Role};
-use native_interface::node_id;
+use native_interface::{Key, Modifiers, node_id};
 use native_surface::{Rect, Wheel};
 use std::time::Duration;
 
@@ -258,7 +258,7 @@ fn the_picture_stays_and_words_stand_over_it_where_there_are_any() {
             (film(SHAPES[0]).waits(), "Waiting\u{2026}"),
             (
                 film(SHAPES[0]).fails(Fault::Damaged),
-                "The file is damaged. Download it to open it in another program.",
+                "The file is damaged. Open it in another program.",
             ),
             (
                 film(SHAPES[0]).fails(Unwatched::Lost),
@@ -369,6 +369,22 @@ fn a_video_without_its_picture_has_its_bar_where_one_with_it_does() {
     }
 }
 
+/// The keys move the bar of a video that stopped, as those of one that plays.
+#[test]
+fn the_keys_move_the_bar_of_a_video_that_stopped() {
+    let made = film(SHAPES[0]).fails(Unwatched::Lost);
+    let (mut window, own) = played(SIZES[0], TextSize::default(), made);
+    go_to(&mut window, &Id::Player(InPlayer::Place));
+    let before = own.now().place;
+    window.press(Key::Right, Modifiers::NONE);
+    let after = own.now().place;
+    assert!(after > before, "{after:?}");
+    window.press(Key::End, Modifiers::NONE);
+    assert_eq!(own.now().place, LONG);
+    window.press(Key::Home, Modifiers::NONE);
+    assert_eq!(own.now().place, Duration::ZERO);
+}
+
 /// The words over a picture stand on a ground of their own, which leaves the card's edge whole.
 #[test]
 fn the_words_over_a_picture_leave_the_cards_edge() {
@@ -416,11 +432,11 @@ fn a_missing_package_is_named_and_a_person_may_try_again() {
         (
             library(&["gst-plugins-base", "gst-plugins-good", "gst-libav"]),
             "It takes GStreamer, which this system lacks. Install the packages gst-plugins-base, \
-             gst-plugins-good and gst-libav and try again, or download the file to open it in another program.",
+             gst-plugins-good and gst-libav and try again, or open it in another program.",
         ),
         (
             library(&[]),
-            "It takes GStreamer, which this system lacks. Install it and try again, or download the file to open it in another \
+            "It takes GStreamer, which this system lacks. Install it and try again, or open it in another \
              program.",
         ),
     ] {

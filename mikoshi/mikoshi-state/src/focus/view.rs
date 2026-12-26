@@ -43,8 +43,7 @@ impl State {
                     controls.extend([InView::Play, InView::Save, InView::OpenCopy]);
                     controls.extend([InView::Stages, InView::Retry]);
                 } else {
-                    controls.extend([InView::Stages, InView::Retry]);
-                    controls.push(InView::OpenCopy);
+                    controls.extend([InView::Stages, InView::OpenCopy, InView::Retry]);
                     controls.extend((!is_pdf).then_some(InView::Save));
                 }
                 controls.push(InView::Reload);

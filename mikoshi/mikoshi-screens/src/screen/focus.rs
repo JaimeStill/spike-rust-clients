@@ -61,7 +61,7 @@ fn fallbacks(id: &Id) -> Vec<Id> {
         Id::Dialog(InDialog::SavedAs(seq)) => vec![Id::Dialog(InDialog::AnswerName(*seq))],
         // Once all of the text is there, which was asked for by it.
         Id::View(InView::Fetch | InView::FetchBelow) => vec![Id::Region(Region::Conversation)],
-        // The bar has its place once the sound is here.
+        // The bar has its place once the recording is here.
         Id::View(InView::Play) => vec![Id::Player(InPlayer::Play)],
         // How loud it is goes where the window has no room for it.
         Id::Player(_) => vec![Id::Player(InPlayer::Play), Id::View(InView::Play)],

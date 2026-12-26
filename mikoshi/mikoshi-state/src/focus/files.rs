@@ -3,7 +3,6 @@
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::items::size_in_words;
 use mikoshi_domain::occurrence::Occurrence;
-use native_open::opener::Answer;
 
 use super::{CitedPlace, Control, InDialog, InView, Offer};
 use crate::command::{Command, Playing, Refusal};
@@ -13,7 +12,7 @@ use crate::kit::controls::{Key, Kind, OwnKey};
 use crate::kit::load::Load;
 use crate::location::Location;
 use crate::settings::{self, CodeLines, Scheme, SetName, Setting, TextSize};
-use crate::state::{Copying, State};
+use crate::state::{Opens, State};
 use crate::uploads::{Stage, Upload, UploadId};
 use crate::view::{ItemView, Playback, Remainder};
 
@@ -347,19 +346,15 @@ impl State {
                 let saves = self.saving(item);
                 self.button(format!("Download {}", item.name), saves)
             }
-            InView::OpenCopy if !item.may_be_opened() => return None,
+            InView::OpenCopy if !self.may_be_opened(item) => return None,
             InView::OpenCopy => {
                 let open = Command::OpenCopy(item.id);
-                match self.copying_of(item.id) {
-                    Some(Copying::Fetching(_) | Copying::Handed) => {
-                        self.button("Stop opening", Command::StopOpening(item.id))
-                    }
+                match self.opens(item.id) {
+                    Opens::Stops => self.button("Stop opening", Command::StopOpening(item.id)),
                     // Under a name of its own, so that the second press of a double click, which the system may have answered
                     // before, doesn't open it twice.
-                    Some(Copying::Ended(Ok(it))) if it.answer == Answer::Opened => {
-                        self.button(format!("Open again: {}", item.name), open)
-                    }
-                    _ => self.button(format!("Open a copy of {}", item.name), open),
+                    Opens::Again => self.button(format!("Open again: {}", item.name), open),
+                    Opens::First => self.button(format!("Open a copy of {}", item.name), open),
                 }
             }
             InView::Play => match view.content()?.playback()? {

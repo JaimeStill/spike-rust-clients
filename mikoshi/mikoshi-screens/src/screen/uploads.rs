@@ -233,7 +233,7 @@ impl<F: Feed> Screen<F> {
             Id::View(InView::Save) if self.pdf().is_some() || self.has_card() => {
                 return Some(if self.is_saving() { SAVES[1] } else { SAVES[0] });
             }
-            Id::View(InView::OpenCopy) => return Some(self.opens()),
+            Id::View(InView::OpenCopy) => return self.opens(),
             Id::View(InView::Play) if self.playback() == Some(Playback::Unasked) => {
                 return Some("Play");
             }

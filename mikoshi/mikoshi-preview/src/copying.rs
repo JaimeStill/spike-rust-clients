@@ -99,7 +99,7 @@ impl Copy {
             Copied::Dismissed => answer(Answer::Dismissed),
             Copied::Nothing => answer(Answer::NoProgram),
             Copied::Refused => answer(Answer::Refused),
-            Copied::Failed => answer(Answer::Failed(
+            Copied::Failed => answer(Answer::Unable(
                 "The system's file portal is not here.".to_owned(),
             )),
         };

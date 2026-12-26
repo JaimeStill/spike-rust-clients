@@ -11,6 +11,9 @@ use zbus::zvariant::Fd;
 
 pub use crate::portal::Asking;
 
+/// Whether this system opens a file at all. A desktop without a portal is told how to have one as it is asked.
+pub const IS_THERE: bool = true;
+
 const OPEN: Method = Method {
     interface: "org.freedesktop.portal.OpenURI",
     name: "OpenFile",
@@ -60,7 +63,7 @@ fn answered(answer: Result<portal::Answer, Trouble>) -> Answer {
         Ok(_) => Answer::Failed("The desktop's portal couldn't open it.".to_owned()),
         Err(Trouble::Missing(why)) => {
             eprintln!("there is no portal to open a file: {why}");
-            Answer::Failed(INSTALL.to_owned())
+            Answer::Unable(INSTALL.to_owned())
         }
         Err(Trouble::Broke(why)) => {
             eprintln!("the portal failed to open a file: {why}");

@@ -7,6 +7,9 @@ use std::path::Path;
 use std::sync::{Arc, Weak};
 use std::thread;
 
+/// Whether this system opens a file at all.
+pub const IS_THERE: bool = true;
+
 /// Held by whoever waits for the answer.
 #[derive(Debug)]
 pub struct Asking(#[expect(dead_code, reason = "only whether it is held counts")] Arc<()>);

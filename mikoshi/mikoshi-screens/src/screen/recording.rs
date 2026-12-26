@@ -4,7 +4,7 @@
 //! The recording itself says how it stands, once for each frame, and what a person does with it goes to it by the state's one command. While
 //! it plays the bar asks for the next frame, and while it doesn't nothing does.
 
-use super::card::Card;
+use super::card::{Card, to_open};
 use super::item::Far;
 use super::names::asked;
 use super::session::Piece;
@@ -63,17 +63,16 @@ fn opening(all: &str) -> String {
 }
 
 /// What to do about a trouble, after why, where a person tries again by this.
-fn helped(why: &Trouble, by: &str) -> String {
+fn helped(why: &Trouble, by: &str, opens: bool) -> String {
     let said = sentence(&why.to_string());
     let then = match &why.helps {
         Helps::Play | Helps::Opening => format!("{by} to try again."),
         Helps::Installing(packages) => {
             let what = named(packages).unwrap_or_else(|| "it".to_owned());
-            format!(
-                "Install {what} and try again, or download the file to open it in another program."
-            )
+            let open = if opens { "" } else { "download the file to " };
+            format!("Install {what} and try again, or {open}open it in another program.")
         }
-        Helps::Nothing => "Download it to open it in another program.".to_owned(),
+        Helps::Nothing => format!("{} in another program.", to_open(opens)),
     };
     format!("{said} {then}")
 }
@@ -202,13 +201,14 @@ impl<F: Feed> Screen<F> {
     /// The card of a recording, by how it stands. How much of it is here is said as `far` says it.
     pub(super) fn recording_card(&self, far: Far) -> Option<Card> {
         let content = self.own_content()?;
-        let size = self.detail()?.item.size;
+        let item = &self.detail()?.item;
+        let (size, opens) = (item.size, self.feed.state().may_be_opened(item));
         let all = size_in_words(size);
         let (name, what) = self.called();
         let (heading, more) = if let Some(error) = content.shown().error() {
             let heading = format!("This {what} couldn\u{2019}t be played");
             let more = match error {
-                Error::Unplayed(why) => helped(why, "Press the button"),
+                Error::Unplayed(why) => helped(why, "Press the button", opens),
                 error => error.to_string(),
             };
             (heading, more)
@@ -222,10 +222,11 @@ impl<F: Feed> Screen<F> {
         } else if let Some(now) = &self.stands {
             match &now.state {
                 _ if now.is_waiting => (name.to_owned(), "Waiting\u{2026}".to_owned()),
-                Stands::Failed(why) if why.helps == Helps::Play => {
-                    ("No sound can be heard".to_owned(), helped(why, PRESS))
-                }
-                Stands::Failed(why) => (format!("The {what} stopped"), helped(why, PRESS)),
+                Stands::Failed(why) if why.helps == Helps::Play => (
+                    "No sound can be heard".to_owned(),
+                    helped(why, PRESS, opens),
+                ),
+                Stands::Failed(why) => (format!("The {what} stopped"), helped(why, PRESS, opens)),
                 _ if let Some(why) = self.unseen() => {
                     let more = sentence(&why.to_string()) + &takes(why);
                     ("It plays without its picture".to_owned(), more)
@@ -338,7 +339,7 @@ impl<F: Feed> Screen<F> {
         size.map(of).unwrap_or_default()
     }
 
-    /// What that is to a tool: news as it is fetched, and a trouble where that failed. That a sound stopped was told already.
+    /// What that is to a tool: news as it is fetched, and a trouble where that failed. That a recording stopped was told already.
     pub(super) fn recording_role(&self) -> Role {
         match self.playback() {
             Some(Playback::Lost) => Role::Alert,

@@ -47,7 +47,7 @@ fn a_desktop_without_a_portal_says_what_to_install() {
         let opener = Opener::over(address);
         let _opening = opener.open(&file, "application/pdf", move |it| _ = tell.send(it));
         let told = told.recv_timeout(BOUND).unwrap();
-        let Answer::Failed(why) = told else {
+        let Answer::Unable(why) = told else {
             panic!("{address}: {told:?}");
         };
         assert!(

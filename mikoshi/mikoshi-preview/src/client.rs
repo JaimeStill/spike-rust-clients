@@ -296,6 +296,8 @@ impl Client {
             _ => None,
         };
         let mut start = Start {
+            // By nothing: what a copy came to is made up.
+            opens_copies: true,
             location: held
                 .filter(|_| !matches!(options.open, Open::Found(_)))
                 .and_then(|_| Held::location())

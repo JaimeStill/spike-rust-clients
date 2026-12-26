@@ -287,6 +287,9 @@ impl Video {
     }
 
     /// The sound leads again, from the place where the pictures are, if its server is back. Else it is left once more.
+    /// Until the server answers the picture stands: the speaker's own opening bounds that, 3 seconds in all to be let in by a
+    /// server that hangs (`PATIENCE` in `native-sound`), and one that lets it in and says nothing more is given up after as
+    /// long.
     fn return_to(&mut self, player: Player) {
         let now = Instant::now();
         let mut inner = self.shared.lock();
