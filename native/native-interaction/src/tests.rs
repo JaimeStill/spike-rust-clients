@@ -5,8 +5,8 @@ use super::rooms::Room;
 use super::scroll::Stroke;
 use super::{Acting, Changed, Followed, Interaction, Next, Over, Rested, Round, ToldIn, Wrote};
 use crate::{Page, Pressing};
-use native_interface::Control;
 use native_interface::aria::Role;
+use native_interface::{Control, Key, Press};
 use native_surface::{Event, Input, Point, Rect};
 use std::time::Duration;
 
@@ -257,4 +257,41 @@ fn a_press_within_one_frame_lasts_as_long_as_a_second_can_come() {
     let tap = pressing(&mut own, (1.0, false), vec![down(), Event::Up(AT)]);
     assert!(tap.is_on() && tap.left().is_some());
     assert!(!pressing(&mut own, (1.31, false), Vec::new()).is_on());
+}
+
+/// Whoever gets about by the keyboard has left the pointer. A letter, a key that was down all along and a press that isn't over
+/// say no such thing, and a press after the key counts anew.
+#[test]
+fn no_second_press_comes_once_a_person_gets_about_by_the_keyboard() {
+    let key = |key, repeated| {
+        let press = Press::from(key);
+        Event::Key(Press { repeated, ..press })
+    };
+    let tab = || Event::Tab { back: false };
+    let cases = [
+        ("Tab", vec![tab()], false),
+        ("an arrow", vec![key(Key::Down, false)], false),
+        ("Enter", vec![key(Key::Enter, false)], false),
+        ("Space", vec![key(Key::Space, false)], false),
+        ("Escape", vec![key(Key::Escape, false)], true),
+        ("a letter", vec![key(Key::Char('a'), false)], true),
+        ("an arrow held", vec![key(Key::Down, true)], true),
+        (
+            "a press after Tab",
+            vec![tab(), down(), Event::Up(AT)],
+            true,
+        ),
+    ];
+    for (case, events, is_on) in cases {
+        let mut own = Interaction::default();
+        pressing(&mut own, (1.0, false), vec![down(), Event::Up(AT)]);
+        let after = pressing(&mut own, (1.1, false), events);
+        assert_eq!(after.is_on(), is_on, "{case}");
+    }
+    let mut own = Interaction::default();
+    pressing(&mut own, (1.0, true), vec![down()]);
+    assert!(pressing(&mut own, (1.1, true), vec![tab()]).is_on(), "down");
+    // They let go in the frame of the Tab, or in the next: it is the end of a press either way.
+    let let_go = vec![tab(), Event::Up(AT)];
+    assert!(pressing(&mut own, (1.2, false), let_go).is_on(), "let go");
 }

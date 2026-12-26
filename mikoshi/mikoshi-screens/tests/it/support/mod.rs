@@ -383,7 +383,15 @@ enum Way {
     Tool,
 }
 
-/// Panics unless what presses a control as `change` makes it do something else does nothing, and the next press does what it
+/// Lets the time pass in which a press on what has just come to do something else is for nothing, where a page
+/// [names it](native_interface::Page::alternate): a person sees that first.
+pub fn let_turn<S: Service>(window: &mut Shown<S>) {
+    for _ in 0..10 {
+        window.frame();
+    }
+}
+
+/// Panics unless what presses a control as `change` makes it do something else does nothing, and the next press, a moment later, does what it
 /// says by then: by each way there is to press it, begun before the change and, but for a key's, after it, with a frame since
 /// or none. `read` says what a press can change.
 #[track_caller]
@@ -435,6 +443,7 @@ pub fn a_press_is_for_what_it_did<S: Service>(
                 wrong.push(format!("{way:?}, begun: {begun:?}: {changed} is {done}"));
                 continue;
             }
+            let_turn(&mut window);
             for is_down in [true, false] {
                 half(&mut window, way, is_down);
                 window.frame();

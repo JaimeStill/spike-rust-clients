@@ -119,6 +119,17 @@ fn the_place_goes_on_between_two_answers_and_no_further_than_half_a_second() {
     assert_eq!(place(&transport, 1_400), ms(180));
 }
 
+/// A fault would else leave the place wherever the clock was as it came.
+#[test]
+fn the_place_stands_where_nothing_more_was_given() {
+    let (mut transport, _) = playing();
+    transport.heard(0, 1_180, ms(1_200));
+    assert_eq!(place(&transport, 1_210), ms(1_190));
+    assert_eq!(place(&transport, 1_300), ms(1_200));
+    transport.failed(Fault::Damaged, ms(1_300));
+    assert_eq!(place(&transport, 1_300), ms(1_200));
+}
+
 #[test]
 fn an_answer_that_counts_back_or_past_what_was_given_moves_nothing_wrong() {
     let (mut transport, _) = playing();
