@@ -71,7 +71,10 @@ jobs:
           path: apks
       - run: sudo chmod 666 /dev/kvm
       - run: bakeoff/egui-android/ci/emulator.sh 36 apks shots
+      # The captures are evidence, and no other job reads them: what fails here fails nothing.
       - if: always()
+        continue-on-error: true
+        timeout-minutes: 5
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: shots
