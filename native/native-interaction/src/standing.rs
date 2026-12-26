@@ -196,7 +196,10 @@ impl<I> Stands<I> {
     /// Whether half of it shows where less did, and more of it came than the person's own scrolling brought.
     fn is_revealed(&self, drawn: &Drawn<I>, by_hand: impl Fn(&[&'static str]) -> f64) -> bool {
         let (shows, half) = (height_in_view(drawn), drawn.rect.height() / 2.0);
-        let brought = by_hand(&self.lists).abs() as f32;
-        shows >= half && self.showed < half && shows - self.showed > brought + SLACK
+        let brought = match by_hand(&self.lists).abs() as f32 {
+            0.0 => 0.0,
+            by => by + SLACK,
+        };
+        shows >= half && self.showed < half && shows - self.showed > brought
     }
 }

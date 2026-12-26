@@ -255,6 +255,16 @@ fn what_shows_as_more_of_the_view_does_has_just_come<D: Driver<Asks>>() {
         window.frame();
         assert_eq!(press(&mut window, AT, false).is_empty(), is_new, "{high}");
     }
+    // Nor where it comes bit by bit, by less in each frame than a place is rounded by.
+    let mut window: D = open();
+    window.app_mut().app.high = 114.0;
+    window.stand();
+    for _ in 0..4 {
+        window.app_mut().app.high += 0.5;
+        window.frame();
+    }
+    let at = Point::new(AT.x, 105.0);
+    assert_eq!(press(&mut window, at, false), [], "bit by bit");
     // The other one is from 10 down.
     let mut window: D = open();
     window.app_mut().app.high = 5.0;
