@@ -127,7 +127,7 @@ impl<F: Feed> Screen<F> {
             });
             let id = Id::Region(Region::Selected);
             let words = ui.words(&shown, style.clone());
-            let place = Rect::sized(inside.corner(), words.width, style.line);
+            let place = Rect::sized(inside.corner(), width, style.line);
             ui.place(&id, place);
             ui.backend.text(inside.corner(), &words, None);
             if shown != path {
