@@ -6,6 +6,7 @@
 use super::body::{BESIDE, ITEMS, LISTED, TEXT, VIEW};
 use super::decisions::Cards;
 use super::whole::Turned;
+use super::whole::Turned;
 use super::{Id, Region, Screen};
 use crate::Feed;
 use crate::follow::Shown;
@@ -174,7 +175,7 @@ impl<F: Feed> Screen<F> {
             None => Place::new(state),
         };
         next.step = step;
-        next.turned.leave();
+        next.turned = Turned::default();
         // Who goes through the agents by keyboard stays at the choice of them.
         let agent = Id::View(InView::Agent);
         let is_beside = side

@@ -295,13 +295,6 @@ impl Asks {
         }
     }
 
-    /// The person has gone on from what says that it is gone.
-    pub(super) fn leave(&mut self) {
-        for own in &mut self.calls {
-            own.is_left |= own.stands == Stands::Gone;
-        }
-    }
-
     /// The first of them.
     pub(super) fn first(&self) -> Option<CallNumber> {
         self.calls.first().map(|it| it.call)

@@ -17,7 +17,9 @@ use std::time::Duration;
 /// where its rows wrap, as at 390 with the largest text, and a short call with what is chosen on it takes 10.
 const LOW: f32 = 34.0;
 
-/// How the session of a place shows.
+/// How the session of a place shows: what the person sees of it, which a press on that holds until it is over. What nobody sees
+/// is held by none, and is the default again: as they leave the place, so that who comes back by a press finds the calls that
+/// there are, at their place.
 #[derive(Default)]
 pub(super) struct Turned {
     /// Whether it was read, so that it is known how it stands.
@@ -28,15 +30,6 @@ pub(super) struct Turned {
     /// What is said between them and the message to send, of what went wrong and of how the session stands: it takes room.
     failure: Option<String>,
     standing: String,
-}
-
-impl Turned {
-    /// The person left the place, and comes back to it. The press that led them here is on nothing of it, so the calls that it
-    /// showed don't wait for the end of that: they would be moved, by coming here, once they are being read.
-    pub(super) fn leave(&mut self) {
-        self.is_known = false;
-        self.asks.leave();
-    }
 }
 
 impl<F: Feed> Screen<F> {

@@ -231,8 +231,8 @@ fn a_call_that_is_gone_says_so_where_its_choice_was_until_a_person_goes_on() {
                 assert!(!is_there(&window, id), "{case}: {id:?} is left to press");
             }
             // Not by a press on itself, or by a key where the focus was left as it went.
-            window.click(at);
             window.press(Key::Char('x'), Modifiers::NONE);
+            window.click(at);
             window.stand();
             assert_eq!(support::extent(&window, &ask), stood, "{case}: it goes");
             match leaves {
@@ -360,7 +360,7 @@ fn the_press_that_leads_back_to_a_side_is_for_no_call_there() {
                 _ => {
                     window.button(at, false, true);
                     window.frame();
-                    window.press(Key::Enter, Modifiers::NONE);
+                    window.app_mut().app.ask(Command::Open(at_side(false)));
                     window.frame();
                     window.button(at, false, false);
                 }
@@ -544,9 +544,10 @@ fn a_call_that_somebody_else_decides_as_the_person_s_choices_go_out_says_so() {
         go_to(&mut window, &SEND);
         press(&mut window, Key::Enter);
         assert_eq!(posts(&window).len(), 1, "{size:?}");
+        let mine = call(&window, 31);
         become_now(&mut window, &[own.clone(), other]);
         pass(&mut window, 1.0);
-        let (mine, theirs) = (call(&window, 31), call(&window, 32));
+        let theirs = call(&window, 32);
         support::go_to(&mut window, &Id::Region(Region::Ask(theirs)));
         window.stand();
         become_now(&mut window, &[]);
