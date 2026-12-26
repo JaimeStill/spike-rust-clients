@@ -93,6 +93,16 @@ fn nothing_is_opened_until_it_is_played_and_nothing_runs_before_there_is_sound()
         [vec![Do::Open], filled, vec![Do::Run(true), Do::Ask]].concat()
     );
     assert_eq!(transport.state(), State::Playing);
+
+    // Where the source has nothing yet, the output is open and waits for it, paused.
+    let mut transport = self::transport();
+    transport.play();
+    assert_eq!(transport.next(ms(0)), Some(Do::Open));
+    transport.opened(ms(0));
+    transport.wants(200);
+    assert_eq!(transport.next(ms(0)), Some(Do::Read));
+    transport.later(ms(0));
+    assert_eq!(transport.next(ms(0)), None);
 }
 
 #[test]
@@ -251,7 +261,9 @@ fn a_seek_after_the_end_waits_there_and_a_seek_past_the_end_is_the_end() {
     transport.seek(ms(99_000));
     assert_eq!(place(&transport, 1_000), ms(10_000));
     transport.wants(100);
-    go(&mut transport, &mut source, ms(1_000));
+    let done = go(&mut transport, &mut source, ms(1_000));
+    let number = 1;
+    assert!(done.contains(&Do::Seek { number, to: 10_000 }), "{done:?}");
     transport.drained(1);
     assert_eq!(transport.state(), State::Ended);
     transport.seek(ms(4_000));
@@ -391,7 +403,7 @@ fn no_order_of_events_breaks_it() {
         let mut order = order;
         let mut last = ms(0);
         let (mut is_open, mut writes, mut runs) = (false, 0_usize, false);
-        let mut number = 0;
+        let (mut number, mut held) = (0, 0_usize);
         for _ in 0..6 {
             now += ms(20);
             match order % KINDS {
@@ -422,12 +434,15 @@ fn no_order_of_events_breaks_it() {
                         assert!(is_open);
                         is_open = false;
                     }
-                    Do::Seek { number: next, .. } => number = next,
+                    Do::Seek { number: next, .. } => (number, held) = (next, 0),
                     Do::Read => {
                         assert!(is_open && transport.piece(number, 0, 30));
+                        held = 30;
                     }
                     Do::Write(frames) => {
                         assert!(is_open && frames > 0);
+                        assert!(frames <= held, "of what was read before a seek");
+                        held -= frames;
                         writes += frames;
                     }
                     Do::Run(next) => {

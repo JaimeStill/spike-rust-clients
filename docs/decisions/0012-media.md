@@ -79,8 +79,8 @@ A child process, as the PDF has, would hold time too. It would cost a way for sa
 
 - **AAC:** `symphonia`'s feature `aac` is off. A royalty is asked of who ships a decoder. It is named, as ALAC is.
 - **FLAC of 32 bits,** named too: the difference of its two channels takes 33, on which the decoder panics.
-- **Matroska, WebM and MP4 that are cut short:** their readers refuse them at the opening. With noise in the middle, Matroska and WebM play
-  as far as that, and then say that they are damaged. The others play as far as they go, and leave out what is damaged.
+- **Matroska, WebM and MP4 that are cut short:** their readers refuse them at the opening. With noise in the middle, Matroska and WebM leave
+  out a block or two, or play as far as that and then say that they are damaged. The others play as far as they go, and leave out what is damaged.
 - A file above 1 GB, more than eight channels, and rates outside 1,000 to 384,000 a second. Three to eight channels are played as two.
 
 ### Traps

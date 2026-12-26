@@ -111,7 +111,18 @@ fn noise_in_the_middle_costs_what_it_covers_and_the_rest_keeps_its_place() {
             "{name}: {lag} frames, {error}"
         );
     }
-    // Matroska has no mark by which a reader finds its way again: it plays as far as the noise, and says that it is damaged.
+    // In WebM, a block whose length is a wrong number is left out, and the next one plays.
+    let mut bytes = fs::read(file("sweep.webm")).unwrap();
+    assert_eq!(
+        bytes[11_761..11_763],
+        [0xA3, 0x40],
+        "a block's mark and length"
+    );
+    bytes[11_764] = 0xFF;
+    let (pieces, ended) = all(&mut Decoder::at(&written("block.webm", &bytes)).unwrap());
+    assert_eq!((pieces.len(), ended), (100, Ok(())));
+    assert!(pieces.last().unwrap().at > 95_000);
+    // It has no mark by which a reader finds its way again after more: it plays that far, and says that it is damaged.
     for name in ["sweep.mka", "sweep.webm"] {
         let mut bytes = fs::read(file(name)).unwrap();
         let from = bytes.len() * 6 / 10;
