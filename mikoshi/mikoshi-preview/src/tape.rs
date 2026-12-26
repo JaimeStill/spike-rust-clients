@@ -146,10 +146,10 @@ impl Reel {
             Tape::NotHere => Fault::Codec(Some("AAC")).into(),
             Tape::TooLarge => Fault::TooLong.into(),
             Tape::NoLibrary => {
-                let package = Some("gst-plugins-good");
-                Unwatched::NoLibrary { package }.into()
+                let packages = vec!["gst-plugins-base", "gst-plugins-good", "gst-libav"];
+                Trouble::from(Unwatched::NoLibrary { package: None }).taking(packages)
             }
-            Tape::NoDecoder => missing(None).into(),
+            Tape::NoDecoder => missing(Vec::new()).into(),
             _ => return None,
         })
     }
@@ -182,7 +182,7 @@ impl Reel {
             Tape::Unheard => made.fails(Fault::NoServer),
             Tape::Damaged => made.fails(Fault::Damaged),
             Tape::Stopped => made.fails(Unwatched::Lost),
-            Tape::Silent => made.lacking(missing(Some("gst-libav"))),
+            Tape::Silent => made.lacking(missing(vec!["gst-libav"])),
             Tape::Bright => made.bright(),
             Tape::Unmeasured => made.unmeasured(),
             Tape::Unasked
@@ -233,8 +233,8 @@ impl Reel {
     }
 }
 
-fn missing(package: Option<&'static str>) -> Missing {
-    let (kind, name) = if package.is_some() {
+fn missing(packages: Vec<&'static str>) -> Missing {
+    let (kind, name) = if !packages.is_empty() {
         ("audio/mpeg", "MPEG-4 AAC decoder")
     } else {
         ("video/x-h265", "H.265 decoder")
@@ -242,6 +242,6 @@ fn missing(package: Option<&'static str>) -> Missing {
     Missing {
         kind: kind.to_owned(),
         name: name.to_owned(),
-        package,
+        packages,
     }
 }

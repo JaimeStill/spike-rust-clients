@@ -206,7 +206,7 @@ fn the_picture_stays_and_words_stand_over_it_where_there_are_any() {
 #[test]
 fn a_video_without_its_sound_plays_and_says_why() {
     for size in SIZES {
-        let made = film(SHAPES[0]).lacking(missing(Some("gst-libav")));
+        let made = film(SHAPES[0]).lacking(missing());
         let (window, own) = played((size.0, 2_400.0), TextSize::default(), made);
         assert_eq!(own.now().state, Stands::Playing);
         let (whole, _) = played((size.0, 2_400.0), TextSize::default(), film(SHAPES[0]));
@@ -215,7 +215,7 @@ fn a_video_without_its_sound_plays_and_says_why() {
         let said = support::heard(&window, &NOTE).unwrap().label.unwrap();
         assert_eq!(
             said,
-            "It plays without sound: this system has no MPEG-4 AAC decoder. The package gst-libav has it."
+            "It plays without sound: this system has no MPEG-4 AAC decoder. It takes the package gst-libav."
         );
         let (note, bar) = (
             support::whole(&window, &NOTE),
@@ -229,11 +229,11 @@ fn a_video_without_its_sound_plays_and_says_why() {
     }
 }
 
-fn missing(package: Option<&'static str>) -> Missing {
+fn missing() -> Missing {
     Missing {
         kind: "audio/mpeg".to_owned(),
         name: "MPEG-4 AAC decoder".to_owned(),
-        package,
+        packages: vec!["gst-libav"],
     }
 }
 
@@ -241,16 +241,18 @@ fn missing(package: Option<&'static str>) -> Missing {
 /// person who has installed it.
 #[test]
 fn a_missing_package_is_named_and_a_person_may_try_again() {
-    let library = |package| Trouble::from(Unwatched::NoLibrary { package });
+    let library = |packages: &[&'static str]| {
+        Trouble::from(Unwatched::NoLibrary { package: None }).taking(packages.to_vec())
+    };
     for (why, more) in [
         (
-            library(Some("gst-plugins-base")),
-            "It takes GStreamer, which this system lacks. Install the package gst-plugins-base and try again, or download it to \
-             open it in another program.",
+            library(&["gst-plugins-base", "gst-plugins-good", "gst-libav"]),
+            "It takes GStreamer, which this system lacks. Install the packages gst-plugins-base, \
+             gst-plugins-good and gst-libav and try again, or download the file to open it in another program.",
         ),
         (
-            library(None),
-            "It takes GStreamer, which this system lacks. Install it and try again, or download it to open it in another \
+            library(&[]),
+            "It takes GStreamer, which this system lacks. Install it and try again, or download the file to open it in another \
              program.",
         ),
     ] {

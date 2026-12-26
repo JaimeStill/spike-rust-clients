@@ -93,19 +93,26 @@ pub struct Trouble {
 }
 
 /// What may have a recording play after all.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Helps {
     /// To press Play once more: it is still open.
     Play,
     /// To open the same file another time.
     Opening,
-    /// To install what the system lacks, which is this package where that is known.
-    Installing(Option<&'static str>),
+    /// To install what the system lacks, which is in these packages, or in none that we know.
+    Installing(Vec<&'static str>),
     /// Nothing here.
     Nothing,
 }
 
 impl Trouble {
+    /// It, where these packages are to be installed.
+    #[must_use]
+    pub fn taking(self, packages: Vec<&'static str>) -> Self {
+        let helps = Helps::Installing(packages);
+        Self { helps, ..self }
+    }
+
     /// Whether the same recording may play another time.
     pub fn may_pass(&self) -> bool {
         self.helps != Helps::Nothing
@@ -161,7 +168,7 @@ impl From<native_video::Trouble> for Trouble {
             Why::NotHere => ("nothing here plays it".into(), Helps::Nothing),
             Why::NoLibrary { package } => (
                 "it takes GStreamer, which this system lacks".into(),
-                Helps::Installing(package),
+                Helps::Installing(package.into_iter().collect()),
             ),
             Why::NoDecoder(missing) => return missing.into(),
             Why::NotPlayed => (
@@ -199,7 +206,7 @@ impl From<Missing> for Trouble {
     fn from(missing: Missing) -> Self {
         Self {
             said: format!("this system has no {}", missing.name).into(),
-            helps: Helps::Installing(missing.package),
+            helps: Helps::Installing(missing.packages),
         }
     }
 }
@@ -365,6 +372,10 @@ fn refusal(answer: &Answer, file: &Typed<'_>, holds: Holds) -> Option<Trouble> {
     };
     Some(match why {
         native_video::Trouble::NotHere if !file.is_video => Fault::Codec(Some("AAC")).into(),
+        // All that such a file takes, so that nobody installs one to be told of the next.
+        why @ native_video::Trouble::NoLibrary { .. } => {
+            Trouble::from(why).taking(native_video::packages::here(file.media_type))
+        }
         why => why.into(),
     })
 }

@@ -49,15 +49,27 @@ fn opening(all: &str) -> String {
 /// What to do about a trouble, after why.
 fn helped(why: &Trouble) -> String {
     let said = sentence(&why.to_string());
-    let then = match why.helps {
+    let then = match &why.helps {
         Helps::Play | Helps::Opening => "Press Play to try again.".to_owned(),
-        Helps::Installing(package) => {
-            let what = package.map_or("it".to_owned(), |it| format!("the package {it}"));
-            format!("Install {what} and try again, or download it to open it in another program.")
+        Helps::Installing(packages) => {
+            let what = named(packages).unwrap_or_else(|| "it".to_owned());
+            format!(
+                "Install {what} and try again, or download the file to open it in another program."
+            )
         }
         Helps::Nothing => "Download it to open it in another program.".to_owned(),
     };
     format!("{said} {then}")
+}
+
+/// These packages in words, where there are any.
+fn named(packages: &[&str]) -> Option<String> {
+    let (last, others) = packages.split_last()?;
+    Some(if others.is_empty() {
+        format!("the package {last}")
+    } else {
+        format!("the packages {} and {last}", others.join(", "))
+    })
 }
 
 /// A picture of a video, as the toolkit takes it.
@@ -213,11 +225,14 @@ impl<F: Feed> Screen<F> {
             } else {
                 "It plays without its picture"
             };
-            let has_it = match why.helps {
-                Helps::Installing(Some(package)) => format!(" The package {package} has it."),
-                _ => String::new(),
+            let named = match &why.helps {
+                Helps::Installing(packages) => named(packages),
+                _ => None,
             };
-            return Some(format!("{what}: {why}.{has_it}"));
+            let takes = named
+                .map(|it| format!(" It takes {it}."))
+                .unwrap_or_default();
+            return Some(format!("{what}: {why}.{takes}"));
         }
         let is_hdr = |it: &Arc<Frame>| it.colours.is_hdr;
         let is_hdr = now.film.as_ref()?.frame.as_ref().is_some_and(is_hdr);
