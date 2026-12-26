@@ -1161,20 +1161,11 @@ fn a_call_stays_in_view_as_the_window_gets_another_width() {
 /// out of view: one whose title shows is brought into view anew then.
 #[test]
 fn a_call_stays_as_it_gets_another_width_and_the_one_under_it_goes() {
-    let has = |calls: &[String]| {
-        keeps(&Held {
-            turns: super::whole::talk(),
-            pending: calls.to_vec(),
-            ..Held::default()
-        });
-    };
     let goes = |large: TextSize, by_pane: bool, first: usize| {
         let case = format!("{large:?}, by the pane: {by_pane}, gone {first} frames before");
         let own = lasting(31, "c1", if by_pane { 2 } else { 12 });
-        has(&[own.clone(), lasting(32, "c2", 30)]);
-        let mut window = opened((1000.0, 844.0, large));
-        go_to_verdict(&mut window, 31);
-        window.rest();
+        let calls = [own.clone(), lasting(32, "c2", 30)];
+        let (mut window, _) = aimed((1000.0, 844.0, large), &calls, 31);
         if !by_pane {
             window.wheel(Wheel {
                 points: -150.0,
@@ -1191,7 +1182,7 @@ fn a_call_stays_as_it_gets_another_width_and_the_one_under_it_goes() {
         };
         let (wide, top, down) = stands(&window);
         assert_eq!(top < 0.0, !by_pane, "{case}: {top}");
-        has(&[own]);
+        with(&[own]);
         let feed = window.app_mut().app.feed_mut();
         feed.state.run(Command::Reload).unwrap();
         for _ in 0..first {
