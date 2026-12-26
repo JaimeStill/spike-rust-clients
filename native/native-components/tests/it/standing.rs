@@ -35,6 +35,8 @@ struct Asks {
     meaning: u64,
     /// Whether it is a box instead, checked or not. What a press on it means then says which way it turns.
     checked: Option<bool>,
+    /// The call that takes its place as it is pressed, whose box isn't turned by that.
+    next: Option<u64>,
     /// How far down it all it stands.
     top: f32,
     /// How high the view is that it scrolls in.
@@ -94,7 +96,10 @@ impl App for Asks {
         match id {
             APPROVE => {
                 self.approved.push(meaning);
-                self.checked = self.checked.map(|it| !it);
+                match self.next.take() {
+                    Some(next) => self.meaning = next,
+                    None => self.checked = self.checked.map(|it| !it),
+                }
             }
             FIELD => self.before += 1,
             OVER => (self.told, self.dialog) = (false, false),
@@ -147,6 +152,7 @@ fn open<D: Driver<Asks>>() -> D {
         has_button: false,
         meaning: 1,
         checked: None,
+        next: None,
         top: 100.0,
         high: VIEW.height(),
         told: false,
@@ -451,27 +457,36 @@ fn a_press_finds_what_the_paint_was_told_and_nothing_else<D: Driver<Asks>>() {
     assert_eq!(press(&mut window, AT, false), [1]);
 }
 
-/// Who has just turned a box may turn it back at once: it stands where it did, and they saw it turn. One that turned by itself
-/// they haven't seen, and one that is of another call by then neither.
+/// Who has just turned a box may turn it back at once, by a press or by a key: it stands where it did, and they saw it turn.
+/// One that turned by itself they haven't seen, nor one of another call that took its place as they pressed.
 fn a_box_that_the_person_turned_takes_the_next_press_at_once<D: Driver<Asks>>() {
-    for by_key in [false, true] {
+    for how in ["pointer", "finger", "key"] {
         let mut window: D = open();
+        let press = |window: &mut D| {
+            if how != "key" {
+                return press(window, AT, how == "finger");
+            }
+            window.press(Key::Space, Modifiers::NONE);
+            window.frame();
+            std::mem::take(&mut window.app_mut().app.approved)
+        };
+        window.app_mut().app.checked = Some(false);
+        while window.app().focus() != Some(&APPROVE) {
+            window.tab(false);
+            window.frame();
+        }
+        window.stand();
+        for time in 0..3 {
+            assert_eq!(press(&mut window), [1], "{how}: {time}");
+        }
         window.app_mut().app.checked = Some(false);
         window.frame();
+        assert_eq!(press(&mut window), [], "{how}: by itself");
         window.stand();
-        assert_eq!(press(&mut window, AT, by_key), [1], "{by_key}");
-        assert_eq!(press(&mut window, AT, by_key), [1, 1], "{by_key}: back");
-        assert_eq!(press(&mut window, AT, by_key), [1; 3], "{by_key}: again");
-        window.app_mut().app.checked = Some(false);
-        window.frame();
-        assert_eq!(
-            press(&mut window, AT, by_key),
-            [1; 3],
-            "{by_key}: by itself"
-        );
+        window.app_mut().app.next = Some(2);
+        assert_eq!(press(&mut window), [1], "{how}");
+        assert_eq!(press(&mut window), [], "{how}: another");
         window.stand();
-        window.app_mut().app.meaning = 2;
-        window.frame();
-        assert_eq!(press(&mut window, AT, by_key), [1; 3], "{by_key}: another");
+        assert_eq!(press(&mut window), [2], "{how}");
     }
 }
