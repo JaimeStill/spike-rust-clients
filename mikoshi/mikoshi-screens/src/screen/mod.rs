@@ -683,7 +683,10 @@ impl<F: Feed> native_frame::App for Screen<F> {
         self.say_of_left();
         self.settle();
         // What shows as gone was there for this, and goes after it.
-        self.here.turned.asks.see(input);
+        let here = &mut self.here;
+        here.turned
+            .asks
+            .see(input, &here.cards, here.focus.as_ref());
         self.now = self.feed.now();
         self.checks_since = self
             .is_checking()

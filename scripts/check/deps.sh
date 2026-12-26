@@ -12,6 +12,7 @@
 # - the rules of a window, native-interaction, naming a backend or what shows them (rules_names.py);
 # - a crate of either workspace, other than native-contract, turning on the feature `contract` of the interaction, the
 #   view or the frame, but for the view and the frame by that feature of their own; and an app shipped with it on;
+# - the app shipped with the feature `testing` of any crate of this repository, which is what is made up;
 # - a crate depending on an app, which cargo-deny can't ban, since it refuses a banned crate with no parent;
 # - a platform crate reaching a crate of this repository outside native/, by a path a manifest writes;
 # - a file in native/ naming mikoshi/ by a path, include!, #[path], or a link;
@@ -126,6 +127,17 @@ for app in "${apps[@]}"; do
     fi
   done
 done
+
+# A feature `testing` puts in what is made up, such as a player that plays nothing. The preview is made of that; the app that a
+# person is given has none of it. By that name in every crate of this repository, so that a new one is held to it too.
+echo "== mikoshi: the app is shipped with no feature testing" >&2
+tree=$(cd mikoshi && cargo tree --locked --package mikoshi-app --target all --edges normal,build --prefix none \
+  --format '{p}|{f}')
+found=$(grep -E '^(native|mikoshi)-.*\|([^ ]*,)?testing(,| |$)' <<<"$tree" | sed 's/ .*//' | sort -u || true)
+if [ -n "$found" ]; then
+  printf 'deps: mikoshi-app is built with the feature testing, which is for tests and the preview alone, of:\n%s\n' "$found" >&2
+  exit 1
+fi
 
 echo "== native: the surface knows no page" >&2
 python3 -I scripts/check/surface_names.py native/native-surface/src

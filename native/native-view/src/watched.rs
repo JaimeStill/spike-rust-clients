@@ -14,6 +14,8 @@ pub struct Shown<'a, I> {
     pub focus: Option<&'a I>,
     /// Whether that is to be marked.
     pub is_marked: bool,
+    /// Whether the window put it there, and nobody has met it yet.
+    pub is_put: bool,
     /// The active option of the list that is open, with its select.
     pub active: Option<(&'a I, usize)>,
     /// The lists that have more than they show.
@@ -42,6 +44,7 @@ impl<I: Clone + PartialEq + Hash> Ui<'_, I> {
             edits,
             focus: lent.focus(),
             is_marked: lent.focus().is_some_and(|id| lent.is_marked(id)),
+            is_put: lent.is_put(),
             active: lent.opened().and_then(|it| Some((it.id, it.active?))),
             scrolled,
             lists: scene.lists(),

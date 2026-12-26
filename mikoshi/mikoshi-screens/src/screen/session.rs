@@ -1017,7 +1017,7 @@ impl<F: Feed> Screen<F> {
     /// Takes in which calls wait at the conversation's end, as it is shown. Where a person reads on at the end the first of those
     /// comes into view as it comes, from its top, and they find what it asks before what answers it. Not where another is in view
     /// already, which nothing moves. Says whether it is to come now.
-    fn turn_to_calls(&mut self, ui: &mut Ui<'_, Id>) -> bool {
+    fn turn_to_calls(&mut self, ui: &Ui<'_, Id>, theme: &Theme, view: Rect) -> bool {
         // Until the session is read nobody knows which calls wait, and one that waits for the end of a press is still to come. One
         // that they were just led to shows already, and the press was for it.
         let chat = self.feed.state().shown_chat();
@@ -1035,10 +1035,10 @@ impl<F: Feed> Screen<F> {
         if goes_on {
             self.here.transcript.follow();
         }
-        if self.here.cards.is_due() {
-            ui.backend.wake();
-        }
-        has_come
+        let window = ui.window();
+        let size = (window.width(), window.height());
+        let by = (size, theme.em(1.0), ui.backend.fonts());
+        self.here.cards.fit(by, view, has_come) || has_come
     }
 
     /// Shows the conversation, with the calls that wait for a person at its end.
@@ -1050,7 +1050,7 @@ impl<F: Feed> Screen<F> {
         decisions: Option<&Placed>,
     ) {
         let under = decisions.map_or(0.0, |it| it.bottom);
-        let has_come = self.turn_to_calls(ui);
+        let has_come = self.turn_to_calls(ui, theme, view);
         self.here.cards.shows_end = false;
         let Some(decisions) = decisions else {
             self.here.transcript.show(ui, theme, view);
@@ -1062,7 +1062,10 @@ impl<F: Feed> Screen<F> {
         let focus = ui.focus().filter(|id| !self.is_left_among_calls(id));
         let focus = focus.and_then(|id| decisions.place_to_read(id, reach, view.height()));
         let focus = focus.map(|it| Focused::Part(over + it.top - reach, over + it.bottom + reach));
-        let came = self.here.cards.brought(decisions, (under, view.height()));
+        let came = self
+            .here
+            .cards
+            .brought(decisions, (under, view.height()), theme.em(SEEN));
         let came = came.map(|(top, bottom)| (over + top, over + bottom));
         let waits = waiting(theme, decisions);
         let transcript = &mut self.here.transcript;
@@ -1140,7 +1143,7 @@ impl<F: Feed> Screen<F> {
     ) {
         ui.place(&Id::Region(Region::Listed), view);
         let reach = theme.focus_reach;
-        let has_come = self.turn_to_calls(ui);
+        let has_come = self.turn_to_calls(ui, theme, view);
         // Who is typing a message keeps that in view, and reads over it that the answer waits for them, with what leads there.
         if has_come && !self.is_typing() {
             self.here.transcript.bring_part();
@@ -1150,7 +1153,7 @@ impl<F: Feed> Screen<F> {
         let came = self
             .here
             .cards
-            .brought(under, (under.in_box, view.height()));
+            .brought(under, (under.in_box, view.height()), theme.em(SEEN));
         let came = came.map(|(top, bottom)| (over_calls + top, over_calls + bottom));
         // What they type in has its place instead.
         let waits = match self.is_typing() {
