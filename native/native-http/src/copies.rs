@@ -1,8 +1,8 @@
 //! Copies of files for other programs to open: a person's own to look at, for a while, and never the way back.
 //!
 //! Each lies in a folder named by the digest of what it holds, under its own name made safe, so that a program shows that
-//! name and nothing a service sends chooses the place. Only this user can read it, and nobody write to it, which most
-//! programs show and offer another place for.
+//! name and nothing a service sends chooses the place. Only this user can read it, and nobody write to it, so that a program
+//! doesn't save over it without a word.
 //!
 //! **A changed copy is a person's work.** It is never handed out again as the file it was, since each is read through before
 //! that, and it is never removed: one is read through before that too. A fresh one lies beside it then.

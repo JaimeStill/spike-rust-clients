@@ -13,9 +13,11 @@ use crate::support::{
 };
 use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::content::Preview;
+use mikoshi_domain::content::copy;
 use mikoshi_domain::content::pdf::PageError;
 use mikoshi_domain::events::{Happening, Heard as Told, Put};
 use mikoshi_domain::id::SessionId;
+use mikoshi_domain::items::Item;
 use mikoshi_domain::signals::Signal;
 use mikoshi_domain::stages::Step;
 use mikoshi_domain::time::Timestamp;
@@ -42,6 +44,7 @@ use mikoshi_state::state::{Live, Start, State};
 use mikoshi_state::tree::{RowKey, TreeId};
 use mikoshi_state::uploads::{Stage, UploadId};
 use mikoshi_state::view::Lead;
+use native_open::opener::Answer as Handover;
 
 const KEYS: [Key; 17] = [
     Key::Enter,
@@ -484,6 +487,12 @@ fn offers(state: &State) -> Vec<Command> {
         Command::Stop(quiet()),
         Command::Stop(waiting()),
         Command::Save(Box::new(detail(item(PLAIN)).item), "a".into()),
+        Command::OpenCopy(Box::new(Item {
+            name: "a.pdf".to_owned(),
+            media_type: "application/pdf".to_owned(),
+            ..detail(item(PLAIN)).item
+        })),
+        Command::StopOpening(item(PLAIN)),
         Command::Settings(settings::Command::Set(Setting::Palette(SetName::new(
             "github",
         )))),
@@ -525,6 +534,22 @@ fn next_heard(dice: &mut Dice, world: &World, state: &State, listen: &Listen) ->
                 0 => Heard::Failed(silence()),
                 1 => Heard::Cancelled(Cancelled::Arrived(item(1))),
                 _ => Heard::Cancelled(Cancelled::Stopped),
+            };
+        }
+        Source::Copy(_) => {
+            let handed = |answer| {
+                Heard::Handed(copy::Handed {
+                    answer,
+                    changed: Vec::new(),
+                })
+            };
+            return match dice.roll(6) {
+                0 => Heard::Failed(silence()),
+                1 => Heard::Lost,
+                2 => handed(Handover::Opened),
+                3 => handed(Handover::Dismissed),
+                4 => Heard::Copy(copy::Step::Handed),
+                _ => Heard::Copy(copy::Step::Fetched(1)),
             };
         }
         Source::Content(..) | Source::Save(..) => {
