@@ -502,15 +502,11 @@ fn a_click_stops_a_save_once_it_is_no_double_click() {
 fn a_second_enter_at_once_stops_nothing_that_the_first_began() {
     let whole = || Heard::Preview(Preview::Unshown(None));
     let part = || text(Kind::Markdown, "a\n", Part::Beginning, None);
-    let cases: [(InView, &str, fn(&Shown) -> bool); 2] = [
-        (InView::Save, "Stop saving", |window| {
-            says(window, "Stop saving")
-        }),
-        (InView::Fetch, "Stop reading", |window| {
-            says(window, "Stop reading")
-        }),
+    let cases = [
+        (InView::Save, "Stop saving"),
+        (InView::Fetch, "Stop reading"),
     ];
-    for (own, name, goes_on) in cases {
+    for (own, name) in cases {
         for (frames, stops) in [(1, false), (10, true)] {
             let it = if own == InView::Save { whole() } else { part() };
             let mut window = holding(answer::<0>, SIZES[0], it);
@@ -518,12 +514,12 @@ fn a_second_enter_at_once_stops_nothing_that_the_first_began() {
             window.key(Key::Enter, Modifiers::NONE, true);
             window.key(Key::Enter, Modifiers::NONE, false);
             window.frame();
-            assert!(goes_on(&window), "{name}");
+            assert!(says(&window, name), "{name}");
             for _ in 0..frames {
                 window.frame();
             }
             window.press(Key::Enter, Modifiers::NONE);
-            assert_eq!(goes_on(&window), !stops, "{name}, {frames} frames");
+            assert_eq!(says(&window, name), !stops, "{name}, {frames} frames");
         }
     }
 }
