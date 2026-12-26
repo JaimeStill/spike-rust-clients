@@ -244,6 +244,10 @@ fn a_double_click_opens_one_copy() {
     wait(&mut window);
     window.click(at);
     hear(&mut window, handed(Answer::Opened, &[]));
+    // Longer than any press is held for, and still within a double click.
+    for _ in 0..15 {
+        window.frame();
+    }
     window.click(at);
     assert_eq!(opens(&window), [], "it is opened twice");
     wait(&mut window);

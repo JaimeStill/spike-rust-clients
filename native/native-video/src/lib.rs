@@ -13,7 +13,8 @@
 //! A [`Video`] owns one file from its opening until it is dropped: the helper, a thread that reads what it says, and a
 //! [`native_sound::Player`] for its sound. It derives which picture is due from the place that is heard, since sound
 //! leads. Without sound, without a decoder for it, or once the sound server is gone, the system's clock leads, and
-//! [`Now::sound`] says so. It keeps nothing on the disk, nor what [`Helper::asks`]
+//! [`Now::sound`] says so; the next play tries that server again. Once a video failed it plays no more, and its place may
+//! still be moved, for whoever opens the file anew from there. It keeps nothing on the disk, nor what [`Helper::asks`]
 //! answered: who asked does, and asks again when a person tries again.
 //!
 //! # Queries, commands, events, reactors

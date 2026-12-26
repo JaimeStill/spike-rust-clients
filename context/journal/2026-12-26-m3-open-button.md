@@ -16,6 +16,11 @@ is for nothing. "Your system took the copy" is all that is known: whether a prog
 **The door for made-up parts:** `scripts/check/deps.sh` refuses `mikoshi-app` built with a `testing` feature. It holds for `-p mikoshi-app` alone: a build of the
 whole workspace joins the features of all.
 
+**A double click opens one copy,** also where the system answers within it: `Command::OpenCopy` counts as what stops something
+(`copying::a_double_click_opens_one_copy`), and what one frame turns is held by the rule of [m3-steady](2026-12-26-m3-steady.md).
+
+**Over a PDF on a phone** the button and its two lines take some 90 points: at 390 by 560 no page shows before a person scrolls.
+
 **Differs from the web client:** it has no such button. A browser opens a download by itself, or its person does.
 
 **Left, each beneath the screen:**
