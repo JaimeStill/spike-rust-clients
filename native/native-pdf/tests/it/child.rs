@@ -221,7 +221,10 @@ fn a_file_is_read_from_its_start_wherever_it_stands() {
     let kept = Kept::of(&plain());
     let mut file = kept.open();
     file.seek(SeekFrom::End(0)).unwrap();
-    assert_eq!(program().sizes(file, || true).map(|it| it.len()), Ok(1));
+    assert_eq!(
+        program().sizes(file, || true).map(|it| it.sizes.len()),
+        Ok(1)
+    );
 }
 
 /// Pages of one PDF are drawn from one open file, and one that is dropped may still be read for a while.
@@ -280,6 +283,6 @@ fn it_sees_nothing_of_its_starters_environment() {
 #[test]
 fn a_page_that_it_says_is_too_small_to_see_has_no_size() {
     let sizes = wrong("tiny").sizes(Kept::of(&plain()).open(), || true);
-    let is_known = sizes.map(|it| it.iter().map(native_pdf::Size::is_known).collect());
+    let is_known = sizes.map(|it| it.sizes.iter().map(native_pdf::Size::is_known).collect());
     assert_eq!(is_known, Ok(vec![false]));
 }

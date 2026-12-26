@@ -17,6 +17,10 @@ use crate::view::{ItemView, Lead, SearchView, View};
 impl State {
     pub(super) fn view_controls(&self) -> Vec<InView> {
         let mut controls = vec![InView::Top, InView::Context, InView::Chat];
+        if matches!(self.view(), View::Item(_)) {
+            // Its name scrolls with the rest of it, beneath the tabs.
+            controls.rotate_left(1);
+        }
         match self.view() {
             View::Sessions(view) => controls.extend(self.sessions_controls(view)),
             View::Session(view) => controls.extend(self.session_controls(view)),

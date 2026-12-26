@@ -14,6 +14,21 @@ const SIDES: RangeInclusive<f32> = 1.0..=1_000_000.0;
 /// A page of A4, in points.
 const A4: (f32, f32) = (595.0, 842.0);
 
+/// How many pixels of a display, where that has no scale, a point is.
+const PIXELS: f64 = 96.0 / 72.0;
+/// How many times as large as on paper a page shows at the most, where nobody chose a size: as in `pdf.js`, which browsers show
+/// PDFs with.
+const LARGEST: f64 = 1.25;
+
+/// What a view has for a page.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Room {
+    /// How many of the display's own pixels it is wide.
+    pub wide: u32,
+    /// How many of those make one where the display has no scale.
+    pub scale: f32,
+}
+
 /// How large a page is in points, 72 to an inch, turned as the file says that it is read.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Size {
@@ -62,6 +77,12 @@ impl Size {
     pub fn high_at(&self, wide: u32) -> u32 {
         let high = f64::from(wide) * self.shape();
         (high.round() as u32).max(1)
+    }
+
+    /// How many pixels wide it shows in this room: as wide as that, and no larger than 125 % of what it is on paper.
+    pub fn wide_in(&self, room: Room) -> u32 {
+        let most = f64::from(self.wide) * PIXELS * LARGEST * f64::from(room.scale);
+        room.wide.min(most.round() as u32).max(1)
     }
 
     /// How high it is for its width.

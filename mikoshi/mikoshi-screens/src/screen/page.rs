@@ -463,6 +463,7 @@ impl<F: Feed> Screen<F> {
                 };
             }
             Region::PageRead => (self.page_told(), Role::Status),
+            Region::Damage => (super::pdf::DAMAGED.to_owned(), Role::Status),
             Region::PageNote => {
                 let said = self.page_note().map(|it| it.0);
                 (said.unwrap_or_default(), Role::Status)

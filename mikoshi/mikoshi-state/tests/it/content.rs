@@ -12,7 +12,7 @@ use crate::support::states::{at, of_item, run};
 use crate::support::{ANALYSIS, FAILED, PLAIN, PSYOPS, World, detail, item, silence};
 use crate::support::{Frame, finished};
 use mikoshi_domain::content::kind::Kind;
-use mikoshi_domain::content::pdf::{Drawn, Page, PageError, Pdf, Sight, Size};
+use mikoshi_domain::content::pdf::{Drawn, Page, PageError, Pdf, Room, Sight, Size};
 use mikoshi_domain::content::{Asked, MEMORY_LIMIT, Part, Preview, Text};
 use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::items::{IngestState, Item, ItemDetail};
@@ -823,7 +823,7 @@ fn sees(seen: std::ops::Range<usize>, wide: u32) -> Sight {
     Sight {
         read: Some(seen.start),
         seen,
-        wide,
+        room: Room { wide, scale: 1.0 },
     }
 }
 

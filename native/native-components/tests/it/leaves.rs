@@ -2,7 +2,7 @@
 //! they are said to read.
 
 use crate::reading::usual;
-use native_components::{Leaf, Leaves, Over, Sheaf, Sheet, Theme};
+use native_components::{Leaf, LeafRoom, Leaves, Over, Sheaf, Sheet, Theme};
 use native_contract::{Driver, Mark, Watched, go_to};
 use native_frame::App;
 use native_interface::aria::Role;
@@ -19,6 +19,8 @@ on_each_backend!(
     the_same_leaves_again_change_nothing,
     anothers_leaves_start_at_the_top_however_alike,
     the_wheel_over_what_stands_beneath_them_turns_them,
+    one_that_is_narrower_than_the_view_stands_in_its_middle,
+    what_a_leaf_says_stands_where_it_is_seen,
     one_that_takes_long_says_so_and_a_tool_is_told_once_a_person_stays,
 );
 
@@ -35,6 +37,8 @@ struct Reader {
     /// Whose they are, and how high each is for its width.
     of: u8,
     shapes: Vec<f32>,
+    /// How wide one is at the most.
+    widest: f32,
     head: f32,
     /// How high what stands over the head is.
     first: f32,
@@ -73,8 +77,12 @@ impl App for Reader {
         };
         ui.place(&ALL, view);
         let shapes = self.shapes.clone();
-        let high = move |index: usize, wide| (wide as f32 * shapes[index]).round() as u32;
-        self.leaves.set(self.of, self.shapes.len(), high);
+        let widest = self.widest;
+        let shape = move |index: usize, (wide, scale): LeafRoom| {
+            let wide = wide.min((widest * scale) as u32);
+            (wide, (wide as f32 * shapes[index]).round() as u32)
+        };
+        self.leaves.set(self.of, self.shapes.len(), shape);
         let asked = RefCell::new(Vec::new());
         let leaf = |index| {
             asked.borrow_mut().push(index);
@@ -130,6 +138,7 @@ fn opening<D: Driver<Reader>>(shapes: Vec<f32>) -> D {
             leaves: Leaves::new("leaves", LEAVES),
             of: 0,
             shapes,
+            widest: f32::MAX,
             head: 50.0,
             first: 0.0,
             words: 0.0,
@@ -314,6 +323,38 @@ fn the_wheel_over_what_stands_beneath_them_turns_them<D: Driver<Reader>>() {
     assert_eq!(reader(&window).leaves.span().0, 50.0 - 70.0);
 }
 
+fn one_that_is_narrower_than_the_view_stands_in_its_middle<D: Driver<Reader>>() {
+    let mut window = open::<D>(vec![2.0; 9]);
+    window.app_mut().app.widest = 300.0;
+    window.app_mut().app.of = 1;
+    window.frame();
+    window.rest();
+    let marks = window.app().marks().iter();
+    let first = marks.clone().find_map(|mark| match mark {
+        Mark::Edge(rect, ..) => Some(*rect),
+        _ => None,
+    });
+    assert_eq!(first, Some(Rect::new(50.0, 50.0, 350.0, 650.0)));
+}
+
+/// A person who came to its middle sees none of its top.
+fn what_a_leaf_says_stands_where_it_is_seen<D: Driver<Reader>>() {
+    let mut window = open::<D>(vec![4.0; 9]);
+    window.app_mut().app.leaf = Leaf::Words("It is torn.");
+    for down in [0.0, 700.0, 200.0, 640.0] {
+        turn(&mut window, down);
+        window.rest();
+        let marks = window.app().marks().iter();
+        let said = marks.filter_map(|mark| match mark {
+            Mark::Text(painted) => Some((painted.rect.top, painted.text.clone())),
+            _ => None,
+        });
+        let said: Vec<_> = said.collect();
+        let in_view = |it: &(f32, String)| (0.0..VIEW.1 - 20.0).contains(&it.0);
+        assert!(said.iter().any(in_view), "{down}: {said:?}");
+    }
+}
+
 fn texts<D: Driver<Reader>>(window: &D) -> Vec<String> {
     let marks = window.app().marks().iter();
     let texts = marks.filter_map(|mark| match mark {
@@ -366,12 +407,12 @@ fn one_that_takes_long_says_so_and_a_tool_is_told_once_a_person_stays<D: Driver<
 #[test]
 fn each_stands_on_the_displays_own_pixels() {
     let mut window = open::<native_headless::Window<Reader>>(vec![1.3; 9]);
-    assert_eq!(reader(&window).leaves.wide(), 400);
+    assert_eq!(reader(&window).leaves.room().0, 400);
     for scale in [1.25_f32, 1.5, 2.0, 1.0] {
         window.move_to_scale(scale);
         window.frame();
         turn(&mut window, 33.0);
-        assert_eq!(reader(&window).leaves.wide(), (400.0 * scale) as u32);
+        assert_eq!(reader(&window).leaves.room().0, (400.0 * scale) as u32);
         let marks = window.app().marks().iter();
         let edges = marks.filter_map(|mark| match mark {
             Mark::Edge(rect, ..) => Some([rect.left, rect.top, rect.right, rect.bottom]),

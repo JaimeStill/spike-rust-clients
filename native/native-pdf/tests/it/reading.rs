@@ -2,9 +2,11 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use native_pdf::{Ask, Error, KEPT, LONGEST, Size};
+use native_pdf::{Ask, Error, KEPT, LONGEST, Room, Size};
 
-use crate::support::{Kept, SMALL, at, draw, head, one, pdf, plain, program, sizes, stream};
+use crate::support::{
+    Kept, RED_HALF, SMALL, at, draw, head, one, pdf, plain, program, sizes, stream,
+};
 
 const RED: [u8; 4] = [255, 0, 0, 255];
 const WHITE: [u8; 4] = [255; 4];
@@ -102,6 +104,114 @@ fn a_page_is_drawn_as_high_as_it_shows() {
             );
         }
     }
+}
+
+/// As in `pdf.js`: 125 % of 96 pixels to an inch of 72 points.
+#[test]
+fn a_page_shows_as_wide_as_its_room_and_no_larger_than_a_quarter_over_its_size_on_paper() {
+    let letter = Size::new(612.0, 792.0).unwrap();
+    let slide = Size::new(960.0, 540.0).unwrap();
+    for (size, wide, scale, shows) in [
+        (letter, 900, 1.0, 900),
+        (letter, 1540, 1.0, 1020),
+        (slide, 1540, 1.0, 1540),
+        (slide, 1700, 1.0, 1600),
+        (letter, 1900, 2.0, 1900),
+        (letter, 3000, 2.0, 2040),
+        (letter, 0, 1.0, 1),
+    ] {
+        assert_eq!(size.wide_in(Room { wide, scale }), shows, "{wide}, {scale}");
+    }
+}
+
+/// Packed as `zlib` does, by a block that is only stored: its bytes, and the sum over them.
+fn packed(bytes: &[u8]) -> Vec<u8> {
+    let long = u16::try_from(bytes.len()).unwrap();
+    let mut all = vec![0x78, 0x01, 1];
+    all.extend(long.to_le_bytes());
+    all.extend((!long).to_le_bytes());
+    all.extend(bytes);
+    let (mut one, mut two) = (1_u32, 0_u32);
+    for byte in bytes {
+        one = (one + u32::from(*byte)) % 65_521;
+        two = (two + one) % 65_521;
+    }
+    all.extend((two << 16 | one).to_be_bytes());
+    all
+}
+
+const ZLIB: &str = "/Filter/FlateDecode";
+
+#[test]
+fn a_file_that_lost_its_end_or_a_page_says_so_and_a_whole_one_never() {
+    let is_damaged = |file: &[u8]| {
+        let outline = program().sizes(Kept::of(file).open(), || true);
+        outline.map(|it| it.is_damaged)
+    };
+    let whole = plain();
+    assert_eq!(is_damaged(&whole), Ok(false));
+    // What other programs leave around a file.
+    let padded = [&whole[..], &[0; 900]].concat();
+    assert_eq!(is_damaged(&padded), Ok(false));
+    let headed = [b"From a mail\n", &whole[..]].concat();
+    assert_eq!(is_damaged(&headed), Ok(false));
+    let table = whole.windows(5).position(|it| it == b"xref\n").unwrap();
+    for cut in [table - 1, table + 30, whole.len() - 8] {
+        assert_eq!(is_damaged(&whole[..cut]), Ok(true), "{cut}");
+    }
+    let count = b"<</Type/Pages/Kids[3 0 R 9 0 R]/Count 2>>".to_vec();
+    let mut objects = head("").to_vec();
+    objects[1] = count;
+    objects.push(b"<</Type/Page/MediaBox[0 0 9 9]>>".to_vec());
+    assert_eq!(is_damaged(&pdf(&objects, "")), Ok(true));
+}
+
+#[test]
+fn a_page_whose_content_is_lost_says_so_and_a_blank_one_is_drawn() {
+    let long = [RED_HALF, &[b' '; 100]].concat();
+    let whole = packed(&long);
+    let mut torn = whole.clone();
+    // The first instruction, so that nothing shows.
+    torn[7..40].fill(b' ');
+    let with = |says: &str, content| one(&format!("{SMALL}{says}"), content, vec![]);
+    let form = "/Resources<</XObject<</X 9 0 R>>>>";
+    for (name, file) in [
+        ("torn", with("", stream(ZLIB, &torn))),
+        ("no packing", with("", stream(ZLIB, &[7; 100]))),
+        ("not there", with("", b"null".to_vec())),
+        ("its form isn't there", with(form, stream("", b"/X Do"))),
+    ] {
+        let came = draw(&file, 0, 100);
+        // An object that is null is as if nothing were said, by the standard.
+        let expected = if name == "not there" {
+            None
+        } else {
+            Some(Error::Unreadable)
+        };
+        assert_eq!(came.err(), expected, "{name}");
+    }
+    let page = "/Contents 9 0 R";
+    let missing = pdf(
+        &[
+            &head("3 0 R")[..],
+            &[format!("<</Type/Page{page}{SMALL}>>").into_bytes()],
+        ]
+        .concat(),
+        "",
+    );
+    assert_eq!(draw(&missing, 0, 100), Err(Error::Unreadable));
+    for content in [
+        stream(ZLIB, &whole),
+        stream(ZLIB, &packed(&[b' '; 100])),
+        stream(ZLIB, &packed(b"")),
+        stream("", b""),
+    ] {
+        assert!(draw(&with("", content), 0, 100).is_ok());
+    }
+    // What shows of a page is no less for what is torn after it.
+    let mut torn = whole;
+    torn[90..].fill(b' ');
+    assert!(draw(&with("", stream(ZLIB, &torn)), 0, 100).is_ok());
 }
 
 #[test]
@@ -203,7 +313,9 @@ fn bytes_that_are_damaged_end_in_an_answer() {
     for file in changed {
         match draw(&file, 0, 200) {
             Ok(_) => {}
-            Err(Error::Damaged | Error::NoPage(0) | Error::Shapeless) => failed += 1,
+            Err(Error::Damaged | Error::NoPage(0) | Error::Shapeless | Error::Unreadable) => {
+                failed += 1
+            }
             Err(why) => panic!("{why:?} of {:?}", String::from_utf8_lossy(&file)),
         }
     }

@@ -184,6 +184,7 @@ each_state! {
     a_pdf_that_lacks_letters: screen(PHONE, Open::Item(Held::Pdf(Paper::Lacking))), |it| it.alike > 5, |it| it.controls > 5;
     a_pdf_with_a_page_that_failed: screen(PHONE, Open::Item(Held::Pdf(Paper::Slow))), |it| it.alike > 5, |it| it.controls > 5;
     a_pdf_whose_program_failed: screen(PHONE, Open::Item(Held::Pdf(Paper::Failed))), |it| it.alike > 5, |it| it.controls > 5;
+    a_pdf_that_is_damaged: screen(PHONE, Open::Item(Held::Pdf(Paper::Damaged))), |it| it.alike > 5, |it| it.controls > 5;
     a_pdf_whose_pages_are_awaited: screen(PHONE, Open::Item(Held::Pdf(Paper::Awaited))), |it| it.alike > 5, |it| it.controls > 5;
     a_pdf_that_is_locked: screen(PHONE, Open::Item(Held::Pdf(Paper::Locked))), |it| it.alike > 5, |it| it.controls > 5;
     a_pdf_that_is_large: screen(PHONE, Open::Item(Held::Pdf(Paper::Large))), |it| it.alike > 5, |it| it.controls > 5;

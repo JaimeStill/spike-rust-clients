@@ -140,6 +140,8 @@ impl<F: Feed> Screen<F> {
         let is_foot = |id: &Id| has_pages && matches!(id, Id::View(InView::TryPage | InView::Save));
         let (controls, foot) = self.before(controls, is_foot);
         let (tabs, own) = self.before(controls, |id| !is_tab(id));
+        // Within what scrolls, so that the wheel and the keys at it turn that.
+        let (name, own) = self.before(own, |id| *id != Id::View(InView::Top));
         let (delete, rest) = self.before(own, |id| *id != Id::View(InView::Delete));
         let is_ingest = |id: &Id| matches!(id, Id::View(InView::Retry | InView::Stages));
         let (ingest, rest) = self.before(rest, |id| !is_ingest(id));
@@ -159,6 +161,7 @@ impl<F: Feed> Screen<F> {
         } else {
             self.here.listed.declare(page);
         }
+        self.declare_controls(page, name, leave);
         self.declare_controls(page, delete, leave);
         self.facts_said(page);
         self.declare_controls(page, ingest, leave);
@@ -438,8 +441,13 @@ impl<F: Feed> Screen<F> {
         let has_pages = self.pdf().is_some();
         let foot = has_pages.then(|| self.arrange_page_read(ui, theme, width));
         let high = foot.as_ref().map_or(0.0, |it| it.bottom);
+        // Where the line beneath the pages would leave too little of them however far a person scrolls, it stands over them and
+        // scrolls away with the rest. What is said over its buttons for a while doesn't count, or the line would jump by it.
+        let line = foot.as_ref().map_or(0.0, |it| high - it.tops());
+        let is_low = inside.height() - theme.focus_reach - line < least;
         let room = inside.height() - top - high;
         let room = fit(theme.focus_reach, inside, room, least);
+        let top = if is_low { top + high } else { top };
         let place = Rect::new(0.0, top, width, top + room);
         let (own, under) = self.arrange_own(ui, theme, width, &tools);
         if self.has_text() || has_pages {
@@ -447,10 +455,15 @@ impl<F: Feed> Screen<F> {
         } else {
             placed.listed = Some((place, Rc::new(own)));
         }
-        placed.bottom = place.bottom + high;
+        placed.bottom = if is_low {
+            place.bottom
+        } else {
+            place.bottom + high
+        };
         if let Some(foot) = foot {
-            placed.append(foot, place.bottom);
-            placed.line = Some(place.bottom);
+            let from = if is_low { top - high } else { place.bottom };
+            placed.append(foot, from);
+            placed.line = Some(if is_low { top } else { from });
         }
         placed
     }

@@ -18,6 +18,8 @@ pub(crate) enum Paper {
     Slow,
     /// The same, but for the first, whose program failed.
     Failed,
+    /// The file is cut off, and nothing of the second page can be read.
+    Damaged,
     /// No page has come yet.
     Awaited,
     /// It has as many pages as are shown, 10,000.
@@ -45,7 +47,12 @@ impl Paper {
             }
             Self::Large => return Some(Preview::Large(Kind::Pdf)),
             Self::Most => 10_000,
-            Self::Drawn | Self::Lacking | Self::Slow | Self::Failed | Self::Awaited => 41,
+            Self::Drawn
+            | Self::Lacking
+            | Self::Slow
+            | Self::Failed
+            | Self::Damaged
+            | Self::Awaited => 41,
         };
         let size = |index| match index {
             2 => Size::new(792.0, 612.0),
@@ -54,7 +61,13 @@ impl Paper {
         let sizes = (0..count).map(size).collect::<Option<_>>()?;
         // It has to be some file. Nothing here reads it.
         let file = File::open(env::current_exe().ok()?).ok()?;
-        Some(Preview::Pdf(Box::new(Pdf::new(file, sizes))))
+        let pdf = Pdf::new(file, sizes);
+        let pdf = if self == Self::Damaged {
+            pdf.damaged()
+        } else {
+            pdf
+        };
+        Some(Preview::Pdf(Box::new(pdf)))
     }
 
     /// What comes of drawing this page of it, if anything yet.
@@ -63,6 +76,7 @@ impl Paper {
         Some(match self {
             Self::Awaited => return None,
             Self::Slow if is_first => page.came(Err(PageError::TooSlow)),
+            Self::Damaged if page.ask().index() == 1 => page.came(Err(PageError::Unreadable)),
             Self::Failed if is_first => {
                 let why = "No such file or directory (os error 2)";
                 page.came(Err(PageError::Failed(why.to_owned())))

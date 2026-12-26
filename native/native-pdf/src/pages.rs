@@ -14,7 +14,7 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::{Ask, Drawn, Error, Size};
+use crate::{Ask, Drawn, Error, Room, Size};
 
 /// The most that a view holds of pages that are drawn, in bytes: four of the largest.
 pub const HELD: u64 = 256 << 20;
@@ -32,10 +32,10 @@ pub struct Pages {
     sizes: Arc<[Size]>,
     /// Those in view.
     seen: Range<usize>,
-    /// How many pixels wide they are drawn.
-    wide: u32,
-    /// The width that they are shown with, and since when, until it has settled.
-    coming: Option<(u32, Instant)>,
+    /// The room that they are drawn for.
+    room: Room,
+    /// The room that they are shown in, and since when, until it has settled.
+    coming: Option<(Room, Instant)>,
     drawn: BTreeMap<usize, Drawn>,
     /// Those that failed, each with why it last did and how often it was tried.
     failed: BTreeMap<usize, (Error, usize)>,
@@ -47,7 +47,7 @@ impl Pages {
         Self {
             sizes: sizes.into(),
             seen: 0..0,
-            wide: 0,
+            room: Room::default(),
             coming: None,
             drawn: BTreeMap::new(),
             failed: BTreeMap::new(),
@@ -70,32 +70,32 @@ impl Pages {
         self.is_given_up(index).then_some(why)
     }
 
-    /// Says which pages are in view, and how many of the display's own pixels wide, as of `now`. Those far from it are let
-    /// go. Where none is in view, those that were stay and are finished: what a page says of itself may take its room. The first width is taken at once, and another once it has stood for [`SETTLED`].
-    pub fn show(&mut self, seen: Range<usize>, wide: u32, now: Instant) {
+    /// Says which pages are in view, and what room there is for each, as of `now`. Those far from it are let
+    /// go. Where none is in view, those that were stay and are finished: what a page says of itself may take its room. The first room is taken at once, and another once it has stood for [`SETTLED`].
+    pub fn show(&mut self, seen: Range<usize>, room: Room, now: Instant) {
         let count = self.sizes.len();
         let seen = seen.start.min(count)..seen.end.min(count);
         if !seen.is_empty() {
             self.seen = seen;
         }
-        let (latest, since) = self.coming.unwrap_or((self.wide, now));
-        if self.wide == 0 {
-            self.settle(wide);
-        } else if wide != latest {
-            self.coming = Some((wide, now));
+        let (latest, since) = self.coming.unwrap_or((self.room, now));
+        if self.room.wide == 0 {
+            self.settle(room);
+        } else if room != latest {
+            self.coming = Some((room, now));
         } else if now.saturating_duration_since(since) >= SETTLED {
-            self.settle(wide);
+            self.settle(room);
         }
         self.let_go();
     }
 
-    /// Takes a width that stands. A page that was too much at another may do at this one, so what didn't fail by itself is
+    /// Takes a room that stands. A page that was too much at another may do at this one, so what didn't fail by itself is
     /// tried as if it never was.
-    fn settle(&mut self, wide: u32) {
-        if self.wide != wide {
+    fn settle(&mut self, room: Room) {
+        if self.room != room {
             self.failed.retain(|_, (why, _)| why.is_the_files());
         }
-        (self.wide, self.coming) = (wide, None);
+        (self.room, self.coming) = (room, None);
     }
 
     /// When the view is to be shown again though nothing else changes, since its width will have settled then.
@@ -124,7 +124,7 @@ impl Pages {
         let Some(size) = self.sizes.get(ask.index) else {
             return;
         };
-        let is_current = ask.pixels == size.pixels(self.wide);
+        let is_current = ask.pixels == size.pixels(size.wide_in(self.room));
         let came = came.and_then(|drawn| {
             let is_asked = drawn.size() == ask.pixels;
             let why = || Error::Failed("another page came than was asked for".to_owned());
@@ -163,7 +163,7 @@ impl Pages {
     /// This is the one count of it. A page takes what it holds or what it will hold, whichever is more, so that there is
     /// room for it before it is drawn, and none that was drawn has to go again for want of it.
     fn near(&self) -> Vec<Ask> {
-        if self.seen.is_empty() || self.wide == 0 {
+        if self.seen.is_empty() || self.room.wide == 0 {
             return Vec::new();
         }
         let around = (1..=NEAR).flat_map(|by| {
@@ -171,7 +171,10 @@ impl Pages {
             [after, self.seen.start.checked_sub(by)]
         });
         let wanted = self.seen.clone().map(Some).chain(around).flatten();
-        let asks = wanted.filter_map(|it| Some(Ask::new(it, self.sizes.get(it)?, self.wide)));
+        let asks = wanted.filter_map(|it| {
+            let size = self.sizes.get(it)?;
+            Some(Ask::new(it, size, size.wide_in(self.room)))
+        });
         let mut room = HELD;
         let fits = |ask: &Ask| {
             let held = self.drawn.get(&ask.index);

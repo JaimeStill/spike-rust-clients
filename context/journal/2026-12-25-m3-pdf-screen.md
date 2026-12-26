@@ -82,6 +82,15 @@ moved in 1,200 windows (`look:places`).
 - The wheel over the line beneath the pages turns them: a list may be lent the wheel over what stands beside it (`List::turn_over`). A press or a finger there
   is not lent, and what scrolls there itself goes first.
 
+**Mended after a tester's visit,** by the lead's word:
+
+- A cut file passed for a whole one. The decoder says nothing of what it mends, so `damage.rs` looks for the signs; what it finds, and can't, is in 0016.
+- On a wide window a page was as wide as it: it stops at 125 % of its size on paper, as in `pdf.js`.
+- "Drawing…" stood at a page's top alone. It stands at the top of what shows of the page.
+- In a low window the wheel stopped at the item's name and left 25 points of the item. Two causes: the line beneath the pages took the room, and stands
+  over them there now; and the name was declared outside what scrolls, so the wheel over it, and the page keys at it, turned nothing. That was so of
+  every item, a text's too. The name is declared where it stands.
+
 **What stays open:**
 
 - A page is drawn after the one before it. One that takes its ten seconds holds up the next, though none that is drawn.

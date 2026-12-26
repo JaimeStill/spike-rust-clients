@@ -1,4 +1,4 @@
-//! Leaves of paper under each other, as wide as there is room: the pages of a document that is drawn elsewhere.
+//! Leaves of paper under each other, each as wide as there is room or as whoever has them says: the pages of a document that is drawn elsewhere.
 //!
 //! # Which to take
 //!
@@ -62,24 +62,28 @@ pub struct Sheaf<'a, I> {
     pub over: Over<'a, I>,
 }
 
-/// How many pixels high a leaf is, by its number and how many it is wide.
-type High = Rc<dyn Fn(usize, u32) -> u32>;
+/// The room for a leaf: how many of the display's own pixels the view is wide, and how many of those make one where the display
+/// has no scale.
+pub type LeafRoom = (u32, f32);
+
+/// How many pixels wide and high a leaf shows in a room, by its number.
+type Shape = Rc<dyn Fn(usize, LeafRoom) -> (u32, u32)>;
 
 /// Leaves of paper that scroll, and where a person is among them. `D` is what tells one document from another.
 pub struct Leaves<I, D> {
     list: List<usize, ()>,
     /// What names them as one: the region that takes the keyboard.
     whole: I,
-    /// Whose they are, and how high each is.
-    of: Option<(D, High)>,
+    /// Whose they are, and how large each is.
+    of: Option<(D, Shape)>,
     over: Pieces<I>,
     read: Option<usize>,
     /// The last that a person stayed at, and since when they are at the one they read.
     rests: (Option<usize>, f64),
     /// Those in view that are awaited, each with since when.
     awaited: Vec<(usize, f64)>,
-    /// How many of the display's pixels each is wide.
-    wide: u32,
+    /// What room each had last.
+    room: LeafRoom,
 }
 
 impl<I: Clone + PartialEq + Hash, D: PartialEq> Leaves<I, D> {
@@ -93,27 +97,33 @@ impl<I: Clone + PartialEq + Hash, D: PartialEq> Leaves<I, D> {
             read: None,
             rests: (None, 0.0),
             awaited: Vec::new(),
-            wide: 0,
+            room: (0, 1.0),
         }
     }
 
-    /// Says whose they are, how many, and how many pixels high each is for a width in pixels. That is asked of whoever draws
+    /// Says whose they are, how many, and how many pixels wide and high each shows in a room. That is asked of whoever draws
     /// them, so that a picture has its place to the pixel. Those of the same document again change nothing: a person who comes
     /// back finds them where they left them. Another's start at the top, however alike they are.
-    pub fn set(&mut self, of: D, count: usize, high: impl Fn(usize, u32) -> u32 + 'static) {
+    pub fn set(
+        &mut self,
+        of: D,
+        count: usize,
+        shape: impl Fn(usize, LeafRoom) -> (u32, u32) + 'static,
+    ) {
         if self.of.as_ref().is_some_and(|(own, _)| *own == of) {
             return;
         }
         // Until they are shown, by a width that is usual.
-        let wide = if self.wide == 0 { 700 } else { self.wide };
+        let (wide, scale) = self.room;
+        let room = (if wide == 0 { 700 } else { wide }, scale);
         let last = count.saturating_sub(1);
         let rows = (0..count).map(|index| {
             let under = if index == last { 0.0 } else { APART };
-            (index, high(index, wide) as f32, (0.0, under))
+            (index, shape(index, room).1 as f32 / scale, (0.0, under))
         });
         self.list = List::new(self.list.name(), false);
         self.list.replace(0..0, rows.collect(), 0);
-        self.of = Some((of, Rc::new(high)));
+        self.of = Some((of, Rc::new(shape)));
         self.over = Pieces::default();
         (self.read, self.rests) = (None, (None, 0.0));
         self.awaited.clear();
@@ -155,9 +165,9 @@ impl<I: Clone + PartialEq + Hash, D: PartialEq> Leaves<I, D> {
         self.rests.0
     }
 
-    /// How many of the display's own pixels each is wide.
-    pub fn wide(&self) -> u32 {
-        self.wide
+    /// What room each had as they were last shown.
+    pub fn room(&self) -> LeafRoom {
+        self.room
     }
 
     /// Where they started and ended on the screen as they were last shown.
@@ -184,8 +194,8 @@ impl<I: Clone + PartialEq + Hash, D: PartialEq> Leaves<I, D> {
         let scale = ui.scale();
         let left = snapped(rect.left + sheaf.sheet.inset, scale);
         let wide = ((rect.right - sheaf.sheet.inset - left) * scale).floor();
-        self.wide = wide.max(1.0) as u32;
-        let width = self.wide as f32 / scale;
+        self.room = (wide.max(1.0) as u32, scale);
+        let width = self.room.0 as f32 / scale;
         let mut showing = Showing {
             leaves: self,
             theme,
@@ -285,11 +295,11 @@ impl<I: Clone + PartialEq + Hash, D> Rows<I> for Showing<'_, '_, I, D> {
     type Laid = ();
 
     fn parts(&mut self) -> Laying<'_, usize, (), impl LayRow<usize, ()>> {
-        let (wide, scale) = (self.leaves.wide, self.place.3);
-        let high = self.leaves.of.as_ref().map(|(_, high)| Rc::clone(high));
+        let room = self.leaves.room;
+        let shape = self.leaves.of.as_ref().map(|(_, shape)| Rc::clone(shape));
         let lay = move |_: &mut dyn Backend, index: &usize, (): &mut ()| {
-            let high = high.as_ref().map_or(1, |high| high(*index, wide));
-            high as f32 / scale
+            let high = shape.as_ref().map_or(1, |shape| shape(*index, room).1);
+            high as f32 / room.1
         };
         (&mut self.leaves.list, lay)
     }
@@ -315,14 +325,20 @@ impl<I: Clone + PartialEq + Hash, D> Rows<I> for Showing<'_, '_, I, D> {
 
     fn paint(&mut self, ui: &mut Ui<'_, I>, _: Rect) {
         ui.place(&self.leaves.whole, self.own());
-        let (theme, (_, left, width, scale)) = (self.theme, self.place);
+        let (theme, (view, left, width, scale)) = (self.theme, self.place);
+        let room = self.leaves.room;
+        let shape = self.leaves.of.as_ref().map(|(_, shape)| Rc::clone(shape));
         let (ground, ink) = theme.paper;
         let now = ui.time();
         let was = std::mem::take(&mut self.leaves.awaited);
         for index in self.leaves.list.shown() {
             let height = self.leaves.list.rows()[index].height;
+            let wide = shape.as_ref().map_or(room.0, |shape| shape(index, room).0);
+            let wide = wide as f32 / scale;
+            // One that is narrower than the view stands in its middle.
+            let left = snapped(left + (width - wide) / 2.0, scale);
             let corner = Point::new(left, snapped(self.leaves.list.top(index), scale));
-            let place = Rect::sized(corner, width, height);
+            let place = Rect::sized(corner, wide, height);
             ui.backend.fill(place, 0.0, ground);
             let words = match (self.sheaf.leaf)(index) {
                 Leaf::Picture(picture) => {
@@ -344,10 +360,14 @@ impl<I: Clone + PartialEq + Hash, D> Rows<I> for Showing<'_, '_, I, D> {
             if let Some(words) = words {
                 let pad = theme.space.s;
                 let mut job = Job::new(words, theme.reading(ink));
-                job.width = (width - 2.0 * pad).max(1.0);
+                job.width = (wide - 2.0 * pad).max(1.0);
                 let words = ui.backend.lay(job);
-                if words.height + 2.0 * pad <= height {
-                    ui.backend.text(corner.moved(pad, pad), &words, None);
+                // At the top of what shows of it, so that a person at its middle reads them too.
+                let last = place.bottom - pad - words.height;
+                if corner.y + pad <= last {
+                    let top = (corner.y.max(view.top) + pad).min(last);
+                    ui.backend
+                        .text(Point::new(corner.x + pad, top), &words, None);
                 }
             }
             ui.backend.edge(place, 0.0, theme.width.thin, theme.rule);

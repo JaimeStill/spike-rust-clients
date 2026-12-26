@@ -21,7 +21,7 @@ use native_contract::{Driver, Mark, shows_whole};
 use native_frame::App as _;
 use native_interface::Key;
 use native_interface::aria::Role;
-use native_surface::{Rect, Wheel};
+use native_surface::{Point, Rect, Wheel};
 use std::cell::RefCell;
 use std::fs::File;
 
@@ -62,7 +62,7 @@ fn empty(size: (f32, f32), text: TextSize) -> Shown {
 fn pages(count: usize) -> Preview {
     // It has to be some file. Nothing reads it.
     let file = File::open(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")).unwrap();
-    let sizes = vec![Size::new(400.0, 600.0).unwrap(); count];
+    let sizes = vec![Size::new(800.0, 1200.0).unwrap(); count];
     Preview::Pdf(Box::new(Pdf::new(file, sizes)))
 }
 
@@ -383,47 +383,117 @@ fn why_a_program_failed_is_told_to_who_looks_closer_and_isnt_in_the_words() {
     }
 }
 
-/// In a low window what the pages stand in scrolls, too: one turn moves one of the two.
+/// On the words, and where there is nothing.
 #[test]
 fn the_wheel_over_the_line_beneath_the_pages_turns_them() {
-    let foot = |window: &Shown| support::whole(window, &Id::Region(Region::PageRead));
-    let down = |window: &Shown| {
-        let foot = foot(window).top;
-        (foot, pictures(window)[0].top - foot)
-    };
-    for size in [SIZES[0], SIZES[1], (700.0, 330.0)] {
-        // On the words, and where there is nothing.
+    for size in SIZES {
         for beside in [0.0, 90.0] {
             let mut window = open(9, size, WHOLE);
-            // In the low one the pages are past what is told of the item, and the line is further down.
-            go_to(&mut window, &PAGES);
-            for _ in 0..3 {
-                press(&mut window, Key::PageDown);
-            }
-            go_to(&mut window, &SAVE);
-            draw(&mut window, WHOLE);
-            let mut pages_went = false;
-            for _ in 0..6 {
-                let before = down(&window);
-                window.point(foot(&window).center().moved(beside, 0.0));
-                window.frame();
-                window.wheel(Wheel {
-                    points: -60.0,
-                    ..Wheel::default()
-                });
-                rest(&mut window);
-                draw(&mut window, WHOLE);
-                let now = down(&window);
-                let went = (
-                    (now.0 - before.0).abs() > 0.5,
-                    (now.1 - before.1).abs() > 0.5,
-                );
-                assert_ne!(went, (true, true), "{size:?}, {beside}");
-                pages_went |= went.1;
-            }
-            assert!(pages_went, "{size:?}, {beside}");
+            let foot = support::whole(&window, &Id::Region(Region::PageRead));
+            let before = pictures(&window)[0].top;
+            window.point(foot.center().moved(beside, 0.0));
+            window.frame();
+            window.wheel(Wheel {
+                points: -60.0,
+                ..Wheel::default()
+            });
+            rest(&mut window);
+            assert_eq!(
+                pictures(&window)[0].top,
+                before - 60.0,
+                "{size:?}, {beside}"
+            );
         }
     }
+}
+
+/// The line stands over them there and scrolls away, for beneath them it would leave next to nothing.
+#[test]
+fn in_a_low_window_the_pages_have_all_of_it_once_a_person_has_scrolled_to_them() {
+    let largest = *TextSize::ALL.last().unwrap();
+    for size in [(390.0, 360.0), (1280.0, 300.0)] {
+        let mut window = empty(size, largest);
+        give(&mut window, pages(9));
+        // Near the top of the pane, so that what they are in is scrolled before them.
+        let main = support::extent(&window, &Id::Region(Region::View));
+        window.point(Point::new(0.6 * size.0, main.top + 30.0));
+        for _ in 0..40 {
+            window.frame();
+            window.wheel(Wheel {
+                points: -60.0,
+                ..Wheel::default()
+            });
+            rest(&mut window);
+            draw(&mut window, TORN);
+        }
+        assert_ne!(read(&window), "Page 1 of 9", "{size:?}: the wheel stopped");
+        let shown = support::shows(&window, &PAGES);
+        let left = main.height().min(size.1 - main.top);
+        assert!(
+            shown.height() > left - 30.0,
+            "{size:?}: {shown:?} of {left}"
+        );
+        // What there is to do is still there, and leads nobody away from their page.
+        let page = read(&window);
+        go_to(&mut window, &SAVE);
+        assert_eq!(shows_whole(&window, &SAVE).map(|_| ()), Ok(()), "{size:?}");
+        assert_eq!(read(&window), page);
+    }
+}
+
+#[test]
+fn a_file_that_is_damaged_says_so_once_for_as_long_as_it_shows() {
+    for size in SIZES {
+        let mut window = empty(size, TextSize::default());
+        let Preview::Pdf(pdf) = pages(9) else {
+            panic!("it is a PDF");
+        };
+        give(&mut window, Preview::Pdf(Box::new(pdf.damaged())));
+        let mut told = support::Announced::default();
+        draw(&mut window, |page| match page {
+            1 => Err(PageError::Unreadable),
+            _ => Ok(false),
+        });
+        let words = "This file is damaged or cut off. Pages may be missing.";
+        assert_eq!(support::declared(&window, Region::Damage).unwrap(), words);
+        assert!(says(&window, words));
+        told.hear(&window);
+        go_to(&mut window, &PAGES);
+        press(&mut window, Key::PageDown);
+        while read(&window) != "Page 2 of 9" {
+            press(&mut window, Key::Down);
+        }
+        told.hear(&window);
+        let said = told.said.iter().filter(|it| *it == words).count();
+        assert!(said <= 1, "{:?}", told.said);
+        assert!(says(
+            &window,
+            "Page 2 can't be shown. What is on it is damaged."
+        ));
+        assert!(says(&window, words));
+        assert!(support::is_gone(&window, &TRY), "trying again can't help");
+        support::whole(&window, &SAVE);
+    }
+    let window = open(9, SIZES[0], WHOLE);
+    assert!(support::is_gone(&window, &Id::Region(Region::Damage)));
+}
+
+#[test]
+fn on_a_wide_window_a_page_is_no_larger_than_a_quarter_over_its_size_on_paper_and_in_the_middle() {
+    let mut window = open(9, (2560.0, 900.0), WHOLE);
+    let page = pictures(&window)[0];
+    assert_eq!(page.width(), 1333.0);
+    let pane = support::shows(&window, &PAGES);
+    let sides = (page.left - pane.left, pane.right - page.right);
+    assert!(
+        (sides.0 - sides.1).abs() <= 1.0 && sides.0 > 100.0,
+        "{sides:?}"
+    );
+    // Another display's own pixels are finer, and it is as large there.
+    window.move_to_scale(2.0);
+    rest(&mut window);
+    let asked = draw(&mut window, WHOLE);
+    assert!(asked.iter().all(|it| it.1 == 2667), "{asked:?}");
 }
 
 #[test]

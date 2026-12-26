@@ -289,8 +289,8 @@ async fn pages_of(Pdfs { program, bench }: Pdfs, path: PathBuf) -> Result<Previe
             ServiceError::File(detail.to_owned())
         })?;
         let file = Arc::new(file);
-        let sizes = program.sizes(Arc::clone(&file), || wanted.is_so());
-        Ok(sizes.map(|sizes| Pdf::new(file, sizes)))
+        let outline = program.sizes(Arc::clone(&file), || wanted.is_so());
+        Ok(outline.map(|outline| Pdf::read(file, outline)))
     });
     match opened.await? {
         Ok(pdf) => Ok(Preview::Pdf(Box::new(pdf))),

@@ -423,7 +423,15 @@ fn cases() -> Vec<Case> {
         let top = [said(Said::View), view(Top), said(Said::Path)];
         top.into_iter().chain(tabs)
     };
-    let within = |rest: Vec<Id>| -> Vec<Id> { head().chain(rest).collect() };
+    let within = |rest: Vec<Id>| -> Vec<Id> {
+        let is_item = rest.first() == Some(&said(Said::Listed));
+        let mut ids: Vec<Id> = head().chain(rest).collect();
+        if is_item {
+            // Its name stands within what scrolls.
+            ids[1..=5].rotate_left(1);
+        }
+        ids
+    };
     // The same while the service can't be reached.
     let cut_off = |rest: Vec<Id>| {
         let mut ids = within(rest);

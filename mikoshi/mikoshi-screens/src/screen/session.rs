@@ -212,6 +212,12 @@ impl Placed {
         }
     }
 
+    /// Where the first of its controls starts.
+    pub(super) fn tops(&self) -> f32 {
+        let tops = self.controls.iter().map(|(_, place)| place.top);
+        tops.fold(self.bottom, f32::min)
+    }
+
     /// Adds a region's words, where they go.
     pub(super) fn says(&mut self, ui: &Ui<'_, Id>, region: Region, at: Point, words: Rc<Laid>) {
         let place = Rect::sized(at, words.width.ceil(), words.height);
@@ -439,6 +445,7 @@ impl<F: Feed> Screen<F> {
                         bottom: top + placed.bottom,
                         ..view
                     };
+                    let foot = Some(foot).filter(|it| it.height() > 0.0);
                     it.show_pages(ui, &theme, (view, room, foot), parts);
                 } else {
                     it.show_text(ui, &theme, view, parts);

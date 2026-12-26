@@ -6,7 +6,7 @@ use std::fs::{self, File};
 use std::path::Path;
 use std::time::Instant;
 
-use mikoshi_domain::content::pdf::{Pdfs, Sight};
+use mikoshi_domain::content::pdf::{Pdfs, Room, Sight};
 use mikoshi_domain::content::{Asked, Preview};
 use mikoshi_domain::items::{Item, Items};
 use mikoshi_fixture::store::Store;
@@ -31,7 +31,9 @@ fn the_app_draws_a_page_where_it_was_started_for_one() {
     let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("page.pdf");
     fs::write(&path, PDF).unwrap();
     let app = Program::at(env!("CARGO_BIN_EXE_mikoshi-app"));
-    let sizes = app.sizes(File::open(&path).unwrap(), || true).unwrap();
+    let outline = app.sizes(File::open(&path).unwrap(), || true).unwrap();
+    assert!(outline.is_damaged, "it has no table");
+    let sizes = outline.sizes;
     assert_eq!((sizes[0].wide(), sizes[0].high()), (200.0, 100.0));
     let page = app
         .draw(
@@ -70,7 +72,10 @@ fn a_pdf_of_the_services_is_opened_and_its_page_drawn_by_the_apps_own_program() 
     let sight = Sight {
         seen: 0..1,
         read: Some(0),
-        wide: 20,
+        room: Room {
+            wide: 20,
+            scale: 1.0,
+        },
     };
     pdf.see(sight, Instant::now());
     let page = pdf.wanted().unwrap();

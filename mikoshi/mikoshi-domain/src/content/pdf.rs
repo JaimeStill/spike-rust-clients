@@ -9,12 +9,12 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use native_http::runtime::Bench;
-use native_pdf::{Ask, Pages};
+use native_pdf::{Ask, Outline, Pages};
 
 use crate::items::Items;
 
 /// What is made of a file, and why it can't be.
-pub use native_pdf::{Drawn, Error as PageError, Program, Size};
+pub use native_pdf::{Drawn, Error as PageError, Program, Room, Size};
 
 /// What draws PDFs: a program, on a bench of its own, so that a page that takes long holds up no picture and no text.
 #[derive(Debug, Clone)]
@@ -32,14 +32,14 @@ impl Pdfs {
 }
 
 /// What a window shows of a PDF.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Sight {
     /// The pages in view.
     pub seen: Range<usize>,
     /// The one that is read, where one is.
     pub read: Option<usize>,
-    /// How many of the display's own pixels each is wide.
-    pub wide: u32,
+    /// The room that each has.
+    pub room: Room,
 }
 
 /// A PDF as it shows: its file, how large its pages are, and those that are drawn.
@@ -48,6 +48,7 @@ pub struct Pdf {
     /// It is held open, so that it stays whatever becomes of the cache.
     file: Arc<File>,
     pages: Pages,
+    is_damaged: bool,
     sight: Sight,
 }
 
@@ -66,8 +67,32 @@ impl Pdf {
         Self {
             file: file.into(),
             pages: Pages::new(sizes),
+            is_damaged: false,
             sight: Sight::default(),
         }
+    }
+
+    /// The one in this file, by what the file says of itself.
+    pub(crate) fn read(file: Arc<File>, outline: Outline) -> Self {
+        let own = Self::new(file, outline.sizes);
+        if outline.is_damaged {
+            own.damaged()
+        } else {
+            own
+        }
+    }
+
+    /// The same, of a file that is damaged or cut off.
+    pub fn damaged(self) -> Self {
+        Self {
+            is_damaged: true,
+            ..self
+        }
+    }
+
+    /// Whether the file is damaged or cut off, so that pages may be missing.
+    pub fn is_damaged(&self) -> bool {
+        self.is_damaged
     }
 
     /// How large its pages are.
@@ -82,7 +107,7 @@ impl Pdf {
 
     /// Takes what shows of it as of `now`, as [`Pages::show`] does.
     pub fn see(&mut self, sight: Sight, now: Instant) {
-        self.pages.show(sight.seen.clone(), sight.wide, now);
+        self.pages.show(sight.seen.clone(), sight.room, now);
         self.sight = sight;
     }
 

@@ -42,6 +42,7 @@
 //! [`Drawn::lacks_letters`]. It has no links, search, or text to select, and reads no text aloud. A file that asks for a password isn't shown.
 
 mod child;
+mod damage;
 mod decoder;
 mod memory;
 mod pages;
@@ -57,7 +58,7 @@ pub use child::answer;
 pub use memory::Memory;
 pub use pages::{HELD, NEAR, Pages, SETTLED, TRIES};
 pub use program::Program;
-pub use size::{Ask, KEPT, Size};
+pub use size::{Ask, KEPT, Room, Size};
 
 /// The longest file that is read, in bytes.
 pub const LONGEST: u64 = 64 << 20;
@@ -67,6 +68,16 @@ pub const MOST_PAGES: usize = 10_000;
 pub const HEAVIEST: usize = 1 << 30;
 /// The longest that one piece of work goes on.
 pub const SLOWEST: Duration = Duration::from_secs(10);
+
+/// What a file says of its pages before any is drawn.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Outline {
+    /// How large each is.
+    pub sizes: Vec<Size>,
+    /// Whether the file is damaged, mostly since the end of it is missing. Pages may be missing then, and what is there may
+    /// be guessed.
+    pub is_damaged: bool,
+}
 
 /// A page as it was drawn.
 #[derive(Clone, PartialEq, Eq)]
@@ -128,6 +139,8 @@ pub enum Error {
     NoPage(usize),
     /// The page has a shape that no paper has.
     Shapeless,
+    /// Nothing of what is on the page could be read, though the file says that there is something.
+    Unreadable,
     /// It took longer than [`SLOWEST`].
     TooSlow,
     /// The process was ended by the system, or ended itself without an answer, as one does that needs more than
@@ -163,7 +176,8 @@ impl Error {
             | Self::Damaged
             | Self::Locked
             | Self::NoPage(_)
-            | Self::Shapeless => true,
+            | Self::Shapeless
+            | Self::Unreadable => true,
             Self::TooSlow | Self::TooHeavy | Self::Failed(_) | Self::Unwanted => false,
         }
     }
@@ -187,6 +201,7 @@ impl fmt::Display for Error {
             Self::Locked => f.write_str("It is locked, as by a password."),
             Self::NoPage(index) => write!(f, "It has no page {}.", index.saturating_add(1)),
             Self::Shapeless => f.write_str("It is far too long or too wide."),
+            Self::Unreadable => f.write_str("What is on it is damaged."),
             Self::TooSlow => {
                 let most = SLOWEST.as_secs();
                 write!(f, "It takes longer to draw than {most} seconds.")

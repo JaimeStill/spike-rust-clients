@@ -62,6 +62,7 @@ use self::places::Place;
 use self::search::Results;
 use crate::{Feed, follow};
 use mikoshi_domain::content::Preview;
+use mikoshi_domain::content::pdf::Room as PageRoom;
 use mikoshi_domain::id::{ContextId, MessageId, RuleId};
 use mikoshi_domain::signals::LaneKind;
 use mikoshi_domain::time::Timestamp;
@@ -206,6 +207,8 @@ pub enum Region {
     PageRead,
     /// Why that page can't be shown, or that it may lack letters.
     PageNote,
+    /// That the PDF is damaged.
+    Damage,
     /// How the download of the item that shows stands, beneath what asks for it.
     Saved,
     /// Why the last message wasn't sent, or the last answer ended before its time.
@@ -578,9 +581,13 @@ impl<F: Feed> Screen<F> {
             let content = view.content();
             if let Some((pdf, content)) = state.pdf().zip(content) {
                 let sizes = Arc::clone(pdf.sizes());
-                let high =
-                    move |page: usize, wide| sizes.get(page).map_or(1, |it| it.high_at(wide));
-                here.leaves.set(content.of(), pdf.sizes().len(), high);
+                let shape = move |page: usize, (wide, scale)| {
+                    sizes.get(page).map_or((1, 1), |size| {
+                        let wide = size.wide_in(PageRoom { wide, scale });
+                        (wide, size.high_at(wide))
+                    })
+                };
+                here.leaves.set(content.of(), pdf.sizes().len(), shape);
             }
             if let Some(Preview::Text(text)) = content.and_then(|it| it.shown().shown()) {
                 follow::read(text, &mut here.read, &mut here.transcript);

@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use crate::child::{CUT, PANICKED, UNLIMITED};
 use crate::words::{Work, read_drawn, read_sizes};
-use crate::{Ask, Drawn, Error, LONGEST, SLOWEST, Size};
+use crate::{Ask, Drawn, Error, LONGEST, Outline, SLOWEST};
 
 /// How often it is asked whether the work is still wanted.
 const TICK: Duration = Duration::from_millis(10);
@@ -60,7 +60,7 @@ impl Program {
         &self,
         file: impl Into<Arc<File>>,
         is_wanted: impl Fn() -> bool,
-    ) -> Result<Vec<Size>, Error> {
+    ) -> Result<Outline, Error> {
         self.run(Work::Sizes, file.into(), is_wanted, read_sizes)
     }
 

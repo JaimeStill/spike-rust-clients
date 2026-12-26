@@ -7,7 +7,7 @@
 use super::session::{Piece, Placed};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
-use mikoshi_domain::content::pdf::{Pdf, Sight};
+use mikoshi_domain::content::pdf::{Pdf, Room, Sight};
 use mikoshi_state::command::Command as Asked;
 use mikoshi_state::focus::InView;
 use native_components::layout::{Align, Part};
@@ -24,6 +24,9 @@ const UNSHOWN: &str = "This page can't be shown.";
 const LACKS: &str = "Letters may be missing from this page: the file names a font for them that it doesn't bring. Another program \
      may show them, once the file is downloaded.";
 
+/// What is said of a file that is damaged, for as long as it shows.
+pub(super) const DAMAGED: &str = "This file is damaged or cut off. Pages may be missing.";
+
 /// What a tool is told of the pages, which are pictures to it.
 const UNTOLD: &str =
     "The text of a PDF can't be read here. Download the file to read it in another program.";
@@ -32,7 +35,7 @@ const UNTOLD: &str =
 fn is_foot(id: &Id) -> bool {
     matches!(
         id,
-        Id::Region(Region::PageNote | Region::Saved | Region::PageRead)
+        Id::Region(Region::Damage | Region::PageNote | Region::Saved | Region::PageRead)
             | Id::View(InView::TryPage | InView::Save)
     )
 }
@@ -57,10 +60,11 @@ impl<F: Feed> Screen<F> {
     /// What the last frame showed of the PDF.
     fn sight(&self) -> Sight {
         let leaves = &self.here.leaves;
+        let (wide, scale) = leaves.room();
         Sight {
             seen: leaves.shown(),
             read: leaves.read(),
-            wide: leaves.wide(),
+            room: Room { wide, scale },
         }
     }
 
@@ -117,6 +121,7 @@ impl<F: Feed> Screen<F> {
     pub(super) fn declare_page_read(&self, page: &mut Page<'_, Id, Command>) {
         let has_pages = self.pdf().is_some();
         let said = [
+            (Region::Damage, self.pdf().is_some_and(Pdf::is_damaged)),
             (Region::PageNote, has_pages && self.page_note().is_some()),
             (Region::Saved, has_pages && self.saving_said().is_some()),
             (Region::PageRead, has_pages),
@@ -144,6 +149,7 @@ impl<F: Feed> Screen<F> {
             let words = Part::words(Job::new(said, theme.small(ink)));
             has(&id).then(|| words.key(id).align_self(Align::Start))
         };
+        let damage = words(Region::Damage, DAMAGED, true);
         let note = self
             .page_note()
             .and_then(|(said, is_trouble)| words(Region::PageNote, &said, is_trouble));
@@ -163,6 +169,7 @@ impl<F: Feed> Screen<F> {
         let foot = Part::column()
             .padding(around, theme.space.xs2)
             .gap(theme.space.xs3)
+            .with(damage)
             .with(note)
             .with(saved)
             .with([line.with([read, does])]);
@@ -175,7 +182,7 @@ impl<F: Feed> Screen<F> {
         &mut self,
         ui: &mut Ui<'_, Id>,
         theme: &Theme,
-        (view, room, foot): (Rect, f32, Rect),
+        (view, room, foot): (Rect, f32, Option<Rect>),
         [over, under]: &[Placed; 2],
     ) {
         let listed = Id::Region(Region::Listed);
@@ -195,7 +202,7 @@ impl<F: Feed> Screen<F> {
         };
         let sheaf = Sheaf {
             room,
-            foot: Some(foot),
+            foot,
             leaf: &leaf,
             sheet,
             over: Over {
