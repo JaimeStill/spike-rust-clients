@@ -70,8 +70,6 @@ jobs:
     env:
       WORK: ${{ needs.plan.outputs.rust }}
       PLAN: ${{ needs.plan.outputs.plan }}
-      # A backtrace still tells its lines. Without what only a debugger reads, the cache is half as large.
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     strategy:
       fail-fast: false
       matrix:
