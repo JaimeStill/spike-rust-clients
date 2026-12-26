@@ -233,6 +233,7 @@ fn the_click_that_goes_to_a_short_value_selects_it_and_the_next_sets_the_caret<
     assert_eq!(after_x(window), "88x");
     // By Tab, a click there is one that sets the caret.
     let (mut window, middle) = with_number::<D>(true);
+    arrive(&mut window);
     window.tab(false);
     window.frame();
     window.click(middle);

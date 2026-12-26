@@ -273,7 +273,10 @@ fn open_with<D: Driver<Shelf>>(change: impl FnOnce(&mut Shelf)) -> D {
     let mut window = D::open(SIZE, Watched::new(shelf));
     window.frame();
     window.rest();
-    arrive(&mut window);
+    // A dialog that is open has it already.
+    if !window.app().app.is_open {
+        arrive(&mut window);
+    }
     window
 }
 

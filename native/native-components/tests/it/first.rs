@@ -187,6 +187,7 @@ fn a_click_or_a_tool_acts_at_once<D: Driver<Opens>>() {
     assert_eq!(window.app().app.pressed, 1);
     let mut window: D = open(Opens::default(), true);
     window.ask(Action::Click, node_id(&PRESS));
+    window.frame();
     window.rest();
     assert_eq!(window.app().app.pressed, 1);
 }
