@@ -67,8 +67,9 @@ where
     drop(page);
     for (at, it, key) in &pairs {
         let mut clicked = start::<D, A>(open);
-        if clicked.used().alternates.contains(&it.id) {
-            // What stands beside it may have come in the frame before.
+        // What stands beside it may have come in the frame before.
+        let turns = clicked.used().alternates.contains(&it.id);
+        if turns {
             wait(&mut clicked);
         }
         clicked.click(*at);
@@ -81,6 +82,9 @@ where
             "keys: {:?} can't have the focus",
             it.id
         );
+        if turns {
+            wait(&mut pressed);
+        }
         pressed.press(*key, Modifiers::NONE);
         settle(&mut pressed);
         let (click, press) = (&clicked.app().sent, &pressed.app().sent);
