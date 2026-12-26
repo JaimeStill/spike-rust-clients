@@ -255,36 +255,71 @@ pub(crate) fn is_allowed(
 /// How much is read of what an office document says it holds. One of a hundred slides has 30 KB.
 const LISTED: u64 = 1 << 20;
 
-/// How long an archive's directory may be, which lists its parts and is held in memory. A part takes some 100 bytes of it, so
-/// this is some 40,000 parts.
-const DIRECTORY: u64 = 4 << 20;
+/// The most bytes that are read of an archive, for all that is looked at in it. Most of that is its directory, which
+/// `ZipArchive` holds in memory whole. A part takes some 100 bytes there, so this is some 50,000 parts.
+const READ: u64 = 5 << 20;
 
-/// The archive, where its directory is no longer than [`DIRECTORY`]: `ZipArchive` holds all of it, whatever its length, and
-/// makes room for as many parts as it is told of.
+/// A file of which no more than so many bytes are read, whoever reads and whatever the file says of its own lengths. Past
+/// that each read fails.
+struct Bounded<R> {
+    file: R,
+    left: u64,
+}
+
+impl<R: Read> Read for Bounded<R> {
+    fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
+        if self.left == 0 && !into.is_empty() {
+            return Err(io::Error::other("more is read of it than may be"));
+        }
+        let most = usize::try_from(self.left).unwrap_or(usize::MAX);
+        let most = most.min(into.len());
+        let read = self.file.read(&mut into[..most])?;
+        self.left -= read as u64;
+        Ok(read)
+    }
+}
+
+impl<R: Seek> Seek for Bounded<R> {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        self.file.seek(to)
+    }
+}
+
+/// The archive, where it is the one that the last end of the file tells of: that end is the last of the file, without a
+/// comment, and the directory lies right before it, at the place and in the length that it tells, on this one disk.
 ///
-/// So its end is read first, and has to be such that there is one directory to find and this is it: nothing after its record,
-/// no comment, none of the larger records for more than 65,534 parts or 4 GB, and the directory right before it.
-fn opened<R: Read + Seek>(mut file: R) -> Option<ZipArchive<R>> {
-    /// The locator of the larger record, and the record.
-    const END: usize = 20 + 22;
+/// `ZipArchive` may turn to an earlier end for reasons of its own, and a document that holds another has one. So what it
+/// read is held against the last end once it is open: from the same place it reads the same parts, and as many, unless two
+/// have one name. The person's program looks from behind too, and takes that one.
+///
+/// Before it reads a directory it makes room for as many parts as it is told of: 65,535 at the most, but for the larger
+/// record, for more than those or for 4 GB. So an archive with the place of such a record in reach isn't opened.
+fn opened<R: Read + Seek>(mut file: R) -> Option<ZipArchive<Bounded<R>>> {
+    /// The end without a comment.
+    const END: usize = 22;
+    /// The place of the larger record, which lies before an end, an end with the longest comment, and some bytes more that
+    /// `ZipArchive` looks at.
+    const REACH: u64 = (20 + END + (1 << 16) + 4) as u64;
     let length = file.seek(SeekFrom::End(0)).ok()?;
-    let from = length.checked_sub(END as u64)?;
+    let from = length.saturating_sub(REACH);
     file.seek(SeekFrom::Start(from)).ok()?;
-    let mut end = [0; END];
-    file.read_exact(&mut end).ok()?;
-    let (before, record) = end.split_at(20);
-    let u16_at = |at: usize| u16::from_le_bytes([record[at], record[at + 1]]);
-    let u32_at = |at: usize| u64::from(u16_at(at)) | u64::from(u16_at(at + 2)) << 16;
-    let (size, start, comment) = (u32_at(12), u32_at(16), u16_at(20));
-    let is_plain = record.starts_with(b"PK\x05\x06")
-        && !before.starts_with(b"PK\x06\x07")
-        && comment == 0
-        && start + size + record.len() as u64 == length;
-    if !is_plain || size > DIRECTORY {
+    let mut last = Vec::new();
+    file.by_ref().take(REACH).read_to_end(&mut last).ok()?;
+    let end: &[u8; END] = last.last_chunk()?;
+    if !end.starts_with(b"PK\x05\x06") || last.windows(4).any(|it| it == b"PK\x06\x07") {
         return None;
     }
+    let u32_at = |at: usize| Some(u64::from(u32::from_le_bytes(*end[at..].first_chunk()?)));
+    let (size, start) = (u32_at(12)?, u32_at(16)?);
+    let is_one_disk = end[4..8] == [0; 4] && end[8..10] == end[10..12];
+    if !is_one_disk || start + size + END as u64 != length {
+        return None;
+    }
+    let parts = usize::from(u16::from_le_bytes([end[10], end[11]]));
     file.seek(SeekFrom::Start(0)).ok()?;
-    ZipArchive::new(file).ok()
+    let archive = ZipArchive::new(Bounded { file, left: READ }).ok()?;
+    let is_it = archive.central_directory_start() == start && archive.len() == parts;
+    is_it.then_some(archive)
 }
 
 /// Whether an office document's list of its parts has a main one of the type `main`, and no macros.

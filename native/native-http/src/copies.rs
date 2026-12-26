@@ -50,8 +50,10 @@ impl Default for Limits {
 pub struct Copies {
     folder: PathBuf,
     limits: Limits,
-    /// Those that were found changed as the rest was cleared, each as it was then, so that it isn't read through each time.
-    /// Held while one is chosen to be handed out and while some are removed, so that none is both.
+    /// The copies that were found changed as the rest was cleared, each with its length and its time then, so that it isn't
+    /// read through each time.
+    ///
+    /// Its lock is held while a copy is chosen to be handed out, and while some are removed, so that none is both.
     changed: Arc<Mutex<HashMap<PathBuf, Held>>>,
 }
 
@@ -214,7 +216,7 @@ fn remove(path: &Path, held: Held) -> bool {
     if Held::at(&aside) == Some(held) && fs::remove_file(&aside).is_ok() {
         return true;
     }
-    // Back, unless a program has saved another one there meanwhile, which a link never takes the place of.
+    // Back, unless the disk has no links or a program has saved another one there meanwhile, which a link never takes the place of.
     if fs::hard_link(&aside, path).is_ok() {
         _ = fs::remove_file(&aside);
     }

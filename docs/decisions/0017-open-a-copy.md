@@ -23,6 +23,7 @@ most of this is about what isn't opened.
    that this doesn't clear.
 6. **A changed copy is the person's work.** Each is read through before it is handed out and before it is removed. A changed one is
    neither: a fresh one is put beside it ("plan (1).docx"), and the answer names where the changed ones lie. There is no manager of copies.
+   One that a program saves in the moment of clearing goes back to its name, or, on a disk without hard links, stays under a numbered one.
 7. **It outlives the right to its item, and isn't handed out by itself.** The person was given it, as with Download, so a copy stays its
    7 days though the item is gone or refused since. But it is handed out again only for the item that shows, as the service gave it to
    this person last (`State::check` of `Command::OpenCopy`), and never because its digest is on the disk.
@@ -79,9 +80,14 @@ location, a publisher that the person trusts, and a policy. The mark is kept onl
 - **A fault in that program.** A picture or a font that breaks its decoder does so as it would from Download.
 - **An archive that two programs read differently.** The list is read by the crate `zip`. Office reads its own way.
 
-An archive's directory is held in memory whole by `zip`, so ours reads the archive's end first and refuses one over 4 MiB, about 40,000 parts. An
-archive with a comment, with something after it, or with the larger record for more than 65,534 parts or 4 GB is refused too: with those, two
-readers may find two directories. Of 246 documents of Office, LibreOffice and others that were looked at, one was refused by it, which is cut short.
+`zip` holds an archive's directory in memory whole. So no more than 5 MiB are read of an archive, about 50,000 parts, by a reader of ours beneath
+it that fails past that, whatever the file says of its lengths. And what `zip` read has to be what the archive's last end tells of, by its place and
+its count, since it may turn to an earlier end. An archive is refused with something after its end, with a directory elsewhere, with one name twice, and
+with the record for more than 65,534 parts or 4 GB, for which `zip` makes room before it reads.
+
+A second end by itself is no reason: 5 of 241 archives of Office, LibreOffice and others that were looked at have one in reach,
+as a chart has whose table is a workbook within. Of the 166 files among what was found whose kind is on the list, 156 are handed over. The other
+ten are four that are empty or cut short, two that are encrypted, one with macros, and three made for a test that don't name their type.
 
 ## Refused
 
