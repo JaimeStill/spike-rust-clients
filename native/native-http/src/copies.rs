@@ -126,7 +126,7 @@ impl Copies {
             let is_same = held.length == promise.length && digest_of(&path)? == promise.digest;
             if !is_same {
                 changed.push((held.since, path));
-            } else if found.is_none() && note_use(&path).is_ok() {
+            } else if found.is_none() && lock(&path).and_then(|()| note_use(&path)).is_ok() {
                 found = Some(path);
             }
         }
@@ -269,11 +269,15 @@ fn seal(path: &Path, promise: &Promise) -> Result<(), Error> {
     if digest_of(path)? != promise.digest {
         return Err(Error::Corrupt("its digest is another".to_owned()));
     }
-    let failed = |error| failed("keep", path, &error);
-    let mut permissions = fs::metadata(path).map_err(failed)?.permissions();
+    lock(path).map_err(|error| failed("keep", path, &error))
+}
+
+/// Has it that nobody writes to it. One whose ask was let go of in the moment it came may lie there without.
+fn lock(path: &Path) -> io::Result<()> {
+    let mut permissions = fs::metadata(path)?.permissions();
     #[cfg(unix)]
     std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o400);
     #[cfg(not(unix))]
     permissions.set_readonly(true);
-    fs::set_permissions(path, permissions).map_err(failed)
+    fs::set_permissions(path, permissions)
 }

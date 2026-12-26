@@ -3009,6 +3009,7 @@ dependencies = [
  "rcgen",
  "rustls",
  "serde_json",
+ "zbus",
 ]
 
 [[package]]
@@ -3089,6 +3090,7 @@ version = "0.1.0"
 dependencies = [
  "flate2",
  "getrandom 0.4.4",
+ "native-fixture",
  "opener",
  "rustix 1.1.6",
  "zbus",

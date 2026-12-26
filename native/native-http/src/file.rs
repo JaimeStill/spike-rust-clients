@@ -386,6 +386,26 @@ impl Drop for Partial {
     }
 }
 
+/// Copies the file at `from` to `to`, whole or not at all, as [`Partial`] writes one.
+pub async fn copy_whole(from: &Path, to: &Path) -> Result<(), Error> {
+    let (from, to) = (from.to_owned(), to.to_owned());
+    blocking(move || {
+        let failed = |error| failed("read", &from, &error);
+        let mut source = File::open(&from).map_err(failed)?;
+        let mut partial = Partial::create(&to)?;
+        let mut block = vec![0; BLOCK];
+        loop {
+            match io::Read::read(&mut source, &mut block) {
+                Ok(0) => return partial.keep(),
+                Ok(read) => partial.write(&block[..read])?,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(failed(error)),
+            }
+        }
+    })
+    .await
+}
+
 /// Writes `bytes` as the whole of the file at `path`, as [`Partial`] does, and makes its folder if it has
 /// none.
 pub fn write_whole(path: &Path, bytes: &[u8]) -> Result<(), Error> {

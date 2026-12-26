@@ -1,9 +1,9 @@
 //! What is allowed, over names, media types and bytes that agree and that don't.
 
-use crate::desktop::{BOUND, Desktop};
 use crate::files::{
     DOCM_MAIN, DOCX, EPUB, Folder, ODT, PPTX, XLSX, archive, listed, main_of, named, office,
 };
+use native_fixture::desktop::{BOUND, Desktop};
 use native_open::kind::may_open;
 use native_open::opener::{Answer, Opener};
 use std::sync::mpsc;
@@ -58,7 +58,7 @@ fn allowed() -> Vec<(&'static str, &'static str, Vec<u8>)> {
 
 /// What an opener on a bus of the test's own says of a file, and whether the bus was reached.
 fn asked(folder: &Folder, name: &str, media_type: &str, bytes: &[u8]) -> Result<(), Answer> {
-    let desktop = Desktop::new(&folder.0, true);
+    let desktop = Desktop::new(true);
     let file = folder.file(name, bytes);
     let (tell, told) = mpsc::channel();
     let opener = Opener::over(&desktop.address);

@@ -1,7 +1,7 @@
 //! What an ask comes to.
 
-use crate::desktop::{BOUND, Desktop};
 use crate::files::Folder;
+use native_fixture::desktop::{BOUND, Desktop};
 use native_open::opener::{Answer, Opener};
 use std::path::Path;
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -15,7 +15,7 @@ fn the_portal_is_given_the_file_to_read_and_each_answer_is_told() {
     let failed = Answer::Failed("The desktop's portal couldn't open it.".to_owned());
     let codes = [(0, Answer::Opened), (1, Answer::Dismissed), (2, failed)];
     for (code, answer) in codes {
-        let desktop = Desktop::new(&folder.0, true);
+        let desktop = Desktop::new(true);
         let (tell, told) = mpsc::channel();
         let opener = Opener::over(&desktop.address);
         let _opening = opener.open(&file, "application/pdf", move |it| _ = tell.send(it));
@@ -40,7 +40,7 @@ fn the_portal_is_given_the_file_to_read_and_each_answer_is_told() {
 fn a_desktop_without_a_portal_says_what_to_install() {
     let folder = Folder::new("none");
     let file = folder.file("a.pdf", PDF);
-    let desktop = Desktop::new(&folder.0, false);
+    let desktop = Desktop::new(false);
     let nobody = format!("unix:path={}", folder.0.join("nobody").display());
     for address in [&*desktop.address, &nobody, "no address"] {
         let (tell, told) = mpsc::channel();
@@ -61,7 +61,7 @@ fn a_desktop_without_a_portal_says_what_to_install() {
 fn an_ask_that_is_let_go_of_tells_nothing() {
     let folder = Folder::new("dropped");
     let file = folder.file("a.pdf", PDF);
-    let desktop = Desktop::new(&folder.0, true);
+    let desktop = Desktop::new(true);
     let (tell, told) = mpsc::channel();
     let opener = Opener::over(&desktop.address);
     let opening = opener.open(&file, "application/pdf", move |it| _ = tell.send(it));
@@ -76,7 +76,7 @@ fn an_ask_that_is_let_go_of_tells_nothing() {
 #[test]
 fn what_is_no_file_or_is_gone_reaches_nobody() {
     let folder = Folder::new("gone");
-    let desktop = Desktop::new(&folder.0, true);
+    let desktop = Desktop::new(true);
     std::fs::create_dir(folder.0.join("b.pdf")).unwrap();
     let opener = Opener::over(&desktop.address);
     let ask = |path: &Path| {

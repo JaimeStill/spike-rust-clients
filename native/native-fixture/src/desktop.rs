@@ -1,9 +1,11 @@
-//! A bus of the test's own with a made-up portal on it, which says what it is asked to open and answers as it is told to.
+//! A Linux desktop with nobody at it: a bus of the test's own with a made-up portal on it, which says what it is asked to
+//! open and answers as it is told to. Nothing of it reaches the desktop of whoever runs the test.
 
 use std::collections::HashMap;
 use std::io::Read;
-use std::os::unix::net::UnixListener;
-use std::path::Path;
+use std::os::linux::net::SocketAddrExt as _;
+use std::os::unix::net::{SocketAddr, UnixListener};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::Duration;
@@ -19,12 +21,16 @@ const PORTAL: &str = ":1.5";
 const DESKTOP: &str = "org.freedesktop.portal.Desktop";
 const PATH: &str = "/org/freedesktop/portal/desktop";
 
-/// What the portal was asked to open: what is in it, the window it was given, whether the file is given to be written, and
-/// the request's name.
+/// What the portal was asked to open.
+#[derive(Debug)]
 pub struct Asked {
+    /// What is in the file, from where it was handed over.
     pub bytes: Vec<u8>,
+    /// The window's name.
     pub window: String,
+    /// Whether it was handed over to be written to.
     pub is_writable: bool,
+    /// The request's name, for [`Desktop::answer`].
     pub request: String,
 }
 
@@ -72,38 +78,51 @@ impl Bus {
 }
 
 /// The bus, and what its portal was asked.
+#[derive(Debug)]
 pub struct Desktop {
+    /// Its D-Bus address.
     pub address: String,
+    /// Each ask, as it comes.
     pub asked: Receiver<Asked>,
     bus: Receiver<Connection>,
 }
 
 impl Desktop {
-    /// One in `folder`, which takes one ask. Its bus has a portal that opens files, where it `has_portal`.
-    pub fn new(folder: &Path, has_portal: bool) -> Self {
-        let socket = folder.join("bus");
-        _ = std::fs::remove_file(&socket);
-        let listener = UnixListener::bind(&socket).unwrap();
+    /// One with a portal that opens files, where it `has_portal`. Its socket is no file, whose path could be too long.
+    pub fn new(has_portal: bool) -> Self {
+        static COUNT: AtomicU64 = AtomicU64::new(0);
+        let count = COUNT.fetch_add(1, Ordering::Relaxed);
+        let name = format!("native-fixture-{}-{count}", std::process::id());
+        let socket = SocketAddr::from_abstract_name(&name).unwrap();
+        let listener = UnixListener::bind_addr(&socket).unwrap();
         let (ask, asked) = mpsc::channel();
         let (serve, bus) = mpsc::channel();
         thread::spawn(move || {
-            let (stream, _) = listener.accept().unwrap();
-            let builder = Builder::async_io_unix_stream(stream).server(zbus::Guid::generate());
-            let builder = builder.unwrap().p2p();
-            let mut builder = builder.serve_at("/org/freedesktop/DBus", Bus).unwrap();
-            if has_portal {
-                builder = builder.serve_at(PATH, Portal(ask)).unwrap();
+            for stream in listener.incoming() {
+                let builder = Builder::async_io_unix_stream(stream.unwrap());
+                let builder = builder.server(zbus::Guid::generate()).unwrap().p2p();
+                let mut builder = builder.serve_at("/org/freedesktop/DBus", Bus).unwrap();
+                if has_portal {
+                    builder = builder.serve_at(PATH, Portal(ask.clone())).unwrap();
+                }
+                // One that left at once is no connection.
+                let Ok(connection) = builder.build() else {
+                    continue;
+                };
+                if serve.send(connection).is_err() {
+                    return;
+                }
             }
-            _ = serve.send(builder.build().unwrap());
         });
         Self {
-            address: format!("unix:path={}", socket.display()),
+            address: format!("unix:abstract={name}"),
             asked,
             bus,
         }
     }
 
-    /// Answers the request of this name, as the portal does.
+    /// Answers the request of this name, as the portal does: 0 where it opened, 1 where the person closed its question. Each
+    /// ask is answered or [passed over](Self::pass) in its turn.
     pub fn answer(&self, request: &str, code: u32) {
         let bus = self.bus.recv_timeout(BOUND).unwrap();
         let signal = Message::signal(request, "org.freedesktop.portal.Request", "Response");
@@ -112,6 +131,17 @@ impl Desktop {
         bus.send(&signal.build(&(code, results)).unwrap()).unwrap();
         // It lasts until the other side leaves.
         thread::spawn(move || zbus::blocking::MessageIterator::from(&bus).last());
+    }
+
+    /// Leaves an ask without an answer, and says whether whoever asked left the bus within [`BOUND`].
+    pub fn pass(&self) -> bool {
+        let bus = self.bus.recv_timeout(BOUND).unwrap();
+        let (tell, told) = mpsc::channel();
+        thread::spawn(move || {
+            _ = zbus::blocking::MessageIterator::from(&bus).last();
+            _ = tell.send(());
+        });
+        told.recv_timeout(BOUND).is_ok()
     }
 
     /// Whether anybody ever came to the bus.

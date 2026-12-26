@@ -143,6 +143,8 @@ fn may_send(command: &Command, focus: &Focus) -> bool {
         // Only the system can name a file: what it hands over is listed, and goes by this alone.
         Command::Upload(..) => *focus == Focus::Dialog(InDialog::Confirm),
         Command::Take(_) | Command::Save(..) => false,
+        // No control has them yet.
+        Command::OpenCopy(_) | Command::StopOpening(_) => false,
         Command::Pause(id) | Command::GoOn(id) => *focus == Focus::Dialog(InDialog::Pause(*id)),
         Command::Cancel(id) | Command::Clear(id) => *focus == Focus::Dialog(InDialog::Cancel(*id)),
         Command::Settings(settings::Command::Set(_)) => {
