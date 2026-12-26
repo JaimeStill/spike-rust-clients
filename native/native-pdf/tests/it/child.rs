@@ -21,7 +21,8 @@ fn wrong(name: &str) -> Program {
 }
 
 /// The processes that this thread started and that aren't gone, those among them that ended and weren't waited for. Other
-/// tests, on other threads of this process, have their own.
+/// tests, on other threads of this process, have their own. The kernel lists them where it was built with
+/// `CONFIG_PROC_CHILDREN`, as those of the common distributions are.
 #[cfg(target_os = "linux")]
 fn own_children() -> Vec<u32> {
     let all = std::fs::read_to_string("/proc/thread-self/children").unwrap();

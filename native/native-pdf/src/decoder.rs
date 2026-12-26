@@ -6,7 +6,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use hayro::hayro_interpret::font::FontQuery;
 use hayro::hayro_interpret::hayro_cmap::CidFamily;
 use hayro::hayro_interpret::{InterpreterSettings, InterpreterWarning, TransformExt as _};
-use hayro::hayro_syntax::object::Dict;
 use hayro::hayro_syntax::page::Page;
 use hayro::hayro_syntax::{DecryptionError, LoadPdfError, Pdf};
 use hayro::kurbo::Affine;
@@ -18,10 +17,10 @@ use crate::{Ask, Error, MOST_PAGES, Size, damage};
 
 /// How wide and high the file states each page to be, and whether the file is damaged.
 ///
-/// The decoder mends what it can and says nothing of it, so this looks for itself: whether the file ends as one does, and
-/// whether as many pages were found as it counts.
+/// The decoder mends what it can and says nothing of it, so this looks for itself: whether the file has its end, and whether
+/// the pages that it names are there.
 pub(crate) fn sizes(file: Vec<u8>) -> Result<(Vec<(f32, f32)>, bool), Error> {
-    let is_whole = damage::ends_whole(&file);
+    let has_its_end = damage::has_its_end(&file);
     let pdf = open(file)?;
     let pages = pdf.pages();
     if pages.len() > MOST_PAGES {
@@ -30,12 +29,9 @@ pub(crate) fn sizes(file: Vec<u8>) -> Result<(Vec<(f32, f32)>, bool), Error> {
     if pages.is_empty() {
         return Err(Error::Damaged);
     }
-    let xref = pdf.xref();
-    let catalog = xref.get::<Dict<'_>>(xref.root_id());
-    let counted = catalog.and_then(|it| it.get::<Dict<'_>>("Pages")?.get::<u32>("Count"));
-    let is_short = counted.is_some_and(|it| it as usize > pages.len());
+    let is_damaged = !has_its_end || damage::lacks_pages(pdf.xref());
     let sizes = pages.iter().map(Page::render_dimensions).collect();
-    Ok((sizes, !is_whole || is_short))
+    Ok((sizes, is_damaged))
 }
 
 /// A page's pixels, and whether letters may be missing.

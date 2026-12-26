@@ -122,6 +122,11 @@ fn a_page_shows_as_wide_as_its_room_and_no_larger_than_a_quarter_over_its_size_o
     ] {
         assert_eq!(size.wide_in(Room { wide, scale }), shows, "{wide}, {scale}");
     }
+    let plain = Room {
+        wide: 100,
+        ..Room::default()
+    };
+    assert_eq!(Size::new(612.0, 792.0).unwrap().wide_in(plain), 100);
 }
 
 /// Packed as `zlib` does, by a block that is only stored: its bytes, and the sum over them.
@@ -142,28 +147,92 @@ fn packed(bytes: &[u8]) -> Vec<u8> {
 
 const ZLIB: &str = "/Filter/FlateDecode";
 
+fn is_damaged(file: &[u8]) -> bool {
+    let outline = program().sizes(Kept::of(file).open(), || true);
+    outline.unwrap().is_damaged
+}
+
+/// A file's bytes with one thing in place of another.
+fn with(file: &[u8], old: &str, new: &str) -> Vec<u8> {
+    let at = file.windows(old.len()).rposition(|it| it == old.as_bytes());
+    let at = at.unwrap();
+    [&file[..at], new.as_bytes(), &file[at + old.len()..]].concat()
+}
+
+/// The same file, saved again with one object more, as programs do that only add to a file.
+fn saved_again(file: &[u8]) -> Vec<u8> {
+    let object = b"9 0 obj\n<</Producer(x)>>\nendobj\n";
+    let table = file.len() + object.len();
+    let before = file.windows(5).position(|it| it == b"xref\n").unwrap();
+    let end = format!(
+        "xref\n9 1\n{:010} 00000 n \ntrailer\n<</Size 10/Root 1 0 R/Prev {}>>\nstartxref\n{table}\n%%EOF\n",
+        file.len(),
+        before,
+    );
+    [file, object, end.as_bytes()].concat()
+}
+
 #[test]
-fn a_file_that_lost_its_end_or_a_page_says_so_and_a_whole_one_never() {
-    let is_damaged = |file: &[u8]| {
-        let outline = program().sizes(Kept::of(file).open(), || true);
-        outline.map(|it| it.is_damaged)
-    };
+fn a_file_that_lost_its_end_says_so() {
     let whole = plain();
-    assert_eq!(is_damaged(&whole), Ok(false));
-    // What other programs leave around a file.
-    let padded = [&whole[..], &[0; 900]].concat();
-    assert_eq!(is_damaged(&padded), Ok(false));
-    let headed = [b"From a mail\n", &whole[..]].concat();
-    assert_eq!(is_damaged(&headed), Ok(false));
     let table = whole.windows(5).position(|it| it == b"xref\n").unwrap();
     for cut in [table - 1, table + 30, whole.len() - 8] {
-        assert_eq!(is_damaged(&whole[..cut]), Ok(true), "{cut}");
+        assert!(is_damaged(&whole[..cut]), "{cut}");
     }
-    let count = b"<</Type/Pages/Kids[3 0 R 9 0 R]/Count 2>>".to_vec();
-    let mut objects = head("").to_vec();
-    objects[1] = count;
-    objects.push(b"<</Type/Page/MediaBox[0 0 9 9]>>".to_vec());
-    assert_eq!(is_damaged(&pdf(&objects, "")), Ok(true));
+    assert!(is_damaged(&with(&whole, "startxref", "")));
+    // The end of the first is still in it.
+    let saved = saved_again(&whole);
+    assert!(is_damaged(&saved[..whole.len() + 10]));
+    assert!(is_damaged(&saved[..saved.len() - 8]));
+}
+
+#[test]
+fn a_file_that_names_pages_it_has_not_says_so() {
+    let page = b"<</Type/Page/MediaBox[0 0 9 9]>>".to_vec();
+    for (kids, is_lost) in [
+        ("3 0 R 9 0 R", true),
+        ("9 0 R 3 0 R", true),
+        ("3 0 R", false),
+    ] {
+        let objects = [&head(kids)[..], std::slice::from_ref(&page)].concat();
+        assert_eq!(is_damaged(&pdf(&objects, "")), is_lost, "{kids}");
+    }
+    // A node beneath the first, which is there or lost one, and one that leads back.
+    for (kids, is_lost) in [
+        ("4 0 R", false),
+        ("4 0 R 9 0 R", true),
+        ("4 0 R 2 0 R", false),
+    ] {
+        let node = format!("<</Type/Pages/Kids[{kids}]>>").into_bytes();
+        let objects = [&head("3 0 R")[..], &[node, page.clone()]].concat();
+        assert_eq!(is_damaged(&pdf(&objects, "")), is_lost, "{kids}");
+    }
+}
+
+/// Other readers open each without a word.
+#[test]
+fn a_file_that_is_whole_and_untidy_is_not_called_damaged() {
+    let whole = plain();
+    let table = whole.windows(5).position(|it| it == b"xref\n").unwrap();
+    let count = "/Type/Pages/Count 7/Kids";
+    for (name, file) in [
+        ("as it is", whole.clone()),
+        ("zeros after it", [&whole[..], &[0; 100_000]].concat()),
+        (
+            "a web page after it",
+            [&whole[..], &b"<html>1 object</html>\n".repeat(200)].concat(),
+        ),
+        ("a mail before it", [b"From a mail\n", &whole[..]].concat()),
+        (
+            "another place of its table",
+            with(&whole, &format!("startxref\n{table}"), "startxref\n7"),
+        ),
+        ("a count too high", with(&whole, "/Type/Pages/Kids", count)),
+        ("saved again", saved_again(&whole)),
+    ] {
+        assert!(!is_damaged(&file), "{name}");
+        assert_eq!(sizes(&file).unwrap().len(), 1, "{name}");
+    }
 }
 
 #[test]

@@ -84,7 +84,9 @@ moved in 1,200 windows (`look:places`).
 
 **Mended after a tester's visit,** by the lead's word:
 
-- A cut file passed for a whole one. The decoder says nothing of what it mends, so `damage.rs` looks for the signs; what it finds, and can't, is in 0016.
+- A cut file passed for a whole one. The decoder says nothing of what it mends, so `damage.rs` looks for the signs. The first ones also
+  called three kinds of whole file damaged (a long tail, a wrong `startxref`, a wrong `/Count`), as the reviewer saw; it asks now whether something is
+  missing. What it finds, misses and calls wrongly is in 0016, measured.
 - On a wide window a page was as wide as it: it stops at 125 % of its size on paper, as in `pdf.js`.
 - "Drawing…" stood at a page's top alone. It stands at the top of what shows of the page.
 - In a low window the wheel stopped at the item's name and left 25 points of the item. Two causes: the line beneath the pages took the room, and stands

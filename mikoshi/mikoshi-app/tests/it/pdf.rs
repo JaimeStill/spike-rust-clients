@@ -32,7 +32,7 @@ fn the_app_draws_a_page_where_it_was_started_for_one() {
     fs::write(&path, PDF).unwrap();
     let app = Program::at(env!("CARGO_BIN_EXE_mikoshi-app"));
     let outline = app.sizes(File::open(&path).unwrap(), || true).unwrap();
-    assert!(outline.is_damaged, "it has no table");
+    assert!(outline.is_damaged, "it has no end");
     let sizes = outline.sizes;
     assert_eq!((sizes[0].wide(), sizes[0].high()), (200.0, 100.0));
     let page = app
@@ -69,7 +69,7 @@ fn a_pdf_of_the_services_is_opened_and_its_page_drawn_by_the_apps_own_program() 
         panic!("it isn't shown");
     };
     assert_eq!(pdf.sizes()[0].high_at(200), 100);
-    assert!(pdf.is_damaged(), "it has no table");
+    assert!(pdf.is_damaged(), "it has no end");
     let sight = Sight {
         seen: 0..1,
         read: Some(0),

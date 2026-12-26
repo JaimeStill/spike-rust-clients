@@ -21,12 +21,21 @@ const PIXELS: f64 = 96.0 / 72.0;
 const LARGEST: f64 = 1.25;
 
 /// What a view has for a page.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Room {
     /// How many of the display's own pixels it is wide.
     pub wide: u32,
     /// How many of those make one where the display has no scale.
     pub scale: f32,
+}
+
+impl Default for Room {
+    fn default() -> Self {
+        Self {
+            wide: 0,
+            scale: 1.0,
+        }
+    }
 }
 
 /// How large a page is in points, 72 to an inch, turned as the file says that it is read.
