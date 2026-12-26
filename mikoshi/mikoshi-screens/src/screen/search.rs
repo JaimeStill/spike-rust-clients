@@ -33,8 +33,6 @@ const PROMPT: &str = "Search document names and content.";
 const UNFOUND: &str = "Couldn't search.";
 /// What a tool is told the matches are called.
 pub(super) const MATCHES: &str = "Matches";
-/// Where a match is found, as the web client says it: the service searches what is in the items, names among that.
-const WHERE: &str = "in content";
 /// How many lines may say how the search stands. A query is as long as whoever wrote it wants, and the matches keep their
 /// room.
 const MOST: usize = 3;
@@ -143,7 +141,7 @@ impl<'a> Rows<'a> {
         let own = self.state.control(&at)?;
         Some(Control {
             refused: refusal(&own.kind).map(ToString::to_string),
-            about: Some(format!("{WHERE}, {}", found.snippet)),
+            about: Some(format!("{}, {}", found.source.place(), found.snippet)),
             ..Control::new(own.label, own.kind.map(offered))
         })
     }
@@ -200,7 +198,7 @@ impl Entries<Id, Command> for Rows<'_> {
         Ok(Entry {
             // One whose name could not be read shows its id.
             name: name.unwrap_or_else(|| own.item.to_string().into()),
-            status: (WHERE.to_owned(), self.theme.muted),
+            status: (own.source.place().to_owned(), self.theme.muted),
             parts: vec![self.results.marked(&own.snippet)],
         })
     }

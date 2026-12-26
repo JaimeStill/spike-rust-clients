@@ -7,21 +7,22 @@ use super::session::{Placed, fit};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_domain::content::json::Unlaid;
-use mikoshi_domain::content::kind::Kind;
+use mikoshi_domain::content::kind::{Kind, name_of};
 use mikoshi_domain::content::{Part, Preview, Text, WHOLE_AT_MOST};
-use mikoshi_domain::error::{Error, sentence};
+use mikoshi_domain::error::Error;
 use mikoshi_domain::items::{ItemDetail, ItemType, size_in_words};
+use mikoshi_domain::signals::duration_text;
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::state::Saving;
 use mikoshi_state::view::{ItemView, Remainder, View};
 use native_components::{Theme, flow, glyph_button_size, link_size};
 use native_interface::aria::Role;
-use native_surface::{Job, Laid, Level, Picture, Point, Rect};
+use native_surface::{Job, Laid, Level, Picture, Point, Rect, Style};
 use native_view::{Page, Ui, width_inside};
 use std::rc::Rc;
 
-/// The place of how the ingest stands among what is said of an item, which is told when it changes.
-const INGEST: usize = 4;
+/// How the ingest stands, among what is said of an item, which is told when it changes.
+const INGEST: &str = "Ingest";
 
 /// What is said where the content would be, or over it.
 struct Says {
@@ -42,16 +43,6 @@ enum Far {
     Exact,
     /// In quarters, to a tool, which reads each change out.
     Quarters,
-}
-
-/// What a kind of content is called that this client doesn't show yet.
-fn unbuilt(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Pdf => "This client doesn't show PDFs yet.",
-        Kind::Audio => "This client doesn't play audio yet.",
-        Kind::Video => "This client doesn't play video yet.",
-        _ => "This client doesn't show this yet.",
-    }
 }
 
 impl<F: Feed> Screen<F> {
@@ -87,29 +78,31 @@ impl<F: Feed> Screen<F> {
         };
         let made = item.created.local(self.feed.state().zone()).in_words();
         let ingest = view.ingest().unwrap_or_else(|| item.ingest.clone());
-        vec![
+        let length = item.duration.map(|it| ("Length", duration_text(it)));
+        let mut facts = vec![
             ("Type", kind.to_owned()),
-            ("Media type", item.media_type.clone()),
+            ("Kind", name_of(&item.media_type)),
+        ];
+        facts.extend(length);
+        facts.extend([
             ("Size", size_in_words(item.size)),
             ("Created", made),
-            ("Ingest", ingest.as_str().to_owned()),
-        ]
+            (INGEST, ingest.as_str().to_owned()),
+        ]);
+        facts
     }
 
     /// One of those as a tool is told it.
     pub(super) fn fact(&self, at: usize) -> (String, Role) {
         let said = self.facts().into_iter().nth(at);
+        let is_ingest = said.as_ref().is_some_and(|it| it.0 == INGEST);
         let said = said.map(|(what, it)| format!("{what}: {it}"));
-        let stage = self.stage_told().filter(|_| at == INGEST);
+        let stage = self.stage_told().filter(|_| is_ingest);
         let said = said.map(|said| match stage {
             Some(stage) => format!("{said}. {stage}"),
             None => said,
         });
-        let role = if at == INGEST {
-            Role::Status
-        } else {
-            Role::Text
-        };
+        let role = if is_ingest { Role::Status } else { Role::Text };
         (said.unwrap_or_default(), role)
     }
 
@@ -144,6 +137,9 @@ impl<F: Feed> Screen<F> {
         let (name, own) = self.before(own, |id| *id != Id::View(InView::Top));
         let (delete, rest) = self.before(own, |id| *id != Id::View(InView::Delete));
         let is_ingest = |id: &Id| matches!(id, Id::View(InView::Retry | InView::Stages));
+        // In place of what can't be shown there is a card, with the download first.
+        let has_card = self.has_card();
+        let (save, rest) = self.before(rest, |id| !has_card || *id != Id::View(InView::Save));
         let (ingest, rest) = self.before(rest, |id| !is_ingest(id));
         let (tools, rest) = self.before(rest, is_after);
         // The button for the rest of a text stands over it.
@@ -164,10 +160,14 @@ impl<F: Feed> Screen<F> {
         self.declare_controls(page, name, leave);
         self.declare_controls(page, delete, leave);
         self.facts_said(page);
-        self.declare_controls(page, ingest, leave);
-        self.declare_stages(page);
-        self.declare_controls(page, tools, leave);
-        self.content_said(page);
+        if has_card {
+            self.declare_file(page, (save, ingest), leave);
+        } else {
+            self.declare_controls(page, ingest, leave);
+            self.declare_stages(page);
+            self.declare_controls(page, tools, leave);
+            self.content_said(page);
+        }
         self.declare_controls(page, fetch, leave);
         self.text_said(page);
         self.declare_pages(page);
@@ -213,7 +213,7 @@ impl<F: Feed> Screen<F> {
         }
     }
 
-    fn preview(&self) -> Option<&Preview> {
+    pub(super) fn preview(&self) -> Option<&Preview> {
         self.item()?.content()?.shown().shown()
     }
 
@@ -307,16 +307,11 @@ impl<F: Feed> Screen<F> {
                     ..says(strong, more)
                 }
             }
-            Some(Preview::NotYet(kind)) => says(unbuilt(*kind), String::new()),
+            // The card says it.
+            Some(Preview::NotYet(_) | Preview::Unshown(_)) => return None,
             Some(Preview::Large(_)) => says(
                 "This is large, and isn't read until you ask for it.",
                 size_in_words(item.size),
-            ),
-            // Its type can be, where there is a reason why this one can't.
-            Some(Preview::Unshown(Some(why))) => says("This file can't be shown.", sentence(why)),
-            Some(Preview::Unshown(None)) => says(
-                "This content type can't be shown.",
-                format!("{} isn't text.", item.media_type),
             ),
         })
     }
@@ -395,15 +390,20 @@ impl<F: Feed> Screen<F> {
         })
     }
 
-    /// The same laid out, this wide.
-    fn lay_saving(&self, ui: &mut Ui<'_, Id>, theme: &Theme, width: f32) -> Option<Rc<Laid>> {
-        let (said, has_failed) = self.saving_said()?;
-        let ink = if has_failed {
+    /// How that looks.
+    pub(super) fn saving_style(&self, theme: &Theme) -> Style {
+        let has_failed = self.saving_said().is_some_and(|it| it.1);
+        theme.small(if has_failed {
             theme.danger.ink
         } else {
             theme.muted
-        };
-        let mut job = Job::new(&said, theme.small(ink));
+        })
+    }
+
+    /// The same laid out, this wide.
+    fn lay_saving(&self, ui: &mut Ui<'_, Id>, theme: &Theme, width: f32) -> Option<Rc<Laid>> {
+        let (said, _) = self.saving_said()?;
+        let mut job = Job::new(&said, self.saving_style(theme));
         job.width = width.max(1.0);
         Some(ui.backend.lay(job))
     }
@@ -509,25 +509,31 @@ impl<F: Feed> Screen<F> {
         if self.detail().is_some() {
             top = self.arrange_facts(ui, theme, (top, left, right), &mut own) + space.s;
         }
+        let card = self.arrange_file(ui, theme, across);
+        let has_card = card.is_some();
+        if let Some(card) = card {
+            own.take_in(&card, (left, top));
+            top += card.bottom + space.s;
+        }
         // Retry stands last in its row, so that nothing to press takes its place as it goes.
         let of_ingest = [has(InView::Stages), has(InView::Retry)];
         let of_ingest: Vec<_> = of_ingest.into_iter().flatten().collect();
-        if !of_ingest.is_empty() {
+        if !of_ingest.is_empty() && !has_card {
             let sizes = of_ingest.iter().map(|id| self.size(ui, id, across));
             let row = Rect::new(left, top, right, top);
             let (places, bottom) = flow(row, (space.s, space.xs), sizes.collect::<Vec<_>>());
             own.controls.extend(of_ingest.into_iter().zip(places));
             top = bottom + space.s;
-            if let Some(stages) = self.arrange_stages(ui, theme, across) {
-                own.take_in(&stages, (left, top));
-                top += stages.bottom + space.s;
-            }
+        }
+        if let Some(stages) = self.arrange_stages(ui, theme, across) {
+            own.take_in(&stages, (left, top));
+            top += stages.bottom + space.s;
         }
         let says = self.says(Far::Exact);
         // Where there is nothing to show, what is said of that offers the file.
         let is_all = says.as_ref().is_some_and(|it| it.is_all);
         let has_pages = self.pdf().is_some();
-        let mut save = has(InView::Save).filter(|_| !has_pages);
+        let mut save = has(InView::Save).filter(|_| !has_pages && !has_card);
         if let Some(save) = save.take_if(|_| !is_all) {
             let (wide, high) = link_size(ui, theme, &save, across);
             let place = Rect::sized(Point::new(left, top), wide, high);

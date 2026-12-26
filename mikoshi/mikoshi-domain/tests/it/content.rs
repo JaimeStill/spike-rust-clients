@@ -117,6 +117,21 @@ fn what_is_not_shown_yet_is_not_fetched_whatever_its_size_and_is_saved_all_the_s
     }
 }
 
+/// What its kind says is no text is told at once, however long it is, and wherever there is no folder.
+#[test]
+fn what_is_known_to_be_no_text_is_not_read_to_find_that_out() {
+    let shelf = shelf("content-closed");
+    let items = Items::new(shelf.service.client());
+    for media_type in ["application/zip", "application/msword"] {
+        let item = shelf.item(media_type, b"words");
+        for asked in [Asked::ByNobody, Asked::ByPerson] {
+            let shown = items.preview(&item, None, asked, |_| {});
+            assert_eq!(shelf.service.wait(shown), Ok(Preview::Unshown(None)));
+        }
+        assert!(shelf.service.arrived().is_empty(), "{media_type} is read");
+    }
+}
+
 /// Without a program that draws, which this one isn't: what is decided before one is asked, and what comes of one that can't be
 /// started. `mikoshi-app` has the test of the app's own.
 #[test]

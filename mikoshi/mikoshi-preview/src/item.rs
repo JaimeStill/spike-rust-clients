@@ -4,11 +4,12 @@ use crate::keeping::Made;
 use crate::paper::Paper;
 use crate::stages::Ingest;
 use mikoshi_domain::content::json::format_json;
-use mikoshi_domain::content::kind::Kind;
+use mikoshi_domain::content::kind::{Kind, media_type_of};
 use mikoshi_domain::content::{Part, Preview, Text};
 use mikoshi_domain::items::{ItemDetail, ItemType};
 use mikoshi_fixture::answers::item;
 use mikoshi_state::location::Location;
+use std::time::Duration;
 
 const ID: &str = "00000000-0000-0000-0001-000000000001";
 const MARKDOWN: &str = "# What the warehouse keeps\n\nA **contract** and its [terms](https://example.com/terms), \
@@ -34,6 +35,12 @@ pub(crate) enum Held {
     Pdf(Paper),
     /// What this client can't show.
     Unshown,
+    /// A Word document, whose ingest stands like this, or is complete.
+    Word(Option<Ingest>),
+    /// A file of a kind that there are no words for.
+    Strange,
+    /// A video, whose length is known.
+    Video,
     /// The service hasn't said yet.
     Unread,
     /// A short text that the agent made, which says where it came from.
@@ -76,6 +83,9 @@ impl Held {
                 "application/pdf",
             ),
             Self::Unshown => ("goods.xlsx", "application/vnd.ms-excel"),
+            Self::Word(_) => ("harbor-plan.docx", media_type_of("harbor-plan.docx")),
+            Self::Strange => ("crane-log.dat", "application/octet-stream"),
+            Self::Video => ("night-loading.mp4", "video/mp4"),
             Self::Analysis(_) => ("Retention.md", "text/markdown"),
         };
         let own = item(ID, name).replace("application/pdf", media);
@@ -84,7 +94,10 @@ impl Held {
             Self::Long(Shows::TooLong) => detail.item.size = 48_200_000,
             Self::Long(_) => detail.item.size = 7_400_000,
             Self::Pdf(paper) => detail.item.size = paper.size(),
-            Self::Ingest(ingest) => detail.item.ingest = ingest.read(),
+            Self::Ingest(ingest) | Self::Word(Some(ingest)) => {
+                detail.item.ingest = ingest.read();
+            }
+            Self::Video => detail.item.duration = Some(Duration::from_secs(192)),
             Self::Analysis(made) => {
                 detail.item.item_type = ItemType::Analysis;
                 detail.item.size = 104;
@@ -112,7 +125,8 @@ impl Held {
             Self::Json => text(Kind::Json, format_json(JSON, usize::MAX).ok()?).ok()?,
             Self::Picture => Preview::Picture(native_picture::read(DOT).ok()?),
             Self::Pdf(paper) => return paper.preview(),
-            Self::Unshown => Preview::Unshown(None),
+            Self::Unshown | Self::Word(_) | Self::Strange => Preview::Unshown(None),
+            Self::Video => Preview::NotYet(Kind::Video),
             Self::Unread => return None,
             Self::Analysis(_) => text(Kind::Markdown, KEPT.to_owned()).ok()?,
         })

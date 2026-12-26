@@ -323,7 +323,7 @@ impl<F: Feed> Screen<F> {
             }
             let sizes: Vec<_> = if is_discarded {
                 let had = beside.had.iter();
-                had.map(|name| label_size_within(ui, theme, name, within))
+                had.map(|name| label_size_within(ui, theme, name.as_str(), within))
                     .collect()
             } else {
                 let acts = beside.acts.iter();

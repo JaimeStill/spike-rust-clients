@@ -57,7 +57,7 @@ fn whole(job: &Job, families: &Families) -> LayoutJob {
 pub fn lay(ctx: &Context, job: Job) -> Laid {
     let whole = whole(&job, &fonts::families(ctx));
     let whole = lines::whole(ctx, whole);
-    let (galley, width) = lines::broken(ctx, &whole, job.width);
+    let (galley, width) = lines::broken(ctx, &whole, job.width, job.align);
     let size = (width, galley.size().y);
     let count = galley.rows.len();
     Laid::new(job, size, count, Box::new(Text { galley, whole }))

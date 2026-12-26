@@ -2,7 +2,7 @@
 
 use crate::{Theme, busy};
 use native_markdown::{Title, Tone};
-use native_surface::{Backend, Job, Laid, Point, Style};
+use native_surface::{Backend, Job, Laid, Point, Style, TextAlign};
 
 /// What stands before a title that folds, open or folded, as a tree's row has it.
 const OPEN: &str = "\u{2304} ";
@@ -20,6 +20,7 @@ pub fn job(theme: &Theme, title: &Title, is_open: bool, width: f32) -> Job {
         text: String::new(),
         styles: Vec::new(),
         width,
+        align: TextAlign::Start,
     };
     if title.folds {
         job.push(if is_open { OPEN } else { FOLDED }, quiet.clone());

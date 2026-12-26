@@ -17,6 +17,7 @@ use eframe::egui::epaint::text::{
 use eframe::egui::{Context, Galley, Stroke};
 use icu_segmenter::LineSegmenter;
 use icu_segmenter::options::LineBreakOptions;
+use native_surface::TextAlign;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
@@ -189,10 +190,13 @@ struct Kept {
     is_used: bool,
 }
 
-/// The texts whose lines were broken for the last frame and this one, by where egui keeps each and by its room. egui
-/// keeps the letters itself, and knows nothing of what is made of them here.
+/// What a text's lines were broken for: where egui keeps it, its room, and where its lines stand.
+type Key = (usize, u32, TextAlign);
+
+/// The texts whose lines were broken or moved for the last frame and this one. egui keeps the letters
+/// itself, and knows nothing of what is made of them here.
 #[derive(Default)]
-pub struct Broken(HashMap<(usize, u32), Kept>);
+pub struct Broken(HashMap<Key, Kept>);
 
 impl Broken {
     /// Forgets every text that the last frame didn't ask for.
@@ -201,16 +205,18 @@ impl Broken {
     }
 }
 
-fn key(whole: &Arc<Galley>, room: f32) -> (usize, u32) {
-    (Arc::as_ptr(whole).addr(), room.to_bits())
-}
-
-/// A text with its lines broken to fit, and how wide it is without what hangs beyond its lines.
-pub fn broken(ctx: &Context, whole: &Arc<Galley>, room: f32) -> (Arc<Galley>, f32) {
-    if whole.size().x <= room {
+/// A text with its lines broken to fit, each where it is to stand, and how wide it is without what hangs beyond its lines.
+pub fn broken(
+    ctx: &Context,
+    whole: &Arc<Galley>,
+    room: f32,
+    align: TextAlign,
+) -> (Arc<Galley>, f32) {
+    let is_moved = align == TextAlign::Center && whole.rows.len() > 1;
+    if whole.size().x <= room && !is_moved {
         return (whole.clone(), whole.size().x);
     }
-    let key = key(whole, room);
+    let key = (Arc::as_ptr(whole).addr(), room.to_bits(), align);
     let kept = bridge::with(ctx, |bridge| {
         let kept = bridge.broken.0.get_mut(&key);
         let kept = kept.filter(|it| Arc::ptr_eq(&it.whole, whole))?;
@@ -218,7 +224,10 @@ pub fn broken(ctx: &Context, whole: &Arc<Galley>, room: f32) -> (Arc<Galley>, f3
         Some((kept.galley.clone(), kept.width))
     });
     kept.unwrap_or_else(|| {
-        let (galley, width) = ctx.fonts_mut(|fonts| break_lines(fonts, whole, room));
+        let (mut galley, width) = ctx.fonts_mut(|fonts| break_lines(fonts, whole, room));
+        if align == TextAlign::Center {
+            galley = centered(&galley, width, ctx.pixels_per_point());
+        }
         let kept = Kept {
             whole: whole.clone(),
             galley: galley.clone(),
@@ -277,6 +286,26 @@ fn break_lines(fonts: &mut FontsView<'_>, whole: &Arc<Galley>, room: f32) -> (Ar
         }
     }
     (Arc::new(galley), widest)
+}
+
+/// The text with each of its lines in the middle of a width, by whole pixels, since egui has drawn the letters for those.
+fn centered(galley: &Arc<Galley>, width: f32, scale: f32) -> Arc<Galley> {
+    let last = galley.rows.len().saturating_sub(1);
+    let left = |(index, (_, own, row)): (usize, (usize, &str, &PlacedRow))| {
+        let is_soft = index < last && !row.ends_with_newline;
+        let own = if is_soft { &own[..seen(own)] } else { own };
+        // What hangs begins where the line ends. Without any, the farthest letter does: a mark on one may end before it.
+        let hung = row.glyphs.get(own.chars().count());
+        let ends = letters(own, row).map(|(_, _, glyph)| glyph.pos.x + glyph.advance_width);
+        let own = hung.map_or_else(|| ends.fold(0.0, f32::max), |glyph| glyph.pos.x);
+        (((width - own) / 2.0).max(0.0) * scale).round() / scale
+    };
+    let lefts: Vec<f32> = rows(galley).enumerate().map(left).collect();
+    let mut galley = Galley::clone(galley);
+    for (row, left) in galley.rows.iter_mut().zip(lefts) {
+        row.pos.x += left;
+    }
+    Arc::new(galley)
 }
 
 /// The job with a line break added at each of these. No line is drawn under or through the spaces that hang.

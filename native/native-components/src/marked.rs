@@ -38,7 +38,7 @@ impl Marked {
     }
 
     /// The text to lay out, what is marked in the color `ink`, since a quiet one is too faint on what lies behind it.
-    pub(crate) fn job(&self, style: &Style, ink: Color) -> Job {
+    pub fn job(&self, style: &Style, ink: Color) -> Job {
         let mut job = Job::new("", style.clone());
         let mut from = 0;
         for mark in &self.marks {
@@ -56,7 +56,7 @@ impl Marked {
     }
 
     /// The boxes behind the marks, from the corner of the text as it was `laid` out: one for each line that a mark is on.
-    pub(crate) fn boxes(&self, laid: &Laid) -> Vec<Rect> {
+    pub fn boxes(&self, laid: &Laid) -> Vec<Rect> {
         let on_each = self.marks.iter().flat_map(|mark| {
             // A text with no marks has no need of its lines, which take work to find.
             let lines = laid.lines().iter();

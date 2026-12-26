@@ -8,6 +8,7 @@ use std::time::Instant;
 use mikoshi_domain::chat::{Decided, NewMessage, Pending};
 use mikoshi_domain::content::pdf::Sight;
 use mikoshi_domain::contexts::{Move, Name, NewContext};
+use mikoshi_domain::digest::Sha256;
 use mikoshi_domain::filter::Op;
 use mikoshi_domain::id::{ContextId, ItemId, RuleId, SessionId, SubagentId};
 use mikoshi_domain::items::Item;
@@ -29,6 +30,8 @@ use crate::uploads::UploadId;
 pub enum Command {
     /// Go somewhere. A search is a place, so this also searches and filters.
     Open(Location),
+    /// Go to an item from the match of a search that this text of it is, which the place then knows.
+    OpenMatch(Sha256, ItemId),
     /// Go back to the place before.
     Back,
     /// Go forward again.
@@ -206,6 +209,7 @@ impl Command {
                 | Task::Answers,
             ) => true,
             Self::Open(_)
+            | Self::OpenMatch(..)
             | Self::Back
             | Self::Forward
             | Self::Reload
@@ -314,6 +318,7 @@ impl Command {
             Self::Change(change) => node_id(&(kind, change.meaning())),
             // To any other place, to the very thing, and to the very value.
             Self::Open(place) => node_id(&(kind, place.to_string())),
+            Self::OpenMatch(text, item) => node_id(&(kind, text, item)),
             Self::Settings(settings::Command::Set(setting)) => node_id(&(kind, setting)),
             Self::Settings(told) => node_id(&(kind, std::mem::discriminant(told))),
             Self::Dismiss(notice) => node_id(&(kind, notice)),
@@ -387,6 +392,7 @@ impl Command {
             | Self::Write(..)
             | Self::Begin(_)
             | Self::Open(_)
+            | Self::OpenMatch(..)
             | Self::Back
             | Self::Forward
             | Self::Reload

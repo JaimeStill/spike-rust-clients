@@ -9,6 +9,7 @@ use crate::tree;
 use mikoshi_domain::contexts::{Context, Path};
 use mikoshi_domain::entry::Unreadable;
 use mikoshi_domain::error::Error;
+use mikoshi_domain::occurrence::SourceKind;
 use mikoshi_domain::search::{Match, Matches, Reason, Search, Semantic};
 use mikoshi_fixture::answers::{DIGEST, ROOT, SHARE, context, root};
 use mikoshi_screens::screen::{Id, Region};
@@ -47,6 +48,7 @@ fn one(number: usize, name: Option<&str>, snippet: &str) -> Match {
         name: name.map(str::to_owned),
         text_sha256: format!("{number:064x}").parse().unwrap(),
         snippet: snippet.to_owned(),
+        source: SourceKind::Output,
     }
 }
 

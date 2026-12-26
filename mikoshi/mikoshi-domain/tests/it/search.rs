@@ -81,6 +81,53 @@ fn a_hit_is_one_match_for_each_item_it_occurs_in() {
     );
 }
 
+/// A person is told of a match by what the file holds itself, if the text is in that too, and what isn't the file's is never
+/// said to be.
+#[test]
+fn a_match_says_which_source_of_its_item_the_text_is_from() {
+    for (sources, place, whose) in [
+        (
+            &["metadata", "output"][..],
+            "in content",
+            "As Mikoshi read it in this file.",
+        ),
+        (
+            &["vision", "transcript"],
+            "in transcript",
+            "As Mikoshi heard it in this file.",
+        ),
+        (
+            &["metadata", "vision"],
+            "in description",
+            "As Mikoshi describes it.",
+        ),
+        (
+            &["hologram", "metadata"],
+            "in details",
+            "From what Mikoshi keeps about this file.",
+        ),
+        (
+            &["hologram"],
+            "in index",
+            "From what Mikoshi has on this file.",
+        ),
+    ] {
+        // Another item's own is no matter.
+        let own = sources.iter().map(|it| occurrence(PDF, it));
+        let all: Vec<_> = [occurrence(OTHER, "output")]
+            .into_iter()
+            .chain(own)
+            .collect();
+        let sent = answer(&[hit("text", &all)], r#"{"ran":true}"#);
+        let service = Service::answering([(200, sent)]);
+        let search = search("text", &[]);
+        let answer = service.wait(Searches::new(service.client()).run(&search));
+        let found = answer.unwrap().matches(&search.query, &[]).found;
+        let source = &found[1].source;
+        assert_eq!((source.place(), source.whose()), (place, whose));
+    }
+}
+
 #[test]
 fn a_search_by_words_alone_says_why() {
     for (sent, reason, phrase) in [

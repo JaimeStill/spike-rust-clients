@@ -1,7 +1,7 @@
 //! What a layout comes to.
 
 use super::{Measure, Room};
-use native_surface::{Laid, Point, Rect};
+use native_surface::{Laid, Point, Rect, TextAlign};
 use std::fmt::{Debug, Write};
 use std::rc::Rc;
 
@@ -17,6 +17,18 @@ pub(super) struct Place<K> {
     pub what: &'static str,
     /// How many parts it is in.
     pub depth: usize,
+}
+
+impl<K> Place<K> {
+    /// The text that it is, and where that stands.
+    fn laid(&self) -> Option<(Point, Rc<Laid>)> {
+        let words = self.words.clone()?;
+        let left = match words.job.align {
+            TextAlign::Start => 0.0,
+            TextAlign::Center => ((self.rect.width() - words.width) / 2.0).max(0.0),
+        };
+        Some((self.rect.corner().moved(left, 0.0), words))
+    }
 }
 
 /// A box as an inspector shows it.
@@ -72,10 +84,11 @@ impl<K> Places<K> {
         shown.filter_map(|it| Some((it.key.as_ref()?, it.rect, it.words.is_some())))
     }
 
-    /// The texts that show, laid out as wide as their places, each at its corner.
+    /// The texts that show, laid out as wide as their places, each with where it stands: at its place's corner, or in the
+    /// middle of a wider place where its lines are [centered](TextAlign::Center).
     pub fn words(&self) -> impl Iterator<Item = (Point, Rc<Laid>)> {
         let shown = self.all.iter().filter(|it| !it.is_hidden);
-        shown.filter_map(|it| Some((it.rect.corner(), it.words.clone()?)))
+        shown.filter_map(Place::laid)
     }
 }
 
@@ -84,6 +97,13 @@ impl<K: PartialEq + Debug> Places<K> {
     /// page has a place is [held](super::Part::lay) as it is laid out, and so asked nowhere again.
     pub fn get(&self, key: &K) -> Option<Rect> {
         self.keyed().find(|(own, _)| *own == key).map(|(_, it)| it)
+    }
+
+    /// The text that one is, laid out, and where that stands, as [`words`](Self::words) gives it: for whoever draws something
+    /// behind its letters. `None` where it is hidden or no text.
+    pub fn laid(&self, key: &K) -> Option<(Point, Rc<Laid>)> {
+        let mut shown = self.all.iter().filter(|it| !it.is_hidden);
+        shown.find(|it| it.key.as_ref() == Some(key))?.laid()
     }
 
     /// Holds the layout to the page: notes a key that stands twice and an order that isn't the page's, and gives what of the

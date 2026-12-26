@@ -14,8 +14,8 @@ foundation's crates, tried by use and counted against the earlier ones ([costs](
 - **In flight:** the PDF's screen (`m3-pdf-screen`, pull request 236), reviewed and tried, and being mended by both. What a tester still
   met across the screens is mended ([journal](journal/2026-12-25-m3-finish.md)); X1, X4 and X5 wait for a last look.
 - **Next, needing nothing from Jaime:** the demo walked through whole (X6), and a read-only pass behind a private CA (X7).
-- **Waits for Jaime:** how a file that can only be saved looks, before that screen is built and playing (I5) with it; A16 to A19 for
-  playing; and whether a PDF gets a zoom (A25, in [questions](questions.md) as 236 merges).
+- **Then, as Jaime answered on 2026-12-25** ([questions](questions.md)): the view of a file that Mikoshi can't show, playing sound and video
+  with it (I5), and a zoom and a way to a page for a PDF. Nothing in M3 waits for Jaime.
 
 A screen begins at "To add a view", the page of `mikoshi-screens`. Heavy jobs one at a time in each of two lanes, by
 `.agent/scripts/bounded.sh`, and one or two builders at once. Carried items are

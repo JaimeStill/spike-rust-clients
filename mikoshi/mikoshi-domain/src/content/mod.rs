@@ -73,6 +73,13 @@ pub enum Preview {
     Unshown(Option<String>),
 }
 
+impl Preview {
+    /// Whether nothing of it can be shown, whatever a person asks for: saving it is all there is to do.
+    pub fn is_unshown(&self) -> bool {
+        matches!(self, Self::NotYet(_) | Self::Unshown(_))
+    }
+}
+
 /// Text to show.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Text {
@@ -173,6 +180,9 @@ impl Items {
         let kind = Kind::of(&item.media_type);
         if kind.is_text() || kind == Kind::Unknown {
             return self.read_text(item, kind, asked, read).await;
+        }
+        if kind == Kind::Closed {
+            return Ok(Preview::Unshown(None));
         }
         let has_none = kind == Kind::Pdf && self.pdfs().is_none();
         if has_none || matches!(kind, Kind::Audio | Kind::Video) {
