@@ -131,6 +131,7 @@ impl Driver {
                 at: start,
                 until: None,
                 length: now.length,
+                is_waiting: false,
             },
             u64::MAX,
         );
@@ -209,6 +210,7 @@ impl Driver {
             at: self.start + now,
             until: until.map(|until| self.start + until),
             length: self.transport.length(),
+            is_waiting: self.transport.is_waiting(now),
         };
         self.desk.show(seen, count);
     }

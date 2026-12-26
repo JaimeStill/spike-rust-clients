@@ -17,6 +17,9 @@ pub struct Now {
     pub length: Option<Duration>,
     /// From 0 to 1.
     pub volume: f32,
+    /// Whether it plays in name alone, since the file has given nothing for a second. The screen can say so long before it is
+    /// told as [`Fault::TooSlow`].
+    pub is_waiting: bool,
 }
 
 /// What a person asked for since the driver last looked. Only the last of each kind counts.
@@ -58,6 +61,7 @@ pub(crate) struct Seen {
     pub at: Instant,
     pub until: Option<Instant>,
     pub length: Option<Duration>,
+    pub is_waiting: bool,
 }
 
 #[derive(Debug)]
@@ -104,6 +108,7 @@ impl Desk {
                     at: Instant::now(),
                     until: None,
                     length,
+                    is_waiting: false,
                 },
                 shown: Duration::ZERO,
             }),
@@ -227,6 +232,7 @@ impl Desk {
             place,
             length: seen.length,
             volume: slots.volume,
+            is_waiting: seen.is_waiting && playing == State::Playing,
         }
     }
 }

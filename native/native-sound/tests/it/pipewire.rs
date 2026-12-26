@@ -119,7 +119,11 @@ fn sandboxed(name: &str, body: impl FnOnce()) {
 
 /// The sweep, five seconds long, playing.
 fn play(rate: u32) -> (Player, Receiver<Event>, Vec<f32>) {
-    let (bytes, samples) = wav(rate, i64::from(rate) * 5);
+    play_for(rate, i64::from(rate) * 5)
+}
+
+fn play_for(rate: u32, frames: i64) -> (Player, Receiver<Event>, Vec<f32>) {
+    let (bytes, samples) = wav(rate, frames);
     let path = "/tmp/sweep.wav";
     std::fs::write(path, bytes).unwrap();
     let (tell, events) = mpsc::channel();
@@ -289,6 +293,23 @@ fn a_recorder_hears_each_sample_from_the_place_that_the_player_tells() {
                 alike(&heard[end..], &sound[220_800..], 0.5),
                 sound.len() - 220_800
             );
+        },
+    );
+}
+
+#[test]
+fn a_sound_of_fifty_milliseconds_is_heard_whole_and_ends() {
+    sandboxed(
+        "a_sound_of_fifty_milliseconds_is_heard_whole_and_ends",
+        || {
+            let recorder = Recorder::start();
+            let (player, events, samples) = play_for(48_000, 2_400);
+            assert_eq!(events.recv_timeout(PATIENCE), Ok(Event::Ended));
+            assert_eq!(player.now().place, Duration::from_millis(50));
+            let sound = samples.as_chunks::<2>().0;
+            let heard = recorder.stop();
+            let begin = find(&heard, 0, &sound[..500], 1.0).unwrap();
+            assert_eq!(alike(&heard[begin..], sound, 1.0), sound.len());
         },
     );
 }
