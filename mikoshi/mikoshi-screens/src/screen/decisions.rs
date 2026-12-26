@@ -63,8 +63,6 @@ pub(super) struct Cards {
     first: Option<CallNumber>,
     /// How much of the view the first takes as it comes into view, where it has come so that it does.
     share: Option<f32>,
-    /// Whether that is said in the next frame, in which it has its place.
-    is_due: bool,
     /// Whether a person has just come here by a link, as a notice is.
     has_arrived: bool,
     /// The one that a person has just asked for, which the focus is to go to.
@@ -73,6 +71,8 @@ pub(super) struct Cards {
     brought: Option<CallNumber>,
     /// Those that were out of view in the last frame, from the next one on.
     away: Vec<CallNumber>,
+    /// Where each showed.
+    places: Vec<(CallNumber, Rect)>,
     /// Those that were in view. One that has just come is among neither until it has its place.
     seen: Vec<CallNumber>,
     /// Whether the end of the last of them was in view, where more of the session stands under it.
@@ -96,7 +96,7 @@ impl Cards {
 
     /// Whether they were just led to a call, which isn't brought into view yet.
     pub(super) fn is_led(&self) -> bool {
-        self.brought.is_some() && (self.has_arrived || self.is_due)
+        self.brought.is_some() && self.has_arrived
     }
 
     /// Where the focus is to go, once.
@@ -124,10 +124,13 @@ impl Cards {
             let share = if has_arrived { 1.0 } else { COMES };
             let comes = has_arrived || was_at_end && !shows;
             self.share = first.filter(|_| comes).map(|_| share);
-            self.is_due = self.share.is_some();
-            return (false, is_new && was_at_end && first.is_none());
+            // At once: no frame shows the end of a call that nobody has read.
+            return (
+                self.share.is_some(),
+                is_new && was_at_end && first.is_none(),
+            );
         }
-        (std::mem::take(&mut self.is_due), false)
+        (false, false)
     }
 
     /// Where the one is that was brought into view, or is still to be, from the top of them all, and how much of it is to show
@@ -153,8 +156,10 @@ impl Cards {
     ) {
         let (mut before, mut after) = (Vec::new(), Vec::new());
         let mut seen = Vec::new();
+        self.places.clear();
         for (call, place) in placed.calls() {
             let place = place.moved(0.0, top);
+            self.places.push((call, place.cut(&view)));
             let shows = place.bottom.min(view.bottom) - place.top.max(view.top);
             if shows >= least.min(place.height()) {
                 seen.push(call);
@@ -171,11 +176,6 @@ impl Cards {
             // What leads to them is another control now.
             ui.backend.wake();
         }
-    }
-
-    /// Whether another frame has to come.
-    pub(super) fn is_due(&self) -> bool {
-        self.is_due
     }
 }
 
@@ -252,7 +252,7 @@ struct Shown {
     always: String,
     /// Whether what the person sent answers it, so that they know why it goes.
     is_answered: bool,
-    /// Whether they have pressed something since it says that it is gone.
+    /// Whether they have pressed something else since it says that it is gone.
     is_left: bool,
 }
 
@@ -276,19 +276,22 @@ impl Asks {
         !self.calls.is_empty() || self.count.is_some()
     }
 
-    /// Takes in what a person does, which ends the stay of what says that it is gone.
-    pub(super) fn see(&mut self, input: &Input) {
-        let is_act = |it: &Event| {
-            matches!(
-                it,
-                Event::Down { .. }
-                    | Event::Key(_)
-                    | Event::Text(_)
-                    | Event::Asked(Action::Click, _)
-            )
-        };
-        if input.events.iter().any(is_act) {
-            self.leave();
+    /// Takes in what a person does, which ends the stay of what says that it is gone. Not a press on that itself, nor a key
+    /// while the `focus` is there: who tries a choice again that takes nothing any more would have another call's under the next
+    /// press. The focus of what has gone is on them all.
+    pub(super) fn see(&mut self, input: &Input, cards: &Cards, focus: Option<&Id>) {
+        let all = Id::Region(Region::Decisions);
+        for own in &mut self.calls {
+            let ask = Id::Region(Region::Ask(own.call));
+            let has_focus = focus.is_some_and(|it| *it == ask || *it == all || is_of(it, own.call));
+            let place = cards.places.iter().find(|it| it.0 == own.call);
+            let is_elsewhere = |it: &Event| match it {
+                Event::Down { at, .. } => place.is_none_or(|it| !it.1.contains(*at)),
+                Event::Key(_) | Event::Text(_) => !has_focus,
+                Event::Asked(Action::Click, node) => *node != node_id(&ask),
+                _ => false,
+            };
+            own.is_left |= own.stands == Stands::Gone && input.events.iter().any(is_elsewhere);
         }
     }
 
@@ -535,7 +538,7 @@ impl<F: Feed> Screen<F> {
     }
 
     /// Whether a call that waits no more keeps its room, and says so where its choice was: while any of it is in view, so that no
-    /// other comes to stand where its choice did as a person looks there. Once they have pressed something it goes where nothing
+    /// other comes to stand where its choice did as a person looks there. Once they have pressed something else it goes where nothing
     /// comes up by that: where the `next` that waits is in view too, which holds its place, or none waits.
     ///
     /// Not where they [answered it](Self::note_answers) themselves.

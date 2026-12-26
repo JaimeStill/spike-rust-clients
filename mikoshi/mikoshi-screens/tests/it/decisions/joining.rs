@@ -4,6 +4,7 @@
 use super::whole::{opened, places, with};
 use super::*;
 use mikoshi_domain::id::SubagentId;
+use native_components::tokens::Scheme;
 
 /// How long a choice has to have stood, in seconds.
 const STOOD: f64 = 0.5;
@@ -229,9 +230,20 @@ fn a_call_that_is_gone_says_so_where_its_choice_was_until_a_person_goes_on() {
             for id in [&choice, &SEND] {
                 assert!(!is_there(&window, id), "{case}: {id:?} is left to press");
             }
+            // Not by a press on itself, or by a key where the focus was left as it went.
+            window.click(at);
+            window.press(Key::Char('x'), Modifiers::NONE);
+            window.stand();
+            assert_eq!(support::extent(&window, &ask), stood, "{case}: it goes");
             match leaves {
-                0 => window.click(at),
-                1 => window.press(Key::Space, Modifiers::NONE),
+                0 => {
+                    let message = Id::View(InView::Message);
+                    window.click(support::shows(&window, &message).center());
+                }
+                1 => {
+                    support::go_to(&mut window, &Id::View(InView::Message));
+                    window.press(Key::Char('x'), Modifiers::NONE);
+                }
                 2 => {
                     window.point(support::shows(&window, &ask).center());
                     for _ in 0..40 {
@@ -252,6 +264,127 @@ fn a_call_that_is_gone_says_so_where_its_choice_was_until_a_person_goes_on() {
             }
             window.stand();
             assert!(!shows(&window, first), "{case}: it stays");
+        }
+    }
+}
+
+/// Somebody impatient presses again and again where Approve was: another call as high never comes up under that.
+#[test]
+fn no_press_on_a_call_that_is_gone_ever_approves_another() {
+    for size in sizes() {
+        for by in [By::One, By::Two, By::Finger, By::Key(Key::Space)] {
+            let case = format!("{size:?}, {by:?}");
+            let calls = [31, 32, 33].map(|it| lasting(it, &format!("c{it}"), 2));
+            let (mut window, at) = aimed(size, &calls, 31);
+            presses(&mut window, at, by, &calls[1..], 0.05);
+            for _ in 0..12 {
+                pass(&mut window, 0.25);
+                presses(&mut window, at, by, &calls[1..], 0.0);
+                let others = [32, 33].map(|it| chosen(&window, it));
+                assert_eq!(others, [None; 2], "{case}");
+            }
+        }
+    }
+}
+
+/// Of a call that is far higher than the window no frame shows the end, or an Approve to press, before the person has gone there,
+/// as the session opens.
+#[test]
+fn a_session_opens_at_the_top_of_a_very_long_call_from_the_first_frame_on() {
+    with(&[lasting(31, "c1", 26_000)]);
+    for (width, height) in [(1280.0, 720.0), (390.0, 720.0)] {
+        let looks = (support::themes(), Scheme::Light);
+        let mut window = support::opening_at(
+            start(session(), TextSize::Regular),
+            service as support::Answers,
+            (width, height),
+            looks,
+        );
+        let mut shown = 0;
+        for frame in 0..40 {
+            let ids = window.app().page().ids().into_iter().map(|it| it.1);
+            let ids: Vec<Id> = ids.collect();
+            for id in ids {
+                let case = format!("{width}, {frame}");
+                match id {
+                    Id::Region(Region::Ask(_)) => {
+                        let all = support::extent(&window, &id);
+                        let shows = support::shows(&window, &id);
+                        let is_top = (all.top - shows.top).abs() <= 1.0;
+                        assert!(is_top, "{case}: {shows:?} of {all:?}");
+                        shown += 1;
+                    }
+                    Id::View(InView::Verdict(_)) => {
+                        assert!(support::is_away(&window, &id), "{case}: its choice shows");
+                    }
+                    _ => {}
+                }
+            }
+            window.frame();
+        }
+        assert!(shown > 30, "{width}: it shows in {shown} frames");
+    }
+}
+
+/// Who comes back to a side by a press finds its calls at once, while that press is on: none of them takes it, nor its end, nor
+/// any other before it has stood there for half a second.
+#[test]
+fn the_press_that_leads_back_to_a_side_is_for_no_call_there() {
+    let (link, call_of) = (Id::View(InView::Undecided), [lasting(31, "c31", 2)]);
+    let back = |size| {
+        with_side(&call_of);
+        let mut window = opened(size);
+        go_to_verdict(&mut window, 31);
+        window.rest();
+        let at = approve(&window, 31);
+        window.app_mut().app.ask(Command::Open(at_side(true)));
+        window.stand();
+        support::go_to(&mut window, &link);
+        window.stand();
+        (window, at)
+    };
+    for size in sizes() {
+        for by in 0..5 {
+            let case = format!("{size:?}, {by}");
+            let (mut window, at) = back(size);
+            let on = support::shows(&window, &link).center();
+            match by {
+                0 => window.click(on),
+                1 => {
+                    window.click(on);
+                    window.click(on);
+                }
+                2 => window.press(Key::Enter, Modifiers::NONE),
+                3 => {
+                    window.press(Key::Enter, Modifiers::NONE);
+                    window.press(Key::Enter, Modifiers::NONE);
+                }
+                // The button goes down where its Approve is to be, and up once it is there.
+                _ => {
+                    window.button(at, false, true);
+                    window.frame();
+                    window.press(Key::Enter, Modifiers::NONE);
+                    window.frame();
+                    window.button(at, false, false);
+                }
+            }
+            window.frame();
+            let own = verdict(&window, 31);
+            assert!(is_there(&window, &own), "{case}: it is there at once");
+            assert_eq!(chosen(&window, 31), None, "{case}: that press");
+            for _ in 0..3 {
+                window.click(approve(&window, 31));
+                window.frame();
+                assert_eq!(chosen(&window, 31), None, "{case}: it just came");
+                pass(&mut window, 0.08);
+            }
+            support::go_to(&mut window, &own);
+            window.press(Key::Space, Modifiers::NONE);
+            assert_eq!(chosen(&window, 31), None, "{case}: by a key as well");
+            window.stand();
+            window.click(approve(&window, 31));
+            window.frame();
+            assert_eq!(chosen(&window, 31), Some(true), "{case}: it stood");
         }
     }
 }
@@ -291,6 +424,130 @@ fn what_allows_always_takes_a_press_once_it_has_stood_there() {
     window.click(support::shows(&window, &own).center());
     window.frame();
     assert_eq!(all_chosen(&window, 31), (Some(true), true));
+}
+
+/// Who comes back to a side by a press finds its calls at their place at once, others by now or not: none moves as that press
+/// ends, nor as the next call comes.
+#[test]
+fn a_side_that_a_person_comes_back_to_by_a_press_moves_no_call_after_that() {
+    let calls = |last: u32| {
+        [
+            lasting(31, "c31", 12),
+            lasting(last, &format!("c{last}"), 12),
+        ]
+    };
+    for size in sizes() {
+        for last in [32, 33] {
+            let case = format!("{size:?}, {last}");
+            with_side(&calls(32));
+            let mut window = opened(size);
+            go_to_verdict(&mut window, 32);
+            window.app_mut().app.ask(Command::Open(at_side(true)));
+            window.stand();
+            with_side(&calls(last));
+            window
+                .app_mut()
+                .app
+                .feed_mut()
+                .state
+                .run(Command::Reload)
+                .unwrap();
+            window.stand();
+            // It leads to where a person still has to choose, which is a link to that side.
+            support::go_to(&mut window, &Id::View(InView::Undecided));
+            window.key(Key::Enter, Modifiers::NONE, true);
+            for _ in 0..3 {
+                window.frame();
+            }
+            let stood = calls_at(&window);
+            assert!(!stood.is_empty(), "{case}: it leads to them");
+            window.key(Key::Enter, Modifiers::NONE, false);
+            for _ in 0..40 {
+                window.frame();
+                same(&calls_at(&window), &stood, &case);
+            }
+            let more = calls(last).into_iter().chain([lasting(34, "c34", 2)]);
+            with_side(&more.collect::<Vec<_>>());
+            window
+                .app_mut()
+                .app
+                .feed_mut()
+                .state
+                .run(Command::Reload)
+                .unwrap();
+            for _ in 0..40 {
+                window.frame();
+                let now = calls_at(&window);
+                same(
+                    &now[..stood.len()],
+                    &stood,
+                    &format!("{case}, another comes"),
+                );
+            }
+        }
+    }
+}
+
+/// Where each call stands, in view or not.
+fn calls_at(window: &Shown) -> Vec<(Id, Rect)> {
+    let page = window.app().page();
+    let ids = page.ids().into_iter().map(|it| it.1);
+    let calls = ids.filter(|id| matches!(id, Id::Region(Region::Ask(_))));
+    let calls: Vec<Id> = calls.collect();
+    drop(page);
+    let calls = calls.into_iter();
+    calls
+        .map(|it| (it.clone(), support::extent(window, &it)))
+        .collect()
+}
+
+/// A choice that moved has its half second anew, where it was and where it is.
+#[test]
+fn a_press_on_a_call_that_just_moved_approves_nothing() {
+    for size in sizes() {
+        for is_at_old in [true, false] {
+            let case = format!("{size:?}, {is_at_old}");
+            let words = "clause ".repeat(120);
+            let given = format!(r#"{{"query":"{words}"}}"#);
+            let calls = [pending(&numbered(31), "c31", "search", &given)];
+            let (mut window, old) = aimed(size, &calls, 31);
+            // Its lines break otherwise in a wider window, which moves what stands under them.
+            window.resize((size.0 * 1.3, size.1));
+            window.frame();
+            let new = approve(&window, 31);
+            assert!((new.y - old.y).abs() > 1.0, "{case}: it moved");
+            window.click(if is_at_old { old } else { new });
+            window.frame();
+            assert_eq!(chosen(&window, 31), None, "{case}");
+            window.stand();
+            window.click(approve(&window, 31));
+            window.frame();
+            assert_eq!(chosen(&window, 31), Some(true), "{case}: it stood");
+        }
+    }
+}
+
+/// While what a person sent is under way, a call that isn't among it and that somebody else decides says that it is gone.
+#[test]
+fn a_call_that_somebody_else_decides_as_the_person_s_choices_go_out_says_so() {
+    for size in sizes() {
+        let (own, other) = (lasting(31, "c1", 1), lasting(32, "c2", 1));
+        let (mut window, _) = aimed(size, std::slice::from_ref(&own), 31);
+        choose(&mut window, 31, true);
+        go_to(&mut window, &SEND);
+        press(&mut window, Key::Enter);
+        assert_eq!(posts(&window).len(), 1, "{size:?}");
+        become_now(&mut window, &[own.clone(), other]);
+        window.rest();
+        let (mine, theirs) = (call(&window, 31), call(&window, 32));
+        support::go_to(&mut window, &Id::Region(Region::Ask(theirs)));
+        window.stand();
+        become_now(&mut window, &[]);
+        window.stand();
+        let says = |it| is_there(&window, &Id::Region(Region::AskedPart(it, AskedPart::Gone)));
+        assert!(says(theirs), "{size:?}: theirs");
+        assert!(!says(mine), "{size:?}: the person's own");
+    }
 }
 
 /// It leads to each call that is out of view in turn, from its top, with the focus before what is chosen there.
@@ -577,6 +834,8 @@ struct Watch {
     /// The call that showed first and still does, by which it is known how far the person's hand moved them all in a frame in
     /// which the calls changed as well: nothing that comes moves that one.
     is_mixed: bool,
+    /// What had stood in each frame of the last half second, since the person last moved anything.
+    past: Vec<(f64, Vec<(Id, Rect, f64)>)>,
 }
 
 impl Watch {
@@ -595,9 +854,9 @@ impl Watch {
         let there = window.app().page().ids().into_iter().map(|it| it.1);
         let there: Vec<Id> = there.filter(is_it).collect();
         self.came.retain(|it| there.contains(&it.0));
-        for id in there {
-            if !self.came.iter().any(|it| it.0 == id) {
-                self.came.push((id, self.now));
+        for id in &there {
+            if !self.came.iter().any(|it| it.0 == *id) {
+                self.came.push((id.clone(), self.now));
             }
         }
         let before = std::mem::take(&mut self.stands);
@@ -612,6 +871,19 @@ impl Watch {
             let mut stood = before.clone();
             stood.retain(|it| self.now - it.2 > 0.1);
             no_other_took_a_place(&stood, &drawn);
+            // Nor bit by bit: of those that are still there none has made way for another.
+            for (_, stood) in &self.past {
+                let mut stood = stood.clone();
+                stood.retain(|it| there.contains(&it.0));
+                no_other_took_a_place(&stood, &drawn);
+            }
+            if let Some((_, stood)) = self.past.first() {
+                the_first_stays(stood, &drawn);
+            }
+            self.past.push((self.now, stood));
+            self.past.retain(|it| self.now - it.0 <= STOOD);
+        } else {
+            self.past.clear();
         }
         self.stands = drawn
             .into_iter()
@@ -643,6 +915,7 @@ impl Watch {
         self.stands.iter_mut().for_each(|it| it.2 = now);
         self.came.iter_mut().for_each(|it| it.1 = now);
         self.away.clear();
+        self.past.clear();
     }
 
     fn of(&self, id: &Id) -> Option<&(Id, Rect, f64)> {
@@ -650,7 +923,7 @@ impl Watch {
     }
 }
 
-/// No choice of a call stands where another call's did a frame ago, unless the person moved it there.
+/// No choice of a call stands where another call's did before, unless the person moved it there.
 fn no_other_took_a_place(before: &[(Id, Rect, f64)], now: &[(Id, Rect)]) {
     let call = |id: &Id| match id {
         Id::View(InView::Verdict(call)) => Some(*call),
@@ -667,9 +940,35 @@ fn no_other_took_a_place(before: &[(Id, Rect, f64)], now: &[(Id, Rect)]) {
     }
 }
 
+/// The first choice that had stood and is still there stands where it did, however little it moves with each frame.
+fn the_first_stays(before: &[(Id, Rect, f64)], now: &[(Id, Rect)]) {
+    let is_verdict = |id: &Id| matches!(id, Id::View(InView::Verdict(_)));
+    let mut choices = before.iter().filter(|it| is_verdict(&it.0));
+    let first = choices.find_map(|(id, was, _)| Some((was, now.iter().find(|it| it.0 == *id)?)));
+    if let Some((was, (id, is))) = first {
+        let is_same = (is.top - was.top).abs() <= 1.0;
+        assert!(is_same, "{id:?} went from {was:?} to {is:?}");
+    }
+}
+
 /// Whose side the walk's sub-agent is.
 fn side() -> SubagentId {
     numbered(20).parse().unwrap()
+}
+
+/// The sub-agent's side of the session, or the main agent's.
+fn at_side(is_beside: bool) -> Location {
+    let Location::Session {
+        context, session, ..
+    } = session()
+    else {
+        unreachable!("it is a session");
+    };
+    Location::Session {
+        context,
+        session,
+        agent: is_beside.then(side),
+    }
 }
 
 /// What is chosen on a call, and whether for always.
@@ -846,24 +1145,13 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
             Step::Sizes(size) => {
                 let (width, height, _) = all[size];
                 window.resize((width, height));
+                watch.past.clear();
                 watch.frame(&mut window, false);
             }
             Step::Meanwhile(what) => meanwhile = Some(what),
             Step::Sides => {
                 is_beside = !is_beside;
-                let agent = is_beside.then(side);
-                let Location::Session {
-                    context, session, ..
-                } = session()
-                else {
-                    unreachable!("it is a session");
-                };
-                let to = Location::Session {
-                    context,
-                    session,
-                    agent,
-                };
-                window.app_mut().app.ask(Command::Open(to));
+                window.app_mut().app.ask(Command::Open(at_side(is_beside)));
                 watch = Watch::default();
                 for _ in 0..3 {
                     watch.frame(&mut window, true);
@@ -997,8 +1285,9 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
 #[test]
 fn no_press_in_any_order_approves_what_had_not_stood_there() {
     let mut count = (0, 0);
-    // In the last the notices lie over what leads to the next call.
-    let seeds = (0..40).chain([173]);
+    // In 173 the notices lie over what leads to the next call. In 147 a person comes back to a side by a press, whose calls
+    // moved by 42 px as that was over.
+    let seeds = (0..40).chain([147, 173]);
     seeds.for_each(|seed| walk(seed, 60, &mut count));
     assert!(count.0 > 5 && count.1 > 5, "{count:?}");
 }

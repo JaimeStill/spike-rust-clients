@@ -977,7 +977,7 @@ impl<F: Feed> Screen<F> {
     /// Takes in which calls wait at the conversation's end, as it is shown. Where a person reads on at the end the first of those
     /// comes into view as it comes, from its top, and they find what it asks before what answers it. Not where another is in view
     /// already, which nothing moves. Says whether it is to come now.
-    fn turn_to_calls(&mut self, ui: &mut Ui<'_, Id>) -> bool {
+    fn turn_to_calls(&mut self) -> bool {
         // Until the session is read nobody knows which calls wait, and one that waits for the end of a press is still to come. One
         // that they were just led to shows already, and the press was for it.
         let chat = self.feed.state().shown_chat();
@@ -995,9 +995,6 @@ impl<F: Feed> Screen<F> {
         if goes_on {
             self.here.transcript.follow();
         }
-        if self.here.cards.is_due() {
-            ui.backend.wake();
-        }
         has_come
     }
 
@@ -1010,7 +1007,7 @@ impl<F: Feed> Screen<F> {
         decisions: Option<&Placed>,
     ) {
         let under = decisions.map_or(0.0, |it| it.bottom);
-        let has_come = self.turn_to_calls(ui);
+        let has_come = self.turn_to_calls();
         self.here.cards.shows_end = false;
         let Some(decisions) = decisions else {
             self.here.transcript.show(ui, theme, view);
@@ -1100,7 +1097,7 @@ impl<F: Feed> Screen<F> {
     ) {
         ui.place(&Id::Region(Region::Listed), view);
         let reach = theme.focus_reach;
-        let has_come = self.turn_to_calls(ui);
+        let has_come = self.turn_to_calls();
         // Who is typing a message keeps that in view, and reads over it that the answer waits for them, with what leads there.
         if has_come && !self.is_typing() {
             self.here.transcript.bring_part();

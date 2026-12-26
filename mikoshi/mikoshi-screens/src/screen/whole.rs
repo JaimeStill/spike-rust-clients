@@ -30,6 +30,15 @@ pub(super) struct Turned {
     standing: String,
 }
 
+impl Turned {
+    /// The person left the place, and comes back to it. The press that led them here is on nothing of it, so the calls that it
+    /// showed don't wait for the end of that: they would be moved, by coming here, once they are being read.
+    pub(super) fn leave(&mut self) {
+        self.is_known = false;
+        self.asks.leave();
+    }
+}
+
 impl<F: Feed> Screen<F> {
     /// Whether the session that shows is read, and with it which calls wait.
     fn is_session_read(&self) -> bool {
