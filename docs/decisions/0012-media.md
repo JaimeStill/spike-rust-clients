@@ -202,9 +202,9 @@ what an address points to.
 **What a helper that was taken over can still do,** on any kernel from 5.13, where Landlock begins: read its file and what is under `/usr`, learn of any file
 whose name it knows that it is there and how large it is, and show or play what it likes in the video's place, or nothing. It can take the processor, start threads
 without a number, and hold more than its 1 GB, by filling memory and then giving up the right to write to it: that limit is for a decoder that asks for too much. It
-ends with its video. It can't write a file, start a program, reach a network, a socket that has a name or another process, by a signal neither: the list
-holds these by itself, where Landlock learned some of them later (6.7 and 6.12). What is open in the app never reaches it
-(`native_lifecycle::child`), and the file is to be given to it read-only, since Landlock doesn't hold what is open already.
+ends with its video, and is the first that the kernel ends where memory runs short, before a person's programs (`oom_score_adj`). It can't write a file, start a program, reach a network, a socket that has a name or another process, by a signal neither: the list
+holds these by itself, where Landlock learned some of them later (6.7 and 6.12). What was left open to it, it closes
+before all else (`native_lifecycle::child::begin`), and the file is to be given to it read-only, since Landlock doesn't hold what is open already.
 
  On the way it was seen to try, and to be refused by Landlock: `/proc/self/cmdline`,
 `/proc/stat`, two files of the processor's under `/sys`, a library's settings under `/etc`, and a file under `/tmp` for Orc's machine code, which

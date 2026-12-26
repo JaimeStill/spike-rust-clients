@@ -127,6 +127,22 @@ fn it_is_gone_once_nobody_waits_for_it() {
     assert_eq!(own_children(), Vec::<u32>::new());
 }
 
+/// It begins as each child of ours does (`native_lifecycle::child::begin`), which also closes what was left open to it.
+#[cfg(target_os = "linux")]
+#[test]
+fn it_is_the_first_to_be_ended_where_memory_runs_short() {
+    let file = endless();
+    let begun = Instant::now();
+    let is_first = std::cell::Cell::new(false);
+    let came = program().draw(file.open(), ask(200), || {
+        let score = |id| std::fs::read_to_string(format!("/proc/{id}/oom_score_adj"));
+        let mut own = own_children().into_iter().map(score);
+        is_first.set(own.any(|it| it.is_ok_and(|it| it == "1000\n")));
+        !is_first.get() && begun.elapsed() < LONG
+    });
+    assert!(is_first.get(), "{came:?}");
+}
+
 /// A panic is one way out of the work that no line of it chose.
 #[cfg(target_os = "linux")]
 #[test]

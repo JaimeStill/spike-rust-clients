@@ -35,6 +35,7 @@ fn the_helper_that_plays_is_held_by_the_kernel() {
         (told("Seccomp:"), told("NoNewPrivs:")),
         ("2".to_owned(), "1".to_owned())
     );
+    assert_eq!(of("oom_score_adj"), "1000\n", "it is ended before others");
     let limits = of("limits");
     for (name, most) in [("Max data size", "1073741824"), ("Max core file size", "0")] {
         let line = limits.lines().find_map(|it| it.strip_prefix(name)).unwrap();

@@ -30,15 +30,25 @@ fn it_is_given_no_variable_of_ours_and_keeps_what_it_ended_with() {
 }
 
 /// Whoever started us may have left us one so, and a library may open one.
+#[cfg(unix)]
 #[test]
-fn it_is_given_nothing_that_is_open_here() {
+fn it_closes_what_was_left_open_to_it() {
     use std::os::fd::AsRawFd as _;
     let left = rustix::io::dup(std::fs::File::open("/").unwrap()).unwrap();
-    let looks = format!("[ -e /dev/fd/{} ] || echo closed", left.as_raw_fd());
+    let number = left.as_raw_fd().to_string();
+    let looks = format!("[ -e /dev/fd/{number} ] && echo open");
     let mut other = std::process::Command::new("/bin/sh");
     let said = other.args(["-c", &looks]).output().unwrap().stdout;
-    assert!(said.is_empty(), "a program that is started otherwise is");
-    let mut child = shell(&looks);
+    assert_eq!(
+        said, b"open\n",
+        "it reaches a program that doesn't close it"
+    );
+    let mut child = bare(env!("CARGO_BIN_EXE_native-lifecycle-fake"));
+    child
+        .arg(number)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped());
+    let mut child = Child::start(child).unwrap();
     let (_input, mut output) = child.pipes().unwrap();
     let mut said = String::new();
     output.read_to_string(&mut said).unwrap();

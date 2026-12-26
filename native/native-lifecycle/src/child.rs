@@ -7,7 +7,7 @@ use std::io;
 use std::process::{ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 
 /// What starts the program at `path` with nothing of ours: no variable of the environment, where a key may be, and no
-/// window. What it says of its errors is lost. Whoever calls this says what its input and its output are.
+/// window. What it says of its errors is lost. What is left open to it, a program of ours closes by [`begin`]. Whoever calls this says what its input and its output are.
 pub fn bare(path: impl AsRef<OsStr>) -> Command {
     let mut command = Command::new(path);
     command.env_clear().stderr(Stdio::null());
@@ -25,29 +25,30 @@ pub fn bare(path: impl AsRef<OsStr>) -> Command {
     command
 }
 
-/// Marks all that is open here above input, output and errors to be closed as a program begins. The standard library opens
-/// its own so already; who started this program, and a library, may not have. It is done here and not between the two
-/// programs, for which the standard library would copy all of this one's tables of memory: 13 ms at 500 MB, in which nothing
-/// here gets any more. It isn't left to the program either, since each would have to remember it.
+/// What a child of ours calls before all else: it closes what was left open to it, but for its input, its output and its errors,
+/// and has the system end it first where memory runs short, before a program that a person works in.
+///
+/// Whoever started the app may have left it something open, and so may a library. The child closes it, since what starts one
+/// would have to mark what is others', and a library on another thread could open one more meanwhile.
+pub fn begin() {
+    #[cfg(unix)]
+    close();
+    // The most there is. Any process may raise its own. Where it can't be, the child is as any other program.
+    #[cfg(target_os = "linux")]
+    let _ = std::fs::write("/proc/self/oom_score_adj", "1000");
+}
+
 #[cfg(unix)]
 #[expect(
     unsafe_code,
-    reason = "the standard library can't say what a program is to be given"
+    reason = "the standard library closes what it opened alone"
 )]
-fn keep() {
-    /// The most that are looked at one by one, where the system can't be told of all at once.
+fn close() {
+    /// The most that are closed one by one, where the system can't be told of all at once.
     const MOST: libc::c_long = 65_536;
+    // SAFETY: this program has opened nothing yet, so nothing in it owns one of these.
     #[cfg(target_os = "linux")]
-    // SAFETY: it takes numbers, and closes nothing here.
-    if unsafe {
-        libc::syscall(
-            libc::SYS_close_range,
-            3,
-            u32::MAX,
-            libc::CLOSE_RANGE_CLOEXEC,
-        )
-    } == 0
-    {
+    if unsafe { libc::syscall(libc::SYS_close_range, 3, u32::MAX, 0) } == 0 {
         return;
     }
     // SAFETY: it reads a number of the system's.
@@ -56,7 +57,7 @@ fn keep() {
         #[expect(clippy::cast_possible_truncation, reason = "at the most MOST")]
         // SAFETY: as above. One that isn't open is refused.
         unsafe {
-            libc::fcntl(descriptor as libc::c_int, libc::F_SETFD, libc::FD_CLOEXEC)
+            libc::close(descriptor as libc::c_int)
         };
     }
 }
@@ -66,11 +67,8 @@ fn keep() {
 pub struct Child(std::process::Child);
 
 impl Child {
-    /// Starts it, with nothing that is open here but what it is given for its input, its output and its errors. From then on
-    /// no other program that this one starts is given more either.
+    /// Starts it.
     pub fn start(mut command: Command) -> io::Result<Self> {
-        #[cfg(unix)]
-        keep();
         command.spawn().map(Self)
     }
 

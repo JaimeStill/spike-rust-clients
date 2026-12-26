@@ -3138,6 +3138,7 @@ dependencies = [
  "gstreamer-video",
  "landlock",
  "libc",
+ "native-lifecycle",
  "native-sound",
  "native-video",
  "rustix 1.1.6",

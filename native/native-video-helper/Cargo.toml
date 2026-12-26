@@ -21,6 +21,7 @@ gstreamer-app.workspace = true
 gstreamer-video.workspace = true
 landlock.workspace = true
 libc.workspace = true
+native-lifecycle.workspace = true
 native-video.workspace = true
 rustix = { workspace = true, features = ["stdio"] }
 seccompiler.workspace = true

@@ -35,6 +35,7 @@ mod fake {
     const PIECE: u64 = 100;
 
     pub fn run() {
+        native_lifecycle::child::begin();
         let mut said = String::new();
         std::io::stdin().read_to_string(&mut said).unwrap();
         let (does, length) = said.trim().split_once(' ').unwrap();

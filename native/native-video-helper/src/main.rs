@@ -45,6 +45,7 @@ fn main() -> std::process::ExitCode {
 
     use native_video::wire::{Said, VERSION, Why};
 
+    native_lifecycle::child::begin();
     let Ok(talk) = talk::Talk::take() else {
         return ExitCode::FAILURE;
     };

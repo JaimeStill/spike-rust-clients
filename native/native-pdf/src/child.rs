@@ -40,6 +40,7 @@ pub fn answer() {
     let Some(work) = Work::of(arguments) else {
         return;
     };
+    native_lifecycle::child::begin();
     if !Memory::limit(HEAVIEST) {
         exit(UNLIMITED);
     }
