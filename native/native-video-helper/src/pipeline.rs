@@ -364,7 +364,7 @@ impl End {
             pixel: shape(info.par()),
             turn: *open(&self.turn),
             colours: colours(&info),
-            pixels,
+            pixels: Arc::new(pixels),
         };
         self.shared.talk.say(&Said::Picture(number, frame));
         Ok(gst::FlowSuccess::Ok)
