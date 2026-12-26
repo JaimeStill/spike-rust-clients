@@ -45,8 +45,13 @@ impl Start for Network {
 }
 
 pub(crate) fn folders(name: &str) -> Folders {
+    _ = fs::remove_dir_all(PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name));
+    left_in(name)
+}
+
+/// The folders of `name`, as whoever had them before left them.
+fn left_in(name: &str) -> Folders {
     let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
-    _ = fs::remove_dir_all(&folder);
     Folders {
         settings: folder.join("settings"),
         state: folder.join("state"),
@@ -191,7 +196,17 @@ fn in_its_own_process(name: &str, work: fn()) {
 fn the_last_choices_are_kept_however_the_window_ends() {
     let name = "shutdown::the_last_choices_are_kept_however_the_window_ends";
     in_its_own_process(name, keep_the_last_choices);
+    // That process is gone, by the app's own way out, and a new one reads what it chose just before.
+    let server = Server::routed(|_| (404, String::new()));
+    let (scheme, palette, _) = kept(&left_in(LAST), &server);
+    assert_eq!(
+        (scheme, palette),
+        (Scheme::Dark, SetName::new("everforest"))
+    );
 }
+
+/// The folders that the process of the last choices uses last.
+const LAST: &str = "shutdown-last";
 
 fn keep_the_last_choices() {
     let server = Server::routed(|_| (404, String::new()));
@@ -216,6 +231,13 @@ fn keep_the_last_choices() {
             );
         }
     }
+    // Nothing between these choices and the process's end but the shutdown.
+    let ran = run(&folders(LAST), &server, Ends::Closes, &Location::HOME);
+    assert!(
+        matches!(&ran, Ok(Ended::Ran(Ok(()), failures)) if failures.is_empty()),
+        "{:?}",
+        ran.map(|it| format!("{it:?}"))
+    );
 }
 
 #[test]
