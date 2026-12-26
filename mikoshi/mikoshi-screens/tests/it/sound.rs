@@ -376,7 +376,7 @@ fn what_went_wrong_says_why_and_what_helps() {
 
         for (why, more) in [
             (Fault::Codec(Some("AAC")), "AAC isn't played."),
-            (Fault::TooLong, "The file is too long."),
+            (Fault::TooLong, "The file is too large."),
         ] {
             let refused = Preview::Unshown(Some(why.to_string()));
             let window = opened(size, TextSize::default(), refused);
