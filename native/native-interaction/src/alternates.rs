@@ -9,7 +9,7 @@ const SETTLES: f64 = 0.12;
 
 /// Which of a page's [alternates](native_interface::Page::alternates) show.
 ///
-/// It owns which did last, and when one of them took the place of another. It derives nothing, and is told of each page as that is shown.
+/// It owns which did last, and when that changed. It derives nothing, and is told of each page as that is shown.
 pub(crate) struct Alternates<I> {
     /// Those that are there, each with what a press on it means: one that comes to mean something else, as Pause that
     /// becomes Play when a sound ends, took its own place.
@@ -27,18 +27,16 @@ impl<I> Default for Alternates<I> {
 }
 
 impl<I: Clone + PartialEq + Hash> Alternates<I> {
-    /// Takes in the page that is shown now. One that comes takes the place of those that are gone. While none has come, what
-    /// went keeps its place: what comes after that takes it all the same.
+    /// Takes in the page that is shown now. While none of them is there the last keeps its place: what comes after that takes
+    /// it all the same. One that comes beside another counts, for it may have moved that from where it was, as Stop does Send.
     pub(crate) fn follow<C: Clone>(&mut self, page: &Used<'_, I, C>, now: f64) {
         let own = |id: &I| Some((id.clone(), page.find(id)?.meaning));
         let there: Vec<_> = page.alternates.iter().filter_map(own).collect();
-        if there.iter().all(|it| self.there.contains(it)) {
+        if there.is_empty() || there == self.there {
             return;
         }
-        if self.there.iter().any(|it| !there.contains(it)) {
-            self.since = Some(now);
-        }
-        self.there = there;
+        let before = std::mem::replace(&mut self.there, there);
+        self.since = (!before.is_empty()).then_some(now);
     }
 
     /// Whether a press on this control now is for nothing.
