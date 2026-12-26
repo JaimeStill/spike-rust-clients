@@ -1748,7 +1748,8 @@ impl<A: App> Watched<A> {
     }
 
     /// Holds that a tool is told of the window only where the focus may be unmet: not where the program sent it itself, nor where
-    /// it went by a key or a tool's act that wasn't the first after the pointer. It goes by what was done and asked for, and not by what the toolkit makes of that.
+    /// it went by a key or a tool's act that wasn't the first after the pointer. It goes by what was done and asked for, and not by
+    /// what the toolkit makes of that.
     fn meets(&mut self, now: Option<&A::Id>, is_unmet: bool) {
         let is_asked = self.asked.take().as_ref().is_some_and(|it| Some(it) == now);
         let has_gone = self.focus.is_some() && self.focus.as_ref() != now;
