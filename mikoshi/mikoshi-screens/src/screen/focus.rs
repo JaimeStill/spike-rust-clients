@@ -11,9 +11,10 @@ use std::time::Duration;
 
 /// Where the focus goes from a control once it is gone or covered, in order. A row goes to its tree's current
 /// one, and from the pane that is closed to the button that closed it; what acts on an answer to the message
-/// being written, which comes next; what decides on a call to the calls, else to the conversation they were in; what reads all of a text to the text; what starts an ingest again to its stages, and those to the button that opens them; what is
-/// done with a message that wasn't sent to that message, else to all of them; a notice to the list, else to the bell; and everything else to the heading of the
-/// dialog or the view it was in.
+/// being written, which comes next; what decides on a call to the calls, else to the conversation they were in; what reads all of
+/// a text to the text; what starts an ingest again to its stages, and those to the button that opens them; what is done with a
+/// message that wasn't sent to that message, else to all of them; a notice to the list, else to the bell; and everything else
+/// to the heading of the dialog or the view it was in.
 fn fallbacks(id: &Id) -> Vec<Id> {
     let mut hints = match id {
         Id::Pane(InPane::Row(_)) => {

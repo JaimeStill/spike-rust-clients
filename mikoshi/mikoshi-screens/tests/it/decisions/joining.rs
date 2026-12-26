@@ -381,10 +381,7 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
             let ids = page.ids().into_iter().map(|it| it.1);
             let ids: Vec<Id> = ids.filter(is_call).collect();
             drop(page);
-            let is_seen = |it: &Id| {
-                !support::is_away(window, it) && support::shows(window, it).height() >= 2.0
-            };
-            let there = ids.into_iter().filter(is_seen);
+            let there = ids.into_iter().filter(|it| !support::is_away(window, it));
             let there = there.map(|it| (it.clone(), support::extent(window, &it)));
             there.collect()
         };
@@ -398,7 +395,9 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                 }
             }
         }
-        let before = calls_shown(&window);
+        let mut before = calls_shown(&window);
+        // No more than an edge of one isn't what a person reads.
+        before.retain(|it| support::shows(&window, &it.0).height() >= 48.0);
         let mut is_other = true;
         match step {
             Step::Comes(place, lines) => {

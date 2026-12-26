@@ -251,6 +251,7 @@ fn options() -> Result<Options, String> {
         "working" => options.talk = Talk::Working,
         "failing" => options.talk = Talk::Failing,
         "asking" => options.talk = Talk::Asking,
+        "eight-calls" => options.talk = Talk::Waiting(8),
         "chosen" => (options.talk, options.open) = (Talk::Asking, Open::Chosen),
         "checking" => (options.talk, options.open) = (Talk::Asking, Open::Checking),
         "doubted" => (options.talk, options.open) = (Talk::Asking, Open::Doubted),
