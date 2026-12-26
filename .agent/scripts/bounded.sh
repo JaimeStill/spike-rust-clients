@@ -16,6 +16,7 @@
 #
 # usage: .agent/scripts/bounded.sh [--light | --alone] [--limit SECONDS] COMMAND [ARGUMENT...]
 #   --light takes the light lane. A run that passes its memory or its time is ended: it belongs in the other.
+#   A whole check, or tests that run for long, go to another machine by remote.sh, where one is named.
 #   --alone takes both, for what measures time. A run inside a bounded one keeps that one's lane, whatever it asks.
 #   SECONDS bounds the command once the lock is held, 1800 unless given; the wait for the lock, an hour, is apart.
 #   Called by a command it already bounds, it runs the new one as it is, so that a wrapped script may use it too.
