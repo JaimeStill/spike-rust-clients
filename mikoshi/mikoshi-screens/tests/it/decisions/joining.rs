@@ -878,10 +878,10 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                 }
                 let on = support::shows(&window, &next).center();
                 let lies_over = |(id, shown, _): (&Id, Rect, _)| {
-                    matches!(id, Id::Notice(_)) && shown.contains(on)
+                    matches!(id, Id::Notice(_) | Id::Region(Region::Notices)) && shown.contains(on)
                 };
                 if window.app().places().any(lies_over) {
-                    // The press would be on what is told over the page, which leads elsewhere.
+                    // The press would be on the list of notices, which is open over the page.
                     continue;
                 }
                 window.click(on);
@@ -997,7 +997,7 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
 #[test]
 fn no_press_in_any_order_approves_what_had_not_stood_there() {
     let mut count = (0, 0);
-    // In the last a notice lies over what leads to the next call.
+    // In the last the notices lie over what leads to the next call.
     let seeds = (0..40).chain([173]);
     seeds.for_each(|seed| walk(seed, 60, &mut count));
     assert!(count.0 > 5 && count.1 > 5, "{count:?}");
