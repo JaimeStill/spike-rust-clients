@@ -180,11 +180,11 @@ fn rect<D: Driver<Hall>>(window: &D, id: Id) -> Rect {
 /// Where the middle of a slider's thumb is drawn: the last circle in its place.
 fn thumb<D: Driver<Hall>>(window: &D, id: Id) -> Point {
     let place = rect(window, id);
-    let circles = window.app().marks().iter().filter_map(|mark| match mark {
+    let mut circles = window.app().marks().iter().filter_map(|mark| match mark {
         Mark::Fill(it, _) if (it.width() - it.height()).abs() < 0.01 => Some(it.center()),
         _ => None,
     });
-    circles.filter(|at| place.contains(*at)).last().unwrap()
+    circles.rfind(|at| place.contains(*at)).unwrap()
 }
 
 /// Where the thumb is at a share of the way.
