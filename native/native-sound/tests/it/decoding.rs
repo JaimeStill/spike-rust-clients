@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use native_sound::{Decoder, Fault, Source};
+use native_sound::{Decoder, Fault, Read, Source};
 
 use crate::support::{after, file, off, rest, wav, written};
 
@@ -153,11 +153,23 @@ fn six_channels_are_mixed_to_two_that_are_no_louder_than_one_may_be() {
 }
 
 #[test]
-fn a_descriptor_is_read_from_the_beginning_and_left_where_it_stood() {
+fn a_descriptor_is_read_from_the_beginning_wherever_it_stands_and_is_moved() {
     use std::io::{Seek, SeekFrom};
     let mut opened = std::fs::File::open(file("sweep.flac")).unwrap();
     opened.seek(SeekFrom::Start(777)).unwrap();
     let mut decoder = Decoder::open(opened.try_clone().unwrap()).unwrap();
     assert_eq!(rest(&mut decoder).unwrap().1, Some(88_200));
-    assert_eq!(opened.stream_position().unwrap(), 777);
+    #[cfg(unix)]
+    assert_eq!(opened.stream_position().unwrap(), 777, "it is left there");
+    // Somebody else moves it before each piece.
+    let mut decoder = Decoder::open(opened.try_clone().unwrap()).unwrap();
+    let mut alone = Decoder::at(&file("sweep.flac")).unwrap();
+    loop {
+        opened.seek(SeekFrom::Start(5)).unwrap();
+        let read = decoder.read().unwrap();
+        assert_eq!(read, alone.read().unwrap());
+        if matches!(read, Read::End { .. }) {
+            break;
+        }
+    }
 }
