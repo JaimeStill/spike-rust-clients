@@ -209,7 +209,7 @@ fn a_call_that_is_gone_says_so_where_its_choice_was_until_a_person_goes_on() {
     for leaves in 0..5 {
         for size in sizes() {
             let case = format!("{size:?}, {leaves}");
-            let (mut window, at) = aimed(size, &[lasting(31, "c1", 2)], 31);
+            let (mut window, _) = aimed(size, &[lasting(31, "c1", 2)], 31);
             // With what allows always beneath it, or the note, whose room it keeps too.
             choose(&mut window, 31, leaves % 2 == 0);
             window.stand();
@@ -234,7 +234,7 @@ fn a_call_that_is_gone_says_so_where_its_choice_was_until_a_person_goes_on() {
             window.press(Key::Char('x'), Modifiers::NONE);
             window.stand();
             assert!(shows(&window, first), "{case}: it goes by a key there");
-            window.click(at);
+            window.click(support::shows(&window, &ask).center());
             window.stand();
             assert!(shows(&window, first), "{case}: it goes by a press on it");
             assert_eq!(support::extent(&window, &ask), stood, "{case}: it goes");
