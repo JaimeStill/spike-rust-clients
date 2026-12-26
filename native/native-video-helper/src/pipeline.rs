@@ -13,7 +13,7 @@ use native_video::wire::{LONGEST_PIECE, Lack, RATE, Said, Track, Why};
 use native_video::{Colours, Frame, Matrix, Turn};
 
 use crate::plugins;
-use crate::talk::{Kind, Talk, leave};
+use crate::talk::{Kind, Talk};
 
 /// Of the messages that this program sends itself.
 const READY: &str = "ready";
@@ -33,22 +33,24 @@ fn open<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
     lock.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Decodes this program's input, as it is asked, until its socket closes or this can't go on.
-pub fn play(talk: &Arc<Talk>) -> Why {
+/// Decodes this program's input, as it is asked, until its socket closes or this can't go on, and says why. The pipeline is
+/// left as it is, and never taken down: where a file ends in an error, GStreamer's own threads may be at work on it, and
+/// then two of them wait for each other without an end.
+pub fn play(talk: &Arc<Talk>) -> ! {
     if gst::init().is_err() || !plugins::load() {
-        return Why::NoPlugins;
+        talk.fail(Why::NoPlugins);
     }
+    let pipeline = gst::Pipeline::new();
     // What fails to be made isn't there.
-    run(talk).unwrap_or(Why::NoPlugins)
+    talk.fail(run(talk, &pipeline).unwrap_or(Why::NoPlugins))
 }
 
-fn run(talk: &Arc<Talk>) -> Result<Why, gst::glib::BoolError> {
+fn run(talk: &Arc<Talk>, pipeline: &gst::Pipeline) -> Result<Why, gst::glib::BoolError> {
     let shared = Arc::new(Shared {
         talk: Arc::clone(talk),
         seeks: Mutex::default(),
         kinds: Mutex::default(),
     });
-    let pipeline = gst::Pipeline::new();
     // Not `fdsrc`, by which some files ended early (decision 0012).
     let source = gst::ElementFactory::make("filesrc");
     let source = source.property("location", "/proc/self/fd/0").build()?;
@@ -99,7 +101,7 @@ fn run(talk: &Arc<Talk>) -> Result<Why, gst::glib::BoolError> {
                 shared.ready(&lacks, pipeline.query_duration::<gst::ClockTime>());
             }
             gst::MessageView::Application(_) if name == Some(SEEK) => {
-                if !shared.seek(&pipeline) {
+                if !shared.seek(pipeline) {
                     return Ok(Why::Damaged);
                 }
             }
@@ -343,8 +345,7 @@ impl End {
             gst_video::VideoInfo::from_caps(caps).map_err(|_| gst::FlowError::NotNegotiated)?;
         let size = (info.width(), info.height());
         if Frame::bytes(size).is_none() {
-            self.shared.talk.say(&Said::Failed(Why::TooLarge));
-            leave();
+            self.shared.talk.fail(Why::TooLarge);
         }
         let pixels = pixels(buffer, &info).ok_or(gst::FlowError::Error)?;
         let lasts = buffer.duration().map(Duration::from);

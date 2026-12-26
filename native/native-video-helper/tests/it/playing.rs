@@ -281,8 +281,47 @@ fn files_with_changed_bytes_end_nothing() {
 }
 
 mod stress {
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    use super::*;
+
     #[test]
     fn many_files_with_changed_bytes_end_nothing() {
-        super::damaged(100);
+        damaged(100);
+    }
+
+    /// GStreamer's threads may be at work as a file ends in an error, and wait for ever for one that takes the pipeline down.
+    /// It showed on a busy computer alone, in 3 to 6 starts of 100: so there are four at once.
+    #[test]
+    fn a_file_that_fails_as_it_is_sought_in_is_told_at_once() {
+        let mut bytes = read("steps.mp4");
+        for (at, byte) in [(19_505, 1), (27_586, 0x6C), (33_820, 5)] {
+            bytes[at] = byte;
+        }
+        let failed = AtomicU32::new(0);
+        std::thread::scope(|threads| {
+            for _ in 0..4 {
+                threads.spawn(|| {
+                    for _ in 0..200 {
+                        let mut bench = of(&bytes, Nowhere).unwrap();
+                        bench.video.seek(ms(1_800));
+                        bench.video.play();
+                        let begin = std::time::Instant::now();
+                        let looks = bench.until("a picture or a failure", |now| {
+                            matches!(now.state, State::Ended | State::Failed(_))
+                                || now.frame.as_ref().is_some_and(|it| it.at >= ms(1_800))
+                        });
+                        let took = begin.elapsed();
+                        let State::Failed(why) = &looks.last().unwrap().state else {
+                            continue;
+                        };
+                        assert_eq!(why, &Trouble::Damaged, "after {took:?}");
+                        failed.fetch_add(1, Ordering::Relaxed);
+                    }
+                });
+            }
+        });
+        println!("{failed:?} of 800 failed");
+        assert!(failed.into_inner() > 0, "none was as this looks for");
     }
 }

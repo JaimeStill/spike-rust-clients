@@ -165,7 +165,7 @@ mod fake {
                     self.say(&Said::SoundEnd(self.number));
                 }
                 let shows = !self.ended.0 && self.credit.pictures > 0;
-                let sounds = !self.ended.1 && self.credit.pieces > 0;
+                let sounds = !self.ended.1 && self.credit.pieces > 0 && does != "soundless";
                 if shows {
                     self.credit.pictures -= 1;
                     self.picture();

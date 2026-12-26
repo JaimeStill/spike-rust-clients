@@ -6,7 +6,7 @@ use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use native_video::wire::{AHEAD, Asked, Credit, HEAD, Said};
+use native_video::wire::{AHEAD, Asked, Credit, HEAD, Said, Why};
 
 /// What is said and asked. Whoever started this program is gone when the socket closes, and then so is this.
 pub struct Talk {
@@ -70,6 +70,12 @@ impl Talk {
         if said.write(&mut &self.socket).is_err() {
             leave();
         }
+    }
+
+    /// Says why nothing goes on, and ends this program.
+    pub fn fail(&self, why: Why) -> ! {
+        self.say(&Said::Failed(why));
+        leave()
     }
 
     /// Says what the file has. What it holds may follow from now on.

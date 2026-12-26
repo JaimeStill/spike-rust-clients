@@ -50,12 +50,9 @@ fn main() -> std::process::ExitCode {
     };
     let is_confined = confine::memory() && confine::confine(std::io::stdin());
     talk.say(&Said::Hello(VERSION));
-    let why = if is_confined {
-        plugins::search_nowhere();
-        pipeline::play(&talk)
-    } else {
-        Why::Unconfined
-    };
-    talk.say(&Said::Failed(why));
-    talk::leave()
+    if !is_confined {
+        talk.fail(Why::Unconfined);
+    }
+    plugins::search_nowhere();
+    pipeline::play(&talk)
 }

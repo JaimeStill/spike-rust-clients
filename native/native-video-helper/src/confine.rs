@@ -56,13 +56,13 @@ fn files(file: impl AsFd) -> Result<bool, RulesetError> {
     Ok(status.ruleset != RulesetStatus::NotEnforced && status.no_new_privs)
 }
 
-/// What decoding calls. All else is answered with "not allowed", so that a library that only tries goes on: among it are
-/// `execve`, `connect`, `socket`, `ptrace`, `kill` and `ioctl`. `docs/decisions/0012-media.md` says which of these were seen.
+/// What decoding calls, with whatever it gives. [`given`] has the calls that are let through for some of it alone. All else is
+/// answered with "not allowed", so that a library that only tries goes on: among it are `execve`, `connect`, `socket`,
+/// `ptrace`, `kill` and `ioctl`. `docs/decisions/0012-media.md` says which of these were seen, and what each leaves open.
 const CALLS: &[libc::c_long] = &[
     // Memory. A decoder's own tables of machine code are made by `mmap` and `mprotect` too, and so is a library's code.
     libc::SYS_brk,
     libc::SYS_madvise,
-    libc::SYS_mmap,
     libc::SYS_mprotect,
     libc::SYS_mremap,
     libc::SYS_munmap,
@@ -70,7 +70,6 @@ const CALLS: &[libc::c_long] = &[
     libc::SYS_close,
     libc::SYS_faccessat,
     libc::SYS_faccessat2,
-    libc::SYS_fcntl,
     libc::SYS_fstat,
     libc::SYS_lseek,
     libc::SYS_newfstatat,
@@ -81,11 +80,10 @@ const CALLS: &[libc::c_long] = &[
     libc::SYS_statx,
     // The socket to the program that started it, and `/dev/null`.
     libc::SYS_recvfrom,
-    libc::SYS_sendto,
     libc::SYS_write,
     libc::SYS_writev,
-    // Threads. `clone` is let through for a thread alone, below. The filter can't look into what `clone3` is given, so that is
-    // answered as by a kernel without it, and the C library then takes the first.
+    // Threads. The filter can't look into what `clone3` is given, so that is answered as by a kernel without it, and the C
+    // library then takes `clone`.
     libc::SYS_clone3,
     libc::SYS_exit,
     libc::SYS_exit_group,
@@ -99,7 +97,6 @@ const CALLS: &[libc::c_long] = &[
     libc::SYS_eventfd2,
     libc::SYS_pipe2,
     libc::SYS_ppoll,
-    libc::SYS_socketpair,
     // The time, and waiting for it.
     libc::SYS_clock_getres,
     libc::SYS_clock_gettime,
@@ -114,7 +111,6 @@ const CALLS: &[libc::c_long] = &[
     // What a library asks of the machine: a thread's name, chance for a table's keys, the processor and the memory.
     libc::SYS_getpid,
     libc::SYS_getrandom,
-    libc::SYS_prctl,
     libc::SYS_sysinfo,
     libc::SYS_uname,
     // The same, as older libraries of an x86 call it.
@@ -128,25 +124,79 @@ const CALLS: &[libc::c_long] = &[
     libc::SYS_stat,
 ];
 
-fn calls() -> Option<()> {
-    let own = u64::from(std::process::id());
-    // Of these the first argument says which process is meant: this one, by its number or, for the second, by zero.
-    let is = |to: u64| {
-        let is = SeccompCondition::new(0, SeccompCmpArgLen::Dword, SeccompCmpOp::Eq, to);
-        SeccompRule::new(vec![is.ok()?]).ok()
+/// The calls that are let through for some of what they are given. Each rule of a call is enough, and holds where all its
+/// conditions do. The filter sees numbers, and never what an address points to.
+fn given() -> Option<Vec<(libc::c_long, Vec<SeccompRule>)>> {
+    let bits = |it: libc::c_int| u64::from(it.unsigned_abs());
+    let of = |index, long, by, to| SeccompCondition::new(index, long, by, to).ok();
+    let is = |index, to| of(index, SeccompCmpArgLen::Dword, SeccompCmpOp::Eq, to);
+    let has = |index, mask, to| {
+        let by = SeccompCmpOp::MaskedEq(bits(mask));
+        of(index, SeccompCmpArgLen::Dword, by, bits(to))
     };
+    let rule = |conditions| SeccompRule::new(conditions).ok();
+    let command = |it| rule(vec![is(1, bits(it))?]);
+    let own = u64::from(std::process::id());
+    Some(vec![
+        (
+            libc::SYS_fcntl,
+            vec![
+                command(libc::F_GETFD)?,
+                command(libc::F_SETFD)?,
+                command(libc::F_GETFL)?,
+                command(libc::F_DUPFD_CLOEXEC)?,
+                // No signal is asked for when a socket has something to read.
+                rule(vec![is(1, bits(libc::F_SETFL))?, has(2, libc::O_ASYNC, 0)?])?,
+            ],
+        ),
+        // Of a file, or its own: what is shared and of no file isn't counted by the limit of memory.
+        (
+            libc::SYS_mmap,
+            vec![
+                rule(vec![has(3, libc::MAP_ANONYMOUS, 0)?])?,
+                rule(vec![has(3, libc::MAP_TYPE, libc::MAP_PRIVATE)?])?,
+            ],
+        ),
+        // To who is joined to the socket, and to none by an address.
+        (
+            libc::SYS_sendto,
+            vec![rule(vec![of(
+                4,
+                SeccompCmpArgLen::Qword,
+                SeccompCmpOp::Eq,
+                0,
+            )?])?],
+        ),
+        // Of streams: one of packets can send to any socket that has a name. Its kind has flags beside it.
+        (
+            libc::SYS_socketpair,
+            vec![rule(vec![
+                is(0, bits(libc::AF_UNIX))?,
+                has(1, 0xF, libc::SOCK_STREAM)?,
+            ])?],
+        ),
+        // The name of a thread.
+        (
+            libc::SYS_prctl,
+            vec![rule(vec![is(0, bits(libc::PR_SET_NAME))?])?],
+        ),
+        // A thread, and never a process.
+        (
+            libc::SYS_clone,
+            vec![rule(vec![has(0, libc::CLONE_THREAD, libc::CLONE_THREAD)?])?],
+        ),
+        // The first says which process is meant: this one, by its number or, for its limits, by zero.
+        (libc::SYS_tgkill, vec![rule(vec![is(0, own)?])?]),
+        (
+            libc::SYS_prlimit64,
+            vec![rule(vec![is(0, own)?])?, rule(vec![is(0, 0)?])?],
+        ),
+    ])
+}
+
+fn calls() -> Option<()> {
     let mut rules: BTreeMap<_, _> = CALLS.iter().map(|&call| (call, vec![])).collect();
-    let thread = u64::from(libc::CLONE_THREAD.unsigned_abs());
-    let is_thread = SeccompCondition::new(
-        0,
-        SeccompCmpArgLen::Dword,
-        SeccompCmpOp::MaskedEq(thread),
-        thread,
-    );
-    let is_thread = SeccompRule::new(vec![is_thread.ok()?]).ok()?;
-    rules.insert(libc::SYS_clone, vec![is_thread]);
-    rules.insert(libc::SYS_tgkill, vec![is(own)?]);
-    rules.insert(libc::SYS_prlimit64, vec![is(own)?, is(0)?]);
+    rules.extend(given()?);
     let not_allowed = SeccompAction::Errno(libc::EPERM.unsigned_abs());
     let not_there = SeccompAction::Errno(libc::ENOSYS.unsigned_abs());
     // Both hold, and the one that refuses counts.
@@ -173,9 +223,11 @@ fn filter(
 #[allow(clippy::unwrap_used, reason = "a test fails where one does")]
 mod tests {
     use std::fs::File;
-    use std::io::ErrorKind;
+    use std::io::{ErrorKind, Write as _};
     use std::net::{TcpListener, TcpStream, UdpSocket};
-    use std::os::unix::net::UnixStream;
+    use std::os::fd::AsRawFd as _;
+    use std::os::unix::net::{UnixDatagram, UnixStream};
+    use std::os::unix::process::ExitStatusExt as _;
     use std::path::Path;
     use std::process::Command;
 
@@ -263,5 +315,118 @@ mod tests {
         let mut much: Vec<u8> = Vec::new();
         assert!(much.try_reserve_exact(1 << 29).is_ok());
         assert!(Vec::<u8>::new().try_reserve_exact(1 << 30).is_err());
+    }
+
+    /// Asks for a signal of one's choice. The C library's crate names it for other systems.
+    const F_SETSIG: i32 = 10;
+
+    /// Makes a call as code would that took this program over, and gives whether the list refused it.
+    #[expect(unsafe_code, reason = "no library of ours gives these calls")]
+    fn is_refused(number: libc::c_long, given: [libc::c_long; 6]) -> bool {
+        let [a, b, c, d, e, f] = given;
+        // SAFETY: each test gives numbers alone, by which nothing of this program's is written to.
+        let done = unsafe { libc::syscall(number, a, b, c, d, e, f) };
+        done == -1 && std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    }
+
+    /// Does this in a thread that is held by the list of calls alone, as by a kernel whose Landlock is of its first version.
+    fn held<T: Send>(does: impl FnOnce() -> T + Send) -> T {
+        std::thread::scope(|threads| {
+            let held = threads.spawn(|| {
+                calls().unwrap();
+                does()
+            });
+            held.join().unwrap()
+        })
+    }
+
+    /// Asks that this process be sent a signal when a socket has something to read, and gives it something. Says which of
+    /// the three was refused.
+    fn signals(process: u32) -> [bool; 3] {
+        let (by, mut writes) = UnixStream::pair().unwrap();
+        let set = |what: i32, to: i32| {
+            let given = [by.as_raw_fd().into(), what.into(), to.into(), 0, 0, 0];
+            is_refused(libc::SYS_fcntl, given)
+        };
+        let refused = [
+            set(libc::F_SETOWN, process.cast_signed()),
+            set(F_SETSIG, libc::SIGTERM),
+            set(libc::F_SETFL, libc::O_ASYNC),
+        ];
+        writes.write_all(b"x").unwrap();
+        refused
+    }
+
+    #[test]
+    fn a_socket_of_its_own_sends_no_other_process_a_signal() {
+        let mut other = Command::new("/usr/bin/sleep").arg("60").spawn().unwrap();
+        let refused = held(|| signals(other.id()));
+        let ended = other.try_wait().unwrap();
+        // Without the list it is ended so.
+        let before = signals(other.id());
+        let signal = other.wait().unwrap().signal();
+        assert_eq!((refused, ended), ([true; 3], None));
+        assert_eq!((before, signal), ([false; 3], Some(libc::SIGTERM)));
+    }
+
+    #[test]
+    fn a_socket_of_its_own_writes_to_none_that_has_a_name() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+        std::fs::create_dir_all(&folder).unwrap();
+        // A socket's whole name may have 107 bytes.
+        std::env::set_current_dir(folder).unwrap();
+        let name = format!("{}-named", std::process::id());
+        let named = UnixDatagram::bind(&name).unwrap();
+        named.set_nonblocking(true).unwrap();
+        let (by, _other) = UnixDatagram::pair().unwrap();
+        let refused = held(|| {
+            let sent = by.send_to(b"held", &name).map_err(|it| it.kind());
+            let pair = UnixDatagram::pair().map(drop).map_err(|it| it.kind());
+            (sent, pair)
+        });
+        let mut heard = [0; 8];
+        let came = named.recv(&mut heard).map_err(|it| it.kind());
+        // Without the list it arrives.
+        by.send_to(b"free", &name).unwrap();
+        assert_eq!(named.recv(&mut heard).unwrap(), 4);
+        std::fs::remove_file(&name).unwrap();
+        let no = ErrorKind::PermissionDenied;
+        let refusals = (Err(no), Err(no));
+        assert_eq!((refused, came), (refusals, Err(ErrorKind::WouldBlock)));
+    }
+
+    #[test]
+    fn a_call_on_the_list_does_no_more_than_decoding_takes() {
+        let (ours, _theirs) = UnixStream::pair().unwrap();
+        let (own, socket) = (i64::from(std::process::id()), ours.as_raw_fd().into());
+        let page = 4_096;
+        let shared = (libc::MAP_SHARED | libc::MAP_ANONYMOUS).into();
+        let private = (libc::MAP_PRIVATE | libc::MAP_ANONYMOUS).into();
+        let given = |a: i64, b: i64| [a, b, 0, 0, 0, 0];
+        let refused = held(|| {
+            [
+                // Memory that no limit counts.
+                is_refused(libc::SYS_mmap, [0, page, 0, shared, -1, 0]),
+                // A lock on a file that others have open too, and a larger pipe.
+                is_refused(libc::SYS_fcntl, given(socket, libc::F_SETLK.into())),
+                is_refused(libc::SYS_fcntl, given(socket, libc::F_SETPIPE_SZ.into())),
+                // Itself opened, to be looked into.
+                is_refused(libc::SYS_prctl, given(libc::PR_SET_PTRACER.into(), -1)),
+                is_refused(libc::SYS_prctl, given(libc::PR_SET_DUMPABLE.into(), 1)),
+                // The limits of another process, a signal to one, and a new one.
+                is_refused(libc::SYS_prlimit64, given(1, 0)),
+                is_refused(libc::SYS_tgkill, given(1, 1)),
+                is_refused(libc::SYS_clone, given(libc::CLONE_VM.into(), 0)),
+            ]
+        });
+        assert_eq!(refused, [true; 8]);
+        let refused = held(|| {
+            [
+                is_refused(libc::SYS_mmap, [0, page, 0, private, -1, 0]),
+                is_refused(libc::SYS_fcntl, given(socket, libc::F_GETFL.into())),
+                is_refused(libc::SYS_prlimit64, given(own, 0)),
+            ]
+        });
+        assert_eq!(refused, [false; 3]);
     }
 }

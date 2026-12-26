@@ -81,6 +81,8 @@ pub struct Held {
     sound: Coming,
     /// The frame of sound that is next.
     next: u64,
+    /// Whether who plays the sound was told that there is none yet. The place stands until some comes.
+    is_starved: bool,
     /// Whether nobody hears the sound any more: it is dropped as it comes.
     is_mute: bool,
 }
@@ -109,6 +111,7 @@ impl Held {
             pieces: VecDeque::new(),
             sound: Coming::new(has_sound, AHEAD.pieces),
             next: 0,
+            is_starved: false,
             is_mute: false,
         }
     }
@@ -128,6 +131,7 @@ impl Held {
         self.is_there = false;
         self.is_awaited = true;
         self.pictured = to;
+        self.is_starved = false;
         self.next = frames(to);
         Asked::Seek(number, to)
     }
@@ -150,6 +154,7 @@ impl Held {
                 if is_current && self.is_mute {
                     self.sound.owed += 1;
                 } else if is_current {
+                    self.is_starved = false;
                     self.pieces.push_back((frames(at), samples));
                 }
                 Ok(false)
@@ -222,6 +227,7 @@ impl Held {
             }
         }
         if !self.sound.is_ended {
+            self.is_starved = true;
             return Read::Later;
         }
         match frames(self.pictured).saturating_sub(self.next) {
@@ -248,6 +254,7 @@ impl Held {
     /// Nobody hears the sound from now on.
     pub fn mute(&mut self) {
         self.is_mute = true;
+        self.is_starved = false;
         self.sound.owed += u32::try_from(self.pieces.len()).unwrap_or(u32::MAX);
         self.pieces.clear();
     }
@@ -266,9 +273,13 @@ impl Held {
         (credit != Credit::default()).then_some(Asked::More(self.number, credit))
     }
 
-    /// Whether the helper has something to do: it isn't at the end, and none of what it still sends waits for room. A
-    /// decoder may wait for room of the other, so one that has some isn't enough.
+    /// Whether the helper has something to do. It has where sound may be sent and who plays it was given none: the pictures
+    /// have no room then, since the place that would take them stands. Else it has while it isn't at the end and none of what it
+    /// still sends waits for room: a decoder may wait for room of the other, so one that has some isn't enough.
     pub fn awaits(&self) -> bool {
+        if self.is_starved && !self.sound.is_ended && self.sound.credit > 0 {
+            return true;
+        }
         let coming = [self.pictures, self.sound];
         let mut coming = coming.iter().filter(|it| !it.is_ended).peekable();
         coming.peek().is_some() && coming.all(|it| it.credit > 0)

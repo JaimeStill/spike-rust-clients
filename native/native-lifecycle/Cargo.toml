@@ -11,7 +11,11 @@ publish.workspace = true
 # Each dependency is named here as `name.workspace = true`, its version and features in the workspace's table.
 [dependencies]
 
-[dev-dependencies]
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(unix)'.dev-dependencies]
+rustix = { workspace = true, features = ["stdio"] }
 
 [lints]
 workspace = true

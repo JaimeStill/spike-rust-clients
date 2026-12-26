@@ -60,8 +60,8 @@ fn what_isnt_this_versions_helper_isnt_talked_to() {
 
 #[test]
 fn it_is_given_the_file_and_the_socket_and_nothing_else() {
-    // This process has more than those open, and an environment.
-    let _open = File::open("/proc/self/environ").unwrap();
+    // This process has more than those open, one of them to any program that it starts, and an environment.
+    let _left = rustix::io::dup(File::open("/proc/self/environ").unwrap()).unwrap();
     assert!(std::env::vars_os().count() > 0);
     let Trouble::NoDecoder(told) = refused("tells 0") else {
         panic!("it is told otherwise");
@@ -138,6 +138,12 @@ fn a_video_whose_helper_stops_stands_there_and_says_that_it_waits_before_it_fail
         assert!(waited.unwrap() >= ms(1_000));
         assert_eq!(failed, Trouble::TooSlow);
     }
+}
+
+/// Its pictures have no room left, since nothing plays them: only the sound tells that it hangs.
+#[test]
+fn a_helper_that_sends_its_pictures_and_never_its_sound_hangs() {
+    assert_eq!(fails("soundless 60000"), Trouble::TooSlow);
 }
 
 #[test]
