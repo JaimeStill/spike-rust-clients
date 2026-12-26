@@ -30,6 +30,7 @@ use std::time::{Duration, Instant};
 
 use mikoshi_domain::content::pdf::{Pdfs, Program};
 use mikoshi_domain::content::recording::Recordings;
+use mikoshi_domain::content::recording::video::Helper;
 use mikoshi_domain::time::Zone;
 use mikoshi_screens::screen::Command as ScreenCommand;
 use mikoshi_state::app::App;
@@ -418,7 +419,11 @@ impl Start for Keeper {
             // This very program, which is asked for a page before all else in its `main`.
             pdfs: Some(Pdfs::new(Program::own())),
             // It looks for the sound server only as something is first played.
-            recordings: Some(Recordings::new(|| native_sound::System::new("Mikoshi"))),
+            recordings: Some(
+                Recordings::new(|| native_sound::System::new("Mikoshi"))
+                    // The program that stands beside this one, where it does.
+                    .watched_by(Helper::beside()),
+            ),
             ..Default::default()
         };
         self.out

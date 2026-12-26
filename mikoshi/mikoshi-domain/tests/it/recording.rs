@@ -42,6 +42,8 @@ impl Plays for Made {
             length: None,
             volume: 1.0,
             is_waiting: false,
+            film: None,
+            lacks: None,
         }
     }
 }

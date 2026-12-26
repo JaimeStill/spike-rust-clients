@@ -517,6 +517,7 @@ impl<F: Feed> Screen<F> {
                 self.file_said(&region).unwrap_or_default(),
                 self.recording_role(),
             ),
+            Region::CardNote => (self.file_said(&region).unwrap_or_default(), Role::Status),
             // How the ingest stands is a status already.
             Region::AsRead | Region::Unwhole => {
                 (self.file_said(&region).unwrap_or_default(), Role::Text)

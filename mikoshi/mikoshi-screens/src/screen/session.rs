@@ -174,7 +174,9 @@ pub(super) struct Placed {
     pub around: Option<(Rect, Rc<[Self; 2]>)>,
     /// A picture.
     pub picture: Option<(Rect, Picture)>,
-    /// The bar of the sound in an item.
+    /// The place of the picture of an item's video.
+    pub film: Option<Rect>,
+    /// The bar of the recording in an item.
     pub player: Option<Rect>,
     /// The marks of steps, each by the step's place, and where the next begins.
     pub steps: Vec<(Rect, StepMark, Option<f32>)>,
@@ -351,6 +353,7 @@ impl Placed {
             .extend(signs.map(|(place, sign)| (place.moved(left, top), *sign)));
         let player = part.player.map(|it| it.moved(left, top));
         self.player = player.or(self.player);
+        self.film = part.film.map(|it| it.moved(left, top)).or(self.film);
         let steps = part.steps.iter();
         self.steps.extend(
             steps.map(|(place, mark, next)| {
@@ -878,6 +881,9 @@ impl<F: Feed> Screen<F> {
             let place = at(place);
             ui.place(&Id::Region(Region::Picture), place);
             ui.backend.picture(place, picture);
+        }
+        if let Some(place) = &placed.film {
+            self.show_film(ui, at(place));
         }
         for (id, place) in &placed.regions {
             ui.place(id, at(place));

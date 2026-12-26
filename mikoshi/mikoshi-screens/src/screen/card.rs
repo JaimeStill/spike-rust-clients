@@ -61,6 +61,7 @@ impl Card {
                     Kind::Pdf => ("PDF", "shown"),
                     Kind::Image => ("picture", "shown"),
                     Kind::Audio => ("recording", "played"),
+                    Kind::Video => ("video", "played"),
                     _ => ("file", "shown"),
                 };
                 let why = sentence(why);
@@ -112,6 +113,8 @@ pub(super) enum Sign {
     Card,
     /// Its icon, which a tool isn't told of.
     Icon(&'static [Segment]),
+    /// What stands behind words that are over a picture, to be read there.
+    Behind,
     /// The line at the left of what is quoted.
     Quoted,
     /// What stands behind a word that was searched for.
@@ -128,6 +131,7 @@ impl Sign {
             Self::Icon(icon) => {
                 glyph(ui.backend, icon, place.corner(), place.width(), theme.muted);
             }
+            Self::Behind => ui.backend.fill(place, theme.radius.m, theme.bg.base),
             Self::Quoted => ui.backend.fill(place, 0.0, theme.primary.solid),
             Self::Marked => ui.backend.fill(place, 0.0, theme.mark),
         }
@@ -189,6 +193,7 @@ impl<F: Feed> Screen<F> {
         match region {
             Region::Card | Region::CardHead => Some(self.file_card()?.heading),
             // A tool isn't told of each byte that comes.
+            Region::CardNote => self.recording_note(),
             Region::CardMore if self.is_recording() => {
                 Some(self.recording_card(Far::Quarters)?.more)
             }
@@ -217,11 +222,18 @@ impl<F: Feed> Screen<F> {
         page.open(CARD, self.region(Region::Card), Vec::new());
         let more = self.file_said(&Region::CardMore);
         let has_more = more.is_some_and(|it| !it.is_empty());
-        let said = [(Region::CardHead, true), (Region::CardMore, has_more)];
+        // A picture says for itself what it is.
+        let has_head = has_more || !self.is_watched();
+        let said = [
+            (Region::Picture, self.is_watched()),
+            (Region::CardHead, has_head),
+            (Region::CardMore, has_more),
+        ];
         self.declare_said(page, said);
         let (play, save) = self.before(save, |id| *id == SAVE);
         self.declare_controls(page, play, leave);
         self.declare_bar(page);
+        self.declare_said(page, [(Region::CardNote, self.recording_note().is_some())]);
         self.declare_controls(page, save, leave);
         self.declare_said(page, [(Region::Saved, self.saving_said().is_some())]);
         page.close();
@@ -256,10 +268,11 @@ impl<F: Feed> Screen<F> {
         let words = theme.em(WORDS).min(width - 2.0 * space.s).max(1.0);
         let icon = theme.em(ICON);
 
+        let inner = (width - 2.0 * space.s).max(1.0);
         // The icon is drawn in the room over the heading: the page has none.
-        let over = Part::column().height(icon + space.xs);
+        let over = || Part::column().height(icon + space.xs);
         let mut own = Part::column().key(CARD).align_items(Align::Center);
-        own = own.padding(space.s, space.s).with([over]);
+        own = own.padding(space.s, space.s);
         let middle_of = |text: &str, style| {
             let mut job = Job::new(text, style);
             job.align = TextAlign::Center;
@@ -269,18 +282,30 @@ impl<F: Feed> Screen<F> {
         let more_of = |more: &str| middle_of(more, reading.clone()).margin_top(space.xs2);
         let mut told = Part::column();
         if let Some(head) = has(Region::CardHead) {
-            told = told.with([middle(ui, &head, title(), words)]);
+            told = told.with([over(), middle(ui, &head, title(), words)]);
         }
         if let Some(more) = has(Region::CardMore) {
             told = told.with([more_of(&card.more).key(more)]);
         }
         let others = self.recording_sayings().into_iter().map(|(head, more)| {
-            let other = Part::column().with([middle_of(head, title()), more_of(&more)]);
+            let other = Part::column().with([over(), middle_of(&head, title()), more_of(&more)]);
             other.hidden(true)
         });
-        own = own.with([Part::stack().with([told]).with(others)]);
-        let inner = (width - 2.0 * space.s).max(1.0);
+        // Over the picture of a video, whose place is as high as all that is said there.
+        let stage = self.picture_height(inner);
+        let watched = has(Region::Picture).map(Part::open);
+        let place = Part::column().height(stage.unwrap_or_default());
+        let told = told.align_self(Align::Center);
+        let parts = Part::stack()
+            .with([place])
+            .with(watched)
+            .with([told])
+            .with(others);
+        own = own.with([parts]);
         own = own.with(self.lay_playing(ui, theme, page.ids(), inner));
+        let quiet = theme.small(theme.muted);
+        let note = has(Region::CardNote).map(|id| middle(ui, &id, quiet, words));
+        own = own.with(note.map(|it| it.margin_top(space.xs)));
         let save = page.ids().contains(&SAVE);
         own = own.with(save.then(|| Part::named(SAVE).margin_top(space.s)));
         if let Some(saved) = has(Region::Saved) {
@@ -317,12 +342,25 @@ impl<F: Feed> Screen<F> {
         let mut placed = Placed::of(&places);
         placed.outlines = self.outlines(&places).collect();
         if let Some(place) = places.get(&CARD) {
-            let left = (place.center().x - icon / 2.0).round();
-            let at = Point::new(left, place.top + space.s);
-            placed.signs = vec![
-                (place, Sign::Card),
-                (Rect::sized(at, icon, icon), Sign::Icon(card.icon)),
-            ];
+            placed.signs = vec![(place, Sign::Card)];
+        }
+        placed.film = places.get(&Id::Region(Region::Picture));
+        if let Some(head) = places.get(&Id::Region(Region::CardHead)) {
+            let left = (head.center().x - icon / 2.0).round();
+            let at = Point::new(left, head.top - space.xs - icon);
+            if placed.film.is_some() {
+                let more = places.get(&Id::Region(Region::CardMore)).unwrap_or(head);
+                let behind = Rect::new(
+                    head.left - space.s,
+                    at.y - space.s,
+                    head.right + space.s,
+                    more.bottom + space.s,
+                );
+                placed.signs.push((behind, Sign::Behind));
+            }
+            placed
+                .signs
+                .push((Rect::sized(at, icon, icon), Sign::Icon(card.icon)));
         }
         let quoted = Id::Region(Region::Passage);
         let laid = places.get(&quoted).zip(places.laid(&quoted));
@@ -361,6 +399,8 @@ fn is_here(id: &Id) -> bool {
             Region::Card
                 | Region::CardHead
                 | Region::CardMore
+                | Region::CardNote
+                | Region::Picture
                 | Region::Saved
                 | Region::FoundBy
                 | Region::AsRead

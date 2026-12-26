@@ -6,21 +6,31 @@
 
 use std::borrow::Cow;
 use std::fmt;
+use std::fs::File;
 use std::future::{pending, poll_fn};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::task::{Poll, Waker};
 use std::time::Duration;
 
-use native_http::runtime::Bench;
+use native_http::runtime::{Bench, pause};
 use native_sound::{Decoder, Fault, Output, Player, Shape, Speaker};
+use native_video::{Frame, Helper, Kinds, Missing, Outlook, Picture, Video};
 
-use super::Preview;
+use super::{Asked, Preview};
 use crate::error::Error;
 use crate::items::size_in_words;
 
 /// The largest file that is played, in bytes.
 pub use native_sound::LONGEST;
+/// What `native-video` says of videos, for who names no other crate for it.
+pub mod video {
+    pub use native_video::{Colours, Frame, Helper, Matrix, Missing, Trouble, Turn};
+}
+
+/// How long nobody is told whether something plays here because the system hasn't said. After that a person may try.
+const ASKED_FOR: Duration = Duration::from_secs(1);
 
 /// How a recording stands now.
 #[derive(Debug, Clone, PartialEq)]
@@ -33,8 +43,21 @@ pub struct Now {
     pub length: Option<Duration>,
     /// From 0 to 1.
     pub volume: f32,
-    /// Whether it plays in name alone, since the file gives nothing.
+    /// Whether it plays in name alone, since nothing comes of it.
     pub is_waiting: bool,
+    /// Its pictures, where it has some that are shown.
+    pub film: Option<Film>,
+    /// What of it doesn't play, its sound or its pictures, though the other does.
+    pub lacks: Option<Trouble>,
+}
+
+/// The pictures of a video as they stand now.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Film {
+    /// The one for this place. It stays until the next.
+    pub frame: Option<Arc<Frame>>,
+    /// How long until the next is due, where that is known. Else the recording tells that it moved.
+    pub next: Option<Duration>,
 }
 
 /// Whether a recording plays.
@@ -76,6 +99,8 @@ pub enum Helps {
     Play,
     /// To open the same file another time.
     Opening,
+    /// To install what the system lacks, which is this package where that is known.
+    Installing(Option<&'static str>),
     /// Nothing here.
     Nothing,
 }
@@ -84,6 +109,15 @@ impl Trouble {
     /// Whether the same recording may play another time.
     pub fn may_pass(&self) -> bool {
         self.helps != Helps::Nothing
+    }
+
+    /// What shows of a recording that has this: an error, where it may do better another time.
+    pub(super) fn shown(self) -> Result<Preview, Error> {
+        if self.may_pass() {
+            Err(Error::Unplayed(self))
+        } else {
+            Ok(Preview::Unshown(Some(self.to_string())))
+        }
     }
 }
 
@@ -120,11 +154,60 @@ impl From<Fault> for Trouble {
     }
 }
 
+impl From<native_video::Trouble> for Trouble {
+    fn from(trouble: native_video::Trouble) -> Self {
+        use native_video::Trouble as Why;
+        let (said, helps): (Cow<'static, str>, _) = match trouble {
+            Why::NotHere => ("nothing here plays it".into(), Helps::Nothing),
+            Why::NoLibrary { package } => (
+                "it takes GStreamer, which this system lacks".into(),
+                Helps::Installing(package),
+            ),
+            Why::NoDecoder(missing) => return missing.into(),
+            Why::Unconfined => {
+                let why = "this system can\u{2019}t keep apart what reads the file";
+                (why.into(), Helps::Nothing)
+            }
+            Why::Unreadable => ("the file can\u{2019}t be read".into(), Helps::Opening),
+            Why::TooLong => return Fault::TooLong.into(),
+            Why::TooLarge => {
+                let why = "its picture is larger than those that are shown";
+                (why.into(), Helps::Nothing)
+            }
+            Why::UnknownKind => return Fault::UnknownKind.into(),
+            Why::Damaged => return Fault::Damaged.into(),
+            Why::TooSlow => return Fault::TooSlow.into(),
+            Why::Lost => (
+                "the program that reads the file ended".into(),
+                Helps::Opening,
+            ),
+            Why::Broken => (
+                "the program that reads the file failed".into(),
+                Helps::Nothing,
+            ),
+            Why::NoRoom => ("the system has no room for it".into(), Helps::Opening),
+        };
+        Self { said, helps }
+    }
+}
+
+impl From<Missing> for Trouble {
+    fn from(missing: Missing) -> Self {
+        Self {
+            said: format!("it takes a {}, which this system lacks", missing.name).into(),
+            helps: Helps::Installing(missing.package),
+        }
+    }
+}
+
 /// What plays recordings, on a bench of its own, so that a file that takes long to open holds up no picture and no text.
 #[derive(Clone)]
 pub struct Recordings {
     speaker: Arc<dyn Fn() -> Box<dyn Speaker> + Send + Sync>,
     bench: Bench,
+    helper: Option<Helper>,
+    /// What this system decodes, or why nothing, as it was last asked.
+    kinds: Arc<Mutex<Option<Result<Kinds, native_video::Trouble>>>>,
 }
 
 impl fmt::Debug for Recordings {
@@ -134,42 +217,111 @@ impl fmt::Debug for Recordings {
 }
 
 impl Recordings {
-    /// Each by a speaker of its own.
+    /// Sounds, each by a speaker of its own.
     pub fn new<S: Speaker + 'static>(speaker: impl Fn() -> S + Send + Sync + 'static) -> Self {
         Self {
             speaker: Arc::new(move || Box::new(speaker())),
             bench: Bench::default(),
+            helper: None,
+            kinds: Arc::default(),
         }
+    }
+
+    /// Videos too, and sounds in AAC, by this.
+    #[must_use]
+    pub fn watched_by(self, helper: Helper) -> Self {
+        let helper = Some(helper);
+        Self { helper, ..self }
+    }
+
+    /// What is to be expected of a file, by its media type and its length, before any of it is fetched. What the system lacks is
+    /// asked for once, and again where a person wants to play what was refused, since they may have installed it.
+    pub(super) async fn outlook(&self, file: &Typed<'_>, asked: Asked) -> Result<(), Trouble> {
+        if file.length > LONGEST {
+            return Err(Fault::TooLong.into());
+        }
+        if !file.is_video && !is_aac(file.media_type) {
+            return Ok(());
+        }
+        let known = lock(&self.kinds).clone();
+        let said = |kinds: Result<Kinds, native_video::Trouble>| match kinds?.of(file.media_type) {
+            Outlook::Likely | Outlook::Unlikely(_) => Ok(()),
+            Outlook::Never(why) => Err(why),
+        };
+        let kinds = match (known, &self.helper) {
+            (_, None) => Err(native_video::Trouble::NotHere),
+            (Some(known), _) if asked == Asked::ByNobody || said(known.clone()).is_ok() => known,
+            (_, Some(helper)) => {
+                let (helper, kept) = (helper.clone(), Arc::clone(&self.kinds));
+                let asks = self.bench.run(move |_| {
+                    let kinds = helper.asks();
+                    *lock(&kept) = Some(kinds.clone());
+                    Ok(kinds)
+                });
+                match within(ASKED_FOR, asks).await {
+                    Some(Ok(kinds)) => kinds,
+                    // It isn't known, so nothing speaks against it.
+                    Some(Err(_)) | None => return Ok(()),
+                }
+            }
+        };
+        said(kinds).map_err(|why| match why {
+            native_video::Trouble::NotHere if !file.is_video => Fault::Codec(Some("AAC")).into(),
+            why => why.into(),
+        })
     }
 
     /// The one in the file, paused at its beginning. What may do better another time is an error, which a person may ask for
     /// again.
-    pub(super) async fn open(&self, path: PathBuf) -> Result<Preview, Error> {
-        let speaker = (self.speaker)();
+    pub(super) async fn open(&self, path: PathBuf, is_video: bool) -> Result<Preview, Error> {
+        let (speaker, helper) = (Own((self.speaker)()), self.helper.clone());
         let opened = self.bench.run(move |_| {
-            let sound = Decoder::at(&path).map_err(Trouble::from);
-            Ok(sound.and_then(|it| Recording::of_sound(it, Own(speaker))))
+            let sound = Decoder::at(&path);
+            // A sound in AAC is a video without a picture.
+            let is_watched = is_video || matches!(sound, Err(Fault::Codec(Some("AAC"))));
+            Ok(match (helper.filter(|_| is_watched), sound) {
+                (Some(helper), sound) => match Recording::of_video(&helper, &path, speaker) {
+                    Err(why) if why == native_video::Trouble::NotHere.into() => {
+                        Err(sound.err().map_or(why, Trouble::from))
+                    }
+                    opened => opened,
+                },
+                (None, sound) => sound
+                    .map_err(Trouble::from)
+                    .and_then(|it| Recording::of_sound(it, speaker)),
+            })
         });
         match opened.await? {
             Ok(recording) => Ok(Preview::Recording(recording)),
-            Err(why) if why.may_pass() => Err(Error::Unplayed(why)),
-            Err(why) => Ok(Preview::Unshown(Some(why.to_string()))),
+            Err(why) => why.shown(),
         }
     }
 }
 
-/// Why nothing of this media type and length plays, where that is known before any of it is fetched.
-pub(super) fn refused(media_type: &str, length: u64) -> Option<Trouble> {
+/// What is known of a file before any of it is fetched.
+pub(super) struct Typed<'a> {
+    pub media_type: &'a str,
+    pub length: u64,
+    pub is_video: bool,
+}
+
+/// Whether nothing but AAC is in a file of this type.
+fn is_aac(media_type: &str) -> bool {
     let essence = media_type.split(';').next().unwrap_or_default().trim();
-    let is_aac = ["audio/aac", "audio/aacp", "audio/x-aac"]
-        .iter()
-        .any(|aac| essence.eq_ignore_ascii_case(aac));
-    let fault = if is_aac {
-        Some(Fault::Codec(Some("AAC")))
-    } else {
-        (length > LONGEST).then_some(Fault::TooLong)
-    };
-    fault.map(Trouble::from)
+    let aac = ["audio/aac", "audio/aacp", "audio/x-aac"];
+    aac.iter().any(|aac| essence.eq_ignore_ascii_case(aac))
+}
+
+/// What comes of it in this time.
+async fn within<T>(time: Duration, work: impl Future<Output = T>) -> Option<T> {
+    let (mut work, mut over) = (pin!(work), pin!(pause(time)));
+    poll_fn(|context| {
+        if let Poll::Ready(done) = work.as_mut().poll(context) {
+            return Poll::Ready(Some(done));
+        }
+        over.as_mut().poll(context).map(|()| None)
+    })
+    .await
 }
 
 /// One that is a speaker by being held.
@@ -225,6 +377,53 @@ impl Plays for Player {
             length: now.length,
             volume: now.volume,
             is_waiting: now.is_waiting,
+            film: None,
+            lacks: None,
+        }
+    }
+}
+
+impl Plays for Video {
+    fn play(&mut self) {
+        Self::play(self);
+    }
+
+    fn pause(&mut self) {
+        Self::pause(self);
+    }
+
+    fn seek(&mut self, to: Duration) {
+        Self::seek(self, to);
+    }
+
+    fn volume(&mut self, volume: f32) {
+        Self::volume(self, volume);
+    }
+
+    fn now(&mut self) -> Now {
+        let now = Self::now(self);
+        Now {
+            state: match now.state {
+                native_video::State::Paused => State::Paused,
+                native_video::State::Playing => State::Playing,
+                native_video::State::Ended => State::Ended,
+                native_video::State::Failed(why) => State::Failed(why.into()),
+            },
+            place: now.place,
+            length: now.length,
+            volume: now.volume,
+            is_waiting: now.is_waiting,
+            film: (now.picture == Picture::Plays).then_some(Film {
+                frame: now.frame,
+                next: now.next,
+            }),
+            lacks: match (now.picture, now.sound) {
+                (Picture::NoDecoder(missing), _) | (_, native_video::Sound::NoDecoder(missing)) => {
+                    Some(missing.into())
+                }
+                (_, native_video::Sound::Silent(fault)) => Some(fault.into()),
+                _ => None,
+            },
         }
     }
 }
@@ -272,12 +471,37 @@ impl Recording {
         })
     }
 
+    /// One that is made up of how it stands, with nothing behind it.
+    #[cfg(feature = "testing")]
+    pub fn made(made: super::made::Made) -> Self {
+        let bell = Bell::default();
+        let held = Held {
+            plays: Box::new(made),
+            is_told: false,
+        };
+        Self {
+            held: Arc::new(Mutex::new(held)),
+            bell,
+        }
+    }
+
     /// The sound in this source, heard by this speaker.
     pub fn of_sound(
         source: impl native_sound::Source + 'static,
         speaker: impl Speaker + 'static,
     ) -> Result<Self, Trouble> {
         Self::new(|bell| Ok(Player::new(source, speaker, move |_| bell.ring())?))
+    }
+
+    /// The video in the file at `path`, or what else that reads, heard by this speaker. This blocks its thread, as
+    /// [`Video::open`] does.
+    fn of_video(
+        helper: &Helper,
+        path: &Path,
+        speaker: impl Speaker + 'static,
+    ) -> Result<Self, Trouble> {
+        let file = File::open(path).map_err(|_| native_video::Trouble::Unreadable)?;
+        Self::new(|bell| Ok(Video::open(helper, file, speaker, move || bell.ring())?))
     }
 
     fn held(&self) -> MutexGuard<'_, Held> {
@@ -328,7 +552,7 @@ impl Recording {
     }
 }
 
-fn lock(held: &Mutex<Held>) -> MutexGuard<'_, Held> {
+fn lock<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
     held.lock().unwrap_or_else(PoisonError::into_inner)
 }
 

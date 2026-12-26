@@ -10,8 +10,10 @@ use super::names::asked;
 use super::session::Piece;
 use super::{Command, Id, Screen};
 use crate::Feed;
-use mikoshi_domain::content::recording::{Helps, Recording, State as Stands};
-use mikoshi_domain::error::sentence;
+use mikoshi_domain::content::kind::Kind;
+use mikoshi_domain::content::recording::video::Frame;
+use mikoshi_domain::content::recording::{Film, Helps, Recording, State as Stands, Trouble};
+use mikoshi_domain::error::{Error, sentence};
 use mikoshi_domain::items::size_in_words;
 use mikoshi_state::command::{Command as Asked, Playing};
 use mikoshi_state::focus::InView;
@@ -21,15 +23,18 @@ use native_components::layout::{Align, Part};
 use native_components::{InPlayer, Player, PlayerAct, Theme};
 use native_interface::aria::Role;
 use native_interface::node_id;
-use native_surface::Rect;
+use native_surface::{Colors, Picture, Point, Rect, Turn};
 use native_view::{Page, Ui};
+use std::sync::Arc;
 use std::time::Duration;
 
 const PLAY: Id = Id::View(InView::Play);
 const BAR: Id = Id::Player(InPlayer::Bar);
 
-const RECORDING: &str = "Recording";
-const FETCHING: &str = "Fetching the recording";
+/// How much of the window's height the place of a video's picture may take, so that its bar stands in the window with it, and
+/// how many times as large as it is a picture is drawn at the most.
+const STAGE: f32 = 0.6;
+const ENLARGED: f32 = 4.0;
 
 /// What is said before anybody asks for it, by how large it is.
 fn unasked(all: &str) -> String {
@@ -39,6 +44,49 @@ fn unasked(all: &str) -> String {
 /// What is said once all of it was read.
 fn opening(all: &str) -> String {
     format!("All {all} are here. Opening\u{2026}")
+}
+
+/// What to do about a trouble, after why.
+fn helped(why: &Trouble) -> String {
+    let said = sentence(&why.to_string());
+    let then = match why.helps {
+        Helps::Play | Helps::Opening => "Press Play to try again.".to_owned(),
+        Helps::Installing(package) => {
+            let what = package.map_or("it".to_owned(), |it| format!("the package {it}"));
+            format!("Install {what} and try again, or download it to open it in another program.")
+        }
+        Helps::Nothing => "Download it to open it in another program.".to_owned(),
+    };
+    format!("{said} {then}")
+}
+
+/// A picture of a video, as the toolkit takes it.
+fn picture(frame: &Arc<Frame>) -> Option<Picture> {
+    let (red, blue) = frame.colours.matrix.weights();
+    Picture::of_film(native_surface::Film {
+        size: frame.size,
+        turn: Turn {
+            quarters: frame.turn.quarters,
+            is_mirrored: frame.turn.is_mirrored,
+        },
+        colors: Colors {
+            red,
+            blue,
+            is_full: frame.colours.is_full,
+        },
+        pixels: Arc::<Frame>::clone(frame),
+    })
+}
+
+/// Where a picture of this shape goes in its place: in the middle, as large as there is room.
+fn fitted((wide, high): (u32, u32), place: Rect) -> Rect {
+    let (wide, high) = (wide.max(1) as f32, high.max(1) as f32);
+    let part = (place.width() / wide).min(place.height() / high);
+    let part = part.min(ENLARGED);
+    let (wide, high) = ((wide * part).max(1.0), (high * part).max(1.0));
+    let middle = place.center();
+    let corner = Point::new(middle.x - wide / 2.0, middle.y - high / 2.0);
+    Rect::sized(corner, wide, high)
 }
 
 /// Whether it plays a recording: the button, or the bar that takes its place.
@@ -86,55 +134,121 @@ impl<F: Feed> Screen<F> {
         self.playback().is_some()
     }
 
+    /// Whether it is one to watch.
+    fn is_video(&self) -> bool {
+        let detail = self.detail();
+        detail.is_some_and(|it| Kind::of(&it.item.media_type) == Kind::Video)
+    }
+
+    /// What it is called.
+    fn called(&self) -> (&'static str, &'static str) {
+        if self.is_video() {
+            ("Video", "video")
+        } else {
+            ("Recording", "recording")
+        }
+    }
+
+    /// The pictures of the video that is open.
+    fn film(&self) -> Option<&Film> {
+        self.stands.as_ref()?.film.as_ref()
+    }
+
+    /// Whether the place of a picture has one, or is about to: then the words that stood there go, unless there is something to
+    /// say.
+    pub(super) fn is_watched(&self) -> bool {
+        self.film().is_some()
+    }
+
     /// The card of a recording, by how it stands. How much of it is here is said as `far` says it.
     pub(super) fn recording_card(&self, far: Far) -> Option<Card> {
         let content = self.own_content()?;
         let size = self.detail()?.item.size;
         let all = size_in_words(size);
+        let (name, what) = self.called();
         let (heading, more) = if let Some(error) = content.shown().error() {
-            (
-                "This recording couldn\u{2019}t be played",
-                error.to_string(),
-            )
+            let heading = format!("This {what} couldn\u{2019}t be played");
+            let more = match error {
+                Error::Unplayed(why) if matches!(why.helps, Helps::Installing(_)) => helped(why),
+                error => error.to_string(),
+            };
+            (heading, more)
         } else if let Some(Playback::Coming(read)) = content.playback() {
             let more = if read >= size {
                 opening(&all)
             } else {
                 far.said(read, size)
             };
-            (FETCHING, more)
+            (format!("Fetching the {what}"), more)
         } else if let Some(now) = &self.stands {
-            match now {
-                now if now.is_waiting => (RECORDING, "Waiting\u{2026}".to_owned()),
-                now => match &now.state {
-                    Stands::Failed(why) if why.helps == Helps::Play => {
-                        let why = sentence(&why.to_string());
-                        (
-                            "No sound can be heard",
-                            format!("{why} Press Play to try again."),
-                        )
-                    }
-                    Stands::Failed(why) => {
-                        let why = sentence(&why.to_string());
-                        let then = "Download it to open it in another program.";
-                        ("The recording stopped", format!("{why} {then}"))
-                    }
-                    _ => (RECORDING, String::new()),
-                },
+            match &now.state {
+                _ if now.is_waiting => (name.to_owned(), "Waiting\u{2026}".to_owned()),
+                Stands::Failed(why) if why.helps == Helps::Play => {
+                    ("No sound can be heard".to_owned(), helped(why))
+                }
+                Stands::Failed(why) => (format!("The {what} stopped"), helped(why)),
+                _ => (name.to_owned(), String::new()),
             }
         } else {
-            (RECORDING, unasked(&all))
+            (name.to_owned(), unasked(&all))
         };
         Some(Card {
-            icon: octicons::SOUND,
-            heading: heading.to_owned(),
+            icon: if self.is_video() {
+                octicons::VIDEO
+            } else {
+                octicons::SOUND
+            },
+            heading,
             more,
         })
     }
 
+    /// What is to be known of it as it plays: that it has no sound, or no picture, and why, or that its colors are for another
+    /// screen.
+    pub(super) fn recording_note(&self) -> Option<String> {
+        let now = self.stands.as_ref()?;
+        if let Some(why) = &now.lacks {
+            let what = if now.film.is_some() {
+                "It plays without sound"
+            } else {
+                "It plays without its picture"
+            };
+            let why = why.to_string();
+            return Some(format!("{what}: {why}."));
+        }
+        let is_hdr = |it: &Arc<Frame>| it.colours.is_hdr;
+        let is_hdr = now.film.as_ref()?.frame.as_ref().is_some_and(is_hdr);
+        is_hdr.then(|| "It was made for a brighter screen, so its colors are off here.".to_owned())
+    }
+
+    /// How high the place of a video's picture is, where a card has this much room across: by the window and the shape that most
+    /// have, so that it is known before the first picture comes, and stays whatever that turns out to be.
+    pub(super) fn picture_height(&self, width: f32) -> Option<f32> {
+        let has = self.is_recording() && self.is_video();
+        has.then(|| (width * 9.0 / 16.0).min(self.high * STAGE).round())
+    }
+
+    /// Shows the picture for this moment, and asks for the frame that shows the next.
+    pub(super) fn show_film(&self, ui: &mut Ui<'_, Id>, place: Rect) {
+        let Some(film) = self.film() else {
+            return;
+        };
+        if !ui.shows(place) {
+            return;
+        }
+        if let Some(frame) = &film.frame
+            && let Some(picture) = picture(frame)
+        {
+            ui.backend.picture(fitted(frame.shown(), place), &picture);
+        }
+        if let Some(next) = film.next {
+            ui.backend.wake_after(next);
+        }
+    }
+
     /// What a card may say from Play to the end, unless something fails: it has room for each of them all along, so that
     /// nothing moves beneath a person's hand as one takes the place of another.
-    pub(super) fn recording_sayings(&self) -> Vec<(&'static str, String)> {
+    pub(super) fn recording_sayings(&self) -> Vec<(String, String)> {
         let size = self
             .detail()
             .filter(|_| self.is_recording())
@@ -142,10 +256,12 @@ impl<F: Feed> Screen<F> {
         let of = |size: u64| {
             let all = size_in_words(size);
             let far = Far::Exact.said(size.saturating_sub(1), size);
+            let (name, what) = self.called();
+            let fetching = format!("Fetching the {what}");
             vec![
-                (RECORDING, unasked(&all)),
-                (FETCHING, far),
-                (FETCHING, opening(&all)),
+                (name.to_owned(), unasked(&all)),
+                (fetching.clone(), far),
+                (fetching, opening(&all)),
             ]
         };
         size.map(of).unwrap_or_default()
@@ -164,7 +280,9 @@ impl<F: Feed> Screen<F> {
     fn player(&self) -> Option<Player> {
         let (now, loudness) = (self.stands.as_ref()?, self.feed.state().loudness());
         let refused = match &now.state {
-            Stands::Failed(why) if why.helps != Helps::Play => Some(sentence(&why.to_string())),
+            Stands::Failed(why) if matches!(why.helps, Helps::Nothing | Helps::Installing(_)) => {
+                Some(sentence(&why.to_string()))
+            }
             _ => None,
         };
         Some(Player {

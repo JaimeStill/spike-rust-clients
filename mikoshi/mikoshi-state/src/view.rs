@@ -151,6 +151,8 @@ impl ContentView {
             Load::Ready(Preview::Playable(_)) => Some(Playback::Unasked),
             Load::Ready(Preview::Recording(_)) => Some(Playback::Open),
             Load::Reading(_) if self.is_played() => Some(Playback::Coming(self.read)),
+            // It may be known before anybody asks that the system lacks what plays it.
+            Load::Failed(Error::Unplayed(_), _) => Some(Playback::Lost),
             Load::Failed(..) if self.is_played() => Some(Playback::Lost),
             _ => None,
         }

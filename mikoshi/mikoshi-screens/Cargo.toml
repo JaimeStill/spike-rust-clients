@@ -26,6 +26,8 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+# Its made-up player.
+mikoshi-domain = { workspace = true, features = ["testing"] }
 mikoshi-fixture.workspace = true
 # Its own reads of what a frame was drawn with.
 mikoshi-screens = { workspace = true, features = ["testing"] }

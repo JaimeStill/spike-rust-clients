@@ -8,6 +8,8 @@
 
 pub mod json;
 pub mod kind;
+#[cfg(feature = "testing")]
+pub mod made;
 pub mod pdf;
 pub mod recording;
 
@@ -30,7 +32,7 @@ use crate::items::{Item, Items, size_in_words};
 use json::{Unlaid, format_json, format_json_start};
 use kind::{Kind, decode, sniff};
 use pdf::{Pdf, Pdfs};
-use recording::Recording;
+use recording::{Recording, Typed};
 
 /// The longest text that is shown whole by itself, by the size of its file: what opens in every shape before a person
 /// notices (`docs/foundation-proof.md`).
@@ -192,16 +194,20 @@ impl Items {
         }
         let has_none = match kind {
             Kind::Pdf => self.pdfs().is_none(),
-            Kind::Audio => self.recordings().is_none(),
-            Kind::Video => true,
+            Kind::Audio | Kind::Video => self.recordings().is_none(),
             _ => false,
         };
         if has_none {
             return Ok(Preview::NotYet(kind));
         }
-        if kind == Kind::Audio {
-            if let Some(why) = recording::refused(&item.media_type, item.size) {
-                return Ok(Preview::Unshown(Some(why.to_string())));
+        if let (Kind::Audio | Kind::Video, Some(recordings)) = (kind, self.recordings()) {
+            let file = Typed {
+                media_type: &item.media_type,
+                length: item.size,
+                is_video: kind == Kind::Video,
+            };
+            if let Err(why) = recordings.outlook(&file, asked).await {
+                return why.shown();
             }
             if asked == Asked::ByNobody {
                 return Ok(Preview::Playable(kind));
@@ -235,7 +241,9 @@ impl Items {
     async fn opened(&self, kind: Kind, path: PathBuf) -> Result<Preview, Error> {
         match (kind, self.pdfs(), self.recordings()) {
             (Kind::Pdf, Some(pdfs), _) => pages_of(pdfs.clone(), path).await,
-            (Kind::Audio, _, Some(recordings)) => recordings.open(path).await,
+            (Kind::Audio | Kind::Video, _, Some(recordings)) => {
+                recordings.open(path, kind == Kind::Video).await
+            }
             _ => self.decoded(path).await,
         }
     }

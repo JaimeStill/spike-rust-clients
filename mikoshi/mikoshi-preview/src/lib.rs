@@ -96,7 +96,7 @@ use signals::Relay;
 use stages::Ingest;
 use std::env;
 use std::process::ExitCode;
-use tape::Tape;
+use tape::Reel;
 use upload::Adding;
 
 /// Shows what the environment names, and says how that went.
@@ -184,6 +184,7 @@ fn options() -> Result<Options, String> {
         "pdf-most" => options.open = Open::Item(Held::Pdf(Paper::Most)),
         "pdf-locked" => options.open = Open::Item(Held::Pdf(Paper::Locked)),
         "pdf-large" => options.open = Open::Item(Held::Pdf(Paper::Large)),
+        name if let Some(reel) = Reel::of(name) => options.open = Open::Item(reel.held()),
         "unshown" => options.open = Open::Item(Held::Unshown),
         "word" => options.open = Open::Item(Held::Word(None)),
         "word-found" => options.open = Open::Found(Texts::Passage),
@@ -192,18 +193,6 @@ fn options() -> Result<Options, String> {
         "word-unread" => options.open = Open::Item(Held::Word(Some(Ingest::Failed))),
         "word-cancelled" => options.open = Open::Item(Held::Word(Some(Ingest::Cancelled))),
         "unknown-kind" => options.open = Open::Item(Held::Strange),
-        "video" => options.open = Open::Item(Held::Video),
-        "tape" => options.open = Open::Item(Held::Tape(Tape::Unasked)),
-        "tape-coming" => options.open = Open::Item(Held::Tape(Tape::Coming)),
-        "tape-lost" => options.open = Open::Item(Held::Tape(Tape::Lost)),
-        "tape-playing" => options.open = Open::Item(Held::Tape(Tape::Playing)),
-        "tape-waiting" => options.open = Open::Item(Held::Tape(Tape::Waiting)),
-        "tape-paused" => options.open = Open::Item(Held::Tape(Tape::Paused)),
-        "tape-ended" => options.open = Open::Item(Held::Tape(Tape::Ended)),
-        "tape-unheard" => options.open = Open::Item(Held::Tape(Tape::Unheard)),
-        "tape-damaged" => options.open = Open::Item(Held::Tape(Tape::Damaged)),
-        "tape-aac" => options.open = Open::Item(Held::Tape(Tape::Aac)),
-        "tape-too-large" => options.open = Open::Item(Held::Tape(Tape::TooLarge)),
         "unread" => options.open = Open::Item(Held::Unread),
         "results" => options.open = Open::Search(Went::Found(Texts::Dozen)),
         "most" => options.open = Open::Search(Went::Found(Texts::Most)),

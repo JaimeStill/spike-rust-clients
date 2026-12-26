@@ -8,6 +8,10 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# A made-up player, for tests and the preview alone.
+testing = []
+
 [dependencies]
 icu_properties.workspace = true
 jiff.workspace = true
@@ -17,11 +21,14 @@ native-markdown.workspace = true
 native-pdf.workspace = true
 native-picture.workspace = true
 native-sound.workspace = true
+native-video.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 uuid.workspace = true
 
 [dev-dependencies]
+# Its own made-up player.
+mikoshi-domain = { workspace = true, features = ["testing"] }
 mikoshi-fixture.workspace = true
 native-fixture.workspace = true
 

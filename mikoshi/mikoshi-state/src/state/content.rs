@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::pdf::{PageError, Pdf, Sight};
-use mikoshi_domain::content::recording::{Event, Recording};
+use mikoshi_domain::content::recording::{Event, Helps, Recording, State as Stands};
 use mikoshi_domain::content::{Asked, Part, Preview};
 use mikoshi_domain::error::{Error, sentence};
 use mikoshi_domain::events::Heard as Told;
@@ -169,7 +169,10 @@ impl State {
         {
             content.turn = turn;
             content.read = 0;
-            if matches!(content.shown, Load::Ready(_)) {
+            if matches!(
+                content.shown,
+                Load::Ready(_) | Load::Failed(Error::Unplayed(_), _)
+            ) {
                 content.asked = Asked::ByPerson;
             }
             if content.rest().is_some() {
@@ -269,10 +272,19 @@ impl State {
             .ok_or(Refusal::NotThere)
     }
 
-    /// Whether what shows is a recording that Play would fetch.
+    /// Whether what shows is a recording that Play would fetch, or open once more: from the cache, where it is there still.
     fn may_play(&self) -> bool {
-        matches!(&self.view, View::Item(view) if view.content.as_ref()
-            .is_some_and(|it| matches!(it.shown, Load::Ready(Preview::Playable(_)))))
+        let View::Item(view) = &self.view else {
+            return false;
+        };
+        match view.content.as_ref().map(|it| &it.shown) {
+            Some(Load::Ready(Preview::Playable(_))) => true,
+            Some(Load::Ready(Preview::Recording(recording))) => matches!(
+                recording.now().state,
+                Stands::Failed(why) if why.helps == Helps::Opening
+            ),
+            _ => false,
+        }
     }
 
     pub(super) fn do_playing(&mut self, playing: Playing) {
