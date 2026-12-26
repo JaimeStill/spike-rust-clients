@@ -19,6 +19,8 @@
 #   A whole check, or tests that run for long, go to another machine by remote.sh, where one is named.
 #   --alone takes both, for what measures time. A run inside a bounded one keeps that one's lane, whatever it asks.
 #   SECONDS bounds the command once the lock is held, 1800 unless given; the wait for the lock, an hour, is apart.
+#   Where another machine is named, the build lane refuses more than 1800, with exit 2: others wait for it. --alone may
+#   have more. Once somebody has waited for five minutes, the run in the lane says so on its stderr, once.
 #   Called by a command it already bounds, it runs the new one as it is, so that a wrapped script may use it too.
 #   --help prints this, and waits for nothing.
 #   Each run adds a line to mikoshi-runs.tsv beside the locks: when it asked, its lane, the seconds it waited, the
@@ -44,10 +46,14 @@ fi
 [ $# -gt 0 ] || { usage >&2; exit 2; }
 [ -z "${BOUNDED:-}" ] || exec timeout --kill-after=10 "$limit" "$@"
 
+locks="$(git rev-parse --path-format=absolute --git-common-dir)"
+if [ "$lane" = build ] && [ "$limit" -gt 1800 ] && [ -s "$(dirname "$locks")/.agent/remote-host" ]; then
+  echo "bounded: $limit s is too long for the build lane, which others wait for; a long run goes by remote.sh, and a series takes the lane once for each of its runs; it didn't run" >&2
+  exit 2
+fi
 spare=2
 policy="continue"
 [ "$lane" != light ] || policy="kill"
-locks="$(git rev-parse --path-format=absolute --git-common-dir)"
 lock="$locks/mikoshi-build.lock" other="$locks/mikoshi-light.lock"
 [ "$lane" != light ] || { lock="$locks/mikoshi-light.lock" other="$locks/mikoshi-build.lock"; }
 runs="$locks/mikoshi-runs.tsv"
@@ -75,7 +81,8 @@ unit_of() { echo "mikoshi-build-$(sha256sum <<<"$1" | cut -c1-12).scope"; }
 unit=$(unit_of "$lock")
 end() { timeout 20 systemctl --user stop "$unit" 2>/dev/null || true; }
 end
-trap 'note; end' EXIT
+teller=
+trap 'note; end; [ -z "$teller" ] || kill "$teller" 2>/dev/null || true' EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 
@@ -122,4 +129,26 @@ for _ in $(seq 100); do
   sleep 0.05
 done
 exec 7>&-
+# Says once on this run's stderr that others wait, when one has for BOUNDED_PATIENCE seconds. Who waits is
+# a flock that has the lane's lock as its 9, and that began as the wait did. /proc/locks names none inside a container.
+tell_of_waiting() {
+  local patience=${BOUNDED_PATIENCE:-300} pid age ages longest
+  while kill -0 "$run" 2>/dev/null; do
+    # Not to hold what the run's output is read by, once the run is over.
+    sleep $((patience / 10 + 1)) >/dev/null 2>&1
+    ages=()
+    for pid in $(pgrep -x flock); do
+      [ "/proc/$pid/fd/9" -ef "$lock" ] || continue
+      # One that has its lane by now is gone.
+      age=$(ps -o etimes= -p "$pid" | tr -d ' ') || continue
+      ages+=("$age")
+    done
+    longest=$(printf '%s\n' "${ages[@]}" | sort -n | tail -n 1)
+    [ "${longest:-0}" -ge "$patience" ] || continue
+    echo "bounded: waiting for this lane: ${#ages[@]}, the first for $longest s; if this is a series, end it after the run at hand, and take the lane once for each" >&2
+    return
+  done
+}
+tell_of_waiting <&- 7>&- 8>&- 9>&- &
+teller=$!
 wait "$run"
