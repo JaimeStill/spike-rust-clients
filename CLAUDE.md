@@ -57,7 +57,8 @@ build into `target/` at the top. A crate's page is the top of its `src/lib.rs`; 
   another agent may be working there.
 - **Only the lead marks a pull request ready.** An author may open a draft with `mise run pr`, never `pr ready` nor the
   `reviewed` status.
-- **The author runs the whole check once,** by `bounded.sh mise run check`, on the commit that it hands back.
+- **The author runs the whole check once,** by `remote.sh mise run check`, or by `bounded.sh` where that machine can't be
+  reached, on the commit that it hands back.
 - **End the report with what slowed the work,** in a line or two.
 
 ## Local pieces
