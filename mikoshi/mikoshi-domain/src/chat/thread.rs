@@ -549,6 +549,18 @@ impl Thread {
         parts.filter_map(to_another).collect()
     }
 
+    /// Whether the last answer ended with nothing said: an answer ends as the main agent calls no tool, and in the last of its
+    /// turns it said nothing either. Not while a sub-agent goes on or waits, or a message does, since more comes then.
+    pub fn ended_silent(&self) -> bool {
+        let goes_on = self.workers.iter().any(|it| !it.subagent.status.is_ended());
+        let last = self.main.turns.last();
+        !goes_on
+            && self.main.arriving.is_empty()
+            && self.queued.is_empty()
+            && self.pending.is_empty()
+            && last.is_some_and(|turn| turn.as_ref().is_ok_and(Turn::is_silent))
+    }
+
     /// Whether a message waits that a cut-off answer had taken and the service hasn't shown since. It shows
     /// again in the queue, or in a turn, once the service has noticed.
     pub fn is_unsettled(&self) -> bool {

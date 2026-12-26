@@ -619,6 +619,7 @@ impl State {
         let View::Item(view) = &mut self.view else {
             return;
         };
+        view.had_stages_open = view.shows_stages();
         let (Load::Ready(detail), Some(shown)) = (&view.detail, &mut view.stages) else {
             return;
         };

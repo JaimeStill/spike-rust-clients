@@ -9,6 +9,7 @@ use super::signal::{JobId, Layer, Signal};
 use super::waterfall::{Bar, Bars, LANE_BARS, Lane, LaneKind, Waterfall, duration_text};
 use crate::digest::Sha256;
 use crate::ingest::Said;
+use crate::items::IngestState;
 use crate::time::{Timestamp, Zone};
 
 /// How many attempts of one job are kept, the latest of them. Bunrei makes a few.
@@ -27,6 +28,8 @@ pub struct Job<'a> {
     pub start: Timestamp,
     /// Whether it was in the queue, or past it, before the first that was read of it, so that what it shows isn't all of it.
     pub is_from_its_middle: bool,
+    /// Whether it was cancelled.
+    pub is_cancelled: bool,
 }
 
 impl Job<'_> {
@@ -43,6 +46,12 @@ impl Job<'_> {
                 Cow::Owned(format!("job {short}"))
             }
         }
+    }
+
+    /// What its line says: its name, and that it was cancelled where it was, which none of its lanes shows.
+    pub fn line(&self) -> String {
+        let end = if self.is_cancelled { " \u{b7} cancelled" } else { "" };
+        format!("{}{end}", self.name())
     }
 
     /// What it is in a list: its name, and when it started by a clock in `zone`.
@@ -82,6 +91,7 @@ pub(super) struct Track {
     /// Whether it waited as events were missed, and nothing was heard of it since.
     is_in_doubt: bool,
     is_over: bool,
+    is_cancelled: bool,
     /// Its number among all the events of jobs, which says when it was heard of last.
     heard: u64,
     docproc: Option<Bar>,
@@ -144,6 +154,14 @@ impl Track {
                     | Said::Failed(_)
                     | Said::Ingested
             );
+        self.is_cancelled |= matches!(
+            signal.said,
+            Said::Cancelled
+                | Said::Ended {
+                    outcome: Some(IngestState::Cancelled),
+                    ..
+                }
+        );
         match &signal.said {
             Said::Queued(name) => {
                 self.was_queued = true;
@@ -242,6 +260,10 @@ impl Track {
 
     pub(super) fn is_over(&self) -> bool {
         self.is_over
+    }
+
+    pub(super) fn is_cancelled(&self) -> bool {
+        self.is_cancelled
     }
 
     pub(super) fn heard(&self) -> u64 {

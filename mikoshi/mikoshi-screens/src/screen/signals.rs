@@ -73,7 +73,7 @@ impl<F: Feed> Screen<F> {
                 said.join("; ")
             }
             Region::File => {
-                let name = shown.job.map(|job| job.name().into_owned());
+                let name = shown.job.map(|job| job.line());
                 name.unwrap_or_default()
             }
             Region::Queue => shown.pressure.queue_text(),
