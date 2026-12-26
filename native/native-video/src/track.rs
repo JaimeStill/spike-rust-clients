@@ -14,8 +14,8 @@ pub struct Track {
     pub shared: Arc<Shared>,
     pub shape: Shape,
     pub length: Option<Duration>,
-    /// What the player calls its last seek. Each has another number for the helper, which is also sent elsewhere while the
-    /// player rests.
+    /// What the player calls its last seek. The helper knows it by a number of its own, since it is also sent
+    /// elsewhere while the player rests.
     pub asked: u32,
 }
 
@@ -32,8 +32,7 @@ impl Source for Track {
         let mut inner = self.shared.lock();
         if !inner.is_left {
             self.asked = number;
-            let number = inner.held.number().wrapping_add(1);
-            let asked = inner.held.seek(number, to);
+            let asked = inner.held.seek(to);
             self.shared.ask(&mut inner, asked);
         }
         Ok(())

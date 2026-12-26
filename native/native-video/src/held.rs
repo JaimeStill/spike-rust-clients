@@ -116,14 +116,10 @@ impl Held {
         }
     }
 
-    /// The number of the last seek.
-    pub fn number(&self) -> u32 {
-        self.number
-    }
-
-    /// Drops what lies elsewhere, and gives what the helper is to be asked.
-    pub fn seek(&mut self, number: u32, to: Duration) -> Asked {
-        self.number = number;
+    /// Drops what lies elsewhere, and gives what the helper is to be asked. Each has a number that none before it had, whoever
+    /// asks for it, so that what is still on its way for an earlier one is known by that.
+    pub fn seek(&mut self, to: Duration) -> Asked {
+        self.number = self.number.wrapping_add(1);
         self.frames.clear();
         self.pieces.clear();
         self.pictures.seek(self.has.0, AHEAD.pictures);
@@ -133,7 +129,7 @@ impl Held {
         self.pictured = to;
         self.is_starved = false;
         self.next = frames(to);
-        Asked::Seek(number, to)
+        Asked::Seek(self.number, to)
     }
 
     /// Takes what the helper said, and gives whether somebody waits for it. Fails where it may not say so.

@@ -278,8 +278,7 @@ impl Video {
         inner.is_left = true;
         inner.held.mute();
         // A seek that the player hadn't come to yet would be lost, so it is done anew.
-        let number = inner.held.number().wrapping_add(1);
-        let asked = inner.held.seek(number, place);
+        let asked = inner.held.seek(place);
         self.shared.ask(&mut inner, asked);
         inner.leader = Leader::System(Clock::new(place, self.is_playing, Instant::now()));
         drop(inner);
@@ -351,8 +350,7 @@ impl Video {
         if let Some(clock) = inner.clock() {
             clock.seek(to, Instant::now());
         }
-        let number = inner.held.number().wrapping_add(1);
-        let asked = inner.held.seek(number, to);
+        let asked = inner.held.seek(to);
         self.shared.ask(&mut inner, asked);
     }
 
