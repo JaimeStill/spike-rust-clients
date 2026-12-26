@@ -8,12 +8,15 @@ their own systems trust. The client went by the system's trust before this. What
 - **A refused certificate is an error of its own,** `Error::Untrusted` in `native-core`, with why: an authority nobody
   trusts, another name, expired, not yet valid, out of date where the system doesn't say on which side, or another
   reason. `mikoshi_domain::error` says what happened and what to do, in two sentences.
-- **What the library says** may hold the service's address. It shows once, under the banner's "Why:", and `in_log` leaves
+- **What the library says** may hold the service's address. It shows once, under the banner's "Why:", and `in_log` and `Debug` leave
   it out. The verifier writes its own words by the `log` crate, for which this program installs no logger.
 - **It is no lost connection.** A stream tells of it at once, with no "Reconnecting…" before it, and rests as long as
   after its last try. The banner says the reason in place of "Live updates have stopped". A write that meets one is said
   not to have been done. Once the certificate is renewed, Try again, or the next try, reads on in the same client.
-- **Nothing switches the check off.** Clippy refuses rustls's own way (`dangerous`) in `native-http`, seen with one use of each.
+  On Linux an unknown authority stops the tries by the clock, since only a new start helps there; Try again stays.
+- **Nothing switches the check off, or adds to it.** The refusal test on each system holds that. Beside it, each `deny.toml`
+  refuses rustls, and what carries it, to any crate but `native-http` and the fixture, and Clippy refuses in `native-http` the
+  calls that say whom to trust.
 
 ## What a person reads
 
@@ -35,15 +38,18 @@ reads on once a certificate is renewed; and is refused again once the authority 
 
 | System | How a runner trusts it | A client open before | Run |
 |---|---|---|---|
-| Ubuntu (`ubuntu-latest`) | `update-ca-certificates` | refused until started again | 51889079876, passed |
-| Windows (`windows-latest`) | `certutil -addstore Root` | reads at once | 51889079876, passed |
-| macOS 26 (`macos-latest`) | `sudo security add-trusted-cert -d` | reads at once | the `test (macos-latest)` check of pull request 243 |
+| Ubuntu (`ubuntu-latest`) | `update-ca-certificates` | refused until started again | 51892797627, passed |
+| Windows (`windows-latest`) | `certutil -addstore Root` | reads at once | 51892797627, passed at its second attempt |
+| macOS 26 (`macos-latest`) | `sudo security add-trusted-cert -d` | reads at once | 51892797627, passed |
 
+- **Windows' first attempt in that run failed before this test,** as another test's process ended with an abort after it had
+  passed: [issue 246](https://github.com/JaimeStill/spike-rust-clients/issues/246), its cause not known. This test passed on
+  Windows in run 51889079876 too.
 - **The test changes a store on a GitHub-hosted runner alone.** It asks for `GITHUB_ACTIONS`, `RUNNER_ENVIRONMENT=github-hosted`,
   and a variable that its script sets, and ends otherwise. On a person's Linux, a second test names a store for its own process.
 - **macOS took three pushes.** The way that much of CI uses, a change of the right `com.apple.trust-settings.admin` first, is refused on
-  macOS 26 (`NO (-60005)`), and isn't needed there: `sudo` alone may add. To take the trust setting out waits for a
-  person, `sudo` or not, so the test deletes the certificate from the keychain, after which it is refused.
+  macOS 26 (`NO (-60005)`), and isn't needed there: `sudo` alone may add. To take the trust setting out didn't
+  end within 60 s, as where it waits for a person, so the test deletes the certificate from the keychain, after which it is refused.
 - **macOS gave a wrong word that the test found:** it says that a certificate which isn't valid yet has expired (`-67818`). The
   client believed it. It says there now, as on Windows, that it is one or the other.
 
@@ -66,4 +72,7 @@ technical words lost (`error::every_error_of_the_service_*`). The test on the ru
 
 - The sentence shows as often as something failed to be read: in the banner, the tree, and the view.
 - Android and iOS: what they need is in [hosts](../../docs/hosts.md), and nothing of it is tried.
-- Not tried: an authority between the service's and the root, a revoked certificate, and a store run by a company's own tools.
+- An authority between the service's and the root: one that the service sends is trusted, and a missing one reads as an
+  unknown authority (the tester, on Linux: `.state/shots/vca/start-chain/`, `start-nochain/`).
+- Not tried: a revoked certificate, a store run by a company's own tools, a person's own Mac or Windows machine, and
+  Arch's and Fedora's `trust anchor`.

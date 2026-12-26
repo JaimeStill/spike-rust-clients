@@ -20,18 +20,29 @@ host's published contract where none does. Candidate N8 in [STANDARDS.md](../STA
 ## A service behind a private authority
 
 The client goes by what the system trusts, by `rustls-platform-verifier`, and has no setting, variable or button that
-switches the check off; Clippy refuses rustls's way to do so in `native-http`. Where the system refuses a certificate,
-nothing is sent after the handshake, and `mikoshi_domain::error` says why and what to do.
+switches the check off or adds to whom it trusts. Where the system refuses a certificate, nothing is sent after the
+handshake, and `mikoshi_domain::error` says why and what to do.
+
+What holds that is the test of a refusal on each desktop system, in CI (`trust::*` in `mikoshi-domain`). Beside it, each
+`deny.toml` lets `native-http` alone, and the fixture's relay, depend on rustls and what carries it, and Clippy refuses
+in `native-http` the calls by which rustls or hyper-rustls is told whom to trust.
 
 | | An administrator adds an authority by | A client that is open |
 |---|---|---|
 | Debian, Ubuntu | a `.crt` in `/usr/local/share/ca-certificates/`, then `update-ca-certificates` | has to be started again |
-| Arch, Fedora | `trust anchor FILE` | the same |
-| macOS | a profile, or `security add-trusted-cert -d -r trustRoot`, which asks a person since macOS 11 | needs nothing |
+| Arch, Fedora (not tried) | `trust anchor FILE` | the same, as trust is read alike there |
+| macOS | a profile, or `sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain FILE` | needs nothing |
 | Windows | group policy, or `certutil -addstore Root FILE` | needs nothing |
 
 - **`SSL_CERT_FILE` and `SSL_CERT_DIR` replace the system's bundle on Linux, and don't add to it,** as in OpenSSL: a
   client started with them trusts what they name and nothing else. They are for one process, such as a test.
+- **macOS 26, on GitHub's runner:** `sudo security add-trusted-cert -d` added the authority and asked nobody. It was
+  `sudo security remove-trusted-cert -d` that didn't end within 60 s, as where it waits for a person. Deleting the
+  certificate from the keychain, by `sudo security delete-certificate`, ends the trust too, and asks nobody.
+- **On Linux nothing tries again by its clock after an unknown authority,** since only a new start reads the trust anew.
+  Try again does, as does any other read that is answered: the service may show another certificate by then.
+- **A connection made while the authority was trusted goes on after that trust is withdrawn,** as in every client: a
+  certificate is checked at the handshake. The next connection is refused, on Linux once the client is started again.
 - **What each system tells apart:** Windows has one code for a certificate that has expired and one that isn't valid yet
   (`CERT_E_EXPIRED`), and macOS says of both that they expired (`-67818`, on macOS 26), so there the client says that it is
   one or the other. Linux tells them apart.
