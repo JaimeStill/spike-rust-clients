@@ -10,13 +10,12 @@ use super::names::asked;
 use super::session::Piece;
 use super::{Command, Id, Screen};
 use crate::Feed;
-use mikoshi_domain::content::Preview;
 use mikoshi_domain::content::recording::{Helps, Recording, State as Stands};
 use mikoshi_domain::error::sentence;
 use mikoshi_domain::items::size_in_words;
 use mikoshi_state::command::{Command as Asked, Playing};
 use mikoshi_state::focus::InView;
-use mikoshi_state::view::{ContentView, ItemView};
+use mikoshi_state::view::{ContentView, ItemView, Playback};
 use native_components::glyph::octicons;
 use native_components::layout::{Align, Part};
 use native_components::{InPlayer, Player, PlayerAct, Theme};
@@ -77,24 +76,14 @@ impl<F: Feed> Screen<F> {
         self.item().and_then(ItemView::content)
     }
 
-    /// Whether the item is a recording that plays here, or was to.
+    /// How a person stands with the recording in the item, where it is one that plays here, or may.
+    pub(super) fn playback(&self) -> Option<Playback> {
+        self.own_content()?.playback()
+    }
+
+    /// Whether the item is a recording that plays here, or may.
     pub(super) fn is_recording(&self) -> bool {
-        self.own_content()
-            .is_some_and(|it| match it.shown().shown() {
-                Some(shown) => matches!(shown, Preview::Playable(_) | Preview::Recording(_)),
-                None => it.plays(),
-            })
-    }
-
-    /// Whether it is being fetched for a person who asked to play it.
-    pub(super) fn is_coming(&self) -> bool {
-        self.own_content().is_some_and(|it| it.coming().is_some())
-    }
-
-    /// Whether that came to nothing, and may be tried again.
-    pub(super) fn is_stopped(&self) -> bool {
-        self.own_content()
-            .is_some_and(|it| it.plays() && it.shown().error().is_some())
+        self.playback().is_some()
     }
 
     /// The card of a recording, by how it stands. How much of it is here is said as `far` says it.
@@ -107,7 +96,7 @@ impl<F: Feed> Screen<F> {
                 "This recording couldn\u{2019}t be played",
                 error.to_string(),
             )
-        } else if let Some(read) = content.coming() {
+        } else if let Some(Playback::Coming(read)) = content.playback() {
             let more = if read >= size {
                 opening(&all)
             } else {
@@ -164,12 +153,10 @@ impl<F: Feed> Screen<F> {
 
     /// What that is to a tool: news as it is fetched, and a trouble where that failed. That a sound stopped was told already.
     pub(super) fn recording_role(&self) -> Role {
-        if self.is_stopped() {
-            Role::Alert
-        } else if self.is_coming() {
-            Role::Status
-        } else {
-            Role::Text
+        match self.playback() {
+            Some(Playback::Lost) => Role::Alert,
+            Some(Playback::Coming(_)) => Role::Status,
+            _ => Role::Text,
         }
     }
 

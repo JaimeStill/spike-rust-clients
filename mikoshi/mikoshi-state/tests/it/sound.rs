@@ -19,7 +19,7 @@ use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Listen, Request, Source};
 use mikoshi_state::state::{Start, State};
-use mikoshi_state::view::View;
+use mikoshi_state::view::{Playback, View};
 
 const LONG: Duration = Duration::from_secs(60);
 
@@ -99,7 +99,10 @@ fn a_recording_is_fetched_once_a_person_presses_play_and_can_be_stopped_on_its_w
     let listen = content(&state).unwrap();
     assert!(matches!(listen.source, Source::Content(_, Asked::ByPerson)));
     let coming = |state: &State| match state.view() {
-        View::Item(view) => view.content().unwrap().coming(),
+        View::Item(view) => match view.content().unwrap().playback() {
+            Some(Playback::Coming(read)) => Some(read),
+            _ => None,
+        },
         _ => None,
     };
     assert_eq!(coming(&state), Some(0));

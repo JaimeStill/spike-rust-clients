@@ -186,7 +186,7 @@ impl State {
         };
         let content = view.content.as_ref();
         let is_reading = content.and_then(ContentView::rest) == Some(&Remainder::Reading);
-        let is_coming = content.is_some_and(|it| it.coming().is_some());
+        let is_coming = content.is_some_and(ContentView::is_coming);
         (is_reading || is_coming)
             .then_some(())
             .ok_or(Refusal::NotThere)
@@ -197,7 +197,7 @@ impl State {
         if let View::Item(view) = &mut self.view
             && let Some(content) = &mut view.content
         {
-            if content.coming().is_some() {
+            if content.is_coming() {
                 content.shown = Load::Ready(Preview::Playable(Kind::of(&content.of.media_type)));
             }
             content.rest = Remainder::Unasked;
@@ -511,6 +511,8 @@ impl State {
             _ => return,
         };
         let is_rest = content.rest() == Some(&Remainder::Reading);
+        // Nobody else asks for one: it was fetched since a person pressed Play, and goes on from that.
+        let is_to_play = matches!(shown, Ok(Preview::Recording(_)));
         match shown {
             Err(error) if is_rest => content.rest = Remainder::Failed(error),
             Ok(preview) if is_rest => {
@@ -524,8 +526,7 @@ impl State {
             }
             shown => content.shown.settle(shown),
         }
-        // Nobody else asks for one: it was fetched since a person pressed Play, and goes on from that.
-        if let Some(recording) = self.recording() {
+        if is_to_play && let Some(recording) = self.recording() {
             recording.volume(self.loudness.heard());
             recording.play();
         }

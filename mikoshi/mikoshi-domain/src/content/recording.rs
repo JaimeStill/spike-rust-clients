@@ -17,6 +17,7 @@ use native_sound::{Decoder, Fault, Output, Player, Shape, Speaker};
 
 use super::Preview;
 use crate::error::Error;
+use crate::items::size_in_words;
 
 /// The largest file that is played, in bytes.
 pub use native_sound::LONGEST;
@@ -105,8 +106,15 @@ impl From<Fault> for Trouble {
             | Fault::Shape
             | Fault::Damaged => Helps::Nothing,
         };
+        let said = match fault {
+            Fault::TooLong => {
+                let most = size_in_words(LONGEST);
+                format!("it is larger than the {most} that are played")
+            }
+            _ => fault.to_string(),
+        };
         Self {
-            said: fault.to_string().into(),
+            said: said.into(),
             helps,
         }
     }

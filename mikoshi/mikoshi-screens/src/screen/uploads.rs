@@ -11,6 +11,7 @@ use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog, InView};
 use mikoshi_state::handed::{Handed, Listed, ListedFile, ListedId, NotTaken};
 use mikoshi_state::uploads::{Stage, Upload, UploadId};
+use mikoshi_state::view::Playback;
 use native_components::{flow, glyph_button_size, label_size, link_size, progress_height};
 use native_surface::{Event, FileList, Files, Input, NoFiles, Point, Rect, Style, Wheel};
 use native_view::{Page, Ui};
@@ -235,7 +236,7 @@ impl<F: Feed> Screen<F> {
                     "Download"
                 });
             }
-            Id::View(InView::Play) if !self.is_coming() && !self.is_stopped() => {
+            Id::View(InView::Play) if self.playback() == Some(Playback::Unasked) => {
                 return Some("Play");
             }
             Id::Dialog(control) => control,

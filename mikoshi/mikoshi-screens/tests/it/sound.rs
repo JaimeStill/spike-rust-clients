@@ -8,7 +8,7 @@ use crate::support::{
 };
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::content::kind::Kind;
-use mikoshi_domain::content::recording::{Event, LONGEST, Recording, State as Stands};
+use mikoshi_domain::content::recording::{Event, LONGEST, Recording, State as Stands, Trouble};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::items::ItemDetail;
 use mikoshi_fixture::answers::{SHARE, item};
@@ -173,16 +173,29 @@ fn from_play_to_the_bar_the_card_stands_still_and_holds_it_all() {
     }
 }
 
-/// The second press of a double click on Play lands where the bar comes, and is for nothing on it: also where the sound was
-/// kept and comes at once. A press after that is for the bar.
+/// The second press of a double click on Play lands where the bar comes, and is for nothing on it, where the sound comes at
+/// once, as one that was kept does. So is a press on Stop as the bar takes its place. A press after that is for the bar.
 #[test]
-fn a_double_click_on_play_plays_it_from_its_start() {
-    for size in [SIZES[0], SIZES[1]] {
+fn a_press_as_the_bar_comes_is_for_nothing_on_it() {
+    for (size, is_kept) in [
+        (SIZES[0], true),
+        (SIZES[1], true),
+        (SIZES[0], false),
+        (SIZES[1], false),
+    ] {
+        let case = format!("{size:?}, kept: {is_kept}");
         let mut window = unasked(size, TextSize::default());
+        window.click(support::whole(&window, &PLAY).center());
+        if !is_kept {
+            for _ in 0..60 {
+                window.frame();
+            }
+            assert!(says(&window, "Stop"), "{case}");
+        }
         let at = support::whole(&window, &PLAY).center();
-        window.click(at);
         let sound = tone(Quiet::still());
         give(&mut window, &sound);
+        window.click(at);
         // Whatever of the bar is there.
         for part in [OWN, PLACE] {
             let on = support::whole(&window, &part);
@@ -190,13 +203,13 @@ fn a_double_click_on_play_plays_it_from_its_start() {
             window.click(on);
             let now = sound.now();
             let is_begun = now.state == Stands::Playing && now.place < SOON;
-            assert!(is_begun, "{size:?}, {part:?}: {now:?}");
+            assert!(is_begun, "{case}, {part:?}: {now:?}");
         }
         for _ in 0..60 {
             window.frame();
         }
         window.click(support::whole(&window, &OWN).center());
-        assert_eq!(sound.now().state, Stands::Paused, "{size:?}");
+        assert_eq!(sound.now().state, Stands::Paused, "{case}");
     }
 }
 
@@ -376,9 +389,12 @@ fn what_went_wrong_says_why_and_what_helps() {
 
         for (why, more) in [
             (Fault::Codec(Some("AAC")), "AAC isn't played."),
-            (Fault::TooLong, "The file is too large."),
+            (
+                Fault::TooLong,
+                "It is larger than the 1\u{a0}GB that are played.",
+            ),
         ] {
-            let refused = Preview::Unshown(Some(why.to_string()));
+            let refused = Preview::Unshown(Some(Trouble::from(why).to_string()));
             let window = opened(size, TextSize::default(), refused);
             let (head, said) = card(&window);
             assert_eq!(head, "This recording can\u{2019}t be played");
