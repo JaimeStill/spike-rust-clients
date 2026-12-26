@@ -203,6 +203,7 @@ deny = [
   # native-lifecycle: layer 2.
   { crate = "native-lifecycle", wrappers = [
     "native-pdf",  # starts a program of its own by it
+    "native-video",  # as native-pdf
     "native-egui",
     "native-headless",
     "native-components",
@@ -228,6 +229,7 @@ deny = [
   ] },
   # native-sound: layer 2.
   { crate = "native-sound", wrappers = [
+    "native-video",
     "native-egui",
     "native-headless",
     "native-components",
@@ -243,6 +245,9 @@ deny = [
   { crate = "ropus", wrappers = ["native-sound"] },
   { crate = "pulseaudio", wrappers = ["native-sound"] },
   { crate = "cpal", wrappers = ["native-sound"] },
+  # No GStreamer in the app: it is a program's apart, native-video-helper, which nothing here may depend on (decision 0012).
+  "gstreamer",
+  "native-video-helper",
   # cpal's on Linux, where nothing of ours builds cpal: scripts/check/deps.sh holds that no ALSA is linked there.
   { crate = "alsa", wrappers = ["cpal"] },
   # native-catalog: layer 2.

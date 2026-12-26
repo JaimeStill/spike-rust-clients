@@ -81,13 +81,21 @@ fn run(talk: &Arc<Talk>) -> Result<Why, gst::glib::BoolError> {
     }
 
     let mut lacks = Vec::new();
+    let mut is_ready = false;
     for message in bus.iter_timed(gst::ClockTime::NONE) {
         let name = message.structure().map(|it| it.name().as_str());
         match message.view() {
             gst::MessageView::Element(_) if name == Some("missing-plugin") => {
-                lacks.extend(message.structure().map(lack));
+                // A codec for words in the picture may be missing too, and stops nothing.
+                let lack = message.structure().map(lack);
+                lacks.extend(
+                    lack.filter(|it| {
+                        it.kind.starts_with("video/") || it.kind.starts_with("audio/")
+                    }),
+                );
             }
             gst::MessageView::Application(_) if name == Some(READY) => {
+                is_ready = true;
                 shared.ready(&lacks, pipeline.query_duration::<gst::ClockTime>());
             }
             gst::MessageView::Application(_) if name == Some(SEEK) => {
@@ -95,7 +103,9 @@ fn run(talk: &Arc<Talk>) -> Result<Why, gst::glib::BoolError> {
                     return Ok(Why::Damaged);
                 }
             }
-            gst::MessageView::Error(error) => return Ok(why(&error.error(), lacks)),
+            gst::MessageView::Error(error) => {
+                return Ok(why(&error.error(), lacks, is_ready));
+            }
             _ => {}
         }
     }
@@ -111,13 +121,19 @@ fn lack(said: &gst::StructureRef) -> Lack {
     }
 }
 
-fn why(error: &gst::glib::Error, lacks: Vec<Lack>) -> Why {
+/// Why nothing goes on, before anything plays and after.
+fn why(error: &gst::glib::Error, lacks: Vec<Lack>, is_ready: bool) -> Why {
+    let first = lacks.into_iter().next();
+    // Nothing plays since that is missing, whatever else came of it: a reader that nobody takes from fails too.
+    if let Some(lack) = first.filter(|_| !is_ready) {
+        return Why::NoDecoder(lack);
+    }
     match error.kind::<gst::StreamError>() {
-        Some(gst::StreamError::CodecNotFound) => {
-            let first = lacks.into_iter().next();
-            first.map_or(Why::UnknownKind, Why::NoDecoder)
-        }
-        Some(gst::StreamError::TypeNotFound | gst::StreamError::WrongType) => Why::UnknownKind,
+        Some(
+            gst::StreamError::CodecNotFound
+            | gst::StreamError::TypeNotFound
+            | gst::StreamError::WrongType,
+        ) => Why::UnknownKind,
         _ => Why::Damaged,
     }
 }

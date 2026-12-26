@@ -43,8 +43,9 @@ allow-wildcard-paths = true
 deny = [
   # One executor, Tokio, as candidate C8 in STANDARDS.md asks.
   "async-std",
-  # pulseaudio brings it for a client of its own, which native-sound doesn't use. Nothing of ours runs on it.
-  { crate = "futures-executor", wrappers = ["futures"] },
+  # pulseaudio brings it for a client of its own, which native-sound doesn't use. Nothing of ours runs on it,
+  # nor on glib's, which native-video-helper brings with GStreamer.
+  { crate = "futures-executor", wrappers = ["futures", "glib"] },
   { crate = "futures", wrappers = ["pulseaudio"] },
   # eframe alone may use it, to wait for the graphics card as the window opens. Nothing of ours runs on it.
   { crate = "pollster", wrappers = ["eframe"] },
@@ -118,13 +119,29 @@ deny = [
   { crate = "ropus", wrappers = ["native-sound"] },
   { crate = "pulseaudio", wrappers = ["native-sound"] },
   { crate = "cpal", wrappers = ["native-sound"] },
+  # What decodes a video, and what confines the program that does, are native-video-helper's own: a program apart, by the
+  # library of a person's own system (decision 0012). So nothing that links GStreamer is linked into a library here.
+  { crate = "gstreamer", wrappers = ["native-video-helper", "gstreamer-app", "gstreamer-base", "gstreamer-video"] },
+  { crate = "gstreamer-app", wrappers = ["native-video-helper"] },
+  { crate = "gstreamer-video", wrappers = ["native-video-helper"] },
+  { crate = "gstreamer-base", wrappers = ["gstreamer-app", "gstreamer-video"] },
+  { crate = "glib", wrappers = ["gstreamer", "gstreamer-app", "gstreamer-base", "gstreamer-video"] },
+  { crate = "landlock", wrappers = ["native-video-helper"] },
+  { crate = "seccompiler", wrappers = ["native-video-helper"] },
   # cpal's on Linux, where nothing of ours builds cpal: scripts/check/deps.sh holds that no ALSA is linked there.
   { crate = "alsa", wrappers = ["cpal"] },
   # Our own crates, by layer: each beneath the ones above it that may use it. A crate nothing here depends on
   # can't be listed, since cargo-deny bans a crate with no parent: native-components, native-pdf,
-  # native-sound.
+  # native-video-helper.
   # native-lifecycle: layer 2, on the standard library alone, so that what starts a program may stand on it.
-  { crate = "native-lifecycle", wrappers = ["native-pdf"] },
+  { crate = "native-lifecycle", wrappers = ["native-pdf", "native-video"] },
+  # native-sound: layer 2.
+  { crate = "native-sound", wrappers = [
+    "native-video",
+    "native-video-helper",  # test edge: its tests hear what the video plays
+  ] },
+  # native-video: layer 2, beneath its program too, which speaks its words.
+  { crate = "native-video", wrappers = ["native-video-helper"] },
   # native-tokens: layer 1.
   { crate = "native-tokens", wrappers = [
     "native-http",

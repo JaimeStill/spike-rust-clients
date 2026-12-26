@@ -32,6 +32,7 @@ REFUSED = {
     "if ! cargo test; then echo no; fi": "cargo test",
     "(time timeout 3000 mise run check) > log 2>&1": "mise run check",
     "mise run live --agent": "mise run live",
+    "mise run build --release": "mise run build",
     "bash scripts/live.sh": "scripts/live.sh",
     "mise exec -- cargo build": "cargo build",
     "scripts/check/lint.sh": "scripts/check/lint.sh",

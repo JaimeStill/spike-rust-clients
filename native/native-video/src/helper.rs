@@ -7,6 +7,10 @@ use crate::SLOWEST;
 
 /// The program that is started for each video.
 #[derive(Debug, Clone)]
+#[cfg_attr(
+    not(target_os = "linux"),
+    expect(dead_code, reason = "nothing is started there")
+)]
 pub struct Helper {
     pub(crate) path: PathBuf,
     pub(crate) slowest: Duration,
