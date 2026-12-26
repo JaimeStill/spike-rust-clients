@@ -185,7 +185,14 @@ impl State {
         if let InView::Unsent(id, act) = control {
             return self.unsent_control(*id, *act);
         }
-        let thread = chat.thread().shown()?;
+        let Some(thread) = chat.thread().shown() else {
+            // What a person was writing as the session came to be refused stays in sight, to copy or to send once it is read.
+            let holds = chat.thread().error().is_some() && !self.draft().is_empty();
+            let is_theirs = matches!(control, InView::Message | InView::Send);
+            return self
+                .composer_control(control)
+                .filter(|_| holds && is_theirs);
+        };
         let lane = thread.lane(view.agent);
         Some(match control {
             // Where the place names a sub-agent that isn't there, this is the way to the main one.

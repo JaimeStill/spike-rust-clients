@@ -266,6 +266,8 @@ pub enum Region {
     Notices,
     /// That the service can't be reached now, atop the main view.
     Unreachable,
+    /// The same in a word, in the header, where it shows however the view is scrolled. It leads to what is said atop the view.
+    NotUpdating,
     /// That the client only reads at this service, atop the main view.
     ReadOnly,
     /// The open dialog.
@@ -400,6 +402,8 @@ pub enum Command {
     Files(Files),
     /// Ends telling why the last thing couldn't be done.
     EndRefusal,
+    /// Goes to why what shows isn't kept up to date, atop the main view.
+    ShowUnreachable,
     /// Leads to this call, which waits out of view. Sending it twice is safe.
     ToCall(CallNumber),
     /// Closes the window.
@@ -437,6 +441,8 @@ pub struct Screen<F> {
     shows_boxes: bool,
     /// What had the focus in a place that has just come back, until the toolkit is asked to give it back.
     returned: Option<Id>,
+    /// Where a command of the screen's own has the focus go, until the toolkit is asked for it.
+    goes_to: Option<Id>,
     /// What scrolls of the open dialog, or of the last one, by [which](State::dialogs) that is.
     body: (u64, Body<Id>),
     /// What the system is to be asked, in order: of its dialog for files, and of the clipboard.
@@ -509,6 +515,7 @@ impl<F: Feed> Screen<F> {
             places: Vec::new(),
             shows_boxes: false,
             returned: None,
+            goes_to: None,
             body: (0, Body::new(body::BODY)),
             asks: Vec::new(),
             is_over: false,
@@ -690,7 +697,13 @@ impl<F: Feed> native_frame::App for Screen<F> {
             Command::Pages(leaf) => self.leaf(leaf),
             Command::Files(files) => self.take_files(files),
             Command::EndRefusal => self.refusal.clear(),
-            Command::ToCall(call) => self.here.cards.lead(call),
+            Command::ShowUnreachable => {
+                self.goes_to = Some(Id::Region(Region::Unreachable));
+            }
+            Command::ToCall(call) => {
+                self.here.cards.lead(call);
+                self.goes_to = Some(Id::Region(Region::Ask(call)));
+            }
             Command::Quit => backend.close(),
             Command::ReadSets => self.read_sets(),
             Command::Prefer(scheme) => self.prefer(scheme),

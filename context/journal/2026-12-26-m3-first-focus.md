@@ -35,5 +35,9 @@ again within one to four seconds, with no input in between; one picture a second
   (300 to 900 points, two widths, two sizes of text) and `pdf::in_a_low_window_the_pages_have_all_of_it_once_a_person_has_scrolled_to_them`.
 - Four faults planted, each seen: the ring on the stages alone, none on the title, the head not counted, the pages at their least height. The last went unseen at first,
   so the test takes a window of 390 by 380 as well.
-- The contract's check of a ring saw the title without one. No fault was planted for its letters.
+- The contract's check of a ring saw the title without one. For its letters, a fault had a letter's key count as no keyboard: `contract::page::a_phone` and
+  `a_picture` in `mikoshi-preview` refused the ring that `t` lacked.
+- A window dragged from 560 points high to 340 and back, and from 340 to 560 and back, leaves the place in the page that is read, to the point
+  (`pdf::a_window_that_is_dragged_low_and_high_again_leaves_the_place_in_the_page_that_is_read`). The page's number may be the next one's meanwhile, for
+  a higher window shows more of that. Its fault: the list slips by 30 points as its height changes.
 - Captures in `.state/shots/preview/`: `title-ring` (390) and `title-ring-wide` (1280), light and dark, for how the ring on a title looks; `line-*`; `bold-*`.

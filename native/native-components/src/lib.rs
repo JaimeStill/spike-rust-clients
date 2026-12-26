@@ -37,7 +37,7 @@ pub use busy::busy;
 pub use button::{
     Content, Kind, button, button_saying, button_size, button_size_within, button_within,
     glyph_button, glyph_button_size, label_size, label_size_within, mark_button, mark_button_size,
-    ring,
+    ring, small_button, small_button_width,
 };
 pub use choice::{check, check_size, choice, choice_height, choice_height_of, chosen_place};
 pub use contents::Contents;

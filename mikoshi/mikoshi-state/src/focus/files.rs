@@ -372,7 +372,7 @@ impl State {
                 }
             }
             InView::Fetch => match view.content()?.shown() {
-                Load::Failed(_) => self.button("Read the content again", Command::Fetch),
+                Load::Failed(..) => self.button("Read the content again", Command::Fetch),
                 Load::Ready(Preview::Large(_)) => self.button("Load the content", Command::Fetch),
                 _ => return None,
             },

@@ -312,6 +312,64 @@ fn another_width_and_what_opens_over_the_pages_leave_the_page_that_is_read() {
     assert_eq!((read(&window), pictures(&window)), (before, places));
 }
 
+/// The line goes over the pages and back beneath them on the way, and what a person reads stays where it is in them.
+#[test]
+fn a_window_that_is_dragged_low_and_high_again_leaves_the_place_in_the_page_that_is_read() {
+    let line = Id::Region(Region::PageRead);
+    let place = |window: &Shown| {
+        let listed = support::extent(window, &Id::Region(Region::Listed));
+        let picture = pictures(window).first().map(|it| it.top - listed.top);
+        (read(window), picture.map(f32::round))
+    };
+    let down = [560.0, 480.0, 420.0, 400.0, 340.0];
+    let up = down.iter().rev().copied();
+    let starts_high: Vec<f32> = down.into_iter().chain(up.clone()).collect();
+    let starts_low: Vec<f32> = up.chain(down).collect();
+    for heights in [starts_high, starts_low] {
+        for by in [500.0, 3000.0] {
+            let mut window = open(41, (390.0, heights[0]), WHOLE);
+            // In the low window the pane is scrolled first, then the item's head, and the pages come into view.
+            let pane = support::extent(&window, &Id::Region(Region::View));
+            window.point(Point::new(234.0, pane.top + 30.0));
+            for points in std::iter::once(-5000.0).chain([-60.0; 20]) {
+                if !support::is_away(&window, &PAGES) {
+                    break;
+                }
+                window.frame();
+                window.wheel(Wheel {
+                    points,
+                    ..Wheel::default()
+                });
+                rest(&mut window);
+            }
+            turn(&mut window, by);
+            draw(&mut window, WHOLE);
+            let before = place(&window);
+            assert!(
+                before.1.is_some_and(|top| top < 0.0),
+                "{before:?}: it was scrolled"
+            );
+            let mut was_over = [false, false];
+            for height in &heights {
+                window.resize((390.0, *height));
+                rest(&mut window);
+                draw(&mut window, WHOLE);
+                // The number is of the page that shows most, which in a higher window may be the next.
+                let now = place(&window);
+                assert_eq!(now.1, before.1, "{by}, at {height} of {heights:?}: {now:?}");
+                let is_over = support::extent(&window, &line).top
+                    < support::extent(&window, &Id::Region(Region::Listed)).top;
+                was_over[usize::from(is_over)] = true;
+            }
+            assert_eq!(
+                was_over,
+                [true, true],
+                "{heights:?}: it went over the bound"
+            );
+        }
+    }
+}
+
 /// The first page and no other can't be drawn, for its own reason.
 const TORN: Comes = |page| match page {
     0 => Err(PageError::Shapeless),
@@ -637,6 +695,22 @@ fn a_download_says_how_it_stands_over_its_button_which_stays() {
     assert!(saved.bottom <= now.top);
     assert_eq!((now.right, now.top), (before.right, before.top));
     assert!(says(&window, "Stop saving"));
+}
+
+/// Its pages fill the window and scroll by themselves, and the way to why nothing updates is over them all the same.
+#[test]
+fn from_a_pdf_the_headers_sign_leads_to_why_nothing_updates() {
+    let why = Id::Region(Region::Unreachable);
+    for size in [(1280.0, 844.0), (390.0, 844.0)] {
+        let mut window = open(9, size, WHOLE);
+        turn(&mut window, 900.0);
+        crate::telling::lose(&mut window, "connection refused");
+        let sign = support::whole(&window, &Id::Region(Region::NotUpdating));
+        window.click(sign.center());
+        rest(&mut window);
+        assert_eq!(window.app().focus(), Some(&why), "at {size:?}");
+        support::in_view(&window, &why);
+    }
 }
 
 fn number(window: &Shown) -> String {
