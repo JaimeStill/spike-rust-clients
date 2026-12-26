@@ -147,7 +147,10 @@ expect_used = "deny"
 
 # What is built for a test is optimized a little: the whole run takes a sixth of the time, and an edit with its crate's
 # tests a third (journal, 2026-12-24-m3-low). Debug assertions and overflow checks stay as a debug build has them.
+# A backtrace tells its lines, but a debugger shows no variables: for those, build with CARGO_PROFILE_DEV_DEBUG=true.
+# Without them target/ is half as large, and the most memory a build takes a third less (journal, 2026-12-26-m3-debug-lines).
 [profile.dev]
+debug = "line-tables-only"
 opt-level = 1
 
 [profile.release]

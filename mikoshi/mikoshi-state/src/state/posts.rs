@@ -50,8 +50,7 @@ impl State {
     pub(super) fn check_say(&self, address: Address, message: &NewMessage) -> Result<(), Refusal> {
         if let Address::Session(context, session) = address {
             let chat = self.chat(session).filter(|chat| chat.context == context);
-            let thread = chat.ok_or(Refusal::NotThere)?.thread.shown();
-            thread.ok_or(Refusal::NotRead)?;
+            chat.ok_or(Refusal::NotThere)?.read()?;
             self.check_agent(session, message.agent())?;
         } else if message.agent().is_some() {
             return Err(Refusal::NotThere);

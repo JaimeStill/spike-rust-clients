@@ -59,7 +59,7 @@ impl Sounds {
 }
 
 /// Whether the same file may open another time.
-fn may_pass(why: Fault) -> bool {
+pub(crate) fn may_pass(why: Fault) -> bool {
     match why {
         Fault::TooSlow | Fault::Stuck | Fault::Broken | Fault::Unreadable(_) => true,
         Fault::NoServer | Fault::ServerGone | Fault::Refused => true,

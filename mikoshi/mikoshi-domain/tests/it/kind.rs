@@ -19,7 +19,7 @@ fn the_media_type_says_what_it_is_shown_as() {
         ("application/octet-stream", Kind::Unknown),
         ("application/zip", Kind::Closed),
         (media_type_of("a.docx"), Kind::Closed),
-        (media_type_of("a.xls"), Kind::Closed),
+        (media_type_of("a.xlsx"), Kind::Closed),
         (media_type_of("a.pptx"), Kind::Closed),
         (media_type_of("a.odt"), Kind::Closed),
         (
@@ -30,7 +30,8 @@ fn the_media_type_says_what_it_is_shown_as() {
         ("application/vnd.ms-outlook", Kind::Closed),
         ("application/vnd.ms-outlook-pst", Kind::Closed),
         ("application/onenote", Kind::Closed),
-        // Each may be read as a text.
+        // Each may be read as a text, an Excel file since a CSV can come as one.
+        (media_type_of("a.xls"), Kind::Unknown),
         (media_type_of("a.rtf"), Kind::Unknown),
         (media_type_of("a.eml"), Kind::Unknown),
         ("", Kind::Unknown),

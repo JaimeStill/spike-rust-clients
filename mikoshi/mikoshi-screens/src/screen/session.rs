@@ -13,7 +13,7 @@ use super::decisions::{SEEN, is_decision, waiting};
 use super::names::{is_below, is_beside};
 use super::page::Leave;
 use super::page::is_row;
-use super::view::{Banner, each_banner};
+use super::view::{Banner, each_banner, focused_banner};
 use super::{Command, Id, Region, Screen, unsent};
 use crate::Feed;
 use mikoshi_state::chat::Standing;
@@ -512,6 +512,7 @@ impl<F: Feed> Screen<F> {
             let bottom = (it.bottom + 2.0 * reach).min(it.top + shown.height());
             (over + it.top, over + bottom)
         });
+        let focus = focus.or_else(|| focused_banner(ui, banners, reach));
         let main = Id::Region(Region::View);
         ui.place(&main, shown);
         let height = over + placed.bottom + 2.0 * reach;

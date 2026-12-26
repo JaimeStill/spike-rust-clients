@@ -93,6 +93,10 @@ pub fn open<A: App + 'static>(
             .with_title(options.title)
             .with_inner_size([options.size.0, options.size.1])
             .with_min_inner_size([320.0, 240.0]),
+        // One sample of each pixel, and no depth. What films.rs paints by is made for the same, or the card refuses it.
+        multisampling: 0,
+        depth_buffer: 0,
+        stencil_buffer: 0,
         ..NativeOptions::default()
     };
     let is_still = options.is_still;
@@ -115,7 +119,12 @@ pub fn open<A: App + 'static>(
             let waker = Waker(creation.egui_ctx.clone(), pending);
             let app = build(&adapter(creation), waker);
             let program = Program::new(&creation.egui_ctx, app, is_still, &fonts.feed());
-            bridge::with(&creation.egui_ctx, |bridge| bridge.door.has_picker = true);
+            bridge::with(&creation.egui_ctx, |bridge| {
+                bridge.door.has_picker = true;
+                if let Some(card) = &creation.wgpu_render_state {
+                    bridge.films.paint_by(card);
+                }
+            });
             let drops = noted
                 .get()
                 .and_then(|it| providers::hear(&creation.egui_ctx, it));

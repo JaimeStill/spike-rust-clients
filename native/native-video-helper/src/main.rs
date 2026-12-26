@@ -3,9 +3,9 @@
 //! # Purpose
 //!
 //! It is started with an open file as its input and a socket as its output, and nothing else. It confines itself, loads the
-//! system's GStreamer, and says what `native_video::wire` has words for. It is an application (layer 8 of
-//! `docs/layers.md`) that knows nothing of any client. It stands beside the program that starts it, and a person's
-//! system lacks nothing but video without it.
+//! system's GStreamer, and says what `native_video::wire` has words for. It is of layer 2 of `docs/layers.md`, as
+//! `native-video` is whose part it is, though it is a program: nothing depends on it, and it knows nothing of any client. It
+//! stands beside the program that starts it, and a person's system lacks nothing but video without it.
 //!
 //! # Owns, derives, keeps
 //!

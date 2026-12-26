@@ -14,6 +14,7 @@ use crate::upload::Adding;
 use mikoshi_domain::chat::answer::{Ending, Reason, Update};
 use mikoshi_domain::chat::turn::Part;
 use mikoshi_domain::content::Preview;
+use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::time::{Timestamp, Zone};
 use mikoshi_fixture::chat::called;
 use mikoshi_screens::Feed;
@@ -80,6 +81,8 @@ pub(crate) enum Open {
     Answers(Keeping),
     /// A first message that is being written in a context, which another client has deleted since.
     CutOff,
+    /// What was there as the service went away.
+    Away,
     /// Two messages that weren't sent, over a third that is being written.
     Unsent,
     /// Something chosen on each call that waits: approved for always, and denied with a note.
@@ -96,6 +99,8 @@ pub(crate) enum Open {
     Agent(Shown),
     /// A session that was deleted while a message was written in it, and another one had come back.
     Gone,
+    /// A session that is refused since a message was begun in it.
+    Barred,
     /// The dialog that makes a context a filter fills, whose place another client has deleted as it was sent.
     Kept,
     /// The signal flow, which has read this.
@@ -298,7 +303,8 @@ impl Client {
         };
         let opening: &[Asked] = match options.open {
             Open::Nothing | Open::Item(_) | Open::Found(_) | Open::Search(_) => &[],
-            Open::CutOff | Open::Unsent | Open::Gone => &[],
+            Open::CutOff | Open::Away | Open::Unsent => &[],
+            Open::Gone | Open::Barred => &[],
             Open::Chosen
             | Open::Checking
             | Open::Passed
@@ -372,6 +378,14 @@ impl Client {
                 client.screen.feed_mut().service.lose();
                 client.ask(Asked::Reload);
             }
+            Open::Away => {
+                client.screen.feed_mut().settle();
+                let is_events = |it: &Listen| it.source == Source::Events;
+                if let Some(listen) = client.state().listens().into_iter().find(is_events) {
+                    let lost = ServiceError::Network("the connection was lost".to_owned());
+                    client.hear(&listen, Heard::Events(Told::Lost(lost.into())));
+                }
+            }
             Open::Chosen | Open::Doubted => client.decide(options.open == Open::Doubted),
             Open::Passed => {
                 // They are to have been shown.
@@ -403,6 +417,13 @@ impl Client {
                 if let Some(at) = found.map(|it| InView::Match(it.text_sha256, it.item)) {
                     client.click(&Focus::View(at));
                 }
+            }
+            Open::Barred => {
+                client.screen.feed_mut().settle();
+                let words = "And who paid for the crates that came by sea?".to_owned();
+                client.ask(Asked::Write(Field::Message, words));
+                client.screen.feed_mut().service.bar_session();
+                client.ask(Asked::Reload);
             }
             Open::Unsent | Open::Gone => client.leave_unsent(options.open == Open::Gone),
             _ => {}
