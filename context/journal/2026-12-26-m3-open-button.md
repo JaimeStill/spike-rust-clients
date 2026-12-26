@@ -30,6 +30,9 @@ whole workspace joins the features of all.
 [m3-starts](2026-12-26-m3-starts.md) (`copying::a_double_click_opens_one_copy`). The same holds for all that starts what goes on by itself: a small
 file was saved twice by a double click on Download, and is saved once now (`item::a_double_click_saves_a_small_file_once`). A second press of
 Upload opened no second dialog, but was told that one is open already. A row that reads more of a tree says no, as every row does.
+"Save session" says no too: it is a check box, and the second of two quick clicks turns it back
+(`keeping::tests::two_quick_clicks_leave_the_session_as_it_was`, on both backends). The contract refuses anything but a button or a link that says it starts
+something. While the first click is being sent the box is refused, as every change is, so a second click within that time turns nothing.
 
 **Over a PDF on a phone** the button takes no row of its own, and its line of words stands beneath the row.
 

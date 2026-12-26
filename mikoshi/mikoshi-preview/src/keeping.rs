@@ -199,3 +199,32 @@ fn cited() -> Option<serde_json::Value> {
         {"handle": "h2", "occurrences": [at(72)?]},
     ]))
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::client::{Client, Id, Options};
+    use mikoshi_state::focus::InView;
+    use native_contract::{Driver, Watched};
+    use native_frame::App as _;
+    use native_interface::Kind;
+
+    on_each_backend!(two_quick_clicks_leave_the_session_as_it_was);
+
+    /// The box that saves the session is no button that starts something: the second click turns it back.
+    fn two_quick_clicks_leave_the_session_as_it_was<D: Driver<Client>>() {
+        let client = Client::new(Options::default(), crate::client::shipped(), "none");
+        let mut window = D::open((1280.0, 720.0), Watched::new(client));
+        window.rest();
+        let keep = Id::View(InView::Keep);
+        let is_saved = |window: &D| {
+            let kind = window.app().page().find(&keep).unwrap().kind;
+            matches!(kind, Kind::Check { checked: true, .. })
+        };
+        let place = window.app().places().find(|it| *it.0 == keep).unwrap().1;
+        let before = is_saved(&window);
+        for after in [!before, before, !before, before] {
+            window.click(place.center());
+            assert_eq!(is_saved(&window), after);
+        }
+    }
+}

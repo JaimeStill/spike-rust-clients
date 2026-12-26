@@ -23,7 +23,7 @@ use mikoshi_state::view::Lead;
 use native_contract::{Driver, Mark};
 use native_core::error::Error as ServiceError;
 use native_frame::App;
-use native_interface::Key;
+use native_interface::{Key, Kind as Means};
 use serde_json::{Value, json};
 
 type Shown = support::Shown<Service>;
@@ -374,6 +374,31 @@ fn a_session_says_what_becomes_of_it_saved_or_not() {
     });
     let said = "The session is no longer saved. The server deletes it 30 days after its last message or its unsaving, unless the server is set otherwise.";
     assert!(told.iter().any(|it| it == said), "{told:?}");
+}
+
+/// While the box is being sent it is refused, as every change is, and says why to who asks: a click on it then turns nothing.
+/// Once the service has answered, the next does.
+#[test]
+fn a_click_on_the_box_while_it_is_sent_turns_nothing() {
+    let keep = Id::View(InView::Keep);
+    let mut window = chatting(SIZES[0], TextSize::default());
+    go_to(&mut window, &keep);
+    let at = support::whole(&window, &keep).center();
+    service(&mut window).is_silent = true;
+    window.click(at);
+    window.click(at);
+    let about = support::heard(&window, &keep).unwrap().description;
+    assert!(about.unwrap().contains(&Refusal::Busy.to_string()));
+    let is_checked = |window: &Shown| {
+        let kind = window.app().page().find(&keep).unwrap().kind;
+        matches!(kind, Means::Check { checked: true, .. })
+    };
+    assert!(!is_checked(&window));
+    service(&mut window).is_silent = false;
+    rest(&mut window);
+    assert!(is_checked(&window), "only the first was sent");
+    window.click(at);
+    assert!(!is_checked(&window));
 }
 
 /// The origin of an analysis, with these over what all have.

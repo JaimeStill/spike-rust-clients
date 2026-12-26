@@ -14,8 +14,10 @@ use crate::support::{
 };
 use mikoshi_domain::chat::{Decided, Decision};
 use mikoshi_domain::content::pdf::Sight;
+use mikoshi_domain::contexts::{Move, NewContext};
 use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::id::ContextId;
+use mikoshi_domain::rules::{Effect, NewRule};
 use mikoshi_domain::time::Zone;
 use mikoshi_domain::uploads::{Order, Reached};
 use mikoshi_state::command::{
@@ -357,6 +359,69 @@ fn every_command_says_whether_it_starts_what_goes_on_by_itself() {
         Playing::Mute(true),
     ] {
         assert!(!Command::Recording(other).starts());
+    }
+}
+
+/// Every change that is sent, by what sends it: a button starts it, and the one that a check box sends is turned back by the
+/// next click.
+#[test]
+fn every_change_starts_but_the_one_that_a_check_box_sends() {
+    let (one, held) = (context(TOUR), item(FAILED));
+    let rule = NewRule {
+        tool: "relay".to_owned(),
+        only: None,
+        effect: Effect::Deny,
+    };
+    let changes = [
+        Change::CreateContext(NewContext {
+            parent: one,
+            name: name("a"),
+            filter: None,
+        }),
+        Change::RenameContext(one, name("a")),
+        Change::MoveContext(
+            one,
+            Move {
+                parent: one,
+                name: None,
+            },
+        ),
+        Change::DeleteContext {
+            context: one,
+            descendants: 0,
+        },
+        Change::DeleteItem(held),
+        Change::RetryIngest(held),
+        Change::SaveSession(one, quiet(), true),
+        Change::SaveSession(one, quiet(), false),
+        Change::SaveAnswer {
+            context: one,
+            session: quiet(),
+            seq: 1,
+            name: None,
+        },
+        Change::AddRule(one, rule),
+        Change::RemoveRule(one, "01a28f50-0000-7000-8000-000000000001".parse().unwrap()),
+    ];
+    for change in changes {
+        // Exhaustive, so that a new change can't pass unlisted.
+        let starts = match &change {
+            Change::CreateContext(_)
+            | Change::RenameContext(..)
+            | Change::MoveContext(..)
+            | Change::DeleteContext { .. }
+            | Change::DeleteItem(_)
+            | Change::RetryIngest(_)
+            | Change::SaveAnswer { .. }
+            | Change::AddRule(..)
+            | Change::RemoveRule(..) => true,
+            Change::SaveSession(..) => false,
+        };
+        assert_eq!(
+            Command::Change(change.clone()).starts(),
+            starts,
+            "{change:?}"
+        );
     }
 }
 

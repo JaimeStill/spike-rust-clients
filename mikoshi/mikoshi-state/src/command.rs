@@ -453,7 +453,9 @@ impl Command {
 
     /// Whether it starts what goes on by itself: a read, a download, an answer, a change that is sent, a dialog of the system's.
     /// The second press of a double click would do it twice, or meet something else by then, and is for nothing. What a press does
-    /// at once says no, since there each click counts: a choice, a page, a row, a setting. Every command answers, so a new one
+    /// at once says no, since there each click counts: a choice, a check box, a page, a row, a setting. So
+    /// [`ReadMore`](Self::ReadMore) says no, which is a row of a tree, and [`ReadOlder`](Self::ReadOlder) yes, whose button stands
+    /// where it was once more sessions have come, and is "Try again" where they haven't. Every command answers, so a new one
     /// decides.
     pub fn starts(&self) -> bool {
         match self {
@@ -471,8 +473,8 @@ impl Command {
             | Self::Recording(Playing::Play)
             | Self::Save(..)
             | Self::OpenCopy(_)
-            | Self::Change(_)
             | Self::Undo => true,
+            Self::Change(change) => change.starts(),
             Self::Stop(_)
             | Self::Pause(_)
             | Self::StopFetching
@@ -752,6 +754,23 @@ impl Change {
                 now.parent() == Some(to.parent) && is_named
             }
             _ => false,
+        }
+    }
+
+    /// Its part of [`Command::starts`].
+    fn starts(&self) -> bool {
+        match self {
+            Self::CreateContext(_)
+            | Self::RenameContext(..)
+            | Self::MoveContext(..)
+            | Self::DeleteContext { .. }
+            | Self::DeleteItem(_)
+            | Self::RetryIngest(_)
+            | Self::SaveAnswer { .. }
+            | Self::AddRule(..)
+            | Self::RemoveRule(..) => true,
+            // It is a check box, which the second of two quick clicks turns back.
+            Self::SaveSession(..) => false,
         }
     }
 
