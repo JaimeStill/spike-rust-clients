@@ -59,6 +59,8 @@ pub struct ContextView {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ItemView {
     pub(crate) id: ItemId,
+    /// The text of it that a search had found, where a person came by that match.
+    pub(crate) found_in: Option<Sha256>,
     pub(crate) detail: Load<ItemDetail, Error>,
     /// What its origin names is called. What was read before stays while that is read again.
     pub(crate) names: Load<Names, Error>,
@@ -529,6 +531,7 @@ impl View {
             }),
             Location::Item { item, .. } => Self::Item(Box::new(ItemView {
                 id: item,
+                found_in: None,
                 detail: Load::Reading(None),
                 names: Load::Reading(None),
                 content: None,
