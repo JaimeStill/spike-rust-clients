@@ -7,6 +7,8 @@
 
 mod store;
 
+use std::future::{Future, poll_fn};
+use std::pin::pin;
 use std::sync::Mutex;
 use std::sync::mpsc::{Sender, channel};
 use std::time::Duration;
@@ -25,7 +27,7 @@ use native_core::events::Reconnect;
 use native_core::page::PageRequest;
 use native_core::request::Access;
 use native_http::client::{Client, Options, TRUST_IS_READ_ONCE};
-use native_http::runtime::Runtime;
+use native_http::runtime::{Runtime, pause};
 
 use crate::support::{Service, pdf, runtime};
 
@@ -192,7 +194,16 @@ impl Private {
             longest_delay: soon,
         };
         let mut feed = Events::new(reader(&relay)).feed(reconnect).unwrap();
-        let mut hear = || self.runtime.block_on(feed.next());
+        let mut hear = || {
+            self.runtime.block_on(async {
+                let (mut next, mut late) = (pin!(feed.next()), pin!(pause(SOON)));
+                poll_fn(|context| {
+                    assert!(late.as_mut().poll(context).is_pending(), "no try came");
+                    next.as_mut().poll(context)
+                })
+                .await
+            })
+        };
         for _ in 0..2 {
             let heard = hear();
             assert!(
