@@ -3,9 +3,10 @@
 use crate::Theme;
 use crate::button::hint_width;
 use crate::field::cut;
-use native_surface::{Job, Rect, Style};
+use native_surface::{Job, Laid, Rect, Style};
 use native_view::{Hint, Ui};
 use std::hash::Hash;
+use std::rc::Rc;
 
 /// Shows what stands for a control on one line, `words`, ended by an ellipsis where it has no room. [All that is said of
 /// it](hint_all) is its hint, where that is more than shows.
@@ -25,6 +26,32 @@ pub fn line<I: Clone + PartialEq + Hash>(
     }
 }
 
+/// Lays words out in lines of this width, at most `most` of them, and says whether they are all there. The last line ends in
+/// an ellipsis where they aren't, and what stands for a control gives [all that is said of it](hint_all) as its hint then.
+pub fn in_lines<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    words: &str,
+    (style, width): (Style, f32),
+    most: usize,
+) -> (Rc<Laid>, bool) {
+    let lay = |ui: &mut Ui<'_, I>, words: String| {
+        let mut job = Job::new(words, style.clone());
+        job.width = width;
+        ui.backend.lay(job)
+    };
+    let whole = lay(ui, words.to_owned());
+    if whole.lines().len() <= most {
+        return (whole, true);
+    }
+    let stops = whole.lines().get(most.max(1) - 1);
+    let stops = stops.map_or(&[][..], |last| &last.stops);
+    let dots = ui.words("\u{2026}", style.clone()).width;
+    let fits = stops.iter().rfind(|(_, x)| x + dots + 1.0 <= width);
+    let end = fits.map_or(0, |(offset, _)| *offset);
+    let shown = format!("{}\u{2026}", words[..end].trim_end());
+    (lay(ui, shown), false)
+}
+
 /// Gives what shows in a place all that is [said of its control](native_interface::Control::said) as its hint, no
 /// wider than the place is, nor than is easy to read.
 pub fn hint_all<I: Clone + PartialEq + Hash>(
@@ -36,7 +63,31 @@ pub fn hint_all<I: Clone + PartialEq + Hash>(
     let Some(control) = ui.control(id) else {
         return;
     };
-    let words = control.said();
+    hint_words(ui, theme, id, (rect, &control.said()));
+}
+
+/// Lays `words` out on one line of a control that stands in `around`, ended by an ellipsis where they have no room. All of
+/// them are its hint then: a line that is cut can be read. A control has one hint, so only one of its lines comes by here.
+pub(crate) fn cut_told<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    (id, around): (&I, Rect),
+    words: &str,
+    (style, width): (Style, f32),
+) -> Rc<Laid> {
+    if ui.words(words, style.clone()).width > width {
+        hint_words(ui, theme, id, (around, words));
+    }
+    cut(ui, words, style, width)
+}
+
+/// Gives a control these words as its hint, no wider than its place is, nor than is easy to read.
+pub(crate) fn hint_words<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    id: &I,
+    (rect, words): (Rect, &str),
+) {
     let style = theme.small(theme.bg.base);
     let width = hint_width(&style, rect.width());
     let mut job = Job::new(words, style);

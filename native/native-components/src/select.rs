@@ -4,6 +4,7 @@
 
 use crate::field::{cut, cut_within, name_above};
 use crate::glyph::octicons;
+use crate::line::hint_words;
 use crate::{Theme, field_height, glyph, look, ring};
 use native_interface::{Kind, SelectOption};
 use native_surface::{Backend, Job, Laid, Line, Point, Rect};
@@ -138,7 +139,7 @@ pub fn select_height<I: Clone + PartialEq + Hash>(
 
 /// Shows a select of the page: what is chosen, or `empty` where nothing is, in a frame as a field has. How that stands is
 /// beside the frame, which is as wide as the name then, or beneath it where there is no room. A name that is too long for its
-/// line gives up its middle.
+/// line gives up its middle. What is cut of all this is its hint, whole, while its list is closed.
 pub fn select<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
@@ -164,6 +165,7 @@ pub fn select<I: Clone + PartialEq + Hash>(
     }
     let option = chosen.and_then(|chosen| options.get(chosen));
     let (wide, is_beneath) = divide(ui, theme, option, field.width());
+    let mut untold = Vec::new();
     if let Some(state) = option.and_then(|it| it.state.as_ref()) {
         let high = field_height(theme, 1, false);
         let from = if is_beneath {
@@ -171,7 +173,11 @@ pub fn select<I: Clone + PartialEq + Hash>(
         } else {
             wide + theme.space.xs2
         };
-        let words = cut(ui, state, theme.small(theme.muted), field.width() - from);
+        let (style, room) = (theme.small(theme.muted), field.width() - from);
+        if ui.words(state, style.clone()).width > room {
+            untold.push(state.clone());
+        }
+        let words = cut(ui, state, style, room);
         let top = if is_beneath {
             field.top + high + theme.space.xs3
         } else {
@@ -202,10 +208,17 @@ pub fn select<I: Clone + PartialEq + Hash>(
     glyph(ui.backend, octicons::CHEVRON_DOWN, mark, size, ink);
     let room = (field.width() - around(theme)).max(1.0);
     let style = theme.control(ink);
+    let named = option.map_or(empty.to_owned(), |it| it.shown().to_string());
     let words = match option {
-        Some(option) => cut_within(ui, &option.shown(), style, room),
+        Some(option) => cut_within(ui, &option.shown(), style.clone(), room),
         None => cut(ui, empty, theme.control(theme.muted), room),
     };
+    if ui.words(&named, style).width > room {
+        untold.insert(0, named);
+    }
+    if !untold.is_empty() && !ui.is_open(id) {
+        hint_words(ui, theme, id, (field, &untold.join(", ")));
+    }
     let at = Point::new(
         field.left + pad,
         (field.center().y - words.height / 2.0).round(),
