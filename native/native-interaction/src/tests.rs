@@ -288,4 +288,7 @@ fn no_second_press_comes_once_a_person_gets_about_by_the_keyboard() {
     let mut own = Interaction::default();
     pressing(&mut own, (1.0, true), vec![down()]);
     assert!(pressing(&mut own, (1.1, true), vec![tab()]).is_on(), "down");
+    // They let go in the frame of the Tab, or in the next: it is the end of a press either way.
+    let let_go = vec![tab(), Event::Up(AT)];
+    assert!(pressing(&mut own, (1.2, false), let_go).is_on(), "let go");
 }
