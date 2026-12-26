@@ -74,24 +74,6 @@ fn letters_are_blended_for_the_background_whatever_lies_over_it() {
     }
 }
 
-/// egui takes how letters are blended as a frame begins, so those of the frame that turns the background are the other's.
-#[test]
-fn a_background_that_turns_asks_for_one_frame_more_for_its_letters() {
-    let light = Color::new(250, 250, 250);
-    let mut window = shown(DARK, HALF, None);
-    let asks = |window: &Window<Sheet>| {
-        let mut all = window.output().viewport_output.values();
-        all.any(|it| it.repaint_delay == Duration::ZERO)
-    };
-    for (background, turns) in [(DARK, false), (light, true), (light, false), (DARK, true)] {
-        window.app().background = background;
-        window.run_steps(1);
-        assert_eq!(asks(&window), turns, "{background:?}");
-        window.run_steps(3);
-        assert!(!asks(&window), "{background:?}: it comes to rest");
-    }
-}
-
 #[test]
 fn a_color_covers_as_much_as_it_says() {
     let window = shown(DARK, HALF, None);

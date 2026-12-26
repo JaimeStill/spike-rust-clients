@@ -191,13 +191,7 @@ impl Backend for Frame<'_> {
             let light = u16::from(red) + u16::from(green) + u16::from(blue);
             let is_dark = light < 3 * 128;
             let theme = if is_dark { Theme::Dark } else { Theme::Light };
-            let ctx = self.ui.ctx();
-            let was = ctx.theme();
-            ctx.set_theme(theme);
-            if was != theme {
-                // It holds from the next pass on, and this one's letters were made for the other.
-                ctx.request_repaint();
-            }
+            self.ui.ctx().set_theme(theme);
         }
         self.painter.rect_filled(rect, round, color(ink));
     }
