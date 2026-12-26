@@ -337,6 +337,9 @@ fn an_archive_is_read_by_its_last_end_alone() {
             file
         };
         let as_many = [bytes[end + 10]; 2];
+        // Its numbers are right and it is no end, so a reader goes back to the one before.
+        let mut unmarked = ended([0; 2], as_many, 0, 0);
+        unmarked[bytes.len()] = b'p';
         let cases = [
             (
                 "as many parts and no directory",
@@ -346,6 +349,7 @@ fn an_archive_is_read_by_its_last_end_alone() {
                 "as many, none in its directory",
                 ended([0; 2], as_many, 22, 0),
             ),
+            ("the numbers of an end without its mark", unmarked),
             ("of nothing", ended([0; 2], [0; 2], 0, 0)),
             ("another disk", ended([1, 0], [0; 2], 0, 0)),
             ("another disk's directory", ended([0, 1], [0; 2], 0, 0)),
@@ -381,12 +385,17 @@ fn an_archive_is_read_by_its_last_end_alone() {
     assert_eq!(asked(&folder, "a.docx", DOCX, &holds), Ok(()));
     // Two lists of what it holds: a program may go by the other, and case doesn't count.
     let macros = listed(DOCM_MAIN, "");
-    for second in ["[Content_Types].xm_", "[CONTENT_TYPES].xm_"] {
-        let mut lists = archive(&[parts[0], (second, &macros)], false);
-        let last = lists.len() - 22 - 1;
-        lists[last] = if second.contains("CON") { b'L' } else { b'l' };
+    for other in ["[Content_Types].xm_", "[CONTENT_TYPES].xm_"] {
+        let mut lists = archive(&[(other, &macros), parts[0]], false);
+        // Its last letter, in the directory, where no two may be alike as it is made.
+        let name = other.as_bytes();
+        let at = lists
+            .windows(name.len())
+            .rposition(|it| it == name)
+            .unwrap();
+        lists[at + name.len() - 1] = b'l';
         let said = asked(&folder, "a.docx", DOCX, &lists);
-        assert_eq!(said, Err(Answer::Refused), "{second}");
+        assert_eq!(said, Err(Answer::Refused), "{other}");
     }
     let mut twice = archive(&[parts[0], ("b", b"b"), ("c", b"c")], false);
     let last = twice

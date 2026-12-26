@@ -306,7 +306,7 @@ fn part_of<R: Read + Seek>(
     let locator = ZipLocator::new().max_search_space(END as u64);
     let archive = locator.locate_in_reader(file, &mut block, from + END as u64);
     let archive = archive.ok()?;
-    if start + size != from || archive.directory_offset() != start {
+    if start + size != from {
         return None;
     }
     let (mut parts, mut count, mut found) = (archive.entries(&mut block), 0, None);
