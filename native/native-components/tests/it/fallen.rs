@@ -3,11 +3,12 @@
 
 use crate::reading::{arrive, usual};
 use native_components::Kind::Plain;
-use native_components::{button, check, choice, field};
+use native_components::{Command, Names, Transcript, button, check, choice, field};
 use native_contract::{Driver, Watched};
 use native_frame::{App, Effect};
 use native_interface::aria::{Action, ROOT};
-use native_interface::{Control, Key, Kind, Modifiers, node_id};
+use native_interface::{Control, Key, Kind, Modifiers, Press, node_id};
+use native_markdown::Speaker;
 use native_surface::{Backend, Point, Rect};
 use native_view::{Page, Ui};
 
@@ -20,6 +21,7 @@ on_each_backend!(
     after_a_click_that_took_its_button_away_a_key_shows_where_the_focus_is,
     after_a_click_a_key_presses_what_takes_turns_with_what_went,
     a_tool_that_presses_what_goes_hears_where_the_focus_is,
+    what_only_copies_or_selects_is_never_held_back,
 );
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -35,6 +37,7 @@ enum Act {
     Go,
     Then,
     Write(String),
+    Read(Command),
 }
 
 /// What the other control is.
@@ -44,7 +47,14 @@ enum Is {
     Check,
     Choice,
     Field,
+    /// A text to read, in which a key presses nothing.
+    Text,
 }
+
+const CONTROL: Modifiers = Modifiers {
+    control: true,
+    ..Modifiers::NONE
+};
 
 /// Each with a key that does something there.
 const KINDS: [(Is, Key); 7] = [
@@ -65,6 +75,7 @@ struct Two {
     goes: bool,
     /// Whether they take each other's place.
     turns: bool,
+    text: Transcript<Id>,
     asks: Vec<Effect<Id>>,
     did: Vec<Act>,
 }
@@ -83,7 +94,17 @@ impl App for Two {
             };
             page.add(Id::First, Control::new("First", row));
         }
+        if self.is == Is::Text {
+            self.text.declare(&mut page, Act::Read);
+            return page;
+        }
+        let copies = Press {
+            modifiers: CONTROL,
+            ..Key::Char('c').into()
+        };
+        page.hear(copies, Act::Read(Command::Copy));
         let then = match self.is {
+            Is::Text => Kind::Inert,
             Is::Button => Kind::Button(Act::Then),
             Is::Check => Kind::Check {
                 checked: false,
@@ -134,15 +155,35 @@ impl App for Two {
             Is::Field => {
                 field(ui, &theme, &Id::Then, then, ("", None));
             }
+            Is::Text => self.text.show(ui, &theme, then),
         }
     }
 }
 
 /// With the focus on the first, and that shown.
 fn open<D: Driver<Two>>(is: Is) -> D {
+    let mut window: D = launch(is, true);
+    arrive(&mut window);
+    assert_eq!(window.app().focus(), Some(&Id::First));
+    window
+}
+
+/// As it opens, with nothing done yet.
+fn launch<D: Driver<Two>>(is: Is, has_first: bool) -> D {
+    let names = Names {
+        whole: Id::Then,
+        link: |_| Id::Then,
+        fold: |_| Id::Then,
+        touch: |_| Id::Then,
+        read: |_: &Id| None,
+    };
+    let mut text = Transcript::document("text", names, "Then".to_owned());
+    let message = text.add(Speaker::Answer);
+    text.push(message, "A line of it.");
     let two = Two {
         is,
-        has_first: true,
+        has_first,
+        text,
         goes: false,
         turns: false,
         asks: Vec::new(),
@@ -151,8 +192,6 @@ fn open<D: Driver<Two>>(is: Is) -> D {
     let mut window = D::open((300.0, 200.0), Watched::new(two));
     window.frame();
     window.rest();
-    arrive(&mut window);
-    assert_eq!(window.app().focus(), Some(&Id::First));
     window
 }
 
@@ -323,5 +362,29 @@ fn a_tool_that_presses_what_goes_hears_where_the_focus_is<D: Driver<Two>>() {
         assert_eq!(told, Some(node_id(&Id::Then)), "by a click: {by_click}");
         window.press(Key::Enter, Modifiers::NONE);
         assert_eq!(window.app().app.did, [Act::First, Act::Then]);
+    }
+}
+
+/// The very first key does it, though nothing shows where the focus is: it changes nothing. So it is as the window opens, and where
+/// a click took its button away.
+fn what_only_copies_or_selects_is_never_held_back<D: Driver<Two>>() {
+    let cases = [
+        (Is::Text, 'c', Command::Copy),
+        (Is::Text, 'a', Command::SelectAll),
+        (Is::Button, 'c', Command::Copy),
+        (Is::Choice, 'c', Command::Copy),
+    ];
+    for (is, letter, command) in cases {
+        for has_fallen in [false, true] {
+            let case = format!("{letter}, {is:?}, fallen: {has_fallen}");
+            let mut window: D = launch(is, has_fallen);
+            if has_fallen {
+                click_away(&mut window, false);
+            }
+            window.app_mut().app.did.clear();
+            window.press(Key::Char(letter), CONTROL);
+            let did = &window.app().app.did;
+            assert_eq!(*did, [Act::Read(command.clone())], "{case}");
+        }
     }
 }

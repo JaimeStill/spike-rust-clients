@@ -6,7 +6,7 @@
 //! [`client::Client`] sends requests to one base URL, and [`page`] and [`events`] read what comes back in parts.
 //! [`gather`] runs several requests at once, up to a limit. An [`upload::Upload`] sends a file too large to hold,
 //! and a [`download::Download`] writes one. [`mod@file`] holds the files themselves, and [`digest`] what says that
-//! they are whole. [`cache`] keeps what can be fetched again, [`settings`] keeps what a person chose, [`records`]
+//! they are whole. [`cache`] keeps what can be fetched again, [`copies`] what other programs open, [`settings`] keeps what a person chose, [`records`]
 //! what isn't finished, [`leftovers`] what a crash left half written, and [`folders`] says where each system wants
 //! those. The files are here rather than in a crate of their own because they run on this crate's
 //! [`runtime::Runtime`], as the network does.
@@ -14,8 +14,8 @@
 //! # Owns, derives, keeps
 //!
 //! A client owns its connections and the random origin of its run, which every [`client::Client::write`] it makes
-//! carries in its key, and whether the service is there ([`presence`]). It keeps what [`settings`], [`records`] and
-//! [`cache`] write, in the folders [`folders`] names.
+//! carries in its key, and whether the service is there ([`presence`]). It keeps what [`settings`], [`records`], [`copies`]
+//! and [`cache`] write, in the folders [`folders`] names.
 //!
 //! # Queries, commands, events, reactors
 //!
@@ -37,6 +37,7 @@
 
 pub mod cache;
 pub mod client;
+pub mod copies;
 pub mod digest;
 pub mod download;
 pub mod events;
