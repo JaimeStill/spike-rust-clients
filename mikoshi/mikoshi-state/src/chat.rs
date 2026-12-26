@@ -254,7 +254,7 @@ impl Chat {
     /// Gives a number to each call that is new. What was sent and may come back as it was keeps its own.
     ///
     /// A thread that couldn't be read again still shows, as [stale](Self::stale), and its calls with it. There is none here
-    /// where it was never read or is gone, and then its calls are.
+    /// where it was never read, is refused or is gone, and then its calls are.
     pub(crate) fn number_calls(&mut self, turns: &mut Turns) {
         let thread = self.thread.shown();
         let calls = thread.into_iter().flat_map(|thread| {
@@ -307,10 +307,19 @@ impl Chat {
         }
     }
 
+    /// Its thread, or why nothing can be sent to it: it is being read, or it couldn't be.
+    pub(crate) fn read(&self) -> Result<&Thread, Refusal> {
+        let why = match self.thread.error() {
+            Some(_) => Refusal::SessionUnread,
+            None => Refusal::SessionNotRead,
+        };
+        self.thread.shown().ok_or(why)
+    }
+
     /// The decisions on every call that waits, or how many are still to be made. One that [takes no
     /// choice](Self::takes_choices) has none, also where a person chose on it before the other of its name came.
     pub fn decisions(&self) -> Result<Vec<Decided>, Refusal> {
-        let thread = self.thread.shown().ok_or(Refusal::NotRead)?;
+        let thread = self.read()?;
         if let Some(unreadable) = thread.unreadable_asks().next() {
             return Err(Refusal::Unfinished(unreadable.to_string()));
         }

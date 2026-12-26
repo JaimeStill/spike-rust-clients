@@ -67,8 +67,6 @@ pub(super) struct Cards {
     is_due: bool,
     /// Whether a person has just come here by a link, as a notice is.
     has_arrived: bool,
-    /// The one that a person has just asked for, which the focus is to go to.
-    takes_to: Option<CallNumber>,
     /// The one that was brought into view last, where that isn't the first.
     brought: Option<CallNumber>,
     /// Those that were out of view in the last frame, from the next one on.
@@ -87,22 +85,15 @@ impl Cards {
         self.brought = None;
     }
 
-    /// Leads a person who asks for it to this call, with the focus, which is before what they choose there.
+    /// Leads a person who asks for it to this call.
     pub(super) fn lead(&mut self, call: CallNumber) {
         self.has_arrived = true;
         self.brought = Some(call);
-        self.takes_to = Some(call);
     }
 
     /// Whether they were just led to a call, which isn't brought into view yet.
     pub(super) fn is_led(&self) -> bool {
         self.brought.is_some() && (self.has_arrived || self.is_due)
-    }
-
-    /// Where the focus is to go, once.
-    pub(super) fn takes_to(&mut self) -> Option<Id> {
-        let call = self.takes_to.take()?;
-        Some(Id::Region(Region::Ask(call)))
     }
 
     /// Takes in the first call that waits now, where the conversation `was_at_end`, and whether another `shows`, which stays

@@ -256,6 +256,101 @@ fn a_call_that_is_gone_says_so_where_its_choice_was_until_a_person_goes_on() {
     }
 }
 
+fn no_session_or(request: &Request, no_session: support::Answers) -> Option<Answer> {
+    no_session(request).or_else(|| service(request))
+}
+
+/// A session that is refused or gone takes its calls along, chosen on or not: nothing of them shows, no press where they stood
+/// is for anything, and nothing goes, whether *Send* was pressed before that was read, is down as it comes, or is pressed after.
+#[test]
+fn no_call_can_be_decided_in_a_session_that_is_refused_or_gone() {
+    let services: [support::Answers; 2] = [
+        |it| no_session_or(it, support::barred),
+        |it| no_session_or(it, support::deleted),
+    ];
+    for service in services {
+        for size in sizes() {
+            for sends in 0..3 {
+                let case = format!("{size:?}, {sends}");
+                let (mut window, at) = aimed(size, &[lasting(31, "c1", 2)], 31);
+                choose(&mut window, 31, true);
+                window.stand();
+                go_to(&mut window, &SEND);
+                let send = support::shows(&window, &SEND).center();
+                let session = SESSION.parse().unwrap();
+                let decided = window.app().app.state().shown_chat().unwrap().decisions();
+                let decide = Command::Decide(session, decided.unwrap());
+                let ids = [verdict(&window, 31), SEND];
+                let first = call(&window, 31);
+
+                window.app_mut().app.feed_mut().answer = service;
+                if sends == 0 {
+                    window.click(send);
+                } else {
+                    if sends == 1 {
+                        window.button(send, false, true);
+                    }
+                    let feed = window.app_mut().app.feed_mut();
+                    feed.state.run(Command::Reload).unwrap();
+                }
+                for _ in 0..3 {
+                    window.frame();
+                }
+                if sends == 1 {
+                    window.button(send, false, false);
+                }
+                window.stand();
+                let state = window.app().app.state();
+                let error = state.shown_chat().unwrap().thread().error();
+                assert!(error.is_some(), "{case}: it isn't read yet");
+                assert!(state.check(&decide).is_err(), "{case}");
+                assert!(!shows(&window, first), "{case}: the call shows on");
+                for id in &ids {
+                    assert!(!is_there(&window, id), "{case}: {id:?} is left to press");
+                }
+                for place in [send, at] {
+                    window.click(place);
+                    window.press(Key::Space, Modifiers::NONE);
+                    window.press(Key::Enter, Modifiers::NONE);
+                }
+                for id in &ids {
+                    window.ask(Action::Click, node_id(id));
+                }
+                window.stand();
+                assert_eq!(posts(&window), [], "{case}");
+            }
+        }
+    }
+}
+
+/// Where the session can't be read for now alone, its call stays where it is, with what is chosen on it.
+#[test]
+fn a_call_stays_with_its_choice_while_its_session_can_t_be_read_for_now() {
+    for size in sizes() {
+        let case = format!("{size:?}");
+        let (mut window, _) = aimed(size, &[lasting(31, "c1", 2)], 31);
+        choose(&mut window, 31, true);
+        window.stand();
+        let ids = [verdict(&window, 31), SEND];
+        let ask = Id::Region(Region::Ask(call(&window, 31)));
+        let stood = support::extent(&window, &ask);
+
+        let feed = window.app_mut().app.feed_mut();
+        feed.answer = |it| no_session_or(it, support::busy);
+        feed.state.run(Command::Reload).unwrap();
+        window.stand();
+        window.rest();
+        let chat = window.app().app.state().shown_chat().unwrap();
+        assert!(chat.stale().is_some(), "{case}: it was read");
+        assert_eq!(support::extent(&window, &ask), stood, "{case}");
+        assert_eq!(chosen(&window, 31), Some(true), "{case}");
+        for id in &ids {
+            assert!(is_there(&window, id), "{case}: {id:?} is gone");
+        }
+        assert_eq!(posts(&window), [], "{case}");
+    }
+}
+
 /// What the person sent needs no word that it no longer waits.
 #[test]
 fn a_call_that_the_person_decided_goes_as_the_service_has_it() {
