@@ -8,7 +8,7 @@ use mikoshi_domain::content::sound::{Event, Fault, LONGEST, Sound, State};
 use mikoshi_fixture::speaker::{Quiet, Then, Tone};
 use mikoshi_screens::Feed;
 use mikoshi_state::command::{Command as Asked, Playing};
-use mikoshi_state::request::{Heard, Listen, Source};
+use mikoshi_state::request::Heard;
 use native_core::error::Error as ServiceError;
 use std::time::{Duration, Instant};
 
@@ -105,34 +105,37 @@ impl Tape {
             });
             return;
         };
-        client.answer_content(Heard::Preview(Preview::Sound(sound.clone())));
+        client.answer_content(Heard::Preview(Preview::Sound(sound)));
+        client.screen.feed_mut().hear_sound(Playing::Play);
         if matches!(self, Self::Playing | Self::Paused) {
             client.ask(Asked::Sound(Playing::Seek(AT)));
         }
         if self == Self::Paused {
             client.ask(Asked::Sound(Playing::Pause));
         }
-        let is_there = || {
-            let now = sound.now();
-            match self {
-                Self::Waiting => now.is_waiting,
-                Self::Ended => now.state == State::Ended,
-                Self::Unheard | Self::Damaged => matches!(now.state, State::Failed(_)),
-                _ => true,
-            }
-        };
+    }
+
+    /// Waits until its sound came to where it goes by itself once this was asked, and says what it tells of that.
+    pub fn told(self, sound: &Sound, asked: Playing) -> Option<Event> {
         let begun = Instant::now();
-        while !is_there() && begun.elapsed() < SOON {
+        while begun.elapsed() < SOON {
+            let now = sound.now();
+            let is_there = match (asked, now.state) {
+                (Playing::Play, State::Playing) => match self {
+                    Self::Waiting => now.is_waiting,
+                    Self::Ended | Self::Unheard | Self::Damaged => false,
+                    _ => true,
+                },
+                (Playing::Play, State::Ended) => return Some(Event::Ended),
+                (Playing::Play, State::Failed(why)) => return Some(Event::Failed(why)),
+                (Playing::Seek(_), State::Ended) => false,
+                _ => true,
+            };
+            if is_there {
+                break;
+            }
             std::thread::sleep(Duration::from_millis(2));
         }
-        let told = match sound.now().state {
-            State::Ended => Event::Ended,
-            State::Failed(why) => Event::Failed(why),
-            _ => return,
-        };
-        let is_sound = |it: &Listen| matches!(it.source, Source::Sound(_));
-        if let Some(listen) = client.state().listens().into_iter().find(is_sound) {
-            client.hear(&listen, Heard::Sound(told));
-        }
+        None
     }
 }

@@ -10,6 +10,7 @@ use crate::rules::Ruling;
 use crate::search::{Texts, Went};
 use crate::session::{self, ANSWER, PIECE, QUESTION, Talk};
 use crate::signals::{self, Relay};
+use crate::tape::Tape;
 use crate::upload::Adding;
 use mikoshi_domain::chat::answer::{Ending, Reason, Update};
 use mikoshi_domain::chat::turn::Part;
@@ -20,7 +21,7 @@ use mikoshi_fixture::chat::called;
 use mikoshi_screens::Feed;
 use mikoshi_screens::screen::rows;
 pub use mikoshi_screens::screen::{Command, Id, Leaf, Region};
-use mikoshi_state::command::{Choice, Command as Asked, Field, FilterEdit, Refusal, Task};
+use mikoshi_state::command::{Choice, Command as Asked, Field, FilterEdit, Playing, Refusal, Task};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog, InView};
 use mikoshi_state::location::Location;
@@ -174,6 +175,8 @@ pub struct Fixture {
     service: Service,
     /// How the PDF stands in the item that shows, where that has one.
     paper: Option<Paper>,
+    /// How far a person is with the recording in it, where it has one.
+    tape: Option<Tape>,
 }
 
 impl Feed for Fixture {
@@ -182,7 +185,15 @@ impl Feed for Fixture {
     }
 
     fn run(&mut self, command: Asked) -> Result<(), Refusal> {
-        self.state.run(command)
+        let asked = match command {
+            Asked::Sound(playing) => Some(playing),
+            _ => None,
+        };
+        self.state.run(command)?;
+        if let Some(playing) = asked {
+            self.hear_sound(playing);
+        }
+        Ok(())
     }
 
     fn settle(&mut self) {
@@ -210,6 +221,21 @@ impl Feed for Fixture {
 
     fn now(&self) -> Timestamp {
         signals::now()
+    }
+}
+
+impl Fixture {
+    /// Brings the recording that shows to where this leaves it, and hears what it tells of that, within the press: how fast
+    /// its player's thread is counts for nothing.
+    pub(crate) fn hear_sound(&mut self, asked: Playing) {
+        let told = self.state.sound().zip(self.tape);
+        let Some(told) = told.and_then(|(sound, tape)| tape.told(sound, asked)) else {
+            return;
+        };
+        let is_sound = |it: &Listen| matches!(it.source, Source::Sound(_));
+        if let Some(listen) = self.state.listens().into_iter().find(is_sound) {
+            self.state.hear(&listen, Heard::Sound(told));
+        }
     }
 }
 
@@ -285,6 +311,10 @@ impl Client {
             service: Service::talking(options.stock, options.talk, (held, went), (ruling, keeping)),
             paper: match held {
                 Some(Held::Pdf(paper)) => Some(paper),
+                _ => None,
+            },
+            tape: match held {
+                Some(Held::Tape(tape)) => Some(tape),
                 _ => None,
             },
         };
