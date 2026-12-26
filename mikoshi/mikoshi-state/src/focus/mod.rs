@@ -485,9 +485,12 @@ impl State {
             // It is all that a person agrees to: that a context is called something else is other words for one rule, and yet
             // they haven't read them.
             Focus::View(InView::Always(call)) => {
-                let says = self.control(focus).map(|it| it.label);
-                says.zip(self.allows(*call))
-                    .map(|(says, adds)| format!("{says} {adds}"))
+                let ask = self.shown_chat()?.numbered(*call)?;
+                Some(format!(
+                    "{} {}",
+                    self.always_label(ask),
+                    self.allows(*call)?
+                ))
             }
             _ => None,
         };
