@@ -1,0 +1,65 @@
+# A hunt for issue 246 on a throwaway branch that never merges: how one test's program, and one that closes as the app
+# does, end on Windows, on main and on m3-private-ca side by side.
+name: hunt
+on:
+  push:
+    branches: [x7-hunt]
+permissions:
+  contents: read
+jobs:
+  hunt:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [main, m3-private-ca]
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUST_BACKTRACE: full
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.ref }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: ours
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: rust
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+          workspaces: |
+            native -> ../target
+            mikoshi -> ../target
+      # Windows Error Reporting keeps a dump of each program that ends by a fault.
+      - shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps'
+          New-Item -Path $key -Force | Out-Null
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\dumps" | Out-Null
+          New-ItemProperty -Path $key -Name DumpFolder -Value "$env:RUNNER_TEMP\dumps" -PropertyType ExpandString -Force | Out-Null
+          New-ItemProperty -Path $key -Name DumpType -Value 1 -PropertyType DWord -Force | Out-Null
+          New-ItemProperty -Path $key -Name DumpCount -Value 12 -PropertyType DWord -Force | Out-Null
+      - run: |
+          cp ours/native/native-http/examples/leaving.rs native/native-http/examples/ 2>/dev/null || { mkdir -p native/native-http/examples && cp ours/native/native-http/examples/leaving.rs native/native-http/examples/; }
+          (cd mikoshi && cargo test --locked -p mikoshi-app --test it --no-run --message-format=json) |
+            python -c "import json,sys; [print(m['executable']) for m in map(json.loads, sys.stdin) if m.get('executable') and m['target']['name']=='it']" >"$RUNNER_TEMP/exe"
+          (cd native && cargo build --locked -p native-http --example leaving)
+          cat "$RUNNER_TEMP/exe"
+      - run: python ours/hunt/hammer.py test "$(cat "$RUNNER_TEMP/exe")" 600
+      - run: python ours/hunt/hammer.py leaving target/debug/examples/leaving.exe 400
+      - if: always()
+        shell: pwsh
+        run: |
+          $cdb = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
+          Test-Path $cdb
+          foreach ($name in 'it', 'leaving') {
+            Get-ChildItem "$env:RUNNER_TEMP\dumps" -Filter "$name*.dmp" | Select-Object -First 3 | ForEach-Object {
+              "===== $($_.Name)"
+              & $cdb -z $_.FullName -y "$env:GITHUB_WORKSPACE\target\debug\deps;$env:GITHUB_WORKSPACE\target\debug\examples" -c '.ecxr; k 40; !uniqstack; q' 2>&1 | Select-Object -Last 160
+            }
+          }
