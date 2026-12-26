@@ -13,7 +13,7 @@ use mikoshi_domain::id::{ItemId, SessionId, SubagentId};
 use mikoshi_state::focus::InView;
 use mikoshi_state::state::State;
 use mikoshi_state::view::View;
-use native_components::{Body, EntryList, Inside, Leaves, Names, Transcript};
+use native_components::{Body, EntryList, Inside, Leaves, Names, PlayerBar, Transcript};
 use native_markdown::Document;
 use std::num::NonZeroU64;
 use std::sync::Arc;
@@ -59,6 +59,8 @@ pub(super) struct Place {
     pub(super) read: Option<Arc<Document>>,
     /// The pages of the PDF in an item, where it has one.
     pub(super) leaves: Leaves<Id, (ItemId, Sha256)>,
+    /// The bar of the sound in an item, where one is open.
+    pub(super) bar: PlayerBar,
     /// The main view where it scrolls as one.
     pub(super) scrolled: Body<Id>,
     /// The sessions of a context, or an item, which scroll by themselves.
@@ -102,6 +104,7 @@ impl Place {
             shown: None,
             read: None,
             leaves: Leaves::new(PAGES, Id::Region(Region::Pages)),
+            bar: PlayerBar::default(),
             scrolled: Body::new(VIEW),
             listed: Body::new(LISTED),
             beside: Body::new(BESIDE),
@@ -131,7 +134,7 @@ fn content_name(state: &State) -> Option<String> {
 /// Whether a control is the main view's, which is another at each step.
 fn is_in_view(id: &Id) -> bool {
     match id {
-        Id::View(_) | Id::Link(_) | Id::Fold(_) => true,
+        Id::View(_) | Id::Link(_) | Id::Fold(_) | Id::Player(_) => true,
         Id::Region(region) => {
             matches!(
                 region,

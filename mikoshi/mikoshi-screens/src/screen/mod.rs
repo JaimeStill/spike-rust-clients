@@ -42,6 +42,7 @@ mod search;
 mod session;
 mod sessions;
 mod signals;
+mod sound;
 mod stages;
 mod unsent;
 mod uploads;
@@ -79,7 +80,9 @@ use mikoshi_state::view::View;
 use native_catalog::{Event, Themes};
 use native_components::layout::Breadth;
 use native_components::tokens::Scheme;
-use native_components::{Body, Command as Reading, Destination, Grip, Lead, LinkKey, Theme, Tree};
+use native_components::{
+    Body, Command as Reading, Destination, Grip, InPlayer, Lead, LinkKey, Theme, Tree,
+};
 use native_frame::Effect;
 use native_surface::{Backend, Files, Input, Point, Rect};
 use native_view::{Page, Ui};
@@ -117,6 +120,8 @@ pub enum Id {
     Key(usize, Option<usize>),
     /// An event of the signal flow, by its number among all that were read.
     Event(u64),
+    /// A part of the bar of controls of the sound that is open.
+    Player(InPlayer),
     /// What selects by touch.
     Grip(Grip),
     /// What happened last, told to an accessibility tool and drawn nowhere; each is another, so that the same

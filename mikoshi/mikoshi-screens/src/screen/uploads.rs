@@ -231,6 +231,9 @@ impl<F: Feed> Screen<F> {
                     "Download"
                 });
             }
+            Id::View(InView::Play) if !self.is_coming() && !self.is_stopped() => {
+                return Some("Play");
+            }
             Id::Dialog(control) => control,
             _ => return None,
         };

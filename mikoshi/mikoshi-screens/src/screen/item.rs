@@ -38,11 +38,25 @@ struct Says {
 
 /// How it is said how far a text is read.
 #[derive(Clone, Copy)]
-enum Far {
+pub(super) enum Far {
     /// To the byte, on the screen.
     Exact,
     /// In quarters, to a tool, which reads each change out.
     Quarters,
+}
+
+impl Far {
+    /// How much of so many bytes is here.
+    pub(super) fn said(self, read: u64, size: u64) -> String {
+        let all = size_in_words(size);
+        match (self, read * 4 / size.max(1)) {
+            (Self::Exact, _) => format!("{} of {all}.", size_in_words(read)),
+            (Self::Quarters, 0) => format!("The file has {all}."),
+            (Self::Quarters, 1) => format!("A quarter of {all} is here."),
+            (Self::Quarters, 2) => format!("Half of {all} is here."),
+            (Self::Quarters, _) => format!("Three quarters of {all} are here."),
+        }
+    }
 }
 
 impl<F: Feed> Screen<F> {
@@ -139,7 +153,9 @@ impl<F: Feed> Screen<F> {
         let is_ingest = |id: &Id| matches!(id, Id::View(InView::Retry | InView::Stages));
         // In place of what can't be shown there is a card, with the download first.
         let has_card = self.has_card();
-        let (save, rest) = self.before(rest, |id| !has_card || *id != Id::View(InView::Save));
+        let (save, rest) = self.before(rest, |id| {
+            !has_card || !matches!(id, Id::View(InView::Play | InView::Save))
+        });
         let (ingest, rest) = self.before(rest, |id| !is_ingest(id));
         let (tools, rest) = self.before(rest, is_after);
         // The button for the rest of a text stands over it.
@@ -273,6 +289,10 @@ impl<F: Feed> Screen<F> {
             return Some(says("", "Loading\u{2026}".to_owned()));
         };
         let item = &detail.item;
+        // The card says it.
+        if self.has_card() {
+            return None;
+        }
         let content = view.content()?.shown();
         if let Some(error) = content.error() {
             return Some(failed(error.to_string()));
@@ -307,8 +327,9 @@ impl<F: Feed> Screen<F> {
                     ..says(strong, more)
                 }
             }
-            // The card says it.
-            Some(Preview::NotYet(_) | Preview::Unshown(_)) => return None,
+            Some(
+                Preview::NotYet(_) | Preview::Unshown(_) | Preview::Playable(_) | Preview::Sound(_),
+            ) => return None,
             Some(Preview::Large(_)) => says(
                 "This is large, and isn't read until you ask for it.",
                 size_in_words(item.size),
@@ -344,17 +365,7 @@ impl<F: Feed> Screen<F> {
                     "Reading all of it.",
                     format!("All {all} are here, and are made ready to show."),
                 ),
-                Remainder::Reading => {
-                    let quarters = content.read() * 4 / size.max(1);
-                    let read = match (far, quarters) {
-                        (Far::Exact, _) => format!("{} of {all}.", size_in_words(content.read())),
-                        (Far::Quarters, 0) => format!("The file has {all}."),
-                        (Far::Quarters, 1) => format!("A quarter of {all} is here."),
-                        (Far::Quarters, 2) => format!("Half of {all} is here."),
-                        (Far::Quarters, _) => format!("Three quarters of {all} are here."),
-                    };
-                    ("Reading all of it.", read)
-                }
+                Remainder::Reading => ("Reading all of it.", far.said(content.read(), size)),
             },
             Part::TooLong => {
                 let most = size_in_words(WHOLE_AT_MOST);

@@ -20,7 +20,7 @@ use mikoshi_state::view::View;
 use native_components::glyph::octicons;
 use native_components::layout::{Align, Measure, Outline, Part, Places, Room, outline};
 use native_components::{
-    Contents, Over, Scrolled, Sheet, StepMark, Theme, area_height, busy, field_height,
+    Contents, InPlayer, Over, Scrolled, Sheet, StepMark, Theme, area_height, busy, field_height,
     glyph_button, glyph_button_size, hint_all, link, mark_button, ring, said, step,
 };
 use native_interface::Kind as Does;
@@ -108,6 +108,7 @@ impl<F: Feed> Measure<Id> for Measures<'_, '_, F> {
                 let draft = screen.feed.state().draft();
                 (0.0, area_height(ui, theme, draft, width, lines))
             }
+            Id::Player(_) => (width, screen.bar_height(ui, width)),
             _ if is_tab(id) => {
                 let name = ui.control(id).map_or("", |it| it.name.as_str());
                 let words = ui.words(name, theme.reading(theme.ink));
@@ -158,6 +159,8 @@ pub(super) struct Placed {
     pub around: Option<(Rect, Rc<[Self; 2]>)>,
     /// A picture.
     pub picture: Option<(Rect, Picture)>,
+    /// The bar of the sound in an item.
+    pub player: Option<Rect>,
     /// The marks of steps, each by the step's place, and where the next begins.
     pub steps: Vec<(Rect, StepMark, Option<f32>)>,
     /// The edges of boxes around what is said.
@@ -194,6 +197,10 @@ impl Placed {
                 Id::Region(
                     Region::Conversation | Region::Beside | Region::Standing | Region::Sending,
                 ) => continue,
+                Id::Player(_) => {
+                    placed.player = Some(place);
+                    continue;
+                }
                 Id::Region(_) => &mut placed.regions,
                 id if is_tab(id) => &mut placed.tabs,
                 id if icon(id, false).is_some() => &mut placed.glyphs,
@@ -231,6 +238,10 @@ impl Placed {
         let all = all.chain(&self.glyphs).chain(&self.links);
         let mut all = all.map(|(id, place)| (id, place));
         let mut marks = self.marks.iter().map(|(id, _, place)| (id, place));
+        if matches!(id, Id::Player(_)) {
+            // What a person does in it is of all of it.
+            return self.player;
+        }
         all.find(|(own, _)| *own == id)
             .or_else(|| marks.find(|(own, _)| *own == id))
             .map(|(_, place)| *place)
@@ -263,6 +274,9 @@ impl Placed {
         region(Region::Sending, self.sending.as_ref().or(status));
         region(Region::Picture, self.picture.as_ref().map(|it| &it.0));
         region(Region::Beside, self.beside.as_ref().map(|it| &it.0));
+        if let Some(place) = &self.player {
+            say(&Id::Player(InPlayer::Bar), place);
+        }
         let listed = self.listed.as_ref().map(|it| &it.0);
         let listed = listed.or(self.around.as_ref().map(|it| &it.0));
         region(Region::Listed, listed.or(self.items.as_ref()));
@@ -297,6 +311,8 @@ impl Placed {
         let signs = part.signs.iter();
         self.signs
             .extend(signs.map(|(place, sign)| (place.moved(left, top), *sign)));
+        let player = part.player.map(|it| it.moved(left, top));
+        self.player = player.or(self.player);
         let steps = part.steps.iter();
         self.steps.extend(
             steps.map(|(place, mark, next)| {
@@ -722,6 +738,9 @@ impl<F: Feed> Screen<F> {
         }
         for (place, sign) in &placed.signs {
             sign.show(ui, theme, at(place));
+        }
+        if let Some(place) = &placed.player {
+            self.show_bar(ui, theme, at(place));
         }
         for (place, mark, next) in &placed.steps {
             let next = next.map(|it| it + top);

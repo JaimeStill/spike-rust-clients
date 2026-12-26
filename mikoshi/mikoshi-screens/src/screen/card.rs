@@ -4,8 +4,10 @@
 //! What is said stands in regions that the page is declared from and the layout is held to. The stages of its ingest come
 //! last, beneath the button that opens them, so that it moves nothing over it.
 
+use super::item::Far;
 use super::page::Leave;
 use super::session::{Piece, Placed};
+use super::sound::is_playing;
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_domain::content::Preview;
@@ -15,6 +17,7 @@ use mikoshi_domain::items::IngestState;
 use mikoshi_domain::phrase::Phrase;
 use mikoshi_domain::search::{Match, Query};
 use mikoshi_state::focus::{Focus, InView};
+use mikoshi_state::view::{ContentView, ItemView};
 use native_components::glyph::octicons;
 use native_components::layout::{Align, Part};
 use native_components::{Contents, Marked, Theme, glyph, said};
@@ -31,15 +34,16 @@ const CARD: Id = Id::Region(Region::Card);
 const SAVE: Id = Id::View(InView::Save);
 
 /// What the card says.
-struct Card {
-    icon: &'static [Segment],
-    heading: String,
-    more: String,
+pub(super) struct Card {
+    pub icon: &'static [Segment],
+    pub heading: String,
+    pub more: String,
 }
 
 impl Card {
     /// The card of content of this media type that shows so. Nothing where some of it shows, or could.
     fn of(media_type: &str, preview: &Preview) -> Option<Self> {
+        let kind = Kind::of(media_type);
         let (heading, more) = match preview {
             Preview::NotYet(kind @ (Kind::Audio | Kind::Video)) => {
                 let many = match kind {
@@ -53,14 +57,15 @@ impl Card {
             }
             // Its kind can be shown, and this one can't.
             Preview::Unshown(Some(why)) => {
-                let what = match Kind::of(media_type) {
-                    Kind::Pdf => "PDF",
-                    Kind::Image => "picture",
-                    _ => "file",
+                let (what, done) = match kind {
+                    Kind::Pdf => ("PDF", "shown"),
+                    Kind::Image => ("picture", "shown"),
+                    Kind::Audio => ("recording", "played"),
+                    _ => ("file", "shown"),
                 };
                 let why = sentence(why);
                 (
-                    format!("This {what} can\u{2019}t be shown"),
+                    format!("This {what} can\u{2019}t be {done}"),
                     format!("{why} Download it to open it in another program."),
                 )
             }
@@ -83,6 +88,7 @@ impl Card {
         };
         let icon = match preview {
             Preview::NotYet(Kind::Video) => octicons::VIDEO,
+            _ if kind == Kind::Audio => octicons::SOUND,
             _ => octicons::FILE,
         };
         Some(Self {
@@ -154,12 +160,16 @@ impl<F: Feed> Screen<F> {
     fn file_card(&self) -> Option<Card> {
         let view = self.item()?;
         let item = &view.detail().shown()?.item;
+        if self.is_recording() {
+            return self.sound_card(Far::Exact);
+        }
         Card::of(&item.media_type, view.content()?.shown().shown()?)
     }
 
     /// Whether the item that shows has the card in place of its content.
     pub(super) fn has_card(&self) -> bool {
-        self.preview().is_some_and(Preview::is_unshown)
+        let content = self.item().and_then(ItemView::content);
+        content.is_some_and(ContentView::has_card)
     }
 
     /// By which match of which search a person came to the item, where there is a passage to show of it.
@@ -172,6 +182,8 @@ impl<F: Feed> Screen<F> {
     pub(super) fn file_said(&self, region: &Region) -> Option<String> {
         match region {
             Region::Card | Region::CardHead => Some(self.file_card()?.heading),
+            // A tool isn't told of each byte that comes.
+            Region::CardMore if self.is_recording() => Some(self.sound_card(Far::Quarters)?.more),
             Region::CardMore => Some(self.file_card()?.more),
             Region::FoundBy => {
                 let (query, _) = self.led_by()?;
@@ -195,7 +207,13 @@ impl<F: Feed> Screen<F> {
         leave: Leave<'_>,
     ) {
         page.open(CARD, self.region(Region::Card), Vec::new());
-        self.declare_said(page, [(Region::CardHead, true), (Region::CardMore, true)]);
+        let more = self.file_said(&Region::CardMore);
+        let has_more = more.is_some_and(|it| !it.is_empty());
+        let said = [(Region::CardHead, true), (Region::CardMore, has_more)];
+        self.declare_said(page, said);
+        let (play, save) = self.before(save, |id| *id == SAVE);
+        self.declare_controls(page, play, leave);
+        self.declare_bar(page);
         self.declare_controls(page, save, leave);
         self.declare_said(page, [(Region::Saved, self.saving_said().is_some())]);
         page.close();
@@ -237,10 +255,19 @@ impl<F: Feed> Screen<F> {
         if let Some(head) = has(Region::CardHead) {
             own = own.with([middle(ui, &head, title(), words)]);
         }
+        let reading = theme.reading(theme.ink);
         if let Some(more) = has(Region::CardMore) {
-            let more = middle(ui, &more, theme.reading(theme.ink), words);
+            let mut job = Job::new(&*card.more, reading);
+            job.align = TextAlign::Center;
+            let more = Part::words(job).key(more).width(words);
             own = own.with([more.margin_top(space.xs2)]);
+        } else if self.is_recording() {
+            // What is said there comes and goes as it plays, and moves nothing.
+            let room = Part::column().height(reading.line);
+            own = own.with([room.margin_top(space.xs2)]);
         }
+        let inner = (width - 2.0 * space.s).max(1.0);
+        own = own.with(self.lay_playing(ui, theme, page.ids(), inner));
         let save = page.ids().contains(&SAVE);
         own = own.with(save.then(|| Part::named(SAVE).margin_top(space.s)));
         if let Some(saved) = has(Region::Saved) {
@@ -328,5 +355,5 @@ fn is_here(id: &Id) -> bool {
                 | Region::Unwhole
         )
     );
-    is_said || *id == SAVE || is_ingest(id)
+    is_said || *id == SAVE || is_playing(id) || is_ingest(id)
 }

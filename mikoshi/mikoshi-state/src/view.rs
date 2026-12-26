@@ -134,9 +134,21 @@ impl ContentView {
 
     /// How many of its bytes have come, where it is a recording that a person asked to play.
     pub fn coming(&self) -> Option<u64> {
-        let is_asked = self.asked == AskedFor::ByPerson && self.shown.is_reading();
-        let plays = matches!(Kind::of(&self.of.media_type), Kind::Audio | Kind::Video);
-        (is_asked && plays).then_some(self.read)
+        (self.plays() && self.shown.is_reading()).then_some(self.read)
+    }
+
+    /// Whether it is a recording that a person asked to play, whatever has come of that.
+    pub fn plays(&self) -> bool {
+        let is_recording = matches!(Kind::of(&self.of.media_type), Kind::Audio | Kind::Video);
+        is_recording && self.asked == AskedFor::ByPerson
+    }
+
+    /// Whether a card stands for it: it can't be shown, or it is for a person to play.
+    pub fn has_card(&self) -> bool {
+        let is_carded = |it: &Preview| {
+            it.is_unshown() || matches!(it, Preview::Playable(_) | Preview::Sound(_))
+        };
+        self.plays() || self.shown.shown().is_some_and(is_carded)
     }
 
     /// How all of it stands, where the text that shows is the beginning of one that a person can ask for all of.
