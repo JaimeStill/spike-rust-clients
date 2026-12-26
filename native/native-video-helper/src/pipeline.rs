@@ -5,7 +5,6 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
-use gst::prelude::*;
 use gstreamer as gst;
 use gstreamer_app as gst_app;
 use gstreamer_video as gst_video;
@@ -186,7 +185,7 @@ fn join(
         _ => None,
     };
     let kind = kind.filter(|it| !open(&shared.kinds).contains(it));
-    let make = |name: &str| gst::ElementFactory::make(name);
+    let make = gst::ElementFactory::make;
     let mut row = Vec::new();
     match kind {
         None => row.push(

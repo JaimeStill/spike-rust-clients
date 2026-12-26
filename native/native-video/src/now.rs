@@ -18,6 +18,8 @@ pub struct Now {
     pub length: Option<Duration>,
     /// From 0 to 1.
     pub volume: f32,
+    /// Whether it plays in name alone, since its helper has given nothing for a second.
+    pub is_waiting: bool,
     /// The picture for this place. It stays until the next one: after a seek, at the end, and after a failure.
     pub frame: Option<Arc<Frame>>,
     /// How long until the next picture is due, while it plays and where that is known. Where it isn't, `wake` is called.

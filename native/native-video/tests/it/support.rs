@@ -1,7 +1,8 @@
-//! What the tests share: a video by the fake helper, and a way out for its sound that nobody hears, at the speed of a
-//! clock.
+//! What the tests share, `native-video-helper`'s among them: a video that is looked at as a screen looks, and a way out for
+//! its sound that nobody hears, at the speed of a clock.
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+#![allow(dead_code, reason = "each of the two suites uses a part of it")]
 
 use std::fs::File;
 use std::io::{Seek as _, Write as _};
@@ -147,26 +148,26 @@ pub fn said(words: &str) -> File {
     file
 }
 
-pub fn helper() -> Helper {
-    Helper::at(env!("CARGO_BIN_EXE_native-video-fake")).within(Duration::from_millis(1_500))
-}
-
 /// A video, and each time that it called.
 pub struct Bench {
     pub video: Video,
     pub calls: Receiver<()>,
 }
 
-/// Opens what the fake helper makes of these words.
-pub fn open(words: &str, speaker: impl Speaker + 'static) -> Result<Bench, Trouble> {
-    let (call, calls) = channel();
-    let video = Video::open(&helper(), said(words), speaker, move || {
-        let _ = call.send(());
-    })?;
-    Ok(Bench { video, calls })
-}
-
 impl Bench {
+    /// Opens this by that helper.
+    pub fn of(
+        helper: &Helper,
+        file: File,
+        speaker: impl Speaker + 'static,
+    ) -> Result<Self, Trouble> {
+        let (call, calls) = channel();
+        let video = Video::open(helper, file, speaker, move || {
+            let _ = call.send(());
+        })?;
+        Ok(Self { video, calls })
+    }
+
     /// Does as a screen does: looks when a picture is due and when it is called, until this holds. Gives each look.
     pub fn until(&mut self, what: &str, holds: impl Fn(&Now) -> bool) -> Vec<Now> {
         let begin = Instant::now();
@@ -199,11 +200,6 @@ impl Bench {
     pub fn ends(&mut self) -> Vec<Now> {
         self.until("the end", |now| now.state == State::Ended)
     }
-}
-
-/// The number of the picture that is shown.
-pub fn number(now: &Now) -> u64 {
-    now.frame.as_ref().unwrap().pixels[0].into()
 }
 
 pub fn ms(ms: u64) -> Duration {

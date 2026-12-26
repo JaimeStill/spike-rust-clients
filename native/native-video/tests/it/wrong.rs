@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 
 use native_video::{Helper, Missing, State, Trouble, Video};
 
-use crate::support::{Bench, Nowhere, PATIENCE, Room, ms, open, said};
+use crate::fake::open;
+use crate::support::{Bench, Nowhere, PATIENCE, Room, ms, said};
 
 /// The processes that this one started and that aren't gone, by the thread that started them.
 fn children() -> usize {
@@ -112,6 +113,34 @@ fn a_helper_that_ends_hangs_or_finds_damage_ends_its_video_alone() {
 }
 
 #[test]
+fn a_video_whose_helper_stops_stands_there_and_says_that_it_waits_before_it_fails() {
+    // By the player's clock and by the system's.
+    for words in ["hangs 1000", "stops 1000"] {
+        let mut bench = open(words, Room::default()).unwrap();
+        bench.begins();
+        bench.video.play();
+        let mut waited = None;
+        let begin = Instant::now();
+        let failed = loop {
+            let now = bench.video.now();
+            assert!(now.place <= ms(120), "two pictures came: {:?}", now.place);
+            if now.is_waiting {
+                assert_eq!(now.state, State::Playing);
+                waited.get_or_insert(begin.elapsed());
+            }
+            if let State::Failed(why) = now.state {
+                assert!(!now.is_waiting);
+                break why;
+            }
+            assert!(begin.elapsed() < PATIENCE);
+            std::thread::sleep(ms(5));
+        };
+        assert!(waited.unwrap() >= ms(1_000));
+        assert_eq!(failed, Trouble::TooSlow);
+    }
+}
+
+#[test]
 fn a_helper_that_sends_more_than_it_may_is_ended() {
     assert_eq!(fails("floods 60000"), Trouble::Broken);
     assert_eq!(fails("floods-sound 60000"), Trouble::Broken);
@@ -133,7 +162,7 @@ fn a_dropped_video_returns_at_once_and_its_helper_is_gone() {
     for words in ["plays 60000", "silent 60000", "hangs 1000"] {
         let mut bench = open(words, Room::default()).unwrap();
         bench.video.play();
-        bench.until("it plays", |now| now.place > ms(20));
+        bench.begins();
         let begin = Instant::now();
         drop(bench);
         assert!(begin.elapsed() < ms(500), "{:?}", begin.elapsed());

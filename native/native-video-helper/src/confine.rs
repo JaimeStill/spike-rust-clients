@@ -214,6 +214,7 @@ mod tests {
         std::fs::write(&own, "x").unwrap();
         assert_eq!(tried(&own, port).len(), 9, "each goes through before");
         std::fs::write(&own, "x").unwrap();
+        let parent = rustix::process::getppid().unwrap();
         let file = File::open(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml")).unwrap();
         assert!(confine(&file));
         assert_eq!(tried(&own, port), Vec::<&str>::new());
@@ -222,7 +223,6 @@ mod tests {
         File::open(format!("/proc/self/fd/{number}")).unwrap();
         File::open("/usr/bin/true").unwrap();
         UnixStream::pair().unwrap();
-        let parent = rustix::process::getppid().unwrap();
         assert!(rustix::process::kill_process(parent, rustix::process::Signal::CONT).is_err());
     }
 

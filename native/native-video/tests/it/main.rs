@@ -5,6 +5,8 @@
 mod elsewhere;
 mod facts;
 #[cfg(target_os = "linux")]
+mod fake;
+#[cfg(target_os = "linux")]
 mod playing;
 #[cfg(target_os = "linux")]
 mod support;

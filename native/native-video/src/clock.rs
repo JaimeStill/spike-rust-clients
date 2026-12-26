@@ -2,6 +2,8 @@
 
 use std::time::{Duration, Instant};
 
+use native_sound::transport::WAITING;
+
 /// Where it is, and since when it runs.
 #[derive(Debug, Clone)]
 pub struct Clock {
@@ -11,18 +13,21 @@ pub struct Clock {
     is_playing: bool,
     /// Whether the picture of its place is there. It stands until it is.
     is_ready: bool,
+    /// Since when it stands for want of it.
+    lacks: Instant,
     /// Where the video ends, once that is known.
     end: Option<Duration>,
 }
 
 impl Clock {
     /// One that stands at this place until its picture is there.
-    pub fn new(place: Duration, is_playing: bool) -> Self {
+    pub fn new(place: Duration, is_playing: bool, now: Instant) -> Self {
         Self {
             place,
             since: None,
             is_playing,
             is_ready: false,
+            lacks: now,
             end: None,
         }
     }
@@ -51,10 +56,11 @@ impl Clock {
     }
 
     /// Stands at that place until its picture is there.
-    pub fn seek(&mut self, to: Duration) {
+    pub fn seek(&mut self, to: Duration, now: Instant) {
         self.place = to;
         self.since = None;
         self.is_ready = false;
+        self.lacks = now;
         self.end = None;
     }
 
@@ -64,6 +70,21 @@ impl Clock {
             self.is_ready = true;
             self.mark(now);
         }
+    }
+
+    /// The picture of its place isn't there, though more are to come: it stands here until it is.
+    pub fn hold(&mut self, now: Instant) {
+        if self.is_ready {
+            self.is_ready = false;
+            self.lacks = now;
+            self.mark(now);
+        }
+    }
+
+    /// Whether it plays in name alone, for as long as a sound that is said to wait.
+    pub fn is_waiting(&self, now: Instant) -> bool {
+        let lacks = now.saturating_duration_since(self.lacks);
+        self.is_playing && !self.is_ready && lacks >= WAITING
     }
 
     /// Nothing comes after this place.

@@ -90,7 +90,7 @@ mod fake {
                 return;
             }
             let (picture, sound) = match does {
-                "silent" => (Track::Plays, Track::None),
+                "silent" | "stops" => (Track::Plays, Track::None),
                 "unheard" => (Track::Plays, lack("audio/mpeg")),
                 "unseen" => (lack("video/x-h264"), Track::Plays),
                 "neither" => (lack("video/x-h264"), Track::None),
@@ -131,7 +131,7 @@ mod fake {
                     self.socket.write_all(&[3; 7]).unwrap();
                     std::thread::sleep(Duration::from_secs(60));
                 }
-                "damaged" | "leaves" | "hangs" => {
+                "damaged" | "leaves" | "hangs" | "stops" => {
                     self.picture();
                     self.picture();
                     match does {

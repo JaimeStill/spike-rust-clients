@@ -77,6 +77,6 @@ pub fn load() -> bool {
         return false;
     };
     let is_loaded = |name: &&str| gst::Plugin::load_file(file(&folder, name)).is_ok();
-    let has_all = NEEDED.iter().all(|it| is_loaded(&it));
+    let has_all = NEEDED.iter().all(&is_loaded);
     has_all && OTHERS.iter().filter(|it| is_loaded(it)).count() > 0
 }

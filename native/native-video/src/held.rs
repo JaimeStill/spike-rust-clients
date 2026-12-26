@@ -184,9 +184,10 @@ impl Held {
         }
     }
 
-    /// Whether a clock may go on: the picture of its place was shown, or none comes.
-    pub fn is_there(&self) -> bool {
-        self.is_there || (self.pictures.is_ended && self.frames.is_empty())
+    /// Whether a clock at this place is to stand: its picture is still to come.
+    pub fn lacks(&self, place: Duration) -> bool {
+        let is_past = !self.is_there || place > self.pictured;
+        is_past && self.frames.is_empty() && !self.pictures.is_ended
     }
 
     /// Where the last picture ends, once no more come.

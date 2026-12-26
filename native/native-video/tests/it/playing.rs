@@ -7,7 +7,8 @@ use std::time::Instant;
 use native_sound::Fault;
 use native_video::{Now, Picture, Sound, State};
 
-use crate::support::{Bench, Nowhere, Room, ms, number, open};
+use crate::fake::{number, open};
+use crate::support::{Bench, Nowhere, Room, ms};
 
 /// Each look showed the newest picture that was due, but for the time that a look takes; and nothing older came after.
 fn in_time(looks: &[Now]) {
@@ -159,7 +160,7 @@ fn where_no_sound_server_answers_the_picture_plays_alone_and_says_so() {
 #[test]
 fn a_sound_server_that_goes_away_leaves_the_picture_playing_from_its_place() {
     let room = Room::default();
-    let mut bench = open("plays 1500", room.clone()).unwrap();
+    let mut bench = open("plays 1600", room.clone()).unwrap();
     bench.video.play();
     let before = bench
         .until("it plays", |now| now.place > ms(300))
@@ -172,13 +173,14 @@ fn a_sound_server_that_goes_away_leaves_the_picture_playing_from_its_place() {
     let after = looks.iter().find(|it| it.sound != Sound::Plays).unwrap();
     assert!(after.place >= before.place, "{:?}", after.place);
     assert!(after.place < before.place + ms(300), "{:?}", after.place);
-    assert_eq!(bench.ends().last().unwrap().place, ms(1_500));
+    assert_eq!(bench.ends().last().unwrap().place, ms(1_600));
 }
 
 #[test]
 fn a_sound_that_is_shorter_than_its_pictures_ends_in_silence_and_they_play_on() {
     let room = Room::default();
     let mut bench = open("short-sound 1000", room.clone()).unwrap();
+    bench.begins();
     bench.video.play();
     let looks = bench.ends();
     in_time(&looks);

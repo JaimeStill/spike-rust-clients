@@ -81,7 +81,8 @@ unicode-segmentation = "1.14.0"
 # See docs/decisions/0012-media.md
 gstreamer = "0.25.4"
 gstreamer-app = "0.25.2"
-gstreamer-video = "0.25.4"
+# The version is for the names of the colours of high brightness; every system of the last five years has a later one.
+gstreamer-video = { version = "0.25.4", features = ["v1_18"] }
 # What that program is confined by.
 landlock = "0.4.8"
 libc = "0.2"

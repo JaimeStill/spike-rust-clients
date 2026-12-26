@@ -63,13 +63,15 @@ impl Shared {
     pub fn ask(&self, inner: &mut Inner, asked: Asked) {
         let bytes = asked.bytes();
         let flags = SendFlags::DONTWAIT | SendFlags::NOSIGNAL;
-        let why = match send(&self.socket, &bytes, flags) {
-            Ok(count) if count == bytes.len() => return,
+        match send(&self.socket, &bytes, flags) {
+            Ok(count) if count == bytes.len() => {}
             // It has read nothing for thousands of questions.
-            Ok(_) | Err(Errno::AGAIN) => Trouble::TooSlow,
-            Err(_) => Trouble::Lost,
-        };
-        inner.trouble.get_or_insert(why);
+            Ok(_) | Err(Errno::AGAIN) => {
+                inner.trouble.get_or_insert(Trouble::TooSlow);
+            }
+            // It is gone, and may have said why: who reads it comes to that.
+            Err(_) => {}
+        }
     }
 
     /// Lets the helper send as much again as was taken.
@@ -185,7 +187,7 @@ impl Video {
         });
         let mut video = Self {
             shared: Arc::clone(&shared),
-            leader: Leader::System(Clock::new(Duration::ZERO, false)),
+            leader: Leader::System(Clock::new(Duration::ZERO, false, Instant::now())),
             is_playing: false,
             volume: 1.0,
             length,
@@ -244,7 +246,7 @@ impl Video {
         let asked = inner.held.seek(number, place);
         self.shared.ask(&mut inner, asked);
         drop(inner);
-        self.leader = Leader::System(Clock::new(place, self.is_playing));
+        self.leader = Leader::System(Clock::new(place, self.is_playing, Instant::now()));
     }
 
     /// Plays on from the place, or from the beginning after the end.
@@ -281,7 +283,7 @@ impl Video {
             Leader::Sound(player) => player.seek(to),
             Leader::System(clock) => {
                 let to = self.length.map_or(to, |length| to.min(length));
-                clock.seek(to);
+                clock.seek(to, Instant::now());
                 let mut inner = self.shared.lock();
                 let number = inner.held.number().wrapping_add(1);
                 let asked = inner.held.seek(number, to);
@@ -317,9 +319,11 @@ impl Video {
         }
         let now = Instant::now();
         let mut inner = self.shared.lock();
+        let mut is_waiting = false;
         let (place, mut state) = match (&mut self.leader, heard) {
             (Leader::Sound(_), Some(heard)) => {
                 self.length = heard.length;
+                is_waiting = heard.is_waiting;
                 let state = match heard.state {
                     Heard::Playing => State::Playing,
                     Heard::Ended => State::Ended,
@@ -350,9 +354,12 @@ impl Video {
         let end = match &mut self.leader {
             Leader::System(clock) => {
                 // It runs from the moment that the picture is given out.
-                if inner.held.is_there() {
+                if inner.held.lacks(place) {
+                    clock.hold(now);
+                } else {
                     clock.ready(now);
                 }
+                is_waiting = clock.is_waiting(now);
                 inner.held.end()
             }
             // The player tells of its own end.
@@ -367,6 +374,7 @@ impl Video {
             Some(next.saturating_sub(place))
         });
         if let Some(trouble) = trouble {
+            is_waiting = false;
             state = State::Failed(trouble);
         }
         Now {
@@ -374,6 +382,7 @@ impl Video {
             place,
             length: self.length,
             volume: self.volume,
+            is_waiting,
             frame: due.frame,
             next: next.flatten(),
             picture: self.picture.clone(),
