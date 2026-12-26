@@ -491,7 +491,10 @@ impl State {
                     }
                     view.last = Some(covered.paging());
                 }
-                view.covered.settle(covered);
+                // Another page that was asked for isn't the one that shows, which would stand under its number.
+                let is_same = !view.is_turning();
+                let keeps = |error: &Error| is_same && error.is_transient();
+                view.covered.settle_or_keep(covered, keeps);
             }
         }
     }

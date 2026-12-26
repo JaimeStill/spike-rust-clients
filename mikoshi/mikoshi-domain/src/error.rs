@@ -49,7 +49,14 @@ impl Error {
     /// command whose answer never came may have happened, and whether to send it again is a person's to
     /// decide.
     pub fn is_transient(&self) -> bool {
-        matches!(self, Self::Service(error) if error.is_transient())
+        match self {
+            Self::Service(error) => error.is_transient(),
+            Self::Undrawn(why) => why.may_pass(),
+            Self::Invalid(_)
+            | Self::Conditions { .. }
+            | Self::Unconfirmed { .. }
+            | Self::NotRetryable { .. } => false,
+        }
     }
 
     /// Whether the service refused because it doesn't have what the operation names: the context or the

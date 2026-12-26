@@ -489,10 +489,17 @@ impl State {
                 let detail = view.detail.shown();
                 detail.is_none_or(|detail| detail.item.sha256 == sha256)
             }
-            View::Context(view) => view.covered.shown().is_none_or(|covered| {
-                let mut items = covered.page.items.iter().flatten();
-                items.any(|item| item.sha256 == sha256)
-            }),
+            View::Context(view) => {
+                // What was kept of a read that failed says nothing of what is there now.
+                let read = view
+                    .covered
+                    .shown()
+                    .filter(|_| view.covered.error().is_none());
+                read.is_none_or(|covered| {
+                    let mut items = covered.page.items.iter().flatten();
+                    items.any(|item| item.sha256 == sha256)
+                })
+            }
             _ => false,
         }
     }

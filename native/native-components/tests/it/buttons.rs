@@ -14,7 +14,13 @@ on_each_backend!(
     a_button_with_an_icon_keeps_the_contract,
 );
 
-const KINDS: [Kind; 4] = [Kind::Primary, Kind::Plain, Kind::Link, Kind::Danger];
+const KINDS: [Kind; 5] = [
+    Kind::Primary,
+    Kind::Plain,
+    Kind::Link,
+    Kind::Danger,
+    Kind::Notice,
+];
 
 const NAME: &str = "Open a copy";
 
@@ -71,6 +77,7 @@ fn role(theme: &Theme, kind: Kind) -> (Color, Color) {
         Kind::Plain => (theme.bg.control, theme.ink),
         Kind::Link => (theme.bg.base, theme.primary.ink),
         Kind::Danger => (theme.danger.solid, theme.danger.on),
+        Kind::Notice => (theme.warning.tint, theme.ink),
     }
 }
 
@@ -87,7 +94,7 @@ fn every_kind_shows_an_icon_words_and_a_key_in_a_row<D: Driver<Rows>>() {
                     most,
                     sizes: Vec::new(),
                 };
-                let mut window = D::open((600.0, 1300.0), Watched::new(app));
+                let mut window = D::open((600.0, 1600.0), Watched::new(app));
                 window.frame();
                 let sizes = window.app().app.sizes.clone();
                 let mut top = 12.0;

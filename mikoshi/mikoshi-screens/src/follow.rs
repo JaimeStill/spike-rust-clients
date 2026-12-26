@@ -111,10 +111,14 @@ pub(crate) fn follow<I: Clone + PartialEq + Hash>(
     let View::Session(view) = state.view() else {
         return;
     };
-    let Some((chat, thread, edition)) = state
-        .shown_chat()
-        .and_then(|chat| Some((chat, chat.thread().shown()?, chat.edition()?)))
+    let chat = state.shown_chat();
+    let Some((chat, thread, edition)) =
+        chat.and_then(|chat| Some((chat, chat.thread().shown()?, chat.edition()?)))
     else {
+        // The state let it go, as refused or gone: nor does it show on.
+        if chat.is_some_and(|it| it.thread().error().is_some()) && shown.take().is_some() {
+            transcript.arrange(0, &[]);
+        }
         return;
     };
     let lane = thread.lane(view.agent);

@@ -241,8 +241,7 @@ impl<F: Feed> Screen<F> {
         if !told.is_empty() {
             self.said.add(&told.join(" "));
         }
-        asked.extend(self.events.takes_to().map(Effect::Focus));
-        asked.extend(self.here.cards.takes_to().map(Effect::Focus));
+        asked.extend(self.goes_to.take().map(Effect::Focus));
         asked.extend(self.returned.take().map(Effect::Restore));
         asked
     }

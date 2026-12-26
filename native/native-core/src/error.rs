@@ -100,7 +100,16 @@ impl Error {
         match self {
             Self::Network(_) | Self::Untrusted { .. } | Self::Timeout | Self::Ended => true,
             Self::Refused(problem) => problem.status == 429 || problem.status >= 500,
-            _ => false,
+            Self::Setup(_)
+            | Self::Request(_)
+            | Self::ReadOnly
+            | Self::UnknownCursor(_)
+            | Self::UnknownUpload
+            | Self::File(_)
+            | Self::FileChanged
+            | Self::Corrupt(_)
+            | Self::TooLarge { .. }
+            | Self::Decode { .. } => false,
         }
     }
 }

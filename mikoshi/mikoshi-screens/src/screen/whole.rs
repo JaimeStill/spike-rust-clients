@@ -46,8 +46,15 @@ impl<F: Feed> Screen<F> {
     /// Takes in how the session is to show, once nothing that a person presses would move by it. Until then the calls stand
     /// that did, each by its number. One that has gone keeps its place, takes no press, and once that is over
     /// [says so](Screen::keeps_gone).
+    ///
+    /// Those of a session that is refused or gone go at once, under a press too, with all else of it: nobody may decide them
+    /// here, nor know whether they wait.
     pub(super) fn turn(&mut self) {
         if !self.is_session_read() {
+            let chat = self.feed.state().shown_chat();
+            if chat.is_some_and(|chat| chat.thread().error().is_some()) {
+                self.here.turned = Turned::default();
+            }
             return;
         }
         self.note_answers();

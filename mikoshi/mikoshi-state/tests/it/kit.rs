@@ -389,6 +389,16 @@ fn what_is_read_again_shows_until_its_answer_comes() {
     assert_eq!((load.shown(), load.error()), (None, Some(&"no")));
     load.again();
     assert_eq!(load, Load::Reading(None));
+    // Kept only where whoever takes the answer says so of why it failed, and through each read that fails so.
+    load.settle(Ok(3));
+    for _ in 0..2 {
+        load.again();
+        load.settle_or_keep(Err("away"), |why| *why == "away");
+        assert_eq!((load.shown(), load.error()), (Some(&3), Some(&"away")));
+    }
+    load.again();
+    load.settle_or_keep(Err("gone"), |why| *why == "away");
+    assert_eq!((load.shown(), load.error()), (None, Some(&"gone")));
 }
 
 #[test]
