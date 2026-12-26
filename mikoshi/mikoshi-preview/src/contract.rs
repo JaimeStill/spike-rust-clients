@@ -202,6 +202,7 @@ each_state! {
     a_video_that_is_paused_on_a_phone: screen(PHONE, Open::Item(Held::Film(Tape::Paused, WIDE_PICTURE))), |it| it.alike > 5, |it| it.controls > 5;
     a_video_that_ended: screen(PHONE, Open::Item(Held::Film(Tape::Ended, WIDE_PICTURE))), |it| it.alike > 5, |it| it.controls > 5;
     a_video_that_stopped: screen(PHONE, Open::Item(Held::Film(Tape::Stopped, WIDE_PICTURE))), |it| it.alike > 5, |it| it.controls > 5;
+    a_video_that_probably_wont_play: screen(PHONE, Open::Item(Held::Film(Tape::Doubted, WIDE_PICTURE))), |it| it.alike > 5, |it| it.controls > 5;
     a_video_without_its_sound: screen(PHONE, Open::Item(Held::Film(Tape::Silent, WIDE_PICTURE))), |it| it.alike > 5, |it| it.controls > 5;
     a_video_whose_package_is_missing: screen(PHONE, Open::Item(Held::Film(Tape::NoLibrary, WIDE_PICTURE))), |it| it.alike > 5, |it| it.controls > 5;
     a_recording: screen(PHONE, Open::Item(Held::Tape(Tape::Unasked))), |it| it.alike > 5, |it| it.controls > 5;

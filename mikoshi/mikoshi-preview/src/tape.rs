@@ -240,7 +240,8 @@ impl Reel {
         if !matches!(self.tape, Tape::Begun | Tape::Waiting) {
             client.ask(Asked::Recording(Playing::Seek(AT)));
         }
-        if self.tape == Tape::Paused {
+        // What says something of its own stands still, so that it can be read and drawn once.
+        if matches!(self.tape, Tape::Paused | Tape::Silent) {
             client.ask(Asked::Recording(Playing::Pause));
         }
     }
