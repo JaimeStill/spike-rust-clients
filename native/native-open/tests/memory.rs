@@ -1,6 +1,6 @@
 //! How much memory an archive that lies has asked for in one request. A binary of its own, since it looks at what the whole
 //! process allocates.
-
+#![cfg(target_os = "linux")]
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use std::alloc::{GlobalAlloc, Layout, System};
