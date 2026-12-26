@@ -812,8 +812,9 @@ fn a_download_says_how_far_it_is_and_how_it_ended_where_it_was_asked_for() {
                 assert!(ended.starts_with(said), "{ended}");
             }
             // Two clicks in one place would be a double one, whose second stops nothing.
+            support::let_turn(&mut window);
             window.click(support::whole(&window, &Id::View(InView::Save)).center());
-            rest(&mut window);
+            support::let_turn(&mut window);
             press(&mut window, Key::Enter);
             let stopped = support::declared(&window, Region::Saved);
             assert_eq!(stopped.as_deref(), Some("Stopped saving notes.md."));
