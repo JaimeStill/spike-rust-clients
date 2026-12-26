@@ -38,7 +38,6 @@ use mikoshi_domain::error::Error;
 use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::id::{ContextId, SessionId};
 use mikoshi_domain::time::Zone;
-use native_core::error::Error as ServiceError;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -58,14 +57,13 @@ use crate::kit::notices::{Notice, Notices};
 use crate::kit::turns::Turns;
 use crate::location::Location;
 use crate::picker::Picker;
-use crate::request::{Answer, Heard, Listen, Report, Request, Source, Wait, is_unanswered};
+use crate::request::{Answer, Heard, Listen, Report, Request, Source, Wait};
 use crate::settings;
-use crate::signals::SignalsView;
 use crate::tree::{Tree, TreeId};
 use crate::uploads;
-use crate::view::{StagesView, View};
+use crate::view::View;
 use changes::{Sending, Undo};
-use fresh::Pin;
+use fresh::{Pin, Topic};
 use overlay::{Overlay, Pane};
 use places::{Called, Kept, Step};
 use posts::Post;
@@ -365,8 +363,9 @@ impl State {
         self.is_read_only
     }
 
-    /// Why the service can't be reached now, when it can't: the listening has lost it, or isn't connected and the way down
-    /// failed for want of an answer, which a launch at a closed port says at once. It holds until the listening is back,
+    /// Why what shows isn't kept up to date now, when it isn't. That is another fact than whether the service answers, which
+    /// `native_http::presence` alone knows: it may answer every read and refuse to be listened to. The listening has lost it,
+    /// or isn't connected and the way down failed for want of an answer, which a launch at a closed port says at once. It holds until the listening is back,
     /// which it tries by itself, and then what shows is read again. A read that fails while the listening holds, such as
     /// a 503, is that read's own trouble, shown with why and Try again.
     pub fn unreachable(&self) -> Option<&Error> {
@@ -377,25 +376,6 @@ impl State {
             }
             Live::Connected | Live::Ended => None,
         }
-    }
-
-    /// Whether the service is there although [`unreachable`](Self::unreachable) has a reason: it said itself why it doesn't
-    /// tell of changes, as where it serves as many streams as it can, or another stream of what shows is open. That the
-    /// listening is lost is another fact than whether the service answers, which the client's requests know and rest by
-    /// (`native_http::presence`): what shows may be out of date in both cases, and only in one is nothing there.
-    pub fn is_answered(&self) -> bool {
-        let is_said = |error: &Error| match error {
-            Error::Service(ServiceError::Refused(problem)) => !problem.is_bare(),
-            error => !is_unanswered(error),
-        };
-        let others = [
-            self.signals().map(SignalsView::live),
-            match &self.view {
-                View::Item(view) => view.stages().map(StagesView::live),
-                _ => None,
-            },
-        ];
-        self.unreachable().is_none_or(is_said) || others.contains(&Some(&Live::Connected))
     }
 
     /// Whether something that shows couldn't be read: a person is told that the service is out of reach, or is offered to
@@ -729,7 +709,7 @@ impl State {
             return;
         }
         let again = self.unpin(wait);
-        if let Some(report) = self.take(wait, answer) {
+        if let Some(report) = self.take(wait, answer, &again) {
             self.outbox.push(Event::Reported(Box::new(report)));
         }
         if !again.is_empty() {
@@ -789,10 +769,11 @@ impl State {
         self.keep_place();
     }
 
-    fn take(&mut self, wait: &Wait, answer: Answer) -> Option<Report> {
+    /// Takes an answer, to be read `again` for these since something has happened that it may not hold.
+    fn take(&mut self, wait: &Wait, answer: Answer, again: &[Topic]) -> Option<Report> {
         match (&wait.request, answer) {
             (Request::Path(id), Answer::Path(path)) => {
-                self.take_look(*id, &path);
+                self.take_look(*id, &path, again.contains(&Topic::Way(*id)));
                 self.take_way(*id, &path);
                 self.always.take_way(*id, &path);
                 if *id == self.selected && self.path.is_reading() {
@@ -818,13 +799,16 @@ impl State {
                 self.see_session(
                     (*context, *session),
                     read.as_ref().as_ref().map(|it| &it.session),
+                    again.contains(&Topic::Kept(Keep::Session(*context, *session))),
                 );
                 if is_awaited {
                     self.take_session(*session, *read);
                 }
             }
             (Request::SavedAs(context, session, seq), Answer::SavedAs(saved)) => {
-                self.see_saved((*context, *session, *seq), saved);
+                let of = (*context, *session, *seq);
+                let is_old = again.contains(&Topic::Kept(Keep::Answer(of.0, of.1, of.2)));
+                self.see_saved(of, saved, is_old);
             }
             (Request::Subagent(_, session, agent), Answer::Subagent(read)) => {
                 self.take_subagent(*session, *agent, *read);
@@ -849,7 +833,9 @@ impl State {
                 self.let_decisions_go(wait.turn);
                 self.end_history(wait.turn);
             }
-            (Request::Rules(on), Answer::Rules(ruled)) => self.take_rules(*on, *ruled),
+            (Request::Rules(on), Answer::Rules(ruled)) => {
+                self.take_rules(*on, *ruled, again.contains(&Topic::Rules(*on)));
+            }
             (Request::Change(..), Answer::Change(result)) => return self.take_result(result),
             _ => {}
         }

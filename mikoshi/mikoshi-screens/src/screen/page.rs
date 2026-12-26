@@ -30,12 +30,10 @@ use std::num::NonZeroU64;
 /// What Escape does wherever the focus is. A control says it for itself only where it does something else.
 pub(super) type Leave<'l> = Option<&'l Command>;
 
-/// What a banner says while the service can't be reached. It stays the same while that holds, so that it is told
-/// once; why is its description.
-const UNREACHABLE: &str =
-    "Can't reach the service. The client tries again by itself; what shows may be out of date.";
-/// What it says where the service answers, and doesn't tell of what others change.
-const UNTOLD: &str = "Changes by others aren't heard now. The client tries again by itself; what shows may be out of date.";
+/// What a banner says while nothing tells of what others change, whether or not the service answers a read. It stays the same
+/// while that holds, so that it is told once; why is its description.
+const STOPPED: &str =
+    "Live updates have stopped. The client tries again by itself; what shows may be out of date.";
 /// What a banner says while the client only reads.
 const READ_ONLY: &str = "Read only: this client looks at this service, and changes nothing there.";
 /// What reads again what failed.
@@ -537,11 +535,9 @@ impl<F: Feed> Screen<F> {
                 // The one place that shows what the library said of it. A tool finds it here, and isn't told it by itself.
                 let why = self.feed.state().unreachable();
                 let why = why.map(|it| it.technical().unwrap_or_else(|| it.to_string()));
-                let is_answered = self.feed.state().is_answered();
-                let said = if is_answered { UNTOLD } else { UNREACHABLE };
                 return Control {
                     about: why.map(|why| format!("Why: {why}")),
-                    ..Control::inert(said, Role::Alert)
+                    ..Control::inert(STOPPED, Role::Alert)
                 };
             }
             Region::ReadOnly => (READ_ONLY.to_owned(), Role::Status),

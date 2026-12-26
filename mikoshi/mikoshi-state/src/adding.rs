@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use mikoshi_domain::contexts::{Context, Path};
+use mikoshi_domain::contexts::Path;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
 
@@ -107,16 +107,16 @@ impl Adding {
         self.ways.remove(&id);
     }
 
-    /// Has the ways read again that `changed` may be on, which are all of them where that isn't known.
-    pub(crate) fn forget_ways(&mut self, changed: Option<ContextId>) {
-        self.ways.retain(|_, way| match (way, changed) {
-            (Ok(way), Some(changed)) => !way
-                .contexts()
-                .iter()
-                .map(Context::id)
-                .any(|id| id == changed),
-            _ => false,
-        });
+    /// The contexts whose ways were read that `changed` may be on, which are all of them where that isn't known.
+    pub(crate) fn ways_on(&self, changed: Option<ContextId>) -> impl Iterator<Item = ContextId> {
+        let on = self
+            .ways
+            .iter()
+            .filter(move |(_, way)| match (way, changed) {
+                (Ok(way), Some(changed)) => way.passes(changed),
+                _ => true,
+            });
+        on.map(|(id, _)| *id)
     }
 
     /// What shows of the listed files, and of these uploads.

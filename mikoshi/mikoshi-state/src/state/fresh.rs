@@ -1,14 +1,14 @@
 //! Keeping what shows as new as the service: which reads an event makes old, and when they are asked again.
 //!
-//! An event only says that something changed, so what it concerns is read again. Three rules hold:
+//! An event only says that something changed, so what it concerns is read again. Four rules hold:
 //!
 //! 1. A read that was asked again after an event is never answered by one sent before it.
 //! 2. However many events come, a read is under way at most once, and asked again at most once after that.
-//! 3. An event neither closes nor covers anything, whatever is open on top.
+//! 3. What is read to know whether a change was done isn't said not to be by an answer that is old already.
+//! 4. An event neither closes nor covers anything, whatever is open on top.
 
 use std::collections::BTreeSet;
 
-use mikoshi_domain::contexts::{Context, Path};
 use mikoshi_domain::digest::Sha256;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::events::{Event, Happening, Heard, Put};
@@ -17,7 +17,7 @@ use mikoshi_domain::id::{ContextId, SessionId};
 use super::State;
 use crate::dialog::Dialog;
 use crate::doubt::Keep;
-use crate::removal::Target;
+use crate::removal::{Removal, Target};
 use crate::request::{Pace, Request, Wait};
 use crate::tree::TreeId;
 use crate::view::View;
@@ -27,6 +27,8 @@ use crate::view::View;
 pub(super) enum Topic {
     /// The way down to the selected context.
     Path,
+    /// The way down to a context that is named, or that a change in doubt is of.
+    Way(ContextId),
     /// One context's children in a tree.
     Branch(TreeId, ContextId),
     /// What the main pane shows.
@@ -139,6 +141,14 @@ impl State {
     fn mark(&mut self, topic: Topic) {
         match topic {
             Topic::Path => self.path.again(),
+            Topic::Way(context) => {
+                // Whoever has come to it since the answer was asked for took that too.
+                if context == self.selected {
+                    self.path.again();
+                }
+                self.read_way_again(context);
+                self.doubts.look_at(context);
+            }
             Topic::Branch(tree, context) => {
                 self.with_tree(tree, |tree| tree.read_branch_again(context));
             }
@@ -167,22 +177,53 @@ impl State {
 
     /// The read of `topic` that is under way, whoever asked for it: an answer that was on its way before is as old for all.
     fn awaited(&self, topic: Topic) -> Option<Request> {
-        let under_way = |request: Request| self.reads().contains(&request).then_some(request);
-        match topic {
-            Topic::Path => under_way(Request::Path(self.selected)),
-            Topic::Branch(tree, context) => {
-                let page = self.tree(tree)?.awaited(context)?;
-                Some(Request::Children(tree, context, page.clone()))
+        let reads = self.reads().into_iter();
+        let mut own: Vec<Request> = reads.filter(|it| self.tells_of(it, topic)).collect();
+        // A session says all of itself, and a sub-agent's read only what that did.
+        let whole = own
+            .iter()
+            .position(|it| matches!(it, Request::Session(..)))
+            .unwrap_or_default();
+        (!own.is_empty()).then(|| own.swap_remove(whole))
+    }
+
+    /// Whether the answer to `request` tells of `topic`. Each kind of read is here with what makes its answer old, or that no
+    /// event does, so that a new kind can't be added without saying which.
+    fn tells_of(&self, request: &Request, topic: Topic) -> bool {
+        match request {
+            Request::Path(id) => {
+                topic == Topic::Way(*id) || topic == Topic::Path && *id == self.selected
             }
-            Topic::View => self.view.waits_for(self.selected),
-            Topic::Chat(session) => {
-                let context = self.chat(session)?.context;
-                let whole = under_way(Request::Session(context, session));
-                whole.or_else(|| self.awaited_chat(session))
+            Request::Children(tree, context, _) => topic == Topic::Branch(*tree, *context),
+            Request::Covered(..)
+            | Request::Item(_)
+            | Request::Search(_)
+            | Request::Sessions(..) => topic == Topic::View,
+            Request::Names(..) => {
+                let own = match topic {
+                    Topic::View => self.view.waits_for(self.selected),
+                    Topic::Losers => self.removal().and_then(Removal::waits_for),
+                    _ => None,
+                };
+                own.as_ref() == Some(request)
             }
-            Topic::Rules(context) => under_way(Request::Rules(context)),
-            Topic::Kept(keep) => under_way(keep.request()),
-            Topic::Losers => self.removal()?.waits_for(),
+            Request::Session(context, session) => {
+                topic == Topic::Chat(*session)
+                    || topic == Topic::Kept(Keep::Session(*context, *session))
+            }
+            Request::Subagent(_, session, _) => topic == Topic::Chat(*session),
+            Request::SavedAs(context, session, seq) => {
+                topic == Topic::Kept(Keep::Answer(*context, *session, *seq))
+            }
+            Request::Rules(context) => topic == Topic::Rules(*context),
+            // No event tells that an item is called otherwise.
+            Request::Cited(_) | Request::ContentName(_) => false,
+            // These read nothing of the service.
+            Request::Note(..)
+            | Request::Place(_)
+            | Request::Settings(_)
+            | Request::Pause(_)
+            | Request::Change(..) => false,
         }
     }
 
@@ -225,8 +266,6 @@ impl State {
                 // are among it, and the rest cost one read each, once. What a view has of it that isn't worth reading
                 // again, the view itself keeps (`View::read_again`).
                 if missed || was_lost {
-                    self.forget_ways(None);
-                    self.doubts.look_again(|_| true);
                     self.all()
                 } else {
                     Vec::new()
@@ -243,25 +282,14 @@ impl State {
             Heard::Event(Ok(Event { what, .. })) => {
                 let topics = self.concerns(&what);
                 match what {
-                    Happening::ContextDeleted(id) => {
-                        self.forget_ways(Some(id));
-                        _ = self.is_gone_now(Target::Context(id));
-                    }
-                    Happening::ContextPut { context, .. } => {
-                        self.forget_ways(Some(context));
-                        self.doubts.look_again(|id| id == context);
-                    }
+                    Happening::ContextDeleted(id) => _ = self.is_gone_now(Target::Context(id)),
                     Happening::ItemDeleted(id) => _ = self.is_gone_now(Target::Item(id)),
                     _ => {}
                 }
                 topics
             }
             // It can't say what changed, so anything may have.
-            Heard::Event(Err(_)) => {
-                self.forget_ways(None);
-                self.doubts.look_again(|_| true);
-                self.all()
-            }
+            Heard::Event(Err(_)) => self.all(),
         };
         if !topics.is_empty() {
             self.touch(&topics);
@@ -275,7 +303,13 @@ impl State {
         let ruled = ruled.chain(self.always.contexts());
         let ruled: BTreeSet<ContextId> = ruled.collect();
         topics.extend(ruled.into_iter().map(Topic::Rules));
-        topics.extend(self.doubts.kept().map(Topic::Kept));
+        for keep in self.doubts.kept() {
+            topics.push(Topic::Kept(keep));
+            if let Keep::Session(_, session) = keep {
+                topics.push(Topic::Chat(session));
+            }
+        }
+        topics.extend(self.ways(None));
         for id in [TreeId::Side, TreeId::Target] {
             let open = self.tree(id).map(|tree| tree.read_branches());
             let open = open.into_iter().flatten();
@@ -286,12 +320,47 @@ impl State {
         topics
     }
 
+    /// The ways that `changed` may be on, or all of them where that isn't known.
+    fn ways(&self, changed: Option<ContextId>) -> impl Iterator<Item = Topic> {
+        let looks = self.doubts.altered().chain(self.doubts.looks());
+        let looks = looks.filter(|it| changed.is_none_or(|changed| changed == *it));
+        let mut ways: BTreeSet<ContextId> = looks.collect();
+        ways.extend(self.ways_wanted());
+        ways.extend(self.adding().into_iter().flat_map(|it| it.ways_on(changed)));
+        ways.extend(self.always.ways_on(changed));
+        ways.into_iter().map(Topic::Way)
+    }
+
+    /// The reads under way that say what contexts are called, or which rules hold. What their answers name isn't known yet,
+    /// so it may be any.
+    fn telling(&self) -> impl Iterator<Item = Topic> {
+        self.reads().into_iter().flat_map(|request| match request {
+            Request::Rules(context) => vec![Topic::Rules(context)],
+            Request::Names(..) => {
+                let mut own = vec![Topic::View, Topic::Losers];
+                own.retain(|topic| self.tells_of(&request, *topic));
+                own
+            }
+            _ => Vec::new(),
+        })
+    }
+
+    /// The contexts whose rules are being read.
+    fn ruled_reads(&self) -> impl Iterator<Item = ContextId> {
+        self.telling().filter_map(|it| match it {
+            Topic::Rules(context) => Some(context),
+            _ => None,
+        })
+    }
+
     fn concerns(&self, what: &Happening) -> Vec<Topic> {
         let is_list = matches!(self.view, View::Context(_));
         let view = |concerns: bool| concerns.then_some(Topic::View);
         let chat = |session| {
             let chat = self.chat(session).filter(|chat| self.concerns_anyone(chat));
-            chat.map(|chat| Topic::Chat(chat.id))
+            // One that is read for something else alone may be opened before the answer comes.
+            let topic = Topic::Chat(session);
+            (chat.is_some() || self.awaited(topic).is_some()).then_some(topic)
         };
         match what {
             Happening::ContextPut {
@@ -307,6 +376,8 @@ impl State {
                 topics.extend(view(
                     is_list && *how != Put::Made || self.origin_names(*context),
                 ));
+                topics.extend(self.ways(Some(*context)));
+                topics.extend(self.telling().filter(|_| *how != Put::Made));
                 let loses = self.removal().is_some_and(|it| it.names(*context));
                 topics.extend(loses.then_some(Topic::Losers));
                 let shows = self.rules_show(*context, *how);
@@ -323,6 +394,8 @@ impl State {
                 let mut topics = self.branches(was_in);
                 topics.extend(self.is_on_path(*context).then_some(Topic::Path));
                 topics.extend(view(is_list || self.origin_names(*context)));
+                topics.extend(self.ways(Some(*context)));
+                topics.extend(self.telling());
                 let shows = self.rules_show(*context, Put::Renamed);
                 let doubts = self.doubts.ruled().filter(|it| it == context);
                 let ruled = doubts.chain(shows).chain(self.always.mentioning(*context));
@@ -342,7 +415,8 @@ impl State {
             Happening::Decided { session, rules } => {
                 // No other event tells of the rules it added, nor on which contexts these are.
                 let ruled = self.doubts.ruled().chain(self.rules_open());
-                let ruled: BTreeSet<ContextId> = ruled.chain(self.always.contexts()).collect();
+                let ruled = ruled.chain(self.always.contexts());
+                let ruled: BTreeSet<ContextId> = ruled.chain(self.ruled_reads()).collect();
                 let ruled = ruled.into_iter().filter(|_| !rules.is_empty());
                 let ruled = ruled.map(Topic::Rules);
                 chat(*session).into_iter().chain(ruled).collect()
@@ -352,6 +426,7 @@ impl State {
                 let doubts = self.doubts.ruled().filter(|it| it == context);
                 // Whether one of these is below it isn't known of a context that a sub-agent works over.
                 let ruled = doubts.chain(shown).chain(self.always.contexts());
+                let ruled = ruled.chain(self.ruled_reads());
                 let ruled: BTreeSet<ContextId> = ruled.collect();
                 ruled.into_iter().map(Topic::Rules).collect()
             }
@@ -399,7 +474,7 @@ impl State {
         let Some(path) = self.path.shown() else {
             return true;
         };
-        context == self.selected || is_in(path, context)
+        context == self.selected || path.passes(context)
     }
 
     /// Whether an item shows that came from this context, or from what lies in it.
@@ -421,11 +496,4 @@ impl State {
             _ => false,
         }
     }
-}
-
-fn is_in(path: &Path, context: ContextId) -> bool {
-    path.contexts()
-        .iter()
-        .map(Context::id)
-        .any(|id| id == context)
 }

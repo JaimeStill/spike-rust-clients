@@ -125,6 +125,7 @@ impl State {
         &mut self,
         (context, session): (ContextId, SessionId),
         read: Result<&Session, &Error>,
+        is_old: bool,
     ) {
         let keep = Keep::Session(context, session);
         if read.is_err_and(Error::is_gone) {
@@ -137,7 +138,7 @@ impl State {
         let own = self.doubts.of(&Aim::Keep(keep)).and_then(Doubt::change);
         let is_done = |now| matches!(own, Some(Change::SaveSession(_, _, to)) if *to == now);
         let seen = now.map(is_done).map_err(unseen);
-        match self.doubts.see_kept(keep, seen) {
+        match self.doubts.see_kept(keep, seen, is_old) {
             Some(Seen::Done(doubt)) => {
                 self.session_saved(session, now.unwrap_or_default());
                 self.tell(told_of_session(&doubt));
@@ -178,10 +179,11 @@ impl State {
         &mut self,
         (context, session, seq): (ContextId, SessionId, u32),
         read: Result<Vec<(ItemId, String)>, Error>,
+        is_old: bool,
     ) {
         let keep = Keep::Answer(context, session, seq);
         let is_done = read.as_ref().map(|saved| !saved.is_empty());
-        match self.doubts.see_kept(keep, is_done.map_err(unseen)) {
+        match self.doubts.see_kept(keep, is_done.map_err(unseen), is_old) {
             Some(Seen::Done(doubt)) => {
                 let saved = read.unwrap_or_default();
                 let Some((item, name)) = named_as_asked(&doubt, seq, saved) else {

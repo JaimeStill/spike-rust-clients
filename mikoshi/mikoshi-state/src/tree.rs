@@ -457,14 +457,6 @@ impl Tree {
         open
     }
 
-    /// The page of a context's children that is being read.
-    pub(crate) fn awaited(&self, id: ContextId) -> Option<&PageRequest> {
-        match &self.branches.get(&id)?.rest {
-            Rest::Reading(page) => Some(page),
-            _ => None,
-        }
-    }
-
     /// Opens the tree down to where `path` ends, reading further pages until each context on the way shows, or
     /// [`REVEALED`] of them were read.
     pub(crate) fn reveal(&mut self, path: &Path) {

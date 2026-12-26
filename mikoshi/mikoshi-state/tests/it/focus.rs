@@ -621,7 +621,17 @@ fn in_hand(state: &State) -> impl PartialEq + use<> {
         }
         _ => None,
     };
+    // Of a delete it is what it says. That its names are read again takes nothing from anyone.
+    let deletes = match state.dialog() {
+        Some(Dialog::Delete(it)) => Some((
+            (it.target(), it.name(), it.costs(), it.losers()),
+            (it.unsent(), it.news().map(str::to_owned), it.action()),
+        )),
+        _ => None,
+    };
     let dialog = state.dialog().cloned().map(|dialog| match dialog {
+        // As one of the others that hold nothing.
+        Dialog::Delete(_) => Dialog::Help,
         // Its lists and its tree are read again, and what is written in it stays.
         Dialog::Rules { context, .. } => Dialog::Rules {
             context,
@@ -643,7 +653,7 @@ fn in_hand(state: &State) -> impl PartialEq + use<> {
     let files = state.files_listed().cloned();
     let rows = state.rows_of_files().files.len();
     (
-        (dialog, files, rows),
+        (dialog, deletes, files, rows),
         written,
         state.shows_notices(),
         state.shows_contexts(),

@@ -34,11 +34,16 @@ impl State {
     }
 
     /// Takes the rules of a context, for the dialog that shows them and for each change of them in doubt.
-    pub(super) fn take_rules(&mut self, context: ContextId, ruled: Result<Ruled, Error>) {
+    pub(super) fn take_rules(
+        &mut self,
+        context: ContextId,
+        ruled: Result<Ruled, Error>,
+        is_old: bool,
+    ) {
         // The service says only of a context that it doesn't have it.
         let is_gone = ruled.as_ref().is_err_and(Error::is_gone);
         let is_read = ruled.is_ok();
-        let seen = self.doubts.see_rules(context, ruled.as_ref().ok());
+        let seen = self.doubts.see_rules(context, ruled.as_ref().ok(), is_old);
         self.always.take_rules(context, &ruled);
         if let Some(Dialog::Rules { read, news, .. }) = self.rules_dialog(context) {
             if let (Some(before), Ok(now)) = (read.shown(), &ruled) {

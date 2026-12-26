@@ -175,14 +175,14 @@ impl State {
     }
 
     /// Takes the answer to a look for a context in doubt.
-    pub(super) fn take_look(&mut self, id: ContextId, path: &Result<Path, Error>) {
+    pub(super) fn take_look(&mut self, id: ContextId, path: &Result<Path, Error>, is_old: bool) {
         if !self.doubts.looked(id) {
             return;
         }
         match path {
             Ok(path) => {
                 let now = path.contexts().iter().find(|it| it.id() == id);
-                match now.and_then(|now| self.doubts.see(now).map(|seen| (now, seen))) {
+                match now.and_then(|now| self.doubts.see(now, is_old).map(|seen| (now, seen))) {
                     Some((now, Seen::Done(doubt))) => self.was_altered(now, &doubt),
                     Some((_, Seen::NotYet(Some(trouble)))) => {
                         self.say_of_doubt(&Aim::Alter(id), trouble);
