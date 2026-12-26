@@ -218,6 +218,10 @@ each_state! {
     a_recording_that_is_paused_on_a_phone: screen(PHONE, Open::Item(Held::Tape(Tape::Paused))), |it| it.alike > 5, |it| it.controls > 5;
     a_recording_that_nobody_hears: screen(PHONE, Open::Item(Held::Tape(Tape::Unheard))), |it| it.alike > 5, |it| it.controls > 5;
     a_recording_that_is_damaged: screen(PHONE, Open::Item(Held::Tape(Tape::Damaged))), |it| it.alike > 5, |it| it.controls > 5;
+    an_item_that_is_old: screen(PHONE, Open::OldItem(Held::Long(Shows::Beginning))), |it| it.alike > 5, |it| it.controls > 5;
+    a_pdf_that_is_old: screen(WIDE, Open::OldItem(Held::Pdf(Paper::Drawn))), |it| it.alike > 20, |it| it.controls > 20;
+    a_word_document_that_is_old: screen(PHONE, Open::OldItem(Held::Word(None))), |it| it.alike > 5, |it| it.controls > 5;
+    tool_rules_that_are_old: screen(PHONE, Open::Rules(Ruling::OldWritten)), |it| it.alike > 2, |it| it.controls > 2;
     an_item_that_is_loading: screen(PHONE, Open::Item(Held::Unread)), |it| it.alike > 5, |it| it.controls > 5;
     nothing_told_of_an_ingest_yet: screen(PHONE, Open::Item(Held::Ingest(Ingest::Untold))), |it| it.alike > 5, |it| it.controls > 5;
     an_ingest_that_is_queued: screen(PHONE, Open::Item(Held::Ingest(Ingest::Queued))), |it| it.alike > 5, |it| it.controls > 5;

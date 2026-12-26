@@ -124,6 +124,8 @@ pub struct Service {
     has_failed: Cell<bool>,
     /// Whether the context that shows was deleted since.
     is_gone: Cell<bool>,
+    /// Whether it is away, so that no item and no rules are read any more.
+    is_away: Cell<bool>,
     /// What every read of the session is refused with.
     no_session: Cell<Option<(u16, &'static str)>>,
     /// Whether no sub-agent's side can be read.
@@ -157,6 +159,7 @@ impl Service {
             talk,
             has_failed: Cell::new(false),
             is_gone: Cell::new(false),
+            is_away: Cell::new(false),
             no_session: Cell::default(),
             is_side_lost: Cell::new(false),
             has_first_passed: Cell::new(false),
@@ -215,6 +218,11 @@ impl Service {
         self.is_gone.set(true);
     }
 
+    /// Loses the connection to it from here on, as a person sees it by the item or the rules that show.
+    pub fn go_away(&self) {
+        self.is_away.set(true);
+    }
+
     /// Gives a context another name, as another client would.
     pub fn rename(&self, context: ContextId, name: Name) {
         self.renamed.borrow_mut().insert(number(context), name);
@@ -225,6 +233,10 @@ impl Service {
         let gone = || session::refused(404, "there is no such context");
         match request {
             Request::Session(..) | Request::Pause(_) if self.is_session_held.get() => None,
+            Request::Item(_) | Request::Rules(_) if self.is_away.get() => {
+                let lost = ServiceError::Network("the connection was lost".to_owned());
+                Some(request.failed(lost.into()))
+            }
             Request::Path(_) if self.is_gone.get() => Some(Answer::Path(Err(gone()))),
             Request::Sessions(..) if self.is_gone.get() => Some(Answer::Sessions(Err(gone()))),
             Request::Children(_, parent, page) => {

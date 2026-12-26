@@ -169,8 +169,9 @@ impl<F: Feed> Screen<F> {
         });
         let (ingest, rest) = self.before(rest, |id| !is_ingest(id));
         let (tools, rest) = self.before(rest, is_after);
-        // The button for the rest of a text stands over it.
-        let (fetch, rest) = self.before(rest, |id| *id != Id::View(InView::Fetch));
+        // What reads the item again, and the button for the rest of a text, stand over that.
+        let is_over = |id: &Id| matches!(id, Id::View(InView::Reload | InView::Fetch));
+        let (over, rest) = self.before(rest, |id| !is_over(id));
         let (after, _) = self.before(rest, |id| {
             matches!(id, Id::View(InView::Origin(_) | InView::Prompt))
         });
@@ -189,8 +190,7 @@ impl<F: Feed> Screen<F> {
         self.facts_said(page);
         if has_card {
             self.declare_file(page, (save, ingest), leave);
-            // The item couldn't be read again, which moves nothing of the card.
-            self.declare_controls(page, tools, leave);
+            // Beneath it, that the item couldn't be read again.
             self.declare_said(page, [(Region::Failure, self.content_told(true).is_some())]);
         } else {
             self.declare_controls(page, ingest, leave);
@@ -198,7 +198,7 @@ impl<F: Feed> Screen<F> {
             self.declare_controls(page, tools, leave);
             self.content_said(page);
         }
-        self.declare_controls(page, fetch, leave);
+        self.declare_controls(page, over, leave);
         self.text_said(page);
         self.declare_pages(page);
         self.declare_controls(page, after, leave);

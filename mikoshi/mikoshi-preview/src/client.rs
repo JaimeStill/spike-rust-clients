@@ -85,6 +85,8 @@ pub(crate) enum Open {
     Help,
     /// The item with this in it, in place of the conversation.
     Item(Held),
+    /// The same, as it couldn't be read again.
+    OldItem(Held),
     /// A file that a search led to, by this text.
     Found(Texts),
     /// A search that went like this.
@@ -270,7 +272,7 @@ const SHOWN: u8 = 4;
 impl Client {
     pub(crate) fn new(options: Options, themes: Themes, adapter: &str) -> Self {
         let held = match options.open {
-            Open::Item(held) => Some(held),
+            Open::Item(held) | Open::OldItem(held) => Some(held),
             Open::Found(Texts::Record) => Some(Held::Strange),
             Open::Found(_) => Some(Held::Word(None)),
             _ => None,
@@ -343,7 +345,8 @@ impl Client {
             answer: Vec::new().into_iter(),
         };
         let opening: &[Asked] = match options.open {
-            Open::Nothing | Open::Item(_) | Open::Found(_) | Open::Search(_) => &[],
+            Open::Nothing | Open::Item(_) | Open::OldItem(_) => &[],
+            Open::Found(_) | Open::Search(_) => &[],
             Open::CutOff | Open::Away | Open::Unsent => &[],
             Open::Gone | Open::Barred => &[],
             Open::Chosen
@@ -496,6 +499,15 @@ impl Client {
                     ServiceError::Network("the connection was lost".to_owned()).into(),
                 ),
             });
+        }
+        if matches!(
+            options.open,
+            Open::OldItem(_) | Open::Rules(Ruling::Old | Ruling::OldWritten)
+        ) {
+            client.screen.feed_mut().settle();
+            client.screen.feed_mut().service.go_away();
+            client.ask(Asked::Reload);
+            client.screen.feed_mut().settle();
         }
         if matches!(options.talk, Talk::Working | Talk::Failing) {
             client.work(options.talk == Talk::Failing);

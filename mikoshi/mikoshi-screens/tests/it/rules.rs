@@ -4,7 +4,9 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::organize::{PSYOPS, SHARE, TOUR, context, failed, id, numbered, page};
-use crate::support::{self, go_to, in_view, open_at, press, rest, says, start, state, tab_to};
+use crate::support::{
+    self, extent, go_to, in_view, open_at, press, rest, says, start, state, tab_to,
+};
 use mikoshi_domain::contexts::Path;
 use mikoshi_domain::id::{ContextId, RuleId};
 use mikoshi_domain::rules::{Effect, Rule, RuleSet};
@@ -19,6 +21,7 @@ use mikoshi_state::settings::TextSize;
 use mikoshi_state::state::Start;
 use mikoshi_state::tree::TreeId;
 use native_contract::{Driver, Mark};
+use native_frame::App;
 use native_interface::aria::Action;
 use native_interface::{Key, node_id};
 use native_surface::{Point, Wheel};
@@ -36,6 +39,8 @@ struct Service {
     is_silent: bool,
     /// Why the next rule isn't added.
     refuses: Option<(u16, String)>,
+    /// What a read of the rules is refused with, by its status.
+    unread: Option<u16>,
 }
 
 fn contexts() -> Contexts {
@@ -162,6 +167,10 @@ impl support::Service for Service {
                 page: page(Vec::new()),
                 below: Vec::new(),
             })),
+            Request::Rules(_) if self.unread.is_some() => request.failed(failed((
+                self.unread?,
+                r#"{"detail":"it is as it is"}"#.to_owned(),
+            ))),
             Request::Rules(on) => Answer::Rules(Box::new(Ok(self.ruled(*on)))),
             Request::Change(..) if self.is_silent => return None,
             Request::Change(change, _) => Answer::Change(self.change(change)),
@@ -175,6 +184,7 @@ fn opened(rules: Vec<Rule>, size: (f32, f32), text: TextSize, is_read_only: bool
         rules,
         is_silent: false,
         refuses: None,
+        unread: None,
     };
     let start = Start {
         is_read_only,
@@ -749,5 +759,73 @@ fn the_button_stays_in_the_window_however_much_is_said_by_it() {
         let said = support::extent(&window, &Id::Region(Region::Chosen));
         let lowest = if said.top < body.bottom { body } else { button };
         assert!(said.bottom <= lowest.bottom, "{size:?}: {said:?}");
+    }
+}
+
+/// Where the service is away for a while, why stands over the rules that were read, with what reads them again, and what was
+/// written stays. Where they are refused they go.
+#[test]
+fn rules_that_can_t_be_read_again_stay_beneath_why_until_they_are_refused() {
+    let largest = *TextSize::ALL.last().unwrap();
+    let again = Id::Dialog(InDialog::Reload);
+    let first = Id::Region(Region::Rule(rule_id(1)));
+    for (size, text) in [
+        ((1280.0, 720.0), TextSize::default()),
+        ((390.0, 844.0), largest),
+    ] {
+        let mut window = opened(some(), size, text, false);
+        for command in [
+            Command::Begin(Task::EditRules),
+            Command::EditRule(RuleEdit::Tool("search".to_owned())),
+            Command::EditRule(RuleEdit::Effect(Effect::Deny)),
+        ] {
+            window.app_mut().app.ask(command);
+            rest(&mut window);
+        }
+        for (status, stays) in [(503, true), (403, false)] {
+            let case = format!("{size:?}, {status}");
+            service(&mut window).unread = Some(status);
+            window.app_mut().app.ask(Command::Reload);
+            rest(&mut window);
+            let why = support::words(&window, Region::Unruled).unwrap();
+            assert!(
+                why.starts_with("Couldn't read the rules. "),
+                "{case}: {why}"
+            );
+            assert!(says(&window, &why), "{case}: aloud");
+            let page = window.app().page();
+            assert!(page.find(&again).is_some(), "{case}");
+            assert_eq!(page.find(&first).is_some(), stays, "{case}");
+            let add = page.find(&CONFIRM).unwrap();
+            assert!(
+                add.refused.is_some(),
+                "{case}: none is added by what is old"
+            );
+            drop(page);
+            if stays {
+                go_to(&mut window, &again);
+                let (button, rule) = (extent(&window, &again), extent(&window, &first));
+                let why = extent(&window, &Id::Region(Region::Unruled));
+                assert!(
+                    why.bottom <= button.top && button.bottom <= rule.top,
+                    "{case}"
+                );
+                press(&mut window, Key::Enter);
+                rest(&mut window);
+                assert_eq!(window.app().focus(), Some(&again), "{case}");
+                assert_eq!(
+                    extent(&window, &first),
+                    rule,
+                    "{case}: it stays where it is"
+                );
+            }
+        }
+        service(&mut window).unread = None;
+        window.app_mut().app.ask(Command::Reload);
+        rest(&mut window);
+        assert_eq!(support::words(&window, Region::Unruled), None);
+        window.click(support::whole(&window, &CONFIRM).center());
+        rest(&mut window);
+        assert_eq!(kept(&mut window).last().unwrap(), "deny search");
     }
 }
