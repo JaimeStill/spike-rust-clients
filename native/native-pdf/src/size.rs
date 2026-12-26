@@ -19,6 +19,8 @@ const PIXELS: f64 = 96.0 / 72.0;
 /// How many times as large as on paper a page shows at the most, where nobody chose a size: as in `pdf.js`, which browsers show
 /// PDFs with.
 const LARGEST: f64 = 1.25;
+/// How many times as large as that a person can have it at the most, where it is still sharp.
+pub const MOST: f32 = 4.0;
 
 /// What a view has for a page.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -27,6 +29,8 @@ pub struct Room {
     pub wide: u32,
     /// How many of those make one where the display has no scale.
     pub scale: f32,
+    /// How many times as large as where nobody chose a size a person has it, from 1 to [`MOST`].
+    pub size: f32,
 }
 
 impl Default for Room {
@@ -34,6 +38,7 @@ impl Default for Room {
         Self {
             wide: 0,
             scale: 1.0,
+            size: 1.0,
         }
     }
 }
@@ -88,10 +93,16 @@ impl Size {
         (high.round() as u32).max(1)
     }
 
-    /// How many pixels wide it shows in this room: as wide as that, and no larger than 125 % of what it is on paper.
+    /// How many pixels wide it shows in this room: as wide as that, and no larger than 125 % of what it is on paper; and so many
+    /// times that where a person chose a size, but no wider than it can be drawn, so that it is sharp.
     pub fn wide_in(&self, room: Room) -> u32 {
         let most = f64::from(self.wide) * PIXELS * LARGEST * f64::from(room.scale);
-        room.wide.min(most.round() as u32).max(1)
+        let fit = room.wide.min(most.round() as u32).max(1);
+        if room.size <= 1.0 {
+            return fit;
+        }
+        let wanted = f64::from(fit) * f64::from(room.size.min(MOST));
+        self.pixels(wanted.round() as u32).0.max(fit)
     }
 
     /// How high it is for its width.

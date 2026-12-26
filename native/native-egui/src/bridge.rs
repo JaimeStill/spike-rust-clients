@@ -91,6 +91,11 @@ impl Bridge {
         }
         let mut events = std::mem::take(&mut self.events);
         events.extend(self.door.events());
+        for Pinch { by, at, moved } in self.fingers.take() {
+            self.across.points += moved.0;
+            self.wheel.points += moved.1;
+            events.push(Event::Zoom { by, at });
+        }
         let turned = [&mut self.wheel, &mut self.across].map(std::mem::take);
         (events, turned)
     }
@@ -283,11 +288,7 @@ impl Bridge {
                     TouchPhase::Start if self.fingers.down(id.0, at) => self.pass(Event::Lost),
                     TouchPhase::Start => true,
                     TouchPhase::Move => {
-                        if let Some(Pinch { by, at, moved }) = self.fingers.go(id.0, at) {
-                            self.across.points += moved.0;
-                            self.wheel.points += moved.1;
-                            self.events.push(Event::Zoom { by, at });
-                        }
+                        self.fingers.go(id.0, at);
                         true
                     }
                     TouchPhase::End | TouchPhase::Cancel => {
@@ -300,7 +301,6 @@ impl Bridge {
             }
             egui::Event::WindowFocused(false) => {
                 self.down.clear();
-                self.fingers = Fingers::default();
                 self.pass(Event::Lost)
             }
             egui::Event::AccessKitActionRequest(request) => {

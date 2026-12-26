@@ -120,13 +120,59 @@ fn a_page_shows_as_wide_as_its_room_and_no_larger_than_a_quarter_over_its_size_o
         (letter, 3000, 2.0, 2040),
         (letter, 0, 1.0, 1),
     ] {
-        assert_eq!(size.wide_in(Room { wide, scale }), shows, "{wide}, {scale}");
+        assert_eq!(
+            size.wide_in(Room {
+                wide,
+                scale,
+                ..Room::default()
+            }),
+            shows,
+            "{wide}, {scale}"
+        );
     }
     let plain = Room {
         wide: 100,
         ..Room::default()
     };
     assert_eq!(Size::new(612.0, 792.0).unwrap().wide_in(plain), 100);
+}
+
+#[test]
+fn a_page_that_a_person_has_larger_is_so_many_times_as_wide_as_it_fits_while_that_is_sharp() {
+    let letter = Size::new(612.0, 792.0).unwrap();
+    let at = |size: &Size, wide, times| {
+        let room = Room {
+            wide,
+            scale: 2.0,
+            size: times,
+        };
+        size.wide_in(room)
+    };
+    assert_eq!(at(&letter, 800, 1.0), 800);
+    assert_eq!(at(&letter, 800, 1.5), 1200);
+    // By what it fits, which on a wide view is a quarter over its size on paper.
+    assert_eq!(at(&letter, 3000, 1.25), 2550);
+    assert_eq!(at(&letter, 800, 4.0), 3200);
+    assert_eq!(at(&letter, 800, 9.0), 3200, "no more than four times");
+    let wide = at(&letter, 3000, 4.0);
+    assert!(wide < 4 * 2040);
+    let (across, down) = Ask::new(0, &letter, wide).pixels();
+    assert_eq!(
+        (across, down),
+        (wide, letter.high_at(wide)),
+        "as sharp as it shows"
+    );
+    assert!(u64::from(across) * u64::from(down) <= KEPT);
+    // One so long that it is drawn with fewer pixels than it fits by is no smaller for that.
+    let receipt = Size::new(100.0, 19_000.0).unwrap();
+    assert_eq!(
+        at(&receipt, 900, 2.0),
+        at(&receipt, 900, 1.0).max(receipt_pixels(&receipt))
+    );
+}
+
+fn receipt_pixels(size: &Size) -> u32 {
+    Ask::new(0, size, 100_000).pixels().0
 }
 
 /// Packed as `zlib` does, by blocks that are only stored: their bytes, and the sum over all.

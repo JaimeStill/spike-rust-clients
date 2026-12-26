@@ -86,7 +86,7 @@ pub enum Event {
     Zoom {
         /// How many times.
         by: f32,
-        /// The pointer, or the middle between the fingers.
+        /// The pointer, or the middle between the fingers. Where that moved meanwhile, the wheel says how far, which comes after.
         at: Point,
     },
     /// The pointer left the window.

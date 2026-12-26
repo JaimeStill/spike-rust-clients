@@ -163,6 +163,21 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         self.given.lent.hovers(list, rect.cut(&self.clip))
     }
 
+    /// What a person did to have what a list shows larger, in order: how many times, and where.
+    pub fn zooms(&self, list: &str, rect: Rect) -> Vec<(f32, Point)> {
+        let strokes = self.strokes(list, rect).unwrap_or_default();
+        let zooms = strokes.into_iter().filter_map(|it| match it {
+            Stroke::Zoom { by, at } => Some((by, at)),
+            _ => None,
+        });
+        zooms.collect()
+    }
+
+    /// Says how much of what a list shows is out of view at its left and at its right.
+    pub(crate) fn show_beside(&mut self, list: &'static str, beside: (f64, f64)) {
+        self.given.scene.show_beside(list, beside);
+    }
+
     /// Says where a list is shown, and how far it can be scrolled from there.
     pub(crate) fn show_room(&mut self, room: Room) {
         self.given.scene.show_room(room);

@@ -57,6 +57,11 @@ impl<I> Scene<I> {
         self.rooms.add(room);
     }
 
+    /// Says how much of what a list shows is out of view at its left and at its right.
+    pub fn show_beside(&mut self, list: &'static str, beside: (f64, f64)) {
+        self.rooms.add_beside(list, beside);
+    }
+
     /// Says that the wheel turns a list here too, where the list isn't.
     pub fn lend_wheel(&mut self, list: &'static str, rect: Rect) {
         self.rooms.lend(list, rect);

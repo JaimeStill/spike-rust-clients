@@ -105,6 +105,11 @@ impl<A: App, const MAC: bool> Driver<A> for Window<A, MAC> {
     fn frame(&mut self) {
         self.input.time += f64::from(STEP);
         self.input.events.extend(self.kit.picking.answers());
+        for Pinch { by, at, moved } in self.fingers.take() {
+            self.input.across.points += moved.0;
+            self.input.wheel.points += moved.1;
+            self.happens(Event::Zoom { by, at });
+        }
         let input = self.input.clone();
         self.input.events.clear();
         (self.input.wheel, self.input.across) = (Wheel::default(), Wheel::default());
@@ -214,7 +219,6 @@ impl<A: App, const MAC: bool> Driver<A> for Window<A, MAC> {
     }
 
     fn lose(&mut self) {
-        self.fingers = Fingers::default();
         self.happens(Event::Lost);
     }
 
@@ -232,11 +236,8 @@ impl<A: App, const MAC: bool> Driver<A> for Window<A, MAC> {
                 }
             }
             Touch::Moved(at) => {
-                if let Some(Pinch { by, at, moved }) = self.fingers.go(finger, at) {
-                    self.input.across.points += moved.0;
-                    self.input.wheel.points += moved.1;
-                    self.happens(Event::Zoom { by, at });
-                } else if !self.fingers.are_two() {
+                self.fingers.go(finger, at);
+                if !self.fingers.are_two() {
                     self.point(at);
                 }
             }

@@ -4,19 +4,19 @@ use native_contract::{Driver, Touch, Watched, go_to};
 use native_frame::App;
 use native_interface::aria::Role;
 use native_interface::{Control, Key, Modifiers, Press};
-use native_surface::{Backend, Point, Rect};
+use native_surface::{Backend, Drag, Point, Rect};
 use native_view::{Page, Ui};
 
 on_each_backend!(
     a_second_finger_ends_the_press_of_the_first_and_neither_clicks,
     a_finger_that_is_left_of_two_presses_nothing_and_the_next_one_does,
-    one_that_was_lost_with_the_window_is_no_first_of_two,
+    one_that_drags_a_handle_lets_go_of_it_as_another_comes,
     plus_minus_equals_and_zero_can_be_held_with_the_key_of_a_command,
 );
 
-/// How often its button was pressed.
+/// How often its button was pressed, and what was done to its handle.
 #[derive(Default)]
-struct Presses(u32);
+struct Presses(u32, Vec<Drag>);
 
 impl App for Presses {
     type Id = u8;
@@ -36,6 +36,7 @@ impl App for Presses {
         let keys = ['+', '=', '-', '0'].map(|it| (key(it), ()));
         page.open(1, Control::inert("Part", Role::Group), keys.into());
         page.add(0, Control::button("Press", ()));
+        page.add(2, Control::inert("Handle", Role::Paragraph));
         page.close();
         page
     }
@@ -46,8 +47,16 @@ impl App for Presses {
 
     fn show(&mut self, ui: &mut Ui<'_, u8>) {
         let all = Rect::new(0.0, 0.0, 200.0, 100.0);
-        ui.place(&1, all);
+        ui.place(
+            &1,
+            Rect {
+                right: 240.0,
+                ..all
+            },
+        );
         ui.place(&0, all);
+        ui.place_handle(&2, Rect::new(200.0, 0.0, 240.0, 100.0));
+        self.1.extend(ui.drags(&2));
     }
 }
 
@@ -55,7 +64,7 @@ const ONE: Point = Point { x: 50.0, y: 50.0 };
 const OTHER: Point = Point { x: 150.0, y: 50.0 };
 
 fn open<D: Driver<Presses>>() -> D {
-    let mut window = D::open((200.0, 100.0), Watched::new(Presses::default()));
+    let mut window = D::open((240.0, 100.0), Watched::new(Presses::default()));
     window.frame();
     window
 }
@@ -120,19 +129,6 @@ fn a_finger_that_is_left_of_two_presses_nothing_and_the_next_one_does<D: Driver<
     assert_eq!(presses(&mut window, &next, true), 1);
 }
 
-fn one_that_was_lost_with_the_window_is_no_first_of_two<D: Driver<Presses>>() {
-    use Touch::{Down, Up};
-    let mut window: D = open();
-    window.touch(0, Down(ONE));
-    window.lose();
-    // What the system says of it later is of a finger that isn't known.
-    window.touch(0, Up(ONE));
-    window.frame();
-    assert_eq!(window.app().app.0, 0);
-    let next = [(1, Down(ONE)), (1, Up(ONE))];
-    assert_eq!(presses(&mut window, &next, true), 1);
-}
-
 fn plus_minus_equals_and_zero_can_be_held_with_the_key_of_a_command<D: Driver<Presses>>() {
     let mut window: D = open();
     go_to(&mut window, &0);
@@ -143,4 +139,20 @@ fn plus_minus_equals_and_zero_can_be_held_with_the_key_of_a_command<D: Driver<Pr
             assert_eq!(window.app().app.0, pressed + more, "{typed} with {held:?}");
         }
     }
+}
+
+fn one_that_drags_a_handle_lets_go_of_it_as_another_comes<D: Driver<Presses>>() {
+    let mut window: D = open();
+    window.touch(0, Touch::Down(Point::new(220.0, 50.0)));
+    window.frame();
+    let done = |window: &D| window.app().app.1.clone();
+    assert!(matches!(done(&window)[..], [Drag::Began { .. }]));
+    window.touch(1, Touch::Down(ONE));
+    window.touch(0, Touch::Moved(Point::new(220.0, 90.0)));
+    window.frame();
+    let all = done(&window);
+    assert!(
+        matches!(all[..], [Drag::Began { .. }, Drag::Ended(_)]),
+        "{all:?}"
+    );
 }

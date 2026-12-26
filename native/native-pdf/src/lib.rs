@@ -33,6 +33,7 @@
 //! | Pages | [`MOST_PAGES`], 10,000 | It isn't shown |
 //! | A page's size | From 1 to 1,000,000 points a side, and 200 times as long as wide, or as wide as long | The page isn't shown, and has the place of an A4 page |
 //! | A page as it shows | 125 % of its size on paper: [`Size::wide_in`] | It is narrower than the view |
+//! | The same where a person has it larger | [`MOST`] times that, and as wide as it can be drawn | It gets no larger |
 //! | A drawn page | [`KEPT`], 16 million pixels, 64 MB, and 16,384 to a side | It is less sharp than the display could show |
 //! | Memory of the process | [`HEAVIEST`], 1 GiB | The page isn't shown, or the file isn't where opening it takes that |
 //! | Time of the process | [`SLOWEST`], 10 seconds | The same |
@@ -60,7 +61,7 @@ pub use child::answer;
 pub use memory::Memory;
 pub use pages::{HELD, NEAR, Pages, SETTLED, TRIES};
 pub use program::Program;
-pub use size::{Ask, KEPT, Room, Size};
+pub use size::{Ask, KEPT, MOST, Room, Size};
 
 /// The longest file that is read, in bytes.
 pub const LONGEST: u64 = 64 << 20;

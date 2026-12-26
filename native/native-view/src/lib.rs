@@ -72,6 +72,7 @@
 //! - [`Ui::control`] walks the page's controls, and finds none that is in a list.
 
 mod access;
+mod across;
 mod budget;
 mod hint;
 mod list;
@@ -81,6 +82,7 @@ mod ui;
 mod watched;
 
 pub use access::Groups;
+pub use across::Across;
 pub use budget::{Budget, Left};
 pub use hint::Hint;
 pub use list::{
