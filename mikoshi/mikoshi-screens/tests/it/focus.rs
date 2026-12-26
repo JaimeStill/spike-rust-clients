@@ -2,6 +2,7 @@
 //! page in its order and comes round, and a dialog opens on its first control and gives the focus back to what had it
 //! as it closes, as HTML's modal dialog does.
 
+use crate::support;
 use crate::support::{Shown, open, press, rest, silent, tab_to};
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::time::Zone;
