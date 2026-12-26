@@ -1156,19 +1156,25 @@ fn a_call_stays_in_view_as_the_window_gets_another_width() {
     }
 }
 
-/// Nor does it matter to it whether the one under it goes before that, or by the same frame: the room that this leaves is kept in
-/// every width, so the call stands where it would if that one were still there. By the pane of contexts, which closes and
-/// opens beside it, and by the window's own width, for a call whose title is out of view: one whose title shows is brought
-/// into view anew then.
+/// Nor does it jump where the one under it goes before that, or by the same frame: the room that this leaves is kept in every
+/// width. By the pane of contexts, which closes and opens beside it, and by the window's own width, for a call whose title is
+/// out of view: one whose title shows is brought into view anew then.
 #[test]
 fn a_call_stays_as_it_gets_another_width_and_the_one_under_it_goes() {
-    // Where its bottom stands in each frame. The other one goes so many frames before the first width.
-    let bottoms = |large: TextSize, by_pane: bool, goes: Option<usize>| {
-        // The pane's own is taken off them all.
-        let widths = [if by_pane { 1000.0 } else { 900.0 }, 1000.0];
+    let has = |calls: &[String]| {
+        keeps(&Held {
+            turns: super::whole::talk(),
+            pending: calls.to_vec(),
+            ..Held::default()
+        });
+    };
+    let goes = |large: TextSize, by_pane: bool, first: usize| {
+        let case = format!("{large:?}, by the pane: {by_pane}, gone {first} frames before");
         let own = lasting(31, "c1", if by_pane { 2 } else { 12 });
-        let calls = [own.clone(), lasting(32, "c2", 30)];
-        let (mut window, _) = aimed((widths[1], 844.0, large), &calls, 31);
+        has(&[own.clone(), lasting(32, "c2", 30)]);
+        let mut window = opened((1000.0, 844.0, large));
+        go_to_verdict(&mut window, 31);
+        window.rest();
         if !by_pane {
             window.wheel(Wheel {
                 points: -150.0,
@@ -1176,16 +1182,22 @@ fn a_call_stays_as_it_gets_another_width_and_the_one_under_it_goes() {
             });
             window.rest();
         }
-        if goes.is_some() {
-            with(std::slice::from_ref(&own));
-        }
+        // How wide it is, where its top is, and how far down it the top of the view is.
+        let stands = |window: &Shown| {
+            let ask = Id::Region(Region::Ask(call(window, 31)));
+            let all = support::extent(window, &ask);
+            let top = all.top - view(window).top;
+            (all.width(), top, -top / all.height())
+        };
+        let (wide, top, down) = stands(&window);
+        assert_eq!(top < 0.0, !by_pane, "{case}: {top}");
+        has(&[own]);
         let feed = window.app_mut().app.feed_mut();
         feed.state.run(Command::Reload).unwrap();
-        for _ in 0..goes.unwrap_or_default() {
+        for _ in 0..first {
             window.frame();
         }
-        let mut bottoms = Vec::new();
-        for width in [widths, widths].concat() {
+        for (at, width) in [900.0, 1000.0, 900.0, 1000.0].into_iter().enumerate() {
             if by_pane {
                 window.app_mut().app.ask(Command::ToggleContexts);
             } else {
@@ -1193,28 +1205,22 @@ fn a_call_stays_as_it_gets_another_width_and_the_one_under_it_goes() {
             }
             for frame in 0..4 {
                 window.frame();
-                let ask = Id::Region(Region::Ask(call(&window, 31)));
-                let place = support::extent(&window, &ask);
-                bottoms.push((frame, place.width(), place.bottom - view(&window).top));
-            }
-        }
-        let is_other = |it: &(usize, f32, f32)| (it.1 - bottoms[0].1).abs() > 50.0;
-        assert!(
-            bottoms.iter().any(is_other),
-            "it gets another width: {bottoms:?}"
-        );
-        bottoms
-    };
-    for large in [TextSize::Regular, TextSize::Largest] {
-        for by_pane in [true, false] {
-            let stays = bottoms(large, by_pane, None);
-            for first in [0, 1, 6] {
-                let case = format!("{large:?}, by the pane: {by_pane}, gone {first} frames before");
-                for (was, is) in stays.iter().zip(bottoms(large, by_pane, Some(first))) {
-                    let is_same = (was.2 - is.2).abs() <= 1.0;
-                    assert!(is_same, "{case}: {is:?}, not {was:?}");
+                let now = stands(&window);
+                let case = format!("{case}, width {at}, frame {frame}: {now:?}");
+                let is_other = (now.0 - wide).abs() > 50.0;
+                assert_eq!(is_other, at % 2 == 0, "{case}, from {wide}");
+                if by_pane {
+                    assert!((now.1 - top).abs() <= 1.0, "{case}, from {top}");
+                } else {
+                    assert!((now.2 - down).abs() <= 0.05, "{case}, from {down}");
                 }
             }
+        }
+    };
+    for large in [TextSize::Regular, TextSize::Largest] {
+        for first in [0, 1, 6] {
+            goes(large, true, first);
+            goes(large, false, first);
         }
     }
 }
