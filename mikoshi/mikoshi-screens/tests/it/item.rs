@@ -476,23 +476,23 @@ fn a_double_click_on_the_button_reads_all_of_a_text() {
     assert!(name(&window).starts_with("Show all of it"));
 }
 
-/// The same of a file that is saved, by the pointer alone: the button stands where it was pressed.
+/// The button that stops a save stands where the one that began it did, so a second click there is a double one's for a
+/// moment, and stops nothing. Once that is over a click is one of its own.
 #[test]
-fn a_click_after_a_double_click_stops_a_save() {
+fn a_click_stops_a_save_once_it_is_no_double_click() {
     for size in SIZES {
-        let mut window = holding(answer::<0>, size, Heard::Preview(Preview::Unshown(None)));
-        let save = Id::View(InView::Save);
-        let at = support::whole(&window, &save).center();
-        for _ in 0..2 {
+        for (frames, stops) in [(0, false), (60, true)] {
+            let mut window = holding(answer::<0>, size, Heard::Preview(Preview::Unshown(None)));
+            let at = support::whole(&window, &Id::View(InView::Save)).center();
             window.click(at);
             assert!(says(&window, "Stop saving"));
+            for _ in 0..frames {
+                window.frame();
+            }
+            window.click(at);
+            assert_eq!(says(&window, "Stop saving"), !stops);
+            assert_eq!(says(&window, "Stopped saving notes.md."), stops);
         }
-        for _ in 0..60 {
-            window.frame();
-        }
-        window.click(at);
-        assert!(says(&window, "Stopped saving notes.md."));
-        assert!(says(&window, "Download"));
     }
 }
 
