@@ -76,6 +76,8 @@ unicode-segmentation = "1.14.0"
 hayro = "0.10.0"
 # What a child process asks of Linux: that no copy of its memory is written when it fails. In the tree through winit.
 rustix = { version = "1.1.6", features = ["process"] }
+# One setting of glibc's allocator, for native-pdf alone: see its `memory.rs`. In the tree through nearly all.
+libc = "0.2.191"
 zune-jpeg = { version = "0.5.17", default-features = false, features = ["std"] }
 # The WHATWG's URL standard, by which the surface reads a web address as a browser does. In the tree through webbrowser.
 url = { version = "2.5.9", default-features = false, features = ["std"] }

@@ -1,4 +1,4 @@
-//! A limit on what a process allocates, which holds on every system.
+//! A limit on what a process allocates, which holds on every system, and what a process gives back of it.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicIsize, AtomicUsize, Ordering};
@@ -16,6 +16,28 @@ static LIMIT: AtomicUsize = AtomicUsize::new(usize::MAX);
 /// What was taken since the limit was set, less what was let go. What was taken earlier, by a process that has only just
 /// begun, isn't counted, and makes room as it goes.
 static TAKEN: AtomicIsize = AtomicIsize::new(0);
+
+/// From this size on, what a program lets go of goes back to the system at once: a page's picture, and a file.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+const LARGE: i32 = 1 << 20;
+
+/// Has glibc give back each large piece of memory as it is let go. By itself it raises the size at which it does, up to 32 MB,
+/// to that of whatever was let go last, and takes what is smaller from a store for each thread, of which it gives back little:
+/// 24 PDFs opened, zoomed and left kept 577 MB so, and 74 by this (2026-12-26). Other systems' allocators don't do it.
+pub(crate) fn give_back() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        #[expect(
+            unsafe_code,
+            reason = "glibc's setting, which nothing safe in the tree sets"
+        )]
+        // SAFETY: it takes two numbers, may be called at any time, and changes only where later allocations come from. Where
+        // it fails, all is as it was.
+        unsafe {
+            libc::mallopt(libc::M_MMAP_THRESHOLD, LARGE);
+        }
+    }
+}
 
 impl Memory {
     /// Sets the limit, once and for as long as the process lives. Says whether it holds: it doesn't where the program
@@ -95,5 +117,25 @@ unsafe impl GlobalAlloc for Memory {
         // SAFETY: as above, and `at` came from the system's.
         unsafe { System.dealloc(at, layout) };
         Self::give(layout.size());
+    }
+}
+
+#[cfg(all(test, target_os = "linux", target_env = "gnu"))]
+mod tests {
+    #[test]
+    fn a_page_goes_back_to_the_system_after_a_larger_one_went() {
+        super::give_back();
+        // What stands by itself, by which the system has it back as it goes.
+        #[expect(unsafe_code, reason = "only glibc says where its memory comes from")]
+        // SAFETY: it only reads.
+        let apart = || unsafe { libc::mallinfo2() }.hblkhd;
+        let hold = |size: usize| std::hint::black_box(vec![1_u8; size]);
+        // By itself glibc takes from here on all that is smaller than this from its store.
+        drop(hold(30 << 20));
+        let before = apart();
+        let page = hold(20 << 20);
+        assert!(apart() >= before + (20 << 20));
+        drop(page);
+        assert_eq!(apart(), before);
     }
 }
