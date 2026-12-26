@@ -68,13 +68,6 @@ pub struct Down<I> {
     count: u32,
 }
 
-impl<I: PartialEq> Down<I> {
-    /// Whether it is one more of the same, whose first was on something else.
-    pub fn began_elsewhere(&self, id: &I) -> bool {
-        self.was_on.as_ref().is_some_and(|it| it != id)
-    }
-}
-
 /// What the pointer, or a finger, went down on.
 struct Pressed<I> {
     id: I,

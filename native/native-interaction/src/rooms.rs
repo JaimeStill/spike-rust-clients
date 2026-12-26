@@ -26,8 +26,9 @@ pub struct Room {
     pub above: f64,
     /// How much there was under it.
     pub below: f64,
-    /// By how much the person scrolled it in this frame, down where that is more than 0.
-    pub scrolled: f64,
+    /// By how much the person moved it in this frame, down where that is more than 0: by scrolling it, or by going to what it
+    /// has brought into view.
+    pub by_hand: f64,
 }
 
 impl Rooms {
@@ -64,10 +65,10 @@ impl Rooms {
         room.is_none_or(|it| at.is_some_and(|at| it.rect.contains(at)))
     }
 
-    /// By how much the person scrolled these lists in this frame.
-    pub fn scrolled(&self, lists: &[&'static str]) -> f64 {
+    /// By how much the person moved these lists in this frame.
+    pub fn by_hand(&self, lists: &[&'static str]) -> f64 {
         let own = self.rooms.iter().filter(|it| lists.contains(&it.list));
-        own.map(|it| it.scrolled).sum()
+        own.map(|it| it.by_hand).sum()
     }
 
     /// Whether this list could be scrolled down, or up.

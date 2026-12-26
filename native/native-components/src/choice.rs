@@ -96,7 +96,7 @@ pub fn choice<I: Clone + PartialEq + Hash>(ui: &mut Ui<'_, I>, theme: &Theme, id
         return;
     };
     ui.place(id, rect);
-    let is_off = control.refused.is_some();
+    let is_off = !ui.takes_press(id);
     let name = name_above(ui, theme, &control.name, rect.width());
     ui.backend.text(rect.corner(), &name, Some(theme.ink));
     let places = options(ui, theme, (&control.name, names), rect).0;
@@ -154,10 +154,10 @@ pub fn check<I: Clone + PartialEq + Hash>(
         return;
     };
     let is_checked = matches!(control.kind, Kind::Check { checked: true, .. });
-    let is_off = control.refused.is_some();
     let size = mark(theme);
     let square = Rect::sized(first_line(theme, rect, size), size, size);
     ui.place(id, rect);
+    let is_off = !ui.takes_press(id);
     let fill = match ui.pointer_on(id) {
         _ if is_off => theme.bg.base,
         _ if is_checked => theme.primary.solid,

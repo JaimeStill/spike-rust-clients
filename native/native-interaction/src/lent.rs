@@ -158,6 +158,23 @@ impl<'a, I: Clone + PartialEq + Hash> Lent<'a, I> {
         all.find(|it| it.id == *id).map(|it| &it.control)
     }
 
+    /// Whether a control takes a press in this frame, as far as it has been drawn to the `scene`: one that can't be used doesn't,
+    /// nor one whose press [can't be taken back](Control::is_final) until it has stood where it is.
+    pub fn takes_press(&self, id: &I, scene: &Scene<I>) -> bool {
+        self.control(id).is_some_and(|it| {
+            let place = scene.places.of(id, Part::Whole);
+            let by_hand = |lists: &[&'static str]| scene.rooms.by_hand(lists);
+            let time = self.own.input.time;
+            it.refused.is_none()
+                && (!it.is_final || self.own.standing.looks_ready(id, place, by_hand, time))
+        })
+    }
+
+    /// Whether a person took the focus where it is now, and it comes into view by that.
+    pub fn has_just_come(&self) -> bool {
+        self.own.focus.has_just_come()
+    }
+
     /// What the page declared in a region for this frame, in its order: the controls, the regions among them, and the parts
     /// of [texts](native_interface::Page::text). What is in lists isn't among them. Nothing where there is no such region.
     pub fn inside(

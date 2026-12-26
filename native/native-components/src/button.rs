@@ -116,13 +116,11 @@ pub fn button_saying<I: Clone + PartialEq + Hash>(
     most: f32,
     place: impl FnOnce(f32, f32) -> Point,
 ) -> Rect {
-    // One that isn't on the page can't be used.
-    let control = ui.control(id);
     let words = label(ui, theme, said, most);
     let (width, height) = size(theme, &words);
     let rect = Rect::sized(place(width, height), width, height);
     ui.place(id, rect);
-    let is_usable = control.is_some_and(|control| control.refused.is_none());
+    let is_usable = ui.takes_press(id);
     let (fill, edge, ink) = match kind {
         Kind::Primary if is_usable => (theme.primary.solid, theme.primary.solid, theme.primary.on),
         Kind::Link if is_usable => (theme.bg.base, theme.bg.base, theme.primary.ink),
@@ -180,7 +178,7 @@ pub fn glyph_button<I: Clone + PartialEq + Hash>(
     };
     ui.place(id, rect);
     let is_under = ui.pointer_on(id).is_some();
-    let (fill, edge, ink) = plain(theme, control.refused.is_none(), is_under);
+    let (fill, edge, ink) = plain(theme, ui.takes_press(id), is_under);
     let (round, thin) = (theme.radius.s, theme.width.thin);
     ui.backend.fill(rect, round, fill);
     ui.backend.edge(rect, round, thin, edge);
@@ -270,7 +268,7 @@ pub fn mark_button<I: Clone + PartialEq + Hash>(
     };
     ui.place(id, rect);
     let is_under = ui.pointer_on(id).is_some();
-    let (fill, edge, ink) = plain(theme, control.refused.is_none(), is_under);
+    let (fill, edge, ink) = plain(theme, ui.takes_press(id), is_under);
     ui.backend.fill(rect, theme.radius.s, fill);
     ui.backend
         .edge(rect, theme.radius.s, theme.width.thin, edge);

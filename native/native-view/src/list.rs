@@ -194,6 +194,8 @@ pub struct List<K, T> {
     glide: f64,
     /// By how much the person scrolled it in this frame, while they do.
     scrolled: Option<f64>,
+    /// By how much it moved in this frame to show what they went to.
+    brought: f64,
     /// Where the person went down on it last, since they scrolled it.
     pressed: Option<Point>,
     /// Whether they are still down on it there.
@@ -244,6 +246,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
             finger: None,
             glide: 0.0,
             scrolled: None,
+            brought: 0.0,
             pressed: None,
             is_down: false,
             was_at_start: false,
@@ -942,6 +945,18 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         (self.on_screen(f64::from(self.lead.0)), self.on_screen(end))
     }
 
+    /// How high the rows are, with the space around them.
+    fn rows_high(&self) -> f64 {
+        self.end_of_rows() - f64::from(self.lead.0)
+    }
+
+    /// By how much the rows, which `had` this height, moved what stands this far from the top of everything: nothing, where it
+    /// isn't under them.
+    fn has_grown(&self, top: f64, had: Option<f64>) -> f64 {
+        let had = had.filter(|had| top >= f64::from(self.lead.0) + had - 0.5);
+        had.map_or(0.0, |had| self.rows_high() - had)
+    }
+
     /// Where the rows end and what stands under them begins, from the top of everything.
     fn end_of_rows(&self) -> f64 {
         self.height - f64::from(self.lead.1)
@@ -1153,7 +1168,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
             rect,
             above: offset,
             below: self.length() - offset,
-            scrolled: self.scrolled.unwrap_or_default(),
+            by_hand: self.scrolled.unwrap_or_default() + self.brought,
         });
     }
 

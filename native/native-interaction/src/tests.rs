@@ -80,7 +80,7 @@ fn frame(
             rect: PLACE,
             above: 0.0,
             below: 50.0,
-            scrolled: 0.0,
+            by_hand: 0.0,
         });
         let over = lent.over(scene, [(&"button", true)].into_iter());
         assert!(!matches!(over, Over::List(_)));

@@ -2,7 +2,7 @@
 
 use crate::reading::usual;
 use native_components::{Kind, button};
-use native_contract::{Driver, Watched};
+use native_contract::{Driver, Mark, Watched};
 use native_frame::App;
 use native_interface::aria::{Action, Role};
 use native_interface::{Control, Key, Modifiers, node_id};
@@ -11,11 +11,12 @@ use native_view::{List, Look, Page, Ui};
 
 on_each_backend!(
     a_press_is_for_what_has_stood_where_it_is,
-    a_key_is_for_what_has_been_on_the_page,
+    a_key_is_for_what_has_stood_too,
     who_scrolls_to_it_has_aimed_at_it,
     what_another_takes_the_place_of_is_another,
     what_lay_over_it_was_pressed_and_not_it,
     a_tool_names_what_it_means,
+    it_looks_as_the_next_press_finds_it,
 );
 
 const APPROVE: u8 = 1;
@@ -166,7 +167,7 @@ fn a_press_is_for_what_has_stood_where_it_is<D: Driver<Asks>>() {
     }
 }
 
-fn a_key_is_for_what_has_been_on_the_page<D: Driver<Asks>>() {
+fn a_key_is_for_what_has_stood_too<D: Driver<Asks>>() {
     for key in [Key::Space, Key::Enter] {
         let mut window: D = open();
         for _ in 0..3 {
@@ -185,11 +186,9 @@ fn a_key_is_for_what_has_been_on_the_page<D: Driver<Asks>>() {
         assert_eq!(keyed(&mut window), [1], "{key:?}");
         window.app_mut().app.top = 140.0;
         window.frame();
-        assert_eq!(
-            keyed(&mut window),
-            [1],
-            "{key:?}: it is the same wherever it stands"
-        );
+        assert_eq!(keyed(&mut window), [], "{key:?}: it looks as if it can't");
+        window.stand();
+        assert_eq!(keyed(&mut window), [1], "{key:?}");
     }
 }
 
@@ -248,4 +247,76 @@ fn a_tool_names_what_it_means<D: Driver<Asks>>() {
     window.ask(Action::Click, node_id(&APPROVE));
     window.frame();
     assert_eq!(window.app().app.approved, [1]);
+}
+
+/// How the button looks in the last frame: as one that can be used, or can't.
+fn looks_ready<D: Driver<Asks>>(window: &D) -> Option<bool> {
+    let theme = usual(false);
+    let mut marks = window.app().marks().iter();
+    marks.find_map(|mark| match mark {
+        Mark::Text(text) if text.text == "Approve" => Some(text.color == Some(theme.ink)),
+        _ => None,
+    })
+}
+
+/// In each frame after it came, after it was moved, after something on it went, and as a person scrolls: a press right after
+/// that frame does as the frame showed. The frame in which it is ready comes by itself.
+fn it_looks_as_the_next_press_finds_it<D: Driver<Asks>>() {
+    let changes: [(&str, fn(&mut D)); 4] = [
+        ("it came", |_| {}),
+        ("it moved", |window| {
+            window.stand();
+            window.app_mut().app.top = 104.0;
+            window.frame();
+        }),
+        ("what lay on it went", |window| {
+            window.app_mut().app.told = true;
+            window.stand();
+            window.app_mut().app.told = false;
+            window.frame();
+        }),
+        ("a dialog closed by a press there", |window| {
+            window.app_mut().app.dialog = true;
+            window.stand();
+            window.click(AT);
+        }),
+    ];
+    for (what, change) in changes {
+        for by in ["pointer", "finger", "key"] {
+            let mut was_off = 0;
+            for frames in (0..40).step_by(3).chain(28..36) {
+                let mut window: D = open();
+                for _ in 0..3 {
+                    if window.app().focus() != Some(&APPROVE) {
+                        window.tab(false);
+                        window.frame();
+                    }
+                }
+                change(&mut window);
+                window.app_mut().app.approved.clear();
+                for _ in 0..frames {
+                    window.frame();
+                }
+                let is_ready = looks_ready(&window).unwrap();
+                let approved = match by {
+                    "key" => {
+                        window.press(Key::Space, Modifiers::NONE);
+                        std::mem::take(&mut window.app_mut().app.approved)
+                    }
+                    _ => press(&mut window, AT, by == "finger"),
+                };
+                let case = format!("{what}, {by}, {frames} frames");
+                assert_eq!(approved.len(), usize::from(is_ready), "{case}");
+                was_off += usize::from(!is_ready);
+                assert!(frames < 34 || is_ready, "{case}");
+            }
+            assert!(was_off > 5, "{what}, {by}");
+            // The window shows the change by itself.
+            let mut window: D = open();
+            change(&mut window);
+            assert_eq!(looks_ready(&window), Some(false), "{what}");
+            window.rest();
+            assert_eq!(looks_ready(&window), Some(true), "{what}");
+        }
+    }
 }

@@ -14,7 +14,7 @@ const KEEP: Id = Id::View(InView::Keep);
 pub(super) const MESSAGE: Id = Id::View(InView::Message);
 
 /// Twenty turns, each with words of its own.
-fn talk() -> Vec<String> {
+pub(super) fn talk() -> Vec<String> {
     let turn = |seq| {
         let said = format!("Answer number {seq}.");
         fixture::turn(seq, &[asked("And?"), answered(&said)])
@@ -298,7 +298,7 @@ fn a_call_that_comes_while_a_person_types_leaves_them_their_field_and_says_so() 
         with(&[]);
         let mut window = opened(size);
         go_to(&mut window, &MESSAGE);
-        turned(&mut window, &two().pending);
+        turned(&mut window, &two().pending[..1]);
         let first = Id::Region(Region::Ask(call(&window, 31)));
         let listed = support::whole(&window, &Id::Region(Region::Listed));
         assert!(listed.contains(support::extent(&window, &first).corner()));

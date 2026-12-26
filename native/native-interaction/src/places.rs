@@ -51,7 +51,7 @@ impl<I> Default for Places<I> {
 
 impl<I> Drawn<I> {
     /// Whether enough of it shows for a person to see that it is there.
-    pub fn is_seen(&self) -> bool {
+    fn is_seen(&self) -> bool {
         self.shown.width() >= 1.0 && self.shown.height() >= 1.0
     }
 }
@@ -153,14 +153,27 @@ impl<'a, I> Layers<'a, I> {
 }
 
 impl<'a, I: PartialEq> Layers<'a, I> {
-    /// Its parts, in the order they were drawn.
-    pub fn of(&self, id: &I) -> impl Iterator<Item = &'a Drawn<I>> {
+    fn of(&self, id: &I) -> impl Iterator<Item = &'a Drawn<I>> {
         self.all().filter(move |it| it.id == *id)
     }
 
     /// Whether a person can see that a control is there.
     pub fn shows(&self, id: &I) -> bool {
         self.of(id).any(Drawn::is_seen)
+    }
+
+    /// A part of a control, the first that was drawn of it.
+    pub fn part(&self, id: &I, part: Part) -> Option<&'a Drawn<I>> {
+        self.of(id).find(|it| it.part == part)
+    }
+
+    /// Whether something else lies on the middle of what shows of a part of it.
+    pub fn is_under(&self, id: &I) -> bool {
+        let mut own = self.of(id).filter(|it| it.is_seen());
+        own.any(|it| {
+            let over = self.hit(it.shown.center());
+            over.is_some_and(|over| over.id != *id)
+        })
     }
 
     /// Whether a control was drawn, and nothing of it shows.

@@ -3,13 +3,12 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
+mod joining;
 mod pressed;
 mod whole;
 
 use crate::allocated::large_ones;
-use crate::support::{
-    self, Shown, go_to, in_view, open, press, rest, says, start, tab_to, text_with,
-};
+use crate::support::{self, Shown, in_view, open, press, rest, says, start, tab_to, text_with};
 use mikoshi_domain::chat::answer::{Ending, Update};
 use mikoshi_domain::chat::{Decided, Decision, SubagentTranscript};
 use mikoshi_domain::contexts::Path;
@@ -181,7 +180,12 @@ fn verdict(window: &Shown, number: u32) -> Id {
 fn go_to_verdict(window: &mut Shown, number: u32) {
     let verdict = verdict(window, number);
     go_to(window, &verdict);
-    // A press right after it came into view would be for what stood there.
+}
+
+/// The same as the other tests', and has what comes into view by that stand: a press right after would be for what stood there.
+#[track_caller]
+fn go_to(window: &mut Shown, id: &Id) {
+    support::go_to(window, id);
     window.stand();
 }
 
@@ -437,11 +441,11 @@ fn a_press_on_a_choice_chooses_on_no_call_that_took_the_place_of_its_own() {
     window.frame();
     let now = |window: &Shown| [31, 32, 33].map(|it| chosen(window, it));
     assert_eq!(now(&window), [None; 3]);
+    // It stands beneath the call that showed with it, which has the place of the first. A press that begins on it does.
     window.rest();
+    go_to_verdict(&mut window, 33);
     let own = support::shows(&window, &verdict(&window, 33));
-    assert!(own.contains(approve), "{own:?} is where the press began");
-    // One that begins on it does.
-    window.click(approve);
+    window.click(Point::new(approve.x, own.center().y));
     window.frame();
     assert_eq!(now(&window), [None, None, Some(true)]);
 }
@@ -988,6 +992,7 @@ fn a_person_reads_on_away_from_a_call_while_the_conversation_grows() {
     for (by, every, grows) in [(Some(400.0), 60, 1), (Some(3.0), 2, 6), (None, 1, 1)] {
         let (mut window, mut grow) = growing();
         let from = view(&window).center();
+        let was = support::extent(&window, &verdict(&window, 31)).top;
         if by.is_none() {
             window.finger(from, true);
         }
@@ -1019,10 +1024,17 @@ fn a_person_reads_on_away_from_a_call_while_the_conversation_grows() {
             window.frame();
         }
         window.rest();
-        assert!(
-            support::is_away(&window, &verdict(&window, 31)),
-            "{by:?}: it is back"
-        );
+        // While it shows, what grows over it doesn't move it: only their hand does.
+        let hand = match by {
+            Some(3.0) => 90.0,
+            Some(_) => {
+                assert!(support::is_away(&window, &verdict(&window, 31)));
+                continue;
+            }
+            None => 177.0,
+        };
+        let now = support::extent(&window, &verdict(&window, 31)).top;
+        assert!((now - was - hand).abs() < 4.0, "{by:?}: {now}, from {was}");
     }
 }
 

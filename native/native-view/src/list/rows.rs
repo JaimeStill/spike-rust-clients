@@ -130,6 +130,21 @@ pub enum Focused {
 }
 
 impl Focused {
+    /// The same where the rows are, which `had` another height as it was placed.
+    fn moved<K: Clone + PartialEq + Hash, T: Lines>(
+        self,
+        list: &List<K, T>,
+        had: Option<f64>,
+    ) -> Self {
+        match self {
+            Self::Part(top, bottom) => {
+                let by = list.has_grown(top.into(), had) as f32;
+                Self::Part(top + by, bottom + by)
+            }
+            own @ Self::Rows(_) => own,
+        }
+    }
+
     fn target<T>(self) -> Target<T> {
         match self {
             Self::Part(top, bottom) => Target::Part(top.into(), bottom.into()),
@@ -159,6 +174,23 @@ pub enum Target<T> {
     Rows(f32),
 }
 
+impl<T> Target<T> {
+    /// The same where the rows are, which `had` another height as it was placed.
+    fn moved<K: Clone + PartialEq + Hash, L: Lines>(
+        self,
+        list: &List<K, L>,
+        had: Option<f64>,
+    ) -> Self {
+        match self {
+            Self::Part(top, bottom) => {
+                let by = list.has_grown(top, had);
+                Self::Part(top + by, bottom + by)
+            }
+            own => own,
+        }
+    }
+}
+
 /// Finds where a part of a row is in what that is laid out as.
 pub type FindPart<T> = Box<dyn FnOnce(&T) -> Option<(f32, f32)>>;
 
@@ -175,25 +207,27 @@ pub fn show_rows<I: Clone + PartialEq + Hash, R: Rows<I>>(
     rect: Rect,
     look: &Look,
 ) {
+    let had = rows.parts().0.rows_high();
     let (strokes, seen) = rows.parts().0.begin(ui, rect);
     if let Some(went) = rows.went(ui, &seen) {
         rows.parts().0.go_with(went);
     }
     let (lead, waits) = (rows.lead(), rows.waits());
     rows.parts().0.set_lead(ui, lead, waits);
-    show(rows, ui, (rect, strokes), look);
+    show(rows, ui, (rect, strokes), (look, Some(had)));
     let (list, mut lay) = rows.parts();
     if list.measure(ui.budget(), &mut lay) {
         ui.backend.wake();
     }
 }
 
-/// The same, for rows whose heights are all known.
+/// The same, for rows whose heights are all known. What stands under the rows was placed by whoever shows them where they `had`
+/// this height, and is as far from their end now.
 fn show<I: Clone + PartialEq + Hash, R: Rows<I>>(
     rows: &mut R,
     ui: &mut Ui<'_, I>,
     (rect, strokes): (Rect, Option<Vec<Stroke>>),
-    look: &Look,
+    (look, had): (&Look, Option<f64>),
 ) {
     let (view, track) = divide(rect);
     settle(rows, ui, view, look);
@@ -205,6 +239,7 @@ fn show<I: Clone + PartialEq + Hash, R: Rows<I>>(
     let is_scrolled = list.scrolled().is_some();
     let follows = list.is_followed();
     let Around { height, focus } = rows.around();
+    let focus = focus.map(|it| it.moved(rows.parts().0, had));
     let has_gone = ui.has_gone();
     let list = rows.parts().0;
     let edges = focus.map(|it| it.edges(list.lead.0));
@@ -225,6 +260,7 @@ fn show<I: Clone + PartialEq + Hash, R: Rows<I>>(
     };
     let (part, focused) = (rows.came(), rows.focused(ui));
     let list = rows.parts().0;
+    let part = part.map(|it| it.moved(list, had));
     let place = list.place_of_coming(part);
     let wanted = list
         .coming
@@ -233,15 +269,23 @@ fn show<I: Clone + PartialEq + Hash, R: Rows<I>>(
         // They have just stopped.
         ui.backend.wake();
     }
+    list.brought = 0.0;
     if let Some(wanted) = wanted {
         // What is in view is told by where the wheel left it.
         settle(rows, ui, view, look);
+        let from = rows.parts().0.offset;
         let (list, mut lay) = rows.parts();
         match wanted {
             Target::Row(row) => list.reveal(ui.budget(), row, &mut lay, |_| None),
             Target::In(row, find) => list.reveal(ui.budget(), row, &mut lay, find),
             Target::Part(top, bottom) => list.reveal_part((top, bottom)),
             Target::Rows(least) => list.reveal_rows(least),
+        }
+        drop(lay);
+        if ui.has_just_come() {
+            settle(rows, ui, view, look);
+            let list = rows.parts().0;
+            list.brought = list.offset - from;
         }
     }
     settle(rows, ui, view, look);
@@ -303,7 +347,7 @@ impl List<(), ()> {
             came,
             paint: Some(paint),
         };
-        show(&mut one, ui, (rect, strokes), look);
+        show(&mut one, ui, (rect, strokes), (look, None));
     }
 }
 
