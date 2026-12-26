@@ -65,8 +65,16 @@ impl Source {
         self.stamp.length
     }
 
-    /// Reads the file through, `read` being told how far it is after each block.
+    /// Reads the file through, `read` being told how far it is after each block. It fails where the file isn't as it was when
+    /// it was opened.
     pub(crate) async fn print(&self, read: impl Fn(u64)) -> Result<Print, Error> {
+        let print = self.print_as_read(read).await?;
+        self.check().await?;
+        Ok(print)
+    }
+
+    /// As [`print`](Self::print), for one who goes by the bytes that were read alone, whoever sets the file's time meanwhile.
+    pub(crate) async fn print_as_read(&self, read: impl Fn(u64)) -> Result<Print, Error> {
         let mut whole = Hasher::new();
         let mut blocks = Vec::new();
         for index in 0..self.length().div_ceil(BLOCK as u64) {
@@ -80,7 +88,6 @@ impl Source {
             blocks.push(block);
             read(self.length().min((index + 1) * BLOCK as u64));
         }
-        self.check().await?;
         Ok(Print {
             whole: whole.finish(),
             blocks,
@@ -230,6 +237,20 @@ fn read_at(file: &File, mut bytes: &mut [u8], mut at: u64) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Sets a file's time to now, for what is cleared by when it was used. That takes no right to write into it.
+pub(crate) fn note_use(path: &Path) -> io::Result<()> {
+    let mut options = File::options();
+    #[cfg(not(windows))]
+    options.read(true);
+    #[cfg(windows)]
+    {
+        /// `FILE_WRITE_ATTRIBUTES`.
+        const ATTRIBUTES: u32 = 0x100;
+        std::os::windows::fs::OpenOptionsExt::access_mode(&mut options, ATTRIBUTES);
+    }
+    options.open(path)?.set_modified(SystemTime::now())
 }
 
 /// The end of a file's name while it is half written.

@@ -957,8 +957,11 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         });
         *from += stays.unwrap_or_default();
         let from = *from;
-        // As much as it takes, where less stands under it now. Laid out anew it has another place anyway.
-        self.room = if is_reflowed { 0.0 } else { f64::INFINITY };
+        // As much as it takes, where less stands under it now. In another width what stands there is higher or lower by itself, so
+        // there is more room then only where something went, now or before.
+        let has_gone = |was: &Waiting| !self.waits.iter().any(|it| it.key == was.key);
+        let is_kept = !is_reflowed || self.room > 0.0 || before.iter().any(has_gone);
+        self.room = if is_kept { f64::INFINITY } else { 0.0 };
         let pressing = ui.pressing();
         if pressing.is_on() {
             if let Some(left) = pressing.left() {

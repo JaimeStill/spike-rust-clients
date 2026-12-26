@@ -19,6 +19,7 @@ ASKED = Path(__file__).resolve().parents[2] / ".agent/scripts/remote.sh"
 # one isn't made, unless $LOST is set: then its answer alone is lost.
 SSH = """#!/usr/bin/env bash
 echo call >>"$TOP/calls"
+echo "a banner of far-away.example at 192.0.2.7 and 2001:db8::7" >&2
 count=$(wc -l <"$TOP/calls") refused=
 case "$REFUSED" in
   all) refused=1 ;;
@@ -75,7 +76,7 @@ class Remote(unittest.TestCase):
             self.git(self.far / "repo.git", "worktree", "add", "-q", "--detach", str(self.far / slot))
         self.named = self.work / ".agent/remote-host"
         self.named.parent.mkdir()
-        self.named.write_text("other\n")
+        self.named.write_text("me@far-away.example\n")
 
     def git(self, folder, *words):
         subprocess.run(["git", *words], cwd=folder, env=self.env, check=True, capture_output=True, timeout=20)
@@ -92,6 +93,8 @@ class Remote(unittest.TestCase):
     def remote(self, *words):
         run = self.begin(*words)
         said, told = run.communicate(timeout=60)
+        for name in ("far-away", "192.0.2.7", "db8"):
+            self.assertNotIn(name, told)
         return run.returncode, said, told
 
     def calls(self):
@@ -142,13 +145,14 @@ class Remote(unittest.TestCase):
         slept = self.top / "bin/sleep"
         slept.write_text('#!/bin/sh\necho "$1" >>"$TOP/slept"\n')
         slept.chmod(0o755)
-        for reason, quick in (("Permission denied (publickey).", 5), ("Connection timed out", 0)):
+        for reason, quick in (("me@far-away.example: Permission denied (publickey).", 5), ("Connection timed out", 0)):
             with self.subTest(reason=reason):
                 self.env["REASON"] = reason
                 (self.top / "slept").unlink(missing_ok=True)
                 code, _, told = self.remote("true")
                 self.assertEqual(code, 75)
                 self.assertIn("the last of 12 tries", told)
+                self.assertIn(reason.split(": ")[-1], told)
                 self.assertIn("couldn't be started", told)
                 # The start's, and then those of the word that it is to end.
                 last = min(quick, 2)
@@ -200,6 +204,21 @@ class Remote(unittest.TestCase):
         self.git(self.work, "switch", "-q", "one")
         self.env["MEANWHILE"] = "exit 4"
         self.assertEqual((check().returncode, self.calls()), (4, before))
+
+    def test_what_ssh_says_is_told_on_a_failure_alone(self):
+        _, _, told = self.remote("true")
+        self.assertNotIn("banner", told)
+        (self.top / "bin/docker").write_text("#!/bin/sh\necho no container >&2\nexit 1\n")
+        code, _, told = self.remote("true")
+        self.assertEqual(code, 75)
+        self.assertIn("a banner of that machine at that address and that address\nno container", told)
+
+    def test_the_tries_end_with_all_the_limits_together(self):
+        self.env |= {"REFUSED": "later", "REMOTE_AROUND": "0", "REMOTE_PAUSE": "0.3"}
+        code, _, told = self.remote("--limit", "1", "sleep", "5")
+        self.assertEqual(code, 75)
+        self.assertNotIn("the last of 60 tries", told)
+        self.assertIn("can't be asked after any more", told)
 
     def test_what_is_ended_here_ends_there(self):
         run = self.begin("sh", "-c", f"echo $$ >{self.top}/new; mv {self.top}/new {self.top}/pid; exec sleep 300")
