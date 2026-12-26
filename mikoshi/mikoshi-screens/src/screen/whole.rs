@@ -43,7 +43,8 @@ impl<F: Feed> Screen<F> {
     }
 
     /// Takes in how the session is to show, once nothing that a person presses would move by it. Until then the calls stand
-    /// that did, each by its number: one that has gone keeps its place, and takes no press.
+    /// that did, each by its number. One that has gone keeps its place, takes no press, and once that is over
+    /// [says so](Screen::keeps_gone).
     pub(super) fn turn(&mut self) {
         if !self.is_session_read() {
             return;

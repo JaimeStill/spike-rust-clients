@@ -17,6 +17,7 @@ use mikoshi_domain::chat::{Decision, Pending};
 use mikoshi_domain::error::sentence;
 use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::legible;
+use mikoshi_state::chat::Standing;
 use mikoshi_state::command::Refusal;
 use mikoshi_state::focus::{Focus, InView, NOTE};
 use mikoshi_state::numbers::CallNumber;
@@ -25,7 +26,7 @@ use native_components::layout::{Length, Measure, Part, Room};
 use native_components::{Contents, Theme, busy, check_size, named_height, said};
 use native_interface::aria::Role;
 use native_interface::{Control, Stop, Text, node_id};
-use native_surface::{Job, Laid, Point, Rect, Style};
+use native_surface::{Event, Input, Job, Laid, Point, Rect, Style};
 use native_view::{Page, Ui, Waiting, width_inside};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -37,6 +38,8 @@ const LATER: &str = "Decidable once the answer stops.";
 /// service takes a decision.
 const TWICE: &str = "The model gave this call the name of another that waits, so no decision can be sent. \
                      Sending a message ends the wait, and denies every call.";
+/// What is said of a call in view that waits no more, where its choice opened more.
+const GONE: &str = "This call no longer waits.";
 /// What stands beside the count then, where the button would be that sends them.
 const SHARED: &str = "Two calls have one name, so nothing can be sent.";
 /// What stands where a choice opens more, before there is one.
@@ -120,13 +123,14 @@ impl Cards {
     }
 
     /// Where the one is that was brought into view, or is still to be, from the top of them all, and how much of it is to show
-    /// there: they are `under` high, in a view this high.
+    /// there: they are `under` high, in a view this high. None, where that one is gone.
     pub(super) fn brought(&self, placed: &Placed, (under, high): (f32, f32)) -> Option<(f32, f32)> {
         let most = high * self.share?;
-        let own = self.brought.map(|it| Id::Region(Region::Ask(it)));
-        let top = own
-            .and_then(|it| placed.place(&it))
-            .map_or(0.0, |it| it.top);
+        let top = match self.brought {
+            Some(call) => placed.calls().find(|it| it.0 == call)?.1.top,
+            // The first, with what is over it.
+            None => 0.0,
+        };
         Some((top, top + (under - top).min(most)))
     }
 
@@ -214,16 +218,18 @@ pub(super) struct Given {
 }
 
 /// The calls that show, with all that is said of them, and how many are chosen on. While a person presses they stay
-/// [as they are](super::whole), also where they are others by now.
+/// [as they are](super::whole), also where they are others by now, and after that one that has gone from under a person's eyes
+/// [keeps its room](Screen::keeps_gone).
 #[derive(Default)]
 pub(super) struct Asks {
     calls: Vec<Shown>,
     count: Option<String>,
-    /// What could be used there before the frame began in which a press found it.
+    /// What could be used there before the frame began, and last could on what is gone.
     controls: Vec<(Focus, Control<Command>)>,
 }
 
 /// One of them.
+#[derive(Clone)]
 struct Shown {
     call: CallNumber,
     ask: Rc<Pending>,
@@ -232,12 +238,47 @@ struct Shown {
     title: (String, String),
     /// What there is to read of it, in order.
     said: Vec<(AskedPart, Text)>,
+    /// What approving it for always would add, and what that is called.
+    adds: String,
+    always: String,
+    /// Whether the person has pressed something since it says that it is gone.
+    is_left: bool,
+}
+
+impl Shown {
+    /// The same once it waits no more, with that said of it.
+    fn say_gone(&self) -> Self {
+        let mut own = self.clone();
+        if own.stands != Stands::Gone {
+            let is_reason =
+                |it: &(AskedPart, Text)| matches!(it.0, AskedPart::Later | AskedPart::Twice);
+            own.said.retain(|it| !is_reason(it));
+            own.said.push((AskedPart::Gone, GONE.into()));
+            own.stands = Stands::Gone;
+        }
+        own
+    }
 }
 
 impl Asks {
     /// Whether there is any call, on whichever side.
     pub(super) fn is_any(&self) -> bool {
         !self.calls.is_empty() || self.count.is_some()
+    }
+
+    /// Takes in what a person does, which ends the stay of what says that it is gone.
+    pub(super) fn see(&mut self, input: &Input) {
+        let is_act = |it: &Event| matches!(it, Event::Down { .. } | Event::Key(_) | Event::Text(_));
+        if input.events.iter().any(is_act) {
+            self.leave();
+        }
+    }
+
+    /// The person has gone on from what says that it is gone.
+    pub(super) fn leave(&mut self) {
+        for own in &mut self.calls {
+            own.is_left |= own.stands == Stands::Gone;
+        }
     }
 
     /// The first of them.
@@ -250,12 +291,12 @@ impl Asks {
     }
 }
 
-/// What has gone, as it shows until the press on it is over: it takes no press, and keeps the focus.
+/// What has gone, as it still shows: it takes no press, and keeps the focus.
 fn gone(own: &Control<Command>) -> Control<Command> {
     let why = Refusal::NotThere;
     let plain = own.plain();
     Control {
-        refused: Some(why.to_string()),
+        refused: Some(GONE.to_owned()),
         stop: plain.stop,
         role: plain.role,
         about: plain.about,
@@ -271,6 +312,8 @@ enum Stands {
     Later,
     /// Its name is another call's as well.
     Twice,
+    /// It waits no more.
+    Gone,
 }
 
 impl Stands {
@@ -280,6 +323,7 @@ impl Stands {
             Self::Open => None,
             Self::Later => Some((AskedPart::Later, LATER)),
             Self::Twice => Some((AskedPart::Twice, TWICE)),
+            Self::Gone => Some((AskedPart::Gone, GONE)),
         }
     }
 }
@@ -432,14 +476,59 @@ impl<F: Feed> Screen<F> {
         };
         let shown = shown.into_iter();
         let numbered = shown.filter_map(|ask| Some((chat.number(ask)?, ask)));
-        let mut calls: Vec<_> = numbered.collect();
-        // Those that show keep their order, and what comes stands beneath them, whichever the service names first.
-        let before = &self.here.turned.asks.calls;
-        calls.sort_by_key(|(call, _)| {
-            let place = before.iter().position(|it| it.call == *call);
-            place.unwrap_or(before.len())
-        });
-        (calls, is_open)
+        (numbered.collect(), is_open)
+    }
+
+    /// The calls that are to show, in their order, each as it stands. Those that show keep theirs, and what comes stands beneath
+    /// them, whichever the service names first. One that waits no more has no call of the state's.
+    fn wanted_calls(&self) -> Vec<(CallNumber, Option<&Pending>, Stands)> {
+        let (cards, is_open) = self.cards();
+        let shown = &self.here.turned.asks.calls;
+        let live = |call: CallNumber| cards.iter().find(|it| it.0 == call);
+        let stand = |(call, ask): &(CallNumber, &'_ Pending)| (*call, self.stands(ask, is_open));
+        let mut all = Vec::new();
+        for (at, own) in shown.iter().enumerate() {
+            if let Some(it) = live(own.call) {
+                let (call, stands) = stand(it);
+                all.push((call, Some(it.1), stands));
+            } else {
+                // What stands beneath it, or comes there.
+                let mut beneath = shown[at + 1..].iter().map(|it| it.call);
+                let next = beneath.find(|it| live(*it).is_some());
+                let comes = cards.iter().map(|it| it.0);
+                let mut comes = comes.filter(|it| self.here.turned.asks.shown(*it).is_none());
+                if self.keeps_gone(own, next.or_else(|| comes.next())) {
+                    all.push((own.call, None, Stands::Gone));
+                }
+            }
+        }
+        let is_new = |it: &&(CallNumber, &Pending)| self.here.turned.asks.shown(it.0).is_none();
+        for it in cards.iter().filter(is_new) {
+            let (call, stands) = stand(it);
+            all.push((call, Some(it.1), stands));
+        }
+        all
+    }
+
+    /// Whether a call that waits no more keeps its room, says so, and takes no press: while any of it is in view, so that no
+    /// other comes to stand where its choice did as a person looks there. Once they have pressed something it goes where nothing
+    /// comes up by that: where the `next` that waits is in view too, which holds its place, or none waits.
+    ///
+    /// Not where they answered it themselves, or its agent goes on.
+    fn keeps_gone(&self, own: &Shown, next: Option<CallNumber>) -> bool {
+        let state = self.feed.state();
+        let View::Session(view) = state.view() else {
+            return false;
+        };
+        let goes_on = matches!(
+            state.standing(view.session),
+            Standing::Sending | Standing::Answering
+        );
+        let is_seen = |call: CallNumber| {
+            let is_there = self.here.turned.asks.shown(call).is_some();
+            is_there && !self.here.cards.away.contains(&call)
+        };
+        !goes_on && is_seen(own.call) && !(own.is_left && next.is_none_or(is_seen))
     }
 
     /// How one of the [cards](Self::cards) stands, where they are open or not.
@@ -457,7 +546,8 @@ impl<F: Feed> Screen<F> {
         let chat = self.feed.state().shown_chat()?;
         let shown = &self.here.turned.asks;
         let waits = |call: &CallNumber| {
-            shown.shown(*call).is_some() && chat.chosen(*call).approves.is_none()
+            let own = shown.shown(*call);
+            own.is_some_and(|it| it.stands != Stands::Gone) && chat.chosen(*call).approves.is_none()
         };
         self.here.cards.away.iter().copied().find(waits)
     }
@@ -469,38 +559,44 @@ impl<F: Feed> Screen<F> {
 
     /// The calls as they are to show now.
     pub(super) fn wanted_asks(&self) -> Asks {
-        let (cards, is_open) = self.cards();
         let shown = &self.here.turned.asks;
-        let calls = cards.into_iter().map(|(call, ask)| {
-            let stands = self.stands(ask, is_open);
-            // A copy of one costs by how long it is.
-            let same = shown.shown(call).map(|it| Rc::clone(&it.ask));
-            Shown {
+        let calls = self.wanted_calls().into_iter();
+        let calls = calls.filter_map(|(call, ask, stands)| {
+            let before = shown.shown(call);
+            let Some(ask) = ask else {
+                return before.map(|it| it.say_gone());
+            };
+            let adds = self.feed.state().allows(call);
+            Some(Shown {
                 call,
-                ask: same.unwrap_or_else(|| Rc::new(ask.clone())),
+                // A copy of one costs by how long it is.
+                ask: before.map_or_else(|| Rc::new(ask.clone()), |it| Rc::clone(&it.ask)),
                 stands,
                 title: self.card_title(ask),
                 said: self.card_said((call, ask), stands),
-            }
+                adds: adds.map(|it| it.to_string()).unwrap_or_default(),
+                always: self.feed.state().always_label(ask),
+                is_left: false,
+            })
         });
         Asks {
             calls: calls.collect(),
             count: self.chosen_count(),
-            controls: Vec::new(),
+            controls: shown.controls.clone(),
         }
     }
 
     /// Whether those that show are those that there are.
     pub(super) fn shows_all(&self) -> bool {
-        let (cards, is_open) = self.cards();
         let shown = &self.here.turned.asks;
-        let now = cards.iter().map(|it| (it.0, self.stands(it.1, is_open)));
+        let now = self.wanted_calls().into_iter();
+        let now = now.map(|(call, _, stands)| (call, stands));
         let is_counted = self.chosen_count().is_some();
         now.eq(shown.calls.iter().map(|it| (it.call, it.stands)))
             && is_counted == shown.count.is_some()
     }
 
-    /// Keeps what can be used on the calls that show, for it to stand there where they go while a person presses.
+    /// Keeps what can be used on the calls that show, for it to stand there where they go.
     pub(super) fn keep_controls(&mut self) {
         if !self.here.turned.asks.is_any() || !self.shows_all() {
             return;
@@ -508,7 +604,14 @@ impl<F: Feed> Screen<F> {
         let order = self.feed.state().order().into_iter();
         let own = order.filter(|at| name(at).is_some_and(|id| is_decision(&id)));
         let own = own.filter_map(|at| self.control(&at).map(|it| (at, it)));
-        self.here.turned.asks.controls = own.collect();
+        let now: Vec<_> = own.collect();
+        let asks = &mut self.here.turned.asks;
+        let gone = asks.calls.iter().filter(|it| it.stands == Stands::Gone);
+        let gone: Vec<Focus> = gone
+            .map(|it| Focus::View(InView::Verdict(it.call)))
+            .collect();
+        asks.controls.retain(|it| gone.contains(&it.0));
+        asks.controls.extend(now);
     }
 
     /// Counts anew what is chosen on those that show.
@@ -624,14 +727,11 @@ impl<F: Feed> Screen<F> {
             self.here.transcript.declare_around(page);
         }
         let asks = &self.here.turned.asks;
-        // Where the calls are others by now, those that show keep what they had, and nothing comes to them.
-        let kept: Vec<Focus>;
-        let controls = if self.shows_all() {
-            controls
-        } else {
-            kept = asks.controls.iter().map(|it| it.0.clone()).collect();
-            &kept
-        };
+        // Where the calls are others by now, those that show keep what they had, and nothing comes to them. One that says it is
+        // gone keeps its choice.
+        let kept: Vec<Focus> = asks.controls.iter().map(|it| it.0.clone()).collect();
+        let is_known = self.shows_all();
+        let controls = if is_known { controls } else { &kept };
         let declare = |page: &mut Page<'_, Id, Command>, at: &Focus| {
             let own = asks.controls.iter().find(|it| it.0 == *at);
             match own.filter(|_| self.control(at).is_none()).zip(name(at)) {
@@ -640,7 +740,11 @@ impl<F: Feed> Screen<F> {
             }
         };
         for Shown {
-            call, title, said, ..
+            call,
+            title,
+            said,
+            stands,
+            ..
         } in &asks.calls
         {
             // The focus goes there from what leads to it.
@@ -652,7 +756,8 @@ impl<F: Feed> Screen<F> {
             let part = |part| Id::Region(Region::AskedPart(*call, part));
             let said = said.iter().map(|(of, text)| (part(*of), text.clone()));
             page.text(Id::Region(Region::Asked(*call)), said);
-            for at in own_controls(controls, *call) {
+            let is_gone = is_known && *stands == Stands::Gone;
+            for at in own_controls(if is_gone { &kept } else { controls }, *call) {
                 declare(page, at);
             }
             page.close();
@@ -710,9 +815,8 @@ impl<F: Feed> Screen<F> {
             0.0,
         );
         let mut top = gap;
-        let is_late = !self.shows_all();
         for own in &self.here.turned.asks.calls {
-            let card = self.arrange_card(ui, (own, is_late), row.width());
+            let card = self.arrange_card(ui, own, row.width());
             let bottom = card.bottom;
             placed.take_in(&card, (row.left, top));
             top += bottom + gap;
@@ -731,28 +835,15 @@ impl<F: Feed> Screen<F> {
         Some(placed)
     }
 
-    /// Finds the place of one card's parts, from its own corner, or knows it from the last frame. Where the calls are others by
-    /// now, `is_late`, it is as it was, since the state knows no more what to say of one that is gone.
-    fn arrange_card(
-        &self,
-        ui: &mut Ui<'_, Id>,
-        (own, is_late): (&Shown, bool),
-        width: f32,
-    ) -> Rc<Placed> {
+    /// Finds the place of one card's parts, from its own corner, or knows it from the last frame.
+    fn arrange_card(&self, ui: &mut Ui<'_, Id>, own: &Shown, width: f32) -> Rc<Placed> {
         let (call, ask) = (own.call, &*own.ask);
         let whole = Id::Region(Region::Ask(call));
         let page = Contents::of(ui, &whole);
         let given = self.given((call, ask));
-        let is_gone = is_late && self.feed.state().allows(call).is_none();
-        if let Some((look, placed)) = &*given.card.borrow()
-            && is_gone
-            && look.width.to_bits() == width.to_bits()
-        {
-            return Rc::clone(placed);
-        }
         let look = CardLook {
             parts: self.card(ui, (whole, own), page.ids()),
-            always: self.feed.state().always_label(ask),
+            always: own.always.clone(),
             theme: self.theme.clone(),
             fonts: ui.backend.fonts(),
             width,
@@ -792,6 +883,8 @@ impl<F: Feed> Screen<F> {
     fn card(&self, ui: &Ui<'_, Id>, (whole, own): (Id, &Shown), page: &[Id]) -> Part<Id> {
         let theme = &self.theme;
         let (space, gap) = (theme.space, theme.space.xs2);
+        let verdict = Id::View(InView::Verdict(own.call));
+        let has_choice = page.contains(&verdict);
         let (tool, whose) = &own.title;
         let title = [
             Part::words(Job::new(&**tool, theme.code(theme.success.ink))),
@@ -805,6 +898,9 @@ impl<F: Feed> Screen<F> {
                 AskedPart::Given => return Some(Part::named(id.clone())),
                 AskedPart::Note(_) => theme.ink,
                 AskedPart::Later => theme.muted,
+                // It stands where the choice opened more, if there is one.
+                AskedPart::Gone if has_choice => return None,
+                AskedPart::Gone => theme.ink,
                 AskedPart::Warning(_) | AskedPart::Twice => theme.danger.ink,
             };
             Some(said(ui, id, theme.small(ink)))
@@ -813,34 +909,39 @@ impl<F: Feed> Screen<F> {
         let asked = page.first().map(|id| asked.key(id.clone()));
         let card = Part::column().key(whole).padding(space.xs, space.xs);
         let card = card.with(asked);
-        let verdict = Id::View(InView::Verdict(own.call));
-        if !page.contains(&verdict) {
+        if !has_choice {
             return card;
         }
         let verdict = Part::named(verdict).width(Length::Share(1.0));
         card.with([
             verdict.margin_top(space.xs3 + gap),
-            self.more(own.call, page).margin_top(gap),
+            self.more(ui, own, page).margin_top(gap),
         ])
     }
 
     /// What a choice opens: the box that allows always, or the note. All that it may be is there, one over the other, and what
     /// isn't chosen is hidden: so it has the room of the highest, and what follows stays where it is.
-    fn more(&self, call: CallNumber, page: &[Id]) -> Part<Id> {
+    /// So does what says of it that it is gone, which comes there last.
+    fn more(&self, ui: &Ui<'_, Id>, own: &Shown, page: &[Id]) -> Part<Id> {
         let quiet = self.theme.small(self.theme.muted);
-        let adds = self.feed.state().allows(call);
-        let adds = adds.map(|it| it.to_string()).unwrap_or_default();
-        let [always, note] = [InView::Always(call), InView::Note(call)].map(Id::View);
+        let adds = own.adds.clone();
+        let [always, note] = [InView::Always(own.call), InView::Note(own.call)].map(Id::View);
+        let gone = Id::Region(Region::AskedPart(own.call, AskedPart::Gone));
+        let is_gone = page.contains(&gone);
         let [is_always, is_noted] = [&always, &note].map(|it| page.contains(it));
         // What it adds stands before the box, so that whoever comes down to the box has passed it.
         let adds = Part::words(Job::new(adds, quiet.clone()));
-        Part::stack().with([
-            Part::column()
-                .with([adds, Part::named(always)])
-                .hidden(!is_always),
-            Part::column().with([Part::named(note)]).hidden(!is_noted),
-            Part::words(Job::new(UNCHOSEN, quiet)).hidden(is_always || is_noted),
-        ])
+        Part::stack().with(
+            [
+                Part::column()
+                    .with([adds, Part::named(always)])
+                    .hidden(!is_always),
+                Part::column().with([Part::named(note)]).hidden(!is_noted),
+                Part::words(Job::new(UNCHOSEN, quiet)).hidden(is_always || is_noted || is_gone),
+            ]
+            .into_iter()
+            .chain(is_gone.then(|| said(ui, &gone, self.theme.small(self.theme.ink)))),
+        )
     }
 
     /// Finds the place of what stands under them all: how many are chosen on, and the button at the end, on one row where

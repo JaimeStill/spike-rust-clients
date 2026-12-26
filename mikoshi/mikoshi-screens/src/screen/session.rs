@@ -240,10 +240,13 @@ impl Placed {
         self.said.push((at, words));
     }
 
-    /// Where a control goes that the focus can be on.
+    /// Where what the focus can be on goes: a control, or a region, as a call that it is led to.
     pub(super) fn place(&self, id: &Id) -> Option<Rect> {
         let all = self.controls.iter().chain(&self.tabs);
-        let all = all.chain(&self.glyphs).chain(&self.links);
+        let all = all
+            .chain(&self.glyphs)
+            .chain(&self.links)
+            .chain(&self.regions);
         let mut all = all.map(|(id, place)| (id, place));
         let mut marks = self.marks.iter().map(|(id, _, place)| (id, place));
         all.find(|(own, _)| *own == id)

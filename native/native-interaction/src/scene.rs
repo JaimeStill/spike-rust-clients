@@ -25,6 +25,8 @@ pub struct Scene<I> {
     pub(crate) described: Described,
     /// Where the open list of a select and its options stand, over the page.
     pub(crate) list: Places<I>,
+    /// Whether each control takes a press, as whoever paints it was told.
+    pub(crate) told: Vec<(I, bool)>,
     /// The hint that was due.
     pub(crate) due: Option<Due<I>>,
 }
@@ -38,6 +40,7 @@ impl<I> Scene<I> {
             rooms: Rooms::default(),
             described: Described::default(),
             list: Places::default(),
+            told: Vec::new(),
             due: None,
         }
     }

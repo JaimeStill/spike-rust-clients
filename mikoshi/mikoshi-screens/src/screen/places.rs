@@ -174,6 +174,7 @@ impl<F: Feed> Screen<F> {
             None => Place::new(state),
         };
         next.step = step;
+        next.turned.asks.leave();
         // Who goes through the agents by keyboard stays at the choice of them.
         let agent = Id::View(InView::Agent);
         let is_beside = side

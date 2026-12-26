@@ -18,9 +18,9 @@ const SLACK: f32 = 1.0;
 /// Which [final](native_interface::Control::is_final) controls of a page take a press.
 ///
 /// It owns since when each stands where it is: since it came to the page, came from under something, or was last moved by
-/// anything but the person, who aims at it by scrolling there or going there by Tab. A frame that is shown asks it for how a
-/// control is to [look](Self::looks_ready), and that is the answer for every press until the next one is shown: none looks ready
-/// and refuses, or looks disabled and acts. A tool that names the control that it means isn't held by this.
+/// anything but the person, who aims at it by scrolling there or going there by Tab. Whoever paints a
+/// control asks it how that is to [look](Self::looks_ready), and what they were told is the answer for every press until the next
+/// frame is shown: none looks ready and refuses, or looks disabled and acts. A tool that names the control that it means isn't held by this.
 pub(crate) struct Standing<I> {
     all: Vec<Stands<I>>,
     /// The last press: where, on what, and when. One right after it, there, is a second of the same.
@@ -35,7 +35,7 @@ struct Stands<I> {
     since: f64,
     /// Where it is, as far as the person's own movement says. None is known until it was drawn, and while something lies on it.
     place: Option<Rect>,
-    /// Whether the last frame showed it as one that takes a press.
+    /// Whether whoever painted it in the last frame was told that it takes a press.
     is_ready: bool,
 }
 
@@ -114,18 +114,20 @@ impl<I: Clone + PartialEq + Hash> Standing<I> {
         (is_second && drawn?.shown.contains(*at)).then_some(*then)
     }
 
-    /// Takes in the frame that was shown. Says in how long one that shows takes a press, if one doesn't yet.
+    /// Takes in the frame that was shown, and what was `told` as it was painted. Says in how long one that shows takes a press,
+    /// if one doesn't yet.
     pub(crate) fn shown(
         &mut self,
         drawn: &Layers<'_, I>,
-        by_hand: impl Fn(&[&'static str]) -> f64,
+        (told, by_hand): (&[(I, bool)], impl Fn(&[&'static str]) -> f64),
         now: f64,
     ) -> Option<Duration> {
         let mut again: Option<f64> = None;
         for index in 0..self.all.len() {
             let own = &self.all[index];
             let part = drawn.part(&own.id, Part::Whole);
-            let is_ready = self.looks_ready(&own.id, part, &by_hand, now);
+            let mut answers = told.iter().filter(|it| it.0 == own.id).peekable();
+            let is_ready = answers.peek().is_some() && answers.all(|it| it.1);
             let second_of = self.second_of(own, part, now);
             let place = part.map(|it| it.rect);
             let expected = own.expected(&by_hand);

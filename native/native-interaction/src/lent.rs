@@ -159,15 +159,23 @@ impl<'a, I: Clone + PartialEq + Hash> Lent<'a, I> {
     }
 
     /// Whether a control takes a press in this frame, as far as it has been drawn to the `scene`: one that can't be used doesn't,
-    /// nor one whose press [can't be taken back](Control::is_final) until it has stood where it is.
-    pub fn takes_press(&self, id: &I, scene: &Scene<I>) -> bool {
-        self.control(id).is_some_and(|it| {
+    /// nor one whose press [can't be taken back](Control::is_final) until it has stood where it is. The answer is the one that
+    /// the next press finds: a final control that nobody asked about, or was told once that it takes none, takes none.
+    pub fn takes_press(&self, id: &I, scene: &mut Scene<I>) -> bool {
+        let Some(it) = self.control(id) else {
+            return false;
+        };
+        let takes = {
             let place = scene.places.part(id, Part::Whole);
             let by_hand = |lists: &[&'static str]| scene.rooms.by_hand(lists);
             let time = self.own.input.time;
             it.refused.is_none()
                 && (!it.is_final || self.own.standing.looks_ready(id, place, by_hand, time))
-        })
+        };
+        if it.is_final {
+            scene.told.push((id.clone(), takes));
+        }
+        takes
     }
 
     /// Whether a person took the focus where it is now, and it comes into view by that.

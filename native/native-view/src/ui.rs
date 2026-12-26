@@ -250,7 +250,7 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
     /// Whether a control takes a press as this frame shows it, which is how it is to look. It is asked once the control is
     /// [placed](Self::place): one whose press [can't be taken back](Control::is_final) has to have stood there, and what a frame
     /// says of it here is what the next press finds.
-    pub fn takes_press(&self, id: &I) -> bool {
+    pub fn takes_press(&mut self, id: &I) -> bool {
         self.given.lent.takes_press(id, self.given.scene)
     }
 

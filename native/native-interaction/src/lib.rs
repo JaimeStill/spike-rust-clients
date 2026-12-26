@@ -441,7 +441,10 @@ impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Rested> {
         own.last = scene;
         let drawn = Layers::new(&own.last.places, own.select.places(&own.focus));
         let by_hand = |lists: &[&'static str]| own.last.rooms.by_hand(lists);
-        if let Some(left) = own.standing.shown(&drawn, by_hand, own.input.time) {
+        if let Some(left) = own
+            .standing
+            .shown(&drawn, (&own.last.told, by_hand), own.input.time)
+        {
             again.after(left);
         }
         let step = Seen(again);

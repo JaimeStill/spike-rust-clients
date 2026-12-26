@@ -371,6 +371,8 @@ pub enum AskedPart {
     Later,
     /// Why it can't be decided at all.
     Twice,
+    /// That it no longer waits.
+    Gone,
 }
 
 /// What a person can do here.
@@ -641,15 +643,15 @@ impl<F: Feed> native_frame::App for Screen<F> {
             let _ = self.feed.run(Asked::SetWide(is_wide));
         }
         self.pressing = pressing;
-        if pressing.is_on() {
-            self.keep_controls();
-        }
+        self.keep_controls();
         self.high = input.size.1;
         self.see_pages(input.time);
         self.end_over(input);
         self.press_on(input);
         self.say_of_left();
         self.settle();
+        // What shows as gone was there for this, and goes after it.
+        self.here.turned.asks.see(input);
         self.now = self.feed.now();
         self.checks_since = self
             .is_checking()

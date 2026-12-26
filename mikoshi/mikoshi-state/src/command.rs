@@ -429,6 +429,81 @@ impl Command {
             | Self::Save(..) => false,
         }
     }
+
+    /// Whether it acts for the person where it can't be taken back: what they decide on a call that waits, an approval for
+    /// always included, and what sends that. A press for it is for what they have [seen to stand
+    /// there](native_interface::Control::is_final). What deletes asks in a dialog of its own first. Every command answers, so a
+    /// new one decides.
+    pub fn is_final(&self) -> bool {
+        match self {
+            Self::Choose(..) | Self::Decide(..) => true,
+            Self::Change(_)
+            | Self::Stop(_)
+            | Self::Pause(_)
+            | Self::StopFetching
+            | Self::StopSaving(_)
+            | Self::Undo
+            | Self::Say(..)
+            | Self::SendAgain(_)
+            | Self::EditUnsent(_)
+            | Self::HoldDraft
+            | Self::Discard(_)
+            | Self::PutBack(_)
+            | Self::SendAnew(_)
+            | Self::CopyUnsent(_)
+            | Self::Pick(_)
+            | Self::Upload(..)
+            | Self::Take(_)
+            | Self::LeaveOut(_)
+            | Self::LeaveAllOut
+            | Self::ClearRefused
+            | Self::ShowMoreFiles
+            | Self::ShowMoreUploads
+            | Self::GoOn(_)
+            | Self::ChooseKind(_)
+            | Self::ChooseParent(_)
+            | Self::ChooseTarget(_)
+            | Self::EditRule(_)
+            | Self::Write(..)
+            | Self::Begin(_)
+            | Self::Open(_)
+            | Self::OpenMatch(..)
+            | Self::Back
+            | Self::Forward
+            | Self::Reload
+            | Self::ToggleContexts
+            | Self::ToggleNotices
+            | Self::Dismiss(_)
+            | Self::ShowHelp
+            | Self::ShowSettings
+            | Self::GoToSetting(_)
+            | Self::GoToMissing
+            | Self::Settings(_)
+            | Self::SetWide(_)
+            | Self::EditSearch
+            | Self::LeaveSearch
+            | Self::Expand(..)
+            | Self::Collapse(..)
+            | Self::ReadMore(..)
+            | Self::GoToRow(..)
+            | Self::ShowPage(_)
+            | Self::ShowTypedPage
+            | Self::ShowPageSize(_)
+            | Self::Close
+            | Self::Leave(_)
+            | Self::EditFilter(_)
+            | Self::ReadOlder
+            | Self::Cancel(_)
+            | Self::Clear(_)
+            | Self::Fetch
+            | Self::SeePages(..)
+            | Self::TryPage(_)
+            | Self::ShowStages(_)
+            | Self::ShowJob(_)
+            | Self::TogglePrompt
+            | Self::Save(..) => false,
+        }
+    }
 }
 
 /// What the system's own dialog is to ask a person for.
