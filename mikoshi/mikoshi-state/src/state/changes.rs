@@ -1,6 +1,6 @@
-//! Sending a change, telling what became of it, and taking one back.
+//! Sending a change, and telling what became of it.
 
-use mikoshi_domain::contexts::{Context, Move};
+use mikoshi_domain::contexts::Context;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
 
@@ -14,8 +14,6 @@ use crate::kit::notices::Notice;
 use crate::removal::{Removal, Target, became_of, leaves_open};
 use crate::request::{Expected, Outcome, Pace, Report, Request, Trouble, Wait};
 use crate::tree::{Tree, TreeId};
-
-const UNDO_LIMIT: usize = 50;
 
 /// Why no rule is added while the last one may have been.
 const IN_DOUBT: &str =
@@ -35,16 +33,6 @@ pub(super) struct Sending {
     name: Option<String>,
     /// The context it alters, as it was then, where that shows.
     before: Option<Context>,
-}
-
-/// A change that can be taken back.
-#[derive(Debug, Clone, PartialEq)]
-pub(super) struct Undo {
-    /// The change that does it.
-    change: Change,
-    /// The context as the change to take back left it. When it is otherwise now, someone else has changed it
-    /// since, and taking ours back would undo theirs.
-    left: Context,
 }
 
 /// Who waits for a change.
@@ -204,14 +192,6 @@ impl State {
         }
     }
 
-    pub(super) fn check_undo(&self) -> Result<(), Refusal> {
-        if self.sending.is_some() {
-            return Err(Refusal::Busy);
-        }
-        let undo = self.undo.last();
-        undo.map(|_| ()).ok_or(Refusal::NothingToUndo)
-    }
-
     pub(super) fn change(&mut self, change: Change) {
         let from = if self.is_dialogs(&Command::Change(change.clone())) {
             Origin::Dialog
@@ -222,13 +202,7 @@ impl State {
         self.send(change, expected, from);
     }
 
-    pub(super) fn take_back(&mut self) {
-        if let Some(Undo { change, left }) = self.undo.last().cloned() {
-            self.send(change, Some(Expected::Left(left)), Origin::Undo);
-        }
-    }
-
-    fn send(&mut self, change: Change, expected: Option<Expected>, from: Origin) {
+    pub(super) fn send(&mut self, change: Change, expected: Option<Expected>, from: Origin) {
         if self.dialog().is_some() && from == Origin::Dialog {
             self.set_trouble(None);
             self.note_tried(&change);
@@ -296,6 +270,15 @@ impl State {
     fn done(&mut self, sending: &Sending, outcome: &Outcome) {
         let failed = NoticeKey::Failed(sending.change.clone());
         self.notices.clear(&failed);
+        if sending.from == Origin::Undo {
+            self.undone(&sending.change);
+        } else {
+            self.end_undo();
+        }
+        if let (false, Outcome::Altered { before, after }) = (sending.is_undo(), outcome) {
+            // While the dialog is open still, whose tree knows what the place is called.
+            self.keep_undo(before, after);
+        }
         let stays_open = matches!(
             self.dialog(),
             Some(Dialog::Rules { .. } | Dialog::Answers { .. })
@@ -305,11 +288,7 @@ impl State {
         }
         match (&sending.change, outcome) {
             (_, Outcome::Created(context)) => self.context_created(context, sending.from),
-            (_, Outcome::Altered { before, after }) => {
-                match sending.from {
-                    Origin::Undo => _ = self.undo.pop(),
-                    _ => self.keep_undo(before, after),
-                }
+            (_, Outcome::Altered { after, .. }) => {
                 self.context_altered(after);
             }
             // What is left shows since the news of it came.
@@ -334,38 +313,11 @@ impl State {
         }
     }
 
-    pub(super) fn keep_undo(&mut self, before: &Context, after: &Context) {
-        let id = before.id();
-        let renamed = before.name() != after.name();
-        let change = match before.parent() {
-            Some(parent) if after.parent() != Some(parent) => {
-                let name = renamed.then(|| before.name().clone());
-                Change::MoveContext(id, Move { parent, name })
-            }
-            _ if renamed => Change::RenameContext(id, before.name().clone()),
-            _ => return,
-        };
-        let left = after.clone();
-        self.undo.push(Undo { change, left });
-        if self.undo.len() > UNDO_LIMIT {
-            self.undo.remove(0);
-        }
-    }
-
-    /// Drops the undo that `change` was, which was done.
-    pub(super) fn drop_undo(&mut self, change: &Change) {
-        if let Some(own) = self.undo.iter().rposition(|undo| undo.change == *change) {
-            self.undo.remove(own);
-        }
-    }
-
-    /// Shows why a change wasn't done, or may not have been, and the context as someone else left it. An undo
-    /// that can't be done any more is dropped.
+    /// Shows why a change wasn't done, or may not have been, and the context as someone else left it. Of an undo
+    /// the line says it that offered it, where that shows still.
     fn failed(&mut self, sending: &Sending, trouble: &Trouble) {
         let Sending { change, from, .. } = sending;
-        if *from == Origin::Undo && !trouble.may_pass() {
-            self.undo.pop();
-        }
+        let is_said = *from == Origin::Undo && self.undo_failed(trouble);
         if let Trouble::Changed { now } = trouble {
             self.context_altered(now);
         }
@@ -411,6 +363,9 @@ impl State {
             // Its notice is made of that.
             return;
         }
+        if is_said {
+            return;
+        }
         let to = self.where_it_is(change);
         let text = match change {
             Change::AddRule(..)
@@ -431,9 +386,15 @@ impl State {
 
     /// What a context to put something in is called.
     fn place_named(&self, id: ContextId) -> String {
+        let known = self.known_place(id);
+        known.unwrap_or_else(|| self.subject(id).to_string())
+    }
+
+    /// The same, where that is known.
+    pub(super) fn known_place(&self, id: ContextId) -> Option<String> {
         let names = self.trees().find_map(|tree| tree.names(id));
-        let named = names.map(|names| Subject { id, names });
-        named.unwrap_or_else(|| self.subject(id)).to_string()
+        let names = names.or_else(|| self.names_on_path(id))?;
+        Some(Subject { id, names }.to_string())
     }
 
     /// Reads what a change is about again when nobody knows whether it was done, so that what shows says it.

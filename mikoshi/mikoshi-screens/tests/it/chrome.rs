@@ -46,12 +46,13 @@ fn each_key_does_what_its_control_in_the_header_does_from_anywhere_but_a_field_o
         let start = || open(Start::in_zone(Zone::UTC), silent, width);
         let before = found(&start());
         for binding in BINDINGS {
-            let Some(character) = binding.character else {
-                // The system's own keys: see `back_and_forward_are_seen_and_used`.
+            let (Some(character), Some(control)) = (binding.character, binding.does.in_header())
+            else {
+                // The system's own keys: see `back_and_forward_are_seen_and_used` and `undo`.
                 continue;
             };
             let key = Key::Char(character);
-            let id = Id::Header(binding.control);
+            let id = Id::Header(control);
             let mut clicked = start();
             let at = support::whole(&clicked, &id);
             clicked.click(at.center());

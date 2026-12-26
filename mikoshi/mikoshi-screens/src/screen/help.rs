@@ -24,7 +24,7 @@ pub(super) fn table(bindings: &[Binding], has_shortcuts: bool) -> Table {
         } else {
             Cell::KeyOff(binding.key(), OFF.to_owned())
         };
-        vec![key, Cell::Words(binding.control.name().to_owned())]
+        vec![key, Cell::Words(binding.does.name().to_owned())]
     };
     Table {
         head: HEAD.map(str::to_owned).into(),
@@ -53,7 +53,7 @@ impl<F: Feed> Screen<F> {
             if !has_shortcuts && binding.character.is_some() {
                 key = format!("{key}, {OFF}");
             }
-            let said = [key.as_str(), binding.control.name()];
+            let said = [key.as_str(), binding.does.name()];
             row(page, index + 1, Role::Cell, said);
         }
         page.close();

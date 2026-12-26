@@ -401,7 +401,7 @@ fn a_held_or_second_enter_creates_once() {
 #[test]
 fn an_undo_sends_what_the_context_was_just_before() {
     let service = service(|_| None);
-    let mut app = opened(&service, "/");
+    let mut app = opened(&service, &format!("/contexts/{TOUR}"));
     let rename = Change::RenameContext(id(TOUR), name("b"));
     assert_eq!(app.run(Command::Change(rename)), Ok(()));
     assert_eq!(finished(&mut app, SOON).told[0], "Renamed tour to b.");
@@ -464,7 +464,7 @@ const LEFT: &str = "Someone else has changed theirs since, so it was left as it 
 #[test]
 fn an_undo_leaves_what_someone_else_has_changed_since() {
     let service = shared();
-    let mut app = opened(&service, "/");
+    let mut app = opened(&service, &format!("/contexts/{TOUR}"));
     let rename = Change::RenameContext(id(TOUR), name("mine"));
     assert_eq!(app.run(Command::Change(rename)), Ok(()));
     finished(&mut app, SOON);

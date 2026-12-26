@@ -16,6 +16,9 @@ use native_surface::{Color, Job, Laid, Point, Rect};
 use native_view::{Page, Ui, width_inside};
 use std::rc::Rc;
 
+/// The button that takes a rename or a move back.
+const UNDO: Id = Id::View(InView::Undo);
+
 /// What holds atop the main view, laid out.
 pub(super) struct Banner {
     region: Region,
@@ -23,6 +26,8 @@ pub(super) struct Banner {
     scale: (Color, Color),
     /// What it says, and why.
     words: Vec<Rc<Laid>>,
+    /// How large its button is, at its right.
+    button: Option<(f32, f32)>,
     /// With the gap under it.
     height: f32,
 }
@@ -41,7 +46,11 @@ impl Banner {
 /// Says each banner, with its edges, the first `top` from the top.
 pub(super) fn each_banner(banners: &[Banner], mut top: f32, each: &mut dyn FnMut(&Id, (f32, f32))) {
     for banner in banners {
-        each(&Id::Region(banner.region), (top, top + banner.height));
+        let place = (top, top + banner.height);
+        each(&Id::Region(banner.region), place);
+        if banner.button.is_some() {
+            each(&UNDO, place);
+        }
         top += banner.height;
     }
 }
@@ -76,6 +85,7 @@ impl<F: Feed> Screen<F> {
             [
                 (Region::Unreachable, state.unreachable().is_some()),
                 (Region::ReadOnly, state.is_read_only()),
+                (Region::Altered, state.altered().is_some()),
             ],
         );
         let (top, rest) = self.before(controls, |id| *id != Id::View(InView::Top));
@@ -159,7 +169,7 @@ impl<F: Feed> Screen<F> {
             || self.is_nowhere()
             || self.item().is_some();
         let tools = self.ids(|id| {
-            matches!(id, Id::View(_)) && {
+            matches!(id, Id::View(_)) && *id != UNDO && {
                 let is_elsewhere = is_chat && (is_below(id) || is_decision(id));
                 !is_elsewhere
             }
@@ -287,11 +297,14 @@ impl<F: Feed> Screen<F> {
         for (region, scale) in [
             (Region::Unreachable, theme.warning),
             (Region::ReadOnly, theme.accent),
+            (Region::Altered, theme.accent),
         ] {
             let Some(control) = ui.control(&Id::Region(region)) else {
                 continue;
             };
-            let inner = width - 2.0 * edge - theme.width.thick;
+            let whole = width - 2.0 * edge - theme.width.thick;
+            let button = (region == Region::Altered).then(|| self.size(ui, &UNDO, whole));
+            let inner = whole - button.map_or(0.0, |it| it.0 + edge);
             let mut job = Job::new(&*control.name, theme.words(theme.ink));
             job.width = inner;
             let mut words = vec![ui.backend.lay(job)];
@@ -302,11 +315,22 @@ impl<F: Feed> Screen<F> {
             }
             let own: f32 = words.iter().map(|it| it.height).sum();
             let between = theme.space.xs3 * (words.len() - 1) as f32;
+            let mut own = own + between;
+            if let Some((_, high)) = button {
+                // As high as whatever it may come to say, so that nothing under it moves as it says another.
+                own = own.max(high);
+                for said in self.feed.state().altered_may_say() {
+                    let mut job = Job::new(&*said, theme.words(theme.ink));
+                    job.width = inner;
+                    own = own.max(ui.backend.lay(job).height);
+                }
+            }
             banners.push(Banner {
                 region,
                 scale: (scale.tint, scale.stroke),
                 words,
-                height: own + between + 2.0 * edge + gap,
+                button,
+                height: own + 2.0 * edge + gap,
             });
         }
         banners
@@ -336,6 +360,13 @@ impl<F: Feed> Screen<F> {
                 ring(ui, theme, rect);
             }
             let mut at = Point::new(mark.right + edge, rect.top + edge);
+            if let Some((wide, high)) = banner.button {
+                let corner = Point::new(rect.right - edge - wide, at.y);
+                self.put(ui, &UNDO, Rect::sized(corner, wide, high));
+                // Its first line is in the middle of the button's.
+                let line = self.theme.words(theme.ink).line;
+                at.y += ((high - line) / 2.0).max(0.0).round();
+            }
             for words in &banner.words {
                 ui.backend.text(at, words, None);
                 at.y += words.height + theme.space.xs3;

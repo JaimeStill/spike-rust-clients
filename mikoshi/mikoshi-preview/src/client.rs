@@ -40,6 +40,17 @@ use native_interface::{Key, Many as _};
 use native_surface::{Backend, Input};
 use native_view::{Page, Pressing, Ui};
 
+/// What became of a rename since.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Since {
+    /// Nothing: it can be taken back.
+    Nothing,
+    /// It was taken back.
+    Undone,
+    /// Another client changed the context too.
+    Overtaken,
+}
+
 /// What is open when it starts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Open {
@@ -56,6 +67,8 @@ pub(crate) enum Open {
     Refused,
     /// The dialog that renames a context.
     Rename,
+    /// A context that was just renamed, with what became of that since.
+    Renamed(Since),
     /// The dialog that moves a context, with one chosen to move it into.
     Move,
     /// The dialog that deletes a context, which the service has counted what is below.
@@ -354,7 +367,7 @@ impl Client {
                 Asked::ChooseKind(mikoshi_state::command::Kind::Query),
                 Asked::EditFilter(FilterEdit::Add),
             ],
-            Open::Rename => &[Asked::Begin(Task::RenameContext)],
+            Open::Rename | Open::Renamed(_) => &[Asked::Begin(Task::RenameContext)],
             Open::Move => &[Asked::Begin(Task::MoveContext)],
             Open::Delete => &[Asked::Begin(Task::DeleteContext)],
             Open::Notices => &[Asked::ToggleNotices],
@@ -398,6 +411,7 @@ impl Client {
                 }
             }
             Open::Delete => client.confirm(),
+            Open::Renamed(since) => client.rename(since),
             Open::Upload(adding) => client.add_files(adding),
             Open::Rules(ruling) => client.rule(ruling),
             Open::Answers(keeping) => client.keep(keeping),
@@ -616,6 +630,25 @@ impl Client {
     /// Goes ahead with the open dialog, as its button does.
     fn confirm(&mut self) {
         self.click(&Focus::Dialog(InDialog::Confirm));
+    }
+
+    /// Gives the context another name, and brings it to where this leaves it.
+    fn rename(&mut self, since: Since) {
+        self.ask(Asked::Write(Field::Name, "Harbor".to_owned()));
+        self.confirm();
+        self.screen.feed_mut().settle();
+        match since {
+            Since::Nothing => {}
+            Since::Undone => self.ask(Asked::Undo),
+            Since::Overtaken => {
+                let renamed = self.state().selected();
+                if let Ok(name) = mikoshi_domain::contexts::Name::new("Port") {
+                    self.screen.feed_mut().service.rename(renamed, name);
+                }
+                self.ask(Asked::Reload);
+            }
+        }
+        self.screen.feed_mut().settle();
     }
 
     /// Does what a control does, where it does anything now.

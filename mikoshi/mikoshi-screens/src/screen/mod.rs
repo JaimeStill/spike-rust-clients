@@ -273,6 +273,8 @@ pub enum Region {
     NotUpdating,
     /// That the client only reads at this service, atop the main view.
     ReadOnly,
+    /// What says of the last rename or move that it was done, with the button that takes it back.
+    Altered,
     /// The open dialog.
     Dialog,
     /// That the signal flow read no event yet.

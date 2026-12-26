@@ -175,8 +175,11 @@ fn a_context_is_made_renamed_moved_taken_back_and_deleted() {
     run(&mut app, Command::Change(Change::MoveContext(b, to)));
     assert_eq!(app.state().search_prompt(), format!("Search {made}/a/c"));
     run(&mut app, Command::Undo);
-    run(&mut app, Command::Undo);
-    assert_eq!(app.state().search_prompt(), format!("Search {made}/b"));
+    assert_eq!(app.state().search_prompt(), format!("Search {made}/c"));
+    assert_eq!(
+        app.state().check(&Command::Undo),
+        Err(Refusal::NothingToUndo)
+    );
 
     run(&mut app, Command::Open(Location::Context(top)));
     run(&mut app, Command::Begin(Task::DeleteContext));

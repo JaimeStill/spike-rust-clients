@@ -204,7 +204,7 @@ impl State {
         let before = before.filter(|it| (it.parent(), it.name()) != (now.parent(), now.name()));
         if doubt.is_undo() {
             if let Some(change) = doubt.change() {
-                self.drop_undo(change);
+                self.undone(change);
             }
         } else if let Some(before) = &before {
             self.keep_undo(before, now);
@@ -230,6 +230,9 @@ impl State {
 
     /// Says what is known of a change in doubt now, in its dialog where that is open still, and by its notice.
     fn say_of_doubt(&mut self, aim: &Aim, trouble: Trouble) {
+        if self.doubts.of(aim).is_some_and(Doubt::is_undo) {
+            self.say_of_undo(&trouble);
+        }
         self.tell(trouble.to_string());
         let is_its = self.sending().is_none() && {
             let own = self.dialog().and_then(|it| it.command(&self.zone).ok());

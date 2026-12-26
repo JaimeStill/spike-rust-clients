@@ -163,7 +163,7 @@ impl<F: Feed> Screen<F> {
                 let said = own.signals_said(*region).0;
                 line(ui, &theme, (id, &said), (place, style));
             }
-            Id::Region(region @ (Region::Unreachable | Region::ReadOnly)) => {
+            Id::Region(region @ (Region::Unreachable | Region::ReadOnly | Region::Altered)) => {
                 let banner = banners.iter().find(|it| it.is_of(*region));
                 own.show_banners(ui, banner, place);
             }
