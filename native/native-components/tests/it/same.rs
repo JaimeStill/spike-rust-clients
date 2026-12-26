@@ -245,7 +245,7 @@ fn a_key_is_for_what_it_meant_as_a_frame_showed_it<D: Driver<Views>>() {
 }
 
 /// Of three quick presses the second comes before a frame has shown what the first started, so it is for nothing, and the third
-/// is for what shows, though that stops it.
+/// is for what shows, though that stops it, and though it comes as soon after as that of a double click.
 fn the_press_after_one_for_nothing_is_a_first_one<D: Driver<Views>>() {
     let (_, at) = PLACES[0];
     let mut window: D = open();
@@ -256,6 +256,8 @@ fn the_press_after_one_for_nothing_is_a_first_one<D: Driver<Views>>() {
     }
     window.frame();
     assert_eq!(window.app().app.did, [(Id::In, 0)]);
+    // What has just come to stop it takes no press for 120 ms.
+    stay(&mut window, 8);
     half(&mut window, at, false, true);
     half(&mut window, at, false, false);
     window.frame();

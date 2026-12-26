@@ -310,6 +310,7 @@ fn every_command_says_whether_it_stops_what_was_started() {
     let [
         Command::Stop(_),
         Command::Pause(_),
+        Command::Cancel(_),
         Command::StopFetching,
         Command::StopOpening(_),
         Command::StopSaving(_),
