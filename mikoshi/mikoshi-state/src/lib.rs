@@ -19,10 +19,10 @@
 //! - [`signals`] is what the signal-flow view shows, by a read of its own that lasts as long as the view.
 //! - An [`Upload`](uploads::Upload), a [`Save`](state::Save), and the [content](view::ContentView) that shows are
 //!   listened to as well, so none of them holds back a change or another of its kind.
-//! - **An exception to "it sends nothing itself":** a [sound](mikoshi_domain::content::sound::Sound) that is open is held by the
-//!   view, and [`Command::Sound`](command::Command::Sound) has the state tell it what a person wishes, by a call that is over
-//!   at once and does nothing itself. Whether it plays and where it is, that sound alone knows, and the state keeps no
-//!   copy: to give the wish back as a value, it would have to keep it too, until the sound has it. What makes the sound is a
+//! - **An exception to "it sends nothing itself":** a [recording](mikoshi_domain::content::recording::Recording) that is open is held by the
+//!   view, and [`Command::Recording`](command::Command::Recording) has the state tell it what a person wishes, by a call that is over
+//!   at once and does nothing itself. Whether it plays and where it is, that recording alone knows, and the state keeps no
+//!   copy: to give the wish back as a value, it would have to keep it too, until the recording has it. What makes the recording is a
 //!   trait's, so a test plays one to nobody. This is no way for anything that waits, or fails.
 //! - A [`Disk`](disk::Disk) is what the client keeps on this machine: the [`settings`], and, for
 //!   each service, where it was left and the uploads to go on with after a restart.

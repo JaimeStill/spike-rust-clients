@@ -186,12 +186,12 @@ impl Feed for Fixture {
 
     fn run(&mut self, command: Asked) -> Result<(), Refusal> {
         let asked = match command {
-            Asked::Sound(playing) => Some(playing),
+            Asked::Recording(playing) => Some(playing),
             _ => None,
         };
         self.state.run(command)?;
         if let Some(playing) = asked {
-            self.hear_sound(playing);
+            self.hear_recording(playing);
         }
         Ok(())
     }
@@ -227,14 +227,14 @@ impl Feed for Fixture {
 impl Fixture {
     /// Brings the recording that shows to where this leaves it, and hears what it tells of that, within the press: how fast
     /// its player's thread is counts for nothing.
-    pub(crate) fn hear_sound(&mut self, asked: Playing) {
-        let told = self.state.sound().zip(self.tape);
+    pub(crate) fn hear_recording(&mut self, asked: Playing) {
+        let told = self.state.recording().zip(self.tape);
         let Some(told) = told.and_then(|(sound, tape)| tape.told(sound, asked)) else {
             return;
         };
-        let is_sound = |it: &Listen| matches!(it.source, Source::Sound(_));
+        let is_sound = |it: &Listen| matches!(it.source, Source::Recording(_));
         if let Some(listen) = self.state.listens().into_iter().find(is_sound) {
-            self.state.hear(&listen, Heard::Sound(told));
+            self.state.hear(&listen, Heard::Recording(told));
         }
     }
 }

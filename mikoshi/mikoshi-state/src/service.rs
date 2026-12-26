@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use mikoshi_domain::chat::{Reply, Sessions};
 use mikoshi_domain::content::pdf::Pdfs;
-use mikoshi_domain::content::sound::Sounds;
+use mikoshi_domain::content::recording::Recordings;
 use mikoshi_domain::contexts::{Context, Contexts, Name, Path};
 use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
@@ -62,14 +62,14 @@ pub struct Options {
     pub upload: upload::Options,
     /// What draws PDFs. Without it none shows, though each can be saved.
     pub pdfs: Option<Pdfs>,
-    /// What plays sounds. Without it none plays, though each can be saved.
-    pub sounds: Option<Sounds>,
+    /// What plays recordings. Without it none plays, though each can be saved.
+    pub recordings: Option<Recordings>,
 }
 
 const AT_ONCE: NonZeroUsize = NonZeroUsize::new(4096).unwrap();
 
 impl Default for Options {
-    /// Twice more, after half a second and after two, a quarter of a second of calm, 4096 pieces at once, no PDFs, and no sounds.
+    /// Twice more, after half a second and after two, a quarter of a second of calm, 4096 pieces at once, no PDFs, and no recordings.
     fn default() -> Self {
         Self {
             pauses: vec![Duration::from_millis(500), Duration::from_secs(2)],
@@ -78,7 +78,7 @@ impl Default for Options {
             at_once: AT_ONCE,
             upload: upload::Options::default(),
             pdfs: None,
-            sounds: None,
+            recordings: None,
         }
     }
 }
@@ -111,7 +111,7 @@ impl Service {
             contexts: Contexts::new(client.clone()),
             items: Items::new(client.clone())
                 .drawing(options.pdfs)
-                .playing(options.sounds),
+                .playing(options.recordings),
             searches: Searches::new(client.clone()),
             sessions: Sessions::new(client.clone()),
             rules: Rules::new(client.clone()),
@@ -318,8 +318,8 @@ impl Service {
                 sink.send(Heard::Page(came)).await;
                 return sink;
             }
-            Source::Sound(sound) => {
-                sink.send(Heard::Sound(sound.told().await)).await;
+            Source::Recording(ear) => {
+                sink.send(Heard::Recording(ear.told().await)).await;
                 return sink;
             }
             Source::Save(item, to) => {

@@ -14,7 +14,7 @@ use crate::support::{
 use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::content::pdf::PageError;
-use mikoshi_domain::content::sound::{Event, Fault};
+use mikoshi_domain::content::recording::Event;
 use mikoshi_domain::events::{Happening, Heard as Told, Put};
 use mikoshi_domain::id::SessionId;
 use mikoshi_domain::signals::Signal;
@@ -23,6 +23,7 @@ use mikoshi_domain::time::Timestamp;
 use mikoshi_domain::time::Zone;
 use mikoshi_domain::uploads::{Cancelled, Reached};
 use mikoshi_fixture::relay::{Passed, Run};
+use mikoshi_fixture::speaker::Fault;
 use mikoshi_state::adding::Adding;
 use mikoshi_state::command::{
     Address, Change, Command, Field, FilterEdit, Kind, Pick, Refusal, Task,
@@ -542,11 +543,11 @@ fn next_heard(dice: &mut Dice, world: &World, state: &State, listen: &Listen) ->
                 _ => Heard::Page(page.came(Err(PageError::Damaged))),
             };
         }
-        Source::Sound(_) => {
+        Source::Recording(_) => {
             return match dice.roll(3) {
                 0 => Heard::Lost,
-                1 => Heard::Sound(Event::Ended),
-                _ => Heard::Sound(Event::Failed(Fault::ServerGone)),
+                1 => Heard::Recording(Event::Ended),
+                _ => Heard::Recording(Event::Failed(Fault::ServerGone.into())),
             };
         }
         Source::Stages(_) => {

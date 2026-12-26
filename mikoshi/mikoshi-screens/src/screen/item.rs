@@ -328,7 +328,10 @@ impl<F: Feed> Screen<F> {
                 }
             }
             Some(
-                Preview::NotYet(_) | Preview::Unshown(_) | Preview::Playable(_) | Preview::Sound(_),
+                Preview::NotYet(_)
+                | Preview::Unshown(_)
+                | Preview::Playable(_)
+                | Preview::Recording(_),
             ) => return None,
             Some(Preview::Large(_)) => says(
                 "This is large, and isn't read until you ask for it.",

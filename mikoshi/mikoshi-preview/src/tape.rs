@@ -4,8 +4,8 @@
 use crate::client::Client;
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::content::kind::Kind;
-use mikoshi_domain::content::sound::{Event, Fault, LONGEST, Sound, State};
-use mikoshi_fixture::speaker::{Quiet, Then, Tone};
+use mikoshi_domain::content::recording::{Event, LONGEST, Recording, State, Trouble};
+use mikoshi_fixture::speaker::{Fault, Quiet, Then, Tone};
 use mikoshi_screens::Feed;
 use mikoshi_state::command::{Command as Asked, Playing};
 use mikoshi_state::request::Heard;
@@ -67,7 +67,7 @@ impl Tape {
 
     /// What is known of it before anybody asks.
     pub fn preview(self) -> Preview {
-        let refused = |why: Fault| Preview::Unshown(Some(why.to_string()));
+        let refused = |why: Fault| Preview::Unshown(Some(Trouble::from(why).to_string()));
         match self {
             Self::Aac => refused(Fault::Codec(Some("AAC"))),
             Self::TooLarge => refused(Fault::TooLong),
@@ -75,16 +75,18 @@ impl Tape {
         }
     }
 
-    fn sound(self) -> Option<Sound> {
+    fn recording(self) -> Option<Recording> {
         let tone = |then| Tone::new(LONG, then);
         let still = Quiet::still();
         let sound = match self {
             Self::Unasked | Self::Coming | Self::Lost | Self::Aac | Self::TooLarge => return None,
-            Self::Waiting => Sound::new(tone(Then::Waits), Quiet::instant()),
-            Self::Damaged => Sound::new(tone(Then::Fails), Quiet::instant()),
-            Self::Unheard => Sound::new(tone(Then::Ends), Quiet::refusing(Fault::NoServer)),
-            Self::Ended => Sound::new(tone(Then::Ends), Quiet::instant()),
-            Self::Playing | Self::Paused => Sound::new(tone(Then::Ends), still),
+            Self::Waiting => Recording::of_sound(tone(Then::Waits), Quiet::instant()),
+            Self::Damaged => Recording::of_sound(tone(Then::Fails), Quiet::instant()),
+            Self::Unheard => {
+                Recording::of_sound(tone(Then::Ends), Quiet::refusing(Fault::NoServer))
+            }
+            Self::Ended => Recording::of_sound(tone(Then::Ends), Quiet::instant()),
+            Self::Playing | Self::Paused => Recording::of_sound(tone(Then::Ends), still),
         };
         sound.ok()
     }
@@ -94,9 +96,9 @@ impl Tape {
         if matches!(self, Self::Unasked | Self::Aac | Self::TooLarge) {
             return;
         }
-        client.ask(Asked::Sound(Playing::Play));
+        client.ask(Asked::Recording(Playing::Play));
         client.screen.feed_mut().settle();
-        let Some(sound) = self.sound() else {
+        let Some(sound) = self.recording() else {
             client.answer_content(match self {
                 Self::Coming => Heard::Read(1_210_000),
                 _ => Heard::Failed(
@@ -105,18 +107,18 @@ impl Tape {
             });
             return;
         };
-        client.answer_content(Heard::Preview(Preview::Sound(sound)));
-        client.screen.feed_mut().hear_sound(Playing::Play);
+        client.answer_content(Heard::Preview(Preview::Recording(sound)));
+        client.screen.feed_mut().hear_recording(Playing::Play);
         if matches!(self, Self::Playing | Self::Paused) {
-            client.ask(Asked::Sound(Playing::Seek(AT)));
+            client.ask(Asked::Recording(Playing::Seek(AT)));
         }
         if self == Self::Paused {
-            client.ask(Asked::Sound(Playing::Pause));
+            client.ask(Asked::Recording(Playing::Pause));
         }
     }
 
     /// Waits until its sound came to where it goes by itself once this was asked, and says what it tells of that.
-    pub fn told(self, sound: &Sound, asked: Playing) -> Option<Event> {
+    pub fn told(self, sound: &Recording, asked: Playing) -> Option<Event> {
         let begun = Instant::now();
         while begun.elapsed() < SOON {
             let now = sound.now();

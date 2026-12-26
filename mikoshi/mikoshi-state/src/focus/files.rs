@@ -353,7 +353,7 @@ impl State {
                 } else if content.plays() && content.shown().error().is_some() {
                     self.button("Try again", Command::Fetch)
                 } else if matches!(content.shown(), Load::Ready(Preview::Playable(_))) {
-                    let play = Command::Sound(Playing::Play);
+                    let play = Command::Recording(Playing::Play);
                     self.button(format!("Play {}", item.name), play)
                 } else {
                     return None;

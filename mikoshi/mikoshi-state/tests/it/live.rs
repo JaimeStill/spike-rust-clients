@@ -19,7 +19,7 @@ use crate::support::live::{
     in_pieces, new_context, relayed, run,
 };
 use mikoshi_domain::chat::Sessions;
-use mikoshi_domain::content::sound::{Now, Sounds, State as Playable};
+use mikoshi_domain::content::recording::{Now, Recordings, State as Playable};
 use mikoshi_domain::content::{Part, Preview};
 use mikoshi_domain::contexts::{Move, Name, NewContext};
 use mikoshi_domain::id::ContextId;
@@ -651,7 +651,7 @@ fn a_recording_is_fetched_as_a_person_plays_it_and_stops_as_they_leave() {
     let quiet = Quiet::default();
     let speaker = quiet.clone();
     let options = Options {
-        sounds: Some(Sounds::new(move || speaker.clone())),
+        recordings: Some(Recordings::new(move || speaker.clone())),
         ..Options::default()
     };
     let mut app = app_as(client(Access::ReadOnly), options);
@@ -670,10 +670,13 @@ fn a_recording_is_fetched_as_a_person_plays_it_and_stops_as_they_leave() {
     let item = tape.unwrap().item;
     let context = ContextId::ROOT;
     run(&mut app, Command::Open(Location::Item { context, item }));
-    assert!(app.state().sound().is_none(), "nothing is fetched unasked");
+    assert!(
+        app.state().recording().is_none(),
+        "nothing is fetched unasked"
+    );
 
-    run(&mut app, Command::Sound(Playing::Play));
-    let sound = app.state().sound().unwrap().clone();
+    run(&mut app, Command::Recording(Playing::Play));
+    let sound = app.state().recording().unwrap().clone();
     println!("{:?}", sound.now());
     let length = sound.now().length.unwrap();
     let until = |is_so: &dyn Fn(Now) -> bool| {
@@ -685,16 +688,16 @@ fn a_recording_is_fetched_as_a_person_plays_it_and_stops_as_they_leave() {
     };
     until(&|now| now.place > Duration::from_millis(200));
     assert_eq!(quiet.running(), 1);
-    app.run(Command::Sound(Playing::Seek(length - SOON / 20)))
+    app.run(Command::Recording(Playing::Seek(length - SOON / 20)))
         .unwrap();
     until(&|now| now.place > length - SOON / 25);
-    app.run(Command::Sound(Playing::Pause)).unwrap();
+    app.run(Command::Recording(Playing::Pause)).unwrap();
     until(&|_| quiet.running() == 0);
-    app.run(Command::Sound(Playing::Play)).unwrap();
+    app.run(Command::Recording(Playing::Play)).unwrap();
     until(&|now| now.state == Playable::Ended);
     let told = finish(&mut app);
     println!("{told:?}");
-    app.run(Command::Sound(Playing::Play)).unwrap();
+    app.run(Command::Recording(Playing::Play)).unwrap();
     until(&|_| quiet.running() == 1);
     drop(sound);
     run(&mut app, Command::Open(contexts));

@@ -146,7 +146,7 @@ impl ContentView {
     /// Whether a card stands for it: it can't be shown, or it is for a person to play.
     pub fn has_card(&self) -> bool {
         let is_carded = |it: &Preview| {
-            it.is_unshown() || matches!(it, Preview::Playable(_) | Preview::Sound(_))
+            it.is_unshown() || matches!(it, Preview::Playable(_) | Preview::Recording(_))
         };
         self.plays() || self.shown.shown().is_some_and(is_carded)
     }

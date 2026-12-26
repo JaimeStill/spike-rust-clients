@@ -14,6 +14,7 @@ mod legible;
 mod live;
 mod operation;
 mod phrase;
+mod recording;
 mod rules;
 mod search;
 #[cfg(test)]

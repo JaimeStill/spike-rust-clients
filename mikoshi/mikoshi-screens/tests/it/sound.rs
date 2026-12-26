@@ -8,11 +8,11 @@ use crate::support::{
 };
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::content::kind::Kind;
-use mikoshi_domain::content::sound::{Event, Fault, LONGEST, Sound, State as Stands};
+use mikoshi_domain::content::recording::{Event, LONGEST, Recording, State as Stands};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::items::ItemDetail;
 use mikoshi_fixture::answers::{SHARE, item};
-use mikoshi_fixture::speaker::{Quiet, Then, Tone};
+use mikoshi_fixture::speaker::{Fault, Quiet, Then, Tone};
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::focus::InView;
 use mikoshi_state::location::Location;
@@ -81,12 +81,12 @@ fn opened(size: (f32, f32), text: TextSize, preview: Preview) -> Shown {
     window
 }
 
-fn give(window: &mut Shown, sound: &Sound) {
-    hear(window, Heard::Preview(Preview::Sound(sound.clone())));
+fn give(window: &mut Shown, sound: &Recording) {
+    hear(window, Heard::Preview(Preview::Recording(sound.clone())));
 }
 
-fn tone(speaker: Quiet) -> Sound {
-    Sound::new(Tone::new(LONG, Then::Ends), speaker).unwrap()
+fn tone(speaker: Quiet) -> Recording {
+    Recording::of_sound(Tone::new(LONG, Then::Ends), speaker).unwrap()
 }
 
 fn largest() -> TextSize {
@@ -270,7 +270,7 @@ fn what_doesn_t_play_asks_for_no_frames() {
     ] {
         let mut window = unasked(SIZES[1], TextSize::default());
         window.click(support::whole(&window, &PLAY).center());
-        let sound = Sound::new(Tone::new(LONG, then), speaker).unwrap();
+        let sound = Recording::of_sound(Tone::new(LONG, then), speaker).unwrap();
         give(&mut window, &sound);
         until("it goes on", || sound.now().state != Stands::Playing);
         rest(&mut window);
@@ -315,11 +315,11 @@ fn a_tool_hears_how_it_stands_and_not_each_moment() {
     }
     assert_eq!(window.app().app.said().map(str::to_owned), before);
 
-    for event in [Event::Ended, Event::Failed(Fault::ServerGone)] {
+    for event in [Event::Ended, Event::Failed(Fault::ServerGone.into())] {
         let mut listens = state(&window).listens().into_iter();
-        let own = listens.find(|it| matches!(it.source, Source::Sound(_)));
+        let own = listens.find(|it| matches!(it.source, Source::Recording(_)));
         let state = &mut window.app_mut().app.feed_mut().state;
-        state.hear(&own.unwrap(), Heard::Sound(event));
+        state.hear(&own.unwrap(), Heard::Recording(event.clone()));
         window.frame();
         let said = window.app().app.said().unwrap_or_default().to_owned();
         assert!(said.contains(NAME), "{event:?}: {said}");
@@ -361,7 +361,7 @@ fn what_went_wrong_says_why_and_what_helps() {
         ] {
             let mut window = unasked(size, TextSize::default());
             window.click(support::whole(&window, &PLAY).center());
-            let sound = Sound::new(Tone::new(LONG, then), speaker).unwrap();
+            let sound = Recording::of_sound(Tone::new(LONG, then), speaker).unwrap();
             give(&mut window, &sound);
             until("no fault", || {
                 matches!(sound.now().state, Stands::Failed(_))

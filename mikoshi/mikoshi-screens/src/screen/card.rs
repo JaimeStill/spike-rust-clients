@@ -6,8 +6,8 @@
 
 use super::item::Far;
 use super::page::Leave;
+use super::recording::is_playing;
 use super::session::{Piece, Placed};
-use super::sound::is_playing;
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_domain::content::Preview;
@@ -90,7 +90,7 @@ impl Card {
             | Preview::Pdf(_)
             | Preview::Large(_)
             | Preview::Playable(_)
-            | Preview::Sound(_) => return None,
+            | Preview::Recording(_) => return None,
         };
         let icon = match preview {
             Preview::NotYet(Kind::Video) => octicons::VIDEO,
@@ -167,7 +167,7 @@ impl<F: Feed> Screen<F> {
         let view = self.item()?;
         let item = &view.detail().shown()?.item;
         if self.is_recording() {
-            return self.sound_card(Far::Exact);
+            return self.recording_card(Far::Exact);
         }
         Card::of(&item.media_type, view.content()?.shown().shown()?)
     }
@@ -189,7 +189,9 @@ impl<F: Feed> Screen<F> {
         match region {
             Region::Card | Region::CardHead => Some(self.file_card()?.heading),
             // A tool isn't told of each byte that comes.
-            Region::CardMore if self.is_recording() => Some(self.sound_card(Far::Quarters)?.more),
+            Region::CardMore if self.is_recording() => {
+                Some(self.recording_card(Far::Quarters)?.more)
+            }
             Region::CardMore => Some(self.file_card()?.more),
             Region::FoundBy => {
                 let (query, _) = self.led_by()?;
@@ -272,7 +274,7 @@ impl<F: Feed> Screen<F> {
         if let Some(more) = has(Region::CardMore) {
             told = told.with([more_of(&card.more).key(more)]);
         }
-        let others = self.sound_sayings().into_iter().map(|(head, more)| {
+        let others = self.recording_sayings().into_iter().map(|(head, more)| {
             let other = Part::column().with([middle_of(head, title()), more_of(&more)]);
             other.hidden(true)
         });
