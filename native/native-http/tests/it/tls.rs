@@ -53,7 +53,7 @@ fn a_stream_tells_of_a_refused_certificate_at_once_and_rests_long_before_it_trie
     let authority = Authority::new();
     let (relay, client) = before(&service, &authority);
     let reconnect = Reconnect {
-        attempts: 40,
+        attempts: 1,
         delay: Duration::from_millis(1),
         longest_delay: FOREVER,
     };

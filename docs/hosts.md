@@ -25,7 +25,8 @@ handshake, and `mikoshi_domain::error` says why and what to do.
 
 What holds that is the test of a refusal on each desktop system, in CI (`trust::*` in `mikoshi-domain`). Beside it, each
 `deny.toml` lets `native-http` alone, and the fixture's relay, depend on rustls and what carries it, and Clippy refuses
-in `native-http` the calls by which rustls or hyper-rustls is told whom to trust.
+in `native-http` the calls by which rustls or hyper-rustls is told whom to trust, and in the fixture any client of
+rustls's. No other TLS library is let in.
 
 | | An administrator adds an authority by | A client that is open |
 |---|---|---|
@@ -39,8 +40,8 @@ in `native-http` the calls by which rustls or hyper-rustls is told whom to trust
 - **macOS 26, on GitHub's runner:** `sudo security add-trusted-cert -d` added the authority and asked nobody. It was
   `sudo security remove-trusted-cert -d` that didn't end within 60 s, as where it waits for a person. Deleting the
   certificate from the keychain, by `sudo security delete-certificate`, ends the trust too, and asks nobody.
-- **On Linux nothing tries again by its clock after an unknown authority,** since only a new start reads the trust anew.
-  Try again does, as does any other read that is answered: the service may show another certificate by then.
+- **A stream tries again rarely after a refused certificate,** each 30 s or a little more. On Linux no try reads the
+  system's trust anew, but a hotel's page or a proxy that answered for the service may be gone by then.
 - **A connection made while the authority was trusted goes on after that trust is withdrawn,** as in every client: a
   certificate is checked at the handshake. The next connection is refused, on Linux once the client is started again.
 - **What each system tells apart:** Windows has one code for a certificate that has expired and one that isn't valid yet

@@ -177,6 +177,37 @@ impl Private {
         assert_eq!(heard, Heard::Connected { missed: true });
         self.reads(&client);
     }
+
+    /// Another authority answers for the service a while, as a hotel's page or a proxy does. The stream is there again by
+    /// itself afterwards, with nobody asking for it.
+    fn comes_back_by_itself_once_nobody_else_answers(&self) {
+        let relay = Relay::new(
+            self.service.address(),
+            Authority::new().sign(HOST, Valid::Now),
+        );
+        let soon = Duration::from_millis(50);
+        let reconnect = Reconnect {
+            attempts: 1,
+            delay: soon,
+            longest_delay: soon,
+        };
+        let mut feed = Events::new(reader(&relay)).feed(reconnect).unwrap();
+        let mut hear = || self.runtime.block_on(feed.next());
+        for _ in 0..2 {
+            let heard = hear();
+            assert!(
+                matches!(&heard, Heard::Lost(error) if error.is_untrusted()),
+                "{heard:?}"
+            );
+        }
+        relay.show(self.authority.sign(HOST, Valid::Now));
+        // One more try may have begun before that.
+        let heard = match hear() {
+            Heard::Lost(_) => hear(),
+            heard => heard,
+        };
+        assert_eq!(heard, Heard::Connected { missed: true });
+    }
 }
 
 #[test]
@@ -205,6 +236,7 @@ fn an_authority_in_the_store_of_this_process_is_trusted_and_a_wrong_certificate_
         let private = Private::new(authority);
         private.is_read_and_what_is_wrong_is_refused();
         private.comes_back_once_the_certificate_is_renewed();
+        private.comes_back_by_itself_once_nobody_else_answers();
         return;
     }
     let file = format!("trust-{}.pem", std::process::id());
