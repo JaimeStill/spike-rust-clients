@@ -45,8 +45,6 @@ pub(super) struct EventLog {
     at: Option<u64>,
     /// Goes up as one is opened or closed.
     turned: u64,
-    /// Where the focus goes next.
-    goes: Option<u64>,
 }
 
 impl EventLog {
@@ -58,13 +56,7 @@ impl EventLog {
             open: BTreeMap::new(),
             at: None,
             turned: 0,
-            goes: None,
         }
-    }
-
-    /// Where the focus is to go, once.
-    pub(super) fn takes_to(&mut self) -> Option<Id> {
-        self.goes.take().map(Id::Event)
     }
 
     /// Notes that the focus is on it.
@@ -450,7 +442,7 @@ impl<F: Feed> Screen<F> {
         };
         let log = &mut self.events;
         match act {
-            Act::Go(number) => log.goes = Some(number),
+            Act::Go(number) => self.goes_to = Some(Id::Event(number)),
             Act::Show(number) => {
                 if log.open.remove(&number).is_none() {
                     log.open.extend(text(number).map(|text| (number, text)));

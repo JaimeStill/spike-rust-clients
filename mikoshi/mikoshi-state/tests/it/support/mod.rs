@@ -431,7 +431,12 @@ pub fn silence() -> Error {
 
 /// What a proxy says once it has passed a request on and waited long enough.
 pub fn gave_up() -> Error {
-    let page = Problem::from_answer(504, "Gateway Timeout", "text/html", b"<html>");
+    page_of_a_proxy(504, "Gateway Timeout")
+}
+
+/// What isn't the service's own word, but that of something between.
+pub fn page_of_a_proxy(status: u16, reason: &str) -> Error {
+    let page = Problem::from_answer(status, reason, "text/html", b"<html>");
     Error::Service(ServiceError::Refused(page))
 }
 

@@ -7,7 +7,7 @@
 //! a finger is down, or as long after as a second press of a double click can come, show once that is over. A
 //! call in view that waits no more keeps its room after it too, and says so, until the person goes on.
 
-use super::decisions::Asks;
+use super::decisions::{Asks, Cards};
 use super::{Id, Screen};
 use crate::Feed;
 use mikoshi_state::focus::InView;
@@ -17,19 +17,28 @@ use std::time::Duration;
 /// where its rows wrap, as at 390 with the largest text, and a short call with what is chosen on it takes 10.
 const LOW: f32 = 34.0;
 
-/// How the session of a place shows: what the person sees of it, which a press on that holds until it is over. What nobody sees
-/// is held by none, and is the default again: as they leave the place, so that who comes back by a press finds the calls that
-/// there are, at their place.
+/// How the session of a place shows: what the person sees of it, which a press on that holds until it is over.
 #[derive(Default)]
 pub(super) struct Turned {
-    /// Whether it was read, so that it is known how it stands.
-    is_known: bool,
+    sees: Sees,
     is_whole: bool,
     /// The calls that show.
     pub(super) asks: Asks,
     /// What is said between them and the message to send, of what went wrong and of how the session stands: it takes room.
     failure: Option<String>,
     standing: String,
+}
+
+/// What of the session the person sees, which says whether a press may be on something there.
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Sees {
+    /// Nothing: they come to the place now, for the first time or again. No press that is on is for anything here, so what there
+    /// is shows at once, where it is to stay.
+    #[default]
+    Nothing,
+    /// That it is refused or gone, and what tries again. What comes by that waits for the end of the press.
+    Refusal,
+    Session,
 }
 
 impl<F: Feed> Screen<F> {
@@ -48,12 +57,25 @@ impl<F: Feed> Screen<F> {
     /// Takes in how the session is to show, once nothing that a person presses would move by it. Until then the calls stand
     /// that did, each by its number. One that has gone keeps its place, takes no press, and once that is over
     /// [says so](Screen::keeps_gone).
+    ///
+    /// Those of a session that is refused or gone go at once, under a press too, with all else of it: nobody may decide them
+    /// here, nor know whether they wait.
     pub(super) fn turn(&mut self) {
         if !self.is_session_read() {
+            let chat = self.feed.state().shown_chat();
+            if chat.is_some_and(|chat| chat.thread().error().is_some()) {
+                self.here.turned = Turned {
+                    sees: Sees::Refusal,
+                    ..Turned::default()
+                };
+                // Let in again, a person comes to its calls anew.
+                self.here.cards = Cards::default();
+                self.here.cards.arrive();
+            }
             return;
         }
         self.note_answers();
-        if self.here.turned.is_known && self.pressing.is_on() {
+        if self.here.turned.sees != Sees::Nothing && self.pressing.is_on() {
             // What a person chooses by that press is counted.
             if self.shows_all() {
                 self.count();
@@ -67,7 +89,7 @@ impl<F: Feed> Screen<F> {
             self.here.transcript.outstay();
         }
         self.here.turned = Turned {
-            is_known: true,
+            sees: Sees::Session,
             is_whole,
             asks,
             failure: self.fails_now(),
@@ -84,7 +106,7 @@ impl<F: Feed> Screen<F> {
         }
         let turned = &self.here.turned;
         // What is said of a call may be other words by now, which wait as well.
-        let is_turned = turned.is_known
+        let is_turned = turned.sees == Sees::Session
             && self.shows_all()
             && turned.failure == self.fails_now()
             && turned.is_whole == (turned.asks.is_any() && self.is_low());
@@ -103,7 +125,7 @@ impl<F: Feed> Screen<F> {
 
     /// Whether what is said beneath the calls stays as it was, for as long as a press goes on.
     fn is_held(&self) -> bool {
-        self.pressing.is_on() && self.here.turned.is_known && self.is_session_read()
+        self.pressing.is_on() && self.here.turned.sees == Sees::Session && self.is_session_read()
     }
 
     /// What went wrong, as it shows.

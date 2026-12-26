@@ -600,3 +600,19 @@ fn a_download_says_how_it_stands_over_its_button_which_stays() {
     assert_eq!((now.right, now.top), (before.right, before.top));
     assert!(says(&window, "Stop saving"));
 }
+
+/// Its pages fill the window and scroll by themselves, and the way to why nothing updates is over them all the same.
+#[test]
+fn from_a_pdf_the_headers_sign_leads_to_why_nothing_updates() {
+    let why = Id::Region(Region::Unreachable);
+    for size in [(1280.0, 844.0), (390.0, 844.0)] {
+        let mut window = open(9, size, WHOLE);
+        turn(&mut window, 900.0);
+        crate::telling::lose(&mut window, "connection refused");
+        let sign = support::whole(&window, &Id::Region(Region::NotUpdating));
+        window.click(sign.center());
+        rest(&mut window);
+        assert_eq!(window.app().focus(), Some(&why), "at {size:?}");
+        support::in_view(&window, &why);
+    }
+}

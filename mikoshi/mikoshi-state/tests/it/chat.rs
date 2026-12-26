@@ -8,7 +8,9 @@ use crate::support::chat::{
     posts, quiet, refuse, said, say, text, the_events, took, waiting, waits,
 };
 use crate::support::states::{at, run};
-use crate::support::{PSYOPS, TOUR, World, context, gave_up, gone, refusal, silence};
+use crate::support::{
+    PSYOPS, TOUR, World, context, gave_up, gone, page_of_a_proxy, refusal, silence,
+};
 use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::contexts::Name;
 use mikoshi_domain::events::Happening;
@@ -17,7 +19,7 @@ use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::SHARE as SHARE_ID;
 use mikoshi_fixture::chat::{self as fixture, answered, asked, numbered, queued, turn};
 use mikoshi_state::chat::Standing;
-use mikoshi_state::command::{Address, Change, Command, Field, NoticeKey, Refusal, Task};
+use mikoshi_state::command::{Address, Change, Choice, Command, Field, NoticeKey, Refusal, Task};
 use mikoshi_state::focus::{Act, Focus, InView};
 use mikoshi_state::kit::controls::{Key, Modifiers, Press, route};
 use mikoshi_state::location::Location;
@@ -1549,6 +1551,70 @@ fn a_sub_agent_that_has_ended_takes_no_message() {
     let unknown = Command::Say(here(waiting()), message("more").to(Some(agent())));
     assert_eq!(state.check(&unknown), Err(Refusal::NoAgent));
     run(&mut state, [open]);
+}
+
+/// As a list does with its rows. What a person is writing stays in every case: the message in sight, and a note with its call.
+#[test]
+fn a_session_shows_on_where_the_failure_may_pass_alone_and_what_is_being_written_stays() {
+    let world = World::new();
+    for (why, shows) in [
+        (silence(), true),
+        (refusal(503, "it restarts"), true),
+        (refusal(403, "not yours"), false),
+        (refusal(401, "who are you"), false),
+        // It may be there still.
+        (page_of_a_proxy(404, "Not Found"), false),
+    ] {
+        let mut state = world.open(&chat_path(waiting()));
+        let call = |state: &State| {
+            let chat = state.shown_chat().unwrap();
+            chat.number(chat.thread().shown().unwrap().asks().next().unwrap())
+                .unwrap()
+        };
+        let denied = call(&state);
+        let chat = state.shown_chat().unwrap();
+        let ask = chat
+            .thread()
+            .shown()
+            .unwrap()
+            .asks()
+            .next()
+            .unwrap()
+            .clone();
+        let choice = Command::Choose(waiting(), ask, Choice::Deny);
+        let noted = Command::Write(Field::Note(denied), "not now".to_owned());
+        run(
+            &mut state,
+            [choice, noted, write("half a"), Command::Reload],
+        );
+        state.settle_with(|it| match it {
+            Request::Session(..) => Some(it.failed(why.clone())),
+            _ => world.answer(it),
+        });
+        let chat = state.shown_chat().unwrap();
+        assert_eq!(chat.thread().shown().is_some(), shows, "{why}");
+        assert_eq!(chat.stale().is_some(), shows, "{why}");
+        assert_eq!(chat.thread().error().is_some(), !shows, "{why}");
+        assert_eq!(state.draft(), "half a", "{why}");
+        let at = |it| state.control(&Focus::View(it));
+        assert!(at(InView::Message).is_some(), "{why}: out of sight");
+        let send = at(InView::Send).unwrap().kind.click().cloned().unwrap();
+        let refused = (!shows).then_some(Refusal::SessionUnread);
+        assert_eq!(send.err(), refused, "{why}");
+        // More can be written, and a word less, and nothing of it is lost.
+        run(&mut state, [write("half a word")]);
+        world.run(&mut state, Command::Reload);
+        assert_eq!(state.draft(), "half a word", "{why}");
+        let chosen = state.shown_chat().unwrap().chosen(call(&state));
+        assert_eq!(&*chosen.note, "not now", "{why}");
+    }
+    // Where the service itself says that the session is gone, there is nowhere to send it, and it is kept as not sent.
+    let mut state = world.open(&chat_path(waiting()));
+    run(&mut state, [write("half a"), Command::Reload]);
+    deleted(&world, &mut state);
+    assert_eq!(state.draft(), "");
+    let why = "The session is gone, so this wasn't sent.";
+    assert_eq!(unsent(&state), [("half a".to_owned(), why.to_owned())]);
 }
 
 #[test]
