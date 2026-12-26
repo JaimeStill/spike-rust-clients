@@ -64,6 +64,13 @@ getrandom = "0.4.4"
 # The system's own file dialog, on Windows and macOS alone: on Linux it would bring pollster and wait without a limit.
 # See docs/decisions/0013-files-in.md
 rfd = { version = "0.18.0", default-features = false }
+# Opens a file in the program a person's system has for it, on macOS and Windows alone: on Linux it would run a script
+# that isn't asked by the portal. See docs/decisions/0017-open-a-copy.md
+opener = { version = "0.9.0", default-features = false }
+# What an office document says it holds, for native-open, which reads one part of it. Deflate alone, by flate2 in Rust, which
+# is in the tree through image.
+flate2 = { version = "1.1.10", default-features = false, features = ["rust_backend"] }
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2"] }
 # The clipboard that egui-winit uses on Wayland, patched below to hear of dropped files.
 smithay-clipboard = "0.7.3"
 # The window's own handles, kept for activating it from the event loop; in the tree through eframe.

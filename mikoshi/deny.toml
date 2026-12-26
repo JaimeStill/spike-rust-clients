@@ -233,8 +233,19 @@ deny = [
   ] },
   # native-open: layer 2.
   { crate = "native-open", wrappers = [
-    "native-egui",
+    "native-egui",  # its file dialog, by the same portal
+    "native-headless",
+    "native-components",
+    "mikoshi-domain",
+    "mikoshi-fixture",
+    "mikoshi-state",
+    "mikoshi-screens",
+    "mikoshi-app",
+    "mikoshi-preview",
   ] },
+  # What hands a file to another program, and what looks into an office document for it, are native-open's own.
+  { crate = "opener", wrappers = ["native-open"] },
+  { crate = "zip", wrappers = ["native-open"] },
   # native-pdf: layer 2. What it draws with is named there alone.
   { crate = "hayro", wrappers = ["native-pdf"] },
   { crate = "native-pdf", wrappers = [

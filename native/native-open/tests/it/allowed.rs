@@ -1,0 +1,242 @@
+//! What is allowed, over names, media types and bytes that agree and that don't.
+
+use crate::desktop::{BOUND, Desktop};
+use crate::files::{
+    DOCM_MAIN, DOCX, EPUB, Folder, ODT, PPTX, XLSX, archive, listed, main_of, named, office,
+};
+use native_open::kind::may_open;
+use native_open::opener::{Answer, Opener};
+use std::sync::mpsc;
+
+const COMPOUND: &[u8] = b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1 the rest of it";
+const BOXES: &[u8] = b"\0\0\0\x18ftypisom\0\0\0\0";
+const EBML: &[u8] = b"\x1A\x45\xDF\xA3 the rest";
+
+/// A file of each kind that is allowed: its name, its media type and its bytes.
+fn allowed() -> Vec<(&'static str, &'static str, Vec<u8>)> {
+    vec![
+        ("a.docx", DOCX, office(&main_of(DOCX))),
+        ("a.xlsx", XLSX, office(&main_of(XLSX))),
+        ("a.pptx", PPTX, office(&main_of(PPTX))),
+        ("a.doc", "application/msword", COMPOUND.into()),
+        ("a.xls", "application/vnd.ms-excel", COMPOUND.into()),
+        ("a.ppt", "application/vnd.ms-powerpoint", COMPOUND.into()),
+        ("a.odt", ODT, named(ODT)),
+        (
+            "a.ods",
+            "application/vnd.oasis.opendocument.spreadsheet",
+            named("application/vnd.oasis.opendocument.spreadsheet"),
+        ),
+        (
+            "a.odp",
+            "application/vnd.oasis.opendocument.presentation",
+            named("application/vnd.oasis.opendocument.presentation"),
+        ),
+        ("a.rtf", "application/rtf", b"{\\rtf1 a}".into()),
+        ("a.pdf", "application/pdf", b"%PDF-1.7".into()),
+        ("a.epub", EPUB, named(EPUB)),
+        ("a.png", "image/png", b"\x89PNG\r\n\x1A\n".into()),
+        ("a.jpg", "image/jpeg", b"\xFF\xD8\xFF\xE0".into()),
+        ("a.gif", "image/gif", b"GIF89a".into()),
+        ("a.webp", "image/webp", b"RIFF\0\0\0\0WEBP".into()),
+        ("a.tiff", "image/tiff", b"II*\0".into()),
+        ("a.bmp", "image/bmp", b"BM\0\0".into()),
+        ("a.heic", "image/heic", BOXES.into()),
+        ("a.mp3", "audio/mpeg", b"ID3\x04".into()),
+        ("a.wav", "audio/wav", b"RIFF\0\0\0\0WAVE".into()),
+        ("a.flac", "audio/flac", b"fLaC".into()),
+        ("a.ogg", "audio/ogg", b"OggS".into()),
+        ("a.m4a", "audio/mp4", BOXES.into()),
+        ("a.aac", "audio/aac", b"\xFF\xF1\x50".into()),
+        ("a.mp4", "video/mp4", BOXES.into()),
+        ("a.mov", "video/quicktime", b"\0\0\0\x08wide".into()),
+        ("a.mkv", "video/x-matroska", EBML.into()),
+        ("a.webm", "video/webm", EBML.into()),
+        ("a.avi", "video/x-msvideo", b"RIFF\0\0\0\0AVI ".into()),
+    ]
+}
+
+/// What an opener on a bus of the test's own says of a file, and whether the bus was reached.
+fn asked(folder: &Folder, name: &str, media_type: &str, bytes: &[u8]) -> Result<(), Answer> {
+    let desktop = Desktop::new(&folder.0, true);
+    let file = folder.file(name, bytes);
+    let (tell, told) = mpsc::channel();
+    let opener = Opener::over(&desktop.address);
+    let opening = opener.open(&file, media_type, move |it| _ = tell.send(it));
+    if let Ok(answer) = told.try_recv() {
+        assert!(!desktop.was_reached(), "{name}, {media_type}");
+        return Err(answer);
+    }
+    let asked = desktop.asked.recv_timeout(BOUND).unwrap();
+    assert!(
+        asked.bytes == bytes,
+        "{name}: all of it, from its beginning"
+    );
+    drop(opening);
+    Ok(())
+}
+
+#[test]
+fn each_kind_on_the_list_is_handed_over() {
+    let folder = Folder::new("allowed");
+    for (name, media_type, bytes) in allowed() {
+        assert!(may_open(name, media_type), "{name}");
+        assert_eq!(asked(&folder, name, media_type, &bytes), Ok(()), "{name}");
+    }
+    let shouted = office(&main_of(DOCX));
+    let of = "Application/VND.openxmlformats-officedocument.wordprocessingml.document; a=b";
+    assert_eq!(asked(&folder, "A.B.DOCX", of, &shouted), Ok(()));
+}
+
+/// Every name with every media type and every file's bytes: only what agrees in all three is handed over.
+#[test]
+fn a_file_whose_name_type_and_bytes_disagree_reaches_no_opener() {
+    /// The kinds that begin alike, which only the name and the media type tell apart.
+    fn alike(name: &str) -> &str {
+        match name {
+            "a.doc" | "a.xls" | "a.ppt" => "compound",
+            "a.heic" | "a.m4a" | "a.mp4" => "boxes",
+            "a.mkv" | "a.webm" => "ebml",
+            name => name,
+        }
+    }
+    let folder = Folder::new("disagree");
+    let kinds = allowed();
+    let mut opened = 0;
+    for (name, _, _) in &kinds {
+        for (of, media_type, _) in &kinds {
+            for (bytes_of, _, bytes) in &kinds {
+                let is_so = name == of && alike(name) == alike(bytes_of);
+                // A film of Apple's may begin as one of MP4's.
+                let is_so = is_so || (*name, *of, alike(bytes_of)) == ("a.mov", "a.mov", "boxes");
+                // One bus for each ask that is refused before it is reached would be slow, and one that is reached has its own.
+                if is_so {
+                    opened += 1;
+                    continue;
+                }
+                let file = folder.file(name, bytes);
+                let (tell, told) = mpsc::channel();
+                let nobody = Opener::over("unix:path=/nobody");
+                let _opening = nobody.open(&file, media_type, move |it| _ = tell.send(it));
+                let said = told.try_recv();
+                assert_eq!(
+                    said,
+                    Ok(Answer::Refused),
+                    "{name}, {media_type}, {bytes_of}"
+                );
+            }
+        }
+    }
+    assert_eq!(opened, 30 + 6 + 6 + 2 + 3);
+}
+
+#[test]
+fn what_may_run_or_carries_other_files_is_never_opened() {
+    let folder = Folder::new("never");
+    let zipped = archive(&[("a", b"a")], true);
+    let cases: [(&str, &str, &[u8]); 26] = [
+        ("a.exe", "application/x-msdownload", b"MZ"),
+        ("a.exe", "application/pdf", b"%PDF-1.7"),
+        ("a.pdf.exe", "application/pdf", b"%PDF-1.7"),
+        ("a.pdf", "application/pdf", b"MZ"),
+        ("a.pdf", "application/pdf", b" %PDF-1.7"),
+        ("a.pdf", "application/pdf", b""),
+        ("a.pdf", "application/octet-stream", b"%PDF-1.7"),
+        ("a.pdf", "", b"%PDF-1.7"),
+        ("pdf", "application/pdf", b"%PDF-1.7"),
+        ("a.pdf ", "application/pdf", b"%PDF-1.7"),
+        ("a.desktop", "application/x-desktop", b"[Desktop Entry]"),
+        ("a.desktop", "text/plain", b"[Desktop Entry]"),
+        ("a.sh", "text/x-shellscript", b"#!/bin/sh"),
+        ("a.txt", "text/plain", b"a"),
+        ("a.bat", "text/plain", b"del"),
+        ("a.lnk", "application/x-ms-shortcut", b"L\0\0\0"),
+        ("a.url", "text/plain", b"[InternetShortcut]"),
+        ("a.html", "text/html", b"<html>"),
+        ("a.svg", "image/svg+xml", b"<svg/>"),
+        ("a.png", "image/svg+xml", b"<svg/>"),
+        ("a.jar", "application/java-archive", &zipped),
+        ("a.zip", "application/zip", &zipped),
+        (
+            "a.docm",
+            "application/vnd.ms-word.document.macroEnabled.12",
+            &zipped,
+        ),
+        ("a.msi", "application/x-msi", COMPOUND),
+        ("a.msg", "application/vnd.ms-outlook", COMPOUND),
+        ("a.csv", "text/csv", b"=cmd|' /C calc'!A0"),
+    ];
+    for (name, media_type, bytes) in cases {
+        let said = asked(&folder, name, media_type, bytes);
+        assert_eq!(said, Err(Answer::Refused), "{name}, {media_type}");
+    }
+}
+
+/// A Word document with macros that is called one without them, in each way that says so and in some that hide it.
+#[test]
+fn an_office_document_with_macros_is_refused_whatever_it_is_called() {
+    let folder = Folder::new("macros");
+    let main = main_of(DOCX);
+    let document = ("word/document.xml", &b"<w/>"[..]);
+    let of = |list: &[u8], more: &str| {
+        archive(
+            &[("[Content_Types].xml", list), document, (more, b"a")],
+            true,
+        )
+    };
+    let binary = r#"<Default Extension="bin" ContentType="application/vnd.ms-office.vbaProject"/>"#;
+    let hidden = "application/vnd.ms-word.document.&#109;acroEnabled.main+xml";
+    let comment = format!("<!-- \"{main}\" -->");
+    let plain = listed(&main, "");
+    let long = format!("<!--{}-->", " ".repeat(1 << 20)).replace("<!", "<x");
+    let cases = [
+        ("its main part", office(DOCM_MAIN)),
+        ("a type beside", of(&listed(&main, binary), "a")),
+        ("a part alone", of(&plain, "word/vbaProject.bin")),
+        ("a part in capitals", of(&plain, "word/VBAPROJECT.BIN")),
+        (
+            "both of them",
+            of(&listed(DOCM_MAIN, binary), "word/vbaProject.bin"),
+        ),
+        ("a letter by its number", of(&listed(&main, hidden), "a")),
+        ("a comment", of(&listed(hidden, &comment), "a")),
+        ("a comment alone", of(&listed(DOCM_MAIN, &comment), "a")),
+        ("no list", archive(&[document], true)),
+        ("a list too long", of(&listed(&main, &long), "a")),
+        ("another document's", office(&main_of(XLSX))),
+        ("no archive", b"PK\x03\x04 and nothing".into()),
+    ];
+    for (what, bytes) in cases {
+        let said = asked(&folder, "a.docx", DOCX, &bytes);
+        assert_eq!(said, Err(Answer::Refused), "{what}");
+    }
+    // The same without any of it is handed over.
+    assert_eq!(asked(&folder, "a.docx", DOCX, &of(&plain, "a")), Ok(()));
+    // Something before the archive is what a program may take it for.
+    let mut before = b"MZ".to_vec();
+    before.extend(of(&plain, "a"));
+    let said = asked(&folder, "a.docx", DOCX, &before);
+    assert_eq!(said, Err(Answer::Refused));
+}
+
+#[test]
+fn an_archive_that_names_itself_does_so_first_and_plainly() {
+    let folder = Folder::new("named");
+    let kind = ODT.as_bytes();
+    let longer = format!("{ODT}-master");
+    let cases = [
+        (
+            "not first",
+            archive(&[("a", b"a"), ("mimetype", kind)], false),
+        ),
+        ("packed", archive(&[("mimetype", kind)], true)),
+        ("not at all", archive(&[("a", b"a")], false)),
+        ("as another", named(&longer)),
+    ];
+    for (what, bytes) in cases {
+        let said = asked(&folder, "a.odt", ODT, &bytes);
+        assert_eq!(said, Err(Answer::Refused), "{what}");
+    }
+    let ended = format!("{ODT}\n");
+    assert_eq!(asked(&folder, "a.odt", ODT, &named(&ended)), Ok(()));
+}
