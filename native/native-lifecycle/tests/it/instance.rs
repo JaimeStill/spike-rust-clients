@@ -35,11 +35,16 @@ fn run_and_be_refused(folder: &std::path::Path) -> bool {
 #[test]
 fn the_claim_outlasts_the_run_and_goes_with_the_process() {
     if let Some(folder) = std::env::var_os(CHILD) {
-        exit(if run_and_be_refused(folder.as_ref()) {
+        let code = if run_and_be_refused(folder.as_ref()) {
             7
         } else {
             1
-        });
+        };
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "no thread of this process asks aws-lc for random numbers"
+        )]
+        exit(code);
     }
     let folder = folder("i9");
     // This test again, in a process of its own.

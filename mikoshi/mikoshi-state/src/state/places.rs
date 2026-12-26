@@ -4,9 +4,10 @@ use std::num::{NonZeroU16, NonZeroU64};
 
 use mikoshi_domain::content::MEMORY_LIMIT;
 use mikoshi_domain::contexts::Path;
+use mikoshi_domain::digest::Sha256;
 use mikoshi_domain::error::Error;
-use mikoshi_domain::id::{ContextId, SessionId};
-use mikoshi_domain::search::Query;
+use mikoshi_domain::id::{ContextId, ItemId, SessionId};
+use mikoshi_domain::search::{Match, Query};
 use native_core::page::{At, PageRequest};
 
 use super::{Live, State};
@@ -146,6 +147,31 @@ impl State {
         if let Some(to) = self.history.forward(self.leave()) {
             self.let_go_of_far();
             self.come_back(to);
+        }
+    }
+
+    /// The match that a person came to the item by which shows, and what they had searched for: of the search just behind, as
+    /// it was left. `None` where they came another way, or what was found was let go of or is another since.
+    pub fn found_by(&self) -> Option<(&Query, &Match)> {
+        let View::Item(view) = &self.view else {
+            return None;
+        };
+        let text = view.found_in?;
+        let View::Search(search) = &self.history.last()?.view else {
+            return None;
+        };
+        let found = search.found()?;
+        let mut matches = found.matches.found.iter();
+        let own = matches.find(|it| (it.text_sha256, it.item) == (text, view.id))?;
+        Some((&found.query, own))
+    }
+
+    /// Goes to the item of a match, which the place knows from then on, whatever has the focus in the search later.
+    pub(super) fn open_match(&mut self, text: Sha256, item: ItemId) {
+        let context = self.selected;
+        self.open(Location::Item { context, item });
+        if let View::Item(view) = &mut self.view {
+            view.found_in = Some(text);
         }
     }
 
