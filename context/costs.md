@@ -76,3 +76,32 @@ be read against this table.
 last task, 50 minutes long with one builder at work, 26 heavy runs waited 50 s in all and 55 light ones 4 s, by its engineer's own notes. With two
 at once the heavy lane still queued: one engineer reckoned 20 to 30 minutes in two hours. Timing runs did the most harm,
 over an hour of both lanes for one question, so a brief now caps them.
+
+## Checkpoint 8, "Watch it work"
+
+Eight rows: the stages of an item (I7 to I9) and the signal flow (F1 to F5), the first two screens on the foundation's
+crates. Measured from the agents' logs as above, on 2026-12-25.
+
+| | The stages (I7 to I9) | The signal flow (F1 to F5) | Both |
+|---|---|---|---|
+| From the brief to the merge | 07:14 to 11:58 | 12:01 to 19:03 | 1.5 hours a row |
+| Tokens written: builders, reviewers, tester | 165k, 52k, 33k | 617k, 95k, 97k; of these 187k and 40k are the groundwork of the day before | 132k a row; 104k without the groundwork |
+| Verdicts of the review | 2, then the lead read the last mend | 3 | |
+| Rounds of use | 1 | 3: F2 and F5 failed, then F5, then none | |
+
+**Did the foundation pay? Not in tokens or hours a row, so far.** A row cost about what one of Add files did (100k), more
+than one of Search (85k), and less than one of Work with the agent (143k). The rows aren't alike, and the wait for the
+build lanes, 5 to 10 minutes a run by each report, was longer than in any checkpoint before.
+
+**Where it showed is who found the faults.** Of the 35 that were counted while the signal flow was built, 26 were stopped by
+the compiler, Clippy or the contract, most of them slips that no person would have met, 4 were seen by eye, 3 met by the slice's own
+tests, 1 by an older test and 1 by the measure of frames. After that the review found 4 that had to be mended and the tester 2 that failed a row, both
+about what moves while events arrive. No check of ours sees that kind: `arriving` and `holding` try it now.
+
+**What the two screens found beneath them is worth more than their rows:** a page that moved what a person read (225), a
+control that changed its meaning under a press (226), a change of a person's own that was told wrongly, "it wasn't renamed"
+of a rename that went through (232), and "Nothing was changed" where that wasn't known (231). Each has one owner now.
+These cost 126k, 280k and about 236k more, which the table leaves out.
+
+**Lines without tests:** `signals.rs` 271 and `events.rs` 462, `stages.rs` 243; older screens of like reach are `search.rs` 424,
+`rules.rs` 484 and `uploads.rs` 559. Not smaller by much, as they do more by themselves: they count, follow and hold still.
