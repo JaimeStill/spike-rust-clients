@@ -1,4 +1,4 @@
-//! A limit on what a process allocates, which holds on every system.
+//! A limit on what a process allocates, which holds on every system, and what a process gives back of it.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicIsize, AtomicUsize, Ordering};
@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicIsize, AtomicUsize, Ordering};
 /// for a PDF. Until then each allocation costs one more read of a number that never changes. Past the limit there is no
 /// memory, by which Rust ends the process.
 ///
-/// A program makes it its own by `#[global_allocator] static MEMORY: Memory = Memory;`.
+/// A program makes it its own by `#[global_allocator] static MEMORY: Memory = Memory;`, and says in its main that what is large
+/// is [given back](Self::give_back).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Memory;
 
@@ -17,7 +18,33 @@ static LIMIT: AtomicUsize = AtomicUsize::new(usize::MAX);
 /// begun, isn't counted, and makes room as it goes.
 static TAKEN: AtomicIsize = AtomicIsize::new(0);
 
+/// From this size on, what a program lets go of goes back to the system at once: a page's picture, and a file.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+const LARGE: i32 = 1 << 20;
+
 impl Memory {
+    /// Has the system get back each large piece of memory as the program lets go of it. A program's own main calls it once, at
+    /// any time: it is a policy for all that the program allocates, whatever of it is a PDF's.
+    ///
+    /// It is for glibc, which by itself raises the size at which it does so, up to 32 MB, to that of whatever was let go last,
+    /// and takes what is smaller from a store for each thread, of which it gives back little: a PDF opened, enlarged and left
+    /// 24 times kept 577 MB so, and 74 by this (2026-12-26). What it costs is that each such piece is mapped anew. Elsewhere it
+    /// does nothing.
+    pub fn give_back() {
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        {
+            #[expect(
+                unsafe_code,
+                reason = "glibc's setting, which nothing safe in the tree sets"
+            )]
+            // SAFETY: it takes two numbers, may be called at any time, and changes only where later allocations come from.
+            // Where it fails, all is as it was.
+            unsafe {
+                libc::mallopt(libc::M_MMAP_THRESHOLD, LARGE);
+            }
+        }
+    }
+
     /// Sets the limit, once and for as long as the process lives. Says whether it holds: it doesn't where the program
     /// allocates by another.
     pub(crate) fn limit(most: usize) -> bool {
@@ -95,5 +122,25 @@ unsafe impl GlobalAlloc for Memory {
         // SAFETY: as above, and `at` came from the system's.
         unsafe { System.dealloc(at, layout) };
         Self::give(layout.size());
+    }
+}
+
+#[cfg(all(test, target_os = "linux", target_env = "gnu"))]
+mod tests {
+    #[test]
+    fn a_page_goes_back_to_the_system_after_a_larger_one_went() {
+        super::Memory::give_back();
+        // What stands by itself, by which the system has it back as it goes.
+        #[expect(unsafe_code, reason = "only glibc says where its memory comes from")]
+        // SAFETY: it only reads.
+        let apart = || unsafe { libc::mallinfo2() }.hblkhd;
+        let hold = |size: usize| std::hint::black_box(vec![1_u8; size]);
+        // By itself glibc takes from here on all that is smaller than this from its store.
+        drop(hold(30 << 20));
+        let before = apart();
+        let page = hold(20 << 20);
+        assert!(apart() >= before + (20 << 20));
+        drop(page);
+        assert_eq!(apart(), before);
     }
 }

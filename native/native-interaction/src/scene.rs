@@ -4,6 +4,7 @@ use super::fields::Fields;
 use super::hint::Due;
 use super::places::{Drawn, Places};
 use super::rooms::{Room, Rooms};
+use super::slide::Track;
 use super::standing::is_told_ready;
 use super::telling::Described;
 use native_interface::aria::{Node, NodeId};
@@ -22,6 +23,8 @@ pub struct Scene<I> {
     /// Where the page's controls stand.
     pub(crate) places: Places<I>,
     pub(crate) fields: Fields<I>,
+    /// Where the thumbs of its sliders go.
+    pub(crate) tracks: Vec<(I, Track)>,
     pub(crate) rooms: Rooms,
     pub(crate) described: Described,
     /// Where the open list of a select and its options stand, over the page.
@@ -38,6 +41,7 @@ impl<I> Scene<I> {
         Self {
             places: Places::default(),
             fields: Fields::default(),
+            tracks: Vec::new(),
             rooms: Rooms::default(),
             described: Described::default(),
             list: Places::default(),
@@ -49,6 +53,20 @@ impl<I> Scene<I> {
     /// Says where a control of the page is drawn.
     pub fn place(&mut self, drawn: Drawn<I>) {
         self.places.add(drawn);
+    }
+
+    /// Says where the thumb of a slider goes, which is drawn too.
+    pub fn add_track(&mut self, id: I, track: Track) {
+        self.tracks.push((id, track));
+    }
+
+    /// Where the thumb of a slider goes.
+    pub(crate) fn track(&self, id: &I) -> Option<Track>
+    where
+        I: PartialEq,
+    {
+        let own = self.tracks.iter().find(|(own, _)| own == id);
+        own.map(|(_, track)| *track)
     }
 
     /// Whether whoever painted a [final](native_interface::Control::is_final) control was told that it takes a press, which the
@@ -68,6 +86,11 @@ impl<I> Scene<I> {
     /// Says where a list is shown, and how far it can be scrolled from there.
     pub fn show_room(&mut self, room: Room) {
         self.rooms.add(room);
+    }
+
+    /// Says how much of what a list shows is out of view at its left and at its right.
+    pub fn show_beside(&mut self, list: &'static str, beside: (f64, f64)) {
+        self.rooms.add_beside(list, beside);
     }
 
     /// Says that the wheel turns a list here too, where the list isn't.

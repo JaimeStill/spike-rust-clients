@@ -91,6 +91,8 @@ pub enum Role {
     Listbox,
     /// `option`, with [`Node::position`] and [`Node::selected`].
     Option,
+    /// `slider`, with [`Node::range`], and its value in words as [`Node::value`].
+    Slider,
     /// `tree`.
     Tree,
     /// `treeitem`, with [`Node::level`], [`Node::position`], and, where it opens, [`Node::expanded`].
@@ -133,6 +135,23 @@ pub enum Action {
     Collapse,
     /// Bring it into view.
     ScrollIntoView,
+    /// Have its value a step larger. A tool that names a value asks for that by an event of its own.
+    Increment,
+    /// Have it a step smaller.
+    Decrement,
+}
+
+/// The value of a slider: `aria-valuenow`, `aria-valuemin` and `aria-valuemax`, and how far a step of it goes.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Range {
+    /// Its value.
+    pub now: f64,
+    /// The least and the most.
+    pub ends: (f64, f64),
+    /// How far a step goes.
+    pub step: f64,
+    /// How far a larger one does.
+    pub leap: f64,
 }
 
 /// A rectangle, in logical pixels, from its parent's corner after the parent's [`Node::offset`].
@@ -157,6 +176,8 @@ pub struct Node {
     pub label: Option<Text>,
     /// Its value, such as the words of [`Role::Text`].
     pub value: Option<Text>,
+    /// Its value as a number, where it has one, as a slider does.
+    pub range: Option<Range>,
     /// The texts that its value is made of, where the page has it in [several](crate::Page::text), instead of `value`. What a
     /// tool hears is all of them, each on a line of its own, and they are put together only as it is told of the node.
     pub texts: Vec<Text>,

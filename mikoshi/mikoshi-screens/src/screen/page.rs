@@ -8,7 +8,7 @@ use super::names::{asked, field_of, name, offered};
 use super::origin::ORIGIN;
 use super::search::MATCHES;
 use super::uploads::{DROP, take};
-use super::{Command, Id, Region, Screen, TITLE};
+use super::{Command, Id, Leaf, Region, Screen, TITLE};
 use crate::Feed;
 use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::id::SessionId;
@@ -78,7 +78,10 @@ const CONTENT: &str = "Content";
 /// [`State::check_typing`](mikoshi_state::state::State::check_typing) says it.
 pub(super) fn refusal(kind: &Kind<Offer>) -> Option<&Refusal> {
     let offer = match kind {
-        Kind::Inert | Kind::Field { .. } | Kind::Area { .. } | Kind::Lines => return None,
+        // Where a slider goes is a number, and why it can't go anywhere is the control's to say.
+        Kind::Inert | Kind::Field { .. } | Kind::Area { .. } | Kind::Lines | Kind::Slider(_) => {
+            return None;
+        }
         Kind::Button(offer) | Kind::Link(offer) => offer,
         Kind::Check { toggle, .. } => toggle,
         Kind::Choice { options, .. } => options
@@ -166,7 +169,10 @@ impl<F: Feed> Screen<F> {
         page.back = self.travel(Asked::Back);
         page.forward = self.travel(Asked::Forward);
         page.files = Some(take);
-        page.write = Some(|id, text| Some(asked(Asked::Write(field_of(id)?, text))));
+        page.write = Some(|id, text| match id {
+            Id::PageNumber => Some(Command::Pages(Leaf::Write(text))),
+            _ => Some(asked(Asked::Write(field_of(id)?, text))),
+        });
         if let Some((count, why)) = self.refusal.paged() {
             page.add(Id::Refused(count), Control::inert(why, Role::Alert));
         }
@@ -468,6 +474,7 @@ impl<F: Feed> Screen<F> {
                 };
             }
             Region::PageRead => (self.page_told(), Role::Status),
+            Region::NoPage => (self.no_page().unwrap_or_default(), Role::Alert),
             Region::Damage => (super::pdf::DAMAGED.to_owned(), Role::Status),
             Region::PageNote => {
                 let said = self.page_note().map(|it| it.0);

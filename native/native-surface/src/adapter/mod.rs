@@ -5,7 +5,7 @@
 //! 1 again. This module alone knows that.
 
 use accesskit as ak;
-use native_interface::aria::{Action, Bounds, Live, Node, NodeId, ROOT, Role};
+use native_interface::aria::{Action, Bounds, Live, Node, NodeId, ROOT, Range, Role};
 use std::ops::Deref;
 
 #[cfg(feature = "heard")]
@@ -119,6 +119,8 @@ pub fn aria_action(action: ak::Action) -> Option<Action> {
         ak::Action::Expand => Action::Expand,
         ak::Action::Collapse => Action::Collapse,
         ak::Action::ScrollIntoView => Action::ScrollIntoView,
+        ak::Action::Increment => Action::Increment,
+        ak::Action::Decrement => Action::Decrement,
         _ => return None,
     })
 }
@@ -132,6 +134,8 @@ pub fn accesskit_action(action: Action) -> ak::Action {
         Action::Expand => ak::Action::Expand,
         Action::Collapse => ak::Action::Collapse,
         Action::ScrollIntoView => ak::Action::ScrollIntoView,
+        Action::Increment => ak::Action::Increment,
+        Action::Decrement => ak::Action::Decrement,
     }
 }
 
@@ -176,6 +180,7 @@ fn accesskit_role(role: Role, multiline: bool) -> ak::Role {
         Role::Combobox => ak::Role::ComboBox,
         Role::Listbox => ak::Role::ListBox,
         Role::Option => ak::Role::ListBoxOption,
+        Role::Slider => ak::Role::Slider,
         Role::Tree => ak::Role::Tree,
         Role::TreeItem => ak::Role::TreeItem,
     }
@@ -219,6 +224,7 @@ fn aria_role(role: ak::Role) -> Role {
         ak::Role::ComboBox => Role::Combobox,
         ak::Role::ListBox => Role::Listbox,
         ak::Role::ListBoxOption => Role::Option,
+        ak::Role::Slider => Role::Slider,
         ak::Role::Tree => Role::Tree,
         ak::Role::TreeItem => Role::TreeItem,
         _ => Role::Unknown,
@@ -232,6 +238,17 @@ fn accesskit_node(node: Node) -> ak::Node {
     // AccessKit owns its words, so here, as a tool is told of a node, they are copied once.
     if let Some(value) = node.whole_value() {
         it.set_value(value);
+    }
+    if let Some(range) = node.range {
+        it.set_numeric_value(range.now);
+        it.set_min_numeric_value(range.ends.0);
+        it.set_max_numeric_value(range.ends.1);
+        it.set_numeric_value_step(range.step);
+        it.set_numeric_value_jump(range.leap);
+        // Whoever can have it a step larger can name a value.
+        if node.actions.contains(&Action::Increment) {
+            it.add_action(ak::Action::SetValue);
+        }
     }
     if let Some(level) = node.level {
         it.set_level(level);
@@ -336,12 +353,23 @@ fn aria_node(node: &ak::Node) -> Node {
         Action::Expand,
         Action::Collapse,
         Action::ScrollIntoView,
+        Action::Increment,
+        Action::Decrement,
     ];
     let has = |action: &Action| node.supports_action(accesskit_action(*action));
     Node {
         role: aria_role(node.role()),
         label: node.label().map(Into::into),
         value: node.value().map(Into::into),
+        range: node.numeric_value().map(|now| Range {
+            now,
+            ends: (
+                node.min_numeric_value().unwrap_or(now),
+                node.max_numeric_value().unwrap_or(now),
+            ),
+            step: node.numeric_value_step().unwrap_or_default(),
+            leap: node.numeric_value_jump().unwrap_or_default(),
+        }),
         texts: Vec::new(),
         description: node.description().map(str::to_owned),
         level: node.level(),
@@ -435,6 +463,7 @@ mod tests {
         Combobox => ComboBox,
         Listbox => ListBox,
         Option => ListBoxOption,
+        Slider => Slider,
         Tree => Tree,
         TreeItem => TreeItem,
     }
@@ -456,7 +485,7 @@ mod tests {
         let update = told(area.clone());
         assert_eq!(update.nodes[0].1.role(), ak::Role::MultilineTextInput);
         assert!(update.nodes().all(|(_, it)| *it == area));
-        assert_eq!(aria_role(ak::Role::Slider), Role::Unknown);
+        assert_eq!(aria_role(ak::Role::ProgressIndicator), Role::Unknown);
     }
 
     /// A status and an alert are told with their role's politeness, however they are built, and nothing else is told
@@ -581,11 +610,13 @@ mod tests {
             Action::Expand,
             Action::Collapse,
             Action::ScrollIntoView,
+            Action::Increment,
+            Action::Decrement,
         ];
         for action in all {
             assert_eq!(aria_action(accesskit_action(action)), Some(action));
         }
-        assert_eq!(aria_action(ak::Action::Decrement), None);
+        assert_eq!(aria_action(ak::Action::Blur), None);
     }
 
     /// An update hands on its nodes and its focus as they were given, and reads them back the same.
@@ -655,6 +686,12 @@ mod tests {
             role: Role::TreeItem,
             label: Some("Docs".into()),
             value: Some("v".into()),
+            range: Some(Range {
+                now: 2.0,
+                ends: (1.0, 9.0),
+                step: 0.5,
+                leap: 3.0,
+            }),
             texts: Vec::new(),
             description: Some("d".to_owned()),
             level: Some(2),
