@@ -203,7 +203,7 @@ fn unanswered(error: hyper_util::client::legacy::Error) -> Error {
     if let Some(refused) = refused_certificate(&error) {
         return Error::Untrusted {
             why: distrust(refused),
-            detail: format!("invalid peer certificate: {refused}"),
+            detail: format!("invalid peer certificate: {}", words(refused)),
         };
     }
     let what = if error.is_connect() {
@@ -235,13 +235,21 @@ fn refused_certificate<'e>(error: &'e (dyn StdError + 'static)) -> Option<&'e Ce
     refused_certificate(cause)
 }
 
+/// What the library says, or the system where the library only passes that on.
+fn words(why: &CertificateError) -> String {
+    match why {
+        CertificateError::Other(said) => said.to_string(),
+        _ => why.to_string(),
+    }
+}
+
 fn distrust(why: &CertificateError) -> Distrust {
     match why {
         CertificateError::UnknownIssuer => Distrust::UnknownAuthority,
         CertificateError::NotValidForName | CertificateError::NotValidForNameContext { .. } => {
             Distrust::WrongName
         }
-        // Windows has one code for both sides (CERT_E_EXPIRED).
+        // Windows has one code for both sides (CERT_E_EXPIRED), and macOS says that it expired of both.
         CertificateError::Expired | CertificateError::ExpiredContext { .. } if cfg!(windows) => {
             Distrust::OutOfDate
         }
@@ -255,11 +263,12 @@ fn distrust(why: &CertificateError) -> Distrust {
 }
 
 /// Security.framework's reasons that rustls-platform-verifier gives no type to: it ends its words with the system's code.
-/// See `SecBase.h`: errSecNotTrusted, errSecCertificateExpired and errSecCertificateNotValidYet.
+/// See `SecBase.h`: errSecNotTrusted, errSecCertificateExpired and errSecCertificateNotValidYet. macOS 26 gives the second
+/// for a certificate that isn't valid yet too, so it doesn't say which.
 fn apples(said: &str) -> Distrust {
     match said.rsplit(": ").next() {
         Some("-67843") => Distrust::UnknownAuthority,
-        Some("-67818") => Distrust::Expired,
+        Some("-67818") => Distrust::OutOfDate,
         Some("-67819") => Distrust::NotYetValid,
         _ => Distrust::Other,
     }

@@ -33,7 +33,8 @@ nothing is sent after the handshake, and `mikoshi_domain::error` says why and wh
 - **`SSL_CERT_FILE` and `SSL_CERT_DIR` replace the system's bundle on Linux, and don't add to it,** as in OpenSSL: a
   client started with them trusts what they name and nothing else. They are for one process, such as a test.
 - **What each system tells apart:** Windows has one code for a certificate that has expired and one that isn't valid yet
-  (`CERT_E_EXPIRED`), so there the client says that it is one or the other.
+  (`CERT_E_EXPIRED`), and macOS says of both that they expired (`-67818`, on macOS 26), so there the client says that it is
+  one or the other. Linux tells them apart.
 - **Android (M4):** an app for Android 7 or later doesn't trust an authority that a person added, unless its
   [network security configuration](https://developer.android.com/privacy-and-security/security-config) names
   `<certificates src="user" />` beside `src="system"` in its trust anchors. The verifier asks Android's own trust

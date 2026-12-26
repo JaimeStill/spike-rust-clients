@@ -139,7 +139,7 @@ impl Private {
         assert_eq!(streams.count(), 1);
         assert!(asked.iter().all(|it| it.line.starts_with("GET ")));
 
-        let (over, early) = if cfg!(windows) {
+        let (over, early) = if cfg!(any(windows, target_vendor = "apple")) {
             (Distrust::OutOfDate, Distrust::OutOfDate)
         } else {
             (Distrust::Expired, Distrust::NotYetValid)

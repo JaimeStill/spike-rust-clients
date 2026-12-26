@@ -66,25 +66,20 @@ impl Trusted {
             && run(&["sudo", "-n", "update-ca-certificates", "--fresh"])
     }
 
-    /// The store of all users first, and else the runner's own user's.
     #[cfg(target_os = "macos")]
     fn enter(&self) {
-        let trust = ["security", "add-trusted-cert", "-r", "trustRoot"];
-        let of_all = [&["sudo", "-n"], &trust[..], &["-d", "-k", KEYCHAIN]].concat();
-        let is_trusted = run(&[&of_all[..], &[self.path()]].concat())
-            || run(&[&trust[..], &[self.path()]].concat());
-        assert!(is_trusted, "macOS didn't let the authority be trusted");
+        let trust = ["sudo", "-n", "security", "add-trusted-cert", "-d"];
+        let trust = [&trust[..], &["-r", "trustRoot", "-k", KEYCHAIN]].concat();
+        assert!(run(&[&trust[..], &[self.path()]].concat()));
     }
 
+    /// The certificate goes from the keychain, and nothing it signed is trusted then. That it was trusted stays written in
+    /// the settings, by its hash, on a runner that is thrown away: `security remove-trusted-cert -d` waits for a person,
+    /// `sudo` or not (macOS 26).
     #[cfg(target_os = "macos")]
     fn leave(&self) -> bool {
-        let untrust = ["security", "remove-trusted-cert"];
-        let delete = ["security", "delete-certificate", "-c", &self.name];
-        let of_all = run(&[&["sudo", "-n"], &untrust[..], &["-d", self.path()]].concat());
-        let of_one = run(&[&untrust[..], &[self.path()]].concat());
-        run(&[&["sudo", "-n"], &delete[..], &[KEYCHAIN]].concat());
-        run(&delete);
-        of_all || of_one
+        let delete = ["sudo", "-n", "security", "delete-certificate", "-c"];
+        run(&[&delete[..], &[&self.name, KEYCHAIN]].concat())
     }
 
     #[cfg(windows)]
