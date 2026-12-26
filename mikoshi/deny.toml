@@ -384,6 +384,7 @@ deny = [
   ] },
   # mikoshi-domain: layer 3.
   { crate = "mikoshi-domain", wrappers = [
+    "mikoshi-domain",  # test edge: its own tests turn on its testing feature
     "mikoshi-state",
     "mikoshi-screens",
     "mikoshi-app",
