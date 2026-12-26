@@ -2,6 +2,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use native_video::wire::{
@@ -24,7 +25,7 @@ fn frame() -> Frame {
             is_full: true,
             is_hdr: true,
         },
-        pixels: (0..15 + 12).collect(),
+        pixels: Arc::new((0..15 + 12).collect()),
     }
 }
 
@@ -32,7 +33,7 @@ fn frame() -> Frame {
 fn read(bytes: &[u8]) -> Option<Said> {
     let (head, body) = bytes.split_first_chunk::<HEAD>().unwrap();
     let head = Head::of(head)?;
-    Said::of(head, body.to_vec())
+    Said::of(head, Arc::new(body.to_vec()))
 }
 
 fn written(said: &Said) -> Vec<u8> {

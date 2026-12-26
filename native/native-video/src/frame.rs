@@ -1,5 +1,6 @@
 //! [`Frame`]: one picture of a video as it was decoded, and what is needed to show it as it was meant.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 /// One picture. Its pixels are I420: the brightness of each, then two colours at half the size either way.
@@ -18,7 +19,15 @@ pub struct Frame {
     /// How its colours are to be read.
     pub colours: Colours,
     /// The three planes, one after the other, no row longer than its pixels. [`planes`](Self::planes) tells them apart.
-    pub pixels: Vec<u8>,
+    /// Once nobody holds them, a later picture is read into the same memory.
+    pub pixels: Arc<Vec<u8>>,
+}
+
+/// Its planes, for whoever paints them without a copy.
+impl AsRef<[u8]> for Frame {
+    fn as_ref(&self) -> &[u8] {
+        &self.pixels
+    }
 }
 
 /// How a picture is turned before it is shown: mirrored first, left to right, and then turned.

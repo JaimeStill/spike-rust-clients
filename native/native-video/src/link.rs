@@ -4,11 +4,12 @@ use std::fs::File;
 use std::io::{ErrorKind, Read as _};
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
+use std::sync::Arc;
 use std::time::Duration;
 
 use native_lifecycle::child::{Child, bare};
 
-use crate::wire::{HEAD, Head, Said};
+use crate::wire::{AHEAD, HEAD, Head, Said};
 use crate::{Helper, Trouble, packages};
 
 /// How often it is looked how the wait stands. What is counted are these, and not the time: a computer that slept meanwhile
@@ -16,12 +17,16 @@ use crate::{Helper, Trouble, packages};
 const TICK: Duration = Duration::from_millis(100);
 /// What the system's loader ends a program with whose library is missing, or lacks what it needs.
 const UNLOADED: i32 = 127;
+/// As many pictures as are held at once: those that were sent ahead, the one that shows, the one that the graphics card had
+/// last, and the one that is read.
+const HELD: usize = AHEAD.pictures as usize + 3;
 
 pub struct Link {
     socket: UnixStream,
     child: Child,
     slowest: Duration,
     waited: Duration,
+    pixels: Pixels,
 }
 
 impl Link {
@@ -43,6 +48,7 @@ impl Link {
             child,
             slowest: helper.slowest,
             waited: Duration::ZERO,
+            pixels: Pixels::default(),
         };
         Ok((link, asks))
     }
@@ -54,9 +60,19 @@ impl Link {
         let head = bytes.first_chunk().and_then(Head::of);
         let head = head.ok_or(Trouble::Broken)?;
         // Its length was held to what such a message may have.
-        let mut body = Vec::with_capacity(head.length());
-        self.fill(head.length(), &mut body, || true)?;
-        Said::of(head, body).ok_or(Trouble::Broken)
+        let mut body = if head.is_picture() {
+            self.pixels.take()
+        } else {
+            Arc::default()
+        };
+        let bytes = Arc::make_mut(&mut body);
+        bytes.reserve_exact(head.length());
+        self.fill(head.length(), bytes, || true)?;
+        let said = Said::of(head, body).ok_or(Trouble::Broken)?;
+        if let Said::Picture(_, frame) = &said {
+            self.pixels.keep(&frame.pixels);
+        }
+        Ok(said)
     }
 
     fn fill(
@@ -100,5 +116,65 @@ impl Link {
             },
             _ => Trouble::Lost,
         }
+    }
+}
+
+/// The memory of pictures, for later ones to be read into. Memory that is new for each is some megabytes that the system has to
+/// clear, 60 times a second.
+#[derive(Default)]
+struct Pixels(Vec<Arc<Vec<u8>>>);
+
+impl Pixels {
+    /// Memory that nobody holds, empty: that of an earlier picture where there is one.
+    fn take(&mut self) -> Arc<Vec<u8>> {
+        for at in 0..self.0.len() {
+            if let Some(own) = Arc::get_mut(&mut self.0[at]) {
+                own.clear();
+                return self.0.swap_remove(at);
+            }
+        }
+        Arc::default()
+    }
+
+    /// Takes these back once nobody holds them. More than are held at once are let go as ever.
+    fn keep(&mut self, pixels: &Arc<Vec<u8>>) {
+        if self.0.len() < HELD {
+            self.0.push(pixels.clone());
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "a test fails where one does")]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_is_read_into_what_nobody_holds_and_never_into_what_one_does() {
+        let mut pixels = Pixels::default();
+        let mut picture = |light: u8| {
+            let mut own = pixels.take();
+            assert!(own.is_empty());
+            let is_new = own.capacity() == 0;
+            Arc::make_mut(&mut own).resize(100, light);
+            pixels.keep(&own);
+            (own, is_new)
+        };
+        let mut held = Vec::new();
+        for light in 0..=u8::try_from(HELD).unwrap() {
+            let (own, is_new) = picture(light);
+            assert!(is_new, "{light}");
+            held.push(own);
+        }
+        let as_sent = |(at, it): (usize, &Arc<Vec<u8>>)| it.iter().all(|it| usize::from(*it) == at);
+        assert!(held.iter().enumerate().all(as_sent));
+        held.remove(1);
+        assert!(!picture(200).1);
+        // The last was one more than are kept, so it is let go for good.
+        let last = held.pop().unwrap();
+        let gone = Arc::downgrade(&last);
+        drop(last);
+        assert!(gone.upgrade().is_none());
+        assert_eq!(held[0].as_slice(), [0; 100]);
     }
 }

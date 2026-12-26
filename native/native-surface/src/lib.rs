@@ -13,7 +13,8 @@
 //! among them (`scripts/check/surface_names.py`). It doesn't see a value of another type that is used and never named.
 //!
 //! - **To paint with:** [`Point`], [`Rect`] and [`Color`]; a text as a [`Job`] and as it was [`Laid`] out, in a [`Style`]; a
-//!   [`Path`] and its [`Paint`]; a [`Picture`].
+//!   [`Path`] and its [`Paint`]; a [`Picture`], a still one or a video's [`Film`], whose [`Colors`] and [`Turn`] every backend
+//!   reads by the same numbers.
 //! - **What a person did:** [`Input`], with each [`Event`], and the [`Wheel`].
 //! - **A field to edit:** [`Field`], [`Doing`] and [`Edited`], with [`text_place`], [`taken_back`] and [`caret_after`], by
 //!   which every backend's field does alike.
@@ -53,6 +54,7 @@ pub mod adapter;
 mod address;
 mod backend;
 mod files;
+mod film;
 mod geometry;
 mod input;
 mod path;
@@ -64,6 +66,7 @@ mod typing;
 pub use address::WebAddress;
 pub use backend::{Backend, Doing, Edited, Field, Shape};
 pub use files::{FileList, Files, NoFiles, Refused, Unfit};
+pub use film::{Colors, Film, Turn};
 pub use geometry::{Color, Point, Rect};
 pub use input::{Drag, Event, Input, Own, Wheel};
 pub use path::{FillRule, Outline, Paint, Path, Segment, Stroke};

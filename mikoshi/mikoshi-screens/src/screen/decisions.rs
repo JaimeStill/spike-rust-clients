@@ -73,6 +73,10 @@ pub(super) struct Cards {
     places: Vec<(CallNumber, Rect)>,
     /// Those that were in view. One that has just come is among neither until it has its place.
     seen: Vec<CallNumber>,
+    /// The first whose top showed in the last frame.
+    begins: Option<CallNumber>,
+    /// What all of it was laid out by in the last frame: the window's size, how large text is, and the fonts there are.
+    room: Option<((f32, f32), f32, u64)>,
     /// Whether the end of the last of them was in view, where more of the session stands under it.
     pub(super) shows_end: bool,
 }
@@ -124,6 +128,17 @@ impl Cards {
         (false, false)
     }
 
+    /// Takes in what all of it is laid out by now, and says whether a call is to be brought into view by that: one whose top showed
+    /// still shows it. What stands over the view may be higher then, or have come out of what scrolls, and would lie over its title.
+    pub(super) fn fit(&mut self, room: ((f32, f32), f32, u64), has_come: bool) -> bool {
+        let is_other = self.room.replace(room).is_some_and(|it| it != room);
+        let Some(call) = self.begins.filter(|_| is_other && !has_come) else {
+            return false;
+        };
+        (self.brought, self.share) = (Some(call), Some(0.0));
+        true
+    }
+
     /// Where the one is that was brought into view, or is still to be, from the top of them all, and how much of it is to show
     /// there: they are `under` high, in a view this high. None, where that one is gone.
     pub(super) fn brought(&self, placed: &Placed, (under, high): (f32, f32)) -> Option<(f32, f32)> {
@@ -148,6 +163,7 @@ impl Cards {
         let (mut before, mut after) = (Vec::new(), Vec::new());
         let mut seen = Vec::new();
         self.places.clear();
+        let mut begins = None;
         for (call, place) in placed.calls() {
             let place = place.moved(0.0, top);
             // They are as wide as the view, and how far in they stand is known where they are painted.
@@ -158,6 +174,9 @@ impl Cards {
             };
             self.places.push((call, across.cut(&view)));
             let shows = place.bottom.min(view.bottom) - place.top.max(view.top);
+            if begins.is_none() && place.top >= view.top - 0.5 && shows > 0.0 {
+                begins = Some(call);
+            }
             if shows >= least.min(place.height()) {
                 seen.push(call);
             } else if !seen.is_empty() || place.top >= view.top {
@@ -167,7 +186,7 @@ impl Cards {
             }
         }
         after.extend(before);
-        self.seen = seen;
+        (self.seen, self.begins) = (seen, begins);
         if after != self.away {
             self.away = after;
             // What leads to them is another control now.

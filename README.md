@@ -36,8 +36,8 @@ git config core.hooksPath scripts/hooks
 mise run check
 ```
 
-On Linux `native-video-helper` alone needs GStreamer's development files, and its tests the plugins:
-[`scripts/ci/gstreamer.sh`](scripts/ci/gstreamer.sh) names Ubuntu's packages. `mise run build` makes the client, and the
+On Linux `native-video-helper` alone needs GStreamer's development files, and its tests the plugins; `native-egui`'s tests need a graphics card, one in software too:
+[`scripts/ci/linux.sh`](scripts/ci/linux.sh) names Ubuntu's packages. `mise run build` makes the client, and the
 helper beside it where those files are; without them, the client is whole but for video.
 
 Licensed under [Apache-2.0](LICENSE).

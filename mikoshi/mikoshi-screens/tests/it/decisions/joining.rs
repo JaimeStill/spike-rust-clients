@@ -330,6 +330,53 @@ fn a_session_opens_at_the_top_of_a_very_long_call_from_the_first_frame_on() {
     }
 }
 
+/// A session that opens with a waiting call shows its title whole beneath what stands over the view, from the first frame on:
+/// also as the window gets its size after it has opened, as one does that a desktop places, or its fonts come late.
+#[test]
+fn a_session_opens_with_the_whole_title_of_the_call_in_view() {
+    with(&[lasting(31, "c1", 60)]);
+    let title = |window: &Shown| {
+        let ask = Id::Region(Region::Ask(call(window, 31)));
+        let all = support::extent(window, &ask);
+        let shown = support::painted(window, "extract")?;
+        let view = view(window);
+        let is_whole = shown.top >= view.top && shown.bottom <= view.bottom;
+        (all.top - view.top >= -0.5 && is_whole).then_some(all.top - view.top)
+    };
+    for text in [TextSize::Regular, TextSize::Largest] {
+        for is_late in [false, true] {
+            for (first, then) in [
+                (720.0, 720.0),
+                (720.0, 844.0),
+                (720.0, 6000.0),
+                (844.0, 500.0),
+            ] {
+                let case = format!("{text:?}, {is_late}, {first}, {then}");
+                let mut window = support::opening_at(
+                    start(session(), text),
+                    service as support::Answers,
+                    (390.0, first),
+                    (support::themes(), Scheme::Light),
+                );
+                if calls_at(&window).is_empty() {
+                    // It was read as that frame was painted.
+                    window.frame();
+                }
+                assert!(title(&window).is_some(), "{case}: at first");
+                window.resize((390.0, then));
+                if is_late {
+                    window.change_fonts();
+                }
+                for frame in 0..40 {
+                    window.frame();
+                    let is_whole = title(&window).is_some();
+                    assert!(is_whole, "{case}: {frame} after");
+                }
+            }
+        }
+    }
+}
+
 /// Who comes back to a side by a press finds its calls at once, while that press is on: none of them takes it, nor its end, nor
 /// any other before it has stood there for half a second.
 #[test]
@@ -526,6 +573,34 @@ fn a_session_that_lets_a_person_in_again_shows_no_call_under_their_press() {
             window.frame();
             assert_eq!(chosen(&window, 31), None, "{case}: it just came");
         }
+    }
+}
+
+/// Where the session can't be read for now alone, its call stays where it is, with what is chosen on it.
+#[test]
+fn a_call_stays_with_its_choice_while_its_session_can_t_be_read_for_now() {
+    for size in sizes() {
+        let case = format!("{size:?}");
+        let (mut window, _) = aimed(size, &[lasting(31, "c1", 2)], 31);
+        choose(&mut window, 31, true);
+        window.stand();
+        let ids = [verdict(&window, 31), SEND];
+        let ask = Id::Region(Region::Ask(call(&window, 31)));
+        let stood = support::extent(&window, &ask);
+
+        let feed = window.app_mut().app.feed_mut();
+        feed.answer = |it| no_session_or(it, support::busy);
+        feed.state.run(Command::Reload).unwrap();
+        window.stand();
+        window.rest();
+        let chat = window.app().app.state().shown_chat().unwrap();
+        assert!(chat.stale().is_some(), "{case}: it was read");
+        assert_eq!(support::extent(&window, &ask), stood, "{case}");
+        assert_eq!(chosen(&window, 31), Some(true), "{case}");
+        for id in &ids {
+            assert!(is_there(&window, id), "{case}: {id:?} is gone");
+        }
+        assert_eq!(posts(&window), [], "{case}");
     }
 }
 

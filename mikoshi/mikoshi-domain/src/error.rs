@@ -51,7 +51,7 @@ impl Error {
     pub fn is_transient(&self) -> bool {
         match self {
             Self::Service(error) => error.is_transient(),
-            Self::Undrawn(_) => true,
+            Self::Undrawn(why) => why.may_pass(),
             Self::Invalid(_)
             | Self::Conditions { .. }
             | Self::Unconfirmed { .. }
