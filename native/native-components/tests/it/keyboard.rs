@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::reading;
-use crate::reading::{Window, usual};
+use crate::reading::{Window, arrive, usual};
 use native_components::{Kind, button};
 use native_contract::{Driver, Mark, Watched};
 use native_frame::App;
@@ -108,7 +108,9 @@ impl App for Form {
 }
 
 fn page<D: Driver<Form>>() -> D {
-    D::open((400.0, 200.0), Watched::new(Form::default()))
+    let mut page = D::open((400.0, 200.0), Watched::new(Form::default()));
+    arrive(&mut page);
+    page
 }
 
 fn form(page: &impl Driver<Form>) -> &Form {
@@ -289,6 +291,7 @@ fn tab_selects_the_one_line_it_comes_to_and_nothing_of_several<D: Driver<Form>>(
         };
         let mut page = D::open((400.0, 200.0), Watched::new(form_of));
         page.rest();
+        arrive(&mut page);
         page.tab(false);
         page.frame();
         // What is typed in the same frame as the Tab that comes to it is as good.

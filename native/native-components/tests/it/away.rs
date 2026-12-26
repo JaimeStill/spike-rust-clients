@@ -1,6 +1,6 @@
 //! A press on what has the keyboard and was scrolled out of view: it brings that into view, and does no more.
 
-use crate::reading::usual;
+use crate::reading::{arrive, usual};
 use native_components::Kind::Plain;
 use native_components::{Theme, button, check, choice};
 use native_contract::{Driver, WIDTH, Watched};
@@ -138,6 +138,7 @@ impl App for Sheet {
 fn on<D: Driver<Sheet>>(id: u8) -> D {
     let mut window = D::open((WIDTH, HEIGHT), Watched::new(Sheet::new()));
     window.rest();
+    arrive(&mut window);
     for _ in 0..8 {
         if window.app().focus() == Some(&id) {
             return window;

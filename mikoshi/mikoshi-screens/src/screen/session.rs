@@ -887,8 +887,8 @@ impl<F: Feed> Screen<F> {
         }
         for (id, place) in &placed.regions {
             ui.place(id, at(place));
-            // The one of them that takes the focus, from Retry.
-            if *id == Id::Region(Region::Stages) && ui.is_marked(id) {
+            // Some take the focus from what a person chose: the stages, a call and all of them, and what isn't sent.
+            if ui.is_marked(id) {
                 ring(ui, theme, at(place));
             }
             // Technical words are no part of what shows.

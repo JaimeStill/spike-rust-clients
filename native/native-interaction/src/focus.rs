@@ -55,6 +55,9 @@ pub struct Focus<I> {
     is_marked: bool,
     /// Whether the last thing a person did was on the keyboard.
     is_by_keyboard: bool,
+    /// Whether the window put it where it is, for want of any other place, and no person has met it there: a browser has it on
+    /// nothing then. So the first Tab only comes to that control, as does a key that would press it.
+    is_put: bool,
     /// Whether it is to come into view: it has just gone somewhere that may be out of it, or was typed in there.
     is_due: bool,
     /// The landing that a frame has shown last.
@@ -116,6 +119,7 @@ impl<I> Default for Focus<I> {
             layers: Vec::new(),
             is_marked: false,
             is_by_keyboard: false,
+            is_put: false,
             is_due: false,
             seen: Landing::default(),
             has_come: false,
@@ -154,7 +158,12 @@ impl<I> Focus<I> {
 
     /// Whether a person knows where it is: a frame has shown it there, or they took it there themselves since.
     pub fn is_known(&self) -> bool {
-        self.seen == self.landing || self.has_come
+        !self.is_put && self.seen == self.landing || self.has_come
+    }
+
+    /// Whether the window put it there, and nobody has met it yet.
+    pub fn is_put(&self) -> bool {
+        self.is_put
     }
 
     /// Whether Tab brought it in this frame.
@@ -194,6 +203,8 @@ impl<I> Focus<I> {
         if let Event::Key(press) = event {
             self.is_marked |= shows_focus(press);
         }
+        // Who types sees where that goes.
+        self.is_put &= !matches!(event, Event::Text(_));
         before
     }
 
@@ -205,6 +216,7 @@ impl<I> Focus<I> {
     /// Takes in that a frame has shown it.
     pub fn shown(&mut self) {
         self.is_due = false;
+        self.is_put &= !self.is_marked;
         self.seen = self.landing;
     }
 }
@@ -220,6 +232,7 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
         self.is_pressed = !by_keyboard && self.id() != Some(&id);
         self.leave_for(&id);
         self.set(Some(id));
+        self.is_put = false;
         self.is_marked = by_keyboard;
         self.is_due = by_keyboard;
         self.which = Which::default();
@@ -271,6 +284,8 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
             // So this is another landing, though the name be the same.
             self.set(None);
             self.send(id, is_back);
+        } else if has_it {
+            self.is_put = false;
         }
     }
 
@@ -278,6 +293,7 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
     fn set(&mut self, id: Option<I>) {
         if self.on != id {
             self.landing.0 += 1;
+            self.is_put = false;
         }
         self.on = id;
     }
@@ -389,8 +405,10 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
             }
             // Another control, even of the same id: its region is of a new generation then.
             from.clone_from(&self.on);
+            let is_put = self.is_put || self.landing == Landing::default();
             self.set(None);
             self.set(found);
+            self.is_put = is_put;
         }
         let Some(focus) = &self.on else {
             return from;

@@ -1,7 +1,7 @@
 //! A region that scrolls, by the keyboard: Tab stops at one whose end no other stop reaches, and the keys that nothing
 //! else hears move the innermost one around the focus.
 
-use crate::reading::usual;
+use crate::reading::{arrive, usual};
 use native_components::{Kind, Theme, button, ring};
 use native_contract::{Driver, WIDTH, Watched, keep, keep_page};
 use native_frame::App;
@@ -186,6 +186,7 @@ fn open<D: Driver<Sheet>>(lines: u8, button: Option<u8>) -> D {
     let mut window = D::open((WIDTH, HEIGHT), Watched::new(Sheet::new(lines, button)));
     window.frame();
     window.rest();
+    arrive(&mut window);
     window
 }
 
