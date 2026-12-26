@@ -3,8 +3,16 @@
 # token sets, so the resolver builds for it; the iOS sample is checked so that a change to the toolkit's crates that
 # breaks it is seen here; native-core is checked for the web too, so that a transport there can stand on it, and
 # native-interface since a page is declared on any host. Android needs its NDK, and stays in its own workflow.
+#
+# Clippy runs for macOS and Windows as well, since what only one system compiles leaves something unused on another. In CI
+# each lints itself.
 set -euo pipefail
 # shellcheck source=scripts/check/workspaces.sh
 source "$(dirname "$0")/workspaces.sh"
 (cd native && cargo check -p native-tokens -p native-core -p native-picture -p native-interface --target wasm32-unknown-unknown --locked)
 cargo check --manifest-path bakeoff/egui-ios/Cargo.toml --target aarch64-apple-ios-sim --locked
+[ -z "${CI:-}" ] || exit 0
+for target in aarch64-apple-darwin x86_64-pc-windows-msvc; do
+  for tool in CC CXX AR; do export "${tool}_${target//-/_}=$PWD/scripts/check/no_c.sh"; done
+  each_workspace cargo clippy --workspace --all-targets --locked --target "$target" -- -D warnings
+done

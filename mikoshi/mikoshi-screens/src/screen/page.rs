@@ -559,10 +559,12 @@ impl<F: Feed> Screen<F> {
             Region::Unreachable => {
                 // What the library said of it shows here. A tool finds it, and isn't told it by itself.
                 let why = self.feed.state().unreachable();
+                // Nothing that this client tries by itself helps there, so what does is said instead.
+                let said = why.filter(|it| it.is_untrusted()).map(ToString::to_string);
                 let why = why.map(|it| it.technical().unwrap_or_else(|| it.to_string()));
                 return Control {
                     about: why.as_deref().map(super::pdf::why),
-                    ..Control::inert(STOPPED, Role::Alert)
+                    ..Control::inert(said.unwrap_or_else(|| STOPPED.to_owned()), Role::Alert)
                 };
             }
             Region::ReadOnly => (READ_ONLY.to_owned(), Role::Status),

@@ -2,7 +2,7 @@
 //!
 //! [`server`] answers what a test scripts and keeps what it was asked, and [`uploads`] serves resumable uploads as
 //! every service built on go-web-sdk does. [`ledger`] keeps a list whose writes are safe to send again, by
-//! idempotency keys and entity tags. It is for tests alone: what goes wrong in it panics, and so fails the test
+//! idempotency keys and entity tags. [`tls`] puts TLS before any of them, with an authority of its own. It is for tests alone: what goes wrong in it panics, and so fails the test
 //! that uses it.
 
 #![allow(
@@ -12,4 +12,5 @@
 
 pub mod ledger;
 pub mod server;
+pub mod tls;
 pub mod uploads;

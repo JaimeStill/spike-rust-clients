@@ -1,0 +1,29 @@
+# See STANDARDS.md
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+
+# What the system trusts decides, and nothing can switch that off or add to it (docs/hosts.md). rustls takes whom to trust
+# by the first four, and hyper-rustls a configuration made elsewhere by the last.
+[[disallowed-methods]]
+path = "rustls::ClientConfig::dangerous"
+reason = "it takes a verifier other than the system's, such as one that lets every certificate pass"
+
+[[disallowed-methods]]
+path = "rustls::ConfigBuilder::dangerous"
+reason = "it takes a verifier other than the system's, such as one that lets every certificate pass"
+
+[[disallowed-methods]]
+path = "rustls::ConfigBuilder::with_root_certificates"
+reason = "it trusts roots of its own, and not the system's"
+
+[[disallowed-methods]]
+path = "rustls::ConfigBuilder::with_webpki_verifier"
+reason = "it trusts roots of its own, and not the system's"
+
+[[disallowed-methods]]
+path = "hyper_rustls::HttpsConnectorBuilder::with_tls_config"
+reason = "it takes whom to trust from elsewhere, and not from the system"
+
+[[disallowed-methods]]
+path = "std::process::exit"
+reason = "it runs what libraries registered for the end while threads still run, which can abort (issue 246)"

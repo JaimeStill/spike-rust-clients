@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The check while working, layer by layer: what the work's diff against origin/main changed, by
 # scripts/check/touched.py, decides what Clippy, the docs and the tests run on, by scripts/check/layered.sh, as CI's
-# jobs do. The cheap steps, private, scripts, format, targets and deps, run whole: together they take seconds. Like the
+# jobs do. The cheap steps, private, scripts, format, targets and deps, run whole: together about a minute. Like the
 # full check, it runs the suite and not the stress tests, which `mise run stress` runs. The full check, `mise run
 # check`, still runs once before a push.
 #

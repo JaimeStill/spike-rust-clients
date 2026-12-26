@@ -1,8 +1,8 @@
 //! Whether the service is there, as a client's requests find it, and how long a read that is to try again waits.
 //!
 //! **Owns** that one fact for a [`Client`](crate::client::Client) and its clones, which all their requests tell it: no
-//! answer, or one of 502, 503 and 504, by which a gateway or the service itself says that nothing serves now (RFC 9110,
-//! 15.6), says that it is away; the next other answer, whatever its status, says that it is back. A stream that opens
+//! answer, a certificate that the system refuses, or one of 502, 503 and 504, by which a gateway or the service itself says
+//! that nothing serves now (RFC 9110, 15.6), says that it is away; the next other answer, whatever its status, says that it is back. A stream that opens
 //! and breaks off again was answered, so that says nothing. **Derives** from it when a [`Rest`] is over.
 //!
 //! The waits are a stream's reconnection time and the exponential backoff that the WHATWG's standard for event streams
@@ -60,7 +60,10 @@ impl Presence {
 
     /// Takes what came of a request that has no answer.
     pub(crate) fn failed(&self, error: &Error) {
-        if matches!(error, Error::Network(_) | Error::Timeout) {
+        if matches!(
+            error,
+            Error::Network(_) | Error::Untrusted { .. } | Error::Timeout
+        ) {
             self.is_away();
         }
     }
