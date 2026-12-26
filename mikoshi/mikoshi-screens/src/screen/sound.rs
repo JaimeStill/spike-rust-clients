@@ -190,7 +190,10 @@ impl<F: Feed> Screen<F> {
     /// Declares the bar, where a sound is open.
     pub(super) fn declare_bar(&self, page: &mut Page<'_, Id, Command>) {
         if let Some(player) = self.player() {
-            self.here.bar.declare(page, &player, Id::Player, playing);
+            // The second press of a double click on Play lands on the bar, and is for nothing there.
+            self.here
+                .bar
+                .declare(page, &player, Id::Player, playing, Some(PLAY));
         }
     }
 

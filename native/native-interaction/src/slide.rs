@@ -34,10 +34,13 @@ impl Track {
 ///
 /// It owns the value it has there, from when they take it until they let it go, whatever the program says of it meanwhile: a
 /// sound that plays on doesn't pull the thumb away. It is the same slider for as long as its name, what a press on it
-/// [means](native_interface::Control::meaning), its regions' generations and its ends are the same. Where one of those
-/// changes, or it is covered, refused or gone, the drag is over and nothing is sent.
+/// [means](native_interface::Control::meaning) and its regions' generations are the same. Where one of those changes, or it is
+/// covered, refused or gone, the drag is over and nothing is sent. Where its ends change, as a length that is known better, the
+/// drag goes on within the new ones.
 pub(crate) struct Slide<I> {
     held: Option<Held<I>>,
+    /// The one that a key moved last, for as long as that key is held.
+    keyed: Option<(I, Which<I>)>,
     /// The one that a person has just moved, whichever way, for a tool to be told of.
     moved: Option<I>,
 }
@@ -49,7 +52,9 @@ struct Held<I> {
     tells: Tells,
     /// How far from the thumb's middle it was taken.
     grab: f32,
-    /// Where the pointer was as it was taken, across, and what value that gave it. There it has that and no other, which
+    /// Where the pointer is, across.
+    x: f32,
+    /// Where it was as it was taken, or as the ends changed, and what value it had there. There it has that and no other, which
     /// working it out again from there would give it nearly.
     start: (f32, f64),
     /// The value as it was taken, the one it has, and the one the program was told last.
@@ -62,6 +67,7 @@ impl<I> Default for Slide<I> {
     fn default() -> Self {
         Self {
             held: None,
+            keyed: None,
             moved: None,
         }
     }
@@ -104,6 +110,7 @@ impl<I: Clone + PartialEq + Hash> Slide<I> {
             tells: slider.tells,
             grab: if is_on_thumb { off } else { 0.0 },
             from: now,
+            x: at.x,
             start: (at.x, value),
             value,
             sent: now,
@@ -124,6 +131,7 @@ impl<I: Clone + PartialEq + Hash> Slide<I> {
     /// Takes in where the pointer is.
     pub(crate) fn go(&mut self, at: Point, track: Option<Track>) {
         if let (Some(held), Some(track)) = (&mut self.held, track) {
+            held.x = at.x;
             let (least, most) = held.ends;
             let (from, first) = held.start;
             held.value = if at.x == from {
@@ -134,17 +142,41 @@ impl<I: Clone + PartialEq + Hash> Slide<I> {
         }
     }
 
-    /// Lets go of what isn't the same slider any more. Says whether it did.
+    /// Lets go of what isn't the same slider any more, and holds one whose ends changed within them. Says whether it let go.
     pub(crate) fn follow<C: Clone>(&mut self, page: &Used<'_, I, C>) -> bool {
-        let is_still = |held: &Held<I>| {
-            let slider = usable(page, &held.id);
-            slider.is_some_and(|it| it.ends == held.ends) && page.is_same(&held.id, &held.which)
+        let Some(held) = &mut self.held else {
+            return false;
         };
-        let is_over = self.held.as_ref().is_some_and(|it| !is_still(it));
-        if is_over {
+        let is_same = page.is_same(&held.id, &held.which);
+        let Some(slider) = usable(page, &held.id).filter(|_| is_same) else {
             self.held = None;
+            return true;
+        };
+        if slider.ends != held.ends {
+            held.ends = slider.ends;
+            for value in [&mut held.value, &mut held.from, &mut held.sent] {
+                *value = slider.within(*value);
+            }
+            // The words said this value, so it has it until the pointer moves on.
+            held.start = (held.x, held.value);
         }
-        is_over
+        false
+    }
+
+    /// Whether a press of one of a slider's own keys is for it: one that is held is not, where this has become another slider
+    /// since that key first moved it.
+    pub(crate) fn hears<C: Clone>(
+        &mut self,
+        id: &I,
+        is_repeated: bool,
+        page: &Used<'_, I, C>,
+    ) -> bool {
+        let keyed = self.keyed.as_ref().filter(|(own, _)| own == id);
+        if let Some((_, which)) = keyed.filter(|_| is_repeated) {
+            return page.is_same(id, which);
+        }
+        self.keyed = Some((id.clone(), page.which(id)));
+        true
     }
 
     /// What the program is to be told of a slider that is held, once all that happened in a frame is gone through.

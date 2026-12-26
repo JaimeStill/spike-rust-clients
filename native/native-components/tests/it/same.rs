@@ -27,6 +27,8 @@ enum Id {
     /// The one that takes its place.
     Then,
     Out,
+    /// One that is never there, which would take the place of the one outside.
+    Never,
 }
 
 /// A button in a view, which is another in each generation and with each meaning, and one outside of it.
@@ -69,7 +71,7 @@ impl App for Views {
         page.open(Id::View, Control::inert("View", Role::Main), Vec::new());
         page.generation(Id::View, self.generation);
         if self.takes_turns {
-            page.alternates = vec![Id::In, Id::Then];
+            page.alternates = vec![vec![Id::In, Id::Then], vec![Id::Out, Id::Never]];
         }
         if self.has_button {
             let is_on = self.starts && self.meaning > 0;

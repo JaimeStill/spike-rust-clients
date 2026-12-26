@@ -17,12 +17,15 @@ on_each_backend!(
     a_place_is_dragged_past_its_ends_and_sought_once_as_it_is_let_go,
     a_press_on_the_thumb_moves_nothing_by_itself,
     a_drag_is_over_without_a_word_where_it_is_for_nothing_any_more,
+    a_drag_goes_on_within_a_length_that_is_known_better,
     how_loud_it_is_is_told_as_it_is_dragged_once_a_frame,
     the_keys_move_a_slider_and_never_the_page,
+    an_arrow_that_is_held_stops_at_the_next_file,
     a_tool_moves_a_slider_by_a_step_and_to_a_value,
     a_tool_hears_no_second_of_a_place_that_runs_by_itself,
     a_wheel_over_a_slider_and_a_finger_on_a_refused_one_scroll_the_page,
     the_second_press_of_a_double_click_does_nothing_on_the_bar_that_came,
+    a_press_as_the_bar_comes_is_for_nothing,
     play_and_pause_take_turns_and_no_press_is_for_the_other,
     a_player_wakes_its_window_while_it_plays_and_is_seen,
     the_time_and_all_beside_it_keep_still,
@@ -96,14 +99,16 @@ impl App for Hall {
         page.open(Id::Page, Control::inert("Page", Role::Main), Vec::new());
         page.scrolls("page");
         if self.is_open {
-            self.bar.declare(&mut page, &self.player, Id::In, Do::Act);
+            let makes_way = self.takes_turns.then_some(Id::Start);
+            (self.bar).declare(&mut page, &self.player, Id::In, Do::Act, makes_way);
+            if !self.takes_turns {
+                // A group of its own, which is nothing to the bar's.
+                page.alternates.push(vec![Id::Start]);
+            }
         } else {
             page.add(Id::Start, Control::button("Start it", Do::Start));
         }
         page.close();
-        if self.takes_turns {
-            page.alternates.push(Id::Start);
-        }
         page.slide = Some(|id, value| match id {
             Id::In(part) => part.slid(value).map(Do::Act),
             _ => None,
@@ -115,13 +120,7 @@ impl App for Hall {
         self.did.push(act.clone());
         match act {
             Do::Start => self.is_open = true,
-            Do::Act(PlayerAct::Play) => self.player.plays = true,
-            Do::Act(PlayerAct::Pause) => self.player.plays = false,
-            Do::Act(PlayerAct::Seek(at)) => self.player.at = at,
-            Do::Act(PlayerAct::Mute(is_muted)) => self.player.is_muted = is_muted,
-            Do::Act(PlayerAct::Volume(volume)) => {
-                (self.player.volume, self.player.is_muted) = (volume, false);
-            }
+            Do::Act(act) => _ = self.player.asked(act),
         }
     }
 
@@ -295,11 +294,8 @@ fn a_press_on_the_thumb_moves_nothing_by_itself<D: Driver<Hall>>() {
 
 fn a_drag_is_over_without_a_word_where_it_is_for_nothing_any_more<D: Driver<Hall>>() {
     type Ends<D> = (&'static str, fn(&mut D));
-    let ends: [Ends<D>; 6] = [
+    let ends: [Ends<D>; 5] = [
         ("another file", |it| it.app_mut().app.player.which += 1),
-        ("another length", |it| {
-            it.app_mut().app.player.length = Some(200.0);
-        }),
         ("refused", |it| {
             it.app_mut().app.player.refused = Some("It is being read".to_owned());
         }),
@@ -332,6 +328,47 @@ fn a_drag_is_over_without_a_word_where_it_is_for_nothing_any_more<D: Driver<Hall
             window.frame();
             assert_eq!(did(&mut window).len(), 1, "{why}: the next is a new one");
         }
+    }
+}
+
+fn a_drag_goes_on_within_a_length_that_is_known_better<D: Driver<Hall>>() {
+    for (length, stays, goes) in [(200.0, 135.0, 100.0), (90.0, 90.0, 45.0)] {
+        for moves in [false, true] {
+            let mut window: D = opened(ready());
+            let (from, to) = (at(&window, PLACE, 0.1), at(&window, PLACE, 0.75));
+            hold(&mut window, from, false, true);
+            window.frame();
+            window.point(to);
+            window.frame();
+            window.app_mut().app.player.length = Some(length);
+            window.frame();
+            window.frame();
+            // It has what the time said, or as near as there is, until the pointer moves on.
+            let now = thumb(&window, PLACE);
+            let share = (stays / length) as f32;
+            assert!(near(now, at(&window, PLACE, share)), "{length}");
+            let last = if moves { at(&window, PLACE, 0.5) } else { to };
+            window.point(last);
+            hold(&mut window, last, false, false);
+            window.frame();
+            let acts = did(&mut window);
+            let [PlayerAct::Seek(it)] = acts[..] else {
+                panic!("{length}: {acts:?}");
+            };
+            let due = if moves { goes } else { stays };
+            assert!((it - due).abs() < 0.5, "{length}, {moves}: {it}");
+        }
+        // Escape is still to ask for nothing.
+        let mut window: D = opened(ready());
+        let (from, to) = (at(&window, PLACE, 0.1), at(&window, PLACE, 0.75));
+        hold(&mut window, from, false, true);
+        window.point(to);
+        window.frame();
+        window.app_mut().app.player.length = Some(50.0);
+        window.frame();
+        window.press(Key::Escape, Modifiers::NONE);
+        window.frame();
+        assert_eq!(did(&mut window), []);
     }
 }
 
@@ -388,6 +425,8 @@ fn the_keys_move_a_slider_and_never_the_page<D: Driver<Hall>>() {
         (Key::Home, Some(0.0)),
         (Key::PageDown, None),
         (Key::Down, None),
+        // It does nothing here, and is no less the slider's.
+        (Key::Space, None),
     ] {
         window.press(key, Modifiers::NONE);
         window.frame();
@@ -413,6 +452,34 @@ fn the_keys_move_a_slider_and_never_the_page<D: Driver<Hall>>() {
     hold(&mut window, to, false, false);
     window.frame();
     assert_eq!(did(&mut window).len(), 1);
+}
+
+fn an_arrow_that_is_held_stops_at_the_next_file<D: Driver<Hall>>() {
+    let mut window: D = opened(ready());
+    window.click(thumb(&window, PLACE));
+    window.frame();
+    let hold = |window: &mut D, repeated: bool, due: &[f64], why: &str| {
+        if !repeated {
+            window.key(Key::Right, Modifiers::NONE, false);
+        }
+        // Without a release between two, the later one is of a key that is held.
+        window.key(Key::Right, Modifiers::NONE, true);
+        window.frame();
+        let due: Vec<_> = due.iter().copied().map(PlayerAct::Seek).collect();
+        assert_eq!(did(window), due, "{why}");
+        assert_eq!(scrolled(window), 0.0, "{why}");
+    };
+    hold(&mut window, false, &[65.0], "pressed");
+    hold(&mut window, true, &[70.0], "held");
+    window.app_mut().app.player.length = Some(200.0);
+    hold(&mut window, true, &[75.0], "a better length");
+    let player = &mut window.app_mut().app.player;
+    (player.which, player.at) = (2, 0.0);
+    window.frame();
+    hold(&mut window, true, &[], "the next file");
+    hold(&mut window, true, &[], "the next file, and still held");
+    hold(&mut window, false, &[5.0], "pressed anew");
+    hold(&mut window, true, &[10.0], "and held");
 }
 
 fn a_tool_moves_a_slider_by_a_step_and_to_a_value<D: Driver<Hall>>() {
@@ -552,6 +619,90 @@ fn the_second_press_of_a_double_click_does_nothing_on_the_bar_that_came<D: Drive
             assert_eq!(did(&mut window).len(), usize::from(is_for_it), "{case}");
         }
     }
+}
+
+/// The program starts it by itself, and a person was just about to press what stood there.
+fn a_press_as_the_bar_comes_is_for_nothing<D: Driver<Hall>>() {
+    for (frames, makes_way, due) in [(1, true, 0), (12, true, 1), (1, false, 1)] {
+        let mut window: D = opened(ready());
+        let place = at(&window, PLACE, 0.8);
+        let app = &mut window.app_mut().app;
+        (app.is_open, app.takes_turns) = (false, makes_way);
+        settle(&mut window);
+        window.app_mut().app.is_open = true;
+        for _ in 0..frames {
+            window.frame();
+        }
+        window.click(place);
+        window.frame();
+        let case = format!("{frames} frames, makes way: {makes_way}");
+        assert_eq!(did(&mut window).len(), due, "{case}");
+    }
+}
+
+/// What each act makes of it, and the place that a sound has to go to for that.
+#[test]
+fn a_player_stands_as_it_was_asked_to() {
+    let mut player = ready();
+    let muted = Player {
+        is_muted: true,
+        ..ready()
+    };
+    for (act, to, due) in [
+        (PlayerAct::Mute(true), None, muted.clone()),
+        (
+            PlayerAct::Volume(0.2),
+            None,
+            Player {
+                volume: 0.2,
+                ..ready()
+            },
+        ),
+        (PlayerAct::Volume(0.5), None, ready()),
+        (
+            PlayerAct::Play,
+            None,
+            Player {
+                plays: true,
+                ..ready()
+            },
+        ),
+        (
+            PlayerAct::Seek(180.0),
+            Some(180.0),
+            Player {
+                plays: true,
+                at: 180.0,
+                ..ready()
+            },
+        ),
+        (
+            PlayerAct::Pause,
+            None,
+            Player {
+                at: 180.0,
+                ..ready()
+            },
+        ),
+        (
+            PlayerAct::Play,
+            Some(0.0),
+            Player {
+                plays: true,
+                at: 0.0,
+                ..ready()
+            },
+        ),
+    ] {
+        assert_eq!(player.asked(act), to, "{act:?}");
+        assert_eq!(player, due, "{act:?}");
+    }
+    // Where nobody knows its end, it is at none.
+    let mut endless = Player {
+        length: None,
+        ..muted
+    };
+    assert_eq!(endless.asked(PlayerAct::Play), None);
 }
 
 fn play_and_pause_take_turns_and_no_press_is_for_the_other<D: Driver<Hall>>() {
@@ -696,6 +847,9 @@ fn worn(look: Look) -> Theme {
 fn a_bar_keeps_the_contract_in_each_of_its_states<D: Driver<Hall>>() {
     for (_, player) in example::states() {
         // One that plays never comes to rest, which the contract asks for. It looks otherwise by its button's glyph alone.
+        // A program may tell files apart by a hash, which is any number.
+        let which = u64::MAX;
+        let player = Player { which, ..player };
         let hall = |look: Look| Hall::new(worn(look), player.clone());
         keep::<D, Hall>(hall);
         keep_low::<D, Hall>(hall, &[]);

@@ -67,12 +67,16 @@ fn hear(window: &mut Shown, heard: Heard) {
 
 /// Nobody asked to play it yet.
 fn unasked(size: (f32, f32), text: TextSize) -> Shown {
+    opened(size, text, Preview::Playable(Kind::Audio))
+}
+
+/// The item, of which this is known before anybody asks.
+fn opened(size: (f32, f32), text: TextSize, preview: Preview) -> Shown {
     let place = Location::read(&format!("/contexts/{SHARE}/items/{ITEM}"));
     let mut begin = start(place, text);
     begin.downloads = Some("/downloads".into());
     let mut window = open_at(begin, answer as Answers, size);
-    let playable = Heard::Preview(Preview::Playable(Kind::Audio));
-    hear(&mut window, playable);
+    hear(&mut window, Heard::Preview(preview));
     rest(&mut window);
     window
 }
@@ -111,7 +115,7 @@ fn from_play_to_the_bar_the_card_stands_still_and_holds_it_all() {
     for size in SIZES {
         for text in [TextSize::default(), largest()] {
             let case = format!("{size:?}, {text:?}");
-            let mut window = unasked((size.0, size.1.max(1_600.0)), text);
+            let mut window = unasked((size.0, 2_400.0), text);
             let places = |window: &Shown| {
                 let whole = |id| support::whole(window, id);
                 [whole(&CARD), whole(&SAVE)]
@@ -225,7 +229,7 @@ fn it_is_played_by_the_keyboard_alone() {
             tab_to(&mut window, &PLACE);
             support::in_view(&window, &PLACE);
             press(&mut window, Key::Right);
-            press(&mut window, Key::PageDown);
+            press(&mut window, Key::PageUp);
             until(&case, || sound.now().place.as_secs() == 35);
             tab_to(&mut window, &Id::Player(InPlayer::Mute));
             press(&mut window, Key::Enter);
@@ -374,15 +378,8 @@ fn what_went_wrong_says_why_and_what_helps() {
             (Fault::Codec(Some("AAC")), "AAC isn't played."),
             (Fault::TooLong, "The file is too long."),
         ] {
-            let mut window = unasked(size, TextSize::default());
-            let feed = window.app_mut().app.feed_mut();
-            feed.state
-                .run(mikoshi_state::command::Command::Reload)
-                .unwrap();
-            rest(&mut window);
-            let refused = Heard::Preview(Preview::Unshown(Some(why.to_string())));
-            hear(&mut window, refused);
-            rest(&mut window);
+            let refused = Preview::Unshown(Some(why.to_string()));
+            let window = opened(size, TextSize::default(), refused);
             let (head, said) = card(&window);
             assert_eq!(head, "This recording can\u{2019}t be played");
             let said = said.unwrap();

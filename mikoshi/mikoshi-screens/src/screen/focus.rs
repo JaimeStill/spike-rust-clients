@@ -149,7 +149,7 @@ impl<F: Feed> Screen<F> {
             page.layer(Id::Region(Region::Notices), 0, first);
         }
         page.alternates
-            .extend([InView::Send, InView::Stop, InView::Play].map(Id::View));
+            .push(vec![Id::View(InView::Send), Id::View(InView::Stop)]);
         page.fallback = Some(fallbacks);
         page.on_focus = Some(|id, from| Some(Command::Focused(id.clone(), from.cloned())));
     }

@@ -823,7 +823,7 @@ fn key_sends_once<A: App<Id: Debug>>(window: &mut impl Driver<A>, key: Key) -> u
             repeated,
             ..key.into()
         };
-        let turns = window.used().alternates.contains(&now);
+        let turns = window.used().takes_turns(&now);
         if turns && !repeated {
             // The press before may have put this in the place of another, and one on it is for nothing at first.
             wait(window);
@@ -1048,7 +1048,7 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
         };
         // What the click made anew, as a view that opens, has the focus no more.
         let which = page.which(&hit.id);
-        let turns = page.alternates.contains(&hit.id);
+        let turns = page.takes_turns(&hit.id);
         drop(page);
         let takes_focus = control.takes_focus();
         if control.is_stop || turns {

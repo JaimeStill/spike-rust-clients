@@ -74,7 +74,7 @@ pub fn states() -> Vec<(&'static str, Player)> {
         (
             "An hour and more",
             Player {
-                at: 3725.0,
+                at: 3725.37,
                 length: Some(10_800.0),
                 ..paused
             },
@@ -129,7 +129,7 @@ impl App for Players {
         page.scrolls("players");
         for ((index, (title, player, bar)), name) in self.all.iter().enumerate().zip(NAMES) {
             page.add(Id::Title(index), Control::inert(*title, Role::Paragraph));
-            bar.declare(&mut page, player, name, move |act| (index, act));
+            bar.declare(&mut page, player, name, move |act| (index, act), None);
         }
         page.close();
         page.slide = Some(|id, value| match id {
@@ -140,19 +140,8 @@ impl App for Players {
     }
 
     fn run(&mut self, (index, act): (usize, PlayerAct), _backend: &mut dyn Backend) {
-        let player = &mut self.all[index].1;
-        match act {
-            PlayerAct::Play => {
-                if player.length.is_some_and(|end| player.at >= end) {
-                    player.at = 0.0;
-                }
-                player.plays = true;
-            }
-            PlayerAct::Pause => player.plays = false,
-            PlayerAct::Seek(at) => player.at = at,
-            PlayerAct::Mute(is_muted) => player.is_muted = is_muted,
-            PlayerAct::Volume(volume) => (player.volume, player.is_muted) = (volume, false),
-        }
+        // A sound would be told to go there. The clock goes on from where the player stands.
+        let _ = self.all[index].1.asked(act);
     }
 
     fn show(&mut self, ui: &mut Ui<'_, Id>) {

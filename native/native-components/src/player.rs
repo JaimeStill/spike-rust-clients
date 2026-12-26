@@ -4,12 +4,11 @@
 //! To use it, a program
 //!
 //! - keeps a [`PlayerBar`], and has a name of its own for each [`InPlayer`];
-//! - declares it by [`PlayerBar::declare`] on its page, and has [`Page::slide`] answer by [`InPlayer::slid`];
+//! - declares it by [`PlayerBar::declare`] on its page, and has [`Page::slide`] answer by [`InPlayer::slid`]. Without the latter
+//!   a debug build ends, by [`Page::used`];
 //! - shows it by [`PlayerBar::show`], in a place of [`PlayerBar::height`];
-//! - does each act. Once it was asked for a place, [`Player::at`] is that place, also while the sound is still on its way
-//!   there. Play at the end starts over;
-//! - adds whatever makes way for the bar, such as a Play of its own over a picture, to [`Page::alternates`]: the second press
-//!   of a double click on that is then for nothing on the bar.
+//! - does each act: [`Player::asked`] says how it stands then, and the sound follows that. While that is still on its way to a
+//!   place, [`Player::at`] stays the place that was asked for.
 
 use crate::glyph::octicons;
 use crate::{Theme, glyph_button, glyph_button_size, slider, slider_height};
@@ -83,6 +82,27 @@ pub enum PlayerAct {
     Volume(f64),
 }
 
+impl Player {
+    /// Takes in what a person asked of it: how it stands once that is done. Gives the place that whatever plays has to go to,
+    /// where it isn't to go on from where it is: the one that was asked for, or the start for Play at the end.
+    #[must_use = "whatever plays has to go there"]
+    pub fn asked(&mut self, act: PlayerAct) -> Option<f64> {
+        let mut to = None;
+        match act {
+            PlayerAct::Play => {
+                self.plays = true;
+                to = (self.length.is_some_and(|end| self.at >= end)).then_some(0.0);
+            }
+            PlayerAct::Pause => self.plays = false,
+            PlayerAct::Seek(at) => to = Some(at),
+            PlayerAct::Mute(is_muted) => self.is_muted = is_muted,
+            PlayerAct::Volume(volume) => (self.volume, self.is_muted) = (volume, false),
+        }
+        self.at = to.unwrap_or(self.at);
+        to
+    }
+}
+
 impl InPlayer {
     /// What a value asks for that a person moved this part to: what [`Page::slide`] answers with.
     pub fn slid(self, value: f64) -> Option<PlayerAct> {
@@ -94,7 +114,9 @@ impl InPlayer {
     }
 }
 
-/// The bar. It keeps whether there is room for how loud it is, which is on the page only where it is drawn.
+/// The bar. It keeps whether there is room for how loud it is, which is on the page only where it is drawn. So a program keeps
+/// one for as long as it shows the bar: one that is made anew for each frame finds in each that there is room after all, and
+/// wakes the window for the next, for ever.
 #[derive(Debug, Default)]
 pub struct PlayerBar {
     has_volume: bool,
@@ -112,13 +134,17 @@ struct Laying {
 }
 
 impl PlayerBar {
-    /// Declares it.
+    /// Declares it. `makes_way` is the control of the program's own that the bar comes in the place of, such as a Play over a
+    /// picture, or `None` where there is none. The second press of a double click on that is then for nothing on the bar, nor is
+    /// any press in the first moment. Its name is given in every frame that has the bar, though that Play is gone from the page by
+    /// then: the page of the second press is the one that is asked.
     pub fn declare<'a, I: Clone + PartialEq + Hash + 'a, C: Clone + 'a>(
         &self,
         page: &mut Page<'a, I, C>,
         player: &Player,
         name: fn(InPlayer) -> I,
         act: impl Fn(PlayerAct) -> C,
+        makes_way: Option<I>,
     ) {
         let usable = |control: Control<C>| Control {
             refused: player.refused.clone(),
@@ -134,7 +160,7 @@ impl PlayerBar {
         let play = Control {
             // Whichever it is, the second press of a double click would undo the first.
             is_stop: true,
-            meaning: Some(player.which * 2 + u64::from(player.plays)),
+            meaning: Some(player.which.wrapping_mul(2) | u64::from(player.plays)),
             ..Control::button(label, act(press))
         };
         page.add(name(InPlayer::Play), usable(play));
@@ -186,7 +212,8 @@ impl PlayerBar {
             alternates.push(InPlayer::Volume);
         }
         page.close();
-        page.alternates.extend(alternates.into_iter().map(name));
+        let alternates = alternates.into_iter().map(name);
+        page.alternates.push(alternates.chain(makes_way).collect());
     }
 
     /// How high it is in a place as wide as this.

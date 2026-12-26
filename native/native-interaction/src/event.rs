@@ -386,11 +386,16 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         self.slide.go(at, track);
     }
 
-    /// What a key sends where this control has the focus. One that moves a slider is noted.
+    /// What a key sends where this control has the focus. One that moves a slider is noted, and one that is held stops where that
+    /// is another by now.
     fn press_key<C: Clone>(&mut self, id: &I, press: &Press, page: &Used<'_, I, C>) -> Option<C> {
-        let command = page.pressed(id, press)?;
         let slides = |it: Control<C>| matches!(it.kind, Kind::Slider(_)) && it.kind.acts_on(press);
-        if page.find(id).is_some_and(slides) {
+        let is_slide = page.find(id).is_some_and(slides);
+        if is_slide && !self.slide.hears(id, press.repeated, page) {
+            return None;
+        }
+        let command = page.pressed(id, press)?;
+        if is_slide {
             self.slide.note(id);
         }
         Some(command)

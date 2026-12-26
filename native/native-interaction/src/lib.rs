@@ -307,7 +307,9 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         self.aim_wheel();
         self.scroll.follow(page);
         self.select.settle(&self.focus, page);
-        self.alternates.follow(page, self.input.time);
+        let drawn = Layers::new(&self.last.places, None);
+        let was_seen = |id: &I| drawn.shows(id);
+        self.alternates.follow(page, was_seen, self.input.time);
         self.controls = declared(page);
         if !self.select.is_open(&self.focus) {
             self.hints.follow(&self.pointer, &self.focus);

@@ -48,7 +48,8 @@ pub struct Page<'a, I, C, F> {
     pub forward: Option<C>,
     /// The command that says what is now in a field, whenever a person has changed that.
     pub write: Option<Write<I, C>>,
-    /// The command for a slider that a person moved, with its new value.
+    /// The command for a slider that a person moved, with its new value. A page that has a slider which can be used, and no
+    /// command for it here, is a mistake in the program, for which [`Self::used`] ends a debug build.
     pub slide: Option<Slide<I, C>>,
     /// The command that takes files from outside, dropped or picked. Without it nothing in the window takes them.
     pub files: Option<Take<I, C, F>>,
@@ -63,11 +64,12 @@ pub struct Page<'a, I, C, F> {
     /// or the first control in it where one is a region. It is asked of the control that has the focus, in each
     /// frame that has it, so that it may name what stood around it then.
     pub fallback: Option<Fallback<I>>,
-    /// Controls that take each other's place, as a Send and its Stop do, or what starts something and the controls that then come
-    /// there. For a moment after a frame has shown that one has, a press on any of them does nothing: it is likely for the one
-    /// before. So it is where one comes to [mean](Control::meaning) something else, as Pause that becomes Play where a sound ends.
-    /// Nor is the second press of a double click on one of them for another.
-    pub alternates: Vec<I>,
+    /// Groups of controls that take each other's place, as a Send and its Stop do, or what starts something and the controls that
+    /// then come there. For a moment after a frame has shown that one has, a press on any of its group does nothing: it is likely
+    /// for the one before. So it is where one comes to [mean](Control::meaning) something else, as Pause that becomes Play where a
+    /// sound ends. Nor is the second press of a double click on one of them for another of its group. One group is nothing to the
+    /// next. One that isn't on the page is named all the same, and so is one that was there until now.
+    pub alternates: Vec<Vec<I>>,
     /// The layers that are open over the rest, the outermost first: see [`Page::layer`].
     layers: Vec<Layer<I>>,
     /// Regions whose controls are new ones whenever their generation changes: see [`Page::generation`].
@@ -230,7 +232,34 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
                 control.stop = Stop::Tab;
             }
         }
+        debug_assert!(
+            self.sliders_answer(),
+            "a slider that can be used sends nothing: `Page::slide` has no command for it"
+        );
         Used(self)
+    }
+
+    /// Whether each slider that can be used sends something. Those in a list's rows aren't asked, since that would make all rows.
+    fn sliders_answer(&self) -> bool {
+        let mut all = self.singles();
+        all.all(|(id, control, _)| match &control.kind {
+            Kind::Slider(slider) if control.refused.is_none() => {
+                let slide = self.slide;
+                slide.is_some_and(|slide| slide(id, slider.within(slider.now)).is_some())
+            }
+            _ => true,
+        })
+    }
+
+    /// Whether a control is one of a group of [`Self::alternates`].
+    pub fn takes_turns(&self, id: &I) -> bool {
+        self.alternates.iter().any(|group| group.contains(id))
+    }
+
+    /// Whether two controls are in one group of [`Self::alternates`].
+    pub fn take_turns(&self, one: &I, other: &I) -> bool {
+        let mut groups = self.alternates.iter();
+        groups.any(|group| group.contains(one) && group.contains(other))
     }
 
     /// Where the region begins that a list shows: the last of them, where one that it shows is in another.

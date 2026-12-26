@@ -2,7 +2,9 @@
 //! page says of its regions, lists and layers.
 
 use native_interface::aria::{Node, Role};
-use native_interface::{Control, Entry, Key, Kind, Many, Modifiers, Press, Stop, Text, node_id};
+use native_interface::{
+    Control, Entry, Key, Kind, Many, Modifiers, Press, Slider, Stop, Tells, Text, node_id,
+};
 
 type Page<'a> = native_interface::Page<'a, &'static str, &'static str, ()>;
 
@@ -478,4 +480,49 @@ fn a_shared_text_is_equal_to_one_with_the_same_words() {
     assert_ne!(text, Text::from("two"));
     let copy = text.clone();
     assert!(std::ptr::eq(text.as_str(), copy.as_str()), "none is copied");
+}
+
+/// A page with one slider, for which it may have a command.
+fn slides(
+    refused: Option<String>,
+    slide: Option<native_interface::Slide<&'static str, &'static str>>,
+) {
+    let mut page = Page::default();
+    let slider = Slider {
+        now: 1.0,
+        ends: (0.0, 2.0),
+        step: 1.0,
+        leap: 1.0,
+        said: String::new(),
+        runs: false,
+        tells: Tells::LetGo,
+    };
+    let slider = Control::new("Volume", Kind::Slider(slider));
+    page.add("volume", Control { refused, ..slider });
+    page.slide = slide;
+    let _ = page.used(&[]);
+}
+
+#[test]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "a slider that can be used sends nothing")
+)]
+fn a_page_without_a_command_for_its_sliders_is_a_mistake() {
+    slides(None, None);
+}
+
+#[test]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "a slider that can be used sends nothing")
+)]
+fn a_page_whose_command_is_for_other_sliders_is_a_mistake() {
+    slides(None, Some(|id, _| (*id == "place").then_some("sought")));
+}
+
+#[test]
+fn a_slider_needs_a_command_only_where_it_can_be_used() {
+    slides(None, Some(|_, _| Some("turned")));
+    slides(Some("It is being read".to_owned()), None);
 }

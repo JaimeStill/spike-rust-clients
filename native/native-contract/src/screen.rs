@@ -400,7 +400,7 @@ pub(super) fn apart<A: App<Id: Debug>>(window: &impl Driver<A>) -> Option<String
             }
             // A slider shows its thumb, and is told by its name.
             (Part::Whole, Kind::Slider(_)) => {
-                let is_thumb = |mark: &Mark| matches!(mark, Mark::Fill(fill, ..) if is_in(fill, &it.rect) && (fill.width() - fill.height()).abs() < 0.01);
+                let is_thumb = |mark: &Mark| matches!(mark, Mark::Fill(fill, ..) if is_in(fill, &it.rect) && is_round(fill));
                 return !app.marks.iter().any(is_thumb);
             }
             (Part::Whole, Kind::Inert) | (Part::Key(_) | Part::List, _) => return false,
@@ -508,9 +508,14 @@ pub(super) fn crossed(marks: &[Mark]) -> Option<(String, String)> {
     None
 }
 
+/// Whether a fill is as wide as it is high, but for what its place takes of that by rounding.
+fn is_round(fill: &Rect) -> bool {
+    (fill.width() - fill.height()).abs() < 0.01
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Area, Ink, Out, placed};
+    use super::{Area, Ink, Out, is_round, placed};
     use crate::Mark;
     use native_surface::{Color, FillRule, Paint, Path, Point, Rect};
 
@@ -545,5 +550,17 @@ mod tests {
         let out = |what| Out { clip, what };
         let screen = [out(Ink::Fill(ground, ink)), out(Ink::Path(second))];
         assert_eq!(placed(&marks, &screen, &clip).map(|it| it.len()), Ok(3));
+    }
+
+    #[test]
+    fn a_thumb_is_round_wherever_it_stands() {
+        let at = |left: f32, high: f32| Rect::sized(Point::new(left, 0.37), 15.0, high);
+        for step in 0..1000 {
+            let left = step as f32 * 1.237;
+            assert!(
+                is_round(&at(left, 15.0)) && !is_round(&at(left, 6.0)),
+                "{left}"
+            );
+        }
     }
 }
