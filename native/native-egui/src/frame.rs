@@ -213,14 +213,10 @@ impl Backend for Frame<'_> {
         if !self.painter.clip_rect().intersects(place) {
             return;
         }
-        let most = ctx.input(|input| input.max_texture_side);
-        let wide = rect.width() * ctx.pixels_per_point();
-        let Some(level) = picture.level(wide, most) else {
-            return;
-        };
-        let texture = bridge::with(ctx, |bridge| bridge.pictures.of(ctx, level, most));
-        let all = Box2::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-        self.painter.image(texture, place, all, Color32::WHITE);
+        let shape = bridge::with(ctx, |bridge| bridge.paints(ctx, picture, place));
+        if let Some(shape) = shape {
+            self.painter.add(shape);
+        }
     }
 
     fn text(&mut self, at: Point, laid: &Laid, ink: Option<Color>) {

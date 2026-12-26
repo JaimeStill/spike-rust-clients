@@ -21,6 +21,13 @@ pub struct Frame {
     pub pixels: Vec<u8>,
 }
 
+/// Its planes, for whoever paints them without a copy.
+impl AsRef<[u8]> for Frame {
+    fn as_ref(&self) -> &[u8] {
+        &self.pixels
+    }
+}
+
 /// How a picture is turned before it is shown: mirrored first, left to right, and then turned.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Turn {

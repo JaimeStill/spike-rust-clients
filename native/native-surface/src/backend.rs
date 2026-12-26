@@ -33,7 +33,8 @@ pub trait Backend {
     fn text(&mut self, at: Point, laid: &Laid, color: Option<Color>);
 
     /// Paints a picture over all of a box, stretched where the box has another shape. A component paints the same one in
-    /// every frame, so painting it again has to cost next to nothing.
+    /// every frame, so painting it again has to cost next to nothing. Of a video each comes once, and
+    /// what it took is used for the next.
     fn picture(&mut self, rect: Rect, picture: &Picture);
 
     /// Shows a field and lets the person edit it, and returns what became of it. The backend tells `node` itself, with
