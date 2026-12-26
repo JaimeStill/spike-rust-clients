@@ -45,7 +45,7 @@ Stages, each useful by itself:
 
 1. One kind of task, one remote Linux machine, and the record.
 2. A target by role: macOS, which iOS builds need, and Windows, where the test job on GitHub's runners
-   takes 13 to 21 minutes (`gh run view`, six runs that passed, 2026-12-25).
+   takes 13 to 21 minutes (`gh run view`, macOS and Windows in five runs that passed, 2026-12-25).
 3. More kinds of task, and several projects on the same targets, when a second project needs it.
 
 **The risk** is a factory that builds nothing. A stage begins only for a project that waits for it: the first may be the
