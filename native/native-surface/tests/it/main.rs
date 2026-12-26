@@ -3,4 +3,5 @@
 mod address;
 mod drawing;
 mod files;
+mod film;
 mod picking;
