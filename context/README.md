@@ -20,7 +20,7 @@ foundation's crates, tried by use and counted against the earlier ones ([costs](
 A screen begins at "To add a view", the page of `mikoshi-screens`. Heavy jobs one at a time in each of two lanes, by
 `.agent/scripts/bounded.sh`, and one or two builders at once. Carried items are
 [issues](https://github.com/JaimeStill/spike-rust-clients/issues). What follows this project is in
-[horizons](horizons.md) and [the drone's ground station](follow-on-drone.md).
+[horizons](horizons.md), [the drone's ground station](follow-on-drone.md) and [compute for tasks](follow-on-compute.md).
 
 **Blockers:** none.
 
