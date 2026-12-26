@@ -25,6 +25,7 @@ mod fake {
     use std::os::fd::AsFd as _;
     use std::os::unix::net::UnixStream;
     use std::process::exit;
+    use std::sync::Arc;
     use std::time::Duration;
 
     use native_video::wire::{AHEAD, Asked, Credit, HEAD, Lack, RATE, Said, Track, VERSION, Why};
@@ -224,7 +225,7 @@ mod fake {
                     is_mirrored: true,
                 },
                 colours: Colours::unnamed(1_080),
-                pixels: [[light; 6].as_slice(), &[1, 2, 3, 4]].concat(),
+                pixels: Arc::new([[light; 6].as_slice(), &[1, 2, 3, 4]].concat()),
             };
             self.at.0 += EACH;
             self.say(&Said::Picture(self.number, frame));

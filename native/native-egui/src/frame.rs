@@ -10,9 +10,9 @@ use eframe::egui::style::ScrollAnimation;
 use eframe::egui::text::{CCursor, CCursorRange, LayoutJob};
 use eframe::egui::text_edit::TextEditState;
 use eframe::egui::{
-    Align2, Color32, Context, CursorIcon, Event, Frame as Around, Id, ImeEvent, Key,
-    KeyboardShortcut, Margin, Modifiers, OpenUrl, Painter, Pos2, Rect as Box2, ScrollArea, Sense,
-    Stroke, StrokeKind, TextBuffer, TextEdit, Theme, Ui, UiBuilder, ViewportCommand, pos2,
+    Align2, Context, CursorIcon, Event, Frame as Around, Id, ImeEvent, Key, KeyboardShortcut,
+    Margin, Modifiers, OpenUrl, Painter, Pos2, Rect as Box2, ScrollArea, Sense, Stroke, StrokeKind,
+    TextBuffer, TextEdit, Theme, Ui, UiBuilder, ViewportCommand, pos2,
 };
 use native_interface::aria::NodeId;
 use native_surface::adapter::{Update, accesskit_id};
@@ -221,14 +221,10 @@ impl Backend for Frame<'_> {
         if !self.painter.clip_rect().intersects(place) {
             return;
         }
-        let most = ctx.input(|input| input.max_texture_side);
-        let wide = rect.width() * ctx.pixels_per_point();
-        let Some(level) = picture.level(wide, most) else {
-            return;
-        };
-        let texture = bridge::with(ctx, |bridge| bridge.pictures.of(ctx, level, most));
-        let all = Box2::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-        self.painter.image(texture, place, all, Color32::WHITE);
+        let shape = bridge::with(ctx, |bridge| bridge.paints(ctx, picture, place));
+        if let Some(shape) = shape {
+            self.painter.add(shape);
+        }
     }
 
     fn text(&mut self, at: Point, laid: &Laid, ink: Option<Color>) {

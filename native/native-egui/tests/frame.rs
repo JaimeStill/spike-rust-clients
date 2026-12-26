@@ -7,13 +7,14 @@ use native_egui::testing::{Contract, Shown as _, Window, open};
 use native_frame::App;
 use native_interface::{Control, Key, Kind, Modifiers, Shortcut};
 use native_surface::{
-    Backend, Color, Family, Field, FillRule, Generic, Level, Paint, Path, Picture, Point, Rect,
-    Stroke, Style, Weight,
+    Backend, Color, Colors, Family, Field, FillRule, Film, Generic, Level, Paint, Path, Picture,
+    Point, Rect, Stroke, Style, Turn, Weight,
 };
 use native_view::{Hint, Page, Ui};
 use std::cell::Cell;
 use std::f32::consts::{PI, SQRT_2};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// A background with a box on it, and a time after which it wants to be shown again.
@@ -871,4 +872,46 @@ fn no_key_changes_how_large_the_window_shows_but_by_the_program() {
         window.run_steps(2);
         assert_eq!(window.ctx.zoom_factor(), 1.0, "{key:?}");
     }
+}
+
+/// Where the card doesn't paint a video by itself, as in this window that has none, each picture takes the place of the one
+/// before it on it, and the last comes off it once none is shown.
+#[test]
+fn a_videos_pictures_share_one_texture_for_as_long_as_one_shows() {
+    let film = |light: u8, size: (u32, u32)| {
+        let half = size.0.div_ceil(2) * size.1.div_ceil(2);
+        let colors = vec![128; 2 * half as usize];
+        let film = Film {
+            size,
+            turn: Turn::default(),
+            colors: Colors {
+                red: 0.2126,
+                blue: 0.0722,
+                is_full: true,
+            },
+            pixels: Arc::new([vec![light; (size.0 * size.1) as usize], colors].concat()),
+        };
+        Picture::of_film(film).unwrap()
+    };
+    let wide = Rc::new(Cell::new(Some(60.0)));
+    let mut window = open((100.0, 100.0), Album(film(1, (4, 2)), wide.clone()));
+    let cards = |window: &Window<Album>| {
+        let textures = window.ctx.tex_manager();
+        let textures = textures.read();
+        let own = textures.allocated().filter(|(_, it)| it.name == "film");
+        own.map(|(id, it)| (*id, it.resolution)).collect::<Vec<_>>()
+    };
+    window.run_steps(2);
+    let first = cards(&window);
+    assert_eq!((first.len(), first[0].1), (1, [4, 2]));
+    for (light, size) in [(2, (4, 2)), (3, (4, 2)), (4, (6, 6))] {
+        window.state_mut().as_mut().unwrap().app.0 = film(light, size);
+        window.run_steps(1);
+        let own = cards(&window);
+        let size = [size.0 as usize, size.1 as usize];
+        assert_eq!(own, [(first[0].0, size)]);
+    }
+    wide.set(None);
+    window.run_steps(3);
+    assert_eq!(cards(&window), []);
 }

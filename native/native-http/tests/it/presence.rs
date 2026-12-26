@@ -311,7 +311,7 @@ fn many_reads_of_a_service_that_comes_and_goes_stay_within_their_limit() {
         .collect();
     // The time is taken after the count, so that a slow machine only widens the limit.
     let mut tried = 0;
-    let whole = loop {
+    loop {
         for now in [SILENT, 200] {
             status.store(now, Ordering::SeqCst);
             _ = runtime.block_on(client.get::<()>(&["any"], &[]));
@@ -321,11 +321,11 @@ fn many_reads_of_a_service_that_comes_and_goes_stay_within_their_limit() {
         tried += tries.count();
         let whole = since.elapsed().as_millis() / delay.as_millis() + 1;
         assert!(tried as u128 <= READS as u128 * whole, "{tried} in {whole}");
+        // So the return did wake them, or the wait for the tries ends here.
+        assert!(whole < 127, "{tried} in {whole}");
         if tried >= TRIES {
-            break whole;
+            break;
         }
-    };
+    }
     drop(tasks);
-    // So the return did wake them.
-    assert!(whole < 127, "{tried} in {whole}");
 }

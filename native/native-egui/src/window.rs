@@ -115,7 +115,12 @@ pub fn open<A: App + 'static>(
             let waker = Waker(creation.egui_ctx.clone(), pending);
             let app = build(&adapter(creation), waker);
             let program = Program::new(&creation.egui_ctx, app, is_still, &fonts.feed());
-            bridge::with(&creation.egui_ctx, |bridge| bridge.door.has_picker = true);
+            bridge::with(&creation.egui_ctx, |bridge| {
+                bridge.door.has_picker = true;
+                if let Some(card) = &creation.wgpu_render_state {
+                    bridge.films.paint_by(card);
+                }
+            });
             let drops = noted
                 .get()
                 .and_then(|it| providers::hear(&creation.egui_ctx, it));

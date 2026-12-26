@@ -2,17 +2,18 @@
 //! accessibility tool is told, on the way out.
 
 use crate::files::Door;
+use crate::films::Films;
 use crate::lines::Broken;
 use crate::pictures::Textures;
 use eframe::egui::accesskit::{Action, ActionData, Affine, Node, NodeId, TreeInfo};
 use eframe::egui::{
     self, Color32, Context, FontId, FullOutput, Galley, Id, ImeEvent, Key as Pressed, Modifiers,
-    MouseWheelUnit, Plugin, PointerButton, Pos2, RawInput, TouchPhase,
+    MouseWheelUnit, Plugin, PointerButton, Pos2, RawInput, Rect, Shape, TouchPhase, pos2,
 };
 use native_interface::aria::Node as Told;
 use native_interface::{Key, Press};
 use native_surface::adapter::{Update, accesskit_id, aria_action, aria_id, describe};
-use native_surface::{Event, Fingers, Own, Pinch, Point, Wheel};
+use native_surface::{Event, Fingers, Own, Picture, Pinch, Point, Wheel};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -59,6 +60,8 @@ pub struct Bridge {
     pub broken: Broken,
     /// The pictures on the graphics card, as long as each frame paints them.
     pub pictures: Textures,
+    /// Those of videos.
+    pub films: Films,
     /// The files that come from outside, and what is asked of the system's dialog.
     pub door: Door,
     /// A text that egui lays out anew only when every other has to be too, and the scale.
@@ -78,6 +81,7 @@ impl Bridge {
         self.is_typing = false;
         self.broken.start_frame();
         self.pictures.start_frame();
+        self.films.start_frame();
         let sample = ctx.fonts_mut(|fonts| {
             fonts.layout_no_wrap("Aa".to_owned(), FontId::proportional(14.0), Color32::BLACK)
         });
@@ -98,6 +102,23 @@ impl Bridge {
         }
         let turned = [&mut self.wheel, &mut self.across].map(std::mem::take);
         (events, turned)
+    }
+
+    /// What paints a picture over all of `place`.
+    pub fn paints(&mut self, ctx: &Context, picture: &Picture, place: Rect) -> Option<Shape> {
+        let most = ctx.input(|input| input.max_texture_side);
+        let scale = ctx.pixels_per_point();
+        let texture = if let Some(film) = picture.film() {
+            if let Some(paints) = self.films.paint(film, place, scale) {
+                return Some(paints.into());
+            }
+            self.pictures.of_film(ctx, film, most)
+        } else {
+            let level = picture.level(place.width() * scale, most)?;
+            self.pictures.of(ctx, level, most)
+        };
+        let all = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        Some(Shape::image(texture, place, all, Color32::WHITE))
     }
 
     /// Notes that a field shows, and whether it has the focus.
