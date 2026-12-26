@@ -89,8 +89,9 @@ pub struct Field<'a> {
     /// Whether it takes several lines, and Shift with Enter starts one. Enter alone is the program's; where that sends
     /// nothing by it, the field is handed a line break as text.
     pub lines: bool,
-    /// Whether its text stands in the middle, as a short number's does, where it takes one line that has room.
-    pub is_centered: bool,
+    /// Whether it holds a short value, such as a number, which a person writes anew rather than mends. It stands in the middle,
+    /// where it takes one line that has room, and all of it is selected by the click that brings the focus, as by Tab.
+    pub is_short: bool,
 }
 
 /// What became of a field in a frame.
@@ -118,7 +119,7 @@ pub struct Doing<'a> {
     /// Whether the last frame didn't show it. It starts with the caret at its end then, and keeps nothing of what
     /// was shown under its name before.
     pub is_new: bool,
-    /// Whether all of its text is to be selected before what was typed.
+    /// Whether all of its text is to be selected before what was typed, and after what the pointer did.
     pub is_whole: bool,
     /// Whether its text can't be changed now, as an input's that is `readonly` on the web. It is still selected and copied,
     /// and a cut copies. What would change it leaves the text, the caret and the selection as they are, and is told as

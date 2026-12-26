@@ -54,6 +54,14 @@ fn area(rect: Rect) -> Box2 {
     Box2::from_min_max(pos2(rect.left, rect.top), pos2(rect.right, rect.bottom))
 }
 
+/// Has egui select all of a field's text.
+fn select_all(ctx: &Context, id: Id, text: &str) {
+    let mut state = TextEditState::load(ctx, id).unwrap_or_default();
+    let all = CCursorRange::two(CCursor::new(0), CCursor::new(text.chars().count()));
+    state.cursor.set_char_range(Some(all));
+    state.store(ctx, id);
+}
+
 /// Whether an event would change a field's text.
 fn is_writing(event: &Event) -> bool {
     match event {
@@ -262,11 +270,7 @@ impl Backend for Frame<'_> {
             follow(self.ui.ctx(), id, field.text);
         }
         if doing.is_whole {
-            let end = CCursor::new(field.text.chars().count());
-            let mut state = TextEditState::load(self.ui.ctx(), id).unwrap_or_default();
-            let all = CCursorRange::two(CCursor::new(0), end);
-            state.cursor.set_char_range(Some(all));
-            state.store(self.ui.ctx(), id);
+            select_all(self.ui.ctx(), id, field.text);
         }
         let is_typed = typed.is_some();
         let has_keys = typed.is_some_and(|typed| {
@@ -361,7 +365,7 @@ impl Backend for Frame<'_> {
                     .layouter(&mut alone)
                     .return_key(None)
                     .min_size(ui.available_size())
-                    .align(if field.is_centered {
+                    .align(if field.is_short {
                         Align2::CENTER_CENTER
                     } else {
                         Align2::LEFT_CENTER
@@ -417,6 +421,10 @@ impl Backend for Frame<'_> {
             let taken = area(field.rect).intersect(clip);
             self.ui
                 .interact(taken, id.with("over"), Sense::CLICK | Sense::DRAG);
+        }
+        if doing.is_whole && self.ui.input(|input| input.pointer.any_pressed()) {
+            // It has set its caret by the press since, where that ended in the same frame.
+            select_all(self.ui.ctx(), id, field.text);
         }
         note(self.ui.ctx(), id, field.text);
         Edited {

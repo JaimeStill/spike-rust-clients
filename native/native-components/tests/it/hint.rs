@@ -13,6 +13,7 @@ use native_view::{Hint, Page, Ui};
 on_each_backend!(
     a_glyph_s_name_shows_once_a_person_has_rested_on_it_for_half_a_second,
     a_glyph_that_goes_and_comes_back_shows_its_name_after_half_a_second_again,
+    a_gray_glyph_says_why_to_who_rests_on_it,
     escape_hides_a_name_until_a_person_comes_back_and_does_what_it_does,
     a_hidden_name_stays_so_until_the_pointer_and_the_focus_have_both_left,
     a_name_stands_clear_of_the_controls_around_it,
@@ -117,6 +118,44 @@ fn a_glyph_that_goes_and_comes_back_shows_its_name_after_half_a_second_again<D: 
     window.app_mut().app.0 = true;
     let shown = frames(&mut window);
     assert!(shown.is_some_and(|it| it >= FRAMES / 2), "{shown:?}");
+}
+
+/// A glyph that can't be used, whose name is said with why.
+struct Gray;
+
+impl App for Gray {
+    type Id = u8;
+    type Command = ();
+
+    fn page(&self) -> Page<'_, u8, ()> {
+        let mut page = Page::default();
+        let larger = Control {
+            refused: Some("They can't be larger.".to_owned()),
+            about: Some("Ctrl++".to_owned()),
+            ..Control::button("Larger", ())
+        };
+        page.add(0, larger);
+        page
+    }
+
+    fn run(&mut self, (): (), _backend: &mut dyn Backend) {}
+
+    fn show(&mut self, ui: &mut Ui<'_, u8>) {
+        glyph_button(ui, &usual(false), &0, (glyph::octicons::GEAR, None), GEAR);
+    }
+}
+
+fn a_gray_glyph_says_why_to_who_rests_on_it<D: Driver<Gray>>() {
+    let mut window = D::open((400.0, 200.0), Watched::new(Gray));
+    window.frame();
+    window.point(GEAR.center());
+    for _ in 0..FRAMES {
+        window.frame();
+    }
+    let mut marks = window.app().marks().iter();
+    let is_said =
+        |mark: &Mark| matches!(mark, Mark::Text(it) if it.text == "Larger: They can't be larger.");
+    assert!(marks.any(is_said));
 }
 
 /// A page of glyphs, the first of which is the one with the name, that counts what Escape did.

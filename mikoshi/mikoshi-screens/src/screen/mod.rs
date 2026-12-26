@@ -50,6 +50,7 @@ mod view;
 
 pub use events::Act;
 pub use names::rows;
+pub use pdf::Leaf;
 
 use self::events::EventLog;
 use self::faults::Faults;
@@ -64,7 +65,6 @@ use self::places::Place;
 use self::search::Results;
 use crate::{Feed, follow};
 use mikoshi_domain::content::Preview;
-use mikoshi_domain::content::pdf::Room as PageRoom;
 use mikoshi_domain::id::{ContextId, MessageId, RuleId};
 use mikoshi_domain::signals::LaneKind;
 use mikoshi_domain::time::Timestamp;
@@ -81,7 +81,7 @@ use native_catalog::{Event, Themes};
 use native_components::layout::Breadth;
 use native_components::tokens::Scheme;
 use native_components::{
-    Body, Command as Reading, Destination, Grip, InPlayer, Lead, LinkKey, Theme, Tree,
+    Body, Command as Reading, Destination, Grip, InPlayer, Lead, LeafRoom, LinkKey, Theme, Tree,
 };
 use native_frame::Effect;
 use native_surface::{Backend, Files, Input, Point, Rect};
@@ -122,6 +122,12 @@ pub enum Id {
     Event(u64),
     /// A part of the bar of controls of the sound that is open.
     Player(InPlayer),
+    /// The number of the page of a PDF that is read, in which another can be typed.
+    PageNumber,
+    /// Shows the pages of a PDF larger.
+    Larger,
+    /// Shows them smaller.
+    Smaller,
     /// What selects by touch.
     Grip(Grip),
     /// What happened last, told to an accessibility tool and drawn nowhere; each is another, so that the same
@@ -225,6 +231,8 @@ pub enum Region {
     Pages,
     /// Which of them is read, on the line beneath them.
     PageRead,
+    /// That what was typed for its number is no page.
+    NoPage,
     /// Why that page can't be shown, or that it may lack letters.
     PageNote,
     /// That the PDF is damaged.
@@ -383,6 +391,8 @@ pub enum Command {
     Conversation(Reading),
     /// Something among the events.
     Event(Act),
+    /// Something with the pages of a PDF.
+    Pages(Leaf),
     /// Files that came from outside: dropped, or picked in the system's dialog.
     Files(Files),
     /// Ends telling why the last thing couldn't be done.
@@ -601,11 +611,9 @@ impl<F: Feed> Screen<F> {
             let content = view.content();
             if let Some((pdf, content)) = state.pdf().zip(content) {
                 let sizes = Arc::clone(pdf.sizes());
-                let shape = move |page: usize, (wide, scale)| {
-                    sizes.get(page).map_or((1, 1), |size| {
-                        let wide = size.wide_in(PageRoom { wide, scale });
-                        (wide, size.high_at(wide))
-                    })
+                let shape = move |page: usize, room: LeafRoom| {
+                    let size = sizes.get(page);
+                    size.map_or((1, 1), |it| it.shown_in(pdf::room(room)))
                 };
                 here.leaves.set(content.of(), pdf.sizes().len(), shape);
             }
@@ -665,6 +673,7 @@ impl<F: Feed> native_frame::App for Screen<F> {
                 }
             }
             Command::Event(act) => self.act_on_events(act),
+            Command::Pages(leaf) => self.leaf(leaf),
             Command::Files(files) => self.take_files(files),
             Command::EndRefusal => self.refusal.clear(),
             Command::Quit => backend.close(),

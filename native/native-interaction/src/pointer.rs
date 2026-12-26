@@ -312,6 +312,13 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
             .then_some((pressed.id, pressed.part))
     }
 
+    /// Whether its button, which goes up here, went down close by, once, and wasn't held for long: what it did meanwhile has
+    /// selected nothing. A field follows a drag from the press on, so there [`up`](Self::up) says no click of a hand that
+    /// isn't quite still.
+    pub fn is_tap(&self, at: Point) -> bool {
+        (self.last).is_some_and(|(_, from, count)| count == 1 && away(at, from) <= STRAY.1)
+    }
+
     /// Ends the drag of a control that something covers on the page as it is now.
     pub fn follow<C: Clone>(&mut self, page: &Used<'_, I, C>) {
         if self.held.as_ref().is_some_and(|held| page.covers(&held.id)) {
@@ -329,8 +336,9 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
             self.long = Some((id, at, since));
             return Some(Duration::from_secs_f64(LONG - (now - since)));
         }
-        // It's no tap any more.
+        // It's no tap any more, and counts for two, as what it selects does.
         self.pressed = None;
+        self.last = self.last.map(|(then, at, _)| (then, at, 2));
         let began = Drag::Began {
             at,
             shift: false,

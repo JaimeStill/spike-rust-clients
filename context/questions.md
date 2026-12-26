@@ -22,8 +22,8 @@ Answered by Jaime on 2026-12-25:
   Download; the text that Mikoshi read; the passage that brought the person): "Why not a hybrid of A and B? I like the view of A, with
   enhanced detail from B included." So the file's own view stands, and what Mikoshi read stands with it, named as its reading. No route
   gives an app an item's whole text yet (S21 in [mikoshi](mikoshi.md)), so the file's view is built first, whole without the text.
-- **A25, a zoom and a way to a page by its number, for a PDF:** yes. Until then a page is as wide as the pane and at most 125 % of its size
-  on paper ([0016](../docs/decisions/0016-pdf.md)). A tester found that at 390 wide an A4 page's letters are about 4 points high, and that
+- **A25, a zoom and a way to a page by its number, for a PDF:** yes, and built (m3-pdf-zoom): it goes up to four times as large as it fits,
+  and it fits as wide as the pane and at most 125 % of its size on paper ([0016](../docs/decisions/0016-pdf.md)). A tester found that at 390 wide an A4 page's letters are about 4 points high, and that
   412 pages are 12,000 notches of the wheel. Searching and selecting come later.
 - **A16 to A19, playing sound and video:** the defaults stand. The helper may use a system's own `fdkaac` for AAC, whose license isn't the
   GPL and grants no patents, and we ship none of it. A video whose sound can't be played shows its picture, with a note. A file is fetched on

@@ -1,7 +1,9 @@
 //! The rules for a screen: that a click and a key are two ways to the same, and that something that covers others
 //! keeps everything a person does from them.
 
-use super::{Driver, Heard, LINES, Mark, Open, Seen, controls, focus, is_shown_by, settle, start};
+use super::{
+    Driver, Heard, LINES, Mark, Open, Seen, controls, focus, is_shown_by, settle, start, wait,
+};
 use native_frame::App;
 use native_interaction::Part;
 use native_interface::aria::{Action, Node, NodeId, ROOT, Role};
@@ -65,6 +67,11 @@ where
     drop(page);
     for (at, it, key) in &pairs {
         let mut clicked = start::<D, A>(open);
+        // What stands beside it may have come in the frame before.
+        let turns = clicked.used().alternates.contains(&it.id);
+        if turns {
+            wait(&mut clicked);
+        }
         clicked.click(*at);
         settle(&mut clicked);
         let mut pressed = start::<D, A>(open);
@@ -75,6 +82,9 @@ where
             "keys: {:?} can't have the focus",
             it.id
         );
+        if turns {
+            wait(&mut pressed);
+        }
         pressed.press(*key, Modifiers::NONE);
         settle(&mut pressed);
         let (click, press) = (&clicked.app().sent, &pressed.app().sent);
