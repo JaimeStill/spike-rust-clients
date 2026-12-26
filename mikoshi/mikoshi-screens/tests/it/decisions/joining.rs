@@ -870,6 +870,8 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                 }
             }
             Step::Leads => {
+                // What it leads to follows what came into view by the last step, and a press before that shows is for nothing.
+                watch.frame(&mut window, false);
                 let next = Id::Region(Region::NextCall);
                 if !is_there(&window, &next) || support::is_away(&window, &next) {
                     continue;
