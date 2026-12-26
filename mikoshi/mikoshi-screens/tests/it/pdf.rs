@@ -414,10 +414,11 @@ fn the_wheel_over_the_line_beneath_the_pages_turns_them() {
 #[test]
 fn in_a_low_window_the_pages_have_all_of_it_once_a_person_has_scrolled_to_them() {
     let largest = *TextSize::ALL.last().unwrap();
-    for (size, text) in [
-        ((390.0, 360.0), largest),
-        ((1280.0, 300.0), largest),
-        ((390.0, 480.0), TextSize::default()),
+    // The pages say why they can't be shown, in fewer points where the text is small: fewer turns are past them.
+    for (size, text, turns) in [
+        ((390.0, 360.0), largest, 40),
+        ((1280.0, 300.0), largest, 40),
+        ((390.0, 380.0), TextSize::default(), 12),
     ] {
         let mut window = empty(size, text);
         give(&mut window, pages(9));
@@ -425,7 +426,8 @@ fn in_a_low_window_the_pages_have_all_of_it_once_a_person_has_scrolled_to_them()
         let main = support::extent(&window, &Id::Region(Region::View));
         window.point(Point::new(0.6 * size.0, main.top + 30.0));
         // To the end of the pane at once, and then through the pages.
-        for points in [-5000.0].into_iter().chain([-60.0; 40]) {
+        let turns = std::iter::repeat_n(-60.0, turns);
+        for points in std::iter::once(-5000.0).chain(turns) {
             window.frame();
             window.wheel(Wheel {
                 points,
