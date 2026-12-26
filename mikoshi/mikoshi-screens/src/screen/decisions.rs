@@ -57,6 +57,9 @@ const COMES: f32 = 0.5;
 /// How much of a call has to show, in em, for a person to know that it is there.
 pub(super) const SEEN: f32 = 3.0;
 
+/// What a page is laid out by: the window's size, how large text is, and the fonts there are.
+type LaidBy = ((f32, f32), f32, u64);
+
 /// What of the calls that wait showed in the last frame.
 #[derive(Default)]
 pub(super) struct Cards {
@@ -75,8 +78,8 @@ pub(super) struct Cards {
     seen: Vec<CallNumber>,
     /// The first whose top showed in the last frame.
     begins: Option<CallNumber>,
-    /// What all of it was laid out by in the last frame: the window's size, how large text is, and the fonts there are.
-    room: Option<((f32, f32), f32, u64)>,
+    /// What all of it was laid out by in the last frame, and the view that they had by that.
+    room: Option<(LaidBy, Rect)>,
     /// Whether the end of the last of them was in view, where more of the session stands under it.
     pub(super) shows_end: bool,
 }
@@ -128,10 +131,12 @@ impl Cards {
         (false, false)
     }
 
-    /// Takes in what all of it is laid out by now, and says whether a call is to be brought into view by that: one whose top showed
-    /// still shows it. What stands over the view may be higher then, or have come out of what scrolls, and would lie over its title.
-    pub(super) fn fit(&mut self, room: ((f32, f32), f32, u64), has_come: bool) -> bool {
-        let is_other = self.room.replace(room).is_some_and(|it| it != room);
+    /// Takes in what all of it is laid out by now and the view that leaves, and says whether a call is to be brought into view
+    /// by that: one whose top showed still shows it. What stands over the view may be higher then, or have come out of what scrolls,
+    /// and would lie over its title.
+    pub(super) fn fit(&mut self, by: LaidBy, view: Rect, has_come: bool) -> bool {
+        let was = self.room.replace((by, view));
+        let is_other = was.is_some_and(|it| it.0 != by && it.1 != view);
         let Some(call) = self.begins.filter(|_| is_other && !has_come) else {
             return false;
         };

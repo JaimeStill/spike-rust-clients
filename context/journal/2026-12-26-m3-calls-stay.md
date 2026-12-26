@@ -18,7 +18,8 @@ arrival waited, and moved the view once the press was over. A side that is come 
 - The first call was brought into view one frame after it came. It is brought in that frame now, and `Cards::is_due` is gone.
 - *The window got its size after it had opened,* as one does that a desktop places. What stands over the view was laid out anew, or came out
   of what scrolls (a low window scrolls as one), and lay over the title: 37 px of it at 390 with the largest text, and 94 with other fonts.
-  `Cards::fit` brings a call whose top showed back into view when the window, the text's size, or the fonts are others.
+  `Cards::fit` brings a call whose top showed back into view when the window, the text's size, or the fonts are others and the view with them. By
+  the fonts alone it moved a call by 19 px where nothing had changed, which the preview's contract found.
 
 The test of a call of 26,000 lines passed on the code before this in a window that kept its size, and failed in one that got its size
 later. So the second is what 267 saw, as far as a test can tell.
