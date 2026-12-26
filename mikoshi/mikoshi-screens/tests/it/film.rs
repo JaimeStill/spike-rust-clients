@@ -202,13 +202,16 @@ fn the_picture_stays_and_words_stand_over_it_where_there_are_any() {
     }
 }
 
-/// What doesn't play of it is said beneath the bar while the rest goes on.
+/// What doesn't play of it is said at the card's end while the rest goes on, and moves nothing.
 #[test]
 fn a_video_without_its_sound_plays_and_says_why() {
     for size in SIZES {
         let made = film(SHAPES[0]).lacking(missing(Some("gst-libav")));
         let (window, own) = played((size.0, 2_400.0), TextSize::default(), made);
         assert_eq!(own.now().state, Stands::Playing);
+        let (whole, _) = played((size.0, 2_400.0), TextSize::default(), film(SHAPES[0]));
+        let save = |window: &Shown| support::whole(window, &SAVE);
+        assert_eq!(save(&window), save(&whole), "{size:?}");
         let said = support::heard(&window, &NOTE).unwrap().label.unwrap();
         assert_eq!(
             said,

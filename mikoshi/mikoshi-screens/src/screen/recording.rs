@@ -279,7 +279,6 @@ impl<F: Feed> Screen<F> {
         }
     }
 
-    /// The recording as its bar shows it.
     /// How long it is: as what decodes it knows, at its end where it ended, and until either is known as the service says.
     fn length(&self, now: &Now) -> Option<Duration> {
         let ended = (now.state == Stands::Ended).then_some(now.place);
@@ -287,6 +286,7 @@ impl<F: Feed> Screen<F> {
         now.length.or(ended).or_else(told)
     }
 
+    /// The recording as its bar shows it.
     fn player(&self) -> Option<Player> {
         let (now, loudness) = (self.stands.as_ref()?, self.feed.state().loudness());
         let refused = match &now.state {

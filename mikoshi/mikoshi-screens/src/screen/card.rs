@@ -233,9 +233,9 @@ impl<F: Feed> Screen<F> {
         let (play, save) = self.before(save, |id| *id == SAVE);
         self.declare_controls(page, play, leave);
         self.declare_bar(page);
-        self.declare_said(page, [(Region::CardNote, self.recording_note().is_some())]);
         self.declare_controls(page, save, leave);
         self.declare_said(page, [(Region::Saved, self.saving_said().is_some())]);
+        self.declare_said(page, [(Region::CardNote, self.recording_note().is_some())]);
         page.close();
         for region in [
             Region::FoundBy,
@@ -308,9 +308,6 @@ impl<F: Feed> Screen<F> {
             .with(others);
         own = own.with([parts]);
         own = own.with(self.lay_playing(ui, theme, page.ids(), inner));
-        let quiet = theme.small(theme.muted);
-        let note = has(Region::CardNote).map(|id| middle(ui, &id, quiet, words));
-        own = own.with(note.map(|it| it.margin_top(space.xs)));
         let save = page.ids().contains(&SAVE);
         own = own.with(save.then(|| Part::named(SAVE).margin_top(space.s)));
         if let Some(saved) = has(Region::Saved) {
@@ -318,6 +315,10 @@ impl<F: Feed> Screen<F> {
             // Clear of the ring around what was pressed.
             own = own.with([saved.margin_top(theme.focus_reach)]);
         }
+        // Last, so that nothing a person may press moves as it comes.
+        let quiet = theme.small(theme.muted);
+        let note = has(Region::CardNote).map(|id| middle(ui, &id, quiet, words));
+        own = own.with(note.map(|it| it.margin_top(space.s)));
 
         let quote = theme.width.thick + space.s;
         let passage = self.passage();
