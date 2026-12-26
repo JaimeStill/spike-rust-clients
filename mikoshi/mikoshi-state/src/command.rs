@@ -372,8 +372,9 @@ impl Command {
         Some(meaning.0)
     }
 
-    /// Whether it stops what the same control started a moment ago, so that the second press of a double click leaves that
-    /// going. Every command answers, so a new one decides.
+    /// Whether it stops something: what the same control started a moment ago, so that the second press of a double click leaves that
+    /// going, or what may end by itself and leave the control for something else, which a press on its way isn't for either. Every
+    /// command answers, so a new one decides.
     pub fn stops(&self) -> bool {
         match self {
             Self::Stop(_)
@@ -381,6 +382,7 @@ impl Command {
             | Self::StopFetching
             | Self::StopSaving(_)
             | Self::StopOpening(_)
+            | Self::Cancel(_)
             | Self::Sound(Playing::Pause) => true,
             Self::Change(_)
             | Self::Undo
@@ -436,7 +438,6 @@ impl Command {
             | Self::Leave(_)
             | Self::EditFilter(_)
             | Self::ReadOlder
-            | Self::Cancel(_)
             | Self::Clear(_)
             | Self::Fetch
             | Self::SeePages(..)

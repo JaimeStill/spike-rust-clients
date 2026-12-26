@@ -18,6 +18,7 @@ on_each_backend!(
     the_press_after_one_for_nothing_is_a_first_one,
     a_press_as_another_takes_its_place_is_for_nothing,
     a_double_click_is_never_for_both_that_take_turns,
+    what_stops_what_it_started_is_for_nothing_at_first_though_no_page_names_it,
 );
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -359,4 +360,38 @@ fn click_once<D: Driver<Views>>(window: &mut D, at: Point) {
 
 fn did<D: Driver<Views>>(window: &D) -> Vec<Id> {
     window.app().app.did.iter().map(|it| it.0).collect()
+}
+
+/// The same button starts and stops it, or stops what then ends by itself. A button that is neither is for a press as soon as a
+/// frame has shown what it means now.
+fn what_stops_what_it_started_is_for_nothing_at_first_though_no_page_names_it<D: Driver<Views>>() {
+    let (id, at) = PLACES[0];
+    for by in ["the pointer", "a finger", "a key"] {
+        for from in [0, 1] {
+            for (starts, frames, acts) in [
+                (true, 1, false),
+                (true, 7, false),
+                (true, 8, true),
+                (false, 1, true),
+            ] {
+                let mut window: D = open();
+                assert_eq!(window.app().focus(), Some(&id));
+                let app = &mut window.app_mut().app;
+                (app.starts, app.meaning) = (starts, from);
+                stay(&mut window, 20);
+                window.app_mut().app.meaning = 1 - from;
+                stay(&mut window, frames);
+                if by == "a key" {
+                    window.key(Key::Enter, Modifiers::NONE, true);
+                } else {
+                    half(&mut window, at, by == "a finger", true);
+                    half(&mut window, at, by == "a finger", false);
+                }
+                window.frame();
+                let due = acts.then_some((id, 1 - from));
+                let case = format!("{starts}, from {from} by {by}, {frames} frames");
+                assert_eq!(window.app().app.did, Vec::from_iter(due), "{case}");
+            }
+        }
+    }
 }

@@ -920,7 +920,11 @@ fn key_sends_once<A: App<Id: Debug>>(window: &mut impl Driver<A>, key: Key) -> u
             repeated,
             ..key.into()
         };
-        let turns = window.used().takes_turns(&now);
+        let (turns, is_stop) = {
+            let page = window.used();
+            let is_stop = page.find(&now).is_some_and(|it| it.is_stop);
+            (page.takes_turns(&now) || is_stop, is_stop)
+        };
         if turns && !repeated {
             // The press before may have put this in the place of another, and one on it is for nothing at first.
             wait(window);
@@ -949,6 +953,10 @@ fn key_sends_once<A: App<Id: Debug>>(window: &mut impl Driver<A>, key: Key) -> u
         if ran > 0 {
             leads_to_a_ring(window, &now, &format!("{what} {key:?} on {now:?}"));
             shows_as_anew(window, &format!("{what} {key:?} on {now:?}"));
+            if is_stop {
+                // What started it again may stand there, and a press on that is for nothing at first.
+                wait(window);
+            }
         }
         sent += ran;
     }
@@ -1217,6 +1225,9 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
         drop(page);
         if has_fallen {
             a_key_shows_where_it_fell(&mut window, &now);
+        }
+        if control.is_stop && ran > 0 {
+            wait(&mut window);
         }
     }
     for part in 0..24_u8 {
