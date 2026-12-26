@@ -14,6 +14,7 @@ use crate::support::{
 use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::content::pdf::PageError;
+use mikoshi_domain::content::sound::{Event, Fault};
 use mikoshi_domain::events::{Happening, Heard as Told, Put};
 use mikoshi_domain::id::SessionId;
 use mikoshi_domain::signals::Signal;
@@ -539,6 +540,13 @@ fn next_heard(dice: &mut Dice, world: &World, state: &State, listen: &Listen) ->
                 0 => Heard::Lost,
                 1 => Heard::Page(page.came(Err(PageError::TooSlow))),
                 _ => Heard::Page(page.came(Err(PageError::Damaged))),
+            };
+        }
+        Source::Sound(_) => {
+            return match dice.roll(3) {
+                0 => Heard::Lost,
+                1 => Heard::Sound(Event::Ended),
+                _ => Heard::Sound(Event::Failed(Fault::ServerGone)),
             };
         }
         Source::Stages(_) => {

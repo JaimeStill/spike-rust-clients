@@ -14,6 +14,7 @@ use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
 
 use crate::content::pdf::Pdfs;
+use crate::content::sound::Sounds;
 use crate::contexts::Path;
 use crate::digest::Sha256;
 use crate::entry::{Entry, Listed, entries};
@@ -402,6 +403,7 @@ pub struct Items {
     client: Client,
     bench: Bench,
     pdfs: Option<Pdfs>,
+    sounds: Option<Sounds>,
 }
 
 impl Items {
@@ -411,6 +413,7 @@ impl Items {
             client,
             bench: Bench::default(),
             pdfs: None,
+            sounds: None,
         }
     }
 
@@ -418,6 +421,16 @@ impl Items {
     #[must_use]
     pub fn drawing(self, pdfs: Option<Pdfs>) -> Self {
         Self { pdfs, ..self }
+    }
+
+    /// Has it play sounds, by what plays them. Without that it plays none.
+    #[must_use]
+    pub fn playing(self, sounds: Option<Sounds>) -> Self {
+        Self { sounds, ..self }
+    }
+
+    pub(crate) fn sounds(&self) -> Option<&Sounds> {
+        self.sounds.as_ref()
     }
 
     pub(crate) fn pdfs(&self) -> Option<&Pdfs> {
