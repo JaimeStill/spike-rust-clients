@@ -174,9 +174,14 @@ fn of_the_large_ones_the_newest_stays_and_takes_nothing_from_the_rest() {
     assert_eq!(shelf.held(), "abcdefghx");
     let y = shelf.put('y', 5000);
     assert_eq!(shelf.held(), "abcdefghy");
-    // What comes is the newest, whatever another's time says.
-    date(&y, SystemTime::now() + HOUR);
-    shelf.put('z', 101);
+    // What comes is what stays, even where another was used as its last bytes came.
+    let client = shelf.service.client();
+    let put = shelf.service.wait(async {
+        let download = client.download(&["z", "101"]).await?;
+        let used = |_| date(&y, SystemTime::now());
+        shelf.cache.put(download, promise('z', 101), used).await
+    });
+    assert!(put.unwrap().exists());
     assert_eq!(shelf.held(), "abcdefghz");
     // A small one that comes leaves it.
     shelf.put('i', 1);

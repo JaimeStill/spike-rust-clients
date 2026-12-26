@@ -9,7 +9,8 @@
 //! The files take the room that the cache is made with, and one more may lie beside them: of those over an eighth of the
 //! room only the newest stays, whatever its length, and it doesn't count. So with room for 1 GiB, and files of up to 1 GB,
 //! some 2 GB lie there at the most, and what is being written meanwhile. What was used longest ago goes first, by the
-//! file's own time, whatever it is. A cleared file that is open is read on to its end by whoever has it open.
+//! file's own time, whatever it is. A cleared file that is open is read on to its end by whoever has it open. A
+//! path that is handed out is to be opened at once, since another window may clear the file at any time.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
