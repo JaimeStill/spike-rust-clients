@@ -93,9 +93,12 @@ impl Paper {
     }
 }
 
+/// How large a page is, and its pixels.
+type Sheet = ((u32, u32), Arc<[u8]>);
+
 thread_local! {
     /// The last pages that were drawn, each by how large it is, so that a bench counts what showing them takes.
-    static DRAWN: RefCell<Vec<((u32, u32), Arc<[u8]>)>> = const { RefCell::new(Vec::new()) };
+    static DRAWN: RefCell<Vec<Sheet>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The page of this size, as it was drawn before where it was.
