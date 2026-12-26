@@ -80,7 +80,7 @@ fn number(of: ContextId) -> u32 {
 }
 
 /// Answers the tree's reads at once, each branch on one page.
-fn answer(request: &Request) -> Option<Answer> {
+pub fn answer(request: &Request) -> Option<Answer> {
     match request {
         Request::Children(_, parent, _) => {
             let parent = number(*parent);

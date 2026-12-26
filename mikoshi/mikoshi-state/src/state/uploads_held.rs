@@ -89,11 +89,12 @@ impl State {
         }
     }
 
-    pub(super) fn forget_ways(&mut self, changed: Option<ContextId>) {
+    /// Has a way read again for whoever names its context.
+    pub(super) fn read_way_again(&mut self, id: ContextId) {
         if let Some(adding) = self.adding_mut() {
-            adding.forget_ways(changed);
+            adding.forget_way(id);
         }
-        self.always.forget_ways(changed);
+        self.always.read_way_again(id);
     }
 
     /// Where an upload goes, where that is another context than the one chosen now: by the way down to it, or why that
@@ -209,7 +210,7 @@ impl State {
         self.adding().map(Adding::listed)
     }
 
-    fn adding(&self) -> Option<&Adding> {
+    pub(super) fn adding(&self) -> Option<&Adding> {
         match self.dialog() {
             Some(Dialog::Upload { adding, .. }) => Some(adding),
             _ => None,

@@ -324,12 +324,19 @@ impl Doubts {
         }
     }
 
-    /// Has each context that was to be altered, and that may have changed, looked for again.
-    pub(crate) fn look_again(&mut self, may_have_changed: impl Fn(ContextId) -> bool) {
+    /// The contexts that were to be altered, each once.
+    pub(crate) fn altered(&self) -> impl Iterator<Item = ContextId> {
+        let held = self.held.iter().filter_map(|it| match it.aim {
+            Aim::Alter(id) => Some(id),
+            _ => None,
+        });
+        each_once(held)
+    }
+
+    /// Has a context looked for again.
+    pub(crate) fn look_at(&mut self, context: ContextId) {
         for doubt in &mut self.held {
-            if let Aim::Alter(id) = doubt.aim {
-                doubt.is_looked_for |= may_have_changed(id);
-            }
+            doubt.is_looked_for |= doubt.aim.context() == Some(context);
         }
     }
 
@@ -349,12 +356,16 @@ impl Doubts {
         was
     }
 
-    /// Takes a context as it is now, where it was to be altered.
-    pub(crate) fn see(&mut self, now: &Context) -> Option<Seen> {
+    /// Takes a context as it is now, where it was to be altered. An answer that `is_old` can say that it was, and not that it
+    /// wasn't, which another read is to say: so with the others here.
+    pub(crate) fn see(&mut self, now: &Context, is_old: bool) -> Option<Seen> {
         let aim = Aim::Alter(now.id());
         let place = self.held.iter().position(|it| it.aim == aim)?;
         if self.held[place].is_done(now) {
             return self.end(&aim).map(|it| Seen::Done(Box::new(it)));
+        }
+        if is_old {
+            return None;
         }
         let trouble = match &self.held[place].change {
             Some(Change::MoveContext(..)) => Trouble::NotMoved,
@@ -393,7 +404,12 @@ impl Doubts {
 
     /// Takes a context's rules as they are `now`, or that they couldn't be read, and returns what that says of each change
     /// of them in doubt.
-    pub(crate) fn see_rules(&mut self, context: ContextId, now: Option<&Ruled>) -> Vec<Seen> {
+    pub(crate) fn see_rules(
+        &mut self,
+        context: ContextId,
+        now: Option<&Ruled>,
+        is_old: bool,
+    ) -> Vec<Seen> {
         for doubt in self.on_rules_of(context) {
             doubt.is_looked_for = false;
         }
@@ -404,11 +420,11 @@ impl Doubts {
         let own = own.filter(|it| it.ruled() == Some(context));
         let own: Vec<Aim> = own.cloned().collect();
         own.iter()
-            .filter_map(|aim| self.see_rule(aim, now))
+            .filter_map(|aim| self.see_rule(aim, now, is_old))
             .collect()
     }
 
-    fn see_rule(&mut self, aim: &Aim, now: &Ruled) -> Option<Seen> {
+    fn see_rule(&mut self, aim: &Aim, now: &Ruled, is_old: bool) -> Option<Seen> {
         let place = self.held.iter().position(|it| it.aim == *aim)?;
         let rule = rule_called(self.held[place].name());
         let (is_done, trouble) = match aim {
@@ -418,6 +434,9 @@ impl Doubts {
         };
         if is_done {
             return self.end(aim).map(|it| Seen::Done(Box::new(it)));
+        }
+        if is_old {
+            return None;
         }
         Some(Seen::NotYet(self.say(place, trouble)))
     }
@@ -463,13 +482,19 @@ impl Doubts {
     }
 
     /// Takes what a read said of what was to be kept: whether that `is_done`, or what there is to say where the read failed.
-    pub(crate) fn see_kept(&mut self, keep: Keep, is_done: Result<bool, Trouble>) -> Option<Seen> {
+    pub(crate) fn see_kept(
+        &mut self,
+        keep: Keep,
+        is_done: Result<bool, Trouble>,
+        is_old: bool,
+    ) -> Option<Seen> {
         let aim = Aim::Keep(keep);
         let place = self.held.iter().position(|it| it.aim == aim)?;
         let doubt = &mut self.held[place];
         doubt.is_looked_for = false;
         let trouble = match (is_done, &doubt.change) {
             (Ok(true), _) => return self.end(&aim).map(|it| Seen::Done(Box::new(it))),
+            _ if is_old => return None,
             (Ok(false), Some(Change::SaveSession(_, _, is_saved))) => Trouble::NotKept {
                 is_saved: *is_saved,
             },
