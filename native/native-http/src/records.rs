@@ -7,7 +7,7 @@
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -19,8 +19,6 @@ use native_core::error::Error;
 const LOCK: &str = "lock";
 /// A note says where something is, and not what is in it.
 const LIMIT: usize = 1 << 20;
-/// Opening takes a few milliseconds, and nobody has a window before it is done.
-const PATIENCE: Duration = Duration::from_secs(1);
 
 /// The notes of this program. Its clones are the same notes.
 #[derive(Debug, Clone)]
@@ -33,18 +31,19 @@ impl Records {
     /// Opens a folder in `folder`, and gives the notes that were left there, each by a number of its own below
     /// their count. One that can't be read stays where it is, since a newer version may have written it. It
     /// waits for the disk, so it is for opening, before there is a window to hold up. When another is stuck while
-    /// it opens, this gives up with [`Error::Timeout`] after a second.
+    /// it opens, this gives up with [`Error::Timeout`] after 5 seconds. Whoever goes on without has lost nothing that is
+    /// noted: it stays for the next to open.
     pub fn open<T: DeserializeOwned>(folder: &Path) -> Result<(Self, Vec<(u64, T)>), Error> {
         let told = |error: &std::io::Error| failed("write", folder, error);
         fs::create_dir_all(folder).map_err(|error| told(&error))?;
         // Two that open at once would take over the same folders, or one that is just made.
-        let _gate = lock(&folder.join("gate"), PATIENCE)?;
+        let _gate = lock(&folder.join("gate"))?;
 
         let since = SystemTime::now().duration_since(UNIX_EPOCH);
         let since = since.unwrap_or_default().as_nanos();
         let own = folder.join(format!("{since}-{}", std::process::id()));
         fs::create_dir(&own).map_err(|error| told(&error))?;
-        let own_lock = lock(&own.join(LOCK), PATIENCE)?;
+        let own_lock = lock(&own.join(LOCK))?;
         let records = Self {
             folder: own,
             lock: Arc::new(own_lock),

@@ -28,7 +28,6 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::time::Duration;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -40,8 +39,6 @@ use native_core::error::Error;
 
 /// A few settings are far smaller than this.
 const LIMIT: usize = 1 << 20;
-/// A change takes a few milliseconds, so a lock held for longer is one that something else is wrong with.
-const PATIENCE: Duration = Duration::from_secs(5);
 /// The key the file keeps its format under, beside the values.
 pub const FORMAT_KEY: &str = "format";
 
@@ -180,7 +177,7 @@ impl SettingsFile {
             fs::create_dir_all(folder).map_err(|error| failed("write", &self.path, &error))?;
         }
         // The settings' own file is replaced, so a lock on it would be one on the file before.
-        let _lock = lock(&self.path.with_extension("lock"), PATIENCE)?;
+        let _lock = lock(&self.path.with_extension("lock"))?;
         // Nobody writes them without the lock, so one that is half written is one that a crash left.
         let beside = self.path.parent().map(entries).unwrap_or_default();
         for left in beside.iter().filter(|it| is_partial(it, Some(&self.path))) {
