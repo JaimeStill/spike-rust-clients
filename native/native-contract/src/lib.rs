@@ -1655,8 +1655,10 @@ pub struct Watched<A: App> {
     is_marked: bool,
     /// Whether the window put it there, and nobody has met it yet.
     is_put: bool,
-    /// Whether the last that a person did was by a key or a tool, in each frame that they did something in.
+    /// Whether the last that a person did was by a key or a tool, and whether that was so before this frame too: what fell before
+    /// the first key of a frame came was by none.
     is_by_key: bool,
+    was_by_key: bool,
     /// Where the program last sent the focus since a frame was shown.
     asked: Option<A::Id>,
     /// The active option of the select whose list is open.
@@ -1731,6 +1733,7 @@ impl<A: App> Watched<A> {
             is_marked: false,
             is_put: false,
             is_by_key: false,
+            was_by_key: false,
             asked: None,
             active: None,
             scrolled: Vec::new(),
@@ -1745,12 +1748,12 @@ impl<A: App> Watched<A> {
     }
 
     /// Holds that a tool is told of the window only where the focus may be unmet: not where the program sent it itself, nor where
-    /// it went by a key or a tool's act. It goes by what was done and asked for, and not by what the toolkit makes of that.
+    /// it went by a key or a tool's act that wasn't the first after the pointer. It goes by what was done and asked for, and not by what the toolkit makes of that.
     fn meets(&mut self, now: Option<&A::Id>, is_unmet: bool) {
         let is_asked = self.asked.take().as_ref().is_some_and(|it| Some(it) == now);
         let has_gone = self.focus.is_some() && self.focus.as_ref() != now;
         assert!(
-            !is_unmet || !is_asked && !(has_gone && self.is_by_key),
+            !is_unmet || !is_asked && !(has_gone && self.is_by_key && self.was_by_key),
             "focus: a key took it where it is, or the program did, and a tool is told that nobody met it there"
         );
     }
@@ -1834,6 +1837,7 @@ impl<A: App> App for Watched<A> {
             _ => None,
         };
         let mut acts = input.events.iter().filter_map(by_key).peekable();
+        self.was_by_key = self.is_by_key;
         if acts.peek().is_some() {
             self.is_by_key = acts.all(|it| it);
         }
