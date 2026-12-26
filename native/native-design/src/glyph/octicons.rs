@@ -553,7 +553,7 @@ pub const CHECK: &[Segment] = &[
     Cubic(p(13.0128, 3.9275), p(13.4872, 3.9275), p(13.7800, 4.2200)),
 ];
 
-/// Makes a new one.
+/// Makes a new one, or shows it larger.
 #[rustfmt::skip]
 pub const PLUS: &[Segment] = &[
     Move(p(7.7500, 2.0000)),
@@ -573,6 +573,19 @@ pub const PLUS: &[Segment] = &[
     Line(p(7.0000, 7.0000)),
     Line(p(7.0000, 2.7500)),
     Cubic(p(7.0000, 2.3358), p(7.3358, 2.0000), p(7.7500, 2.0000)),
+];
+
+/// Shows it smaller.
+#[rustfmt::skip]
+pub const DASH: &[Segment] = &[
+    Move(p(2.0000, 7.7500)),
+    Cubic(p(2.0000, 7.3358), p(2.3358, 7.0000), p(2.7500, 7.0000)),
+    Line(p(12.7500, 7.0000)),
+    Cubic(p(13.1642, 7.0000), p(13.5000, 7.3358), p(13.5000, 7.7500)),
+    Cubic(p(13.5000, 8.1642), p(13.1642, 8.5000), p(12.7500, 8.5000)),
+    Line(p(2.7500, 8.5000)),
+    Cubic(p(2.3358, 8.5000), p(2.0000, 8.1642), p(2.0000, 7.7500)),
+    Close,
 ];
 
 /// Renames.

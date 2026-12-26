@@ -5,10 +5,10 @@ use egui::{Color32, Mesh, Shape, Theme, ViewportId};
 use native_contract::{Driver, Watched};
 use native_egui::testing::{Contract, Shown as _, Window, open};
 use native_frame::App;
-use native_interface::{Control, Key, Modifiers, Shortcut};
+use native_interface::{Control, Key, Kind, Modifiers, Shortcut};
 use native_surface::{
-    Backend, Color, Colors, Family, FillRule, Film, Generic, Level, Paint, Path, Picture, Point,
-    Rect, Stroke, Style, Turn, Weight,
+    Backend, Color, Colors, Family, Field, FillRule, Film, Generic, Level, Paint, Path, Picture,
+    Point, Rect, Stroke, Style, Turn, Weight,
 };
 use native_view::{Hint, Page, Ui};
 use std::cell::Cell;
@@ -826,6 +826,52 @@ fn a_picture_is_on_the_card_once_and_as_long_as_it_shows() {
     wide.set(None);
     window.run_steps(3);
     assert_eq!(cards(&window), []);
+}
+
+/// A page with one field.
+struct Search;
+
+impl App for Search {
+    type Id = u8;
+    type Command = ();
+
+    fn page(&self) -> Page<'_, u8, ()> {
+        let mut page = Page::default();
+        page.add(0, Control::new("Search", Kind::Field { submit: () }));
+        page
+    }
+
+    fn run(&mut self, (): (), _backend: &mut dyn Backend) {}
+
+    fn show(&mut self, ui: &mut Ui<'_, u8>) {
+        let field = Field {
+            text: &mut String::new(),
+            rect: ui.window(),
+            style: WORDS,
+            marks: (WORDS.color, WORDS.color),
+            lines: false,
+            is_short: false,
+        };
+        ui.edit(&0, field);
+    }
+}
+
+/// egui makes the whole window larger by these keys by itself, where it is given them, as it is in a field.
+#[test]
+fn no_key_changes_how_large_the_window_shows_but_by_the_program() {
+    let mut window = open((200.0, 100.0), Search);
+    window.run_steps(3);
+    assert_eq!(window.program().focus(), Some(&0));
+    for key in [
+        egui::Key::Plus,
+        egui::Key::Equals,
+        egui::Key::Minus,
+        egui::Key::Num0,
+    ] {
+        window.key_press_modifiers(Held::COMMAND, key);
+        window.run_steps(2);
+        assert_eq!(window.ctx.zoom_factor(), 1.0, "{key:?}");
+    }
 }
 
 /// Where the card doesn't paint a video by itself, as in this window that has none, each picture takes the place of the one

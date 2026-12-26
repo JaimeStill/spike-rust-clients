@@ -275,7 +275,10 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
             Event::Up(at) => {
                 let drawn = Layers::new(&self.last.places, self.select.places(&self.focus));
                 let hit = drawn.hit(at).map(|it| (&it.id, it.part));
+                let is_on_focus = hit.is_some_and(|(id, _)| self.focus.id() == Some(id));
+                let is_tap = is_on_focus && self.pointer.is_tap(at);
                 let pressed = self.pointer.up(at, hit, page);
+                self.focus.let_go(is_tap);
                 let on = pressed.as_ref().and_then(|(id, _)| page.find(id));
                 if let (Some((id, part)), Some(control)) = (&pressed, &on)
                     && matches!(control.kind, Kind::Select { .. })
@@ -309,8 +312,8 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
                 take.and_then(|take| take(files, on.as_deref()))
                     .map(Outcome::Command)
             }
-            // The field takes them when it's shown.
-            Event::Text(_) | Event::Own(_) => None,
+            // The field takes them when it's shown, and a list that can show what is in it larger.
+            Event::Text(_) | Event::Own(_) | Event::Zoom { .. } => None,
         };
         found.unwrap_or(Outcome::Nothing)
     }

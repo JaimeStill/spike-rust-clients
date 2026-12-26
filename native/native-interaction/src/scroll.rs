@@ -33,6 +33,8 @@ pub enum Turn {
     Start,
     /// To the end.
     End,
+    /// To the side, by lines, to the left where it is less than 0.
+    Across(f64),
 }
 
 /// What a person does to one list in a frame.
@@ -40,8 +42,18 @@ pub enum Turn {
 pub enum Stroke {
     /// The wheel turned by this much, which is nothing where it is for another.
     Wheel(Wheel),
+    /// The same to the side, where this is the innermost list that can go there.
+    Across(Wheel),
     /// A key turns it.
     Turn(Turn),
+    /// What is in it is to show so many times as large, and what is there to stay there. Each list under the pointer is told
+    /// so, and the one that can does it.
+    Zoom {
+        /// How many times.
+        by: f32,
+        /// Where.
+        at: Point,
+    },
     /// The button, or a finger, went down on it. A finger that drags something in it doesn't scroll as well.
     Down {
         /// Where that is.
@@ -124,6 +136,16 @@ impl Scroll {
             lines: part(wheel.lines),
             points: part(wheel.points),
         })];
+        if is_over && input.across != Wheel::default() {
+            let part = |by: f32| {
+                let is_its_own = self.moves_across(list, by < 0.0, last);
+                if is_its_own { by } else { 0.0 }
+            };
+            strokes.push(Stroke::Across(Wheel {
+                lines: part(input.across.lines),
+                points: part(input.across.points),
+            }));
+        }
         strokes.extend(self.turns(list).map(Stroke::Turn));
         strokes.extend(input.events.iter().filter_map(|event| match *event {
             Event::Down { at, touch, .. } => {
@@ -131,6 +153,7 @@ impl Scroll {
                 (reaches && rect.contains(at)).then_some(Stroke::Down { at, scrolls })
             }
             Event::Moved(at) => Some(Stroke::Moved { at, may }),
+            Event::Zoom { by, at } => is_over.then_some(Stroke::Zoom { by, at }),
             Event::Up(_) | Event::Left | Event::Lost => Some(Stroke::Up),
             _ => None,
         }));
@@ -177,10 +200,19 @@ impl Scroll {
         let has_room = |name: &&&str| last.has_more(name, is_down);
         lists.iter().find(has_room).or(lists.first()) == Some(&list)
     }
+
+    /// The same to the side, where a list that has no room moves nothing.
+    fn moves_across(&self, list: &str, is_right: bool, last: &Rooms) -> bool {
+        let has_room = |name: &&str| last.has_beside(name, is_right);
+        match &self.reached {
+            Some(lists) => lists.iter().copied().find(has_room) == Some(list),
+            None => has_room(&list),
+        }
+    }
 }
 
 /// How a press that nothing hears turns the innermost scrolling region around the control with the focus, as in a
-/// browser: the arrows by lines, the page keys and Space by pages, Home and End all the way.
+/// browser: the arrows by lines, to the side too, the page keys and Space by pages, Home and End all the way.
 pub fn turn_of<I, C>(page: &Used<'_, I, C>, id: &I, press: &Press) -> Option<(&'static str, Turn)>
 where
     I: Clone + PartialEq + Hash,
@@ -203,6 +235,8 @@ where
         Key::Space => Turn::Pages(1.0),
         Key::Home => Turn::Start,
         Key::End => Turn::End,
+        Key::Left => Turn::Across(-1.0),
+        Key::Right => Turn::Across(1.0),
         _ => return None,
     };
     let control = page.find(id)?;

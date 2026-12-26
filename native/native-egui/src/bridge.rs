@@ -13,7 +13,7 @@ use eframe::egui::{
 use native_interface::aria::Node as Told;
 use native_interface::{Key, Press};
 use native_surface::adapter::{Update, accesskit_id, aria_action, aria_id, describe};
-use native_surface::{Event, Own, Picture, Point, Wheel};
+use native_surface::{Event, Fingers, Own, Picture, Pinch, Point, Wheel};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -30,6 +30,11 @@ fn root() -> NodeId {
 pub struct Bridge {
     events: Vec<Event>,
     wheel: Wheel,
+    /// The same to the side.
+    across: Wheel,
+    fingers: Fingers,
+    /// Where the pointer is, for what egui says without a place.
+    at: Point,
     /// What waits for the next frame from a press on, since egui's field puts its caret where the press is
     /// before it takes the letters typed earlier.
     later: Vec<(egui::Event, bool)>,
@@ -70,8 +75,8 @@ pub fn with<T>(ctx: &Context, use_it: impl FnOnce(&mut Bridge) -> T) -> T {
 }
 
 impl Bridge {
-    /// Returns what happened since the last frame, and how far the wheel turned.
-    pub fn start_frame(&mut self, ctx: &Context) -> (Vec<Event>, Wheel) {
+    /// Returns what happened since the last frame, and how far the wheel turned, down and to the side.
+    pub fn start_frame(&mut self, ctx: &Context) -> (Vec<Event>, [Wheel; 2]) {
         self.fields.clear();
         self.is_typing = false;
         self.broken.start_frame();
@@ -90,7 +95,13 @@ impl Bridge {
         }
         let mut events = std::mem::take(&mut self.events);
         events.extend(self.door.events());
-        (events, std::mem::take(&mut self.wheel))
+        for Pinch { by, at, moved } in self.fingers.take() {
+            self.across.points += moved.0;
+            self.wheel.points += moved.1;
+            events.push(Event::Zoom { by, at });
+        }
+        let turned = [&mut self.wheel, &mut self.across].map(std::mem::take);
+        (events, turned)
     }
 
     /// What paints a picture over all of `place`.
@@ -227,15 +238,46 @@ impl Bridge {
                 phase: TouchPhase::Move,
                 modifiers,
                 ..
-            } if !modifiers.shift && !modifiers.command => {
-                match unit {
-                    MouseWheelUnit::Point => self.wheel.points += delta.y,
-                    MouseWheelUnit::Line => self.wheel.lines += delta.y,
-                    MouseWheelUnit::Page => self.wheel.lines += delta.y * PAGE,
+            } => {
+                let wheel = |by: f32| {
+                    let (lines, points) = match unit {
+                        MouseWheelUnit::Point => (0.0, by),
+                        MouseWheelUnit::Line => (by, 0.0),
+                        MouseWheelUnit::Page => (by * PAGE, 0.0),
+                    };
+                    Wheel { lines, points }
+                };
+                if modifiers.command {
+                    self.zoom(wheel(delta.y).zoom());
+                    return true;
                 }
+                // With Shift it goes to the side, unless the system has turned it already, as a Mac does.
+                let (across, down) = if modifiers.shift {
+                    (delta.x + delta.y, 0.0)
+                } else {
+                    (delta.x, delta.y)
+                };
+                add(&mut self.across, wheel(across));
+                add(&mut self.wheel, wheel(down));
                 true
             }
-            egui::Event::PointerMoved(at) => self.pass(Event::Moved(point(*at))),
+            // Two fingers on a Mac's touchpad.
+            egui::Event::Zoom(by) => {
+                self.zoom(*by);
+                true
+            }
+            // While two fingers are down, what egui says of one as a pointer is no press and no way it goes.
+            egui::Event::PointerMoved(_)
+            | egui::Event::PointerButton { .. }
+            | egui::Event::PointerGone
+                if self.fingers.are_two() =>
+            {
+                false
+            }
+            egui::Event::PointerMoved(at) => {
+                self.at = point(*at);
+                self.pass(Event::Moved(self.at))
+            }
             egui::Event::PointerButton {
                 pos,
                 button: PointerButton::Primary,
@@ -267,9 +309,23 @@ impl Bridge {
                 false
             }
             egui::Event::PointerGone => self.pass(Event::Left),
-            egui::Event::Touch { phase, .. } => {
+            egui::Event::Touch { id, phase, pos, .. } => {
                 self.is_touched = matches!(phase, TouchPhase::Start | TouchPhase::Move);
-                true
+                let at = point(*pos);
+                match phase {
+                    TouchPhase::Start if self.fingers.down(id.0, at) => self.pass(Event::Lost),
+                    TouchPhase::Start => true,
+                    TouchPhase::Move => {
+                        self.fingers.go(id.0, at);
+                        true
+                    }
+                    TouchPhase::End | TouchPhase::Cancel => {
+                        if self.fingers.up(id.0) {
+                            self.events.push(Event::Left);
+                        }
+                        true
+                    }
+                }
             }
             egui::Event::WindowFocused(false) => {
                 self.down.clear();
@@ -298,6 +354,10 @@ impl Bridge {
     fn pass(&mut self, event: Event) -> bool {
         self.events.push(event);
         true
+    }
+
+    fn zoom(&mut self, by: f32) {
+        self.events.push(Event::Zoom { by, at: self.at });
     }
 
     /// Hands on what only egui's field understands.
@@ -332,6 +392,11 @@ pub fn theirs(event: &Event) -> Option<egui::Event> {
     }
 }
 
+fn add(to: &mut Wheel, by: Wheel) {
+    to.lines += by.lines;
+    to.points += by.points;
+}
+
 fn point(at: Pos2) -> Point {
     Point::new(at.x, at.y)
 }
@@ -351,7 +416,13 @@ fn meant(key: Pressed, modifiers: Modifiers) -> Option<Key> {
         Pressed::PageUp => Key::PageUp,
         Pressed::PageDown => Key::PageDown,
         _ if modifiers.command || modifiers.ctrl => {
-            let mut letters = key.name().chars();
+            let typed = match key {
+                Pressed::Plus => "+",
+                Pressed::Minus => "-",
+                Pressed::Equals => "=",
+                _ => key.name(),
+            };
+            let mut letters = typed.chars();
             let letter = letters.next().filter(|_| letters.next().is_none())?;
             Key::Char(letter.to_ascii_lowercase())
         }
@@ -411,12 +482,14 @@ impl Plugin for Bridge {
                 }
                 _ => {}
             }
-            let is_lost = matches!(event, egui::Event::WindowFocused(false));
+            let were_two = self.fingers.are_two();
+            let mut is_lost = matches!(event, egui::Event::WindowFocused(false));
             if self.take(&mut event, (has_meta, is_composed, is_mac)) {
                 input.events.push(event);
             }
+            is_lost |= self.fingers.are_two() && !were_two;
             if is_lost && let Some(pos) = at {
-                // egui waits for a release that never comes, and its field would go on selecting.
+                // egui waits for a release that never comes, or that isn't handed on, and its field would go on selecting.
                 input.events.push(egui::Event::PointerButton {
                     pos,
                     button: PointerButton::Primary,

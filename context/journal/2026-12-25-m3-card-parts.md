@@ -18,7 +18,7 @@ What rests on where a line begins, asked before anything was built:
 | the end of a line that is cut, and of a name that a list marks as gone | a line that is `cut`: one line, so whoever places it centers it by its width |
 | the mark of what is under way in a title | a table's centered column, which moves the whole cell |
 
-**The caret** is in neither. It stands in a field, and a field's text is no `Job`: its `is_centered` is its own.
+**The caret** is in neither. It stands in a field, and a field's text is no `Job`: its `is_centered`, by now `is_short`, is its own.
 
 - In egui the rows are moved by whole pixels, since the letters were drawn for those. A line may so be up to half a pixel off.
 - Parley centers in the room that it broke for. The headless backend breaks a second time, for the widest line.
