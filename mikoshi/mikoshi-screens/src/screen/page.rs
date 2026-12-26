@@ -288,7 +288,7 @@ impl<F: Feed> Screen<F> {
     }
 
     /// One of the state's controls as the toolkit has it.
-    fn control(&self, at: &Focus) -> Option<Control<Command>> {
+    pub(super) fn control(&self, at: &Focus) -> Option<Control<Command>> {
         let mut own = self.feed.state().control(at)?;
         // It can be pressed all the same, and says why it doesn't go ahead yet.
         let goes = self.goes_to_missing(at);
@@ -464,7 +464,7 @@ impl<F: Feed> Screen<F> {
                 (self.queued_said(region), Role::Text)
             }
             Region::Decisions => (DECISIONS.to_owned(), Role::Group),
-            Region::Count => (self.chosen_count().unwrap_or_default(), Role::Text),
+            Region::Count => (self.count_said().unwrap_or_default().to_owned(), Role::Text),
             // What takes the focus has a name, which a plain text has not.
             Region::Unsent(id) => (self.unsent_said(id), Role::Group),
             Region::Failure => (self.failure().unwrap_or_default(), Role::Alert),
@@ -560,6 +560,7 @@ impl<F: Feed> Screen<F> {
             | Region::Axis
             | Region::Lane(_)
             | Region::LanePart(..)
+            | Region::ToCalls
             | Region::Ask(..)
             | Region::Asked(..)
             | Region::AskedPart(..) => (String::new(), Role::Text),
@@ -583,7 +584,7 @@ impl<F: Feed> Screen<F> {
     }
 
     /// What is said where the conversation or the sessions would be, or beside them.
-    pub(super) fn standing(&self) -> String {
+    pub(super) fn stands_now(&self) -> String {
         match self.feed.state().view() {
             View::Session(view) => match self.feed.state().shown_chat().map(|chat| chat.thread()) {
                 Some(thread) if thread.shown().is_some() => match self.checks_long() {
@@ -703,7 +704,7 @@ impl<F: Feed> Screen<F> {
 
     /// Why the session can't be read, the last message wasn't sent, or the last answer ended before its time, in the
     /// service's words.
-    pub(super) fn failure(&self) -> Option<String> {
+    pub(super) fn fails_now(&self) -> Option<String> {
         if self.item().is_some() {
             return self.content_told(true);
         }

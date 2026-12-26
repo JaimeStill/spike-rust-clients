@@ -35,7 +35,7 @@ use native_core::error::Error as ServiceError;
 use native_frame::Effect;
 use native_interface::{Key, Many as _};
 use native_surface::{Backend, Input};
-use native_view::{Page, Ui};
+use native_view::{Page, Pressing, Ui};
 
 /// What is open when it starts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -708,13 +708,13 @@ impl native_frame::App for Client {
     type Id = Id;
     type Command = Command;
 
-    fn begin(&mut self, input: &Input, backend: &mut dyn Backend) {
+    fn begin(&mut self, input: &Input, pressing: Pressing, backend: &mut dyn Backend) {
         // What a bench hears, the screen takes in at the start of this frame.
         if let Some(mut bench) = self.bench.take() {
             bench.frame(self, input, backend);
             self.bench = Some(bench);
         }
-        self.screen.begin(input, backend);
+        self.screen.begin(input, pressing, backend);
     }
 
     fn page(&self) -> Page<'_, Id, Command> {

@@ -32,6 +32,7 @@ mod lent;
 mod outcome;
 mod places;
 mod pointer;
+mod pressing;
 mod rooms;
 mod scene;
 mod scroll;
@@ -44,7 +45,7 @@ mod typed;
 pub use focus::{Effect, Landing};
 pub use lent::{InField, Lent, Opened, Over};
 pub use places::{Drawn, Part};
-pub use pointer::AGAIN;
+pub use pressing::Pressing;
 pub use rooms::Room;
 pub use scene::Scene;
 pub use scroll::{Stroke, Turn};
@@ -86,6 +87,7 @@ pub struct Interaction<I> {
     focus: Focus<I>,
     select: Select<I>,
     pointer: Pointer<I>,
+    pressing: Pressing,
     alternates: Alternates<I>,
     typed: Typed,
     scroll: Scroll,
@@ -110,6 +112,7 @@ impl<I> Default for Interaction<I> {
             focus: Focus::default(),
             select: Select::default(),
             pointer: Pointer::default(),
+            pressing: Pressing::default(),
             alternates: Alternates::default(),
             typed: Typed::default(),
             scroll: Scroll::default(),
@@ -261,6 +264,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
     pub fn begin(&mut self, input: Input) -> Round<'_, I, Changed<Acting>> {
         self.input = input;
         self.typed.start_frame(&mut self.input.events);
+        self.pressing.note(&self.input);
         self.telling.start_frame(self.input.listener);
         self.pointer.start_frame();
         self.scroll.start_frame();
@@ -337,6 +341,11 @@ impl<I: Clone + PartialEq + Hash> Round<'_, I, Changed<Acting>> {
     /// What happened, with what waited, for the program to look at as the frame begins.
     pub fn input(&self) -> &Input {
         &self.own.input
+    }
+
+    /// How a press stands by then.
+    pub fn pressing(&self) -> Pressing {
+        self.own.pressing
     }
 }
 

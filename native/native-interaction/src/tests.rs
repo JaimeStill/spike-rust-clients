@@ -4,7 +4,7 @@ use super::places::{Drawn, Part};
 use super::rooms::Room;
 use super::scroll::Stroke;
 use super::{Acting, Changed, Followed, Interaction, Next, Over, Rested, Round, ToldIn, Wrote};
-use crate::Page;
+use crate::{Page, Pressing};
 use native_interface::Control;
 use native_interface::aria::Role;
 use native_surface::{Event, Input, Point, Rect};
@@ -186,4 +186,59 @@ fn a_region_that_became_a_stop_stays_one_and_the_window_rests() {
         "it is shown as a stop in the next frame"
     );
     assert_eq!((wanted(), wanted()), (None, None));
+}
+
+/// How a press stands in a frame at this time, in which this happened.
+fn pressing(
+    own: &mut Interaction<&'static str>,
+    (time, held): (f64, bool),
+    events: Vec<Event>,
+) -> Pressing {
+    let input = Input {
+        time,
+        held,
+        events,
+        ..Input::default()
+    };
+    own.begin(input).pressing()
+}
+
+/// It ends as the pointer lets go, whether the window is told of that, as of a release that lies out of it, or only that the
+/// button is no longer down. Where the window lost the pointer, and the system goes on saying that it's down, it has ended too.
+#[test]
+fn a_press_that_ends_out_of_the_window_ends_there_too() {
+    let out = Point { x: -50.0, y: 400.0 };
+    let ends = [
+        ("a release out of it", false, vec![Event::Up(out)]),
+        ("a button that is up", false, Vec::new()),
+        ("a pointer that is lost", true, vec![Event::Lost]),
+    ];
+    for (case, held, events) in ends {
+        let mut own = Interaction::default();
+        assert!(!pressing(&mut own, (0.0, false), Vec::new()).is_on());
+        assert!(pressing(&mut own, (1.0, true), vec![down()]).is_on());
+        let left = vec![Event::Moved(out), Event::Left];
+        let there = pressing(&mut own, (9.0, true), left);
+        assert_eq!((there.is_on(), there.left()), (true, None), "{case}");
+        let ended = pressing(&mut own, (10.0, held), events);
+        assert!(ended.is_on(), "{case}: a second may follow");
+        assert!(
+            ended
+                .left()
+                .is_some_and(|it| it < Duration::from_millis(302))
+        );
+        let then = pressing(&mut own, (10.2, held), Vec::new());
+        assert!(then.is_on() && then.left() < ended.left(), "{case}");
+        let after = pressing(&mut own, (10.31, held), Vec::new());
+        assert_eq!((after.is_on(), after.left()), (false, None), "{case}");
+    }
+}
+
+/// One that begins and ends between two frames is one all the same.
+#[test]
+fn a_press_within_one_frame_lasts_as_long_as_a_second_can_come() {
+    let mut own = Interaction::default();
+    let tap = pressing(&mut own, (1.0, false), vec![down(), Event::Up(AT)]);
+    assert!(tap.is_on() && tap.left().is_some());
+    assert!(!pressing(&mut own, (1.31, false), Vec::new()).is_on());
 }

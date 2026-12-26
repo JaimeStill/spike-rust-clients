@@ -9,7 +9,7 @@ use native_interface::aria::Role;
 use native_interface::{Branch, Control, Key, Kind, Many, Modifiers};
 use native_markdown::Speaker;
 use native_surface::{Backend, Input, Rect};
-use native_view::{Page, Ui};
+use native_view::{Page, Pressing, Ui};
 
 on_each_backend!(what_goes_as_a_person_types_leaves_a_whole_tree);
 
@@ -137,7 +137,7 @@ impl App for Room {
     type Id = Id;
     type Command = Act;
 
-    fn begin(&mut self, _input: &Input, _backend: &mut dyn Backend) {
+    fn begin(&mut self, _input: &Input, _pressing: Pressing, _backend: &mut dyn Backend) {
         self.turn(When::Before);
     }
 

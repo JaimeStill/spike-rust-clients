@@ -89,7 +89,7 @@ pub use list::{
 };
 /// What a component declares its controls in: the names that [`native_interaction`] gives them, let through here, so that nothing
 /// above this crate reaches the rest of that.
-pub use native_interaction::{AGAIN, GONE, Offer, Opened, Page, Take, Used};
+pub use native_interaction::{GONE, Offer, Opened, Page, Pressing, Take, Used};
 pub use popup::Popup;
 pub use ui::Ui;
 #[cfg(feature = "contract")]

@@ -8,6 +8,7 @@
 //! button sends is what the state had chosen as the page was made that takes the press in, which it checks once more. Where a
 //! call went while the button was down, that is less than was drawn as the press began.
 
+use super::names::{name, offered};
 use super::page::{Leave, refusal};
 use super::session::{Measures, Placed};
 use super::{AskedPart, Command, Id, Region, Screen};
@@ -60,6 +61,8 @@ pub(super) struct Cards {
     is_due: bool,
     /// Whether a person has just come here by a link, as a notice is.
     has_arrived: bool,
+    /// Whether the focus is to go to the calls.
+    takes_focus: bool,
     /// Whether the end of the last of them was in view, where more of the session stands under it.
     pub(super) shows_end: bool,
 }
@@ -69,6 +72,18 @@ impl Cards {
     /// conversation: a place that is kept at its end would show the end of the last call.
     pub(super) fn arrive(&mut self) {
         self.has_arrived = true;
+    }
+
+    /// Leads a person who asks for it to the first call that waits, with the focus, which is before what they choose there.
+    pub(super) fn lead(&mut self) {
+        self.arrive();
+        self.takes_focus = true;
+    }
+
+    /// Where the focus is to go, once.
+    pub(super) fn takes_to(&mut self) -> Option<Id> {
+        let takes = std::mem::take(&mut self.takes_focus);
+        takes.then_some(Id::Region(Region::Decisions))
     }
 
     /// Takes in the first call that waits now, where the conversation `was_at_end`. Says whether the first is to
@@ -133,6 +148,56 @@ pub(super) struct Given {
     laid: RefCell<Option<Pieces>>,
     /// The call's card as it was last laid out, from its own corner, and by what.
     card: RefCell<Option<(CardLook, Rc<Placed>)>>,
+}
+
+/// The calls that show, with all that is said of them, and how many are chosen on. While a person presses they stay
+/// [as they are](super::whole), also where they are others by now.
+#[derive(Default)]
+pub(super) struct Asks {
+    calls: Vec<Shown>,
+    count: Option<String>,
+    /// What could be used there before the frame began in which a press found it.
+    controls: Vec<(Focus, Control<Command>)>,
+}
+
+/// One of them.
+struct Shown {
+    call: CallNumber,
+    ask: Rc<Pending>,
+    stands: Stands,
+    /// Its tool, and whose it is.
+    title: (String, String),
+    /// What there is to read of it, in order.
+    said: Vec<(AskedPart, Text)>,
+}
+
+impl Asks {
+    /// Whether there is any call, on whichever side.
+    pub(super) fn is_any(&self) -> bool {
+        !self.calls.is_empty() || self.count.is_some()
+    }
+
+    /// The first of them.
+    pub(super) fn first(&self) -> Option<CallNumber> {
+        self.calls.first().map(|it| it.call)
+    }
+
+    fn shown(&self, call: CallNumber) -> Option<&Shown> {
+        self.calls.iter().find(|it| it.call == call)
+    }
+}
+
+/// What has gone, as it shows until the press on it is over: it takes no press, and keeps the focus.
+fn gone(own: &Control<Command>) -> Control<Command> {
+    let why = Refusal::NotThere;
+    let plain = own.plain();
+    Control {
+        refused: Some(why.to_string()),
+        stop: plain.stop,
+        role: plain.role,
+        about: plain.about,
+        ..Control::new(plain.name, plain.kind.map(|()| offered(Err(why.clone()))))
+    }
 }
 
 /// Whether a call can be decided as it shows.
@@ -283,7 +348,8 @@ impl<F: Feed> Screen<F> {
             return Rc::clone(own);
         }
         let shown = self.cards().0;
-        kept.retain(|it| shown.iter().any(|(own, _)| *own == it.call));
+        let shows = |it: CallNumber| shown.iter().any(|(own, _)| *own == it);
+        kept.retain(|it| shows(it.call) || self.here.turned.asks.shown(it.call).is_some());
         let made = Rc::new(Given::of(call, ask));
         kept.push(Rc::clone(&made));
         made
@@ -316,31 +382,74 @@ impl<F: Feed> Screen<F> {
         }
     }
 
-    /// Whether any call waits, on whichever side.
-    pub(super) fn has_waiting(&self) -> bool {
-        !self.cards().0.is_empty() || self.chosen_count().is_some()
+    /// The calls as they are to show now.
+    pub(super) fn wanted_asks(&self) -> Asks {
+        let (cards, is_open) = self.cards();
+        let shown = &self.here.turned.asks;
+        let calls = cards.into_iter().map(|(call, ask)| {
+            let stands = self.stands(ask, is_open);
+            // A copy of one costs by how long it is.
+            let same = shown.shown(call).map(|it| Rc::clone(&it.ask));
+            Shown {
+                call,
+                ask: same.unwrap_or_else(|| Rc::new(ask.clone())),
+                stands,
+                title: self.card_title(ask),
+                said: self.card_said((call, ask), stands),
+            }
+        });
+        Asks {
+            calls: calls.collect(),
+            count: self.chosen_count(),
+            controls: Vec::new(),
+        }
+    }
+
+    /// Whether those that show are those that there are.
+    pub(super) fn shows_all(&self) -> bool {
+        let (cards, is_open) = self.cards();
+        let shown = &self.here.turned.asks;
+        let now = cards.iter().map(|it| (it.0, self.stands(it.1, is_open)));
+        let is_counted = self.chosen_count().is_some();
+        now.eq(shown.calls.iter().map(|it| (it.call, it.stands)))
+            && is_counted == shown.count.is_some()
+    }
+
+    /// Keeps what can be used on the calls that show, for it to stand there where they go while a person presses.
+    pub(super) fn keep_controls(&mut self) {
+        if !self.here.turned.asks.is_any() || !self.shows_all() {
+            return;
+        }
+        let order = self.feed.state().order().into_iter();
+        let own = order.filter(|at| name(at).is_some_and(|id| is_decision(&id)));
+        let own = own.filter_map(|at| self.control(&at).map(|it| (at, it)));
+        self.here.turned.asks.controls = own.collect();
+    }
+
+    /// Counts anew what is chosen on those that show.
+    pub(super) fn count(&mut self) {
+        self.here.turned.asks.count = self.chosen_count();
     }
 
     /// Whether any shows. One that has just come may still [wait](super::whole) for the end of a press.
     pub(super) fn has_decisions(&self) -> bool {
-        self.shows_calls() && self.has_waiting()
+        self.here.turned.asks.is_any()
     }
 
     /// The first call that shows.
     pub(super) fn first_card(&self) -> Option<CallNumber> {
-        let shows = self.shows_calls();
-        self.cards().0.first().map(|it| it.0).filter(|_| shows)
+        self.here.turned.asks.first()
+    }
+
+    /// How many of those that show are chosen on.
+    pub(super) fn count_said(&self) -> Option<&str> {
+        self.here.turned.asks.count.as_deref()
     }
 
     /// What a call is of, and whose it is.
     fn card_title(&self, ask: &Pending) -> (String, String) {
         let whose = self.feed.state().whose(ask).unwrap_or_default();
         (marked_strictly(&ask.call.name), whose)
-    }
-
-    fn card_name(&self, ask: &Pending) -> String {
-        let (tool, whose) = self.card_title(ask);
-        format!("{tool}, {whose}")
     }
 
     /// What there is to read of a call, in order.
@@ -378,7 +487,7 @@ impl<F: Feed> Screen<F> {
     }
 
     /// How many of the calls are chosen on, and once all are what was chosen, each call counted once; or why that can't be said.
-    pub(super) fn chosen_count(&self) -> Option<String> {
+    fn chosen_count(&self) -> Option<String> {
         let chat = self.feed.state().shown_chat()?;
         let thread = chat.thread().shown()?;
         if thread.asks().next().is_none() && thread.unreadable_asks().next().is_none() {
@@ -429,24 +538,40 @@ impl<F: Feed> Screen<F> {
         if !self.is_whole() {
             self.here.transcript.declare_around(page);
         }
-        let (cards, is_open) = self.cards();
-        for (call, ask) in cards {
-            let own = Control::inert(self.card_name(ask), Role::Group);
-            page.open(Id::Region(Region::Ask(call)), own, Vec::new());
-            let stands = self.stands(ask, is_open);
-            let said = self.card_said((call, ask), stands).into_iter();
-            let part = |part| Id::Region(Region::AskedPart(call, part));
-            let said = said.map(|(of, text)| (part(of), text));
-            page.text(Id::Region(Region::Asked(call)), said);
-            for at in own_controls(controls, call) {
-                self.declare_control(page, at, leave);
+        let asks = &self.here.turned.asks;
+        // Where the calls are others by now, those that show keep what they had, and nothing comes to them.
+        let kept: Vec<Focus>;
+        let controls = if self.shows_all() {
+            controls
+        } else {
+            kept = asks.controls.iter().map(|it| it.0.clone()).collect();
+            &kept
+        };
+        let declare = |page: &mut Page<'_, Id, Command>, at: &Focus| {
+            let own = asks.controls.iter().find(|it| it.0 == *at);
+            match own.filter(|_| self.control(at).is_none()).zip(name(at)) {
+                Some(((_, own), id)) => page.add(id, gone(own)),
+                None => self.declare_control(page, at, leave),
+            }
+        };
+        for Shown {
+            call, title, said, ..
+        } in &asks.calls
+        {
+            let own = Control::inert(format!("{}, {}", title.0, title.1), Role::Group);
+            page.open(Id::Region(Region::Ask(*call)), own, Vec::new());
+            let part = |part| Id::Region(Region::AskedPart(*call, part));
+            let said = said.iter().map(|(of, text)| (part(*of), text.clone()));
+            page.text(Id::Region(Region::Asked(*call)), said);
+            for at in own_controls(controls, *call) {
+                declare(page, at);
             }
             page.close();
         }
-        self.declare_said(page, [(Region::Count, self.chosen_count().is_some())]);
+        self.declare_said(page, [(Region::Count, asks.count.is_some())]);
         for at in controls {
             if matches!(at, Focus::View(InView::Undecided | InView::Decide)) {
-                self.declare_control(page, at, leave);
+                declare(page, at);
             }
         }
         page.close();
@@ -496,14 +621,15 @@ impl<F: Feed> Screen<F> {
             0.0,
         );
         let mut top = gap;
-        for own in self.cards().0 {
-            let card = self.arrange_card(ui, own, row.width());
+        let is_late = !self.shows_all();
+        for own in &self.here.turned.asks.calls {
+            let card = self.arrange_card(ui, (own, is_late), row.width());
             let bottom = card.bottom;
             placed.take_in(&card, (row.left, top));
             top += bottom + gap;
         }
-        if let Some(count) = self.chosen_count() {
-            top = self.arrange_count(ui, theme, &mut placed, &count, (row, top)) + gap;
+        if let Some(count) = self.count_said() {
+            top = self.arrange_count(ui, theme, &mut placed, count, (row, top)) + gap;
         }
         placed.regions.insert(
             0,
@@ -516,18 +642,27 @@ impl<F: Feed> Screen<F> {
         Some(placed)
     }
 
-    /// Finds the place of one card's parts, from its own corner, or knows it from the last frame.
+    /// Finds the place of one card's parts, from its own corner, or knows it from the last frame. Where the calls are others by
+    /// now, `is_late`, it is as it was, since the state knows no more what to say of one that is gone.
     fn arrange_card(
         &self,
         ui: &mut Ui<'_, Id>,
-        (call, ask): (CallNumber, &Pending),
+        (own, is_late): (&Shown, bool),
         width: f32,
     ) -> Rc<Placed> {
+        let (call, ask) = (own.call, &*own.ask);
         let whole = Id::Region(Region::Ask(call));
         let page = Contents::of(ui, &whole);
         let given = self.given((call, ask));
+        let is_gone = is_late && self.feed.state().allows(call).is_none();
+        if let Some((look, placed)) = &*given.card.borrow()
+            && is_gone
+            && look.width.to_bits() == width.to_bits()
+        {
+            return Rc::clone(placed);
+        }
         let look = CardLook {
-            parts: self.card(ui, (whole, call, ask), page.ids()),
+            parts: self.card(ui, (whole, own), page.ids()),
             always: self.feed.state().always_label(ask),
             theme: self.theme.clone(),
             fonts: ui.backend.fonts(),
@@ -565,18 +700,13 @@ impl<F: Feed> Screen<F> {
     }
 
     /// One call: what it is and what it was given, over what can be chosen on it, where `page` has that.
-    fn card(
-        &self,
-        ui: &Ui<'_, Id>,
-        (whole, call, ask): (Id, CallNumber, &Pending),
-        page: &[Id],
-    ) -> Part<Id> {
+    fn card(&self, ui: &Ui<'_, Id>, (whole, own): (Id, &Shown), page: &[Id]) -> Part<Id> {
         let theme = &self.theme;
         let (space, gap) = (theme.space, theme.space.xs2);
-        let (tool, whose) = self.card_title(ask);
+        let (tool, whose) = &own.title;
         let title = [
-            Part::words(Job::new(tool, theme.code(theme.success.ink))),
-            Part::words(Job::new(whose, theme.small(theme.muted))),
+            Part::words(Job::new(&**tool, theme.code(theme.success.ink))),
+            Part::words(Job::new(&**whose, theme.small(theme.muted))),
         ];
         let words = page.iter().filter_map(|id| {
             let Id::Region(Region::AskedPart(.., part)) = id else {
@@ -594,14 +724,14 @@ impl<F: Feed> Screen<F> {
         let asked = page.first().map(|id| asked.key(id.clone()));
         let card = Part::column().key(whole).padding(space.xs, space.xs);
         let card = card.with(asked);
-        let verdict = Id::View(InView::Verdict(call));
+        let verdict = Id::View(InView::Verdict(own.call));
         if !page.contains(&verdict) {
             return card;
         }
         let verdict = Part::named(verdict).width(Length::Share(1.0));
         card.with([
             verdict.margin_top(space.xs3 + gap),
-            self.more(call, page).margin_top(gap),
+            self.more(own.call, page).margin_top(gap),
         ])
     }
 

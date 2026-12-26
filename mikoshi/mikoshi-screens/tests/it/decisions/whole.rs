@@ -5,13 +5,13 @@ use super::*;
 use native_surface::Wheel;
 
 /// The largest text in a narrow window, and a low window at the regular one.
-const SMALL: [(f32, f32, TextSize); 2] = [
+pub(super) const SMALL: [(f32, f32, TextSize); 2] = [
     (390.0, 720.0, TextSize::Largest),
     (390.0, 500.0, TextSize::Regular),
 ];
 
 const KEEP: Id = Id::View(InView::Keep);
-const MESSAGE: Id = Id::View(InView::Message);
+pub(super) const MESSAGE: Id = Id::View(InView::Message);
 
 /// Twenty turns, each with words of its own.
 fn talk() -> Vec<String> {
@@ -23,7 +23,7 @@ fn talk() -> Vec<String> {
 }
 
 /// The same talk with the calls of [`two`], or with none.
-fn with(calls: &[String]) {
+pub(super) fn with(calls: &[String]) {
     keeps(&Held {
         turns: talk(),
         pending: calls.to_vec(),
@@ -31,7 +31,7 @@ fn with(calls: &[String]) {
     });
 }
 
-fn opened((width, height, text): (f32, f32, TextSize)) -> Shown {
+pub(super) fn opened((width, height, text): (f32, f32, TextSize)) -> Shown {
     let mut window = open(start(session(), text), service, width);
     window.resize((width, height));
     rest(&mut window);
@@ -90,6 +90,23 @@ fn what_a_person_reads_stays_as_calls_come_and_as_the_last_is_decided() {
         turned(&mut window, &[]);
         assert!(!is_whole(&window));
         assert!(stays(&window), "{size:?}: they went");
+    }
+}
+
+/// At the very top there is nothing further up to hold on to: the session begins there as they come, and what is read then
+/// stays as they go.
+#[test]
+fn who_reads_the_top_as_calls_come_reads_on_there_as_they_go() {
+    for size in SMALL {
+        with(&[]);
+        let mut window = opened(size);
+        wheel(&mut window, -1.0e6);
+        turned(&mut window, &two().pending);
+        let (said, top) = first_read(&window);
+        turned(&mut window, &[]);
+        let now = support::painted(&window, &said).unwrap().top;
+        assert!((now - top).abs() < 1.0, "{size:?}: {now}, not {top}");
+        assert!(!is_whole(&window));
     }
 }
 
@@ -171,7 +188,7 @@ fn a_call_shows_whole_over_its_choice_and_what_sends_comes_last() {
 }
 
 /// Where each control shows that a press may be on.
-fn places(window: &Shown) -> Vec<(Id, Rect)> {
+pub(super) fn places(window: &Shown) -> Vec<(Id, Rect)> {
     let drawn = window.app().page();
     let ids = drawn.ids().into_iter().map(|(_, id)| id);
     let ids = ids.filter(|id| matches!(id, Id::View(_)));
@@ -254,6 +271,31 @@ fn a_call_that_comes_while_a_person_types_leaves_them_their_field_and_says_so() 
         assert!(says(&window, said), "{size:?}");
         let standing = support::whole(&window, &Id::Region(Region::Standing));
         assert!(standing.bottom <= support::whole(&window, &MESSAGE).top);
+        // Once they have stopped, what stands under that leads them to it, by the keyboard too.
+        let to_calls = Id::Region(Region::ToCalls);
+        for by_key in [false, true] {
+            go_to(&mut window, &MESSAGE);
+            window.rest();
+            if by_key {
+                go_to(&mut window, &to_calls);
+                press(&mut window, Key::Enter);
+            } else {
+                let at = support::whole(&window, &to_calls);
+                assert!(standing.bottom <= at.top, "{size:?}");
+                window.click(at.center());
+            }
+            window.rest();
+            let first = Id::Region(Region::Ask(call(&window, 31)));
+            let listed = support::whole(&window, &Id::Region(Region::Listed));
+            assert!(listed.contains(support::extent(&window, &first).corner()));
+            assert_eq!(
+                window.app().focus(),
+                Some(&Id::Region(Region::Decisions)),
+                "{size:?}, {by_key}: before what they choose"
+            );
+            assert_eq!(chosen(&window, 31), None);
+        }
+        assert_eq!(window.app().app.state().draft(), "And then?");
         // Who has the field and typed nothing is led to the call.
         with(&[]);
         let mut window = opened(size);
@@ -262,5 +304,6 @@ fn a_call_that_comes_while_a_person_types_leaves_them_their_field_and_says_so() 
         let first = Id::Region(Region::Ask(call(&window, 31)));
         let listed = support::whole(&window, &Id::Region(Region::Listed));
         assert!(listed.contains(support::extent(&window, &first).corner()));
+        assert!(!is_there(&window, &to_calls), "{size:?}: nor needs more");
     }
 }

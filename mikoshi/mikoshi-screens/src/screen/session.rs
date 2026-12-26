@@ -22,9 +22,9 @@ use native_components::glyph::octicons;
 use native_components::layout::{Align, Measure, Outline, Part, Places, Room, outline};
 use native_components::{
     Contents, Over, Scrolled, Sheet, StepMark, Theme, area_height, busy, field_height,
-    glyph_button, glyph_button_size, link, mark_button, ring, said, step,
+    glyph_button, glyph_button_size, link, link_size, mark_button, ring, said, step,
 };
-use native_interface::Kind as Does;
+use native_interface::{Control, Kind as Does};
 use native_surface::{Job, Laid, Picture, Point, Rect, Segment};
 use native_view::{Around, Focused, Page, Ui, divide, width_inside};
 use std::fmt::Debug;
@@ -39,6 +39,9 @@ const HIGH: f32 = 24.0;
 
 /// What a conversation, or the text in an item, is called.
 const TALK: Id = Id::Region(Region::Conversation);
+/// What leads to the calls that wait, and what it says.
+const TO_CALLS: Id = Id::Region(Region::ToCalls);
+const GO: &str = "Go to the call";
 /// The main view, with all that is in it.
 const VIEW: Id = Id::Region(Region::View);
 /// Why the last message wasn't sent, or the last answer ended before its time.
@@ -103,6 +106,7 @@ impl<F: Feed> Measure<Id> for Measures<'_, '_, F> {
                 (0.0, words.height.ceil().max(theme.small(theme.muted).line))
             }
             _ if ui.control(id).is_none() => return None,
+            &TO_CALLS => link_size(ui, theme, id, width),
             Id::View(InView::Message) => {
                 let fits = |lines: &u16| field_height(theme, *lines, false) <= self.most;
                 let lines = (1..=LINES).rev().find(fits).unwrap_or(1);
@@ -197,6 +201,7 @@ impl Placed {
                 Id::Region(
                     Region::Conversation | Region::Beside | Region::Standing | Region::Sending,
                 ) => continue,
+                &TO_CALLS => &mut placed.links,
                 Id::Region(_) => &mut placed.regions,
                 id if is_tab(id) => &mut placed.tabs,
                 id if icon(id, false).is_some() => &mut placed.glyphs,
@@ -399,6 +404,9 @@ impl<F: Feed> Screen<F> {
                 (Region::EndedSide, !self.ended_side().is_empty()),
             ],
         );
+        if self.leads_to_calls() {
+            page.add(TO_CALLS, Control::new(GO, Does::Link(Command::ToCalls)));
+        }
         let (beside, composer) = self.before(composer, |id| !is_beside(id));
         // Why a session can't be read stands by what reads it again, over the messages.
         let failure = [(Region::Failure, self.failure().is_some())];
@@ -692,7 +700,9 @@ impl<F: Feed> Screen<F> {
 
         let calls = self.arrange_decisions(ui, theme, width);
         let beside = self.arrange_beside(ui, theme, width);
-        let own = Contents::of(ui, &page).only(|id| *id == FAILURE || is_composer(id));
+        let own =
+            Contents::of(ui, &page).only(|id| *id == FAILURE || *id == TO_CALLS || is_composer(id));
+        let leads = own.ids().contains(&TO_CALLS);
         let status = Id::Region(self.standing_region());
         let waiting = beside.as_ref().map(|it| {
             let part = Part::open(BESIDE).height(it.bottom);
@@ -708,6 +718,8 @@ impl<F: Feed> Screen<F> {
             Part::open(TALK).height(in_box).margin_bottom(close),
             Part::named(status.clone()).margin_bottom(close),
         ]);
+        let lead = Part::named(TO_CALLS).align_self(Align::Start);
+        let rest = rest.with(leads.then(|| lead.margin_bottom(gap)));
         let rest = rest.with(waiting).with(failure);
         let rest = rest.with([self.compose(self.composer_ids())]);
         let measures = (across, room - 2.0 * reach);
@@ -913,7 +925,7 @@ impl<F: Feed> Screen<F> {
         // Until the session is read nobody knows which calls wait, and one that waits for the end of a press is still to come.
         let chat = self.feed.state().shown_chat();
         let is_read = chat.is_some_and(|chat| chat.thread().shown().is_some());
-        let is_known = is_read && self.has_waiting() == self.has_decisions();
+        let is_known = is_read && self.shows_all();
         let first = self.first_card();
         let was_at_end = self.here.transcript.is_at_end() || self.here.cards.shows_end;
         let (has_come, goes_on) = match is_known {
@@ -1021,9 +1033,8 @@ impl<F: Feed> Screen<F> {
         ui.place(&Id::Region(Region::Listed), view);
         let reach = theme.focus_reach;
         let has_come = self.turn_to_calls(ui);
-        // Who is typing a message keeps that in view, and reads over it that the answer waits for them.
-        let is_typing = ui.focus() == Some(&MESSAGE) && !self.feed.state().draft().is_empty();
-        if has_come && !is_typing {
+        // Who is typing a message keeps that in view, and reads over it that the answer waits for them, with what leads there.
+        if has_come && !self.is_typing() {
             self.here.transcript.bring_part();
         }
         let (top, bottom) = self.here.transcript.span();

@@ -47,7 +47,7 @@ use native_http::client::Client;
 use native_http::folders::Folders;
 use native_http::runtime::Runtime;
 use native_surface::{Backend, Input};
-use native_view::{Page, Ui};
+use native_view::{Page, Pressing, Ui};
 
 use crate::claim;
 use crate::reactors::{CatalogWatcher, Order, SchemeWatcher};
@@ -530,7 +530,7 @@ impl native_frame::App for Shell {
     type Id = <Screen as native_frame::App>::Id;
     type Command = <Screen as native_frame::App>::Command;
 
-    fn begin(&mut self, input: &Input, backend: &mut dyn Backend) {
+    fn begin(&mut self, input: &Input, pressing: Pressing, backend: &mut dyn Backend) {
         // An order is run as a key or a click is, through `run`.
         for order in self.inbox.take() {
             let command = match order {
@@ -540,7 +540,7 @@ impl native_frame::App for Shell {
             self.run(command, backend);
         }
         if let Some(screen) = &mut self.screen {
-            screen.begin(input, backend);
+            screen.begin(input, pressing, backend);
         }
     }
 

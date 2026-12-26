@@ -6,7 +6,7 @@ use native_headless::Window;
 use native_interface::Control;
 use native_interface::aria::Role;
 use native_surface::{Backend, Input, Rect};
-use native_view::{Page, Ui};
+use native_view::{Page, Pressing, Ui};
 
 const SAID: [(&str, Role); 3] = [
     ("Going on with one file.", Role::Status),
@@ -20,7 +20,7 @@ impl App for Client {
     type Id = usize;
     type Command = ();
 
-    fn begin(&mut self, _input: &Input, _backend: &mut dyn Backend) {}
+    fn begin(&mut self, _input: &Input, _pressing: Pressing, _backend: &mut dyn Backend) {}
 
     fn page(&self) -> Page<'_, usize, ()> {
         let mut page = Page::default();

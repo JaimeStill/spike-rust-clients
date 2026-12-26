@@ -3,7 +3,9 @@
 use super::budget::{Left, Spending};
 use super::hint::Hint;
 use super::popup::{OpenList, Popup};
-use native_interaction::{Drawn, Landing, Lent, Opened, Over, Part, Room, Scene, Stroke, ToldIn};
+use native_interaction::{
+    Drawn, Landing, Lent, Opened, Over, Part, Pressing, Room, Scene, Stroke, ToldIn,
+};
 use native_interface::aria::{Node, NodeId};
 use native_interface::{Control, Key, node_id};
 use native_surface::{Backend, Drag, Field, Job, Laid, Point, Rect, Style};
@@ -103,6 +105,11 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
     /// The time, in seconds, as the backend counts it: for what shows only after a while, such as a hint.
     pub fn time(&self) -> f64 {
         self.given.lent.time()
+    }
+
+    /// Whether a person presses, anywhere in the window, for what would move something to wait for the end of that.
+    pub fn pressing(&self) -> Pressing {
+        self.given.lent.pressing()
     }
 
     /// What a frame takes, in seconds, for what moves by itself.

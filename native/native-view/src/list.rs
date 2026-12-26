@@ -138,6 +138,9 @@ enum Anchor {
     Row(usize, f32),
     /// How far the view's top is from the top of everything, until it is known what stands there.
     Part(f64),
+    /// How far the view's top is from the end of the rows, whatever comes to them: what stands under them is pressed. It is
+    /// over with the [press](Pressing), and `follows` says whether the end was followed before.
+    Under { from: f64, follows: bool },
 }
 
 /// The rows, what is known of each, and which are in view. `K` names a row, and `T` is what it's laid out as.
@@ -554,6 +557,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
                 row.map_or(0.0, |row| row.top + f64::from(shift))
             }
             Anchor::Part(offset) => offset,
+            Anchor::Under { from, .. } => self.end_of_rows() + from,
         };
         offset.clamp(0.0, self.length())
     }
@@ -731,13 +735,16 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     /// what there is now, and so does [`Self::go_with`].
     fn begin<I: Clone + PartialEq + Hash>(
         &mut self,
-        ui: &Ui<'_, I>,
+        ui: &mut Ui<'_, I>,
         rect: Rect,
     ) -> (Option<Vec<Stroke>>, Seen) {
+        self.hold_what_is_under(ui);
         if std::mem::take(&mut self.outstays)
-            && let Anchor::Row(_, shift) = &mut self.anchor
+            && let Anchor::Row(row, shift) = &mut self.anchor
         {
-            *shift += divide(rect).0.top - self.view.top;
+            // Over the first row there is nothing to show.
+            let top = self.rows.get(*row).map_or(0.0, |it| it.top as f32);
+            *shift = (*shift + divide(rect).0.top - self.view.top).max(-top);
         }
         let strokes = self.hear_press(ui, rect, false);
         let from = self.aimed();
@@ -770,7 +777,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         let strokes = ui.strokes(self.name, rect);
         let (view, _) = divide(rect);
         if strokes.is_none() {
-            self.let_go(is_tended);
+            self.let_go();
         }
         for stroke in strokes.iter().flatten() {
             match *stroke {
@@ -780,23 +787,29 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
                     if self.is_down && is_tended {
                         self.begin_press(at);
                     }
+                    let (y, end) = (self.distance(at.y), self.end_of_rows());
+                    if self.is_down && self.lead.1 > 0.0 && y >= end {
+                        let follows = match self.anchor {
+                            Anchor::Under { follows, .. } => follows,
+                            own => own == Anchor::End,
+                        };
+                        let from = self.aimed() - end;
+                        self.anchor = Anchor::Under { from, follows };
+                    }
                     if self.is_down && self.anchor == Anchor::Start {
                         self.was_at_start = true;
                         self.hold_under(at);
                     }
                 }
-                Stroke::Up => self.let_go(is_tended),
+                Stroke::Up => self.let_go(),
                 _ => {}
             }
         }
         strokes
     }
 
-    fn let_go(&mut self, is_tended: bool) {
+    fn let_go(&mut self) {
         self.is_down = false;
-        if is_tended {
-            self.end_press();
-        }
         if std::mem::take(&mut self.was_at_start) && self.aimed() < 0.5 {
             self.anchor = Anchor::Start;
         }
@@ -810,7 +823,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     /// What was pressed stays also where too little is left under it, for which there is room then until the person scrolls
     /// back or more comes; and it isn't brought further into view.
     fn go_with(&mut self, went: Went) {
-        if self.anchor == Anchor::End {
+        if matches!(self.anchor, Anchor::End | Anchor::Under { .. }) {
             return;
         }
         let (by, offset) = (went.by, self.aimed());
@@ -835,8 +848,28 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
 
     /// Where the rows start and end on the screen, with the space around them.
     pub fn span(&self) -> (f32, f32) {
-        let end = self.height - f64::from(self.lead.1);
+        let end = self.end_of_rows();
         (self.on_screen(f64::from(self.lead.0)), self.on_screen(end))
+    }
+
+    /// Where the rows end and what stands under them begins, from the top of everything.
+    fn end_of_rows(&self) -> f64 {
+        self.height - f64::from(self.lead.1)
+    }
+
+    /// Holds on to what stands under the rows where that is what was pressed, so that rows that come or go over it leave it
+    /// where it is, and lets go of it once the press is over.
+    fn hold_what_is_under<I: Clone + PartialEq + Hash>(&mut self, ui: &mut Ui<'_, I>) {
+        if let Anchor::Under { follows, .. } = self.anchor {
+            match ui.pressing() {
+                it if !it.is_on() && follows => self.anchor = Anchor::End,
+                it if !it.is_on() => self.hold_at(self.aimed()),
+                it => it
+                    .left()
+                    .into_iter()
+                    .for_each(|it| ui.backend.wake_after(it)),
+            }
+        }
     }
 
     /// Brings a part of everything into view, by how far its top and bottom are from the top, with some space around it:
@@ -1172,6 +1205,7 @@ impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
         painter: &dyn Painter<K, Laid = T>,
     ) {
         (self.tended.is_on, self.tended.now) = (true, ui.time());
+        self.tended.pressing = ui.pressing();
         let strokes = self.hear_press(ui, rect, true);
         // What they do in this frame, they do to what they saw.
         let does_nothing = |it: &Stroke| match it {

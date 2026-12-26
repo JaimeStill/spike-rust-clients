@@ -3,6 +3,7 @@
 use super::Interaction;
 use super::focus::Landing;
 use super::places::Part;
+use super::pressing::Pressing;
 use super::scene::Scene;
 use super::scroll::Stroke;
 use super::select::Offer;
@@ -112,6 +113,11 @@ impl<'a, I: Clone + PartialEq + Hash> Lent<'a, I> {
     /// What a frame takes, in seconds.
     pub fn step(&self) -> f32 {
         self.own.input.step
+    }
+
+    /// Whether a person presses, and for how long that has to find what it found.
+    pub fn pressing(&self) -> Pressing {
+        self.own.pressing
     }
 
     /// Whether a list is to tell a tool of all its rows anew, or `None` where no tool listens. `last` is when it last told of

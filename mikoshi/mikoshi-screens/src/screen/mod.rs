@@ -61,7 +61,6 @@ use self::outbox::{Ask, InPlace, Refused, Told};
 use self::picker::Choosing;
 use self::places::Place;
 use self::search::Results;
-use self::whole::Pressing;
 use crate::{Feed, follow};
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::id::{ContextId, MessageId, RuleId};
@@ -82,7 +81,7 @@ use native_components::tokens::Scheme;
 use native_components::{Body, Command as Reading, Destination, Grip, Lead, LinkKey, Theme, Tree};
 use native_frame::Effect;
 use native_surface::{Backend, Files, Input, Point, Rect};
-use native_view::{Page, Ui};
+use native_view::{Page, Pressing, Ui};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -148,6 +147,8 @@ pub enum Region {
     ReadingSide,
     /// That the sub-agent whose side shows has ended. Each of these three is told by itself, as it comes to be so.
     EndedSide,
+    /// What leads a person who was typing as a call came to that, which moved nothing.
+    ToCalls,
     /// What is said of a text of which only the beginning shows, at its end.
     Below,
     /// By which filters a search was asked.
@@ -358,6 +359,8 @@ pub enum Command {
     Files(Files),
     /// Ends telling why the last thing couldn't be done.
     EndRefusal,
+    /// Leads to the first call that waits. Sending it twice is safe.
+    ToCalls,
     /// Closes the window.
     Quit,
     /// Reads the sets again and offers what is there now, as when a file of them changed. Sending it twice is safe.
@@ -430,7 +433,7 @@ pub struct Screen<F> {
     events: EventLog,
     /// The moment that the frame is of, from its start.
     now: Timestamp,
-    /// How high the window is, and whether a person presses in it.
+    /// How high the window is, and how a press in it stands.
     high: f32,
     pressing: Pressing,
 }
@@ -592,13 +595,15 @@ impl<F: Feed> native_frame::App for Screen<F> {
     type Id = Id;
     type Command = Command;
 
-    fn begin(&mut self, input: &Input, _backend: &mut dyn Backend) {
+    fn begin(&mut self, input: &Input, pressing: Pressing, _backend: &mut dyn Backend) {
         let is_wide = Breadth::of(input.size.0) == Breadth::Wide;
         if self.feed.state().is_wide() != is_wide {
             let _ = self.feed.run(Asked::SetWide(is_wide));
         }
-        self.filling.press(input.held);
-        self.pressing.note(input);
+        self.pressing = pressing;
+        if pressing.is_on() {
+            self.keep_controls();
+        }
         self.high = input.size.1;
         self.end_over(input);
         self.press_on(input);
@@ -632,6 +637,7 @@ impl<F: Feed> native_frame::App for Screen<F> {
             Command::Event(act) => self.act_on_events(act),
             Command::Files(files) => self.take_files(files),
             Command::EndRefusal => self.refusal.clear(),
+            Command::ToCalls => self.here.cards.lead(),
             Command::Quit => backend.close(),
             Command::ReadSets => self.read_sets(),
             Command::Prefer(scheme) => self.prefer(scheme),
@@ -685,7 +691,8 @@ impl<F: Feed> native_frame::App for Screen<F> {
         if let Some(left) = self.said.was_told(ui.time()) {
             ui.backend.wake_after(left);
         }
-        if let Some(left) = self.turns_in() {
+        let turns = self.turns_in().into_iter();
+        for left in turns.chain(self.filling.says_in(self.pressing)) {
             ui.backend.wake_after(left);
         }
         self.was_in_place = self.in_place();

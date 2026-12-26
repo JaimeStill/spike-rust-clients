@@ -3,6 +3,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
+mod pressed;
 mod whole;
 
 use crate::allocated::large_ones;
@@ -426,13 +427,15 @@ fn a_press_on_a_choice_chooses_on_no_call_that_took_the_place_of_its_own() {
     feed.state.run(Command::Reload).unwrap();
     window.frame();
     window.frame();
-    // The other shows under the button that is still down.
-    let own = support::shows(&window, &verdict(&window, 33));
-    assert!(own.contains(approve), "{own:?} is where the press began");
+    // The other waits for the end of it.
+    assert!(!is_there(&window, &verdict(&window, 33)));
     window.button(approve, false, false);
     window.frame();
     let now = |window: &Shown| [31, 32, 33].map(|it| chosen(window, it));
     assert_eq!(now(&window), [None; 3]);
+    window.rest();
+    let own = support::shows(&window, &verdict(&window, 33));
+    assert!(own.contains(approve), "{own:?} is where the press began");
     // One that begins on it does.
     window.click(approve);
     window.frame();
@@ -1568,7 +1571,9 @@ fn a_choice_that_comes_back_as_the_other_of_its_name_goes_is_seen_before_it_can_
                     })
                 };
                 let was_seen = is_seen(&window);
-                assert_eq!(was_seen, frames > 0, "{case}: the choice is seen");
+                // Under a press it waits for the end of that.
+                let shows = frames > 0 && by != By::Click;
+                assert_eq!(was_seen, shows, "{case}: the choice is seen");
                 // A tool may press what it hasn't been told of, or was told is gone: that is for nothing.
                 let is_told = window.told(|heard| heard.nodes.contains_key(&node_id(&SEND)));
                 assert_eq!(is_told, was_seen, "{case}: a tool hears both at once");
@@ -1578,6 +1583,9 @@ fn a_choice_that_comes_back_as_the_other_of_its_name_goes_is_seen_before_it_can_
                     By::Tool => window.ask(Action::Click, node_id(&SEND)),
                 }
                 rest(&mut window);
+                if posts(&window).is_empty() {
+                    window.rest();
+                }
                 assert!(was_seen || posts(&window).is_empty(), "{case}: unseen");
                 assert!(is_seen(&window) || was_seen, "{case}: it comes back");
                 if posts(&window).is_empty() {

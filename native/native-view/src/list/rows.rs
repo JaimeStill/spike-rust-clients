@@ -4,7 +4,7 @@
 //! added is that a row has no height until its text is laid out, so what comes into view is found by rows that lie where the
 //! wheel left them, and they are laid out again where that brings others.
 
-use super::{Lines, List, Look, Seen, Went, divide};
+use super::{Anchor, Lines, List, Look, Seen, Went, divide};
 use crate::Ui;
 use native_interaction::Stroke;
 use native_interface::node_id;
@@ -203,13 +203,15 @@ fn show<I: Clone + PartialEq + Hash, R: Rows<I>>(
     let list = rows.parts().0;
     let edges = focus.map(|it| it.edges(list.lead.0));
     let held = ui.focus().map(node_id).zip(edges);
-    let stays = std::mem::take(&mut list.stays);
+    // What is under a press is where the person wants it.
+    let is_pressed = matches!(list.anchor, Anchor::Under { .. });
+    let stays = std::mem::take(&mut list.stays) || is_pressed;
     let has_moved = list.kept.follow(height, held) && !stays;
     let gone = ui.focus().filter(|_| has_gone);
     let wanted = match gone.and_then(|id| rows.find(id)) {
         Some(found) => Some(Wanted::Asked(found)),
         None => rows.wanted(ui).or(match focus.map(Focused::target) {
-            Some(own) if has_gone => Some(Wanted::Asked(own)),
+            Some(own) if has_gone && !is_pressed => Some(Wanted::Asked(own)),
             Some(own) if has_moved => Some(Wanted::Moved(own)),
             _ => None,
         }),

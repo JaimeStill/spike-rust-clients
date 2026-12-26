@@ -40,7 +40,7 @@ use native_surface::{
     Backend, Color, Doing, Edited, Field, FileList, Files, Input, Job, Laid, Line, NoFiles, Paint,
     Path, Picture, Point, Rect, Shape, Style, WebAddress, Wheel,
 };
-use native_view::{Budget, Page, Ui};
+use native_view::{Budget, Page, Pressing, Ui};
 use std::collections::HashSet;
 use std::fmt::Debug;
 use std::hash::Hash;
@@ -1628,9 +1628,9 @@ impl<A: App> App for Watched<A> {
     type Id = A::Id;
     type Command = A::Command;
 
-    fn begin(&mut self, input: &Input, backend: &mut dyn Backend) {
+    fn begin(&mut self, input: &Input, pressing: Pressing, backend: &mut dyn Backend) {
         self.started = Instant::now();
-        self.app.begin(input, backend);
+        self.app.begin(input, pressing, backend);
     }
 
     fn page(&self) -> Page<'_, A::Id, A::Command> {
