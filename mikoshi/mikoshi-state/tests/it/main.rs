@@ -5,6 +5,7 @@ mod answers;
 mod app;
 mod chat;
 mod content;
+mod copying;
 #[cfg(test)]
 mod deciding;
 mod decisions;

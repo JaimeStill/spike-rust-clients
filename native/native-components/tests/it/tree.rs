@@ -253,9 +253,10 @@ fn tab(reading: &mut impl Driver<Window>, back: bool) {
 fn tab_reaches_every_link_and_back<D: Driver<Window>>() {
     for split in [false, true] {
         let mut reading = open::<D>(SIZE, written(COPIES, split));
-        // The focus is never nowhere.
-        assert_eq!(focused(&reading).0, "Conversation");
+        // The first key shows where the focus is, and it is never nowhere from then on.
         reading.press(Key::Home, Modifiers::NONE);
+        reading.frame();
+        assert_eq!(focused(&reading).0, "Conversation");
         for copy in 0..COPIES {
             tab(&mut reading, false);
             let (words, target) = focused(&reading);
@@ -350,6 +351,7 @@ fn a_link_opens_by_a_click_and_not_by_a_drag<D: Driver<Window>>() {
 
 fn escape_lets_go_of_the_selection_and_keeps_the_keyboard<D: Driver<Window>>() {
     let mut reading = open::<D>(SIZE, written(2, false));
+    arrive(&mut reading);
     reading.select_all();
     assert!(shown(&reading).transcript.selected().is_some());
     reading.press(Key::Escape, Modifiers::NONE);

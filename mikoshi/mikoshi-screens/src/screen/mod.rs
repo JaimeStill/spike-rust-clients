@@ -86,7 +86,7 @@ use native_components::{
     Body, Command as Reading, Destination, Grip, InPlayer, Lead, LeafRoom, LinkKey, Theme, Tree,
 };
 use native_frame::Effect;
-use native_surface::{Backend, Files, Input, Point, Rect};
+use native_surface::{Backend, Color, Files, Input, Point, Rect};
 use native_view::{Page, Pressing, Ui};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -659,6 +659,10 @@ impl<F: Feed> native_frame::App for Screen<F> {
     type Id = Id;
     type Command = Command;
 
+    fn ground(&self) -> Option<Color> {
+        Some(self.theme.bg.base)
+    }
+
     fn begin(&mut self, input: &Input, pressing: Pressing, _backend: &mut dyn Backend) {
         let is_wide = Breadth::of(input.size.0) == Breadth::Wide;
         if self.feed.state().is_wide() != is_wide {
@@ -672,7 +676,10 @@ impl<F: Feed> native_frame::App for Screen<F> {
         self.say_of_left();
         self.settle();
         // What shows as gone was there for this, and goes after it.
-        self.here.turned.asks.see(input);
+        let here = &mut self.here;
+        here.turned
+            .asks
+            .see(input, &here.cards, here.focus.as_ref());
         self.now = self.feed.now();
         self.checks_since = self
             .is_checking()

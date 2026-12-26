@@ -51,7 +51,7 @@ impl<I> Default for Places<I> {
 
 impl<I> Drawn<I> {
     /// Whether enough of it shows for a person to see that it is there.
-    fn is_seen(&self) -> bool {
+    pub(crate) fn is_seen(&self) -> bool {
         self.shown.width() >= 1.0 && self.shown.height() >= 1.0
     }
 }

@@ -229,6 +229,20 @@ pub async fn pause(length: Duration) {
     tokio::time::sleep(length).await;
 }
 
+/// Begins what answers by a call from a thread of its own, such as a dialog of the system's, and waits for that. `begin` may
+/// block for a moment, and what it returns is held until the answer has come or this is dropped. Where the call is let go
+/// of and never made, this is [`Error::Ended`].
+pub async fn called<T: Send + 'static, H: Send + 'static>(
+    begin: impl FnOnce(Box<dyn FnOnce(T) + Send>) -> H + Send + 'static,
+) -> Result<T, Error> {
+    let (tell, told) = tokio::sync::oneshot::channel();
+    let begun = blocking(move || Ok(begin(Box::new(move |it| _ = tell.send(it)))));
+    let held = begun.await?;
+    let answer = told.await;
+    drop(held);
+    answer.map_err(|_| Error::Ended)
+}
+
 /// Runs `work`, which blocks, where it holds up no other future. Reading and writing files is such work, and
 /// a file on a network share can take minutes. Cancelling this doesn't stop `work`, so each piece is short.
 pub(crate) async fn blocking<T: Send + 'static>(

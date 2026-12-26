@@ -14,6 +14,7 @@ mod changes;
 mod chat;
 mod content;
 mod contexts;
+mod copying;
 mod decisions;
 mod doubts;
 mod drafts_held;
@@ -72,6 +73,8 @@ use stopped::Stopped;
 use undo::Undo;
 
 pub use content::{Loudness, Save, Saving};
+use copying::Copies;
+pub use copying::Copying;
 pub use ended::AllNotices;
 use ended::Ended;
 pub use fresh::Live;
@@ -215,6 +218,8 @@ pub struct State {
     loudness: Loudness,
     /// How the last download of each item ended.
     saved: Ended,
+    /// The copies that are being opened, or were.
+    copies: Copies,
     /// What is typed in the search and wasn't asked.
     unasked: Option<String>,
     overlay: Option<Overlay>,
@@ -277,6 +282,7 @@ impl State {
             saves: Vec::new(),
             loudness: Loudness::default(),
             saved: Ended::default(),
+            copies: Copies::default(),
             unasked: None,
             overlay: None,
             notices: Notices::default(),
@@ -467,6 +473,7 @@ impl State {
         });
         let posts = events.into_iter().chain(self.post_listens());
         let files = self.uploads.listens().chain(self.content_listens());
+        let files = files.chain(self.copies_listen());
         posts.chain(files).chain(self.signals_listen()).collect()
     }
 
@@ -590,6 +597,8 @@ impl State {
             Command::TogglePrompt => self.check_prompt(),
             Command::Save(item, _) => self.check_save(item),
             Command::StopSaving(item) => self.check_stop_save(*item),
+            Command::OpenCopy(item) => self.check_open_copy(*item),
+            Command::StopOpening(item) => self.check_stop_opening(*item),
             Command::Change(change) => self.check_change(change),
             Command::Undo => self.check_undo(),
         }
@@ -706,6 +715,8 @@ impl State {
             Command::TogglePrompt => self.toggle_prompt(),
             Command::Save(item, to) => self.save(item, to),
             Command::StopSaving(item) => self.stop_save(item),
+            Command::OpenCopy(item) => self.open_copy(item),
+            Command::StopOpening(item) => self.stop_opening(item),
             Command::Change(change) => self.change(change),
             Command::Undo => self.take_back(),
         }
@@ -764,6 +775,7 @@ impl State {
             (Source::Page(..), heard) => self.hear_page(listen, heard),
             (Source::Sound(_), heard) => self.hear_sound(heard),
             (Source::Save(..), heard) => self.hear_save(listen, heard),
+            (Source::Copy(_), heard) => self.hear_copy(listen, heard),
             (Source::Stages(_), heard) => self.hear_stage(heard),
             (Source::Signals, heard) => self.hear_signal(heard),
         }

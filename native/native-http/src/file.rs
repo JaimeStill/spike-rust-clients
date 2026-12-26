@@ -65,8 +65,16 @@ impl Source {
         self.stamp.length
     }
 
-    /// Reads the file through, `read` being told how far it is after each block.
+    /// Reads the file through, `read` being told how far it is after each block. It fails where the file isn't as it was when
+    /// it was opened.
     pub(crate) async fn print(&self, read: impl Fn(u64)) -> Result<Print, Error> {
+        let print = self.print_as_read(read).await?;
+        self.check().await?;
+        Ok(print)
+    }
+
+    /// As [`print`](Self::print), for one who goes by the bytes that were read alone, whoever sets the file's time meanwhile.
+    pub(crate) async fn print_as_read(&self, read: impl Fn(u64)) -> Result<Print, Error> {
         let mut whole = Hasher::new();
         let mut blocks = Vec::new();
         for index in 0..self.length().div_ceil(BLOCK as u64) {
@@ -80,7 +88,6 @@ impl Source {
             blocks.push(block);
             read(self.length().min((index + 1) * BLOCK as u64));
         }
-        self.check().await?;
         Ok(Print {
             whole: whole.finish(),
             blocks,
@@ -148,33 +155,34 @@ impl Claim {
     /// The folder for it is made where it isn't there, as a browser makes the one it downloads into, but none around that:
     /// what is missing then is a disk, more likely.
     pub async fn of(path: PathBuf) -> Result<Self, Error> {
+        blocking(move || Self::now(&path)).await
+    }
+
+    /// The same, on a thread that may wait.
+    pub(crate) fn now(path: &Path) -> Result<Self, Error> {
         /// How many names are tried. After those it is told as a folder that is full.
         const MOST: u32 = 1000;
-        blocking(move || {
-            if let Some(folder) = path.parent().filter(|it| !it.is_dir())
-                && let Err(error) = fs::create_dir(folder)
-                && error.kind() != io::ErrorKind::AlreadyExists
-            {
-                return Err(failed("make the folder", folder, &error));
+        if let Some(folder) = path.parent().filter(|it| !it.is_dir())
+            && let Err(error) = fs::create_dir(folder)
+            && error.kind() != io::ErrorKind::AlreadyExists
+        {
+            return Err(failed("make the folder", folder, &error));
+        }
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+        let ending = path.extension().map(|it| format!(".{}", it.display()));
+        let ending = ending.unwrap_or_default();
+        let numbered = (1..=MOST).map(|it| path.with_file_name(format!("{stem} ({it}){ending}")));
+        for name in std::iter::once(path.to_owned()).chain(numbered) {
+            match fs::File::create_new(&name) {
+                Ok(_) => return Ok(Self { path: Some(name) }),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(failed("make", &name, &error)),
             }
-            let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-            let ending = path.extension().map(|it| format!(".{}", it.display()));
-            let ending = ending.unwrap_or_default();
-            let numbered =
-                (1..=MOST).map(|it| path.with_file_name(format!("{stem} ({it}){ending}")));
-            for name in std::iter::once(path.clone()).chain(numbered) {
-                match fs::File::create_new(&name) {
-                    Ok(_) => return Ok(Self { path: Some(name) }),
-                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-                    Err(error) => return Err(failed("make", &name, &error)),
-                }
-            }
-            Err(Error::File(format!(
-                "{} is there {MOST} times",
-                path.display()
-            )))
-        })
-        .await
+        }
+        Err(Error::File(format!(
+            "{} is there {MOST} times",
+            path.display()
+        )))
     }
 
     /// Where it is.
@@ -229,6 +237,20 @@ fn read_at(file: &File, mut bytes: &mut [u8], mut at: u64) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Sets a file's time to now, for what is cleared by when it was used. That takes no right to write into it.
+pub(crate) fn note_use(path: &Path) -> io::Result<()> {
+    let mut options = File::options();
+    #[cfg(not(windows))]
+    options.read(true);
+    #[cfg(windows)]
+    {
+        /// `FILE_WRITE_ATTRIBUTES`.
+        const ATTRIBUTES: u32 = 0x100;
+        std::os::windows::fs::OpenOptionsExt::access_mode(&mut options, ATTRIBUTES);
+    }
+    options.open(path)?.set_modified(SystemTime::now())
 }
 
 /// The end of a file's name while it is half written.
@@ -384,6 +406,26 @@ impl Drop for Partial {
             _ = fs::remove_file(&self.path);
         }
     }
+}
+
+/// Copies the file at `from` to `to`, whole or not at all, as [`Partial`] writes one.
+pub async fn copy_whole(from: &Path, to: &Path) -> Result<(), Error> {
+    let (from, to) = (from.to_owned(), to.to_owned());
+    blocking(move || {
+        let failed = |error| failed("read", &from, &error);
+        let mut source = File::open(&from).map_err(failed)?;
+        let mut partial = Partial::create(&to)?;
+        let mut block = vec![0; BLOCK];
+        loop {
+            match io::Read::read(&mut source, &mut block) {
+                Ok(0) => return partial.keep(),
+                Ok(read) => partial.write(&block[..read])?,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(failed(error)),
+            }
+        }
+    })
+    .await
 }
 
 /// Writes `bytes` as the whole of the file at `path`, as [`Partial`] does, and makes its folder if it has

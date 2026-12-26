@@ -8,15 +8,17 @@ use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use mikoshi_app::reactors::Order;
 use mikoshi_app::root::{Keeper, Opened, Shell, Threads, leave};
 use mikoshi_fixture::server::Service as Server;
-use mikoshi_screens::Screen;
 use mikoshi_state::app::App;
 use mikoshi_state::command::Command;
 use mikoshi_state::disk::Disk;
 use mikoshi_state::location::Location;
 use mikoshi_state::settings::{self, Scheme, SetName, Setting};
 use native_catalog::Themes;
+use native_components::tokens::Scheme as Shade;
+use native_frame::App as _;
 use native_http::client::Client;
 use native_http::folders::Folders;
 use native_lifecycle::lifecycle::{
@@ -130,11 +132,7 @@ fn run(
         );
         let themes = Themes::read(Vec::new()).unwrap_or_else(|it| panic!("the shipped sets: {it}"));
         let (_, inbox) = orders(wake);
-        let shell = Shell::new(
-            Screen::new(app, themes, native_components::tokens::Scheme::Light),
-            inbox,
-            state.clone(),
-        );
+        let shell = Shell::new((app, themes, Shade::Light), inbox, state.clone());
         match ends {
             Ends::Closes => Ok(()),
             Ends::Fails => Err("the event loop failed".to_owned()),
@@ -148,6 +146,36 @@ fn run(
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         lifecycle.run("window", window)
     }))
+}
+
+/// The desktop mostly answers while the window and its graphics start, and the first frame's letters are blended for what the
+/// program says then.
+#[test]
+fn a_window_opens_on_the_ground_of_the_scheme_that_the_system_has_said_by_then() {
+    let ground = |said: &[Shade]| {
+        let folders = folders("shutdown-scheme");
+        let server = Server::routed(|_| (404, String::new()));
+        let wake = Arc::new(|| {});
+        let (lifecycle, state) = composed(&folders, &server, wake.clone());
+        let lent = state.for_("window");
+        let window = || {
+            let themes =
+                Themes::read(Vec::new()).unwrap_or_else(|it| panic!("the shipped sets: {it}"));
+            let (to, inbox) = orders(wake);
+            for shade in said {
+                assert!(to.send(Order::Prefer(*shade)));
+            }
+            let shell = Shell::new((lent.take(), themes, Shade::Light), inbox, state.clone());
+            shell.ground()
+        };
+        match lifecycle.run("window", window) {
+            Ended::Ran(ground, _) => ground,
+            _ => panic!("it didn't start"),
+        }
+    };
+    let light = ground(&[]);
+    assert_eq!(ground(&[Shade::Dark, Shade::Light]), light);
+    assert_ne!(ground(&[Shade::Dark]), light);
 }
 
 fn kept(folders: &Folders, server: &Server) -> (Scheme, SetName, Location) {
