@@ -248,11 +248,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
             }
             Event::Tab { back } => {
                 let id = self.focus.id();
-                let is_first = |id: &&I| !back && self.focus.is_put() && self.has_room(page, id);
-                let next = match id.filter(is_first) {
-                    Some(first) => Some(first.clone()),
-                    None => id.and_then(|id| self.next(page, id, back)),
-                };
+                let next = id.and_then(|id| self.next(page, id, back));
                 next.map(|id| Outcome::Focus(id, true))
             }
             Event::Travel { back, .. } => {
