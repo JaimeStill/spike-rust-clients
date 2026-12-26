@@ -1464,11 +1464,12 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                     continue;
                 }
                 window.click(on);
-                // By the person's own hand, but to where they saw nothing yet.
-                for _ in 0..4 {
-                    watch.frame(&mut window, true);
-                }
+                // By the person's own hand, but to where they saw nothing yet: it stands there from the frame on that shows it.
+                watch.frame(&mut window, true);
                 watch.uncover();
+                for _ in 0..3 {
+                    watch.frame(&mut window, false);
+                }
                 let led = window.app().focus().cloned();
                 let Some(led @ Id::Region(Region::Ask(_))) = led else {
                     panic!("it leads to {led:?}: {}", case());
@@ -1576,7 +1577,7 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
 #[test]
 fn no_press_in_any_order_approves_what_had_not_stood_there() {
     let mut count = (0, 0);
-    // In 173 the notices lie over what leads to the next call. In 358 a double click follows on that, where it led. In 147 a person comes back to a side by a press, whose calls
+    // In 173 the notices lie over what leads to the next call. In 358 a press follows on that, half a second after. In 147 a person comes back to a side by a press, whose calls
     // moved by 42 px as that was over.
     let seeds = (0..40).chain([147, 173, 358]);
     seeds.for_each(|seed| walk(seed, 60, &mut count));

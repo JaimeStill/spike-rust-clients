@@ -1023,7 +1023,10 @@ impl<F: Feed> Screen<F> {
         let focus = ui.focus().filter(|id| !self.is_left_among_calls(id));
         let focus = focus.and_then(|id| decisions.place_to_read(id, reach, view.height()));
         let focus = focus.map(|it| Focused::Part(over + it.top - reach, over + it.bottom + reach));
-        let came = self.here.cards.brought(decisions, (under, view.height()));
+        let came = self
+            .here
+            .cards
+            .brought(decisions, (under, view.height()), theme.em(SEEN));
         let came = came.map(|(top, bottom)| (over + top, over + bottom));
         let waits = waiting(theme, decisions);
         let transcript = &mut self.here.transcript;
@@ -1111,7 +1114,7 @@ impl<F: Feed> Screen<F> {
         let came = self
             .here
             .cards
-            .brought(under, (under.in_box, view.height()));
+            .brought(under, (under.in_box, view.height()), theme.em(SEEN));
         let came = came.map(|(top, bottom)| (over_calls + top, over_calls + bottom));
         // What they type in has its place instead.
         let waits = match self.is_typing() {

@@ -270,7 +270,7 @@ fn show<I: Clone + PartialEq + Hash, R: Rows<I>>(
         ui.backend.wake();
     }
     list.brought = 0.0;
-    if let Some((wanted, has_come)) = wanted {
+    if let Some(wanted) = wanted {
         // What is in view is told by where the wheel left it.
         settle(rows, ui, view, look);
         let from = rows.parts().0.offset;
@@ -282,8 +282,7 @@ fn show<I: Clone + PartialEq + Hash, R: Rows<I>>(
             Target::Rows(least) => list.reveal_rows(least),
         }
         drop(lay);
-        // What came is new to the person where it stands now, though they asked for it by the same act that took the focus there.
-        if ui.has_just_come() && !has_come {
+        if ui.has_just_come() {
             settle(rows, ui, view, look);
             let list = rows.parts().0;
             list.brought = list.offset - from;

@@ -140,9 +140,14 @@ impl Cards {
     }
 
     /// Where the one is that was brought into view, or is still to be, from the top of them all, and how much of it is to show
-    /// there: they are `under` high, in a view this high. None, where that one is gone.
-    pub(super) fn brought(&self, placed: &Placed, (under, high): (f32, f32)) -> Option<(f32, f32)> {
-        let most = high * self.share?;
+    /// there, `least` or more: they are `under` high, in a view this high. None, where that one is gone.
+    pub(super) fn brought(
+        &self,
+        placed: &Placed,
+        (under, high): (f32, f32),
+        least: f32,
+    ) -> Option<(f32, f32)> {
+        let most = (high * self.share?).max(least);
         let top = match self.brought {
             Some(call) => placed.calls().find(|it| it.0 == call)?.1.top,
             // The first, with what is over it.
