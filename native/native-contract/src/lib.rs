@@ -37,8 +37,8 @@ use native_interface::{
 };
 use native_surface::adapter::Update;
 use native_surface::{
-    Backend, Color, Doing, Edited, Field, FileList, Files, Input, Job, Laid, Line, NoFiles, Paint,
-    Path, Picture, Point, Rect, Shape, Style, WebAddress, Wheel,
+    Backend, Color, Doing, Edited, Event, Field, FileList, Files, Input, Job, Laid, Line, NoFiles,
+    Paint, Path, Picture, Point, Rect, Shape, Style, WebAddress, Wheel,
 };
 use native_view::{Budget, Page, Pressing, Ui};
 use std::collections::HashSet;
@@ -550,7 +550,7 @@ fn shows_as_anew<A: App<Id: Debug>>(window: &mut impl Driver<A>, after: &str) {
 }
 
 /// Where the focus is, which must be somewhere: on a control there is, and a tool has been told so. Or that it is on the window,
-/// where nobody has met it on that control yet, and nowhere else.
+/// where nobody has met it on that control yet, and nowhere else. When that may be so [each frame](Watched::meets) is held to.
 fn focus<A: App<Id: Debug>>(window: &impl Driver<A>, after: &str) -> A::Id {
     let app = window.app();
     let Some(focus) = &app.focus else {
@@ -1655,6 +1655,10 @@ pub struct Watched<A: App> {
     is_marked: bool,
     /// Whether the window put it there, and nobody has met it yet.
     is_put: bool,
+    /// Whether the last that a person did was by a key or a tool, in each frame that they did something in.
+    is_by_key: bool,
+    /// Where the program last sent the focus since a frame was shown.
+    asked: Option<A::Id>,
     /// The active option of the select whose list is open.
     active: Option<(A::Id, usize)>,
     /// The lists that had more than they showed in the last frame, and so a scroll bar.
@@ -1726,6 +1730,8 @@ impl<A: App> Watched<A> {
             focus: None,
             is_marked: false,
             is_put: false,
+            is_by_key: false,
+            asked: None,
             active: None,
             scrolled: Vec::new(),
             drawn: Vec::new(),
@@ -1736,6 +1742,17 @@ impl<A: App> Watched<A> {
             started: Instant::now(),
             took: Duration::ZERO,
         }
+    }
+
+    /// Holds that a tool is told of the window only where the focus may be unmet: not where the program sent it itself, nor where
+    /// it went by a key or a tool's act. It goes by what was done and asked for, and not by what the toolkit makes of that.
+    fn meets(&mut self, now: Option<&A::Id>, is_unmet: bool) {
+        let is_asked = self.asked.take().as_ref().is_some_and(|it| Some(it) == now);
+        let has_gone = self.focus.is_some() && self.focus.as_ref() != now;
+        assert!(
+            !is_unmet || !is_asked && !(has_gone && self.is_by_key),
+            "focus: a key took it where it is, or the program did, and a tool is told that nobody met it there"
+        );
     }
 
     /// How long the last frame took.
@@ -1808,6 +1825,18 @@ impl<A: App> App for Watched<A> {
 
     fn begin(&mut self, input: &Input, pressing: Pressing, backend: &mut dyn Backend) {
         self.started = Instant::now();
+        let by_key = |event: &Event| match event {
+            Event::Key(_) | Event::Tab { .. } | Event::Asked(..) | Event::AskedValue(..) => {
+                Some(true)
+            }
+            Event::Travel { by_key, .. } => Some(*by_key),
+            Event::Down { .. } => Some(false),
+            _ => None,
+        };
+        let mut acts = input.events.iter().filter_map(by_key).peekable();
+        if acts.peek().is_some() {
+            self.is_by_key = acts.all(|it| it);
+        }
         self.app.begin(input, pressing, backend);
     }
 
@@ -1846,6 +1875,7 @@ impl<A: App> App for Watched<A> {
         self.shape = eyes.shape;
         self.took = self.started.elapsed();
         self.due = view.edits;
+        self.meets(view.focus, view.is_put && !view.is_marked);
         self.focus = view.focus.cloned();
         self.is_marked = view.is_marked;
         self.is_put = view.is_put;
@@ -1875,6 +1905,11 @@ impl<A: App> App for Watched<A> {
         let mut events = self.app.events();
         self.wants += events.len();
         events.extend(self.goes.take().map(Effect::Focus));
+        let asked = events.iter().rev().find_map(|it| match it {
+            Effect::Focus(id) | Effect::Restore(id) => Some(id.clone()),
+            Effect::Return { .. } => None,
+        });
+        self.asked = asked.or(self.asked.take());
         events
     }
 }
