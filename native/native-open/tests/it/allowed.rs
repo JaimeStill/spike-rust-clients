@@ -219,6 +219,76 @@ fn an_office_document_with_macros_is_refused_whatever_it_is_called() {
     assert_eq!(said, Err(Answer::Refused));
 }
 
+/// An archive's directory with these parts more in it, each of `length` bytes: only the directory has them, so it is quickly
+/// made and nothing else is long.
+fn with_parts(bytes: &[u8], parts: usize, length: usize) -> Vec<u8> {
+    let (body, end) = bytes.split_at(bytes.len() - 22);
+    let mut file = body.to_vec();
+    let name = length - 46;
+    for part in 0..parts {
+        let mut entry = vec![b'a'; length];
+        entry[..46].fill(0);
+        entry[..6].copy_from_slice(b"PK\x01\x02\x14\0");
+        entry[6..8].copy_from_slice(&[20, 0]);
+        entry[28..30].copy_from_slice(&u16::try_from(name).unwrap().to_le_bytes());
+        entry[46..54].copy_from_slice(format!("{part:08}").as_bytes());
+        file.extend(entry);
+    }
+    let count = u16::from_le_bytes([end[10], end[11]]) + u16::try_from(parts).unwrap();
+    let size = u32::from_le_bytes(end[12..16].try_into().unwrap());
+    let size = size + u32::try_from(parts * length).unwrap();
+    let mut end = end.to_vec();
+    end[8..10].copy_from_slice(&count.to_le_bytes());
+    end[10..12].copy_from_slice(&count.to_le_bytes());
+    end[12..16].copy_from_slice(&size.to_le_bytes());
+    file.extend(end);
+    file
+}
+
+/// All of a directory is held in memory, so one over 4 MiB isn't read, nor one whose length is told in another way.
+#[test]
+fn an_archive_with_a_directory_too_long_isn_t_read() {
+    let folder = Folder::new("directory");
+    for (name, media_type, bytes) in [
+        ("a.docx", DOCX, office(&main_of(DOCX))),
+        ("a.odt", ODT, named(ODT)),
+    ] {
+        let long = |parts| with_parts(&bytes, parts, 60_000);
+        assert_eq!(asked(&folder, name, media_type, &long(69)), Ok(()));
+        let end = bytes.len() - 22;
+        let changed = |at: usize, to: &[u8]| {
+            let mut bytes = bytes.clone();
+            bytes[end + at..end + at + to.len()].copy_from_slice(to);
+            bytes
+        };
+        // A place for the larger record, as the last part's comment or on its own, where a reader looks for one.
+        let mut located = bytes.clone();
+        located.splice(end..end, [&b"PK\x06\x07"[..], &[0; 16]].concat());
+        let mut as_comment = located.clone();
+        let last = bytes
+            .windows(4)
+            .rposition(|it| it == b"PK\x01\x02")
+            .unwrap();
+        as_comment[last + 32] = 20;
+        as_comment[end + 20 + 12] += 20;
+        let cases = [
+            ("too long", long(70)),
+            ("a comment", [&changed(20, &[1, 0])[..], b"a"].concat()),
+            ("something after it", [&bytes[..], b"a"].concat()),
+            ("a count for the larger record", changed(10, &[0xFF; 2])),
+            ("a start elsewhere", changed(16, &[1, 0, 0, 0])),
+            ("a start for the larger record", changed(16, &[0xFF; 4])),
+            ("a place for the larger record", located),
+            ("the same in a comment", as_comment),
+            ("cut", bytes[..30].to_vec()),
+        ];
+        for (what, bytes) in cases {
+            let said = asked(&folder, name, media_type, &bytes);
+            assert_eq!(said, Err(Answer::Refused), "{name}: {what}");
+        }
+    }
+}
+
 #[test]
 fn an_archive_that_names_itself_does_so_first_and_plainly() {
     let folder = Folder::new("named");

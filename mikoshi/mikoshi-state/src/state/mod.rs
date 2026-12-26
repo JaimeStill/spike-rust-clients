@@ -592,7 +592,7 @@ impl State {
             Command::TogglePrompt => self.check_prompt(),
             Command::Save(item, _) => self.check_save(item),
             Command::StopSaving(item) => self.check_stop_save(*item),
-            Command::OpenCopy(item) => self.check_open_copy(item),
+            Command::OpenCopy(item) => self.check_open_copy(*item),
             Command::StopOpening(item) => self.check_stop_opening(*item),
             Command::Change(change) => self.check_change(change),
             Command::Undo => self.check_undo(),

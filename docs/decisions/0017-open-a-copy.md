@@ -23,7 +23,10 @@ most of this is about what isn't opened.
    that this doesn't clear.
 6. **A changed copy is the person's work.** Each is read through before it is handed out and before it is removed. A changed one is
    neither: a fresh one is put beside it ("plan (1).docx"), and the answer names where the changed ones lie. There is no manager of copies.
-7. **The answer claims no more than is known** (`native_open::opener::Answer`): `Opened` says that the system took the file. `Dismissed` is, on
+7. **It outlives the right to its item, and isn't handed out by itself.** The person was given it, as with Download, so a copy stays its
+   7 days though the item is gone or refused since. But it is handed out again only for the item that shows, as the service gave it to
+   this person last (`State::check` of `Command::OpenCopy`), and never because its digest is on the disk.
+8. **The answer claims no more than is known** (`native_open::opener::Answer`): `Opened` says that the system took the file. `Dismissed` is, on
    Linux, a person who closed the system's question or a kind that no program there opens: the portal answers both alike.
 
 ## The list
@@ -68,9 +71,17 @@ location, a publisher that the person trusts, and a policy. The mark is kept onl
 
 ## What it doesn't hold back
 
+- **macOS' `open` is found by the `PATH`.** `opener` starts it by its name and takes no path for it. Whoever can set the `PATH` of this program
+  runs programs as the person already.
+- **Stop, in the moment of asking.** macOS and Windows take nothing back once they are asked, so what is let go of then may open.
+
 - **A document may fetch or embed.** A template by a link, or a file within a document, is up to the program that shows it.
 - **A fault in that program.** A picture or a font that breaks its decoder does so as it would from Download.
 - **An archive that two programs read differently.** The list is read by the crate `zip`. Office reads its own way.
+
+An archive's directory is held in memory whole by `zip`, so ours reads the archive's end first and refuses one over 4 MiB, about 40,000 parts. An
+archive with a comment, with something after it, or with the larger record for more than 65,534 parts or 4 GB is refused too: with those, two
+readers may find two directories. Of 246 documents of Office, LibreOffice and others that were looked at, one was refused by it, which is cut short.
 
 ## Refused
 

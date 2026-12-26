@@ -17,7 +17,6 @@ use mikoshi_domain::content::copy;
 use mikoshi_domain::content::pdf::PageError;
 use mikoshi_domain::events::{Happening, Heard as Told, Put};
 use mikoshi_domain::id::SessionId;
-use mikoshi_domain::items::Item;
 use mikoshi_domain::signals::Signal;
 use mikoshi_domain::stages::Step;
 use mikoshi_domain::time::Timestamp;
@@ -487,11 +486,7 @@ fn offers(state: &State) -> Vec<Command> {
         Command::Stop(quiet()),
         Command::Stop(waiting()),
         Command::Save(Box::new(detail(item(PLAIN)).item), "a".into()),
-        Command::OpenCopy(Box::new(Item {
-            name: "a.pdf".to_owned(),
-            media_type: "application/pdf".to_owned(),
-            ..detail(item(PLAIN)).item
-        })),
+        Command::OpenCopy(item(PLAIN)),
         Command::StopOpening(item(PLAIN)),
         Command::Settings(settings::Command::Set(Setting::Palette(SetName::new(
             "github",
@@ -697,6 +692,16 @@ fn in_hand(state: &State) -> impl PartialEq + use<> {
     )
 }
 
+/// An item by a name of which a copy may be opened. Every other answer is as it was.
+fn called_a_pdf(mut answer: Answer) -> Answer {
+    if let Answer::Item(read) = &mut answer
+        && let Ok(detail) = &mut **read
+    {
+        detail.item.name.push_str(".pdf");
+    }
+    answer
+}
+
 /// Each read that shows in the end was sent after everything that was heard before: the turn it was sent in,
 /// by the state's own count, is checked through `sent`, which holds when each was first waited for.
 fn first_waited(sent: &mut Vec<(Wait, usize)>, state: &State, now: usize) {
@@ -781,7 +786,7 @@ fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction()
                             0 => wait.request.failed(gone()),
                             1 => wait.request.failed(silence()),
                             2 => wait.request.died(),
-                            _ => world.answer(&wait.request).unwrap(),
+                            _ => called_a_pdf(world.answer(&wait.request).unwrap()),
                         };
                         late.push((wait.clone(), answer.clone()));
                         write(&mut disk, &mut kept, &wait.request);

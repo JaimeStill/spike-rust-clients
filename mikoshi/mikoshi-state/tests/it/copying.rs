@@ -6,26 +6,55 @@ use std::path::PathBuf;
 
 use crate::support::chat::hear;
 use crate::support::states::{at, of_item, run};
-use crate::support::{PLAIN, PSYOPS, World, detail, item, silence};
+use crate::support::{PLAIN, PSYOPS, World, detail, gone, item, refusal, silence};
 use mikoshi_domain::content::copy::{Handed, Step};
-use mikoshi_domain::items::Item;
+use mikoshi_domain::error::Error;
+use mikoshi_domain::items::{Item, ItemDetail};
 use mikoshi_state::command::{Command, Refusal};
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Heard, Listen, Source};
+use mikoshi_state::request::{Answer as Read, Heard, Listen, Request, Source};
 use mikoshi_state::state::{Copying, State};
 use native_core::error::Error as ServiceError;
 use native_open::opener::Answer;
 
 /// A PDF by this name, with a number of its own.
-fn pdf(number: usize, name: &str) -> Box<Item> {
-    Box::new(Item {
+fn pdf(number: usize, name: &str) -> Item {
+    Item {
         id: format!("01a28f30-0000-7000-8000-{number:012}")
             .parse()
             .unwrap(),
         name: name.to_owned(),
         media_type: "application/pdf".to_owned(),
         ..detail(item(PLAIN)).item
-    })
+    }
+}
+
+/// Goes to `held` as the service gives it, or refuses it.
+fn go(world: &World, state: &mut State, held: &Item, refused: Option<&Error>) {
+    let path = format!("{}/items/{}", at(PSYOPS), held.id);
+    run(state, [Command::Open(Location::read(&path))]);
+    read(world, state, held, refused);
+}
+
+fn read(world: &World, state: &mut State, held: &Item, refused: Option<&Error>) {
+    state.settle_with(|request| match request {
+        Request::Item(_) => Some(match refused {
+            Some(why) => request.failed(why.clone()),
+            None => Read::Item(Box::new(Ok(ItemDetail {
+                item: held.clone(),
+                ..detail(item(PLAIN))
+            }))),
+        }),
+        request => world.answer(request),
+    });
+}
+
+/// Goes to each of `held` and has a copy of it opened.
+fn open(world: &World, state: &mut State, held: &[&Item]) {
+    for held in held {
+        go(world, state, held, None);
+        run(state, [Command::OpenCopy(held.id)]);
+    }
 }
 
 fn opens(state: &State) -> Vec<Listen> {
@@ -54,19 +83,19 @@ fn a_copy_goes_on_elsewhere_and_its_answer_is_kept_and_told_once() {
     let world = World::new();
     let mut state = world.open(&of_item(PLAIN));
     let held = pdf(1, "plan.pdf");
-    let open = Command::OpenCopy(held.clone());
-    run(&mut state, [open.clone()]);
+    let again = Command::OpenCopy(held.id);
+    open(&world, &mut state, &[&held]);
     let [listen] = &opens(&state)[..] else {
         panic!("{:?}", state.listens());
     };
-    assert_eq!(state.check(&open), Err(Refusal::Opening));
+    assert_eq!(state.check(&again), Err(Refusal::Opening));
     world.run(&mut state, Command::Open(Location::read(&at(PSYOPS))));
     hear(&mut state, listen, [Heard::Copy(Step::Fetched(5))]);
     assert_eq!(state.copying_of(held.id), Some(&Copying::Fetching(5)));
     hear(&mut state, listen, [Heard::Copy(Step::Handed)]);
     assert_eq!(state.copying_of(held.id), Some(&Copying::Handed));
     assert_eq!(
-        state.check(&open),
+        state.check(&again),
         Err(Refusal::Opening),
         "the system asks the person"
     );
@@ -97,18 +126,16 @@ fn a_copy_goes_on_elsewhere_and_its_answer_is_kept_and_told_once() {
     hear(&mut state, listen, late);
     assert_eq!(state.copying_of(held.id), Some(&ended));
     assert_eq!(told(&mut state), [""; 0]);
-    run(&mut state, [open]);
+    open(&world, &mut state, &[&held]);
     assert_eq!(state.copying_of(held.id), Some(&Copying::Fetching(0)));
 }
 
 #[test]
 fn two_at_once_are_told_apart() {
-    let mut state = World::new().open(&of_item(PLAIN));
+    let world = World::new();
+    let mut state = world.open(&of_item(PLAIN));
     let (first, second) = (pdf(1, "a.pdf"), pdf(2, "b.pdf"));
-    run(
-        &mut state,
-        [&first, &second].map(|it| Command::OpenCopy(it.clone())),
-    );
+    open(&world, &mut state, &[&first, &second]);
     let listens = opens(&state);
     hear(&mut state, &listens[1], [Heard::Copy(Step::Handed)]);
     hear(&mut state, &listens[0], [Heard::Copy(Step::Fetched(5))]);
@@ -134,12 +161,9 @@ fn a_copy_that_is_stopped_stays_so_whatever_comes_late() {
         for late in &late {
             let mut state = world.open(&of_item(PLAIN));
             let held = pdf(1, "plan.pdf");
-            let (open, stop) = (
-                Command::OpenCopy(held.clone()),
-                Command::StopOpening(held.id),
-            );
+            let stop = Command::StopOpening(held.id);
             assert_eq!(state.check(&stop), Err(Refusal::NotThere));
-            run(&mut state, [open.clone()]);
+            open(&world, &mut state, &[&held]);
             let listen = opens(&state).remove(0);
             hear(&mut state, &listen, step.map(Heard::Copy));
             state.events();
@@ -153,7 +177,7 @@ fn a_copy_that_is_stopped_stays_so_whatever_comes_late() {
                 Some(&Copying::Stopped),
                 "{step:?}, {late:?}"
             );
-            run(&mut state, [open]);
+            open(&world, &mut state, &[&held]);
             hear(&mut state, &listen, [late.clone()]);
             assert_eq!(
                 state.copying_of(held.id),
@@ -192,7 +216,7 @@ fn a_person_is_told_what_came_of_it_and_no_more() {
     let world = World::new();
     for (heard, text) in cases {
         let mut state = world.open(&of_item(PLAIN));
-        run(&mut state, [Command::OpenCopy(pdf(1, "a.pdf"))]);
+        open(&world, &mut state, &[&pdf(1, "a.pdf")]);
         let listen = opens(&state).remove(0);
         state.events();
         hear(&mut state, &listen, [heard]);
@@ -207,7 +231,7 @@ fn a_person_is_told_what_came_of_it_and_no_more() {
         ));
     }
     let mut state = world.open(&of_item(PLAIN));
-    run(&mut state, [Command::OpenCopy(pdf(1, "a.pdf"))]);
+    open(&world, &mut state, &[&pdf(1, "a.pdf")]);
     let listen = opens(&state).remove(0);
     hear(&mut state, &listen, [Heard::Lost]);
     assert!(matches!(
@@ -233,10 +257,40 @@ fn what_may_not_be_opened_is_refused_before_it_is_asked_for() {
         other("a.pdf", "text/plain"),
         empty,
     ] {
-        let open = Command::OpenCopy(item);
-        assert_eq!(state.run(open.clone()), Err(Refusal::NotOpened), "{open:?}");
+        go(&world, &mut state, &item, None);
+        let open = Command::OpenCopy(item.id);
+        assert_eq!(state.run(open), Err(Refusal::NotOpened), "{item:?}");
     }
     assert_eq!(opens(&state), []);
+}
+
+/// A copy may lie on the disk for a week, and what may be opened again is what the service gives this person now.
+#[test]
+fn an_item_that_doesn_t_show_any_more_hands_out_no_copy() {
+    let world = World::new();
+    let held = pdf(1, "a.pdf");
+    let again = Command::OpenCopy(held.id);
+    let mut opened = world.open(&of_item(PLAIN));
+    assert_eq!(opened.check(&again), Err(Refusal::NotThere), "never read");
+    open(&world, &mut opened, &[&held]);
+    let listen = opens(&opened).remove(0);
+    let ended = Heard::Handed(answered(Answer::Opened));
+    hear(&mut opened, &listen, [ended]);
+    assert_eq!(opened.check(&again), Ok(()));
+    let mut elsewhere = opened.clone();
+    go(&world, &mut elsewhere, &pdf(2, "b.pdf"), None);
+    assert_eq!(elsewhere.run(again.clone()), Err(Refusal::NotThere));
+    for why in [refusal(403, "not yours"), gone(), silence()] {
+        let mut state = opened.clone();
+        run(&mut state, [Command::Reload]);
+        read(&world, &mut state, &held, Some(&why));
+        assert_eq!(state.run(again.clone()), Err(Refusal::NotThere), "{why:?}");
+        // Nor on the way back to it.
+        go(&world, &mut state, &pdf(2, "b.pdf"), None);
+        go(&world, &mut state, &held, Some(&why));
+        assert_eq!(state.run(again.clone()), Err(Refusal::NotThere), "{why:?}");
+        assert_eq!(opens(&state), []);
+    }
 }
 
 /// Fifty are remembered, and one that is under way is never forgotten for one that has ended.
@@ -245,9 +299,9 @@ fn the_last_of_each_item_is_remembered_up_to_a_limit() {
     let world = World::new();
     let mut state = world.open(&of_item(PLAIN));
     let id = |number| pdf(number, "").id;
-    run(&mut state, [Command::OpenCopy(pdf(1, "a.pdf"))]);
+    open(&world, &mut state, &[&pdf(1, "a.pdf")]);
     for number in 2..=51 {
-        run(&mut state, [Command::OpenCopy(pdf(number, "a.pdf"))]);
+        open(&world, &mut state, &[&pdf(number, "a.pdf")]);
         let listen = opens(&state).pop().unwrap();
         hear(
             &mut state,
@@ -285,7 +339,7 @@ mod over_a_desktop {
             let View::Item(view) = app.state().view() else {
                 panic!("{:?}", app.state().view());
             };
-            Box::new(view.detail().shown().unwrap().item.clone())
+            view.detail().shown().unwrap().item.id
         };
         // Without one, as every test has it that doesn't say so, no desktop is reached.
         let mut app = place.open(&path);

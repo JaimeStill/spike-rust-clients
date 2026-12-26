@@ -9,6 +9,7 @@
 //!
 //! What is there is the whole record. So whatever a crash leaves is cleared as the rest is, by its age.
 
+use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -49,8 +50,9 @@ impl Default for Limits {
 pub struct Copies {
     folder: PathBuf,
     limits: Limits,
+    /// Those that were found changed as the rest was cleared, each as it was then, so that it isn't read through each time.
     /// Held while one is chosen to be handed out and while some are removed, so that none is both.
-    turn: Arc<Mutex<()>>,
+    changed: Arc<Mutex<HashMap<PathBuf, Held>>>,
 }
 
 /// A copy for another program to open.
@@ -68,7 +70,7 @@ impl Copies {
         Self {
             folder: folder.into(),
             limits,
-            turn: Arc::default(),
+            changed: Arc::default(),
         }
     }
 
@@ -113,7 +115,7 @@ impl Copies {
 
     /// The copy that is still what was promised, of those called as `at` is, and those that aren't any more.
     fn find(&self, at: &Path, promise: &Promise) -> (Option<PathBuf>, Vec<PathBuf>) {
-        let _turn = self.turn.lock().unwrap_or_else(PoisonError::into_inner);
+        let _turn = self.changed.lock().unwrap_or_else(PoisonError::into_inner);
         let (mut found, mut changed) = (None, Vec::new());
         for path in entries(at.parent().unwrap_or(at)) {
             let Some(held) = Held::at(&path).filter(|_| is_called(&path, at)) else {
@@ -138,7 +140,7 @@ impl Copies {
     }
 
     fn clear_now(&self) {
-        let _turn = self.turn.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut changed = self.changed.lock().unwrap_or_else(PoisonError::into_inner);
         let is_older = |since: SystemTime, than: Duration| {
             // One from the future, by a clock that was set back, is as young as can be.
             since.elapsed().is_ok_and(|age| age > than)
@@ -182,18 +184,41 @@ impl Copies {
                 continue;
             }
             // A changed one is no copy any more, and takes no room of theirs.
-            let is_changed = digest_of(&path).ok() != Some(digest);
-            // What was written to it since it was looked at makes it a changed one too.
-            let is_same = !is_changed && Held::at(&path) == Some(held);
-            if is_changed || (is_same && fs::remove_file(&path).is_ok()) {
+            let is_known = changed.get(&path) == Some(&held);
+            if is_known || digest_of(&path).ok() != Some(digest) {
+                changed.insert(path, held);
+                size -= held.length;
+            } else if remove(&path, held) {
                 size -= held.length;
             }
         }
+        changed.retain(|path, held| Held::at(path) == Some(*held));
         for folder in empty {
             // It goes only where nothing is in it.
             _ = fs::remove_dir(folder);
         }
     }
+}
+
+/// Removes a copy that was as `held` says when it was read through, and says whether it is gone. One that a program wrote
+/// since is the person's, and stays. So that nothing is written between the last look and the end of it, it goes to
+/// another name first, where no program looks for it. A crash leaves it there, as a copy like any other.
+fn remove(path: &Path, held: Held) -> bool {
+    let Ok(aside) = Claim::now(path) else {
+        return false;
+    };
+    if fs::rename(path, aside.path()).is_err() {
+        return false;
+    }
+    let aside = aside.keep();
+    if Held::at(&aside) == Some(held) && fs::remove_file(&aside).is_ok() {
+        return true;
+    }
+    // Back, unless a program has saved another one there meanwhile, which a link never takes the place of.
+    if fs::hard_link(&aside, path).is_ok() {
+        _ = fs::remove_file(&aside);
+    }
+    false
 }
 
 /// What the disk says of a file there. A link isn't followed, and is none.

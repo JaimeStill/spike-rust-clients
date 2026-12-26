@@ -255,9 +255,42 @@ pub(crate) fn is_allowed(
 /// How much is read of what an office document says it holds. One of a hundred slides has 30 KB.
 const LISTED: u64 = 1 << 20;
 
+/// How long an archive's directory may be, which lists its parts and is held in memory. A part takes some 100 bytes of it, so
+/// this is some 40,000 parts.
+const DIRECTORY: u64 = 4 << 20;
+
+/// The archive, where its directory is no longer than [`DIRECTORY`]: `ZipArchive` holds all of it, whatever its length, and
+/// makes room for as many parts as it is told of.
+///
+/// So its end is read first, and has to be such that there is one directory to find and this is it: nothing after its record,
+/// no comment, none of the larger records for more than 65,534 parts or 4 GB, and the directory right before it.
+fn opened<R: Read + Seek>(mut file: R) -> Option<ZipArchive<R>> {
+    /// The locator of the larger record, and the record.
+    const END: usize = 20 + 22;
+    let length = file.seek(SeekFrom::End(0)).ok()?;
+    let from = length.checked_sub(END as u64)?;
+    file.seek(SeekFrom::Start(from)).ok()?;
+    let mut end = [0; END];
+    file.read_exact(&mut end).ok()?;
+    let (before, record) = end.split_at(20);
+    let u16_at = |at: usize| u16::from_le_bytes([record[at], record[at + 1]]);
+    let u32_at = |at: usize| u64::from(u16_at(at)) | u64::from(u16_at(at + 2)) << 16;
+    let (parts, size, start, comment) = (u16_at(10), u32_at(12), u32_at(16), u16_at(20));
+    let is_plain = record.starts_with(b"PK\x05\x06")
+        && !before.starts_with(b"PK\x06\x07")
+        && comment == 0
+        && parts != u16::MAX
+        && start + size + record.len() as u64 == length;
+    if !is_plain || size > DIRECTORY {
+        return None;
+    }
+    file.seek(SeekFrom::Start(0)).ok()?;
+    ZipArchive::new(file).ok()
+}
+
 /// Whether an office document's list of its parts has a main one of the type `main`, and no macros.
 fn is_office(file: impl Read + Seek, main: &str) -> Option<bool> {
-    let mut archive = ZipArchive::new(file).ok()?;
+    let mut archive = opened(file)?;
     // Where the list says nothing of it, a program might still find it.
     let is_macro = |it: &[u8]| has_ignoring_case(it, b"vbaproject");
     if archive.file_names_raw().any(is_macro) {
@@ -277,7 +310,7 @@ fn is_office(file: impl Read + Seek, main: &str) -> Option<bool> {
 
 /// Whether an archive's first part is the one that names its type, not packed, as its standard asks, with this name in it.
 fn is_named(file: impl Read + Seek, name: &str) -> Option<bool> {
-    let mut archive = ZipArchive::new(file).ok()?;
+    let mut archive = opened(file)?;
     let part = archive.by_name("mimetype").ok()?;
     if part.header_start() != 0 || part.compression() != zip::CompressionMethod::Stored {
         return Some(false);

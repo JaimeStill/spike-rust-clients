@@ -25,9 +25,13 @@
 //!
 //! - [`opener::Answer::Opened`] says that the system took the file. Whether a program then showed it, nothing tells.
 //! - A file is checked as it is handed over. A program of the person's that changes it in that moment is past the check.
+//! - An archive, as an office document is one, is opened only where its directory has 4 MiB at the most, some 40,000 parts, and
+//!   lies right before the archive's end, with no comment and no record for more than 65,534 parts or 4 GB. That much of it is
+//!   held in memory at once.
 //! - Of an office document, what it says it holds is read, up to 1 MiB of it, and the names of its parts. A Word, Excel or
 //!   PowerPoint file from before 2007 may hold a macro, and any document may lead to others by a link: what runs or fetches
 //!   them is the program that shows it, and what holds it back is that program's own settings.
+//! - Let go of before the system was asked, a file isn't opened. In the moment of asking it may still be.
 //! - A call to the portal has 25 seconds, which may be what starts it. A dialog has no limit, since a person is at it: it
 //!   ends by them, as its `portal::Asking` is dropped, or with the portal.
 //! - zbus has no limit for connecting: a bus that never authenticates holds the ask's thread until the program ends, and

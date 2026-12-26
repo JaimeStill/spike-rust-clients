@@ -11,6 +11,7 @@ use native_open::opener::Answer;
 use super::State;
 use crate::command::Refusal;
 use crate::request::{Heard, Listen, Source};
+use crate::view::View;
 
 /// How many items are remembered of which a copy was opened.
 const LIMIT: usize = 50;
@@ -55,16 +56,29 @@ impl State {
         held.find(|it| it.item.id == item).map(|it| &it.now)
     }
 
-    pub(super) fn check_open_copy(&self, item: &Item) -> Result<(), Refusal> {
-        if !item.may_be_opened() {
-            return Err(Refusal::NotOpened);
-        }
-        let is_going = |it: &Entry| it.item.id == item.id && it.is_going();
-        let is_free = !self.copies.held.iter().any(is_going);
-        is_free.then_some(()).ok_or(Refusal::Opening)
+    /// The item, where it is the one that shows, as the service last gave it to this person. One that was refused since, or is
+    /// gone, doesn't show, so no copy of it is handed out again though one may lie on the disk.
+    fn readable(&self, item: ItemId) -> Option<&Item> {
+        let View::Item(view) = &self.view else {
+            return None;
+        };
+        let shown = view.detail.shown().map(|it| &it.item);
+        shown.filter(|it| it.id == item)
     }
 
-    pub(super) fn open_copy(&mut self, item: Box<Item>) {
+    pub(super) fn check_open_copy(&self, item: ItemId) -> Result<(), Refusal> {
+        let is_going = |it: &Entry| it.item.id == item && it.is_going();
+        if self.copies.held.iter().any(is_going) {
+            return Err(Refusal::Opening);
+        }
+        let item = self.readable(item).ok_or(Refusal::NotThere)?;
+        item.may_be_opened().then_some(()).ok_or(Refusal::NotOpened)
+    }
+
+    pub(super) fn open_copy(&mut self, item: ItemId) {
+        let Some(item) = self.readable(item).cloned().map(Box::new) else {
+            return;
+        };
         let turn = self.next_turn();
         let held = &mut self.copies.held;
         held.retain(|it| it.item.id != item.id);

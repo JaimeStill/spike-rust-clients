@@ -278,6 +278,57 @@ fn a_changed_copy_is_never_cleared() {
     assert_eq!(place.names(), ["a", "b", "c", "e", "my notes"]);
 }
 
+/// One that is no copy any more is read through once, and not at each clearing, for as long as its length and its time are
+/// the same.
+#[test]
+fn a_changed_copy_isn_t_read_through_again_as_the_rest_is_cleared() {
+    let place = Place::new("copies-known");
+    let (copy, _) = place.give("a", b'a');
+    let long_ago = SystemTime::now() - 30 * DAY;
+    let save = |bytes: &[u8]| {
+        save_over(&copy.path, bytes);
+        dated(&copy.path, long_ago);
+        place.clear();
+        copy.path.exists()
+    };
+    assert!(save(&[b'!'; 100]));
+    // Were it read, it would be the copy again, and too old.
+    assert!(save(&[b'a'; 100]));
+    dated(&copy.path, long_ago - HOUR);
+    place.clear();
+    assert!(!copy.path.exists());
+}
+
+/// A program saves in the moment in which its copy is cleared: before, between or after, what it saved is there.
+#[test]
+fn what_is_saved_as_a_copy_is_cleared_stays() {
+    let place = Place::new("copies-race");
+    for round in 0..1500_u32 {
+        let (copy, _) = place.give("a", b'a');
+        date(&copy.path, 30 * DAY);
+        let beside = copy.path.with_extension("tmp");
+        let path = copy.path.clone();
+        std::thread::scope(|threads| {
+            let saving = threads.spawn(move || {
+                fs::write(&beside, b"mine").unwrap();
+                for _ in 0..round * 16 {
+                    std::hint::spin_loop();
+                }
+                #[cfg(windows)]
+                let _ = fs::remove_file(&path);
+                fs::rename(&beside, &path).unwrap();
+            });
+            place.clear();
+            saving.join().unwrap();
+        });
+        let folder = copy.path.parent().unwrap();
+        let there = fs::read_dir(folder).unwrap().map(|it| it.unwrap().path());
+        let there: Vec<_> = there.map(|it| fs::read(it).unwrap()).collect();
+        assert!(there.iter().any(|it| it == b"mine"), "{round}: {there:?}");
+        fs::remove_dir_all(folder).unwrap();
+    }
+}
+
 #[test]
 fn what_a_crash_left_goes_after_a_day_and_nothing_else_is_touched() {
     let place = Place::new("copies-crash");

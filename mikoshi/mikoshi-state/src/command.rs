@@ -166,9 +166,9 @@ pub enum Command {
     Save(Box<Item>, PathBuf),
     /// Stop that.
     StopSaving(ItemId),
-    /// Open a copy of an item's content in the program that the person's system has for it. What they change in it doesn't
-    /// come back.
-    OpenCopy(Box<Item>),
+    /// Open a copy of the content of the item that shows, in the program that the person's system has for it. What they
+    /// change in it doesn't come back.
+    OpenCopy(ItemId),
     /// Stop that, for as long as no program has it.
     StopOpening(ItemId),
     /// Change what the service holds.
@@ -361,8 +361,9 @@ impl Command {
             | Self::Cancel(upload)
             | Self::Clear(upload) => node_id(&(kind, upload)),
             Self::ShowJob(job) => node_id(&(kind, job)),
-            Self::OpenCopy(item) => node_id(&(kind, item.id)),
-            Self::StopSaving(item) | Self::StopOpening(item) => node_id(&(kind, item)),
+            Self::StopSaving(item) | Self::OpenCopy(item) | Self::StopOpening(item) => {
+                node_id(&(kind, item))
+            }
         };
         Some(meaning.0)
     }

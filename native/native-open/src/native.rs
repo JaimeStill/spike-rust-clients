@@ -28,6 +28,10 @@ impl System {
         let waits: Weak<()> = Arc::downgrade(&held);
         let path = path.to_owned();
         let open = move || {
+            // It was let go of while this thread began.
+            if waits.strong_count() == 0 {
+                return;
+            }
             let answer = answered(opener::open(path));
             if waits.strong_count() > 0 {
                 tell(answer);

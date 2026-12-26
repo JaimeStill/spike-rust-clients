@@ -182,7 +182,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (Command::ShowStages(true), false),
         (Command::ShowJob(a_job()), false),
         (Command::TogglePrompt, false),
-        (Command::OpenCopy(held.clone()), false),
+        (Command::OpenCopy(item(FAILED)), false),
         (Command::StopOpening(item(FAILED)), false),
         (Command::Save(held, PathBuf::from("/x/c.pdf")), false),
         (Command::StopSaving(item(FAILED)), false),
