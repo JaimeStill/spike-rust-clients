@@ -8,7 +8,8 @@
 //! asks for (`page`) and what it needs to keep the focus (`focus`), the state's outbox (`outbox`), the look
 //! (`look`), and the drawing of each part: the header, the side pane, the main view, the open
 //! dialog, and the help in it, what else lies over them (`over`),
-//! each control (`controls`), the calls that wait for a person (`decisions`), the messages over the one to send (`unsent`), what scrolls as one (`body`), and what is
+//! each control (`controls`), the calls that wait for a person (`decisions`) and when a session scrolls as one with
+//! them (`whole`), the messages over the one to send (`unsent`), what scrolls as one (`body`), and what is
 //! kept of each place a person has been at (`places`). This module holds the screen's ids and commands,
 //! and its frame: what the toolkit calls, in order.
 
@@ -44,6 +45,7 @@ mod stages;
 mod unsent;
 mod uploads;
 mod view;
+mod whole;
 
 pub use events::Act;
 pub use names::rows;
@@ -59,6 +61,7 @@ use self::outbox::{Ask, InPlace, Refused, Told};
 use self::picker::Choosing;
 use self::places::Place;
 use self::search::Results;
+use self::whole::Pressing;
 use crate::{Feed, follow};
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::id::{ContextId, MessageId, RuleId};
@@ -427,6 +430,9 @@ pub struct Screen<F> {
     events: EventLog,
     /// The moment that the frame is of, from its start.
     now: Timestamp,
+    /// How high the window is, and whether a person presses in it.
+    high: f32,
+    pressing: Pressing,
 }
 
 impl<F: Feed> Screen<F> {
@@ -475,6 +481,8 @@ impl<F: Feed> Screen<F> {
             checks_since: None,
             events: EventLog::new(0),
             now,
+            high: f32::INFINITY,
+            pressing: Pressing::default(),
         };
         client.settle();
         client
@@ -570,6 +578,7 @@ impl<F: Feed> Screen<F> {
         } else {
             follow::follow(state, &mut here.shown, &mut here.transcript);
         }
+        self.turn();
     }
 
     fn settle(&mut self) {
@@ -589,6 +598,8 @@ impl<F: Feed> native_frame::App for Screen<F> {
             let _ = self.feed.run(Asked::SetWide(is_wide));
         }
         self.filling.press(input.held);
+        self.pressing.note(input);
+        self.high = input.size.1;
         self.end_over(input);
         self.press_on(input);
         self.say_of_left();
@@ -672,6 +683,9 @@ impl<F: Feed> native_frame::App for Screen<F> {
         // The tree is told of what was drawn; what comes from here on, as of a letter that was typed, is the next frame's.
         self.refusal.stand(ui.time());
         if let Some(left) = self.said.was_told(ui.time()) {
+            ui.backend.wake_after(left);
+        }
+        if let Some(left) = self.turns_in() {
             ui.backend.wake_after(left);
         }
         self.was_in_place = self.in_place();

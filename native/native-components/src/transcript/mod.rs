@@ -540,6 +540,12 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         self.list.bring_part();
     }
 
+    /// Has what shows stay where it is in the window as it is shown next in a place that starts higher or lower: see
+    /// [`List::outstay`].
+    pub fn outstay(&mut self) {
+        self.list.outstay();
+    }
+
     /// Whether its end, with what scrolls under it, was in view as it was last shown.
     pub fn is_at_end(&self) -> bool {
         self.list.is_at_end()
@@ -598,6 +604,8 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             show_grips(ui, theme, self.names.touch, rect, ends);
         }
         if ui.is_marked(&self.names.whole) {
+            // With only something under it, all of the place is one box, and the ring is that box's.
+            let own = if over.is_some() { own } else { rect };
             ring(ui, theme, own.inset(4.0, 4.0));
         }
         self.list.span()

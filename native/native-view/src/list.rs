@@ -182,6 +182,8 @@ pub struct List<K, T> {
     top: f64,
     /// Whether what they pressed there stays in this frame, and so isn't brought into view.
     stays: bool,
+    /// Whether what shows stays where it is in the window in the next frame, wherever the view stands then.
+    outstays: bool,
     version: Option<u64>,
     coming: Coming<K>,
     /// Where what has the focus is, which is kept in view.
@@ -221,6 +223,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
             is_reflowed: false,
             top: 0.0,
             stays: false,
+            outstays: false,
             version: None,
             coming: Coming::default(),
             kept: Held::default(),
@@ -697,6 +700,12 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         self.anchor = Anchor::End;
     }
 
+    /// Has what shows stay where it is in the window as it is shown next, where the view stands higher or lower then: as where
+    /// what stood over the view scrolls with the rows from then on. Else it goes with the view. The end is followed on.
+    pub fn outstay(&mut self) {
+        self.outstays = true;
+    }
+
     /// Stays where the view is, also when more arrives.
     pub fn hold(&mut self) {
         if self.anchor == Anchor::End {
@@ -725,6 +734,11 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         ui: &Ui<'_, I>,
         rect: Rect,
     ) -> (Option<Vec<Stroke>>, Seen) {
+        if std::mem::take(&mut self.outstays)
+            && let Anchor::Row(_, shift) = &mut self.anchor
+        {
+            *shift += divide(rect).0.top - self.view.top;
+        }
         let strokes = self.hear_press(ui, rect, false);
         let from = self.aimed();
         let down = |at: Point| f64::from(at.y - self.view.top) + from;

@@ -60,6 +60,8 @@ pub(super) struct Cards {
     is_due: bool,
     /// Whether a person has just come here by a link, as a notice is.
     has_arrived: bool,
+    /// Whether the end of the last of them was in view, where more of the session stands under it.
+    pub(super) shows_end: bool,
 }
 
 impl Cards {
@@ -315,13 +317,19 @@ impl<F: Feed> Screen<F> {
     }
 
     /// Whether any call waits, on whichever side.
-    pub(super) fn has_decisions(&self) -> bool {
+    pub(super) fn has_waiting(&self) -> bool {
         !self.cards().0.is_empty() || self.chosen_count().is_some()
+    }
+
+    /// Whether any shows. One that has just come may still [wait](super::whole) for the end of a press.
+    pub(super) fn has_decisions(&self) -> bool {
+        self.shows_calls() && self.has_waiting()
     }
 
     /// The first call that shows.
     pub(super) fn first_card(&self) -> Option<CallNumber> {
-        self.cards().0.first().map(|it| it.0)
+        let shows = self.shows_calls();
+        self.cards().0.first().map(|it| it.0).filter(|_| shows)
     }
 
     /// What a call is of, and whose it is.

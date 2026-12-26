@@ -63,6 +63,8 @@ const ITEMS: &str = "Documents";
 const READING_ITEMS: &str = "Loading documents\u{2026}";
 /// What a tool is told the part of an item's view is called that scrolls.
 const ITEM: &str = "Details";
+/// What all of a session is called, where it scrolls as one.
+const SESSION: &str = "All of the session";
 const NO_ITEMS: &str = "No documents.";
 /// What is said of a page that has none, where it isn't known that there are none at all.
 const NO_ITEMS_HERE: &str = "No documents on this page.";
@@ -431,6 +433,7 @@ impl<F: Feed> Screen<F> {
                     View::Context(_) => ITEMS,
                     View::Search(_) => MATCHES,
                     View::Item(_) => ITEM,
+                    View::Session(_) => SESSION,
                     _ => SESSIONS,
                 };
                 (name.to_owned(), Role::Group)

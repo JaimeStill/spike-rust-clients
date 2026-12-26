@@ -3,6 +3,8 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
+mod whole;
+
 use crate::allocated::large_ones;
 use crate::support::{
     self, Shown, go_to, in_view, open, press, rest, says, start, tab_to, text_with,
@@ -850,13 +852,12 @@ fn the_first_call_comes_into_view_once_a_finger_lifts() {
     for _ in 0..5 {
         window.frame();
     }
-    let top =
-        |window: &Shown| support::extent(window, &Id::Region(Region::Ask(call(window, 31)))).top;
-    let is_in = |top: f32| (within.top..within.bottom).contains(&top);
-    assert!(!is_in(top(&window)), "it is held");
+    let card = Id::Region(Region::Ask(call(&window, 31)));
+    assert!(!is_there(&window, &card), "it waits for them");
     window.finger(within.center(), false);
     rest(&mut window);
-    assert!(is_in(top(&window)), "{} in {within:?}", top(&window));
+    let top = support::extent(&window, &card).top;
+    assert!((within.top..within.bottom).contains(&top), "{top} in {within:?}");
 }
 
 /// On the smallest window and at the largest text every control comes whole into view as Tab goes to it, and the message
