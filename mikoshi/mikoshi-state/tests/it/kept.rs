@@ -529,7 +529,8 @@ impl Life {
         for side in agents.into_iter().map(|agent| (of, agent)) {
             let found = self.found(side);
             let chat = self.state.chat(self.homes[of].id);
-            let is_gone = chat.is_some_and(|it| it.thread().error().is_some());
+            let is_gone = chat.map(|it| it.thread());
+            let is_gone = is_gone.is_some_and(|it| it.error().is_some() && it.shown().is_none());
             // It may be read once more already.
             if !found.is_homeless && !is_gone {
                 continue;

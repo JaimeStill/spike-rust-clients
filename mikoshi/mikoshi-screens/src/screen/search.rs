@@ -245,7 +245,7 @@ impl<F: Feed> Screen<F> {
             return PROMPT.to_owned();
         };
         match &asked.found {
-            Load::Reading(_) => format!(
+            Load::Reading(_) | Load::Retrying(..) => format!(
                 "Searching for \u{201c}{}\u{201d}\u{2026}",
                 asked.query.as_str()
             ),

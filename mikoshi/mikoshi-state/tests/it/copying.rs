@@ -346,7 +346,7 @@ fn an_item_that_doesn_t_show_any_more_hands_out_no_copy() {
     let mut elsewhere = opened.clone();
     go(&world, &mut elsewhere, &pdf(2, "b.pdf"), None);
     assert_eq!(elsewhere.run(again.clone()), Err(Refusal::NotThere));
-    for why in [refusal(403, "not yours"), gone(), silence()] {
+    for why in [refusal(403, "not yours"), gone()] {
         let mut state = opened.clone();
         run(&mut state, [Command::Reload]);
         read(&world, &mut state, &held, Some(&why));
@@ -357,6 +357,14 @@ fn an_item_that_doesn_t_show_any_more_hands_out_no_copy() {
         assert_eq!(state.run(again.clone()), Err(Refusal::NotThere), "{why:?}");
         assert_eq!(opens(&state), []);
     }
+    // Where the service is away for a while alone, nothing says that they may not.
+    let mut state = opened.clone();
+    run(&mut state, [Command::Reload]);
+    read(&world, &mut state, &held, Some(&silence()));
+    assert_eq!(state.check(&again), Ok(()));
+    go(&world, &mut state, &pdf(2, "b.pdf"), None);
+    go(&world, &mut state, &held, Some(&silence()));
+    assert_eq!(state.check(&again), Err(Refusal::NotThere), "never read");
 }
 
 /// Fifty are remembered, and one that is under way is never forgotten for one that has ended.

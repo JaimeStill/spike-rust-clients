@@ -223,6 +223,10 @@ impl Dialog {
                 let Some(ruled) = read.shown() else {
                     return Err(unfinished("The rules aren't read yet."));
                 };
+                // Another may have added the same since, and the service would add it twice.
+                if read.current().is_none() {
+                    return Err(unfinished("The rules have to be read again first."));
+                }
                 let rule = draft.ready(self.tool());
                 let rule = rule.map_err(|it| unfinished(&it.to_string()))?;
                 if ruled.has(&rule) {

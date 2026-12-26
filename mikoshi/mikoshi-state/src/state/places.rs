@@ -433,7 +433,7 @@ impl State {
         if let View::Context(view) = &mut self.view {
             (view.typed, view.is_instead) = (None, false);
             view.page.at = At::Number(number);
-            view.covered.again();
+            view.covered.another();
         }
     }
 
@@ -444,7 +444,7 @@ impl State {
                 at: At::Number(NonZeroU64::MIN),
                 size: Some(size),
             };
-            view.covered.again();
+            view.covered.another();
         }
     }
 
@@ -453,7 +453,7 @@ impl State {
             return;
         }
         let is_gone = path.as_ref().is_err_and(Error::is_gone);
-        self.path.settle(path);
+        self.path.settle_again(path);
         self.see_undo();
         if let Some(name) = self.path_shown() {
             let context = self.selected;
@@ -499,9 +499,11 @@ impl State {
                     view.last = Some(covered.paging());
                 }
                 // Another page that was asked for isn't the one that shows, which would stand under its number.
-                let is_same = !view.is_turning();
-                let keeps = |error: &Error| is_same && error.is_transient();
-                view.covered.settle_or_keep(covered, keeps);
+                if view.is_turning() {
+                    view.covered.settle(covered);
+                } else {
+                    view.covered.settle_again(covered);
+                }
             }
         }
     }

@@ -6,7 +6,6 @@ use mikoshi_domain::items::{IngestState, ItemDetail};
 
 use super::State;
 use crate::command::Refusal;
-use crate::kit::load::Load;
 use crate::location::Location;
 use crate::removal::Target;
 use crate::request::{Names, Request};
@@ -26,11 +25,13 @@ impl State {
             return;
         }
         if let View::Item(view) = &mut self.view {
-            view.names.again();
+            if detail.is_ok() {
+                view.names.again();
+            }
             if let (Ok(_), Some(stages)) = (&detail, &mut view.stages) {
                 stages.runs = false;
             }
-            view.detail.settle(detail);
+            view.detail.settle_again(detail);
             let item = view.detail.shown().map(|detail| &detail.item);
             if let Some((id, places)) = item.map(|item| (item.id, item.placements.clone())) {
                 self.follow_places(id, &places);
@@ -80,7 +81,7 @@ impl State {
     pub(super) fn ingest_retried(&mut self, item: ItemId, state: &IngestState) {
         if let View::Item(view) = &mut self.view
             && view.id == item
-            && let Load::Ready(detail) | Load::Reading(Some(detail)) = &mut view.detail
+            && let Some(detail) = view.detail.shown_mut()
         {
             detail.item.ingest = state.clone();
             if let Some(stages) = &mut view.stages {

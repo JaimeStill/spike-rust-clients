@@ -10,7 +10,9 @@ use crate::support::chat::{happened, hear, the_events};
 use crate::support::files::{Place, named, placed, sending, share, upload, uploads};
 use crate::support::finished;
 use crate::support::states::{at, run};
-use crate::support::{PSYOPS, ROOT, SHARE, TAPES, TOUR, VIEWS, World, context, item, silence};
+use crate::support::{
+    PSYOPS, ROOT, SHARE, TAPES, TOUR, VIEWS, World, context, item, refusal, silence,
+};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::events::{Happening, Put};
 use mikoshi_domain::time::Zone;
@@ -389,7 +391,7 @@ fn what_is_picked_for_a_context_that_is_gone_by_then_is_listed_and_not_sent() {
 #[test]
 fn what_is_picked_for_a_context_that_is_refused_by_then_is_listed_and_not_sent() {
     let world = World::new();
-    for error in [silence(), support::gone()] {
+    for error in [silence(), refusal(403, "not yours"), support::gone()] {
         // Chosen in the tree, and the one the client is at.
         for at_it in [false, true] {
             let mut state = world.open(&at(if at_it { PSYOPS } else { SHARE }));
@@ -411,6 +413,11 @@ fn what_is_picked_for_a_context_that_is_refused_by_then_is_listed_and_not_sent()
             });
             run(&mut state, [picked(&["/a"])]);
             let found = (listed(&state), state.uploads().len());
+            if at_it && error.is_transient() {
+                // The client has read it, and only the service is away for now, which the upload then says itself.
+                assert_eq!(found, (Vec::new(), 1), "{error}");
+                continue;
+            }
             assert_eq!(found, (vec!["a".to_owned()], 0), "{error}, {at_it}");
             assert!(
                 click(&state, InDialog::Confirm).is_err(),
@@ -420,16 +427,18 @@ fn what_is_picked_for_a_context_that_is_refused_by_then_is_listed_and_not_sent()
     }
 }
 
-/// The context a client is at can't be read either, though the tree knows it. Choosing it again reads it again.
+/// The context a client is at is refused, though the tree knows it. Choosing it again reads it again.
 #[test]
-fn the_selected_context_takes_no_files_while_it_cannot_be_read() {
+fn the_selected_context_takes_no_files_where_it_is_refused() {
     let world = World::new();
     let mut state = world.open(&at(PSYOPS));
     world.run(&mut state, Command::Begin(Task::Upload));
     let events = the_events(&state);
     state.hear(&events, missed());
     state.settle_with(|request| match request {
-        Request::Path(id) if *id == context(PSYOPS) => Some(Answer::Path(Err(silence()))),
+        Request::Path(id) if *id == context(PSYOPS) => {
+            Some(Answer::Path(Err(refusal(403, "not yours"))))
+        }
         _ => world.answer(request),
     });
     assert_eq!(click(&state, InDialog::Choose), Err(Refusal::Unreadable));

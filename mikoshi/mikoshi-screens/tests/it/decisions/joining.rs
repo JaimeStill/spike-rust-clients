@@ -686,7 +686,7 @@ fn a_call_stays_with_its_choice_while_its_session_can_t_be_read_for_now() {
         window.stand();
         window.rest();
         let chat = window.app().app.state().shown_chat().unwrap();
-        assert!(chat.stale().is_some(), "{case}: it was read");
+        assert!(chat.thread().error().is_some(), "{case}: it was read");
         assert_eq!(support::extent(&window, &ask), stood, "{case}");
         assert_eq!(chosen(&window, 31), Some(true), "{case}");
         for id in &ids {

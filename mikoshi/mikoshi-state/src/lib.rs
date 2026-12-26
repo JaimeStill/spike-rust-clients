@@ -114,6 +114,7 @@ pub mod numbers;
 pub mod picker;
 pub mod removal;
 pub mod request;
+mod reread;
 pub mod rules;
 pub mod service;
 pub mod settings;

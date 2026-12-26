@@ -128,9 +128,7 @@ impl State {
             chat.slow_read = None;
             // A read that is under way is cancelled. It is asked for again when the answer ends, or once the
             // message waits.
-            if let Load::Reading(Some(thread)) = &chat.thread {
-                chat.thread = Load::Ready(thread.clone());
-            }
+            chat.thread.stop();
         }
         let turn = self.next_turn();
         self.posts.push(Post {

@@ -214,23 +214,18 @@ impl State {
         chat.slow_read = chat.slow_read.filter(|_| read.is_ok());
         // What was written to a sub-agent is to say so once nothing else does.
         let names = chat.names();
-        match (read, &mut chat.thread) {
-            (Ok(read), Load::Reading(Some(thread))) => {
+        let read = read.map(|read| match chat.thread.shown() {
+            Some(thread) => {
+                let mut thread = thread.clone();
                 thread.renew(read);
-                chat.thread = Load::Ready(thread.clone());
-                chat.stale = None;
+                thread
             }
-            (Ok(read), thread) => {
-                *thread = Load::Ready(Thread::new(read));
+            None => {
                 chat.origin = origin;
-                chat.stale = None;
+                Thread::new(read)
             }
-            (Err(error), Load::Reading(Some(thread))) if error.is_transient() => {
-                chat.thread = Load::Ready(thread.clone());
-                chat.stale = Some(error);
-            }
-            (Err(error), thread) => *thread = Load::Failed(error, None),
-        }
+        });
+        chat.thread.settle_again(read);
         if chat.thread.error().is_some_and(Error::is_gone) {
             self.strand(session, &names);
         }

@@ -37,7 +37,6 @@ pub struct Chat {
     pub(crate) thread: Load<Thread, Error>,
     /// A number that no other thread has had, of this session or another.
     pub(crate) origin: u64,
-    pub(crate) stale: Option<Error>,
     pub(crate) side: Option<(SubagentId, Load<(), Error>)>,
     /// The sub-agents whose turns are read to know whose the calls are that wait, or couldn't be.
     pub(crate) askers: BTreeMap<SubagentId, Load<(), Error>>,
@@ -109,7 +108,6 @@ impl Chat {
             id,
             thread,
             origin: 0,
-            stale: None,
             side: None,
             askers: BTreeMap::new(),
             choices: Choices::default(),
@@ -154,14 +152,10 @@ impl Chat {
         Some(stand.collect())
     }
 
-    /// What is in it, as far as it has come.
+    /// What is in it, as far as it has come. Where it couldn't be read again for a while, what was read before shows on beside
+    /// [why](Load::error), and is old until a read comes through.
     pub fn thread(&self) -> &Load<Thread, Error> {
         &self.thread
-    }
-
-    /// Why it couldn't be read again, while what was read before shows.
-    pub fn stale(&self) -> Option<&Error> {
-        self.stale.as_ref()
     }
 
     /// How the reading of the sub-agent that shows is going. What it did is in the
@@ -256,7 +250,7 @@ impl Chat {
 
     /// Gives a number to each call that is new. What was sent and may come back as it was keeps its own.
     ///
-    /// A thread that couldn't be read again still shows, as [stale](Self::stale), and its calls with it. There is none here
+    /// A thread that couldn't be read again still shows, as old, and its calls with it. There is none here
     /// where it was never read, is refused or is gone, and then its calls are.
     pub(crate) fn number_calls(&mut self, turns: &mut Turns) {
         let thread = self.thread.shown();

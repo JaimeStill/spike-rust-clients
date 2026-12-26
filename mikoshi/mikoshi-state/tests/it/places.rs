@@ -7,7 +7,7 @@ use std::io::Read as _;
 use std::num::{NonZeroU16, NonZeroU64};
 use std::path::{Path, PathBuf};
 
-use mikoshi_domain::events::Happening;
+use mikoshi_domain::events::{Happening, Put};
 use mikoshi_domain::time::Zone;
 use mikoshi_fixture::server::{SOON, Service, runtime};
 use mikoshi_fixture::store::Store;
@@ -29,7 +29,8 @@ use crate::support::files::{Place, share};
 use crate::support::finished;
 use crate::support::states::{at, of_item};
 use crate::support::{
-    ANALYSIS, FAILED, PLAIN, PSYOPS, ROOT, SHARE, World, context, gone, item, refusal, silence,
+    ANALYSIS, FAILED, PLAIN, PSYOPS, ROOT, SHARE, TOUR, World, context, gone, item, refusal,
+    silence,
 };
 
 fn go(world: &World, state: &mut State, path: &str) {
@@ -116,6 +117,117 @@ fn a_list_come_back_to_keeps_its_rows_while_the_service_is_away_alone() {
         state.run(second).unwrap();
         state.settle_with(fails);
         assert_eq!(shown(&state), None, "{why}: another page");
+    }
+}
+
+/// The reason stays while it is tried again, so nothing on the page moves by that, but where another page is asked for.
+#[test]
+fn a_list_that_is_tried_again_says_why_until_a_read_comes_through() {
+    let world = World::new();
+    let mut state = world.open(&format!("/contexts/{ROOT}"));
+    let covered = |state: &State| match state.view() {
+        View::Context(view) => view.covered().clone(),
+        other => panic!("{other:?}"),
+    };
+    let away = |it: &Request| matches!(it, Request::Covered(..)).then(|| it.failed(silence()));
+    state.run(Command::Reload).unwrap();
+    state.settle_with(away);
+    world.settle(&mut state);
+    state.run(Command::Reload).unwrap();
+    assert!(covered(&state).is_reading());
+    assert_eq!(covered(&state).error(), Some(&silence()));
+    let mut turned = state.clone();
+    let second = Command::ShowPage(NonZeroU64::new(2).unwrap());
+    turned.run(second).unwrap();
+    assert_eq!(covered(&turned).error(), None);
+    assert!(covered(&turned).shown().is_some());
+    world.settle(&mut state);
+    assert_eq!(covered(&state).error(), None);
+}
+
+/// What was read of an item shows on where the service is away, with all that can be done with it, also on the way back to it.
+/// Where it is refused that all goes.
+#[test]
+fn an_item_that_can_t_be_read_again_shows_on_while_the_service_is_away_alone() {
+    let world = World::new();
+    let away = [silence(), refusal(503, "it restarts")];
+    let refused = [refusal(403, "not yours"), refusal(401, "who are you")];
+    let cases = away.map(|it| (it, true)).into_iter();
+    for (why, stays) in cases.chain(refused.map(|it| (it, false))) {
+        for comes_back in [false, true] {
+            let case = format!("{why}, comes back: {comes_back}");
+            let mut state = world.open(&of_item(PLAIN));
+            if comes_back {
+                go(&world, &mut state, &at(PSYOPS));
+                state.run(Command::Back).unwrap();
+            } else {
+                state.run(Command::Reload).unwrap();
+            }
+            let fails = |it: &Request| match it {
+                Request::Item(_) => Some(it.failed(why.clone())),
+                _ => world.answer(it),
+            };
+            for _ in 0..2 {
+                state.settle_with(fails);
+                let View::Item(view) = state.view() else {
+                    panic!("{case}: {:?}", state.view());
+                };
+                assert_eq!(view.detail().error(), Some(&why), "{case}");
+                assert_eq!(view.detail().shown().is_some(), stays, "{case}");
+                assert_eq!(view.content().is_some(), stays, "{case}");
+                let has = |it: InView| state.control(&Focus::View(it)).is_some();
+                assert_eq!(has(InView::Delete), stays, "{case}");
+                assert!(has(InView::Reload), "{case}");
+                assert_eq!(has(InView::Save), stays, "{case}");
+                // Whatever happens to any content may be about this one.
+                let digest = "f".repeat(64).parse().unwrap();
+                state.hear(&the_events(&state), happened(Happening::Ingest(digest)));
+                let mut waits = state.waits_for().into_iter();
+                assert!(
+                    waits.any(|it| matches!(it.request, Request::Item(_))),
+                    "{case}"
+                );
+            }
+            world.settle(&mut state);
+            let View::Item(view) = state.view() else {
+                panic!("{case}: {:?}", state.view());
+            };
+            assert_eq!(view.detail().error(), None, "{case}");
+            assert!(view.detail().shown().is_some(), "{case}");
+        }
+    }
+}
+
+/// So does the way down to the selected context, and with it what the context is called and what can be done with it.
+#[test]
+fn the_way_down_stays_while_the_service_is_away_alone() {
+    let world = World::new();
+    for (why, stays) in [(silence(), true), (refusal(403, "not yours"), false)] {
+        let mut state = world.open(&at(PSYOPS));
+        let before = state.path_shown();
+        assert!(before.is_some());
+        state.run(Command::Reload).unwrap();
+        state.settle_with(|it| match it {
+            Request::Path(_) => Some(it.failed(why.clone())),
+            _ => world.answer(it),
+        });
+        assert_eq!(state.path().error(), Some(&why));
+        assert_eq!(state.path_shown(), before.filter(|_| stays), "{why}");
+        let rename = Command::Begin(Task::RenameContext);
+        let refused = (!stays).then_some(Refusal::NotRead);
+        assert_eq!(state.check(&rename).err(), refused, "{why}");
+        // It may have changed since, by a context that wasn't on it.
+        let put = Happening::ContextPut {
+            context: context(TOUR),
+            parent: None,
+            how: Put::Renamed,
+        };
+        state.hear(&the_events(&state), happened(put));
+        let mut waits = state.waits_for().into_iter();
+        let is_asked = waits.any(|it| matches!(it.request, Request::Path(_)));
+        assert!(is_asked, "{why}");
+        world.settle(&mut state);
+        assert_eq!(state.path().error(), None, "{why}");
     }
 }
 

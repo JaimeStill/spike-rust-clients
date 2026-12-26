@@ -849,7 +849,7 @@ impl<F: Feed> Screen<F> {
             });
         }
         let side = chat.side().and_then(|side| side.error());
-        if let Some(error) = chat.thread().error().or(chat.stale()).or(side) {
+        if let Some(error) = chat.thread().error().or(side) {
             return Some(error.to_string());
         }
         match chat.ending()? {

@@ -1677,8 +1677,7 @@ fn a_session_shows_on_where_the_failure_may_pass_alone_and_what_is_being_written
         });
         let chat = state.shown_chat().unwrap();
         assert_eq!(chat.thread().shown().is_some(), shows, "{why}");
-        assert_eq!(chat.stale().is_some(), shows, "{why}");
-        assert_eq!(chat.thread().error().is_some(), !shows, "{why}");
+        assert_eq!(chat.thread().error(), Some(&why), "{why}");
         assert_eq!(state.draft(), "half a", "{why}");
         let at = |it| state.control(&Focus::View(it));
         assert!(at(InView::Message).is_some(), "{why}: out of sight");
@@ -1708,12 +1707,12 @@ fn a_session_that_cannot_be_read_again_still_shows() {
     run(&mut state, [Command::Reload]);
     state.settle_with(|request| Some(request.failed(silence())));
     let chat = state.shown_chat().unwrap();
-    assert!(chat.stale().is_some() && chat.thread().shown().is_some());
+    assert!(chat.thread().error().is_some() && chat.thread().shown().is_some());
     let again = state.control(&Focus::View(InView::Reload));
     // It says what it tries, as it stands alone.
     assert_eq!(again.unwrap().label, "Read the session again");
     world.run(&mut state, Command::Reload);
-    assert!(state.shown_chat().unwrap().stale().is_none());
+    assert!(state.shown_chat().unwrap().thread().error().is_none());
     let other: SessionId = mikoshi_fixture::chat::numbered(999).parse().unwrap();
     let state = world.open(&chat_path(other));
     assert!(state.shown_chat().unwrap().thread().error().is_some());
