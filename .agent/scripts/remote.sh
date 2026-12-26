@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Runs a command on another machine, in a build container there, on the commit at hand: for whole checks and long runs
+# of tests, which would hold this machine's build lane. What is short is quicker here, by `bounded.sh --light`, and what
+# needs a screen, the experiment's own Mikoshi or this machine's files runs here too.
+#
+# usage: .agent/scripts/remote.sh [--limit SECONDS] COMMAND [ARGUMENT...]
+#   The commit is HEAD. It is fetched there from GitHub, so it has to be pushed, and the work has to be clean.
+#   Two run at once, each in its own tree with its own target folder; a third waits, for an hour at most.
+#   SECONDS bounds the command once it has a slot, 1800 unless given. It may hold 20 GiB, which is counted each second.
+#   `mise run check` leaves the private details out there, since what they are is known here alone: that step runs here
+#   first. Where the branch touches native-sound, its tests on a sound server run here after it, in the light lane;
+#   otherwise it says that they were left out.
+#   Ended here, by a signal, the run is ended there too; and so it is when nobody asks after it for five minutes.
+#   exit 75: it didn't run, or how it ended isn't known: no other machine is named, it couldn't be reached, or what comes
+#   before the command failed there, by the name that it says. 2: the work isn't clean or isn't pushed. 124: the time ran out. 137: the memory. Otherwise the command's own.
+#
+# The machine's name is private: it is read from .agent/remote-host in the main folder, which git ignores. Without that
+# file nothing runs there, and all goes by bounded.sh.
+set -euo pipefail
+usage() { sed -n '/^# usage:/,/^#$/{/^# /p}' "$0"; }
+seconds=1800 gib=20
+case "${1:-}" in --help | -h) usage; exit 0 ;; --limit) seconds=${2:?--limit takes seconds}; shift 2 ;; esac
+if [ $# -eq 0 ] || ! [[ $seconds =~ ^[0-9]+$ ]]; then usage >&2; exit 2; fi
+here=$(cd "$(dirname "$0")" && pwd)
+top=$(git rev-parse --show-toplevel)
+named="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/.agent/remote-host"
+[ -s "$named" ] || { echo "remote: no other machine is named in $named; run it here, by bounded.sh" >&2; exit 75; }
+host=$(head -n 1 "$named")
+
+[ -z "$(git -C "$top" status --porcelain)" ] || { echo "remote: the work holds what isn't committed, which the run wouldn't see" >&2; exit 2; }
+sha=$(git rev-parse HEAD)
+[ -n "$(git for-each-ref --contains "$sha" --count 1 refs/remotes/origin)" ] ||
+  { echo "remote: ${sha:0:8} isn't on origin; push it first, by git push" >&2; exit 2; }
+branch=$(git symbolic-ref --quiet --short HEAD || echo detached)
+prefix=$(git rev-parse --show-prefix)
+
+is_check=
+[ "$*" != "mise run check" ] || is_check=1
+command=("$@")
+if [ -n "$is_check" ]; then
+  "$top/scripts/check/private.sh"
+  command=(env CHECK_APART=private "$@")
+fi
+
+mkdir -p "$top/.agent/tmp"
+got=$(mktemp "$top/.agent/tmp/remote.XXXXXX")
+id="$(date +%s)-$$" run=
+# shellcheck disable=SC2329 # by the trap
+finish() {
+  [ -z "$run" ] || far 3 stop "$id" >/dev/null 2>&1 || echo "remote: it couldn't be told to end; it does so by itself in five minutes" >&2
+  rm -f "$got"
+}
+# Calls the other side; what it answers goes to $got. ssh is refused now and then, and ends with 255: it is asked again,
+# `$1` times in all, for that says nothing of the run.
+far() {
+  local tries=$1 code words
+  shift
+  printf -v words '%q ' "$@"
+  while :; do
+    code=0
+    timeout 60 ssh -o BatchMode=yes -o ConnectTimeout=10 -- "$host" \
+      "docker exec -i -u 1000 spike-build bash -s -- $words" <"$here/remote-side.sh" >"$got" || code=$?
+    case "$code" in 124 | 255) ;; *) return "$code" ;; esac
+    tries=$((tries - 1))
+    [ "$tries" -gt 0 ] || return "$code"
+    sleep "${REMOTE_PAUSE:-5}"
+  done
+}
+trap finish EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+
+run=$id
+far 12 start "$id" "$sha" "$branch" "$prefix" "$seconds" "$gib" "${command[@]}" ||
+  { echo "remote: the run couldn't be started there" >&2; exit 75; }
+offset=0 state=running
+# The hour for a slot, the command's own time, and half an hour for what comes before and after it.
+last=$((SECONDS + 3600 + seconds + 1800))
+while [[ $state != ended* ]]; do
+  [ "$SECONDS" -le "$last" ] || { echo "remote: it went on for longer than all its limits together" >&2; exit 75; }
+  far 24 follow "$id" "$offset" || { echo "remote: the run can't be asked after any more" >&2; exit 75; }
+  read -r state <"$got" || true
+  [[ $state =~ ^(running|ended\ [0-9]+)$ ]] || { echo "remote: it answered what makes no sense: $state" >&2; exit 75; }
+  tail -c "+$((${#state} + 2))" "$got"
+  offset=$((offset + $(stat -c %s "$got") - ${#state} - 1))
+done
+run=
+code=${state#ended }
+
+if [ -n "$is_check" ] && git diff --quiet origin/main...HEAD -- "$top/native/native-sound"; then
+  echo "remote: native-sound's tests on a sound server were left out: the branch doesn't touch it" >&2
+elif [ -n "$is_check" ] && [ "$code" -eq 0 ]; then
+  echo "remote: the tests on a sound server, here" >&2
+  (cd "$top/native" && "$here/bounded.sh" --light cargo nextest run --config-file "$top/.config/nextest.toml" --locked \
+    -p native-sound --test it pipewire::) || code=$?
+fi
+echo "remote: ${sha:0:8} ended with $code" >&2
+exit "$code"

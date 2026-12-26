@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Plants one fault in a copy of the work, shows it, and runs the tests that should see it there.
 #
-# usage: .agent/scripts/plant.sh [--in WORKSPACE] FILE OLD NEW CARGO-TEST-ARGS...
+# usage: .agent/scripts/plant.sh [--in WORKSPACE] FILE OLD NEW NEXTEST-ARGS...
 #   FILE is relative to the repository's top, in native/ or mikoshi/; the first occurrence of OLD in it becomes NEW.
 #   The tests are those of FILE's own workspace, or of WORKSPACE, as where mikoshi's should see a fault in native/.
+#   NEXTEST-ARGS are those of `cargo nextest run`, by the check's settings: one that hangs is ended and counts as failed,
+#   and a stress test is left out unless they say --ignore-default-filter.
 #   exit 0: a test failed, so the fault was seen. 1: the run finished and every test passed, so it wasn't. 2: no test
 #   ran, or the fault didn't build. 3: the script was used wrongly, or a plant is still under way. 4: the run didn't
-#   finish, for its time, its memory or the build lock, or a test's process died: it says nothing of the fault.
+#   finish, for its time, its memory or the build lock, or a test was killed: it says nothing of the fault.
 #
 # The fault never touches the work itself: the work, with what isn't committed yet, is copied to .state/plant/work by
 # copy-work.sh, and that copy builds into its own target folder, .state/plant/t, kept between plants so that each
@@ -53,19 +55,24 @@ diff -u "$top/$file" "$file" || true
 log="$plant/log"
 status=0
 cd "$workspace"
-CARGO_TARGET_DIR="$target" "$top/.agent/scripts/bounded.sh" --limit 1500 cargo test -j 8 "$@" >"$log" 2>&1 || status=$?
-grep -E '^test .* (FAILED|ok)$' "$log" | sort -u || true
-read -r ran failed < <(awk '/^test result:/ { ran += $4 + $6; failed += $6 } END { print ran + 0, failed + 0 }' "$log")
-# Cargo ends with 0 when every test passed and with 101 when one failed, or didn't build, or its process was killed.
-if [ "$status" -eq 101 ] && [ "$failed" -gt 0 ]; then
+CARGO_TARGET_DIR="$target" "$top/.agent/scripts/bounded.sh" --limit 1500 \
+  cargo nextest run --config-file "$top/.config/nextest.toml" --color never --build-jobs 8 --no-fail-fast "$@" >"$log" 2>&1 || status=$?
+# One line for each test that failed, by whatever end, from what nextest says again after its summary.
+sed -n '/^ *Summary \[/,$p' "$log"
+read -r ran passed < <(awk '/^ *Summary \[/ { for (i = 2; i <= NF; i++) { if ($i ~ /^tests?$/) ran = $(i - 1); if ($i ~ /^passed/) passed = $(i - 1) } }
+  END { print ran + 0, passed + 0 }' "$log")
+failed=$((ran - passed))
+# nextest ends with 0 when every test passed, 100 when one didn't, 101 when it didn't build, and 4 when none was run. One
+# that the kernel killed, for its memory, may have failed by that alone.
+if [ "$status" -eq 100 ] && [ "$failed" -gt 0 ] && ! grep -q '^ *SIGKILL ' "$log"; then
   echo "plant: seen, $failed of $ran failed"
   exit 0
 elif [ "$status" -eq 0 ] && [ "$ran" -gt 0 ]; then
   echo "plant: NOT seen, $ran passed" >&2
   exit 1
-elif [ "$status" -eq 0 ] || grep -q '^error: could not compile' "$log"; then
+elif [ "$status" -eq 0 ] || [ "$status" -eq 4 ] || grep -q '^error: could not compile' "$log"; then
   grep -E '^error' -A5 "$log" | head -20 >&2 || true
-  echo "plant: no test ran (cargo's exit $status), see $log" >&2
+  echo "plant: no test ran (nextest's exit $status), see $log" >&2
   exit 2
 else
   tail -5 "$log" >&2
