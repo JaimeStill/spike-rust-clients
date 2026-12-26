@@ -2,7 +2,9 @@
 
 pub mod reader;
 
+use mikoshi_domain::error::Error;
 use mikoshi_domain::time::{Timestamp, Zone};
+use mikoshi_fixture::answers::problem;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_screens::{Feed, Screen};
 use mikoshi_state::command::{Command, Refusal};
@@ -14,6 +16,7 @@ use mikoshi_state::state::{Event, Start, State};
 use native_catalog::Themes;
 use native_components::tokens::Scheme;
 use native_contract::{Driver, Mark, Painted, Watched, overlaps, shows_whole};
+use native_core::error::Error as ServiceError;
 use native_frame::App as _;
 use native_headless::Window;
 use native_interface::aria::{Action, Node, NodeId};
@@ -445,4 +448,19 @@ pub fn a_press_is_for_what_it_did<S: Service>(
         }
     }
     assert!(wrong.is_empty(), "{id:?}: {wrong:#?}");
+}
+
+/// The service, which no more shows any session.
+fn no_session(request: &Request, status: u16, why: &str) -> Option<Answer> {
+    let (_, body) = problem(status, why, "");
+    let error = Error::Service(ServiceError::Refused(serde_json::from_str(&body).unwrap()));
+    matches!(request, Request::Session(..)).then(|| request.failed(error))
+}
+
+pub fn barred(request: &Request) -> Option<Answer> {
+    no_session(request, 403, "this key may not read it")
+}
+
+pub fn deleted(request: &Request) -> Option<Answer> {
+    no_session(request, 404, "there is no such session")
 }

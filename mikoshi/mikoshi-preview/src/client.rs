@@ -37,7 +37,7 @@ use native_core::error::Error as ServiceError;
 use native_frame::Effect;
 use native_interface::{Key, Many as _};
 use native_surface::{Backend, Input};
-use native_view::{Page, Ui};
+use native_view::{Page, Pressing, Ui};
 
 /// What is open when it starts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -89,6 +89,8 @@ pub(crate) enum Open {
     Chosen,
     /// Send was pressed, and the calls are being read again before those choices go.
     Checking,
+    /// The first call was decided elsewhere as it showed, and one has come.
+    Passed,
     /// Those choices were sent, and no answer came.
     Doubted,
     /// The sub-agent's side of the session, whose call waits.
@@ -217,7 +219,12 @@ pub struct Client {
     bench: Option<Bench>,
     /// What is still to come of a bench's answer.
     answer: std::vec::IntoIter<char>,
+    /// In how many frames another client decides the first call that waits, and this one reads the session again.
+    reads_again: Option<u8>,
 }
+
+/// How many frames show a call before it goes: the first finds its place.
+const SHOWN: u8 = 4;
 
 impl Client {
     pub(crate) fn new(options: Options, themes: Themes, adapter: &str) -> Self {
@@ -291,13 +298,19 @@ impl Client {
                 false => screen,
             },
             bench: options.measure.map(|measure| Bench::new(measure, adapter)),
+            reads_again: None,
             answer: Vec::new().into_iter(),
         };
         let opening: &[Asked] = match options.open {
             Open::Nothing | Open::Item(_) | Open::Found(_) | Open::Search(_) => &[],
             Open::CutOff | Open::Away | Open::Unsent => &[],
             Open::Gone | Open::Barred => &[],
-            Open::Chosen | Open::Checking | Open::Doubted | Open::Side | Open::Agent(_) => &[],
+            Open::Chosen
+            | Open::Checking
+            | Open::Passed
+            | Open::Doubted
+            | Open::Side
+            | Open::Agent(_) => &[],
             Open::Signals(_) | Open::Events(_) => &[],
             Open::Filters(_) => &[Asked::Begin(Task::FilterSearch)],
             Open::Drawer => &[Asked::ToggleContexts],
@@ -374,6 +387,11 @@ impl Client {
                 }
             }
             Open::Chosen | Open::Doubted => client.decide(options.open == Open::Doubted),
+            Open::Passed => {
+                // They are to have been shown.
+                client.screen.feed_mut().settle();
+                client.reads_again = Some(SHOWN);
+            }
             Open::Checking => {
                 client.decide(false);
                 client.screen.feed_mut().service.hold_session();
@@ -769,13 +787,22 @@ impl native_frame::App for Client {
     type Id = Id;
     type Command = Command;
 
-    fn begin(&mut self, input: &Input, backend: &mut dyn Backend) {
+    fn begin(&mut self, input: &Input, pressing: Pressing, backend: &mut dyn Backend) {
         // What a bench hears, the screen takes in at the start of this frame.
         if let Some(mut bench) = self.bench.take() {
             bench.frame(self, input, backend);
             self.bench = Some(bench);
         }
-        self.screen.begin(input, backend);
+        if let Some(rest) = self.reads_again.take() {
+            self.reads_again = rest.checked_sub(1);
+            if self.reads_again.is_none() {
+                self.screen.feed_mut().service.pass_first();
+                self.ask(Asked::Reload);
+                self.screen.feed_mut().settle();
+            }
+            backend.wake();
+        }
+        self.screen.begin(input, pressing, backend);
     }
 
     fn page(&self) -> Page<'_, Id, Command> {

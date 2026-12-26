@@ -28,6 +28,9 @@ native-contract = { path = "native-contract" }
 native-frame = { path = "native-frame" }
 native-interaction = { path = "native-interaction" }
 native-interface = { path = "native-interface" }
+native-lifecycle = { path = "native-lifecycle" }
+native-sound = { path = "native-sound" }
+native-video = { path = "native-video" }
 native-headless = { path = "native-headless" }
 native-http = { path = "native-http" }
 native-view = { path = "native-view" }
@@ -73,6 +76,17 @@ toml = { version = "1.2.3", default-features = false, features = ["std", "parse"
 # See docs/decisions/0014-layout.md
 taffy = { version = "0.17.0", default-features = false, features = ["taffy_tree", "std", "flexbox", "grid"] }
 unicode-segmentation = "1.14.0"
+# A person's own GStreamer, for native-video-helper alone, a program that is never linked into an app. Building these, on
+# Linux, takes its development files.
+# See docs/decisions/0012-media.md
+gstreamer = "0.25.4"
+gstreamer-app = "0.25.2"
+# The version is for the names of the colours of high brightness; every system of the last five years has a later one.
+gstreamer-video = { version = "0.25.4", features = ["v1_18"] }
+# What that program is confined by.
+landlock = "0.4.8"
+libc = "0.2"
+seccompiler = "0.5.0"
 # A PDF's pages as pixels, for native-pdf alone, in a process of its own.
 # See docs/decisions/0016-pdf.md
 hayro = "0.10.0"

@@ -85,11 +85,11 @@ pub use budget::{Budget, Left};
 pub use hint::Hint;
 pub use list::{
     Around, FindPart, Focused, LayRow, Laying, Lines, List, Listener, Look, Painter, Row, Rows,
-    Seen, Spot, Target, Wanted, Went, divide, show_rows, width_inside,
+    Seen, Spot, Target, Waiting, Wanted, Went, divide, show_rows, width_inside,
 };
 /// What a component declares its controls in: the names that [`native_interaction`] gives them, let through here, so that nothing
 /// above this crate reaches the rest of that.
-pub use native_interaction::{AGAIN, GONE, Offer, Opened, Page, Take, Used};
+pub use native_interaction::{GONE, Offer, Opened, Page, Pressing, Take, Used};
 pub use popup::Popup;
 pub use ui::Ui;
 #[cfg(feature = "contract")]

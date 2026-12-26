@@ -262,20 +262,6 @@ fn a_message_whose_context_is_gone_stays_and_says_why_it_cannot_be_sent() {
     assert_eq!(window.app().app.state().draft(), "Who was there?");
 }
 
-fn no_session(request: &Request, status: u16, why: &str) -> Option<Answer> {
-    let (_, body) = problem(status, why, "");
-    let error = Error::Service(ServiceError::Refused(serde_json::from_str(&body).unwrap()));
-    matches!(request, Request::Session(..)).then(|| request.failed(error))
-}
-
-fn barred(request: &Request) -> Option<Answer> {
-    no_session(request, 403, "this key may not read it")
-}
-
-fn deleted(request: &Request) -> Option<Answer> {
-    no_session(request, 404, "there is no such session")
-}
-
 /// What was refused or is gone doesn't show on, unmarked, beside why. What a person was writing does, and why it can't be
 /// sent. Let in again, they find it all.
 #[test]
@@ -300,7 +286,7 @@ fn a_session_that_is_refused_or_gone_shows_no_more_but_for_what_is_being_written
         (shows(&window), why, send.refused)
     };
     let said = "The session couldn't be read, so nothing is sent to it.";
-    let (is_there, why, send) = read(barred);
+    let (is_there, why, send) = read(support::barred);
     let why = why.unwrap();
     assert!(!is_there && why.contains("this key may not read it") && why.ends_with("under Chat."));
     assert_eq!(send.as_deref(), Some(said));
@@ -310,7 +296,7 @@ fn a_session_that_is_refused_or_gone_shows_no_more_but_for_what_is_being_written
     assert!(shows(&window));
     let feed = window.app_mut().app.feed_mut();
     feed.state.run(Command::Reload).unwrap();
-    feed.state.settle_with(deleted);
+    feed.state.settle_with(support::deleted);
     rest(&mut window);
     assert!(!shows(&window));
     let why = support::declared(&window, Region::Failure).unwrap();

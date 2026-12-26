@@ -11,7 +11,7 @@ use native_interface::{Control, Kind};
 use native_surface::{
     Backend, Color, Family, Field, Files, Generic, Input, Job, NoFiles, Point, Rect, Style, Weight,
 };
-use native_view::{Page, Ui};
+use native_view::{Page, Pressing, Ui};
 
 /// Names of the controls.
 const DRAFT: u8 = 0;
@@ -99,7 +99,7 @@ impl App for Sample {
     type Id = u8;
     type Command = Act;
 
-    fn begin(&mut self, input: &Input, backend: &mut dyn Backend) {
+    fn begin(&mut self, input: &Input, _pressing: Pressing, backend: &mut dyn Backend) {
         self.frames += 1;
         if backend.is_picking() {
             backend.wake();

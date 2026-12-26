@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+#MISE description="Build the client and, on Linux, the program that decodes video for it, side by side: build [--video] [CARGO-ARGS...]; without GStreamer's development files the client is built without video, or with --video it fails"
+# The two are built apart, each in its own workspace, so that the client never needs GStreamer. Both land in target/, in the
+# folder of one profile, where the client looks for the helper. CARGO-ARGS go to both, such as --release.
+# See docs/decisions/0012-media.md
+set -euo pipefail
+is_asked=
+if [ "${1:-}" = --video ]; then
+  is_asked=yes
+  shift
+fi
+(cd mikoshi && cargo build --locked -p mikoshi-app "$@")
+[ "$(uname -s)" = Linux ] || exit 0
+if pkg-config --exists gstreamer-1.0 gstreamer-app-1.0 gstreamer-video-1.0; then
+  (cd native && cargo build --locked -p native-video-helper "$@")
+else
+  echo "build: no development files of GStreamer here, so the client is built without video" >&2
+  [ -z "$is_asked" ]
+fi
