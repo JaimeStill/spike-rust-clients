@@ -242,7 +242,7 @@ fn a_call_that_is_gone_says_so_where_its_choice_was_until_a_person_goes_on() {
                         window.frame();
                     }
                 }
-                3 => window.ask(Action::Click, node_id(&Id::View(InView::Chat))),
+                3 => window.ask(Action::Click, node_id(&Id::View(InView::Message))),
                 _ => {
                     let screen = &mut window.app_mut().app;
                     screen.ask(Command::Open(Location::Context(SHARE.parse().unwrap())));
