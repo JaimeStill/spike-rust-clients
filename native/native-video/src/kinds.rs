@@ -73,49 +73,84 @@ impl Kind {
     }
 
     fn missing(self, release: &str) -> Missing {
-        let Named { caps, words } = self.named();
-        let kind = caps.split(',').next().unwrap_or(caps);
+        let kind = self.called();
         Missing {
             kind: kind.to_owned(),
-            name: words.to_owned(),
-            package: packages::decoder(release, kind),
+            name: self.named().words.to_owned(),
+            packages: packages::decoder(release, kind).to_vec(),
         }
+    }
+
+    /// As GStreamer has it, without what tells it from its like.
+    pub(crate) fn called(self) -> &'static str {
+        let caps = self.named().caps;
+        caps.split(',').next().unwrap_or(caps)
     }
 }
 
 /// What a file of a media type is packed as, and what most of them hold.
-struct Shape {
+pub(crate) struct Shape {
     types: &'static [&'static str],
     packed: Kind,
     usual: Kind,
+    /// The sound beside a picture, of the kinds that are asked for.
+    pub(crate) sound: Option<Kind>,
 }
 
-const SHAPES: [Shape; 5] = [
+impl Shape {
+    /// Of files of this media type, where it is known.
+    pub(crate) fn of(media_type: &str) -> Option<&'static Self> {
+        SHAPES.iter().find(|shape| is_in(shape.types, media_type))
+    }
+
+    /// What must be there for most such files: what opens them, and what decodes what they hold.
+    pub(crate) fn needed(&self) -> [Kind; 2] {
+        [self.packed, self.usual]
+    }
+}
+
+/// Whether nothing here opens a file of this media type, whatever a system has.
+pub(crate) fn is_unread(media_type: &str) -> bool {
+    is_in(&UNREAD, media_type)
+}
+
+/// Its case and its parameters don't count.
+fn is_in(types: &[&str], media_type: &str) -> bool {
+    let essence = media_type.split(';').next().unwrap_or_default().trim();
+    types.iter().any(|it| it.eq_ignore_ascii_case(essence))
+}
+
+static SHAPES: [Shape; 5] = [
     Shape {
         types: &["video/mp4", "video/quicktime", "video/x-m4v"],
         packed: Kind::Mp4,
         usual: Kind::H264,
+        sound: Some(Kind::Aac),
     },
     Shape {
         types: &["video/webm"],
         packed: Kind::WebM,
         usual: Kind::Vp9,
+        sound: None,
     },
     Shape {
         types: &["video/x-matroska", "video/matroska"],
         packed: Kind::Matroska,
         usual: Kind::H264,
+        sound: Some(Kind::Aac),
     },
     // What else is in one, such as ALAC, isn't asked for: `native-sound` knows that itself.
     Shape {
         types: &["audio/mp4", "audio/x-m4a", "audio/m4a"],
         packed: Kind::Mp4,
         usual: Kind::Aac,
+        sound: None,
     },
     Shape {
         types: &["audio/aac", "audio/aacp", "audio/x-aac"],
         packed: Kind::Aac,
         usual: Kind::Aac,
+        sound: None,
     },
 ];
 
@@ -194,18 +229,23 @@ impl Kinds {
 
     /// What to expect of a file of this media type. Its case and its parameters don't count.
     pub fn of(&self, media_type: &str) -> Outlook {
-        let essence = media_type.split(';').next().unwrap_or_default().trim();
-        let is_in = |types: &[&str]| types.iter().any(|it| it.eq_ignore_ascii_case(essence));
-        if is_in(&UNREAD) {
+        if is_unread(media_type) {
             return Outlook::Never(Trouble::NotPlayed);
         }
-        let Some(shape) = SHAPES.iter().find(|shape| is_in(shape.types)) else {
+        let Some(shape) = Shape::of(media_type) else {
             return Outlook::Likely;
         };
+        let lacks = |kind| self.lack(kind).map(|it| &*it.packages);
+        let must: Vec<_> = shape.needed().into_iter().filter_map(lacks).collect();
+        let every = packages::together(&must, shape.sound.and_then(lacks).unwrap_or_default());
+        let with_all = |missing: &Missing| Missing {
+            packages: every,
+            ..missing.clone()
+        };
         if let Some(missing) = self.lack(shape.packed) {
-            return Outlook::Never(Trouble::NoDecoder(missing.clone()));
+            return Outlook::Never(Trouble::NoDecoder(with_all(missing)));
         }
-        self.lack(shape.usual)
-            .map_or(Outlook::Likely, |it| Outlook::Unlikely(it.clone()))
+        let missing = self.lack(shape.usual);
+        missing.map_or(Outlook::Likely, |it| Outlook::Unlikely(with_all(it)))
     }
 }

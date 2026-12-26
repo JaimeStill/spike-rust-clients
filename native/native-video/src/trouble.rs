@@ -9,7 +9,8 @@ pub enum Trouble {
     NotHere,
     /// The system has no GStreamer, or one too old.
     NoLibrary {
-        /// The package that has it, where this system's are known.
+        /// The package that has it, where this system's are known. What else a file takes says
+        /// [`packages::here`](crate::packages::here).
         package: Option<&'static str>,
     },
     /// Neither its picture nor its sound has a decoder.
@@ -45,8 +46,10 @@ pub struct Missing {
     pub kind: String,
     /// The words for it, in English: those of [`Kind::named`](crate::Kind::named), and GStreamer's own for any other.
     pub name: String,
-    /// The package that has it, where that is known of this system and this kind.
-    pub package: Option<&'static str>,
+    /// The packages to install, all of them, where they are known of this system and this kind. Before there is a file they
+    /// are for all that such files mostly take and this system lacks, so that nobody installs one to read of the next. None
+    /// where what opens such a file, or decodes what it mostly holds, has none.
+    pub packages: Vec<&'static str>,
 }
 
 impl fmt::Display for Trouble {

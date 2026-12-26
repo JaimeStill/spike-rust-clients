@@ -32,11 +32,11 @@ pub fn kinds(helper: &Helper) -> Result<Kinds, Trouble> {
     }
 }
 
-/// What the helper lacks, with its package.
+/// What the helper lacks, with its packages.
 pub fn missing(lack: Lack) -> Missing {
-    let package = packages::decoder(&packages::release(), &lack.kind);
+    let packages = packages::decoder(&packages::release(), &lack.kind);
     Missing {
-        package,
+        packages: packages.to_vec(),
         kind: lack.kind,
         name: lack.name,
     }

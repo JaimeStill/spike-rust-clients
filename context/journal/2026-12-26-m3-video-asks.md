@@ -20,10 +20,15 @@ that isn't known here is likely, and is judged when it is opened.
 **One name for what is missing,** from our own table, whether it was asked for or missed by a file. GStreamer's own names the profile too, such as
 "H.264 (High Profile) decoder", and stays for what isn't in the table.
 
+**Every package at once.** `Missing::packages` names all that such a file takes and this system lacks, and `packages::here` all of it where there is no
+GStreamer at all: a person who installs one shouldn't read of the next. Three entries of our table were wrong, found in the systems' package lists. What has the
+plugins without which nothing plays is `gst-plugins-base` on Arch and `gstreamer1.0-plugins-base` on Debian, not the packages of the bare
+libraries. And Fedora's FFmpeg has no H.264, so its `gstreamer1-plugin-libav` would have been installed in vain.
+
 **The wire's version is 3,** so a helper of before is told as not here.
 
 **Evidence.** `kinds::*` and `facts::*` in `native-video`; `confined::it_says_which_kinds_this_system_decodes` with this system's GStreamer, and
 `confined::where_the_kernel_has_no_landlock_it_refuses_to_play`, which asks as well. 13 planted faults, each seen, and eight more for what the review changed.
 `asks` took 74 to 82 ms in six runs one after the other, on the laptop, in the profile for tests.
 
-**Untried:** a system without GStreamer, or with only some of its decoders. The helper that decodes nothing plays those.
+**Untried:** what the table says of Debian, Fedora and Red Hat, by playing there; a system without GStreamer, or with only some of its decoders. The helper that decodes nothing plays those.
