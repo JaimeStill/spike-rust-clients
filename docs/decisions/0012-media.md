@@ -178,7 +178,8 @@ shape of a pixel. `native-surface` doesn't name `native-video`: a screen puts on
 - **`native-egui` has the card paint it,** from three textures that the next picture of the same size takes again, and by numbers that the
   processor worked out: the shader holds no standard. A picture that isn't painted for a frame lets go of its textures.
 - **Where there is no card of wgpu's,** or the picture or its place is larger than the card takes, `Film::level` makes red, green and blue of it, once for
-  each picture. This is the slow way of the table above.
+  each picture and no larger than its place. In a window of 1280 by 720, in release, 1080p60 costs 43% of a core so, and 8% by the card; both
+  showed all of 3,600 pictures.
 - **A later picture is read into the memory of an earlier one** that nobody holds, seven of them at the most (`link.rs`). It matters where the app has
   glibc give large memory back at once, as a PDF's pages want it: 15% of a core without this, and 9% with it, as without that setting.
 - **`native-headless` paints no pixels** of any picture: it writes down that one was painted, and where.
@@ -282,7 +283,8 @@ with no sound runs by the system's clock.
   reads the answers.
 - **An accessibility tool is told** a button named Play or Pause; a slider for the place, whose value is said as "1
   minute 5 seconds of 3 minutes"; a slider for the volume; and the picture as a video with the file's name. The place
-  isn't announced as it moves; the end and a failure are. None of it is built, and our toolkit has no slider yet.
+  isn't announced as it moves; the end and a failure are. The button, the sliders and what is told of them are built, as `native-components`' `PlayerBar`, which knows no
+  sound (2026-12-26). The rest isn't.
 
 ## The states a person can meet
 

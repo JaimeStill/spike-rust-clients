@@ -15,6 +15,9 @@ native-lifecycle.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix.workspace = true
 
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+libc.workspace = true
+
 [dev-dependencies]
 native-http.workspace = true
 

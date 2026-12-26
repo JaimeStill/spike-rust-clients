@@ -51,15 +51,15 @@ impl<K: PartialEq> Coming<K> {
     }
 
     /// What comes into view in a frame: what came, which stands at `place`, or else what is wanted. `focused` is
-    /// the row that has the focus.
+    /// the row that has the focus. It says also whether that is what came, which no hand moved there.
     pub fn choose<P>(
         &mut self,
         place: Option<P>,
         wanted: Option<Wanted<P>>,
         focused: Option<&K>,
         (landing, is_scrolled): (Landing, bool),
-    ) -> Option<P> {
-        let wanted_now = |it: Wanted<P>| it.unless_scrolled(is_scrolled);
+    ) -> Option<(P, bool)> {
+        let wanted_now = |it: Wanted<P>| Some((it.unless_scrolled(is_scrolled)?, false));
         let since = self.0.as_ref().and_then(|came| came.since);
         let has_asked = matches!(wanted, Some(Wanted::Asked(_)));
         let is_passed = match self.what() {
@@ -79,6 +79,6 @@ impl<K: PartialEq> Coming<K> {
             return wanted.and_then(wanted_now);
         }
         self.0 = None;
-        Some(place)
+        Some((place, true))
     }
 }

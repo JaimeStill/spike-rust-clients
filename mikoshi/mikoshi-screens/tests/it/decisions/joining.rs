@@ -292,20 +292,38 @@ fn no_press_on_a_call_that_is_gone_ever_approves_another() {
 #[test]
 fn a_session_opens_at_the_top_of_a_very_long_call_from_the_first_frame_on() {
     with(&[lasting(31, "c1", 26_000)]);
-    for (width, height) in [(1280.0, 720.0), (390.0, 720.0)] {
+    let sizes = [(1280.0, 720.0), (390.0, 720.0)];
+    // The size it opens at, and the frame from which on it has the other, as where the desktop places it.
+    let ways = [
+        ((800.0, 600.0), 0),
+        ((800.0, 600.0), 1),
+        ((1024.0, 768.0), 2),
+    ];
+    let ways = ways
+        .into_iter()
+        .chain([((1280.0, 720.0), 99), ((390.0, 720.0), 99)]);
+    for ((width, height), (opens, sizes_at)) in sizes
+        .into_iter()
+        .flat_map(|size| ways.clone().map(move |way| (size, way)))
+    {
         let looks = (support::themes(), Scheme::Light);
         let mut window = support::opening_at(
             start(session(), TextSize::Regular),
             service as support::Answers,
-            (width, height),
+            opens,
             looks,
         );
         let (mut shown, mut stood) = (0, None);
         for frame in 0..40 {
+            if frame == sizes_at {
+                window.resize((width, height));
+                window.frame();
+                stood = None;
+            }
             let ids = window.app().page().ids().into_iter().map(|it| it.1);
             let ids: Vec<Id> = ids.collect();
             for id in ids {
-                let case = format!("{width}, {frame}");
+                let case = format!("{width}, {opens:?} until {sizes_at}, {frame}");
                 match id {
                     Id::Region(Region::Ask(_)) => {
                         let all = support::extent(&window, &id);
@@ -770,6 +788,48 @@ fn a_call_that_somebody_else_decides_as_the_person_s_choices_go_out_says_so() {
         assert!(says(other), "{size:?}: somebody else's");
         assert!(!shows(&window, own), "{size:?}: the person's own");
     }
+}
+
+/// Who presses at once where they were led to, as with the next clicks of an impatient hand, chooses on nothing: the call has just
+/// come there, though they asked for it.
+#[test]
+fn a_press_right_after_next_call_is_for_nothing_on_the_call_it_leads_to() {
+    let next = Id::Region(Region::NextCall);
+    let mut seen = 0;
+    for size in sizes() {
+        for waits in [0.0, 0.2, 0.4] {
+            let case = format!("{size:?}, {waits}");
+            let calls = [31, 32, 33].map(|it| lasting(it, &format!("c{it}"), 6));
+            let (mut window, _) = aimed(size, &calls, 31);
+            if !is_there(&window, &next) {
+                continue;
+            }
+            window.click(support::shows(&window, &next).center());
+            window.frame();
+            let Some(Id::Region(Region::Ask(led))) = window.app().focus().cloned() else {
+                panic!("{case}: it leads to a call");
+            };
+            let own = Id::View(InView::Verdict(led));
+            pass(&mut window, waits);
+            if support::is_away(&window, &own) {
+                continue;
+            }
+            seen += 1;
+            let shown = support::shows(&window, &own);
+            let at = Point::new(shown.left + 12.0, shown.center().y);
+            window.click(at);
+            window.click(at);
+            window.frame();
+            let all = [31, 32, 33].map(|it| chosen(&window, it));
+            assert_eq!(all, [None; 3], "{case}");
+            window.stand();
+            window.click(at);
+            window.frame();
+            let all = [31, 32, 33].map(|it| chosen(&window, it));
+            assert_eq!(all.iter().flatten().count(), 1, "{case}: it stood");
+        }
+    }
+    assert!(seen >= 6, "only {seen} show it");
 }
 
 /// It leads to each call that is out of view in turn, from its top, with the focus before what is chosen there.
@@ -1516,9 +1576,9 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
 #[test]
 fn no_press_in_any_order_approves_what_had_not_stood_there() {
     let mut count = (0, 0);
-    // In 173 the notices lie over what leads to the next call. In 147 a person comes back to a side by a press, whose calls
+    // In 173 the notices lie over what leads to the next call. In 358 a double click follows on that, where it led. In 147 a person comes back to a side by a press, whose calls
     // moved by 42 px as that was over.
-    let seeds = (0..40).chain([147, 173]);
+    let seeds = (0..40).chain([147, 173, 358]);
     seeds.for_each(|seed| walk(seed, 60, &mut count));
     assert!(count.0 > 5 && count.1 > 5, "{count:?}");
 }

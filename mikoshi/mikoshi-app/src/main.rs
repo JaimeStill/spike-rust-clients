@@ -29,6 +29,7 @@ const NAME: &str = "mikoshi";
 const PANICKED: i32 = 101;
 
 /// The system's allocator, with a limit in the process that draws a PDF's page alone.
+/// How the program gives back what is large, whatever makes it, is said in `main`.
 #[global_allocator]
 static MEMORY: native_pdf::Memory = native_pdf::Memory;
 
@@ -49,6 +50,7 @@ fn take_token() -> Option<String> {
 
 fn main() -> ! {
     native_pdf::answer();
+    native_pdf::Memory::give_back();
     root::leave(catch_unwind(run).unwrap_or(PANICKED))
 }
 

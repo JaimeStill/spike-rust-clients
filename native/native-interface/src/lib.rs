@@ -41,7 +41,7 @@
 //! - **Queries** that anyone may have a use for, a test and a tool among them: [`Page::entries`] tells all that was declared,
 //!   in order; [`Page::find`], [`Page::covers`], [`Page::layers`], [`Page::ids`] and [`Page::keys`] what there is;
 //!   [`Page::stops`], [`Page::stop`], [`Page::place`], [`Page::next`] and [`Page::detour_from`] where Tab goes;
-//!   [`Page::pressed`], [`Page::clicked`] and [`Page::picked`] what a person's act sends, and [`Kind::acts_on`]
+//!   [`Page::pressed`], [`Page::clicked`], [`Page::picked`] and [`Page::slid`] what a person's act sends, and [`Kind::acts_on`]
 //!   whether a key acts at a control itself.
 //! - **Queries** for what drives a window, which knows where the focus is and what was drawn: [`Page::resolve`],
 //!   [`Page::reach`], [`Page::scroller_of`], [`Page::is_end_unreached`], [`Page::generations`],
@@ -57,8 +57,8 @@
 //!
 //! - It names no rectangle, no color and no width of a window, and reads no clock. The one measure in it is
 //!   [`aria::Bounds`], in logical pixels, for whoever tells a tool where a node was drawn. Nothing here sets one.
-//! - A page holds four functions of the program's yet, which say what no control does by itself: [`Page::write`],
-//!   [`Page::files`], [`Page::on_focus`] and [`Page::fallback`]. They become data once one makes a mistake that data
+//! - A page holds five functions of the program's yet, which say what no control does by itself: [`Page::write`],
+//!   [`Page::slide`], [`Page::files`], [`Page::on_focus`] and [`Page::fallback`]. They become data once one makes a mistake that data
 //!   would prevent (decision 0015, step 6).
 //! - That each [`Page::open`] has its [`Page::close`] isn't checked. A close too many ends nothing, and a region that is
 //!   never closed holds all that follows.
@@ -75,6 +75,7 @@ mod many;
 mod page;
 mod route;
 mod select;
+mod slider;
 mod text;
 
 pub use control::{Branch, Control, Stop};
@@ -82,8 +83,10 @@ pub use key::{Key, Modifiers, Press};
 pub use kind::{Kind, OwnKey};
 pub use many::Many;
 pub use page::{
-    Entry, Fallback, Layer, OnFocus, Page, Take, Used, Which, Write, focus_node, node_id, option_id,
+    Entry, Fallback, Layer, OnFocus, Page, Slide, Take, Used, Which, Write, focus_node, node_id,
+    option_id,
 };
 pub use route::{Place, Shortcut, route};
 pub use select::{SelectOption, Selected, Selecting, Short, opens};
+pub use slider::{Slider, Tells};
 pub use text::Text;

@@ -240,14 +240,15 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
     }
 
     /// Says what a press is on: this part of a control, which is as it says on this page, in these regions. The control among
-    /// those that follows a drag begins one.
+    /// those that follows a drag begins one. Says whether it is for that control: the second of a double click isn't, where
+    /// that takes turns with what the first was on.
     pub fn press<C: Clone>(
         &mut self,
         down: &Down<I>,
         (id, part): (I, Part),
         (control, page): (Option<Control<C>>, &Used<'_, I, C>),
         (places, around): (&Places<I>, &[I]),
-    ) {
+    ) -> bool {
         let &Down {
             at,
             now,
@@ -263,9 +264,10 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
         self.long = long.map(|id| (id.clone(), at, now));
         // With Shift, and the second time in a row, it's a drag's alone.
         let mut is_click = drags.is_none() || !shift && count == 1;
-        let is_in_turn = |it: &I| page.alternates.contains(it) && page.alternates.contains(&id);
         // Nobody means both of two that take turns by one double click, whichever way they turned.
-        is_click &= !(down.was_on.as_ref()).is_some_and(|it| *it != id && is_in_turn(it));
+        let is_meant =
+            !(down.was_on.as_ref()).is_some_and(|it| *it != id && page.take_turns(it, &id));
+        is_click &= is_meant;
         let was = down.was.as_ref().filter(|(it, _)| *it == id);
         if let (Some((_, was)), Some(control)) = (was, &control) {
             // The press before this one started that. Every other click is for what is under it then, the next one too: who
@@ -290,6 +292,7 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
         if is_click {
             self.press_part(down, (id, part), page);
         }
+        is_meant
     }
 
     /// Takes in that its button went up, on this. Says the part of a control that this was a click on, where it went down
@@ -306,6 +309,13 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
         let is_on_it = hit == Some((&pressed.id, pressed.part));
         (is_on_it && page.is_same(&pressed.id, &pressed.which))
             .then_some((pressed.id, pressed.part))
+    }
+
+    /// Whether its button, which goes up here, went down close by, once, and wasn't held for long: what it did meanwhile has
+    /// selected nothing. A field follows a drag from the press on, so there [`up`](Self::up) says no click of a hand that
+    /// isn't quite still.
+    pub fn is_tap(&self, at: Point) -> bool {
+        (self.last).is_some_and(|(_, from, count)| count == 1 && away(at, from) <= STRAY.1)
     }
 
     /// Ends the drag of a control that something covers on the page as it is now.
@@ -325,8 +335,9 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
             self.long = Some((id, at, since));
             return Some(Duration::from_secs_f64(LONG - (now - since)));
         }
-        // It's no tap any more.
+        // It's no tap any more, and counts for two, as what it selects does.
         self.pressed = None;
+        self.last = self.last.map(|(then, at, _)| (then, at, 2));
         let began = Drag::Began {
             at,
             shift: false,

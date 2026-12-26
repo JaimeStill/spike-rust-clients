@@ -14,7 +14,7 @@ use native_pdf::{Ask, Outline, Pages};
 use crate::items::Items;
 
 /// What is made of a file, and why it can't be.
-pub use native_pdf::{Drawn, Error as PageError, Program, Room, Size};
+pub use native_pdf::{Drawn, Error as PageError, KEPT, Program, Room, Size};
 
 /// What draws PDFs: a program, on a bench of its own, so that a page that takes long holds up no picture and no text.
 #[derive(Debug, Clone)]

@@ -125,51 +125,122 @@ impl Film {
         pixels(self.size) > 0 && bytes == has
     }
 
-    /// It in red, green and blue, and turned: for a backend whose painter can't do both by itself. A pixel has the color that
-    /// is nearest to it, where a graphics card also takes some of the next.
-    pub fn level(&self) -> Level {
-        let (wide, high) = self.size;
-        let half = self.half();
-        let rows = self.colors.rows();
+    /// It in red, green and blue, turned, and no larger than `within` either way: for a backend whose painter can't do all this
+    /// by itself. A pixel has the color of the one that lies in its middle, where a graphics card also takes some of the next.
+    ///
+    /// It is as much work as it makes pixels, and not as the video has: so give the size of the place, in the screen's pixels.
+    pub fn level(&self, within: (u32, u32)) -> Level {
+        let shown = self.shown();
+        let size = (shown.0.min(within.0).max(1), shown.1.min(within.1).max(1));
         let [light, blue, red] = self.planes();
-        let of = |plane: &[u8], (x, y): (u32, u32), wide: u32| {
-            let at = y as usize * wide as usize + x as usize;
-            f32::from(plane.get(at).copied().unwrap_or_default()) / 255.0
-        };
-        let size = self.shown();
-        let mut pixels = Vec::with_capacity(4 * light.len());
-        for y in 0..size.1 {
-            for x in 0..size.0 {
-                let middle = |at: u32, of: u32| (at as f32 + 0.5) / of as f32;
-                let (x, y) = self.turn.sent((middle(x, size.0), middle(y, size.1)));
-                #[expect(
-                    clippy::cast_possible_truncation,
-                    clippy::cast_sign_loss,
-                    reason = "from 0 to the size, which is held to it"
-                )]
-                let whole = |at: f32, of: u32| ((at * of as f32) as u32).min(of - 1);
-                let (x, y) = (whole(x, wide), whole(y, high));
-                let from = [
-                    of(light, (x, y), wide),
-                    of(blue, (x / 2, y / 2), half.0),
-                    of(red, (x / 2, y / 2), half.0),
-                    1.0,
-                ];
-                for row in rows {
-                    let sum: f32 = row.iter().zip(from).map(|(much, it)| much * it).sum();
-                    #[expect(
-                        clippy::cast_possible_truncation,
-                        clippy::cast_sign_loss,
-                        reason = "a number that is cast is held to a byte"
-                    )]
-                    pixels.push((sum * 255.0).round() as u8);
+        // A turn has each column take from one column of the video, or from one row; and each row from the other. So a
+        // pixel's place in a plane is what its column adds and what its row adds.
+        let is_turned = self.turn.quarters % 2 == 1;
+        let columns: Vec<_> = (0..size.0)
+            .map(|x| {
+                let (across, down) = self.turn.sent((middle(x, size.0), 0.5));
+                if is_turned {
+                    self.row(down)
+                } else {
+                    self.column(across)
                 }
-                pixels.push(255);
+            })
+            .collect();
+        let made = Made::by(self.colors);
+        let mut pixels = Vec::with_capacity(4 * size.0 as usize * size.1 as usize);
+        for y in 0..size.1 {
+            let (across, down) = self.turn.sent((0.5, middle(y, size.1)));
+            let row = if is_turned {
+                self.column(across)
+            } else {
+                self.row(down)
+            };
+            for column in &columns {
+                let of = |plane: &[u8], at: usize| plane.get(at).copied().unwrap_or_default();
+                let half = column.1 + row.1;
+                let sent = [of(light, column.0 + row.0), of(blue, half), of(red, half)];
+                pixels.extend(made.of(sent));
             }
         }
         Level {
             size,
             pixels: pixels.into(),
         }
+    }
+
+    /// Where the column at this place begins, from 0 to 1: in the brightness, and in a plane of color.
+    fn column(&self, at: f32) -> (usize, usize) {
+        let at = whole(at, self.size.0);
+        (at, at / 2)
+    }
+
+    /// The same of a row.
+    fn row(&self, at: f32) -> (usize, usize) {
+        let at = whole(at, self.size.1);
+        let (wide, half) = (self.size.0 as usize, self.half().0 as usize);
+        (at * wide, at / 2 * half)
+    }
+}
+
+/// The middle of one of so many pixels, from 0 to 1.
+fn middle(at: u32, of: u32) -> f32 {
+    (at as f32 + 0.5) / of as f32
+}
+
+/// The pixel of so many in which a place from 0 to 1 lies.
+fn whole(at: f32, of: u32) -> usize {
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "from 0 to the size, which is held to it"
+    )]
+    let whole = (at * of as f32) as u32;
+    whole.min(of.saturating_sub(1)) as usize
+}
+
+/// What each byte of each plane adds to red, green and blue, in 65,536ths of a byte.
+struct Made([[[i32; 3]; 256]; 3]);
+
+/// One, in what [`Made`] counts in.
+const ONE: i32 = 1 << 16;
+
+impl Made {
+    fn by(colors: Colors) -> Self {
+        let rows = colors.rows();
+        let mut adds = [[[0; 3]; 256]; 3];
+        for (plane, bytes) in adds.iter_mut().enumerate() {
+            for (byte, to) in bytes.iter_mut().enumerate() {
+                *to = rows.map(|row| {
+                    // What is added to every pixel goes with the brightness, and so does the half by which it is rounded.
+                    let all = if plane == 0 {
+                        row[3] * 255.0 + 0.5
+                    } else {
+                        0.0
+                    };
+                    #[expect(
+                        clippy::cast_possible_truncation,
+                        reason = "some hundreds, times 65,536"
+                    )]
+                    let add = ((row[plane] * byte as f32 + all) * ONE as f32).round() as i32;
+                    add
+                });
+            }
+        }
+        Self(adds)
+    }
+
+    /// The pixel that these three bytes make.
+    fn of(&self, [light, blue, red]: [u8; 3]) -> [u8; 4] {
+        let Self([lights, blues, reds]) = self;
+        let adds = [
+            lights[usize::from(light)],
+            blues[usize::from(blue)],
+            reds[usize::from(red)],
+        ];
+        let [red, green, blue] = [0, 1, 2].map(|at| {
+            let sum = (adds[0][at] + adds[1][at] + adds[2][at]) / ONE;
+            u8::try_from(sum.max(0)).unwrap_or(u8::MAX)
+        });
+        [red, green, blue, 255]
     }
 }
