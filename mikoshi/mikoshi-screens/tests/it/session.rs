@@ -302,6 +302,55 @@ fn a_session_that_is_not_read_yet_shows_nothing_of_another() {
     );
 }
 
+/// Until a session is read, or where it can't be, there is no box with nothing in it: that it is read, or why it can't be,
+/// stands right under the button that reads it again, or under the tabs.
+#[test]
+fn a_session_with_nothing_read_says_so_beside_what_reads_it_again() {
+    let largest = *TextSize::ALL.last().unwrap();
+    let fails: Answers = |request| match request {
+        Request::Session(..) => Some(request.failed(Error::Service(ServiceError::Timeout))),
+        _ => service(request),
+    };
+    let reads: Answers = |request| match request {
+        Request::Session(..) => None,
+        _ => service(request),
+    };
+    for (width, text) in [(1280.0, TextSize::default()), (390.0, largest)] {
+        keeps(&Held::default());
+        for (answer, said) in [(fails, Region::Failure), (reads, Region::Standing)] {
+            let start = start(on_session().location, text);
+            let mut window = open(start, answer, width);
+            // At the largest the header alone takes much of a phone's height.
+            window.resize((width, 900.0));
+            rest(&mut window);
+            let page = window.app().page();
+            assert!(
+                page.find(&Id::Region(Region::Conversation)).is_none(),
+                "{said:?}"
+            );
+            let again = Id::View(InView::Reload);
+            let again = page.find(&again).map(|_| support::extent(&window, &again));
+            assert_eq!(again.is_some(), said == Region::Failure);
+            let head = again.unwrap_or(support::extent(&window, &Id::View(InView::Chat)));
+            let said = support::shows(&window, &Id::Region(said));
+            assert!(
+                said.top >= head.bottom && said.top < head.bottom + 60.0,
+                "{head:?} {said:?}"
+            );
+            drop(page);
+
+            if again.is_none() {
+                continue;
+            }
+            window.app_mut().app.feed_mut().answer = service;
+            window.app_mut().app.ask(Command::Reload);
+            rest(&mut window);
+            let page = window.app().page();
+            assert!(page.find(&Id::Region(Region::Conversation)).is_some());
+        }
+    }
+}
+
 /// What a call gave is anyone's text. Set out by its depth, this would be many gigabytes.
 #[test]
 fn a_call_that_gave_thousands_of_brackets_costs_little_more_than_they_do() {

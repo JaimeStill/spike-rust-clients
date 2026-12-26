@@ -535,11 +535,14 @@ impl<F: Feed> Screen<F> {
             | Region::ReadingRules
             | Region::Unruled => return self.region_of_rules(region),
             Region::Unreachable => {
-                // The one place that shows what the library said of it. A tool finds it here, and isn't told it by itself.
+                // The one place that shows what the library said of it, after what that means. A tool finds it here, and isn't
+                // told it by itself.
                 let why = self.feed.state().unreachable();
-                let why = why.map(|it| it.technical().unwrap_or_else(|| it.to_string()));
                 return Control {
-                    about: why.map(|why| format!("Why: {why}")),
+                    about: why.map(|error| match error.technical() {
+                        Some(detail) => format!("Why: {error} {detail}"),
+                        None => format!("Why: {error}"),
+                    }),
                     ..Control::inert(STOPPED, Role::Alert)
                 };
             }
@@ -618,6 +621,15 @@ impl<F: Feed> Screen<F> {
         let thread = chat.thread().shown();
         let lane = thread.and_then(|it| it.lane(view.agent));
         lane.is_some_and(|it| !it.is_whole())
+    }
+
+    /// Whether there is a conversation to show, or calls in its place. Until one is read, or where it can't be, a box for it
+    /// would say nothing.
+    pub(super) fn has_talk(&self) -> bool {
+        let chat = self.feed.state().shown_chat();
+        let is_read = chat.is_some_and(|chat| chat.thread().shown().is_some());
+        let has_said = !self.here.transcript.conversation().messages().is_empty();
+        has_said || self.has_decisions() || is_read && !self.has_unread_side()
     }
 
     /// That the sub-agent whose side shows is read, or that some of it comes later.

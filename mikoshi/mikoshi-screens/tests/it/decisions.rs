@@ -857,7 +857,10 @@ fn the_first_call_comes_into_view_once_a_finger_lifts() {
     window.finger(within.center(), false);
     rest(&mut window);
     let top = support::extent(&window, &card).top;
-    assert!((within.top..within.bottom).contains(&top), "{top} in {within:?}");
+    assert!(
+        (within.top..within.bottom).contains(&top),
+        "{top} in {within:?}"
+    );
 }
 
 /// On the smallest window and at the largest text every control comes whole into view as Tab goes to it, and the message

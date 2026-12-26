@@ -379,7 +379,10 @@ impl<F: Feed> Screen<F> {
             self.here.transcript.declare_around(page);
         }
         self.declare_controls(page, tools, leave);
-        self.here.transcript.declare(page, Command::Conversation);
+        let has_talk = self.has_talk();
+        if has_talk {
+            self.here.transcript.declare(page, Command::Conversation);
+        }
         self.declare_decisions(page, decisions, leave);
         let chat = self.feed.state().shown_chat();
         let is_read = chat.is_some_and(|chat| chat.thread().shown().is_some());
@@ -397,8 +400,15 @@ impl<F: Feed> Screen<F> {
             ],
         );
         let (beside, composer) = self.before(composer, |id| !is_beside(id));
+        // Why a session can't be read stands by what reads it again, over the messages.
+        let failure = [(Region::Failure, self.failure().is_some())];
+        if !has_talk {
+            self.declare_said(page, failure);
+        }
         self.declare_beside(page, beside, leave);
-        self.declare_said(page, [(Region::Failure, self.failure().is_some())]);
+        if has_talk {
+            self.declare_said(page, failure);
+        }
         self.declare_controls(page, composer, leave);
         if is_whole {
             page.close();
@@ -605,12 +615,21 @@ impl<F: Feed> Screen<F> {
             part.min_height(whole.min(line * unsent::LEAST))
         });
         let failure = failure.map(|it| it.margin_bottom(gap));
+        let standing = Part::named(Id::Region(self.standing_region())).margin_bottom(close);
         let page = Part::column().min_height(high).with([
             self.mast(path, tabs).margin_bottom(theme.space.xs),
             self.tools(tools, high < theme.em(HIGH)).margin_bottom(gap),
-            talk.margin_bottom(close),
-            Part::named(Id::Region(self.standing_region())).margin_bottom(close),
         ]);
+        if !self.has_talk() {
+            // Under what reads it again stands that it is read, or why it can't be, and the message to send where it will be.
+            let is_said = !self.standing().is_empty()
+                || !self.reading_side().is_empty()
+                || !self.ended_side().is_empty();
+            let page = page.with(is_said.then_some(standing)).with(failure);
+            let page = page.with([Part::column().grow(1.0)]).with(waiting);
+            return page.with([self.compose(composer)]);
+        }
+        let page = page.with([talk.margin_bottom(close), standing]);
         page.with(waiting)
             .with(failure)
             .with([self.compose(composer)])

@@ -312,7 +312,9 @@ fn a_service_out_of_reach_is_told_at_once_in_the_main_pane_at_every_width() {
         assert!(said.starts_with("Live updates have stopped."), "{said}");
         assert_eq!(*live, Some(Live::Assertive));
         let about = about.as_deref().unwrap_or_default();
-        assert!(about.starts_with("Why: connection refused"), "{about}");
+        // What it means in our words, and only then what the library said of it.
+        let why = "Why: The connection to the service failed. connection refused";
+        assert!(about.starts_with(why), "{about}");
         let banner = window.app().whole(&Id::Region(Region::Unreachable));
         assert!(banner.is_some(), "it is cut at {width}");
 
