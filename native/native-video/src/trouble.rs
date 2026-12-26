@@ -14,6 +14,8 @@ pub enum Trouble {
     },
     /// Neither its picture nor its sound has a decoder.
     NoDecoder(Missing),
+    /// It is a kind of file that nothing here opens, such as AVI, whatever a person installs.
+    NotPlayed,
     /// This system's kernel can't confine the helper, so it isn't let near the file.
     Unconfined,
     /// The file couldn't be read.
@@ -41,7 +43,7 @@ pub enum Trouble {
 pub struct Missing {
     /// The kind of what it decodes, such as `video/x-h264`.
     pub kind: String,
-    /// GStreamer's own words for it, such as "H.264 decoder", in the language of nobody in particular.
+    /// The words for it, in English: those of [`Kind::named`](crate::Kind::named), and GStreamer's own for any other.
     pub name: String,
     /// The package that has it, where that is known of this system and this kind.
     pub package: Option<&'static str>,
@@ -59,6 +61,7 @@ impl fmt::Display for Trouble {
                 )
             }
             Self::NoDecoder(missing) => write!(f, "no decoder for {}", missing.kind),
+            Self::NotPlayed => f.write_str("nothing here opens such a file"),
             Self::Unconfined => f.write_str("the helper can't be confined"),
             Self::Unreadable => f.write_str("the file can't be read"),
             Self::TooLong => f.write_str("the file is too large"),

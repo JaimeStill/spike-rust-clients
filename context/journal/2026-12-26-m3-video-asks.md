@@ -1,18 +1,26 @@
 # M3: whether video plays here, before it is fetched (I5)
 
 `native-video`'s `Helper::asks` starts the helper with one word and no file. It confines itself as for a video, looks for its decoders, says which
-of eleven kinds it has, and ends. `Kinds::of` then says of a media type: likely, unlikely for want of one decoder, or never, each with what is
+of ten kinds it has, and ends. `Kinds::of` then says of a media type: likely, unlikely for want of one decoder, or never, each with what is
 missing and its package. So a person who has no GStreamer learns it before 500 MB are fetched.
 
 **Only what is there is asked,** not whether it works, since a decoder that is made may run code of the system's driver. So a system whose H.264
 library is an empty stand-in, as some ship, is told as likely, and `Video::open` says later that it fails.
 
-**A media type says little.** `video/mp4` may hold five kinds. So "never" is said only where nothing opens the container, or all of the five are
-missing. A type that isn't known here is likely, and is judged when it is opened.
+**Not known is an answer of its own.** `Answer` has three arms: it plays, never, and unsaid. Only no helper, no GStreamer and no confinement are
+"never". A helper that was slow or fell over once says nothing of the system, so it takes no Play away. The review found that both came as one
+error, which each screen would have had to sort.
 
-**AVI is never:** the helper loads no reader for it, by the list in its `plugins`, and no package changes that.
+**A media type says little.** `video/mp4` may hold five kinds, or sound alone. So "never" is said only where nothing opens the container. A type
+that isn't known here is likely, and is judged when it is opened.
 
-**The wire's version is 2,** so a helper of before is told as not here.
+**AVI is never played, and nothing is missing for it:** the helper loads no reader for it, by the list in its `plugins`. Asked or opened, that is
+`Trouble::NotPlayed`, and names no package, since none would help.
+
+**One name for what is missing,** from our own table, whether it was asked for or missed by a file. GStreamer's own names the profile too, such as
+"H.264 (High Profile) decoder", and stays for what isn't in the table.
+
+**The wire's version is 3,** so a helper of before is told as not here.
 
 **Evidence.** `kinds::*` and `facts::*` in `native-video`; `confined::it_says_which_kinds_this_system_decodes` with this system's GStreamer, and
 `confined::where_the_kernel_has_no_landlock_it_refuses_to_play`, which asks as well. 13 planted faults, each seen.

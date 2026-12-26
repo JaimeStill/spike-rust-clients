@@ -133,21 +133,38 @@ fn run(talk: &Arc<Talk>, pipeline: &gst::Pipeline) -> Result<Why, gst::glib::Boo
     Ok(Why::Damaged)
 }
 
+/// What a message says is missing. A kind that is also asked for before there is a file has one name, by whichever way a
+/// person hears of it: GStreamer's own would name the profile too, such as "H.264 (High Profile) decoder".
 fn lack(said: &gst::StructureRef) -> Lack {
-    let detail = said.get::<gst::Caps>("detail").ok();
-    let kind = detail.and_then(|it| Some(it.structure(0)?.name().to_string()));
+    let caps = said.get::<gst::Caps>("detail").ok();
+    let is_it = |kind: &Kind| {
+        let own = kind.named().caps.parse::<gst::Caps>();
+        own.is_ok_and(|own| caps.as_ref().is_some_and(|it| it.can_intersect(&own)))
+    };
+    let known = Kind::ALL.iter().find(|it| is_it(it));
+    let name = known.map(|it| it.named().words.to_owned());
+    let kind = caps
+        .as_ref()
+        .and_then(|it| Some(it.structure(0)?.name().to_string()));
     Lack {
         kind: kind.unwrap_or_default(),
-        name: said.get::<String>("name").unwrap_or_default(),
+        name: name.or_else(|| said.get("name").ok()).unwrap_or_default(),
     }
 }
+
+/// What GStreamer calls the files that none of the plugins here reads.
+const UNREAD: &str = "video/x-msvideo";
 
 /// Why nothing goes on, before anything plays and after.
 fn why(error: &gst::glib::Error, lacks: Vec<Lack>, is_ready: bool) -> Why {
     let first = lacks.into_iter().next();
     // Nothing plays since that is missing, whatever else came of it: a reader that nobody takes from fails too.
     if let Some(lack) = first.filter(|_| !is_ready) {
-        return Why::NoDecoder(lack);
+        return if lack.kind == UNREAD {
+            Why::NotPlayed
+        } else {
+            Why::NoDecoder(lack)
+        };
     }
     match error.kind::<gst::StreamError>() {
         Some(
@@ -475,5 +492,37 @@ fn turn(told: &str) -> Turn {
             _ => 0,
         },
         is_mirrored: turned.is_some(),
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "a test fails where one does")]
+mod tests {
+    use super::*;
+
+    /// As GStreamer says it of a file, with more in it than what the kind is known by.
+    #[test]
+    fn what_a_file_misses_has_the_name_that_it_has_when_it_is_asked_for() {
+        gst::init().unwrap();
+        let said = |caps: &str| {
+            let caps = caps.parse::<gst::Caps>().unwrap();
+            let message = gst::Structure::builder("missing-plugin");
+            let message = message
+                .field("detail", caps)
+                .field("name", "GStreamer's own words");
+            lack(&message.build())
+        };
+        for kind in Kind::ALL {
+            let named = kind.named();
+            let lack = said(&format!("{}, width=(int)64, rate=(int)48000", named.caps));
+            assert_eq!(lack.name, named.words);
+            assert_eq!(lack.kind, named.caps.split(',').next().unwrap());
+        }
+        for other in [
+            "audio/x-ac3",
+            "audio/mpeg, mpegversion=(int)1, layer=(int)3",
+        ] {
+            assert_eq!(said(other).name, "GStreamer's own words", "{other}");
+        }
     }
 }

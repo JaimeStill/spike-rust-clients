@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use native_video::{Kind, Kinds, Missing, Outlook, Trouble};
+use native_video::{Answer, Kind, Kinds, Missing, Outlook, Trouble};
 
 const ARCH: &str = "ID=arch";
 
@@ -16,41 +16,79 @@ fn missing(outlook: Outlook) -> Missing {
 #[test]
 fn a_file_is_judged_by_what_it_is_packed_as_and_what_most_such_hold() {
     let all = Kinds::new(&Kind::ALL, ARCH);
-    let none = Kinds::new(&[], ARCH);
-    let opens = [Kind::Mp4, Kind::Matroska, Kind::WebM, Kind::Avi];
-    // Its type, what is asked for first, and one that is seldom in it.
     let cases = [
-        ("video/mp4", Kind::H264, Some(Kind::Av1)),
-        ("video/quicktime", Kind::H264, Some(Kind::H265)),
-        ("video/x-matroska", Kind::H264, Some(Kind::Vp8)),
-        ("video/webm", Kind::Vp9, Some(Kind::Av1)),
-        ("video/x-msvideo", Kind::Mpeg4, Some(Kind::H264)),
-        ("audio/mp4", Kind::Aac, None),
-        ("audio/x-m4a", Kind::Aac, None),
-        ("audio/aac", Kind::Aac, None),
-        ("audio/aacp", Kind::Aac, None),
+        ("video/mp4", Kind::Mp4, Kind::H264),
+        ("video/quicktime", Kind::Mp4, Kind::H264),
+        ("video/x-matroska", Kind::Matroska, Kind::H264),
+        ("video/webm", Kind::WebM, Kind::Vp9),
+        ("audio/mp4", Kind::Mp4, Kind::Aac),
+        ("audio/x-m4a", Kind::Mp4, Kind::Aac),
     ];
-    for (media_type, usual, seldom) in cases {
+    for (media_type, packed, usual) in cases {
+        assert_eq!(all.of(media_type), Outlook::Likely, "{media_type}");
+        let with = |has: &[Kind]| Kinds::new(has, ARCH).of(media_type);
+        assert_eq!(with(&[packed, usual]), Outlook::Likely, "{media_type}");
+        // It may hold sound alone, which nobody asked for: so with nothing but what opens it, it isn't out of the question.
+        let unlikely = with(&[packed]);
+        assert!(matches!(unlikely, Outlook::Unlikely(_)), "{media_type}");
+        assert_eq!(missing(unlikely).name, usual.named().words, "{media_type}");
+        // With nothing that opens it, what is in it doesn't matter.
+        let shut: Vec<_> = Kind::ALL.into_iter().filter(|it| *it != packed).collect();
+        let never = with(&shut);
+        assert!(matches!(never, Outlook::Never(_)), "{media_type}");
+        assert_eq!(missing(never).name, packed.named().words, "{media_type}");
+    }
+    // AAC as it is, which nothing is packed around.
+    let none = Kinds::new(&[Kind::Mp4], ARCH);
+    for media_type in ["audio/aac", "audio/aacp"] {
         assert_eq!(all.of(media_type), Outlook::Likely, "{media_type}");
         assert!(
             matches!(none.of(media_type), Outlook::Never(_)),
             "{media_type}"
         );
-        let with = |more: &[Kind]| Kinds::new(&[&opens, more].concat(), ARCH).of(media_type);
-        assert_eq!(with(&[usual]), Outlook::Likely, "{media_type}");
-        let lacks = with(&[]);
-        assert!(matches!(lacks, Outlook::Never(_)), "{media_type}");
-        assert_eq!(missing(lacks).name, usual.named().words, "{media_type}");
-        if let Some(seldom) = seldom {
-            let some = with(&[seldom]);
-            assert!(matches!(some, Outlook::Unlikely(_)), "{media_type}");
-            assert_eq!(missing(some).name, usual.named().words, "{media_type}");
-            // With nothing that opens it, what is in it doesn't matter.
-            let shut = Kinds::new(&[usual, seldom], ARCH).of(media_type);
-            assert!(matches!(shut, Outlook::Never(_)), "{media_type}");
-            assert!(missing(shut).name.ends_with("demuxer"), "{media_type}");
+    }
+}
+
+#[test]
+fn no_package_is_named_for_avi_which_nothing_here_opens() {
+    for kinds in [Kinds::new(&Kind::ALL, ARCH), Kinds::new(&[], ARCH)] {
+        for media_type in ["video/x-msvideo", "video/avi"] {
+            let never = Outlook::Never(Trouble::NotPlayed);
+            assert_eq!(kinds.of(media_type), never, "{media_type}");
         }
     }
+}
+
+/// What a person installs changes the first three alone. The rest is of that one try, or of a file, and there was none.
+#[test]
+fn only_what_is_settled_says_that_video_never_plays_here() {
+    let lack = missing(Kinds::new(&[], ARCH).of("audio/aac"));
+    let settled = [
+        Trouble::NotHere,
+        Trouble::NoLibrary { package: None },
+        Trouble::Unconfined,
+    ];
+    let unsaid = [
+        Trouble::TooSlow,
+        Trouble::Lost,
+        Trouble::Broken,
+        Trouble::NoRoom,
+        Trouble::NoDecoder(lack),
+        Trouble::NotPlayed,
+        Trouble::Unreadable,
+        Trouble::TooLong,
+        Trouble::TooLarge,
+        Trouble::UnknownKind,
+        Trouble::Damaged,
+    ];
+    for why in settled {
+        assert_eq!(Answer::from(Err(why.clone())), Answer::Never(why));
+    }
+    for why in unsaid {
+        assert_eq!(Answer::from(Err(why.clone())), Answer::Unsaid(why));
+    }
+    let kinds = Kinds::new(&[Kind::Mp4], ARCH);
+    assert_eq!(Answer::from(Ok(kinds.clone())), Answer::Plays(kinds));
 }
 
 #[test]
@@ -84,7 +122,7 @@ fn what_is_missing_has_its_package_by_the_system() {
 
 #[cfg(target_os = "linux")]
 mod asked {
-    use super::{Kind, Kinds, Trouble};
+    use super::{Answer, Kind, Kinds, Trouble};
     use crate::fake::kinds;
     use crate::support::PATIENCE;
     use crate::wrong::none_is_left;
@@ -92,7 +130,9 @@ mod asked {
 
     #[test]
     fn the_helper_says_which_kinds_or_why_none_and_is_gone() {
-        let has = kinds("has").unwrap();
+        let Answer::Plays(has) = kinds("has") else {
+            panic!("it plays none");
+        };
         // Its packages are those of the system that this runs on.
         assert_eq!(
             has.of("video/mp4"),
@@ -100,27 +140,27 @@ mod asked {
         );
         assert_ne!(has, Kinds::new(&Kind::ALL, &release()));
         let cases = [
-            ("older", Trouble::NotHere),
-            ("mute", Trouble::TooSlow),
-            ("hangs", Trouble::TooSlow),
-            ("dies", Trouble::Lost),
-            ("strays", Trouble::Broken),
-            ("unconfined", Trouble::Unconfined),
+            ("older", Answer::Never(Trouble::NotHere)),
+            ("unconfined", Answer::Never(Trouble::Unconfined)),
+            ("mute", Answer::Unsaid(Trouble::TooSlow)),
+            ("hangs", Answer::Unsaid(Trouble::TooSlow)),
+            ("dies", Answer::Unsaid(Trouble::Lost)),
+            ("strays", Answer::Unsaid(Trouble::Broken)),
         ];
-        for (does, why) in cases {
+        for (does, answer) in cases {
             let begin = Instant::now();
-            assert_eq!(kinds(does), Err(why), "{does}");
+            assert_eq!(kinds(does), answer, "{does}");
             assert!(begin.elapsed() < PATIENCE);
             none_is_left();
         }
         for does in ["unloaded", "bare"] {
             assert!(
-                matches!(kinds(does), Err(Trouble::NoLibrary { .. })),
+                matches!(kinds(does), Answer::Never(Trouble::NoLibrary { .. })),
                 "{does}"
             );
         }
         let nobody = native_video::Helper::at("/usr/lib/no such helper");
-        assert_eq!(nobody.asks(), Err(Trouble::NotHere));
+        assert_eq!(nobody.asks(), Answer::Never(Trouble::NotHere));
     }
 
     fn release() -> String {

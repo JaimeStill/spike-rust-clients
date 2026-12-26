@@ -18,9 +18,10 @@
 //!
 //! # Queries, commands, events, reactors
 //!
-//! - **Queries:** [`Video::open`] blocks its thread for [`SLOWEST`] at the most, so it is called off the one that draws.
-//!   [`Video::now`] is asked for each frame of the screen that shows it. [`Helper::asks`] says, before there is a file, whether
-//!   video plays here at all and which kinds, and blocks as opening does; [`Kinds::of`] what that means for one media type.
+//! - **Queries:** [`Video::open`] and [`Helper::asks`] block their thread for up to twice [`SLOWEST`], 20 seconds, so a worker calls
+//!   them, and never the thread that draws.
+//!   [`Video::now`] is asked for each frame of the screen that shows it. The second says, before there is a file, whether
+//!   video plays here at all and which kinds ([`Answer`]); [`Kinds::of`] what that means for one media type.
 //! - **Commands:** [`Video::play`], [`Video::pause`], [`Video::seek`] and [`Video::volume`]. Each returns at once.
 //! - **Events:** what `wake` was given for: a picture that was waited for came, the video ended, or it failed.
 //!   [`Video::now`] says which.
@@ -73,7 +74,7 @@ mod track;
 
 pub use frame::{Colours, Frame, Matrix, Turn, half};
 pub use helper::Helper;
-pub use kinds::{Kind, Kinds, Named, Outlook};
+pub use kinds::{Answer, Kind, Kinds, Named, Outlook};
 pub use now::{Now, Picture, Sound, State};
 pub use trouble::{Missing, Trouble};
 pub use video::Video;

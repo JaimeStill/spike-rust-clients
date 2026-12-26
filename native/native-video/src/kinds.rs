@@ -1,4 +1,5 @@
-//! [`Kinds`]: what this system's own decoders are for, asked before there is a file, and [`Outlook`]: what that says of one.
+//! [`Answer`]: whether video plays here, asked before there is a file; [`Kinds`]: what this system's own decoders are for; and
+//! [`Outlook`]: what that says of a file.
 
 use crate::{Missing, Trouble, packages};
 
@@ -11,8 +12,6 @@ pub enum Kind {
     Matroska,
     /// WebM as it is packed.
     WebM,
-    /// AVI as it is packed.
-    Avi,
     /// H.264.
     H264,
     /// H.265, or HEVC.
@@ -29,10 +28,10 @@ pub enum Kind {
     Aac,
 }
 
-/// What GStreamer calls one.
+/// How one is called. A person is told the same words whether it was asked for or was missed by a file.
 #[derive(Debug, Clone, Copy)]
 pub struct Named {
-    /// As a pipeline has it, with what tells it from its like.
+    /// As GStreamer has it, with what tells it from its like.
     pub caps: &'static str,
     /// For a person.
     pub words: &'static str,
@@ -40,11 +39,10 @@ pub struct Named {
 
 impl Kind {
     /// All that is asked for. The helper answers by their order.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 10] = [
         Self::Mp4,
         Self::Matroska,
         Self::WebM,
-        Self::Avi,
         Self::H264,
         Self::H265,
         Self::Av1,
@@ -60,7 +58,6 @@ impl Kind {
             Self::Mp4 => ("video/quicktime", "Quicktime demuxer"),
             Self::Matroska => ("video/x-matroska", "Matroska demuxer"),
             Self::WebM => ("video/webm", "WebM demuxer"),
-            Self::Avi => ("video/x-msvideo", "Audio Video Interleave (AVI) demuxer"),
             Self::H264 => ("video/x-h264", "H.264 decoder"),
             Self::H265 => ("video/x-h265", "H.265 decoder"),
             Self::Av1 => ("video/x-av1", "AV1 decoder"),
@@ -86,53 +83,82 @@ impl Kind {
     }
 }
 
-/// What a file of a media type is packed as, and what may be in it, what most have first.
+/// What a file of a media type is packed as, and what most of them hold.
 struct Shape {
     types: &'static [&'static str],
-    packed: Option<Kind>,
-    holds: &'static [Kind],
+    packed: Kind,
+    usual: Kind,
 }
 
-const SHAPES: [Shape; 6] = [
+const SHAPES: [Shape; 5] = [
     Shape {
         types: &["video/mp4", "video/quicktime", "video/x-m4v"],
-        packed: Some(Kind::Mp4),
-        holds: &[Kind::H264, Kind::H265, Kind::Av1, Kind::Vp9, Kind::Mpeg4],
+        packed: Kind::Mp4,
+        usual: Kind::H264,
     },
     Shape {
         types: &["video/webm"],
-        packed: Some(Kind::WebM),
-        holds: &[Kind::Vp9, Kind::Vp8, Kind::Av1],
+        packed: Kind::WebM,
+        usual: Kind::Vp9,
     },
     Shape {
         types: &["video/x-matroska", "video/matroska"],
-        packed: Some(Kind::Matroska),
-        holds: &[
-            Kind::H264,
-            Kind::H265,
-            Kind::Vp9,
-            Kind::Av1,
-            Kind::Vp8,
-            Kind::Mpeg4,
-        ],
-    },
-    Shape {
-        types: &["video/x-msvideo", "video/avi"],
-        packed: Some(Kind::Avi),
-        holds: &[Kind::Mpeg4, Kind::H264],
+        packed: Kind::Matroska,
+        usual: Kind::H264,
     },
     // What else is in one, such as ALAC, isn't asked for: `native-sound` knows that itself.
     Shape {
         types: &["audio/mp4", "audio/x-m4a", "audio/m4a"],
-        packed: Some(Kind::Mp4),
-        holds: &[Kind::Aac],
+        packed: Kind::Mp4,
+        usual: Kind::Aac,
     },
     Shape {
         types: &["audio/aac", "audio/aacp", "audio/x-aac"],
-        packed: None,
-        holds: &[Kind::Aac],
+        packed: Kind::Aac,
+        usual: Kind::Aac,
     },
 ];
+
+/// The media types of what the helper has no reader for, whatever a system has.
+const UNREAD: [&str; 2] = ["video/x-msvideo", "video/avi"];
+
+/// Whether video plays here at all, as [`Helper::asks`](crate::Helper::asks) found it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Answer {
+    /// It does, but for the kinds that these lack.
+    Plays(Kinds),
+    /// It doesn't, and trying again changes nothing until something is installed: the one to tell a person before a file is
+    /// fetched.
+    Never(Trouble),
+    /// Nobody knows, for this went wrong as it was asked. It says nothing of any file, so it takes nothing away from a person:
+    /// [`Video::open`](crate::Video::open) will tell.
+    Unsaid(Trouble),
+}
+
+impl From<Result<Kinds, Trouble>> for Answer {
+    fn from(said: Result<Kinds, Trouble>) -> Self {
+        match said {
+            Ok(kinds) => Self::Plays(kinds),
+            Err(why @ (Trouble::NotHere | Trouble::NoLibrary { .. } | Trouble::Unconfined)) => {
+                Self::Never(why)
+            }
+            // Of a file, which there was none of, or of this one try.
+            Err(
+                why @ (Trouble::NoDecoder(_)
+                | Trouble::NotPlayed
+                | Trouble::Unreadable
+                | Trouble::TooLong
+                | Trouble::TooLarge
+                | Trouble::UnknownKind
+                | Trouble::Damaged
+                | Trouble::TooSlow
+                | Trouble::Lost
+                | Trouble::Broken
+                | Trouble::NoRoom),
+            ) => Self::Unsaid(why),
+        }
+    }
+}
 
 /// Which kinds this system decodes. It is as old as the ask: what a person installs since shows in the next.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -146,9 +172,9 @@ pub enum Outlook {
     /// What it is packed as is opened, and what most such files hold is decoded. A type that isn't known here is this too,
     /// since nothing speaks against it.
     Likely,
-    /// What most such files hold has no decoder, which is this. One that holds another kind plays.
+    /// What most such files hold has no decoder, which is this. One that holds another kind plays, if only its sound.
     Unlikely(Missing),
-    /// It doesn't play, whatever is in it.
+    /// It doesn't play, whatever is in it: nothing here opens such a file.
     Never(Trouble),
 }
 
@@ -169,26 +195,17 @@ impl Kinds {
     /// What to expect of a file of this media type. Its case and its parameters don't count.
     pub fn of(&self, media_type: &str) -> Outlook {
         let essence = media_type.split(';').next().unwrap_or_default().trim();
-        let is_it = |shape: &&Shape| {
-            shape
-                .types
-                .iter()
-                .any(|it| it.eq_ignore_ascii_case(essence))
-        };
-        let Some(shape) = SHAPES.iter().find(is_it) else {
+        let is_in = |types: &[&str]| types.iter().any(|it| it.eq_ignore_ascii_case(essence));
+        if is_in(&UNREAD) {
+            return Outlook::Never(Trouble::NotPlayed);
+        }
+        let Some(shape) = SHAPES.iter().find(|shape| is_in(shape.types)) else {
             return Outlook::Likely;
         };
-        let never = |missing: &Missing| Outlook::Never(Trouble::NoDecoder(missing.clone()));
-        if let Some(missing) = shape.packed.and_then(|it| self.lack(it)) {
-            return never(missing);
+        if let Some(missing) = self.lack(shape.packed) {
+            return Outlook::Never(Trouble::NoDecoder(missing.clone()));
         }
-        let Some(missing) = shape.holds.first().and_then(|it| self.lack(*it)) else {
-            return Outlook::Likely;
-        };
-        if shape.holds.iter().all(|it| self.lack(*it).is_some()) {
-            never(missing)
-        } else {
-            Outlook::Unlikely(missing.clone())
-        }
+        self.lack(shape.usual)
+            .map_or(Outlook::Likely, |it| Outlook::Unlikely(it.clone()))
     }
 }

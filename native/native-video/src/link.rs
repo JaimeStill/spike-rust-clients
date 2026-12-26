@@ -53,6 +53,7 @@ pub fn trouble(why: Why) -> Trouble {
         Why::Damaged => Trouble::Damaged,
         Why::TooLarge => Trouble::TooLarge,
         Why::NoDecoder(lack) => Trouble::NoDecoder(missing(lack)),
+        Why::NotPlayed => Trouble::NotPlayed,
     }
 }
 
