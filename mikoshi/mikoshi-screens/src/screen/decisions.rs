@@ -96,7 +96,7 @@ impl Cards {
 
     /// Whether they were just led to a call, which isn't brought into view yet.
     pub(super) fn is_led(&self) -> bool {
-        self.has_arrived && self.brought.is_some()
+        self.brought.is_some() && (self.has_arrived || self.is_due)
     }
 
     /// Where the focus is to go, once.
