@@ -392,6 +392,9 @@ impl Client {
         if let Some(content) = held.and_then(Held::preview) {
             client.give(content);
         }
+        if let Some(Held::Tape(tape)) = held {
+            tape.play(&mut client);
+        }
         if let Some(Held::Ingest(ingest) | Held::Word(Some(ingest))) = held {
             let is_stages = |it: &Listen| matches!(it.source, Source::Stages(_));
             if let Some(listen) = client.state().listens().into_iter().find(is_stages) {
@@ -560,7 +563,7 @@ impl Client {
         self.answer_content(Heard::Preview(content));
     }
 
-    fn answer_content(&mut self, heard: Heard) {
+    pub(crate) fn answer_content(&mut self, heard: Heard) {
         let is_content = |it: &Listen| matches!(it.source, Source::Content(..));
         if let Some(listen) = self.state().listens().into_iter().find(is_content) {
             self.hear(&listen, heard);

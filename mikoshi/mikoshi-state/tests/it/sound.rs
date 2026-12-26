@@ -1,0 +1,228 @@
+//! A recording in an item: asked for, fetched, played, and let go of. Nothing here is heard, nor looks for a device.
+
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
+use std::time::{Duration, Instant};
+
+use crate::support::chat::hear;
+use crate::support::files::content;
+use crate::support::states::{of_item, run};
+use crate::support::{FAILED, Frame, PLAIN, World, detail, silence};
+use mikoshi_domain::content::kind::Kind;
+use mikoshi_domain::content::sound::{Event, Fault, Sound, Speaker, State as Stands};
+use mikoshi_domain::content::{Asked, Preview};
+use mikoshi_domain::time::Zone;
+use mikoshi_fixture::server::SOON;
+use mikoshi_fixture::speaker::{Quiet, Then, Tone};
+use mikoshi_state::command::{Command, Playing, Refusal};
+use mikoshi_state::focus::{Focus, InView};
+use mikoshi_state::location::Location;
+use mikoshi_state::request::{Answer, Heard, Listen, Request, Source};
+use mikoshi_state::state::{Start, State};
+use mikoshi_state::view::View;
+
+const LONG: Duration = Duration::from_secs(60);
+
+/// The service, whose items are all recordings.
+fn answer(world: &World, request: &Request) -> Option<Answer> {
+    if let Request::Item(id) = request {
+        let mut own = detail(*id);
+        own.item.media_type = "audio/ogg".to_owned();
+        return Some(Answer::Item(Box::new(Ok(own))));
+    }
+    world.answer(request)
+}
+
+/// Runs it, and has what it waits for answered.
+fn go(world: &World, state: &mut State, command: Command) {
+    run(state, [command]);
+    state.settle_with(|it| answer(world, it));
+}
+
+/// The item as a recording that nobody asked to play.
+fn unasked(world: &World) -> State {
+    let mut state = State::new(Start {
+        location: Location::read(&of_item(PLAIN)),
+        ..Start::in_zone(Zone::UTC)
+    });
+    state.settle_with(|it| answer(world, it));
+    state.told();
+    let listen = content(&state).unwrap();
+    let it = Heard::Preview(Preview::Playable(Kind::Audio));
+    hear(&mut state, &listen, [it]);
+    state
+}
+
+fn tone(speaker: impl Speaker + 'static) -> Sound {
+    Sound::new(Tone::new(LONG, Then::Ends), speaker).unwrap()
+}
+
+/// Presses Play, and gives it this sound.
+fn play(state: &mut State, sound: &Sound) {
+    run(state, [Command::Sound(Playing::Play)]);
+    let listen = content(state).unwrap();
+    hear(
+        state,
+        &listen,
+        [Heard::Preview(Preview::Sound(sound.clone()))],
+    );
+}
+
+fn label(state: &State) -> Option<String> {
+    let own = state.control(&Focus::View(InView::Play))?;
+    Some(own.label)
+}
+
+fn told_by(state: &State) -> Option<Listen> {
+    let mut listens = state.listens().into_iter();
+    listens.find(|it| matches!(it.source, Source::Sound(_)))
+}
+
+fn until(is_so: impl Fn() -> bool) {
+    let begun = Instant::now();
+    while !is_so() {
+        assert!(begun.elapsed() < SOON);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// It is fetched by the way that all content is, which says how much has come, can be stopped, and can fail.
+#[test]
+fn a_recording_is_fetched_once_a_person_presses_play_and_can_be_stopped_on_its_way() {
+    let world = World::new();
+    let mut state = unasked(&world);
+    assert_eq!(content(&state), None, "nobody asked");
+    assert!(label(&state).unwrap().starts_with("Play "));
+    assert_eq!(state.check(&Command::StopFetching), Err(Refusal::NotThere));
+
+    run(&mut state, [Command::Sound(Playing::Play)]);
+    let listen = content(&state).unwrap();
+    assert!(matches!(listen.source, Source::Content(_, Asked::ByPerson)));
+    let coming = |state: &State| match state.view() {
+        View::Item(view) => view.content().unwrap().coming(),
+        _ => None,
+    };
+    assert_eq!(coming(&state), Some(0));
+    hear(&mut state, &listen, [Heard::Read(1_000)]);
+    assert_eq!(coming(&state), Some(1_000));
+    assert_eq!(label(&state).as_deref(), Some("Stop"));
+    // A second Play has nothing to do.
+    let again = Command::Sound(Playing::Play);
+    assert_eq!(state.check(&again), Err(Refusal::NotThere));
+
+    run(&mut state, [Command::StopFetching]);
+    assert_eq!((content(&state), coming(&state)), (None, None));
+    assert!(label(&state).unwrap().starts_with("Play "));
+
+    run(&mut state, [again]);
+    let listen = content(&state).unwrap();
+    hear(&mut state, &listen, [Heard::Failed(silence())]);
+    assert_eq!(label(&state).as_deref(), Some("Try again"));
+    run(&mut state, [Command::Fetch]);
+    assert_eq!(coming(&state), Some(0));
+}
+
+/// The one hold of a sound is the view's, so nothing plays on elsewhere, and there are never two.
+#[test]
+fn a_sound_plays_as_it_comes_and_ends_as_a_person_leaves() {
+    let world = World::new();
+    let mut state = unasked(&world);
+    let quiet = Quiet::default();
+    let sound = tone(quiet.clone());
+    play(&mut state, &sound);
+    assert_eq!(label(&state), None, "the bar has its place");
+    assert_eq!(sound.now().state, Stands::Playing);
+    until(|| quiet.running() == 1);
+    run(&mut state, [Command::Sound(Playing::Pause)]);
+    assert_eq!(sound.now().state, Stands::Paused);
+    run(&mut state, [Command::Sound(Playing::Seek(LONG / 2))]);
+    assert_eq!(sound.now().place, LONG / 2);
+    run(&mut state, [Command::Sound(Playing::Play)]);
+    until(|| quiet.running() == 1);
+
+    drop(sound);
+    go(
+        &world,
+        &mut state,
+        Command::Open(Location::read(&of_item(FAILED))),
+    );
+    until(|| quiet.running() == 0);
+    assert!(state.sound().is_none() && told_by(&state).is_none());
+    // Coming back it is to be played anew, and nothing is fetched for that before.
+    go(&world, &mut state, Command::Back);
+    assert!(state.sound().is_none());
+    let listen = content(&state).unwrap();
+    assert!(matches!(listen.source, Source::Content(_, Asked::ByNobody)));
+}
+
+/// How loud sounds are is one choice for all of them, for as long as the client is open.
+#[test]
+fn the_volume_and_a_mute_hold_for_the_next_sound() {
+    let world = World::new();
+    let mut state = unasked(&world);
+    let first = tone(Quiet::still());
+    play(&mut state, &first);
+    run(&mut state, [Command::Sound(Playing::Volume(0.4))]);
+    run(&mut state, [Command::Sound(Playing::Mute(true))]);
+    assert_eq!(first.now().volume, 0.0);
+    let loudness = state.loudness();
+    assert_eq!((loudness.volume, loudness.is_muted), (0.4, true));
+
+    go(&world, &mut state, Command::Reload);
+    let listen = content(&state).unwrap();
+    let it = Heard::Preview(Preview::Playable(Kind::Audio));
+    hear(&mut state, &listen, [it]);
+    let next = tone(Quiet::still());
+    play(&mut state, &next);
+    assert_eq!(next.now().volume, 0.0, "it stays muted");
+    run(&mut state, [Command::Sound(Playing::Mute(false))]);
+    assert_eq!(next.now().volume, 0.4);
+    // A person who turns it up wants to hear it, and what is no number changes nothing.
+    run(&mut state, [Command::Sound(Playing::Mute(true))]);
+    run(&mut state, [Command::Sound(Playing::Volume(3.0))]);
+    run(&mut state, [Command::Sound(Playing::Volume(f32::NAN))]);
+    assert_eq!(next.now().volume, 1.0);
+    assert!(!state.loudness().is_muted);
+}
+
+/// Where it ends and why it stops are told once each, and it is listened to again after that.
+#[test]
+fn the_end_of_a_sound_and_a_fault_are_told() {
+    let world = World::new();
+    let mut state = unasked(&world);
+    let sound = tone(Quiet::still());
+    play(&mut state, &sound);
+    state.told();
+    for (event, said) in [
+        (Event::Ended, "is over."),
+        (
+            Event::Failed(Fault::NoServer),
+            "stopped. There is no sound server.",
+        ),
+    ] {
+        let listen = told_by(&state).unwrap();
+        hear(&mut state, &listen, [Heard::Sound(event)]);
+        let told = state.told();
+        assert!(told.len() == 1 && told[0].ends_with(said), "{told:?}");
+        assert_ne!(told_by(&state).unwrap(), listen, "it is asked for the next");
+    }
+}
+
+/// None of these has a sound to act on.
+#[test]
+fn what_isn_t_open_takes_no_command() {
+    let world = World::new();
+    let state = unasked(&world);
+    for playing in [
+        Playing::Pause,
+        Playing::Seek(LONG),
+        Playing::Volume(0.5),
+        Playing::Mute(true),
+    ] {
+        let command = Command::Sound(playing);
+        assert_eq!(state.check(&command), Err(Refusal::NotThere));
+    }
+    let state = world.open("/");
+    let play = Command::Sound(Playing::Play);
+    assert_eq!(state.check(&play), Err(Refusal::NotThere));
+}

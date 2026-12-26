@@ -1,11 +1,11 @@
 //! A speaker that plays to nobody: it takes no device and asks no sound server, and says that it was heard as time goes by.
-//! With it all of a player runs, and nothing is ever loud.
+//! With it all of a player runs, and nothing is ever loud. [`Tone`] is a sound that is no file, for it to play.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use native_sound::{Ear, Fault, Output, Shape, Speaker};
+use native_sound::{Ear, Fault, Output, Piece, Read, Shape, Source, Speaker};
 
 /// How much it takes ahead of what was heard.
 const AHEAD: Duration = Duration::from_millis(500);
@@ -15,9 +15,23 @@ const AHEAD: Duration = Duration::from_millis(500);
 pub struct Quiet {
     running: Arc<AtomicUsize>,
     speed: Option<u32>,
+    refuses: Option<Fault>,
 }
 
 impl Quiet {
+    /// One that takes its time for ever, so that the place in what it plays stands: for a picture of what plays.
+    pub fn still() -> Self {
+        Self::fast(0)
+    }
+
+    /// One that never opens, for this.
+    pub fn refusing(why: Fault) -> Self {
+        Self {
+            refuses: Some(why),
+            ..Self::default()
+        }
+    }
+
     /// So many times as fast as a person would hear it, for a test that waits for an end.
     pub fn fast(times: u32) -> Self {
         Self {
@@ -34,6 +48,9 @@ impl Quiet {
 
 impl Speaker for Quiet {
     fn open(&mut self, shape: Shape, ear: Ear) -> Result<Box<dyn Output>, Fault> {
+        if let Some(why) = self.refuses {
+            return Err(why);
+        }
         let speed = self.speed.unwrap_or(1);
         let room = shape.frames(AHEAD * speed);
         ear.wants(room);
@@ -128,5 +145,87 @@ impl Output for Played {
 impl Drop for Played {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+/// How many samples a second a [`Tone`] has, on one channel.
+const RATE: u32 = 8_000;
+/// How many frames it gives at once.
+const PIECE: u64 = 800;
+
+/// A sound of this length with nothing in it, that comes from no file.
+#[derive(Debug, Clone)]
+pub struct Tone {
+    shape: Shape,
+    frames: u64,
+    until: Then,
+    at: (u32, u64),
+}
+
+/// What a [`Tone`] comes to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Then {
+    /// Its end.
+    Ends,
+    /// Nothing more comes, and nothing says so, as from a disk that hangs.
+    Waits,
+    /// It is damaged from its middle on.
+    Fails,
+}
+
+impl Tone {
+    /// One this long, which comes to this.
+    ///
+    /// # Panics
+    ///
+    /// Never: its shape is one that plays.
+    #[expect(clippy::expect_used, reason = "a constant, and a crate for tests")]
+    pub fn new(length: Duration, until: Then) -> Self {
+        let shape = Shape::new(RATE, 1).expect("it is a shape that plays");
+        Self {
+            shape,
+            frames: shape.frames(length),
+            until,
+            at: (0, 0),
+        }
+    }
+}
+
+impl Source for Tone {
+    fn shape(&self) -> Shape {
+        self.shape
+    }
+
+    fn length(&self) -> Option<Duration> {
+        Some(self.shape.time(self.frames))
+    }
+
+    fn seek(&mut self, number: u32, to: Duration) -> Result<(), Fault> {
+        self.at = (number, self.shape.frames(to).min(self.frames));
+        Ok(())
+    }
+
+    fn read(&mut self) -> Result<Read, Fault> {
+        let (number, at) = self.at;
+        let half = self.frames / 2;
+        let last = match self.until {
+            Then::Ends => self.frames,
+            Then::Waits | Then::Fails => half,
+        };
+        if at >= last {
+            return match self.until {
+                Then::Ends => Ok(Read::End { number, at: None }),
+                Then::Waits => Ok(Read::Later),
+                Then::Fails => Err(Fault::Damaged),
+            };
+        }
+        let many = PIECE.min(last - at);
+        self.at.1 += many;
+        let samples = vec![0.0; usize::try_from(many).unwrap_or_default()];
+        Ok(Read::Piece(Piece {
+            number,
+            at,
+            samples,
+        }))
     }
 }

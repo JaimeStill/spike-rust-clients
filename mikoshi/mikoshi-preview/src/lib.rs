@@ -6,7 +6,8 @@
 //!
 //! `LOOK_SCREEN` names what is open or how the service is, a long text's states among them (`beginning`,
 //! `reading`, `unread-rest` and `too-long`), a PDF's (`pdf`, `pdf-letters`, `pdf-slow`, `pdf-failed`, `pdf-damaged`, `pdf-awaited`, `pdf-most`,
-//! `pdf-locked` and `pdf-large`) and a search's (`results`, `most`, `prompt`, `none`, `searching`,
+//! `pdf-locked` and `pdf-large`), a recording's (`tape`, `tape-coming`, `tape-lost`, `tape-playing`, `tape-waiting`, `tape-paused`,
+//! `tape-ended`, `tape-unheard`, `tape-damaged`, `tape-aac` and `tape-too-large`), none of which is ever heard, and a search's (`results`, `most`, `prompt`, `none`, `searching`,
 //! `refused-search`, `filters` and `refused-filters`), or `cut-off`, a message whose context is gone, or `kept`, a
 //! new context whose place is, or calls that wait for a decision (`asking`, `chosen`, `doubted`, `asking-side`,
 //! `strange` and `huge`), or sub-agents (`agents`, `eight-agents`, `eight-agents-long` with a long name's side,
@@ -71,6 +72,7 @@ mod search;
 mod session;
 mod signals;
 mod stages;
+mod tape;
 #[cfg(test)]
 mod told;
 mod upload;
@@ -92,6 +94,7 @@ use signals::Relay;
 use stages::Ingest;
 use std::env;
 use std::process::ExitCode;
+use tape::Tape;
 use upload::Adding;
 
 /// Shows what the environment names, and says how that went.
@@ -188,6 +191,17 @@ fn options() -> Result<Options, String> {
         "word-cancelled" => options.open = Open::Item(Held::Word(Some(Ingest::Cancelled))),
         "unknown-kind" => options.open = Open::Item(Held::Strange),
         "video" => options.open = Open::Item(Held::Video),
+        "tape" => options.open = Open::Item(Held::Tape(Tape::Unasked)),
+        "tape-coming" => options.open = Open::Item(Held::Tape(Tape::Coming)),
+        "tape-lost" => options.open = Open::Item(Held::Tape(Tape::Lost)),
+        "tape-playing" => options.open = Open::Item(Held::Tape(Tape::Playing)),
+        "tape-waiting" => options.open = Open::Item(Held::Tape(Tape::Waiting)),
+        "tape-paused" => options.open = Open::Item(Held::Tape(Tape::Paused)),
+        "tape-ended" => options.open = Open::Item(Held::Tape(Tape::Ended)),
+        "tape-unheard" => options.open = Open::Item(Held::Tape(Tape::Unheard)),
+        "tape-damaged" => options.open = Open::Item(Held::Tape(Tape::Damaged)),
+        "tape-aac" => options.open = Open::Item(Held::Tape(Tape::Aac)),
+        "tape-too-large" => options.open = Open::Item(Held::Tape(Tape::TooLarge)),
         "unread" => options.open = Open::Item(Held::Unread),
         "results" => options.open = Open::Search(Went::Found(Texts::Dozen)),
         "most" => options.open = Open::Search(Went::Found(Texts::Most)),
