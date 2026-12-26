@@ -25,7 +25,7 @@ use native_contract::{Driver, Mark};
 use native_core::error::Error as ServiceError;
 use native_interface::aria::Action;
 use native_interface::{Key, Modifiers, node_id};
-use native_surface::{FileList, Files, NoFiles, Point, Refused, Unfit, Wheel};
+use native_surface::{Dialog, FileList, Files, NoFiles, Point, Refused, Unfit, Wheel};
 use std::path::PathBuf;
 
 /// Share with psyops and a query in it, and tour beside it.
@@ -113,7 +113,10 @@ fn picked_files_go_at_once_where_the_dialog_says() {
     assert_eq!(subject.as_deref(), Some("Into share/psyops"));
     assert_eq!(support::words(&window, Region::Tally), None);
     enter(&mut window, InDialog::Choose);
-    assert_eq!(window.picks(), [Some("Choose files to upload".to_owned())]);
+    assert_eq!(
+        window.picks(),
+        [Some(Dialog::files("Choose files to upload"))]
+    );
     assert_eq!(names(&window), []);
     // Asked again while the system's dialog is open, it says so, and opens no other.
     enter(&mut window, InDialog::Choose);
@@ -183,7 +186,10 @@ fn an_ask_goes_with_its_dialog_though_another_opens_within_the_frame() {
         window.app_mut().app.ask(command);
     }
     rest(&mut window);
-    assert_eq!(window.picks(), [Some("Choose files to upload".to_owned())]);
+    assert_eq!(
+        window.picks(),
+        [Some(Dialog::files("Choose files to upload"))]
+    );
     assert!(!says(&window, "is open already"));
     window.answer(0, Ok(list(&["one.pdf"])));
     rest(&mut window);

@@ -10,7 +10,7 @@ use self::providers::Picker;
 use crate::bridge;
 use crate::window::Handles;
 use eframe::egui::Context;
-use native_surface::{Ask, AskId, Event, FileList, Files, NoFiles, Picking, Point, Unfit};
+use native_surface::{Ask, AskId, Dialog, Event, FileList, Files, NoFiles, Picking, Point, Unfit};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
@@ -63,10 +63,10 @@ impl Door {
         }
     }
 
-    /// Asks for files to be picked, or takes that back with no title: see
+    /// Asks for files or a place, or takes that back with no dialog: see
     /// [`Backend::pick`](native_surface::Backend::pick).
-    pub fn pick(&mut self, title: Option<&str>) {
-        self.picking.ask(title);
+    pub fn pick(&mut self, dialog: Option<Dialog>) {
+        self.picking.ask(dialog);
         if !self.has_picker
             && let Some(Ask::Open(_, ask)) = self.picking.due()
         {
@@ -79,10 +79,17 @@ impl Door {
 /// Does what the program asked of the system's dialog. The window of `handles` is the one it stands over, where it has some.
 pub fn answer(picker: &mut Picker, ctx: &Context, ask: Ask, handles: Option<Handles>) {
     match ask {
-        Ask::Open(title, ask) => {
+        Ask::Open(dialog, ask) => {
             let own = ctx.clone();
-            picker.open(&title, handles, move |list| {
-                arrive(&own, list, By::Pick(ask));
+            let is_place = dialog.place.is_some();
+            picker.open(&dialog, handles, move |list| {
+                let by = By::Pick(ask);
+                if is_place {
+                    // Nothing needs to be there yet, so the disk isn't asked.
+                    tell(&own, |door| door.end(list, by));
+                } else {
+                    arrive(&own, list, by);
+                }
             });
         }
         Ask::Close => picker.close(),
@@ -167,7 +174,7 @@ mod tests {
     fn a_window_that_opens_no_dialog_says_so() {
         let mut door = Door::default();
         for _ in 0..2 {
-            door.pick(Some("one"));
+            door.pick(Some(Dialog::files("one")));
             let said: Vec<_> = door.events().collect();
             let is_said =
                 |it: &Event| matches!(it, Event::Files(Files::Picked(Err(NoFiles::NoPicker(_)))));

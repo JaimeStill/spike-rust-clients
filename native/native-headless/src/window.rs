@@ -9,8 +9,8 @@ use native_interface::aria::{Action, NodeId, ROOT};
 use native_interface::{Key, Modifiers, Press};
 use native_surface::adapter::{Update, accesskit_id};
 use native_surface::{
-    Ask, AskId, Event, FileList, Files, Fingers, Input, Laid, NoFiles, Own, Picking, Pinch, Point,
-    Rect, Shape, Wheel,
+    Ask, AskId, Dialog, Event, FileList, Files, Fingers, Input, Laid, NoFiles, Own, Picking, Pinch,
+    Point, Rect, Shape, Wheel,
 };
 use native_view::Budget;
 use std::collections::HashMap;
@@ -35,7 +35,7 @@ pub struct Window<A: App, const MAC: bool = { cfg!(target_os = "macos") }> {
     heard: Heard,
     /// The titles of the dialogs that were opened to pick files, with `None` for each that was closed, and every ask that
     /// opened one.
-    picks: Vec<Option<String>>,
+    picks: Vec<Option<Dialog>>,
     asks: Vec<AskId>,
 }
 
@@ -121,9 +121,9 @@ impl<A: App, const MAC: bool> Driver<A> for Window<A, MAC> {
         self.memory.frame(&mut self.app, input, &mut frame);
         // Its system opens a dialog as soon as it is asked for, and closes it so.
         match self.kit.picking.due() {
-            Some(Ask::Open(title, id)) => {
+            Some(Ask::Open(dialog, id)) => {
                 self.asks.push(id);
-                self.picks.push(Some(title));
+                self.picks.push(Some(dialog));
             }
             Some(Ask::Close) => self.picks.push(None),
             None => {}
@@ -321,7 +321,7 @@ impl<A: App, const MAC: bool> Driver<A> for Window<A, MAC> {
         self.kit.picking.answer(self.asks[ask], files);
     }
 
-    fn picks(&mut self) -> Vec<Option<String>> {
+    fn picks(&mut self) -> Vec<Option<Dialog>> {
         std::mem::take(&mut self.picks)
     }
 

@@ -13,7 +13,6 @@ use mikoshi_domain::id::ItemId;
 use mikoshi_domain::items::{Item, ItemType};
 use mikoshi_domain::stages::{Progress, Stages};
 use native_core::error::Error as ServiceError;
-use native_http::file::safe_name;
 
 use super::ended::How;
 use super::fresh::Topic;
@@ -434,8 +433,8 @@ impl State {
         let item = Box::new(item.clone());
         match &self.downloads {
             Some(folder) => {
-                let name = safe_name(&item.name, "item");
-                Command::Save(item, folder.join(name))
+                let to = folder.join(item.file_name());
+                Command::Save(item, to)
             }
             None => Command::Pick(Pick::Place(item)),
         }

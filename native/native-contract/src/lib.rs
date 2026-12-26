@@ -37,8 +37,8 @@ use native_interface::{
 };
 use native_surface::adapter::Update;
 use native_surface::{
-    Backend, Color, Doing, Edited, Event, Field, FileList, Files, Input, Job, Laid, Line, NoFiles,
-    Paint, Path, Picture, Point, Rect, Shape, Style, WebAddress, Wheel,
+    Backend, Color, Dialog, Doing, Edited, Event, Field, FileList, Files, Input, Job, Laid, Line,
+    NoFiles, Paint, Path, Picture, Point, Rect, Shape, Style, WebAddress, Wheel,
 };
 use native_view::{Budget, Page, Pressing, Ui};
 use std::collections::HashSet;
@@ -135,9 +135,9 @@ pub trait Driver<A: App>: Sized {
     /// The system's dialog answers an ask: the one that opened a dialog as the first since the window opened, by 0, and so
     /// on.
     fn answer(&mut self, ask: usize, files: Result<FileList, NoFiles>);
-    /// The titles by which dialogs were opened to pick files since this was asked last, and `None` for each that was
+    /// The dialogs that were opened since this was asked last, and `None` for each that was
     /// closed by the program. No dialog opens.
-    fn picks(&mut self) -> Vec<Option<String>>;
+    fn picks(&mut self) -> Vec<Option<Dialog>>;
     /// Whether the window was told to close.
     fn is_closed(&self) -> bool;
     /// Counts what each frame has for work that can wait by `budget`, from the next frame on. A driver opens with
@@ -2093,11 +2093,14 @@ impl Backend for Eyes<'_> {
     fn visit(&mut self, page: &WebAddress) {
         self.backend.visit(page);
     }
-    fn pick(&mut self, title: Option<&str>) {
-        self.backend.pick(title);
+    fn pick(&mut self, dialog: Option<Dialog>) {
+        self.backend.pick(dialog);
     }
     fn is_picking(&self) -> bool {
         self.backend.is_picking()
+    }
+    fn is_placing(&self) -> bool {
+        self.backend.is_placing()
     }
     fn wake_after(&mut self, time: Duration) {
         self.backend.wake_after(time);

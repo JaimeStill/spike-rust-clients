@@ -45,8 +45,7 @@ service's: 24 lines had the curly one, and `scripts/check/apostrophes.sh` refuse
 
 **Left, each beneath the screen:**
 
-- Where the system names no downloads folder, Download asks for a place by a dialog that isn't built (`Pick::Place`), so it does nothing. That is older than
-  this.
+- Where the system names no downloads folder, Download did nothing. It asks for a place now: [m3-place-to-save](2026-12-26-m3-place-to-save.md).
 - The system's question stands by itself, and a program may open behind Mikoshi's window: the opener takes neither the window's name nor a token.
 - It goes on where a person leaves the page, and a program then opens over what they do.
 - Nothing was tried on a real desktop: no test or capture may open anything on the one it runs on.
