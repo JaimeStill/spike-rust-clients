@@ -10,7 +10,7 @@ use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::view::View;
-use native_components::layout::Part;
+use native_components::layout::{Align, Part};
 use native_components::{Scrolled, Theme, flow, link_size, ring};
 use native_surface::{Color, Job, Laid, Point, Rect};
 use native_view::{Page, Ui, width_inside};
@@ -37,9 +37,16 @@ impl Banner {
         self.region == region
     }
 
-    /// Its place in a layout this wide.
-    pub(super) fn part(&self, width: f32) -> Part<Id> {
-        Part::sized(Id::Region(self.region), (width, self.height))
+    /// Its place in a layout this wide, with its button's, `edge` from its own edges. Whoever shows it shows both.
+    pub(super) fn part(&self, width: f32, edge: f32) -> Part<Id> {
+        let id = Id::Region(self.region);
+        let Some(button) = self.button else {
+            return Part::sized(id, (width, self.height));
+        };
+        let button = Part::sized(UNDO, button);
+        let row = Part::row().justify_end().align_items(Align::Start);
+        let row = row.padding(edge, edge).width(width).height(self.height);
+        row.key(id).with([button])
     }
 }
 

@@ -186,7 +186,9 @@ fn in_a_low_window(signals: bool) {
     rest(&mut window);
     go_to(&mut window, &UNDO);
     rest(&mut window);
-    shows(&window, &UNDO);
+    let place = whole(&window, &UNDO);
+    let line = shows(&window, &LINE);
+    assert!(place.right < line.right, "{place:?} in {line:?}");
     press(&mut window, Key::Enter);
     rest(&mut window);
     assert_eq!(name(&mut window, TOUR), "tour");

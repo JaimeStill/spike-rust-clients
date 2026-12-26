@@ -630,12 +630,7 @@ fn cases() -> Vec<Case> {
     ];
 
     let renamed: Vec<Id> = {
-        let entries =
-            (0..12).filter_map(|at| format!("00000000-0000-0000-0001-{at:012}").parse().ok());
-        let rest = [said(Said::Listed)].into_iter();
-        let rest = rest.chain(entries.map(|it| view(InView::Item(it))));
-        let rest = rest.chain([InView::PageSize, InView::PageNumber, InView::NextPage].map(view));
-        let mut ids: Vec<Id> = head().chain(rest).collect();
+        let mut ids: Vec<Id> = head().chain([said(Said::Conversation)]).collect();
         // Over the heading, as it is drawn.
         ids.splice(1..1, [said(Said::Altered), view(InView::Undo)]);
         ids

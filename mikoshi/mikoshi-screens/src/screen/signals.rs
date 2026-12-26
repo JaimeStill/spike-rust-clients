@@ -167,6 +167,8 @@ impl<F: Feed> Screen<F> {
                 let banner = banners.iter().find(|it| it.is_of(*region));
                 own.show_banners(ui, banner, place);
             }
+            // Its banner shows it.
+            Id::View(InView::Undo) => {}
             Id::View(_) => own.put(ui, id, place),
             _ => {}
         };
@@ -216,7 +218,7 @@ impl<F: Feed> Screen<F> {
             let own = has(&id).then(|| Part::sized(id, (0.0, high)));
             Part::column().height(high).with(own)
         };
-        let banners = banners.iter().map(|it| it.part(width));
+        let banners = banners.iter().map(|it| it.part(width, space.xs));
         let head = Part::row().gap(space.xs).align_items(Align::Center);
         let head = head.with([
             Part::column().flex_share(1.0).with(one(InView::Top)),
