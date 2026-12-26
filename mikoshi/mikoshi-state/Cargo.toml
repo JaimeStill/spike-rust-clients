@@ -13,6 +13,7 @@ mikoshi-domain.workspace = true
 native-interface.workspace = true
 native-core.workspace = true
 native-http.workspace = true
+native-open.workspace = true
 serde.workspace = true
 
 [dev-dependencies]

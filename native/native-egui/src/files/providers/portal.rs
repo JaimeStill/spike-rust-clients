@@ -1,45 +1,30 @@
-//! The desktop's own dialog to pick files, by its portal (`org.freedesktop.portal.FileChooser`), over the zbus that
-//! AccessKit brings. `rfd` does the same and can't close the dialog, doesn't say that there is no portal, and waits for
-//! ever for one that is gone (decision 0013).
-//!
-//! Any program on the bus can send a signal to ours. So the portal is known by its owner on the bus, which no other can
-//! take, and what says it is an answer or an end is believed of that owner and of the bus alone.
+//! The desktop's own dialog to pick files, by its portal (`org.freedesktop.portal.FileChooser`), which `native-open` asks.
+//! `rfd` does the same and can't close the dialog, doesn't say that there is no portal, and waits for ever for one that is
+//! gone (decision 0013).
 
 use super::uri_list;
 use crate::activation;
 use crate::window::Handles;
+use native_open::portal::{self, Answer, Asking, Method, Trouble};
 use native_surface::{FileList, NoFiles};
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::thread;
-use std::time::Duration;
 use zbus::blocking::connection::Builder;
-use zbus::blocking::fdo::DBusProxy;
-use zbus::blocking::{Connection, MessageIterator};
-use zbus::message::Type;
-use zbus::names::{BusName, OwnedUniqueName, WellKnownName};
-use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
-use zbus::{MatchRule, Message};
+use zbus::zvariant::Value;
 
-const DESKTOP: &str = "org.freedesktop.portal.Desktop";
-const PATH: &str = "/org/freedesktop/portal/desktop";
-const REQUEST: &str = "org.freedesktop.portal.Request";
-const CHOOSER: &str = "org.freedesktop.portal.FileChooser";
-/// The bus's own name, which it gives no program.
-const BUS: &str = "org.freedesktop.DBus";
+/// What opens the dialog.
+const PICK: Method = Method {
+    interface: "org.freedesktop.portal.FileChooser",
+    name: "OpenFile",
+    what: "pick",
+};
 
 /// What a system without a dialog lacks.
 const INSTALL: &str = "To have one, install xdg-desktop-portal and the part of it for your desktop, such as \
                        xdg-desktop-portal-gtk";
 
-/// How long each call may take, which may be what starts the portal: what D-Bus's own library gives a call. The dialog
-/// itself has no limit, since a person is at it: it ends by them, by [`Dialog`]'s end, or with the portal.
-const CALL: Duration = Duration::from_secs(25);
-
 /// Opens dialogs for one window. Dropped, it closes the one that is open.
 #[derive(Default)]
 pub struct Picker {
-    open: Option<Dialog>,
+    open: Option<Asking>,
     /// The window's name for other programs, asked for once.
     name: Option<String>,
 }
@@ -72,222 +57,64 @@ impl Picker {
     }
 }
 
-/// The connection it goes over, once there is one, and whether it is over.
-#[derive(Default)]
-struct At {
-    bus: Option<Connection>,
-    is_over: bool,
-}
-
-fn lock(at: &Mutex<At>) -> MutexGuard<'_, At> {
-    at.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// A dialog that is open, or about to be. Dropped, it closes, and answers nothing.
-struct Dialog(Arc<Mutex<At>>);
-
-impl Drop for Dialog {
-    /// Closes the connection, which is the dialog's owner: the portal closes the dialogs of whoever leaves the bus, as
-    /// it does for a program that ends. It also ends the wait for the answer.
-    fn drop(&mut self) {
-        let mut at = lock(&self.0);
-        at.is_over = true;
-        if let Some(bus) = at.bus.take() {
-            _ = bus.close();
-        }
-    }
-}
-
 /// Opens one by this title over the window of this name, `parent`, where it isn't empty, on `builder`'s connection or the
-/// session bus's. `tell` is called once, on another thread, unless the [`Dialog`] is dropped before.
+/// session bus's. `tell` is called once, on another thread, unless the [`Asking`] is dropped before, which closes the
+/// dialog.
 fn open_on(
     builder: Option<Builder<'static>>,
     title: &str,
     parent: String,
     tell: impl FnOnce(Result<FileList, NoFiles>) + Send + 'static,
-) -> Result<Dialog, NoFiles> {
-    let at = Arc::new(Mutex::new(At::default()));
-    let (own, title) = (Arc::clone(&at), title.to_owned());
-    let wait = move || {
-        let answer = ask(builder, &title, &parent, &own);
-        // An ask that failed leaves the bus too, so that no dialog stays open which nobody hears.
-        let mut at = lock(&own);
-        if let Some(bus) = at.bus.take() {
-            _ = bus.close();
-        }
-        let is_over = at.is_over;
-        drop(at);
-        if !is_over {
-            tell(answer);
-        }
+) -> Result<Asking, NoFiles> {
+    let title = title.to_owned();
+    let arguments = move |mut settings: portal::Settings| {
+        settings.insert("multiple", Value::from(true));
+        (parent, title, settings)
     };
-    let started = thread::Builder::new().name("pick".to_owned()).spawn(wait);
-    started.map_err(|why| NoFiles::Failed(why.to_string()))?;
-    Ok(Dialog(at))
-}
-
-/// Asks, and waits for the answer.
-fn ask(
-    builder: Option<Builder<'static>>,
-    title: &str,
-    parent: &str,
-    at: &Mutex<At>,
-) -> Result<FileList, NoFiles> {
-    let none = |why: zbus::Error| {
-        eprintln!("there is no file dialog: {why}");
-        NoFiles::NoPicker(INSTALL.to_owned())
+    let tell = move |answer: Result<Answer, Trouble>| {
+        tell(answer.map_err(why).and_then(picked));
     };
-    let failed = |why: zbus::Error| {
-        eprintln!("the file dialog failed: {why}");
-        NoFiles::Failed("the desktop's portal failed".to_owned())
-    };
-    // zbus has no limit for connecting: a bus that never authenticates holds this thread until the program ends, and
-    // nothing else, since the person can cancel.
-    let builder = builder.map_or_else(Builder::session, Ok).map_err(none)?;
-    let bus = builder.method_timeout(CALL).build().map_err(none)?;
-    {
-        let mut at = lock(at);
-        if at.is_over {
-            return Err(NoFiles::Cancelled);
-        }
-        at.bus = Some(bus.clone());
-    }
-    let name = bus.unique_name().map(|it| it.as_str().to_owned());
-    let name = name.unwrap_or_else(|| "none".to_owned());
-    let name = name.trim_start_matches(':').replace('.', "_");
-    // Known before the dialog opens, so that no answer is missed, and by nobody else.
-    let token = token().map_err(NoFiles::Failed)?;
-    let request = format!("{PATH}/request/{name}/{token}");
-    let heard = MessageIterator::from(&bus);
-    listen(&bus, &request).map_err(failed)?;
-    let owner = owner(&bus).map_err(none)?;
-    let options = HashMap::from([
-        ("handle_token", Value::from(token)),
-        ("multiple", Value::from(true)),
-    ]);
-    let asked = (parent, title, options);
-    let opened = bus.call_method(
-        Some(owner.as_str()),
-        PATH,
-        Some(CHOOSER),
-        "OpenFile",
-        &asked,
-    );
-    let opened = opened.map_err(|why| {
-        if is_missing(&why) {
-            none(why)
-        } else {
-            failed(why)
-        }
-    })?;
-    let own: OwnedObjectPath = opened.body().deserialize().map_err(failed)?;
-    if own.as_str() != request {
-        // A portal before 0.9 names it by itself, and its answer may be gone already.
-        return Err(NoFiles::Failed(
-            "the portal answers to another name".to_owned(),
-        ));
-    }
-    for message in heard {
-        let message = message.map_err(failed)?;
-        if let Some(answer) = answer(&message, &request, &owner) {
-            return answer;
-        }
-    }
-    Err(NoFiles::Failed("the session bus is gone".to_owned()))
+    portal::ask(builder, PICK, arguments, tell).map_err(|why| NoFiles::Failed(why.to_string()))
 }
 
-/// A name for one ask that no other program can guess, in the letters that a path on the bus may have.
-fn token() -> Result<String, String> {
-    let half = || getrandom::u64().map_err(|why| why.to_string());
-    Ok(format!("pick_{:016x}{:016x}", half()?, half()?))
-}
-
-/// Whether a system lacks what was called, and not that it failed.
-fn is_missing(why: &zbus::Error) -> bool {
-    let zbus::Error::MethodError(name, ..) = why else {
-        return false;
-    };
-    let known = name.strip_prefix("org.freedesktop.DBus.Error.");
-    known.is_some_and(|it| matches!(it, "UnknownMethod" | "UnknownInterface" | "UnknownObject"))
-}
-
-/// The portal's own name on the bus, which starts it where it doesn't run yet.
-fn owner(bus: &Connection) -> zbus::Result<OwnedUniqueName> {
-    let names = DBusProxy::new(bus)?;
-    let desktop = || BusName::try_from(DESKTOP);
-    if let Ok(owner) = names.get_name_owner(desktop()?) {
-        return Ok(owner);
+/// What came of a dialog that ended.
+fn picked(Answer { code, mut results }: Answer) -> Result<FileList, NoFiles> {
+    // 1 is Cancel, and 2 "ended in some other way", which GTK's dialog says where its window was closed.
+    if code != 0 {
+        return Err(NoFiles::Cancelled);
     }
-    names.start_service_by_name(WellKnownName::try_from(DESKTOP)?, 0)?;
-    Ok(names.get_name_owner(desktop()?)?)
+    let picked = results.remove("uris");
+    let picked = picked.and_then(|it| Vec::<String>::try_from(it).ok());
+    let picked = picked.unwrap_or_default();
+    FileList::new(picked.iter().map(|it| uri_list::path_of(it.as_bytes())))
 }
 
-/// Asks the bus for the request's answer, and for word that the portal is gone, whose dialog never answers then.
-fn listen(bus: &Connection, request: &str) -> zbus::Result<()> {
-    let signal = || MatchRule::builder().msg_type(Type::Signal);
-    let response = signal()
-        .sender(DESKTOP)?
-        .interface(REQUEST)?
-        .path(request)?;
-    let gone = signal()
-        .sender(BUS)?
-        .member("NameOwnerChanged")?
-        .arg(0, DESKTOP)?;
-    let names = DBusProxy::new(bus)?;
-    for rule in [response.build(), gone.build()] {
-        names.add_match_rule(rule)?;
-    }
-    Ok(())
-}
-
-/// What a message says of the ask, where it ends it. The sender is what the bus says it is, and never what the message's
-/// own program does.
-fn answer(
-    message: &Message,
-    request: &str,
-    owner: &OwnedUniqueName,
-) -> Option<Result<FileList, NoFiles>> {
-    let header = message.header();
-    if message.message_type() != Type::Signal {
-        return None;
-    }
-    let sender = header.sender()?.as_str();
-    match (header.interface()?.as_str(), header.member()?.as_str()) {
-        (BUS, "NameOwnerChanged") if sender == BUS => {
-            let (name, old, _): (String, String, String) = message.body().deserialize().ok()?;
-            // Where another takes its place, that one knows nothing of the ask.
-            let is_gone = name == DESKTOP && old == owner.as_str();
-            is_gone.then(|| Err(NoFiles::Failed("the desktop's portal is gone".to_owned())))
+fn why(trouble: Trouble) -> NoFiles {
+    match trouble {
+        Trouble::Missing(why) => {
+            eprintln!("there is no file dialog: {why}");
+            NoFiles::NoPicker(INSTALL.to_owned())
         }
-        (REQUEST, "Response")
-            if sender == owner.as_str() && header.path().is_some_and(|path| path == request) =>
-        {
-            let body = message.body();
-            let Ok((code, mut results)) = body.deserialize::<(u32, HashMap<String, OwnedValue>)>()
-            else {
-                return Some(Err(NoFiles::Failed(
-                    "the portal's answer can't be read".to_owned(),
-                )));
-            };
-            // 1 is Cancel, and 2 "ended in some other way", which GTK's dialog says where its window was closed.
-            if code != 0 {
-                return Some(Err(NoFiles::Cancelled));
-            }
-            let picked = results.remove("uris");
-            let picked = picked.and_then(|it| Vec::<String>::try_from(it).ok());
-            let picked = picked.unwrap_or_default();
-            let paths = picked.iter().map(|it| uri_list::path_of(it.as_bytes()));
-            Some(FileList::new(paths))
+        Trouble::Broke(why) => {
+            eprintln!("the file dialog failed: {why}");
+            NoFiles::Failed("the desktop's portal failed".to_owned())
         }
-        _ => None,
+        Trouble::Failed(why) => NoFiles::Failed(why),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use native_open::portal::{BUS, DESKTOP, PATH, REQUEST};
+    use std::collections::HashMap;
     use std::os::unix::net::UnixStream;
     use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+    use std::thread;
+    use std::time::Duration;
+    use zbus::Message;
+    use zbus::blocking::{Connection, MessageIterator};
+    use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 
     /// Far longer than the stand-in takes.
     const BOUND: Duration = Duration::from_secs(10);
@@ -355,7 +182,7 @@ mod tests {
     /// ask came to.
     struct Desktop {
         bus: Connection,
-        dialog: Option<Dialog>,
+        dialog: Option<Asking>,
         asked: Receiver<Asked>,
         told: Receiver<Result<FileList, NoFiles>>,
     }

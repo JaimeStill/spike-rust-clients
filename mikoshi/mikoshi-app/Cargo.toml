@@ -19,6 +19,7 @@ native-frame.workspace = true
 native-core.workspace = true
 native-http.workspace = true
 native-lifecycle.workspace = true
+native-open.workspace = true
 native-pdf.workspace = true
 native-sound.workspace = true
 native-surface.workspace = true

@@ -5,6 +5,7 @@ ssh is a stand-in that runs the other side here, in a folder of the test's own; 
 
 import fcntl
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -14,14 +15,20 @@ import unittest
 from pathlib import Path
 
 ASKED = Path(__file__).resolve().parents[2] / ".agent/scripts/remote.sh"
-# Fails, as the real one does now and then, in the calls that $REFUSED names: none, odd or all. An odd one was made all
-# the same, and its answer lost.
+# Fails in the calls that $REFUSED names: none; all; later, from the third on; or often, but for each third. A refused
+# one isn't made, unless $LOST is set: then its answer alone is lost.
 SSH = """#!/usr/bin/env bash
 echo call >>"$TOP/calls"
-count=$(wc -l <"$TOP/calls")
-[ "$REFUSED" != all ] || exit 255
+count=$(wc -l <"$TOP/calls") refused=
+case "$REFUSED" in
+  all) refused=1 ;;
+  later) [ "$count" -lt 3 ] || refused=1 ;;
+  often) [ $((count % 3)) -eq 0 ] || refused=1 ;;
+esac
+[ -z "$refused" ] || echo "$REASON" >&2
+[ -z "$refused" ] || [ -n "$LOST" ] || exit 255
 eval "REMOTE_WORK='$TOP/far' ${*: -1:1}" || exit
-[ "$REFUSED" != odd ] || [ $((count % 2)) -eq 0 ] || exit 255
+[ -z "$refused" ] || exit 255
 """
 DOCKER = """#!/usr/bin/env bash
 while [ "$1" != bash ]; do shift; done
@@ -43,7 +50,8 @@ class Remote(unittest.TestCase):
         self.top = Path(kept.name).resolve()
         self.work, self.far = self.top / "work", self.top / "far"
         self.env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
-        self.env |= {"PATH": f"{self.top}/bin:{os.environ['PATH']}", "TOP": str(self.top), "REFUSED": "none", "REMOTE_PAUSE": "0",
+        self.env |= {"PATH": f"{self.top}/bin:{os.environ['PATH']}", "TOP": str(self.top), "REFUSED": "none", "LOST": "", "REASON": "Permission denied (publickey).", "REMOTE_PAUSE": "0",
+                     "REMOTE_FREE_MIB": "0",
                      "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null"}
         for who in ("AUTHOR", "COMMITTER"):
             self.env |= {f"GIT_{who}_NAME": "a", f"GIT_{who}_EMAIL": "a@example.test"}
@@ -106,22 +114,92 @@ class Remote(unittest.TestCase):
         self.assertIn("bounded.sh", told)
 
     def test_a_refused_call_is_asked_again_and_the_run_is_made_once(self):
-        self.env["REFUSED"] = "odd"
-        code, said, _ = self.remote("sh", "-c", f"echo 'one  two'; echo x >>{self.top}/made; sleep 1; echo $((1 + 2)); exit 7")
-        self.assertEqual(code, 7)
-        self.assertEqual(said.splitlines()[1:], ["one  two", "3"])
-        self.assertEqual((self.top / "made").read_text(), "x\n")
+        # Each call is refused twice before it goes through: the start, those of the wait for a slot, those as the command
+        # runs, and the one that brings its end.
+        (self.far / "slots").mkdir()
+        self.env["REFUSED"] = "often"
+        for lost in ("", "1"):
+            with self.subTest(lost=lost), open(self.far / "slots/w1.lock", "w") as one, open(self.far / "slots/w2.lock", "w") as two:
+                self.env["LOST"] = lost
+                (self.top / "made").unlink(missing_ok=True)
+                for slot in (one, two):
+                    fcntl.flock(slot, fcntl.LOCK_EX)
+                run = self.begin("sh", "-c", f"echo 'one  two'; echo x >>{self.top}/made; sleep 1; echo $((1 + 2)); exit 7")
+                self.assertIn("it waits", run.stdout.readline())
+                two.close()
+                said, told = run.communicate(timeout=60)
+                self.assertEqual((run.returncode, said.splitlines()[1:]), (7, ["one  two", "3"]))
+                # Once nothing of it is left there, so that a second one would have had its turn.
+                self.wait_for(lambda: subprocess.run(["pgrep", "-f", f"{self.far}/runs/"], stdout=subprocess.DEVNULL).returncode)
+                self.assertEqual((self.top / "made").read_text(), "x\n")
+                self.assertIn("it is asked again", told)
         # A run is told from another by chance, and not by its caller's process number alone.
         self.assertRegex(next((self.far / "runs").iterdir()).name, r"^\d+-[0-9a-f]{16}$")
 
-    def test_one_that_is_never_reached_did_not_run(self):
+    def test_one_that_is_never_reached_did_not_run_and_the_tries_have_a_limit(self):
         self.env["REFUSED"] = "all"
-        self.assertEqual(self.remote("true")[0], 75)
+        del self.env["REMOTE_PAUSE"]
+        slept = self.top / "bin/sleep"
+        slept.write_text('#!/bin/sh\necho "$1" >>"$TOP/slept"\n')
+        slept.chmod(0o755)
+        for reason, quick in (("Permission denied (publickey).", 5), ("Connection timed out", 0)):
+            with self.subTest(reason=reason):
+                self.env["REASON"] = reason
+                (self.top / "slept").unlink(missing_ok=True)
+                code, _, told = self.remote("true")
+                self.assertEqual(code, 75)
+                self.assertIn("the last of 12 tries", told)
+                self.assertIn("couldn't be started", told)
+                # The start's, and then those of the word that it is to end.
+                last = min(quick, 2)
+                self.assertEqual((self.top / "slept").read_text().split(),
+                                 ["1"] * quick + ["5"] * (11 - quick) + ["1"] * last + ["5"] * (2 - last))
+        self.assertFalse((self.far / "runs").exists())
+
+    def test_one_that_is_lost_sight_of_is_not_said_to_have_failed(self):
+        self.env["REFUSED"] = "later"
+        code, _, told = self.remote("sh", "-c", "echo one; sleep 3; exit 7")
+        self.assertEqual(code, 75)
+        self.assertIn("the last of 60 tries", told)
+        self.assertIn("how the command ended isn't known", told)
 
     def test_a_check_leaves_out_there_what_it_did_here(self):
         code, said, _ = self.remote("mise", "run", "check")
         self.assertEqual(code, 0)
         self.assertEqual([said.splitlines()[at] for at in (0, -1)], ["private here", "ran check without private"])
+
+    def test_the_sound_servers_tests_are_the_checked_commits_or_nothing_is_asked(self):
+        # bounded.sh is a stand-in, which says what is checked out as it runs, and changes that if it is told to.
+        asked = self.top / "scripts/remote.sh"
+        asked.parent.mkdir()
+        for name in ("remote.sh", "remote-side.sh"):
+            shutil.copy(ASKED.parent / name, asked.parent / name)
+        bounded = asked.parent / "bounded.sh"
+        bounded.write_text('#!/bin/sh\ngit rev-parse HEAD >>"$TOP/sound"\n$MEANWHILE\n')
+        bounded.chmod(0o755)
+        self.git(self.work, "switch", "-qc", "one")
+        (self.work / "native/native-sound").mkdir(parents=True)
+        (self.work / "native/native-sound/new").touch()
+        self.git(self.work, "add", "-A")
+        self.git(self.work, "commit", "-qm", "y")
+        self.git(self.work, "push", "-q", "origin", "one")
+        sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=self.work, env=self.env, text=True)
+
+        def check():
+            return subprocess.run([asked, "mise", "run", "check"], cwd=self.work, env=self.env, capture_output=True, text=True, timeout=60)
+
+        # Another branch is checked out during the other machine's part.
+        (self.far / "home/bin/mise").write_text(MISE.replace("run) ", 'run) git -C "$TOP/work" switch -q main; '))
+        ran = check()
+        self.assertEqual((ran.returncode, (self.top / "sound").read_text()), (0, sha))
+        self.assertNotIn("left out", ran.stderr)
+        self.git(self.work, "switch", "-q", "one")
+        self.env["MEANWHILE"] = "git switch -q main"
+        before = self.calls()
+        self.assertEqual((check().returncode, self.calls()), (2, before))
+        self.git(self.work, "switch", "-q", "one")
+        self.env["MEANWHILE"] = "exit 4"
+        self.assertEqual((check().returncode, self.calls()), (4, before))
 
     def test_what_is_ended_here_ends_there(self):
         run = self.begin("sh", "-c", f"echo $$ >{self.top}/new; mv {self.top}/new {self.top}/pid; exec sleep 300")
@@ -171,28 +249,66 @@ class Remote(unittest.TestCase):
         self.assertIn("kept", said)
         self.assertNotIn("state", said)
 
-    def test_of_the_targets_the_oldest_goes_and_none_in_use(self):
-        self.env["REMOTE_KEPT_MIB"] = "4"
+    def fill(self, *paths):
+        for path in paths:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"x" * (3 << 20))
+
+    def test_a_target_over_its_limit_loses_the_incremental_state_first_and_then_all(self):
+        self.env["REMOTE_KEPT_MIB"] = "7"
         (self.far / "slots").mkdir()
         (self.far / "slots/w2.branch").write_text("main\n")
-        targets = [self.far / slot / "target" for slot in ("w1", "w2")]
-        beside = [self.far / "target/file", self.far / "home/target/file", self.top / "outside/target/file"]
-        for path in beside:
-            path.parent.mkdir(parents=True)
-            path.write_bytes(b"x" * (3 << 20))
-        for in_use, left in ((False, [False, True]), (True, [True, False])):
-            with self.subTest(in_use=in_use), open(self.far / "slots/w1.lock", "w") as lock:
-                for target in targets:
-                    target.mkdir(exist_ok=True)
-                    (target / "file").write_bytes(b"x" * (3 << 20))
-                if in_use:
-                    fcntl.flock(lock, fcntl.LOCK_EX)
-                self.assertIn(" in w2,", self.remote("true")[1])
-                # It sweeps once it has said its end, and lets its slot go after that.
-                with open(self.far / "slots/w2.lock") as own:
-                    fcntl.flock(own, fcntl.LOCK_EX)
-                self.assertEqual([target.exists() for target in targets], left)
+        own, other = self.far / "w2/target", self.far / "w1/target"
+        beside = [other / "debug/incremental/a", other / "debug/build/a", other / "debug/build/b", self.far / "target/file",
+                  self.far / "home/target/file", self.top / "outside/target/file"]
+        self.fill(*beside)
+        built, more = own / "debug/build/a", own / "debug/build/b"
+        # What a link in the folder leads to isn't the folder's.
+        own.mkdir(parents=True)
+        (own / "linked").symlink_to(other)
+        state = [own / "debug/incremental/a", own / "some-target/debug/incremental/a"]
+        for files, stay, says in (
+            ([built, state[0]], [built, state[0]], None),
+            ([built, *state], [built], "the incremental state is cleared and"),
+            ([built, more, own / "debug/build/c"], [], "it is cleared; the next check there is cold"),
+        ):
+            with self.subTest(says=says):
+                self.fill(*files)
+                code, said, _ = self.remote("sh", "-c", "find .. -path '../w2/target/*' -type f | sort")
+                lines = said.splitlines()
+                self.assertEqual(code, 0)
+                if says:
+                    self.assertIn(says, lines.pop(0))
+                self.assertIn(" in w2,", lines.pop(0))
+                self.assertEqual(lines, sorted(f"../{path.relative_to(self.far)}" for path in stay))
         self.assertTrue(all(path.exists() for path in beside))
+
+    def test_what_a_run_leaves_over_the_limit_goes_at_its_end_and_its_code_stays(self):
+        self.env["REMOTE_KEPT_MIB"] = "4"
+        code, said, _ = self.remote("sh", "-c", "mkdir -p target/debug/build; head -c 6M /dev/zero >target/debug/build/a; exit 7")
+        self.assertEqual(code, 7)
+        self.assertIn("it is cleared", said.splitlines()[-1])
+        self.assertEqual([slot for slot in ("w1", "w2") if (self.far / slot / "target").exists()], [])
+
+    def test_the_code_outlives_a_supervisor_that_dies_in_the_last_clearing(self):
+        self.env["REMOTE_KEPT_MIB"] = "4"
+        slow = self.far / "home/bin/rm"
+        slow.write_text(f'#!/bin/sh\ncase "$*" in */target) touch {self.top}/clearing; sleep 3 ;; esac\nexec /bin/rm "$@"\n')
+        slow.chmod(0o755)
+        run = self.begin("sh", "-c", "mkdir -p target/debug/build; head -c 6M /dev/zero >target/debug/build/a; exit 7")
+        self.wait_for((self.top / "clearing").exists)
+        held = next((self.far / "runs").glob("*/held"))
+        subprocess.run(["pkill", "-KILL", "-f", f"{held.parent}/side.sh"], check=True, timeout=10)
+        said, _ = run.communicate(timeout=60)
+        self.assertEqual(run.returncode, 7)
+        self.assertNotIn("died", said)
+
+    def test_with_too_little_free_disk_nothing_starts(self):
+        self.env["REMOTE_FREE_MIB"] = str(1 << 40)
+        code, said, _ = self.remote("touch", str(self.top / "made"))
+        self.assertEqual(code, 75)
+        self.assertIn("are free on the disk there", said)
+        self.assertFalse((self.top / "made").exists())
 
     def test_a_third_waits_for_a_slot(self):
         (self.far / "slots").mkdir()

@@ -13,6 +13,7 @@ use crate::support::{
 };
 use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::content::Preview;
+use mikoshi_domain::content::copy;
 use mikoshi_domain::content::pdf::PageError;
 use mikoshi_domain::content::sound::{Event, Fault};
 use mikoshi_domain::events::{Happening, Heard as Told, Put};
@@ -43,6 +44,7 @@ use mikoshi_state::state::{Live, Start, State};
 use mikoshi_state::tree::{RowKey, TreeId};
 use mikoshi_state::uploads::{Stage, UploadId};
 use mikoshi_state::view::Lead;
+use native_open::opener::Answer as Handover;
 
 const KEYS: [Key; 17] = [
     Key::Enter,
@@ -144,6 +146,8 @@ fn may_send(command: &Command, focus: &Focus) -> bool {
         // Only the system can name a file: what it hands over is listed, and goes by this alone.
         Command::Upload(..) => *focus == Focus::Dialog(InDialog::Confirm),
         Command::Take(_) | Command::Save(..) => false,
+        // No control has them yet.
+        Command::OpenCopy(_) | Command::StopOpening(_) => false,
         Command::Pause(id) | Command::GoOn(id) => *focus == Focus::Dialog(InDialog::Pause(*id)),
         Command::Cancel(id) | Command::Clear(id) => *focus == Focus::Dialog(InDialog::Cancel(*id)),
         Command::Settings(settings::Command::Set(_)) => {
@@ -483,6 +487,8 @@ fn offers(state: &State) -> Vec<Command> {
         Command::Stop(quiet()),
         Command::Stop(waiting()),
         Command::Save(Box::new(detail(item(PLAIN)).item), "a".into()),
+        Command::OpenCopy(item(PLAIN)),
+        Command::StopOpening(item(PLAIN)),
         Command::Settings(settings::Command::Set(Setting::Palette(SetName::new(
             "github",
         )))),
@@ -524,6 +530,22 @@ fn next_heard(dice: &mut Dice, world: &World, state: &State, listen: &Listen) ->
                 0 => Heard::Failed(silence()),
                 1 => Heard::Cancelled(Cancelled::Arrived(item(1))),
                 _ => Heard::Cancelled(Cancelled::Stopped),
+            };
+        }
+        Source::Copy(_) => {
+            let handed = |answer| {
+                Heard::Handed(copy::Handed {
+                    answer,
+                    changed: Vec::new(),
+                })
+            };
+            return match dice.roll(6) {
+                0 => Heard::Failed(silence()),
+                1 => Heard::Lost,
+                2 => handed(Handover::Opened),
+                3 => handed(Handover::Dismissed),
+                4 => Heard::Copy(copy::Step::Handed),
+                _ => Heard::Copy(copy::Step::Fetched(1)),
             };
         }
         Source::Content(..) | Source::Save(..) => {
@@ -678,6 +700,16 @@ fn in_hand(state: &State) -> impl PartialEq + use<> {
     )
 }
 
+/// An item by a name of which a copy may be opened. Every other answer is as it was.
+fn called_a_pdf(mut answer: Answer) -> Answer {
+    if let Answer::Item(read) = &mut answer
+        && let Ok(detail) = &mut **read
+    {
+        detail.item.name.push_str(".pdf");
+    }
+    answer
+}
+
 /// Each read that shows in the end was sent after everything that was heard before: the turn it was sent in,
 /// by the state's own count, is checked through `sent`, which holds when each was first waited for.
 fn first_waited(sent: &mut Vec<(Wait, usize)>, state: &State, now: usize) {
@@ -762,7 +794,7 @@ fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction()
                             0 => wait.request.failed(gone()),
                             1 => wait.request.failed(silence()),
                             2 => wait.request.died(),
-                            _ => world.answer(&wait.request).unwrap(),
+                            _ => called_a_pdf(world.answer(&wait.request).unwrap()),
                         };
                         late.push((wait.clone(), answer.clone()));
                         write(&mut disk, &mut kept, &wait.request);
