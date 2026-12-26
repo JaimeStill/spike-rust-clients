@@ -151,6 +151,9 @@ impl<F: Feed> Screen<F> {
             .with(words);
         let measures = &mut self.measures(ui, (width, f32::INFINITY));
         let places = self.laid(own, &page, measures, width);
-        Some(Placed::of(&places))
+        let mut placed = Placed::of(&places);
+        // What a part has to say is taken in as pieces.
+        placed.pieces = std::mem::take(&mut placed.said);
+        Some(placed)
     }
 }

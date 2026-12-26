@@ -3,6 +3,7 @@
 
 use crate::client::{Client, Id, Open, Options, Region, Shown, shipped};
 use crate::contexts::{DEEP, Stock, name_of};
+use crate::copying::Copy;
 use crate::item::{Held, Shows};
 use crate::keeping::{Keeping, Made};
 use crate::paper::Paper;
@@ -219,6 +220,9 @@ fn whatever_is_open_the_page_has_each_part_and_each_control_once_in_the_states_o
         Held::Word(None),
         Held::Word(Some(Ingest::Processing)),
         Held::Word(Some(Ingest::Failed)),
+        Held::Copied(Copy::of("copy-coming").unwrap()),
+        Held::Copied(Copy::of("picture-copy-failed").unwrap()),
+        Held::Copied(Copy::of("pdf-copy-taken").unwrap()),
         Held::Strange,
         Held::Film(Tape::Unasked, WIDE_PICTURE),
         Held::Unread,
