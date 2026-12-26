@@ -76,11 +76,12 @@ take_slot() {
 # Holds the target folder of the slot that this run has to KEPT_MIB, and never another's. Cargo's incremental state goes
 # first: it is half of what many branches leave, and without it the crates that didn't change still needn't be built.
 trim() {
-  local target="$WORK/$slot/target" held left
+  local target="$WORK/${slot:?}/target" held left
   [ -d "$target" ] || return 0
   held=$(du -sm "$target" | cut -f1) || return
   [ "$held" -gt "$KEPT_MIB" ] || return 0
-  rm -rf "$target"/*/incremental "$target"/*/*/incremental || return
+  # By find, which follows no link out of the folder.
+  find "$target" -mindepth 2 -maxdepth 3 -type d -name incremental -prune -exec rm -rf {} + || return
   left=$(du -sm "$target" | cut -f1) || return
   if [ "$left" -le "$KEPT_MIB" ]; then
     echo "remote: $slot's target folder held $held MiB, over its $KEPT_MIB: the incremental state is cleared and $left stay; what changed is built whole"
@@ -101,7 +102,7 @@ supervise() {
   begun='' # Not local: the trap reads it once this has returned.
   exec >"$run/log" 2>&1 </dev/null
   # shellcheck disable=SC2064,SC2154 # with the run's name as it is now
-  trap "ended=\$?; [ -n \"\$begun\" ] || [ \$ended -eq 143 ] || ended=75; rm -f '$run/waiting'; [ -e '$run/code' ] || { echo \$ended >'$run/code.new'; mv '$run/code.new' '$run/code'; }" EXIT
+  trap "ended=\$?; [ -n \"\$begun\" ] || [ \$ended -eq 143 ] || ended=75; rm -f '$run/waiting'; [ -e '$run/code' ] || { [ -s '$run/code.new' ] || echo \$ended >'$run/code.new'; mv '$run/code.new' '$run/code'; }" EXIT
   take_slot "$run" "$branch"
   echo "$branch" >"$WORK/slots/$slot.branch"
   export HOME="$WORK/home" TMPDIR="$WORK/tmp" PATH="$WORK/home/bin:$PATH" BOUNDED=1
@@ -132,9 +133,10 @@ supervise() {
   wait "$child" || code=$?
   [ "$code" -ne 124 ] || echo "remote: its $seconds seconds ran out"
   end_all "REMOTE_RUN=$run"
-  # Before the code, after which nobody reads the log; and whatever comes of it, the code is the command's.
-  trim || true
+  # The code is noted first, for `follow` to find if this dies in the clearing, and given after it, since nobody reads
+  # the log from then on.
   echo "$code" >"$run/code.new"
+  trim || true
   mv "$run/code.new" "$run/code"
 }
 
@@ -160,8 +162,12 @@ follow() {
   done
   # In this order: one that ends just now has written its code before it lets the lock go.
   if flock -n "$run/held" true && [ ! -e "$run/code" ]; then
-    echo "remote: what watched over the run died; how the command ended isn't known" >>"$run/log"
-    echo 75 >"$run/code"
+    if [ -s "$run/code.new" ]; then
+      mv "$run/code.new" "$run/code"
+    else
+      echo "remote: what watched over the run died; how the command ended isn't known" >>"$run/log"
+      echo 75 >"$run/code"
+    fi
   fi
   [ ! -e "$run/code" ] || state="ended $(cat "$run/code")"
   echo "$state"

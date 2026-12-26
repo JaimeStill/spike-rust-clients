@@ -186,6 +186,9 @@ class Remote(unittest.TestCase):
                   self.far / "home/target/file", self.top / "outside/target/file"]
         self.fill(*beside)
         built, more = own / "debug/build/a", own / "debug/build/b"
+        # What a link in the folder leads to isn't the folder's.
+        own.mkdir(parents=True)
+        (own / "linked").symlink_to(other)
         state = [own / "debug/incremental/a", own / "some-target/debug/incremental/a"]
         for files, stay, says in (
             ([built, state[0]], [built, state[0]], None),
@@ -209,6 +212,19 @@ class Remote(unittest.TestCase):
         self.assertEqual(code, 7)
         self.assertIn("it is cleared", said.splitlines()[-1])
         self.assertEqual([slot for slot in ("w1", "w2") if (self.far / slot / "target").exists()], [])
+
+    def test_the_code_outlives_a_supervisor_that_dies_in_the_last_clearing(self):
+        self.env["REMOTE_KEPT_MIB"] = "4"
+        slow = self.far / "home/bin/rm"
+        slow.write_text(f'#!/bin/sh\ncase "$*" in */target) touch {self.top}/clearing; sleep 3 ;; esac\nexec /bin/rm "$@"\n')
+        slow.chmod(0o755)
+        run = self.begin("sh", "-c", "mkdir -p target/debug/build; head -c 6M /dev/zero >target/debug/build/a; exit 7")
+        self.wait_for((self.top / "clearing").exists)
+        held = next((self.far / "runs").glob("*/held"))
+        subprocess.run(["pkill", "-KILL", "-f", f"{held.parent}/side.sh"], check=True, timeout=10)
+        said, _ = run.communicate(timeout=60)
+        self.assertEqual(run.returncode, 7)
+        self.assertNotIn("died", said)
 
     def test_with_too_little_free_disk_nothing_starts(self):
         self.env["REMOTE_FREE_MIB"] = str(1 << 40)
