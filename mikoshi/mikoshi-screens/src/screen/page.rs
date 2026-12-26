@@ -649,10 +649,14 @@ impl<F: Feed> Screen<F> {
             }
             Region::ReadOnly => (READ_ONLY.to_owned(), Role::Status),
             // What happened is told as it does, wherever the person is, so this is no status.
-            Region::Altered => (
-                self.feed.state().altered().unwrap_or_default().to_owned(),
-                Role::Text,
-            ),
+            Region::Altered => {
+                let said = self.feed.state().altered().unwrap_or_default();
+                return Control {
+                    // Undo's key leads here.
+                    stop: Stop::Program,
+                    ..Control::inert(said.to_owned(), Role::Text)
+                };
+            }
             Region::Theme => (THEME.to_owned(), Role::Heading),
             Region::Keyboard => (KEYBOARD.to_owned(), Role::Heading),
             // The help, the items, the stages, the lanes and the calls that wait declare their own, with what is in them.

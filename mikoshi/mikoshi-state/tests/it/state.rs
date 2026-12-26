@@ -1115,8 +1115,8 @@ fn a_change_whose_work_died_may_have_been_done_and_can_still_be_taken_back() {
     };
     state.settle_with(died);
     let reports = state.told();
-    let told = "The work for it ended early, so it may have been done.";
-    assert_eq!(reports[0].to_string(), told);
+    let told = "Renamed tour to new. The work for it ended early, so it may have been done.";
+    assert_eq!(reports[0], told);
     let notices: Vec<&str> = state.notices().iter().map(|(_, it)| &*it.text).collect();
     // It is read by then.
     let read = "Renaming new: No answer came, but it is called new, so it wasn't renamed. You can try again.";
