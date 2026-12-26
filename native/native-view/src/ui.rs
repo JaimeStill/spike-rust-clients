@@ -254,6 +254,12 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         self.given.lent.takes_press(id, self.given.scene)
     }
 
+    /// The same of a [final](native_interface::Control::is_final) one, by what whoever painted it was told: not where nobody
+    /// asked. It is for what looks on, as a test does, and asks nothing itself.
+    pub fn is_told_ready(&self, id: &I) -> bool {
+        self.given.scene.is_told_ready(id)
+    }
+
     /// What the page declared in a region for this frame, in its order, but for what is in lists: what a layout of that region
     /// is held to, and what it takes its texts from.
     pub fn inside(

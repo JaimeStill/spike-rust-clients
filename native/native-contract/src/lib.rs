@@ -1710,7 +1710,7 @@ impl<A: App> App for Watched<A> {
         self.drawn = view.drawn.iter().map(place).collect();
         for it in &mut self.drawn {
             let is_final = ui.control(&it.id).is_some_and(|it| it.is_final);
-            it.is_held = is_final && !ui.takes_press(&it.id);
+            it.is_held = is_final && !ui.is_told_ready(&it.id);
         }
     }
 

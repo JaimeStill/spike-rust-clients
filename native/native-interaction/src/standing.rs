@@ -48,6 +48,12 @@ impl<I> Default for Standing<I> {
     }
 }
 
+/// Whether all who painted a control were `told` that it takes a press, and any was.
+pub(crate) fn is_told_ready<I: PartialEq>(told: &[(I, bool)], id: &I) -> bool {
+    let mut answers = told.iter().filter(|it| it.0 == *id).peekable();
+    answers.peek().is_some() && answers.all(|it| it.1)
+}
+
 fn is_near(one: &Rect, other: &Rect) -> bool {
     let edges = [
         one.left - other.left,
@@ -126,8 +132,7 @@ impl<I: Clone + PartialEq + Hash> Standing<I> {
         for index in 0..self.all.len() {
             let own = &self.all[index];
             let part = drawn.part(&own.id, Part::Whole);
-            let mut answers = told.iter().filter(|it| it.0 == own.id).peekable();
-            let is_ready = answers.peek().is_some() && answers.all(|it| it.1);
+            let is_ready = is_told_ready(told, &own.id);
             let second_of = self.second_of(own, part, now);
             let place = part.map(|it| it.rect);
             let expected = own.expected(&by_hand);
