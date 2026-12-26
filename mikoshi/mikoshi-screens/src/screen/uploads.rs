@@ -112,7 +112,8 @@ impl<F: Feed> Screen<F> {
         }
     }
 
-    /// What has just come to the dialog, once: what isn't taken of it and the first file, or why nothing came. Why something
+    /// What has just come to the dialog, once: what isn't taken of it and the first file, the uploads that have just begun, or
+    /// why nothing came. Why something
     /// failed goes before all of it, in any dialog that has it in its body. The focus stays where it is, and a tool is told in
     /// words.
     pub(super) fn just_came(&mut self, inside: &Inside) -> Option<Vec<Id>> {
@@ -125,7 +126,10 @@ impl<F: Feed> Screen<F> {
         }
         let refused = came.is_refused.then_some(Region::NotTaken);
         let first = came.first.map(Region::Waiting);
-        let came = refused.into_iter().chain(first).map(Id::Region);
+        let begun = came.begun.map(|id| [Region::Tally, Region::Upload(id)]);
+        let begun = begun.into_iter().flatten();
+        let came = refused.into_iter().chain(first).chain(begun);
+        let came = came.map(Id::Region);
         Some(came.collect())
     }
 

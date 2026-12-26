@@ -135,8 +135,10 @@ impl Model {
         (model, told.map(Event::Told))
     }
 
-    /// Takes the files that aren't on their way into `context` already.
-    pub(crate) fn add(&mut self, context: ContextId, files: Vec<PathBuf>) {
+    /// Takes the files that aren't on their way into `context` already, and returns the last of their uploads, which shows over
+    /// the others.
+    pub(crate) fn add(&mut self, context: ContextId, files: Vec<PathBuf>) -> Option<UploadId> {
+        let next = self.next;
         let there = self.uploads.iter();
         let there = there.filter(|it| it.context() == context && !it.is_over());
         let mut there: HashSet<&OsStr> = there.map(Upload::path).map(Path::as_os_str).collect();
@@ -154,6 +156,7 @@ impl Model {
             self.put(Upload::new(id, order, Stage::Waiting));
         }
         self.tell_apart();
+        (self.next > next).then(|| UploadId(self.next - 1))
     }
 
     /// Has files that are called the same say which folder each is in.
