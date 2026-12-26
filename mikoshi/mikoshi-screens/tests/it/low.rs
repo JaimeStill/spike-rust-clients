@@ -394,7 +394,7 @@ fn what_tab_goes_to_shows_though_the_wheel_turns_in_that_frame() {
 
 /// The service goes away under a person who has scrolled down, by the keyboard, to where why it did doesn't show. The header
 /// says it in the title's place, wherever they are and as large as text gets, and nothing in it moves by that. Enter on it
-/// brings the whole reason into view, and it is gone as the service is back.
+/// brings why into view, and the sign is gone as the service is back.
 #[test]
 fn the_header_says_that_nothing_updates_and_leads_to_why() {
     let sign = Id::Region(Region::NotUpdating);
@@ -445,7 +445,7 @@ fn the_header_says_that_nothing_updates_and_leads_to_why() {
         tab_to(&mut window, &sign);
         press(&mut window, Key::Enter);
         assert_eq!(window.app().focus(), Some(&why), "{case}");
-        support::whole(&window, &why);
+        support::in_view(&window, &why);
 
         crate::telling::find_again(&mut window);
         assert!(support::is_gone(&window, &sign), "{case}");

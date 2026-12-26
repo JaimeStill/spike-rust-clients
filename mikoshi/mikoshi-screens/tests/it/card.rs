@@ -21,7 +21,7 @@ use native_contract::{Driver, Mark};
 use native_frame::App;
 use native_interface::Key;
 use native_interface::aria::Role;
-use native_surface::Rect;
+use native_surface::{Point, Rect, Wheel};
 
 const ITEM: &str = "01a28f30-0000-7000-8000-000000000001";
 const SIZES: [(f32, f32); 2] = [(1280.0, 720.0), (390.0, 844.0)];
@@ -396,7 +396,16 @@ fn a_press_as_the_card_comes_does_what_it_was_for_or_nothing() {
                 ..word()
             };
             let place = format!("items/{ITEM}");
-            open(strange, &place, size, text)
+            let mut window = open(strange, &place, size, text);
+            // The largest text has more over it than the window is high.
+            window.point(Point::new(size.0 / 2.0, size.1 * 0.75));
+            window.frame();
+            window.wheel(Wheel {
+                points: -2000.0,
+                ..Wheel::default()
+            });
+            rest(&mut window);
+            window
         };
         let has_stages = |window: &Window| support::declared(window, Region::Stages).is_some();
         let come = |window: &mut Window| give(window, Preview::Unshown(None));
@@ -419,7 +428,7 @@ fn a_press_as_the_card_comes_does_what_it_was_for_or_nothing() {
 
         let mut window = reading();
         come(&mut window);
-        assert!(support::whole(&window, &STAGES).top > before.bottom);
+        assert!(support::extent(&window, &STAGES).top > before.bottom);
         window.click(at);
         rest(&mut window);
         assert!(!has_stages(&window), "{size:?}, {text:?}");
