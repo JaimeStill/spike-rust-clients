@@ -41,8 +41,6 @@ struct Service {
     refuses: Option<(u16, String)>,
     /// What a read of the rules is refused with, by its status.
     unread: Option<u16>,
-    /// Whether a read of the rules is left without an answer.
-    is_silent: bool,
 }
 
 fn contexts() -> Contexts {
@@ -188,7 +186,6 @@ fn opened(rules: Vec<Rule>, size: (f32, f32), text: TextSize, is_read_only: bool
         is_silent: false,
         refuses: None,
         unread: None,
-        is_silent: false,
     };
     let start = Start {
         is_read_only,

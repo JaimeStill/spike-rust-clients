@@ -199,11 +199,13 @@ fn a_button_that_fills_its_place_has_what_it_says_in_the_middle<D: Driver<Fillin
     window.frame();
     let fill = Ink::Fill(place, theme.bg.control);
     assert!(window.screen().iter().any(|it| it.what == fill));
-    let mut texts = window.app().marks().iter().filter_map(|it| match it {
+    let texts = window.app().marks().iter().filter_map(|it| match it {
         Mark::Text(text) => Some(text.rect.center()),
         _ => None,
     });
-    let at = texts.next().unwrap();
+    let [at] = texts.collect::<Vec<_>>()[..] else {
+        panic!("it says one thing");
+    };
     let (off, down) = (at.x - place.center().x, at.y - place.center().y);
     assert!(off.abs() <= 1.0 && down.abs() <= 1.0, "{at:?} in {place:?}");
 }

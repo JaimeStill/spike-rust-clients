@@ -145,6 +145,9 @@ fn a_list_that_is_tried_again_says_why_until_a_read_comes_through() {
     assert_eq!(covered(&state).error(), None);
 }
 
+/// Whether a request is of one kind.
+type Is = fn(&Request) -> bool;
+
 /// What reads it again stands where it stood while that is under way, says so, and does nothing.
 #[test]
 fn what_tries_again_says_that_it_does_and_does_nothing_until_that_ends() {
@@ -153,8 +156,8 @@ fn what_tries_again_says_that_it_does_and_does_nothing_until_that_ends() {
     let view = Focus::View(InView::Reload);
     let rules = Focus::Dialog(InDialog::Reload);
     let begin = Some(Command::Begin(Task::EditRules));
-    let is_path: fn(&Request) -> bool = |it| matches!(it, Request::Path(_));
-    let cases: [(&str, _, _, fn(&Request) -> bool, _); 5] = [
+    let is_path: Is = |it| matches!(it, Request::Path(_));
+    let cases: [(&str, _, _, Is, _); 5] = [
         (
             &list,
             None,

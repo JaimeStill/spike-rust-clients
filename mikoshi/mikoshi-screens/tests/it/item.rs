@@ -893,7 +893,7 @@ fn an_item_that_can_t_be_read_again_says_why_beside_what_was_read_until_it_is_re
             go_to(&mut window, &again);
             window.app_mut().app.feed_mut().answer = support::silent;
             press(&mut window, Key::Enter);
-            for (service, tries) in [(support::silent, true), (away, false)] {
+            for (service, tries) in [(support::silent as Answers, true), (away, false)] {
                 window.app_mut().app.feed_mut().answer = service;
                 rest(&mut window);
                 assert_eq!(window.app().focus(), Some(&again), "{case}");
