@@ -23,3 +23,7 @@ reason = "it trusts roots of its own, and not the system's"
 [[disallowed-methods]]
 path = "hyper_rustls::HttpsConnectorBuilder::with_tls_config"
 reason = "it takes whom to trust from elsewhere, and not from the system"
+
+[[disallowed-methods]]
+path = "std::process::exit"
+reason = "it runs what libraries registered for the end while threads still run, which can abort (issue 246)"
