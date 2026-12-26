@@ -876,7 +876,15 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                 if !is_there(&window, &next) || support::is_away(&window, &next) {
                     continue;
                 }
-                window.click(support::shows(&window, &next).center());
+                let on = support::shows(&window, &next).center();
+                let lies_over = |(id, shown, _): (&Id, Rect, _)| {
+                    matches!(id, Id::Notice(_)) && shown.contains(on)
+                };
+                if window.app().places().any(lies_over) {
+                    // The press would be on what is told over the page, which leads elsewhere.
+                    continue;
+                }
+                window.click(on);
                 // By the person's own hand, but to where they saw nothing yet.
                 for _ in 0..4 {
                     watch.frame(&mut window, true);
@@ -989,7 +997,9 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
 #[test]
 fn no_press_in_any_order_approves_what_had_not_stood_there() {
     let mut count = (0, 0);
-    (0..40).for_each(|seed| walk(seed, 60, &mut count));
+    // In the last a notice lies over what leads to the next call.
+    let seeds = (0..40).chain([173]);
+    seeds.for_each(|seed| walk(seed, 60, &mut count));
     assert!(count.0 > 5 && count.1 > 5, "{count:?}");
 }
 
