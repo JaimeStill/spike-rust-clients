@@ -7,8 +7,6 @@
 
 mod store;
 
-use std::future::{Future, poll_fn};
-use std::pin::pin;
 use std::sync::Mutex;
 use std::sync::mpsc::{Sender, channel};
 use std::time::Duration;
@@ -27,7 +25,7 @@ use native_core::events::Reconnect;
 use native_core::page::PageRequest;
 use native_core::request::Access;
 use native_http::client::{Client, Options, TRUST_IS_READ_ONCE};
-use native_http::runtime::{Runtime, pause};
+use native_http::runtime::Runtime;
 
 use crate::support::{Service, pdf, runtime};
 
@@ -181,8 +179,14 @@ impl Private {
     }
 
     /// Another authority answers for the service a while, as a hotel's page or a proxy does. The stream is there again by
-    /// itself afterwards, with nobody asking for it.
+    /// itself afterwards, with nobody asking for it. Tried where a process may name its own trust store.
+    #[cfg(target_os = "linux")]
     fn comes_back_by_itself_once_nobody_else_answers(&self) {
+        use std::future::{Future, poll_fn};
+        use std::pin::pin;
+
+        use native_http::runtime::pause;
+
         let relay = Relay::new(
             self.service.address(),
             Authority::new().sign(HOST, Valid::Now),

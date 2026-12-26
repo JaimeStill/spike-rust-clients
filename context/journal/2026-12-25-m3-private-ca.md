@@ -75,6 +75,10 @@ Refused by the check, each by its own reason: rustls, hyper-rustls or tokio-rust
 `native-http` (Clippy). And seen by its test: a refused certificate's rest as short as after any last try
 (`tls::a_stream_tells_of_*`), a rest that only a person ends (`trust::an_authority_in_the_store_*`), and the address left in `Debug` (`tls::a_service_nobody_vouches_for_*`).
 
+CI's macOS and Windows jobs failed once on a helper that only the Linux test calls, dead code there (run 51927590803), which the whole
+check on Linux had passed. `scripts/check/targets.sh` runs Clippy for both systems now, on the machine at hand, and refused that same
+fault when it was put back.
+
 ## What stays open
 
 - The sentence shows as often as something failed to be read: in the banner, the tree, and the view.
