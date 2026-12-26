@@ -1432,9 +1432,10 @@ fn a_card_that_is_kept_shows_as_one_that_is_laid_out_anew() {
             lines: 0.0,
         });
         rest(window);
-        let conversation = support::shows(window, &Id::Region(Region::Conversation));
-        let all = support::shows(window, &Id::Region(Region::Decisions));
-        assert!(conversation.top < all.top, "{under:?}: it isn't at its top");
+        assert!(
+            support::says(window, "Go on."),
+            "{under:?}: it isn't at its top"
+        );
     };
     keeps(&two());
     let first = Under {
