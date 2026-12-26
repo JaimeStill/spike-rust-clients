@@ -3,7 +3,7 @@
 //! conversation has a rule of its own, by what is selected in it, and none of this.
 
 use super::{Anchor, List, Row};
-use native_interaction::AGAIN;
+use native_interaction::Pressing;
 use native_surface::Point;
 use std::hash::Hash;
 use std::time::Duration;
@@ -13,6 +13,8 @@ use std::time::Duration;
 pub(super) struct Tended {
     /// Whether the list follows its end by this rule.
     pub is_on: bool,
+    /// How a press stands in this frame.
+    pub pressing: Pressing,
     /// The time of the frame, in seconds.
     pub now: f64,
     /// Whether the person has chosen to follow.
@@ -20,16 +22,10 @@ pub(super) struct Tended {
     /// How many rows stand open, and how many did as they chose that last, which pause nothing.
     opened: usize,
     passed: usize,
-    press: Option<Press>,
-}
-
-/// Until when the rows stand still, so that what a person presses is what they saw.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Press {
-    /// Until they let go.
-    Down,
-    /// Until this time, when no second press of a double click can come any more.
-    Until(f64),
+    /// Whether the rows stand still, so that what a person presses is what they saw, until the [press](Pressing) is over.
+    is_held: bool,
+    /// When what stood open closed, which is held for as long as if a press had done it.
+    closed: Option<f64>,
 }
 
 impl Tended {
@@ -46,12 +42,12 @@ impl Tended {
     }
 
     fn is_paused(&self) -> bool {
-        let is_pressed = match self.press {
-            Some(Press::Down) => true,
-            Some(Press::Until(time)) => self.now <= time,
-            None => false,
-        };
-        is_pressed || self.has_opened()
+        self.is_held && self.pressing.is_on() || self.closes_in().is_some() || self.has_opened()
+    }
+
+    /// In how long what has closed is held no more.
+    fn closes_in(&self) -> Option<Duration> {
+        self.pressing.left_since(self.closed?)
     }
 
     fn choose(&mut self, follows: bool) {
@@ -74,15 +70,8 @@ impl<K: Clone + PartialEq + Hash, T: super::Lines> List<K, T> {
     /// Has the row that is pressed stay under the pointer, where the list follows.
     pub(super) fn begin_press(&mut self, at: Point) {
         if self.tended.is_chosen {
-            self.tended.press = Some(Press::Down);
+            self.tended.is_held = true;
             self.hold_under(at);
-        }
-    }
-
-    /// Notes that the button is up.
-    pub(super) fn end_press(&mut self) {
-        if self.tended.press == Some(Press::Down) {
-            self.tended.press = Some(Press::Until(self.tended.now + AGAIN));
         }
     }
 
@@ -94,8 +83,8 @@ impl<K: Clone + PartialEq + Hash, T: super::Lines> List<K, T> {
         let own = &mut self.tended;
         let had_opened = own.has_opened();
         (own.opened, own.passed) = (opened, own.passed.min(opened));
-        if had_opened && !own.has_opened() && own.press != Some(Press::Down) {
-            own.press = Some(Press::Until(own.now + AGAIN));
+        if had_opened && !own.has_opened() {
+            own.closed = Some(own.now);
         }
         if !own.is_chosen {
             return;
@@ -105,7 +94,7 @@ impl<K: Clone + PartialEq + Hash, T: super::Lines> List<K, T> {
                 self.hold_at(self.offset);
             }
         } else if !acts {
-            own.press = None;
+            (own.is_held, own.closed) = (false, None);
             self.anchor = Anchor::End;
         }
     }
@@ -113,13 +102,14 @@ impl<K: Clone + PartialEq + Hash, T: super::Lines> List<K, T> {
     /// In how long it goes back to the end by itself.
     pub(super) fn goes_on_in(&self) -> Option<Duration> {
         let own = &self.tended;
-        let Some(Press::Until(time)) = own.press.filter(|_| own.is_chosen && !own.has_opened())
-        else {
+        if !own.is_chosen || own.has_opened() {
             return None;
-        };
-        // A little more than that, so that the time is past then.
-        let left = (time - own.now).max(0.0) + 0.001;
-        Some(Duration::from_secs_f64(left))
+        }
+        let left = own.pressing.left().filter(|_| own.is_held);
+        // What the person did in this frame may be all that keeps it.
+        let waits = (own.is_held || own.closed.is_some()) && !own.is_paused();
+        left.max(own.closes_in())
+            .or(waits.then_some(Duration::ZERO))
     }
 
     /// Takes the view to an offset that the person goes to, and takes in what they choose by that.

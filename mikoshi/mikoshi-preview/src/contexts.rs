@@ -127,6 +127,7 @@ pub struct Service {
     is_session_gone: Cell<bool>,
     /// Whether no sub-agent's side can be read.
     is_side_lost: Cell<bool>,
+    has_first_passed: Cell<bool>,
     /// Whether a read of the session is left without an answer.
     is_session_held: Cell<bool>,
     /// Whether the sub-agent that worked has ended.
@@ -155,6 +156,7 @@ impl Service {
             is_gone: Cell::new(false),
             is_session_gone: Cell::new(false),
             is_side_lost: Cell::new(false),
+            has_first_passed: Cell::new(false),
             is_session_held: Cell::default(),
             has_agent_ended: Cell::new(false),
             made: RefCell::default(),
@@ -170,9 +172,16 @@ impl Service {
     fn talk(&self) -> Talk {
         if self.has_agent_ended.get() {
             Talk::AgentsEnded
+        } else if self.has_first_passed.get() {
+            Talk::Passed
         } else {
             self.talk
         }
+    }
+
+    /// Has another client decide the first call that waits, and another one come.
+    pub fn pass_first(&self) {
+        self.has_first_passed.set(true);
     }
 
     /// Deletes the session that shows, as the service does with one that lies idle.

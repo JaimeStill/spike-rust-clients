@@ -13,7 +13,7 @@
 //!
 //! Components and an app's state never name this crate: they show themselves, and hold what is so.
 
-use native_interaction::{Changed, Followed, Interaction, Next, Round, Wrote};
+use native_interaction::{Changed, Followed, Interaction, Next, Pressing, Round, Wrote};
 use native_surface::adapter::Update;
 use native_surface::{Backend, Input};
 use native_view::{Budget, Page, Ui, View};
@@ -29,8 +29,8 @@ pub trait App {
     /// What a person can ask for.
     type Command: Clone;
 
-    /// Called as each frame starts, before anything a person did is looked at.
-    fn begin(&mut self, _input: &Input, _backend: &mut dyn Backend) {}
+    /// Called as each frame starts, before anything a person did is looked at, with how a press [stands](Pressing) by then.
+    fn begin(&mut self, _input: &Input, _pressing: Pressing, _backend: &mut dyn Backend) {}
     /// The controls there are now. It's asked for several times a frame, so it must be quick.
     fn page(&self) -> Page<'_, Self::Id, Self::Command>;
     /// Does what was asked for. Nothing else does anything.
@@ -100,7 +100,7 @@ impl<I: Clone + PartialEq + Hash> Memory<I> {
     /// Shows a frame of `app`: does what a person asked for, in order, and draws what came of it.
     pub fn frame<A: App<Id = I>>(&mut self, app: &mut A, input: Input, backend: &mut dyn Backend) {
         let mut changed = self.interaction.begin(input);
-        app.begin(changed.input(), backend);
+        app.begin(changed.input(), changed.pressing(), backend);
         // Each thing that a person did finds the program as the one before left it.
         let rested = loop {
             match land(changed, app, backend).next(app.page()) {

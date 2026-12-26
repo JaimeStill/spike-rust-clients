@@ -13,7 +13,7 @@ use native_frame::App;
 use native_interface::aria::Role;
 use native_interface::{Control, Many};
 use native_surface::{Backend, Input, Rect};
-use native_view::{Page, Ui};
+use native_view::{Page, Pressing, Ui};
 
 /// A name for each thing that there is to use, or to read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -114,7 +114,7 @@ impl App for Notes {
     type Command = Act;
 
     /// Lengths follow how wide the window is, so the theme is made anew as that changes. Nothing else does it.
-    fn begin(&mut self, input: &Input, _: &mut dyn Backend) {
+    fn begin(&mut self, input: &Input, _: Pressing, _: &mut dyn Backend) {
         self.theme = self.theme.with_width(input.size.0);
     }
 
