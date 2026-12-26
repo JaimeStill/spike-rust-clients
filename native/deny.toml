@@ -121,8 +121,10 @@ deny = [
   # cpal's on Linux, where nothing of ours builds cpal: scripts/check/deps.sh holds that no ALSA is linked there.
   { crate = "alsa", wrappers = ["cpal"] },
   # Our own crates, by layer: each beneath the ones above it that may use it. A crate nothing here depends on
-  # can't be listed, since cargo-deny bans a crate with no parent: native-components, native-lifecycle, native-pdf,
+  # can't be listed, since cargo-deny bans a crate with no parent: native-components, native-pdf,
   # native-sound.
+  # native-lifecycle: layer 2, on the standard library alone, so that what starts a program may stand on it.
+  { crate = "native-lifecycle", wrappers = ["native-pdf"] },
   # native-tokens: layer 1.
   { crate = "native-tokens", wrappers = [
     "native-http",

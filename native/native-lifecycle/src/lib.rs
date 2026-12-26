@@ -6,7 +6,8 @@
 //! The [`lifecycle::Lifecycle`] starts the subsystems that the root declares and shuts them down again, and an
 //! [`instance::Instance`] is the subsystem that lets one copy run for each person. By [`orders::orders`], the threads that
 //! wait on something outside, the program's Reactors, ask it to act, in its own words. A [`worker::Worker`] is a
-//! subsystem's own thread, whose end is waited for within a time.
+//! subsystem's own thread, whose end is waited for within a time. A [`child::Child`] is another program, started bare and
+//! gone once it is dropped.
 //!
 //! # Owns, derives, keeps
 //!
@@ -45,8 +46,10 @@
 //!   has a full queue of launches.
 //! - An inbox holds what is sent until it is taken, with no limit on how much: a Reactor sends seldom, and the program
 //!   takes everything each time it wakes.
+//! - Dropping a child waits until it is gone. One that the system can't end, as while it waits for a disk, holds that up.
 //! - A handover is read up to a stated length and within 2 seconds.
 
+pub mod child;
 pub mod instance;
 pub mod lifecycle;
 pub mod orders;

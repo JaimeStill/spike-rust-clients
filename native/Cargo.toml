@@ -28,6 +28,7 @@ native-contract = { path = "native-contract" }
 native-frame = { path = "native-frame" }
 native-interaction = { path = "native-interaction" }
 native-interface = { path = "native-interface" }
+native-lifecycle = { path = "native-lifecycle" }
 native-headless = { path = "native-headless" }
 native-http = { path = "native-http" }
 native-view = { path = "native-view" }

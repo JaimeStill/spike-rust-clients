@@ -202,6 +202,7 @@ deny = [
   ] },
   # native-lifecycle: layer 2.
   { crate = "native-lifecycle", wrappers = [
+    "native-pdf",  # starts a program of its own by it
     "native-egui",
     "native-headless",
     "native-components",

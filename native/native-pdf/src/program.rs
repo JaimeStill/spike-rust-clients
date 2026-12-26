@@ -4,11 +4,13 @@
 use std::fs::File;
 use std::io::{self, Read, Write as _};
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
+use std::process::{ChildStdin, ExitStatus, Stdio};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::thread;
 use std::time::{Duration, Instant};
+
+use native_lifecycle::child::{Child, bare};
 
 use crate::child::{CUT, PANICKED, UNLIMITED};
 use crate::words::{Work, read_drawn, read_sizes};
@@ -106,7 +108,7 @@ impl Program {
                 }
             }
         };
-        let ended = process.end();
+        let ended = process.child.end();
         if let Some(read) = read(&answer) {
             return read;
         }
@@ -169,26 +171,12 @@ struct Process {
 
 impl Process {
     fn start(program: &Program, work: Work) -> Result<Self, Error> {
-        let mut command = Command::new(&program.path);
+        let mut command = bare(&program.path);
         command
             .args(work.arguments())
-            // It needs nothing of ours, and a key may be there.
-            .env_clear()
             .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt as _;
-            /// `CREATE_NO_WINDOW`: a program for the console would open one.
-            const NO_WINDOW: u32 = 0x0800_0000;
-            command.creation_flags(NO_WINDOW);
-            // Windows' own libraries look for their files by it.
-            if let Some(root) = std::env::var_os("SystemRoot") {
-                command.env("SystemRoot", root);
-            }
-        }
-        let child = command.spawn().map_err(|error| failed(&error))?;
+            .stdout(Stdio::piped());
+        let child = Child::start(command).map_err(|error| failed(&error))?;
         Ok(Self { child, input: None })
     }
 
@@ -200,7 +188,7 @@ impl Process {
         file: Arc<File>,
         length: u64,
     ) -> Result<Receiver<Vec<u8>>, Error> {
-        let pipes = self.child.stdin.take().zip(self.child.stdout.take());
+        let pipes = self.child.pipes();
         let (mut input, output) =
             pipes.ok_or_else(|| Error::Failed("it can't be talked to".to_owned()))?;
         let (sent, holds) = channel();
@@ -226,18 +214,5 @@ impl Process {
         thread().spawn(sends).map_err(|error| failed(&error))?;
         thread().spawn(hears).map_err(|error| failed(&error))?;
         Ok(answer)
-    }
-
-    /// Ends the process, unless it has ended, and gives how it did.
-    fn end(&mut self) -> Option<ExitStatus> {
-        // One that has ended by itself can't be killed, and keeps what it ended with.
-        _ = self.child.kill();
-        self.child.wait().ok()
-    }
-}
-
-impl Drop for Process {
-    fn drop(&mut self) {
-        self.end();
     }
 }
