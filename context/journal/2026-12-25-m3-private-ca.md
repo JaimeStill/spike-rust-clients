@@ -68,6 +68,11 @@ Each was seen by its test: every refusal taken for a lost connection, and a stre
 (`telling::a_certificate_that_the_system_refuses_*`); such a write said to be in doubt (`failing::a_write_that_was_refused_*`); the
 technical words lost (`error::every_error_of_the_service_*`). The test on the runners' own store runs there alone, so none was planted for it.
 
+Refused by the check, each by its own reason: rustls, hyper-rustls or tokio-rustls added to `native-catalog` and to
+`mikoshi-domain` (cargo-deny); a root store or a WebPKI verifier of one's own, and a configuration made elsewhere, in
+`native-http` (Clippy). And seen by its test: the clock's tries left on after an unknown authority
+(`presence::no_clock_ends_a_rest_*`), and the address left in `Debug` (`tls::a_service_nobody_vouches_for_*`).
+
 ## What stays open
 
 - The sentence shows as often as something failed to be read: in the banner, the tree, and the view.
