@@ -14,7 +14,7 @@ def hammer(name, line):
             ran = subprocess.run([exe, *line(i)], capture_output=True, timeout=20, creationflags=0x04000000 if sys.platform == "win32" else 0)
             ends[hex(ran.returncode & 0xFFFFFFFF)] += 1
             if ran.returncode:
-                words.add(ran.stderr.decode(errors="replace")[-600:])
+                words.add(ran.stderr.decode(errors="replace")[:900])
         except subprocess.TimeoutExpired:
             ends["hang"] += 1
     print(name, dict(ends), *list(words)[:3], flush=True)

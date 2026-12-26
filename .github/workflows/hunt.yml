@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [main, x7-hunt]
+        ref: [x7-hunt]
     defaults:
       run:
         shell: bash
@@ -53,8 +53,7 @@ jobs:
             python -c "import json,sys; [print(m['executable']) for m in map(json.loads, sys.stdin) if m.get('executable') and m['target']['name']=='it']" >"$RUNNER_TEMP/exe"
           (cd native && cargo build --locked -p native-http --example leaving)
           cat "$RUNNER_TEMP/exe"
-      - run: python ours/hunt/hammer.py test "$(cat "$RUNNER_TEMP/exe")" 600
-      - run: python ours/hunt/hammer.py leaving target/debug/examples/leaving.exe 400
+      - run: python ours/hunt/hammer.py test "$(cat "$RUNNER_TEMP/exe")" 1200
       - if: always()
         shell: pwsh
         run: |
