@@ -226,7 +226,7 @@ impl<F: Feed> Screen<F> {
         } else {
             let chosen = self.chosen_beside(ui, across);
             Beside {
-                least: chosen.as_ref().map_or(0.0, |_| self.beside_least()),
+                least: chosen.as_ref().map_or(0.0, |_| self.beside_high()),
                 lines: chosen
                     .map(|it| (Some(Region::Chosen), it))
                     .into_iter()

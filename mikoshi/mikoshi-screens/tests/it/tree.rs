@@ -854,7 +854,16 @@ fn whatever_is_chosen_the_rows_of_the_tree_keep_their_places() {
             let case = format!("{number} at {size:?}, {text:?}");
             // At its end: in the narrowest one its marker, which opens it, is under its middle.
             let own = support::shows(&window, &row(number));
-            window.click(Point::new(own.right - 8.0, own.center().y));
+            let at = Point::new(own.right - 8.0, own.center().y);
+            window.point(at);
+            for is_down in [true, false] {
+                window.button(at, false, is_down);
+                window.frame();
+                // In the click's own frames, too, where the drawer hasn't closed by it.
+                if window.app().extent(&row(0)).is_some() {
+                    assert_eq!(places(&window), before, "{case}, as it is pressed");
+                }
+            }
             rest(&mut window);
             assert_eq!(window.app().app.state().selected(), id(number), "{case}");
             show(&mut window);
@@ -913,4 +922,83 @@ fn a_query_context_says_so_doesn_t_open_and_offers_no_context_under_it() {
     window.point(place.center());
     rest(&mut window);
     assert!(support::says(&window, &why), "the pane doesn't say {why:?}");
+    window.point(Point::new(1.0, 1.0));
+    rest(&mut window);
+    assert!(!support::says(&window, &why));
+    // The keyboard goes there too, though it can't be used, and is told why.
+    support::tab_to(&mut window, &create);
+    assert!(support::says(&window, &why), "the keyboard isn't told");
+}
+
+/// What a pointer pressed is where the person looks. So a row that the tree's frame cuts, or that has little room to its edge,
+/// stays under the pointer as it is chosen: a second click there is for the same row, and one beside it for its neighbor.
+/// The keyboard brings the same row into view.
+#[test]
+fn a_click_on_a_row_that_the_frame_cuts_scrolls_nothing() {
+    let start = || Start {
+        location: Location::Context(id(PSYOPS)),
+        ..Start::in_zone(Zone::UTC)
+    };
+    let all = [0, SHARE, PSYOPS, TOUR, VIEWS];
+    let window = open(start(), answer, 1280.0);
+    let first = support::whole(&window, &row(0));
+    let high = first.height();
+    // How much of the row at the frame's edge shows: all of it, with less room to the edge than the keyboard keeps, down to a
+    // few pixels.
+    for shows in [high + 10.0, high, high - 1.0, high / 2.0, 6.0] {
+        for number in [SHARE, TOUR] {
+            let is_last = number == TOUR;
+            let case = format!("{shows} pixels of {number}");
+            // The frame ends where it is to cut tour, or a row lower than it begins to cut share, which the wheel goes to.
+            let own = support::whole(&window, &row(number));
+            let height = if is_last {
+                own.top + shows
+            } else {
+                first.top + 3.0 * high
+            };
+            let mut window = open_low(start(), height);
+            window.point(first.center());
+            window.frame();
+            let turn = |window: &mut Shown, by: f32| {
+                window.wheel(Wheel {
+                    points: by,
+                    ..Wheel::default()
+                });
+                rest(window);
+            };
+            turn(&mut window, 10_000.0);
+            if !is_last {
+                turn(&mut window, shows - 2.0 * high);
+            }
+            let place = |window: &Shown| all.map(|it| window.app().extent(&row(it)));
+            let shown = support::shows(&window, &row(number));
+            assert!(
+                (shown.height() - shows.min(high)).abs() < 1.0,
+                "{case}: {shown:?}"
+            );
+            let before = place(&window);
+            window.point(shown.center());
+            for _ in 0..2 {
+                for is_down in [true, false] {
+                    window.button(shown.center(), false, is_down);
+                    window.frame();
+                    assert_eq!(place(&window), before, "{case}, as it is pressed");
+                }
+                rest(&mut window);
+                assert_eq!(window.app().app.state().selected(), id(number), "{case}");
+                assert_eq!(place(&window), before, "{case}");
+            }
+            // An arrow away and back brings it into view, with room around it.
+            let (away, back) = if is_last {
+                (Key::Up, Key::Down)
+            } else {
+                (Key::Down, Key::Up)
+            };
+            press(&mut window, away);
+            press(&mut window, back);
+            assert_eq!(window.app().focus(), Some(&row(number)), "{case}");
+            support::whole(&window, &row(number));
+            assert_ne!(place(&window), before, "{case}: the keyboard moves it");
+        }
+    }
 }
