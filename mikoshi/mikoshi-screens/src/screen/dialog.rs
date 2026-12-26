@@ -290,6 +290,10 @@ impl<F: Feed> Screen<F> {
         let place = place.moved(0.0, down);
         ui.place(&of(InDialog::Top), place);
         ui.backend.text(place.corner(), &title, None);
+        // The focus comes here from the key that opened a dialog with nothing to choose first.
+        if ui.is_marked(&of(InDialog::Top)) {
+            ring(ui, &theme, place);
+        }
         let at = Point::new(
             within.right + over - close.0,
             within.top + ((row - close.1) / 2.0).round(),

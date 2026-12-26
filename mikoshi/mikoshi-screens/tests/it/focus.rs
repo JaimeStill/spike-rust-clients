@@ -2,6 +2,7 @@
 //! page in its order and comes round, and a dialog opens on its first control and gives the focus back to what had it
 //! as it closes, as HTML's modal dialog does.
 
+use crate::support;
 use crate::support::{Shown, open, press, rest, silent, tab_to};
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::time::Zone;
@@ -89,9 +90,17 @@ fn a_dialog_opens_on_its_first_control_and_gives_the_focus_back_to_what_had_it()
     assert_eq!(window.app().focus(), Some(&palette));
     press(&mut window, Key::Escape);
     assert_eq!(window.app().focus(), Some(&help), "back to where it was");
-    // A dialog with nothing to choose yet opens on its heading.
+    // A dialog with nothing to choose yet opens on its heading, which shows that to who opened it by a key, not by a pointer.
+    let heading = Id::Dialog(InDialog::Top);
+    window.click(support::whole(&window, &help).center());
+    rest(&mut window);
+    assert_eq!(window.app().focus(), Some(&heading));
+    assert!(!support::has_ring(&window, &heading), "by a pointer");
+    press(&mut window, Key::Escape);
+    assert_eq!(window.app().focus(), Some(&help));
     press(&mut window, Key::Char('?'));
-    assert_eq!(window.app().focus(), Some(&Id::Dialog(InDialog::Top)));
+    assert_eq!(window.app().focus(), Some(&heading));
+    assert!(support::has_ring(&window, &heading), "by a key");
     // What it covers can't have the focus, whoever asks: a tool, here.
     let search = native_interface::node_id(&Id::Header(InHeader::Search));
     window.ask(native_interface::aria::Action::Focus, search);
