@@ -472,8 +472,10 @@ fn start<D: Driver<A>, A: App>(open: &Open<'_, A>) -> D {
 /// Has what shows stand, where a press there could be for nothing else.
 fn stand<A: App>(window: &mut impl Driver<A>) {
     let page = window.used();
-    let is_final = |(entry, _): (Entry<'_, A::Id, A::Command>, _)| matches!(entry, Entry::Open(_, it) | Entry::One(_, it) if it.is_final);
-    let has_final = page.entries().any(is_final);
+    let has_final = page.entries().any(|(entry, _)| match entry {
+        Entry::Open(_, it) | Entry::One(_, it) => it.is_final,
+        _ => false,
+    });
     drop(page);
     if has_final {
         window.stand();
@@ -1286,7 +1288,7 @@ fn fits<A: App<Id: Debug>>(window: &impl Driver<A>, width: f32, when: &str) {
             let found = contrast(*ink, *behind);
             assert!(
                 found >= least,
-                "{when}: {text:?} at {rect:?} in {clip:?} has a contrast of {found:.1}, {ink:?} on {behind:?}"
+                "{when}: {text:?} has a contrast of {found:.1}, {ink:?} on {behind:?}, at {rect:?} in {clip:?}"
             );
         }
     }
