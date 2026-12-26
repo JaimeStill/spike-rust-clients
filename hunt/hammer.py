@@ -24,7 +24,7 @@ if what == "test":
     # The default error mode, set above, lets Windows write dumps; Git Bash's own children don't have it.
     hammer("kept", lambda i: ["--exact", TEST, "--nocapture"])
     listed = subprocess.run([exe, "--list"], capture_output=True, text=True).stdout.splitlines()
-    for name in [it.removesuffix(": test") for it in listed if it.startswith("shutdown::") and TEST not in it]:
+    for name in [it.removesuffix(": test") for it in listed if it.startswith(("shutdown::", "zone::", "keep::")) and TEST not in it and "one_process" not in it]:
         hammer(name, lambda i, name=name: ["--exact", name, "--nocapture"])
 else:
     for how in ("closed", "kept"):
