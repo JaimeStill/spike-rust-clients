@@ -32,7 +32,7 @@ file was saved twice by a double click on Download, and is saved once now (`item
 Upload opened no second dialog, but was told that one is open already. A row that reads more of a tree says no, as every row does.
 "Save session" says no too: it is a check box, and the second of two quick clicks turns it back
 (`keeping::tests::two_quick_clicks_leave_the_session_as_it_was`, on both backends). The contract refuses anything but a button or a link that says it starts
-something. While the first click is being sent the box is refused, as every change is, so a second click within that time turns nothing.
+something. A stepper is drawn from buttons, so it isn't caught there. While the first click is being sent the box is refused, as every change is, so a second click within that time turns nothing.
 
 **What a tester stumbled over in the words, mended:** a portal that went away was told of twice ("wasn't opened. It wasn't opened: …"); what is
 announced says, as the card does, where a copy that was changed is kept; and a document that says that it holds a macro is told apart from
