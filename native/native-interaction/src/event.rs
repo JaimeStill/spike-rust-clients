@@ -9,7 +9,7 @@ use super::typed::{At, begins_line};
 use super::{Acting, Interaction};
 use crate::Used;
 use native_interface::aria::{Action, NodeId};
-use native_interface::{Control, Entry, Key, Kind, Modifiers, Press, opens};
+use native_interface::{Control, Entry, Key, Kind, Modifiers, Press, Stop, opens};
 use native_surface::{Event, Point};
 use std::hash::Hash;
 
@@ -259,7 +259,11 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
             }
             Event::Tab { back } => {
                 let id = self.focus.id();
-                let is_first = |id: &&I| !back && self.focus.is_put() && self.has_room(page, id);
+                // Not on what Tab passes by, as a heading: from there it goes on.
+                let is_stop = |id: &I| page.find(id).is_some_and(|it| it.stop == Stop::Tab);
+                let is_first = |id: &&I| {
+                    !back && self.focus.is_put() && is_stop(id) && self.has_room(page, id)
+                };
                 let next = match id.filter(is_first) {
                     Some(first) => Some(first.clone()),
                     None => id.and_then(|id| self.next(page, id, back)),

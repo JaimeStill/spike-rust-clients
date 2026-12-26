@@ -141,6 +141,12 @@ impl<'a, I: Clone + PartialEq + Hash> Lent<'a, I> {
         self.own.focus.marks(id)
     }
 
+    /// Whether nobody has met the focus where the window put it, so that a tool is told of the window.
+    #[cfg(feature = "contract")]
+    pub fn is_put(&self) -> bool {
+        self.own.focus.is_put()
+    }
+
     /// Whether what has the focus is to come into view.
     pub fn is_due(&self) -> bool {
         self.own.focus.is_due()

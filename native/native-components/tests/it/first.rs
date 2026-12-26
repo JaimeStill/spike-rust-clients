@@ -5,8 +5,8 @@ use crate::reading::usual;
 use native_components::{Kind as Look, button, field, field_height};
 use native_contract::{Driver, Watched};
 use native_frame::{App, Effect};
-use native_interface::aria::{Action, NodeId, ROOT};
-use native_interface::{Control, Key, Kind, Modifiers, node_id};
+use native_interface::aria::{Action, NodeId, ROOT, Role};
+use native_interface::{Control, Key, Kind, Modifiers, Stop, node_id};
 use native_surface::{Backend, Point, Rect};
 use native_view::{Page, Ui};
 
@@ -16,10 +16,12 @@ on_each_backend!(
     a_field_that_the_program_opens_on_takes_what_is_typed_and_enter_at_once,
     what_is_typed_first_goes_into_a_field_that_the_window_opened_on,
     a_click_or_a_tool_acts_at_once,
+    the_first_tab_goes_on_from_a_heading,
 );
 
 const PRESS: u8 = 0;
 const FIELD: u8 = 1;
+const HEADING: u8 = 2;
 
 /// A button and a field, or the field alone.
 #[derive(Default)]
@@ -27,6 +29,8 @@ struct Opens {
     /// Where the program sends the focus as it opens, if it does.
     on: Option<u8>,
     has_no_button: bool,
+    /// Whether a heading stands there, to which the focus falls.
+    has_heading: bool,
     text: String,
     pressed: usize,
     submitted: usize,
@@ -50,9 +54,15 @@ impl App for Opens {
         if !self.has_no_button {
             page.add(PRESS, Control::button("Press", Act::Press));
         }
+        if self.has_heading {
+            let heading = Control::inert("Here", Role::Heading);
+            let stop = Stop::Program;
+            page.add(HEADING, Control { stop, ..heading });
+        }
         let submit = Act::Submit;
         page.add(FIELD, Control::new("Name", Kind::Field { submit }));
         page.write = Some(|_, text| Some(Act::Write(text)));
+        page.fallback = Some(|_| vec![HEADING]);
         page
     }
 
@@ -69,6 +79,9 @@ impl App for Opens {
         if !self.has_no_button {
             let at = |_, _| Point::new(20.0, 20.0);
             button(ui, &theme, Look::Plain, &PRESS, at);
+        }
+        if self.has_heading {
+            ui.place(&HEADING, Rect::new(20.0, 20.0, 220.0, 60.0));
         }
         let place = Rect::new(20.0, 80.0, 220.0, 80.0 + field_height(&theme, 1, false));
         field(ui, &theme, &FIELD, place, (&self.text, None));
@@ -202,4 +215,16 @@ fn a_click_or_a_tool_acts_at_once<D: Driver<Opens>>() {
     window.rest();
     assert_eq!(window.app().app.pressed, 1);
     assert_eq!(told(&window), Some(ROOT), "a tool's press moves no focus");
+}
+
+/// As where what a window opened on has loaded by the time that a person comes to it.
+fn the_first_tab_goes_on_from_a_heading<D: Driver<Opens>>() {
+    let mut window: D = open(Opens::default(), true);
+    let app = &mut window.app_mut().app;
+    (app.has_no_button, app.has_heading) = (true, true);
+    window.frame();
+    assert_eq!(window.app().focus(), Some(&HEADING));
+    window.tab(false);
+    window.frame();
+    assert_eq!(window.app().app.marked, Some(FIELD));
 }
