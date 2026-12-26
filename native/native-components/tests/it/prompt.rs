@@ -1,6 +1,6 @@
 //! What a field says of itself while there is nothing in it, and the key at its end.
 
-use crate::reading::usual;
+use crate::reading::{arrive, usual};
 use native_components::{Kind, Prompt, Theme, button, field, field_height};
 use native_contract::{Driver, Mark, Watched};
 use native_frame::App;
@@ -105,6 +105,7 @@ fn a_prompt_with_no_room_ends_in_an_ellipsis_before_the_key_that_goes_to_its_fie
     assert!(start.is_some_and(|it| LONG.starts_with(it)), "{words}");
     assert!(right <= key, "{right} {key}");
     // With the keyboard in the field the key is gone, and the prompt has its room.
+    arrive(&mut window);
     window.tab(false);
     window.frame();
     let (focused, no_key) = painted(&window);
@@ -138,6 +139,7 @@ fn a_prompt_that_is_cut_is_its_field_s_hint_whole_until_something_is_typed<D: Dr
             let mut window = D::open((300.0, 200.0), Watched::new(search));
             window.frame();
             if by_key {
+                arrive(&mut window);
                 window.tab(false);
             } else {
                 window.point(Point::new(60.0, PLACE.top + 10.0));

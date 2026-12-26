@@ -3,7 +3,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::reading::usual;
+use crate::reading::{arrive, usual};
 use native_components::{
     Kind as Look, Label, Theme, button, field, field_height, select, select_height,
 };
@@ -273,6 +273,7 @@ fn open_with<D: Driver<Shelf>>(change: impl FnOnce(&mut Shelf)) -> D {
     let mut window = D::open(SIZE, Watched::new(shelf));
     window.frame();
     window.rest();
+    arrive(&mut window);
     window
 }
 

@@ -43,6 +43,13 @@ macro_rules! on_each_system {
     };
 }
 
+/// Comes to the window's first control, as a person does: by one Tab.
+pub fn arrive<A: App>(window: &mut impl Driver<A>) {
+    window.tab(false);
+    window.frame();
+    window.rest();
+}
+
 pub const ANSWER: &str = include_str!("../../../../../bakeoff/fixture/answer.md");
 
 /// What the window has for a person to use.
