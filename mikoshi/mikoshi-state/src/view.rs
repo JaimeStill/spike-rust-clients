@@ -4,6 +4,7 @@ use std::num::{NonZeroU16, NonZeroU64};
 
 use mikoshi_domain::chat::Session;
 use mikoshi_domain::content::{Asked as AskedFor, Part, Preview};
+use mikoshi_domain::digest::Sha256;
 use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, ItemId, SessionId, SubagentId};
@@ -113,6 +114,11 @@ pub enum Remainder {
 }
 
 impl ContentView {
+    /// Whose it is: the item, and the content that it has.
+    pub fn of(&self) -> (ItemId, Sha256) {
+        (self.of.id, self.of.sha256)
+    }
+
     /// What there is to show.
     pub fn shown(&self) -> &Load<Preview, Error> {
         &self.shown

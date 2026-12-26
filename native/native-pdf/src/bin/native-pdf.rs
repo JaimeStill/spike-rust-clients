@@ -4,7 +4,7 @@
 use std::fs::File;
 use std::process::ExitCode;
 
-use native_pdf::{Ask, Error, Memory, Program, answer};
+use native_pdf::{Ask, Error, Memory, Outline, Program, answer};
 
 #[global_allocator]
 static MEMORY: Memory = Memory;
@@ -40,9 +40,10 @@ fn usage() -> ExitCode {
 fn said(path: &str, page: Option<(usize, u32)>) -> Result<String, Error> {
     let open = || File::open(path).map_err(|error| Error::Failed(error.to_string()));
     let program = Program::own();
-    let sizes = program.sizes(open()?, || true)?;
+    let Outline { sizes, is_damaged } = program.sizes(open()?, || true)?;
     let Some((index, wide)) = page else {
-        return Ok(format!("{} pages", sizes.len()));
+        let damaged = if is_damaged { ", damaged" } else { "" };
+        return Ok(format!("{} pages{damaged}", sizes.len()));
     };
     let size = sizes.get(index).ok_or(Error::NoPage(index))?;
     let drawn = program.draw(open()?, Ask::new(index, size, wide), || true)?;

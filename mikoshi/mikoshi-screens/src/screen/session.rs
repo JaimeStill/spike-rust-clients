@@ -20,7 +20,7 @@ use native_components::glyph::octicons;
 use native_components::layout::{Align, Measure, Outline, Part, Places, Room, outline};
 use native_components::{
     Contents, Over, Scrolled, Sheet, StepMark, Theme, area_height, busy, field_height,
-    glyph_button, glyph_button_size, link, mark_button, ring, said, step,
+    glyph_button, glyph_button_size, hint_all, link, mark_button, ring, said, step,
 };
 use native_interface::Kind as Does;
 use native_surface::{Job, Laid, Picture, Point, Rect, Segment};
@@ -121,7 +121,10 @@ impl<F: Feed> Measure<Id> for Measures<'_, '_, F> {
                 let (wide, high) = screen.size(ui, id, width);
                 (either.into_iter().fold(wide, f32::max), high)
             }
-            _ => screen.size(ui, id, width),
+            _ => match screen.short(id) {
+                Some(said) => native_components::label_size(ui, theme, said),
+                None => screen.size(ui, id, width),
+            },
         })
     }
 }
@@ -153,7 +156,7 @@ pub(super) struct Placed {
     pub talk: Option<(Rect, Rect)>,
     /// The calls that wait for a person, under the conversation, which scroll with it.
     pub decisions: Option<Rc<Self>>,
-    /// What scrolls with an item's text, over it and under it, and the place of all three.
+    /// What scrolls with an item's text or its pages, over it and under it, and the place of all three.
     pub around: Option<(Rect, Rc<[Self; 2]>)>,
     /// A picture.
     pub picture: Option<(Rect, Picture)>,
@@ -207,6 +210,12 @@ impl Placed {
         if ui.control(&id).is_some() {
             self.regions.push((id, place));
         }
+    }
+
+    /// Where the first of its controls starts.
+    pub(super) fn tops(&self) -> f32 {
+        let tops = self.controls.iter().map(|(_, place)| place.top);
+        tops.fold(self.bottom, f32::min)
     }
 
     /// Adds a region's words, where they go.
@@ -333,7 +342,8 @@ impl Placed {
             })
             .or_else(|| {
                 let (place, parts) = self.around.as_ref()?;
-                let is_in = *id == TALK || parts.iter().any(|it| it.place(id).is_some());
+                let is_whole = *id == TALK || *id == Id::Region(Region::Pages);
+                let is_in = is_whole || parts.iter().any(|it| it.place(id).is_some());
                 is_in.then_some(*place)
             })
             .or_else(|| self.items.filter(|_| is_row(id)))
@@ -427,7 +437,19 @@ impl<F: Feed> Screen<F> {
             it.show_listed(ui, &theme, &placed, (inside.left, top));
             it.show_beside(ui, &theme, &placed, (inside.left, top));
             if let Some((place, parts)) = &placed.around {
-                it.show_text(ui, &theme, place.moved(inside.left, top), parts);
+                let view = place.moved(inside.left, top);
+                if it.pdf().is_some() {
+                    let room = place.height().max(inside.height() - place.top);
+                    let foot = Rect {
+                        top: view.bottom,
+                        bottom: top + placed.bottom,
+                        ..view
+                    };
+                    let foot = Some(foot).filter(|it| it.height() > 0.0);
+                    it.show_pages(ui, &theme, (view, room, foot), parts);
+                } else {
+                    it.show_text(ui, &theme, view, parts);
+                }
             }
             if let Some(place) = placed.items {
                 let place = place.moved(inside.left, top);
@@ -684,6 +706,12 @@ impl<F: Feed> Screen<F> {
             if *id == Id::Region(Region::Stages) && ui.is_marked(id) {
                 ring(ui, theme, at(place));
             }
+            // Technical words are no part of what shows.
+            if matches!(id, Id::Region(Region::PageNote | Region::Failure))
+                && ui.control(id).is_some_and(|it| it.about.is_some())
+            {
+                hint_all(ui, theme, id, at(place));
+            }
         }
         for place in &placed.boxes {
             let (round, thin) = (theme.radius.s, theme.width.thin);
@@ -895,25 +923,8 @@ impl<F: Feed> Screen<F> {
     ) {
         ui.place(&Id::Region(Region::Listed), view);
         let reach = theme.focus_reach;
-        let (top, bottom) = self.here.transcript.span();
-        let focus = ui.focus().and_then(|id| {
-            if *id == TALK {
-                // Its first lines are enough.
-                return Some(Focused::Rows(FIRST));
-            }
-            let under = || Some(under.place(id)?.moved(0.0, over.bottom + bottom - top));
-            let place = over.place(id).or_else(under)?;
-            Some(Focused::Part(place.top - reach, place.bottom + reach))
-        });
-        let sheet = Sheet {
-            under: under.bottom,
-            inset: reach,
-            around: Around {
-                height: over.bottom + under.bottom,
-                focus,
-            },
-            came: None,
-        };
+        let span = self.here.transcript.span();
+        let sheet = sheet(ui, theme, (&TALK, span), [over, under]);
         let pieces = |each: &mut dyn FnMut(&Id, (f32, f32))| over.each(0.0, each);
         let held = Over {
             region: &Id::Region(Region::Listed),
@@ -955,6 +966,34 @@ impl<F: Feed> Screen<F> {
         self.show_body(Which::Listed, ui, theme, place, scrolled, |it, ui, top| {
             it.show_session(ui, theme, listed, (view, top));
         });
+    }
+}
+
+/// How what stands over and under an item's text or its pages scrolls with it: `whole`, which was in this span.
+pub(super) fn sheet(
+    ui: &Ui<'_, Id>,
+    theme: &Theme,
+    (whole, (top, bottom)): (&Id, (f32, f32)),
+    [over, under]: [&Placed; 2],
+) -> Sheet {
+    let reach = theme.focus_reach;
+    let focus = ui.focus().and_then(|id| {
+        if id == whole {
+            // Its beginning is enough.
+            return Some(Focused::Rows(FIRST));
+        }
+        let under = || Some(under.place(id)?.moved(0.0, over.bottom + bottom - top));
+        let place = over.place(id).or_else(under)?;
+        Some(Focused::Part(place.top - reach, place.bottom + reach))
+    });
+    Sheet {
+        under: under.bottom,
+        inset: reach,
+        around: Around {
+            height: over.bottom + under.bottom,
+            focus,
+        },
+        came: None,
     }
 }
 

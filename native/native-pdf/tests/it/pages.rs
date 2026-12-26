@@ -5,7 +5,7 @@
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
-use native_pdf::{Ask, Drawn, Error, HELD, KEPT, NEAR, Pages, SETTLED, Size, TRIES};
+use native_pdf::{Ask, Drawn, Error, HELD, KEPT, NEAR, Pages, Room, SETTLED, Size, TRIES};
 
 use crate::support::{Kept, head, pdf, program};
 
@@ -13,13 +13,13 @@ use crate::support::{Kept, head, pdf, program};
 fn sized(count: usize, wide: u32, high: u32) -> Vec<Size> {
     let page = format!("<</Type/Page/MediaBox[0 0 {wide} {high}]>>");
     let file = Kept::of(&pdf(&head(&page.repeat(count)), ""));
-    program().sizes(file.open(), || true).unwrap()
+    program().sizes(file.open(), || true).unwrap().sizes
 }
 
 /// A blank page as wide as this.
 fn drawn(wide: u32) -> Drawn {
     let file = Kept::of(&pdf(&head("<</Type/Page/MediaBox[0 0 100 100]>>"), ""));
-    let size = program().sizes(file.open(), || true).unwrap()[0];
+    let size = program().sizes(file.open(), || true).unwrap().sizes[0];
     let ask = Ask::new(0, &size, wide);
     program().draw(file.open(), ask, || true).unwrap()
 }
@@ -38,11 +38,17 @@ fn all(pages: &mut Pages, page: &Drawn) -> Vec<usize> {
     order
 }
 
+/// A view this wide, on a display so fine that a page is never as large as it may be.
+fn room(wide: u32) -> Room {
+    let scale = 1000.0;
+    Room { wide, scale }
+}
+
 /// Shows these, with a width that has settled.
 fn show(pages: &mut Pages, seen: Range<usize>, wide: u32) {
     let now = Instant::now();
-    pages.show(seen.clone(), wide, now);
-    pages.show(seen, wide, now + SETTLED);
+    pages.show(seen.clone(), room(wide), now);
+    pages.show(seen, room(wide), now + SETTLED);
 }
 
 /// The page of this number in a file of square pages.
@@ -71,8 +77,9 @@ fn those_in_view_come_first_then_those_near_and_the_rest_is_let_go() {
     assert_eq!(all(&mut pages, &page), [18, 19, 17, 16]);
     show(&mut pages, 0..1, 10);
     assert_eq!(all(&mut pages, &page), [0, 1, 2]);
+    // Where that is all past it, none is in view.
     show(&mut pages, 40..50, 10);
-    assert_eq!((pages.wanted(), held(&pages)), (None, vec![]));
+    assert_eq!((pages.wanted(), held(&pages)), (None, vec![0, 1, 2]));
 }
 
 #[test]
@@ -163,13 +170,58 @@ fn a_failure_at_a_width_that_is_not_wanted_any_more_marks_nothing() {
     show(&mut pages, 0..1, 4000);
     let wide = pages.wanted().unwrap();
     let now = Instant::now();
-    pages.show(0..1, 10, now);
+    pages.show(0..1, room(10), now);
     pages.take(wide, Err(Error::TooHeavy));
     assert_eq!(pages.failed(0), None, "as another width comes");
-    pages.show(0..1, 10, now + SETTLED);
+    pages.show(0..1, room(10), now + SETTLED);
     pages.take(wide, Err(Error::TooHeavy));
     assert_eq!(pages.failed(0), None, "once it is there");
     assert_eq!(pages.wanted(), Some(ask(&pages, 0, 10)));
+}
+
+/// What was too much at a width is tried again at another, and what is wrong with the page itself isn't.
+#[test]
+fn another_width_forgets_what_failed_by_the_one_before() {
+    let of_the_width = [
+        Error::TooHeavy,
+        Error::TooSlow,
+        Error::Failed("no".to_owned()),
+    ];
+    for why in of_the_width {
+        let mut pages = Pages::new(sized(1, 100, 100));
+        show(&mut pages, 0..1, 4000);
+        for _ in 0..TRIES {
+            if let Some(ask) = pages.wanted() {
+                pages.take(ask, Err(why.clone()));
+            }
+        }
+        assert_eq!((pages.failed(0), pages.wanted()), (Some(&why), None));
+        show(&mut pages, 0..1, 4000);
+        assert_eq!(pages.failed(0), Some(&why), "the width is the same");
+        pages.show(0..1, room(10), Instant::now());
+        assert_eq!(pages.failed(0), Some(&why), "it hasn't settled");
+        show(&mut pages, 0..1, 10);
+        assert_eq!(pages.wanted(), Some(ask(&pages, 0, 10)), "{why}");
+        assert_eq!(pages.failed(0), None);
+    }
+    let mut pages = Pages::new(sized(1, 100, 100));
+    show(&mut pages, 0..1, 4000);
+    pages.take(pages.wanted().unwrap(), Err(Error::Shapeless));
+    show(&mut pages, 0..1, 10);
+    assert_eq!(pages.failed(0), Some(&Error::Shapeless));
+}
+
+/// What a view shows that has no file is held to the same as what is drawn from one.
+#[test]
+fn a_page_made_without_a_file_has_all_its_pixels_and_a_shape_of_paper() {
+    let made = |count: usize| Drawn::new((2, 3), vec![255; count].into(), true);
+    let page = made(24).unwrap();
+    assert_eq!((page.size(), page.lacks_letters()), ((2, 3), true));
+    assert_eq!((made(23), made(28)), (None, None));
+    assert_eq!(Drawn::new((0, 3), [].into(), false), None);
+    let size = Size::new(595.0, 842.0).unwrap();
+    assert_eq!((size.wide(), size.high()), (595.0, 842.0));
+    assert_eq!(Size::new(1.0, 300.0), None);
 }
 
 /// Sixty frames of a window that is dragged, each with a width of its own, and those of its end, where it stands.
@@ -178,24 +230,24 @@ fn a_window_that_is_dragged_wants_no_page_until_its_width_has_settled() {
     let page = drawn(100);
     let mut pages = Pages::new(sized(9, 100, 100));
     let mut now = Instant::now();
-    pages.show(0..2, 100, now);
+    pages.show(0..2, room(100), now);
     assert_eq!((pages.settles(), pages.wanted().is_some()), (None, true));
     all(&mut pages, &page);
     let frame = Duration::from_millis(16);
     for wide in (101..160).chain([100]) {
         now += frame;
         // Another page comes into view meanwhile.
-        pages.show(3..5, wide, now);
+        pages.show(3..5, room(wide), now);
         assert_eq!(pages.wanted(), None, "{wide}");
         assert_eq!(pages.drawn(3), Some(&page), "it stands");
     }
     let by = pages.settles().unwrap();
-    pages.show(3..5, 200, now);
+    pages.show(3..5, room(200), now);
     assert_eq!(pages.settles(), Some(now + SETTLED));
     assert_eq!(by, now + SETTLED);
-    pages.show(3..5, 200, by - Duration::from_millis(1));
+    pages.show(3..5, room(200), by - Duration::from_millis(1));
     assert_eq!(pages.wanted(), None);
-    pages.show(3..5, 200, by);
+    pages.show(3..5, room(200), by);
     assert_eq!((pages.settles(), pages.drawn(3)), (None, Some(&page)));
     assert_eq!(all(&mut pages, &drawn(200)), [3, 4, 5, 2, 6, 1]);
 }
@@ -240,4 +292,19 @@ fn a_page_that_comes_larger_than_it_was_asked_for_is_not_wanted_for_ever() {
     let order = all(&mut pages, &largest);
     assert!(order.len() <= 27, "{order:?}");
     assert!(held(&pages).is_empty());
+}
+
+/// What is said of a page over the line beneath may push it out of a low view, and must not be said and unsaid for ever.
+#[test]
+fn a_page_that_was_drawn_stays_while_none_is_in_view() {
+    let mut pages = Pages::new(sized(9, 100, 100));
+    let page = drawn(10);
+    show(&mut pages, 3..4, 10);
+    all(&mut pages, &page);
+    let before = held(&pages);
+    show(&mut pages, 0..0, 10);
+    assert_eq!((held(&pages), pages.wanted()), (before, None));
+    show(&mut pages, 8..9, 10);
+    assert_eq!(pages.wanted().map(Ask::index), Some(8));
+    assert!(pages.drawn(3).is_none());
 }

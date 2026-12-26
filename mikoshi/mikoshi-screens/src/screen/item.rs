@@ -9,6 +9,7 @@ use crate::Feed;
 use mikoshi_domain::content::json::Unlaid;
 use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::{Part, Preview, Text, WHOLE_AT_MOST};
+use mikoshi_domain::error::{Error, sentence};
 use mikoshi_domain::items::{ItemDetail, ItemType, size_in_words};
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::state::Saving;
@@ -134,7 +135,13 @@ impl<F: Feed> Screen<F> {
             Id::View(InView::Save) => self.says_all(),
             _ => false,
         };
+        // Of a PDF these stand beneath what scrolls.
+        let has_pages = self.pdf().is_some();
+        let is_foot = |id: &Id| has_pages && matches!(id, Id::View(InView::TryPage | InView::Save));
+        let (controls, foot) = self.before(controls, is_foot);
         let (tabs, own) = self.before(controls, |id| !is_tab(id));
+        // Within what scrolls, so that the wheel and the keys at it turn that.
+        let (name, own) = self.before(own, |id| *id != Id::View(InView::Top));
         let (delete, rest) = self.before(own, |id| *id != Id::View(InView::Delete));
         let is_ingest = |id: &Id| matches!(id, Id::View(InView::Retry | InView::Stages));
         let (ingest, rest) = self.before(rest, |id| !is_ingest(id));
@@ -149,9 +156,12 @@ impl<F: Feed> Screen<F> {
         page.open(Id::Region(listed), self.region(listed), Vec::new());
         if self.has_text() {
             self.here.transcript.declare_around(page);
+        } else if has_pages {
+            self.here.leaves.declare_around(page);
         } else {
             self.here.listed.declare(page);
         }
+        self.declare_controls(page, name, leave);
         self.declare_controls(page, delete, leave);
         self.facts_said(page);
         self.declare_controls(page, ingest, leave);
@@ -160,9 +170,12 @@ impl<F: Feed> Screen<F> {
         self.content_said(page);
         self.declare_controls(page, fetch, leave);
         self.text_said(page);
+        self.declare_pages(page);
         self.declare_controls(page, after, leave);
         self.declare_origin(page, leave);
         page.close();
+        self.declare_page_read(page);
+        self.declare_controls(page, foot, leave);
     }
 
     /// Declares what there is to say of the item.
@@ -178,7 +191,10 @@ impl<F: Feed> Screen<F> {
             (Region::Standing, self.content_told(false).is_some()),
             (Region::Failure, self.content_told(true).is_some()),
             (Region::Picture, self.picture().is_some()),
-            (Region::Saved, self.saving_said().is_some()),
+            (
+                Region::Saved,
+                self.saving_said().is_some() && self.pdf().is_none(),
+            ),
         ] {
             if there {
                 page.add(Id::Region(said), self.region(said));
@@ -228,6 +244,14 @@ impl<F: Feed> Screen<F> {
         self.is_cut().then(told).flatten()
     }
 
+    /// Why the program that opens the content failed, for who looks closer. What the connection's errors leave out is said
+    /// where that is told.
+    pub(super) fn content_why(&self) -> Option<String> {
+        let error = self.item()?.content()?.shown().error()?;
+        let technical = matches!(error, Error::Undrawn(_)).then(|| error.technical());
+        technical.flatten().as_deref().map(super::pdf::why)
+    }
+
     /// What is said of the content, in the web client's words where it has the same to say. How far it is read is said as
     /// `far` says it.
     fn says(&self, far: Far) -> Option<Says> {
@@ -256,7 +280,7 @@ impl<F: Feed> Screen<F> {
         Some(match content.shown() {
             None => says("", "Loading\u{2026}".to_owned()),
             Some(Preview::Empty) => says("This artifact is empty.", String::new()),
-            Some(Preview::Picture(_)) => return None,
+            Some(Preview::Picture(_) | Preview::Pdf(_)) => return None,
             Some(Preview::Text(text)) => {
                 let note = text.note.as_ref().map(|why| {
                     let strong = match (text.kind, why) {
@@ -288,16 +312,12 @@ impl<F: Feed> Screen<F> {
                 "This is large, and isn't read until you ask for it.",
                 size_in_words(item.size),
             ),
-            Some(Preview::Unshown(why)) => {
-                let more = match why {
-                    Some(why) => {
-                        let why = why.trim_end_matches('.');
-                        format!("{} can't be shown: {why}.", item.media_type)
-                    }
-                    None => format!("{} isn't text.", item.media_type),
-                };
-                says("This content type can't be shown.", more)
-            }
+            // Its type can be, where there is a reason why this one can't.
+            Some(Preview::Unshown(Some(why))) => says("This file can't be shown.", sentence(why)),
+            Some(Preview::Unshown(None)) => says(
+                "This content type can't be shown.",
+                format!("{} isn't text.", item.media_type),
+            ),
         })
     }
 
@@ -353,6 +373,13 @@ impl<F: Feed> Screen<F> {
                 (beginning, more.to_owned())
             }
         })
+    }
+
+    /// Whether its download goes on.
+    pub(super) fn is_saving(&self) -> bool {
+        let item = self.detail().map(|it| it.item.id);
+        let saving = item.and_then(|it| self.feed.state().saving_of(it));
+        matches!(saving, Some(Saving::On(_)))
     }
 
     /// How the item's download stands, if one was asked for, and whether it failed.
@@ -411,19 +438,37 @@ impl<F: Feed> Screen<F> {
             .retain(|(id, _)| *id != Id::View(InView::Top));
         let top = placed.rule + theme.space.xs;
         let least = 6.0 * theme.reading(theme.ink).line;
-        let room = fit(theme.focus_reach, inside, inside.height() - top, least);
+        let has_pages = self.pdf().is_some();
+        let foot = has_pages.then(|| self.arrange_page_read(ui, theme, width));
+        let high = foot.as_ref().map_or(0.0, |it| it.bottom);
+        // Where the line beneath the pages would leave too little of them however far a person scrolls, it stands over them and
+        // scrolls away with the rest. What is said over its buttons for a while doesn't count, or the line would jump by it.
+        let line = foot.as_ref().map_or(0.0, |it| high - it.tops());
+        let is_low = inside.height() - theme.focus_reach - line < least;
+        let room = inside.height() - top - high;
+        let room = fit(theme.focus_reach, inside, room, least);
+        let top = if is_low { top + high } else { top };
         let place = Rect::new(0.0, top, width, top + room);
         let (own, under) = self.arrange_own(ui, theme, width, &tools);
-        if self.has_text() {
+        if self.has_text() || has_pages {
             placed.around = Some((place, Rc::new([own, under])));
         } else {
             placed.listed = Some((place, Rc::new(own)));
         }
-        placed.bottom = place.bottom;
+        placed.bottom = if is_low {
+            place.bottom
+        } else {
+            place.bottom + high
+        };
+        if let Some(foot) = foot {
+            let from = if is_low { top - high } else { place.bottom };
+            placed.append(foot, from);
+            placed.line = Some(if is_low { top } else { from });
+        }
         placed
     }
 
-    /// Finds the place of what scrolls, all of the item's own, but for a text, which stands between the two parts it
+    /// Finds the place of what scrolls, all of the item's own, but for a text or the pages of a PDF, which stand between the two parts it
     /// returns then: the second is empty otherwise.
     fn arrange_own(
         &self,
@@ -481,7 +526,8 @@ impl<F: Feed> Screen<F> {
         let says = self.says(Far::Exact);
         // Where there is nothing to show, what is said of that offers the file.
         let is_all = says.as_ref().is_some_and(|it| it.is_all);
-        let mut save = has(InView::Save);
+        let has_pages = self.pdf().is_some();
+        let mut save = has(InView::Save).filter(|_| !has_pages);
         if let Some(save) = save.take_if(|_| !is_all) {
             let (wide, high) = link_size(ui, theme, &save, across);
             let place = Rect::sized(Point::new(left, top), wide, high);
@@ -528,7 +574,8 @@ impl<F: Feed> Screen<F> {
         }
         let mut under = Placed::default();
         let has_text = self.has_text();
-        if has_text {
+        let is_around = has_text || has_pages;
+        if is_around {
             own.bottom = top;
             top = space.s;
             if let Some(says) = says.filter(|_| self.is_cut()) {
@@ -547,12 +594,12 @@ impl<F: Feed> Screen<F> {
                 top = place.bottom + space.xs;
             }
         }
-        let last = if has_text { &mut under } else { &mut own };
+        let last = if is_around { &mut under } else { &mut own };
         let has_origin = self.has_origin();
         if has_origin {
             top = self.arrange_origin(ui, theme, (top, left, right), last);
         }
-        last.bottom = if !has_origin && has_text && !self.is_cut() {
+        last.bottom = if !has_origin && is_around && !self.is_cut() {
             reach
         } else {
             top + reach

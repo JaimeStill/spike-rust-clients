@@ -32,6 +32,7 @@ mod outbox;
 mod over;
 mod page;
 mod pane;
+mod pdf;
 mod picker;
 mod places;
 mod removal;
@@ -61,6 +62,7 @@ use self::places::Place;
 use self::search::Results;
 use crate::{Feed, follow};
 use mikoshi_domain::content::Preview;
+use mikoshi_domain::content::pdf::Room as PageRoom;
 use mikoshi_domain::id::{ContextId, MessageId, RuleId};
 use mikoshi_domain::signals::LaneKind;
 use mikoshi_domain::time::Timestamp;
@@ -82,6 +84,8 @@ use native_surface::{Backend, Files, Input, Point, Rect};
 use native_view::{Page, Ui};
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Instant;
 
 /// What the client is called: the window's title, its frame's name for a tool, and the header's name.
 pub const TITLE: &str = "Mikoshi";
@@ -197,6 +201,14 @@ pub enum Region {
     OriginRow(usize, usize),
     /// The picture in the item that shows.
     Picture,
+    /// The pages of the PDF in it, as one: a tool can read none of them.
+    Pages,
+    /// Which of them is read, on the line beneath them.
+    PageRead,
+    /// Why that page can't be shown, or that it may lack letters.
+    PageNote,
+    /// That the PDF is damaged.
+    Damage,
     /// How the download of the item that shows stands, beneath what asks for it.
     Saved,
     /// Why the last message wasn't sent, or the last answer ended before its time.
@@ -371,6 +383,8 @@ pub enum Command {
 /// them, over a [`Feed`] of the state.
 pub struct Screen<F> {
     feed: F,
+    /// When the window's clock began, by which the state is told moments.
+    began: Instant,
     /// What the last frame was drawn with, made from the settings at its start.
     theme: Theme,
     themes: Themes,
@@ -446,6 +460,7 @@ impl<F: Feed> Screen<F> {
         let now = feed.now();
         let mut client = Self {
             feed,
+            began: Instant::now(),
             theme,
             themes,
             system,
@@ -563,8 +578,18 @@ impl<F: Feed> Screen<F> {
         let here = &mut self.here;
         let state = self.feed.state();
         if let View::Item(view) = state.view() {
-            let content = view.content().and_then(|it| it.shown().shown());
-            if let Some(Preview::Text(text)) = content {
+            let content = view.content();
+            if let Some((pdf, content)) = state.pdf().zip(content) {
+                let sizes = Arc::clone(pdf.sizes());
+                let shape = move |page: usize, (wide, scale)| {
+                    sizes.get(page).map_or((1, 1), |size| {
+                        let wide = size.wide_in(PageRoom { wide, scale });
+                        (wide, size.high_at(wide))
+                    })
+                };
+                here.leaves.set(content.of(), pdf.sizes().len(), shape);
+            }
+            if let Some(Preview::Text(text)) = content.and_then(|it| it.shown().shown()) {
                 follow::read(text, &mut here.read, &mut here.transcript);
             }
         } else {
@@ -588,6 +613,7 @@ impl<F: Feed> native_frame::App for Screen<F> {
         if self.feed.state().is_wide() != is_wide {
             let _ = self.feed.run(Asked::SetWide(is_wide));
         }
+        self.see_pages(input.time);
         self.filling.press(input.held);
         self.end_over(input);
         self.press_on(input);

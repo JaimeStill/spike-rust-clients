@@ -346,6 +346,12 @@ impl State {
                 let saves = self.saving(item);
                 self.button(format!("Download {}", item.name), saves)
             }
+            InView::TryPage => {
+                let page = self.pdf()?.sight().read?;
+                let command = Command::TryPage(page);
+                self.check_uncovered(&command).ok()?;
+                self.button("Try again", command)
+            }
             InView::Stages => {
                 view.stages()?;
                 let is_open = view.shows_stages();

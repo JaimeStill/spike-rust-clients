@@ -13,6 +13,7 @@ use native_core::error::{Distrust, Error as ServiceError};
 use native_core::problem::Problem;
 use native_http::client::TRUST_IS_READ_ONCE;
 
+use crate::content::pdf::PageError;
 use crate::items::IngestState;
 
 /// Why an operation did nothing, or gave no answer.
@@ -37,6 +38,8 @@ pub enum Error {
         /// The state it is in.
         state: IngestState,
     },
+    /// A PDF that couldn't be opened now, and may be another time.
+    Undrawn(PageError),
     /// Anything else between the call and its answer, the service's other refusals among them.
     Service(ServiceError),
 }
@@ -100,8 +103,10 @@ impl Error {
 
     /// What the library says of it, or the numbers, where the sentence leaves that out.
     pub fn technical(&self) -> Option<String> {
-        let Self::Service(error) = self else {
-            return None;
+        let error = match self {
+            Self::Undrawn(why) => return why.technical().map(str::to_owned),
+            Self::Service(error) => error,
+            _ => return None,
         };
         match error {
             ServiceError::Untrusted { detail, .. } => Some(detail.clone()),
@@ -231,6 +236,7 @@ impl fmt::Display for Error {
             Self::NotRetryable { state } => {
                 write!(f, "An ingest that is {} can't be retried.", state.as_str())
             }
+            Self::Undrawn(why) => why.fmt(f),
             Self::Service(error) => f.write_str(&told(error)),
         }
     }

@@ -2,7 +2,7 @@
 //! bytes. Each number is written with its lowest byte first. The answer's reader believes none of it: the process that
 //! wrote it may have been turned against us by the file.
 
-use crate::{Ask, Drawn, Error, MOST_PAGES, Size};
+use crate::{Ask, Drawn, Error, MOST_PAGES, Outline, Size};
 
 /// The first argument, by which a program knows that it was started for a PDF.
 const FOR_A_PDF: &str = "--draw-a-pdf-for-the-process-that-started-this";
@@ -60,9 +60,9 @@ const DRAWN: u8 = 2;
 const REFUSED: u8 = 3;
 
 /// An answer, as it is written.
-pub(crate) fn sizes(sizes: &[(f32, f32)]) -> Vec<u8> {
+pub(crate) fn sizes(sizes: &[(f32, f32)], is_damaged: bool) -> Vec<u8> {
     let sides = sizes.iter().flat_map(|(wide, high)| [*wide, *high]);
-    let mut bytes = vec![SIZES];
+    let mut bytes = vec![SIZES, is_damaged.into()];
     bytes.extend(sides.flat_map(f32::to_le_bytes));
     bytes
 }
@@ -81,6 +81,7 @@ pub(crate) fn refused(why: &Error) -> Vec<u8> {
         Error::Shapeless => (2, 0),
         Error::TooMany(count) => (3, *count),
         Error::NoPage(index) => (4, *index),
+        Error::Unreadable => (5, 0),
         _ => (0, 0),
     };
     let mut bytes = vec![REFUSED, code];
@@ -107,16 +108,17 @@ fn why(work: Work, answer: &[u8]) -> Option<Error> {
         (2, Work::Draw(_)) => Some(Error::Shapeless),
         (3, Work::Sizes) if count > MOST_PAGES => Some(Error::TooMany(count)),
         (4, Work::Draw(ask)) if count == ask.index => Some(Error::NoPage(count)),
+        (5, Work::Draw(_)) => Some(Error::Unreadable),
         _ => None,
     }
 }
 
 /// The answer to [`Work::Sizes`], or `None` where it makes no sense.
-pub(crate) fn read_sizes(answer: &[u8]) -> Option<Result<Vec<Size>, Error>> {
+pub(crate) fn read_sizes(answer: &[u8]) -> Option<Result<Outline, Error>> {
     if let Some(why) = why(Work::Sizes, answer) {
         return Some(Err(why));
     }
-    let (SIZES, sides) = split(answer)? else {
+    let (SIZES, [is_damaged, sides @ ..]) = split(answer)? else {
         return None;
     };
     let (sides, rest) = sides.as_chunks::<8>();
@@ -128,7 +130,10 @@ pub(crate) fn read_sizes(answer: &[u8]) -> Option<Result<Vec<Size>, Error>> {
         let high = f32::from_le_bytes([*e, *f, *g, *h]);
         Size::stated(wide, high)
     };
-    Some(Ok(sides.iter().map(size).collect()))
+    Some(Ok(Outline {
+        sizes: sides.iter().map(size).collect(),
+        is_damaged: *is_damaged != 0,
+    }))
 }
 
 /// The answer to [`Work::Draw`], or `None` where it makes no sense, as where it isn't as large as was asked.

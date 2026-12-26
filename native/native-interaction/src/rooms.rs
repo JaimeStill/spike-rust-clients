@@ -11,6 +11,8 @@ pub struct Rooms {
     rooms: Vec<Room>,
     /// The lists that there was no room for.
     cramped: Vec<&'static str>,
+    /// Where the wheel is a list's though something else stands there, such as a line beneath it.
+    lent: Vec<(&'static str, Rect)>,
     /// The lists that have more than they show, each with how low a stop has to end for its reveal to show the list's end.
     ends: Vec<(&'static str, f32)>,
 }
@@ -37,6 +39,17 @@ impl Rooms {
     /// Takes in that a list is shown where it has no room.
     pub fn cramp(&mut self, list: &'static str) {
         self.cramped.push(list);
+    }
+
+    /// Takes in that the wheel turns a list here too, where the list isn't.
+    pub fn lend(&mut self, list: &'static str, rect: Rect) {
+        self.lent.push((list, rect));
+    }
+
+    /// The list that has the wheel here though it isn't here.
+    pub fn lent_to(&self, at: Point) -> Option<&'static str> {
+        let mut lent = self.lent.iter();
+        lent.find(|(_, rect)| rect.contains(at)).map(|it| it.0)
     }
 
     /// Takes in that a list has more than it shows, and how low a stop has to end for its reveal to show the list's end.

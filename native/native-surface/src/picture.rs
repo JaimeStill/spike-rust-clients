@@ -51,15 +51,17 @@ impl Picture {
     }
 
     /// The one to paint this many pixels wide: the smallest that is no smaller, so that none of its pixels is passed
-    /// over, among those with no side longer than `most`, which is as large as a graphics card takes one. `None` where
-    /// all are too large for that.
+    /// over, among those with no side longer than `most`, which is as large as a graphics card takes one. Where all are
+    /// longer it is the smallest, which whoever paints it has to make smaller. `None` is no picture's.
     pub fn level(&self, wide: f32, most: usize) -> Option<&Level> {
         let is_taken = |it: &&Level| {
             let (across, down) = it.size;
             usize::try_from(across.max(down)).is_ok_and(|side| side <= most)
         };
         let mut taken = self.levels.iter().filter(is_taken);
-        let first = taken.next()?;
+        let Some(first) = taken.next() else {
+            return self.levels.last();
+        };
         let small = taken.take_while(|it| it.size.0 as f32 >= wide);
         Some(small.last().unwrap_or(first))
     }
@@ -90,7 +92,8 @@ mod tests {
             let level = picture.level(wide, most).map(|it| it.size.0);
             assert_eq!(level, Some(painted), "{wide} {most}");
         }
-        assert_eq!(picture.level(30.0, 100), None);
+        let least = picture.level(30.0, 100).map(|it| it.size.0);
+        assert_eq!(least, Some(200), "none fits, and it shows all the same");
     }
 
     #[test]

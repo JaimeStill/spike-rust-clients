@@ -48,6 +48,11 @@ impl<A: App, const MAC: bool> Window<A, MAC> {
         self.kit.fonts.change();
     }
 
+    /// It goes to a display of this scale, from the next frame on. It opens on one of 1.
+    pub fn move_to_scale(&mut self, scale: f32) {
+        self.kit.scale = scale;
+    }
+
     fn happens(&mut self, event: Event) {
         self.input.events.push(event);
     }
@@ -74,6 +79,7 @@ impl<A: App, const MAC: bool> Driver<A> for Window<A, MAC> {
                 wake: None,
                 shape: None,
                 is_closed: false,
+                scale: 1.0,
                 is_mac: MAC,
             },
             input: Input {
