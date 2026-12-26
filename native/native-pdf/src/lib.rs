@@ -32,16 +32,19 @@
 //! | A file | [`LONGEST`], 64 MiB | It isn't shown |
 //! | Pages | [`MOST_PAGES`], 10,000 | It isn't shown |
 //! | A page's size | From 1 to 1,000,000 points a side, and 200 times as long as wide, or as wide as long | The page isn't shown, and has the place of an A4 page |
+//! | A page as it shows | 125 % of its size on paper: [`Size::wide_in`] | It is narrower than the view |
 //! | A drawn page | [`KEPT`], 16 million pixels, 64 MB, and 16,384 to a side | It is less sharp than the display could show |
 //! | Memory of the process | [`HEAVIEST`], 1 GiB | The page isn't shown, or the file isn't where opening it takes that |
 //! | Time of the process | [`SLOWEST`], 10 seconds | The same |
-//! | Tries of a page | [`TRIES`], 2, where another try may do better | It isn't shown, until [`Pages::try_again`] |
+//! | Tries of a page | [`TRIES`], 2, where another try may do better | It isn't shown, until [`Pages::try_again`] or another width |
 //! | Pages held by a view | [`HELD`] bytes, 256 MiB, and [`NEAR`] on either side of those in view | One further off is drawn again |
 //!
 //! Letters of Chinese, Japanese and Korean show where the file brings their font, and else are left out:
 //! [`Drawn::lacks_letters`]. It has no links, search, or text to select, and reads no text aloud. A file that asks for a password isn't shown.
+//! One that is damaged is shown as far as it can be: [`Outline::is_damaged`], and `docs/decisions/0016-pdf.md` for what that can't notice.
 
 mod child;
+mod damage;
 mod decoder;
 mod memory;
 mod pages;
@@ -57,7 +60,7 @@ pub use child::answer;
 pub use memory::Memory;
 pub use pages::{HELD, NEAR, Pages, SETTLED, TRIES};
 pub use program::Program;
-pub use size::{Ask, KEPT, Size};
+pub use size::{Ask, KEPT, Room, Size};
 
 /// The longest file that is read, in bytes.
 pub const LONGEST: u64 = 64 << 20;
@@ -68,6 +71,16 @@ pub const HEAVIEST: usize = 1 << 30;
 /// The longest that one piece of work goes on.
 pub const SLOWEST: Duration = Duration::from_secs(10);
 
+/// What a file says of its pages before any is drawn.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Outline {
+    /// How large each is.
+    pub sizes: Vec<Size>,
+    /// Whether the file is damaged, mostly since the end of it is missing. Pages may be missing then, and what is there may
+    /// be guessed.
+    pub is_damaged: bool,
+}
+
 /// A page as it was drawn.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Drawn {
@@ -77,6 +90,18 @@ pub struct Drawn {
 }
 
 impl Drawn {
+    /// One that wasn't drawn from a file, for a view that is shown without any: these [`pixels`](Self::pixels), of a page
+    /// this many wide and high. `None` where they are more or fewer.
+    pub fn new(size: (u32, u32), pixels: Arc<[u8]>, lacks_letters: bool) -> Option<Self> {
+        let count = u64::from(size.0) * u64::from(size.1);
+        let is_whole = count > 0 && count.checked_mul(4) == u64::try_from(pixels.len()).ok();
+        is_whole.then_some(Self {
+            size,
+            lacks_letters,
+            pixels,
+        })
+    }
+
     /// How many pixels it is wide and high.
     pub fn size(&self) -> (u32, u32) {
         self.size
@@ -116,43 +141,82 @@ pub enum Error {
     NoPage(usize),
     /// The page has a shape that no paper has.
     Shapeless,
+    /// Nothing of what is on the page could be read, though the file says that there is something.
+    Unreadable,
     /// It took longer than [`SLOWEST`].
     TooSlow,
-    /// The process ended by itself: mostly since it needed more than [`HEAVIEST`].
+    /// The process was ended by the system, or ended itself without an answer, as one does that needs more than
+    /// [`HEAVIEST`].
     TooHeavy,
-    /// The process couldn't be started, or what it said made no sense, for this reason.
+    /// The process couldn't be started, or what it said made no sense, for this reason, which is the system's or for whoever
+    /// works on this: [`technical`](Self::technical) has it, and [`fmt::Display`] leaves it out.
     Failed(String),
     /// It wasn't wanted any more before it was done.
     Unwanted,
 }
 
+impl Error {
+    /// Whether another try may do better, since it may have been the moment's: the system was busy, or the process
+    /// couldn't be started.
+    pub fn may_pass(&self) -> bool {
+        matches!(self, Self::TooSlow | Self::Failed(_))
+    }
+
+    /// The reason where the words for a person leave one out.
+    pub fn technical(&self) -> Option<&str> {
+        match self {
+            Self::Failed(why) => Some(why),
+            _ => None,
+        }
+    }
+
+    /// Whether it is so of the file or the page itself, however large that is drawn.
+    pub(crate) fn is_the_files(&self) -> bool {
+        match self {
+            Self::TooLong(_)
+            | Self::TooMany(_)
+            | Self::Damaged
+            | Self::Locked
+            | Self::NoPage(_)
+            | Self::Shapeless
+            | Self::Unreadable => true,
+            Self::TooSlow | Self::TooHeavy | Self::Failed(_) | Self::Unwanted => false,
+        }
+    }
+}
+
+/// Whole sentences for a person, of the file or of the page: whoever shows one says first which.
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::TooLong(_) => {
                 let most = LONGEST >> 20;
-                write!(f, "it is larger than the {most} MB that are shown")
+                write!(f, "It is larger than the {most} MB that are shown.")
             }
             Self::TooMany(count) => {
                 write!(
                     f,
-                    "it has {count} pages, more than the {MOST_PAGES} that are shown"
+                    "It has {count} pages, more than the {MOST_PAGES} that are shown."
                 )
             }
-            Self::Damaged => f.write_str("it is damaged, or no PDF"),
-            Self::Locked => f.write_str("it is locked, as by a password"),
-            Self::NoPage(index) => write!(f, "it has no page {}", index.saturating_add(1)),
-            Self::Shapeless => f.write_str("the page is far too long or too wide"),
+            Self::Damaged => f.write_str("It is damaged, or isn't a PDF."),
+            Self::Locked => f.write_str("It is locked, as by a password."),
+            Self::NoPage(index) => write!(f, "It has no page {}.", index.saturating_add(1)),
+            Self::Shapeless => f.write_str("It is far too long or too wide."),
+            Self::Unreadable => f.write_str("What is on it is damaged."),
             Self::TooSlow => {
                 let most = SLOWEST.as_secs();
-                write!(f, "it takes longer to draw than {most} seconds")
+                write!(f, "It takes longer to draw than {most} seconds.")
             }
             Self::TooHeavy => {
                 let most = HEAVIEST >> 20;
-                write!(f, "it can't be drawn within {most} MB of memory")
+                write!(
+                    f,
+                    "The program that draws it ended early, as it does where {most} MB of memory aren't enough."
+                )
             }
-            Self::Failed(why) => write!(f, "it can't be drawn: {why}"),
-            Self::Unwanted => f.write_str("it wasn't wanted any more"),
+            Self::Failed(_) => f.write_str("The program that draws it failed."),
+            Self::Unwanted => f.write_str("It wasn't wanted any more."),
         }
     }
 }

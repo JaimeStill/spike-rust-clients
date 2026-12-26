@@ -5,7 +5,8 @@
 //! [`client::Fixture`] answers at once from made-up contexts and a made-up conversation.
 //!
 //! `LOOK_SCREEN` names what is open or how the service is, a long text's states among them (`beginning`,
-//! `reading`, `unread-rest` and `too-long`) and a search's (`results`, `most`, `prompt`, `none`, `searching`,
+//! `reading`, `unread-rest` and `too-long`), a PDF's (`pdf`, `pdf-letters`, `pdf-slow`, `pdf-failed`, `pdf-damaged`, `pdf-awaited`, `pdf-most`,
+//! `pdf-locked` and `pdf-large`) and a search's (`results`, `most`, `prompt`, `none`, `searching`,
 //! `refused-search`, `filters` and `refused-filters`), or `cut-off`, a message whose context is gone, or `kept`, a
 //! new context whose place is, or calls that wait for a decision (`asking`, `chosen`, `doubted`, `asking-side`,
 //! `strange` and `huge`), or sub-agents (`agents`, `eight-agents`, `eight-agents-long` with a long name's side,
@@ -60,6 +61,7 @@ mod looks;
 mod overlay;
 #[cfg(test)]
 mod page;
+mod paper;
 #[cfg(test)]
 mod parity;
 #[cfg(test)]
@@ -82,6 +84,7 @@ use mikoshi_screens::scheme_named;
 use mikoshi_state::location::Location;
 use mikoshi_state::settings::{SetName, Setting, TextSize};
 use native_catalog::Themes;
+use paper::Paper;
 use rules::Ruling;
 use search::{Texts, Went};
 use session::Talk;
@@ -167,6 +170,15 @@ fn options() -> Result<Options, String> {
         "unread-rest" => options.open = Open::Item(Held::Long(Shows::Failed)),
         "too-long" => options.open = Open::Item(Held::Long(Shows::TooLong)),
         "picture" => options.open = Open::Item(Held::Picture),
+        "pdf" => options.open = Open::Item(Held::Pdf(Paper::Drawn)),
+        "pdf-letters" => options.open = Open::Item(Held::Pdf(Paper::Lacking)),
+        "pdf-slow" => options.open = Open::Item(Held::Pdf(Paper::Slow)),
+        "pdf-failed" => options.open = Open::Item(Held::Pdf(Paper::Failed)),
+        "pdf-damaged" => options.open = Open::Item(Held::Pdf(Paper::Damaged)),
+        "pdf-awaited" => options.open = Open::Item(Held::Pdf(Paper::Awaited)),
+        "pdf-most" => options.open = Open::Item(Held::Pdf(Paper::Most)),
+        "pdf-locked" => options.open = Open::Item(Held::Pdf(Paper::Locked)),
+        "pdf-large" => options.open = Open::Item(Held::Pdf(Paper::Large)),
         "unshown" => options.open = Open::Item(Held::Unshown),
         "unread" => options.open = Open::Item(Held::Unread),
         "results" => options.open = Open::Search(Went::Found(Texts::Dozen)),

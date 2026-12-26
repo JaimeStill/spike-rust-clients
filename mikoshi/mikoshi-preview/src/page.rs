@@ -5,6 +5,7 @@ use crate::client::{Client, Id, Open, Options, Region, Shown, shipped};
 use crate::contexts::{DEEP, Stock, name_of};
 use crate::item::{Held, Shows};
 use crate::keeping::{Keeping, Made};
+use crate::paper::Paper;
 use crate::rules::Ruling;
 use crate::search::{Texts, Went};
 use crate::session::{self, Talk};
@@ -208,6 +209,10 @@ fn whatever_is_open_the_page_has_each_part_and_each_control_once_in_the_states_o
         Held::Markdown,
         Held::Json,
         Held::Picture,
+        Held::Pdf(Paper::Drawn),
+        Held::Pdf(Paper::Slow),
+        Held::Pdf(Paper::Locked),
+        Held::Pdf(Paper::Large),
         Held::Unshown,
         Held::Unread,
         Held::Analysis(Made::Answer),
@@ -418,7 +423,15 @@ fn cases() -> Vec<Case> {
         let top = [said(Said::View), view(Top), said(Said::Path)];
         top.into_iter().chain(tabs)
     };
-    let within = |rest: Vec<Id>| -> Vec<Id> { head().chain(rest).collect() };
+    let within = |rest: Vec<Id>| -> Vec<Id> {
+        let is_item = rest.first() == Some(&said(Said::Listed));
+        let mut ids: Vec<Id> = head().chain(rest).collect();
+        if is_item {
+            // Its name stands within what scrolls.
+            ids[1..=5].rotate_left(1);
+        }
+        ids
+    };
     // The same while the service can't be reached.
     let cut_off = |rest: Vec<Id>| {
         let mut ids = within(rest);

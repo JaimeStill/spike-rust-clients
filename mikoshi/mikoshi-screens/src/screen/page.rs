@@ -453,6 +453,19 @@ impl<F: Feed> Screen<F> {
                 let saved = self.saving_said().map(|(said, _)| said);
                 (saved.unwrap_or_default(), Role::Text)
             }
+            Region::Pages => {
+                let (said, about) = self.pages_told();
+                return Control {
+                    about: Some(about.to_owned()),
+                    ..Control::inert(said, Role::Region)
+                };
+            }
+            Region::PageRead => (self.page_told(), Role::Status),
+            Region::Damage => (super::pdf::DAMAGED.to_owned(), Role::Status),
+            Region::PageNote => {
+                let said = self.page_note().map(|it| it.0);
+                (said.unwrap_or_default(), Role::Status)
+            }
             Region::Picture => (self.item_name(), Role::Image),
             // It says what is told over the text already, so this is no status.
             Region::Below => (self.below_told().unwrap_or_default(), Role::Text),
@@ -532,11 +545,11 @@ impl<F: Feed> Screen<F> {
             | Region::ReadingRules
             | Region::Unruled => return self.region_of_rules(region),
             Region::Unreachable => {
-                // The one place that shows what the library said of it. A tool finds it here, and isn't told it by itself.
+                // What the library said of it shows here. A tool finds it, and isn't told it by itself.
                 let why = self.feed.state().unreachable();
                 let why = why.map(|it| it.technical().unwrap_or_else(|| it.to_string()));
                 return Control {
-                    about: why.map(|why| format!("Why: {why}")),
+                    about: why.as_deref().map(super::pdf::why),
                     ..Control::inert(STOPPED, Role::Alert)
                 };
             }
@@ -568,10 +581,15 @@ impl<F: Feed> Screen<F> {
         } else {
             Stop::Never
         };
-        let about = (region == Region::File).then(|| self.signals_which());
+        let about = match region {
+            Region::File => self.signals_which(),
+            Region::PageNote => self.page_why(),
+            Region::Failure => self.content_why(),
+            _ => None,
+        };
         Control {
             stop,
-            about: about.flatten(),
+            about,
             ..Control::inert(label, access)
         }
     }

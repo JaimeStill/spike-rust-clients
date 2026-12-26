@@ -12,6 +12,7 @@ use crate::support::states::{at, of_item, run};
 use crate::support::{ANALYSIS, FAILED, PLAIN, PSYOPS, World, detail, item, silence};
 use crate::support::{Frame, finished};
 use mikoshi_domain::content::kind::Kind;
+use mikoshi_domain::content::pdf::{Drawn, Page, PageError, Pdf, Room, Sight, Size};
 use mikoshi_domain::content::{Asked, MEMORY_LIMIT, Part, Preview, Text};
 use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::items::{IngestState, Item, ItemDetail};
@@ -23,7 +24,7 @@ use mikoshi_fixture::store::Store;
 use mikoshi_state::command::{Change, Command, NoticeKey, Pick, Refusal};
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Answer, Heard, Outcome, Request, Source, Wait};
+use mikoshi_state::request::{Answer, Heard, Listen, Outcome, Request, Source, Wait};
 use mikoshi_state::state::{Live, Saving, Start, State};
 use mikoshi_state::view::{ItemView, Remainder, View};
 
@@ -800,5 +801,116 @@ fn what_a_crash_left_of_a_save_goes_when_a_client_opens() {
         place.notes().is_empty(),
         "nothing was begun: {:?}",
         place.notes()
+    );
+}
+
+/// Pages of 600 by 400, of no file that is read.
+fn pdf(count: usize) -> Heard {
+    let file = fs::File::open(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")).unwrap();
+    let sizes = vec![Size::new(400.0, 600.0).unwrap(); count];
+    Heard::Preview(Preview::Pdf(Box::new(Pdf::new(file, sizes))))
+}
+
+fn page(state: &State) -> Option<(Listen, Page)> {
+    let mut listens = state.listens().into_iter();
+    listens.find_map(|it| match &it.source {
+        Source::Page(page) => Some((it.clone(), page.clone())),
+        _ => None,
+    })
+}
+
+fn sees(seen: std::ops::Range<usize>, wide: u32) -> Sight {
+    Sight {
+        read: Some(seen.start),
+        seen,
+        room: Room { wide, scale: 1.0 },
+    }
+}
+
+#[test]
+fn the_pages_of_a_pdf_are_asked_for_one_by_one_as_the_window_says_what_shows() {
+    let world = World::new();
+    let mut state = world.open(&of_item(PLAIN));
+    let began = Instant::now();
+    let see = |seen, wide, after| Command::SeePages(sees(seen, wide), began + after);
+    let first = see(0..1, 100, Duration::ZERO);
+    assert_eq!(state.check(&first), Err(Refusal::NotThere));
+    let listen = content(&state).unwrap();
+    hear(&mut state, &listen, [pdf(9)]);
+    assert_eq!(page(&state), None, "nobody has said what shows");
+    // The window says it whatever is open over the pages, as when it is made wider beneath a dialog.
+    run(&mut state, [Command::ShowHelp, first]);
+    let mut asked = Vec::new();
+    while let Some((listen, page)) = page(&state) {
+        asked.push(page.ask().index());
+        let (wide, high) = page.ask().pixels();
+        assert_eq!((wide, high), (100, 150));
+        let pixels = vec![255; (wide * high * 4) as usize];
+        let drawn = Drawn::new((wide, high), pixels.into(), false).unwrap();
+        hear(&mut state, &listen, [Heard::Page(page.came(Ok(drawn)))]);
+    }
+    assert_eq!(asked[0], 0, "the one in view comes first");
+    assert!(asked.len() < 9, "{asked:?}");
+    assert!(state.pdf().unwrap().drawn(0).is_some());
+    // Another width counts once it has stood.
+    run(&mut state, [see(0..1, 200, Duration::from_millis(1))]);
+    assert_eq!(page(&state), None);
+    let at = state.pdf().unwrap().settles().unwrap();
+    run(&mut state, [Command::SeePages(sees(0..1, 200), at)]);
+    assert_eq!(page(&state).unwrap().1.ask().pixels(), (200, 300));
+    // Leaving ends the work, and the pages go with it.
+    run(&mut state, [Command::Close]);
+    world.run(&mut state, Command::Open(Location::read(&of_item(FAILED))));
+    assert_eq!((page(&state), state.pdf()), (None, None));
+    world.run(&mut state, Command::Back);
+    assert_eq!(state.pdf(), None);
+    assert!(content(&state).is_some(), "it is opened again");
+}
+
+#[test]
+fn a_page_that_failed_is_tried_again_by_itself_once_and_then_where_a_person_asks_if_that_can_help()
+{
+    let world = World::new();
+    let mut state = world.open(&of_item(PLAIN));
+    let listen = content(&state).unwrap();
+    hear(&mut state, &listen, [pdf(1)]);
+    let shows = Command::SeePages(sees(0..1, 100), Instant::now());
+    run(&mut state, [shows]);
+    let again = Focus::View(InView::TryPage);
+    let (first, own) = page(&state).unwrap();
+    hear(
+        &mut state,
+        &first,
+        [Heard::Page(own.came(Err(PageError::TooSlow)))],
+    );
+    let (second, _) = page(&state).unwrap();
+    assert_ne!(
+        first, second,
+        "it is another try, which has to be listened to anew"
+    );
+    assert_eq!(state.control(&again), None);
+    // What comes late of the first is nobody's.
+    hear(&mut state, &first, [Heard::Lost]);
+    assert_eq!(page(&state).map(|it| it.0), Some(second.clone()));
+    // The work that ends by itself is a failure too.
+    hear(&mut state, &second, [Heard::Lost]);
+    assert_eq!(page(&state), None);
+    let button = state.control(&again).unwrap();
+    assert_eq!(button.kind.click(), Some(&Ok(Command::TryPage(0))));
+    assert_eq!(state.check(&Command::TryPage(1)), Err(Refusal::NotThere));
+    run(&mut state, [Command::TryPage(0)]);
+    assert_eq!(state.check(&Command::TryPage(0)), Err(Refusal::NotThere));
+    let (third, own) = page(&state).unwrap();
+    hear(
+        &mut state,
+        &third,
+        [Heard::Page(own.came(Err(PageError::Damaged)))],
+    );
+    assert_eq!(page(&state), None);
+    assert_eq!(state.pdf().unwrap().failed(0), Some(&PageError::Damaged));
+    assert_eq!(
+        state.control(&again),
+        None,
+        "it is damaged however often it is tried"
     );
 }

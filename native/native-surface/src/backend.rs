@@ -14,6 +14,10 @@ pub trait Backend {
     /// Changes whenever a text laid out earlier can't be painted any more, or would come out otherwise.
     fn fonts(&self) -> u64;
 
+    /// How many of the display's own pixels a length of 1 takes, for what is drawn elsewhere to be drawn as sharp as they
+    /// show it. It changes as the window goes to another display.
+    fn scale(&self) -> f32;
+
     /// Keeps all that is painted from here on inside a box.
     fn clip(&mut self, rect: Rect);
     /// Fills a box, with its corners rounded.

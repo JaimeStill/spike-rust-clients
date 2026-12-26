@@ -7,7 +7,7 @@ use super::rooms::{Room, Rooms};
 use super::telling::Described;
 use native_interface::aria::{Node, NodeId};
 use native_interface::node_id;
-use native_surface::Edited;
+use native_surface::{Edited, Rect};
 use std::hash::Hash;
 
 /// A frame as it was shown: where its controls stand, its fields and what was written in them, the room of its lists, what
@@ -55,6 +55,11 @@ impl<I> Scene<I> {
     /// Says where a list is shown, and how far it can be scrolled from there.
     pub fn show_room(&mut self, room: Room) {
         self.rooms.add(room);
+    }
+
+    /// Says that the wheel turns a list here too, where the list isn't.
+    pub fn lend_wheel(&mut self, list: &'static str, rect: Rect) {
+        self.rooms.lend(list, rect);
     }
 
     /// Says that a list is shown where it has no room.

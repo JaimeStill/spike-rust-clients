@@ -14,6 +14,30 @@ const SIDES: RangeInclusive<f32> = 1.0..=1_000_000.0;
 /// A page of A4, in points.
 const A4: (f32, f32) = (595.0, 842.0);
 
+/// How many pixels of a display, where that has no scale, a point is.
+const PIXELS: f64 = 96.0 / 72.0;
+/// How many times as large as on paper a page shows at the most, where nobody chose a size: as in `pdf.js`, which browsers show
+/// PDFs with.
+const LARGEST: f64 = 1.25;
+
+/// What a view has for a page.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Room {
+    /// How many of the display's own pixels it is wide.
+    pub wide: u32,
+    /// How many of those make one where the display has no scale.
+    pub scale: f32,
+}
+
+impl Default for Room {
+    fn default() -> Self {
+        Self {
+            wide: 0,
+            scale: 1.0,
+        }
+    }
+}
+
 /// How large a page is in points, 72 to an inch, turned as the file says that it is read.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Size {
@@ -23,6 +47,11 @@ pub struct Size {
 }
 
 impl Size {
+    /// One that a page can have. `None` where no paper has that shape.
+    pub fn new(wide: f32, high: f32) -> Option<Self> {
+        Some(Self::stated(wide, high)).filter(Self::is_known)
+    }
+
     /// One that a file states. Where that is no shape for a page, it has an A4 page's, and [`is_known`](Self::is_known)
     /// says so.
     pub(crate) fn stated(wide: f32, high: f32) -> Self {
@@ -53,16 +82,35 @@ impl Size {
         self.is_known
     }
 
+    /// How many pixels high it is where it is this many wide, which is how high it has to show, too, to stand as it was drawn.
+    pub fn high_at(&self, wide: u32) -> u32 {
+        let high = f64::from(wide) * self.shape();
+        (high.round() as u32).max(1)
+    }
+
+    /// How many pixels wide it shows in this room: as wide as that, and no larger than 125 % of what it is on paper.
+    pub fn wide_in(&self, room: Room) -> u32 {
+        let most = f64::from(self.wide) * PIXELS * LARGEST * f64::from(room.scale);
+        room.wide.min(most.round() as u32).max(1)
+    }
+
+    /// How high it is for its width.
+    fn shape(&self) -> f64 {
+        f64::from(self.high) / f64::from(self.wide)
+    }
+
     /// How many pixels it is drawn with where it is wanted `wide` pixels wide: that many, or as many fewer as its shape
     /// needs to keep within [`KEPT`].
     pub(crate) fn pixels(&self, wide: u32) -> (u32, u32) {
-        let shape = f64::from(self.high) / f64::from(self.wide);
+        let shape = self.shape();
         let across = f64::from(wide.max(1))
             .min((KEPT as f64 / shape).sqrt())
             .min(SIDE)
             .min(SIDE / shape);
-        let side = |it: f64| (it.floor() as u32).max(1);
-        (side(across), side(across * shape))
+        let across = (across.floor() as u32).max(1);
+        // One that is as large as it may be is no higher than that by its rounding.
+        let most = (KEPT / u64::from(across)).min(SIDE as u64);
+        (across, self.high_at(across).min(most as u32))
     }
 }
 

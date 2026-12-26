@@ -14,6 +14,7 @@ mod low;
 mod notices;
 mod organize;
 mod page;
+mod pdf;
 mod places;
 mod rules;
 mod search;

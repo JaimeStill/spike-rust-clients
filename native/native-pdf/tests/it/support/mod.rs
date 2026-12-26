@@ -38,12 +38,17 @@ impl Drop for Kept {
 }
 
 pub fn sizes(bytes: &[u8]) -> Result<Vec<Size>, Error> {
-    program().sizes(Kept::of(bytes).open(), || true)
+    program()
+        .sizes(Kept::of(bytes).open(), || true)
+        .map(|it| it.sizes)
 }
 
 pub fn draw(bytes: &[u8], index: usize, wide: u32) -> Result<Drawn, Error> {
     let kept = Kept::of(bytes);
-    let sizes = program().sizes(kept.open(), || true).ok();
+    let sizes = program()
+        .sizes(kept.open(), || true)
+        .map(|it| it.sizes)
+        .ok();
     // Where it says no size of this page, it is asked for with another's, as when the file was changed since.
     let size = sizes.and_then(|it| it.get(index).copied());
     let size = size.unwrap_or_else(small);
@@ -53,7 +58,10 @@ pub fn draw(bytes: &[u8], index: usize, wide: u32) -> Result<Drawn, Error> {
 
 /// The size of [`plain`]'s page.
 pub fn small() -> Size {
-    program().sizes(Kept::of(&plain()).open(), || true).unwrap()[0]
+    program()
+        .sizes(Kept::of(&plain()).open(), || true)
+        .unwrap()
+        .sizes[0]
 }
 
 /// The first page, of [`SMALL`]'s size, this many pixels wide.

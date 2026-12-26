@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use mikoshi_domain::chat::answer::Update;
 use mikoshi_domain::chat::{Decided, NewMessage, Queued, Session, SubagentTranscript, Transcript};
+use mikoshi_domain::content::pdf::{Came, Page as Sheet};
 use mikoshi_domain::content::{Asked, Preview};
 use mikoshi_domain::contexts::{Context, Name, Path};
 use mikoshi_domain::digest::Sha256;
@@ -97,6 +98,8 @@ pub enum Source {
     Content(Box<Item>, Asked),
     /// An item's content, into this file.
     Save(Box<Item>, PathBuf),
+    /// The page of a PDF that is drawn next, with nothing asked of the service.
+    Page(Sheet),
     /// How an item's ingest goes.
     Stages(ItemId),
     /// Every event of the relay's from now on.
@@ -137,6 +140,8 @@ pub enum Heard {
     Read(u64),
     /// The content, and that is all.
     Preview(Preview),
+    /// What came of drawing a page, and that is all.
+    Page(Came),
     /// The content is on the disk, and that is all.
     Saved(PathBuf),
     /// From [`Source::Stages`].

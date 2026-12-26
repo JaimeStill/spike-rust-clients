@@ -1034,6 +1034,11 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         });
     }
 
+    /// Has the wheel turn it here too, over what stands beside it and scrolls nothing itself. What scrolls there comes first.
+    pub fn turn_over<I: Clone + PartialEq + Hash>(&self, ui: &mut Ui<'_, I>, rect: Rect) {
+        ui.lend_wheel(self.name, rect);
+    }
+
     /// Follows the wheel: fingers at once, and notches over a few frames.
     fn turn<I: Clone + PartialEq + Hash>(&mut self, ui: &mut Ui<'_, I>, wheel: Wheel) {
         let mut by = -f64::from(wheel.points);

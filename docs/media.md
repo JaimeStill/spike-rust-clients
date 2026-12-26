@@ -7,7 +7,7 @@ so. How the screen shows a file that can only be downloaded is worked out with J
 
 | Kind | In the app | By | Greatest risk |
 |---|---|---|---|
-| PDF | Built beneath the screen, in `native-pdf` ([0016](decisions/0016-pdf.md)) | `hayro` 0.10, MIT or Apache-2.0, pure Rust, `unsafe` forbidden in its own crate, not beneath it | A file made to do harm: so each page is drawn in a process of its own |
+| PDF | Shows, by `native-pdf` ([0016](decisions/0016-pdf.md)) | `hayro` 0.10, MIT or Apache-2.0, pure Rust, `unsafe` forbidden in its own crate, not beneath it | A file made to do harm: so each page is drawn in a process of its own |
 | MP3, FLAC, WAV, Vorbis | Decodes, by a trial; playing it is untried | `symphonia` 0.6, MPL-2.0, without its `aac` feature; to play, `cpal`, Apache-2.0 | `cpal` links ALSA into the app on Linux, which then wouldn't start without it ([0010](decisions/0010-system-libraries.md)) |
 | Opus | Decodes, by a trial; playing it is untried | `symphonia-adapter-libopus` 0.3, MIT or Apache-2.0, over C's `libopus`, BSD-3, built with the app | It needs CMake and a C compiler on every system CI builds for |
 | AAC, M4A | Download; on Linux by the system's GStreamer, a proposal | | A royalty: the licensor asks one of who ships a decoder |

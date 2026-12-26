@@ -17,6 +17,10 @@ use crate::view::{ItemView, Lead, SearchView, View};
 impl State {
     pub(super) fn view_controls(&self) -> Vec<InView> {
         let mut controls = vec![InView::Top, InView::Context, InView::Chat];
+        if matches!(self.view(), View::Item(_)) {
+            // Its name scrolls with the rest of it, beneath the tabs.
+            controls.rotate_left(1);
+        }
         match self.view() {
             View::Sessions(view) => controls.extend(self.sessions_controls(view)),
             View::Session(view) => controls.extend(self.session_controls(view)),
@@ -30,7 +34,10 @@ impl State {
             }
             View::Item(view) => {
                 controls.extend([InView::Delete, InView::Stages, InView::Retry]);
-                controls.extend([InView::Save, InView::Reload]);
+                // Beneath a PDF there is a line that stays, with what there is to do of it.
+                let is_pdf = self.pdf().is_some();
+                controls.extend((!is_pdf).then_some(InView::Save));
+                controls.push(InView::Reload);
                 controls.extend([InView::Fetch, InView::FetchBelow, InView::SaveBelow]);
                 let leads = view.leads().into_iter().map(|(lead, _)| lead);
                 let (about, from): (Vec<_>, Vec<_>) =
@@ -38,6 +45,9 @@ impl State {
                 controls.extend(about.into_iter().map(InView::Origin));
                 controls.push(InView::Prompt);
                 controls.extend(from.into_iter().map(InView::Origin));
+                if is_pdf {
+                    controls.extend([InView::TryPage, InView::Save]);
+                }
             }
             View::Search(view) => {
                 controls.extend([InView::Filters, InView::Reload]);
@@ -213,6 +223,7 @@ impl State {
             InView::Save
             | InView::SaveBelow
             | InView::Stages
+            | InView::TryPage
             | InView::Fetch
             | InView::FetchBelow => self.content_control(view, control)?,
             InView::Retry if view.ingest()?.is_retryable() => {

@@ -28,6 +28,7 @@ signal-hook.workspace = true
 
 [dev-dependencies]
 mikoshi-fixture.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

@@ -75,6 +75,13 @@ impl Scroll {
         });
     }
 
+    /// Takes in that a turn of the wheel is for this list, too, once those that it is over have no more room.
+    pub fn lend(&mut self, list: &'static str) {
+        if let Some(reached) = &mut self.reached {
+            reached.push(list);
+        }
+    }
+
     /// Has that be for this list at most.
     pub fn keep_to(&mut self, list: &str) {
         let reached = self.reached.get_or_insert_default();
@@ -106,7 +113,8 @@ impl Scroll {
             let is_its_own = if by < 0.0 { may.0 } else { may.1 };
             if is_its_own { by } else { 0.0 }
         };
-        let is_over = reaches && pointer.is_some_and(|at| shown.contains(at));
+        let is_here = |at| shown.contains(at) || last.lent_to(at) == Some(list);
+        let is_over = reaches && pointer.is_some_and(is_here);
         let wheel = if is_over {
             input.wheel
         } else {

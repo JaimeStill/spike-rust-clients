@@ -32,6 +32,8 @@ pub struct Kit {
     pub wake: Option<Duration>,
     pub shape: Option<Shape>,
     pub is_closed: bool,
+    /// How many pixels a length of 1 takes on the display that it would be on.
+    pub scale: f32,
     /// Whether its fields take the keys of a Mac.
     pub is_mac: bool,
 }
@@ -134,6 +136,10 @@ impl Backend for Frame<'_> {
 
     fn fonts(&self) -> u64 {
         self.kit.fonts.version
+    }
+
+    fn scale(&self) -> f32 {
+        self.kit.scale
     }
 
     fn clip(&mut self, rect: Rect) {

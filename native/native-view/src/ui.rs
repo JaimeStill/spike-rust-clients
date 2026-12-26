@@ -100,6 +100,11 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         self.given.lent.window()
     }
 
+    /// How many of the display's own pixels one unit has, for what has to fit them: a picture that was drawn for its place.
+    pub fn scale(&self) -> f32 {
+        self.backend.scale()
+    }
+
     /// The time, in seconds, as the backend counts it: for what shows only after a while, such as a hint.
     pub fn time(&self) -> f64 {
         self.given.lent.time()
@@ -161,6 +166,11 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
     /// Says where a list is shown, and how far it can be scrolled from there.
     pub(crate) fn show_room(&mut self, room: Room) {
         self.given.scene.show_room(room);
+    }
+
+    /// Says that the wheel turns a list here too, where the list isn't.
+    pub(crate) fn lend_wheel(&mut self, list: &'static str, rect: Rect) {
+        self.given.scene.lend_wheel(list, rect.cut(&self.clip));
     }
 
     /// Says that a list is shown where it has no room.
