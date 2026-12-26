@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use mikoshi_domain::chat::{Decided, NewMessage, Pending};
 use mikoshi_domain::content::pdf::Sight;
-use mikoshi_domain::contexts::{Move, Name, NewContext};
+use mikoshi_domain::contexts::{Context, Move, Name, NewContext};
 use mikoshi_domain::digest::Sha256;
 use mikoshi_domain::filter::Op;
 use mikoshi_domain::id::{ContextId, ItemId, RuleId, SessionId, SubagentId};
@@ -338,7 +338,7 @@ impl Command {
             // Another page may be the one that is read by then.
             Self::TryPage(page) => node_id(&(kind, page)),
             Self::Sound(playing) => node_id(&(kind, std::mem::discriminant(playing))),
-            // The stages open and close by themselves too.
+            // The stages open by themselves too.
             Self::SetWide(way) | Self::ShowStages(way) => node_id(&(kind, way)),
             Self::Expand(tree, context)
             | Self::Collapse(tree, context)
@@ -663,6 +663,18 @@ pub enum Change {
 }
 
 impl Change {
+    /// Whether a context is as this was to make it: a rename or a move of it.
+    pub(crate) fn is_done(&self, now: &Context) -> bool {
+        match self {
+            Self::RenameContext(_, name) => now.name() == name,
+            Self::MoveContext(_, to) => {
+                let is_named = to.name.as_ref().is_none_or(|name| now.name() == name);
+                now.parent() == Some(to.parent) && is_named
+            }
+            _ => false,
+        }
+    }
+
     /// Its part of [`Command::is_final`].
     fn is_final(&self) -> bool {
         match self {

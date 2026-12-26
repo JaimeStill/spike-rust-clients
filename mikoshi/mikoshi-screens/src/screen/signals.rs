@@ -73,7 +73,7 @@ impl<F: Feed> Screen<F> {
                 said.join("; ")
             }
             Region::File => {
-                let name = shown.job.map(|job| job.name().into_owned());
+                let name = shown.job.map(|job| job.line());
                 name.unwrap_or_default()
             }
             Region::Queue => shown.pressure.queue_text(),
@@ -163,10 +163,12 @@ impl<F: Feed> Screen<F> {
                 let said = own.signals_said(*region).0;
                 line(ui, &theme, (id, &said), (place, style));
             }
-            Id::Region(region @ (Region::Unreachable | Region::ReadOnly)) => {
+            Id::Region(region @ (Region::Unreachable | Region::ReadOnly | Region::Altered)) => {
                 let banner = banners.iter().find(|it| it.is_of(*region));
-                own.show_banners(ui, banner, place);
+                own.show_banners(ui, banner, (place, view));
             }
+            // Its banner shows it.
+            Id::View(InView::Undo) => {}
             Id::View(_) => own.put(ui, id, place),
             _ => {}
         };
@@ -216,7 +218,7 @@ impl<F: Feed> Screen<F> {
             let own = has(&id).then(|| Part::sized(id, (0.0, high)));
             Part::column().height(high).with(own)
         };
-        let banners = banners.iter().map(|it| it.part(width));
+        let banners = banners.iter().map(|it| it.part(width, space.xs));
         let head = Part::row().gap(space.xs).align_items(Align::Center);
         let head = head.with([
             Part::column().flex_share(1.0).with(one(InView::Top)),

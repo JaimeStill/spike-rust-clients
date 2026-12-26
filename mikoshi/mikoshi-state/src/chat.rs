@@ -85,6 +85,8 @@ pub enum Standing {
     Waits,
     /// The last answer stopped before its end.
     Stopped,
+    /// The last answer ended, and nothing was said in it.
+    Silent,
 }
 
 impl fmt::Display for Standing {
@@ -95,6 +97,7 @@ impl fmt::Display for Standing {
             Self::Answering => "Answering\u{2026}",
             Self::Waits => "The answer waits for your decisions.",
             Self::Stopped => "The answer stopped before it ended.",
+            Self::Silent => "The model ended without an answer. Asking again may help.",
         })
     }
 }

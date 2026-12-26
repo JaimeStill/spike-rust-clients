@@ -715,7 +715,8 @@ fn a_call_that_the_person_decided_goes_as_the_service_has_it() {
     }
 }
 
-/// What allows a call for always grants the most, and comes to the page as the call is approved: it waits as that does.
+/// What allows a call for always grants the most, and comes to the page as the call is approved: it waits as that does. Once
+/// a person ticked it, they correct that at once.
 #[test]
 fn what_allows_always_takes_a_press_once_it_has_stood_there() {
     let size = (1280.0, 900.0, TextSize::Regular);
@@ -728,9 +729,11 @@ fn what_allows_always_takes_a_press_once_it_has_stood_there() {
     window.frame();
     assert_eq!(all_chosen(&window, 31), (Some(true), false), "early");
     window.stand();
-    window.click(support::shows(&window, &own).center());
-    window.frame();
-    assert_eq!(all_chosen(&window, 31), (Some(true), true));
+    for is_ticked in [true, false, true] {
+        window.click(support::shows(&window, &own).center());
+        window.frame();
+        assert_eq!(all_chosen(&window, 31), (Some(true), is_ticked));
+    }
 }
 
 /// Who comes back to a side by a press finds its calls at their place at once, others by now or not: none moves as that press

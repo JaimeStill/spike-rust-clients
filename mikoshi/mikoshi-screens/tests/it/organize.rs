@@ -40,14 +40,14 @@ pub fn id(number: usize) -> ContextId {
 
 pub const SHARE: usize = 1;
 pub const PSYOPS: usize = 2;
-const TAPES: usize = 3;
+pub const TAPES: usize = 3;
 pub const TOUR: usize = 4;
 pub const RECORDS: usize = 5;
 const ITEM: usize = 90;
 
 /// The state over contexts that are kept, answered at once.
-struct Service {
-    held: Contexts,
+pub struct Service {
+    pub held: Contexts,
     /// The contexts that the one item is in.
     places: Vec<usize>,
     /// Which conditions are refused, whatever they are.
@@ -197,7 +197,7 @@ impl support::Service for Service {
     }
 }
 
-type Shown = support::Shown<Service>;
+pub type Shown = support::Shown<Service>;
 
 /// ```text
 /// root
@@ -207,7 +207,7 @@ type Shown = support::Shown<Service>;
 ///     records (query)
 ///   tour
 /// ```
-fn opened(path: &str, size: (f32, f32), text: TextSize) -> Shown {
+pub fn opened(path: &str, size: (f32, f32), text: TextSize) -> Shown {
     let own = |number: usize, parent: &str, name: &str| Kept::new(&numbered(number), parent, name);
     let root = ContextId::ROOT.to_string();
     let query = Kept {
@@ -231,12 +231,12 @@ fn opened(path: &str, size: (f32, f32), text: TextSize) -> Shown {
     open_at(start(Location::read(path), text), service, size)
 }
 
-fn at(number: usize) -> Shown {
+pub fn at(number: usize) -> Shown {
     let path = format!("/contexts/{}", numbered(number));
     opened(&path, (1280.0, 720.0), TextSize::default())
 }
 
-fn begin(window: &mut Shown, task: Task) {
+pub fn begin(window: &mut Shown, task: Task) {
     go_to(window, &Id::Pane(InPane::Begin(task)));
     press(window, Key::Enter);
     assert!(state(window).dialog().is_some(), "{task:?} opens");
@@ -625,6 +625,41 @@ fn kind(window: &Shown) -> Option<Kind> {
     }
 }
 
+/// As in a file manager: what is typed takes the place of the old name. Never later, as when what the service refused is to be
+/// mended, or as a person clicks in it again.
+#[test]
+fn rename_opens_with_the_old_name_selected_and_only_then() {
+    let mut window = at(SHARE);
+    let name = |window: &Shown| {
+        let dialog = state(window).dialog();
+        dialog
+            .and_then(|it| it.text(Field::Name))
+            .map(str::to_owned)
+    };
+    begin(&mut window, Task::RenameContext);
+    assert_eq!(name(&window).as_deref(), Some("share"));
+    for letter in ["t", "o", "u", "r"] {
+        window.text(letter);
+        rest(&mut window);
+    }
+    assert_eq!(name(&window).as_deref(), Some("tour"));
+    press(&mut window, Key::Enter);
+    assert!(state(&window).dialog().is_some(), "that name is taken");
+    assert_eq!(window.app().focus(), Some(&NAME));
+    window.text("s");
+    rest(&mut window);
+    assert_eq!(name(&window).as_deref(), Some("tours"));
+    window.tab(false);
+    rest(&mut window);
+    assert_ne!(window.app().focus(), Some(&NAME));
+    window.click(support::whole(&window, &NAME).center());
+    rest(&mut window);
+    assert_eq!(window.app().focus(), Some(&NAME));
+    window.text("s");
+    rest(&mut window);
+    assert_eq!(name(&window).as_deref(), Some("tourss"), "they came back");
+}
+
 /// What the service refuses is said in the dialog, which stays with what was typed; the name can then be changed, and the
 /// tree shows what was done, and the focus goes back to what opened the dialog.
 #[test]
@@ -979,8 +1014,44 @@ fn what_is_chosen_stays_beside_the_button_that_moves_there() {
     }
 }
 
+/// Each click in the dialog's tree is for the row that a person sees there (N15): what is chosen may take one line or two
+/// beside the button, and the dialog, which stands in the window's middle, is as high with either.
+#[test]
+fn whatever_is_chosen_to_move_into_the_dialog_s_rows_keep_their_places() {
+    let long = "a very long name ".repeat(5);
+    for (size, text) in [
+        ((1280.0, 720.0), TextSize::default()),
+        ((1280.0, 720.0), TextSize::Largest),
+        ((390.0, 1200.0), TextSize::default()),
+        ((390.0, 1200.0), TextSize::Largest),
+    ] {
+        let path = format!("/contexts/{}", numbered(TAPES));
+        let mut window = opened(&path, size, text);
+        let held = &mut window.app_mut().app.feed_mut().answer.held;
+        held.rename(&numbered(TOUR), long.trim()).unwrap();
+        window.app_mut().app.ask(Command::Reload);
+        rest(&mut window);
+        window.app_mut().app.ask(Command::Begin(Task::MoveContext));
+        rest(&mut window);
+        let all = [0, SHARE, TOUR];
+        let row = |number| match number {
+            0 => dialog(InDialog::Row(RowKey::Context(ContextId::ROOT))),
+            _ => row(number),
+        };
+        let places = |window: &Shown| all.map(|it| support::extent(window, &row(it)));
+        let before = places(&window);
+        for number in all {
+            window.click(support::shows(&window, &row(number)).center());
+            rest(&mut window);
+            let chosen = support::words(&window, Region::Chosen).unwrap();
+            assert!(!chosen.contains("none"), "{chosen}");
+            assert_eq!(places(&window), before, "{chosen} at {size:?}, {text:?}");
+        }
+    }
+}
+
 /// What another client did, which the client hears of as it connects again.
-fn another(window: &mut Shown, what: impl FnOnce(&mut Contexts)) {
+pub fn another(window: &mut Shown, what: impl FnOnce(&mut Contexts)) {
     let feed = window.app_mut().app.feed_mut();
     what(&mut feed.answer.held);
     let mut listens = feed.state.listens().into_iter();

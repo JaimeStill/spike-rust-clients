@@ -4,7 +4,7 @@ use super::controls::count;
 use super::page::NOT_UPDATING;
 use super::{Id, Region, Screen, TITLE};
 use crate::Feed;
-use mikoshi_state::focus::{BINDINGS, Binding, InHeader};
+use mikoshi_state::focus::{BINDINGS, Binding, Bound, InHeader};
 use native_components::glyph::octicons;
 use native_components::layout::Breadth;
 use native_components::{
@@ -76,11 +76,14 @@ impl<F: Feed> Screen<F> {
         let named = title.width.ceil().max(sign);
         let mut all: Vec<Button> = Vec::new();
         for binding in BINDINGS {
-            if let Some(icon) = icon(binding.control) {
+            let Some(control) = binding.does.in_header() else {
+                continue;
+            };
+            if let Some(icon) = icon(control) {
                 let key = binding.character.map(|_| binding.key());
                 let size = glyph_button_size(ui, &theme, key.as_deref());
                 all.push(Button {
-                    control: binding.control,
+                    control,
                     icon,
                     key,
                     size,
@@ -88,7 +91,7 @@ impl<F: Feed> Screen<F> {
             }
         }
         // What stands before the search in the page's one order stands before the title.
-        let before = |it: &Binding| it.control != InHeader::Search;
+        let before = |it: &Binding| it.does != Bound::Header(InHeader::Search);
         let (ways, actions) = all.split_at(BINDINGS.iter().take_while(|it| before(it)).count());
         let wide = actions.iter().map(|it| it.size.0).sum::<f32>();
         let wide = wide + close * actions.len().saturating_sub(1) as f32;

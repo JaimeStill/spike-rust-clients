@@ -6,7 +6,7 @@
 //! `native-components`' program with every kind of control, on each; and by each state here on egui, which people use,
 //! among the stress tests, since a fault may need both that backend and one screen.
 
-use crate::client::{self, Client, Open, Shown};
+use crate::client::{self, Client, Open, Shown, Since};
 use crate::contexts::Stock;
 use crate::item::{Held, Shows};
 use crate::keeping::{Keeping, Made};
@@ -168,6 +168,11 @@ each_state! {
     a_new_tool_rule: screen(WIDE, Open::Rules(Ruling::Written)), |it| it.alike > 2, |it| it.controls > 2 && it.lists > 2;
     a_filter_that_was_refused: screen(PHONE, Open::Refused), |it| it.alike > 2, |it| it.controls > 2 && it.lists > 2;
     a_context_to_rename: screen(PHONE, Open::Rename), |it| it.sent > 0, |it| it.controls > 0;
+    a_context_that_was_renamed: screen(WIDE, Open::Renamed(Since::Nothing)), |it| it.alike > 20, |it| it.controls > 20;
+    a_context_that_was_renamed_on_a_phone: screen(PHONE, Open::Renamed(Since::Nothing)), |it| it.alike > 5, |it| it.controls > 5;
+    a_rename_that_was_undone: screen(PHONE, Open::Renamed(Since::Undone)), |it| it.alike > 5, |it| it.controls > 5;
+    an_undo_with_no_answer: screen(PHONE, Open::Renamed(Since::Failed)), |it| it.alike > 5, |it| it.controls > 5;
+    a_rename_that_was_overtaken: screen(PHONE, Open::Renamed(Since::Overtaken)), |it| it.alike > 5, |it| it.controls > 5;
     a_context_to_move: screen(WIDE, Open::Move), |it| it.alike > 2, |it| it.controls > 2;
     a_context_to_move_on_a_phone: screen(PHONE, Open::Move), |it| it.alike > 2, |it| it.controls > 2;
     a_context_to_delete: screen(PHONE, Open::Delete), |it| it.sent > 0, |it| it.controls > 0;
@@ -313,6 +318,8 @@ each_low_state! {
     a_long_conversation: talking(PHONE, Open::Nothing, Talk::Long);
     an_answer_that_is_written: talking(PHONE, Open::Nothing, Talk::Working);
     an_answer_that_failed: talking(PHONE, Open::Nothing, Talk::Failing);
+    an_answer_without_a_word: talking(PHONE, Open::Nothing, Talk::Unanswered);
+    a_job_that_was_cancelled: screen(PHONE, Open::Signals(Relay::Cancelled));
     a_huge_call: talking(PHONE, Open::Nothing, Talk::Huge);
     decisions_that_wait_for_a_read: talking(PHONE, Open::Checking, Talk::Asking);
     decisions_that_may_have_arrived: talking(PHONE, Open::Doubted, Talk::Asking);

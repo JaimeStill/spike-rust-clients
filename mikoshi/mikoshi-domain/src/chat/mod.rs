@@ -219,6 +219,9 @@ pub struct Subagent {
     /// The analysis it saved last.
     #[serde(rename = "item_id")]
     pub item: Option<ItemId>,
+    /// When it ended, as a read says it. Unknown while it is only heard of.
+    #[serde(rename = "ended_at")]
+    pub ended: Option<Timestamp>,
 }
 
 impl Listed for Subagent {

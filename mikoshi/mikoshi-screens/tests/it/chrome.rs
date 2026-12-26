@@ -46,12 +46,13 @@ fn each_key_does_what_its_control_in_the_header_does_from_anywhere_but_a_field_o
         let start = || open(Start::in_zone(Zone::UTC), silent, width);
         let before = found(&start());
         for binding in BINDINGS {
-            let Some(character) = binding.character else {
-                // The system's own keys: see `back_and_forward_are_seen_and_used`.
+            let (Some(character), Some(control)) = (binding.character, binding.does.in_header())
+            else {
+                // The system's own keys: see `back_and_forward_are_seen_and_used` and `undo`.
                 continue;
             };
             let key = Key::Char(character);
-            let id = Id::Header(binding.control);
+            let id = Id::Header(control);
             let mut clicked = start();
             let at = support::whole(&clicked, &id);
             clicked.click(at.center());
@@ -116,6 +117,7 @@ fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off()
         ["F", "Signals"],
         ["?", "Help"],
         ["S", "Settings"],
+        [UNDO, "Undo a rename or a move"],
     ];
     let mut window = open(Start::in_zone(Zone::UTC), silent, 1280.0);
     let heard = window.app().app.state().shortcuts();
@@ -127,7 +129,7 @@ fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off()
         .iter()
         .map(|it| it.character.to_uppercase().to_string());
     let letters = listed[1..].iter().map(|it| it[0].clone());
-    let letters = letters.filter(|it| it != BACK && it != FORWARD);
+    let letters = letters.filter(|it| ![BACK, FORWARD, UNDO].contains(&it.as_str()));
     assert!(keys.eq(letters));
     // Turned off, they are listed still, each with the word that says so, drawn too.
     press(&mut window, Key::Escape);
@@ -140,12 +142,20 @@ fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off()
     assert_eq!(
         keys,
         [
-            "T, off", BACK, FORWARD, "/, off", "U, off", "N, off", "F, off", "?, off", "S, off"
+            "T, off", BACK, FORWARD, "/, off", "U, off", "N, off", "F, off", "?, off", "S, off",
+            UNDO
         ]
     );
     assert_eq!(drawn(&window, "off"), 7);
     support::whole(&window, &Id::Region(Region::Note));
 }
+
+/// What the key that takes a rename or a move back is called here.
+const UNDO: &str = if cfg!(target_os = "macos") {
+    "\u{2318}+Z"
+} else {
+    "Ctrl+Z"
+};
 
 /// What the system's own keys for back and forward are called here.
 const BACK: &str = if cfg!(target_os = "macos") {

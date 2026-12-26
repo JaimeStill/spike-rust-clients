@@ -54,6 +54,20 @@ impl Turn {
         self.answer().any(|text| !text.trim().is_empty())
     }
 
+    /// Whether the agent was asked and neither said anything in it, nor refused, nor called a tool. A turn with what calls gave
+    /// has the calls too, or is what a person decided on, which is kept before the agent is asked. What can't be read, or has
+    /// no name here, may be any of these.
+    pub fn is_silent(&self) -> bool {
+        !self.has_answer()
+            && self.parts.iter().all(|part| match part {
+                Ok(Part::Said { by, refusal, .. }) => {
+                    refusal.is_none() && !matches!(by, Author::Unknown(_))
+                }
+                Ok(Part::Thought(_) | Part::Reported(_)) => true,
+                Ok(Part::Called(_) | Part::Returned { .. } | Part::Unknown(_)) | Err(_) => false,
+            })
+    }
+
     /// How the answer begins, on one line and without its Markdown's marks: no more than this many letters.
     pub fn beginning(&self, most: usize) -> String {
         // What marks take, as the address of a link does, leaves less to read of what is looked at.
