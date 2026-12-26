@@ -109,7 +109,7 @@ impl Error {
             _ => return None,
         };
         match error {
-            ServiceError::Untrusted { detail, .. } => Some(detail.clone()),
+            ServiceError::Untrusted { detail, .. } => Some(detail.0.clone()),
             ServiceError::Network(_)
             | ServiceError::Setup(_)
             | ServiceError::Request(_)

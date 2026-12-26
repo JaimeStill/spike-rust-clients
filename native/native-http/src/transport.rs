@@ -20,7 +20,7 @@ use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::{TokioExecutor, TokioTimer};
 use rustls::CertificateError;
 
-use native_core::error::{Distrust, Error};
+use native_core::error::{Distrust, Error, Unlogged};
 use native_core::request::{Request, Verb};
 
 /// How much of a body is handed over at once, and so how finely its progress is told.
@@ -203,7 +203,7 @@ fn unanswered(error: hyper_util::client::legacy::Error) -> Error {
     if let Some(refused) = refused_certificate(&error) {
         return Error::Untrusted {
             why: distrust(refused),
-            detail: format!("invalid peer certificate: {}", words(refused)),
+            detail: Unlogged(format!("invalid peer certificate: {}", words(refused))),
         };
     }
     let what = if error.is_connect() {

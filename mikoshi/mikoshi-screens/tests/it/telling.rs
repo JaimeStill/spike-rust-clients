@@ -14,7 +14,7 @@ use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard as Listened, Request, Source};
 use mikoshi_state::state::Start;
 use native_contract::{Driver, Heard};
-use native_core::error::{Distrust, Error as ServiceError};
+use native_core::error::{Distrust, Error as ServiceError, Unlogged};
 use native_core::problem::Problem;
 use native_frame::App as _;
 use native_interface::aria::{Live, Role};
@@ -344,7 +344,7 @@ fn a_certificate_that_the_system_refuses_is_said_with_what_to_do_whole_at_every_
         let mut window = open(Start::in_zone(Zone::UTC), silent, width);
         let refused = ServiceError::Untrusted {
             why: Distrust::UnknownAuthority,
-            detail: "invalid peer certificate: UnknownIssuer".to_owned(),
+            detail: Unlogged("invalid peer certificate: UnknownIssuer".to_owned()),
         };
         lose_by(&mut window, refused.clone());
         let alerts = told_of(&window, Role::Alert);

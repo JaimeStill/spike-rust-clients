@@ -1,14 +1,15 @@
 //! Whether the service is there, as a client's requests find it, and how long a read that is to try again waits.
 //!
 //! **Owns** that one fact for a [`Client`](crate::client::Client) and its clones, which all their requests tell it: no
-//! answer, a certificate that the system refuses, or one of 502, 503 and 504, by which a gateway or the service itself says that nothing serves now (RFC 9110,
-//! 15.6), says that it is away; the next other answer, whatever its status, says that it is back. A stream that opens
+//! answer, a certificate that the system refuses, or one of 502, 503 and 504, by which a gateway or the service itself says
+//! that nothing serves now (RFC 9110, 15.6), says that it is away; the next other answer, whatever its status, says that it is back. A stream that opens
 //! and breaks off again was answered, so that says nothing. **Derives** from it when a [`Rest`] is over.
 //!
 //! The waits are a stream's reconnection time and the exponential backoff that the WHATWG's standard for event streams
 //! leaves to its reader, each up to a [quarter](JITTER) longer by chance, so that all the clients of a service that went
 //! away don't come back at once. What is added to that is the return: once the service is back, whoever waits needn't
-//! wait for its clock. What the service itself asked for by `Retry-After` stands until it is over.
+//! wait for its clock. Where only a new start of the client can help, no clock ends a rest: an authority that the system
+//! doesn't trust, on a system whose trust is read once. What the service itself asked for by `Retry-After` stands until it is over.
 //!
 //! # Limits
 //!
@@ -20,9 +21,10 @@
 use std::time::{Duration, Instant};
 
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
-use native_core::error::Error;
+use native_core::error::{Distrust, Error};
 
 use crate::runtime::{Watched, pause};
+use crate::transport::TRUST_IS_READ_ONCE;
 
 /// The longest wait that a service's `Retry-After` is followed for, to which chance adds a [quarter](JITTER) at the most.
 pub const LONGEST_ASKED: Duration = Duration::from_secs(300);
@@ -87,10 +89,18 @@ impl Presence {
     pub(crate) fn rest(&self, error: &Error, wait: Duration, least: Duration) -> Rest {
         let asked = asked_wait(error).unwrap_or_default();
         let wait = wait.max(least).max(asked);
+        let is_for_a_new_start = TRUST_IS_READ_ONCE
+            && matches!(
+                error,
+                Error::Untrusted {
+                    why: Distrust::UnknownAuthority,
+                    ..
+                }
+            );
         let since = Instant::now();
         let known = self.known.get();
         Rest {
-            until: since + wait + by_chance(wait / JITTER),
+            until: (!is_for_a_new_start).then(|| since + wait + by_chance(wait / JITTER)),
             soonest: since + least,
             spread: by_chance(least / JITTER),
             // It was asked for this request, and an answer to another says nothing of that.
@@ -102,14 +112,17 @@ impl Presence {
 
     /// Waits until `rest` is over. Cancelling this loses nothing.
     pub(crate) async fn is_over(&self, rest: &mut Rest) {
-        let left = |until: Instant| pause(until.saturating_duration_since(Instant::now()));
+        let left = async |until: Option<Instant>| match until {
+            Some(until) => pause(until.saturating_duration_since(Instant::now())).await,
+            None => std::future::pending().await,
+        };
         let (returns, asks, is_held) = (rest.returns, rest.asks, rest.is_held);
         let is_back = move |known: &Known| known.returns != returns && !is_held;
         let is_asked = move |known: &Known| known.asks != asks;
         let ended = |known: &Known| is_asked(known) || is_back(known);
         if self.known.until(ended, left(rest.until)).await && !is_asked(&self.known.get()) {
             let at = Instant::now().max(rest.soonest) + rest.spread;
-            rest.until = rest.until.min(at);
+            rest.until = Some(rest.until.map_or(at, |until| until.min(at)));
             // It ends by a person's word alone from here, or by its time.
             rest.is_held = true;
             _ = self.known.until(is_asked, left(rest.until)).await;
@@ -120,7 +133,8 @@ impl Presence {
 /// How long a read waits before it tries again.
 #[derive(Debug, Clone)]
 pub struct Rest {
-    until: Instant,
+    /// None where no clock ends it.
+    until: Option<Instant>,
     /// Before this, only a person's word ends it.
     soonest: Instant,
     /// How long after the service is back it tries, so that all who wait don't at once.

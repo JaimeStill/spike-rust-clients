@@ -38,8 +38,8 @@ pub enum Error {
     Untrusted {
         /// What is wrong with the certificate, as far as the system says.
         why: Distrust,
-        /// What the library says of it, which may name the service's address: for a person, and never for a log.
-        detail: String,
+        /// What the library says of it, for a person.
+        detail: Unlogged,
     },
     /// The service took too long to answer, or a stream went silent.
     Timeout,
@@ -57,6 +57,16 @@ pub enum Error {
         /// What is wrong with it.
         detail: String,
     },
+}
+
+/// Words that may name the service's address: for a person, and never for a log, so `Debug` leaves them out.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Unlogged(pub String);
+
+impl fmt::Debug for Unlogged {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("(left out)")
+    }
 }
 
 /// Why a system refused a certificate. The systems don't all tell the same reasons apart.

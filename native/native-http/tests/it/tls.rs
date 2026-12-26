@@ -41,6 +41,7 @@ fn a_service_nobody_vouches_for_is_refused_before_it_is_asked_anything() {
         assert_eq!(relay.was_sent(), 0);
         let logged = error.in_log().to_string();
         assert!(!logged.contains("127.0.0.1"), "{logged}");
+        assert!(!format!("{error:?}").contains("invalid peer"), "{error:?}");
     }
     assert!(service.is_done());
 }
