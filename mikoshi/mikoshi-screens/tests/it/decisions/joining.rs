@@ -1108,8 +1108,8 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
 #[test]
 fn no_press_in_any_order_approves_what_had_not_stood_there() {
     let mut count = Count::default();
-    // In the last the notices lie over what leads to the next call.
-    let seeds = (0..40).chain([112]);
+    // In the last two the notices lie over what leads to the next call, and the drawer of contexts.
+    let seeds = (0..40).chain([112, 217]);
     seeds.for_each(|seed| walk(seed, 60, &mut count));
     assert!(count.chose > 5 && count.for_nothing > 5, "{count:?}");
     assert!(
