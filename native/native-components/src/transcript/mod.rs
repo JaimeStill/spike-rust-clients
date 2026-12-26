@@ -604,8 +604,6 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             show_grips(ui, theme, self.names.touch, rect, ends);
         }
         if ui.is_marked(&self.names.whole) {
-            // With only something under it, all of the place is one box, and the ring is that box's.
-            let own = if over.is_some() { own } else { rect };
             ring(ui, theme, own.inset(4.0, 4.0));
         }
         self.list.span()

@@ -263,33 +263,3 @@ fn a_call_that_comes_while_a_person_types_leaves_them_their_field_and_says_so() 
         assert!(listed.contains(support::extent(&window, &first).corner()));
     }
 }
-
-/// Where the calls stand under the conversation in one box, the ring of that is round the box.
-#[test]
-fn the_ring_of_a_conversation_with_calls_goes_round_both() {
-    with(&two().pending);
-    for size in [
-        (1280.0, 900.0, TextSize::Regular),
-        (390.0, 900.0, TextSize::Regular),
-    ] {
-        let mut window = opened(size);
-        let talk = Id::Region(Region::Conversation);
-        support::tab_to(&mut window, &talk);
-        let view = support::shows(&window, &talk);
-        let marks = window.app().marks().iter();
-        let rings = marks.filter_map(|mark| match mark {
-            Mark::Edge(at, width, ..) if *width > 1.5 => Some(*at),
-            _ => None,
-        });
-        let ring = rings.fold(Rect::default(), |most, it| {
-            if it.height() > most.height() {
-                it
-            } else {
-                most
-            }
-        });
-        let calls = support::shows(&window, &Id::Region(Region::Decisions));
-        let is_round = ring.contains(view.center()) && ring.contains(calls.center());
-        assert!(is_round, "{size:?}: {ring:?} {view:?} {calls:?}");
-    }
-}
