@@ -153,6 +153,8 @@ deny = [
   # native-lifecycle: layer 2, on the standard library and the system's own (libc) alone, so that what starts a program may
   # stand on it, and a program that is started.
   { crate = "native-lifecycle", wrappers = ["native-pdf", "native-video", "native-video-helper"] },
+  # native-open: layer 2.
+  { crate = "native-open", wrappers = ["native-egui"] },
   # native-sound: layer 2.
   { crate = "native-sound", wrappers = [
     "native-video",

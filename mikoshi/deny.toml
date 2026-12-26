@@ -231,6 +231,10 @@ deny = [
     "mikoshi-app",
     "mikoshi-preview",
   ] },
+  # native-open: layer 2.
+  { crate = "native-open", wrappers = [
+    "native-egui",
+  ] },
   # native-pdf: layer 2. What it draws with is named there alone.
   { crate = "hayro", wrappers = ["native-pdf"] },
   { crate = "native-pdf", wrappers = [

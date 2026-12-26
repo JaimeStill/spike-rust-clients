@@ -29,6 +29,7 @@ native-frame = { path = "native-frame" }
 native-interaction = { path = "native-interaction" }
 native-interface = { path = "native-interface" }
 native-lifecycle = { path = "native-lifecycle" }
+native-open = { path = "native-open" }
 native-sound = { path = "native-sound" }
 native-video = { path = "native-video" }
 native-headless = { path = "native-headless" }

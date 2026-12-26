@@ -2588,12 +2588,12 @@ dependencies = [
  "accesskit_winit",
  "eframe",
  "egui_kittest",
- "getrandom 0.4.4",
  "icu_segmenter",
  "native-catalog",
  "native-contract",
  "native-frame",
  "native-interface",
+ "native-open",
  "native-surface",
  "native-view",
  "raw-window-handle",
@@ -2688,6 +2688,14 @@ version = "0.1.0"
 dependencies = [
  "pulldown-cmark",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "native-open"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.4.4",
+ "zbus",
 ]
 
 [[package]]

@@ -1,0 +1,19 @@
+# See STANDARDS.md
+[package]
+name = "native-open"
+version = "0.1.0"
+description = "Asks the desktop's portal, for a program that needs a dialog or another program of a person's system"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+# The desktop's portal, by the zbus that AccessKit brings: see `portal.rs`.
+[target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
+getrandom.workspace = true
+zbus.workspace = true
+
+[lints]
+workspace = true
