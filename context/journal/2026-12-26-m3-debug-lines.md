@@ -10,7 +10,7 @@ again. Memory is what the programs held of their own, sampled about twice a seco
 
 | | Full | Line tables |
 |---|---|---|
-| The target folder | 37.1 GB | 18.2 GB |
+| The target folder | 36.2 GiB | 17.8 GiB |
 | `mikoshi-app`, not stripped | 1,160 MB | 435 MB |
 | Most memory, as the tests were built and run | 9.3 GiB | 6.2 GiB |
 | The app after an edit in `native-interface`, twice | 5.2 s, 5.0 s | 2.2 s, 2.2 s |
