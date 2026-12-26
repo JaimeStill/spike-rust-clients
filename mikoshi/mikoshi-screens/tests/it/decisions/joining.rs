@@ -1382,15 +1382,14 @@ fn no_other_took_a_place(before: &[Stood], now: &[(Id, Rect)]) {
     }
 }
 
-/// The first choice that had stood and is still there stands where it did, however little it moves with each frame. Not where
-/// it was laid out in another width since, as the drawer of contexts opens or closes by the person's press: a list lays that
-/// out anew, and keeps no room then for what went.
+/// The first choice that had stood and is still there stands where it did, however little it moves with each frame. Also where
+/// it is laid out in another width since, as the drawer of contexts opens or closes by the person's press.
 fn the_first_stays(before: &[Stood], now: &[(Id, Rect)]) {
     let is_verdict = |id: &Id| matches!(id, Id::View(InView::Verdict(_)));
     let mut choices = before.iter().filter(|it| is_verdict(&it.0));
     let first = choices.find_map(|(id, was, _)| Some((was, now.iter().find(|it| it.0 == *id)?)));
     if let Some((was, (id, is))) = first {
-        let is_same = (is.top - was.top).abs() <= 1.0 || (is.width() - was.width()).abs() > 1.0;
+        let is_same = (is.top - was.top).abs() <= 1.0;
         assert!(is_same, "{id:?} went from {was:?} to {is:?}");
     }
 }
@@ -1690,9 +1689,13 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                         By::Finger => window.finger(at, true),
                         _ => window.button(at, false, true),
                     }
-                    // Space scrolls the region that has the focus.
+                    // Space scrolls the region that has the focus. And the first key for a control that is scrolled away brings that
+                    // back.
+                    let is_away = |id: &Id| support::is_away(&window, id);
                     let is_key = matches!(by, By::Key(_));
-                    let scrolls = is_key && matches!(focus, Some(Id::Region(_)));
+                    let scrolls = is_key
+                        && (matches!(focus, Some(Id::Region(_)))
+                            || focus.as_ref().is_some_and(is_away));
                     watch.frame(&mut window, scrolls);
                     match by {
                         By::Key(key) => window.key(key, Modifiers::NONE, false),
@@ -1745,8 +1748,9 @@ fn no_press_in_any_order_approves_what_had_not_stood_there() {
     let mut count = Count::default();
     // In 173 and 112 the notices lie over what leads to the next call, and in 217 the drawer of contexts. In 358 a press
     // follows on that, half a second after. In 368 the window is made larger, and a call comes into view by that. In 147 a
-    // person comes back to a side by a press, whose calls moved by 42 px as that was over.
-    let seeds = (0..40).chain([112, 147, 173, 217, 358, 368]);
+    // person comes back to a side by a press, whose calls moved by 42 px as that was over. In 338 a key
+    // brings back the choice that has the focus.
+    let seeds = (0..40).chain([112, 147, 173, 217, 338, 358, 368]);
     seeds.for_each(|seed| walk(seed, 60, &mut count));
     assert!(count.chose > 5 && count.for_nothing > 5, "{count:?}");
     assert!(

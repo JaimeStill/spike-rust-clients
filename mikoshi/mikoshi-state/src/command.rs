@@ -372,8 +372,10 @@ impl Command {
         Some(meaning.0)
     }
 
-    /// Whether it stops what the same control started a moment ago, or does it over, so that the second press of a double click
-    /// is for nothing there. That is where the control has another name since. Every command answers, so a new one decides.
+    /// Whether it stops something: what the same control started a moment ago, so that the second press of a double click leaves that
+    /// going, or what may end by itself and leave the control for something else, which a press on its way isn't for either. Opening a copy
+    /// counts too: the system may have answered within a double click, whose second press would open it twice. Every command
+    /// answers, so a new one decides.
     pub fn stops(&self) -> bool {
         match self {
             Self::Stop(_)
@@ -382,6 +384,7 @@ impl Command {
             | Self::StopSaving(_)
             | Self::OpenCopy(_)
             | Self::StopOpening(_)
+            | Self::Cancel(_)
             | Self::Recording(Playing::Pause) => true,
             Self::Change(_)
             | Self::Undo
@@ -437,7 +440,6 @@ impl Command {
             | Self::Leave(_)
             | Self::EditFilter(_)
             | Self::ReadOlder
-            | Self::Cancel(_)
             | Self::Clear(_)
             | Self::Fetch
             | Self::SeePages(..)

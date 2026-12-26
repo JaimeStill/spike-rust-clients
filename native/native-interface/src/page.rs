@@ -252,7 +252,7 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
     /// Adds a group of controls that take each other's place, as a Send and its Stop do, or what starts something and the controls
     /// that then come there. For a moment after a frame has shown that one has, a press on any of its group does nothing: it is
     /// likely for the one before. So it is where one comes to [mean](Control::meaning) something else, as Pause that becomes Play
-    /// where a sound ends. Nor is the second press of a double click on one of them for another of its group. One group is nothing
+    /// where a sound ends. What [stops](Control::is_stop) what it started by itself needs no group for that. Nor is the second press of a double click on one of them for another of its group. One group is nothing
     /// to the next. One that isn't on the page is named all the same, and so is one that was there until now.
     pub fn alternate(&mut self, group: impl IntoIterator<Item = I>) {
         self.alternates.push(group.into_iter().collect());

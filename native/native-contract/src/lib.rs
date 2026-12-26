@@ -619,6 +619,22 @@ pub fn names_are_one<I: Clone + PartialEq + Hash + Debug, C: Clone>(page: &Page<
     }
 }
 
+/// Holds that no row that shows stops something. A press on what has just come to stop something is for nothing at first, and
+/// the toolkit sees that of no row.
+fn rows_stop_nothing<A: App>(page: &Page<'_, A::Id, A::Command>, drawn: &[Seen<A::Id>]) {
+    for (entry, _) in page.entries() {
+        let Entry::List(name, many) = entry else {
+            continue;
+        };
+        let mut rows = drawn.iter().filter_map(|it| many.index(&it.id));
+        if let Some(row) = rows.find(|row| many.control(*row).is_stop) {
+            panic!(
+                "stops: row {row} of the list {name:?} stops something, and a second press on it isn't held"
+            );
+        }
+    }
+}
+
 /// Where a window opens with the focus where no person, program or dialog put it, nothing shows that. So the first Tab marks that
 /// very control, as a browser's goes to the first, and Enter or Space marks it and sends nothing. A tool hears so as it is marked,
 /// and until then that the focus is on the window.
@@ -920,7 +936,11 @@ fn key_sends_once<A: App<Id: Debug>>(window: &mut impl Driver<A>, key: Key) -> u
             repeated,
             ..key.into()
         };
-        let turns = window.used().takes_turns(&now);
+        let (turns, is_stop) = {
+            let page = window.used();
+            let is_stop = page.find(&now).is_some_and(|it| it.is_stop);
+            (page.takes_turns(&now) || is_stop, is_stop)
+        };
         if turns && !repeated {
             // The press before may have put this in the place of another, and one on it is for nothing at first.
             wait(window);
@@ -949,6 +969,10 @@ fn key_sends_once<A: App<Id: Debug>>(window: &mut impl Driver<A>, key: Key) -> u
         if ran > 0 {
             leads_to_a_ring(window, &now, &format!("{what} {key:?} on {now:?}"));
             shows_as_anew(window, &format!("{what} {key:?} on {now:?}"));
+            if is_stop {
+                // What started it again may stand there, and a press on that is for nothing at first.
+                wait(window);
+            }
         }
         sent += ran;
     }
@@ -1219,6 +1243,9 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
             a_key_shows_where_it_fell(&mut window, &now);
             // The key marked it, which the next click isn't to be blamed for.
             window = start::<D, A>(open);
+        }
+        if control.is_stop && ran > 0 {
+            wait(&mut window);
         }
     }
     for part in 0..24_u8 {
@@ -1901,6 +1928,7 @@ impl<A: App> App for Watched<A> {
             let is_final = ui.control(&it.id).is_some_and(|it| it.is_final);
             it.is_held = is_final && !ui.is_told_ready(&it.id);
         }
+        rows_stop_nothing::<A>(&self.app.page(), &self.drawn);
     }
 
     fn landed(&mut self, command: A::Command, backend: &mut dyn Backend) {

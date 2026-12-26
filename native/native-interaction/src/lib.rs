@@ -319,7 +319,9 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         let was_seen = |id: &I| drawn.shows(id);
         self.alternates.follow(page, was_seen, self.input.time);
         self.standing.follow(page, self.input.time);
-        self.controls = declared(page);
+        let before = std::mem::replace(&mut self.controls, declared(page));
+        self.alternates
+            .turn(&before, &self.controls, self.input.time);
         if !self.select.is_open(&self.focus) {
             self.hints.follow(&self.pointer, &self.focus);
         }

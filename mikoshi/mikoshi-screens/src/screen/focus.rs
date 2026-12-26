@@ -150,30 +150,8 @@ impl<F: Feed> Screen<F> {
             page.layer(Id::Region(Region::Notices), 0, first);
         }
         page.alternate([Id::View(InView::Send), Id::View(InView::Stop)]);
-        self.declare_turning(page);
         page.fallback = Some(fallbacks);
         page.on_focus = Some(|id, from| Some(Command::Focused(id.clone(), from.cloned())));
-    }
-
-    /// Names each control that starts something and then stops it, which stays where it is meanwhile: a second press on it so soon
-    /// is for what it did before, by a key as by a click. Each is a group of its own, since none takes another's place.
-    fn declare_turning(&self, page: &mut Page<'_, Id, Command>) {
-        for own in [
-            InView::Save,
-            InView::SaveBelow,
-            InView::OpenCopy,
-            InView::Fetch,
-            InView::FetchBelow,
-        ] {
-            page.alternate([Id::View(own)]);
-        }
-        if !self.has_bar() {
-            // Else it is named with the bar, whose own Play it is then.
-            page.alternate([Id::View(InView::Play)]);
-        }
-        for upload in self.feed.state().rows_of_files().uploads {
-            page.alternate([Id::Dialog(InDialog::Pause(upload.id()))]);
-        }
     }
 
     /// What a control does as the focus lands on it, or falls there from what is gone.
