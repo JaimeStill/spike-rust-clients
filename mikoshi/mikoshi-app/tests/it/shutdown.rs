@@ -169,7 +169,7 @@ const AT_THE_END: &str = "something ran as the process ended";
 
 /// Runs `work`, of the test `name`, in a process of its own, which leaves as the app does: that end is part of what is
 /// tested, since the client's threads may still run then.
-fn in_its_own_process(name: &str, work: fn()) {
+pub(crate) fn in_its_own_process(name: &str, work: fn()) {
     const CHILD: &str = "MIKOSHI_TEST_CHILD";
     /// No end but its own has it, nor has a child that found no test by that name.
     const LEFT: i32 = 7;
