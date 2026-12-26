@@ -8,11 +8,13 @@
 #   Two run at once, each in its own tree with its own target folder; a third waits, for an hour at most.
 #   SECONDS bounds the command once it has a slot, 1800 unless given. It may hold 20 GiB, which is counted each second.
 #   `mise run check` leaves the private details out there, since what they are is known here alone: that step runs here
-#   first. Where the branch touches native-sound, its tests on a sound server run here after it, in the light lane;
-#   otherwise it says that they were left out.
+#   first. So do native-sound's tests on a sound server, in the light lane, where the branch touches native-sound;
+#   otherwise it says that they were left out. If the folder changes under them, nothing is asked there: exit 2.
 #   A tree's target folder is held to 45 GiB, before the command and after it: over that, Cargo's incremental state goes,
 #   and the whole folder if that isn't enough. The log says which. With under 60 GiB free on that disk nothing starts.
 #   Ended here, by a signal, the run is ended there too; and so it is when nobody asks after it for five minutes.
+#   ssh that is refused, or doesn't answer, is asked again every five seconds, whatever its reason: 12 times to begin the
+#   run and 24 times each time it is asked after. The run there goes on meanwhile.
 #   exit 75: it didn't run, or how it ended isn't known: no other machine is named, it couldn't be reached, its disk is too full, or what comes
 #   before the command failed there, by the name that it says. 2: the work isn't clean or isn't pushed. 124: the time ran out. 137: the memory. Otherwise the command's own.
 #
@@ -41,6 +43,16 @@ is_check=
 command=("$@")
 if [ -n "$is_check" ]; then
   "$top/scripts/check/private.sh"
+  # Before the other machine's part: after it, the folder may hold another commit than the one that was checked.
+  has_sound=1
+  if git diff --quiet "origin/main...$sha" -- "$top/native/native-sound"; then has_sound=; fi
+  if [ -n "$has_sound" ]; then
+    echo "remote: the tests on a sound server, here" >&2
+    (cd "$top/native" && "$here/bounded.sh" --light cargo nextest run --config-file "$top/.config/nextest.toml" --locked \
+      -p native-sound --test it pipewire::)
+  fi
+  [ "$(git rev-parse HEAD)" = "$sha" ] && [ -z "$(git -C "$top" status --porcelain)" ] ||
+    { echo "remote: the folder changed while its part ran here, which so says nothing of ${sha:0:8}" >&2; exit 2; }
   command=(env CHECK_APART=private "$@")
 fi
 
@@ -91,12 +103,7 @@ done
 run=
 code=${state#ended }
 
-if [ -n "$is_check" ] && git diff --quiet origin/main...HEAD -- "$top/native/native-sound"; then
+[ -z "$is_check" ] || [ -n "$has_sound" ] ||
   echo "remote: native-sound's tests on a sound server were left out: the branch doesn't touch it" >&2
-elif [ -n "$is_check" ] && [ "$code" -eq 0 ]; then
-  echo "remote: the tests on a sound server, here" >&2
-  (cd "$top/native" && "$here/bounded.sh" --light cargo nextest run --config-file "$top/.config/nextest.toml" --locked \
-    -p native-sound --test it pipewire::) || code=$?
-fi
 echo "remote: ${sha:0:8} ended with $code" >&2
 exit "$code"

@@ -5,6 +5,7 @@ ssh is a stand-in that runs the other side here, in a folder of the test's own; 
 
 import fcntl
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -123,6 +124,39 @@ class Remote(unittest.TestCase):
         code, said, _ = self.remote("mise", "run", "check")
         self.assertEqual(code, 0)
         self.assertEqual([said.splitlines()[at] for at in (0, -1)], ["private here", "ran check without private"])
+
+    def test_the_sound_servers_tests_are_the_checked_commits_or_nothing_is_asked(self):
+        # bounded.sh is a stand-in, which says what is checked out as it runs, and changes that if it is told to.
+        asked = self.top / "scripts/remote.sh"
+        asked.parent.mkdir()
+        for name in ("remote.sh", "remote-side.sh"):
+            shutil.copy(ASKED.parent / name, asked.parent / name)
+        bounded = asked.parent / "bounded.sh"
+        bounded.write_text('#!/bin/sh\ngit rev-parse HEAD >>"$TOP/sound"\n$MEANWHILE\n')
+        bounded.chmod(0o755)
+        self.git(self.work, "switch", "-qc", "one")
+        (self.work / "native/native-sound").mkdir(parents=True)
+        (self.work / "native/native-sound/new").touch()
+        self.git(self.work, "add", "-A")
+        self.git(self.work, "commit", "-qm", "y")
+        self.git(self.work, "push", "-q", "origin", "one")
+        sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=self.work, env=self.env, text=True)
+
+        def check():
+            return subprocess.run([asked, "mise", "run", "check"], cwd=self.work, env=self.env, capture_output=True, text=True, timeout=60)
+
+        # Another branch is checked out during the other machine's part.
+        (self.far / "home/bin/mise").write_text(MISE.replace("run) ", 'run) git -C "$TOP/work" switch -q main; '))
+        ran = check()
+        self.assertEqual((ran.returncode, (self.top / "sound").read_text()), (0, sha))
+        self.assertNotIn("left out", ran.stderr)
+        self.git(self.work, "switch", "-q", "one")
+        self.env["MEANWHILE"] = "git switch -q main"
+        before = self.calls()
+        self.assertEqual((check().returncode, self.calls()), (2, before))
+        self.git(self.work, "switch", "-q", "one")
+        self.env["MEANWHILE"] = "exit 4"
+        self.assertEqual((check().returncode, self.calls()), (4, before))
 
     def test_what_is_ended_here_ends_there(self):
         run = self.begin("sh", "-c", f"echo $$ >{self.top}/new; mv {self.top}/new {self.top}/pid; exec sleep 300")
