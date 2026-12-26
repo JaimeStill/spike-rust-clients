@@ -4,6 +4,7 @@
 use std::process::Command as Process;
 use std::sync::Arc;
 
+use mikoshi_app::root::leave;
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::search::Conditions;
 use native_lifecycle::lifecycle::Ended;
@@ -100,4 +101,6 @@ fn one_process_opens_in_its_zone() {
     };
     let ended = lifecycle.run("window", window);
     assert!(matches!(&ended, Ended::Ran((), failures) if failures.is_empty()));
+    // As the app does: the client's threads may still run.
+    leave(0);
 }
