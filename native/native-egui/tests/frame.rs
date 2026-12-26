@@ -1,5 +1,6 @@
 //! What only egui does beneath the toolkit. What every backend does is in the toolkit's contract.
 
+use eframe::App as _;
 use egui::Modifiers as Held;
 use egui::{Color32, Mesh, Shape, Theme, ViewportId};
 use native_catalog::Fonts;
@@ -80,10 +81,12 @@ fn letters_are_blended_for_the_background_whatever_lies_over_it() {
     }
 }
 
-/// A long page is laid out for seconds, and its first frame is what a person looks at meanwhile.
+/// A long page is laid out for seconds, and what a person looks at meanwhile is its first frame, or the one that shows it in
+/// another scheme.
 #[test]
-fn the_first_frame_has_its_letters_blended_for_the_background_it_says() {
-    for background in [DARK, Color::new(250, 250, 250)] {
+fn each_frame_has_its_letters_blended_for_the_background_it_says() {
+    let light = Color::new(250, 250, 250);
+    for (background, then) in [(DARK, light), (light, DARK)] {
         let page = Sheet {
             background,
             over: HALF,
@@ -91,12 +94,17 @@ fn the_first_frame_has_its_letters_blended_for_the_background_it_says() {
         };
         let ctx = egui::Context::default();
         let mut program = Program::new(&ctx, page, true, &Fonts::shipped().feed([]));
-        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| program.show(ui));
-        output.textures_delta.clear();
-        let first = ctx.fonts(|it| it.options().color_transfer_function);
-        let due = ctx.global_style().visuals.text_options;
-        assert_eq!(first, due.color_transfer_function, "{background:?}");
-        assert_eq!(ctx.cumulative_pass_nr(), 1);
+        for (frame, background) in [(1, background), (2, then)] {
+            program.app.background = background;
+            let mut input = egui::RawInput::default();
+            program.raw_input_hook(&ctx, &mut input);
+            let mut output = ctx.run_ui(input, |ui| program.show(ui));
+            output.textures_delta.clear();
+            let had = ctx.fonts(|it| it.options().color_transfer_function);
+            let due = ctx.global_style().visuals.text_options;
+            assert_eq!(had, due.color_transfer_function, "{background:?}, {frame}");
+            assert_eq!(ctx.cumulative_pass_nr(), frame);
+        }
     }
 }
 

@@ -29,8 +29,8 @@ pub trait App {
     /// What a person can ask for.
     type Command: Clone;
 
-    /// The color that it fills its window with, where it knows that before it has shown anything. A backend that draws letters
-    /// otherwise on a dark color than on a light one asks for it as the window opens, so that the first frame's are right. It is the
+    /// The color that it fills its window with, where it knows that before it shows a frame. A backend that draws letters
+    /// otherwise on a dark color than on a light one asks for it before each, the first among them. It is the
     /// color that [`show`](Self::show) fills the window with, which `native-contract` holds it to.
     fn ground(&self) -> Option<Color> {
         None

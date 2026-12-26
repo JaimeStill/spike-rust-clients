@@ -3,7 +3,7 @@
 use crate::bridge::{self, Bridge};
 use crate::frame::{Frame, blend_for};
 use crate::{fonts, window};
-use eframe::egui::{self, Context, Id, Ui};
+use eframe::egui::{self, Context, Id, RawInput, Ui};
 use native_catalog::Feed;
 use native_frame::{App, Memory};
 use native_surface::Input;
@@ -37,11 +37,6 @@ impl<A: App> Program<A> {
             // pointer from 5 pixels beside it.
             style.interaction.interact_radius = 0.0;
         });
-        // Else egui would blend the first pass for a dark window. A light one would have its letters too bold until the second is laid
-        // out, which on a long page takes seconds.
-        if let Some(ground) = app.ground() {
-            blend_for(ctx, ground);
-        }
         Self {
             app,
             memory: Memory::default(),
@@ -79,6 +74,15 @@ impl<A: App> Program<A> {
 }
 
 impl<A: App> eframe::App for Program<A> {
+    /// Asks the program for its ground before each pass, as egui takes the blending of the letters as that begins. Else it would
+    /// blend the first for a dark window, and a light one would have its letters too bold until the second is laid out, which on a
+    /// long page takes seconds.
+    fn raw_input_hook(&mut self, ctx: &Context, _raw_input: &mut RawInput) {
+        if let Some(ground) = self.app.ground() {
+            blend_for(ctx, ground);
+        }
+    }
+
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.show(ui);
     }

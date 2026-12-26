@@ -481,7 +481,7 @@ fn open(
         _ = kept.set(waker.clone());
         stop.opened(waker);
         is_open.store(true, Ordering::Release);
-        Shell::new(Screen::new(app, themes, scheme), inbox, home)
+        Shell::new((app, themes, scheme), inbox, home)
     });
     front.is_open.store(false, Ordering::Release);
     drop(shell.map_err(|it| it.to_string())?);
@@ -508,15 +508,29 @@ pub fn keep_last(app: &mut App, limit: Duration) -> bool {
 /// to its keeper, so that the keeper's shutdown can write what the person chose.
 pub struct Shell {
     screen: Option<Screen>,
+    /// The orders that had come before it was made.
+    early: Vec<Order>,
     inbox: Inbox<Order>,
     home: Late<App>,
 }
 
 impl Shell {
-    /// The window's program: `screen`, its orders from `inbox`, and `home`, where its app goes back.
-    pub fn new(screen: Screen, inbox: Inbox<Order>, home: Late<App>) -> Self {
+    /// The window's program: the screen of an app and the themes, its orders from `inbox`, and `home`, where its app goes back.
+    /// It is in the scheme that the system has said by now to prefer, else in the one given, so that the first frame's
+    /// [ground](native_frame::App::ground) is right wherever the system was quicker than the window.
+    pub fn new(
+        (app, themes, scheme): (App, Themes, Scheme),
+        inbox: Inbox<Order>,
+        home: Late<App>,
+    ) -> Self {
+        let early = inbox.take();
+        let said = early.iter().rev().find_map(|order| match order {
+            Order::Prefer(scheme) => Some(*scheme),
+            Order::ReadSets => None,
+        });
         Self {
-            screen: Some(screen),
+            screen: Some(Screen::new(app, themes, said.unwrap_or(scheme))),
+            early,
             inbox,
             home,
         }
@@ -541,7 +555,8 @@ impl native_frame::App for Shell {
 
     fn begin(&mut self, input: &Input, pressing: Pressing, backend: &mut dyn Backend) {
         // An order is run as a key or a click is, through `run`.
-        for order in self.inbox.take() {
+        let orders = std::mem::take(&mut self.early);
+        for order in orders.into_iter().chain(self.inbox.take()) {
             let command = match order {
                 Order::ReadSets => ScreenCommand::ReadSets,
                 Order::Prefer(scheme) => ScreenCommand::Prefer(scheme),
