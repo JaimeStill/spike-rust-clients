@@ -259,10 +259,13 @@ fn looks_ready<D: Driver<Asks>>(window: &D) -> Option<bool> {
     })
 }
 
+/// Something that has the button come or move, and what it is.
+type Change<D> = (&'static str, fn(&mut D));
+
 /// In each frame after it came, after it was moved, after something on it went, and as a person scrolls: a press right after
 /// that frame does as the frame showed. The frame in which it is ready comes by itself.
 fn it_looks_as_the_next_press_finds_it<D: Driver<Asks>>() {
-    let changes: [(&str, fn(&mut D)); 4] = [
+    let changes: [Change<D>; 4] = [
         ("it came", |_| {}),
         ("it moved", |window| {
             window.stand();
@@ -297,7 +300,7 @@ fn it_looks_as_the_next_press_finds_it<D: Driver<Asks>>() {
                 for _ in 0..frames {
                     window.frame();
                 }
-                let is_ready = looks_ready(&window).unwrap();
+                let is_ready = looks_ready(&window) == Some(true);
                 let approved = match by {
                     "key" => {
                         window.press(Key::Space, Modifiers::NONE);

@@ -103,8 +103,12 @@ impl<I> Places<I> {
 impl<I: PartialEq> Places<I> {
     /// Where a part of a control is.
     pub fn of(&self, id: &I, part: Part) -> Option<Rect> {
-        let own = self.drawn.iter().find(|it| it.id == *id && it.part == part);
-        own.map(|it| it.rect)
+        self.part(id, part).map(|it| it.rect)
+    }
+
+    /// A part of a control, the first that was drawn of it.
+    pub fn part(&self, id: &I, part: Part) -> Option<&Drawn<I>> {
+        self.drawn.iter().find(|it| it.id == *id && it.part == part)
     }
 
     /// What follows a drag at a place, of these controls, on top: for a finger that goes down there only a handle.

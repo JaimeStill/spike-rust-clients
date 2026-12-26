@@ -162,7 +162,7 @@ impl<'a, I: Clone + PartialEq + Hash> Lent<'a, I> {
     /// nor one whose press [can't be taken back](Control::is_final) until it has stood where it is.
     pub fn takes_press(&self, id: &I, scene: &Scene<I>) -> bool {
         self.control(id).is_some_and(|it| {
-            let place = scene.places.of(id, Part::Whole);
+            let place = scene.places.part(id, Part::Whole);
             let by_hand = |lists: &[&'static str]| scene.rooms.by_hand(lists);
             let time = self.own.input.time;
             it.refused.is_none()

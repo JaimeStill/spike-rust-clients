@@ -247,6 +247,45 @@ fn who_followed_the_end_follows_it_again_once_no_call_waits() {
     }
 }
 
+/// What leads to a call that is out of view takes the room at the end of the tabs' row: it moves neither those nor anything
+/// beneath them as it comes, nor as it goes.
+#[test]
+fn what_leads_to_the_next_call_moves_nothing_as_it_comes_and_goes() {
+    let next = Id::Region(Region::NextCall);
+    for size in sizes() {
+        let one = lasting(31, "c1", 2);
+        let (mut window, _) = aimed(size, std::slice::from_ref(&one), 31);
+        let is_there = |window: &Shown| window.app().page().find(&next).is_some();
+        assert!(!is_there(&window), "{size:?}");
+        let all = |window: &Shown| -> Vec<(Id, Rect)> {
+            // What sends them stands beneath the last of the calls.
+            let own = |id: &Id| [&next, &SEND].contains(&id);
+            let all = places(window).into_iter();
+            all.filter(|(id, _)| !own(id) && !support::is_away(window, id))
+                .collect()
+        };
+        let before = all(&window);
+        let kept = |window: &Shown| -> Vec<(Id, Rect)> {
+            let is_kept = |it: &(Id, Rect)| before.iter().any(|(id, _)| *id == it.0);
+            all(window).into_iter().filter(is_kept).collect()
+        };
+        let more = [32, 33].map(|it| lasting(it, &format!("c{it}"), 30));
+        become_now(&mut window, &[std::slice::from_ref(&one), &more].concat());
+        window.rest();
+        assert!(is_there(&window), "{size:?}");
+        same(&kept(&window), &before, &format!("{size:?}, it came"));
+        let beside = support::whole(&window, &next);
+        let words = support::painted(&window, "Next call").unwrap();
+        assert!(beside.cut(&words) == words, "{size:?}: it reads there");
+        let tabs = support::whole(&window, &Id::View(InView::Chat));
+        assert!(beside.left > tabs.right - 1.0, "{size:?}");
+        become_now(&mut window, std::slice::from_ref(&one));
+        window.rest();
+        assert!(!is_there(&window), "{size:?}");
+        same(&all(&window), &before, &format!("{size:?}, it went"));
+    }
+}
+
 struct Dice(u64);
 
 impl Dice {

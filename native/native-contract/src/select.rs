@@ -247,6 +247,7 @@ pub fn a_list_fits<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>, worn: Lo
                     .any(|(index, it)| Some(*index) == active && it.shown.top - it.rect.top < 1.0);
                 assert!(is_shown, "select: {when}: {active:?} isn't in view");
                 focus(&window, &when);
+                super::stand(&mut window);
                 fits(&window, width, &when);
                 window.press(Key::Escape, Modifiers::NONE);
                 settle(&mut window);

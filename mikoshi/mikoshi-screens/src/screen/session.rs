@@ -209,8 +209,8 @@ impl Placed {
                 Id::Region(
                     Region::Conversation | Region::Beside | Region::Standing | Region::Sending,
                 ) => continue,
-                Id::Region(_) => &mut placed.regions,
                 id if is_by_tabs(id) => &mut placed.tabs,
+                Id::Region(_) => &mut placed.regions,
                 id if icon(id, false).is_some() => &mut placed.glyphs,
                 _ => &mut placed.controls,
             };

@@ -1,7 +1,7 @@
 //! The controls whose press can't be taken back, and since when each has stood where it is.
 
 use crate::Used;
-use crate::places::{Layers, Part};
+use crate::places::{Drawn, Layers, Part};
 use crate::pressing::AGAIN;
 use native_interface::{Entry, Which};
 use native_surface::{Point, Rect};
@@ -89,29 +89,29 @@ impl<I: Clone + PartialEq + Hash> Standing<I> {
         self.pressed = Some((at, on, now));
     }
 
-    /// Whether a control looks as one that takes a press, in the frame that is being shown, where it is drawn in this place,
-    /// and which the person moved by as much as `by_hand` says of its lists.
+    /// Whether a control looks as one that takes a press, in the frame that is being shown, where it is drawn like this, and
+    /// which the person moved by as much as `by_hand` says of its lists.
     pub(crate) fn looks_ready(
         &self,
         id: &I,
-        place: Option<Rect>,
+        drawn: Option<&Drawn<I>>,
         by_hand: impl Fn(&[&'static str]) -> f64,
         now: f64,
     ) -> bool {
         let Some(own) = self.of(id) else {
             return false;
         };
-        let stays = own.expected(&by_hand).zip(place);
-        stays.is_some_and(|(was, is)| is_near(&was, &is))
+        let stays = own.expected(&by_hand).zip(drawn);
+        stays.is_some_and(|(was, is)| is_near(&was, &is.rect))
             && now - own.since >= STOOD
-            && self.second_of(own, place, now).is_none()
+            && self.second_of(own, drawn, now).is_none()
     }
 
-    /// When something else was pressed where it is, such as what lay on it, so that a press now would be one more of that.
-    fn second_of(&self, own: &Stands<I>, place: Option<Rect>, now: f64) -> Option<f64> {
+    /// When something else was pressed where it shows, such as what lay on it, so that a press now would be one more of that.
+    fn second_of(&self, own: &Stands<I>, drawn: Option<&Drawn<I>>, now: f64) -> Option<f64> {
         let (at, on, then) = self.pressed.as_ref()?;
         let is_second = on.as_ref() != Some(&own.id) && now - then <= AGAIN;
-        (is_second && place?.contains(*at)).then_some(*then)
+        (is_second && drawn?.shown.contains(*at)).then_some(*then)
     }
 
     /// Takes in the frame that was shown. Says in how long one that shows takes a press, if one doesn't yet.
@@ -124,15 +124,15 @@ impl<I: Clone + PartialEq + Hash> Standing<I> {
         let mut again: Option<f64> = None;
         for index in 0..self.all.len() {
             let own = &self.all[index];
-            let place = drawn.part(&own.id, Part::Whole).map(|it| it.rect);
-            let is_ready = self.looks_ready(&own.id, place, &by_hand, now);
-            let second_of = self.second_of(own, place, now);
+            let part = drawn.part(&own.id, Part::Whole);
+            let is_ready = self.looks_ready(&own.id, part, &by_hand, now);
+            let second_of = self.second_of(own, part, now);
+            let place = part.map(|it| it.rect);
             let expected = own.expected(&by_hand);
             let is_seen = drawn.shows(&own.id);
             let is_under = drawn.is_under(&own.id);
             let own = &mut self.all[index];
             let has_come = place.is_some_and(|is| !expected.is_some_and(|was| is_near(&was, &is)));
-            if format!("{:?}", 1) == "1" && has_come {}
             if has_come {
                 own.since = now;
             } else if let Some(then) = second_of {
