@@ -27,7 +27,7 @@ const WORDS: f32 = 36.0;
 const PASSAGE: f32 = 48.0;
 
 /// What is said under the heading over the passage.
-pub(super) const AS_READ: &str = "As Mikoshi read it in this file.";
+const AS_READ: &str = "As Mikoshi read it in this file.";
 
 const CARD: Id = Id::Region(Region::Card);
 /// The one button of the card.
@@ -62,7 +62,7 @@ impl Card {
                     format!("{why} Download it to open it in another program."),
                 )
             }
-            (_, _) if plays => {
+            _ if plays => {
                 let many = if kind == Kind::Audio {
                     "Recordings"
                 } else {
