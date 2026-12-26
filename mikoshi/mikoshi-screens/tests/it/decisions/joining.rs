@@ -169,7 +169,7 @@ fn a_call_that_takes_another_s_place_stands_beneath_it_and_no_press_on_that_is_f
                 let place = support::shows(&window, &verdict(&window, 31));
                 presses(&mut window, at, by, &[lasting(33, "c1", 2)], wait);
                 // While a second press can come, nothing shows of it.
-                pass(&mut window, DOUBLE_CLICK + 0.1);
+                pass(&mut window, native_surface::DOUBLE_CLICK + 0.1);
                 let there = top(&window, 33);
                 // Space scrolls by a page where nothing is left to press, and that is by the person's own hand.
                 let is_scrolled = by == By::Key(Key::Space);

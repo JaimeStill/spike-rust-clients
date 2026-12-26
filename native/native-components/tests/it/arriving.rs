@@ -250,7 +250,7 @@ fn at_its_end_a_list_waits_for_a_second_press_and_then_goes_on<D: Driver<Rows>>(
         assert_eq!(window.app().app.clicked, clicked, "{what}");
         let has_focus = window.app().focus() == Some(&row);
         assert_eq!(has_focus, row != TEXT, "{what}");
-        while_rows_arrive(&mut window, 0.2);
+        while_rows_arrive(&mut window, soon);
         assert!(newest(&window), "{what}: it goes on");
         while_rows_arrive(&mut window, 0.2);
         assert!(newest(&window), "{what}: it follows");
