@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use native_http::runtime::{Bench, pause};
 use native_sound::{Decoder, Fault, Output, Player, Shape, Speaker};
-use native_video::{Frame, Helper, Kinds, Missing, Outlook, Picture, Video};
+use native_video::{Answer, Frame, Helper, Missing, Outlook, Picture, Video};
 
 use super::{Asked, Preview};
 use crate::error::Error;
@@ -164,6 +164,10 @@ impl From<native_video::Trouble> for Trouble {
                 Helps::Installing(package),
             ),
             Why::NoDecoder(missing) => return missing.into(),
+            Why::NotPlayed => (
+                "files of its kind aren\u{2019}t played here".into(),
+                Helps::Nothing,
+            ),
             Why::Unconfined => {
                 let why = "this system can\u{2019}t keep apart what reads the file";
                 (why.into(), Helps::Nothing)
@@ -207,7 +211,7 @@ pub struct Recordings {
     bench: Bench,
     helper: Option<Helper>,
     /// What this system decodes, or why nothing, as it was last asked.
-    kinds: Arc<Mutex<Option<Result<Kinds, native_video::Trouble>>>>,
+    answer: Arc<Mutex<Option<Answer>>>,
 }
 
 impl fmt::Debug for Recordings {
@@ -223,7 +227,7 @@ impl Recordings {
             speaker: Arc::new(move || Box::new(speaker())),
             bench: Bench::default(),
             helper: None,
-            kinds: Arc::default(),
+            answer: Arc::default(),
         }
     }
 
@@ -244,43 +248,36 @@ impl Recordings {
         if holds == Holds::Sound {
             return Ok(());
         }
-        let known = lock(&self.kinds).clone();
+        let known = lock(&self.answer).clone();
+        let known = known.map(|answer| refusal(&answer, file, holds));
         let why = match known {
-            Some(known) if asked == Asked::ByNobody || refusal(&known, file).is_none() => {
-                refusal(&known, file)
-            }
-            _ => refusal(&self.asked().await, file),
+            Some(why) if asked == Asked::ByNobody || why.is_none() => why,
+            _ => refusal(&self.asked().await, file, holds),
         };
-        let Some(why) = why else {
-            return Ok(());
-        };
-        let why = match why {
-            native_video::Trouble::NotHere if !file.is_video => Fault::Codec(Some("AAC")).into(),
-            why => why.into(),
-        };
-        Err(match holds {
-            Holds::MayBeAac => Refused::Aac(why),
-            Holds::Sound | Holds::Video | Holds::Aac => Refused::All(why),
-        })
+        match (why, holds) {
+            (None, _) => Ok(()),
+            (Some(why), Holds::MayBeAac) => Err(Refused::Aac(why)),
+            (Some(why), _) => Err(Refused::All(why)),
+        }
     }
 
-    /// What this system decodes, asked for off the thread that draws. The answer is kept for the next, which may come before it
-    /// is here; one that didn't come isn't.
-    async fn asked(&self) -> Result<Kinds, native_video::Trouble> {
+    /// What this system decodes, asked for off the thread that draws. An answer is kept for the next, though it come after this
+    /// has gone on without it.
+    async fn asked(&self) -> Answer {
         let Some(helper) = self.helper.clone() else {
-            return Err(native_video::Trouble::NotHere);
+            return Answer::Never(native_video::Trouble::NotHere);
         };
-        let kept = Arc::clone(&self.kinds);
+        let kept = Arc::clone(&self.answer);
         let asks = self.bench.run(move |_| {
-            let kinds = helper.asks();
-            if !matches!(&kinds, Err(why) if !is_for_good(why)) {
-                *lock(&kept) = Some(kinds.clone());
+            let answer = helper.asks();
+            if !matches!(answer, Answer::Unsaid(_)) {
+                *lock(&kept) = Some(answer.clone());
             }
-            Ok(kinds)
+            Ok(answer)
         });
         match within(ASKED_FOR, asks).await {
-            Some(Ok(kinds)) => kinds,
-            Some(Err(_)) | None => Err(native_video::Trouble::TooSlow),
+            Some(Ok(answer)) => answer,
+            Some(Err(_)) | None => Answer::Unsaid(native_video::Trouble::TooSlow),
         }
     }
 
@@ -354,24 +351,22 @@ impl Holds {
     }
 }
 
-/// Why nothing of such a file plays, where that is known. An ask that failed says nothing against it.
-fn refusal(
-    kinds: &Result<Kinds, native_video::Trouble>,
-    file: &Typed<'_>,
-) -> Option<native_video::Trouble> {
-    match kinds {
-        Ok(kinds) => match kinds.of(file.media_type) {
-            Outlook::Likely | Outlook::Unlikely(_) => None,
-            Outlook::Never(why) => Some(why),
+/// Why nothing of such a file plays, where that is known. An ask that went wrong says nothing against it, and a video that has
+/// a part which plays is opened for that.
+fn refusal(answer: &Answer, file: &Typed<'_>, holds: Holds) -> Option<Trouble> {
+    let why = match answer {
+        Answer::Plays(kinds) => match kinds.of(file.media_type) {
+            Outlook::Unlikely(missing) if holds == Holds::MayBeAac => return Some(missing.into()),
+            Outlook::Likely | Outlook::Unlikely(_) => return None,
+            Outlook::Never(why) => why,
         },
-        Err(why) => is_for_good(why).then(|| why.clone()),
-    }
-}
-
-/// Whether the helper says by this that this system plays none, and not that it couldn't be asked.
-fn is_for_good(why: &native_video::Trouble) -> bool {
-    use native_video::Trouble as Why;
-    matches!(why, Why::NotHere | Why::NoLibrary { .. } | Why::Unconfined)
+        Answer::Never(why) => why.clone(),
+        Answer::Unsaid(_) => return None,
+    };
+    Some(match why {
+        native_video::Trouble::NotHere if !file.is_video => Fault::Codec(Some("AAC")).into(),
+        why => why.into(),
+    })
 }
 
 /// What comes of it in this time.

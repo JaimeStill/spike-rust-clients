@@ -301,6 +301,7 @@ impl<F: Feed> Screen<F> {
         let place = Part::column().height(stage.unwrap_or_default());
         let told = told.align_self(Align::Center);
         let parts = Part::stack()
+            .width(inner)
             .with([place])
             .with(watched)
             .with([told])
