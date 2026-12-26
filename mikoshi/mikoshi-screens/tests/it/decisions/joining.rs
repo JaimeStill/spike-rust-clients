@@ -882,7 +882,11 @@ fn a_press_right_after_scrolling_to_a_choice_is_for_it() {
             assert!(support::is_away(&window, &own), "{case}: it is out of view");
             let inside = view(&window);
             // Where the bar is, whose thumb is at its top once all of it is scrolled back.
-            let mut on = Point::new(inside.right - 4.0, inside.top + 16.0);
+            let listed = Id::Region(Region::Listed);
+            let mut all = window.app().places();
+            let scrolls = all.find(|it| *it.0 == listed).map_or(inside, |it| it.1);
+            drop(all);
+            let mut on = Point::new(scrolls.right - 4.0, scrolls.top + 16.0);
             match way {
                 "wheel" => window.point(inside.center()),
                 "keys" => {

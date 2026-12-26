@@ -31,15 +31,25 @@ later. So the second is what 267 saw, as far as a test can tell.
 - *358 and what it counted:* the walk itself was wrong. It counted from four frames after "Next call", where the call had shown since the first.
 - *368, a hole in `Standing`:* a call that stood under the window's edge was in the page for long, so as the window was made larger its Approve took
   a press in the very frame that showed it. A desktop that tiles does that with no act of the person's. What comes into view by
-  anything but their hand has just come, now, for every control that is final.
+  anything but their hand has just come, now, for every control that is final, and for no other. Who scrolls to it waits for nothing, by the wheel,
+  the keys or the bar, and one that showed in part has stood.
 
 **What was tried and taken out:** that a list holds on to a part under its rows as it brings it into view, and that what a list brings isn't
-counted as the person's own movement. Neither was needed by any test.
+counted as the person's own movement. No test needed either.
 
-COST
+**What the kept controls cost** (`keep_controls`, at every frame that settles, release, the mean of 1000 in each frame): 3 to 4 µs with one call,
+7 to 8 with five, about 150 with fifty, in a session of few messages.
 
-PLANTS
+**The walk's counts.** Seeds 147 and 174 fail on the code before this, and none of 100 to 399 here. Over those it chooses 49 times and
+presses for nothing 362 times; before this, 49 and 371. The stress test asked for over 100 of each, which neither reaches, so it asks for what the
+walk reaches: over 30 and over 200.
+
+**Planted faults,** each seen: the turned calls kept as a person comes back; a refusal not seen; the call brought a frame late; `fit` never;
+as much of the title as the end of a view shows; a press, and a key, on what is gone counted as elsewhere; an answer of somebody else's taken for
+the person's; a call moved by anything still standing; no time at all; a view that drifts by a point each frame; what is gone going at once; what comes into view
+taken as having stood. Two were seen by nothing at first: a side come back to by a key alone, which is no press that `turn()` waits for, and the title in a
+lower window.
 
 **Left:** Tab within 0.3 s of a press doesn't bring what it goes to into view, nor later (`is_pressed` in `list/rows.rs`). "Always allow" looks disabled
-for half a second after each tick of the person's own. At 390 by 500 with the largest text, the conversation's few lines reach past the window's
-edge, so a call that a window made that low can have its title cut there until the page is scrolled.
+for half a second after each tick of the person's own. At 390 by 500 with the largest text the conversation's few lines reach past the window's
+edge, and a call's title can be cut there as a window is made that low: seen in the test's first form, which stops at 600 now.
