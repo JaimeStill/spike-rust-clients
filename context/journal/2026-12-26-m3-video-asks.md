@@ -23,7 +23,7 @@ that isn't known here is likely, and is judged when it is opened.
 **The wire's version is 3,** so a helper of before is told as not here.
 
 **Evidence.** `kinds::*` and `facts::*` in `native-video`; `confined::it_says_which_kinds_this_system_decodes` with this system's GStreamer, and
-`confined::where_the_kernel_has_no_landlock_it_refuses_to_play`, which asks as well. 13 planted faults, each seen.
+`confined::where_the_kernel_has_no_landlock_it_refuses_to_play`, which asks as well. 13 planted faults, each seen, and eight more for what the review changed.
 `asks` took 74 to 82 ms in six runs one after the other, on the laptop, in the profile for tests.
 
 **Untried:** a system without GStreamer, or with only some of its decoders. The helper that decodes nothing plays those.

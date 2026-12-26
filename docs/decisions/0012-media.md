@@ -295,13 +295,14 @@ with no sound runs by the system's clock.
 | Ready, playing, paused, ended | The place, the length, the volume |
 | Starting or seeking | 12 to 200 ms, so mostly nothing need show |
 | The library is missing | Video on Linux: GStreamer, by the package's name. Known before the file is fetched, by `Helper::asks`; asked again as a person tries again |
-| A decoder is missing | GStreamer names it, such as "MPEG-4 AAC decoder"; the package for it, where we know it. Of the kinds that are usual, known before the file is fetched, by its media type alone |
+| A decoder is missing | By one name whenever it is told, such as "MPEG-4 AAC decoder"; the package for it, where we know it. Of the kinds that are usual, known before the file is fetched, by its media type alone |
 | The library is too old | The helper doesn't start, and the loader's words would say why; untried |
 | The picture plays and its sound can't, or the other way | Which of the two is missing |
 | No sound server, or it went away | On Linux; a video can go on by the system's clock |
 | Damaged | It ends or fails; what was played stays |
 | The helper failed or hung | That it failed; a second try starts a new one |
-| Nothing here plays this kind | Save it, or open it in the system's own program |
+| Nothing here plays this kind | Such as AVI: no package would help, so none is named (`Trouble::NotPlayed`). Save it, or open it in the system's own program |
+| Whether video plays here isn't known | The helper was slow or fell over as it was asked (`Answer::Unsaid`): Play stays |
 
 ## macOS and Windows, untried
 
