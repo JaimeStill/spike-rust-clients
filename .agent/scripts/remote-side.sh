@@ -12,7 +12,10 @@ SLOTS=(w1 w2)
 SILENCE=300
 # The longest that a run waits for a slot, in seconds.
 WAIT=3600
-KEPT_MIB=${REMOTE_KEPT_MIB:-102400}
+# What a slot's target folder may hold at rest: both together stay within 100 GB.
+KEPT_MIB=${REMOTE_KEPT_MIB:-46080}
+# What has to be free on the disk before a run: a cold check writes 18 GiB, and 36 with full debug information.
+FREE_MIB=${REMOTE_FREE_MIB:-61440}
 
 # Every process of a run carries REMOTE_RUN and REMOTE_SLOT in its environment, whatever group or session it moved to,
 # each with the whole path: this script's own test runs inside a run, and has slots of the same names elsewhere.
@@ -70,17 +73,21 @@ take_slot() {
   done
 }
 
-# The target folders are kept to KEPT_MIB in all: the one not used for longest goes first, and none that a run is using.
-sweep() {
-  local name targets=() oldest
-  for name in "${SLOTS[@]}"; do [ ! -d "$WORK/$name/target" ] || targets+=("$WORK/$name/target"); done
-  [ ${#targets[@]} -gt 0 ] || return 0
-  mapfile -t oldest < <(for name in "${SLOTS[@]}"; do echo "$(stat -c %Y "$WORK/slots/$name.used" 2>/dev/null || echo 0) $name"; done | sort -n)
-  for name in "${oldest[@]#* }"; do
-    [ "$(du -scBM "${targets[@]}" 2>/dev/null | awk 'END { print int($1) }')" -gt "$KEPT_MIB" ] || return 0
-    if [ "$name" = "$slot" ]; then rm -rf "${WORK:?}/$name/target"; continue; fi
-    (flock -n 8 && rm -rf "${WORK:?}/$name/target") 8>"$WORK/slots/$name.lock" || true
-  done
+# Holds the target folder of the slot that this run has to KEPT_MIB, and never another's. Cargo's incremental state goes
+# first: it is half of what many branches leave, and without it the crates that didn't change still needn't be built.
+trim() {
+  local target="$WORK/$slot/target" held left
+  [ -d "$target" ] || return 0
+  held=$(du -sm "$target" | cut -f1) || return
+  [ "$held" -gt "$KEPT_MIB" ] || return 0
+  rm -rf "$target"/*/incremental "$target"/*/*/incremental || return
+  left=$(du -sm "$target" | cut -f1) || return
+  if [ "$left" -le "$KEPT_MIB" ]; then
+    echo "remote: $slot's target folder held $held MiB, over its $KEPT_MIB: the incremental state is cleared and $left stay; what changed is built whole"
+  else
+    rm -rf "$target" || return
+    echo "remote: $slot's target folder held $held MiB, over its $KEPT_MIB: it is cleared; the next check there is cold, about 370 s for 90"
+  fi
 }
 
 # What fails before the command itself says nothing of it.
@@ -88,7 +95,7 @@ unready() { echo "remote: $1 failed there, so the command didn't run"; exit 75; 
 
 # It holds a lock in the run's folder, which `start` took for it, for as long as it lives.
 supervise() {
-  local id=$1 sha=$2 branch=$3 prefix=$4 seconds=$5 gib=$6 code=0 child why slot='' what="${*:7}"
+  local id=$1 sha=$2 branch=$3 prefix=$4 seconds=$5 gib=$6 code=0 child why free slot='' what="${*:7}"
   shift 6
   local run="$WORK/runs/$id"
   begun='' # Not local: the trap reads it once this has returned.
@@ -97,8 +104,10 @@ supervise() {
   trap "ended=\$?; [ -n \"\$begun\" ] || [ \$ended -eq 143 ] || ended=75; rm -f '$run/waiting'; [ -e '$run/code' ] || { echo \$ended >'$run/code.new'; mv '$run/code.new' '$run/code'; }" EXIT
   take_slot "$run" "$branch"
   echo "$branch" >"$WORK/slots/$slot.branch"
-  touch "$WORK/slots/$slot.used"
   export HOME="$WORK/home" TMPDIR="$WORK/tmp" PATH="$WORK/home/bin:$PATH" BOUNDED=1
+  trim || unready "holding the target folder to its limit"
+  free=$(df -m --output=avail "$WORK" | tail -n 1 | tr -d ' ') || unready "asking for the free disk"
+  [ "$free" -ge "$FREE_MIB" ] || { echo "remote: $free MiB are free on the disk there, and a run needs $FREE_MIB, so the command didn't run"; exit 75; }
   cd "$WORK/$slot" || unready "the slot's tree"
   timeout 120 git fetch --quiet origin "$sha" +refs/heads/main:refs/remotes/origin/main 9>&- 7>&- || unready "git fetch"
   git checkout --quiet --force --detach "$sha" || unready "git checkout"
@@ -123,10 +132,10 @@ supervise() {
   wait "$child" || code=$?
   [ "$code" -ne 124 ] || echo "remote: its $seconds seconds ran out"
   end_all "REMOTE_RUN=$run"
-  touch "$WORK/slots/$slot.used"
+  # Before the code, after which nobody reads the log; and whatever comes of it, the code is the command's.
+  trim || true
   echo "$code" >"$run/code.new"
   mv "$run/code.new" "$run/code"
-  sweep
 }
 
 start() {
@@ -138,7 +147,7 @@ start() {
   touch "$run/alive"
   exec 7>"$run/held"
   flock 7
-  { declare -p WORK SLOTS SILENCE WAIT KEPT_MIB; declare -f; echo 'set -euo pipefail; supervise "$@"'; } >"$run/side.sh"
+  { declare -p WORK SLOTS SILENCE WAIT KEPT_MIB FREE_MIB; declare -f; echo 'set -euo pipefail; supervise "$@"'; } >"$run/side.sh"
   setsid -f bash "$run/side.sh" "$@" </dev/null >/dev/null 2>&1
 }
 
