@@ -5,19 +5,20 @@ What is in flight. Settled design is in [`docs/`](../docs/), and what happened, 
 
 **Milestone:** M3, the parity client ([milestones](milestones.md)). M2 closed on 2026-12-20 ([report](reports.md)).
 
-**Next action:** checkpoint 8, "Watch it work" (I7 to I9, F1 to F5, and what is left of S4, by [parity](parity.md);
-[milestones](milestones.md)). The
-foundation's four checkpoints are done (2026-12-24 and 25): the toolkit is gone, each of its domains is a crate with its
-page and its place in [layers](../docs/layers.md), who built none of it has looked at it whole, and a builder of a screen
-is stopped at five of the six mistakes that were met, where the screen has its states in the preview; what is painted by
-hand must still say where its focus is. A screen begins at "To add a view", the page of `mikoshi-screens`. **First come
-issue 179's two cases, 170, and decisions in every order (205),** since an approval can't be taken back; and 204, what a
-transition leaves behind. After the second new screen its lines and faults are counted against the older ones.
-Checkpoints 1 to 7 of M3's nine are done, and all of checkpoint 8's rows pass: 86 of 94 ([parity](parity.md)). What the tester of
-checkpoint 9 still met is mended and waits for a look ([journal](journal/2026-12-25-m3-finish.md)). What a decision and a retried ingest can come to is walked in every order
-(`m3-orders`; issues 205 and 179). The media probe is done ([0012](../docs/decisions/0012-media.md)); its open questions are A16 to A19, and
-playing is built in checkpoint 9, after Jaime has worked through how a file that can only be saved looks. Heavy jobs one
-at a time in each of two lanes, by `.agent/scripts/bounded.sh`, and one or two builders at once. Carried items are
+**Next action:** checkpoint 9, "Finish" ([milestones](milestones.md)): I4 and I5, what is left of X1 to X7, and Undo's place (issue 137).
+Checkpoint 8, "Watch it work", is done (2026-12-25): an item's stages and the signal flow, the first two screens on the
+foundation's crates, tried by use and counted against the earlier ones ([costs](costs.md)).
+
+86 of 94 rows pass ([parity](parity.md)).
+
+- **In flight:** the PDF's screen (`m3-pdf-screen`, pull request 236), reviewed and tried, and being mended by both. What a tester still
+  met across the screens is mended ([journal](journal/2026-12-25-m3-finish.md)); X1, X4 and X5 wait for a last look.
+- **Next, needing nothing from Jaime:** the demo walked through whole (X6), and a read-only pass behind a private CA (X7).
+- **Waits for Jaime:** how a file that can only be saved looks, before that screen is built and playing (I5) with it; A16 to A19 for
+  playing; and whether a PDF gets a zoom (A25, in [questions](questions.md) as 236 merges).
+
+A screen begins at "To add a view", the page of `mikoshi-screens`. Heavy jobs one at a time in each of two lanes, by
+`.agent/scripts/bounded.sh`, and one or two builders at once. Carried items are
 [issues](https://github.com/JaimeStill/spike-rust-clients/issues). What follows this project is in
 [horizons](horizons.md) and [the drone's ground station](follow-on-drone.md).
 
