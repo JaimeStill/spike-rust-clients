@@ -15,14 +15,20 @@ import unittest
 from pathlib import Path
 
 ASKED = Path(__file__).resolve().parents[2] / ".agent/scripts/remote.sh"
-# Fails, as the real one does now and then, in the calls that $REFUSED names: none, odd or all. An odd one was made all
-# the same, and its answer lost.
+# Fails in the calls that $REFUSED names: none; all; later, from the third on; or often, but for each third. A refused
+# one isn't made, unless $LOST is set: then its answer alone is lost.
 SSH = """#!/usr/bin/env bash
 echo call >>"$TOP/calls"
-count=$(wc -l <"$TOP/calls")
-[ "$REFUSED" != all ] || exit 255
+count=$(wc -l <"$TOP/calls") refused=
+case "$REFUSED" in
+  all) refused=1 ;;
+  later) [ "$count" -lt 3 ] || refused=1 ;;
+  often) [ $((count % 3)) -eq 0 ] || refused=1 ;;
+esac
+[ -z "$refused" ] || echo "$REASON" >&2
+[ -z "$refused" ] || [ -n "$LOST" ] || exit 255
 eval "REMOTE_WORK='$TOP/far' ${*: -1:1}" || exit
-[ "$REFUSED" != odd ] || [ $((count % 2)) -eq 0 ] || exit 255
+[ -z "$refused" ] || exit 255
 """
 DOCKER = """#!/usr/bin/env bash
 while [ "$1" != bash ]; do shift; done
@@ -44,7 +50,7 @@ class Remote(unittest.TestCase):
         self.top = Path(kept.name).resolve()
         self.work, self.far = self.top / "work", self.top / "far"
         self.env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
-        self.env |= {"PATH": f"{self.top}/bin:{os.environ['PATH']}", "TOP": str(self.top), "REFUSED": "none", "REMOTE_PAUSE": "0",
+        self.env |= {"PATH": f"{self.top}/bin:{os.environ['PATH']}", "TOP": str(self.top), "REFUSED": "none", "LOST": "", "REASON": "Permission denied (publickey).", "REMOTE_PAUSE": "0",
                      "REMOTE_FREE_MIB": "0",
                      "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null"}
         for who in ("AUTHOR", "COMMITTER"):
@@ -108,17 +114,52 @@ class Remote(unittest.TestCase):
         self.assertIn("bounded.sh", told)
 
     def test_a_refused_call_is_asked_again_and_the_run_is_made_once(self):
-        self.env["REFUSED"] = "odd"
-        code, said, _ = self.remote("sh", "-c", f"echo 'one  two'; echo x >>{self.top}/made; sleep 1; echo $((1 + 2)); exit 7")
-        self.assertEqual(code, 7)
-        self.assertEqual(said.splitlines()[1:], ["one  two", "3"])
-        self.assertEqual((self.top / "made").read_text(), "x\n")
+        # Each call is refused twice before it goes through: the start, those of the wait for a slot, those as the command
+        # runs, and the one that brings its end.
+        (self.far / "slots").mkdir()
+        self.env["REFUSED"] = "often"
+        for lost in ("", "1"):
+            with self.subTest(lost=lost), open(self.far / "slots/w1.lock", "w") as one, open(self.far / "slots/w2.lock", "w") as two:
+                self.env["LOST"] = lost
+                (self.top / "made").unlink(missing_ok=True)
+                for slot in (one, two):
+                    fcntl.flock(slot, fcntl.LOCK_EX)
+                run = self.begin("sh", "-c", f"echo 'one  two'; echo x >>{self.top}/made; sleep 1; echo $((1 + 2)); exit 7")
+                self.assertIn("it waits", run.stdout.readline())
+                two.close()
+                said, told = run.communicate(timeout=60)
+                self.assertEqual((run.returncode, said.splitlines()[1:]), (7, ["one  two", "3"]))
+                self.assertEqual((self.top / "made").read_text(), "x\n")
+                self.assertIn("it is asked again", told)
         # A run is told from another by chance, and not by its caller's process number alone.
         self.assertRegex(next((self.far / "runs").iterdir()).name, r"^\d+-[0-9a-f]{16}$")
 
-    def test_one_that_is_never_reached_did_not_run(self):
+    def test_one_that_is_never_reached_did_not_run_and_the_tries_have_a_limit(self):
         self.env["REFUSED"] = "all"
-        self.assertEqual(self.remote("true")[0], 75)
+        del self.env["REMOTE_PAUSE"]
+        slept = self.top / "bin/sleep"
+        slept.write_text('#!/bin/sh\necho "$1" >>"$TOP/slept"\n')
+        slept.chmod(0o755)
+        for reason, quick in (("Permission denied (publickey).", 5), ("Connection timed out", 0)):
+            with self.subTest(reason=reason):
+                self.env["REASON"] = reason
+                (self.top / "slept").unlink(missing_ok=True)
+                code, _, told = self.remote("true")
+                self.assertEqual(code, 75)
+                self.assertIn("the last of 12 tries", told)
+                self.assertIn("couldn't be started", told)
+                # The start's, and then those of the word that it is to end.
+                last = min(quick, 2)
+                self.assertEqual((self.top / "slept").read_text().split(),
+                                 ["1"] * quick + ["5"] * (11 - quick) + ["1"] * last + ["5"] * (2 - last))
+        self.assertFalse((self.far / "runs").exists())
+
+    def test_one_that_is_lost_sight_of_is_not_said_to_have_failed(self):
+        self.env["REFUSED"] = "later"
+        code, _, told = self.remote("sh", "-c", "echo one; sleep 3; exit 7")
+        self.assertEqual(code, 75)
+        self.assertIn("the last of 60 tries", told)
+        self.assertIn("how the command ended isn't known", told)
 
     def test_a_check_leaves_out_there_what_it_did_here(self):
         code, said, _ = self.remote("mise", "run", "check")

@@ -157,7 +157,8 @@ follow() {
   local run="$WORK/runs/$1" from=$2 state=running
   touch "$run/alive"
   for _ in $(seq 75); do
-    [ ! -e "$run/code" ] && [ "$(stat -c %s "$run/log")" -le "$from" ] || break
+    # Until it ends, says something, or is dead.
+    if [ -e "$run/code" ] || [ "$(stat -c %s "$run/log")" -gt "$from" ] || flock -n "$run/held" true; then break; fi
     sleep 0.2
   done
   # In this order: one that ends just now has written its code before it lets the lock go.
