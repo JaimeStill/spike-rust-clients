@@ -34,6 +34,8 @@ struct Asks {
     /// Whether something is told over the page there, or a dialog open, which a press on it ends.
     told: bool,
     dialog: bool,
+    /// Where that starts from the left.
+    over: f32,
     list: List<(), ()>,
     approved: Vec<u64>,
 }
@@ -100,7 +102,8 @@ impl App for Asks {
         self.list
             .show_one(ui, VIEW, &look, (600.0, None), (None, |_, _| None), paint);
         if self.told || self.dialog {
-            button(ui, &theme, Kind::Plain, &OVER, |_, _| Point::new(20.0, at));
+            let from = self.over;
+            button(ui, &theme, Kind::Plain, &OVER, |_, _| Point::new(from, at));
         }
     }
 }
@@ -113,6 +116,7 @@ fn open<D: Driver<Asks>>() -> D {
         top: 100.0,
         told: false,
         dialog: false,
+        over: 20.0,
         list: List::new("asks", false),
         approved: Vec::new(),
     };
@@ -224,19 +228,24 @@ fn what_another_takes_the_place_of_is_another<D: Driver<Asks>>() {
 }
 
 fn what_lay_over_it_was_pressed_and_not_it<D: Driver<Asks>>() {
-    for is_dialog in [false, true] {
-        for wait in [0.0, 0.4, 0.8] {
+    // Of what lies on no more than its corner the rest can be pressed meanwhile.
+    for (is_dialog, over) in [(false, 20.0), (false, -10.0), (true, 20.0)] {
+        for wait in [0.0, 0.2, 0.8] {
             let mut window: D = open();
             window.stand();
             let app = &mut window.app_mut().app;
-            (app.told, app.dialog) = (!is_dialog, is_dialog);
+            (app.told, app.dialog, app.over) = (!is_dialog, is_dialog, over);
             window.stand();
             assert_eq!(press(&mut window, AT, false), [], "it was for that");
             let app = &window.app().app;
             assert!(!app.told && !app.dialog, "{is_dialog}");
             pass(&mut window, wait);
             let approved = press(&mut window, AT, false);
-            assert_eq!(approved.is_empty(), wait < 0.5, "{is_dialog}, {wait}");
+            assert_eq!(
+                approved.is_empty(),
+                wait < 0.5,
+                "{is_dialog}, {over}, {wait}"
+            );
         }
     }
 }
