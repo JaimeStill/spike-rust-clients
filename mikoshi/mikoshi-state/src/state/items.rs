@@ -30,7 +30,7 @@ impl State {
             if let (Ok(_), Some(stages)) = (&detail, &mut view.stages) {
                 stages.runs = false;
             }
-            view.detail.settle(detail);
+            view.detail.settle_or_keep(detail, Error::is_transient);
             let item = view.detail.shown().map(|detail| &detail.item);
             if let Some((id, places)) = item.map(|item| (item.id, item.placements.clone())) {
                 self.follow_places(id, &places);
@@ -80,7 +80,7 @@ impl State {
     pub(super) fn ingest_retried(&mut self, item: ItemId, state: &IngestState) {
         if let View::Item(view) = &mut self.view
             && view.id == item
-            && let Load::Ready(detail) | Load::Reading(Some(detail)) = &mut view.detail
+            && let Some(detail) = view.detail.shown_mut()
         {
             detail.item.ingest = state.clone();
             if let Some(stages) = &mut view.stages {
