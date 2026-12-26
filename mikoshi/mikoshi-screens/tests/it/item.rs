@@ -147,9 +147,10 @@ fn an_item_says_its_name_type_size_date_and_how_its_ingest_stands() {
             .map_while(|at| support::declared(&window, Region::Fact(at)))
             .collect();
         assert_eq!(facts.len(), 5);
+        assert_eq!(facts[1], "Kind: Markdown text");
         for (fact, words) in facts.iter().zip([
             "Type: File",
-            "Media type: text/markdown",
+            "Kind: Markdown text",
             "Size: 745.8\u{a0}kB",
             "Created: Dec 19, 2026, ",
             "Ingest: completed",
@@ -222,7 +223,7 @@ fn a_text_stands_in_one_box_and_scrolls_with_what_is_over_it_and_under_it() {
         let heads = |window: &Shown| {
             [
                 text_with(window, "\"4\": 1").map(|it| it.rect),
-                text_with(window, "Media type").map(|it| it.rect),
+                text_with(window, "Kind").map(|it| it.rect),
             ]
             .map(|it| it.unwrap().top)
         };
@@ -260,9 +261,9 @@ fn a_text_stands_in_one_box_and_scrolls_with_what_is_over_it_and_under_it() {
                 .map(|it| it.rect)
                 .is_some_and(|it| it.top > 60.0 && it.bottom <= size.1)
         };
-        assert!(!shows(&window, "Media type"), "{size:?}");
+        assert!(!shows(&window, "Kind"), "{size:?}");
         tab_to(&mut window, &Id::View(InView::Save));
-        assert!(shows(&window, "Media type"), "{size:?}");
+        assert!(shows(&window, "Kind"), "{size:?}");
         tab_to(&mut window, &Id::View(InView::Origin(Lead::Context)));
         assert!(shows(&window, "\"299\": 1"), "{size:?}");
     }
@@ -475,6 +476,26 @@ fn a_double_click_on_the_button_reads_all_of_a_text() {
     assert!(name(&window).starts_with("Show all of it"));
 }
 
+/// The button that stops a save stands where the one that began it did, so a second click there is a double one's for a
+/// moment, and stops nothing. Once that is over a click is one of its own.
+#[test]
+fn a_click_stops_a_save_once_it_is_no_double_click() {
+    for size in SIZES {
+        for (frames, stops) in [(0, false), (60, true)] {
+            let mut window = holding(answer::<0>, size, Heard::Preview(Preview::Unshown(None)));
+            let at = support::whole(&window, &Id::View(InView::Save)).center();
+            window.click(at);
+            assert!(says(&window, "Stop saving"));
+            for _ in 0..frames {
+                window.frame();
+            }
+            window.click(at);
+            assert_eq!(says(&window, "Stop saving"), !stops);
+            assert_eq!(says(&window, "Stopped saving notes.md."), stops);
+        }
+    }
+}
+
 /// By the keyboard, and with what is said and offered at each step in the tree and on the screen.
 #[test]
 fn all_of_a_text_is_asked_for_stopped_and_asked_for_again_over_its_beginning() {
@@ -674,26 +695,6 @@ fn a_picture_wider_than_the_window_is_as_wide_as_there_is_room() {
 }
 
 #[test]
-fn what_can_t_be_shown_says_why_and_offers_the_file_there() {
-    for size in SIZES {
-        let it = Heard::Preview(Preview::Unshown(None));
-        let window = holding(answer::<2>, size, it);
-        let said = support::declared(&window, Region::Standing).unwrap();
-        let words = "This content type can't be shown. application/vnd.ms-excel isn't text.";
-        assert_eq!(said, words);
-        let save = support::whole(&window, &Id::View(InView::Save));
-        let why = text_with(&window, "This content type can't be shown.")
-            .unwrap()
-            .rect;
-        assert!(save.top > why.bottom && (save.left - why.left).abs() < 1.0);
-    }
-    let it = Heard::Preview(Preview::NotYet(Kind::Video));
-    let window = holding(answer::<3>, SIZES[0], it);
-    let said = support::declared(&window, Region::Standing).unwrap();
-    assert_eq!(said, "This client doesn't play video yet.");
-}
-
-#[test]
 fn what_went_wrong_with_the_content_is_told_as_a_trouble_and_can_be_tried_again() {
     let window = {
         let error = Error::Service(ServiceError::Timeout);
@@ -773,10 +774,10 @@ fn a_download_says_how_far_it_is_and_how_it_ended_where_it_was_asked_for() {
                 let ended = hear(heard);
                 assert!(ended.starts_with(said), "{ended}");
             }
-            for _ in 0..2 {
-                window.click(support::whole(&window, &Id::View(InView::Save)).center());
-                rest(&mut window);
-            }
+            // Two clicks in one place would be a double one, whose second stops nothing.
+            window.click(support::whole(&window, &Id::View(InView::Save)).center());
+            rest(&mut window);
+            press(&mut window, Key::Enter);
             let stopped = support::declared(&window, Region::Saved);
             assert_eq!(stopped.as_deref(), Some("Stopped saving notes.md."));
             assert!(says(&window, "Stopped saving notes.md."));

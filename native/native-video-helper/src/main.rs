@@ -57,5 +57,5 @@ fn main() -> std::process::ExitCode {
         Why::Unconfined
     };
     talk.say(&Said::Failed(why));
-    ExitCode::SUCCESS
+    talk::leave()
 }

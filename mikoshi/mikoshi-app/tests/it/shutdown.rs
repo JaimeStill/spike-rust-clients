@@ -8,7 +8,7 @@ use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use mikoshi_app::root::{Keeper, Opened, Shell, Threads};
+use mikoshi_app::root::{Keeper, Opened, Shell, Threads, leave};
 use mikoshi_fixture::server::Service as Server;
 use mikoshi_screens::Screen;
 use mikoshi_state::app::App;
@@ -45,8 +45,13 @@ impl Start for Network {
 }
 
 pub(crate) fn folders(name: &str) -> Folders {
+    _ = fs::remove_dir_all(PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name));
+    left_in(name)
+}
+
+/// The folders of `name`, as whoever had them before left them.
+fn left_in(name: &str) -> Folders {
     let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
-    _ = fs::remove_dir_all(&folder);
     Folders {
         settings: folder.join("settings"),
         state: folder.join("state"),
@@ -150,8 +155,60 @@ fn kept(folders: &Folders, server: &Server) -> (Scheme, SetName, Location) {
     (left.settings.scheme, left.settings.palette, left.place)
 }
 
+/// Says so if it is dropped. On Linux `exit` drops what its thread holds, before the libraries' own ends run, and `_exit`
+/// doesn't. Windows drops it either way.
+struct Told;
+
+impl Drop for Told {
+    fn drop(&mut self) {
+        eprintln!("{AT_THE_END}");
+    }
+}
+
+const AT_THE_END: &str = "something ran as the process ended";
+
+/// Runs `work`, of the test `name`, in a process of its own, which leaves as the app does: that end is part of what is
+/// tested, since the client's threads may still run then.
+pub(crate) fn in_its_own_process(name: &str, work: fn()) {
+    const CHILD: &str = "MIKOSHI_TEST_CHILD";
+    /// No end but its own has it, nor has a child that found no test by that name.
+    const LEFT: i32 = 7;
+    thread_local!(static TOLD: Told = const { Told });
+    if std::env::var_os(CHILD).is_some() {
+        work();
+        TOLD.with(|_| {});
+        leave(LEFT);
+    }
+    let child = std::process::Command::new(std::env::current_exe().unwrap_or_default())
+        .args(["--exact", name, "--nocapture"])
+        .env(CHILD, "1")
+        .output()
+        .unwrap_or_else(|it| panic!("{it}"));
+    let said = String::from_utf8_lossy(&child.stderr);
+    assert_eq!(child.status.code(), Some(LEFT), "{said}");
+    assert!(
+        !cfg!(target_os = "linux") || !said.contains(AT_THE_END),
+        "{said}"
+    );
+}
+
 #[test]
 fn the_last_choices_are_kept_however_the_window_ends() {
+    let name = "shutdown::the_last_choices_are_kept_however_the_window_ends";
+    in_its_own_process(name, keep_the_last_choices);
+    // That process is gone, by the app's own way out, and a new one reads what it chose just before.
+    let server = Server::routed(|_| (404, String::new()));
+    let (scheme, palette, _) = kept(&left_in(LAST), &server);
+    assert_eq!(
+        (scheme, palette),
+        (Scheme::Dark, SetName::new("everforest"))
+    );
+}
+
+/// The folders that the process of the last choices uses last.
+const LAST: &str = "shutdown-last";
+
+fn keep_the_last_choices() {
     let server = Server::routed(|_| (404, String::new()));
     let chosen = (Scheme::Dark, SetName::new("everforest"), Location::Signals);
     for round in 0..5 {
@@ -174,10 +231,22 @@ fn the_last_choices_are_kept_however_the_window_ends() {
             );
         }
     }
+    // Nothing between these choices and the process's end but the shutdown.
+    let ran = run(&folders(LAST), &server, Ends::Closes, &Location::HOME);
+    assert!(
+        matches!(&ran, Ok(Ended::Ran(Ok(()), failures)) if failures.is_empty()),
+        "{:?}",
+        ran.map(|it| format!("{it:?}"))
+    );
 }
 
 #[test]
 fn a_window_that_keeps_the_state_is_a_failure_and_not_a_quiet_end() {
+    let name = "shutdown::a_window_that_keeps_the_state_is_a_failure_and_not_a_quiet_end";
+    in_its_own_process(name, keep_the_state);
+}
+
+fn keep_the_state() {
     let server = Server::routed(|_| (404, String::new()));
     let folders = folders("shutdown-kept");
     let Ok(Ended::Ran(Ok(()), failures)) =
@@ -193,6 +262,11 @@ fn a_window_that_keeps_the_state_is_a_failure_and_not_a_quiet_end() {
 
 #[test]
 fn another_service_opens_at_its_own_start_and_not_where_this_one_was_left() {
+    let name = "shutdown::another_service_opens_at_its_own_start_and_not_where_this_one_was_left";
+    in_its_own_process(name, open_another_service);
+}
+
+fn open_another_service() {
     let routes = |_: &_| (404, String::new());
     let (one, other) = (Server::routed(routes), Server::routed(routes));
     let folders = folders("shutdown-services");
@@ -212,6 +286,12 @@ fn another_service_opens_at_its_own_start_and_not_where_this_one_was_left() {
 
 #[test]
 fn a_choice_still_being_written_when_the_time_is_over_is_late_and_not_cancelled() {
+    let name =
+        "shutdown::a_choice_still_being_written_when_the_time_is_over_is_late_and_not_cancelled";
+    in_its_own_process(name, write_until_it_is_late);
+}
+
+fn write_until_it_is_late() {
     let server = Server::routed(|_| (404, String::new()));
     let folders = folders("shutdown-late");
     let mut lifecycle = Lifecycle::default();
@@ -224,7 +304,9 @@ fn a_choice_still_being_written_when_the_time_is_over_is_late_and_not_cancelled(
     let threads = runtime.get();
     let mut keeper = Keeper::new(disk, runtime, (None, None), Arc::new(|| {}), state.clone());
     assert_eq!(keeper.start(), Ok(()));
-    let mut app = state.take_if_there().unwrap();
+    let Some(mut app) = state.take_if_there() else {
+        panic!("no state");
+    };
     // Nothing is written while both of the runtime's threads are held, so lateness doesn't hang on the disk's speed.
     let (frees, freed) = channel::<()>();
     let (holds, held) = channel();

@@ -5,6 +5,7 @@
 //! all of it scrolls as one, as the web client's page does.
 
 use super::body::Which;
+use super::card::Sign;
 use super::controls::count;
 use super::decisions::is_decision;
 use super::names::{is_below, is_beside};
@@ -121,10 +122,7 @@ impl<F: Feed> Measure<Id> for Measures<'_, '_, F> {
                 let (wide, high) = screen.size(ui, id, width);
                 (either.into_iter().fold(wide, f32::max), high)
             }
-            _ => match screen.short(id) {
-                Some(said) => native_components::label_size(ui, theme, said),
-                None => screen.size(ui, id, width),
-            },
+            _ => screen.size(ui, id, width),
         })
     }
 }
@@ -164,6 +162,8 @@ pub(super) struct Placed {
     pub steps: Vec<(Rect, StepMark, Option<f32>)>,
     /// The edges of boxes around what is said.
     pub boxes: Vec<Rect>,
+    /// What is drawn behind or beside what is said of a file that can't be shown.
+    pub signs: Vec<(Rect, Sign)>,
     /// The regions whose words are among what is said.
     pub regions: Vec<(Id, Rect)>,
     /// That a message is on its way, where no conversation shows it.
@@ -294,6 +294,9 @@ impl Placed {
         self.regions.extend(part.regions.iter().map(moved));
         let boxes = part.boxes.iter().map(|it| it.moved(left, top));
         self.boxes.extend(boxes);
+        let signs = part.signs.iter();
+        self.signs
+            .extend(signs.map(|(place, sign)| (place.moved(left, top), *sign)));
         let steps = part.steps.iter();
         self.steps.extend(
             steps.map(|(place, mark, next)| {
@@ -716,6 +719,9 @@ impl<F: Feed> Screen<F> {
         for place in &placed.boxes {
             let (round, thin) = (theme.radius.s, theme.width.thin);
             ui.backend.edge(at(place), round, thin, theme.rule);
+        }
+        for (place, sign) in &placed.signs {
+            sign.show(ui, theme, at(place));
         }
         for (place, mark, next) in &placed.steps {
             let next = next.map(|it| it + top);

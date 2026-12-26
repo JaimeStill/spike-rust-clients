@@ -6,6 +6,10 @@
     clippy::unwrap_used,
     reason = "what the tests start may fail as it likes"
 )]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "no library runs here that has something to do at the end"
+)]
 
 #[cfg(target_os = "linux")]
 fn main() {

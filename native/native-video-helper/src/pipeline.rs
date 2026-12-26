@@ -13,7 +13,7 @@ use native_video::wire::{LONGEST_PIECE, Lack, RATE, Said, Track, Why};
 use native_video::{Colours, Frame, Matrix, Turn};
 
 use crate::plugins;
-use crate::talk::{Kind, Talk};
+use crate::talk::{Kind, Talk, leave};
 
 /// Of the messages that this program sends itself.
 const READY: &str = "ready";
@@ -344,7 +344,7 @@ impl End {
         let size = (info.width(), info.height());
         if Frame::bytes(size).is_none() {
             self.shared.talk.say(&Said::Failed(Why::TooLarge));
-            std::process::exit(0);
+            leave();
         }
         let pixels = pixels(buffer, &info).ok_or(gst::FlowError::Error)?;
         let lasts = buffer.duration().map(Duration::from);

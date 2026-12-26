@@ -3,7 +3,6 @@
 use std::fs::File;
 use std::io::{self, Read as _};
 use std::os::unix::net::UnixStream;
-use std::process::exit;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -25,6 +24,14 @@ struct State {
     wish: Option<(u32, Duration)>,
     /// Whether it was said what the file has.
     is_ready: bool,
+}
+
+/// Ends this program at once, from any thread. Decoders may be at work on others, so nothing runs that a library left to be
+/// done at the end, as it would by `std::process::exit` or after `main`: there is nothing here to be put in order.
+#[expect(unsafe_code, reason = "the standard library has no such way out")]
+pub fn leave() -> ! {
+    // SAFETY: it takes a number and touches nothing of this program's.
+    unsafe { libc::_exit(0) }
 }
 
 /// Which of the two is sent.
@@ -61,7 +68,7 @@ impl Talk {
     pub fn say(&self, said: &Said) {
         let _one = self.says.lock().unwrap_or_else(PoisonError::into_inner);
         if said.write(&mut &self.socket).is_err() {
-            exit(0);
+            leave();
         }
     }
 
@@ -125,6 +132,6 @@ impl Talk {
                 None => break,
             }
         }
-        exit(0)
+        leave()
     }
 }

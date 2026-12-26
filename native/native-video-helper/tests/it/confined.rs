@@ -86,9 +86,13 @@ fn it_ends_by_itself_once_who_started_it_is_gone() {
         assert_eq!(helper.try_wait().unwrap(), None);
         drop(ours);
         let begin = Instant::now();
-        while helper.try_wait().unwrap().is_none() {
+        let ended = loop {
+            if let Some(ended) = helper.try_wait().unwrap() {
+                break ended;
+            }
             assert!(begin.elapsed() < PATIENCE, "it is left");
             std::thread::sleep(ms(5));
-        }
+        };
+        assert!(ended.success(), "{ended}");
     }
 }
