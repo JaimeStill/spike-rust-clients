@@ -32,6 +32,8 @@ struct Asks {
     meaning: u64,
     /// How far down it all it stands.
     top: f32,
+    /// How high the view is that it scrolls in.
+    high: f32,
     /// Whether something is told over the page there, or a dialog open, which a press on it ends.
     told: bool,
     dialog: bool,
@@ -107,8 +109,12 @@ impl App for Asks {
                 });
             }
         };
+        let view = Rect {
+            bottom: VIEW.top + self.high,
+            ..VIEW
+        };
         self.list
-            .show_one(ui, VIEW, &look, (600.0, None), (None, |_, _| None), paint);
+            .show_one(ui, view, &look, (600.0, None), (None, |_, _| None), paint);
         if self.told || self.dialog {
             let from = self.over;
             button(ui, &theme, Kind::Plain, &OVER, |_, _| Point::new(from, at));
@@ -122,6 +128,7 @@ fn open<D: Driver<Asks>>() -> D {
         has_button: false,
         meaning: 1,
         top: 100.0,
+        high: VIEW.height(),
         told: false,
         dialog: false,
         over: 20.0,
@@ -280,10 +287,10 @@ fn looks_ready<D: Driver<Asks>>(window: &D) -> Option<bool> {
 /// Something that has the button come or move, and what it is.
 type Change<D> = (&'static str, fn(&mut D));
 
-/// In each frame after it came, after it was moved, after something on it went, and as a person scrolls: a press right after
+/// In each frame after it came, after it was moved, after something on it went, after more of the view shows, and as a person scrolls: a press right after
 /// that frame does as the frame showed. The frame in which it is ready comes by itself.
 fn it_looks_as_the_next_press_finds_it<D: Driver<Asks>>() {
-    let changes: [Change<D>; 4] = [
+    let changes: [Change<D>; 5] = [
         ("it came", |_| {}),
         ("it moved", |window| {
             window.stand();
@@ -294,6 +301,12 @@ fn it_looks_as_the_next_press_finds_it<D: Driver<Asks>>() {
             window.app_mut().app.told = true;
             window.stand();
             window.app_mut().app.told = false;
+            window.frame();
+        }),
+        ("the view was made higher", |window| {
+            window.app_mut().app.high = 90.0;
+            window.stand();
+            window.app_mut().app.high = VIEW.height();
             window.frame();
         }),
         ("a dialog closed by a press there", |window| {

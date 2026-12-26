@@ -698,8 +698,8 @@ fn a_side_that_a_person_comes_back_to_by_a_press_moves_no_call_after_that() {
         ]
     };
     for size in sizes() {
-        for last in [32, 33] {
-            let case = format!("{size:?}, {last}");
+        for (last, is_by_key) in [(32, false), (33, false), (32, true), (33, true)] {
+            let case = format!("{size:?}, {last}, {is_by_key}");
             with_side(&calls(32));
             let mut window = opened(size);
             go_to_verdict(&mut window, 32);
@@ -715,14 +715,18 @@ fn a_side_that_a_person_comes_back_to_by_a_press_moves_no_call_after_that() {
                 .unwrap();
             window.stand();
             // It leads to where a person still has to choose, which is a link to that side.
-            support::go_to(&mut window, &Id::View(InView::Undecided));
-            window.key(Key::Enter, Modifiers::NONE, true);
+            let link = Id::View(InView::Undecided);
+            support::go_to(&mut window, &link);
+            window.stand();
+            match is_by_key {
+                true => window.press(Key::Enter, Modifiers::NONE),
+                false => window.click(support::shows(&window, &link).center()),
+            }
             for _ in 0..3 {
                 window.frame();
             }
             let stood = calls_at(&window);
             assert!(!stood.is_empty(), "{case}: it leads to them");
-            window.key(Key::Enter, Modifiers::NONE, false);
             for _ in 0..40 {
                 window.frame();
                 same(&calls_at(&window), &stood, &case);
@@ -1605,9 +1609,10 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
 #[test]
 fn no_press_in_any_order_approves_what_had_not_stood_there() {
     let mut count = (0, 0);
-    // In 173 the notices lie over what leads to the next call. In 358 a press follows on that, half a second after. In 147 a person comes back to a side by a press, whose calls
+    // In 173 the notices lie over what leads to the next call. In 358 a press follows on that, half a second after. In 368 the window is made
+    // larger, and a call comes into view by that. In 147 a person comes back to a side by a press, whose calls
     // moved by 42 px as that was over.
-    let seeds = (0..40).chain([147, 173, 358]);
+    let seeds = (0..40).chain([147, 173, 358, 368]);
     seeds.for_each(|seed| walk(seed, 60, &mut count));
     assert!(count.0 > 5 && count.1 > 5, "{count:?}");
 }
