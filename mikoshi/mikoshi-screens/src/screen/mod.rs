@@ -48,6 +48,7 @@ mod view;
 
 pub use events::Act;
 pub use names::rows;
+pub use pdf::Leaf;
 
 use self::events::EventLog;
 use self::faults::Faults;
@@ -116,6 +117,8 @@ pub enum Id {
     Key(usize, Option<usize>),
     /// An event of the signal flow, by its number among all that were read.
     Event(u64),
+    /// The number of the page of a PDF that is read, in which another can be typed.
+    PageNumber,
     /// What selects by touch.
     Grip(Grip),
     /// What happened last, told to an accessibility tool and drawn nowhere; each is another, so that the same
@@ -205,6 +208,8 @@ pub enum Region {
     Pages,
     /// Which of them is read, on the line beneath them.
     PageRead,
+    /// That what was typed for its number is no page.
+    NoPage,
     /// Why that page can't be shown, or that it may lack letters.
     PageNote,
     /// That the PDF is damaged.
@@ -363,6 +368,8 @@ pub enum Command {
     Conversation(Reading),
     /// Something among the events.
     Event(Act),
+    /// Something with the pages of a PDF.
+    Pages(Leaf),
     /// Files that came from outside: dropped, or picked in the system's dialog.
     Files(Files),
     /// Ends telling why the last thing couldn't be done.
@@ -645,6 +652,7 @@ impl<F: Feed> native_frame::App for Screen<F> {
                 }
             }
             Command::Event(act) => self.act_on_events(act),
+            Command::Pages(leaf) => self.leaf(leaf),
             Command::Files(files) => self.take_files(files),
             Command::EndRefusal => self.refusal.clear(),
             Command::Quit => backend.close(),

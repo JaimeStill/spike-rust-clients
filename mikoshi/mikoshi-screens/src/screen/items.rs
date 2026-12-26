@@ -2,6 +2,7 @@
 //! page's size, the steps to the next and the one before, and its number, in the web client's order. The head and the
 //! foot stay while the items scroll.
 
+use super::controls::number_size;
 use super::names::offered;
 use super::page::{UNREAD, refusal};
 use super::places::Shows;
@@ -16,9 +17,7 @@ use mikoshi_state::request::Covered;
 use mikoshi_state::state::State;
 use mikoshi_state::view::View;
 use native_components::glyph::octicons;
-use native_components::{
-    Entries, Entry, Theme, field_height, mark_button_size, stepper_inline_size,
-};
+use native_components::{Entries, Entry, Theme, mark_button_size, stepper_inline_size};
 use native_interface::aria::Role;
 use native_interface::{Control, Many};
 use native_surface::{Color, Job, Point, Rect, Segment};
@@ -328,15 +327,11 @@ impl<F: Feed> Screen<F> {
         let rule = space.xs;
         foot.line = Some(rule);
         let top = rule + theme.width.thin + space.xs;
-        let high = field_height(theme, 1, false);
+        let (field, high) = number_size(ui, theme, &self.number());
         let size = Id::View(InView::PageSize);
         let (wide, own) = stepper_inline_size(ui, theme, &size, f32::INFINITY);
         let first = Rect::sized(Point::new(reach, top), wide, own);
 
-        let number = self.number();
-        let digits = ui.words(&number, theme.control(theme.ink)).width;
-        let digit = ui.words("0", theme.control(theme.ink)).width;
-        let field = digits.max(3.0 * digit) + 2.0 * (space.xs2 + theme.width.thin) + 2.0;
         let paging = match self.feed.state().view() {
             View::Context(view) => view.paging(),
             _ => None,
@@ -345,7 +340,7 @@ impl<F: Feed> Screen<F> {
         let count = count.map(|it| ui.words(&format!("/ {it}"), theme.small(theme.muted)));
         let step = mark_button_size(ui, theme);
         let said = count.as_ref().map_or(0.0, |it| it.width.ceil() + gap);
-        let all = 2.0 * (step.0 + gap) + field.ceil() + said;
+        let all = 2.0 * (step.0 + gap) + field + said;
         let right = width - reach;
         let is_beside = first.right + space.xs + all <= right;
         let line = if is_beside {
@@ -370,7 +365,7 @@ impl<F: Feed> Screen<F> {
         let place = put(step.0, step.1);
         foot.marks
             .push((Id::View(InView::PreviousPage), ARROWS[0], place));
-        let place = put(field.ceil(), high);
+        let place = put(field, high);
         foot.controls.push((Id::View(InView::PageNumber), place));
         if let Some(count) = count {
             let place = put(count.width.ceil(), count.height);

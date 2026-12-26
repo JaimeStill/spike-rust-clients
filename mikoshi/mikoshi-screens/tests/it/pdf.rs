@@ -193,7 +193,8 @@ fn by_the_keyboard_alone_a_person_goes_through_the_pages_and_is_told_which_they_
         go_to(&mut window, &PAGES);
         press(&mut window, Key::End);
         assert_eq!(read(&window), "Page 10000 of 10000");
-        assert!(says(&window, "Page 10000 of 10000"));
+        assert_eq!(number(&window), "10000");
+        assert!(says(&window, "of 10000"));
         press(&mut window, Key::Home);
         assert_eq!(read(&window), "Page 1 of 10000");
         press(&mut window, Key::PageDown);
@@ -206,9 +207,11 @@ fn by_the_keyboard_alone_a_person_goes_through_the_pages_and_is_told_which_they_
         press(&mut window, Key::PageUp);
         assert_eq!(read(&window), "Page 1 of 10000");
         // What there is to do is what comes next.
-        window.tab(false);
-        rest(&mut window);
-        assert_eq!(window.app().focus(), Some(&SAVE));
+        for next in [Id::PageNumber, SAVE] {
+            window.tab(false);
+            rest(&mut window);
+            assert_eq!(window.app().focus(), Some(&next));
+        }
     }
 }
 
@@ -600,4 +603,118 @@ fn a_download_says_how_it_stands_over_its_button_which_stays() {
     assert!(saved.bottom <= now.top);
     assert_eq!((now.right, now.top), (before.right, before.top));
     assert!(says(&window, "Stop saving"));
+}
+
+fn number(window: &Shown) -> String {
+    support::heard(window, &Id::PageNumber)
+        .unwrap()
+        .value
+        .map(Into::into)
+        .unwrap_or_default()
+}
+
+/// Goes on from the field to what follows it, and comes back, with all of it selected.
+fn to_download_and_back(window: &mut Shown) {
+    support::tab_to(window, &SAVE);
+    window.tab(true);
+    rest(window);
+    assert_eq!(window.app().focus(), Some(&Id::PageNumber));
+}
+
+fn no_page(window: &Shown) -> Option<String> {
+    support::declared(window, Region::NoPage)
+}
+
+#[test]
+fn a_number_that_is_typed_goes_to_its_page() {
+    for size in SIZES {
+        let mut window = open(412, size, WHOLE);
+        support::tab_to(&mut window, &Id::PageNumber);
+        assert_eq!(number(&window), "1");
+        // The field has what it held selected, so what is typed takes its place.
+        window.text("300");
+        rest(&mut window);
+        assert_eq!(read(&window), "Page 1 of 412", "before Return");
+        press(&mut window, Key::Enter);
+        assert_eq!(read(&window), "Page 300 of 412");
+        assert_eq!(number(&window), "300");
+        assert_eq!(window.app().focus(), Some(&Id::PageNumber));
+        // It says where a person goes by other ways too.
+        turn(&mut window, 2000.0);
+        assert_ne!(number(&window), "300");
+        assert_eq!(read(&window), format!("Page {} of 412", number(&window)));
+    }
+}
+
+#[test]
+fn what_is_no_page_says_so_and_moves_nothing_and_escape_puts_back_what_stood() {
+    for size in SIZES {
+        for typed in ["0", "413", "-1", "two", "", "99999999999999999999999"] {
+            let mut window = open(412, size, WHOLE);
+            support::tab_to(&mut window, &Id::PageNumber);
+            window.text("7");
+            press(&mut window, Key::Enter);
+            draw(&mut window, WHOLE);
+            let place = pictures(&window)[0];
+            to_download_and_back(&mut window);
+            window.text(typed);
+            if typed.is_empty() {
+                window.erase(true, false);
+            }
+            rest(&mut window);
+            assert_eq!(no_page(&window), None, "{typed:?}: not while it is typed");
+            press(&mut window, Key::Enter);
+            let said = "There is no such page. Type a number from 1 to 412.";
+            assert_eq!(no_page(&window).as_deref(), Some(said), "{typed:?}");
+            assert_eq!(number(&window), typed);
+            assert!(support::heard(&window, &Id::PageNumber).unwrap().invalid);
+            press(&mut window, Key::Escape);
+            assert_eq!((no_page(&window), number(&window)), (None, "7".to_owned()));
+            assert_eq!(window.app().focus(), Some(&Id::PageNumber));
+            assert_eq!(pictures(&window)[0], place, "{typed:?}");
+        }
+    }
+}
+
+#[test]
+fn a_number_that_is_left_goes_there_and_one_that_is_scrolled_from_is_let_go_of() {
+    let mut window = open(412, SIZES[0], WHOLE);
+    support::tab_to(&mut window, &Id::PageNumber);
+    window.text("20");
+    to_download_and_back(&mut window);
+    assert_eq!(read(&window), "Page 20 of 412");
+    window.text("300");
+    turn(&mut window, 300.0);
+    to_download_and_back(&mut window);
+    assert_eq!(read(&window), "Page 20 of 412", "they went on from there");
+    // One that is none is taken back as they leave it.
+    window.text("900");
+    to_download_and_back(&mut window);
+    assert_eq!((no_page(&window), number(&window)), (None, "20".to_owned()));
+}
+
+#[test]
+fn the_field_for_a_page_can_be_used_in_every_window_at_every_text_size() {
+    for size in [
+        (390.0, 844.0),
+        (1280.0, 720.0),
+        (320.0, 400.0),
+        (1280.0, 320.0),
+    ] {
+        for text in TextSize::ALL {
+            let mut window = empty(size, *text);
+            give(&mut window, pages(412));
+            draw(&mut window, WHOLE);
+            support::tab_to(&mut window, &Id::PageNumber);
+            shows_whole(&window, &Id::PageNumber).unwrap();
+            window.text("300");
+            press(&mut window, Key::Enter);
+            assert_eq!(read(&window), "Page 300 of 412", "{size:?} {text:?}");
+        }
+    }
+    let only = open(1, SIZES[0], WHOLE);
+    assert!(
+        support::is_gone(&only, &Id::PageNumber),
+        "there is nowhere to go"
+    );
 }

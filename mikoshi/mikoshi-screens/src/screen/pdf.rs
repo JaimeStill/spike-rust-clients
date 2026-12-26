@@ -4,6 +4,7 @@
 //! The window tells the state which pages show and how wide ([`Screen::see_pages`]), as it tells it how wide it is itself, and
 //! the state asks for the page that is wanted next.
 
+use super::controls::number_size;
 use super::session::{Piece, Placed};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
@@ -11,7 +12,8 @@ use mikoshi_domain::content::pdf::{Pdf, Room, Sight};
 use mikoshi_state::command::Command as Asked;
 use mikoshi_state::focus::InView;
 use native_components::layout::{Align, Part};
-use native_components::{Contents, Leaf, Over, Sheaf, Sheet, Theme};
+use native_components::{Contents, Leaf as Shown, Over, Sheaf, Sheet, Theme};
+use native_interface::{Control, Key, Kind};
 use native_surface::{Job, Level, Picture, Rect};
 use native_view::{Page, Ui};
 use std::time::{Duration, Instant};
@@ -27,6 +29,25 @@ const LACKS: &str = "Letters may be missing from this page: the file names a fon
 /// What is said of a file that is damaged, for as long as it shows.
 pub(super) const DAMAGED: &str = "This file is damaged or cut off. Pages may be missing.";
 
+/// What a person does with the pages.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Leaf {
+    /// Types this for the number of the page to go to.
+    Write(String),
+    /// Goes to the page of the number that was typed.
+    Go,
+    /// Takes back what was typed.
+    PutBack,
+}
+
+/// What was typed for the number of a page.
+#[derive(Debug)]
+pub(super) struct Typed {
+    text: String,
+    /// Whether a person asked to go there, and there is no such page.
+    is_refused: bool,
+}
+
 /// What a tool is told of the pages, which are pictures to it.
 const UNTOLD: &str =
     "The text of a PDF can't be read here. Download the file to read it in another program.";
@@ -35,7 +56,9 @@ const UNTOLD: &str =
 fn is_foot(id: &Id) -> bool {
     matches!(
         id,
-        Id::Region(Region::Damage | Region::PageNote | Region::Saved | Region::PageRead)
+        Id::Region(
+            Region::Damage | Region::PageNote | Region::Saved | Region::NoPage | Region::PageRead
+        ) | Id::PageNumber
             | Id::View(InView::TryPage | InView::Save)
     )
 }
@@ -124,9 +147,77 @@ impl<F: Feed> Screen<F> {
             (Region::Damage, self.pdf().is_some_and(Pdf::is_damaged)),
             (Region::PageNote, has_pages && self.page_note().is_some()),
             (Region::Saved, has_pages && self.saving_said().is_some()),
-            (Region::PageRead, has_pages),
+            (Region::NoPage, self.no_page().is_some()),
         ];
         self.declare_said(page, said);
+        if self.has_page_number() {
+            let submit = Command::Pages(Leaf::Go);
+            let own = Control {
+                about: self.no_page(),
+                is_invalid: self.no_page().is_some(),
+                ..Control::new("Page number", Kind::Field { submit })
+            };
+            // Else Escape does what it does anywhere on the page.
+            let typed = self.here.typed.as_ref();
+            let back = typed.map(|_| (Key::Escape.into(), Command::Pages(Leaf::PutBack)));
+            page.open(Id::PageNumber, own, back.into_iter().collect());
+            page.close();
+        }
+        self.declare_said(page, [(Region::PageRead, has_pages)]);
+    }
+
+    /// Whether there is another page to go to.
+    fn has_page_number(&self) -> bool {
+        self.pdf().is_some_and(|it| it.sizes().len() > 1)
+    }
+
+    /// What the field for the page's number has in it: what was typed, or the page that is read.
+    pub(super) fn page_number(&self) -> String {
+        let read = || self.here.leaves.read().map(|it| (it + 1).to_string());
+        let typed = self.here.typed.as_ref().map(|it| it.text.clone());
+        typed.or_else(read).unwrap_or_default()
+    }
+
+    /// What is said of a number that is no page's, once a person has asked to go there.
+    pub(super) fn no_page(&self) -> Option<String> {
+        self.here.typed.as_ref().filter(|it| it.is_refused)?;
+        let all = self.pdf()?.sizes().len();
+        Some(format!(
+            "There is no such page. Type a number from 1 to {all}."
+        ))
+    }
+
+    /// Does what a person asks of the pages.
+    pub(super) fn leaf(&mut self, leaf: Leaf) {
+        match leaf {
+            Leaf::Write(text) => {
+                self.here.typed = Some(Typed {
+                    text,
+                    is_refused: false,
+                });
+            }
+            Leaf::PutBack => self.here.typed = None,
+            Leaf::Go => {
+                let Some(typed) = &mut self.here.typed else {
+                    return;
+                };
+                let all = self.feed.state().pdf().map_or(0, |it| it.sizes().len());
+                let page = typed.text.trim().parse::<usize>().ok();
+                match page.filter(|it| (1..=all).contains(it)) {
+                    Some(page) => {
+                        self.here.typed = None;
+                        self.here.leaves.go_to(page - 1);
+                    }
+                    None => typed.is_refused = true,
+                }
+            }
+        }
+    }
+
+    /// Goes to the page that was typed, as the field is left. What is none is taken back: the person is elsewhere by then.
+    pub(super) fn leave_page_number(&mut self) {
+        self.leaf(Leaf::Go);
+        self.here.typed = None;
     }
 
     /// Finds the place of the line beneath the pages, and of what is said over it, so that the buttons stay where they are
@@ -156,9 +247,21 @@ impl<F: Feed> Screen<F> {
         let saved = self
             .saving_said()
             .and_then(|(said, has_failed)| words(Region::Saved, &said, has_failed));
-        let read = self.page_said(self.here.leaves.read());
-        let read = Job::new(&read, theme.reading(theme.ink));
-        let read = Part::words(read).key(Id::Region(Region::PageRead));
+        let no_page = self
+            .no_page()
+            .and_then(|said| words(Region::NoPage, &said, true));
+        let plain = |said: &str| Part::words(Job::new(said, theme.reading(theme.ink)));
+        let told = Id::Region(Region::PageRead);
+        let read = if self.has_page_number() {
+            let all = self.pdf().map_or(0, |it| it.sizes().len());
+            // As wide for each page as for the last, so that nothing beside it moves.
+            let size = number_size(ui, theme, &all.to_string());
+            let number = Part::sized(Id::PageNumber, size).shrink(0.0);
+            let row = Part::row().gap(theme.space.xs3).align_items(Align::Center);
+            row.with([plain("Page"), number, plain(&format!("of {all}")).key(told)])
+        } else {
+            plain(&self.page_said(self.here.leaves.read())).key(told)
+        };
         let does = [InView::TryPage, InView::Save].map(Id::View);
         let does = does.into_iter().filter(|id| has(id));
         let does = does.map(|id| Part::named(id).shrink(0.0));
@@ -172,6 +275,7 @@ impl<F: Feed> Screen<F> {
             .with(damage)
             .with(note)
             .with(saved)
+            .with(no_page)
             .with([line.with([read, does])]);
         let mut measures = self.measures(ui, (width, f32::INFINITY));
         Placed::of(&self.laid(foot, &page, &mut measures, width))
@@ -195,10 +299,10 @@ impl<F: Feed> Screen<F> {
         let leaf = |index| {
             let pdf = state.pdf();
             if pdf.is_some_and(|it| it.failed(index).is_some()) {
-                return Leaf::Words(UNSHOWN);
+                return Shown::Words(UNSHOWN);
             }
             pdf.and_then(|it| picture(it, index))
-                .map_or(Leaf::Awaited(DRAWING), Leaf::Picture)
+                .map_or(Shown::Awaited(DRAWING), Shown::Picture)
         };
         let sheaf = Sheaf {
             room,
@@ -212,6 +316,10 @@ impl<F: Feed> Screen<F> {
             },
         };
         let (top, bottom) = self.here.leaves.show(ui, theme, view, &sheaf);
+        if self.here.leaves.is_scrolled() {
+            // They go on from where they went by themselves, which the number says then.
+            self.here.typed = None;
+        }
         ui.within(view, |ui| {
             self.show_session(ui, theme, over, (view, top - over.bottom));
             self.show_session(ui, theme, under, (view, bottom));

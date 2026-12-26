@@ -84,6 +84,8 @@ pub struct Leaves<I, D> {
     awaited: Vec<(usize, f64)>,
     /// What room each had last.
     room: LeafRoom,
+    /// How high the view was by which it is told which is read.
+    high: f64,
 }
 
 impl<I: Clone + PartialEq + Hash, D: PartialEq> Leaves<I, D> {
@@ -98,6 +100,7 @@ impl<I: Clone + PartialEq + Hash, D: PartialEq> Leaves<I, D> {
             rests: (None, 0.0),
             awaited: Vec::new(),
             room: (0, 1.0),
+            high: 0.0,
         }
     }
 
@@ -160,6 +163,38 @@ impl<I: Clone + PartialEq + Hash, D: PartialEq> Leaves<I, D> {
         self.read
     }
 
+    /// Goes to one of them, by its number from 0: its top is at the view's top then. Where another would be [read](Self::read) there,
+    /// since this one is low or stands near the end, it is as near to that as this one is read at. Where
+    /// all of them are in view it goes nowhere.
+    pub fn go_to(&mut self, index: usize) {
+        let Some(row) = self.list.rows().get(index) else {
+            return;
+        };
+        let is_past = |from| self.at(from).is_some_and(|it| it > index);
+        let (mut near, mut past) = (0.0, row.top);
+        if is_past(past) {
+            // The line that is read goes down all the way as the view does, so there is one place where it leaves this one.
+            while past - near > 0.5 {
+                let middle = f64::midpoint(near, past);
+                *(if is_past(middle) {
+                    &mut past
+                } else {
+                    &mut near
+                }) = middle;
+            }
+            // Clear of that place, which a rounding might cross.
+            near = (near - 0.5).max(0.0);
+        } else {
+            near = past;
+        }
+        self.list.jump_to(near);
+    }
+
+    /// Whether the person scrolled them in the frame that was shown last.
+    pub fn is_scrolled(&self) -> bool {
+        self.list.scrolled().is_some_and(|by| by != 0.0)
+    }
+
     /// The same once they have stayed at it, for a tool.
     pub fn rests_at(&self) -> Option<usize> {
         self.rests.0
@@ -220,14 +255,15 @@ impl<I: Clone + PartialEq + Hash, D: PartialEq> Leaves<I, D> {
         if let Some(foot) = sheaf.foot {
             self.list.turn_over(ui, foot);
         }
-        self.note(ui, (rect.top, sheaf.room));
+        self.high = sheaf.room.into();
+        self.note(ui, rect.top);
         self.list.span()
     }
 
     /// Notes which is read, and whether the person stays there.
-    fn note(&mut self, ui: &mut Ui<'_, I>, (top, room): (f32, f32)) {
+    fn note(&mut self, ui: &mut Ui<'_, I>, top: f32) {
         let now = ui.time();
-        let read = self.at(top, room.into());
+        let read = self.at(self.list.distance(top));
         if self.read != read {
             (self.read, self.rests.1) = (read, now);
         }
@@ -241,12 +277,13 @@ impl<I: Clone + PartialEq + Hash, D: PartialEq> Leaves<I, D> {
         }
     }
 
-    /// The one at the line that is read, which goes down the view as the person goes down the leaves.
-    fn at(&self, top: f32, room: f64) -> Option<usize> {
+    /// The one at the line that is read in a view this far from the top of everything. The line goes down the view as the person
+    /// goes down the leaves.
+    fn at(&self, from: f64) -> Option<usize> {
+        let room = self.high;
         let rows = self.list.rows();
         let start = rows.first()?.top;
         let end = rows.last().map(|it| it.top + f64::from(it.height))?;
-        let from = self.list.distance(top);
         if from + room <= start || from >= end {
             return None;
         }

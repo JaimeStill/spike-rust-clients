@@ -157,6 +157,10 @@ impl<F: Feed> Screen<F> {
             let _ = self.feed.run(Asked::ShowTypedPage);
             self.settle();
         }
+        if self.here.focus == Some(Id::PageNumber) && *id != Id::PageNumber {
+            // The same.
+            self.leave_page_number();
+        }
         if from == Some(&Id::View(InView::Stop)) && *id == Id::View(InView::Message) {
             // It fell there as the answer ended, and an Enter that is on its way was for Stop: it isn't to send the draft.
             let _ = self.feed.run(Asked::HoldDraft);

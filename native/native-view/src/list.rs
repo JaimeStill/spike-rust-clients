@@ -671,6 +671,12 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         }
     }
 
+    /// The same at a person's word, as they name a place. What the wheel still had to glide over ends.
+    pub fn jump_to(&mut self, offset: f64) {
+        self.glide = 0.0;
+        self.scroll_to(offset);
+    }
+
     /// Whether it follows its end by the rule of a list of controls ([`Tended`]).
     fn tends(&self) -> bool {
         self.tended.is_on && self.follows

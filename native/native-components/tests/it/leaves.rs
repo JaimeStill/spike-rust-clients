@@ -22,6 +22,8 @@ on_each_backend!(
     one_that_is_narrower_than_the_view_stands_in_its_middle,
     what_a_leaf_says_stands_where_it_is_seen,
     one_that_takes_long_says_so_and_a_tool_is_told_once_a_person_stays,
+    each_can_be_gone_to_and_is_the_one_that_is_read_then,
+    who_goes_to_one_as_the_wheel_still_turns_them_comes_to_that_one,
 );
 
 /// The region that scrolls, what stands over the leaves in it, and the leaves.
@@ -423,4 +425,49 @@ fn each_stands_on_the_displays_own_pixels() {
         let is_on_one = |it: &f32| (it - it.round()).abs() < 0.01;
         assert!(edges.iter().all(is_on_one), "{scale}: {edges:?}");
     }
+}
+
+fn each_can_be_gone_to_and_is_the_one_that_is_read_then<D: Driver<Reader>>() {
+    // Higher than the view; several in one view; both, with a low one at the end; and all of them in one view.
+    let mixed = vec![1.4, 0.2, 0.2, 1.4, 0.3, 0.2];
+    for shapes in [vec![1.4; 9], vec![0.2; 40], mixed, vec![0.1; 3]] {
+        let count = shapes.len();
+        let mut window: D = open(shapes.clone());
+        for index in (0..count).chain((0..count).rev()) {
+            window.app_mut().app.leaves.go_to(index);
+            window.frame();
+            window.rest();
+            let leaves = &reader(&window).leaves;
+            // Where all of them are in view nothing moves, and the first is read.
+            let is_read = leaves.read() == Some(index) || shapes.len() == 3;
+            assert!(is_read, "{index} of {shapes:?}");
+            assert!(leaves.shown().contains(&index), "{index} of {shapes:?}");
+            if shapes[index] > 1.0 {
+                let (first, down) = place(&window);
+                assert!(first == index && down.abs() < 0.01, "{down} of {index}");
+            }
+        }
+        // There is none after the last.
+        window.app_mut().app.leaves.go_to(count);
+        window.frame();
+        window.rest();
+        assert_eq!(reader(&window).leaves.read(), Some(0));
+    }
+}
+
+fn who_goes_to_one_as_the_wheel_still_turns_them_comes_to_that_one<D: Driver<Reader>>() {
+    let mut window: D = open(vec![1.4; 40]);
+    window.point(Point::new(100.0, 100.0));
+    window.wheel(Wheel {
+        lines: -30.0,
+        points: 0.0,
+    });
+    window.frame();
+    window.frame();
+    window.app_mut().app.leaves.go_to(7);
+    window.frame();
+    window.rest();
+    let (first, down) = place(&window);
+    assert_eq!(reader(&window).leaves.read(), Some(7));
+    assert!(first == 7 && down.abs() < 0.01, "{down} of {first}");
 }
