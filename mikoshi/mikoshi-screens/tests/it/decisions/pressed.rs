@@ -189,6 +189,9 @@ fn nothing_beneath_the_calls_moves_under_a_press_as_the_last_is_decided() {
             assert_eq!(places(&window), shows, "{case}: nor under the second");
             assert_eq!(window.app().focus(), Some(&on), "{case}");
             window.rest();
+            // One in view says so then, until they press once more.
+            window.click(at);
+            window.stand();
             assert_eq!(shown(&window), 0, "{case}: then it goes");
         }
     }

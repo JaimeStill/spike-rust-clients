@@ -37,7 +37,7 @@ pub use button::{
     glyph_button, glyph_button_size, label_size, label_size_within, mark_button, mark_button_size,
     ring,
 };
-pub use choice::{check, check_size, choice, choice_height, chosen_place};
+pub use choice::{check, check_size, choice, choice_height, choice_height_of, chosen_place};
 pub use contents::Contents;
 pub use entry::{Entries, Entry, EntryList};
 pub use field::{Prompt, area_height, field, field_height, named_height};

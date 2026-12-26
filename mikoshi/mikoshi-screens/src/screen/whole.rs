@@ -49,10 +49,12 @@ impl<F: Feed> Screen<F> {
         if !self.is_session_read() {
             return;
         }
+        self.note_answers();
         if self.here.turned.is_known && self.pressing.is_on() {
             // What a person chooses by that press is counted.
             if self.shows_all() {
                 self.count();
+                self.keep_controls();
             }
             return;
         }
@@ -68,6 +70,7 @@ impl<F: Feed> Screen<F> {
             failure: self.fails_now(),
             standing: self.stands_now(),
         };
+        self.keep_controls();
     }
 
     /// After how long another frame has to come, in which it turns: `None` where it stands as it is to. One comes by itself as

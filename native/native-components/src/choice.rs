@@ -2,7 +2,7 @@
 
 use crate::field::name_above;
 use crate::{Theme, flow, ring};
-use native_interface::Kind;
+use native_interface::{Control, Kind};
 use native_surface::{Job, Laid, Point, Rect};
 use native_view::Ui;
 use std::hash::Hash;
@@ -71,12 +71,22 @@ pub fn choice_height<I: Clone + PartialEq + Hash>(
     id: &I,
     width: f32,
 ) -> f32 {
-    let Some(control) = ui.control(id) else {
-        return 0.0;
-    };
+    let control = ui.control(id);
+    control.map_or(0.0, |it| choice_height_of(ui, theme, it, width))
+}
+
+/// The same of one that isn't on the page, as for the room that is kept of one that has gone.
+pub fn choice_height_of<I: Clone + PartialEq + Hash, C>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    control: &Control<C>,
+    width: f32,
+) -> f32 {
     let Kind::Choice { options: names, .. } = &control.kind else {
         return 0.0;
     };
+    // What each sends says nothing of its size.
+    let names: Vec<_> = names.iter().map(|(name, _)| (name.clone(), ())).collect();
     let names = (control.name.as_str(), &names[..]);
     options(ui, theme, names, Rect::sized(Point::ZERO, width, 0.0)).1
 }

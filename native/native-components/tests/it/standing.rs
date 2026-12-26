@@ -17,6 +17,7 @@ on_each_backend!(
     what_lay_over_it_was_pressed_and_not_it,
     a_tool_names_what_it_means,
     it_looks_as_the_next_press_finds_it,
+    a_press_finds_what_the_paint_was_told_and_nothing_else,
 );
 
 const APPROVE: u8 = 1;
@@ -36,6 +37,8 @@ struct Asks {
     dialog: bool,
     /// Where that starts from the left.
     over: f32,
+    /// Whether whoever paints the button asks how it is to look.
+    asks: bool,
     list: List<(), ()>,
     approved: Vec<u64>,
 }
@@ -88,12 +91,17 @@ impl App for Asks {
             paint: 0,
             bar: (theme.muted, theme.ink),
         };
-        let (at, has_button) = (self.top, self.has_button);
+        let (at, has_button, asks) = (self.top, self.has_button, self.asks);
         let paint = |ui: &mut Ui<'_, u8>, top: f32| {
             button(ui, &theme, Kind::Plain, &FIELD, |_, _| {
                 Point::new(150.0, top + 10.0)
             });
-            if has_button {
+            if has_button && !asks {
+                ui.place(
+                    &APPROVE,
+                    Rect::sized(Point::new(20.0, top + at), 80.0, 30.0),
+                );
+            } else if has_button {
                 button(ui, &theme, Kind::Plain, &APPROVE, |_, _| {
                     Point::new(20.0, top + at)
                 });
@@ -117,6 +125,7 @@ fn open<D: Driver<Asks>>() -> D {
         told: false,
         dialog: false,
         over: 20.0,
+        asks: true,
         list: List::new("asks", false),
         approved: Vec::new(),
     };
@@ -331,4 +340,16 @@ fn it_looks_as_the_next_press_finds_it<D: Driver<Asks>>() {
             assert_eq!(looks_ready(&window), Some(true), "{what}");
         }
     }
+}
+
+/// One that is painted without asking how it is to look may look ready and not be: no press is for it, however long it stood.
+fn a_press_finds_what_the_paint_was_told_and_nothing_else<D: Driver<Asks>>() {
+    let mut window: D = open();
+    window.app_mut().app.asks = false;
+    window.stand();
+    assert_eq!(press(&mut window, AT, false), []);
+    window.app_mut().app.asks = true;
+    window.frame();
+    pass(&mut window, 0.4);
+    assert_eq!(press(&mut window, AT, false), [1], "it has stood there");
 }

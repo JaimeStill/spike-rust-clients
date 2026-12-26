@@ -126,6 +126,9 @@ fn who_follows_the_end_is_led_to_the_call_and_follows_on_after_it() {
         window.rest();
         in_view(&window, &SEND);
         turned(&mut window, &[]);
+        // They go on from what says that the calls are gone.
+        window.press(Key::Left, Modifiers::NONE);
+        window.stand();
         let last = support::painted(&window, "Answer number 20.").unwrap();
         let view = support::shows(&window, &Id::Region(Region::Conversation));
         assert!(last.bottom <= view.bottom, "{size:?}: {last:?} in {view:?}");

@@ -20,7 +20,7 @@ use mikoshi_fixture::answers::{self, ROOT, SHARE, context};
 use mikoshi_fixture::chat::{
     self as fixture, Held, SESSION, TOOLS, answered, asked, called, child, numbered, pending,
 };
-use mikoshi_screens::screen::{Id, Region};
+use mikoshi_screens::screen::{AskedPart, Id, Region};
 use mikoshi_state::command::{Command, Field, NoticeKey, Refusal};
 use mikoshi_state::focus::{Focus, InNotices, InView};
 use mikoshi_state::location::Location;
@@ -1319,7 +1319,13 @@ fn a_call_that_changed_shows_what_it_is_given_now_in_the_width_there_is_now() {
     assert!(says(&window, "\"all\""));
     let given = format!(r#"{{"keep":"none {}"}}"#, "at all ".repeat(40));
     keeps(&held(&given));
+    let first = call(&window, 31);
     reload(&mut window);
+    // The one that was read keeps its room until the person goes on.
+    let gone = Region::AskedPart(first, AskedPart::Gone);
+    assert!(support::declared(&window, gone).is_some());
+    press(&mut window, Key::Left);
+    window.stand();
     assert!(!says(&window, "\"all\""));
     let whole = mikoshi_domain::legible::json(&given).unwrap();
     assert_eq!(

@@ -643,7 +643,6 @@ impl<F: Feed> native_frame::App for Screen<F> {
             let _ = self.feed.run(Asked::SetWide(is_wide));
         }
         self.pressing = pressing;
-        self.keep_controls();
         self.high = input.size.1;
         self.see_pages(input.time);
         self.end_over(input);
