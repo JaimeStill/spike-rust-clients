@@ -300,7 +300,7 @@ fn a_session_opens_at_the_top_of_a_very_long_call_from_the_first_frame_on() {
             (width, height),
             looks,
         );
-        let mut shown = 0;
+        let (mut shown, mut stood) = (0, None);
         for frame in 0..40 {
             let ids = window.app().page().ids().into_iter().map(|it| it.1);
             let ids: Vec<Id> = ids.collect();
@@ -312,6 +312,10 @@ fn a_session_opens_at_the_top_of_a_very_long_call_from_the_first_frame_on() {
                         let shows = support::shows(&window, &id);
                         let is_top = (all.top - shows.top).abs() <= 1.0;
                         assert!(is_top, "{case}: {shows:?} of {all:?}");
+                        let was = *stood.get_or_insert(all.top);
+                        assert!((all.top - was).abs() <= 1.0, "{case}: {all:?}, not {was}");
+                        let view = view(&window);
+                        assert!(all.top - view.top < 60.0, "{case}: {all:?} in {view:?}");
                         shown += 1;
                     }
                     Id::View(InView::Verdict(_)) => {
