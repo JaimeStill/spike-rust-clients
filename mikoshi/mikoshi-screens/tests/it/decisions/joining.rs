@@ -236,10 +236,7 @@ fn a_call_that_is_gone_says_so_where_its_choice_was_until_a_person_goes_on() {
             window.stand();
             assert_eq!(support::extent(&window, &ask), stood, "{case}: it goes");
             match leaves {
-                0 => {
-                    let message = Id::View(InView::Message);
-                    window.click(support::shows(&window, &message).center());
-                }
+                0 => window.click(Point::new(2.0, 2.0)),
                 1 => {
                     support::go_to(&mut window, &Id::View(InView::Message));
                     window.press(Key::Char('x'), Modifiers::NONE);
@@ -344,8 +341,8 @@ fn the_press_that_leads_back_to_a_side_is_for_no_call_there() {
         (window, at)
     };
     for size in sizes() {
-        for by in 0..5 {
-            let case = format!("{size:?}, {by}");
+        for (by, is_by_key) in (0..5).flat_map(|by| [(by, false), (by, true)]) {
+            let case = format!("{size:?}, {by}, {is_by_key}");
             let (mut window, at) = back(size);
             let on = support::shows(&window, &link).center();
             match by {
@@ -372,15 +369,25 @@ fn the_press_that_leads_back_to_a_side_is_for_no_call_there() {
             let own = verdict(&window, 31);
             assert!(is_there(&window, &own), "{case}: it is there at once");
             assert_eq!(chosen(&window, 31), None, "{case}: that press");
-            for _ in 0..3 {
-                window.click(approve(&window, 31));
-                window.frame();
-                assert_eq!(chosen(&window, 31), None, "{case}: it just came");
-                pass(&mut window, 0.08);
+            if is_by_key {
+                // The focus is on the calls, and the first of what is there to press is the choice.
+                let mut tabs = 0;
+                while window.app().focus() != Some(&own) {
+                    window.tab(false);
+                    window.frame();
+                    tabs += 1;
+                    assert!(tabs < 10, "{case}: Tab comes to it");
+                }
+                window.press(Key::Space, Modifiers::NONE);
+                assert_eq!(chosen(&window, 31), None, "{case}: a key at once");
+            } else {
+                for _ in 0..3 {
+                    window.click(approve(&window, 31));
+                    window.frame();
+                    assert_eq!(chosen(&window, 31), None, "{case}: it just came");
+                    pass(&mut window, 0.08);
+                }
             }
-            support::go_to(&mut window, &own);
-            window.press(Key::Space, Modifiers::NONE);
-            assert_eq!(chosen(&window, 31), None, "{case}: by a key as well");
             window.stand();
             window.click(approve(&window, 31));
             window.frame();
@@ -538,7 +545,7 @@ fn a_call_that_somebody_else_decides_as_the_person_s_choices_go_out_says_so() {
         press(&mut window, Key::Enter);
         assert_eq!(posts(&window).len(), 1, "{size:?}");
         become_now(&mut window, &[own.clone(), other]);
-        window.rest();
+        pass(&mut window, 1.0);
         let (mine, theirs) = (call(&window, 31), call(&window, 32));
         support::go_to(&mut window, &Id::Region(Region::Ask(theirs)));
         window.stand();
@@ -869,7 +876,7 @@ impl Watch {
         if !is_by_hand && !is_mixed {
             // Calls that come where none was are led to in their second frame, which is no time to look.
             let mut stood = before.clone();
-            stood.retain(|it| self.now - it.2 > 0.1);
+            stood.retain(|it| self.of_long(&before, &it.0));
             no_other_took_a_place(&stood, &drawn);
             // Nor bit by bit: of those that are still there none has made way for another.
             for (_, stood) in &self.past {
@@ -880,7 +887,10 @@ impl Watch {
             if let Some((_, stood)) = self.past.first() {
                 the_first_stays(stood, &drawn);
             }
-            self.past.push((self.now, stood));
+            let mut stood = drawn.clone();
+            stood.retain(|it| self.of_long(&before, &it.0));
+            let stood = stood.into_iter().map(|(id, place)| (id, place, self.now));
+            self.past.push((self.now, stood.collect()));
             self.past.retain(|it| self.now - it.0 <= STOOD);
         } else {
             self.past.clear();
@@ -907,6 +917,12 @@ impl Watch {
             let gone = before.into_iter().filter(|it| !is_there(&it.0));
             self.away.extend(gone.map(|(id, _, since)| (id, since)));
         }
+    }
+
+    /// Whether it had stood for a moment before this frame.
+    fn of_long(&self, before: &[(Id, Rect, f64)], id: &Id) -> bool {
+        let own = before.iter().find(|it| it.0 == *id);
+        own.is_some_and(|it| self.now - it.2 > 0.1)
     }
 
     /// What lay over it all has gone: it is seen from now on.
