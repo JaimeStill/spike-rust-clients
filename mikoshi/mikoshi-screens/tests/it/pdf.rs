@@ -551,6 +551,35 @@ fn the_line_beneath_the_pages_is_in_view_and_leaves_enough_of_the_page() {
     }
 }
 
+/// Whatever the window's height, the line is whole at first where it stands beneath the pages, or it stands over them.
+#[test]
+fn the_line_beneath_the_pages_is_never_cut_as_they_open() {
+    let line = Id::Region(Region::PageRead);
+    for width in [390.0, 1280.0] {
+        for text in [TextSize::default(), *TextSize::ALL.last().unwrap()] {
+            let mut stood = [0, 0];
+            for height in (300_u16..=900).step_by(20).map(f32::from) {
+                let mut window = empty((width, height), text);
+                give(&mut window, pages(9));
+                draw(&mut window, WHOLE);
+                let at = support::extent(&window, &line);
+                let is_beneath = at.top > support::extent(&window, &PAGES).top;
+                stood[usize::from(is_beneath)] += 1;
+                if is_beneath {
+                    for id in [&line, &SAVE] {
+                        let shows = shows_whole(&window, id).map(|_| ());
+                        assert_eq!(shows, Ok(()), "{width} by {height}, {text:?}: {id:?}");
+                    }
+                }
+            }
+            assert!(
+                stood.iter().all(|it| *it > 0),
+                "{width}, {text:?}: {stood:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn there_is_one_download_whether_pages_show_or_not() {
     let whats = [

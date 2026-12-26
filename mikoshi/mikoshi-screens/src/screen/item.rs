@@ -441,11 +441,13 @@ impl<F: Feed> Screen<F> {
         let has_pages = self.pdf().is_some();
         let foot = has_pages.then(|| self.arrange_page_read(ui, theme, width));
         let high = foot.as_ref().map_or(0.0, |it| it.bottom);
-        // Where the line beneath the pages would leave too little of them however far a person scrolls, it stands over them and
-        // scrolls away with the rest. What is said over its buttons for a while doesn't count, or the line would jump by it.
+        // Where the item's head and the line beneath the pages would leave too little of them, that line would be cut. It stands
+        // over them there and scrolls away with the head, and they have all of the view once a person has scrolled to them. What
+        // is said over its buttons for a while doesn't count, or the line would jump by it.
         let line = foot.as_ref().map_or(0.0, |it| high - it.tops());
-        let is_low = inside.height() - theme.focus_reach - line < least;
+        let is_low = has_pages && inside.height() - top - line < least;
         let room = inside.height() - top - high;
+        let least = if is_low { inside.height() } else { least };
         let room = fit(theme.focus_reach, inside, room, least);
         let top = if is_low { top + high } else { top };
         let place = Rect::new(0.0, top, width, top + room);
