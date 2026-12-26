@@ -19,3 +19,7 @@ reason = "a client's connections are native-http's, which asks the system whom t
 [[disallowed-methods]]
 path = "rustls::ClientConfig::builder_with_details"
 reason = "a client's connections are native-http's, which asks the system whom to trust"
+
+[[disallowed-methods]]
+path = "std::process::exit"
+reason = "it runs what libraries registered for the end while threads still run, which can abort (issue 246)"
