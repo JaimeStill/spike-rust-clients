@@ -71,7 +71,8 @@ impl App for Views {
         page.open(Id::View, Control::inert("View", Role::Main), Vec::new());
         page.generation(Id::View, self.generation);
         if self.takes_turns {
-            page.alternates = vec![vec![Id::In, Id::Then], vec![Id::Out, Id::Never]];
+            page.alternate([Id::In, Id::Then]);
+            page.alternate([Id::Out, Id::Never]);
         }
         if self.has_button {
             let is_on = self.starts && self.meaning > 0;
