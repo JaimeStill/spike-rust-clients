@@ -659,6 +659,21 @@ fn an_answer_that_ends_without_a_word_is_known_and_no_other() {
             false,
         ),
         ("no turn", Held::default(), false),
+        // What a person decided on is kept as a turn of its own, before the model is asked.
+        (
+            "what decided calls gave",
+            held(turn(2, &[returned("call-1", "[]")])),
+            false,
+        ),
+        (
+            "a sub-agent ended since, and the main agent wasn't told",
+            with(&|it| {
+                let later = agent("finished").replace(r#""ended_at":"2026"#, r#""ended_at":"2027"#);
+                assert_ne!(later, agent("finished"));
+                it.children.push(later);
+            }),
+            false,
+        ),
         (
             "a message waits",
             with(&|it| it.queued.push(queued(&numbered(8), "and?"))),

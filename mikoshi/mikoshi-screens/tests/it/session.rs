@@ -4,7 +4,7 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::support::{
-    self, Answers, Shown, go_to, open, painted, press, rest, silent, start, state,
+    self, Announced, Answers, Shown, go_to, open, painted, press, rest, silent, start, state,
 };
 use mikoshi_domain::chat::NewMessage;
 use mikoshi_domain::chat::answer::{Ending, Reason, Update};
@@ -437,6 +437,36 @@ fn an_answer_shows_as_it_comes_and_each_thing_once() {
     window.rest();
     assert_eq!(said(&window), now, "and the call is still open");
     assert_eq!(support::declared(&window, Region::Standing), None);
+}
+
+/// By the line beneath the conversation, and not again as the session is read, which is drawn anew.
+#[test]
+fn an_answer_that_ends_without_a_word_is_told_once() {
+    let words = "The model ended without an answer. Asking again may help.";
+    for width in [1280.0, 390.0] {
+        keeps(&Held::default());
+        let mut window = at(width);
+        let post = send(&mut window, "And now?");
+        let mut heard = Announced::default();
+        hear(&mut window, &post, [Heard::Started, takes("And now?")]);
+        heard.hear(&window);
+        keeps(&Held {
+            turns: vec![fixture::turn(1, &[asked("And now?")])],
+            ..Held::default()
+        });
+        let ended = Heard::Update(Update::Ended(Ending::Done));
+        for it in [commits(), ended] {
+            hear(&mut window, &post, [it]);
+            heard.hear(&window);
+        }
+        for _ in 0..5 {
+            rest(&mut window);
+            heard.hear(&window);
+        }
+        assert_eq!(heard.times(words), 1, "{width}: {:?}", heard.said);
+        let shown = support::declared(&window, Region::Standing);
+        assert_eq!(shown.as_deref(), Some(words), "{width}");
+    }
 }
 
 /// What stands over the message to send of those that wait, as it is told.
