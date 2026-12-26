@@ -320,7 +320,11 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
                 pressed
                     .and_then(|(id, part)| match part {
                         Part::List => None,
-                        Part::Whole => page.clicked(&id),
+                        Part::Whole => {
+                            let command = page.clicked(&id)?;
+                            self.note_use(&id, page);
+                            Some(command)
+                        }
                         Part::Key(key) => page.pressed(&id, &Press::from(key)),
                         Part::Option(index) => {
                             let control = page.find(&id)?;
@@ -399,6 +403,12 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         self.slide.go(at, track);
     }
 
+    fn note_use<C: Clone>(&mut self, id: &I, page: &Used<'_, I, C>) {
+        if let Some(control) = page.find(id) {
+            self.standing.used(id, &control.kind);
+        }
+    }
+
     /// What a key sends where this control has the focus. One that moves a slider is noted, and one that is held stops where that
     /// is another by now.
     fn press_key<C: Clone>(&mut self, id: &I, press: &Press, page: &Used<'_, I, C>) -> Option<C> {
@@ -408,6 +418,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
             return None;
         }
         let command = page.pressed(id, press)?;
+        self.note_use(id, page);
         if is_slide {
             self.slide.note(id);
         }

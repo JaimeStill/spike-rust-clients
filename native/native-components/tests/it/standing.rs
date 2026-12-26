@@ -20,6 +20,7 @@ on_each_backend!(
     a_tool_names_what_it_means,
     it_looks_as_the_next_press_finds_it,
     a_press_finds_what_the_paint_was_told_and_nothing_else,
+    a_box_that_the_person_turned_takes_the_next_press_at_once,
 );
 
 const APPROVE: u8 = 1;
@@ -32,6 +33,8 @@ struct Asks {
     has_button: bool,
     /// Which call it is for.
     meaning: u64,
+    /// Whether it is a box instead, checked or not. What a press on it means then says which way it turns.
+    checked: Option<bool>,
     /// How far down it all it stands.
     top: f32,
     /// How high the view is that it scrolls in.
@@ -59,10 +62,18 @@ impl App for Asks {
         self.list.declare(&mut page);
         page.add(FIELD, Control::button("Before", (FIELD, 0)));
         if self.has_button {
+            let command = (APPROVE, self.meaning);
+            let mut approve = Control::button("Approve", command);
+            if let Some(checked) = self.checked {
+                approve.kind = native_interface::Kind::Check {
+                    checked,
+                    toggle: command,
+                };
+            }
             let approve = Control {
                 is_final: true,
-                meaning: Some(self.meaning),
-                ..Control::button("Approve", (APPROVE, self.meaning))
+                meaning: Some(self.meaning + u64::from(self.checked == Some(true)) * 100),
+                ..approve
             };
             page.add(APPROVE, approve);
         }
@@ -81,7 +92,10 @@ impl App for Asks {
 
     fn run(&mut self, (id, meaning): (u8, u64), _backend: &mut dyn Backend) {
         match id {
-            APPROVE => self.approved.push(meaning),
+            APPROVE => {
+                self.approved.push(meaning);
+                self.checked = self.checked.map(|it| !it);
+            }
             FIELD => self.before += 1,
             OVER => (self.told, self.dialog) = (false, false),
             _ => {}
@@ -132,6 +146,7 @@ fn open<D: Driver<Asks>>() -> D {
     let asks = Asks {
         has_button: false,
         meaning: 1,
+        checked: None,
         top: 100.0,
         high: VIEW.height(),
         told: false,
@@ -434,4 +449,29 @@ fn a_press_finds_what_the_paint_was_told_and_nothing_else<D: Driver<Asks>>() {
     window.frame();
     window.stand();
     assert_eq!(press(&mut window, AT, false), [1]);
+}
+
+/// Who has just turned a box may turn it back at once: it stands where it did, and they saw it turn. One that turned by itself
+/// they haven't seen, and one that is of another call by then neither.
+fn a_box_that_the_person_turned_takes_the_next_press_at_once<D: Driver<Asks>>() {
+    for by_key in [false, true] {
+        let mut window: D = open();
+        window.app_mut().app.checked = Some(false);
+        window.frame();
+        window.stand();
+        assert_eq!(press(&mut window, AT, by_key), [1], "{by_key}");
+        assert_eq!(press(&mut window, AT, by_key), [1, 1], "{by_key}: back");
+        assert_eq!(press(&mut window, AT, by_key), [1; 3], "{by_key}: again");
+        window.app_mut().app.checked = Some(false);
+        window.frame();
+        assert_eq!(
+            press(&mut window, AT, by_key),
+            [1; 3],
+            "{by_key}: by itself"
+        );
+        window.stand();
+        window.app_mut().app.meaning = 2;
+        window.frame();
+        assert_eq!(press(&mut window, AT, by_key), [1; 3], "{by_key}: another");
+    }
 }

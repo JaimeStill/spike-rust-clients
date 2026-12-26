@@ -307,6 +307,31 @@ fn nothing_is_allowed_for_always_where_nobody_can_say_what_that_adds() {
     );
 }
 
+/// Whether a call's tool is known is said over its buttons: coming later, it would move them.
+#[test]
+fn who_comes_back_to_a_call_finds_at_once_whether_its_tool_is_listed() {
+    let world = World::new();
+    world.keeps(waiting(), |held| {
+        held.pending[0] = pending(&numbered(31), "call-6", "ghost", "{}");
+    });
+    let mut state = world.open(&chat_path(waiting()));
+    let lists = |state: &State| {
+        let ask = state.shown_chat().unwrap().asks(None)[0].clone();
+        state.lists_tool(&ask)
+    };
+    assert_eq!(lists(&state), Some(false));
+    world.run(
+        &mut state,
+        Command::Open(Location::read(&chat_path(plain()))),
+    );
+    let back = Command::Open(Location::read(&chat_path(waiting())));
+    assert_eq!(state.run(back), Ok(()));
+    let are_rules = |it: &Request| matches!(it, Request::Rules(_));
+    state.settle_with(|it| world.answer(it).filter(|_| !are_rules(it)));
+    assert!(state.waits_for().iter().any(|it| are_rules(&it.request)));
+    assert_eq!(lists(&state), Some(false), "while the rules are read");
+}
+
 #[test]
 fn the_rules_are_read_again_as_an_approval_for_always_adds_one() {
     let world = World::new();
