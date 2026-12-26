@@ -23,7 +23,7 @@ const LARGE: i32 = 1 << 20;
 
 /// Has glibc give back each large piece of memory as it is let go. By itself it raises the size at which it does, up to 32 MB,
 /// to that of whatever was let go last, and takes what is smaller from a store for each thread, of which it gives back little:
-/// 24 PDFs opened, zoomed and left kept 577 MB so, and 74 by this (2026-12-26). Other systems' allocators don't do it.
+/// a PDF opened, enlarged and left 24 times kept 577 MB so, and 74 by this (2026-12-26). Other systems' allocators don't do it.
 pub(crate) fn give_back() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     {
