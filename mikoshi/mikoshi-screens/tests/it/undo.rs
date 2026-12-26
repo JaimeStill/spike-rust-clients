@@ -245,6 +245,15 @@ fn the_key_takes_nothing_back_of_a_line_that_came_since_the_last_frame() {
     undo(&mut window);
     assert_eq!(name(&mut window, TOUR), "new");
 
+    // Two that say the same, with no frame between them.
+    let mut window = at(TOUR);
+    rename(&mut window, "new");
+    come(&mut window, "tour");
+    come(&mut window, "new");
+    assert_eq!(state(&window).altered(), Some("Renamed tour to new."));
+    undo(&mut window);
+    assert_eq!(name(&mut window, TOUR), "new", "the same words at once");
+
     let mut window = at(TOUR);
     rename(&mut window, "new");
     go_to(&mut window, &TAB);

@@ -88,7 +88,7 @@ use native_components::{
 use native_frame::Effect;
 use native_surface::{Backend, Color, Files, Input, Point, Rect};
 use native_view::{Page, Pressing, Ui};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
@@ -464,9 +464,9 @@ pub struct Screen<F> {
     has_trouble_come: bool,
     /// What the view said of itself in the last frame.
     was_in_place: InPlace,
-    /// What the line with Undo said in the last frame, if the person saw it there: its key asks by the words that it says now,
-    /// so that no other line passes for one that they read. It is noted as that is painted.
-    altered_seen: RefCell<Option<String>>,
+    /// Which line with Undo the person saw in the last frame, by [its edition](State::altered_edition): its key asks by that of
+    /// the one that is there now, so that no other passes for it. It is noted as that is painted.
+    altered_seen: Cell<Option<u64>>,
     /// The field of the open dialog that the person is at.
     filling: Filling,
     /// Why the last thing that was asked for couldn't be done, until something else is asked for, a person types on, or
@@ -532,7 +532,7 @@ impl<F: Feed> Screen<F> {
             came: None,
             has_trouble_come: false,
             was_in_place: InPlace::default(),
-            altered_seen: RefCell::default(),
+            altered_seen: Cell::default(),
             foot: None,
             filling: Filling::default(),
             refusal: Told::default(),
@@ -736,7 +736,7 @@ impl<F: Feed> native_frame::App for Screen<F> {
 
     fn show(&mut self, ui: &mut Ui<'_, Id>) {
         let window = ui.window();
-        *self.altered_seen.get_mut() = None;
+        self.altered_seen.set(None);
         self.ask_system(ui.backend);
         self.restyle(window.width());
         let theme = self.theme.clone();

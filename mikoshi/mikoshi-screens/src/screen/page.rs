@@ -179,11 +179,9 @@ impl<F: Feed> Screen<F> {
         page.hear(quit, Command::Quit);
         // Only while there is its line, which says what it takes back. Where that is scrolled out of view the key leads to it, and
         // does no more: nobody takes back what they weren't told.
-        if let Some(said) = state.altered() {
+        if let Some(edition) = state.altered_edition() {
             let takes = match state.check(&Asked::Undo) {
-                Ok(()) if self.altered_seen.borrow().as_deref() != Some(said) => {
-                    Command::ShowAltered
-                }
+                Ok(()) if self.altered_seen.get() != Some(edition) => Command::ShowAltered,
                 checked => offered(checked.map(|()| Asked::Undo)),
             };
             let undo = Press {
