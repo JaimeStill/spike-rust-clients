@@ -15,7 +15,7 @@ use mikoshi_state::focus::InView;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer as Read, Heard, Listen, Request, Source};
 use mikoshi_state::settings::TextSize;
-use native_contract::Driver;
+use native_contract::{Driver, WITHIN};
 use native_core::error::Error as ServiceError;
 use native_interface::{Key, Modifiers};
 use native_surface::Rect;
@@ -291,7 +291,7 @@ fn a_double_click_opens_one_copy() {
         assert_eq!(opens(&window).len(), 1, "a press of its own opens it");
         hear(&mut window, handed(answer.clone(), &[]));
         // Longer than any press is held for, and still within a double click.
-        for _ in 0..15 {
+        for _ in 0..WITHIN {
             window.frame();
         }
         window.click(at);

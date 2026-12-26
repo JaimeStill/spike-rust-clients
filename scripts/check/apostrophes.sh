@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 # shellcheck disable=SC2016 # Perl expands them.
 found=$(git ls-files -z --cached --others --exclude-standard -- '*.rs' |
-  xargs -0 perl -CSD -Mutf8 -ne 'print "$ARGV:$.\n" if /[a-z](?:\\u\{2019\}|’)[a-z]/i; close ARGV if eof')
+  xargs -0 perl -CSD -Mutf8 -ne 'print "$ARGV:$.\n" if /[a-z](?:\\u\{2019\}|\x{2019})[a-z]/i; close ARGV if eof')
 if [ -n "$found" ]; then
   echo "apostrophes: a curly one, where the client's words have a straight one:" >&2
   echo "$found" >&2

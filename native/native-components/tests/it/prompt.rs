@@ -2,7 +2,7 @@
 
 use crate::reading::{arrive, usual};
 use native_components::{Kind, Prompt, Theme, button, field, field_height};
-use native_contract::{Driver, Mark, Watched};
+use native_contract::{Driver, Mark, PAST, Watched};
 use native_frame::App;
 use native_interface::Control;
 use native_surface::{Backend, Point, Rect};
@@ -186,7 +186,7 @@ fn with_number<D: Driver<Search>>(is_short: bool) -> (D, Point) {
 
 /// Waits until the next press is no second one of a double click.
 fn wait<D: Driver<Search>>(window: &mut D) {
-    for _ in 0..40 {
+    for _ in 0..PAST {
         window.frame();
     }
 }

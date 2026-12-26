@@ -1,11 +1,8 @@
 //! Whether a person presses, anywhere in the window, and for how long what they press has to stay where it is.
 
 use crate::focus::gets_about;
-use native_surface::{Event, Input};
+use native_surface::{DOUBLE_CLICK, Event, Input};
 use std::time::Duration;
-
-/// How long after a press another is one more of the same, in seconds.
-pub(crate) const AGAIN: f64 = 0.3;
 
 /// How a press stands as a frame begins.
 ///
@@ -58,7 +55,7 @@ impl Pressing {
     /// In how long what came at `since`, in the window's seconds, will have stood for as long as a second press can come after
     /// a first, so that a press is meant for it, and not for what stood there before. `None` where it has.
     pub fn left_since(&self, since: f64) -> Option<Duration> {
-        let left = since + AGAIN - self.now;
+        let left = since + DOUBLE_CLICK - self.now;
         // A little more than that, so that the time is past then.
         (left >= 0.0).then(|| Duration::from_secs_f64(left + 0.001))
     }

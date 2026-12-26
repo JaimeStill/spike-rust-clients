@@ -6,7 +6,7 @@ use crate::{fonts, window};
 use eframe::egui::{self, Context, Id, RawInput, Ui};
 use native_catalog::Feed;
 use native_frame::{App, Memory};
-use native_surface::Input;
+use native_surface::{DOUBLE_CLICK, Input};
 use native_view::Budget;
 use std::num::NonZeroUsize;
 
@@ -30,6 +30,7 @@ impl<A: App> Program<A> {
             // Ctrl+Q still closes the window, as the systems' own programs do, and the program is told as by its button.
             options.zoom_with_keyboard = false;
             options.input_options.surrender_focus_on = egui::SurrenderFocusOn::Never;
+            options.input_options.max_double_click_delay = DOUBLE_CLICK;
         });
         ctx.all_styles_mut(|style| {
             style.visuals.text_cursor.blink = !is_still;
