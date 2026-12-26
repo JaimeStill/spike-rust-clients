@@ -221,7 +221,7 @@ fn while_rows_arrive<D: Driver<Rows>>(window: &mut D, time: f32) {
 /// However the press goes: slow, within one frame, twice, and on a text, which no focus goes to.
 fn at_its_end_a_list_waits_for_a_second_press_and_then_goes_on<D: Driver<Rows>>() {
     let newest = |window: &D| window.app().whole(&(window.app().app.to - 1)).is_some();
-    let soon = DOUBLE_CLICK * 2.0 / 3.0;
+    let soon = DOUBLE_CLICK as f32 * 2.0 / 3.0;
     for (is_slow, y) in [(true, 95.0), (false, 95.0), (true, 120.0), (false, 120.0)] {
         let what = format!("slow: {is_slow}, at {y}");
         let mut window = open::<D>(true);
