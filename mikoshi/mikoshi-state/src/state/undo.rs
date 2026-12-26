@@ -144,6 +144,10 @@ impl State {
         if let Some(undo) = &mut self.undo {
             undo.said = match trouble {
                 Trouble::Changed { .. } => undo.changed(),
+                Trouble::Gone => {
+                    let name = undo.left.name().to_string();
+                    Trouble::NoPlace { name }.to_string()
+                }
                 trouble => trouble.to_string(),
             };
         }
@@ -151,9 +155,7 @@ impl State {
 
     /// Notes that the context was deleted, where the view stays for what a person wrote there.
     pub(super) fn undo_is_gone(&mut self) {
-        if let Some(name) = self.undo.as_ref().map(|undo| undo.left.name().to_string()) {
-            self.undo_failed(&Trouble::NoPlace { name });
-        }
+        self.undo_failed(&Trouble::Gone);
     }
 
     /// Notes what was read of the context since: where someone else has changed it, there is nothing to take back.

@@ -670,15 +670,15 @@ fn the_last_rename_or_move_is_taken_back_and_no_other() {
     world.run(&mut state, Command::Change(rename.clone()));
     assert_eq!(line(&state), says("Renamed psyops to ops.", true));
     let to = Move {
-        parent: context(ZULU),
+        parent: context(TOUR),
         name: Some(name("moved")),
     };
     world.run(
         &mut state,
         Command::Change(Change::MoveContext(context(PSYOPS), to)),
     );
-    assert_eq!(state.search_prompt(), "Search zulu/moved");
-    assert_eq!(line(&state), says("Moved moved to zulu.", true));
+    assert_eq!(state.search_prompt(), "Search tour/moved");
+    assert_eq!(line(&state), says("Moved moved to tour.", true));
     world.run(&mut state, Command::Undo);
     assert_eq!(state.search_prompt(), "Search share/ops");
     assert_eq!(line(&state), says("Moved ops back to share.", false));
@@ -773,7 +773,8 @@ fn an_undo_that_is_refused_is_dropped_and_one_with_no_answer_is_kept() {
         state.settle_with(|request| Some(request.failed(error.clone())));
         assert_eq!(state.check(&Command::Undo), after);
     }
-    assert_eq!(state.notices().len(), 1);
+    assert_eq!(line(&state), says("ops is gone: it was deleted.", false));
+    assert!(state.notices().is_empty(), "the line says it");
 }
 
 #[test]
@@ -1061,7 +1062,10 @@ fn an_undo_is_kept_only_while_it_may_still_be_done() {
             trouble => trouble.to_string(),
         };
         assert_eq!(line(&state), says(&said, is_kept));
-        assert!(state.notices().is_empty(), "the line says it");
+        // What may have been done has a notice until it is known.
+        let is_open = matches!(trouble, Trouble::Unsure(_))
+            || is_kept && !matches!(trouble, Trouble::NotSent(_));
+        assert_eq!(state.notices().is_empty(), !is_open, "{trouble:?}");
     }
 }
 

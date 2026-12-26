@@ -467,7 +467,13 @@ fn an_undo_leaves_what_someone_else_has_changed_since() {
     let mut app = opened(&service, &format!("/contexts/{TOUR}"));
     let rename = Change::RenameContext(id(TOUR), name("mine"));
     assert_eq!(app.run(Command::Change(rename)), Ok(()));
-    finished(&mut app, SOON);
+    // It is taken back before the client has read what they did, so that the read before the write finds it.
+    let until = std::time::Instant::now() + SOON;
+    while app.state().sending().is_some() {
+        assert!(std::time::Instant::now() < until);
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        app.settle();
+    }
     assert_eq!(lines(&service).len(), 1);
     assert_eq!(app.run(Command::Undo), Ok(()));
     assert_eq!(finished(&mut app, SOON).told[0], LEFT);

@@ -30,7 +30,7 @@ use mikoshi_domain::uploads::Doing;
 use mikoshi_fixture::server::{Received, SOON, runtime};
 use mikoshi_fixture::speaker::Quiet;
 use mikoshi_state::app::App;
-use mikoshi_state::command::{Change, Command, Field, Playing, RuleEdit, Task};
+use mikoshi_state::command::{Change, Command, Field, Playing, Refusal, RuleEdit, Task};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog, InHeader};
 use mikoshi_state::kit::controls::{Key, Press};
