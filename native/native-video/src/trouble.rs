@@ -1,0 +1,76 @@
+//! Why a video doesn't play, or a part of it: [`Trouble`], [`Missing`]. The words for a person are the screen's.
+
+use std::fmt;
+
+/// Why a video doesn't play.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Trouble {
+    /// Nothing here plays it: on macOS and Windows, or since no helper of this version stands beside the program.
+    NotHere,
+    /// The system has no GStreamer, or one too old.
+    NoLibrary {
+        /// The package that has it, where this system's are known.
+        package: Option<&'static str>,
+    },
+    /// Neither its picture nor its sound has a decoder.
+    NoDecoder(Missing),
+    /// This system's kernel can't confine the helper, so it isn't let near the file.
+    Unconfined,
+    /// The file couldn't be read.
+    Unreadable,
+    /// It is longer than [`LONGEST`](native_sound::LONGEST).
+    TooLong,
+    /// Its picture is larger than [`LARGEST`](crate::LARGEST), or a side of it than [`WIDEST`](crate::WIDEST).
+    TooLarge,
+    /// It is no video that is known here.
+    UnknownKind,
+    /// It is damaged. What was shown stays.
+    Damaged,
+    /// The helper showed no sign for [`SLOWEST`](crate::SLOWEST).
+    TooSlow,
+    /// The helper ended. The file may take more memory than it is given, or a decoder failed.
+    Lost,
+    /// The helper said what it may not. It was ended.
+    Broken,
+    /// The system gave no process, thread or socket.
+    NoRoom,
+}
+
+/// A decoder that this system lacks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Missing {
+    /// The kind of what it decodes, such as `video/x-h264`.
+    pub kind: String,
+    /// GStreamer's own words for it, such as "H.264 decoder", in the language of nobody in particular.
+    pub name: String,
+    /// The package that has it, where that is known of this system and this kind.
+    pub package: Option<&'static str>,
+}
+
+impl fmt::Display for Trouble {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotHere => f.write_str("nothing here plays video"),
+            Self::NoLibrary { package } => {
+                write!(
+                    f,
+                    "GStreamer is missing: {}",
+                    package.unwrap_or("no package known")
+                )
+            }
+            Self::NoDecoder(missing) => write!(f, "no decoder for {}", missing.kind),
+            Self::Unconfined => f.write_str("the helper can't be confined"),
+            Self::Unreadable => f.write_str("the file can't be read"),
+            Self::TooLong => f.write_str("the file is too long"),
+            Self::TooLarge => f.write_str("the picture is too large"),
+            Self::UnknownKind => f.write_str("the file is of no known kind"),
+            Self::Damaged => f.write_str("the file is damaged"),
+            Self::TooSlow => f.write_str("the helper took too long"),
+            Self::Lost => f.write_str("the helper ended"),
+            Self::Broken => f.write_str("the helper said what it may not"),
+            Self::NoRoom => f.write_str("the system gave no process"),
+        }
+    }
+}
+
+impl std::error::Error for Trouble {}

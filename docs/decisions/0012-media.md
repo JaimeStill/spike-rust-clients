@@ -1,7 +1,8 @@
 # 0012: How sound and video are played
 
-**Sound is built** (2026-12-26), in `native-sound`, and no screen uses it yet. **Video is a plan,** from the media probe of
-2026-12-23. Jaime answered the questions at the end.
+**Sound is built** (2026-12-26), in `native-sound`, and **video on Linux** too, in `native-video` and the program beside the app,
+`native-video-helper`. No screen uses either yet. Video on macOS and Windows is a plan. All began with the media probe of 2026-12-23,
+and Jaime answered the questions at the end.
 
 **Nobody has heard the sound on macOS or Windows.** It is built for both and checked there without ears:
 [below](#on-macos-and-windows-unheard) is what is known, and the five minutes that a person is still to spend.
@@ -61,9 +62,9 @@ is held:
   took a file's word: a Vorbis code book, told in some 40 bytes and made into up to 16 MB, up to 256 times over, is now counted before
   one is made; and what MP4 says of a packet's length isn't handed on.
 - **What a file makes it keep has an end.** `symphonia` keeps the head of each fragment of an MP4 for as long as the file is open, and
-  one seek walks past them all: a file of 224 MB with nothing else took 2 GB, so one of 1 GB would take 9. Their heads may take
-  64 MB in all now, and that file stops at 300 MB. They are counted by their place, once, so no number of seeks adds to them, nor does
-  what a film's picture takes. An hour of sound has 1 MB of them. By reading, Matroska, Ogg, MP3, FLAC and WAV keep nothing as they go.
+  one seek walks past them all: a file of 224 MB with nothing else took 2 GB, so one of 1 GB would take 9. What
+  their heads say of tracks may take 64 MB in all now, and that file stops at 280 MB. Each is counted by its place, once, so no number of
+  seeks adds to them. A head's name may stand in a sound by chance, with any size before it: it says nothing of tracks, and costs 96 bytes. An hour of sound has 1 MB of them. By reading, Matroska, Ogg, MP3, FLAC and WAV keep nothing as they go.
 - **Nothing nests without an end.** A stack that is full ends the app, and nothing catches it. `symphonia` follows MP4's boxes 32
   deep and Matroska's 16, but the chapters in an ID3 tag as deep as they go, and there a small file could end the app. That reader is behind its
   feature `id3v2`, which is off here, and `scripts/check/deps.sh` holds that it stays so: we use no tags, and one before the sound is left out by its length.
@@ -125,6 +126,17 @@ place is where the ear is.
 
 ## Video on Linux
 
+**Built as** two crates and one program. `native-video` is what a screen holds: it starts the helper, keeps its pictures and sound
+until they are due, and says what there is to show. `native-video-helper` decodes, and is the only thing that is built with GStreamer. It
+is a package of its own, so whoever builds the app alone needs nothing of GStreamer's: the app builds, starts and plays sound, and says
+that video isn't there. `mise run build` makes both side by side where the development files are; `--video` fails where they aren't,
+for packaging. `deny.toml` refuses GStreamer's crates to all but the helper.
+
+**The app finds the helper beside itself,** by its own path, and never by the search for programs. The first message is the version of
+what they speak, and another version is refused. That guards against a mix of two builds and not against somebody who can write there.
+
+What follows is the probe's, except where it says that it was built otherwise.
+
 **The helper's life,** in milliseconds from its start: confined at 0.3, GStreamer ready at 0.9, our plugins loaded at
 5 to 9, the first frame at 34 to 92 for VP8, VP9 and AV1, and at 105 to 160 for H.264 and HEVC by FFmpeg. So each file
 gets a new helper.
@@ -139,7 +151,7 @@ gets a new helper.
 | HEVC by `libde265`, 30 | 50% | 87 MB | |
 
 **What passes between them** is one socket, the helper's standard output: a head of 32 bytes, then its bytes. The
-helper says *ready*, *frame*, *sound*, *end* and *failed*; the app says *seek* and *one more*. Shared memory was tried
+helper says *hello* with its version, *ready*, *picture*, *sound*, the end of each, and *failed*; the app says *seek* and *more*. Shared memory was tried
 too, and isn't worth its descriptors and slots: a frame's copy into the app took 0.6 ms by it and 0.6 to 0.9 by the
 socket.
 
@@ -163,7 +175,29 @@ By software 588 of 600 frames were still shown. The app's other window, `native-
 filter of system calls (`seccompiler` 0.5.0, Apache-2.0 or BSD-3). It reads `/usr` and the one file. From within it,
 reading `/home`, `/etc/passwd` and `/tmp`, TCP, UDP, starting a program and writing a file were each refused; without
 the confinement each went through, but for TCP, where nothing listened. Where the kernel can't confine it, it doesn't
-play.
+play. Built, both sides of each are a test, TCP's too, and so is a kernel without Landlock.
+
+**The system calls that it may make,** and why. Those in *italics* weren't seen on the development laptop, by `strace` over nine files and a
+seek in each; they are there for another version of the C library, of GLib or of the kernel. What isn't here is answered "not allowed",
+and doesn't end it.
+
+| For | Calls | Why, and what it leaves open |
+|---|---|---|
+| Memory | `brk`, `madvise`, `mmap`, `mprotect`, *`mremap`*, `munmap` | A decoder makes machine code for the processor it finds (Orc, in GStreamer's converters), and a library's own code is mapped: so memory may be made executable |
+| Files | `close`, *`faccessat`*, *`faccessat2`*, *`fcntl`*, `fstat`, `lseek`, `newfstatat`, `openat`, *`pread64`*, `read`, *`readlinkat`*, `statx` | The one file, the libraries, the loader's list. Which files is Landlock's to say, not this list's |
+| The socket | `recvfrom`, `sendto`, `write`, *`writev`* | What is said and asked. `sendto` could name an address, but no socket can be made or named: only the pair that it was given, and pairs of its own |
+| Threads | `clone`, `exit`, *`exit_group`*, `futex`, `gettid`, `rseq`, `sched_getaffinity`, *`sched_yield`*, `set_robust_list` | Decoders run on several. `clone` is let through for a thread and never for a process. The filter can't look into what `clone3` points to, so that is answered as by a kernel without it, and the C library takes `clone` |
+| Waking | *`eventfd2`*, *`pipe2`*, `ppoll`, `socketpair` | GStreamer's bus wakes who waits by a pair of sockets, GLib by an `eventfd` or a pipe |
+| Time | *`clock_getres`*, *`clock_gettime`*, *`clock_nanosleep`*, *`nanosleep`*, *`restart_syscall`* | Mostly read without a call; where the machine has no such way, by these |
+| Signals | `rt_sigaction`, `rt_sigprocmask`, *`rt_sigreturn`*, `sigaltstack` | Its own handlers. It can send one to nobody else: `kill` isn't there, and `tgkill` is for its own number alone |
+| The machine | `getpid`, `getrandom`, `prctl`, *`sysinfo`*, `uname` | `prctl` names a thread; it can't take back `no_new_privs` or a filter |
+| The same on an older x86 | *`open`*, *`poll`*, `readlink`, *`stat`* | Files as above, and waiting |
+| With its own number alone | *`tgkill`*, *`prlimit64`* | `abort`, and a library that asks for the size of its stack. A limit can be lowered and never raised |
+
+`execve`, `socket`, `connect`, `ptrace`, `kill`, `ioctl`, `unlink`, `rename`, `mount`, `setsid`, `io_uring_setup`, `bpf`, `userfaultfd`,
+`process_vm_readv` and all others are refused. On the way it was seen to try, and to be refused by Landlock: `/proc/self/cmdline`,
+`/proc/stat`, two files of the processor's under `/sys`, a library's settings under `/etc`, and a file under `/tmp` for Orc's machine code, which
+then goes to memory.
 
 **What the app does:**
 
@@ -171,12 +205,13 @@ play.
 |---|---|---|
 | Can't start, for GStreamer is missing | It exits with 127 before *ready* | Yes: at once |
 | Dies | The socket closes | Yes |
-| Hangs, starting or playing | Nothing for 3 s though credit is out: it is killed | Yes: gone in 1 to 3 ms |
+| Hangs, starting or playing | Nothing for 10 s though credit is out: it is killed. The probe took 3 s, which a slow disk may need to load it | Yes: gone in 1 to 3 ms |
 | Floods | More than its credit | By a bound on bytes: ended 16 ms after its start |
 | Takes too much memory | A limit of the helper's own, 1 GB; H.264 by FFmpeg fails at 512 MB | A picture of 16,000 by 9,000 pixels failed cleanly at 512 MB; at 1 GB it sent nothing for 3 s and was killed |
 
 **Which plugins, and their licenses.** The helper turns GStreamer's own search off and loads plugin files by a list in
-our code. What isn't on the list is never in the process, and no cache is written.
+our code (`plugins.rs`). What isn't on the list is never in the process, and no cache is written. Where nothing decodes a file, the
+person is told the kind, and the package that has it on Arch, Debian and Fedora and what is made from them.
 
 **A plugin can't be asked for its license.** `libav` says LGPL here, and the FFmpeg it loads says "GPL version 3 or
 later" of itself. Arch, Debian and Fedora all build FFmpeg so. The plugin's word is about its own file. So a person
@@ -249,13 +284,16 @@ with no sound runs by the system's clock.
 Both crates are MIT or Apache-2.0 at our choice. Frames can be copied to memory and uploaded, so the same painter
 draws them. The calls are unsafe code, in a crate of its own. The royalties stay with the system's maker, as we read
 it. No library is missing, so no helper is needed for that; one would still keep a decoder's fault from the app, and
-the first trial on each says whether that is worth a second process.
+the first trial on each says whether that is worth a second process. Until then `native-video` has the same types there, and answers
+that video isn't here.
 
 ## What it can't do
 
-Play before the whole file is here. Show captions within a file. Show HDR as it was meant. A picture that is turned by
-its own note, as a phone's is, and one with older colors need those facts passed with the frame; the probe passed
-neither.
+Play before the whole file is here. Show captions within a file. Show HDR as it was meant: the frame says that it is such, so that the
+screen can.
+
+**With each frame** come its turn, as a phone's film has, the shape of its pixels, and its colors. A film that doesn't name its colors has
+those of its size, BT.601 below 720 rows and BT.709 from there, as players do.
 
 ## What this corrects in 0010
 

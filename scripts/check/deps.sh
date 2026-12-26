@@ -191,8 +191,10 @@ done
 # that (decision 0012). Its `aiff` would turn it on too.
 echo "== both: what reads a sound file reads no ID3" >&2
 for workspace in native mikoshi; do
-  found=$(cd "$workspace" && cargo tree --locked --workspace --target all --edges normal,build,dev --prefix none \
-    --format '{p} {f}' | grep -E '^symphonia-metadata .*[ ,]id3v2(,| |$)' | sort -u || true)
+  # On its own, so that its failure ends the check: grep's is that nothing was found.
+  tree=$(cd "$workspace" && cargo tree --locked --workspace --target all --edges normal,build,dev --prefix none \
+    --format '{p} {f}')
+  found=$(grep -E '^symphonia-metadata .*[ ,]id3v2(,| |$)' <<<"$tree" | sort -u || true)
   if [ -n "$found" ]; then
     printf 'deps: %s builds symphonia with its reader of ID3 tags:\n%s\n' "$workspace" "$found" >&2
     exit 1
@@ -203,8 +205,9 @@ done
 # app (decision 0012). cpal, which is for macOS and Windows, would link it.
 echo "== both: no ALSA in what is built for Linux" >&2
 for workspace in native mikoshi; do
-  found=$(cd "$workspace" && cargo tree --locked --workspace --target x86_64-unknown-linux-gnu --edges normal,build,dev \
-    --prefix none --format '{p}' | grep -E '^(alsa|alsa-sys|cpal) ' | sort -u || true)
+  tree=$(cd "$workspace" && cargo tree --locked --workspace --target x86_64-unknown-linux-gnu --edges normal,build,dev \
+    --prefix none --format '{p}')
+  found=$(grep -E '^(alsa|alsa-sys|cpal) ' <<<"$tree" | sort -u || true)
   if [ -n "$found" ]; then
     printf 'deps: %s builds for Linux what links ALSA:\n%s\n' "$workspace" "$found" >&2
     exit 1

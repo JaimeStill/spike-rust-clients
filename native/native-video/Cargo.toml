@@ -1,0 +1,27 @@
+# See STANDARDS.md
+[package]
+name = "native-video"
+version = "0.1.0"
+description = "A video's pictures and sound, decoded on Linux by a confined program of its own, and kept in time"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# What the tests play against: a helper that decodes nothing, and does wrong when its file says so. It isn't shipped.
+[[bin]]
+name = "native-video-fake"
+path = "fake/main.rs"
+test = false
+doc = false
+
+# Each dependency is named here as `name.workspace = true`, its version and features in the workspace's table.
+[dependencies]
+native-sound.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+native-lifecycle.workspace = true
+rustix = { workspace = true, features = ["net"] }
+
+[lints]
+workspace = true

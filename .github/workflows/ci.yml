@@ -88,6 +88,8 @@ jobs:
         uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           install_args: rust aqua:nextest-rs/nextest/cargo-nextest
+      - if: env.WORK == 'true' && runner.os == 'Linux'
+        run: scripts/ci/gstreamer.sh
       - if: env.WORK == 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -122,6 +124,7 @@ jobs:
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           install_args: rust aqua:nextest-rs/nextest/cargo-nextest
+      - run: scripts/ci/gstreamer.sh
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: stress

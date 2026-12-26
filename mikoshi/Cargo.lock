@@ -2692,6 +2692,7 @@ name = "native-pdf"
 version = "0.1.0"
 dependencies = [
  "hayro",
+ "native-lifecycle",
  "rustix 1.1.6",
 ]
 

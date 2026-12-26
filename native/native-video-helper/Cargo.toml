@@ -1,0 +1,32 @@
+# See STANDARDS.md
+[package]
+name = "native-video-helper"
+version = "0.1.0"
+description = "The program that decodes a video for native-video, confined by the kernel, by the GStreamer of a person's own system"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "native-video-helper"
+path = "src/main.rs"
+
+# Each dependency is named here as `name.workspace = true`, its version and features in the workspace's table.
+# On Linux alone: elsewhere it is an empty program. To build it there takes GStreamer's development files, which nothing
+# else here needs.
+[target.'cfg(target_os = "linux")'.dependencies]
+gstreamer.workspace = true
+gstreamer-app.workspace = true
+gstreamer-video.workspace = true
+landlock.workspace = true
+libc.workspace = true
+native-video.workspace = true
+rustix = { workspace = true, features = ["stdio"] }
+seccompiler.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+native-sound.workspace = true
+
+[lints]
+workspace = true
