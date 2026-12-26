@@ -1,10 +1,14 @@
 # 0012: How sound and video are played
 
-A draft of 2026-12-23, from the media probe before parity row I5. Nothing here is built. Jaime decides the questions
-at the end, and works through how a file that can only be downloaded looks before that screen is made.
+**Sound is built** (2026-12-26), in `native-sound`, and no screen uses it yet. **Video is a plan,** from the media probe of
+2026-12-23. Jaime answered the questions at the end.
 
-Measured on the development laptop, in release, with samples made by `ffmpeg`, 20 s each; the video is 1080p, a test
-picture with noise. No sound left the machine: it was played to a null sink, in a sandbox without a sound device.
+**Nobody has heard the sound on macOS or Windows.** It is built for both and checked there without ears:
+[below](#on-macos-and-windows-unheard) is what is known, and the five minutes that a person is still to spend.
+
+What is measured is from the development laptop, in release. The probe's samples were made by `ffmpeg`, 20 s each; the
+video is 1080p, a test picture with noise. No sound left the machine: it was played to a null sink, in a sandbox without a
+sound device.
 
 ## The choice
 
@@ -28,22 +32,96 @@ standard input. No key, address or name goes to the helper.
 | Part | By | License |
 |---|---|---|
 | MP3, FLAC, WAV, Vorbis, and the containers | `symphonia` 0.6.1 with `mp3`, `flac`, `vorbis`, `pcm`, `wav`, `ogg`, `mkv`, `isomp4` | MPL-2.0 |
-| Opus | `ropus` 0.14.0, a port of `libopus` to Rust | BSD-3 |
-| To the sound server, on Linux | `pulseaudio` 0.3.2, which speaks its protocol over a socket | MIT |
-| To the system, on macOS and Windows | `cpal` 0.18.2, untried here | Apache-2.0 |
+| Opus | `ropus` 0.14.0, a port of `libopus` to Rust, [patched](../../native/patched/ropus/PATCHED.md) | BSD-3 |
+| To the sound server, on Linux | The messages of `pulseaudio` 0.3.2, by a loop of our own | MIT |
+| To the system, on macOS and Windows | `cpal` 0.18.2 | Apache-2.0 |
 
-- **It links nothing.** The probe's player needs the C library and its companions, and no other. PipeWire and
-  PulseAudio both speak this protocol; only PipeWire's was tried. A system with ALSA alone has no sound from us, and
-  is told so.
-- **The samples arrive.** What a recorder heard at the null sink was compared with a WAV file, sample by sample: equal
-  from start to end, through a pause of 1 s, a volume of a half, and two seeks. The blocks of 21 ms in which one of
-  those happened couldn't be compared.
-- **Speed:** 1,180 to 4,860 times real time, and Opus 350, 75 dB from `ffmpeg`'s, in one file of each. `ropus`
-  replaces the C `libopus` that [media](../media.md) names, so no CMake. It is young, and has some 28 lines of unsafe
-  code by a search; the parts of `symphonia` we use have none.
-- **AAC is left out:** `symphonia`'s feature `aac`, off by default. A royalty is asked of who ships a decoder.
-- **A trap:** PipeWire refuses a client that sends an empty cookie, which `Client::from_env` does where there is no
-  cookie file. Sending 256 zero bytes works.
+**It links nothing on Linux.** PipeWire and PulseAudio both speak this protocol; only PipeWire's was tried. A system with ALSA
+alone has no sound from us, and is told so. `scripts/check/deps.sh` holds that no ALSA is linked.
+
+**What plays doesn't know where its samples come from,** a decoder of ours or, later, the video's helper: each piece says its place
+and the number of the seek that it answers. The rules are a core that reads no clock and touches no device, and a thread for
+each sound does what it says. The page of `native-sound` has its limits, and how a video joins.
+
+### A stranger's file, in the app's own process
+
+A PDF is drawn in a process of its own ([0016](0016-pdf.md)), since its decoder has no limit. A sound isn't, since each of these
+is held:
+
+- **No unsafe code of a decoder's reads a file.** The parts of `symphonia` that we use have none. `ropus` indexed without a check
+  in some 220 places, by three macros and 28 lines. They were made ordinary indexing, and the crate forbids unsafe code now: the
+  same samples bit for bit, at 248 times real time against 264. `wide`, which it adds numbers with, has unsafe code of its own.
+- **A panic is a damaged file.** `symphonia` panics on some damaged files, by sums that overflow, in release too. It is caught on
+  the sound's own thread, the decoder is dropped, no lock is left closed, and a person is told of a fault in the screen's own words.
+  This needs unwinding, so the crate refuses to be built without.
+- **Memory is asked for by what the file has, and not by what it says.** One piece of work reads 64 MiB at the most: that is
+  our limit, and `symphonia` has none, so what it makes of those bytes is looked at anew with each version of it. Of six MP4 files made
+  to hold much, of 7 to 57 MB, tables of 55 MB held 74 MB while it opened, and 7 MB of titles held 53 MB. So a small file
+  can't hold much, but one that fills the 64 MiB with titles would hold some 480 MB, by that ratio, until it is open. Two places
+  took a file's word: a Vorbis code book, told in some 40 bytes and made into up to 16 MB, up to 256 times over, is now counted before
+  one is made; and what MP4 says of a packet's length isn't handed on.
+- **What a file makes it keep has an end.** `symphonia` keeps the head of each fragment of an MP4 for as long as the file is open, and
+  one seek walks past them all: a file of 224 MB with nothing else took 2 GB, so one of 1 GB would take 9. Their heads may take
+  64 MB in all now, and that file stops at 300 MB. They are counted by their place, once, so no number of seeks adds to them, nor does
+  what a film's picture takes. An hour of sound has 1 MB of them. By reading, Matroska, Ogg, MP3, FLAC and WAV keep nothing as they go.
+- **Nothing nests without an end.** A stack that is full ends the app, and nothing catches it. `symphonia` follows MP4's boxes 32
+  deep and Matroska's 16, but the chapters in an ID3 tag as deep as they go, and there a small file could end the app. That reader is behind its
+  feature `id3v2`, which is off here, and `scripts/check/deps.sh` holds that it stays so: we use no tags, and one before the sound is left out by its length.
+- **Time:** nothing can stop a thread, and of 13,500 changed files in the probe the slowest took 92 ms. The file is read on a thread
+  of its own, and one piece of work that takes over 20 seconds is told as a file that took too long. One that found a loop without an
+  end costs a core until the app ends; the fourth such file isn't begun.
+
+A child process, as the PDF has, would hold time too. It would cost a way for samples between two programs, on three systems.
+
+### What is measured
+
+- **The samples arrive.** A recorder at the null sink heard each sample as it is in the file, on either side of a pause, after two
+  seeks and at half the volume. Where a sound was paused, it had stopped within 9 ms of the place that was told, six
+  times in three runs
+  (`pipewire::a_recorder_hears_each_sample_from_the_place_that_the_player_tells`).
+- **A seek's first sample is the one that was asked for:** in MP3, FLAC, WAV, Vorbis, Opus and MP4 to the frame, and in Matroska and
+  WebM within 2 ms, since they tell time in thousandths.
+- **Speed, by the probe:** FLAC 916 times real time, MP3 1,519, Vorbis 1,199, WAV 6,130.
+- **A device's own rate** is met by a converter of our own, a windowed sinc of some 200 lines. All that is beside a tone lies 113 dB
+  below it or lower; joining the samples by straight lines, 22 dB at 10,000 Hz, which is heard. `symphonia` has no converter,
+  `cpal` leaves it to Windows and macOS has none that it uses, and `rubato` brings five more crates.
+
+### What isn't played
+
+- **AAC:** `symphonia`'s feature `aac` is off. A royalty is asked of who ships a decoder. It is named, as ALAC is.
+- **FLAC of 32 bits,** named too: the difference of its two channels takes 33, on which the decoder panics.
+- **Matroska, WebM and MP4 that are cut short:** their readers refuse them at the opening. With noise in the middle, Matroska and WebM leave
+  out a block or two, or play as far as that and then say that they are damaged. The others play as far as they go, and leave out what is damaged.
+- A file above 1 GB, more than eight channels, and rates outside 1,000 to 384,000 a second. Three to eight channels are played as two.
+
+### Traps
+
+- PipeWire refuses a client that sends an empty cookie, which `pulseaudio`'s own does where there is no cookie file. 256 zero
+  bytes work.
+- PipeWire answers no stream until its session's manager is up, for a moment after it starts: who presses Play just then may be
+  told that the server doesn't answer, and Play again works.
+- `cpal` depends on ALSA on Linux, whatever its features. It is built for macOS and Windows alone.
+- `pulseaudio` brings `futures-executor`, a second executor, for a client that we don't use. `deny.toml` allows it there alone.
+
+### On macOS and Windows, unheard
+
+It plays on the device that the system plays on, at that device's own rate, since `cpal` on macOS would change the rate for every other
+program. If the device goes, the sound stops at its place, and Play goes on with the one that the system has then.
+
+**What a machine holds:** it builds; the converter, and what lies between our thread and the device's, by tests on every system; and on
+CI's machines `device::a_silent_second_plays_to_its_end_or_nothing_is_there_to_play_it`, which plays a second of silence where there is a
+device and else asks to be told that there is none. **What it can't:** that anything is heard, that it is the right thing, and that the
+place is where the ear is.
+
+**Five minutes for a person,** on each, with an MP3 of speech or music, once the screen is there:
+
+1. Press Play. It sounds within a moment, at the right pitch, with no crackle for half a minute, also while a window is dragged.
+2. Look at the place while a word is said, pause on it, and play on. Nothing is said twice or left out.
+3. Go to three places, one of them back. The sound is that place's, with nothing of the old one after.
+4. Move the volume while it plays. No click is heard, and at nothing it is silent.
+5. Pull the headphones out, or choose another device. It goes on there, or stops with a word, and Play goes on.
+6. Let it end. The last word is whole. Play begins again from the start.
+7. Close the item while it plays. It is silent at once, and the program is gone from the system's list of what plays.
 
 ## Video on Linux
 
@@ -128,14 +206,16 @@ Each was played but the last, which plays by `libav`. `faad` and `x265` bring GP
 
 **Sound leads.** The sound server is asked ten times a second how much it has played, 0.2 to 0.6 ms each. The system's
 clock runs between, and the newest frame that is due is shown. Over 6 s of play, frames came 1.3 ms after their time
-on average and 40 ms at most. The null sink has no delay of its own; a real one tells it, and that is untried. A video
+on average and 40 ms at most. The null sink has no delay of its own; a real one tells it, and that is untried. Sound is
+built so: a place that isn't told goes on for half a second at the most, and then stands. A video
 with no sound runs by the system's clock.
 
 - **Pause** stops the sound's stream, and the clock with it. **Seek:** pause, a new number, drop what is held, ask the
   helper, wait for the first sound and frame, and go on: 12 to 146 ms in all. **Volume** is ours, a factor on the
   samples. **The end** is when the helper has said so and the sound held has been played.
 - **No lock may be held while the sound server is asked,** if the callback that gives it samples needs that lock. The
-  probe stopped for good by this, twice.
+  probe stopped for good by this, twice. `native-sound` has no such callback on Linux: it writes, and a thread of the stream's
+  reads the answers.
 - **An accessibility tool is told** a button named Play or Pause; a slider for the place, whose value is said as "1
   minute 5 seconds of 3 minutes"; a slider for the volume; and the picture as a video with the file's name. The place
   isn't announced as it moves; the end and a failure are. None of it is built, and our toolkit has no slider yet.
@@ -184,14 +264,14 @@ neither.
 - "Several licenses" can't be read from the plugins. A list in our code holds them.
 - "Too old" shows itself as a helper that doesn't start, like "missing"; the loader's words tell them apart.
 
-## What we ask Jaime
+## What Jaime answered, 2026-12-23
 
-| Question | Default |
+| Question | Answer |
 |---|---|
-| A14 again: may the helper use the FFmpeg a person's own system has, though it is GPL? We ship none of it, and it runs in a program of its own. Without it the demo's MP4 has sound only where `fdkaac` is, so not on Debian, and its Matroska file plays nowhere | **Yes** (Jaime, 2026-12-23) |
-| May it use `fdkaac`, whose license isn't GPL and grants no patents? | Yes, as the system's own |
-| A video whose sound can't be played: its picture with a note, or a download? | Its picture, with a note |
-| When does a file come? | When a person presses Play, up to 1 GB; a larger one is saved |
-| Video on macOS and Windows within M3? | No: a download there, and sound plays |
+| A14: may the helper use the FFmpeg a person's own system has, though it is GPL? We ship none of it, and it runs in a program of its own. Without it the demo's MP4 has sound only where `fdkaac` is, so not on Debian, and its Matroska file plays nowhere | Yes |
+| A16: may it use `fdkaac`, whose license isn't GPL and grants no patents? | Yes, as the system's own |
+| A17: a video whose sound can't be played: its picture with a note, or a download? | Its picture, with a note |
+| A18: when does a file come? | When a person presses Play, up to 1 GB; a larger one is saved |
+| A19: video on macOS and Windows within M3? | No: a download there, and sound plays |
 
 This is an engineering reading of the licenses, not legal advice.

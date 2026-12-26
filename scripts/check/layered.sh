@@ -43,6 +43,7 @@ case "$step" in
   docs) kinds=crate ;;
   *) echo "layered: no step $step" >&2; exit 2 ;;
 esac
+[ "$step" != test ] || begin_left_out
 # As workspaces.sh does: a failure in native/ doesn't keep mikoshi/ from its turn.
 failed=
 for workspace in native mikoshi; do
