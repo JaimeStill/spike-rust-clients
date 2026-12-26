@@ -71,10 +71,14 @@ fn where_the_kernel_has_no_landlock_it_refuses_to_play() {
 #[test]
 fn it_ends_by_itself_once_who_started_it_is_gone() {
     use std::io::{Seek as _, Write as _};
-    // At once, and in the middle of its work with nobody who reads.
-    for waits in [0, 400] {
+    // At once; in the middle of a word that nobody reads; and where it has sent all that it may, and waits to be asked.
+    for (name, waits) in [
+        ("steps.webm", 0),
+        ("steps.webm", 400),
+        ("silent.mp4", 400),
+    ] {
         let mut file = said("");
-        file.write_all(&read("steps.webm")).unwrap();
+        file.write_all(&read(name)).unwrap();
         file.rewind().unwrap();
         let (ours, theirs) = UnixStream::pair().unwrap();
         let mut command = Command::new(env!("CARGO_BIN_EXE_native-video-helper"));

@@ -152,7 +152,8 @@ fn a_video_whose_picture_nothing_decodes_is_heard_alone() {
 
 #[test]
 fn where_no_sound_server_answers_the_picture_plays_alone_and_says_so() {
-    let mut bench = open("plays 600", Nowhere).unwrap();
+    // Longer than the sound that is sent ahead, which has to be let go for more pictures to come.
+    let mut bench = open("plays 4200", Nowhere).unwrap();
     plays_alone(&mut bench);
     assert_eq!(bench.video.now().sound, Sound::Silent(Fault::NoServer));
 }
