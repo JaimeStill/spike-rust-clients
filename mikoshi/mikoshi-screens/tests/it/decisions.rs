@@ -796,7 +796,9 @@ fn enter_in_a_note_begins_a_line_and_sends_nothing() {
         ..two()
     });
     reload(&mut window);
-    assert_eq!(window.app().focus(), Some(&Id::Region(Region::Decisions)));
+    let all = Id::Region(Region::Decisions);
+    assert_eq!(window.app().focus(), Some(&all));
+    assert!(support::has_ring(&window, &all));
     window.press(Key::Enter, Modifiers::NONE);
     press(&mut window, Key::Space);
     assert_eq!(posts(&window), []);

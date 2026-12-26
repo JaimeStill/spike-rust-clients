@@ -446,3 +446,20 @@ pub fn a_press_is_for_what_it_did<S: Service>(
     }
     assert!(wrong.is_empty(), "{id:?}: {wrong:#?}");
 }
+
+/// Whether the outline of what has the keyboard shows around a control.
+pub fn has_ring<F: Feed>(window: &Window<Screen<F>>, id: &Id) -> bool {
+    let around = extent(window, id);
+    let is_near = |one: f32, other: f32| (one - other).abs() <= 6.0;
+    let mut marks = window.app().marks().iter();
+    marks.any(|mark| match mark {
+        Mark::Edge(at, wide, ..) => {
+            *wide > 1.5
+                && is_near(at.left, around.left)
+                && is_near(at.top, around.top)
+                && is_near(at.right, around.right)
+                && is_near(at.bottom, around.bottom)
+        }
+        _ => false,
+    })
+}

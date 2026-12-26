@@ -323,6 +323,9 @@ fn what_leads_to_the_next_call_leads_to_its_top() {
                 );
                 assert!(all.top - view.top < 60.0, "{case}: {all:?} in {view:?}");
                 assert_eq!(window.app().focus(), Some(&ask), "{case}");
+                // As in a browser, a person who points sees none.
+                let has_ring = support::has_ring(&window, &ask);
+                assert_eq!(has_ring, by != By::One, "{case}");
                 window.told(|heard| {
                     assert_eq!(heard.focus, Some(node_id(&ask)), "{case}");
                     let name = heard.nodes[&node_id(&ask)].label.clone().unwrap();
