@@ -400,7 +400,7 @@ pub(super) fn apart<A: App<Id: Debug>>(window: &impl Driver<A>) -> Option<String
             }
             // A slider shows its thumb, and is told by its name.
             (Part::Whole, Kind::Slider(_)) => {
-                let is_thumb = |mark: &Mark| matches!(mark, Mark::Fill(fill, ..) if is_in(fill, &it.rect) && fill.width() == fill.height());
+                let is_thumb = |mark: &Mark| matches!(mark, Mark::Fill(fill, ..) if is_in(fill, &it.rect) && (fill.width() - fill.height()).abs() < 0.01);
                 return !app.marks.iter().any(is_thumb);
             }
             (Part::Whole, Kind::Inert) | (Part::Key(_) | Part::List, _) => return false,
