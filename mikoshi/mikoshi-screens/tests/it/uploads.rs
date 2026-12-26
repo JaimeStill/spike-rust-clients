@@ -824,6 +824,7 @@ fn an_upload_is_paused_gone_on_with_cancelled_and_cleared_by_the_keyboard() {
         "Go on with half.pdf"
     );
     assert!(says(&window, "Go on"));
+    support::let_turn(&mut window);
     press(&mut window, Key::Enter);
     assert!(
         state(&window)

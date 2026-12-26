@@ -563,6 +563,7 @@ fn all_of_a_text_is_asked_for_stopped_and_asked_for_again_over_its_beginning() {
         });
         assert!(stand.is_sorted(), "{stand:?}");
         go_to(&mut window, &fetch);
+        support::let_turn(&mut window);
         press(&mut window, Key::Enter);
 
         assert_eq!(
@@ -589,12 +590,14 @@ fn all_of_a_text_is_asked_for_stopped_and_asked_for_again_over_its_beginning() {
         assert!(says(&window, "line 0"), "its beginning stays");
         assert_eq!(name(&window).unwrap(), "Stop reading");
         assert_eq!(window.app().focus(), Some(&fetch), "the same button");
+        support::let_turn(&mut window);
         press(&mut window, Key::Enter);
 
         assert_eq!(
             standing(&window),
             "Only the beginning shows. The file has 745.8\u{a0}kB."
         );
+        support::let_turn(&mut window);
         press(&mut window, Key::Enter);
         let lost = ServiceError::Network("it was lost".to_owned()).into();
         hear(&mut window, Heard::Failed(lost));
@@ -602,6 +605,7 @@ fn all_of_a_text_is_asked_for_stopped_and_asked_for_again_over_its_beginning() {
         assert!(said.starts_with("Couldn't read all of it. "), "{said}");
         support::shows(&window, &Id::Region(Region::Failure));
         assert!(says(&window, "line 0"));
+        support::let_turn(&mut window);
         press(&mut window, Key::Enter);
 
         let own = Heard::Read(u64::MAX);
@@ -783,6 +787,7 @@ fn a_download_says_how_far_it_is_and_how_it_ended_where_it_was_asked_for() {
                 ),
             ] {
                 let save = Id::View(InView::Save);
+                support::let_turn(&mut window);
                 window.click(support::whole(&window, &save).center());
                 rest(&mut window);
                 let listens = window.app().app.state().listens().into_iter();
