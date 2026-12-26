@@ -906,6 +906,24 @@ fn an_enter_for_pause_clears_no_row_as_its_file_arrives() {
     assert_eq!(state(&window).upload(half), None);
 }
 
+/// Nor does a second Enter at once go on with what the first paused.
+#[test]
+fn a_second_enter_at_once_leaves_an_upload_paused() {
+    for (frames, goes_on) in [(1, false), (10, true)] {
+        let mut window = at(PSYOPS);
+        let [half, ..] = sending(&mut window, &["half.pdf", "failed.pdf", "there.pdf"]);
+        support::go_to(&mut window, &Id::Dialog(InDialog::Pause(half)));
+        window.key(Key::Enter, Modifiers::NONE, true);
+        window.key(Key::Enter, Modifiers::NONE, false);
+        for _ in 0..=frames {
+            window.frame();
+        }
+        window.press(Key::Enter, Modifiers::NONE);
+        let is_stopped = state(&window).upload(half).unwrap().is_stopped();
+        assert_eq!(is_stopped, !goes_on, "{frames} frames");
+    }
+}
+
 /// Pause becomes "Try again" as the upload fails.
 #[test]
 fn a_press_on_pause_tries_nothing_again() {
