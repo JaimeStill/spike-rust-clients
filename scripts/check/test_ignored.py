@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from ignored import forgotten  # noqa: E402
+from ignored import forgotten, started  # noqa: E402
 
 LOOKS = "run where_everything_stands"
 STEPS = {"trust.sh": "nextest run -E 'test(=trust::one)'"}
@@ -54,6 +54,16 @@ class Ignored(unittest.TestCase):
             with self.subTest(path=path, text=text):
                 line = next(n for n, it in enumerate(text.splitlines(), 1) if it.startswith("#[") and "ignore" in it)
                 self.assertEqual(forgotten(path, text, LOOKS, STEPS), [line])
+
+    def test_a_step_counts_where_ci_or_the_check_runs_it(self):
+        ci = """
+      - run: scripts/check/one.sh
+        run: scripts/check/two.sh "$PLAN"
+      # run: scripts/check/three.sh
+      # as scripts/check/four.sh does
+"""
+        check = "# for step in seven; do\nfor step in five six; do\n"
+        self.assertEqual(started(ci, check), {"one.sh", "two.sh", "five.sh", "six.sh"})
 
 
 if __name__ == "__main__":
