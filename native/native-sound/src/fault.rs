@@ -36,6 +36,14 @@ pub enum Fault {
 }
 
 impl Fault {
+    /// Its sound is in AAC, which isn't played here and may be by something else that a system has.
+    pub const AAC: Self = Self::Codec(Some("AAC"));
+
+    /// Whether it is that.
+    pub fn is_aac(self) -> bool {
+        self == Self::AAC
+    }
+
     /// Whether [`play`](crate::Player::play) may do better now: it is the sound server's, and not the file's.
     pub fn is_passing(self) -> bool {
         matches!(self, Self::NoServer | Self::ServerGone | Self::Refused)

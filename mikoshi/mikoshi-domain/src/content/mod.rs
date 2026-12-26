@@ -11,8 +11,10 @@
 pub mod copy;
 pub mod json;
 pub mod kind;
+#[cfg(feature = "testing")]
+pub mod made;
 pub mod pdf;
-pub mod sound;
+pub mod recording;
 
 use std::fs::File;
 use std::io::Read as _;
@@ -33,7 +35,7 @@ use crate::items::{Item, Items, size_in_words};
 use json::{Unlaid, format_json, format_json_start};
 use kind::{Kind, decode, sniff};
 use pdf::{Pdf, Pdfs};
-use sound::Sound;
+use recording::{Recording, Trouble, Typed};
 
 /// The longest text that is shown whole by itself, by the size of its file: what opens in every shape before a person
 /// notices (`docs/foundation-proof.md`).
@@ -70,10 +72,11 @@ pub enum Preview {
     Picture(Picture),
     /// A PDF, whose pages are drawn as they come into view.
     Pdf(Box<Pdf>),
-    /// A recording that plays. Nothing of it is fetched until a person asks for it.
-    Playable(Kind),
-    /// A sound that a person asked for, whole and open.
-    Sound(Sound),
+    /// A recording that plays, or may, and what speaks against it by its media type, where something does. Nothing of it is
+    /// fetched until a person asks for it.
+    Playable(Kind, Option<Trouble>),
+    /// A recording that a person asked for, whole and open.
+    Recording(Recording),
     /// A kind that this client doesn't show yet, though it will. Nothing of it is fetched. It can be saved.
     NotYet(Kind),
     /// Too large to fetch without being asked to.
@@ -195,19 +198,31 @@ impl Items {
         }
         let has_none = match kind {
             Kind::Pdf => self.pdfs().is_none(),
-            Kind::Audio => self.sounds().is_none(),
-            Kind::Video => true,
+            Kind::Audio | Kind::Video => self.recordings().is_none(),
             _ => false,
         };
         if has_none {
             return Ok(Preview::NotYet(kind));
         }
-        if kind == Kind::Audio {
-            if let Some(why) = sound::refused(&item.media_type, item.size) {
-                return Ok(Preview::Unshown(Some(why.to_string())));
-            }
+        if let (Kind::Audio | Kind::Video, Some(recordings)) = (kind, self.recordings()) {
+            let file = Typed {
+                media_type: &item.media_type,
+                length: item.size,
+                is_video: kind == Kind::Video,
+            };
+            let doubt = match recordings.outlook(&file, asked).await {
+                Ok(doubt) => doubt,
+                Err(why) => return why.shown(),
+            };
             if asked == Asked::ByNobody {
-                return Ok(Preview::Playable(kind));
+                return Ok(Preview::Playable(kind, doubt));
+            }
+            // Of a sound the beginning may say so. All of it would be fetched for nothing.
+            if let Some(why) = doubt.filter(|_| kind == Kind::Audio) {
+                let (start, _) = self.open(item).await?.start(BEGINNING).await?;
+                if native_sound::is_aac_in(&start) {
+                    return why.shown();
+                }
             }
         }
         let Some(cache) = cache else {
@@ -236,9 +251,11 @@ impl Items {
 
     /// What is in the file, by its kind.
     async fn opened(&self, kind: Kind, path: PathBuf) -> Result<Preview, Error> {
-        match (kind, self.pdfs(), self.sounds()) {
+        match (kind, self.pdfs(), self.recordings()) {
             (Kind::Pdf, Some(pdfs), _) => pages_of(pdfs.clone(), path).await,
-            (Kind::Audio, _, Some(sounds)) => sounds.open(path).await,
+            (Kind::Audio | Kind::Video, _, Some(recordings)) => {
+                recordings.open(path, kind == Kind::Video).await
+            }
             _ => self.decoded(path).await,
         }
     }

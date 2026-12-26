@@ -30,6 +30,7 @@ native-lifecycle = { path = "../native/native-lifecycle" }
 native-open = { path = "../native/native-open" }
 native-pdf = { path = "../native/native-pdf" }
 native-sound = { path = "../native/native-sound" }
+native-video = { path = "../native/native-video" }
 native-picture = { path = "../native/native-picture" }
 native-surface = { path = "../native/native-surface" }
 native-view = { path = "../native/native-view" }

@@ -3,14 +3,13 @@
 use crate::keeping::Made;
 use crate::paper::Paper;
 use crate::stages::Ingest;
-use crate::tape::Tape;
+use crate::tape::{Reel, Tape};
 use mikoshi_domain::content::json::format_json;
 use mikoshi_domain::content::kind::{Kind, media_type_of};
 use mikoshi_domain::content::{Part, Preview, Text};
 use mikoshi_domain::items::{ItemDetail, ItemType};
 use mikoshi_fixture::answers::item;
 use mikoshi_state::location::Location;
-use std::time::Duration;
 
 const ID: &str = "00000000-0000-0000-0001-000000000001";
 const MARKDOWN: &str = "# What the warehouse keeps\n\nA **contract** and its [terms](https://example.com/terms), \
@@ -40,10 +39,10 @@ pub(crate) enum Held {
     Word(Option<Ingest>),
     /// A file of a kind that there are no words for.
     Strange,
-    /// A video, whose length is known.
-    Video,
-    /// A recording, with which a person is this far.
+    /// A sound, with which a person is this far.
     Tape(Tape),
+    /// A video, whose picture is this many pixels wide and high.
+    Film(Tape, (u32, u32)),
     /// The service hasn't said yet.
     Unread,
     /// A short text that the agent made, which says where it came from.
@@ -66,6 +65,16 @@ pub(crate) enum Shows {
 }
 
 impl Held {
+    /// The recording in it, where that is what it has.
+    pub fn reel(self) -> Option<Reel> {
+        let (tape, picture) = match self {
+            Self::Tape(tape) => (tape, None),
+            Self::Film(tape, size) => (tape, Some(size)),
+            _ => return None,
+        };
+        Some(Reel { tape, picture })
+    }
+
     /// Where it is, in the context of the made-up conversation.
     pub fn location() -> Option<Location> {
         let context = crate::contexts::name_of(crate::session::IN)?;
@@ -88,8 +97,7 @@ impl Held {
             Self::Unshown => ("goods.xlsx", "application/vnd.ms-excel"),
             Self::Word(_) => ("harbor-plan.docx", media_type_of("harbor-plan.docx")),
             Self::Strange => ("crane-log.dat", "application/octet-stream"),
-            Self::Video => ("night-loading.mp4", "video/mp4"),
-            Self::Tape(tape) => tape.named(),
+            Self::Tape(_) | Self::Film(..) => self.reel()?.named(),
             Self::Analysis(_) => ("Retention.md", "text/markdown"),
         };
         let own = item(ID, name).replace("application/pdf", media);
@@ -101,10 +109,10 @@ impl Held {
             Self::Ingest(ingest) | Self::Word(Some(ingest)) => {
                 detail.item.ingest = ingest.read();
             }
-            Self::Video => detail.item.duration = Some(Duration::from_secs(192)),
-            Self::Tape(tape) => {
-                detail.item.duration = Some(tape.duration());
-                detail.item.size = tape.size();
+            Self::Tape(_) | Self::Film(..) => {
+                let reel = self.reel()?;
+                detail.item.duration = Some(reel.duration());
+                detail.item.size = reel.size();
             }
             Self::Analysis(made) => {
                 detail.item.item_type = ItemType::Analysis;
@@ -134,8 +142,7 @@ impl Held {
             Self::Picture => Preview::Picture(native_picture::read(DOT).ok()?),
             Self::Pdf(paper) => return paper.preview(),
             Self::Unshown | Self::Word(_) | Self::Strange => Preview::Unshown(None),
-            Self::Video => Preview::NotYet(Kind::Video),
-            Self::Tape(tape) => tape.preview(),
+            Self::Tape(_) | Self::Film(..) => return self.reel()?.preview(),
             Self::Unread => return None,
             Self::Analysis(_) => text(Kind::Markdown, KEPT.to_owned()).ok()?,
         })

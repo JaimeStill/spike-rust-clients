@@ -14,7 +14,7 @@ use native_core::problem::Problem;
 use native_http::client::TRUST_IS_READ_ONCE;
 
 use crate::content::pdf::PageError;
-use crate::content::sound::Fault;
+use crate::content::recording::Trouble;
 use crate::items::IngestState;
 
 /// Why an operation did nothing, or gave no answer.
@@ -41,8 +41,8 @@ pub enum Error {
     },
     /// A PDF that couldn't be opened now, and may be another time.
     Undrawn(PageError),
-    /// A sound that couldn't be opened now, and may be another time.
-    Unplayed(Fault),
+    /// A recording that couldn't be opened now, and may be another time.
+    Unplayed(Trouble),
     /// Anything else between the call and its answer, the service's other refusals among them.
     Service(ServiceError),
 }
@@ -55,7 +55,7 @@ impl Error {
         match self {
             Self::Service(error) => error.is_transient(),
             Self::Undrawn(why) => why.may_pass(),
-            Self::Unplayed(why) => crate::content::sound::may_pass(*why),
+            Self::Unplayed(why) => why.may_pass(),
             Self::Invalid(_)
             | Self::Conditions { .. }
             | Self::Unconfirmed { .. }

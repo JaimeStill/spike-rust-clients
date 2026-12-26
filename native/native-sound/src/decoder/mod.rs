@@ -5,6 +5,7 @@ mod bounded;
 mod codec;
 mod mix;
 mod opus;
+mod start;
 
 use std::fmt;
 use std::fs::File;
@@ -25,6 +26,8 @@ use crate::feed::within;
 use crate::{Fault, LONGEST, Piece, Read, SLOWEST, Shape, Source};
 use bounded::{Allowance, Bounded};
 use codec::Codec;
+
+pub use start::is_aac_in;
 
 /// How much of the file one piece of work may read: opening it, or its next packet. A packet's memory is bounded by it too,
 /// since what is read of one grows with what the file has.
@@ -107,7 +110,7 @@ impl Decoder {
         let reader = probe
             .probe(&Hint::new(), stream, Default::default(), Default::default())
             .map_err(|error| match fault(&error) {
-                Fault::Codec(_) | Fault::Damaged if is_aac => Fault::Codec(Some("AAC")),
+                Fault::Codec(_) | Fault::Damaged if is_aac => Fault::AAC,
                 Fault::Codec(_) => Fault::UnknownKind,
                 fault => fault,
             })?;

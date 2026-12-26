@@ -5,7 +5,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use native_sound::{Ear, Fault, Output, Piece, Read, Shape, Source, Speaker};
+use native_sound::{Ear, Output, Piece, Read, Shape, Source};
+pub use native_sound::{Fault, Speaker};
 
 /// How much it takes ahead of what was heard.
 const AHEAD: Duration = Duration::from_millis(500);

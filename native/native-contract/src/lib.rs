@@ -1217,6 +1217,8 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
         drop(page);
         if has_fallen {
             a_key_shows_where_it_fell(&mut window, &now);
+            // The key marked it, which the next click isn't to be blamed for.
+            window = start::<D, A>(open);
         }
     }
     for part in 0..24_u8 {

@@ -15,7 +15,7 @@ use crate::support;
 use crate::support::uploads::folder;
 use mikoshi_domain::content::Asked;
 use mikoshi_domain::content::copy::{Desk, Handed, Step};
-use mikoshi_domain::content::sound::Sounds;
+use mikoshi_domain::content::recording::Recordings;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::items::{Item, Items};
 use mikoshi_fixture::server::SOON;
@@ -199,7 +199,8 @@ fn a_recording_that_is_fetched_to_play_and_to_copy_at_once_comes_whole_to_each_t
         let cache = Cache::new(office.folder.join("cache"), 1 << 20);
         let bytes = b"OggS and no more of it";
         let item = office.item("tape.ogg", "audio/ogg", bytes);
-        let items = Items::new(office.service.client()).playing(Some(Sounds::new(Quiet::still)));
+        let items =
+            Items::new(office.service.client()).playing(Some(Recordings::new(Quiet::still)));
         let (mut copied, mut played, mut asked) = (None, None, 0);
         office.service.wait(async {
             let play = items.preview(&item, Some(&cache), Asked::ByPerson, |_| {});

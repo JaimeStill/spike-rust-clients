@@ -8,10 +8,12 @@ use std::io::{self, Write};
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::{Colours, Frame, Matrix, Turn};
+use crate::{Colours, Frame, Kind, Matrix, Turn};
 
 /// The version of all this. Both sides are built together, and one that says another isn't talked to.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 5;
+/// What the helper is started with where it is only to say which kinds it decodes, and there is no file.
+pub const KINDS: &str = "kinds";
 /// The bytes before each message's own.
 pub const HEAD: usize = 32;
 /// How many pictures the helper may send ahead, and how many pieces of sound.
@@ -70,6 +72,8 @@ pub enum Why {
     Unconfined,
     /// GStreamer's own set of plugins isn't there.
     NoPlugins,
+    /// They are in no folder that it knows.
+    NotFound,
     /// It knows no such file.
     UnknownKind,
     /// What it reads makes no sense.
@@ -77,7 +81,10 @@ pub enum Why {
     /// Its picture is larger than [`LARGEST`](crate::LARGEST).
     TooLarge,
     /// Neither picture nor sound has a decoder.
-    NoDecoder(Lack),
+    /// Nothing of it plays: this is missing for its picture, or for all of it, and this for its sound.
+    NoDecoder(Lack, Option<Lack>),
+    /// It has no reader for such a file, whatever the system has.
+    NotPlayed,
 }
 
 /// What the helper says. All but the first two carry the number of the seek that they answer, zero before the first.
@@ -104,6 +111,8 @@ pub enum Said {
     SoundEnd(u32),
     /// It gives up.
     Failed(Why),
+    /// Which kinds are decoded here: the whole answer to [`KINDS`].
+    Kinds(Vec<Kind>),
 }
 
 /// What the helper is asked.
@@ -135,6 +144,7 @@ const SOUND_END: u32 = 6;
 const FAILED: u32 = 7;
 const SEEK: u32 = 8;
 const MORE: u32 = 9;
+const DECODES: u32 = 10;
 
 fn nanos(time: Duration) -> u64 {
     u64::try_from(time.as_nanos()).unwrap_or(u64::MAX)
@@ -168,7 +178,7 @@ impl Head {
             SOUND => LONGEST_PIECE * FRAME,
             READY => LONGEST_READY,
             FAILED => LONGEST_READY,
-            HELLO | PICTURES_END | SOUND_END => 0,
+            HELLO | PICTURES_END | SOUND_END | DECODES => 0,
             _ => return None,
         };
         (head.length() <= longest).then_some(head)
@@ -349,10 +359,25 @@ impl Said {
                     1 => Why::NoPlugins,
                     2 => Why::UnknownKind,
                     3 => Why::Damaged,
-                    4 => Why::NoDecoder(words.lack()?),
+                    4 => {
+                        let first = words.lack()?;
+                        let sound = match words.u8()? {
+                            0 => None,
+                            1 => Some(words.lack()?),
+                            _ => return None,
+                        };
+                        Why::NoDecoder(first, sound)
+                    }
+                    6 => Why::NotPlayed,
+                    7 => Why::NotFound,
                     5 => Why::TooLarge,
                     _ => return None,
                 }))
+            }
+            DECODES => {
+                let is_there = |at: usize| number >> at & 1 == 1;
+                let has = (0..).zip(Kind::ALL).filter(|(at, _)| is_there(*at));
+                (number >> Kind::ALL.len() == 0).then(|| Self::Kinds(has.map(|it| it.1).collect()))
             }
             _ => None,
         }
@@ -419,12 +444,25 @@ impl Said {
                     Why::UnknownKind => body.push(2),
                     Why::Damaged => body.push(3),
                     Why::TooLarge => body.push(5),
-                    Why::NoDecoder(lack) => {
+                    Why::NotPlayed => body.push(6),
+                    Why::NotFound => body.push(7),
+                    Why::NoDecoder(first, sound) => {
                         body.push(4);
-                        put_lack(lack, &mut body);
+                        put_lack(first, &mut body);
+                        body.push(u8::from(sound.is_some()));
+                        if let Some(sound) = sound {
+                            put_lack(sound, &mut body);
+                        }
                     }
                 }
                 with(Head::new(FAILED, 0), &body, to)
+            }
+            Self::Kinds(has) => {
+                let own = Kind::ALL.iter().map(|kind| has.contains(kind));
+                let number = own
+                    .rev()
+                    .fold(0, |all, is_there| all << 1 | u32::from(is_there));
+                with(Head::new(DECODES, number), &[], to)
             }
         }
     }

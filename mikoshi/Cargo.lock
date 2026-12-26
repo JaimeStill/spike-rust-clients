@@ -2501,6 +2501,7 @@ version = "0.1.0"
 dependencies = [
  "icu_properties",
  "jiff",
+ "mikoshi-domain",
  "mikoshi-fixture",
  "native-core",
  "native-fixture",
@@ -2510,6 +2511,7 @@ dependencies = [
  "native-pdf",
  "native-picture",
  "native-sound",
+ "native-video",
  "serde",
  "serde_json",
  "uuid",
@@ -2892,6 +2894,15 @@ name = "native-tokens"
 version = "0.1.0"
 dependencies = [
  "toml",
+]
+
+[[package]]
+name = "native-video"
+version = "0.1.0"
+dependencies = [
+ "native-lifecycle",
+ "native-sound",
+ "rustix 1.1.6",
 ]
 
 [[package]]

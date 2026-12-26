@@ -9,7 +9,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-mikoshi-domain.workspace = true
+mikoshi-domain = { workspace = true, features = ["testing"] }
 mikoshi-fixture.workspace = true
 mikoshi-screens.workspace = true
 mikoshi-state.workspace = true

@@ -192,7 +192,10 @@ fn a_picture_comes_with_its_turn_its_shape_and_its_colours() {
 
 /// The file with a codec that nobody has: its name is changed where the file says it.
 fn unknown(name: &str, codec: &[u8; 4]) -> Vec<u8> {
-    let mut bytes = read(name);
+    without(read(name), codec)
+}
+
+fn without(mut bytes: Vec<u8>, codec: &[u8; 4]) -> Vec<u8> {
     // The first may be among the names of what it is made for.
     let at = bytes.windows(4).rposition(|it| it == codec).unwrap();
     bytes[at..at + 4].copy_from_slice(b"zzzz");
@@ -220,6 +223,14 @@ fn what_has_no_decoder_is_named_and_the_other_half_plays() {
         last.picture
     );
     assert!(room.heard().len() > 180_000);
+
+    // Of two the picture's is named, whichever was found missing first.
+    let neither = without(unknown("steps.mp4", b"mp4a"), b"avc1");
+    let refused = of(&neither, Nowhere).err();
+    assert!(
+        matches!(&refused, Some(Trouble::NoDecoder(it)) if it.kind.starts_with("video/")),
+        "{refused:?}"
+    );
 
     let refused = of(&unknown("silent.mp4", b"avc1"), Nowhere).err();
     assert!(

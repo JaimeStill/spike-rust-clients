@@ -89,7 +89,8 @@ A child process, as the PDF has, would hold time too. It would cost a way for sa
 
 ### What isn't played
 
-- **AAC:** `symphonia`'s feature `aac` is off. A royalty is asked of who ships a decoder. It is named, as ALAC is.
+- **AAC:** `symphonia`'s feature `aac` is off. A royalty is asked of who ships a decoder. It is named, as ALAC is. On Linux the client has the
+  helper of videos play it, by the person's own GStreamer.
 - **FLAC of 32 bits,** named too: the difference of its two channels takes 33, on which the decoder panics.
 - **Matroska, WebM and MP4 that are cut short:** their readers refuse them at the opening. With noise in the middle, Matroska and WebM leave
   out a block or two, or play as far as that and then say that they are damaged. The others play as far as they go, and leave out what is damaged.
@@ -238,7 +239,19 @@ then goes to memory.
 
 **Which plugins, and their licenses.** The helper turns GStreamer's own search off and loads plugin files by a list in
 our code (`plugins.rs`). What isn't on the list is never in the process, and no cache is written. Where nothing decodes a file, the
-person is told the kind, and the package that has it on Arch, Debian and Fedora and what is made from them.
+person is told the kind, and every package that such a file takes there at once, on Arch, Debian and Fedora and what is made from them.
+None is named where that wouldn't do.
+
+| System | Looked up for it, on 2026-12-26 | Assumed |
+|---|---|---|
+| Arch, 1.28.9 | Which package has each plugin that the helper loads, and what each decodes: by `pacman` and `gst-inspect-1.0` on such a system | |
+| Debian 13, 1.26.2 | Which package has each plugin: the file lists on packages.debian.org. What each decodes: `Gstreamer-Decoders` in the archive's `Packages` | |
+| Ubuntu 24.04, 1.24.1 | That `gstreamer1.0-libav` decodes H.264 and H.265: the archive's `Packages` | The rest is as Debian's |
+| Fedora 45, 1.28.10, and rawhide | Which package has each plugin, and what each decodes: mdapi.fedoraproject.org. Its FFmpeg has no H.264 and no H.265, so H.264 is `gstreamer1-plugin-openh264`; nothing was found for H.265 | That OpenH264 needs the parser of `gstreamer1-plugins-bad-free` for an MP4: by what it takes, and not tried |
+| Red Hat and its like, 9 and 10 | That `gstreamer1-plugin-libav` in EPEL has no H.264, and that EPEL has no `gstreamer1-plugin-openh264`: the same | That their base and good sets are called as Fedora's |
+| What names one of these in `ID_LIKE` | | That its packages are called the same |
+
+Nothing was installed or played by these names but on Arch.
 
 **A second executor, `futures-executor`,** comes with `glib` 0.22, whose defaults `gstreamer` 0.25 takes. Nothing of ours runs on it, and
 `native/deny.toml` allows it there alone.
@@ -284,7 +297,7 @@ with no sound runs by the system's clock.
 - **An accessibility tool is told** a button named Play or Pause; a slider for the place, whose value is said as "1
   minute 5 seconds of 3 minutes"; a slider for the volume; and the picture as a video with the file's name. The place
   isn't announced as it moves; the end and a failure are. The button, the sliders and what is told of them are built, as `native-components`' `PlayerBar`, which knows no
-  sound (2026-12-26). The rest isn't.
+  sound (2026-12-26). The picture is told as an image with the file's name, since `native-interface` has no role for a video.
 
 ## The states a person can meet
 
@@ -294,14 +307,16 @@ with no sound runs by the system's clock.
 | Coming | How much of it is here; it can be stopped |
 | Ready, playing, paused, ended | The place, the length, the volume |
 | Starting or seeking | 12 to 200 ms, so mostly nothing need show |
-| The library is missing | Video on Linux: GStreamer, by the package's name; asked again at the next opening |
-| A decoder is missing | GStreamer names it, such as "MPEG-4 AAC decoder"; the package for it, where we know it |
+| The library is missing | Video on Linux: GStreamer, by the package's name. Known before the file is fetched, by `Helper::asks`; asked again as a person tries again |
+| A decoder is missing | By one name whenever it is told, such as "MPEG-4 AAC decoder"; the package for it, where we know it. Of the kinds that are usual, known before the file is fetched, by its media type alone: that is said beside Play, which stays, since this file may hold another |
+| The plugins aren't where the helper looks | Three folders (`plugins::folder`): that they weren't found, and no package, since the system may well have them |
 | The library is too old | The helper doesn't start, and the loader's words would say why; untried |
 | The picture plays and its sound can't, or the other way | Which of the two is missing |
 | No sound server, or it went away | On Linux; a video can go on by the system's clock |
 | Damaged | It ends or fails; what was played stays |
 | The helper failed or hung | That it failed; a second try starts a new one |
-| Nothing here plays this kind | Save it, or open it in the system's own program |
+| Nothing here plays this kind | Such as AVI: no package would help, so none is named (`Trouble::NotPlayed`). Save it, or open it in the system's own program |
+| Whether video plays here isn't known | The helper was slow or fell over as it was asked (`Answer::Unsaid`): Play stays |
 
 ## macOS and Windows, untried
 

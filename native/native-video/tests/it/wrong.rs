@@ -20,7 +20,7 @@ fn children() -> usize {
     count
 }
 
-fn none_is_left() {
+pub fn none_is_left() {
     let begin = Instant::now();
     while children() > 0 {
         assert!(begin.elapsed() < PATIENCE, "a helper is left");
@@ -41,6 +41,7 @@ fn refused(words: &str) -> Trouble {
 fn a_helper_that_cant_begin_says_why() {
     assert!(matches!(refused("unloaded 0"), Trouble::NoLibrary { .. }));
     assert!(matches!(refused("bare 0"), Trouble::NoLibrary { .. }));
+    assert_eq!(refused("elsewhere 0"), Trouble::NotFound);
     assert_eq!(refused("dies 0"), Trouble::Lost);
     assert_eq!(refused("mute 0"), Trouble::TooSlow);
     assert_eq!(refused("unconfined 0"), Trouble::Unconfined);

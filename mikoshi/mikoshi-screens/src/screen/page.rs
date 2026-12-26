@@ -197,7 +197,7 @@ impl<F: Feed> Screen<F> {
             Id::PageNumber => Some(Command::Pages(Leaf::Write(text))),
             _ => Some(asked(Asked::Write(field_of(id)?, text))),
         });
-        page.slide = Some(super::sound::slid);
+        page.slide = Some(super::recording::slid);
         if let Some((count, why)) = self.refusal.paged() {
             page.add(Id::Refused(count), Control::inert(why, Role::Alert));
         }
@@ -539,8 +539,9 @@ impl<F: Feed> Screen<F> {
             ),
             Region::CardMore => (
                 self.file_said(&region).unwrap_or_default(),
-                self.sound_role(),
+                self.recording_role(),
             ),
+            Region::CardNote => (self.file_said(&region).unwrap_or_default(), Role::Status),
             // How the ingest stands is a status already.
             Region::AsRead | Region::Unwhole => {
                 (self.file_said(&region).unwrap_or_default(), Role::Text)

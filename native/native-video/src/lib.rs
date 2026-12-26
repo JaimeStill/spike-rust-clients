@@ -13,12 +13,15 @@
 //! A [`Video`] owns one file from its opening until it is dropped: the helper, a thread that reads what it says, and a
 //! [`native_sound::Player`] for its sound. It derives which picture is due from the place that is heard, since sound
 //! leads. Without sound, without a decoder for it, or once the sound server is gone, the system's clock leads, and
-//! [`Now::sound`] says so. It keeps nothing on the disk.
+//! [`Now::sound`] says so. It keeps nothing on the disk, nor what [`Helper::asks`]
+//! answered: who asked does, and asks again when a person tries again.
 //!
 //! # Queries, commands, events, reactors
 //!
-//! - **Queries:** [`Video::open`] blocks its thread for [`SLOWEST`] at the most, so it is called off the one that draws.
-//!   [`Video::now`] is asked for each frame of the screen that shows it.
+//! - **Queries:** [`Video::open`] and [`Helper::asks`] block their thread for up to twice [`SLOWEST`], 20 seconds, so a worker calls
+//!   them, and never the thread that draws.
+//!   [`Video::now`] is asked for each frame of the screen that shows it. The second says, before there is a file, whether
+//!   video plays here at all and which kinds ([`Answer`]); [`Kinds::of`] what that means for one media type.
 //! - **Commands:** [`Video::play`], [`Video::pause`], [`Video::seek`] and [`Video::volume`]. Each returns at once.
 //! - **Events:** what `wake` was given for: a picture that was waited for came, the video ended, or it failed.
 //!   [`Video::now`] says which.
@@ -39,6 +42,13 @@
 //! | The helper's memory | 1 GB, set by itself | It ends: [`Trouble::Lost`] |
 //! | A picture made for high brightness | Shown in 8 bits, with no tone mapping | [`Colours::is_hdr`] |
 //!
+//! **What is asked before there is a file** is which decoders are there, and not whether they work: a [`Kind`] that is there may
+//! still fail with a file, and then [`Video::open`] says so.
+//!
+//! **A video that nobody looks at** goes on: a window that isn't in view draws nothing and asks for no picture. The thread that
+//! reads the helper keeps the pictures at the place that is heard, and drops those that are past, so [`Video::now`] has the right one
+//! at once when somebody looks again. They are decoded all the same.
+//!
 //! **A dropped video** returns at once. Its helper is ended within milliseconds, by the thread that reads it; one whose
 //! program was killed ends by itself, since its socket closes.
 //!
@@ -48,6 +58,7 @@
 
 mod frame;
 mod helper;
+mod kinds;
 mod now;
 pub mod packages;
 mod trouble;
@@ -67,6 +78,7 @@ mod track;
 
 pub use frame::{Colours, Frame, Matrix, Turn, half};
 pub use helper::Helper;
+pub use kinds::{Answer, Kind, Kinds, Named, Outlook};
 pub use now::{Now, Picture, Sound, State};
 pub use trouble::{Missing, Trouble};
 pub use video::Video;

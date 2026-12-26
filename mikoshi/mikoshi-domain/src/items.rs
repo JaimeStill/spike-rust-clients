@@ -14,7 +14,7 @@ use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
 
 use crate::content::pdf::Pdfs;
-use crate::content::sound::Sounds;
+use crate::content::recording::Recordings;
 use crate::contexts::Path;
 use crate::digest::Sha256;
 use crate::entry::{Entry, Listed, entries};
@@ -403,7 +403,7 @@ pub struct Items {
     client: Client,
     bench: Bench,
     pdfs: Option<Pdfs>,
-    sounds: Option<Sounds>,
+    recordings: Option<Recordings>,
 }
 
 impl Items {
@@ -413,7 +413,7 @@ impl Items {
             client,
             bench: Bench::default(),
             pdfs: None,
-            sounds: None,
+            recordings: None,
         }
     }
 
@@ -423,14 +423,14 @@ impl Items {
         Self { pdfs, ..self }
     }
 
-    /// Has it play sounds, by what plays them. Without that it plays none.
+    /// Has it play recordings, by what plays them. Without that it plays none.
     #[must_use]
-    pub fn playing(self, sounds: Option<Sounds>) -> Self {
-        Self { sounds, ..self }
+    pub fn playing(self, recordings: Option<Recordings>) -> Self {
+        Self { recordings, ..self }
     }
 
-    pub(crate) fn sounds(&self) -> Option<&Sounds> {
-        self.sounds.as_ref()
+    pub(crate) fn recordings(&self) -> Option<&Recordings> {
+        self.recordings.as_ref()
     }
 
     pub(crate) fn pdfs(&self) -> Option<&Pdfs> {

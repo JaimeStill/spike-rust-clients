@@ -328,7 +328,10 @@ impl<F: Feed> Screen<F> {
                 }
             }
             Some(
-                Preview::NotYet(_) | Preview::Unshown(_) | Preview::Playable(_) | Preview::Sound(_),
+                Preview::NotYet(_)
+                | Preview::Unshown(_)
+                | Preview::Playable(..)
+                | Preview::Recording(_),
             ) => return None,
             Some(Preview::Large(_)) => says(
                 "This is large, and isn't read until you ask for it.",
@@ -462,7 +465,7 @@ impl<F: Feed> Screen<F> {
         let room = fit(theme.focus_reach, inside, room, least);
         let top = if is_low { top + high } else { top };
         let place = Rect::new(0.0, top, width, top + room);
-        let (own, under) = self.arrange_own(ui, theme, width, &tools);
+        let (own, under) = self.arrange_own(ui, theme, (width, room), &tools);
         if self.has_text() || has_pages {
             placed.around = Some((place, Rc::new([own, under])));
         } else {
@@ -482,18 +485,19 @@ impl<F: Feed> Screen<F> {
     }
 
     /// Finds the place of what scrolls, all of the item's own, but for a text or the pages of a PDF, which stand between the two parts it
-    /// returns then: the second is empty otherwise.
+    /// returns then: the second is empty otherwise. So much of it shows at once.
     fn arrange_own(
         &self,
         ui: &mut Ui<'_, Id>,
         theme: &Theme,
-        width: f32,
+        (width, high): (f32, f32),
         tools: &[Id],
     ) -> (Placed, Placed) {
         let (space, reach) = (theme.space, theme.focus_reach);
         let has = |id: InView| Some(Id::View(id)).filter(|id| tools.contains(id));
         let (left, right) = (reach, (width_inside(width) - reach).max(reach + 1.0));
         let across = right - left;
+        let room = high;
         let mut own = Placed::default();
         // The name, and Delete at the row's end.
         let mut beside = 0.0;
@@ -522,7 +526,7 @@ impl<F: Feed> Screen<F> {
         if self.detail().is_some() {
             top = self.arrange_facts(ui, theme, (top, left, right), &mut own) + space.s;
         }
-        let card = self.arrange_file(ui, theme, across);
+        let card = self.arrange_file(ui, theme, (across, room));
         let has_card = card.is_some();
         if let Some(card) = card {
             own.take_in(&card, (left, top));

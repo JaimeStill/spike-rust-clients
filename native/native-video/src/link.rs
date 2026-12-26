@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use native_lifecycle::child::{Child, bare};
 
-use crate::wire::{AHEAD, HEAD, Head, Said};
-use crate::{Helper, Trouble, packages};
+use crate::wire::{AHEAD, HEAD, Head, KINDS, Lack, Said, VERSION, Why};
+use crate::{Helper, Kinds, Missing, Trouble, packages};
 
 /// How often it is looked how the wait stands. What is counted are these, and not the time: a computer that slept meanwhile
 /// isn't a helper that hangs.
@@ -21,6 +21,59 @@ const UNLOADED: i32 = 127;
 /// last, and the one that is read.
 const HELD: usize = AHEAD.pictures as usize + 3;
 
+/// Which kinds this system decodes.
+pub fn kinds(helper: &Helper) -> Result<Kinds, Trouble> {
+    let nothing = File::open("/dev/null").map_err(|_| Trouble::NoRoom)?;
+    let (mut link, _asks) = Link::with(helper, nothing, &[KINDS])?;
+    match link.next(|| true)? {
+        Said::Kinds(has) => Ok(Kinds::new(&has, &packages::release())),
+        Said::Failed(why) => Err(trouble(why)),
+        _ => Err(Trouble::Broken),
+    }
+}
+
+/// What the helper lacks, with its packages.
+pub fn missing(lack: Lack) -> Missing {
+    let packages = packages::decoder(&packages::release(), &lack.kind);
+    Missing {
+        packages: packages.to_vec(),
+        kind: lack.kind,
+        name: lack.name,
+    }
+}
+
+/// What a file lacks of which nothing plays, by the name of the first, with all that it takes: whoever installs only the one is
+/// told of the other next.
+pub fn missing_both(first: Lack, sound: Option<Lack>) -> Missing {
+    both(&packages::release(), first, sound)
+}
+
+fn both(release: &str, first: Lack, sound: Option<Lack>) -> Missing {
+    let sound = sound.map(|it| packages::decoder(release, &it.kind));
+    let picture = packages::decoder(release, &first.kind);
+    Missing {
+        packages: packages::together(&[picture], sound.unwrap_or_default()),
+        kind: first.kind,
+        name: first.name,
+    }
+}
+
+/// Why the helper gave up, as it is told on.
+pub fn trouble(why: Why) -> Trouble {
+    match why {
+        Why::Unconfined => Trouble::Unconfined,
+        Why::NoPlugins => Trouble::NoLibrary {
+            package: packages::library(&packages::release()),
+        },
+        Why::NotFound => Trouble::NotFound,
+        Why::UnknownKind => Trouble::UnknownKind,
+        Why::Damaged => Trouble::Damaged,
+        Why::TooLarge => Trouble::TooLarge,
+        Why::NoDecoder(first, sound) => Trouble::NoDecoder(missing_both(first, sound)),
+        Why::NotPlayed => Trouble::NotPlayed,
+    }
+}
+
 pub struct Link {
     socket: UnixStream,
     child: Child,
@@ -30,27 +83,43 @@ pub struct Link {
 }
 
 impl Link {
-    /// Starts the helper for this file, and gives a second end of the socket, to ask by. Nothing but the file and the
-    /// socket goes to it.
+    /// Starts the helper for this file, takes its first word, and gives a second end of the socket, to ask by. Nothing but
+    /// the file and the socket goes to it.
     pub fn start(helper: &Helper, file: File) -> Result<(Self, UnixStream), Trouble> {
+        Self::with(helper, file, &[])
+    }
+
+    fn with(
+        helper: &Helper,
+        file: File,
+        arguments: &[&str],
+    ) -> Result<(Self, UnixStream), Trouble> {
         let no_room = |_| Trouble::NoRoom;
         let (socket, theirs) = UnixStream::pair().map_err(no_room)?;
         socket.set_read_timeout(Some(TICK)).map_err(no_room)?;
         let asks = socket.try_clone().map_err(no_room)?;
         let mut command = bare(&helper.path);
-        command.stdin(file).stdout(OwnedFd::from(theirs));
+        command
+            .args(arguments)
+            .stdin(file)
+            .stdout(OwnedFd::from(theirs));
         let child = Child::start(command).map_err(|error| match error.kind() {
             ErrorKind::NotFound | ErrorKind::PermissionDenied => Trouble::NotHere,
             _ => Trouble::NoRoom,
         })?;
-        let link = Self {
+        let mut link = Self {
             socket,
             child,
             slowest: helper.slowest,
             waited: Duration::ZERO,
             pixels: Pixels::default(),
         };
-        Ok((link, asks))
+        match link.next(|| true) {
+            Ok(Said::Hello(VERSION)) => Ok((link, asks)),
+            Ok(_) | Err(Trouble::Broken) => Err(Trouble::NotHere),
+            Err(Trouble::Lost) => Err(link.unsaid()),
+            Err(trouble) => Err(trouble),
+        }
     }
 
     /// What it says next. It waits for as long as `awaits` says that nothing is asked of the helper.
@@ -109,7 +178,7 @@ impl Link {
     }
 
     /// Why it said nothing at all.
-    pub fn unsaid(mut self) -> Trouble {
+    fn unsaid(mut self) -> Trouble {
         match self.child.end().and_then(|it| it.code()) {
             Some(UNLOADED) => Trouble::NoLibrary {
                 package: packages::library(&packages::release()),
@@ -148,6 +217,31 @@ impl Pixels {
 #[allow(clippy::unwrap_used, reason = "a test fails where one does")]
 mod tests {
     use super::*;
+    use crate::{Kind, Outlook};
+
+    /// A person who is told what to install after the fetch reads what they read before it.
+    #[test]
+    fn what_a_file_lacks_is_the_same_before_it_is_fetched_and_after() {
+        for (release, count) in [
+            ("ID=arch", 1),
+            ("ID=debian", 1),
+            ("ID=fedora", 3),
+            ("ID=rhel", 0),
+            ("ID=own", 0),
+        ] {
+            let before = match Kinds::new(&[Kind::Mp4], release).of("video/mp4") {
+                Outlook::Unlikely(missing) => missing,
+                other => panic!("{other:?}"),
+            };
+            let lack = |kind: Kind| Lack {
+                kind: kind.called().to_owned(),
+                name: kind.named().words.to_owned(),
+            };
+            let after = both(release, lack(Kind::H264), Some(lack(Kind::Aac)));
+            assert_eq!(after, before, "{release}");
+            assert_eq!(after.packages.len(), count, "{release}");
+        }
+    }
 
     #[test]
     fn a_picture_is_read_into_what_nobody_holds_and_never_into_what_one_does() {

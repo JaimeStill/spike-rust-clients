@@ -272,6 +272,8 @@ deny = [
     "mikoshi-app",
     "mikoshi-preview",
   ] },
+  # native-video: layer 2. The domain alone holds what plays, a sound or a video, and passes on what a screen shows of it.
+  { crate = "native-video", wrappers = ["mikoshi-domain"] },
   # What decodes a sound, and what plays it, are native-sound's own, which names each in one place.
   { crate = "symphonia", wrappers = ["native-sound"] },
   { crate = "ropus", wrappers = ["native-sound"] },
@@ -382,6 +384,7 @@ deny = [
   ] },
   # mikoshi-domain: layer 3.
   { crate = "mikoshi-domain", wrappers = [
+    "mikoshi-domain",  # test edge: its own tests turn on its testing feature
     "mikoshi-state",
     "mikoshi-screens",
     "mikoshi-app",

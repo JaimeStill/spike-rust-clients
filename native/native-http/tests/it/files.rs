@@ -108,6 +108,29 @@ fn a_download_that_goes_silent_is_given_up_in_time() {
     assert_eq!((result, &*text), (Err(Error::Timeout), "older"));
 }
 
+/// However little it is: a person on a slow line sees at once that something comes.
+#[test]
+fn how_much_of_a_download_has_come_is_told_with_each_piece() {
+    let service = Service::scripted(&[|stream| {
+        write(stream, "HTTP/1.1 200 T\r\ncontent-length: 25\r\n\r\nwhat");
+        wait_for_close(stream);
+    }]);
+    let to = folder("told").join("tape.txt");
+    let options = Options {
+        idle_timeout: Duration::from_millis(50),
+        ..Options::default()
+    };
+    let client = service.client_with(Access::ReadOnly, options);
+    let told = std::sync::Mutex::new(Vec::new());
+    let saved = service.wait(async {
+        let download = client.download(&["content"]).await?;
+        let came = |length| told.lock().unwrap().push(length);
+        download.save(&to, promise(), None, came).await
+    });
+    assert_eq!(saved, Err(Error::Timeout));
+    assert_eq!(told.into_inner().unwrap().last(), Some(&4));
+}
+
 #[test]
 fn a_cancelled_download_leaves_nothing_behind() {
     let service = Service::scripted(&[|stream| {

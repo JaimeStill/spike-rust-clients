@@ -10,18 +10,18 @@ use crate::rules::Ruling;
 use crate::search::{Texts, Went};
 use crate::session::{self, ANSWER, PIECE, QUESTION, Talk};
 use crate::signals::{self, Relay};
-use crate::tape::Tape;
 use crate::upload::Adding;
 use mikoshi_domain::chat::answer::{Ending, Reason, Update};
 use mikoshi_domain::chat::turn::Part;
 use mikoshi_domain::content::Preview;
+use mikoshi_domain::content::recording::Recording;
 use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::time::{Timestamp, Zone};
 use mikoshi_fixture::chat::called;
 use mikoshi_screens::Feed;
 use mikoshi_screens::screen::rows;
 pub use mikoshi_screens::screen::{Command, Id, Leaf, Region};
-use mikoshi_state::command::{Choice, Command as Asked, Field, FilterEdit, Playing, Refusal, Task};
+use mikoshi_state::command::{Choice, Command as Asked, Field, FilterEdit, Refusal, Task};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog, InView};
 use mikoshi_state::location::Location;
@@ -39,6 +39,8 @@ use native_frame::Effect;
 use native_interface::{Key, Many as _};
 use native_surface::{Backend, Color, Input};
 use native_view::{Page, Pressing, Ui};
+use std::pin::pin;
+use std::task::{Context, Poll, Waker};
 
 /// What became of a rename since.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -190,8 +192,6 @@ pub struct Fixture {
     service: Service,
     /// How the PDF stands in the item that shows, where that has one.
     paper: Option<Paper>,
-    /// How far a person is with the recording in it, where it has one.
-    tape: Option<Tape>,
 }
 
 impl Feed for Fixture {
@@ -200,13 +200,10 @@ impl Feed for Fixture {
     }
 
     fn run(&mut self, command: Asked) -> Result<(), Refusal> {
-        let asked = match command {
-            Asked::Sound(playing) => Some(playing),
-            _ => None,
-        };
+        let is_recordings = matches!(command, Asked::Recording(_));
         self.state.run(command)?;
-        if let Some(playing) = asked {
-            self.hear_sound(playing);
+        if is_recordings {
+            self.hear_recording();
         }
         Ok(())
     }
@@ -240,16 +237,19 @@ impl Feed for Fixture {
 }
 
 impl Fixture {
-    /// Brings the recording that shows to where this leaves it, and hears what it tells of that, within the press: how fast
-    /// its player's thread is counts for nothing.
-    pub(crate) fn hear_sound(&mut self, asked: Playing) {
-        let told = self.state.sound().zip(self.tape);
-        let Some(told) = told.and_then(|(sound, tape)| tape.told(sound, asked)) else {
+    /// Hears what the recording that shows tells, within the press that it tells it of.
+    pub(crate) fn hear_recording(&mut self) {
+        let is_recording = |it: &Listen| matches!(it.source, Source::Recording(_));
+        let Some(listen) = self.state.listens().into_iter().find(is_recording) else {
             return;
         };
-        let is_sound = |it: &Listen| matches!(it.source, Source::Sound(_));
-        if let Some(listen) = self.state.listens().into_iter().find(is_sound) {
-            self.state.hear(&listen, Heard::Sound(told));
+        // It is looked at as a frame does, which finds an end.
+        let _ = self.state.recording().map(Recording::now);
+        if let Source::Recording(ear) = &listen.source
+            && let Poll::Ready(told) =
+                pin!(ear.told()).poll(&mut Context::from_waker(Waker::noop()))
+        {
+            self.state.hear(&listen, Heard::Recording(told));
         }
     }
 }
@@ -326,10 +326,6 @@ impl Client {
             service: Service::talking(options.stock, options.talk, (held, went), (ruling, keeping)),
             paper: match held {
                 Some(Held::Pdf(paper)) => Some(paper),
-                _ => None,
-            },
-            tape: match held {
-                Some(Held::Tape(tape)) => Some(tape),
                 _ => None,
             },
         };
@@ -477,8 +473,8 @@ impl Client {
         if let Some(content) = held.and_then(Held::preview) {
             client.give(content);
         }
-        if let Some(Held::Tape(tape)) = held {
-            tape.play(&mut client);
+        if let Some(reel) = held.and_then(Held::reel) {
+            reel.play(&mut client);
         }
         if let Some(Held::Ingest(ingest) | Held::Word(Some(ingest))) = held {
             let is_stages = |it: &Listen| matches!(it.source, Source::Stages(_));
