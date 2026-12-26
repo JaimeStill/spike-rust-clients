@@ -240,9 +240,18 @@ then goes to memory.
 **Which plugins, and their licenses.** The helper turns GStreamer's own search off and loads plugin files by a list in
 our code (`plugins.rs`). What isn't on the list is never in the process, and no cache is written. Where nothing decodes a file, the
 person is told the kind, and every package that such a file takes there at once, on Arch, Debian and Fedora and what is made from them.
-None is named where that wouldn't do: Red Hat's own have nothing for H.264. Fedora's FFmpeg is built without H.264, so there it is `openh264` with the bad set,
-whose parser makes the stream that it takes; for H.265 Fedora has nothing. These are from each system's package lists of 2026-12-26; none but
-Arch's was tried.
+None is named where that wouldn't do.
+
+| System | Looked up for it, on 2026-12-26 | Assumed |
+|---|---|---|
+| Arch, 1.28.9 | Which package has each plugin that the helper loads, and what each decodes: by `pacman` and `gst-inspect-1.0` on such a system | |
+| Debian 13, 1.26.2 | Which package has each plugin: the file lists on packages.debian.org. What each decodes: `Gstreamer-Decoders` in the archive's `Packages` | |
+| Ubuntu 24.04, 1.24.1 | That `gstreamer1.0-libav` decodes H.264 and H.265: the archive's `Packages` | The rest is as Debian's |
+| Fedora 45, 1.28.10, and rawhide | Which package has each plugin, and what each decodes: mdapi.fedoraproject.org. Its FFmpeg has no H.264 and no H.265, so H.264 is `gstreamer1-plugin-openh264`; nothing was found for H.265 | That OpenH264 needs the parser of `gstreamer1-plugins-bad-free` for an MP4: by what it takes, and not tried |
+| Red Hat and its like, 9 and 10 | That `gstreamer1-plugin-libav` in EPEL has no H.264, and that EPEL has no `gstreamer1-plugin-openh264`: the same | That their base and good sets are called as Fedora's |
+| What names one of these in `ID_LIKE` | | That its packages are called the same |
+
+Nothing was installed or played by these names but on Arch.
 
 **A second executor, `futures-executor`,** comes with `glib` 0.22, whose defaults `gstreamer` 0.25 takes. Nothing of ours runs on it, and
 `native/deny.toml` allows it there alone.
