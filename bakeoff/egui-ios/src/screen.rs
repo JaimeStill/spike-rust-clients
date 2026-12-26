@@ -109,7 +109,7 @@ impl App for Screen {
         ui.edit(
             &Id::Draft,
             Field {
-                is_centered: false,
+                is_short: false,
                 text: &mut self.draft.clone(),
                 rect: field,
                 style,
