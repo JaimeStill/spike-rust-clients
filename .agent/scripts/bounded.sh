@@ -129,19 +129,23 @@ for _ in $(seq 100); do
   sleep 0.05
 done
 exec 7>&-
-# Says once on this run's stderr that others wait, when one has for BOUNDED_PATIENCE seconds. The kernel names the
-# processes that wait for a lock, and each is a flock that began as its wait did.
+# Says once on this run's stderr that others wait, when one has for BOUNDED_PATIENCE seconds. Who waits is
+# a flock that has the lane's lock as its 9, and that began as the wait did. /proc/locks names none inside a container.
 tell_of_waiting() {
-  local patience=${BOUNDED_PATIENCE:-300} held pids longest
-  held=$(stat -c %i "$lock")
+  local patience=${BOUNDED_PATIENCE:-300} pid age ages longest
   while kill -0 "$run" 2>/dev/null; do
     # Not to hold what the run's output is read by, once the run is over.
     sleep $((patience / 10 + 1)) >/dev/null 2>&1
-    pids=$(awk -v held=":$held$" '$2 == "->" && $7 ~ held { print $6 }' /proc/locks)
-    [ -n "$pids" ] || continue
-    longest=$(ps -o etimes= -p "$(paste -sd, <<<"$pids")" | sort -n | tail -n 1)
+    ages=()
+    for pid in $(pgrep -x flock); do
+      [ "/proc/$pid/fd/9" -ef "$lock" ] || continue
+      # One that has its lane by now is gone.
+      age=$(ps -o etimes= -p "$pid" | tr -d ' ') || continue
+      ages+=("$age")
+    done
+    longest=$(printf '%s\n' "${ages[@]}" | sort -n | tail -n 1)
     [ "${longest:-0}" -ge "$patience" ] || continue
-    echo "bounded: waiting for this lane: $(wc -l <<<"$pids"), the first for $((longest)) s; if this is a series, end it after the run at hand, and take the lane once for each" >&2
+    echo "bounded: waiting for this lane: ${#ages[@]}, the first for $longest s; if this is a series, end it after the run at hand, and take the lane once for each" >&2
     return
   done
 }
