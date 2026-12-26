@@ -523,10 +523,13 @@ fn a_paused_player_asks_for_nothing() {
     let before = asks.load(Ordering::Relaxed);
     // The server's wishes are kept for later, and wake nothing but a look.
     ear.wants(1_000);
-    ear.heard(0, 5, Instant::now());
-    eventually("it heard", || {
-        bench.player.now().place >= Duration::from_millis(5)
-    });
+    // It shows what it heard before it does anything about it, so by each look it has done what followed the last.
+    for place in 5..10 {
+        ear.heard(0, place, Instant::now());
+        eventually("it heard", || {
+            bench.player.now().place >= Duration::from_millis(place)
+        });
+    }
     // One piece is read ahead, and may have been on its way.
     let more = asks.load(Ordering::Relaxed) - before;
     assert!(more <= 1, "{more} more were asked for");

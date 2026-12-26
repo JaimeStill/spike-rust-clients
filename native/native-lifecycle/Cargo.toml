@@ -8,10 +8,21 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+# A child for the tests.
+[[bin]]
+name = "native-lifecycle-fake"
+path = "fake/main.rs"
+test = false
+doc = false
+
 # Each dependency is named here as `name.workspace = true`, its version and features in the workspace's table.
 [dependencies]
 
-[dev-dependencies]
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(unix)'.dev-dependencies]
+rustix = { workspace = true, features = ["fs"] }
 
 [lints]
 workspace = true
