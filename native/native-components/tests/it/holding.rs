@@ -305,31 +305,6 @@ fn what_is_pressed_stays_under_the_pointer<D: Driver<Stack>>() {
     }
 }
 
-/// Within the time that a second click may come, in the frame of the click itself too.
-fn tab_right_after_a_press_shows_where_it_goes<D: Driver<Stack>>() {
-    let pieces: Pieces = &[(1, 60.0), (100, 40.0), (2, 400.0), (101, 40.0)];
-    for is_at_once in [false, true] {
-        let mut window = open::<D>(pieces);
-        window.app_mut().app.next = pieces.to_vec();
-        let at = Point::new(20.0, 80.0);
-        window.point(at);
-        window.button(at, false, true);
-        window.button(at, false, false);
-        if !is_at_once {
-            window.frame();
-        }
-        window.tab(false);
-        window.frame();
-        assert_eq!(window.app().focus(), Some(&101), "{is_at_once}");
-        let at = top(&window, 101);
-        assert!(
-            (0.0..=VIEW.bottom - 40.0).contains(&at),
-            "{is_at_once}: {at}"
-        );
-        stays(&mut window, 101, at, "it was gone to");
-    }
-}
-
 /// The room that a press left under everything goes as the person scrolls back, and no turn of the wheel finds it again.
 fn room_that_a_press_left_goes_as_a_person_scrolls_back<D: Driver<Stack>>() {
     let mut window = open::<D>(&[(1, 60.0), (100, 40.0), (3, 300.0)]);
@@ -531,12 +506,23 @@ fn what_counts_as_the_very_top_is_the_top_again_once_the_view_goes_elsewhere<D: 
 const TEXT: u8 = 50;
 
 /// A text, and what stands over it in the same view, higher in a narrower window: a press on a button there puts others in
-/// their place.
+/// their place. What stands under it stays.
 struct Paper {
     theme: Theme,
     text: Transcript<u8>,
     over: Vec<(u8, f32)>,
     next: Vec<(u8, f32)>,
+    under: Pieces,
+}
+
+/// What a piece over a text or under it is.
+fn piece(id: u8) -> Control<Option<Command>> {
+    let name = format!("Piece {id}");
+    if id < PRESSED {
+        Control::inert(name, Role::Paragraph)
+    } else {
+        Control::button(name, None)
+    }
 }
 
 impl App for Paper {
@@ -548,15 +534,12 @@ impl App for Paper {
         page.open(BODY, Control::inert("Item", Role::Region), Vec::new());
         self.text.declare_around(&mut page);
         for (id, _) in &self.over {
-            let name = format!("Piece {id}");
-            let control = if *id < PRESSED {
-                Control::inert(name, Role::Paragraph)
-            } else {
-                Control::button(name, None)
-            };
-            page.add(*id, control);
+            page.add(*id, piece(*id));
         }
         self.text.declare(&mut page, Some);
+        for (id, _) in self.under {
+            page.add(*id, piece(*id));
+        }
         page.close();
         page
     }
@@ -582,11 +565,23 @@ impl App for Paper {
             (*id, Rect::new(0.0, top, 200.0, bottom))
         });
         let places: Vec<_> = places.collect();
-        let focus = places.iter().find(|(id, _)| ui.focus() == Some(id));
+        let mut under = 0.0;
+        let beneath = self.under.iter().map(|(id, high)| {
+            let top = under;
+            under += high;
+            (*id, Rect::new(0.0, top, 200.0, under))
+        });
+        let beneath: Vec<_> = beneath.collect();
+        let (first, last) = self.text.span();
+        let text = bottom + last - first;
+        let lower = beneath.iter().map(|(id, it)| (id, it.moved(0.0, text)));
+        let all = places.iter().map(|(id, it)| (id, *it)).chain(lower);
+        let focus = all.into_iter().find(|(id, _)| ui.focus() == Some(id));
         let focus = focus.map(|(_, it)| Focused::Part(it.top, it.bottom));
         let sheet = Sheet {
+            under,
             around: Around {
-                height: bottom,
+                height: text + under,
                 focus,
             },
             ..Sheet::default()
@@ -600,10 +595,11 @@ impl App for Paper {
             height: bottom,
             pieces: &pieces,
         };
-        let (start, _) = self.text.show_in(ui, theme, view, sheet, Some(&over));
+        let (start, end) = self.text.show_in(ui, theme, view, sheet, Some(&over));
         ui.within(view, |ui| {
-            for (id, place) in &places {
-                let place = place.moved(0.0, start - bottom);
+            let places = places.iter().map(|it| (it, start - bottom));
+            for ((id, place), by) in places.chain(beneath.iter().map(|it| (it, end))) {
+                let place = place.moved(0.0, by);
                 if *id < PRESSED {
                     ui.place(id, place);
                 } else {
@@ -637,6 +633,7 @@ fn read<D: Driver<Paper>>(follows: bool, lines: usize, over: [Pieces; 2], by: f3
         text,
         over: over[0].to_vec(),
         next: over[1].to_vec(),
+        under: &[],
     };
     let mut window = D::open((VIEW.right, VIEW.bottom), Watched::new(paper));
     window.rest();
@@ -729,5 +726,50 @@ fn what_stands_over_a_text_stays_as_it_opens_and_the_text_where_it_is_read<D: Dr
         window.frame();
         let moved = stands(&window, id).top - before;
         assert!(moved.abs() <= 1.0, "{by}: {id} moved by {moved}");
+    }
+}
+
+/// What stands under a text holds its place while a second click may come, and Tab ends that: in the frame of the click too, and
+/// after it. With the button still down it stays.
+fn tab_right_after_a_press_shows_where_it_goes<D: Driver<Paper>>() {
+    for (is_at_once, is_down) in [(false, false), (true, false), (false, true)] {
+        let case = format!("at once: {is_at_once}, down: {is_down}");
+        let mut window: D = read(true, 1, [&[(1, 60.0)]; 2], 0.0);
+        window.app_mut().app.under = &[(110, 40.0), (2, 400.0), (111, 40.0)];
+        window.frame();
+        window.rest();
+        window.wheel(Wheel {
+            points: 390.0,
+            ..Wheel::default()
+        });
+        window.frame();
+        window.rest();
+        let before = stands(&window, 110);
+        assert!(before.top >= 0.0 && before.bottom <= VIEW.bottom, "{case}");
+        let at = before.center();
+        window.point(at);
+        window.button(at, false, true);
+        if !is_at_once {
+            window.frame();
+        }
+        if !is_down {
+            window.button(at, false, false);
+        }
+        if !is_at_once {
+            window.frame();
+        }
+        window.tab(false);
+        window.frame();
+        window.rest();
+        assert_eq!(window.app().focus(), Some(&111), "{case}");
+        if is_down {
+            assert_eq!(stands(&window, 110), before, "{case}");
+        } else {
+            let now = stands(&window, 111);
+            assert!(
+                now.top >= 0.0 && now.bottom <= VIEW.bottom,
+                "{case}: {now:?}"
+            );
+        }
     }
 }
