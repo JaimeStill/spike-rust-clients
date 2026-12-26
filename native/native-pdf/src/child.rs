@@ -3,6 +3,11 @@
 //! It ends too once its input closes, which the process that started it holds open for as long as it lives. So none is
 //! left behind by one that crashed or was killed.
 
+#![expect(
+    clippy::disallowed_methods,
+    reason = "no client has run in this process, so no thread of it asks aws-lc for random numbers as it ends"
+)]
+
 use std::io::{self, Read as _, Write as _};
 use std::panic::catch_unwind;
 use std::process::exit;

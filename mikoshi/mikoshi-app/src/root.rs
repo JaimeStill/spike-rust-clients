@@ -574,11 +574,19 @@ impl native_frame::App for Shell {
     }
 }
 
-/// Ends the process now, with `status`, and runs none of what a library registered for its end. To return from `main` does.
+/// Ends the process now, with `status`, and runs none of what a library registered for its end. To return from `main`
+/// does. It is the one way out once the app has run, whatever ended it.
 ///
 /// Threads may still run by then: the client's are let go of and not waited for, and those that a late subsystem needs go
 /// on by design. aws-lc frees at the end what its random numbers come from, and a thread that asks for its first ones
-/// just after, as for a new TLS connection, aborts the process (aws-lc 0.48, issue 246).
+/// just after, as for a new TLS connection, aborts the process (<https://github.com/aws/aws-lc/issues/3818>). To wait for
+/// the threads instead isn't sure: one may be looking up a name, or be stuck, and can't be ended from outside.
+///
+/// So whatever has to be done by the end is a subsystem's, in its shutdown, and nothing waits for the process's.
+///
+/// The call is C's `_exit`. `std::process::exit` won't do, since on Unix it is C's `exit`, which runs those handlers. It
+/// comes from signal-hook, which the app has for its signals, because that offers `_exit` as a safe function on every system.
+#[expect(clippy::disallowed_methods, reason = "this is the one way out")]
 pub fn leave(status: i32) -> ! {
     signal_hook::low_level::exit(status)
 }
