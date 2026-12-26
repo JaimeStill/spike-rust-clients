@@ -281,6 +281,9 @@ impl Video {
 
     /// Plays on from the place, or from the beginning after the end.
     pub fn play(&mut self) {
+        if self.shared.lock().trouble.is_some() {
+            return;
+        }
         self.is_playing = true;
         if let Some(player) = &self.player {
             player.play();
@@ -334,7 +337,8 @@ impl Video {
         }
     }
 
-    /// What there is to see now. It takes the picture that is due, so it is asked by one place alone.
+    /// What there is to see now, for whoever draws it or tells of its end. It takes the picture that is due, and that stays what
+    /// is seen until the next is.
     pub fn now(&mut self) -> Now {
         let heard = self.player.as_ref().map(Player::now);
         // Looked at after the player, which says that it is broken where this is why.
@@ -346,6 +350,15 @@ impl Video {
         }
         let now = Instant::now();
         let mut inner = self.shared.lock();
+        if trouble.is_some() {
+            // Its player broke with it and takes no seek any more, and a person still chooses where to go on from.
+            if let Some(heard) = &heard {
+                inner.leader = Leader::System(Clock::new(heard.place, false, now));
+                self.player = None;
+            } else if let Some(clock) = inner.clock() {
+                clock.play(false, now);
+            }
+        }
         let place = inner.pass(now);
         // The player tells of its own end.
         let mut end = None;

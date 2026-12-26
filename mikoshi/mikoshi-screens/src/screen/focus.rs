@@ -161,13 +161,14 @@ impl<F: Feed> Screen<F> {
         for own in [
             InView::Save,
             InView::SaveBelow,
+            InView::OpenCopy,
             InView::Fetch,
             InView::FetchBelow,
         ] {
             page.alternate([Id::View(own)]);
         }
         if !self.has_bar() {
-            // Else it is named with the bar, which takes its place.
+            // Else it is named with the bar, whose own Play it is then.
             page.alternate([Id::View(InView::Play)]);
         }
         for upload in self.feed.state().rows_of_files().uploads {

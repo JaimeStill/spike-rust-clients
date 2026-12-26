@@ -398,10 +398,12 @@ impl<F: Feed> Screen<F> {
             let at = Point::new(left, head.top - space.xs - icon);
             if placed.film.is_some() {
                 let more = places.get(&Id::Region(Region::CardMore)).unwrap_or(head);
+                // No wider than the picture's place, beside which is the card's own edge.
+                let own = places.get(&CARD).unwrap_or(head);
                 let behind = Rect::new(
-                    head.left - space.s,
-                    at.y - space.s,
-                    head.right + space.s,
+                    (head.left - space.s).max(own.left + space.s),
+                    (at.y - space.s).max(own.top + space.s),
+                    (head.right + space.s).min(own.right - space.s),
                     more.bottom + space.s,
                 );
                 placed.signs.push((behind, Sign::Behind));
