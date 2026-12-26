@@ -1,0 +1,348 @@
+//! Files that are damaged, that lie, or that were made to do harm.
+
+use std::fs::{self, File};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use native_sound::{Decoder, Fault, LONGEST, Piece, Read, Source};
+
+use crate::support::{file, off, rest, wav, wav_head, written};
+
+#[test]
+fn what_is_no_file_or_too_long_is_not_read() {
+    let folder = Decoder::at(&file("")).unwrap_err();
+    assert_eq!(folder, Fault::Unreadable(std::io::ErrorKind::InvalidInput));
+    let missing = Decoder::at(&file("missing")).unwrap_err();
+    assert_eq!(missing, Fault::Unreadable(std::io::ErrorKind::NotFound));
+    assert_eq!(
+        Decoder::at(&written("empty", b"")).unwrap_err(),
+        Fault::UnknownKind
+    );
+
+    let long = written("long", &wav_head(44_100, 2, 4));
+    let sparse = File::options().write(true).open(&long).unwrap();
+    sparse.set_len(LONGEST + 1).unwrap();
+    assert_eq!(Decoder::at(&long).unwrap_err(), Fault::TooLong);
+    sparse.set_len(LONGEST).unwrap();
+    assert!(Decoder::at(&long).is_ok());
+    fs::remove_file(long).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pipe_is_refused_and_not_waited_for() {
+    let (reader, _writer) = std::io::pipe().unwrap();
+    let pipe = File::from(std::os::fd::OwnedFd::from(reader));
+    assert_eq!(
+        Decoder::open(pipe).unwrap_err(),
+        Fault::Unreadable(std::io::ErrorKind::InvalidInput)
+    );
+}
+
+#[test]
+fn a_file_that_was_cut_plays_as_far_as_it_goes() {
+    for name in ["sweep.mp3", "sweep.flac", "sweep.ogg", "sweep.opus"] {
+        let whole = fs::read(file(name)).unwrap();
+        let mut decoder = Decoder::at(&written(name, &whole[..whole.len() / 2])).unwrap();
+        let (pieces, ended) = all(&mut decoder);
+        let heard: usize = pieces.iter().map(|piece| piece.samples.len() / 2).sum();
+        let heard = decoder.shape().time(u64::try_from(heard).unwrap());
+        assert!(
+            heard > Duration::from_millis(150) && heard < Duration::from_millis(1_800),
+            "{name}: {heard:?}"
+        );
+        assert_eq!(ended, Ok(()), "{name}");
+    }
+    // Matroska and MP4 say how long they are, and their readers refuse one that is shorter.
+    for name in ["sweep.mka", "sweep.webm", "sweep.mp4"] {
+        let whole = fs::read(file(name)).unwrap();
+        assert!(
+            Decoder::at(&written(name, &whole[..whole.len() / 2])).is_err(),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn noise_in_the_middle_costs_what_it_covers_and_the_rest_keeps_its_place() {
+    // An MP3 tells no places, so its own shift by what was lost.
+    for (name, rate) in [("sweep.flac", 44_100), ("sweep.opus", 48_000)] {
+        let mut bytes = fs::read(file(name)).unwrap();
+        let from = bytes.len() * 4 / 10;
+        bytes[from..from + 300].fill(0xA5);
+        let mut decoder = Decoder::at(&written(name, &bytes)).unwrap();
+        let (pieces, ended) = all(&mut decoder);
+        assert_eq!(ended, Ok(()), "{name}");
+        let last = pieces.last().unwrap();
+        let end = last.at + u64::try_from(last.samples.len() / 2).unwrap();
+        assert!(end >= u64::from(rate) * 2, "{name}: {end}");
+        let late: Vec<_> = pieces
+            .iter()
+            .filter(|piece| piece.at > u64::from(rate) * 7 / 4)
+            .collect();
+        let samples: Vec<f32> = late
+            .iter()
+            .flat_map(|piece| piece.samples.clone())
+            .collect();
+        let (lag, error) = off(&samples[..8_000], late[0].at, rate);
+        assert!(
+            lag.abs() <= 1 && error < 0.1,
+            "{name}: {lag} frames, {error}"
+        );
+    }
+}
+
+/// Every piece until the end, or the fault.
+fn all(decoder: &mut Decoder) -> (Vec<Piece>, Result<(), Fault>) {
+    let mut pieces = Vec::new();
+    loop {
+        match decoder.read() {
+            Ok(Read::Piece(piece)) => pieces.push(piece),
+            Ok(Read::End { .. }) => return (pieces, Ok(())),
+            Ok(Read::Later) => {}
+            Err(fault) => return (pieces, Err(fault)),
+        }
+    }
+}
+
+#[test]
+fn a_wav_that_lies_about_its_length_ends_where_its_samples_do() {
+    let (bytes, samples) = wav(44_100, 44_100);
+    for told in [u32::MAX, u32::MAX - 36, 44_100 * 4 * 10] {
+        let mut lie = wav_head(44_100, 2, told);
+        lie.extend(&bytes[44..]);
+        let mut decoder = Decoder::at(&written("lie.wav", &lie)).unwrap();
+        let (pieces, end) = rest(&mut decoder).unwrap();
+        assert_eq!(end, Some(44_100), "{told}");
+        let heard: Vec<f32> = pieces.into_iter().flat_map(|piece| piece.samples).collect();
+        assert_eq!(heard, samples, "{told}");
+    }
+}
+
+#[test]
+fn a_rate_or_channels_that_no_sound_has_are_refused() {
+    for (rate, channels) in [
+        (0, 2),
+        (999, 2),
+        (384_001, 2),
+        (u32::MAX, 2),
+        (44_100, 0),
+        (44_100, 9),
+        (44_100, u16::MAX),
+    ] {
+        let mut lie = wav_head(rate, channels, 4_000);
+        lie.resize(4_044, 1);
+        let fault = Decoder::at(&written("rate.wav", &lie)).unwrap_err();
+        assert!(
+            matches!(fault, Fault::Shape | Fault::Damaged | Fault::UnknownKind),
+            "{rate}, {channels}: {fault:?}"
+        );
+    }
+}
+
+/// A page of Ogg that holds these packets, each shorter than 64 KB.
+fn page(flags: u8, sequence: u32, packets: &[&[u8]]) -> Vec<u8> {
+    let mut lace = Vec::new();
+    for packet in packets {
+        lace.extend(std::iter::repeat_n(255, packet.len() / 255));
+        lace.push(u8::try_from(packet.len() % 255).unwrap());
+    }
+    let mut page = b"OggS\0".to_vec();
+    page.push(flags);
+    page.extend([0; 8]);
+    page.extend(1_u32.to_le_bytes());
+    page.extend(sequence.to_le_bytes());
+    page.extend([0; 4]);
+    page.push(u8::try_from(lace.len()).unwrap());
+    page.extend(lace);
+    for packet in packets {
+        page.extend(*packet);
+    }
+    let sum = page.iter().fold(0_u32, |sum, &byte| {
+        (0..8).fold(sum ^ u32::from(byte) << 24, |sum, _| {
+            sum << 1 ^ if sum >> 31 == 1 { 0x04C1_1DB7 } else { 0 }
+        })
+    });
+    page[22..26].copy_from_slice(&sum.to_le_bytes());
+    page
+}
+
+/// Bits, the lowest of each byte first, as Vorbis writes them.
+#[derive(Default)]
+struct Bits(Vec<bool>);
+
+impl Bits {
+    fn put(&mut self, value: u64, count: u32) {
+        self.0
+            .extend((0..count).map(|bit| value.checked_shr(bit).unwrap_or(0) & 1 == 1));
+    }
+
+    fn bytes(&self) -> Vec<u8> {
+        let byte = |bits: &[bool]| {
+            bits.iter()
+                .rev()
+                .fold(0, |byte, &bit| byte << 1 | u8::from(bit))
+        };
+        self.0.chunks(8).map(byte).collect()
+    }
+}
+
+/// A Vorbis file of so many code books, each told in 40 bytes and made into 2 to this power of vectors of 64 bytes.
+fn heavy(books: u64, power: u32) -> Vec<u8> {
+    let mut bits = Bits::default();
+    bits.put(books - 1, 8);
+    for _ in 0..books {
+        bits.put(0x56_4342, 24);
+        bits.put(16, 16);
+        bits.put(1 << power, 24);
+        // In the order of their lengths, each as long as the power, all in one stretch.
+        bits.put(1, 1);
+        bits.put(u64::from(power) - 1, 5);
+        bits.put(1 << power, power + 1);
+        bits.put(1, 4);
+        bits.put(0, 64);
+        bits.put(0, 4);
+        bits.put(0, 1);
+        // Made from as many numbers as give no more than there are entries, to the 16th power.
+        bits.put(0, if power < 16 { 1 } else { 2 });
+    }
+    // One time of zero, a floor, a residue, a mapping and a mode, as small as they may be.
+    bits.put(0, 6);
+    bits.put(0, 16);
+    bits.put(0, 6);
+    bits.put(1, 16);
+    bits.put(0, 5);
+    bits.put(0, 2);
+    bits.put(0, 4);
+    bits.put(0, 6);
+    bits.put(0, 16);
+    bits.put(0, 24 * 3);
+    bits.put(0, 6);
+    bits.put(0, 8);
+    bits.put(0, 4);
+    bits.put(0, 6);
+    bits.put(0, 16);
+    bits.put(0, 1 + 1 + 2 + 8 * 3);
+    bits.put(0, 6);
+    bits.put(0, 1 + 16 + 16 + 8);
+    bits.put(1, 1);
+    let setup = [b"\x05vorbis".to_vec(), bits.bytes()].concat();
+    let head = b"\x01vorbis\0\0\0\0\x01\x44\xAC\0\0\0\0\0\0\0\0\0\0\0\0\0\0\xB8\x01";
+    let notes = b"\x03vorbis\0\0\0\0\0\0\0\0\x01";
+    let sound = [0_u8; 40];
+    [
+        page(2, 0, &[head]),
+        page(0, 1, &[notes, &setup]),
+        page(4, 2, &[&sound, &sound]),
+    ]
+    .concat()
+}
+
+/// The most memory that this process has had, in megabytes.
+#[cfg(target_os = "linux")]
+fn heaviest() -> u64 {
+    let status = fs::read_to_string("/proc/self/status").unwrap();
+    let line = status
+        .lines()
+        .find_map(|line| line.strip_prefix("VmHWM:"))
+        .unwrap();
+    line.trim().trim_end_matches(" kB").parse::<u64>().unwrap() / 1024
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_small_file_that_asks_for_much_memory_is_refused_before_it_gets_any() {
+    // One written the same way, whose books are small, is opened: so the other isn't refused for how it is written.
+    assert!(Decoder::at(&written("light.ogg", &heavy(40, 10))).is_ok());
+    let before = heaviest();
+    let refused = Decoder::at(&written("heavy.ogg", &heavy(80, 17))).unwrap_err();
+    assert_eq!(refused, Fault::Damaged);
+    let after = heaviest();
+    assert!(after - before < 64, "{before} MB, then {after} MB");
+}
+
+/// Changes some bytes of each file, so many times, and opens, plays and seeks what comes of it. Gives how often the decoder
+/// panicked, which nobody outside may see.
+fn change(times: u32) -> usize {
+    let panics = counted();
+    let mut seed = 1_u64;
+    let mut below = |most: usize| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        usize::try_from(seed >> 33).unwrap() % most
+    };
+    let names = [
+        "sweep.mp3",
+        "sweep.flac",
+        "sweep.ogg",
+        "sweep.opus",
+        "sweep.mka",
+        "sweep.webm",
+        "sweep.mp4",
+        "film.webm",
+    ];
+    for name in names {
+        let whole = fs::read(file(name)).unwrap();
+        for time in 0..times {
+            let mut bytes = whole.clone();
+            let most = if time % 2 == 0 { 512 } else { bytes.len() };
+            for _ in 0..=below(6) {
+                let at = below(most);
+                bytes[at] = [0, 255, 127, 128, 1, u8::try_from(below(256)).unwrap()][below(6)];
+            }
+            if let Ok(mut decoder) = Decoder::at(&written(name, &bytes)) {
+                let _ = rest(&mut decoder);
+                let _ = decoder.seek(1, Duration::from_secs(1));
+                let _ = rest(&mut decoder);
+            }
+        }
+    }
+    panics.load(Ordering::Relaxed)
+}
+
+/// Counts the panics of this process, and says nothing of them. nextest gives each test a process of its own.
+fn counted() -> &'static AtomicUsize {
+    static PANICS: AtomicUsize = AtomicUsize::new(0);
+    std::panic::set_hook(Box::new(|_| {
+        PANICS.fetch_add(1, Ordering::Relaxed);
+    }));
+    &PANICS
+}
+
+/// A file on which the decoder of FLAC panics, by a sum that overflows.
+pub fn that_panics() -> std::path::PathBuf {
+    let mut bytes = fs::read(file("sweep.mp4")).unwrap();
+    bytes[945..949].fill(255);
+    written("panics.mp4", &bytes)
+}
+
+#[test]
+fn a_decoder_that_panics_is_a_damaged_file_and_nothing_more() {
+    let panics = counted();
+    let mut decoder = Decoder::at(&that_panics()).unwrap();
+    let (_, ended) = all(&mut decoder);
+    assert_eq!(ended, Err(Fault::Damaged));
+    assert_eq!(
+        panics.load(Ordering::Relaxed),
+        1,
+        "it didn't panic, so this shows nothing"
+    );
+    // What panicked isn't used again.
+    assert_eq!(decoder.seek(1, Duration::ZERO), Err(Fault::Damaged));
+    assert_eq!(decoder.read(), Err(Fault::Damaged));
+    assert_eq!(panics.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn files_with_changed_bytes_end_nothing() {
+    change(40);
+}
+
+mod stress {
+    /// In release, where a sum that overflows still panics.
+    #[test]
+    fn thousands_of_changed_files_end_nothing() {
+        let panics = super::change(1_500);
+        println!("12,000 changed files: {panics} panics, all caught");
+        assert!(panics > 0, "no file made it panic, so this shows nothing");
+    }
+}

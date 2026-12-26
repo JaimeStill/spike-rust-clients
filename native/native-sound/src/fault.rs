@@ -1,0 +1,59 @@
+//! [`Fault`]: why a sound can't be played, in a word that a screen can say in its own.
+
+use std::fmt;
+use std::io::ErrorKind;
+
+/// Why a sound can't be opened, or stopped playing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fault {
+    /// The file can't be read.
+    Unreadable(ErrorKind),
+    /// The file is longer than [`LONGEST`](crate::LONGEST).
+    TooLong,
+    /// The file is of no kind that is known here.
+    UnknownKind,
+    /// The file is known, and has no sound in it.
+    NoSound,
+    /// Its sound is in a codec that isn't played, by its name where it is known: `AAC`, before all.
+    Codec(Option<&'static str>),
+    /// Its rate or its channels are past what is played.
+    Shape,
+    /// The file is damaged, or was made to do harm.
+    Damaged,
+    /// No sound server answers. On macOS and Windows, there is no device to play on.
+    NoServer,
+    /// The sound server went away, or stopped answering, or ended this sound.
+    ServerGone,
+    /// The sound server is there and refused.
+    Refused,
+    /// This crate failed, or a source that isn't its own did.
+    Broken,
+}
+
+impl Fault {
+    /// Whether [`play`](crate::Player::play) may do better now: it is the sound server's, and not the file's.
+    pub fn is_passing(self) -> bool {
+        matches!(self, Self::NoServer | Self::ServerGone | Self::Refused)
+    }
+}
+
+impl fmt::Display for Fault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unreadable(kind) => write!(f, "the file can't be read: {kind}"),
+            Self::TooLong => f.write_str("the file is too long"),
+            Self::UnknownKind => f.write_str("the file is of no known kind"),
+            Self::NoSound => f.write_str("the file has no sound"),
+            Self::Codec(Some(name)) => write!(f, "{name} isn't played"),
+            Self::Codec(None) => f.write_str("the sound's codec isn't played"),
+            Self::Shape => f.write_str("the sound's rate or channels aren't played"),
+            Self::Damaged => f.write_str("the file is damaged"),
+            Self::NoServer => f.write_str("there is no sound server"),
+            Self::ServerGone => f.write_str("the sound server went away"),
+            Self::Refused => f.write_str("the sound server refused"),
+            Self::Broken => f.write_str("playing failed"),
+        }
+    }
+}
+
+impl std::error::Error for Fault {}

@@ -74,6 +74,14 @@ unicode-segmentation = "1.14.0"
 # A PDF's pages as pixels, for native-pdf alone, in a process of its own.
 # See docs/decisions/0016-pdf.md
 hayro = "0.10.0"
+# What a sound file holds, for native-sound alone. Never its `aac`: a royalty is asked of who ships a decoder.
+# See docs/decisions/0012-media.md
+symphonia = { version = "0.6.1", default-features = false, features = ["flac", "isomp4", "mkv", "mp3", "ogg", "pcm", "vorbis", "wav"] }
+# Opus, which symphonia doesn't decode. Patched below to hold no unsafe code.
+ropus = "0.14.0"
+# The sound server's protocol, of which native-sound uses the messages alone, and macOS's and Windows' own sound.
+pulseaudio = "0.3.2"
+cpal = { version = "0.18.2", default-features = false }
 # What a child process asks of Linux: that no copy of its memory is written when it fails. In the tree through winit.
 rustix = { version = "1.1.6", features = ["process"] }
 zune-jpeg = { version = "0.5.17", default-features = false, features = ["std"] }
@@ -107,6 +115,8 @@ tokio = { version = "1.54.2", default-features = false, features = ["net", "rt-m
 # See patched/smithay-clipboard/PATCHED.md
 [patch.crates-io]
 smithay-clipboard = { path = "patched/smithay-clipboard" }
+# Opus with every index checked. See patched/ropus/PATCHED.md
+ropus = { path = "patched/ropus" }
 
 [workspace.lints.rust]
 missing_docs = "deny"
