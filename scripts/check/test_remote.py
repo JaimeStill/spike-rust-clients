@@ -111,6 +111,8 @@ class Remote(unittest.TestCase):
         self.assertEqual(code, 7)
         self.assertEqual(said.splitlines()[1:], ["one  two", "3"])
         self.assertEqual((self.top / "made").read_text(), "x\n")
+        # A run is told from another by chance, and not by its caller's process number alone.
+        self.assertRegex(next((self.far / "runs").iterdir()).name, r"^\d+-[0-9a-f]{16}$")
 
     def test_one_that_is_never_reached_did_not_run(self):
         self.env["REFUSED"] = "all"
