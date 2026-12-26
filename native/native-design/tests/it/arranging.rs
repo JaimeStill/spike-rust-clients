@@ -1,7 +1,7 @@
 //! Where the parts of a layout go, by the rules of CSS that a screen counts on, and what is made of a faulty declaration.
 
 use native_design::layout::{Align, Breadth, Measure, Part, Places, Room};
-use native_surface::{Color, Job, Laid, Line, Rect, Shaped, Style};
+use native_surface::{Color, Job, Laid, Line, Point, Rect, Shaped, Style, TextAlign};
 use std::any::Any;
 use std::fmt::Debug;
 use std::rc::Rc;
@@ -455,4 +455,23 @@ fn a_release_keeps_each_fault_and_goes_on() {
     }
     let (_, faults) = released(&["save"], Part::column().with([Part::named("save")]), 300.0);
     assert_eq!(faults, [""; 0]);
+}
+
+#[test]
+fn a_text_with_its_lines_in_the_middle_stands_in_the_middle_of_a_wider_place() {
+    let ink = Color::new(0, 0, 0);
+    let mut heading = Job::new("one two three", Style::new(16.0, ink));
+    // Broken once, at eight letters, so the widest line is "one two".
+    for (align, width, left) in [
+        (TextAlign::Start, 100.0, 0.0),
+        (TextAlign::Center, 100.0, 22.0),
+        // On one line, of thirteen letters.
+        (TextAlign::Center, 300.0, 98.0),
+    ] {
+        heading.align = align;
+        let page = Part::column().with([Part::words(heading.clone())]);
+        let places: Places<u8> = page.lay(&[], &mut Letters::default(), width);
+        let texts: Vec<_> = places.words().map(|(at, _)| at).collect();
+        assert_eq!(texts, [Point::new(left, 0.0)], "{align:?} in {width}");
+    }
 }

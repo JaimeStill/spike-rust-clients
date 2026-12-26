@@ -1,7 +1,7 @@
 //! What a layout comes to.
 
 use super::{Measure, Room};
-use native_surface::{Laid, Point, Rect};
+use native_surface::{Laid, Point, Rect, TextAlign};
 use std::fmt::{Debug, Write};
 use std::rc::Rc;
 
@@ -72,10 +72,18 @@ impl<K> Places<K> {
         shown.filter_map(|it| Some((it.key.as_ref()?, it.rect, it.words.is_some())))
     }
 
-    /// The texts that show, laid out as wide as their places, each at its corner.
+    /// The texts that show, laid out as wide as their places, each with where it stands: at its place's corner, or in the
+    /// middle of a wider place where its lines are [centered](TextAlign::Center).
     pub fn words(&self) -> impl Iterator<Item = (Point, Rc<Laid>)> {
         let shown = self.all.iter().filter(|it| !it.is_hidden);
-        shown.filter_map(|it| Some((it.rect.corner(), it.words.clone()?)))
+        shown.filter_map(|it| {
+            let words = it.words.clone()?;
+            let left = match words.job.align {
+                TextAlign::Start => 0.0,
+                TextAlign::Center => ((it.rect.width() - words.width) / 2.0).max(0.0),
+            };
+            Some((it.rect.corner().moved(left, 0.0), words))
+        })
     }
 }
 
