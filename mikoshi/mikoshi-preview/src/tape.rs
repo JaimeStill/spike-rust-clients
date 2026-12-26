@@ -80,10 +80,10 @@ impl Tape {
         let still = Quiet::still();
         let sound = match self {
             Self::Unasked | Self::Coming | Self::Lost | Self::Aac | Self::TooLarge => return None,
-            Self::Waiting => Sound::new(tone(Then::Waits), Quiet::fast(1_000)),
-            Self::Damaged => Sound::new(tone(Then::Fails), Quiet::fast(1_000)),
+            Self::Waiting => Sound::new(tone(Then::Waits), Quiet::instant()),
+            Self::Damaged => Sound::new(tone(Then::Fails), Quiet::instant()),
             Self::Unheard => Sound::new(tone(Then::Ends), Quiet::refusing(Fault::NoServer)),
-            Self::Ended => Sound::new(tone(Then::Ends), Quiet::fast(1_000)),
+            Self::Ended => Sound::new(tone(Then::Ends), Quiet::instant()),
             Self::Playing | Self::Paused => Sound::new(tone(Then::Ends), still),
         };
         sound.ok()

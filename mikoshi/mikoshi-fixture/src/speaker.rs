@@ -14,14 +14,29 @@ const AHEAD: Duration = Duration::from_millis(500);
 #[derive(Debug, Clone, Default)]
 pub struct Quiet {
     running: Arc<AtomicUsize>,
-    speed: Option<u32>,
+    pace: Pace,
     refuses: Option<Fault>,
+}
+
+/// How soon what a speaker is given was heard.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Pace {
+    /// In the time that a person would hear it.
+    #[default]
+    Real,
+    /// Never.
+    Still,
+    /// At once.
+    Instant,
 }
 
 impl Quiet {
     /// One that takes its time for ever, so that the place in what it plays stands: for a picture of what plays.
     pub fn still() -> Self {
-        Self::fast(0)
+        Self {
+            pace: Pace::Still,
+            ..Self::default()
+        }
     }
 
     /// One that never opens, for this.
@@ -32,10 +47,10 @@ impl Quiet {
         }
     }
 
-    /// So many times as fast as a person would hear it, for a test that waits for an end.
-    pub fn fast(times: u32) -> Self {
+    /// One by which all was heard as soon as it is given, for a test that waits for an end.
+    pub fn instant() -> Self {
         Self {
-            speed: Some(times),
+            pace: Pace::Instant,
             ..Self::default()
         }
     }
@@ -51,13 +66,11 @@ impl Speaker for Quiet {
         if let Some(why) = self.refuses {
             return Err(why);
         }
-        let speed = self.speed.unwrap_or(1);
-        let room = shape.frames(AHEAD * speed);
-        ear.wants(room);
+        ear.wants(shape.frames(AHEAD));
         Ok(Box::new(Played {
             running: Arc::clone(&self.running),
             shape,
-            speed,
+            pace: self.pace,
             ear,
             run: 0,
             since: None,
@@ -72,7 +85,7 @@ impl Speaker for Quiet {
 struct Played {
     running: Arc<AtomicUsize>,
     shape: Shape,
-    speed: u32,
+    pace: Pace,
     ear: Ear,
     run: u32,
     /// Since when it runs, and how much was heard before that.
@@ -86,9 +99,12 @@ struct Played {
 
 impl Played {
     fn heard(&self, now: Instant) -> u64 {
-        let since = self.since.map_or(Duration::ZERO, |since| now - since);
-        let heard = self.shape.frames(since * self.speed);
-        (self.before + heard).min(self.taken)
+        let heard = match (self.since, self.pace) {
+            (None, _) | (_, Pace::Still) => self.before,
+            (Some(since), Pace::Real) => self.before + self.shape.frames(now - since),
+            (Some(_), Pace::Instant) => self.taken,
+        };
+        heard.min(self.taken)
     }
 
     fn stop(&mut self) {
@@ -102,6 +118,10 @@ impl Played {
 impl Output for Played {
     fn write(&mut self, samples: &[f32]) -> Result<(), Fault> {
         self.taken += (samples.len() / self.shape.channels()) as u64;
+        // Else the player would ask only as often as it does of a device.
+        if self.pace == Pace::Instant {
+            self.ask()?;
+        }
         Ok(())
     }
 

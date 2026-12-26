@@ -145,6 +145,8 @@ fn from_play_to_the_bar_the_card_stands_still_and_holds_it_all() {
             assert!(says(&window, "1.2\u{a0}MB of 3.2\u{a0}MB."), "{case}");
             assert!(says(&window, "Stop"), "{case}");
             assert_eq!(places(&window), before, "{case}: as it comes");
+            hear(&mut window, Heard::Read(SIZE));
+            assert_eq!(places(&window), before, "{case}: as it is opened");
             support::apart(&window, &case);
 
             give(&mut window, &tone(Quiet::still()));
@@ -224,10 +226,10 @@ fn it_is_played_by_the_keyboard_alone() {
             support::in_view(&window, &PLACE);
             press(&mut window, Key::Right);
             press(&mut window, Key::PageDown);
-            assert_eq!(sound.now().place.as_secs(), 35, "{case}");
+            until(&case, || sound.now().place.as_secs() == 35);
             tab_to(&mut window, &Id::Player(InPlayer::Mute));
             press(&mut window, Key::Enter);
-            assert_eq!(sound.now().volume, 0.0, "{case}");
+            until(&case, || sound.now().volume == 0.0);
             go_to(&mut window, &OWN);
             press_still(&mut window, Key::Enter);
             assert_eq!(sound.now().state, Stands::Playing, "{case}");
@@ -258,8 +260,8 @@ fn what_doesn_t_play_asks_for_no_frames() {
     assert!(window.is_resting());
 
     for (then, speaker) in [
-        (Then::Ends, Quiet::fast(1_000)),
-        (Then::Fails, Quiet::fast(1_000)),
+        (Then::Ends, Quiet::instant()),
+        (Then::Fails, Quiet::instant()),
         (Then::Ends, Quiet::refusing(Fault::NoServer)),
     ] {
         let mut window = unasked(SIZES[1], TextSize::default());
@@ -289,7 +291,7 @@ fn a_tool_hears_how_it_stands_and_not_each_moment() {
         (10_000, "The file has 3.2\u{a0}MB."),
         (900_000, "A quarter of 3.2\u{a0}MB is here."),
         (1_100_000, "A quarter of 3.2\u{a0}MB is here."),
-        (SIZE, "All 3.2\u{a0}MB are here, and are being opened."),
+        (SIZE, "All 3.2\u{a0}MB are here. Opening\u{2026}"),
     ] {
         hear(&mut window, Heard::Read(read));
         let own = told(&window, &more);
@@ -347,7 +349,7 @@ fn what_went_wrong_says_why_and_what_helps() {
             ),
             (
                 Then::Fails,
-                Quiet::fast(1_000),
+                Quiet::instant(),
                 "The recording stopped",
                 "The file is damaged. Download it to open it in another program.",
                 false,

@@ -29,6 +29,19 @@ use std::time::Duration;
 const PLAY: Id = Id::View(InView::Play);
 const BAR: Id = Id::Player(InPlayer::Bar);
 
+const RECORDING: &str = "Recording";
+const FETCHING: &str = "Fetching the recording";
+
+/// What is said before anybody asks for it, by how large it is.
+fn unasked(all: &str) -> String {
+    format!("Play fetches all of it first: {all}.")
+}
+
+/// What is said once all of it was read.
+fn opening(all: &str) -> String {
+    format!("All {all} are here. Opening\u{2026}")
+}
+
 /// Whether it plays a recording: the button, or the bar that takes its place.
 pub(super) fn is_playing(id: &Id) -> bool {
     *id == PLAY || *id == BAR
@@ -90,14 +103,14 @@ impl<F: Feed> Screen<F> {
             )
         } else if let Some(read) = content.coming() {
             let more = if read >= size {
-                format!("All {all} are here, and are being opened.")
+                opening(&all)
             } else {
                 far.said(read, size)
             };
-            ("Fetching the recording", more)
+            (FETCHING, more)
         } else if let Some(sound) = self.feed.state().sound() {
             match sound.now() {
-                now if now.is_waiting => ("Recording", "Waiting for the file\u{2026}".to_owned()),
+                now if now.is_waiting => (RECORDING, "Waiting for the file\u{2026}".to_owned()),
                 now => match now.state {
                     Stands::Failed(why) if why.is_passing() => {
                         let why = sentence(&why.to_string());
@@ -111,17 +124,36 @@ impl<F: Feed> Screen<F> {
                         let then = "Download it to open it in another program.";
                         ("The recording stopped", format!("{why} {then}"))
                     }
-                    _ => ("Recording", String::new()),
+                    _ => (RECORDING, String::new()),
                 },
             }
         } else {
-            ("Recording", format!("Play fetches all of it first: {all}."))
+            (RECORDING, unasked(&all))
         };
         Some(Card {
             icon: octicons::SOUND,
             heading: heading.to_owned(),
             more,
         })
+    }
+
+    /// What a card may say from Play to the end, unless something fails: it has room for each of them all along, so that
+    /// nothing moves beneath a person's hand as one takes the place of another.
+    pub(super) fn sound_sayings(&self) -> Vec<(&'static str, String)> {
+        let size = self
+            .detail()
+            .filter(|_| self.is_recording())
+            .map(|it| it.item.size);
+        let of = |size: u64| {
+            let all = size_in_words(size);
+            let far = Far::Exact.said(size.saturating_sub(1), size);
+            vec![
+                (RECORDING, unasked(&all)),
+                (FETCHING, far),
+                (FETCHING, opening(&all)),
+            ]
+        };
+        size.map(of).unwrap_or_default()
     }
 
     /// What that is to a tool: news as it is fetched, and a trouble where that failed. That a sound stopped was told already.

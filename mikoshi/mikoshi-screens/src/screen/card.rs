@@ -252,20 +252,25 @@ impl<F: Feed> Screen<F> {
         let over = Part::column().height(icon + space.xs);
         let mut own = Part::column().key(CARD).align_items(Align::Center);
         own = own.padding(space.s, space.s).with([over]);
-        if let Some(head) = has(Region::CardHead) {
-            own = own.with([middle(ui, &head, title(), words)]);
-        }
-        let reading = theme.reading(theme.ink);
-        if let Some(more) = has(Region::CardMore) {
-            let mut job = Job::new(&*card.more, reading);
+        let middle_of = |text: &str, style| {
+            let mut job = Job::new(text, style);
             job.align = TextAlign::Center;
-            let more = Part::words(job).key(more).width(words);
-            own = own.with([more.margin_top(space.xs2)]);
-        } else if self.is_recording() {
-            // What is said there comes and goes as it plays, and moves nothing.
-            let room = Part::column().height(reading.line);
-            own = own.with([room.margin_top(space.xs2)]);
+            Part::words(job).width(words)
+        };
+        let reading = theme.reading(theme.ink);
+        let more_of = |more: &str| middle_of(more, reading.clone()).margin_top(space.xs2);
+        let mut told = Part::column();
+        if let Some(head) = has(Region::CardHead) {
+            told = told.with([middle(ui, &head, title(), words)]);
         }
+        if let Some(more) = has(Region::CardMore) {
+            told = told.with([more_of(&card.more).key(more)]);
+        }
+        let others = self.sound_sayings().into_iter().map(|(head, more)| {
+            let other = Part::column().with([middle_of(head, title()), more_of(&more)]);
+            other.hidden(true)
+        });
+        own = own.with([Part::stack().with([told]).with(others)]);
         let inner = (width - 2.0 * space.s).max(1.0);
         own = own.with(self.lay_playing(ui, theme, page.ids(), inner));
         let save = page.ids().contains(&SAVE);
