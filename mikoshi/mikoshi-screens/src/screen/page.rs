@@ -177,16 +177,18 @@ impl<F: Feed> Screen<F> {
         page.cover(None);
         page.title = TITLE.to_owned();
         page.hear(quit, Command::Quit);
-        // Only while its line shows, which says what it takes back.
+        // Only while there is its line, which says what it takes back. Where that is scrolled out of view the key leads to it, and
+        // does no more: nobody takes back what they weren't told.
         if state.altered().is_some() {
+            let takes = match state.check(&Asked::Undo) {
+                Ok(()) if !self.sees_altered.get() => Command::ShowAltered,
+                checked => offered(checked.map(|()| Asked::Undo)),
+            };
             let undo = Press {
                 modifiers: control,
                 ..Key::Char('z').into()
             };
-            page.hear(
-                undo,
-                offered(state.check(&Asked::Undo).map(|()| Asked::Undo)),
-            );
+            page.hear(undo, takes);
         }
         page.back = self.travel(Asked::Back);
         page.forward = self.travel(Asked::Forward);

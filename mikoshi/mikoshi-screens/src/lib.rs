@@ -34,7 +34,8 @@
 //! - **What was done to the context that shows**, a rename or a move, stands as a line where the banners do, with Undo, until
 //!   the person goes elsewhere. No time takes it away. What it says changes in its place, which has room for each thing that
 //!   it may come to say, so that nothing under it moves: that it was taken back, or that someone else changed the context.
-//!   It is told as what happened is, so the line is no status of its own. Undo's key is heard while the line shows.
+//!   It is told as what happened is, so the line is no status of its own. Undo's key is heard while there is the line, and
+//!   where that is scrolled out of view it leads there first.
 //! - **What holds** is a Query of the state's, asked each frame: the service can't be reached (the listening
 //!   has lost it, or never connected and the first reads failed for want of an answer), or this client may only
 //!   read. A read that fails while the listening holds is that view's own trouble, with why and Try again. It stands as a banner at the top of the main pane, at every width, so that a narrow window shows

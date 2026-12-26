@@ -170,7 +170,7 @@ impl<F: Feed> Screen<F> {
             0.0
         };
         if over == 0.0 {
-            self.show_banners(ui, &banners, inside);
+            self.show_banners(ui, &banners, (inside, inside));
             inside.top += high;
         }
         let is_chat = self.has_conversation()
@@ -245,7 +245,7 @@ impl<F: Feed> Screen<F> {
         self.show_body(Which::View, ui, &theme, place, scrolled, |it, ui, top| {
             let top = top + reach;
             if over > 0.0 {
-                it.show_banners(ui, banners, Rect { top, ..inside });
+                it.show_banners(ui, banners, (Rect { top, ..inside }, shown));
             }
             let top = top + over;
             for (id, place) in tools.iter().zip(&places) {
@@ -345,12 +345,12 @@ impl<F: Feed> Screen<F> {
         banners
     }
 
-    /// Shows them across `inside`, from `top` down.
+    /// Shows them across `inside`, from its top down, as far as the `view` shows them.
     pub(super) fn show_banners<'b>(
         &self,
         ui: &mut Ui<'_, Id>,
         banners: impl IntoIterator<Item = &'b Banner>,
-        inside: Rect,
+        (inside, view): (Rect, Rect),
     ) {
         let mut top = inside.top;
         let theme = &self.theme;
@@ -359,6 +359,12 @@ impl<F: Feed> Screen<F> {
             let bottom = top + banner.height - gap;
             let rect = Rect::new(inside.left, top, inside.right, bottom);
             ui.place(&Id::Region(banner.region), rect);
+            if banner.region == Region::Altered {
+                // Half of it, or of the view where that is lower.
+                let least = rect.height().min(view.height()) / 2.0;
+                let is_seen = rect.cut(&view).height() >= least;
+                self.sees_altered.set(is_seen);
+            }
             ui.backend.fill(rect, theme.radius.s, banner.scale.0);
             let mark = Rect {
                 right: rect.left + theme.width.thick,

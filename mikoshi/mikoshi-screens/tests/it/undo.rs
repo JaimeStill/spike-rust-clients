@@ -3,14 +3,14 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::organize::{Shown, TAPES, TOUR, another, at, begin, numbered, opened};
-use crate::support::{focus_on, go_to, heard, press, rest, shows, state, whole, words};
+use crate::support::{focus_on, go_to, heard, is_away, press, rest, shows, state, whole, words};
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::Task;
 use mikoshi_state::focus::{Bound, InDialog, InHeader, InView};
 use mikoshi_state::settings::{Command as Setting, TextSize};
 use native_contract::Driver;
 use native_interface::{Key, Modifiers};
-use native_surface::Rect;
+use native_surface::{Rect, Wheel};
 
 const LINE: Id = Id::Region(Region::Altered);
 const UNDO: Id = Id::View(InView::Undo);
@@ -191,5 +191,57 @@ fn in_a_low_window(signals: bool) {
     assert!(place.right < line.right, "{place:?} in {line:?}");
     press(&mut window, Key::Enter);
     rest(&mut window);
+    assert_eq!(name(&mut window, TOUR), "tour");
+}
+
+/// Nobody takes back what they weren't told: where the line is scrolled out of view, the key leads to it, and the next takes back.
+#[test]
+fn the_key_leads_to_a_line_out_of_view_before_it_takes_back() {
+    let long = "The agreements with every warehouse between the harbor and the border";
+    for signals in [false, true] {
+        let path = format!("/contexts/{}", numbered(TOUR));
+        let mut window = opened(&path, (1280.0, 720.0), TextSize::Largest);
+        if signals {
+            go_to(&mut window, &Id::Header(InHeader::Signals));
+            press(&mut window, Key::Enter);
+        }
+        rename(&mut window, long);
+        window.resize((390.0, 400.0));
+        rest(&mut window);
+        let view = whole(&window, &Id::Region(Region::View));
+        window.point(view.center());
+        for _ in 0..40 {
+            window.wheel(Wheel {
+                points: -60.0,
+                lines: 0.0,
+            });
+            window.frame();
+        }
+        rest(&mut window);
+        assert!(is_away(&window, &LINE), "{signals}: it is still in view");
+        undo(&mut window);
+        assert_eq!(name(&mut window, TOUR), long, "{signals}");
+        assert!(!is_away(&window, &LINE), "{signals}: it didn't come");
+        undo(&mut window);
+        assert_eq!(name(&mut window, TOUR), "tour", "{signals}");
+    }
+}
+
+/// The drawer of contexts lies over the line in a narrow window.
+#[test]
+fn the_key_takes_nothing_back_under_the_drawer() {
+    let mut window = at(TOUR);
+    rename(&mut window, "new");
+    window.resize((390.0, 844.0));
+    rest(&mut window);
+    go_to(&mut window, &Id::Header(InHeader::Contexts));
+    press(&mut window, Key::Enter);
+    rest(&mut window);
+    assert!(state(&window).has_drawer());
+    undo(&mut window);
+    assert_eq!(name(&mut window, TOUR), "new");
+    press(&mut window, Key::Escape);
+    rest(&mut window);
+    undo(&mut window);
     assert_eq!(name(&mut window, TOUR), "tour");
 }

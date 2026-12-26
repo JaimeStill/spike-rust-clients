@@ -88,7 +88,7 @@ use native_components::{
 use native_frame::Effect;
 use native_surface::{Backend, Color, Files, Input, Point, Rect};
 use native_view::{Page, Pressing, Ui};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
@@ -409,6 +409,8 @@ pub enum Command {
     EndRefusal,
     /// Goes to why what shows isn't kept up to date, atop the main view.
     ShowUnreachable,
+    /// Goes to what was last done to the context, atop the main view, where Undo's key was pressed and that is out of view.
+    ShowAltered,
     /// Leads to this call, which waits out of view. Sending it twice is safe.
     ToCall(CallNumber),
     /// Closes the window.
@@ -462,6 +464,8 @@ pub struct Screen<F> {
     has_trouble_come: bool,
     /// What the view said of itself in the last frame.
     was_in_place: InPlace,
+    /// Whether the person saw the line with Undo in the last frame, which its key asks. It is noted as that is painted.
+    sees_altered: Cell<bool>,
     /// The field of the open dialog that the person is at.
     filling: Filling,
     /// Why the last thing that was asked for couldn't be done, until something else is asked for, a person types on, or
@@ -527,6 +531,7 @@ impl<F: Feed> Screen<F> {
             came: None,
             has_trouble_come: false,
             was_in_place: InPlace::default(),
+            sees_altered: Cell::new(false),
             foot: None,
             filling: Filling::default(),
             refusal: Told::default(),
@@ -712,6 +717,7 @@ impl<F: Feed> native_frame::App for Screen<F> {
             Command::ShowUnreachable => {
                 self.goes_to = Some(Id::Region(Region::Unreachable));
             }
+            Command::ShowAltered => self.goes_to = Some(Id::Region(Region::Altered)),
             Command::ToCall(call) => {
                 self.here.cards.lead(call);
                 self.goes_to = Some(Id::Region(Region::Ask(call)));

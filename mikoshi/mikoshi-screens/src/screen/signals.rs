@@ -165,7 +165,7 @@ impl<F: Feed> Screen<F> {
             }
             Id::Region(region @ (Region::Unreachable | Region::ReadOnly | Region::Altered)) => {
                 let banner = banners.iter().find(|it| it.is_of(*region));
-                own.show_banners(ui, banner, place);
+                own.show_banners(ui, banner, (place, view));
             }
             // Its banner shows it.
             Id::View(InView::Undo) => {}
