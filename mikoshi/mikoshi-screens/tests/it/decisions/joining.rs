@@ -699,7 +699,6 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
             _ => Step::Presses(ALL[dice.roll(ALL.len())]),
         };
         trail.push(step);
-        eprintln!("DBGW {seed} {step:?} {calls:?}");
         let case = || format!("seed {seed}: {trail:?}");
         if window.app().app.state().shown_chat().is_none() {
             return;
@@ -743,7 +742,6 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
             }
             _ => is_other = false,
         }
-        let dbg = places(&window);
         if is_other {
             with_side(&told(&calls));
             let feed = window.app_mut().app.feed_mut();
@@ -777,7 +775,6 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
             });
             if let Some((was, now)) = stays {
                 let is_same = now.is_some_and(|now| (now - was).abs() <= 1.0);
-                if !is_same { eprintln!("DBGP {dbg:?}\nDBGP {:?}", places(&window)); }
                 assert!(
                     is_same,
                     "a call in view moved from {was} to {now:?}: {}",

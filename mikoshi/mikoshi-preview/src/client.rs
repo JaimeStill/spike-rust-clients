@@ -299,7 +299,12 @@ impl Client {
         let opening: &[Asked] = match options.open {
             Open::Nothing | Open::Item(_) | Open::Found(_) | Open::Search(_) => &[],
             Open::CutOff | Open::Unsent | Open::Gone => &[],
-            Open::Chosen | Open::Checking | Open::Passed | Open::Doubted | Open::Side | Open::Agent(_) => &[],
+            Open::Chosen
+            | Open::Checking
+            | Open::Passed
+            | Open::Doubted
+            | Open::Side
+            | Open::Agent(_) => &[],
             Open::Signals(_) | Open::Events(_) => &[],
             Open::Filters(_) => &[Asked::Begin(Task::FilterSearch)],
             Open::Drawer => &[Asked::ToggleContexts],
