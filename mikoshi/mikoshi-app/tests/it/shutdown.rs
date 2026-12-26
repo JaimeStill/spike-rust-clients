@@ -176,7 +176,8 @@ fn the_last_choices_are_kept_however_the_window_ends() {
     }
 }
 
-/// Says so if it is dropped, as `exit` drops what its thread holds on Linux, before the libraries' own ends run.
+/// Says so if it is dropped. On Linux `exit` drops what its thread holds, before the libraries' own ends run, and `_exit`
+/// doesn't. Windows drops it either way.
 struct Told;
 
 impl Drop for Told {
@@ -207,7 +208,10 @@ fn a_window_that_keeps_the_state_is_a_failure_and_not_a_quiet_end() {
         .unwrap();
     let said = String::from_utf8_lossy(&child.stderr);
     assert_eq!(child.status.code(), Some(LEFT), "{said}");
-    assert!(!said.contains(AT_THE_END), "{said}");
+    assert!(
+        !cfg!(target_os = "linux") || !said.contains(AT_THE_END),
+        "{said}"
+    );
 }
 
 fn keep_the_state() {
