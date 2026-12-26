@@ -327,7 +327,10 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
     pub fn edit(&mut self, id: &I, field: Field<'_>) {
         self.place_drag(id, field.rect);
         let shown = field.rect.cut(&self.clip);
-        let own = self.given.lent.in_field(id, shown, field.lines);
+        let own = self
+            .given
+            .lent
+            .in_field(id, shown, (field.lines, field.is_short));
         let Field { text, .. } = field;
         let field = Field {
             text: &mut *text,

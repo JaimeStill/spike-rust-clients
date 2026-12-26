@@ -148,7 +148,7 @@ impl Kept {
 
     /// Moves where the text shows to the middle of its field, where it is to stand there and has room.
     fn center(&mut self, field: &Field<'_>) {
-        if field.is_centered && !field.lines {
+        if field.is_short && !field.lines {
             let lines = self.editor.lines();
             let ends = lines.iter().filter_map(|it| it.stops.last());
             let wide = ends.map(|(_, x)| *x).fold(0.0, f32::max);

@@ -123,7 +123,7 @@ impl App for Form {
             style: INK,
             marks: (Color::new(200, 200, 255), INK.color),
             lines: self.cut.is_none_or(|(_, is_line)| !is_line),
-            is_centered: false,
+            is_short: false,
         };
         if !self.hides {
             let all = self.cut.map_or(window, |(rect, _)| rect);

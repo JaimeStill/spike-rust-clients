@@ -184,7 +184,8 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
         self.items.push((self.cover.clone(), item));
     }
 
-    /// Adds a key that is heard wherever the focus is, but where it's a letter.
+    /// Adds a key that is heard wherever the focus is, but where it's a letter. One held with Control, but for a letter, is
+    /// heard before a field that has the focus, which it types nothing in: the field never gets it.
     pub fn hear(&mut self, press: Press, command: C) {
         if self.cover.is_none() {
             self.keys.push((press, command));
@@ -717,7 +718,8 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
     }
 
     /// What a press means where this control has the focus: to the control, then to the regions around it, then to the page,
-    /// and last to what [`Self::hear_last`] said.
+    /// and last to what [`Self::hear_last`] said. A field keeps for itself all but Escape and what is held with Control
+    /// and is no letter, such as Control with plus.
     pub fn pressed(&self, id: &I, press: &Press) -> Option<C> {
         let control = self.find(id)?;
         let is_text = control.kind.takes_text();

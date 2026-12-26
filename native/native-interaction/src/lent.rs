@@ -204,8 +204,14 @@ impl<'a, I: Clone + PartialEq + Hash> Lent<'a, I> {
         self.own.select.opened(&self.own.focus)
     }
 
-    /// What is for a field: `shown` is what shows of it, and `has_lines` says whether it has more than one.
-    pub fn in_field(&self, id: &I, shown: Rect, has_lines: bool) -> InField<'a> {
+    /// What is for a field: `shown` is what shows of it, `has_lines` says whether it has more than one, and `is_short`
+    /// whether it holds a short value, which a person writes anew.
+    pub fn in_field(
+        &self,
+        id: &I,
+        shown: Rect,
+        (has_lines, is_short): (bool, bool),
+    ) -> InField<'a> {
         let own = self.own;
         let has_focus = own.focus.id() == Some(id);
         let typed = has_focus.then(|| own.typed.of_focus());
@@ -229,7 +235,9 @@ impl<'a, I: Clone + PartialEq + Hash> Lent<'a, I> {
             node: control.map_or_else(|| Node::new(Role::Textbox), Control::node),
             is_under: is_covered || is_there && self.pointer_on(id).is_none(),
             is_new: !own.last.fields.has(node_id(id)),
-            is_whole: has_focus && own.focus.is_tabbed() && !has_lines,
+            is_whole: has_focus
+                && !has_lines
+                && (own.focus.is_tabbed() || is_short && own.focus.is_clicked()),
             is_held: control.is_some_and(|it| it.refused.is_some()),
             drags: self.drags(id),
             typed,

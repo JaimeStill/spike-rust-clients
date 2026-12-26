@@ -296,7 +296,7 @@ impl<F: Feed> Screen<F> {
                 words: "",
                 name: None,
                 key: None,
-                is_centered: true,
+                is_short: true,
             };
             field(
                 ui,
@@ -327,7 +327,7 @@ impl<F: Feed> Screen<F> {
             // A tool is told of which answer.
             name: matches!(which, Field::AnswerName(_)).then_some(ANALYSIS_NAME),
             key: key.as_deref(),
-            is_centered: which == Field::Page,
+            is_short: which == Field::Page,
         });
         let number = self.number();
         let text = match which {

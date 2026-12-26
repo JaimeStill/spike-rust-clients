@@ -26,6 +26,9 @@ impl<A: App> Program<A> {
         ctx.options_mut(|options| {
             // A frame does what was asked for, so it can't be thrown away and shown again.
             options.max_passes = NonZeroUsize::MIN;
+            // A window's text has the size that a person set. Ctrl with plus and minus is the program's to hear, also in a field.
+            // Ctrl+Q still closes the window, as the systems' own programs do, and the program is told as by its button.
+            options.zoom_with_keyboard = false;
             options.input_options.surrender_focus_on = egui::SurrenderFocusOn::Never;
         });
         ctx.all_styles_mut(|style| {

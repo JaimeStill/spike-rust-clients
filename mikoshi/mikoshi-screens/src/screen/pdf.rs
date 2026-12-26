@@ -241,9 +241,10 @@ impl<F: Feed> Screen<F> {
         self.pdf().is_some_and(|it| it.sizes().len() > 1)
     }
 
-    /// What the field for the page's number has in it: what was typed, or the page that is read.
+    /// What the field for the page's number has in it: what was typed, or the page that is read, or the nearest to that.
     pub(super) fn page_number(&self) -> String {
-        let read = || self.here.leaves.read().map(|it| (it + 1).to_string());
+        // While only the details show it is the first, which is what comes next.
+        let read = || self.here.leaves.nearest().map(|it| (it + 1).to_string());
         let typed = self.here.typed.as_ref().map(|it| it.text.clone());
         typed.or_else(read).unwrap_or_default()
     }

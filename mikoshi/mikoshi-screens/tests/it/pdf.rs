@@ -648,6 +648,29 @@ fn a_number_that_is_typed_goes_to_its_page() {
 }
 
 #[test]
+fn a_click_into_the_page_number_selects_it_and_while_no_page_shows_it_is_the_nearest() {
+    let mut window = open(412, SIZES[0], WHOLE);
+    let mut places = window.app().places();
+    let at = places
+        .find(|it| *it.0 == Id::PageNumber)
+        .unwrap()
+        .1
+        .center();
+    drop(places);
+    window.click(at);
+    rest(&mut window);
+    window.text("234");
+    press(&mut window, Key::Enter);
+    assert_eq!(read(&window), "Page 234 of 412");
+    // So low that the item's details have all of it.
+    let low = open(412, (390.0, 200.0), WHOLE);
+    assert_eq!(
+        (read(&low).as_str(), number(&low).as_str()),
+        ("412 pages", "1")
+    );
+}
+
+#[test]
 fn what_is_no_page_says_so_and_moves_nothing_and_escape_puts_back_what_stood() {
     for size in SIZES {
         for typed in ["0", "413", "-1", "two", "", "99999999999999999999999"] {

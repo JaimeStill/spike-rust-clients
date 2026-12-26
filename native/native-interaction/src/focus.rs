@@ -62,6 +62,9 @@ pub struct Focus<I> {
     /// Whether a person took it to its control in this frame, and whether that was by Tab.
     has_come: bool,
     is_tabbed: bool,
+    /// Whether a press took it there that is still held, and whether one was let go in this frame, as a click.
+    is_pressed: bool,
+    is_clicked: bool,
 }
 
 /// One stay of the focus on a control, from its coming to its going.
@@ -117,6 +120,8 @@ impl<I> Default for Focus<I> {
             seen: Landing::default(),
             has_come: false,
             is_tabbed: false,
+            is_pressed: false,
+            is_clicked: false,
         }
     }
 }
@@ -157,9 +162,19 @@ impl<I> Focus<I> {
         self.is_tabbed
     }
 
+    /// Whether the click that brought it ended in this frame.
+    pub fn is_clicked(&self) -> bool {
+        self.is_clicked
+    }
+
+    /// Takes in that the pointer's button went up, and whether that was a click on what has the focus.
+    pub fn let_go(&mut self, is_click: bool) {
+        self.is_clicked = std::mem::take(&mut self.is_pressed) && is_click;
+    }
+
     /// Takes in that a frame's events begin.
     pub fn start_frame(&mut self) {
-        (self.has_come, self.is_tabbed) = (false, false);
+        (self.has_come, self.is_tabbed, self.is_clicked) = (false, false, false);
     }
 
     /// Takes in what a person does, whatever comes of it: whether they are on the keyboard, and get about by it. Gives how it
@@ -202,6 +217,7 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
 
     /// Goes where a person takes it, by the keyboard or not.
     pub fn go(&mut self, id: I, by_keyboard: bool) {
+        self.is_pressed = !by_keyboard && self.id() != Some(&id);
         self.leave_for(&id);
         self.set(Some(id));
         self.is_marked = by_keyboard;

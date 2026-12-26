@@ -13,7 +13,7 @@
 //!
 //! # How large they show
 //!
-//! As they fit, or so many times as large, up to [`MOST`] and to what their shape says that they can have. A person has them
+//! As they fit, or so many times as large, up to what their shape says that they can have, which alone knows a limit. A person has them
 //! larger by the wheel with the key of a command and by two fingers, which the leaves hear themselves, and by whatever the
 //! program offers for it, which says so by [`Leaves::enlarge`]. What is under the pointer or between the fingers stays there,
 //! or else what is in the middle. What is wider than the view then moves to the [side](Across). Another width of the view
@@ -70,10 +70,9 @@ pub struct Sheaf<'a, I> {
     pub over: Over<'a, I>,
 }
 
-/// How many times as large as it fits a leaf shows at the most.
-pub const MOST: f32 = 4.0;
-/// The sizes from which one is chosen by a key or a button. Between them a person goes by the wheel or their fingers.
-const SIZES: [f32; 6] = [1.0, 1.25, 1.5, 2.0, 3.0, MOST];
+/// The sizes from which one is chosen by a key or a button, and after them the largest that a leaf can have. Between them a
+/// person goes by the wheel or their fingers.
+const SIZES: [f32; 6] = [1.0, 1.25, 1.5, 2.0, 3.0, 4.0];
 
 /// The room for a leaf.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -82,7 +81,8 @@ pub struct LeafRoom {
     pub wide: u32,
     /// How many of those make one where the display has no scale.
     pub scale: f32,
-    /// How many times as large as it fits it is to show, from 1 on. Its shape says how large it does, which may be less.
+    /// How many times as large as it fits it is to show, from 1 on: endless to ask for the largest. Its shape says how large it
+    /// does, which may be less.
     pub size: f32,
 }
 
@@ -212,6 +212,12 @@ impl<I: Clone + PartialEq + Hash, D: PartialEq> Leaves<I, D> {
         self.read.0
     }
 
+    /// The one that a person reads, or else the nearest to what they see. `None` where there are none.
+    pub fn nearest(&self) -> Option<usize> {
+        let last = self.list.rows().len().checked_sub(1)?;
+        Some(self.read().unwrap_or(self.shown().start.min(last)))
+    }
+
     /// Goes to one of them, by its number from 0: its top is at the view's top then. Where another would be [read](Self::read) there,
     /// since this one is low or stands near the end, it is as near to that as this one is read at. Where
     /// all of them are in view it goes nowhere.
@@ -274,7 +280,8 @@ impl<I: Clone + PartialEq + Hash, D: PartialEq> Leaves<I, D> {
             Enlarge::Fit => 1.0,
             Enlarge::Larger => {
                 let next = SIZES.into_iter().find(|it| *it > size * 1.01);
-                next?.min(self.most(self.read.0.unwrap_or(self.shown().start)))
+                next.unwrap_or(f32::INFINITY)
+                    .min(self.most(self.read.0.unwrap_or(self.shown().start)))
             }
             Enlarge::Smaller => SIZES.into_iter().rfind(|it| *it < size * 0.99)?,
         };
@@ -288,7 +295,7 @@ impl<I: Clone + PartialEq + Hash, D: PartialEq> Leaves<I, D> {
     /// How many times as large as it fits one can show.
     fn most(&self, index: usize) -> f32 {
         let wide = |size| self.wide(index, LeafRoom { size, ..self.room });
-        (wide(MOST) / wide(1.0)).clamp(1.0, MOST)
+        (wide(f32::INFINITY) / wide(1.0)).max(1.0)
     }
 
     /// How many pixels wide one shows in a room.
@@ -299,10 +306,10 @@ impl<I: Clone + PartialEq + Hash, D: PartialEq> Leaves<I, D> {
 
     /// Shows them so many times as large as they fit, with what is at a place in the window where it is.
     fn resize(&mut self, size: f32, at: Point, view: Rect) {
-        let rows = self.list.rows();
-        let y = self.list.distance(at.y);
-        let index = rows.partition_point(|it| it.top + f64::from(it.height) <= y);
-        let index = index.min(rows.len().saturating_sub(1));
+        // What the list holds there. How large all can be is this one's to say, so it is asked for before they are resized.
+        let Some(index) = self.list.held_at(at.y) else {
+            return;
+        };
         let size = if size > self.room.size {
             // Another may be larger already than this one can be.
             size.min(self.most(index)).max(self.room.size)
@@ -388,7 +395,7 @@ impl<I: Clone + PartialEq + Hash, D: PartialEq> Leaves<I, D> {
             self.resize(size, rect.center(), rect);
         }
         for (by, at) in zooms {
-            self.resize((self.room.size * by).clamp(1.0, MOST), at, rect);
+            self.resize((self.room.size * by).max(1.0), at, rect);
         }
         // They get larger where they are, and are moved from there.
         self.across.follow(ui, &self.list, place);
@@ -408,7 +415,10 @@ impl<I: Clone + PartialEq + Hash, D: PartialEq> Leaves<I, D> {
         };
         show_rows(&mut showing, ui, outer, &look);
         let own = showing.own();
-        self.across.paint(ui, self.list.name(), (place, &look));
+        if self.list.span().0 < outer.bottom {
+            // Before that it would lie under what stands over them, and move nothing that shows.
+            self.across.paint(ui, self.list.name(), (place, &look));
+        }
         let page = ui.inside(sheaf.over.region).map(|(id, _)| id);
         let page = page.take_while(|id| **id != self.whole);
         self.over.hold_to(self.list.name(), ui, page);

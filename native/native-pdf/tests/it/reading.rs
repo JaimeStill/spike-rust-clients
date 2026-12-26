@@ -121,11 +121,12 @@ fn a_page_shows_as_wide_as_its_room_and_no_larger_than_a_quarter_over_its_size_o
         (letter, 0, 1.0, 1),
     ] {
         assert_eq!(
-            size.wide_in(Room {
+            size.shown_in(Room {
                 wide,
                 scale,
                 ..Room::default()
-            }),
+            })
+            .0,
             shows,
             "{wide}, {scale}"
         );
@@ -134,7 +135,7 @@ fn a_page_shows_as_wide_as_its_room_and_no_larger_than_a_quarter_over_its_size_o
         wide: 100,
         ..Room::default()
     };
-    assert_eq!(Size::new(612.0, 792.0).unwrap().wide_in(plain), 100);
+    assert_eq!(Size::new(612.0, 792.0).unwrap().shown_in(plain).0, 100);
 }
 
 #[test]
@@ -146,14 +147,16 @@ fn a_page_that_a_person_has_larger_is_so_many_times_as_wide_as_it_fits_while_tha
             scale: 2.0,
             size: times,
         };
-        size.wide_in(room)
+        size.shown_in(room).0
     };
     assert_eq!(at(&letter, 800, 1.0), 800);
     assert_eq!(at(&letter, 800, 1.5), 1200);
     // By what it fits, which on a wide view is a quarter over its size on paper.
     assert_eq!(at(&letter, 3000, 1.25), 2550);
     assert_eq!(at(&letter, 800, 4.0), 3200);
-    assert_eq!(at(&letter, 800, 9.0), 3200, "no more than four times");
+    for times in [9.0, f32::INFINITY] {
+        assert_eq!(at(&letter, 800, times), 3200, "no more than four times");
+    }
     let wide = at(&letter, 3000, 4.0);
     assert!(wide < 4 * 2040);
     let (across, down) = Ask::new(0, &letter, wide).pixels();

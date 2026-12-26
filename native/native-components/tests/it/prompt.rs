@@ -11,6 +11,7 @@ use native_view::{Page, Ui};
 on_each_backend!(
     a_prompt_with_no_room_ends_in_an_ellipsis_before_the_key_that_goes_to_its_field,
     what_is_typed_in_a_centered_field_stands_in_its_middle,
+    the_click_that_goes_to_a_short_value_selects_it_and_the_next_sets_the_caret,
     a_field_with_a_prompt_shows_a_name_of_its_own_above_it,
 );
 
@@ -22,7 +23,7 @@ struct Search {
     theme: Theme,
     prompt: &'static str,
     text: String,
-    is_centered: bool,
+    is_short: bool,
 }
 
 impl App for Search {
@@ -53,7 +54,7 @@ impl App for Search {
             words: self.prompt,
             name: None,
             key: Some("/"),
-            is_centered: self.is_centered,
+            is_short: self.is_short,
         };
         let shown = (self.text.as_str(), Some(prompt));
         field(ui, &self.theme, &1, Rect { bottom, ..PLACE }, shown);
@@ -85,7 +86,7 @@ fn a_prompt_with_no_room_ends_in_an_ellipsis_before_the_key_that_goes_to_its_fie
             theme,
             prompt,
             text,
-            is_centered: false,
+            is_short: false,
         };
         let mut window = D::open((300.0, 200.0), Watched::new(search));
         window.frame();
@@ -119,23 +120,86 @@ fn a_prompt_with_no_room_ends_in_an_ellipsis_before_the_key_that_goes_to_its_fie
 fn what_is_typed_in_a_centered_field_stands_in_its_middle<D: Driver<Search>>() {
     // A press in the middle of the field puts the caret in the middle of its letters, or after all of them where they
     // stand at its start.
-    for (is_centered, expected) in [(true, "88x88"), (false, "8888x")] {
-        let search = Search {
-            theme: usual(false),
-            prompt: "",
-            text: "8888".to_owned(),
-            is_centered,
-        };
-        let mut window = D::open((300.0, 200.0), Watched::new(search));
-        window.frame();
-        let high = field_height(&window.app().app.theme, 1, false);
-        window.click(Point::new(PLACE.center().x, PLACE.top + high / 2.0));
-        window.frame();
-        window.text("x");
-        window.frame();
-        window.rest();
-        assert_eq!(window.app().app.text, expected);
+    for (is_short, expected) in [(true, "88x88"), (false, "8888x")] {
+        let (mut window, middle) = with_number::<D>(is_short);
+        window.click(middle);
+        wait(&mut window);
+        window.click(middle);
+        assert_eq!(after_x(window), expected);
     }
+}
+
+/// The search with a number in it, and the middle of its field.
+fn with_number<D: Driver<Search>>(is_short: bool) -> (D, Point) {
+    let search = Search {
+        theme: usual(false),
+        prompt: "",
+        text: "8888".to_owned(),
+        is_short,
+    };
+    let mut window = D::open((300.0, 200.0), Watched::new(search));
+    window.frame();
+    let high = field_height(&window.app().app.theme, 1, false);
+    (window, Point::new(PLACE.center().x, PLACE.top + high / 2.0))
+}
+
+/// Waits until the next press is no second one of a double click.
+fn wait<D: Driver<Search>>(window: &mut D) {
+    for _ in 0..40 {
+        window.frame();
+    }
+}
+
+/// What is in the field once an x is typed there.
+fn after_x<D: Driver<Search>>(mut window: D) -> String {
+    window.frame();
+    window.text("x");
+    window.frame();
+    window.rest();
+    window.app().app.text.clone()
+}
+
+fn the_click_that_goes_to_a_short_value_selects_it_and_the_next_sets_the_caret<
+    D: Driver<Search>,
+>() {
+    let half = |window: &mut D, at: Point, is_finger: bool, is_down: bool| {
+        if is_finger {
+            window.finger(at, is_down);
+        } else {
+            window.point(at);
+            window.button(at, false, is_down);
+        }
+    };
+    for is_finger in [false, true] {
+        for frames in [0, 1, 20] {
+            // In one frame, in two, and held for a while.
+            let (mut window, middle) = with_number::<D>(true);
+            half(&mut window, middle, is_finger, true);
+            for _ in 0..frames {
+                window.frame();
+            }
+            half(&mut window, middle, is_finger, false);
+            assert_eq!(after_x(window), "x", "finger: {is_finger}, {frames}");
+        }
+    }
+    // What a person drags over is what they select, and not all of it.
+    let (mut window, middle) = with_number::<D>(true);
+    half(&mut window, middle, false, true);
+    window.frame();
+    window.point(middle.moved(100.0, 0.0));
+    window.frame();
+    half(&mut window, middle.moved(100.0, 0.0), false, false);
+    assert_eq!(after_x(window), "88x");
+    // By Tab, a click there is one that sets the caret.
+    let (mut window, middle) = with_number::<D>(true);
+    window.tab(false);
+    window.frame();
+    window.click(middle);
+    assert_eq!(after_x(window), "88x88");
+    // Nor is it so of a text.
+    let (mut window, middle) = with_number::<D>(false);
+    window.click(middle);
+    assert_eq!(after_x(window), "8888x");
 }
 
 /// A field whose name for a tool says more than the one that shows over it.
@@ -160,7 +224,7 @@ impl App for Named {
             words: "answer-1.md",
             name: Some("Analysis name"),
             key: None,
-            is_centered: false,
+            is_short: false,
         };
         field(
             ui,

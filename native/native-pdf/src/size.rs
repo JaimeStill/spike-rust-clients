@@ -29,7 +29,7 @@ pub struct Room {
     pub wide: u32,
     /// How many of those make one where the display has no scale.
     pub scale: f32,
-    /// How many times as large as where nobody chose a size a person has it, from 1 to [`MOST`].
+    /// How many times as large as where nobody chose a size a person has it, from 1 to [`MOST`]. More is that.
     pub size: f32,
 }
 
@@ -93,9 +93,16 @@ impl Size {
         (high.round() as u32).max(1)
     }
 
+    /// How many pixels wide and high it shows in this room. Whoever lays it out and whoever draws it take it from here, so that
+    /// what is drawn has its place to the pixel.
+    pub fn shown_in(&self, room: Room) -> (u32, u32) {
+        let wide = self.wide_in(room);
+        (wide, self.high_at(wide))
+    }
+
     /// How many pixels wide it shows in this room: as wide as that, and no larger than 125 % of what it is on paper; and so many
     /// times that where a person chose a size, but no wider than it can be drawn, so that it is sharp.
-    pub fn wide_in(&self, room: Room) -> u32 {
+    fn wide_in(&self, room: Room) -> u32 {
         let most = f64::from(self.wide) * PIXELS * LARGEST * f64::from(room.scale);
         let fit = room.wide.min(most.round() as u32).max(1);
         if room.size <= 1.0 {
@@ -138,6 +145,11 @@ impl Ask {
     pub fn new(index: usize, size: &Size, wide: u32) -> Self {
         let pixels = size.pixels(wide);
         Self { index, pixels }
+    }
+
+    /// The page as it [shows in this room](Size::shown_in).
+    pub(crate) fn shown_in(index: usize, size: &Size, room: Room) -> Self {
+        Self::new(index, size, size.shown_in(room).0)
     }
 
     /// Its number, counted from 0.

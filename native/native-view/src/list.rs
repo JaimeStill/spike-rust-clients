@@ -671,6 +671,16 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         }
     }
 
+    /// The row at this height in the window, or else the nearest: the one that [`resize`](Self::resize) holds there. It counts
+    /// from where the view is going, and not from where it was shown last.
+    pub fn held_at(&mut self, at: f32) -> Option<usize> {
+        self.place();
+        let y = self.aimed() + f64::from(at - self.view.top);
+        let ends = |row: &Row<K, T>| row.top + f64::from(row.height) <= y;
+        let last = self.rows.len().checked_sub(1)?;
+        Some(self.rows.partition_point(ends).min(last))
+    }
+
     /// Gives every row the height it has now, by whoever knows them all beforehand, as where what is in them shows larger. What
     /// is at this height in the window stays there, as far as the ends of everything let it: as far down its row, as a share of
     /// that.
@@ -679,15 +689,12 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     /// does, the row at its top. So what comes or goes over the rows in the same frame is counted after it, and what stayed here
     /// stays by both.
     pub fn resize(&mut self, high: impl Fn(&K) -> f32, at: f32) {
-        self.place();
-        let down = f64::from(at - self.view.top);
-        let y = self.aimed() + down;
-        let ends = |row: &Row<K, T>| row.top + f64::from(row.height) <= y;
-        let index = self.rows.partition_point(ends);
-        let index = index.min(self.rows.len().saturating_sub(1));
-        let Some(own) = self.rows.get(index) else {
+        let Some(index) = self.held_at(at) else {
             return;
         };
+        let down = f64::from(at - self.view.top);
+        let y = self.aimed() + down;
+        let own = &self.rows[index];
         // Between two rows, or over them all, it is as far from the next as it was.
         let part = (y - own.top).clamp(0.0, own.height.into());
         let rest = y - own.top - part;

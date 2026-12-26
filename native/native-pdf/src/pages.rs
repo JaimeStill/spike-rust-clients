@@ -124,7 +124,7 @@ impl Pages {
         let Some(size) = self.sizes.get(ask.index) else {
             return;
         };
-        let is_current = ask.pixels == size.pixels(size.wide_in(self.room));
+        let is_current = ask == Ask::shown_in(ask.index, size, self.room);
         let came = came.and_then(|drawn| {
             let is_asked = drawn.size() == ask.pixels;
             let why = || Error::Failed("another page came than was asked for".to_owned());
@@ -173,7 +173,7 @@ impl Pages {
         let wanted = self.seen.clone().map(Some).chain(around).flatten();
         let asks = wanted.filter_map(|it| {
             let size = self.sizes.get(it)?;
-            Some(Ask::new(it, size, size.wide_in(self.room)))
+            Some(Ask::shown_in(it, size, self.room))
         });
         let mut room = HELD;
         let fits = |ask: &Ask| {

@@ -1729,6 +1729,17 @@ impl<'a> Eyes<'a> {
     }
 }
 
+/// Where a text shows first: at its first letter, and where that is cut off, at what shows of it, since what is behind it is cut
+/// off alike.
+fn first_shown(rect: Rect, clip: &Rect) -> Point {
+    let shown = rect.cut(clip);
+    let middle = rect.top + rect.height().min(16.0) / 2.0;
+    Point::new(
+        (rect.left + 1.0).min(shown.right - 0.1).max(shown.left),
+        middle.min(shown.bottom - 0.1).max(shown.top),
+    )
+}
+
 /// The color at a place, with all that was filled there by these.
 fn behind(marks: &[Mark], at: Point) -> Option<Color> {
     let fills = marks.iter().filter_map(|mark| match mark {
@@ -1787,11 +1798,7 @@ impl Backend for Eyes<'_> {
     }
     fn text(&mut self, at: Point, laid: &Laid, color: Option<Color>) {
         let rect = Rect::sized(at, laid.width, laid.height);
-        // At its first letter, and where that is cut off, at what shows of it: what is behind it is cut off alike.
-        let middle = at.y + laid.height.min(16.0) / 2.0;
-        let shown = rect.cut(&self.clip);
-        let first = Point::new(at.x + 1.0, middle.min(shown.bottom - 0.1).max(shown.top));
-        let behind = behind(&self.marks, first);
+        let behind = behind(&self.marks, first_shown(rect, &self.clip));
         let styles = laid.job.styles.iter();
         let inks = styles.map(|(_, style)| color.unwrap_or(style.color));
         self.marks.push(Mark::Text(Painted {
@@ -1839,7 +1846,34 @@ impl Backend for Eyes<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Duration, is_shared, limit_on};
+    use super::{Duration, Point, Rect, first_shown, is_shared, limit_on};
+
+    /// What lies behind a text is looked for where the text shows, however it is cut off.
+    #[test]
+    fn a_text_s_first_place_is_one_where_it_shows() {
+        let text = Rect::new(10.0, 10.0, 110.0, 30.0);
+        let whole = Rect::new(0.0, 0.0, 200.0, 200.0);
+        assert_eq!(first_shown(text, &whole), Point::new(11.0, 18.0));
+        for clip in [
+            Rect {
+                left: 50.0,
+                ..whole
+            },
+            Rect {
+                right: 10.5,
+                ..whole
+            },
+            Rect { top: 25.0, ..whole },
+            Rect {
+                bottom: 12.0,
+                ..whole
+            },
+            Rect::new(50.0, 25.0, 51.0, 26.0),
+        ] {
+            let at = first_shown(text, &clip);
+            assert!(clip.contains(at) && text.contains(at), "{clip:?}: {at:?}");
+        }
+    }
 
     /// On a person's machine the gate stands as it is.
     #[test]

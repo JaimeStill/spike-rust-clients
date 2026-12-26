@@ -153,7 +153,7 @@ fn opening<D: Driver<Reader>>(shapes: Vec<f32>) -> D {
             of: 0,
             shapes,
             widest: f32::MAX,
-            most: f32::MAX,
+            most: 4.0,
             head: 50.0,
             first: 0.0,
             words: 0.0,
@@ -700,7 +700,9 @@ fn what_is_wider_than_the_view_goes_to_each_side_by_every_way<D: Driver<Reader>>
 
 fn the_sizes_go_step_by_step_to_the_largest_that_a_leaf_can_have<D: Driver<Reader>>() {
     for (most, sizes) in [
-        (f32::MAX, vec![1.25, 1.5, 2.0, 3.0, 4.0]),
+        (4.0, vec![1.25, 1.5, 2.0, 3.0, 4.0]),
+        // The limit is the shape's own, whichever that is.
+        (6.0, vec![1.25, 1.5, 2.0, 3.0, 4.0, 6.0]),
         (2.5, vec![1.25, 1.5, 2.0, 2.5]),
         (1.0, vec![]),
     ] {

@@ -609,10 +609,8 @@ impl<F: Feed> Screen<F> {
             if let Some((pdf, content)) = state.pdf().zip(content) {
                 let sizes = Arc::clone(pdf.sizes());
                 let shape = move |page: usize, room: LeafRoom| {
-                    sizes.get(page).map_or((1, 1), |size| {
-                        let wide = size.wide_in(pdf::room(room));
-                        (wide, size.high_at(wide))
-                    })
+                    let size = sizes.get(page);
+                    size.map_or((1, 1), |it| it.shown_in(pdf::room(room)))
                 };
                 here.leaves.set(content.of(), pdf.sizes().len(), shape);
             }
