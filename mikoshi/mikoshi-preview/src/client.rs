@@ -643,8 +643,9 @@ impl Client {
             Since::Nothing => {}
             Since::Undone => self.ask(Asked::Undo),
             Since::Failed => {
-                self.ask(Asked::Undo);
+                // The feed would answer it at once.
                 let state = &mut self.screen.feed_mut().state;
+                let _ = state.run(Asked::Undo);
                 let mut waits = state.waits_for().into_iter();
                 if let Some(wait) = waits.find(|it| matches!(it.request, Request::Change(..))) {
                     let silence = ServiceError::Timeout.into();
