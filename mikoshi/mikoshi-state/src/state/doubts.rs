@@ -202,10 +202,9 @@ impl State {
     fn was_altered(&mut self, now: &Context, doubt: &Doubt) {
         let before = doubt.before().cloned();
         let before = before.filter(|it| (it.parent(), it.name()) != (now.parent(), now.name()));
+        let mut is_said = false;
         if doubt.is_undo() {
-            if let Some(change) = doubt.change() {
-                self.drop_undo(change);
-            }
+            is_said = doubt.change().is_some_and(|change| self.undone(change));
         } else if let Some(before) = &before {
             self.keep_undo(before, now);
         }
@@ -215,6 +214,10 @@ impl State {
             self.close();
         }
         self.tree.put(now);
+        if is_said {
+            self.tell_of_undo();
+            return;
+        }
         let told = match before {
             Some(before) if before.name() != now.name() => {
                 format!("Renamed {} to {}.", before.name(), now.name())
@@ -230,6 +233,9 @@ impl State {
 
     /// Says what is known of a change in doubt now, in its dialog where that is open still, and by its notice.
     fn say_of_doubt(&mut self, aim: &Aim, trouble: Trouble) {
+        if self.doubts.of(aim).is_some_and(Doubt::is_undo) {
+            self.say_of_undo(&trouble);
+        }
         self.tell(trouble.to_string());
         let is_its = self.sending().is_none() && {
             let own = self.dialog().and_then(|it| it.command(&self.zone).ok());

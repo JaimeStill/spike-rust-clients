@@ -21,6 +21,8 @@ impl State {
             // Its name scrolls with the rest of it, beneath the tabs.
             controls.rotate_left(1);
         }
+        // The line that it is in stands over the view.
+        controls.insert(0, InView::Undo);
         match self.view() {
             View::Sessions(view) => controls.extend(self.sessions_controls(view)),
             View::Session(view) => controls.extend(self.session_controls(view)),
@@ -80,6 +82,7 @@ impl State {
             None => has_failed.then(|| self.button("Try again", Command::Reload)),
         };
         match (self.view(), control) {
+            (_, InView::Undo) => self.altered().map(|_| self.button("Undo", Command::Undo)),
             (View::Signals(_) | View::Unknown(_), InView::Context | InView::Chat) => None,
             (_, InView::Context) => Some(self.link("Context", Location::Context(self.selected()))),
             (_, InView::Chat) => Some(self.link("Chat", Location::Sessions(self.selected()))),

@@ -496,6 +496,34 @@ fn a_click_stops_a_save_once_it_is_no_double_click() {
     }
 }
 
+/// The same by the keyboard, for a much shorter time: nobody means to stop at once what they have just asked for. In it a
+/// second Enter is for nothing.
+#[test]
+fn a_second_enter_at_once_stops_nothing_that_the_first_began() {
+    let whole = || Heard::Preview(Preview::Unshown(None));
+    let part = || text(Kind::Markdown, "a\n", Part::Beginning, None);
+    let cases = [
+        (InView::Save, "Stop saving"),
+        (InView::Fetch, "Stop reading"),
+    ];
+    for (own, name) in cases {
+        for (frames, stops) in [(1, false), (10, true)] {
+            let it = if own == InView::Save { whole() } else { part() };
+            let mut window = holding(answer::<0>, SIZES[0], it);
+            support::go_to(&mut window, &Id::View(own.clone()));
+            window.key(Key::Enter, Modifiers::NONE, true);
+            window.key(Key::Enter, Modifiers::NONE, false);
+            window.frame();
+            assert!(says(&window, name), "{name}");
+            for _ in 0..frames {
+                window.frame();
+            }
+            window.press(Key::Enter, Modifiers::NONE);
+            assert_eq!(says(&window, name), !stops, "{name}, {frames} frames");
+        }
+    }
+}
+
 /// By the keyboard, and with what is said and offered at each step in the tree and on the screen.
 #[test]
 fn all_of_a_text_is_asked_for_stopped_and_asked_for_again_over_its_beginning() {
@@ -531,6 +559,7 @@ fn all_of_a_text_is_asked_for_stopped_and_asked_for_again_over_its_beginning() {
         });
         assert!(stand.is_sorted(), "{stand:?}");
         go_to(&mut window, &fetch);
+        support::let_turn(&mut window);
         press(&mut window, Key::Enter);
 
         assert_eq!(
@@ -557,12 +586,14 @@ fn all_of_a_text_is_asked_for_stopped_and_asked_for_again_over_its_beginning() {
         assert!(says(&window, "line 0"), "its beginning stays");
         assert_eq!(name(&window).unwrap(), "Stop reading");
         assert_eq!(window.app().focus(), Some(&fetch), "the same button");
+        support::let_turn(&mut window);
         press(&mut window, Key::Enter);
 
         assert_eq!(
             standing(&window),
             "Only the beginning shows. The file has 745.8\u{a0}kB."
         );
+        support::let_turn(&mut window);
         press(&mut window, Key::Enter);
         let lost = ServiceError::Network("it was lost".to_owned()).into();
         hear(&mut window, Heard::Failed(lost));
@@ -570,6 +601,7 @@ fn all_of_a_text_is_asked_for_stopped_and_asked_for_again_over_its_beginning() {
         assert!(said.starts_with("Couldn't read all of it. "), "{said}");
         support::shows(&window, &Id::Region(Region::Failure));
         assert!(says(&window, "line 0"));
+        support::let_turn(&mut window);
         press(&mut window, Key::Enter);
 
         let own = Heard::Read(u64::MAX);
@@ -751,6 +783,7 @@ fn a_download_says_how_far_it_is_and_how_it_ended_where_it_was_asked_for() {
                 ),
             ] {
                 let save = Id::View(InView::Save);
+                support::let_turn(&mut window);
                 window.click(support::whole(&window, &save).center());
                 rest(&mut window);
                 let listens = window.app().app.state().listens().into_iter();
@@ -775,8 +808,9 @@ fn a_download_says_how_far_it_is_and_how_it_ended_where_it_was_asked_for() {
                 assert!(ended.starts_with(said), "{ended}");
             }
             // Two clicks in one place would be a double one, whose second stops nothing.
+            support::let_turn(&mut window);
             window.click(support::whole(&window, &Id::View(InView::Save)).center());
-            rest(&mut window);
+            support::let_turn(&mut window);
             press(&mut window, Key::Enter);
             let stopped = support::declared(&window, Region::Saved);
             assert_eq!(stopped.as_deref(), Some("Stopped saving notes.md."));

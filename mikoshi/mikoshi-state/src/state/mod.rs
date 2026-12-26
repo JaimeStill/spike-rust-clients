@@ -32,6 +32,7 @@ mod search;
 mod settings_held;
 mod signals;
 mod stopped;
+mod undo;
 mod uploads_held;
 
 use mikoshi_domain::contexts::Path;
@@ -63,12 +64,13 @@ use crate::settings;
 use crate::tree::{Tree, TreeId};
 use crate::uploads;
 use crate::view::View;
-use changes::{Sending, Undo};
+use changes::Sending;
 use fresh::{Pin, Topic};
 use overlay::{Overlay, Pane};
 use places::{Called, Kept, Step};
 use posts::Post;
 use stopped::Stopped;
+use undo::Undo;
 
 pub use content::{Loudness, Save, Saving};
 use copying::Copies;
@@ -225,7 +227,7 @@ pub struct State {
     stopped: Stopped,
     sending: Option<Sending>,
     doubts: Doubts,
-    undo: Vec<Undo>,
+    undo: Option<Undo>,
     turns: Turns,
     asked_in: u64,
     /// How many views have opened: a view's controls are new ones in each.
@@ -287,7 +289,7 @@ impl State {
             stopped: Stopped::default(),
             sending: None,
             doubts: Doubts::default(),
-            undo: Vec::new(),
+            undo: None,
             turns: Turns::default(),
             asked_in: 0,
             visits: 0,
@@ -606,6 +608,7 @@ impl State {
     /// in [`waits_for`](Self::waits_for) afterwards.
     pub fn run(&mut self, command: Command) -> Result<(), Refusal> {
         self.check(&command)?;
+        self.end_undo_by(&command);
         self.apply(command)?;
         self.settled();
         Ok(())

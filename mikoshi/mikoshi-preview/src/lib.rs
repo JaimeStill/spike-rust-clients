@@ -81,7 +81,7 @@ mod told;
 mod upload;
 
 use bench::Measure;
-use client::{Open, Options, Shown};
+use client::{Open, Options, Shown, Since};
 use contexts::{DEEP, Stock, name_of};
 use item::{Held, Shows};
 use keeping::{Keeping, Made};
@@ -164,6 +164,10 @@ fn options() -> Result<Options, String> {
         "query" => options.open = Open::Query,
         "refused" => options.open = Open::Refused,
         "rename" => options.open = Open::Rename,
+        "renamed" => options.open = Open::Renamed(Since::Nothing),
+        "undone" => options.open = Open::Renamed(Since::Undone),
+        "unanswered" => options.open = Open::Renamed(Since::Failed),
+        "overtaken" => options.open = Open::Renamed(Since::Overtaken),
         "move" => options.open = Open::Move,
         "delete" => options.open = Open::Delete,
         "notices" => options.open = Open::Notices,

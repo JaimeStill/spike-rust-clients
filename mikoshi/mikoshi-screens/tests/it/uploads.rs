@@ -24,7 +24,7 @@ use mikoshi_state::uploads::{Stage, UploadId};
 use native_contract::{Driver, Mark};
 use native_core::error::Error as ServiceError;
 use native_interface::aria::Action;
-use native_interface::{Key, node_id};
+use native_interface::{Key, Modifiers, node_id};
 use native_surface::{FileList, Files, NoFiles, Point, Refused, Unfit, Wheel};
 use std::path::PathBuf;
 
@@ -824,6 +824,7 @@ fn an_upload_is_paused_gone_on_with_cancelled_and_cleared_by_the_keyboard() {
         "Go on with half.pdf"
     );
     assert!(says(&window, "Go on"));
+    support::let_turn(&mut window);
     press(&mut window, Key::Enter);
     assert!(
         state(&window)
@@ -904,6 +905,24 @@ fn an_enter_for_pause_clears_no_row_as_its_file_arrives() {
     assert_eq!(window.app().focus(), Some(&clear));
     press(&mut window, Key::Enter);
     assert_eq!(state(&window).upload(half), None);
+}
+
+/// Nor does a second Enter at once go on with what the first paused.
+#[test]
+fn a_second_enter_at_once_leaves_an_upload_paused() {
+    for (frames, goes_on) in [(1, false), (10, true)] {
+        let mut window = at(PSYOPS);
+        let [half, ..] = sending(&mut window, &["half.pdf", "failed.pdf", "there.pdf"]);
+        support::go_to(&mut window, &Id::Dialog(InDialog::Pause(half)));
+        window.key(Key::Enter, Modifiers::NONE, true);
+        window.key(Key::Enter, Modifiers::NONE, false);
+        for _ in 0..=frames {
+            window.frame();
+        }
+        window.press(Key::Enter, Modifiers::NONE);
+        let is_stopped = state(&window).upload(half).unwrap().is_stopped();
+        assert_eq!(is_stopped, !goes_on, "{frames} frames");
+    }
 }
 
 /// Pause becomes "Try again" as the upload fails.

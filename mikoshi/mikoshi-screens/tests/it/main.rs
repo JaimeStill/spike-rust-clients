@@ -30,4 +30,5 @@ mod stages;
 mod support;
 mod telling;
 mod tree;
+mod undo;
 mod uploads;

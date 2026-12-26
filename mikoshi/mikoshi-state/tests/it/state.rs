@@ -4,7 +4,7 @@ use crate::support;
 
 use std::num::{NonZeroU16, NonZeroU64};
 
-use crate::support::chat::{agent, happened, quiet, said, the_events};
+use crate::support::chat::{agent, chat_path, happened, here, message, quiet, said, the_events};
 use crate::support::states::run;
 use crate::support::{
     ANALYSIS, FAILED, PLAIN, PSYOPS, ROOT, SHARE, TAPES, TOUR, VIEWS, World, ZULU, conditions,
@@ -646,45 +646,229 @@ fn only_an_ingest_that_ended_unfinished_is_retried() {
     assert!(!asked, "{events:?}");
 }
 
+/// What the line over the view says, and whether Undo can be used.
+fn line(state: &State) -> (Option<String>, bool) {
+    let said = state.altered().map(str::to_owned);
+    let undo = state.control(&Focus::View(InView::Undo));
+    assert_eq!(undo.is_some(), said.is_some());
+    let is_offered = undo.is_some_and(|it| it.kind.click().is_some_and(|it| it.is_ok()));
+    assert_eq!(is_offered, state.check(&Command::Undo).is_ok());
+    (said, is_offered)
+}
+
+fn says(said: &str, is_offered: bool) -> (Option<String>, bool) {
+    (Some(said.to_owned()), is_offered)
+}
+
 #[test]
-fn a_rename_and_a_move_are_taken_back_the_last_first() {
+fn the_last_rename_or_move_is_taken_back_and_no_other() {
     let world = World::new();
     let mut state = world.open(&at(PSYOPS).to_string());
+    assert_eq!(line(&state), (None, false));
     assert_eq!(state.run(Command::Undo), Err(Refusal::NothingToUndo));
     let rename = Change::RenameContext(context(PSYOPS), name("ops"));
     world.run(&mut state, Command::Change(rename.clone()));
+    assert_eq!(line(&state), says("Renamed psyops to ops.", true));
     let to = Move {
-        parent: context(ZULU),
+        parent: context(TOUR),
         name: Some(name("moved")),
     };
     world.run(
         &mut state,
         Command::Change(Change::MoveContext(context(PSYOPS), to)),
     );
-    assert_eq!(state.search_prompt(), "Search zulu/moved");
+    assert_eq!(state.search_prompt(), "Search tour/moved");
+    assert_eq!(line(&state), says("Moved moved to tour.", true));
     world.run(&mut state, Command::Undo);
     assert_eq!(state.search_prompt(), "Search share/ops");
-    world.run(&mut state, Command::Undo);
-    assert_eq!(state.search_prompt(), "Search share/psyops");
+    assert_eq!(line(&state), says("Moved ops back to share.", false));
     assert_eq!(state.run(Command::Undo), Err(Refusal::NothingToUndo));
-    world.run(&mut state, Command::Change(rename.clone()));
+    // One that changes nothing isn't one to take back.
     world.run(&mut state, Command::Change(rename));
+    assert_eq!(line(&state), says("Moved ops back to share.", false));
+    let back = Change::RenameContext(context(PSYOPS), name("psyops"));
+    world.run(&mut state, Command::Change(back));
     world.run(&mut state, Command::Undo);
+    assert_eq!(line(&state), says("Renamed back to ops.", false));
+}
+
+/// Each of these leaves the line where it stands, so that nothing under it moves, or shows another view.
+#[test]
+fn an_undo_is_offered_until_something_else_is_done_or_the_person_goes_elsewhere() {
+    let made = "Renamed tour to new.";
+    let renamed = || {
+        let world = World::new();
+        let mut state = world.open(&at(TOUR).to_string());
+        let rename = Change::RenameContext(context(TOUR), name("new"));
+        world.run(&mut state, Command::Change(rename));
+        assert_eq!(line(&state), says(made, true));
+        (world, state)
+    };
+    for stays in [
+        Command::Reload,
+        Command::ToggleNotices,
+        Command::Open(at(TOUR)),
+    ] {
+        let (world, mut state) = renamed();
+        world.run(&mut state, stays.clone());
+        assert_eq!(line(&state), says(made, true), "{stays:?}");
+    }
+    for goes in [
+        Command::Open(at(SHARE)),
+        Command::Open(Location::Sessions(context(TOUR))),
+        Command::Open(Location::Signals),
+    ] {
+        let (world, mut state) = renamed();
+        world.run(&mut state, goes.clone());
+        assert_eq!(line(&state), (None, false), "{goes:?}");
+        world.run(&mut state, Command::Back);
+        assert_eq!(line(&state), (None, false), "{goes:?}");
+    }
+    // It isn't under a dialog.
+    let (world, mut state) = renamed();
+    assert_eq!(state.run(Command::ShowHelp), Ok(()));
+    assert_eq!(state.check(&Command::Undo), Err(Refusal::Covered));
+    assert_eq!(state.run(Command::Close), Ok(()));
+    assert_eq!(state.check(&Command::Undo), Ok(()));
+    let delete = Change::DeleteItem(item(FAILED));
+    world.run(&mut state, Command::Change(delete));
+    assert_eq!(line(&state), says(made, false));
     assert_eq!(state.run(Command::Undo), Err(Refusal::NothingToUndo));
 }
 
+/// A message isn't something to take back, so Undo doesn't go on to what was done before it.
+#[test]
+fn an_undo_is_offered_no_more_once_a_message_is_sent() {
+    let world = World::new();
+    let mut state = world.open(&chat_path(quiet()));
+    let rename = Change::RenameContext(context(PSYOPS), name("ops"));
+    world.run(&mut state, Command::Change(rename));
+    assert_eq!(line(&state), says("Renamed psyops to ops.", true));
+    let say = Command::Say(here(quiet()), message("go"));
+    assert_eq!(state.run(say), Ok(()));
+    assert_eq!(line(&state), says("Renamed psyops to ops.", false));
+}
+
+/// Nothing is offered of a context that doesn't show: nothing would say what it takes back.
+#[test]
+fn an_undo_is_offered_in_the_view_of_its_context_alone() {
+    let world = World::new();
+    let mut state = world.open("/");
+    let rename = Change::RenameContext(context(TOUR), name("new"));
+    world.run(&mut state, Command::Change(rename));
+    assert_eq!(state.told(), ["Renamed tour to new."]);
+    assert_eq!(line(&state), (None, false));
+}
+
+#[test]
+fn an_undo_is_offered_no_more_once_it_is_read_that_someone_else_changed_the_context() {
+    for (parent, text) in [(ROOT, "theirs"), (context(ZULU), "new")] {
+        let world = World::new();
+        let mut state = world.open(&at(TOUR).to_string());
+        let rename = Change::RenameContext(context(TOUR), name("new"));
+        world.run(&mut state, Command::Change(rename));
+        world.store.contexts.put(held(context(TOUR), parent, text));
+        world.run(&mut state, Command::Reload);
+        let said = "Someone else has changed new since.";
+        assert_eq!(line(&state), says(said, false));
+        assert!(state.altered_may_say().iter().any(|it| it == said));
+    }
+}
+
+/// What it would take back stays said beside why it wasn't, for as long as it is offered.
 #[test]
 fn an_undo_that_is_refused_is_dropped_and_one_with_no_answer_is_kept() {
     let world = World::new();
     let mut state = world.open(&at(PSYOPS).to_string());
     let rename = Change::RenameContext(context(PSYOPS), name("ops"));
     world.run(&mut state, Command::Change(rename));
-    for (error, after) in [(silence(), Ok(())), (gone(), Err(Refusal::NothingToUndo))] {
-        assert_eq!(state.run(Command::Undo), Ok(()));
-        state.settle_with(|request| Some(request.failed(error.clone())));
-        assert_eq!(state.check(&Command::Undo), after);
+    assert_eq!(state.told(), ["Renamed psyops to ops."]);
+    assert_eq!(state.run(Command::Undo), Ok(()));
+    state.settle_with(|request| Some(request.failed(silence())));
+    let (said, is_offered) = line(&state);
+    let said = said.unwrap();
+    assert!(is_offered);
+    let (did, why) = said.split_at("Renamed psyops to ops. ".len());
+    assert_eq!(did, "Renamed psyops to ops. ");
+    assert!(why.contains("may have been done"), "{why}");
+    assert_eq!(state.told(), [said], "once");
+    assert_eq!(state.run(Command::Undo), Ok(()));
+    state.settle_with(|request| Some(request.failed(gone())));
+    let gone = "ops is gone: it was deleted.";
+    assert_eq!(line(&state), says(gone, false));
+    assert_eq!(state.told(), [gone], "once");
+    assert!(state.notices().is_empty(), "the line says it");
+}
+
+/// Each time the line comes to say something, by the person's own act or by itself, that is told, once.
+#[test]
+fn what_the_line_comes_to_say_is_told_once() {
+    let renamed = || {
+        let world = World::new();
+        let mut state = world.open(&at(TOUR).to_string());
+        let rename = Change::RenameContext(context(TOUR), name("new"));
+        world.run(&mut state, Command::Change(rename));
+        assert_eq!(state.told(), ["Renamed tour to new."]);
+        (world, state)
+    };
+    let (world, mut state) = renamed();
+    world.run(&mut state, Command::Undo);
+    assert_eq!(state.told(), ["Renamed back to tour."]);
+    world.run(&mut state, Command::Reload);
+    assert_eq!(state.told(), [""; 0]);
+    let changed = "Someone else has changed new since.";
+    // Read by itself, and found as it is to be taken back.
+    for is_read in [true, false] {
+        let (world, mut state) = renamed();
+        let theirs = held(context(TOUR), ROOT, "theirs");
+        world.store.contexts.put(theirs);
+        if is_read {
+            world.run(&mut state, Command::Reload);
+        } else {
+            world.run(&mut state, Command::Undo);
+        }
+        assert_eq!(line(&state), says(changed, false), "{is_read}");
+        assert_eq!(state.told(), [changed], "{is_read}");
+        world.run(&mut state, Command::Reload);
+        assert_eq!(state.told(), [""; 0], "{is_read}");
     }
-    assert_eq!(state.notices().len(), 1);
+}
+
+/// What is read then is the person's own undo and nobody else's change, whether or not the doubt of it is still there to say so.
+#[test]
+fn an_undo_without_an_answer_that_was_done_is_nobody_else_s() {
+    // The notice of it may be gone by then, and with it all that is known of the undo.
+    for is_dismissed in [false, true] {
+        let world = World::new();
+        let mut state = world.open(&at(TOUR).to_string());
+        let rename = Change::RenameContext(context(TOUR), name("new"));
+        world.run(&mut state, Command::Change(rename));
+        let is_change = |wait: &Wait| matches!(wait.request, Request::Change(..));
+        let is_way = |wait: &Wait| matches!(wait.request, Request::Path(it) if it == context(TOUR));
+        assert_eq!(state.run(Command::Undo), Ok(()));
+        let undo = state.waits_for().into_iter().find(is_change).unwrap();
+        world.answer(&undo.request).unwrap();
+        state.answer(&undo, undo.request.failed(silence()));
+        assert!(line(&state).1);
+        if is_dismissed {
+            let keys = state.notices().iter().map(|(key, _)| key.clone());
+            for key in keys.collect::<Vec<_>>() {
+                assert_eq!(state.run(Command::Dismiss(key)), Ok(()));
+            }
+        }
+        _ = state.told();
+        if state.waits_for().iter().all(|it| !is_way(it)) {
+            assert_eq!(state.run(Command::Reload), Ok(()));
+        }
+        let way = state.waits_for().into_iter().find(is_way).unwrap();
+        state.answer(&way, world.answer(&way.request).unwrap());
+        let back = "Renamed back to tour.";
+        assert_eq!(line(&state), says(back, false), "{is_dismissed}");
+        world.settle(&mut state);
+        assert_eq!(line(&state), says(back, false), "{is_dismissed}");
+        assert_eq!(state.told(), [back], "{is_dismissed}");
+        assert!(state.notices().is_empty());
+    }
 }
 
 #[test]
@@ -919,7 +1103,7 @@ fn a_reload_is_not_answered_by_a_read_already_on_its_way() {
 #[test]
 fn a_change_whose_work_died_may_have_been_done_and_can_still_be_taken_back() {
     let world = World::new();
-    let mut state = world.open("/");
+    let mut state = world.open(&at(TOUR).to_string());
     let rename = Change::RenameContext(context(TOUR), name("new"));
     world.run(&mut state, Command::Change(rename));
     assert_eq!(state.told(), ["Renamed tour to new."]);
@@ -930,8 +1114,8 @@ fn a_change_whose_work_died_may_have_been_done_and_can_still_be_taken_back() {
     };
     state.settle_with(died);
     let reports = state.told();
-    let told = "The work for it ended early, so it may have been done.";
-    assert_eq!(reports[0].to_string(), told);
+    let told = "Renamed tour to new. The work for it ended early, so it may have been done.";
+    assert_eq!(reports[0], told);
     let notices: Vec<&str> = state.notices().iter().map(|(_, it)| &*it.text).collect();
     // It is read by then.
     let read = "Renaming new: No answer came, but it is called new, so it wasn't renamed. You can try again.";
@@ -955,7 +1139,7 @@ fn an_undo_is_kept_only_while_it_may_still_be_done() {
         (Trouble::Changed { now: theirs }, false),
     ] {
         let world = World::new();
-        let mut state = world.open("/");
+        let mut state = world.open(&at(TOUR).to_string());
         let rename = Change::RenameContext(context(TOUR), name("new"));
         world.run(&mut state, Command::Change(rename));
         assert_eq!(state.run(Command::Undo), Ok(()));
@@ -966,6 +1150,17 @@ fn an_undo_is_kept_only_while_it_may_still_be_done() {
         assert_eq!(left.name(), &name("new"));
         state.answer(&wait, Answer::Change(Err(trouble.clone())));
         assert_eq!(state.check(&Command::Undo).is_ok(), is_kept, "{trouble:?}");
+        let theirs = "Someone else has changed new since.";
+        let said = match &trouble {
+            Trouble::Changed { .. } => theirs.to_owned(),
+            // Who tries again sees what they do.
+            trouble if is_kept => format!("Renamed tour to new. {trouble}"),
+            trouble => trouble.to_string(),
+        };
+        assert_eq!(line(&state), says(&said, is_kept));
+        // What may have been done has a notice until it is known.
+        let is_open = matches!(trouble, Trouble::Unsure(_));
+        assert_eq!(state.notices().is_empty(), !is_open, "{trouble:?}");
     }
 }
 
@@ -1003,26 +1198,24 @@ fn what_someone_else_changed_shows_as_they_left_it() {
     }
 }
 
-/// An undo whose answer was lost, and that was done, is one that was done: the next takes back the change before it.
+/// An undo whose answer was lost, and that was done, is one that was done: there is no other to take back.
 #[test]
-fn an_undo_that_was_done_after_its_answer_was_lost_is_not_undone_by_the_next() {
+fn an_undo_that_was_done_though_its_answer_was_lost_is_done() {
     let world = World::new();
     let mut state = world.open(&at(TOUR).to_string());
     for to in ["one", "two"] {
         let rename = Change::RenameContext(context(TOUR), name(to));
         world.run(&mut state, Command::Change(rename));
     }
-    for (is, next) in [("one", Ok(())), ("tour", Err(Refusal::NothingToUndo))] {
-        assert_eq!(state.run(Command::Undo), Ok(()));
-        let sent = state.waits_for().into_iter();
-        let mut sent = sent.filter(|it| matches!(it.request, Request::Change(..)));
-        let sent = sent.next_back().unwrap();
-        world.answer(&sent.request).unwrap();
-        state.answer(&sent, sent.request.failed(silence()));
-        world.settle(&mut state);
-        assert_eq!(state.search_prompt(), format!("Search {is}"));
-        assert_eq!(state.check(&Command::Undo), next, "{is}");
-    }
+    assert_eq!(state.run(Command::Undo), Ok(()));
+    let sent = state.waits_for().into_iter();
+    let mut sent = sent.filter(|it| matches!(it.request, Request::Change(..)));
+    let sent = sent.next_back().unwrap();
+    world.answer(&sent.request).unwrap();
+    state.answer(&sent, sent.request.failed(silence()));
+    world.settle(&mut state);
+    assert_eq!(state.search_prompt(), "Search one");
+    assert_eq!(line(&state), says("Renamed back to one.", false));
 }
 
 /// Nobody asked to go where the answer to a delete leads, once its dialog is closed.

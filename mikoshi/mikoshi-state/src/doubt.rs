@@ -224,14 +224,7 @@ impl Doubt {
 
     /// Whether `now` is what it was to make of the context.
     fn is_done(&self, now: &Context) -> bool {
-        match &self.change {
-            Some(Change::RenameContext(_, name)) => now.name() == name,
-            Some(Change::MoveContext(_, to)) => {
-                let is_named = to.name.as_ref().is_none_or(|name| now.name() == name);
-                now.parent() == Some(to.parent) && is_named
-            }
-            _ => false,
-        }
+        self.change.as_ref().is_some_and(|it| it.is_done(now))
     }
 }
 

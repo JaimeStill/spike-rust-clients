@@ -402,7 +402,12 @@ fn the_header_says_that_nothing_updates_and_leads_to_why() {
     let sign = Id::Region(Region::NotUpdating);
     let why = Id::Region(Region::Unreachable);
     let header = [Id::Region(Region::Header)].into_iter();
-    let header = header.chain(BINDINGS.iter().map(|it| Id::Header(it.control)));
+    let header = header.chain(
+        BINDINGS
+            .iter()
+            .filter_map(|it| it.does.in_header())
+            .map(Id::Header),
+    );
     let header: Vec<Id> = header.collect();
     let last = Id::View(InView::NextPage);
     let list = format!("/contexts/{SHARE}");

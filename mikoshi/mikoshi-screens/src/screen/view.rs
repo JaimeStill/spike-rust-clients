@@ -10,11 +10,14 @@ use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::view::View;
-use native_components::layout::Part;
+use native_components::layout::{Align, Part};
 use native_components::{Scrolled, Theme, flow, link_size, ring};
 use native_surface::{Color, Job, Laid, Point, Rect};
 use native_view::{Page, Ui, width_inside};
 use std::rc::Rc;
+
+/// The button that takes a rename or a move back.
+const UNDO: Id = Id::View(InView::Undo);
 
 /// What holds atop the main view, laid out.
 pub(super) struct Banner {
@@ -23,6 +26,8 @@ pub(super) struct Banner {
     scale: (Color, Color),
     /// What it says, and why.
     words: Vec<Rc<Laid>>,
+    /// How large its button is, at its right.
+    button: Option<(f32, f32)>,
     /// With the gap under it.
     height: f32,
 }
@@ -32,16 +37,27 @@ impl Banner {
         self.region == region
     }
 
-    /// Its place in a layout this wide.
-    pub(super) fn part(&self, width: f32) -> Part<Id> {
-        Part::sized(Id::Region(self.region), (width, self.height))
+    /// Its place in a layout this wide, with its button's, `edge` from its own edges. Whoever shows it shows both.
+    pub(super) fn part(&self, width: f32, edge: f32) -> Part<Id> {
+        let id = Id::Region(self.region);
+        let Some(button) = self.button else {
+            return Part::sized(id, (width, self.height));
+        };
+        let button = Part::sized(UNDO, button);
+        let row = Part::row().justify_end().align_items(Align::Start);
+        let row = row.padding(edge, edge).width(width).height(self.height);
+        row.key(id).with([button])
     }
 }
 
 /// Says each banner, with its edges, the first `top` from the top.
 pub(super) fn each_banner(banners: &[Banner], mut top: f32, each: &mut dyn FnMut(&Id, (f32, f32))) {
     for banner in banners {
-        each(&Id::Region(banner.region), (top, top + banner.height));
+        let place = (top, top + banner.height);
+        each(&Id::Region(banner.region), place);
+        if banner.button.is_some() {
+            each(&UNDO, place);
+        }
         top += banner.height;
     }
 }
@@ -76,9 +92,12 @@ impl<F: Feed> Screen<F> {
             [
                 (Region::Unreachable, state.unreachable().is_some()),
                 (Region::ReadOnly, state.is_read_only()),
+                (Region::Altered, state.altered().is_some()),
             ],
         );
-        let (top, rest) = self.before(controls, |id| *id != Id::View(InView::Top));
+        let (top, rest) = self.before(controls, |id| {
+            !matches!(id, Id::View(InView::Undo | InView::Top))
+        });
         self.declare_controls(page, top, leave);
         let is_in_a_context = !matches!(state.view(), View::Signals(_) | View::Unknown(_));
         self.declare_said(
@@ -151,7 +170,7 @@ impl<F: Feed> Screen<F> {
             0.0
         };
         if over == 0.0 {
-            self.show_banners(ui, &banners, inside);
+            self.show_banners(ui, &banners, (inside, inside));
             inside.top += high;
         }
         let is_chat = self.has_conversation()
@@ -159,7 +178,7 @@ impl<F: Feed> Screen<F> {
             || self.is_nowhere()
             || self.item().is_some();
         let tools = self.ids(|id| {
-            matches!(id, Id::View(_)) && {
+            matches!(id, Id::View(_)) && *id != UNDO && {
                 let is_elsewhere = is_chat && (is_below(id) || is_decision(id));
                 !is_elsewhere
             }
@@ -226,7 +245,7 @@ impl<F: Feed> Screen<F> {
         self.show_body(Which::View, ui, &theme, place, scrolled, |it, ui, top| {
             let top = top + reach;
             if over > 0.0 {
-                it.show_banners(ui, banners, Rect { top, ..inside });
+                it.show_banners(ui, banners, (Rect { top, ..inside }, shown));
             }
             let top = top + over;
             for (id, place) in tools.iter().zip(&places) {
@@ -287,11 +306,14 @@ impl<F: Feed> Screen<F> {
         for (region, scale) in [
             (Region::Unreachable, theme.warning),
             (Region::ReadOnly, theme.accent),
+            (Region::Altered, theme.accent),
         ] {
             let Some(control) = ui.control(&Id::Region(region)) else {
                 continue;
             };
-            let inner = width - 2.0 * edge - theme.width.thick;
+            let whole = width - 2.0 * edge - theme.width.thick;
+            let button = (region == Region::Altered).then(|| self.size(ui, &UNDO, whole));
+            let inner = whole - button.map_or(0.0, |it| it.0 + edge);
             let mut job = Job::new(&*control.name, theme.words(theme.ink));
             job.width = inner;
             let mut words = vec![ui.backend.lay(job)];
@@ -302,22 +324,33 @@ impl<F: Feed> Screen<F> {
             }
             let own: f32 = words.iter().map(|it| it.height).sum();
             let between = theme.space.xs3 * (words.len() - 1) as f32;
+            let mut own = own + between;
+            if let Some((_, high)) = button {
+                // As high as whatever it may come to say, so that nothing under it moves as it says another.
+                own = own.max(high);
+                for said in self.feed.state().altered_may_say() {
+                    let mut job = Job::new(&*said, theme.words(theme.ink));
+                    job.width = inner;
+                    own = own.max(ui.backend.lay(job).height);
+                }
+            }
             banners.push(Banner {
                 region,
                 scale: (scale.tint, scale.stroke),
                 words,
-                height: own + between + 2.0 * edge + gap,
+                button,
+                height: own + 2.0 * edge + gap,
             });
         }
         banners
     }
 
-    /// Shows them across `inside`, from `top` down.
+    /// Shows them across `inside`, from its top down, as far as the `view` shows them.
     pub(super) fn show_banners<'b>(
         &self,
         ui: &mut Ui<'_, Id>,
         banners: impl IntoIterator<Item = &'b Banner>,
-        inside: Rect,
+        (inside, view): (Rect, Rect),
     ) {
         let mut top = inside.top;
         let theme = &self.theme;
@@ -326,6 +359,12 @@ impl<F: Feed> Screen<F> {
             let bottom = top + banner.height - gap;
             let rect = Rect::new(inside.left, top, inside.right, bottom);
             ui.place(&Id::Region(banner.region), rect);
+            if banner.region == Region::Altered {
+                // Half of it, or of the view where that is lower.
+                let least = rect.height().min(view.height()) / 2.0;
+                let is_seen = rect.cut(&view).height() >= least;
+                self.sees_altered.set(is_seen);
+            }
             ui.backend.fill(rect, theme.radius.s, banner.scale.0);
             let mark = Rect {
                 right: rect.left + theme.width.thick,
@@ -336,6 +375,13 @@ impl<F: Feed> Screen<F> {
                 ring(ui, theme, rect);
             }
             let mut at = Point::new(mark.right + edge, rect.top + edge);
+            if let Some((wide, high)) = banner.button {
+                let corner = Point::new(rect.right - edge - wide, at.y);
+                self.put(ui, &UNDO, Rect::sized(corner, wide, high));
+                // Its first line is in the middle of the button's.
+                let line = self.theme.words(theme.ink).line;
+                at.y += ((high - line) / 2.0).max(0.0).round();
+            }
             for words in &banner.words {
                 ui.backend.text(at, words, None);
                 at.y += words.height + theme.space.xs3;

@@ -376,6 +376,11 @@ impl<F: Feed> Screen<F> {
         })
     }
 
+    /// Whether a recording is open, which has a bar.
+    pub(super) fn has_bar(&self) -> bool {
+        self.player().is_some()
+    }
+
     /// Declares the bar, where a recording is open.
     pub(super) fn declare_bar(&self, page: &mut Page<'_, Id, Command>) {
         if let Some(player) = self.player() {

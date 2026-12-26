@@ -9,7 +9,7 @@ use super::{Id, Screen};
 use crate::Feed;
 use mikoshi_domain::chat::Session;
 use mikoshi_state::command::Field;
-use mikoshi_state::focus::{BINDINGS, Focus, InDialog, InHeader, InView};
+use mikoshi_state::focus::{Bound, Focus, InDialog, InHeader, InView};
 use mikoshi_state::numbers::CallNumber;
 use mikoshi_state::state::State;
 use mikoshi_state::view::Playback;
@@ -335,7 +335,7 @@ impl<F: Feed> Screen<F> {
                 | Field::AnswerName(_)
         );
         let words = (!is_named).then(|| self.prompt(which).unwrap_or_default());
-        let key = BINDINGS.iter().find(|it| it.control == InHeader::Search);
+        let key = Bound::Header(InHeader::Search).binding();
         let key = key.filter(|_| which == Field::Search).map(|it| it.key());
         let prompt = words.as_deref().map(|words| Prompt {
             words,
