@@ -7,7 +7,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use native_sound::{Fault, LONGEST, Player, Shape, Speaker, State as Heard};
+use native_sound::{Fault, LONGEST, Player, Shape, Speaker, State as Heard, Watch};
 use rustix::io::Errno;
 use rustix::net::{SendFlags, send};
 
@@ -21,7 +21,8 @@ use crate::{Helper, Now, Picture, Sound, State, Trouble};
 /// A video that is open. It begins paused, with its first picture.
 pub struct Video {
     shared: Arc<Shared>,
-    leader: Leader,
+    /// What plays its sound, while that leads.
+    player: Option<Player>,
     /// What a person asked for last.
     is_playing: bool,
     volume: f32,
@@ -32,7 +33,7 @@ pub struct Video {
 
 /// What says where the video is.
 enum Leader {
-    Sound(Player),
+    Sound(Watch),
     System(Clock),
 }
 
@@ -47,11 +48,49 @@ pub struct Shared {
 
 pub struct Inner {
     pub held: Held,
+    leader: Leader,
     /// Why no more comes. The first reason counts.
     pub trouble: Option<Trouble>,
     /// Whether the system's clock leads, so that nothing of the player's counts any more.
     pub is_left: bool,
     is_closed: bool,
+}
+
+impl Inner {
+    /// Brings the pictures to the place where the video is, and gives that place. Who looks calls it, and so does the thread
+    /// that reads the helper: a window that isn't in view draws nothing, and neither the sound nor the place may wait for
+    /// pictures that nobody takes.
+    fn pass(&mut self, now: Instant) -> Duration {
+        match &mut self.leader {
+            Leader::Sound(watch) => {
+                let place = watch.now().place;
+                self.held.pass(place);
+                place
+            }
+            Leader::System(clock) => {
+                if let Some(end) = self.held.end() {
+                    clock.end(end);
+                }
+                let place = clock.place(now);
+                self.held.pass(place);
+                // It runs from the moment that the picture is there.
+                if self.held.lacks(place) {
+                    clock.hold(now);
+                } else {
+                    clock.ready(now);
+                }
+                place
+            }
+        }
+    }
+
+    /// The system's clock, where that leads.
+    fn clock(&mut self) -> Option<&mut Clock> {
+        match &mut self.leader {
+            Leader::Sound(_) => None,
+            Leader::System(clock) => Some(clock),
+        }
+    }
 }
 
 impl Shared {
@@ -84,7 +123,14 @@ impl Shared {
     /// Takes what the helper says, until it has no more to say or it may not go on.
     fn take(&self, link: &mut Link) -> Trouble {
         loop {
-            let said = match link.next(|| self.lock().held.awaits()) {
+            let awaits = || {
+                // None that waits to be shown comes any later than this is asked, ten times a second.
+                let mut inner = self.lock();
+                inner.pass(Instant::now());
+                self.pay(&mut inner);
+                inner.held.awaits()
+            };
+            let said = match link.next(awaits) {
                 Ok(Said::Failed(why)) => return trouble(why),
                 Ok(said) => said,
                 Err(trouble) => return trouble,
@@ -94,6 +140,7 @@ impl Shared {
                 Ok(is_awaited) => is_awaited,
                 Err(trouble) => return trouble,
             };
+            inner.pass(Instant::now());
             self.pay(&mut inner);
             if let Some(trouble) = inner.trouble.clone() {
                 return trouble;
@@ -152,6 +199,7 @@ impl Video {
         let shared = Arc::new(Shared {
             inner: Mutex::new(Inner {
                 held: Held::new(has.0, has.1),
+                leader: Leader::System(Clock::new(Duration::ZERO, false, Instant::now())),
                 trouble: None,
                 is_left: false,
                 is_closed: false,
@@ -162,7 +210,7 @@ impl Video {
         });
         let mut video = Self {
             shared: Arc::clone(&shared),
-            leader: Leader::System(Clock::new(Duration::ZERO, false, Instant::now())),
+            player: None,
             is_playing: false,
             volume: 1.0,
             length,
@@ -193,7 +241,10 @@ impl Video {
         thread.spawn(reads).map_err(|_| Trouble::NoRoom)?;
         if has.1 {
             match video.player(speaker) {
-                Ok(player) => video.leader = Leader::Sound(player),
+                Ok(player) => {
+                    video.shared.lock().leader = Leader::Sound(player.watch());
+                    video.player = Some(player);
+                }
                 Err(fault) => video.leave(Duration::ZERO, fault),
             }
         }
@@ -220,25 +271,24 @@ impl Video {
         let number = inner.held.number().wrapping_add(1);
         let asked = inner.held.seek(number, place);
         self.shared.ask(&mut inner, asked);
+        inner.leader = Leader::System(Clock::new(place, self.is_playing, Instant::now()));
         drop(inner);
-        self.leader = Leader::System(Clock::new(place, self.is_playing, Instant::now()));
+        self.player = None;
     }
 
     /// Plays on from the place, or from the beginning after the end.
     pub fn play(&mut self) {
         self.is_playing = true;
+        if let Some(player) = &self.player {
+            player.play();
+            return;
+        }
         let now = Instant::now();
-        let is_ended = match &mut self.leader {
-            Leader::Sound(player) => {
-                player.play();
-                return;
-            }
-            Leader::System(clock) => clock.is_ended(now),
-        };
-        if is_ended {
+        let is_ended = |inner: &mut Inner| inner.clock().is_some_and(|it| it.is_ended(now));
+        if is_ended(&mut self.shared.lock()) {
             self.seek(Duration::ZERO);
         }
-        if let Leader::System(clock) = &mut self.leader {
+        if let Some(clock) = self.shared.lock().clock() {
             clock.play(true, now);
         }
     }
@@ -246,25 +296,27 @@ impl Video {
     /// Stops here.
     pub fn pause(&mut self) {
         self.is_playing = false;
-        match &mut self.leader {
-            Leader::Sound(player) => player.pause(),
-            Leader::System(clock) => clock.play(false, Instant::now()),
+        if let Some(player) = &self.player {
+            player.pause();
+        } else if let Some(clock) = self.shared.lock().clock() {
+            clock.play(false, Instant::now());
         }
     }
 
     /// Goes to a place, playing or paused as it was; past the end is the end.
     pub fn seek(&mut self, to: Duration) {
-        match &mut self.leader {
-            Leader::Sound(player) => player.seek(to),
-            Leader::System(clock) => {
-                let to = self.length.map_or(to, |length| to.min(length));
-                clock.seek(to, Instant::now());
-                let mut inner = self.shared.lock();
-                let number = inner.held.number().wrapping_add(1);
-                let asked = inner.held.seek(number, to);
-                self.shared.ask(&mut inner, asked);
-            }
+        if let Some(player) = &self.player {
+            player.seek(to);
+            return;
         }
+        let to = self.length.map_or(to, |length| to.min(length));
+        let mut inner = self.shared.lock();
+        if let Some(clock) = inner.clock() {
+            clock.seek(to, Instant::now());
+        }
+        let number = inner.held.number().wrapping_add(1);
+        let asked = inner.held.seek(number, to);
+        self.shared.ask(&mut inner, asked);
     }
 
     /// How loud, from 0 to 1.
@@ -274,17 +326,14 @@ impl Video {
         } else {
             volume.clamp(0.0, 1.0)
         };
-        if let Leader::Sound(player) = &self.leader {
+        if let Some(player) = &self.player {
             player.volume(self.volume);
         }
     }
 
     /// What there is to see now. It takes the picture that is due, so it is asked by one place alone.
     pub fn now(&mut self) -> Now {
-        let heard = match &self.leader {
-            Leader::Sound(player) => Some(player.now()),
-            Leader::System(_) => None,
-        };
+        let heard = self.player.as_ref().map(Player::now);
         // Looked at after the player, which says that it is broken where this is why.
         let trouble = self.shared.lock().trouble.clone();
         if let (Some(heard), None) = (&heard, &trouble)
@@ -294,52 +343,35 @@ impl Video {
         }
         let now = Instant::now();
         let mut inner = self.shared.lock();
-        let mut is_waiting = false;
-        let (place, mut state) = match (&mut self.leader, heard) {
-            (Leader::Sound(_), Some(heard)) => {
-                self.length = heard.length;
-                is_waiting = heard.is_waiting;
-                let state = match heard.state {
-                    Heard::Playing => State::Playing,
-                    Heard::Ended => State::Ended,
-                    Heard::Paused | Heard::Failed(_) => State::Paused,
-                };
-                (heard.place, state)
-            }
-            (Leader::System(clock), _) => {
-                if let Some(end) = inner.held.end() {
-                    clock.end(end);
-                    self.length = Some(end);
-                }
-                let state = if clock.is_ended(now) {
-                    clock.play(false, now);
-                    State::Ended
-                } else if clock.is_playing() {
-                    State::Playing
-                } else {
-                    State::Paused
-                };
-                (clock.place(now), state)
-            }
-            // The leader was a player when it was asked, or is one no more.
-            (Leader::Sound(_), None) => (Duration::ZERO, State::Paused),
+        let place = inner.pass(now);
+        // The player tells of its own end.
+        let mut end = None;
+        let (mut state, mut is_waiting) = if let Some(clock) = inner.clock() {
+            let state = if clock.is_ended(now) {
+                clock.play(false, now);
+                State::Ended
+            } else if clock.is_playing() {
+                State::Playing
+            } else {
+                State::Paused
+            };
+            let is_waiting = clock.is_waiting(now);
+            end = inner.held.end();
+            self.length = end.or(self.length);
+            (state, is_waiting)
+        } else if let Some(heard) = heard {
+            self.length = heard.length;
+            let state = match heard.state {
+                Heard::Playing => State::Playing,
+                Heard::Ended => State::Ended,
+                Heard::Paused | Heard::Failed(_) => State::Paused,
+            };
+            (state, heard.is_waiting)
+        } else {
+            (State::Paused, false)
         };
-        let due = inner.held.due(place);
+        let due = inner.held.due();
         self.shared.pay(&mut inner);
-        let end = match &mut self.leader {
-            Leader::System(clock) => {
-                // It runs from the moment that the picture is given out.
-                if inner.held.lacks(place) {
-                    clock.hold(now);
-                } else {
-                    clock.ready(now);
-                }
-                is_waiting = clock.is_waiting(now);
-                inner.held.end()
-            }
-            // The player tells of its own end.
-            Leader::Sound(_) => None,
-        };
         drop(inner);
         if state == State::Ended {
             self.is_playing = false;

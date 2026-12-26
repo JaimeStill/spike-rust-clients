@@ -200,8 +200,16 @@ mod fake {
                     self.ended.1 = true;
                     self.say(&Said::SoundEnd(self.number));
                 }
-                let shows = !self.ended.0 && self.credit.pictures > 0;
-                let sounds = !self.ended.1 && self.credit.pieces > 0 && does != "soundless";
+                // One reader takes both from the file, in its order: what waits for room keeps the other back.
+                let is_in_order = does == "in-order";
+                let (next, sound) = self.at;
+                let shows = !self.ended.0
+                    && self.credit.pictures > 0
+                    && (!is_in_order || self.ended.1 || next <= sound);
+                let sounds = !self.ended.1
+                    && self.credit.pieces > 0
+                    && does != "soundless"
+                    && (!is_in_order || self.ended.0 || sound < next);
                 if shows {
                     self.credit.pictures -= 1;
                     self.picture();

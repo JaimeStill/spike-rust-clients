@@ -90,6 +90,27 @@ impl Player {
     pub fn now(&self) -> Now {
         self.desk.now(Instant::now())
     }
+
+    /// For another thread that has to keep to the place that is heard.
+    pub fn watch(&self) -> Watch {
+        Watch {
+            desk: Arc::clone(&self.desk),
+        }
+    }
+}
+
+/// It sees what a [`Player`] does, and can't change it. It doesn't keep it either: once that is dropped, what was seen last
+/// stays.
+#[derive(Debug, Clone)]
+pub struct Watch {
+    desk: Arc<Desk>,
+}
+
+impl Watch {
+    /// As [`Player::now`].
+    pub fn now(&self) -> Now {
+        self.desk.now(Instant::now())
+    }
 }
 
 impl Drop for Player {
