@@ -9,12 +9,13 @@ use crate::support::uploads::folder;
 use mikoshi_domain::content::json::Unlaid;
 use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::pdf::{Pdfs, Program};
-use mikoshi_domain::content::recording::Recordings;
+use mikoshi_domain::content::recording::{Helps, Recordings};
 use mikoshi_domain::content::recording::video::Helper;
 use mikoshi_domain::content::{
     Asked, BEGINNING, FETCHED_BY_ITSELF, MEMORY_LIMIT, PICTURE_LIMIT, Part, Preview, Text,
     WHOLE_AT_MOST, WHOLE_BY_ITSELF,
 };
+use mikoshi_domain::error::Error;
 use mikoshi_domain::items::{Item, Items};
 use mikoshi_fixture::server::reply;
 use mikoshi_fixture::speaker::Quiet;
@@ -494,6 +495,31 @@ fn a_kind_that_nothing_plays_is_refused_unfetched_until_the_system_plays_it() {
     assert!(show(&film, Asked::ByPerson).is_err());
     assert!(starts() >= 1);
     assert_eq!(shelf.service.arrived().len(), 1);
+}
+
+/// A helper that the system can't load, for want of GStreamer, exits with 127. That is known before the file is fetched, with
+/// all that such a file takes.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_system_without_gstreamer_is_told_all_that_it_takes_before_the_fetch() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let shelf = shelf("content-library");
+    let program = folder("content-library-programs").join("helper");
+    fs::write(&program, "#!/bin/sh\nexit 127\n").unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    let items = playing(&shelf, &program);
+    for media_type in ["video/mp4", "audio/aac"] {
+        let item = shelf.item(media_type, b"b");
+        for asked in [Asked::ByNobody, Asked::ByPerson] {
+            let shown = items.preview(&item, Some(&shelf.cache), asked, |_| {});
+            let Err(Error::Unplayed(why)) = shelf.service.wait(shown) else {
+                panic!("{media_type} isn't refused");
+            };
+            let packages = native_video::packages::here(media_type);
+            assert_eq!(why.helps, Helps::Installing(packages), "{media_type}");
+        }
+    }
+    assert!(shelf.service.arrived().is_empty(), "it is fetched");
 }
 
 /// A system that takes long to say what it plays keeps nobody waiting, and Play stands meanwhile.
