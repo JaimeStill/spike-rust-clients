@@ -1,6 +1,6 @@
 //! What untrusted content is shown as.
 
-use mikoshi_domain::content::kind::{Kind, decode, media_type_of, sniff};
+use mikoshi_domain::content::kind::{Called, Kind, decode, media_type_of, sniff};
 
 #[test]
 fn the_media_type_says_what_it_is_shown_as() {
@@ -37,6 +37,38 @@ fn a_name_only_suggests_a_type() {
         ("a.pdf\r\nx: y", "application/octet-stream"),
     ] {
         assert_eq!(media_type_of(name), media_type, "{name:?}");
+    }
+}
+
+/// Each type that a name suggests has words, but for the one that says nothing; and so do those that look like them.
+#[test]
+fn a_kind_is_called_by_its_name_where_there_is_one() {
+    for (media_type, one, many) in [
+        (media_type_of("a.docx"), "Word document", "Word documents"),
+        (
+            " Application/MSWord ; x=y",
+            "Word document",
+            "Word documents",
+        ),
+        ("video/mp4", "MP4 video", "MP4 videos"),
+        ("application/pdf", "PDF document", "PDF documents"),
+    ] {
+        let called = Called::of(media_type).map(|it| (it.one, it.many));
+        assert_eq!(called, Some((one, many)), "{media_type:?}");
+    }
+    let endings = "txt md csv html json xml yaml pdf rtf doc docx xls xlsx ppt pptx odt epub zip eml png jpg gif webp tiff \
+                   bmp heic svg mp3 wav flac ogg m4a aac mp4 mov mkv webm avi";
+    for ending in endings.split_whitespace() {
+        let media_type = media_type_of(&format!("a.{ending}"));
+        assert!(Called::of(media_type).is_some(), "{ending}: {media_type}");
+    }
+    for media_type in [
+        "application/octet-stream",
+        "application/x-odd",
+        "video/x-odd",
+        "",
+    ] {
+        assert_eq!(Called::of(media_type), None, "{media_type:?}");
     }
 }
 

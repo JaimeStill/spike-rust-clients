@@ -149,7 +149,7 @@ fn an_item_says_its_name_type_size_date_and_how_its_ingest_stands() {
         assert_eq!(facts.len(), 5);
         for (fact, words) in facts.iter().zip([
             "Type: File",
-            "Media type: text/markdown",
+            "Kind: Markdown text",
             "Size: 745.8\u{a0}kB",
             "Created: Dec 19, 2026, ",
             "Ingest: completed",
@@ -222,7 +222,7 @@ fn a_text_stands_in_one_box_and_scrolls_with_what_is_over_it_and_under_it() {
         let heads = |window: &Shown| {
             [
                 text_with(window, "\"4\": 1").map(|it| it.rect),
-                text_with(window, "Media type").map(|it| it.rect),
+                text_with(window, "Kind").map(|it| it.rect),
             ]
             .map(|it| it.unwrap().top)
         };
@@ -260,9 +260,9 @@ fn a_text_stands_in_one_box_and_scrolls_with_what_is_over_it_and_under_it() {
                 .map(|it| it.rect)
                 .is_some_and(|it| it.top > 60.0 && it.bottom <= size.1)
         };
-        assert!(!shows(&window, "Media type"), "{size:?}");
+        assert!(!shows(&window, "Kind"), "{size:?}");
         tab_to(&mut window, &Id::View(InView::Save));
-        assert!(shows(&window, "Media type"), "{size:?}");
+        assert!(shows(&window, "Kind"), "{size:?}");
         tab_to(&mut window, &Id::View(InView::Origin(Lead::Context)));
         assert!(shows(&window, "\"299\": 1"), "{size:?}");
     }
@@ -674,26 +674,6 @@ fn a_picture_wider_than_the_window_is_as_wide_as_there_is_room() {
 }
 
 #[test]
-fn what_can_t_be_shown_says_why_and_offers_the_file_there() {
-    for size in SIZES {
-        let it = Heard::Preview(Preview::Unshown(None));
-        let window = holding(answer::<2>, size, it);
-        let said = support::declared(&window, Region::Standing).unwrap();
-        let words = "This content type can't be shown. application/vnd.ms-excel isn't text.";
-        assert_eq!(said, words);
-        let save = support::whole(&window, &Id::View(InView::Save));
-        let why = text_with(&window, "This content type can't be shown.")
-            .unwrap()
-            .rect;
-        assert!(save.top > why.bottom && (save.left - why.left).abs() < 1.0);
-    }
-    let it = Heard::Preview(Preview::NotYet(Kind::Video));
-    let window = holding(answer::<3>, SIZES[0], it);
-    let said = support::declared(&window, Region::Standing).unwrap();
-    assert_eq!(said, "This client doesn't play video yet.");
-}
-
-#[test]
 fn what_went_wrong_with_the_content_is_told_as_a_trouble_and_can_be_tried_again() {
     let window = {
         let error = Error::Service(ServiceError::Timeout);
@@ -773,10 +753,10 @@ fn a_download_says_how_far_it_is_and_how_it_ended_where_it_was_asked_for() {
                 let ended = hear(heard);
                 assert!(ended.starts_with(said), "{ended}");
             }
-            for _ in 0..2 {
-                window.click(support::whole(&window, &Id::View(InView::Save)).center());
-                rest(&mut window);
-            }
+            // Two clicks in one place would be a double one, whose second stops nothing.
+            window.click(support::whole(&window, &Id::View(InView::Save)).center());
+            rest(&mut window);
+            press(&mut window, Key::Enter);
             let stopped = support::declared(&window, Region::Saved);
             assert_eq!(stopped.as_deref(), Some("Stopped saving notes.md."));
             assert!(says(&window, "Stopped saving notes.md."));

@@ -62,13 +62,12 @@ impl Card {
                     format!("{why} Download it to open it in another program."),
                 )
             }
-            (_, called) if plays => {
-                let own = if kind == Kind::Audio {
+            (_, _) if plays => {
+                let many = if kind == Kind::Audio {
                     "Recordings"
                 } else {
                     "Videos"
                 };
-                let many = called.map_or(own, |it| it.many);
                 (
                     format!("{many} don\u{2019}t play in Mikoshi"),
                     "Download it to open it in a program that plays it.".to_owned(),
