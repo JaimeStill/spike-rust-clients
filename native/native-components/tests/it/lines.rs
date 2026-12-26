@@ -42,7 +42,7 @@ fn words_are_cut_between_two_letters_however_long_each_is<D: Driver<Said>>() {
     let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}".to_owned();
     for letter in [accents, family] {
         let mut cuts = 0;
-        for width in 20..90_u8 {
+        for width in 4..90_u8 {
             let app = Said {
                 theme: usual(false),
                 words: letter.repeat(20),

@@ -247,6 +247,22 @@ fn who_followed_the_end_follows_it_again_once_no_call_waits() {
     }
 }
 
+/// A tool reads them in the order of the screen, too.
+#[test]
+fn a_call_that_comes_stands_beneath_those_that_show_whichever_the_service_names_first() {
+    let [first, second] = [31, 32].map(|it| lasting(it, &format!("c{it}"), 2));
+    let (mut window, _) = aimed(sizes()[0], std::slice::from_ref(&first), 31);
+    become_now(&mut window, &[second, first]);
+    window.rest();
+    let [one, other] = [31, 32].map(|it| Id::Region(Region::Ask(call(&window, it))));
+    let top = |it: &Id| support::extent(&window, it).top;
+    assert!(top(&one) < top(&other));
+    let page = window.app().page();
+    let all: Vec<Id> = page.ids().into_iter().map(|it| it.1).collect();
+    let place = |it: &Id| all.iter().position(|id| id == it);
+    assert!(place(&one) < place(&other));
+}
+
 /// Another width makes a call lower or higher: a person reads on as far down it as they were, from the first frame on.
 #[test]
 fn a_call_stays_in_view_as_the_window_gets_another_width() {
