@@ -1,5 +1,6 @@
 //! The desktop entrypoint: it owns the process, reads the facts that are the process's own, hands them to the
-//! composition root, and exits with the code its run returns.
+//! composition root, and leaves by [`root::leave`] with the code its run returns. `main` can't return, so there is no
+//! other way out of it, and a panic goes that way too.
 //!
 //! Before all of that it asks whether it was started for a PDF, by a copy of itself that shows one: then it draws one page
 //! and ends, with no window and none of these facts (`docs/decisions/0016-pdf.md`).
@@ -14,8 +15,8 @@
 //! `LOOK_THEME`, `dark` or `light`, stands in for the scheme the system prefers, as the look harness sets it, and
 //! `LOOK_AT`, such as `/contexts/<id>`, for a person's going there, in a development build alone. Without it the app opens where it was left, and the first time at the root.
 
+use std::panic::catch_unwind;
 use std::path::PathBuf;
-use std::process::ExitCode;
 
 use mikoshi_app::root::{self, Entry, OWN, Outcome, access_to};
 use mikoshi_screens::scheme_named;
@@ -24,6 +25,8 @@ use native_catalog::Source;
 use native_http::folders::{Folders, downloads, system_data};
 
 const NAME: &str = "mikoshi";
+/// What a program of Rust's ends with after a panic, whose words it has said by then.
+const PANICKED: i32 = 101;
 
 /// The system's allocator, with a limit in the process that draws a PDF's page alone.
 #[global_allocator]
@@ -44,12 +47,17 @@ fn take_token() -> Option<String> {
     token
 }
 
-fn main() -> ExitCode {
+fn main() -> ! {
     native_pdf::answer();
+    root::leave(catch_unwind(run).unwrap_or(PANICKED))
+}
+
+/// Runs the app, and gives the code to end with.
+fn run() -> i32 {
     let token = take_token();
     let Some(folders) = Folders::of(NAME) else {
         eprintln!("mikoshi: this system doesn't say where a person's files are");
-        return ExitCode::FAILURE;
+        return 1;
     };
     let mut sets: Vec<(Source, PathBuf)> = system_data(NAME)
         .into_iter()
@@ -68,7 +76,7 @@ fn main() -> ExitCode {
         Ok(scheme) => scheme,
         Err(why) => {
             eprintln!("mikoshi: {why}");
-            return ExitCode::FAILURE;
+            return 1;
         }
     };
     let only_reads = std::env::var_os("MIKOSHI_READ_ONLY").is_some();
@@ -88,14 +96,13 @@ fn main() -> ExitCode {
         stop,
         token,
     };
-    let status = match root::run(entry) {
+    match root::run(entry) {
         Outcome::Closed | Outcome::HandedOver => 0,
         Outcome::Failed(why) => {
             eprintln!("mikoshi: {why}");
             1
         }
-    };
-    root::leave(status)
+    }
 }
 
 /// Answers the host's requests to stop, as closing the window: SIGTERM, SIGINT, and SIGHUP, which a log-out sends.
