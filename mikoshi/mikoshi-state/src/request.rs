@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use mikoshi_domain::chat::answer::Update;
 use mikoshi_domain::chat::{Decided, NewMessage, Queued, Session, SubagentTranscript, Transcript};
+use mikoshi_domain::content::copy::{Handed, Step};
 use mikoshi_domain::content::pdf::{Came, Page as Sheet};
 use mikoshi_domain::content::recording::{Ear, Event};
 use mikoshi_domain::content::{Asked, Preview};
@@ -99,6 +100,8 @@ pub enum Source {
     Content(Box<Item>, Asked),
     /// An item's content, into this file.
     Save(Box<Item>, PathBuf),
+    /// A copy of an item's content, for the person's system to open.
+    Copy(Box<Item>),
     /// The page of a PDF that is drawn next, with nothing asked of the service.
     Page(Sheet),
     /// What a recording that is open tells next.
@@ -152,11 +155,15 @@ pub enum Heard {
     Recording(Event),
     /// The content is on the disk, and that is all.
     Saved(PathBuf),
+    /// How far opening a copy is. The next takes the place of one that wasn't heard yet.
+    Copy(Step),
+    /// What came of opening a copy, and that is all.
+    Handed(Handed),
     /// From [`Source::Stages`].
     Stage(events::Heard<Progress>),
     /// From [`Source::Signals`], and when it arrived.
     Signal(events::Heard<Signal>, Timestamp),
-    /// An upload, the content, or a save went wrong, and that is all.
+    /// An upload, the content, a save, or a copy went wrong, and that is all.
     Failed(Error),
     /// The work for it ended early, so anything may have followed.
     Lost,

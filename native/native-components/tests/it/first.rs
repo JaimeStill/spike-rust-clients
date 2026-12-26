@@ -5,7 +5,7 @@ use crate::reading::usual;
 use native_components::{Kind as Look, button, field, field_height};
 use native_contract::{Driver, Watched};
 use native_frame::{App, Effect};
-use native_interface::aria::Action;
+use native_interface::aria::{Action, NodeId, ROOT};
 use native_interface::{Control, Key, Kind, Modifiers, node_id};
 use native_surface::{Backend, Point, Rect};
 use native_view::{Page, Ui};
@@ -80,6 +80,11 @@ impl App for Opens {
     }
 }
 
+/// Where a tool is told that the focus is.
+fn told<D: Driver<Opens>>(window: &D) -> Option<NodeId> {
+    window.told(|heard| heard.focus)
+}
+
 /// Opens it, and shows it for a while with nobody there, or for one frame.
 fn open<D: Driver<Opens>>(app: Opens, is_at_rest: bool) -> D {
     let mut window = D::open((300.0, 200.0), Watched::new(app));
@@ -95,9 +100,11 @@ fn the_first_tab_marks_the_first_control_and_stays<D: Driver<Opens>>() {
     for is_at_rest in [true, false] {
         let mut window: D = open(Opens::default(), is_at_rest);
         assert_eq!(window.app().app.marked, None);
+        assert_eq!(told(&window), Some(ROOT), "as a browser's is on the page");
         for id in [PRESS, FIELD, PRESS] {
             window.tab(false);
             window.frame();
+            assert_eq!(told(&window), Some(node_id(&id)));
             assert_eq!(window.app().focus(), Some(&id));
             assert_eq!(window.app().app.marked, Some(id));
         }
@@ -143,6 +150,7 @@ fn a_field_that_the_program_opens_on_takes_what_is_typed_and_enter_at_once<D: Dr
             let mut window: D = open(app, is_at_rest);
             let what = format!("alone: {has_no_button}, at rest: {is_at_rest}");
             assert_eq!(window.app().focus(), Some(&FIELD), "{what}");
+            assert_eq!(told(&window), Some(node_id(&FIELD)), "{what}");
             window.text("a");
             window.frame();
             window.press(Key::Enter, Modifiers::NONE);
@@ -169,8 +177,10 @@ fn what_is_typed_first_goes_into_a_field_that_the_window_opened_on<D: Driver<Ope
         ..Opens::default()
     };
     let mut window: D = open(app, true);
+    assert_eq!(told(&window), Some(ROOT));
     window.text("a");
     window.frame();
+    assert_eq!(told(&window), Some(node_id(&FIELD)));
     window.press(Key::Enter, Modifiers::NONE);
     window.rest();
     let app = &window.app().app;
@@ -184,10 +194,12 @@ fn a_click_or_a_tool_acts_at_once<D: Driver<Opens>>() {
     drop(places);
     window.click(at.unwrap_or_else(|| panic!("no button")));
     window.rest();
+    assert_eq!(told(&window), Some(node_id(&PRESS)));
     assert_eq!(window.app().app.pressed, 1);
     let mut window: D = open(Opens::default(), true);
     window.ask(Action::Click, node_id(&PRESS));
     window.frame();
     window.rest();
     assert_eq!(window.app().app.pressed, 1);
+    assert_eq!(told(&window), Some(ROOT), "a tool's press moves no focus");
 }

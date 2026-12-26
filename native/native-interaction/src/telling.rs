@@ -256,7 +256,9 @@ impl Telling {
         // What is gone is told anew if it comes back, since a tool has forgotten it.
         self.sent.retain(|id, _| there.contains(id));
         self.controls = seen;
-        let focused = focus.id();
+        // Where the window alone put it, nothing shows that, and a tool hears that it is on the window, as a browser's is on the page.
+        // So it hears of the control as the ring comes to that. Told before, it would be told nothing then.
+        let focused = focus.id().filter(|_| !focus.is_put());
         let focused = focused.map(|id| focus_node(id, page.find(id).as_ref()));
         let active = select.active(focus);
         let focused = active.map_or(focused, |(id, active)| Some(option_id(id, active)));

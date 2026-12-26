@@ -168,6 +168,11 @@ pub enum Command {
     Save(Box<Item>, PathBuf),
     /// Stop that.
     StopSaving(ItemId),
+    /// Open a copy of the content of the item that shows, in the program that the person's system has for it. What they
+    /// change in it doesn't come back.
+    OpenCopy(ItemId),
+    /// Stop that, for as long as no program has it.
+    StopOpening(ItemId),
     /// Change what the service holds.
     Change(Change),
     /// Take back the last change that can be.
@@ -266,7 +271,9 @@ impl Command {
             | Self::ShowJob(_)
             | Self::TogglePrompt
             | Self::Save(..)
-            | Self::StopSaving(_) => false,
+            | Self::StopSaving(_)
+            | Self::OpenCopy(_)
+            | Self::StopOpening(_) => false,
         }
     }
 
@@ -358,7 +365,9 @@ impl Command {
             | Self::Cancel(upload)
             | Self::Clear(upload) => node_id(&(kind, upload)),
             Self::ShowJob(job) => node_id(&(kind, job)),
-            Self::StopSaving(item) => node_id(&(kind, item)),
+            Self::StopSaving(item) | Self::OpenCopy(item) | Self::StopOpening(item) => {
+                node_id(&(kind, item))
+            }
         };
         Some(meaning.0)
     }
@@ -371,6 +380,7 @@ impl Command {
             | Self::Pause(_)
             | Self::StopFetching
             | Self::StopSaving(_)
+            | Self::StopOpening(_)
             | Self::Recording(Playing::Pause) => true,
             Self::Change(_)
             | Self::Undo
@@ -435,7 +445,8 @@ impl Command {
             | Self::ShowStages(_)
             | Self::ShowJob(_)
             | Self::TogglePrompt
-            | Self::Save(..) => false,
+            | Self::Save(..)
+            | Self::OpenCopy(_) => false,
         }
     }
 
@@ -451,6 +462,8 @@ impl Command {
             | Self::Pause(_)
             | Self::StopFetching
             | Self::StopSaving(_)
+            | Self::OpenCopy(_)
+            | Self::StopOpening(_)
             | Self::Undo
             | Self::Say(..)
             | Self::SendAgain(_)
@@ -831,6 +844,10 @@ pub enum Refusal {
     Unreadable,
     /// The item is on its way to the disk already.
     Saving,
+    /// A copy of the item is on its way to the person's system already.
+    Opening,
+    /// It isn't of a kind of which a copy is opened.
+    NotOpened,
     /// The answer was saved here already. The service would make another analysis of it.
     IsSaved,
     /// The rule isn't on the context any more, though its row still says what it was.
@@ -884,6 +901,10 @@ impl fmt::Display for Refusal {
             }
             Self::Unreadable => "The context couldn't be read, so no file is uploaded into it.",
             Self::Saving => "It is being saved already.",
+            Self::Opening => "A copy of it is being opened already.",
+            Self::NotOpened => {
+                "Mikoshi opens no files of this kind, since they may do more than show something. Download it to open it yourself."
+            }
             Self::ReadOnly => "This client only reads at this service, and changes nothing there.",
             Self::OnlyCondition => {
                 "A query context needs a condition, and this is the only one. Change it, or add another first."

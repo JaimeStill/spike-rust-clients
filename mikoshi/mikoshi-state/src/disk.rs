@@ -4,6 +4,7 @@ use mikoshi_domain::error::Error;
 use mikoshi_domain::uploads::Order;
 use native_http::cache::Cache;
 use native_http::client::Client;
+use native_http::copies::{Copies, Limits};
 use native_http::folders::Folders;
 use native_http::leftovers::Leftovers;
 use native_http::records::Records;
@@ -13,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::location::Location;
 use crate::settings::{Settings, kept_in};
 
-/// How much fetched content is kept, so that a recording or two needn't come again.
+/// How much fetched content is kept, beside one recording or other file that is over an eighth of this.
 const ROOM: u64 = 1 << 30;
 
 /// The name a service's place is kept under, in its file.
@@ -35,6 +36,8 @@ pub struct Disk {
     pub leftovers: Option<Leftovers>,
     /// The content a decoder or a player opens.
     pub cache: Option<Cache>,
+    /// The copies that the person's own programs open.
+    pub copies: Option<Copies>,
 }
 
 /// An unfinished upload, as it is noted.
@@ -70,6 +73,7 @@ impl Disk {
             records: None,
             leftovers: None,
             cache: None,
+            copies: None,
         }
     }
 
@@ -138,6 +142,8 @@ impl Disk {
             // Saving works without, and only a crash then leaves something.
             leftovers: Leftovers::open(&folders.state.join("saves")).ok(),
             cache: Some(Cache::new(folders.cache.join("content"), ROOM)),
+            // Not beside the cache, which any program that frees room may empty: a copy that was changed is a person's work.
+            copies: Some(Copies::new(folders.state.join("copies"), Limits::default())),
         };
         (disk, left)
     }

@@ -3,9 +3,12 @@
 //! The service sends content whole and reads no ranges of it, so what is played is fetched into a file first.
 //! Whatever is written is checked against the length and the digest that the item promises.
 //!
+//! [`copy`] opens a copy of it in a program of the person's own.
+//!
 //! [`kind`] says what content is shown as, and [`json`] lays it out where it is JSON. Both take what they are given and
 //! know nothing of items.
 
+pub mod copy;
 pub mod json;
 pub mod kind;
 #[cfg(feature = "testing")]

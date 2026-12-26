@@ -18,6 +18,7 @@ jiff.workspace = true
 native-core.workspace = true
 native-http.workspace = true
 native-markdown.workspace = true
+native-open.workspace = true
 native-pdf.workspace = true
 native-picture.workspace = true
 native-sound.workspace = true

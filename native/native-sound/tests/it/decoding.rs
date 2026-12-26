@@ -94,6 +94,29 @@ fn after_a_seek_the_first_sample_is_the_one_that_was_asked_for() {
     }
 }
 
+/// A cache may clear the file while it plays, and put another at its name.
+#[test]
+fn it_is_read_by_the_file_that_was_opened_and_never_by_its_name_again() {
+    let (bytes, _) = wav(44_100, 88_200);
+    let there = written("cleared.wav", &bytes);
+    let mut decoder = Decoder::at(&there).unwrap();
+    after(&mut decoder, 1, Duration::from_millis(500), 1_000);
+    std::fs::remove_file(&*there).unwrap();
+    for another in [None, Some("another")] {
+        if let Some(another) = another {
+            std::fs::write(&*there, another).unwrap();
+        }
+        for (number, to) in [(2, 1_250), (3, 0)] {
+            let to = Duration::from_millis(to);
+            let (at, samples) = after(&mut decoder, number, to, 1_000);
+            assert_eq!(at, decoder.shape().frames(to));
+            let (lag, error) = off(&samples[..2_000], at, 44_100);
+            assert!(lag == 0 && error < 0.001, "{lag} frames, {error}");
+        }
+        assert_eq!(rest(&mut decoder).unwrap().1, Some(88_200));
+    }
+}
+
 #[test]
 fn past_the_end_there_is_only_the_end_and_the_way_back_is_open() {
     for (name, ..) in FILES {
