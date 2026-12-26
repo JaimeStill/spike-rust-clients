@@ -18,6 +18,7 @@ mod hint;
 mod holding;
 mod keyboard;
 mod layout;
+mod lines;
 mod links;
 mod lists;
 mod literals;

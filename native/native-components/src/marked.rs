@@ -75,26 +75,29 @@ fn whole(text: &str, part: &Range<usize>) -> Range<usize> {
     if part.is_empty() {
         return part.clone();
     }
-    let (start, end) = (
-        text.floor_char_boundary(part.start),
-        text.ceil_char_boundary(part.end),
-    );
+    let end = text.ceil_char_boundary(part.end);
     // A cursor that has the whole text always answers.
-    let cursor = |at| GraphemeCursor::new(at, text.len(), true);
-    let is_between = |at| cursor(at).is_boundary(text, 0).unwrap_or(true);
-    let before = |at| cursor(at).prev_boundary(text, 0).ok().flatten();
-    let after = |at| cursor(at).next_boundary(text, 0).ok().flatten();
-    let start = if is_between(start) {
-        start
-    } else {
-        before(start).unwrap_or(0)
+    let after = |at| {
+        let mut cursor = GraphemeCursor::new(at, text.len(), true);
+        cursor.next_boundary(text, 0).ok().flatten()
     };
-    let end = if is_between(end) {
+    let end = if letter_at(text, end) == end {
         end
     } else {
         after(end).unwrap_or(text.len())
     };
-    start..end
+    letter_at(text, part.start)..end
+}
+
+/// Where the letter starts that this offset is in, or the offset itself where that is between two.
+pub(crate) fn letter_at(text: &str, offset: usize) -> usize {
+    let at = text.floor_char_boundary(offset);
+    // A cursor that has the whole text always answers.
+    let mut cursor = GraphemeCursor::new(at, text.len(), true);
+    if cursor.is_boundary(text, 0).unwrap_or(true) {
+        return at;
+    }
+    cursor.prev_boundary(text, 0).ok().flatten().unwrap_or(0)
 }
 
 impl From<String> for Marked {

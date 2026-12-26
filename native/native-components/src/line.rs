@@ -3,6 +3,7 @@
 use crate::Theme;
 use crate::button::hint_width;
 use crate::field::cut;
+use crate::marked::letter_at;
 use native_surface::{Job, Laid, Rect, Style};
 use native_view::{Hint, Ui};
 use std::hash::Hash;
@@ -27,7 +28,7 @@ pub fn line<I: Clone + PartialEq + Hash>(
 }
 
 /// Lays words out in lines of this width, at most `most` of them, and says whether they are all there. The last line ends in
-/// an ellipsis where they aren't, and what stands for a control gives [all that is said of it](hint_all) as its hint then.
+/// an ellipsis after a whole letter where they aren't, and what stands for a control gives [all that is said of it](hint_all) as its hint then.
 pub fn in_lines<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     words: &str,
@@ -47,9 +48,18 @@ pub fn in_lines<I: Clone + PartialEq + Hash>(
     let stops = stops.map_or(&[][..], |last| &last.stops);
     let dots = ui.words("\u{2026}", style.clone()).width;
     let fits = stops.iter().rfind(|(_, x)| x + dots + 1.0 <= width);
-    let end = fits.map_or(0, |(offset, _)| *offset);
-    let shown = format!("{}\u{2026}", words[..end].trim_end());
-    (lay(ui, shown), false)
+    // Where the last line has room for no letter beside the ellipsis, the lines before it stand whole.
+    let end = fits.or(stops.first()).map_or(0, |(offset, _)| *offset);
+    // A letter wider than a line is broken over two, so a line may end within one.
+    let mut end = letter_at(words, end);
+    loop {
+        let shown = lay(ui, format!("{}\u{2026}", words[..end].trim_end()));
+        // The ellipsis may break off, where a line has room for little more than a letter.
+        if end == 0 || shown.lines().len() <= most {
+            return (shown, false);
+        }
+        end = letter_at(words, end - 1);
+    }
 }
 
 /// Gives what shows in a place all that is [said of its control](native_interface::Control::said) as its hint, no
