@@ -86,7 +86,7 @@ use native_components::{
     Body, Command as Reading, Destination, Grip, InPlayer, Lead, LeafRoom, LinkKey, Theme, Tree,
 };
 use native_frame::Effect;
-use native_surface::{Backend, Files, Input, Point, Rect};
+use native_surface::{Backend, Color, Files, Input, Point, Rect};
 use native_view::{Page, Pressing, Ui};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -656,6 +656,10 @@ impl<F: Feed> Screen<F> {
 impl<F: Feed> native_frame::App for Screen<F> {
     type Id = Id;
     type Command = Command;
+
+    fn ground(&self) -> Option<Color> {
+        Some(self.theme.bg.base)
+    }
 
     fn begin(&mut self, input: &Input, pressing: Pressing, _backend: &mut dyn Backend) {
         let is_wide = Breadth::of(input.size.0) == Breadth::Wide;

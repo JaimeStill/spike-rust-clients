@@ -26,7 +26,7 @@ again within one to four seconds, with no input in between; one picture a second
   lines out again for the light one. Until that is done the first one shows.
 - **egui's own remedy isn't open to us:** `request_discard` shows a pass only once it is right, but `native-egui` allows one pass a frame, since a
   frame does what was asked for.
-- **What is left:** the program says its ground before the first pass, which adds something to `App`.
+- **What is left:** the program says its ground before the first pass, which adds something to `App`. Done since ([m3-ground](2026-12-26-m3-ground.md)).
 
 ## Evidence
 
