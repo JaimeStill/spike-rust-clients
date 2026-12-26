@@ -15,5 +15,9 @@ rcgen.workspace = true
 rustls.workspace = true
 serde_json.workspace = true
 
+# A desktop's portal, made up over a socket: see `desktop.rs`.
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { workspace = true, features = ["p2p"] }
+
 [lints]
 workspace = true

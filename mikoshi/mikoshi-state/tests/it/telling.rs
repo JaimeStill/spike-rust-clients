@@ -183,6 +183,8 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (Command::ShowStages(true), false),
         (Command::ShowJob(a_job()), false),
         (Command::TogglePrompt, false),
+        (Command::OpenCopy(item(FAILED)), false),
+        (Command::StopOpening(item(FAILED)), false),
         (Command::Save(held, PathBuf::from("/x/c.pdf")), false),
         (Command::StopSaving(item(FAILED)), false),
         (Command::Sound(Playing::Play), false),
@@ -262,6 +264,8 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             | Command::TogglePrompt
             | Command::Save(..)
             | Command::StopSaving(_)
+            | Command::OpenCopy(_)
+            | Command::StopOpening(_)
             | Command::Change(_)
             | Command::Undo => {}
         }
@@ -307,6 +311,7 @@ fn every_command_says_whether_it_stops_what_was_started() {
         Command::Stop(_),
         Command::Pause(_),
         Command::StopFetching,
+        Command::StopOpening(_),
         Command::StopSaving(_),
     ] = &stops[..]
     else {

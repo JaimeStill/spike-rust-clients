@@ -131,6 +131,10 @@ deny = [
   { crate = "taffy", wrappers = ["native-design"] },
   # What draws a PDF is native-pdf's own, which names it in one file and runs it in a process apart.
   { crate = "hayro", wrappers = ["native-pdf"] },
+  # What hands a file to another program, and what looks into an office document for it, are native-open's own.
+  { crate = "opener", wrappers = ["native-open"] },
+  { crate = "rawzip", wrappers = ["native-open"] },
+  { crate = "zip", wrappers = ["native-open"] },  # what its tests make their archives by
   # What decodes a sound, and what plays it, are native-sound's own, which names each in one place.
   { crate = "symphonia", wrappers = ["native-sound"] },
   { crate = "ropus", wrappers = ["native-sound"] },
@@ -153,6 +157,8 @@ deny = [
   # native-lifecycle: layer 2, on the standard library and the system's own (libc) alone, so that what starts a program may
   # stand on it, and a program that is started.
   { crate = "native-lifecycle", wrappers = ["native-pdf", "native-video", "native-video-helper"] },
+  # native-open: layer 2.
+  { crate = "native-open", wrappers = ["native-egui"] },
   # native-sound: layer 2.
   { crate = "native-sound", wrappers = [
     "native-video",
@@ -224,6 +230,7 @@ deny = [
   # native-fixture: layer 2, test support.
   { crate = "native-fixture", wrappers = [
     "native-http",  # test edge: its tests run against it
+    "native-open",  # test edge: its tests ask its made-up desktop
     "native-egui",
     "native-headless",
     "native-components",

@@ -3,6 +3,7 @@
 mod bench;
 mod cache;
 mod client;
+mod copies;
 mod events;
 mod files;
 mod gather;

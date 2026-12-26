@@ -28,6 +28,7 @@ use native_core::events::Reconnect;
 use native_http::client::Client;
 use native_http::folders::Folders;
 use native_http::upload;
+use native_open::opener::Opener;
 
 use super::chat::hear;
 use super::{Frame, gone, item};
@@ -136,6 +137,8 @@ pub struct Place {
     pub folder: PathBuf,
     /// The pieces that arrived before the ticket for them was on disk.
     pub early: Arc<Mutex<Vec<String>>>,
+    /// What opens copies, for the clients that are opened from now on. It is never the desktop of whoever runs this.
+    pub opener: Option<Opener>,
 }
 
 impl Place {
@@ -158,6 +161,7 @@ impl Place {
             service,
             folder,
             early,
+            opener: None,
         }
     }
 
@@ -203,6 +207,7 @@ impl Place {
                 ..upload::Options::default()
             },
             reconnect,
+            opener: self.opener.clone(),
             ..Options::default()
         };
         let runtime = Arc::new(runtime());
