@@ -13,6 +13,7 @@ on_each_backend!(
     a_press_is_for_what_has_stood_where_it_is,
     a_key_is_for_what_has_stood_too,
     who_scrolls_to_it_has_aimed_at_it,
+    what_shows_as_more_of_the_view_does_has_just_come,
     what_another_takes_the_place_of_is_another,
     what_lay_over_it_was_pressed_and_not_it,
     a_tool_names_what_it_means,
@@ -43,6 +44,8 @@ struct Asks {
     asks: bool,
     list: List<(), ()>,
     approved: Vec<u64>,
+    /// How often the other button was pressed, which can be taken back.
+    before: usize,
 }
 
 impl App for Asks {
@@ -78,6 +81,7 @@ impl App for Asks {
     fn run(&mut self, (id, meaning): (u8, u64), _backend: &mut dyn Backend) {
         match id {
             APPROVE => self.approved.push(meaning),
+            FIELD => self.before += 1,
             OVER => (self.told, self.dialog) = (false, false),
             _ => {}
         }
@@ -135,6 +139,7 @@ fn open<D: Driver<Asks>>() -> D {
         asks: true,
         list: List::new("asks", false),
         approved: Vec::new(),
+        before: 0,
     };
     let mut window = D::open((300.0, 200.0), Watched::new(asks));
     window.frame();
@@ -230,6 +235,27 @@ fn who_scrolls_to_it_has_aimed_at_it<D: Driver<Asks>>() {
         let approved = press(&mut window, at, false);
         assert_eq!(approved.is_empty(), comes, "{approved:?}");
     }
+}
+
+/// Only what showed nothing, and only where a press can't be taken back.
+fn what_shows_as_more_of_the_view_does_has_just_come<D: Driver<Asks>>() {
+    // The button is from 100 to 130 points down.
+    for (high, is_new) in [(90.0, true), (115.0, false), (VIEW.height(), false)] {
+        let mut window: D = open();
+        window.app_mut().app.high = high;
+        window.stand();
+        window.app_mut().app.high = VIEW.height();
+        window.frame();
+        assert_eq!(press(&mut window, AT, false).is_empty(), is_new, "{high}");
+    }
+    // The other one is from 10 down.
+    let mut window: D = open();
+    window.app_mut().app.high = 5.0;
+    window.stand();
+    window.app_mut().app.high = VIEW.height();
+    window.frame();
+    press(&mut window, Point::new(170.0, 20.0), false);
+    assert_eq!(window.app().app.before, 1, "that one takes it at once");
 }
 
 fn what_another_takes_the_place_of_is_another<D: Driver<Asks>>() {

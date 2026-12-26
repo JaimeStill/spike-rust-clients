@@ -864,6 +864,60 @@ fn a_press_right_after_next_call_is_for_nothing_on_the_call_it_leads_to() {
     assert!(seen >= 6, "only {seen} show it");
 }
 
+/// Who scrolls to a choice has aimed at it, whatever they scroll by: the first press on it there chooses, with no wait.
+#[test]
+fn a_press_right_after_scrolling_to_a_choice_is_for_it() {
+    for size in sizes() {
+        for way in ["wheel", "keys", "bar"] {
+            let case = format!("{size:?}, {way}");
+            with(&[lasting(31, "c1", 60)]);
+            let mut window = opened(size);
+            window.stand();
+            let own = verdict(&window, 31);
+            assert!(support::is_away(&window, &own), "{case}: it is out of view");
+            let inside = view(&window);
+            // Where the bar is, whose thumb is as far down as the view.
+            let mut on = Point::new(inside.right - 4.0, inside.center().y);
+            match way {
+                "wheel" => window.point(inside.center()),
+                "keys" => {
+                    let ask = Id::Region(Region::Ask(call(&window, 31)));
+                    support::focus_on(&mut window, &ask);
+                    window.stand();
+                }
+                _ => {
+                    window.point(on);
+                    window.button(on, false, true);
+                }
+            }
+            let high = support::extent(&window, &own).height();
+            let mut steps = 0;
+            while support::is_away(&window, &own) || support::shows(&window, &own).height() < high {
+                match way {
+                    "wheel" => window.wheel(Wheel {
+                        points: -40.0,
+                        lines: 0.0,
+                    }),
+                    "keys" => window.press(Key::Down, Modifiers::NONE),
+                    _ => {
+                        on.y += 0.5;
+                        window.point(on);
+                    }
+                }
+                window.frame();
+                steps += 1;
+                assert!(steps < 2000, "{case}: it never comes into view");
+            }
+            if way == "bar" {
+                window.button(on, false, false);
+            }
+            window.click(approve(&window, 31));
+            window.frame();
+            assert_eq!(chosen(&window, 31), Some(true), "{case}");
+        }
+    }
+}
+
 /// It leads to each call that is out of view in turn, from its top, with the focus before what is chosen there.
 #[test]
 fn what_leads_to_the_next_call_leads_to_its_top() {
