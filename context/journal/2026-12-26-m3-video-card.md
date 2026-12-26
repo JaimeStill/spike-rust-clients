@@ -30,3 +30,8 @@ a press.
 
 **Differs from the web client:** it shows no video in an item's page at all. Not built, and not asked for: a full screen, and a click on the
 picture to pause.
+
+**The row of the parity matrix, for whoever leads:** I5 becomes "Built (sound; video on Linux)", and after its words on sound: A video (m3-video, m3-video-card)
+plays in its card on Linux by the system's GStreamer, in a confined program apart, and a sound in AAC by the same; what the system lacks is named with its packages:
+`film::*` in `mikoshi-screens`, `live::a_video_is_watched_and_its_program_ends_as_they_leave`, `.state/shots/preview/film*/`. The web client shows no video in an
+item. On macOS and Windows it is offered as a download, and so is AAC.
