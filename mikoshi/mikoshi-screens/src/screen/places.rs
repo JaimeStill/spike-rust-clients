@@ -5,6 +5,7 @@
 
 use super::body::{BESIDE, ITEMS, LISTED, TEXT, VIEW};
 use super::decisions::Cards;
+use super::pdf::Typed;
 use super::whole::Turned;
 use super::{Id, Region, Screen};
 use crate::Feed;
@@ -62,6 +63,8 @@ pub(super) struct Place {
     pub(super) read: Option<Arc<Document>>,
     /// The pages of the PDF in an item, where it has one.
     pub(super) leaves: Leaves<Id, (ItemId, Sha256)>,
+    /// What was typed for the number of a page, until they go there.
+    pub(super) typed: Option<Typed>,
     /// The main view where it scrolls as one.
     pub(super) scrolled: Body<Id>,
     /// The sessions of a context, or an item, which scroll by themselves.
@@ -106,6 +109,7 @@ impl Place {
             shown: None,
             read: None,
             leaves: Leaves::new(PAGES, Id::Region(Region::Pages)),
+            typed: None,
             scrolled: Body::new(VIEW),
             listed: Body::new(LISTED),
             beside: Body::new(BESIDE),
@@ -135,7 +139,7 @@ fn content_name(state: &State) -> Option<String> {
 /// Whether a control is the main view's, which is another at each step.
 fn is_in_view(id: &Id) -> bool {
     match id {
-        Id::View(_) | Id::Link(_) | Id::Fold(_) => true,
+        Id::View(_) | Id::Link(_) | Id::Fold(_) | Id::PageNumber | Id::Larger | Id::Smaller => true,
         Id::Region(region) => {
             matches!(
                 region,

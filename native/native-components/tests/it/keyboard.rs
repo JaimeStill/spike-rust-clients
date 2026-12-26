@@ -101,7 +101,7 @@ impl App for Form {
             style: theme.words(theme.ink),
             marks: (theme.primary.tint, theme.primary.ink),
             lines: !self.is_line,
-            is_centered: false,
+            is_short: false,
         };
         ui.edit(&Id::Draft, field);
     }

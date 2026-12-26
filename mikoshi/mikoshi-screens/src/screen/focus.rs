@@ -144,7 +144,7 @@ impl<F: Feed> Screen<F> {
             // The list stays the same layer while notices come and go, and each of those that stay keeps its controls.
             page.layer(Id::Region(Region::Notices), 0, first);
         }
-        page.alternates = vec![Id::View(InView::Send), Id::View(InView::Stop)];
+        page.alternates = vec![vec![Id::View(InView::Send), Id::View(InView::Stop)]];
         page.fallback = Some(fallbacks);
         page.on_focus = Some(|id, from| Some(Command::Focused(id.clone(), from.cloned())));
     }
@@ -157,6 +157,10 @@ impl<F: Feed> Screen<F> {
             // is told: the person asked for something else.
             let _ = self.feed.run(Asked::ShowTypedPage);
             self.settle();
+        }
+        if self.here.focus == Some(Id::PageNumber) && *id != Id::PageNumber {
+            // The same.
+            self.leave_page_number();
         }
         if from == Some(&Id::View(InView::Stop)) && *id == Id::View(InView::Message) {
             // It fell there as the answer ended, and an Enter that is on its way was for Stop: it isn't to send the draft.

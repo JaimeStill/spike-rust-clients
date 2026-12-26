@@ -4,7 +4,7 @@ use super::budget::{Left, Spending};
 use super::hint::Hint;
 use super::popup::{OpenList, Popup};
 use native_interaction::{
-    Drawn, Landing, Lent, Opened, Over, Part, Pressing, Room, Scene, Stroke, ToldIn,
+    Drawn, Landing, Lent, Opened, Over, Part, Pressing, Room, Scene, Stroke, ToldIn, Track,
 };
 use native_interface::aria::{Node, NodeId};
 use native_interface::{Control, Key, node_id};
@@ -144,6 +144,23 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         });
     }
 
+    /// Says where a slider is drawn, and where its thumb goes in that. A press anywhere in the box takes it, a finger's too,
+    /// and the page doesn't scroll by that finger.
+    pub fn place_slider(&mut self, id: &I, rect: Rect, track: Track) {
+        if self.control(id).is_some_and(|it| it.refused.is_some()) {
+            // A finger on what does nothing scrolls the page.
+            self.place(id, rect);
+            return;
+        }
+        self.place_handle(id, rect);
+        self.given.scene.add_track(id.clone(), track);
+    }
+
+    /// The value of a slider while a person holds it, which is where the thumb is then, whatever the program says of it.
+    pub fn slid(&self, id: &I) -> Option<f64> {
+        self.given.lent.slid(id)
+    }
+
     /// What was dragged on a control since the last frame, in order. A finger scrolls instead, but for a
     /// handle, and selects a word where it stays still.
     pub fn drags(&self, id: &I) -> Vec<Drag> {
@@ -168,6 +185,21 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
     /// Whether the pointer rests here, on a part of a list, and is for that.
     pub(crate) fn hovers(&self, list: &str, rect: Rect) -> bool {
         self.given.lent.hovers(list, rect.cut(&self.clip))
+    }
+
+    /// What a person did to have what a list shows larger, in order: how many times, and where.
+    pub fn zooms(&self, list: &str, rect: Rect) -> Vec<(f32, Point)> {
+        let strokes = self.strokes(list, rect).unwrap_or_default();
+        let zooms = strokes.into_iter().filter_map(|it| match it {
+            Stroke::Zoom { by, at } => Some((by, at)),
+            _ => None,
+        });
+        zooms.collect()
+    }
+
+    /// Says how much of what a list shows is out of view at its left and at its right.
+    pub(crate) fn show_beside(&mut self, list: &'static str, beside: (f64, f64)) {
+        self.given.scene.show_beside(list, beside);
     }
 
     /// Says where a list is shown, and how far it can be scrolled from there.
@@ -337,7 +369,10 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
     pub fn edit(&mut self, id: &I, field: Field<'_>) {
         self.place_drag(id, field.rect);
         let shown = field.rect.cut(&self.clip);
-        let own = self.given.lent.in_field(id, shown, field.lines);
+        let own = self
+            .given
+            .lent
+            .in_field(id, shown, (field.lines, field.is_short));
         let Field { text, .. } = field;
         let field = Field {
             text: &mut *text,

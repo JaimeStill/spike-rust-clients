@@ -41,6 +41,11 @@ target preview-built '' 'exec target/release/mikoshi-preview'
 target preview-built-unheard '' \
   'gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled "<false>" >/dev/null; exec target/release/mikoshi-preview'
 
+# The bar of a player in each way that it can stand, over no sound.
+target player \
+  'cd native && cargo build --locked -p native-components --example player -j 8' \
+  'exec target/debug/examples/player'
+
 # The client on this experiment's own Mikoshi, with its folders in the session's /tmp.
 target app \
   'cd mikoshi && cargo build --locked -p mikoshi-app -j 8' \

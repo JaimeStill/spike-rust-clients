@@ -1,7 +1,7 @@
 //! A control declared as plain data: its name, its kind and the commands it sends, whether it can be used, and what
 //! an accessibility tool reads of it.
 
-use crate::aria::{Action, Node, Role};
+use crate::aria::{Action, Node, Range, Role};
 use crate::{Kind, SelectOption, Text};
 
 /// A control as it is now.
@@ -34,7 +34,7 @@ pub struct Control<C> {
     /// Whether it leads to the page that shows, among those that lead to others: `aria-current="page"`.
     pub is_current: bool,
     /// Whether it stops what the same control started, under another name. The second press of a double click that started it
-    /// is no wish to stop it.
+    /// is no wish to stop it. Where the second would undo the first either way, as on Play and Pause, both names say so.
     pub is_stop: bool,
     /// Whether what a press on it asks for acts for the person and can't be taken back, as an approval. Then a press does nothing
     /// until it has stood where it is for as long as it takes to see it: one that comes sooner was for what stood there before.
@@ -132,6 +132,7 @@ impl<C> Control<C> {
             Kind::Field { .. } | Kind::Area { .. } | Kind::Lines => Role::Textbox,
             Kind::Choice { .. } => Role::RadioGroup,
             Kind::Select { .. } => Role::Combobox,
+            Kind::Slider(_) => Role::Slider,
             Kind::Row { .. } => Role::TreeItem,
         })
     }
@@ -161,6 +162,18 @@ impl<C> Control<C> {
             node.expanded = Some(false);
             if self.refused.is_none() {
                 node.actions.extend([Action::Click, Action::Expand]);
+            }
+        }
+        if let Kind::Slider(slider) = &self.kind {
+            node.value = Some(slider.said.as_str().into());
+            node.range = Some(Range {
+                now: slider.now,
+                ends: slider.ends,
+                step: slider.step,
+                leap: slider.leap,
+            });
+            if self.refused.is_none() {
+                node.actions.extend([Action::Increment, Action::Decrement]);
             }
         }
         node.modal = role == Role::Dialog;

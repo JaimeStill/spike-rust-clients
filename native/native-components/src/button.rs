@@ -327,7 +327,7 @@ pub fn glyph_button_size<I: Clone + PartialEq + Hash>(
 }
 
 /// Shows a control of the page as a glyph and the key that does the same, where one does, in a place of
-/// [`glyph_button_size`]. Its name is its hint, with what is said about it where no key is shown, which shows under it while a person rests on it, and an accessibility tool is told it.
+/// [`glyph_button_size`]. Its name is its hint, with why it can't be used, or what is said about it where no key is shown, which shows under it while a person rests on it, and an accessibility tool is told it.
 pub fn glyph_button<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
@@ -349,9 +349,11 @@ pub fn glyph_button<I: Clone + PartialEq + Hash>(
     if ui.pointer_on(id).is_some() || ui.is_marked(id) {
         // What has no room beside the glyph, such as the name of a chord, stands with the name.
         let about = control.about.as_ref().filter(|_| key.is_none());
-        let said = match about {
-            Some(about) => format!("{} ({about})", control.name),
-            None => control.name.clone().to_string(),
+        let said = match (&control.refused, about) {
+            // It is gray, and nothing else that shows says why.
+            (Some(why), _) => format!("{}: {why}", control.name),
+            (None, Some(about)) => format!("{} ({about})", control.name),
+            (None, None) => control.name.clone().to_string(),
         };
         hint(ui, theme, id, (&said, rect));
     }

@@ -174,7 +174,7 @@ impl App for Sample {
             style: STYLE,
             marks: (Color::new(180, 200, 255), INK),
             lines: true,
-            is_centered: false,
+            is_short: false,
         };
         ui.backend.edge(field.rect, 4.0, 1.0, INK);
         ui.edit(&DRAFT, field);

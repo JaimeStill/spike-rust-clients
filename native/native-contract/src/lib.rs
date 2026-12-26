@@ -48,6 +48,17 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+/// What a finger does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Touch {
+    /// It comes down here.
+    Down(Point),
+    /// It goes here.
+    Moved(Point),
+    /// It goes up here.
+    Up(Point),
+}
+
 /// A window of a backend's, which shows a program and takes what a person does on the path the real one does.
 ///
 /// What a person does between two frames comes in one batch, as after a slow frame.
@@ -80,12 +91,23 @@ pub trait Driver<A: App>: Sized {
     fn button(&mut self, at: Point, shift: bool, is_down: bool);
     /// The window goes behind another while the button is down, and the system never says that it goes up.
     fn lose(&mut self);
-    /// A finger touches a place, or leaves it.
-    fn finger(&mut self, at: Point, is_down: bool);
-    /// The wheel turns, or two fingers move.
-    fn wheel(&mut self, by: Wheel);
+    /// A finger touches a place, or leaves it. Where it goes, [`point`](Self::point) says too, while it is the only one.
+    fn finger(&mut self, at: Point, is_down: bool) {
+        let touch = if is_down { Touch::Down } else { Touch::Up };
+        self.touch(0, touch(at));
+    }
+    /// One of several fingers does something, each by its number.
+    fn touch(&mut self, finger: u64, touch: Touch);
+    /// The wheel turns, or two fingers move on a touchpad.
+    fn wheel(&mut self, by: Wheel) {
+        self.wheel_with(by, Modifiers::NONE);
+    }
+    /// The wheel turns while keys are held.
+    fn wheel_with(&mut self, by: Wheel, held: Modifiers);
     /// An accessibility tool asks for something to be done with a node.
     fn ask(&mut self, action: Action, node: NodeId);
+    /// It asks for a value of a node, as of a slider.
+    fn ask_value(&mut self, node: NodeId, value: f64);
     /// Backspace is pressed, or Delete, or either with the key that means a whole word.
     fn erase(&mut self, back: bool, word: bool);
     /// The program.
@@ -708,6 +730,11 @@ fn has_ring<A: App>(app: &Watched<A>, id: &A::Id) -> bool {
 fn own<A: App>(page: &Page<'_, A::Id, A::Command>, focus: &A::Id, press: &Press) -> Option<usize> {
     let control = page.find(focus)?;
     let is_refused = control.refused.is_some();
+    if let Kind::Slider(slider) = &control.kind {
+        // At an end it has nowhere to go, and the key is its own all the same.
+        let value = slider.after(press)?;
+        return Some(usize::from(!is_refused && value != slider.now));
+    }
     let place = Place {
         kind: control.kind,
         leave: None,
@@ -795,8 +822,10 @@ fn keys_send_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usize 
         let mut window = start_at::<D, A>(open, stop);
         for key in KEYS {
             // The same window goes on while the page has the same stops, and the focus can go back to this one.
+            // A key that isn't its own may have scrolled it away, as Space does, and the next would only bring it back.
+            let is_there = |it: &Seen<A::Id>| it.id == *stop && it.shown.height() > 0.0;
             let is_same = window.app().focus.as_ref() == Some(stop) || go(&mut window, stop);
-            if !is_same || stops(&window) != all {
+            if !is_same || !window.app().drawn.iter().any(is_there) || stops(&window) != all {
                 window = start_at(open, stop);
             }
             sent += key_sends_once(&mut window, key);
@@ -815,6 +844,11 @@ fn key_sends_once<A: App<Id: Debug>>(window: &mut impl Driver<A>, key: Key) -> u
             repeated,
             ..key.into()
         };
+        let turns = window.used().takes_turns(&now);
+        if turns && !repeated {
+            // The press before may have put this in the place of another, and one on it is for nothing at first.
+            wait(window);
+        }
         let due = own::<A>(&window.used(), &now, &press);
         if due.is_some() && window.used().find(&now).is_some_and(|it| it.is_final) {
             // It may have moved as the key before this one was heard.
@@ -986,6 +1020,13 @@ const DOUBLE: usize = 30;
 /// After how many frames a control that can't be undone has stood long enough to be pressed.
 const STOOD: usize = 32;
 
+/// Shows frames until a press is neither the second of a double click, nor for what stood there before.
+fn wait<A: App>(window: &mut impl Driver<A>) {
+    for _ in 0..DOUBLE {
+        window.frame();
+    }
+}
+
 /// A click, and a finger's tap, send what the control on top declares, once, and wherever they land, the focus is
 /// somewhere.
 fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usize {
@@ -1034,13 +1075,12 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
         };
         // What the click made anew, as a view that opens, has the focus no more.
         let which = page.which(&hit.id);
+        let turns = page.takes_turns(&hit.id);
         drop(page);
         let takes_focus = control.takes_focus();
-        if control.is_stop {
+        if control.is_stop || turns {
             // The click before may have started what this one stops, and a double click leaves that going.
-            for _ in 0..DOUBLE {
-                window.frame();
-            }
+            wait(&mut window);
         }
         if control.is_final {
             window.stand();
@@ -1749,6 +1789,17 @@ impl<'a> Eyes<'a> {
     }
 }
 
+/// Where a text shows first: at its first letter, and where that is cut off, at what shows of it, since what is behind it is cut
+/// off alike.
+fn first_shown(rect: Rect, clip: &Rect) -> Point {
+    let shown = rect.cut(clip);
+    let middle = rect.top + rect.height().min(16.0) / 2.0;
+    Point::new(
+        (rect.left + 1.0).min(shown.right - 0.1).max(shown.left),
+        middle.min(shown.bottom - 0.1).max(shown.top),
+    )
+}
+
 /// The color at a place, with all that was filled there by these.
 fn behind(marks: &[Mark], at: Point) -> Option<Color> {
     let fills = marks.iter().filter_map(|mark| match mark {
@@ -1807,8 +1858,7 @@ impl Backend for Eyes<'_> {
     }
     fn text(&mut self, at: Point, laid: &Laid, color: Option<Color>) {
         let rect = Rect::sized(at, laid.width, laid.height);
-        let first = Point::new(at.x + 1.0, at.y + laid.height.min(16.0) / 2.0);
-        let behind = behind(&self.marks, first);
+        let behind = behind(&self.marks, first_shown(rect, &self.clip));
         let styles = laid.job.styles.iter();
         let inks = styles.map(|(_, style)| color.unwrap_or(style.color));
         self.marks.push(Mark::Text(Painted {
@@ -1856,7 +1906,34 @@ impl Backend for Eyes<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Duration, is_shared, limit_on};
+    use super::{Duration, Point, Rect, first_shown, is_shared, limit_on};
+
+    /// What lies behind a text is looked for where the text shows, however it is cut off.
+    #[test]
+    fn a_text_s_first_place_is_one_where_it_shows() {
+        let text = Rect::new(10.0, 10.0, 110.0, 30.0);
+        let whole = Rect::new(0.0, 0.0, 200.0, 200.0);
+        assert_eq!(first_shown(text, &whole), Point::new(11.0, 18.0));
+        for clip in [
+            Rect {
+                left: 50.0,
+                ..whole
+            },
+            Rect {
+                right: 10.5,
+                ..whole
+            },
+            Rect { top: 25.0, ..whole },
+            Rect {
+                bottom: 12.0,
+                ..whole
+            },
+            Rect::new(50.0, 25.0, 51.0, 26.0),
+        ] {
+            let at = first_shown(text, &clip);
+            assert!(clip.contains(at) && text.contains(at), "{clip:?}: {at:?}");
+        }
+    }
 
     /// On a person's machine the gate stands as it is.
     #[test]

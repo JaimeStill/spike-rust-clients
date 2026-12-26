@@ -11,7 +11,8 @@ use std::sync::Arc;
 pub struct Textures {
     stills: Vec<(Arc<[u8]>, TextureHandle, bool)>,
     /// Those of videos, where the card doesn't paint them by itself ([`Films`](crate::films::Films)).
-    films: Vec<(Film, TextureHandle, bool)>,
+    /// The second is how large the place of each was.
+    films: Vec<(Film, (u32, u32), TextureHandle, bool)>,
 }
 
 impl Textures {
@@ -38,25 +39,25 @@ impl Textures {
         id
     }
 
-    /// The texture of a video's picture, which takes the place of the one before it.
-    pub fn of_film(&mut self, ctx: &Context, film: &Film, most: usize) -> TextureId {
-        let mut films = self.films.iter();
-        if let Some(at) = films.position(|(own, ..)| own == film) {
-            self.films[at].2 = true;
-            return self.films[at].1.id();
+    /// The texture of a video's picture, in a place of so many pixels. It takes the place of the one before it.
+    pub fn of_film(&mut self, ctx: &Context, film: &Film, place: (u32, u32)) -> TextureId {
+        let mut known = self.films.iter_mut();
+        if let Some(known) = known.find(|it| it.0 == *film && it.1 == place) {
+            known.3 = true;
+            return known.2.id();
         }
-        let level = film.level();
-        let (size, pixels) = within(&level, most);
-        let image = ColorImage::from_rgba_premultiplied(size, &pixels);
+        let level = film.level(place);
+        let size = [level.size.0 as usize, level.size.1 as usize];
+        let image = ColorImage::from_rgba_premultiplied(size, &level.pixels);
         let free = self.films.iter_mut().find(|(.., is_painted)| !is_painted);
-        if let Some((own, texture, is_painted)) = free {
+        if let Some((own, large, texture, is_painted)) = free {
             texture.set(image, TextureOptions::LINEAR);
-            (*own, *is_painted) = (film.clone(), true);
+            (*own, *large, *is_painted) = (film.clone(), place, true);
             return texture.id();
         }
         let texture = ctx.load_texture("film", image, TextureOptions::LINEAR);
         let id = texture.id();
-        self.films.push((film.clone(), texture, true));
+        self.films.push((film.clone(), place, texture, true));
         id
     }
 }
