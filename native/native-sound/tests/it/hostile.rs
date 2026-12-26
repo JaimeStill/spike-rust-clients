@@ -3,7 +3,6 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use std::fs::{self, File};
-use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
@@ -463,7 +462,7 @@ fn a_file_of_nothing_but_fragments_ends_before_it_takes_much_memory() {
 }
 
 #[cfg(target_os = "linux")]
-fn ends_before_it_takes_much(many: &Path, far: Duration) {
+fn ends_before_it_takes_much(many: &std::path::Path, far: Duration) {
     // What the test itself took to write it isn't counted.
     fs::write("/proc/self/clear_refs", "5").unwrap();
     let before = heaviest();
