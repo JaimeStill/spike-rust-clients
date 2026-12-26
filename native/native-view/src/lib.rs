@@ -12,6 +12,8 @@
 //! - A [`Ui`] is one frame for whoever shows a part of it: it paints by its [`Backend`], places controls, and answers what a
 //!   component may ask, such as where the pointer is.
 //! - A [`List`] shows rows of any height, however many there are, and lays out those in view. It outlives the frame.
+//! - An [`Across`] beside it shows rows that are wider than the list, and goes to the side; [`Ui::zooms`] says how much larger a
+//!   person has them, and [`List::resize`] keeps what they point at.
 //! - A [`Budget`] is what a frame has for work that can wait. Everything in it spends from what is [`Left`] of that.
 //!
 //! # To build a screen

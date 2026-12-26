@@ -165,14 +165,8 @@ fn a_page_that_a_person_has_larger_is_so_many_times_as_wide_as_it_fits_while_tha
     assert!(u64::from(across) * u64::from(down) <= KEPT);
     // One so long that it is drawn with fewer pixels than it fits by is no smaller for that.
     let receipt = Size::new(100.0, 19_000.0).unwrap();
-    assert_eq!(
-        at(&receipt, 900, 2.0),
-        at(&receipt, 900, 1.0).max(receipt_pixels(&receipt))
-    );
-}
-
-fn receipt_pixels(size: &Size) -> u32 {
-    Ask::new(0, size, 100_000).pixels().0
+    assert!(Ask::new(0, &receipt, 333).pixels().0 < 333);
+    assert_eq!((at(&receipt, 900, 1.0), at(&receipt, 900, 2.0)), (333, 333));
 }
 
 /// Packed as `zlib` does, by blocks that are only stored: their bytes, and the sum over all.
