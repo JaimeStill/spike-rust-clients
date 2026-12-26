@@ -244,6 +244,7 @@ fn a_call_that_comes_while_a_person_types_leaves_them_their_field_and_says_so() 
         rest(&mut window);
         turned(&mut window, &two().pending);
         assert!(is_whole(&window));
+        in_view(&window, &MESSAGE);
         window.text("en?");
         rest(&mut window);
         assert_eq!(window.app().focus(), Some(&MESSAGE));
