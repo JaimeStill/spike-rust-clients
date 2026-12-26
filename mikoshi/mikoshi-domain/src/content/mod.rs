@@ -25,6 +25,7 @@ use native_core::error::Error as ServiceError;
 use native_http::cache::Cache;
 use native_http::digest::Digest;
 use native_http::download::{Download, Promise};
+use native_http::file::safe_name;
 use native_http::leftovers::Leftovers;
 use native_http::runtime::Wanted;
 use native_markdown::{Document, Form, Unread};
@@ -165,6 +166,12 @@ impl Text {
 }
 
 impl Item {
+    /// The name that a file of its content is saved by, unless the person gives it another: its own, which anybody may have given
+    /// it, made one that a file can have on any system.
+    pub fn file_name(&self) -> String {
+        safe_name(&self.name, "item")
+    }
+
     /// What its content has to turn out to be.
     pub fn promise(&self) -> Promise {
         Promise {
@@ -279,8 +286,8 @@ impl Items {
     }
 
     /// Writes `item`'s content to the file `to`, which is replaced once all of it has arrived and is what the
-    /// item promises. A person chooses `to`: [`safe_name`](native_http::file::safe_name) makes a name to suggest
-    /// out of the item's. `written` is told how many bytes have come.
+    /// item promises. A person chooses `to`: [`Item::file_name`] is the name to suggest.
+    /// `written` is told how many bytes have come.
     ///
     /// What a crash leaves of it is for `leftovers` to remove.
     pub async fn save(

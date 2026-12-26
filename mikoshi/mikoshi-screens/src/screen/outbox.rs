@@ -1,32 +1,37 @@
 //! What the state hands on each frame, its outbox: what a person is told, where it asks the focus to go, and what it asks
-//! of the system: its clipboard, and its dialog for files.
+//! of the system: its clipboard, and its dialog for files or for a place.
 
 use super::names::{name, offered};
 use super::{Command, Id, Screen};
 use crate::Feed;
 use mikoshi_domain::id::SessionId;
+use mikoshi_domain::items::Item;
 use mikoshi_state::command::{Command as Asked, Pick, Refusal};
 use mikoshi_state::focus::{Focus, InView, Offer};
 use mikoshi_state::state::{Event as Happened, State};
 use native_frame::Effect;
-use native_surface::{Backend, Event, Input};
+use native_surface::{Backend, Dialog, Event, Input};
 use std::cell::Cell;
 use std::time::Duration;
 
 /// What the system's dialog for files is titled.
 const PICK: &str = "Choose files to upload";
-/// What is said where that dialog is open already.
+/// What the one that asks where to save a file is titled.
+const PLACE: &str = "Save the file";
+/// What is said where such a dialog is open already.
 const IS_OPEN: &str = "The system's dialog for files is open already.";
 
 /// How long what happened stays told, in seconds: a tool has long heard it by then, as it comes.
 const TOLD: f64 = 10.0;
 
-/// What the system is asked: its dialog for files, and its clipboard.
-#[derive(Clone, PartialEq, Eq)]
+/// What the system is asked: its dialog for files or for a place, and its clipboard.
+#[derive(Clone, PartialEq)]
 pub(super) enum Ask {
     /// To open, where none is open.
     Open,
-    /// To close, where one is open.
+    /// To open, where none is open, for the place to save this to.
+    Place(Box<Item>),
+    /// To close the one for files, where it is open.
     Close,
     /// To take this text.
     Copy(String),
@@ -181,14 +186,23 @@ impl<F: Feed> Screen<F> {
     /// Passes on, in order, what the state asked of the clipboard and of the system's dialog for files. The backend alone
     /// knows whether that is open, which the person may have closed, and answers each ask once.
     pub(super) fn ask_system(&mut self, backend: &mut dyn Backend) {
-        let asks = std::mem::take(&mut self.asks);
+        let mut asks = std::mem::take(&mut self.asks);
+        // The dialog for a place is no part of the one that wanted files, so it stands when that goes.
+        if self.placing.is_some() {
+            asks.retain(|it| *it != Ask::Close);
+        }
         for (at, ask) in asks.iter().enumerate() {
             let was_closed = asks[..at].contains(&Ask::Close);
+            let is_open = backend.is_picking() && !was_closed;
             match ask {
                 Ask::Copy(text) => backend.copy(text.clone()),
                 Ask::Close => backend.pick(None),
-                Ask::Open if backend.is_picking() && !was_closed => self.tell_once(IS_OPEN),
-                Ask::Open => backend.pick(Some(PICK)),
+                Ask::Open | Ask::Place(_) if is_open => self.tell_once(IS_OPEN),
+                Ask::Open => backend.pick(Some(Dialog::files(PICK))),
+                Ask::Place(item) => {
+                    backend.pick(Some(Dialog::place(PLACE, item.file_name())));
+                    self.placing = Some(item.clone());
+                }
             }
         }
     }
@@ -234,8 +248,7 @@ impl<F: Feed> Screen<F> {
                 }
                 Happened::CopyWanted(text) => self.asks.push(Ask::Copy(text)),
                 Happened::FilesCame(came) => self.came = Some(came),
-                // Not yet wired: a place to save to.
-                Happened::PickWanted(Pick::Place(_)) => {}
+                Happened::PickWanted(Pick::Place(item)) => self.asks.push(Ask::Place(item)),
             }
         }
         if !told.is_empty() {

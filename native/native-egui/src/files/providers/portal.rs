@@ -1,4 +1,4 @@
-//! The desktop's own dialog to pick files, by its portal (`org.freedesktop.portal.FileChooser`), which `native-open` asks.
+//! The desktop's own dialog to pick files, or a place to save one, by its portal (`org.freedesktop.portal.FileChooser`), which `native-open` asks.
 //! `rfd` does the same and can't close the dialog, doesn't say that there is no portal, and waits for ever for one that is
 //! gone (decision 0013).
 
@@ -6,7 +6,7 @@ use super::uri_list;
 use crate::activation;
 use crate::window::Handles;
 use native_open::portal::{self, Answer, Asking, Method, Trouble};
-use native_surface::{FileList, NoFiles};
+use native_surface::{Dialog, FileList, NoFiles};
 use zbus::blocking::connection::Builder;
 use zbus::zvariant::Value;
 
@@ -15,6 +15,13 @@ const PICK: Method = Method {
     interface: "org.freedesktop.portal.FileChooser",
     name: "OpenFile",
     what: "pick",
+};
+
+/// The same for a place to save a file.
+const PLACE: Method = Method {
+    name: "SaveFile",
+    what: "place",
+    ..PICK
 };
 
 /// What a system without a dialog lacks.
@@ -30,11 +37,11 @@ pub struct Picker {
 }
 
 impl Picker {
-    /// Opens one by this title, in the place of one that is open. The window of `handles` is the one it stands over, where
+    /// Opens this one, in the place of one that is open. The window of `handles` is the one it stands over, where
     /// it has some.
     pub fn open(
         &mut self,
-        title: &str,
+        dialog: &Dialog,
         handles: Option<Handles>,
         tell: impl FnOnce(Result<FileList, NoFiles>) + Send + Clone + 'static,
     ) {
@@ -45,8 +52,8 @@ impl Picker {
                 .ok();
         }
         let name = self.name.clone().unwrap_or_default();
-        match open_on(None, title, name, tell.clone()) {
-            Ok(dialog) => self.open = Some(dialog),
+        match open_on(None, dialog, name, tell.clone()) {
+            Ok(open) => self.open = Some(open),
             Err(why) => tell(Err(why)),
         }
     }
@@ -57,24 +64,28 @@ impl Picker {
     }
 }
 
-/// Opens one by this title over the window of this name, `parent`, where it isn't empty, on `builder`'s connection or the
+/// Opens this one over the window of this name, `parent`, where it isn't empty, on `builder`'s connection or the
 /// session bus's. `tell` is called once, on another thread, unless the [`Asking`] is dropped before, which closes the
 /// dialog.
 fn open_on(
     builder: Option<Builder<'static>>,
-    title: &str,
+    dialog: &Dialog,
     parent: String,
     tell: impl FnOnce(Result<FileList, NoFiles>) + Send + 'static,
 ) -> Result<Asking, NoFiles> {
-    let title = title.to_owned();
+    let Dialog { title, place } = dialog.clone();
+    let method = if place.is_some() { PLACE } else { PICK };
     let arguments = move |mut settings: portal::Settings| {
-        settings.insert("multiple", Value::from(true));
+        match place {
+            Some(name) => settings.insert("current_name", Value::from(name)),
+            None => settings.insert("multiple", Value::from(true)),
+        };
         (parent, title, settings)
     };
     let tell = move |answer: Result<Answer, Trouble>| {
         tell(answer.map_err(why).and_then(picked));
     };
-    portal::ask(builder, PICK, arguments, tell).map_err(|why| NoFiles::Failed(why.to_string()))
+    portal::ask(builder, method, arguments, tell).map_err(|why| NoFiles::Failed(why.to_string()))
 }
 
 /// What came of a dialog that ended.
@@ -124,10 +135,13 @@ mod tests {
 
     /// What the portal was asked for: the window's name, the title, whether for several, and the request's name.
     type Asked = (String, String, bool, String);
+    /// And for a place: the window's name, the title, the name that is suggested, and the request's name.
+    type Placed = (String, String, Option<String>, String);
 
     /// A desktop's portal, which says what it is asked for.
     struct Chooser {
         asked: Sender<Asked>,
+        placed: Sender<Placed>,
         /// What it calls each request, where it doesn't take the name it is given.
         named: Option<&'static str>,
     }
@@ -150,6 +164,20 @@ mod tests {
             _ = self
                 .asked
                 .send((parent, title, several == Some(true), request.clone()));
+            request.try_into().unwrap()
+        }
+
+        fn save_file(
+            &self,
+            parent: String,
+            title: String,
+            options: HashMap<String, OwnedValue>,
+        ) -> OwnedObjectPath {
+            let name = options.get("current_name");
+            let name = name.and_then(|it| it.downcast_ref::<String>().ok());
+            let token = options["handle_token"].downcast_ref::<String>().unwrap();
+            let request = format!("{PATH}/request/none/{token}");
+            _ = self.placed.send((parent, title, name, request.clone()));
             request.try_into().unwrap()
         }
     }
@@ -184,19 +212,29 @@ mod tests {
         bus: Connection,
         dialog: Option<Asking>,
         asked: Receiver<Asked>,
+        placed: Receiver<Placed>,
         told: Receiver<Result<FileList, NoFiles>>,
     }
 
     impl Desktop {
         fn new(bus: Bus, has_chooser: bool, named: Option<&'static str>) -> Self {
+            Self::with(bus, has_chooser, named, &Dialog::files("Add files"))
+        }
+
+        fn with(bus: Bus, has_chooser: bool, named: Option<&'static str>, dialog: &Dialog) -> Self {
             let (here, there) = UnixStream::pair().unwrap();
             let (ask, asked) = mpsc::channel();
+            let (place, placed) = mpsc::channel();
             let served = thread::spawn(move || {
                 let builder = Builder::async_io_unix_stream(there).server(zbus::Guid::generate());
                 let builder = builder.unwrap().p2p();
                 let mut builder = builder.serve_at("/org/freedesktop/DBus", bus).unwrap();
                 if has_chooser {
-                    let chooser = Chooser { asked: ask, named };
+                    let chooser = Chooser {
+                        asked: ask,
+                        placed: place,
+                        named,
+                    };
                     builder = builder.serve_at(PATH, chooser).unwrap();
                 }
                 builder.build().unwrap()
@@ -204,11 +242,12 @@ mod tests {
             let (tell, told) = mpsc::channel();
             let builder = Builder::async_io_unix_stream(here).p2p();
             let tell = move |it| _ = tell.send(it);
-            let dialog = open_on(Some(builder), "Add files", "wayland:own".to_owned(), tell);
+            let dialog = open_on(Some(builder), dialog, "wayland:own".to_owned(), tell);
             Self {
                 bus: served.join().unwrap(),
                 dialog: Some(dialog.unwrap()),
                 asked,
+                placed,
                 told,
             }
         }
@@ -346,6 +385,32 @@ mod tests {
         desktop.bus.close().unwrap();
         let told = desktop.told.recv_timeout(BOUND);
         assert!(is_failed(&told), "{told:?}");
+    }
+
+    /// The name is suggested, and what comes is where the person would have it, though nothing is there yet.
+    #[test]
+    fn a_place_to_save_is_asked_for_with_the_name_that_is_suggested() {
+        for (code, uris) in [(0, &["file:///home/ada/a%20plan.pdf"][..]), (1, &[])] {
+            let bus = Bus {
+                has_portal: true,
+                runs: true,
+            };
+            let dialog = Dialog::place("Save it", "plan.pdf");
+            let desktop = Desktop::with(bus, true, None, &dialog);
+            let (parent, title, name, request) = desktop.placed.recv_timeout(BOUND).unwrap();
+            assert_eq!(
+                (&*parent, &*title, name.as_deref()),
+                ("wayland:own", "Save it", Some("plan.pdf"))
+            );
+            desktop.respond(PORTAL, &request, code, uris);
+            let told = desktop.told().unwrap().map(|it| it.paths().to_vec());
+            let is = if code == 0 {
+                Ok(vec!["/home/ada/a plan.pdf".into()])
+            } else {
+                Err(NoFiles::Cancelled)
+            };
+            assert_eq!(told, is);
+        }
     }
 
     /// Whether no portal can be started, or one has no dialog.

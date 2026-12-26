@@ -4,9 +4,9 @@ use super::{Driver, Ink, Keys, Open, Watched, fields_take_text, settle};
 use native_frame::App;
 use native_interface::{Control, Key, Kind, Modifiers, node_id};
 use native_surface::{
-    Backend, Color, Colors, Family, Field, FileList, Files, FillRule, Film, Generic, Job, Laid,
-    Level, NoFiles, Paint, Path, Picture, Point, Rect, Segment, Shape, Stroke, Style, TextAlign,
-    Turn, WebAddress, Weight,
+    Backend, Color, Colors, Dialog, Family, Field, FileList, Files, FillRule, Film, Generic, Job,
+    Laid, Level, NoFiles, Paint, Path, Picture, Point, Rect, Segment, Shape, Stroke, Style,
+    TextAlign, Turn, WebAddress, Weight,
 };
 use native_view::{Page, Ui};
 use std::collections::BTreeMap;
@@ -177,6 +177,7 @@ pub fn keep_backend<D: Driver<Form>>() {
     what_is_asked_for_comes_out::<D>();
     files_come_in::<D>();
     files_are_asked_for_once::<D>();
+    a_place_is_asked_for_by_the_same_dialog::<D>();
     lines_break_between_words::<D>();
     lines_stand_in_the_middle::<D>();
     styles_come_out::<D>();
@@ -936,17 +937,17 @@ fn files_are_asked_for_once<D: Driver<Form>>() {
         let came = std::mem::take(&mut window.app_mut().app.came);
         came.into_iter().map(|(files, _)| files).collect::<Vec<_>>()
     };
-    let picks = |titles: &[Option<&str>]| -> Vec<Option<String>> {
-        titles.iter().map(|it| it.map(str::to_owned)).collect()
+    let picks = |titles: &[Option<&str>]| -> Vec<Option<Dialog>> {
+        titles.iter().map(|it| it.map(Dialog::files)).collect()
     };
     let is_picking = |window: &D| window.app().app.is_picking;
     let mut window = form::<D>(None);
     let none = ask(&mut window, |it| it.pick(None));
     assert_eq!(none, [], "files: none is open");
     assert!(!is_picking(&window), "files: nothing was asked");
-    let opened = ask(&mut window, |it| it.pick(Some("Add files")));
+    let opened = ask(&mut window, |it| it.pick(Some(Dialog::files("Add files"))));
     assert_eq!(opened, picks(&[Some("Add files")]), "files: the first ask");
-    let opened = ask(&mut window, |it| it.pick(Some("Again")));
+    let opened = ask(&mut window, |it| it.pick(Some(Dialog::files("Again"))));
     assert_eq!(opened, [], "files: a second ask while one is open");
     assert_eq!(came(&mut window), [], "files: nothing answered yet");
     // A drop meanwhile is no answer, and says so.
@@ -961,7 +962,7 @@ fn files_are_asked_for_once<D: Driver<Form>>() {
         "files: a drop while a dialog is open"
     );
     assert!(is_picking(&window), "files: the ask waits after a drop");
-    let opened = ask(&mut window, |it| it.pick(Some("Again")));
+    let opened = ask(&mut window, |it| it.pick(Some(Dialog::files("Again"))));
     assert_eq!(opened, [], "files: it is still open");
     window.answer(0, Ok(list()));
     assert_eq!(
@@ -970,7 +971,7 @@ fn files_are_asked_for_once<D: Driver<Form>>() {
         "files: the answer"
     );
     assert!(!is_picking(&window), "files: the ask has its answer");
-    let opened = ask(&mut window, |it| it.pick(Some("Again")));
+    let opened = ask(&mut window, |it| it.pick(Some(Dialog::files("Again"))));
     assert_eq!(
         opened,
         picks(&[Some("Again")]),
@@ -988,7 +989,7 @@ fn files_are_asked_for_once<D: Driver<Form>>() {
         !is_picking(&window),
         "files: what is taken back waits no more"
     );
-    let opened = ask(&mut window, |it| it.pick(Some("Third")));
+    let opened = ask(&mut window, |it| it.pick(Some(Dialog::files("Third"))));
     assert_eq!(
         opened,
         picks(&[Some("Third")]),
@@ -1002,6 +1003,49 @@ fn files_are_asked_for_once<D: Driver<Form>>() {
         "files: a late answer to what was taken back"
     );
     assert!(is_picking(&window), "files: the third waits after it");
+}
+
+/// A dialog for a place is one of the same, so that never two are open. Its answer is a place, and not files to take.
+fn a_place_is_asked_for_by_the_same_dialog<D: Driver<Form>>() {
+    let place = || Dialog::place("Save it", "plan.pdf");
+    let ask = |window: &mut D, dialog: Dialog| {
+        window.app_mut().app.say = Some(if dialog.place.is_some() {
+            |it| it.pick(Some(Dialog::place("Save it", "plan.pdf")))
+        } else {
+            |it| it.pick(Some(Dialog::files("Add files")))
+        });
+        window.frame();
+        window.app_mut().app.say = None;
+        settle(window);
+        window.picks()
+    };
+    let came = |window: &mut D| {
+        settle(window);
+        let came = std::mem::take(&mut window.app_mut().app.came);
+        came.into_iter().map(|(files, _)| files).collect::<Vec<_>>()
+    };
+    let mut window = form::<D>(None);
+    let files = Dialog::files("Add files");
+    assert_eq!(ask(&mut window, files.clone()), [Some(files.clone())]);
+    assert_eq!(
+        ask(&mut window, place()),
+        [],
+        "files: a place while one is open"
+    );
+    window.answer(0, Err(NoFiles::Cancelled));
+    assert_eq!(came(&mut window), [Files::Picked(Err(NoFiles::Cancelled))]);
+    assert_eq!(ask(&mut window, place()), [Some(place())]);
+    assert_eq!(
+        ask(&mut window, files),
+        [],
+        "files: files while one is open"
+    );
+    window.answer(1, Ok(list()));
+    let first = list().paths()[0].clone();
+    assert_eq!(came(&mut window), [Files::Placed(Ok(first))]);
+    ask(&mut window, place());
+    window.answer(2, Err(NoFiles::Cancelled));
+    assert_eq!(came(&mut window), [Files::Placed(Err(NoFiles::Cancelled))]);
 }
 
 /// Letters of several code points, each one letter to a person: a mark that a font composes with its letter, one that

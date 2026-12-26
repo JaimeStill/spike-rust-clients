@@ -19,7 +19,9 @@ use native_frame::{App, Memory};
 use native_interface::Key;
 use native_interface::aria::{Action, NodeId};
 use native_surface::adapter::{Update, accesskit_action, accesskit_id};
-use native_surface::{Ask, AskId, Color, FileList, Files, Laid, NoFiles, Point, Rect, Wheel};
+use native_surface::{
+    Ask, AskId, Color, Dialog, FileList, Files, Laid, NoFiles, Point, Rect, Wheel,
+};
 use native_view::Budget;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
@@ -98,7 +100,7 @@ pub struct Contract<A: App, const MAC: bool = { cfg!(target_os = "macos") }> {
     visited: Option<String>,
     is_closed: bool,
     /// What the program asked of the system's dialog, as the window's loop takes it, and every ask that opened one.
-    picks: Vec<Option<String>>,
+    picks: Vec<Option<Dialog>>,
     asks: Vec<AskId>,
     /// The finger that is a pointer too.
     finger: Option<u64>,
@@ -205,9 +207,9 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
     fn frame(&mut self) {
         self.window.step();
         match bridge::with(&self.window.ctx, |bridge| bridge.door.picking.due()) {
-            Some(Ask::Open(title, ask)) => {
+            Some(Ask::Open(dialog, ask)) => {
                 self.asks.push(ask);
-                self.picks.push(Some(title));
+                self.picks.push(Some(dialog));
             }
             Some(Ask::Close) => self.picks.push(None),
             None => {}
@@ -519,7 +521,7 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
         files::tell(&self.window.ctx, |door| door.picking.answer(ask, files));
     }
 
-    fn picks(&mut self) -> Vec<Option<String>> {
+    fn picks(&mut self) -> Vec<Option<Dialog>> {
         std::mem::take(&mut self.picks)
     }
 

@@ -1,14 +1,17 @@
 //! The system's own dialog on Windows and macOS, by `rfd`, which can't close it.
 
 use crate::window::Handles;
-use native_surface::{FileList, NoFiles};
+use native_surface::{Dialog, FileList, NoFiles};
 use raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle,
 };
-use std::pin::pin;
+use std::pin::{Pin, pin};
 use std::sync::Arc;
 use std::task::{Context, Poll, Wake, Waker};
 use std::thread::{self, Thread};
+
+/// What a dialog comes to: several files, or one place.
+type Picked = Pin<Box<dyn Future<Output = Option<Vec<rfd::FileHandle>>> + Send>>;
 
 /// Opens dialogs. It holds none, since `rfd` can't close one.
 #[derive(Default)]
@@ -17,16 +20,22 @@ pub struct Picker {}
 impl Picker {
     pub fn open(
         &mut self,
-        title: &str,
+        dialog: &Dialog,
         handles: Option<Handles>,
         tell: impl FnOnce(Result<FileList, NoFiles>) + Send + Clone + 'static,
     ) {
-        let mut dialog = rfd::AsyncFileDialog::new().set_title(title);
+        let mut asks = rfd::AsyncFileDialog::new().set_title(&dialog.title);
         if let Some(handles) = handles {
-            dialog = dialog.set_parent(&Parent(handles));
+            asks = asks.set_parent(&Parent(handles));
         }
         // Made here, since macOS opens it on the main thread alone, and waited for elsewhere.
-        let picked = dialog.pick_files();
+        let picked: Picked = match &dialog.place {
+            None => Box::pin(asks.pick_files()),
+            Some(name) => {
+                let place = asks.set_file_name(name).save_file();
+                Box::pin(async move { place.await.map(|it| vec![it]) })
+            }
+        };
         let own = tell.clone();
         let wait = move || {
             // It says nothing of a dialog that failed: that is `None` too.

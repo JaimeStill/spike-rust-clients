@@ -70,6 +70,7 @@ use crate::{Feed, follow};
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::content::recording::Now;
 use mikoshi_domain::id::{ContextId, MessageId, RuleId};
+use mikoshi_domain::items::Item;
 use mikoshi_domain::signals::LaneKind;
 use mikoshi_domain::time::Timestamp;
 use mikoshi_state::command::{Command as Asked, Refusal};
@@ -460,6 +461,8 @@ pub struct Screen<F> {
     body: (u64, Body<Id>),
     /// What the system is to be asked, in order: of its dialog for files, and of the clipboard.
     asks: Vec<Ask>,
+    /// What the system's dialog asks a place for, from its opening to its answer.
+    placing: Option<Box<Item>>,
     /// Whether files are over the window, which a drop may bring.
     is_over: bool,
     /// Where the sheet of a dialog ends whose foot has to stay in its place: that dialog, the window's size, and the edge.
@@ -536,6 +539,7 @@ impl<F: Feed> Screen<F> {
             goes_to: None,
             body: (0, Body::new(body::BODY)),
             asks: Vec::new(),
+            placing: None,
             is_over: false,
             came: None,
             has_trouble_come: false,

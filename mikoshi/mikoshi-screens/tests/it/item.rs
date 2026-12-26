@@ -26,7 +26,8 @@ use native_core::error::Error as ServiceError;
 use native_frame::App;
 use native_interface::aria::{Action, Role};
 use native_interface::{Key, Modifiers, node_id};
-use native_surface::{Rect, Wheel};
+use native_surface::{Dialog, FileList, NoFiles, Rect, Wheel};
+use std::path::PathBuf;
 
 const ITEM: &str = "01a28f30-0000-7000-8000-000000000001";
 const SIZES: [(f32, f32); 2] = [(1280.0, 720.0), (390.0, 844.0)];
@@ -522,6 +523,91 @@ fn a_double_click_saves_a_small_file_once() {
         window.click(at);
         assert_eq!(saves(&window), 0, "it is saved twice");
         support::let_click_pass(&mut window);
+    }
+}
+
+/// An item in a client whose system names no folder for downloads.
+fn without_downloads(size: (f32, f32)) -> Shown {
+    let place = Location::read(&format!("/contexts/{SHARE}/items/{ITEM}"));
+    let start = start(place, TextSize::default());
+    let mut window = open_at(start, answer::<0> as Answers, size);
+    hear(&mut window, Heard::Preview(Preview::Unshown(None)));
+    window
+}
+
+/// Where the content is on its way to now.
+fn saves_to(window: &Shown) -> Vec<PathBuf> {
+    let listens = window.app().app.state().listens().into_iter();
+    let to = listens.filter_map(|it| match it.source {
+        Source::Save(_, to) => Some(to),
+        _ => None,
+    });
+    to.collect()
+}
+
+fn a_place() -> PathBuf {
+    std::env::temp_dir().join("mine.md")
+}
+
+/// Where the system names no folder for downloads, its own dialog asks for a place, by the item's name, and the download goes
+/// there. While it is open no second one opens.
+#[test]
+fn where_no_folder_is_known_the_person_chooses_a_place() {
+    let mut window = without_downloads(SIZES[0]);
+    let save = Id::View(InView::Save);
+    support::go_to(&mut window, &save);
+    press(&mut window, Key::Enter);
+    assert_eq!(
+        window.picks(),
+        [Some(Dialog::place("Save the file", "notes.md"))]
+    );
+    assert_eq!(saves_to(&window), Vec::<PathBuf>::new());
+    press(&mut window, Key::Enter);
+    assert_eq!(window.picks(), []);
+    assert!(says(&window, "is open already"));
+
+    // The upload dialog, which came and went meanwhile, asked for no files, so the one for a place stands.
+    press(&mut window, Key::Char('u'));
+    assert!(window.app().app.state().dialog().is_some());
+    press(&mut window, Key::Escape);
+    assert!(window.app().app.state().dialog().is_none());
+    assert_eq!(window.picks(), []);
+
+    window.answer(0, FileList::new([Ok(a_place())]));
+    rest(&mut window);
+    assert_eq!(saves_to(&window), [a_place()]);
+    let name = support::heard(&window, &save).unwrap().label.unwrap();
+    assert!(name.contains("Stop saving"), "{name}");
+}
+
+/// Dismissed, or where there is no dialog, or it fails, nothing is saved, and the person is told so and why. They may ask again.
+#[test]
+fn a_file_that_gets_no_place_is_not_saved_and_says_so() {
+    let cases = [
+        (
+            NoFiles::Cancelled,
+            "notes.md wasn't saved: no place was chosen.",
+        ),
+        (
+            NoFiles::NoPicker("Install a portal".to_owned()),
+            "This system names no folder for downloads, and has no dialog to choose a place in. Install a portal.",
+        ),
+        (
+            NoFiles::Failed("the desktop's portal failed".to_owned()),
+            "notes.md wasn't saved: the desktop's portal failed.",
+        ),
+        (NoFiles::Empty, "notes.md wasn't saved: no place came."),
+    ];
+    let mut window = without_downloads(SIZES[1]);
+    support::go_to(&mut window, &Id::View(InView::Save));
+    for (ask, (why, said)) in cases.into_iter().enumerate() {
+        press(&mut window, Key::Enter);
+        assert_eq!(window.picks().len(), 1, "it asks anew before {why:?}");
+        window.answer(ask, Err(why));
+        rest(&mut window);
+        assert!(says(&window, said), "{said}");
+        assert_eq!(saves_to(&window), Vec::<PathBuf>::new());
+        support::let_turn(&mut window);
     }
 }
 

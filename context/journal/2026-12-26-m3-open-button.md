@@ -32,7 +32,7 @@ file was saved twice by a double click on Download, and is saved once now (`item
 Upload opened no second dialog, but was told that one is open already. A row that reads more of a tree says no, as every row does.
 "Save session" says no too: it is a check box, and the second of two quick clicks turns it back
 (`keeping::tests::two_quick_clicks_leave_the_session_as_it_was`, on both backends). The contract refuses anything but a button or a link that says it starts
-something. While the first click is being sent the box is refused, as every change is, so a second click within that time turns nothing.
+something. A stepper is drawn from buttons, so it isn't caught there. While the first click is being sent the box is refused, as every change is, so a second click within that time turns nothing.
 
 **What a tester stumbled over in the words, mended:** a portal that went away was told of twice ("wasn't opened. It wasn't opened: …"); what is
 announced says, as the card does, where a copy that was changed is kept; and a document that says that it holds a macro is told apart from
@@ -45,8 +45,7 @@ service's: 24 lines had the curly one, and `scripts/check/apostrophes.sh` refuse
 
 **Left, each beneath the screen:**
 
-- Where the system names no downloads folder, Download asks for a place by a dialog that isn't built (`Pick::Place`), so it does nothing. That is older than
-  this.
+- Where the system names no downloads folder, Download did nothing. It asks for a place now: [m3-place-to-save](2026-12-26-m3-place-to-save.md).
 - The system's question stands by itself, and a program may open behind Mikoshi's window: the opener takes neither the window's name nor a token.
 - It goes on where a person leaves the page, and a program then opens over what they do.
 - Nothing was tried on a real desktop: no test or capture may open anything on the one it runs on.

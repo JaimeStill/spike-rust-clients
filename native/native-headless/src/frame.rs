@@ -7,8 +7,8 @@ use native_contract::{Ink, Letters, Out};
 use native_interface::aria;
 use native_surface::adapter::{Update, accesskit_id};
 use native_surface::{
-    Backend, Color, Doing, Edited, Field, Job, Laid, Paint, Path, Picking, Picture, Point, Rect,
-    Shape, WebAddress,
+    Backend, Color, Dialog, Doing, Edited, Field, Job, Laid, Paint, Path, Picking, Picture, Point,
+    Rect, Shape, WebAddress,
 };
 use parley::{Layout, PositionedLayoutItem};
 use std::collections::HashMap;
@@ -230,8 +230,8 @@ impl Backend for Frame<'_> {
         self.kit.copied = Some(text);
     }
 
-    fn pick(&mut self, title: Option<&str>) {
-        self.kit.picking.ask(title);
+    fn pick(&mut self, dialog: Option<Dialog>) {
+        self.kit.picking.ask(dialog);
         self.wake();
     }
 

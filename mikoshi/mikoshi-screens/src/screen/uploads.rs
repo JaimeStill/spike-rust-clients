@@ -16,6 +16,7 @@ use mikoshi_state::view::Playback;
 use native_components::{flow, glyph_button_size, label_size, link_size, progress_height};
 use native_surface::{Event, FileList, Files, Input, NoFiles, Point, Rect, Style, Wheel};
 use native_view::{Page, Ui};
+use std::path::PathBuf;
 
 /// What the place to drop files says, before the button that asks for some.
 pub(super) const DROP: &str = "Drop files here, or";
@@ -47,7 +48,7 @@ fn handed(files: &FileList, was_picked: bool) -> Handed {
 /// since may have asked anew, so its end is nobody's.
 pub(super) fn take(files: &Files, _on: Option<&[Id]>) -> Option<Command> {
     match files {
-        Files::Picked(Err(NoFiles::TakenBack)) => None,
+        Files::Picked(Err(NoFiles::TakenBack)) | Files::Placed(Err(NoFiles::TakenBack)) => None,
         _ => Some(Command::Files(files.clone())),
     }
 }
@@ -89,6 +90,7 @@ impl<F: Feed> Screen<F> {
             Files::Over(_) | Files::Left => return,
             Files::Dropped { files, .. } => (files, false),
             Files::Picked(files) => (files, true),
+            Files::Placed(place) => return self.take_place(place),
         };
         match files {
             Ok(files) => self.ask(Asked::Take(handed(&files, was_picked))),
@@ -112,6 +114,24 @@ impl<F: Feed> Screen<F> {
                 }
             }
         }
+    }
+
+    /// Saves what was asked for to the place that the person chose, or tells why it isn't saved.
+    fn take_place(&mut self, place: Result<PathBuf, NoFiles>) {
+        let Some(item) = self.placing.take() else {
+            return;
+        };
+        let name = &item.name;
+        let said = match place {
+            Ok(to) => return self.ask(Asked::Save(item, to)),
+            Err(NoFiles::Cancelled) => format!("{name} wasn't saved: no place was chosen."),
+            Err(NoFiles::NoPicker(remedy)) => format!(
+                "{name} wasn't saved. This system names no folder for downloads, and has no dialog to choose a place in. {remedy}."
+            ),
+            Err(NoFiles::Failed(why)) => format!("{name} wasn't saved: {why}."),
+            Err(_) => format!("{name} wasn't saved: no place came."),
+        };
+        self.tell_once(&said);
     }
 
     /// What has just come to the dialog, once: what isn't taken of it and the first file, the uploads that have just begun, or
