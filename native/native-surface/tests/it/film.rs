@@ -59,7 +59,7 @@ fn each_standards_pure_colors_come_out_pure() {
             colors(weights, is_full),
             sent.to_vec(),
         );
-        let level = film.level();
+        let level = film.level(film.shown());
         let came = &level.pixels;
         assert_eq!((came.len(), came[3]), (4, 255));
         // Each is sent in whole numbers, by which up to 3 of 255 are lost.
@@ -78,7 +78,7 @@ fn lights(turn: Turn) -> ((u32, u32), Vec<u8>) {
     // 4 5 6
     let pixels = [&[1, 2, 3, 4, 5, 6][..], &[128; 4]].concat();
     let film = film((3, 2), turn, colors(BT709, true), pixels);
-    let level = film.level();
+    let level = film.level(film.shown());
     assert_eq!(Picture::of_film(film).unwrap().size(), level.size);
     let first = level.pixels.chunks(4).map(|it| it[0]);
     (level.size, first.collect())
@@ -105,7 +105,7 @@ fn a_picture_is_mirrored_and_then_turned_clockwise() {
 fn each_pixel_takes_the_color_of_its_own_four() {
     let pixels = [&[128; 9][..], &[128, 255, 128, 128], &[128; 4]].concat();
     let film = film((3, 3), Turn::default(), colors(BT709, true), pixels);
-    let level = film.level();
+    let level = film.level(film.shown());
     let blue: Vec<_> = level.pixels.chunks(4).map(|it| it[2] > 200).collect();
     let expected = [false, false, true, false, false, true, false, false, false];
     assert_eq!(blue, expected);
@@ -148,4 +148,29 @@ fn a_copy_is_the_same_picture_and_one_that_looks_alike_is_another() {
         ..one.film().unwrap().clone()
     };
     assert_ne!(Picture::of_film(turned), Some(one));
+}
+
+/// Made smaller while it is made, and never larger. Each pixel is the one that lies in its middle.
+#[test]
+fn a_picture_is_no_larger_than_its_place() {
+    // 8 by 4, each brighter than the one before.
+    let light: Vec<u8> = (0..32).collect();
+    let film = |quarters| {
+        let turn = Turn {
+            quarters,
+            is_mirrored: false,
+        };
+        let pixels = [&light[..], &[128; 16]].concat();
+        film((8, 4), turn, colors(BT709, true), pixels)
+    };
+    let of = |quarters, within| {
+        let level = film(quarters).level(within);
+        let first = level.pixels.chunks(4).map(|it| it[0]);
+        (level.size, first.collect::<Vec<_>>())
+    };
+    assert_eq!(of(0, (4, 2)), ((4, 2), vec![9, 11, 13, 15, 25, 27, 29, 31]));
+    assert_eq!(of(1, (2, 4)), ((2, 4), vec![25, 9, 27, 11, 29, 13, 31, 15]));
+    assert_eq!(of(0, (8, 1)).1, [16, 17, 18, 19, 20, 21, 22, 23]);
+    assert_eq!(of(0, (100, 100)), ((8, 4), light.clone()));
+    assert_eq!(of(0, (0, 0)).0, (1, 1));
 }

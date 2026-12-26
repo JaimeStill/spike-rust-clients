@@ -93,6 +93,10 @@ pub fn open<A: App + 'static>(
             .with_title(options.title)
             .with_inner_size([options.size.0, options.size.1])
             .with_min_inner_size([320.0, 240.0]),
+        // One sample of each pixel, and no depth. What films.rs paints by is made for the same, or the card refuses it.
+        multisampling: 0,
+        depth_buffer: 0,
+        stencil_buffer: 0,
         ..NativeOptions::default()
     };
     let is_still = options.is_still;

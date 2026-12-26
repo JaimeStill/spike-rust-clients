@@ -865,6 +865,13 @@ fn a_videos_pictures_share_one_texture_for_as_long_as_one_shows() {
         let size = [size.0 as usize, size.1 as usize];
         assert_eq!(own, [(first[0].0, size)]);
     }
+    // One that is larger than its place is sent no larger, and anew once its place grows.
+    window.state_mut().as_mut().unwrap().app.0 = film(5, (200, 100));
+    for (side, sent) in [(60.0, [60, 60]), (80.0, [80, 80])] {
+        wide.set(Some(side));
+        window.run_steps(2);
+        assert_eq!(cards(&window), [(first[0].0, sent)]);
+    }
     wide.set(None);
     window.run_steps(3);
     assert_eq!(cards(&window), []);
