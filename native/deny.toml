@@ -150,8 +150,9 @@ deny = [
   # Our own crates, by layer: each beneath the ones above it that may use it. A crate nothing here depends on
   # can't be listed, since cargo-deny bans a crate with no parent: native-components, native-pdf,
   # native-video-helper.
-  # native-lifecycle: layer 2, on the standard library alone, so that what starts a program may stand on it.
-  { crate = "native-lifecycle", wrappers = ["native-pdf", "native-video"] },
+  # native-lifecycle: layer 2, on the standard library and the system's own (libc) alone, so that what starts a program may
+  # stand on it, and a program that is started.
+  { crate = "native-lifecycle", wrappers = ["native-pdf", "native-video", "native-video-helper"] },
   # native-sound: layer 2.
   { crate = "native-sound", wrappers = [
     "native-video",

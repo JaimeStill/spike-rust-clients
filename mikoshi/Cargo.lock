@@ -2678,6 +2678,9 @@ version = "0.1.0"
 [[package]]
 name = "native-lifecycle"
 version = "0.1.0"
+dependencies = [
+ "libc",
+]
 
 [[package]]
 name = "native-markdown"
