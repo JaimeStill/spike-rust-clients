@@ -48,7 +48,14 @@ counted as the person's own movement. No test needed either.
   own scrolling excuses now as much as it brought, and no more.
 - `fit` took a call of which a line showed at the lower edge for one that is read, and moved the text that was. It takes one that was in view.
 
-@@COUNTS@@
+**Seed 30, with main and its first key taken in:** Enter closed the drawer of contexts, and by the same press a call that was gone let go of its room. The
+call over it went 273 px down, to the conversation's end. A list keeps no room for what went where it is laid out anew in another width (`Rows` in
+`native-view`), and that was the person's own press, so the walk now compares places within one width. Approve waits its half second there too.
+
+**Seeds 147 and 174 have one cause:** both fail with the one line `next.turned.asks.leave()` put back in `places.rs` for `Turned::default()`, and both pass here.
+
+**The walk's counts.** None of 100 to 399 fails. @@N@@ The stress test's least counts, 30 and 200, say only that the walk isn't
+empty.
 
 **Planted faults,** each seen: the turned calls kept as a person comes back; a refusal not seen; the call brought a frame late; `fit` never;
 as much of the title as the end of a view shows; a press, and a key, on what is gone counted as elsewhere; an answer of somebody else's taken for

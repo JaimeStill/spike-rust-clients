@@ -407,7 +407,12 @@ fn a_call_low_in_view_shows_its_title_in_a_lower_window_too() {
             let [first, second] = [31, 32].map(|it| Id::Region(Region::Ask(call(&window, it))));
             let inside = view(&window);
             window.point(inside.center());
-            while support::extent(&window, &first).top >= inside.top {
+            // Until the first's title is out, and more of the second shows than its own title.
+            let is_low = |window: &Shown| {
+                let left = inside.bottom - support::extent(window, &second).top;
+                support::extent(window, &first).top < inside.top && left >= 60.0
+            };
+            while !is_low(&window) {
                 window.wheel(Wheel {
                     points: -20.0,
                     lines: 0.0,
@@ -1374,13 +1379,15 @@ fn no_other_took_a_place(before: &[Stood], now: &[(Id, Rect)]) {
     }
 }
 
-/// The first choice that had stood and is still there stands where it did, however little it moves with each frame.
+/// The first choice that had stood and is still there stands where it did, however little it moves with each frame. Not where
+/// it was laid out in another width since, as the drawer of contexts opens or closes by the person's press: a list lays that
+/// out anew, and keeps no room then for what went.
 fn the_first_stays(before: &[Stood], now: &[(Id, Rect)]) {
     let is_verdict = |id: &Id| matches!(id, Id::View(InView::Verdict(_)));
     let mut choices = before.iter().filter(|it| is_verdict(&it.0));
     let first = choices.find_map(|(id, was, _)| Some((was, now.iter().find(|it| it.0 == *id)?)));
     if let Some((was, (id, is))) = first {
-        let is_same = (is.top - was.top).abs() <= 1.0;
+        let is_same = (is.top - was.top).abs() <= 1.0 || (is.width() - was.width()).abs() > 1.0;
         assert!(is_same, "{id:?} went from {was:?} to {is:?}");
     }
 }
