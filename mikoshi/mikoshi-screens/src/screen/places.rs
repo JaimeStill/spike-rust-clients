@@ -6,7 +6,6 @@
 use super::body::{BESIDE, ITEMS, LISTED, TEXT, VIEW};
 use super::decisions::Cards;
 use super::whole::Turned;
-use super::whole::Turned;
 use super::{Id, Region, Screen};
 use crate::Feed;
 use crate::follow::Shown;
