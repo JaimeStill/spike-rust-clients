@@ -48,6 +48,17 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+/// What a finger does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Touch {
+    /// It comes down here.
+    Down(Point),
+    /// It goes here.
+    Moved(Point),
+    /// It goes up here.
+    Up(Point),
+}
+
 /// A window of a backend's, which shows a program and takes what a person does on the path the real one does.
 ///
 /// What a person does between two frames comes in one batch, as after a slow frame.
@@ -80,10 +91,19 @@ pub trait Driver<A: App>: Sized {
     fn button(&mut self, at: Point, shift: bool, is_down: bool);
     /// The window goes behind another while the button is down, and the system never says that it goes up.
     fn lose(&mut self);
-    /// A finger touches a place, or leaves it.
-    fn finger(&mut self, at: Point, is_down: bool);
-    /// The wheel turns, or two fingers move.
-    fn wheel(&mut self, by: Wheel);
+    /// A finger touches a place, or leaves it. Where it goes, [`point`](Self::point) says too, while it is the only one.
+    fn finger(&mut self, at: Point, is_down: bool) {
+        let touch = if is_down { Touch::Down } else { Touch::Up };
+        self.touch(0, touch(at));
+    }
+    /// One of several fingers does something, each by its number.
+    fn touch(&mut self, finger: u64, touch: Touch);
+    /// The wheel turns, or two fingers move on a touchpad.
+    fn wheel(&mut self, by: Wheel) {
+        self.wheel_with(by, Modifiers::NONE);
+    }
+    /// The wheel turns while keys are held.
+    fn wheel_with(&mut self, by: Wheel, held: Modifiers);
     /// An accessibility tool asks for something to be done with a node.
     fn ask(&mut self, action: Action, node: NodeId);
     /// Backspace is pressed, or Delete, or either with the key that means a whole word.

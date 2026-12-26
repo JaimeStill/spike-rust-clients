@@ -42,6 +42,14 @@ pub enum Stroke {
     Wheel(Wheel),
     /// A key turns it.
     Turn(Turn),
+    /// What is in it is to show so many times as large, and what is there to stay there. Each list under the pointer is told
+    /// so, and the one that can does it.
+    Zoom {
+        /// How many times.
+        by: f32,
+        /// Where.
+        at: Point,
+    },
     /// The button, or a finger, went down on it. A finger that drags something in it doesn't scroll as well.
     Down {
         /// Where that is.
@@ -131,6 +139,7 @@ impl Scroll {
                 (reaches && rect.contains(at)).then_some(Stroke::Down { at, scrolls })
             }
             Event::Moved(at) => Some(Stroke::Moved { at, may }),
+            Event::Zoom { by, at } => is_over.then_some(Stroke::Zoom { by, at }),
             Event::Up(_) | Event::Left | Event::Lost => Some(Stroke::Up),
             _ => None,
         }));

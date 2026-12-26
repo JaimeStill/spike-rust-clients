@@ -1001,6 +1001,8 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
                     }
                 }
                 Stroke::Up => (self.held, self.finger) = (None, None),
+                // No list can yet.
+                Stroke::Zoom { .. } => {}
             }
         }
         true
@@ -1173,7 +1175,7 @@ impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
         // What they do in this frame, they do to what they saw.
         let does_nothing = |it: &Stroke| match it {
             Stroke::Wheel(wheel) => *wheel == Wheel::default(),
-            Stroke::Moved { .. } | Stroke::Up => true,
+            Stroke::Moved { .. } | Stroke::Up | Stroke::Zoom { .. } => true,
             Stroke::Down { .. } | Stroke::Turn(_) => false,
         };
         let acts = strokes.is_some_and(|it| !it.iter().all(does_nothing));

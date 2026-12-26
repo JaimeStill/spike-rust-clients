@@ -3,7 +3,7 @@
 
 use crate::reading::usual;
 use native_components::{Leaf, LeafRoom, Leaves, Over, Sheaf, Sheet, Theme};
-use native_contract::{Driver, Mark, Watched, go_to};
+use native_contract::{Driver, Mark, Touch, Watched, go_to};
 use native_frame::App;
 use native_interface::aria::Role;
 use native_interface::{Control, Key, Modifiers};
@@ -24,6 +24,7 @@ on_each_backend!(
     one_that_takes_long_says_so_and_a_tool_is_told_once_a_person_stays,
     each_can_be_gone_to_and_is_the_one_that_is_read_then,
     who_goes_to_one_as_the_wheel_still_turns_them_comes_to_that_one,
+    two_fingers_draw_them_along_and_the_wheel_with_a_key_does_not,
 );
 
 /// The region that scrolls, what stands over the leaves in it, and the leaves.
@@ -470,4 +471,34 @@ fn who_goes_to_one_as_the_wheel_still_turns_them_comes_to_that_one<D: Driver<Rea
     let (first, down) = place(&window);
     assert_eq!(reader(&window).leaves.read(), Some(7));
     assert!(first == 7 && down.abs() < 0.01, "{down} of {first}");
+}
+
+fn two_fingers_draw_them_along_and_the_wheel_with_a_key_does_not<D: Driver<Reader>>() {
+    let mut window: D = open(vec![1.4; 40]);
+    turn(&mut window, 1000.0);
+    window.rest();
+    let (before, _) = reader(&window).leaves.span();
+    let (left, right) = (Point::new(100.0, 200.0), Point::new(200.0, 200.0));
+    window.touch(0, Touch::Down(left));
+    window.touch(1, Touch::Down(right));
+    for (finger, at) in [(0, left), (1, right)] {
+        window.touch(finger, Touch::Moved(at.moved(0.0, -40.0)));
+        window.frame();
+    }
+    window.touch(0, Touch::Up(left));
+    window.touch(1, Touch::Up(right));
+    window.rest();
+    let (drawn, _) = reader(&window).leaves.span();
+    assert!((before - 40.0 - drawn).abs() < 1.0, "{before} {drawn}");
+    let shift = Modifiers {
+        shift: true,
+        ..Modifiers::NONE
+    };
+    for held in [D::COMMAND, shift] {
+        window.point(left);
+        let (lines, points) = (-3.0, -50.0);
+        window.wheel_with(Wheel { lines, points }, held);
+        window.rest();
+        assert_eq!(reader(&window).leaves.span().0, drawn, "{held:?}");
+    }
 }
