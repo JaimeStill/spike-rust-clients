@@ -391,6 +391,7 @@ where
 {
     let open = Open { app: &open, width };
     let mut used = Used::default();
+    the_first_key_shows_where_the_focus_is::<D, A>(&open);
     tab_goes_round::<D, A>(&open);
     used.sent += keys_send_once::<D, A>(&open);
     fields_take_text::<D, A>(&open);
@@ -612,6 +613,38 @@ pub fn names_are_one<I: Clone + PartialEq + Hash + Debug, C: Clone>(page: &Page<
             Entry::List(_, many) => (0..many.count()).for_each(|index| hold(&many.id(index))),
             Entry::Close | Entry::Scrolls(_) => {}
         }
+    }
+}
+
+/// Where a window opens with the focus where no person, program or dialog put it, nothing shows that. So the first Tab marks that
+/// very control, as a browser's goes to the first, and Enter or Space marks it and sends nothing.
+fn the_first_key_shows_where_the_focus_is<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
+    for key in [None, Some(Key::Enter), Some(Key::Space)] {
+        let mut window = start::<D, A>(open);
+        if window.app().wants > 0 || !window.used().layers().is_empty() {
+            return;
+        }
+        let first = focus(&window, "it opened");
+        let acts =
+            |key: Key| own::<A>(&window.used(), &first, &key.into()).is_some_and(|it| it > 0);
+        if key.is_some_and(|key| !acts(key)) {
+            continue;
+        }
+        assert!(!window.app().is_marked, "it opened with {first:?} marked");
+        match key {
+            Some(key) => window.press(key, Modifiers::NONE),
+            None => window.tab(false),
+        }
+        settle(&mut window);
+        let app = window.app();
+        let what = key.map_or("Tab".to_owned(), |key| format!("{key:?}"));
+        assert!(
+            app.focus.as_ref() == Some(&first) && app.is_marked && app.ran == 0,
+            "the first {what} sent {} commands, and left the focus on {:?}, marked: {}, and not on {first:?}",
+            app.ran,
+            app.focus,
+            app.is_marked
+        );
     }
 }
 

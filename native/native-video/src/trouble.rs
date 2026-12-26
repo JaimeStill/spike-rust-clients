@@ -61,7 +61,7 @@ impl fmt::Display for Trouble {
             Self::NoDecoder(missing) => write!(f, "no decoder for {}", missing.kind),
             Self::Unconfined => f.write_str("the helper can't be confined"),
             Self::Unreadable => f.write_str("the file can't be read"),
-            Self::TooLong => f.write_str("the file is too long"),
+            Self::TooLong => f.write_str("the file is too large"),
             Self::TooLarge => f.write_str("the picture is too large"),
             Self::UnknownKind => f.write_str("the file is of no known kind"),
             Self::Damaged => f.write_str("the file is damaged"),

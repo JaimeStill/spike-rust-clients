@@ -271,6 +271,8 @@ pub enum InView {
     SaveBelow,
     /// The button that writes the item's content to the disk, or stops that.
     Save,
+    /// The button that plays a recording, which has it fetched first, or stops that. Once it is here, a player has its place.
+    Play,
     /// The button that draws the page again that is read, where that failed.
     TryPage,
     /// The button that shows and hides the stages of the item's ingest.

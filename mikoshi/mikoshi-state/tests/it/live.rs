@@ -11,14 +11,15 @@ use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::support::files::send;
 use crate::support::live::{
-    Cleanup, HalfSent, ItemCleanup, app, app_in, app_on, breaking, client, finish, in_pieces,
-    new_context, relayed, run,
+    Cleanup, HalfSent, ItemCleanup, app, app_as, app_in, app_on, breaking, client, finish,
+    in_pieces, new_context, relayed, run,
 };
 use mikoshi_domain::chat::Sessions;
+use mikoshi_domain::content::sound::{Now, Sounds, State as Playable};
 use mikoshi_domain::content::{Part, Preview};
 use mikoshi_domain::contexts::{Move, Name, NewContext};
 use mikoshi_domain::id::ContextId;
@@ -27,12 +28,14 @@ use mikoshi_domain::stages::{Stage, Standing};
 use mikoshi_domain::time::Timestamp;
 use mikoshi_domain::uploads::Doing;
 use mikoshi_fixture::server::{Received, SOON, runtime};
+use mikoshi_fixture::speaker::Quiet;
 use mikoshi_state::app::App;
-use mikoshi_state::command::{Change, Command, Field, RuleEdit, Task};
+use mikoshi_state::command::{Change, Command, Field, Playing, RuleEdit, Task};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog, InHeader};
 use mikoshi_state::kit::controls::{Key, Press};
 use mikoshi_state::location::Location;
+use mikoshi_state::service::Options;
 use mikoshi_state::signals::SignalsView;
 use mikoshi_state::state::{Live, State};
 use mikoshi_state::tree::{RowKey, TreeId};
@@ -638,4 +641,67 @@ fn a_rule_is_added_and_removed_by_the_dialog_and_the_service_takes_what_it_is_se
     }
     let left = runtime().block_on(rules.of(on)).unwrap();
     assert_eq!(left.own, []);
+}
+
+/// The demo's recording, fetched whole and played by a speaker that takes no device: to a place, on from there, and gone as a
+/// person goes elsewhere.
+#[test]
+#[ignore = "mise run live runs it, on this experiment's own Mikoshi"]
+fn a_recording_is_fetched_as_a_person_plays_it_and_stops_as_they_leave() {
+    let quiet = Quiet::default();
+    let speaker = quiet.clone();
+    let options = Options {
+        sounds: Some(Sounds::new(move || speaker.clone())),
+        ..Options::default()
+    };
+    let mut app = app_as(client(Access::ReadOnly), options);
+    let contexts = Location::HOME;
+    run(&mut app, Command::Write(Field::Search, "ghost tape".into()));
+    let search = Focus::Header(InHeader::Search);
+    assert_eq!(app.press(&search, &Press::from(Key::Enter)), Some(Ok(())));
+    finish(&mut app);
+    let View::Search(view) = app.state().view() else {
+        panic!("{:?}", app.state().view());
+    };
+    let found = &view.asked().unwrap().found.shown().unwrap().matches.found;
+    let tape = found
+        .iter()
+        .find(|it| it.name.as_ref().is_some_and(|name| name.ends_with(".ogg")));
+    let item = tape.unwrap().item;
+    let context = ContextId::ROOT;
+    run(&mut app, Command::Open(Location::Item { context, item }));
+    assert!(app.state().sound().is_none(), "nothing is fetched unasked");
+
+    run(&mut app, Command::Sound(Playing::Play));
+    let sound = app.state().sound().unwrap().clone();
+    println!("{:?}", sound.now());
+    let length = sound.now().length.unwrap();
+    let until = |is_so: &dyn Fn(Now) -> bool| {
+        let begin = Instant::now();
+        while !is_so(sound.now()) {
+            assert!(begin.elapsed() < SOON, "{:?}", sound.now());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    until(&|now| now.place > Duration::from_millis(200));
+    assert_eq!(quiet.running(), 1);
+    app.run(Command::Sound(Playing::Seek(length - SOON / 20)))
+        .unwrap();
+    until(&|now| now.place > length - SOON / 25);
+    app.run(Command::Sound(Playing::Pause)).unwrap();
+    until(&|_| quiet.running() == 0);
+    app.run(Command::Sound(Playing::Play)).unwrap();
+    until(&|now| now.state == Playable::Ended);
+    let told = finish(&mut app);
+    println!("{told:?}");
+    app.run(Command::Sound(Playing::Play)).unwrap();
+    until(&|_| quiet.running() == 1);
+    drop(sound);
+    run(&mut app, Command::Open(contexts));
+    let begin = Instant::now();
+    while quiet.running() > 0 {
+        assert!(begin.elapsed() < SOON, "it goes on");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    println!("silent {:?} after it was left", begin.elapsed());
 }

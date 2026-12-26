@@ -19,7 +19,7 @@ use native_components::{
     select_height, select_size, select_width, slider, stepper, stepper_height, stepper_inline,
 };
 use native_interface::Kind as Does;
-use native_surface::{Job, Point, Rect, Style};
+use native_surface::{Job, Point, Rect, Segment, Style};
 use native_view::Ui;
 
 /// Shows how many there are of what a button is about over its corner, as the web client does, where there are any.
@@ -154,21 +154,34 @@ impl<F: Feed> Screen<F> {
         *id == Id::Dialog(InDialog::Confirm) && self.feed.state().removal().is_some()
     }
 
-    /// Whether it is the one thing to do with a file that can't be shown.
-    fn hands_over(&self, id: &Id) -> bool {
-        *id == Id::View(InView::Save) && self.has_card() && !self.is_saving()
+    /// Whether it is the first thing to do with a file that has a card: to play it, or else to have it.
+    fn is_first(&self, id: &Id) -> bool {
+        match id {
+            Id::View(InView::Play) => !self.is_coming(),
+            Id::View(InView::Save) => self.has_card() && !self.is_saving() && !self.is_recording(),
+            _ => false,
+        }
+    }
+
+    /// The icon before a button's words.
+    fn icon_of(&self, id: &Id) -> Option<&'static [Segment]> {
+        match id {
+            _ if self.destroys(id) => Some(octicons::TRASH),
+            Id::View(InView::Play) if !self.is_coming() && !self.is_stopped() => {
+                Some(octicons::PLAY)
+            }
+            Id::View(InView::Save) if self.has_card() && !self.is_saving() => {
+                Some(octicons::DOWNLOAD)
+            }
+            _ => None,
+        }
     }
 
     /// What a button shows: its name, or fewer words where what stands beside it says the rest, after an icon where it deletes
-    /// something or hands a file over.
+    /// something, plays a recording, or hands a file over.
     pub(super) fn content<'a>(&self, id: &Id, name: &'a str) -> Content<'a> {
-        let icon = if self.destroys(id) {
-            Some(octicons::TRASH)
-        } else {
-            self.hands_over(id).then_some(octicons::DOWNLOAD)
-        };
         Content {
-            icon,
+            icon: self.icon_of(id),
             words: Some(self.short(id).unwrap_or(name)),
             key: None,
         }
@@ -206,7 +219,7 @@ impl<F: Feed> Screen<F> {
                     && !self.goes_to_missing(&Focus::Dialog(InDialog::Confirm));
                 let kind = if self.destroys(id) {
                     Kind::Danger
-                } else if goes_on || self.hands_over(id) {
+                } else if goes_on || self.is_first(id) {
                     Kind::Primary
                 } else {
                     Kind::Plain

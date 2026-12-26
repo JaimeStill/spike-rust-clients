@@ -1,7 +1,7 @@
 //! The open list of a select as it is laid out: each option once, though how high the list is and on which side of its
 //! select it lies depend on that; and anew for each opening.
 
-use crate::reading::usual;
+use crate::reading::{arrive, usual};
 use native_components::Theme;
 use native_contract::{Driver, Watched};
 use native_frame::App;
@@ -94,6 +94,7 @@ fn open<D: Driver<Shelf>>(laid: &Laying) -> D {
     };
     let mut window = D::open((400.0, 300.0), Watched::new(shelf));
     window.rest();
+    arrive(&mut window);
     window
 }
 

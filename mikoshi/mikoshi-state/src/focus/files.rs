@@ -5,7 +5,7 @@ use mikoshi_domain::items::size_in_words;
 use mikoshi_domain::occurrence::Occurrence;
 
 use super::{CitedPlace, Control, InDialog, InView, Offer};
-use crate::command::{Command, Refusal};
+use crate::command::{Command, Playing, Refusal};
 use crate::dialog::Dialog;
 use crate::handed::ListedFile;
 use crate::kit::controls::{Key, Kind, OwnKey};
@@ -346,6 +346,19 @@ impl State {
                 let saves = self.saving(item);
                 self.button(format!("Download {}", item.name), saves)
             }
+            InView::Play => {
+                let content = view.content()?;
+                if content.coming().is_some() {
+                    self.button("Stop", Command::StopFetching)
+                } else if content.plays() && content.shown().error().is_some() {
+                    self.button("Try again", Command::Fetch)
+                } else if matches!(content.shown(), Load::Ready(Preview::Playable(_))) {
+                    let play = Command::Sound(Playing::Play);
+                    self.button(format!("Play {}", item.name), play)
+                } else {
+                    return None;
+                }
+            }
             InView::TryPage => {
                 let page = self.pdf()?.sight().read?;
                 let command = Command::TryPage(page);
@@ -371,6 +384,8 @@ impl State {
                     }
                 }
             }
+            // The card has its own.
+            InView::Fetch if view.content()?.has_card() => return None,
             InView::Fetch => match view.content()?.shown() {
                 Load::Failed(..) => self.button("Read the content again", Command::Fetch),
                 Load::Ready(Preview::Large(_)) => self.button("Load the content", Command::Fetch),
