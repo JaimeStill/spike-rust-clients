@@ -101,7 +101,14 @@ impl Bridge {
             if let Some(paints) = self.films.paint(film, place, scale) {
                 return Some(paints.into());
             }
-            self.pictures.of_film(ctx, film, most)
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "a place's size, held to what the card takes"
+            )]
+            let pixels = |side: f32| (side * scale).ceil().min(most as f32) as u32;
+            let within = (pixels(place.width()), pixels(place.height()));
+            self.pictures.of_film(ctx, film, within)
         } else {
             let level = picture.level(place.width() * scale, most)?;
             self.pictures.of(ctx, level, most)
